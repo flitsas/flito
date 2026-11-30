@@ -301,6 +301,15 @@ test.describe('HU #12079 · AC4 — la cola, los filtros y la reversa no ofrecen
     creadoEn: '2026-09-01T10:00:00Z', ...over,
   });
 
+  // La cola termina de montarse tras el primer pintado (la fila aparece antes de que la página se estabilice) y un clic en ese
+  // intervalo se pierde; se reintenta hasta que el detalle abre, en vez de depender de una espera fija.
+  async function abrirDetalle(page: Page) {
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Ver' }).first().click();
+      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 15_000 });
+  }
+
   async function montarCola(page: Page, items: unknown[] = []) {
     await page.route(RE_COLA, (route) => json(route, 200, {
       items, total: items.length, page: 1, pageSize: 50,
@@ -325,7 +334,7 @@ test.describe('HU #12079 · AC4 — la cola, los filtros y la reversa no ofrecen
   test('el selector «Estado destino» de la reversa tampoco los ofrece, y la reversa SÍ se ofrece', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await montarCola(page, [filaSoat()]);
-    await page.getByRole('button', { name: 'Ver' }).first().click();
+    await abrirDetalle(page);
 
     const detalle = page.getByRole('dialog');
     // Una fila del canal recupera «Reversar»: la #11915 se la quitaba por un riesgo que ya no existe.
@@ -337,7 +346,7 @@ test.describe('HU #12079 · AC4 — la cola, los filtros y la reversa no ofrecen
   test('el bloque «Revisión de la solicitud» ya no se monta para nadie', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await montarCola(page, [filaSoat({ estado: 'solicitado', motivoRechazo: null })]);
-    await page.getByRole('button', { name: 'Ver' }).first().click();
+    await abrirDetalle(page);
 
     const detalle = page.getByRole('dialog');
     await expect(detalle.getByRole('button', { name: 'Validar' })).toHaveCount(0);
@@ -352,7 +361,7 @@ test.describe('HU #12079 · AC4 — la cola, los filtros y la reversa no ofrecen
 
     await loginAs(page, CLIENTE_CON_CANAL);
     await montarCola(page, [filaSoat()]);
-    await page.getByRole('button', { name: 'Ver' }).first().click();
+    await abrirDetalle(page);
     // HU #12819 (§7.1, zona 2): el motivo va en su tarjeta, con el rótulo «Motivo de la novedad».
     await expect(page.getByRole('dialog').getByText('Motivo de la novedad')).toBeVisible();
     await expect(page.getByRole('dialog').getByText('La factura no corresponde al vehículo')).toBeVisible();
@@ -363,7 +372,7 @@ test.describe('HU #12079 · AC4 — la cola, los filtros y la reversa no ofrecen
 
     await loginAs(page, OPERACIONES_USER);
     await montarCola(page, [filaSoat()]);
-    await page.getByRole('button', { name: 'Ver' }).first().click();
+    await abrirDetalle(page);
     // A Operaciones no se le dice que no tiene que hacer nada: es quien tiene que hacerlo.
     await expect(page.getByRole('dialog').getByText(FRASE)).toHaveCount(0);
   });

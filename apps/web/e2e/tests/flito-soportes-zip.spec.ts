@@ -317,7 +317,7 @@ test.describe('HU #11910 — AC1: el marcado se abre, el alcance de las acciones
     // Lo que mata el `disabled` heredado: si volviera, este `check()` fallaría por elemento inerte.
     await expect(page.getByLabel('Seleccionar DEF456')).toBeEnabled();
     await casillaCabecera(page).check();
-    await expect(page.getByText('3 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('3 seleccionados')).toBeVisible();
 
     await expect(page.getByRole('button', { name: 'Entregar (2 de 3)' })).toBeVisible();
     await expect(page.getByText(/De las 3 filas marcadas, 2 están Asignadas/)).toBeVisible();
@@ -546,7 +546,7 @@ test.describe('HU #11910 — AC6 y el caso parcial', () => {
 
     await page.goto('/flito/tramites');
     await casillaCabecera(page).check();
-    await expect(page.getByText('5 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('5 seleccionados')).toBeVisible();
     await botonZip(page).click();
     await Promise.all([page.waitForEvent('download'), confirmarZip(page).click()]);
 
@@ -578,7 +578,7 @@ test.describe('HU #11910 — AC6 y el caso parcial', () => {
 
     await page.goto('/flito/tramites');
     await casillaCabecera(page).check();
-    await expect(page.getByText('5 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('5 seleccionados')).toBeVisible();
     await botonZip(page).click();
     await expect(page.getByText(/un PDF por trámite, nombrado con la placa/)).toBeVisible();
     await Promise.all([page.waitForEvent('download'), confirmarZip(page).click()]);
