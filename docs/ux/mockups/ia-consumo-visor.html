@@ -1,0 +1,406 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — Visor de consumo de IA (Épica #14548, bloques C1 y C2).
+  Spec: docs/ux/ia-consumo-visor.md («Brief de mockup»). Diseño: docs/diseno/epica-14548-consumo-ia-visor.md.
+  No se importa a apps/web. Clases reales del kit + torre-maqueta.css. Vistas: ?vista=… · Tema: &tema=oscuro.
+  Datos 100 % ficticios.
+-->
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FLITO · Consumo de IA (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css">
+  <style>
+    /* Solo maqueta: composición con tokens del kit, sin HEX. */
+    .fila-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-8) var(--space-16); }
+    .ayuda { color: var(--color-text-tertiary); font-size: var(--text-caption); }
+    .error-campo { color: var(--flit-danger-ink, var(--color-danger)); font-size: var(--text-caption); }
+    .chips { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
+    .mono { font-family: var(--font-mono, ui-monospace, monospace); }
+    .sub { display: block; color: var(--color-text-tertiary); font-size: var(--text-caption); }
+    .tabla-wrap .num, .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tabla-wrap table { width: 100%; border-collapse: collapse; }
+    .tabla-wrap th, .tabla-wrap td { padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
+    .tabla-wrap tbody tr:hover { background: var(--color-surface-hover, var(--color-surface-elevated)); cursor: pointer; }
+    .tabla-wrap tr.marcada { background: var(--color-surface-elevated); box-shadow: inset 3px 0 0 var(--color-action); }
+    .pie-tabla { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-8); }
+    .rejilla-filtros { display: grid; grid-template-columns: 1fr; gap: var(--space-12) var(--space-16); }
+    @media (min-width: 640px) { .rejilla-filtros { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (min-width: 1024px) { .rejilla-filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .fichas { display: grid; grid-template-columns: minmax(9rem, auto) 1fr; gap: var(--space-4) var(--space-12); margin: 0; }
+    .fichas dt { color: var(--color-text-tertiary); font-size: var(--text-caption); }
+    .fichas dd { margin: 0; }
+    .bloque-titulo { font-size: var(--text-caption); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-secondary); margin: 0; }
+    .tarjetas-movil { display: none; }
+    @media (max-width: 900px) { .tabla-escritorio { display: none; } .tarjetas-movil { display: block; } }
+    .tarjeta-ia { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); }
+    .tarjeta-ia + .tarjeta-ia { margin-top: var(--space-8); }
+    .tarjeta-ia .cab { display: flex; justify-content: space-between; gap: var(--space-8); align-items: center; }
+    .modal-demo { position: relative; min-height: 560px; overflow: clip; border-radius: 9px; }
+    .modal-demo .kit-velo { position: absolute; align-items: center; justify-content: center; padding: var(--space-16); }
+    .modal-demo .kit-modal { width: min(28rem, 100%); }
+    .modal-demo--full .kit-modal { width: min(64rem, 100%); }
+    .textos { display: grid; grid-template-columns: 1fr; gap: var(--space-16); }
+    @media (min-width: 1024px) { .textos { grid-template-columns: 1fr 1fr; } .texto-ia { max-height: 18rem; overflow-y: auto; } }
+    .texto-ia { font-family: var(--font-mono, ui-monospace, monospace); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere;
+      border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); background: var(--color-surface-elevated); margin: 0; }
+    .acciones-fin { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+    .variantes { display: grid; gap: var(--space-16); grid-template-columns: 1fr; }
+    @media (min-width: 1024px) { .variantes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .seccion-titulo { font-size: var(--text-caption); color: var(--color-text-tertiary); margin: 0 0 var(--space-4); }
+    textarea.control { width: 100%; resize: vertical; }
+  </style>
+</head>
+<body class="kit-cuerpo">
+<main class="kit-main pila">
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Consumo de IA ·
+    <a href="?vista=cargando-catalogos">1 cargando</a> · <a href="?vista=error-catalogos">2 error catálogos</a> ·
+    <a href="?vista=lleno">3 lleno</a> · <a href="?vista=cargando">4 buscando</a> · <a href="?vista=error-busqueda">5 error búsqueda</a> ·
+    <a href="?vista=vacio">6 vacío</a> · <a href="?vista=rango-error">7 rango</a> · <a href="?vista=filtros">8 filtros</a> ·
+    <a href="?vista=aviso-422">9 aviso 422</a> · <a href="?vista=panel">10 panel</a> · <a href="?vista=panel-variantes">11 variantes</a> ·
+    <a href="?vista=panel-cargando">12 panel cargando/404</a> · <a href="?vista=panel-503">13 aviso 503</a> ·
+    <a href="?vista=motivo-inicial">14 motivo</a> · <a href="?vista=motivo-valido">15 válido</a> · <a href="?vista=motivo-digitos">16 dígitos</a> ·
+    <a href="?vista=motivo-restringido">17 restringido</a> · <a href="?vista=visor">18 visor</a> · <a href="?vista=lleno&amp;tema=oscuro">oscuro</a>
+  </nav>
+
+  <!-- ═════════ CABECERA (todas las vistas de página) ═════════ -->
+  <div class="page-header kit-header--sin-ilus" data-kit="cabecera"
+       data-vista="cargando-catalogos error-catalogos lleno cargando error-busqueda vacio rango-error filtros aviso-422">
+    <div class="page-header__texto">
+      <nav class="miga" aria-label="Ruta"><a href="#">Inicio</a> <span aria-hidden="true">›</span> <a href="#">Administración</a> <span aria-hidden="true">›</span> <span aria-current="page">Consumo de IA</span></nav>
+      <h1>Consumo de IA</h1>
+      <p>Llamadas a modelos de IA de los últimos 3 meses: quién las hizo, para qué, cuánto costaron y cómo terminaron.</p>
+    </div>
+    <div class="page-header__acciones" data-vista="lleno cargando error-busqueda vacio rango-error filtros aviso-422">
+      <div>
+        <button class="btn secondary" type="button">Exportar CSV</button>
+        <p class="nota" style="max-width:15rem;margin:var(--space-4) 0 0">Todo el rango y los filtros, hasta 2.000 filas, sin prompts.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9 · aviso de página del 422 -->
+  <div role="alert" class="kit-aviso" data-tono="danger" data-kit="aviso" data-vista="aviso-422">
+    <img src="../../../apps/web/public/kit/aviso-error.svg" alt="" aria-hidden="true" class="kit-aviso__icono">
+    <p class="kit-aviso__texto m-0">El filtro supera las 2.000 filas que admite una exportación. Acota el rango o los filtros y vuelve a intentarlo.</p>
+    <button type="button" aria-label="Cerrar aviso" title="Cerrar aviso" class="kit-aviso__cerrar">×</button>
+  </div>
+
+  <!-- 1 · cargando catálogos -->
+  <div data-vista="cargando-catalogos" role="status" aria-busy="true" aria-label="Cargando el consumo de IA…" class="pila">
+    <div class="kit-esqueleto" style="height:44px;max-width:420px"></div>
+    <div class="kit-esqueleto" style="height:40px;max-width:640px"></div>
+    <div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div>
+  </div>
+
+  <!-- 2 · error de catálogos -->
+  <div data-vista="error-catalogos" class="kit-vacio" data-kit="vacio" role="alert">
+    <p>No pudimos abrir el visor de consumo de IA. Revisa tu conexión y vuelve a intentarlo.</p>
+    <button class="btn secondary sm" type="button">Reintentar</button>
+  </div>
+
+  <!-- ═════════ FILTROS ═════════ -->
+  <section class="card pila" aria-label="Filtros de búsqueda" data-vista="lleno cargando error-busqueda vacio rango-error filtros aviso-422">
+    <div class="campo" style="max-width:26rem">
+      <label for="f-rango">Rango de fechas</label>
+      <input id="f-rango" class="control" type="text" value="24 nov 2026 – 30 nov 2026" aria-describedby="f-rango-ayuda f-rango-error"
+             data-vista="lleno cargando error-busqueda vacio filtros aviso-422">
+      <input class="control" type="text" value="01 oct 2026 – 30 nov 2026" aria-invalid="true" aria-describedby="f-rango-ayuda f-rango-error" aria-label="Rango de fechas"
+             data-vista="rango-error">
+      <span id="f-rango-ayuda" class="ayuda">Hasta 31 días por consulta. Puedes consultar desde el 30 ago 2026.</span>
+      <span id="f-rango-error" class="error-campo" role="alert" data-vista="rango-error">Una consulta admite hasta 31 días. Acota el rango.</span>
+    </div>
+    <div class="fila-filtros">
+      <div class="campo" style="flex:1;min-width:14rem;max-width:26rem">
+        <label for="f-usuario">Usuario (login o id exacto)</label>
+        <input id="f-usuario" class="control" type="search" placeholder="Escribe y pulsa Enter">
+      </div>
+      <button class="btn secondary" type="button" aria-expanded="false" aria-controls="panel-filtros"
+              data-vista="lleno cargando error-busqueda vacio rango-error aviso-422">Filtros (2)</button>
+      <button class="btn secondary" type="button" aria-expanded="true" aria-controls="panel-filtros" data-vista="filtros">Filtros (2)</button>
+    </div>
+    <div class="chips" data-vista="lleno cargando error-busqueda vacio rango-error filtros aviso-422">
+      <span class="chip chip--sm" aria-pressed="true">Resultado: Error del proveedor <button type="button" class="enlace-btn" aria-label="Quitar filtro Resultado: Error del proveedor">✕</button></span>
+      <span class="chip chip--sm" aria-pressed="true">Módulo: <span class="mono">soat</span> <button type="button" class="enlace-btn" aria-label="Quitar filtro Módulo: soat">✕</button></span>
+      <button type="button" class="enlace-btn enlace-btn--secundario">Limpiar todo</button>
+    </div>
+
+    <!-- 8 · panel de filtros abierto -->
+    <div id="panel-filtros" class="pila" data-vista="filtros" style="border-top:1px solid var(--color-border);padding-top:var(--space-16)">
+      <div class="rejilla-filtros">
+        <div class="campo"><label for="p-placa">Placa</label><input id="p-placa" class="control" type="text"></div>
+        <div class="campo"><label for="p-entidad">Id de entidad</label><input id="p-entidad" class="control" type="text"></div>
+        <div class="campo"><label for="p-origen">Origen</label><select id="p-origen" class="control"><option>Todos</option><option>Usuario</option><option>Tarea programada</option><option>Sistema</option><option>Ciudadano</option><option>Prueba de prompt</option></select></div>
+        <div class="campo"><label for="p-modulo">Módulo</label><select id="p-modulo" class="control"><option>soat</option><option>Todos</option></select></div>
+        <div class="campo"><label for="p-proceso">Proceso</label><select id="p-proceso" class="control"><option>Todos</option><option>ocr_factura_soat</option></select></div>
+        <div class="campo"><label for="p-tarea">Tipo de tarea</label><select id="p-tarea" class="control"><option>Todos</option><option>Lectura de documento (OCR)</option><option>Clasificación</option><option>Chat</option></select></div>
+        <div class="campo"><label for="p-prov">Proveedor</label><select id="p-prov" class="control"><option>Todos</option><option>Anthropic</option><option>OpenAI</option><option>Kimi</option><option>DeepSeek</option><option>Tesseract</option></select></div>
+        <div class="campo"><label for="p-modelo">Modelo</label><input id="p-modelo" class="control" type="text" placeholder="p. ej. claude-haiku-4-5"></div>
+        <div class="campo"><label for="p-res">Resultado</label><select id="p-res" class="control"><option>Error del proveedor</option><option>Todos</option><option>Éxito</option></select></div>
+      </div>
+      <div class="acciones-fin">
+        <button class="btn ghost" type="button">Limpiar</button>
+        <button class="btn" type="button" data-variante="primario">Aplicar filtros</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ TABLA ═════════ -->
+  <section class="card pila" aria-label="Llamadas a IA" data-vista="lleno cargando error-busqueda vacio rango-error filtros aviso-422">
+    <!-- 3 · lleno (también detrás de 7, 8 y 9) -->
+    <div data-vista="lleno rango-error filtros aviso-422" class="pila">
+      <div class="tabla-wrap tabla-escritorio" data-kit="tabla">
+        <table aria-label="Llamadas a modelos de IA, de la más reciente a la más antigua">
+          <thead><tr><th scope="col">Fecha y hora</th><th scope="col">Proceso</th><th scope="col">Usuario</th><th scope="col">Modelo</th><th scope="col">Resultado</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Costo (USD)</th><th scope="col" class="num">Duración</th></tr></thead>
+          <tbody id="filas"></tbody>
+        </table>
+      </div>
+      <div class="tarjetas-movil" id="tarjetas"></div>
+      <div class="pie-tabla">
+        <p class="nota m-0">Se muestran 50 llamadas, de la más reciente a la más antigua.</p>
+        <button class="btn ghost" type="button">Cargar más</button>
+      </div>
+    </div>
+
+    <!-- 4 · cargando búsqueda -->
+    <div data-vista="cargando" role="status" aria-busy="true" aria-label="Buscando llamadas…" class="pila">
+      <div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div><div class="kit-esqueleto esq-fila"></div>
+    </div>
+
+    <!-- 5 · error de búsqueda: sin filas viejas (Bug #11772) -->
+    <div data-vista="error-busqueda" class="kit-vacio" data-kit="vacio" role="alert">
+      <p>La consulta tardó demasiado. Reduce el rango de fechas y vuelve a intentarlo.</p>
+      <button class="btn secondary sm" type="button">Reintentar</button>
+    </div>
+
+    <!-- 6 · vacío -->
+    <div data-vista="vacio" class="kit-vacio" data-kit="vacio">
+      <p>No hay registros en este rango</p>
+      <small>Amplía el rango de fechas (hasta 31 días) o quita algún filtro.</small>
+      <button class="btn secondary sm" type="button">Limpiar filtros</button>
+    </div>
+  </section>
+
+  <!-- ═════════ PANEL DE DETALLE (10, 12, 13, 14–17 detrás) ═════════ -->
+  <div class="drawer-demo" style="min-height:1320px" data-vista="panel panel-cargando panel-503">
+    <div class="kit-velo">
+      <div class="kit-modal kit-modal--lateral" role="dialog" aria-modal="true" aria-labelledby="d-titulo">
+        <div class="kit-modal__cabeza">
+          <div><span class="kit-modal__ante">Consumo de IA</span><h2 class="kit-modal__titulo" id="d-titulo">Detalle de la llamada</h2></div>
+          <button class="kit-modal__cerrar" type="button" aria-label="Cerrar detalle">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="kit-modal__cuerpo">
+          <!-- 13 · aviso persistente del 503 de contenido -->
+          <div role="alert" class="kit-aviso" data-tono="danger" data-vista="panel-503" style="margin-bottom:var(--space-16)">
+            <img src="../../../apps/web/public/kit/aviso-error.svg" alt="" aria-hidden="true" class="kit-aviso__icono">
+            <p class="kit-aviso__texto m-0"><strong>No se mostró el contenido.</strong> No pudimos registrar el acceso a datos personales, así que no mostramos la información. Intenta de nuevo en un momento.</p>
+            <button type="button" aria-label="Cerrar aviso" title="Cerrar aviso" class="kit-aviso__cerrar">×</button>
+          </div>
+
+          <div class="pila" data-vista="panel panel-503">
+            <div>
+              <span class="kit-etiqueta" data-tono="danger"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Error del proveedor</span>
+              <p class="m-0" style="margin-top:var(--space-8)">30 nov 2026 · 10:41:58</p>
+              <p class="m-0"><span class="mono">ocr_factura_soat</span> · <span class="mono">soat</span></p>
+            </div>
+            <div class="kit-alerta" data-tono="danger">
+              <span style="flex:1"><strong class="mono">overloaded_error</strong><br>El proveedor está saturado; volver a intentar más tarde.</span>
+            </div>
+            <div class="pila" style="--gap:0">
+              <h3 class="bloque-titulo">Llamada</h3>
+              <dl class="fichas">
+                <dt>Proveedor</dt><dd>Anthropic</dd>
+                <dt>Modelo solicitado</dt><dd class="mono">claude-haiku-4-5-20251001</dd>
+                <dt>Modelo que respondió</dt><dd>—</dd>
+                <dt>Tipo de tarea</dt><dd>Lectura de documento (OCR)</dd>
+                <dt>Origen</dt><dd>Usuario</dd>
+                <dt>Usuario</dt><dd>operador.demo</dd>
+                <dt>Inicio · Fin</dt><dd class="tabular">10:41:28 · 10:41:58</dd>
+                <dt>Duración</dt><dd class="tabular">30,0 s</dd>
+                <dt>Código HTTP</dt><dd class="tabular">529</dd>
+                <dt>Misma operación</dt><dd><a href="#">Ver las 2 llamadas</a></dd>
+              </dl>
+            </div>
+            <div class="pila">
+              <h3 class="bloque-titulo">Consumo</h3>
+              <dl class="fichas">
+                <dt>Tokens de entrada</dt><dd class="tabular">3.410</dd>
+                <dt>Tokens de salida</dt><dd class="tabular">0</dd>
+                <dt>Caché (lectura · escritura)</dt><dd class="tabular">0 · 0</dd>
+                <dt>Costo estimado</dt><dd>— <span class="sub">sin costo calculado</span></dd>
+              </dl>
+            </div>
+            <div class="pila">
+              <h3 class="bloque-titulo">Contexto</h3>
+              <dl class="fichas">
+                <dt>Placa</dt><dd class="mono">TST123</dd>
+                <dt>Entidad</dt><dd class="mono">tramite · 4f1c…</dd>
+                <dt>Archivo</dt><dd>PDF · 182 KB · 2 p.</dd>
+                <dt>Prompt</dt><dd class="mono">factura_soat · v3</dd>
+              </dl>
+            </div>
+            <div class="pila">
+              <h3 class="bloque-titulo">Contenido</h3>
+              <p class="m-0">Prompt 12,4 KB · Respuesta 3,1 KB</p>
+              <p class="nota m-0">Para verlo te pediremos un motivo; el acceso queda en la auditoría.</p>
+              <div><button class="btn secondary" type="button">Ver contenido</button></div>
+            </div>
+          </div>
+
+          <!-- 12 · cargando y 404 -->
+          <div data-vista="panel-cargando" class="pila">
+            <p class="seccion-titulo">Cargando</p>
+            <div role="status" aria-busy="true" aria-label="Cargando el detalle…" class="pila">
+              <div class="kit-esqueleto" style="height:24px;width:9rem"></div>
+              <div class="kit-esqueleto" style="height:18px;width:14rem"></div>
+              <div class="kit-esqueleto" style="height:120px"></div>
+              <div class="kit-esqueleto" style="height:90px"></div>
+            </div>
+            <p class="seccion-titulo" style="margin-top:var(--space-24)">No encontrado (404)</p>
+            <div class="kit-vacio" data-kit="vacio">
+              <p>No encontramos ese registro.</p>
+              <small>Puede haber salido de la ventana de consulta de los últimos 3 meses.</small>
+              <button class="btn secondary sm" type="button">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 11 · variantes del bloque Contenido -->
+  <section class="variantes" data-vista="panel-variantes" aria-label="Variantes del bloque Contenido">
+    <div class="card pila">
+      <p class="seccion-titulo">Proceso restringido (validar_identidad)</p>
+      <h3 class="bloque-titulo">Contenido</h3>
+      <div class="kit-alerta" data-tono="warn"><span style="flex:1">El contenido de este tipo de consulta no se muestra desde aquí, por política de datos personales.</span></div>
+    </div>
+    <div class="card pila">
+      <p class="seccion-titulo">Sin contenido guardado</p>
+      <h3 class="bloque-titulo">Contenido</h3>
+      <p class="m-0">Esta llamada no tiene contenido guardado.</p>
+    </div>
+    <div class="card pila">
+      <p class="seccion-titulo">Puede estar recortado</p>
+      <h3 class="bloque-titulo">Contenido</h3>
+      <p class="m-0">Prompt 64,0 KB · Respuesta 2,8 KB</p>
+      <p class="nota m-0">El prompt puede estar recortado: el registro guarda hasta 64 KB por texto.</p>
+      <div><button class="btn secondary" type="button">Ver contenido</button></div>
+    </div>
+  </section>
+
+  <!-- ═════════ MODAL DE MOTIVO (14–17) ═════════ -->
+  <div class="modal-demo" data-vista="motivo-inicial motivo-valido motivo-digitos motivo-restringido">
+    <div class="kit-velo">
+      <div class="kit-modal" role="dialog" aria-modal="true" aria-labelledby="m-titulo">
+        <div class="kit-modal__cabeza">
+          <div><h2 class="kit-modal__titulo" id="m-titulo">Ver contenido de la llamada</h2></div>
+          <button class="kit-modal__cerrar" type="button" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="kit-modal__cuerpo pila">
+          <div class="pila" data-vista="motivo-inicial motivo-valido motivo-digitos">
+            <p class="m-0">El prompt y la respuesta pueden contener datos personales. Escribe por qué necesitas verlos: el motivo queda en la auditoría de accesos con tu usuario.</p>
+            <div class="campo">
+              <label for="m-motivo">Motivo del acceso</label>
+              <textarea id="m-motivo" class="control" rows="3" maxlength="150" aria-describedby="m-ayuda m-cont" data-vista="motivo-inicial">Revisar</textarea>
+              <textarea class="control" rows="3" maxlength="150" aria-label="Motivo del acceso" data-vista="motivo-valido">Revisar por qué falló la lectura de la factura reportada por soporte</textarea>
+              <textarea class="control" rows="3" maxlength="150" aria-label="Motivo del acceso" aria-invalid="true" data-vista="motivo-digitos">Revisar el caso del titular 1020304050 que reportó soporte</textarea>
+              <span id="m-ayuda" class="ayuda">Entre 10 y 150 caracteres. Sin números de documento ni correos.</span>
+              <span id="m-cont" class="ayuda tabular" style="text-align:right">
+                <span data-vista="motivo-inicial">8/150 · mínimo 10</span><span data-vista="motivo-valido">63/150</span><span data-vista="motivo-digitos">57/150</span>
+              </span>
+              <span class="error-campo" role="alert" data-vista="motivo-digitos">Quita el número largo: el motivo no puede incluir números de 6 o más cifras.</span>
+            </div>
+            <div class="acciones-fin">
+              <button class="btn ghost" type="button">Cancelar</button>
+              <button class="btn" type="button" data-variante="primario" disabled data-vista="motivo-inicial motivo-digitos">Ver contenido</button>
+              <button class="btn" type="button" data-variante="primario" data-vista="motivo-valido">Ver contenido</button>
+            </div>
+          </div>
+          <div class="pila" data-vista="motivo-restringido">
+            <div class="kit-alerta" data-tono="warn" role="alert"><span style="flex:1">El contenido de este tipo de consulta no se muestra desde aquí, por política de datos personales.</span></div>
+            <div class="acciones-fin"><button class="btn ghost" type="button">Cerrar</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═════════ VISOR DE CONTENIDO (18) ═════════ -->
+  <div class="modal-demo modal-demo--full" data-vista="visor">
+    <div class="kit-velo">
+      <div class="kit-modal" role="dialog" aria-modal="true" aria-labelledby="v-titulo">
+        <div class="kit-modal__cabeza">
+          <div><span class="kit-modal__ante">Consumo de IA</span><h2 class="kit-modal__titulo" id="v-titulo" tabindex="-1">Contenido de la llamada</h2></div>
+          <button class="kit-modal__cerrar" type="button" aria-label="Cerrar contenido">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="kit-modal__cuerpo pila">
+          <div>
+            <p class="m-0">30 nov 2026 · 10:42:15 · <span class="mono">ocr_factura_soat</span> · <span class="mono">claude-haiku-4-5-20251001</span></p>
+            <p class="nota m-0">Este acceso quedó registrado en la auditoría con tu motivo.</p>
+          </div>
+          <div class="kit-alerta" data-tono="warn"><span style="flex:1">Uno de los textos puede estar recortado: el registro guarda hasta 64 KB por texto.</span></div>
+          <div class="textos">
+            <div class="pila">
+              <h3 class="bloque-titulo">Prompt <span class="sub" style="display:inline">(12,4 KB)</span></h3>
+              <pre class="texto-ia" tabindex="0" role="region" aria-label="Prompt">Eres un asistente que lee facturas de SOAT. Extrae el número de factura, la fecha y el valor total del documento adjunto.
+
+Responde solo con un objeto JSON con las claves numero_factura, fecha (AAAA-MM-DD) y valor_total (entero, en pesos).
+Si un dato no aparece, usa null. No inventes valores.
+
+[documento: factura-demo.pdf · 2 páginas]</pre>
+            </div>
+            <div class="pila">
+              <h3 class="bloque-titulo">Respuesta <span class="sub" style="display:inline">(3,1 KB)</span></h3>
+              <pre class="texto-ia" tabindex="0" role="region" aria-label="Respuesta">{"numero_factura": "FV-00012",
+ "fecha": "2026-11-28",
+ "valor_total": 512300}</pre>
+            </div>
+          </div>
+          <div class="acciones-fin"><button class="btn ghost" type="button">Cerrar</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.documentElement.dataset.theme = q.get('tema') === 'oscuro' ? 'dark' : 'light';
+  const v = q.get('vista') || 'lleno';
+  document.querySelectorAll('[data-vista]').forEach((s) => s.classList.toggle('activa', s.dataset.vista.split(' ').includes(v)));
+  // Filas ficticias (solo pintan la maqueta; no es lógica de negocio).
+  const filas = [
+    ['30 nov · 10:42:15', 'ocr_factura_soat', 'soat', 'operador.demo', 'claude-haiku-4-5', ['ok', 'Éxito'], '3.412 / 288', '0,0049', '2,1 s'],
+    ['30 nov · 10:41:58', 'ocr_factura_soat', 'soat', 'operador.demo', 'claude-haiku-4-5', ['danger', 'Error del proveedor'], '3.410 / 0', '—', '30,0 s', true],
+    ['30 nov · 10:41:20', 'ocr_factura_soat', 'soat', 'operador.demo', 'claude-haiku-4-5', ['danger', 'Error del proveedor'], '3.410 / 0', '—', '30,0 s'],
+    ['30 nov · 09:15:02', 'conciliar_banco', 'liquidacion', null, 'claude-sonnet-4-5', ['ok', 'Éxito'], '12.904 / 1.180', '0,0553', '8,4 s'],
+    ['29 nov · 17:03:44', 'chat', 'drflit', 'analista.demo', 'claude-haiku-4-5', ['warn', 'Límite del proveedor'], '1.204 / 0', '—', '820 ms'],
+    ['29 nov · 16:58:10', 'ocr_documento', 'tramites', 'gestor.demo', 'claude-haiku-4-5', ['ok', 'Éxito'], '4.020 / 412', '0,0061', '3,4 s'],
+    ['29 nov · 11:22:31', 'validar_identidad', 'tramites', null, 'claude-sonnet-4-5', ['ok', 'Éxito'], '2.870 / 96', '0,0101', '4,0 s'],
+    ['28 nov · 08:01:00', 'ocr_factura_soat', 'soat', 'operador.demo', 'claude-haiku-4-5', ['warn', 'Tiempo agotado'], '3.398 / 0', '—', '60,0 s'],
+  ];
+  const quien = (u, i) => u ?? (i === 3 ? '<span class="sub" style="display:inline">Tarea programada</span>' : '<span class="sub" style="display:inline">Ciudadano</span>');
+  const chip = ([t, x]) => `<span class="kit-etiqueta" data-tono="${t}"><span class="kit-etiqueta__punto" aria-hidden="true"></span>${x}</span>`;
+  document.getElementById('filas').innerHTML = filas.map((f, i) => `<tr${f[9] ? ' class="marcada"' : ''}>
+    <td class="tabular" style="white-space:nowrap">${f[0]}</td><td><span class="mono">${f[1]}</span><span class="sub mono">${f[2]}</span></td>
+    <td>${quien(f[3], i)}</td><td class="mono">${f[4]}</td><td>${chip(f[5])}</td><td class="num">${f[6]}</td><td class="num">${f[7]}</td><td class="num">${f[8]}</td></tr>`).join('');
+  document.getElementById('tarjetas').innerHTML = filas.slice(0, 5).map((f, i) => `<div class="tarjeta-ia">
+    <div class="cab"><span class="tabular">${f[0]}</span>${chip(f[5])}</div>
+    <p class="m-0" style="margin-top:var(--space-4)"><span class="mono">${f[1]}</span> · <span class="mono sub" style="display:inline">${f[2]}</span></p>
+    <p class="m-0 nota">${f[3] ?? (i === 3 ? 'Tarea programada' : 'Ciudadano')} · <span class="mono">${f[4]}</span> · ${f[6]} tokens · ${f[7]} USD · ${f[8]}</p></div>`).join('');
+</script>
+</body>
+</html>
