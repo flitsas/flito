@@ -96,7 +96,6 @@ const PesvAuditorias = lazy(() => import('./pages/PesvAuditorias'));
 const PesvComunicaciones = lazy(() => import('./pages/PesvComunicaciones'));
 const PesvContratistas = lazy(() => import('./pages/PesvContratistas'));
 const PesvLogPii = lazy(() => import('./pages/PesvLogPii'));
-const IaConsumoPage = lazy(() => import('./pages/ia-consumo/IaConsumoPage'));
 const PesvRaci = lazy(() => import('./pages/PesvRaci'));
 const PesvNormativa = lazy(() => import('./pages/PesvNormativa'));
 const PesvRetencion = lazy(() => import('./pages/PesvRetencion'));
@@ -382,7 +381,6 @@ function AppRoutes() {
         <Route path="/rndc/manifiestos/:id" element={<ProtectedRoute page="rndc"><Lazy><RndcManifiestoDetail /></Lazy></ProtectedRoute>} />
         <Route path="/rndc/admin/credenciales" element={<ProtectedRoute page="rndc_admin"><Lazy><RndcAdminCredenciales /></Lazy></ProtectedRoute>} />
         <Route path="/admin/rendimiento" element={<ProtectedRoute page="admin_rendimiento"><Lazy><RumSummary /></Lazy></ProtectedRoute>} />
-        <Route path="/admin/consumo-ia" element={<ProtectedRoute page="ia_consumo"><Lazy><IaConsumoPage /></Lazy></ProtectedRoute>} />
         <Route path="/admin/tramites-metricas" element={<Lazy><TramitesMetricas /></Lazy>} />
       </Route>
       <Route path="*" element={<Navigate to="/" />} />

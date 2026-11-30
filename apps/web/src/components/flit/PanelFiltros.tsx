@@ -31,7 +31,7 @@ export interface ComboboxBusqueda {
 
 export default function PanelFiltros({
   busqueda, onBusqueda, placeholder, campos, aplicados = [], onQuitar, onLimpiar, onAplicar, acciones,
-  onEnviarBusqueda, textoBoton = 'Filtros', etiquetaBusqueda, describedBy, combobox, aplicarDeshabilitado = false,
+  onEnviarBusqueda, textoBoton = 'Filtros', etiquetaBusqueda, describedBy, combobox,
 }: {
   busqueda: string;
   onBusqueda: (v: string) => void;
@@ -53,12 +53,10 @@ export default function PanelFiltros({
   describedBy?: string;
   /** Autocompletado del buscador (ver `ComboboxBusqueda`). Opcional y aditiva. */
   combobox?: ComboboxBusqueda;
-  /** «Aplicar filtros» deshabilitado mientras un campo del panel tiene un error en línea (Épica #14548). Aditiva. */
-  aplicarDeshabilitado?: boolean;
 }) {
   const [abierto, setAbierto] = useState(false);
   const idPanel = useId();
-  const enviar = (e: FormEvent) => { e.preventDefault(); if (aplicarDeshabilitado) return; onAplicar?.(); setAbierto(false); };
+  const enviar = (e: FormEvent) => { e.preventDefault(); onAplicar?.(); setAbierto(false); };
   const alTeclear = (e: KeyboardEvent<HTMLInputElement>) => {
     if (combobox?.onKeyDown(e)) return;
     if (onEnviarBusqueda && e.key === 'Enter') { e.preventDefault(); onEnviarBusqueda(busqueda); }
@@ -104,7 +102,7 @@ export default function PanelFiltros({
           <div className="filtros__campos">{campos}</div>
           <div className="filtros__pie">
             {onLimpiar && <button className="btn ghost" type="button" onClick={onLimpiar}>Limpiar</button>}
-            <GradientButton type="submit" disabled={aplicarDeshabilitado}>Aplicar filtros</GradientButton>
+            <GradientButton type="submit">Aplicar filtros</GradientButton>
           </div>
         </form>
       )}
