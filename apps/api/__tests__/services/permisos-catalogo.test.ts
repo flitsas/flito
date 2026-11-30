@@ -228,7 +228,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['bolsas.movimientos.ver', 2], ['bolsas.recarga.registrar', 2],
       ['bolsas.transito.inactivar', 2],
       ['derechos.cola.ver', 2],
-      ['ia_consumo.registros.ver', 3], // Épica #14548 (ADR-0051): `GET /catalogos`, `POST /buscar` y `GET /:id`
+      ['ia_consumo.registros.ver', 4], // Épica #14548 (ADR-0051): `GET /catalogos`, `POST /buscar`, `GET /:id` y (bloque B) la primera guarda de `POST /registros/exportar`
       ['impuestos.certificacion_directa.gestionar', 12], ['impuestos.cola.ver', 2],
       ['impuestos.tramite.certificar', 3],
       ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros

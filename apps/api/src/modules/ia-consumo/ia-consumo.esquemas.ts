@@ -47,6 +47,27 @@ export const buscarIaSchema = z.object({
   filtros: filtroIaSchema.optional(),
 }).strict();
 
+/** Cuerpo de `POST /registros/exportar`: el de la búsqueda sin cursor (un cursor es un 400 por `.strict()`). */
+export const exportarIaSchema = z.object({
+  desde: fechaIso.optional(),
+  hasta: fechaIso.optional(),
+  filtros: filtroIaSchema.optional(),
+}).strict();
+
+/**
+ * Cuerpo de `POST /registros/:id/contenido`. El motivo queda en `pii_access_log.motivo`, así que no puede llevar datos
+ * personales reconocibles: de 10 a 150 caracteres (`IA_MOTIVO_MIN` e `IA_MOTIVO_MAX` de shared-types; literales porque
+ * el lector del contrato solo lee números), sin caracteres de control (U+0000–U+001F y U+007F–U+009F), sin seis o más
+ * dígitos seguidos (una cédula, un teléfono) y sin correos.
+ * Un solo `regex` con dos lookaheads: el lector del contrato se queda con un literal, así que el patrón entero llega al
+ * OpenAPI. Los dos lookaheads son lineales: el del correo avanza perezoso y ancla el `@` con un carácter fijo delante,
+ * de modo que un texto largo sin `@` no provoca retroceso cuadrático.
+ */
+export const contenidoIaSchema = z.object({
+  // eslint-disable-next-line no-control-regex -- rechaza justo los caracteres de control (categoría Cc)
+  motivo: z.string().min(10).max(150).regex(/^(?![\s\S]*\d{6})(?![\s\S]*?[^\s@]@[^\s@]+\.[^\s@])[^\u0000-\u001f\u007f-\u009f]*$/, 'Motivo no válido.'),
+}).strict();
+
 /** Las rutas sin parámetros de búsqueda: cualquier query string es un 400. */
 export const sinQuery = z.object({}).strict();
 
@@ -54,3 +75,4 @@ export const idRegistroSchema = z.string().refine(esUuid, 'El identificador del 
 
 export type FiltrosIaEntrada = z.infer<typeof filtroIaSchema>;
 export type BuscarIaEntrada = z.infer<typeof buscarIaSchema>;
+export type ExportarIaEntrada = z.infer<typeof exportarIaSchema>;

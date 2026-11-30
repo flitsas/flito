@@ -1,4 +1,5 @@
-// Épica #14548 (ADR-0051) — Servicio del visor de solo lectura de consumo de IA (bloque A: catálogos, búsqueda, detalle).
+// Épica #14548 (ADR-0051) — Servicio del visor de solo lectura de consumo de IA (bloque A: catálogos, búsqueda, detalle;
+// el contenido y la exportación del bloque B viven en `ia-consumo.contenido.service.ts` y `ia-consumo.export.service.ts`).
 // Reglas del visor:
 //   1. Ninguna lectura sale de la ventana `IA_CONSUMO_VISOR_VENTANA_MESES` (D8): búsqueda, detalle y relacionados.
 //   2. Las consultas no seleccionan texto. Prompt y respuesta viven en `ia_consumo_detalle` y aquí solo se miden
@@ -109,15 +110,18 @@ type FilaDetalle = FilaLista & Pick<FilaLog, 'errorMensaje'> & {
 /** Una fila de la lista con el instante exacto en texto (UTC, microsegundos), para el cursor. */
 type FilaBusqueda = FilaLista & { fechaCursor: string };
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function codigoPg(e: unknown): string | undefined {
   const x = e as { code?: string; cause?: { code?: string } } | undefined;
   return x?.code ?? x?.cause?.code;
 }
 
-/** Corre `fn` en una transacción de solo lectura con `statement_timeout` de 10 s. */
-async function enLecturaAcotada<R>(fn: (tx: Tx) => Promise<R>): Promise<R> {
+/**
+ * Corre `fn` en una transacción de solo lectura con `statement_timeout` de 10 s. La comparten el contenido y la
+ * exportación (bloque B). Dentro de `fn` no va la auditoría: un `PiiAccessLogError` acabaría aquí convertido en 500.
+ */
+export async function enLecturaAcotada<R>(fn: (tx: Tx) => Promise<R>): Promise<R> {
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`SET TRANSACTION READ ONLY`);
@@ -236,8 +240,11 @@ function decodificarCursor(cursor: string, firma: string): { fecha: string; id: 
   return { fecha: f, id: i };
 }
 
-/** Catálogos cerrados y la ventana vigente. Sin datos de registros. */
-export function catalogosVisor(ahora: Date = new Date()): IaCatalogos {
+/**
+ * Catálogos cerrados, la ventana vigente y el tope de la exportación. Sin datos de registros. Las `capacidades`
+ * dependen de quién pregunta y las añade la ruta.
+ */
+export function catalogosVisor(ahora: Date = new Date()): Omit<IaCatalogos, 'capacidades'> {
   // `desconocido` lo escribe el registro cuando una llamada no trae contexto: el visor debe poder filtrarlo con su par.
   const procesos = [
     ...Object.entries(PROCESOS_IA_FLITO).map(([proceso, { modulo }]) => ({ proceso, modulo })),
@@ -252,6 +259,7 @@ export function catalogosVisor(ahora: Date = new Date()): IaCatalogos {
     procesos,
     modulos,
     ventana: ventanaVigente(ahora),
+    exportacion: { maxFilas: env.IA_CONSUMO_EXPORT_MAX_FILAS },
   };
 }
 

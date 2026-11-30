@@ -37,9 +37,14 @@ const { estado, registrarDenegadoMock, logPiiAccessMock, fakeDb } = vi.hoisted((
   };
 });
 
+// La vía cerrada (bloque B: contenido y exportación) y su error.
+const { logPiiAccessOrThrowMock } = vi.hoisted(() => ({ logPiiAccessOrThrowMock: vi.fn().mockResolvedValue(undefined) }));
+
 vi.mock('../../../src/db/client.js', () => ({ db: fakeDb }));
 vi.mock('../../../src/shared/pii-audit.js', () => ({
   logPiiAccess: (...args: unknown[]) => logPiiAccessMock(...args),
+  logPiiAccessOrThrow: (...args: unknown[]) => logPiiAccessOrThrowMock(...args),
+  PiiAccessLogError: class PiiAccessLogError extends Error {},
 }));
 vi.mock('../../../src/shared/redis.js', () => ({
   getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false),
@@ -151,5 +156,62 @@ describe('cadena real de permisos del visor (B1, A-26)', () => {
     const app = await buildApp();
     for (const [nombre, pedir] of RUTAS) expect((await pedir(app)).status, nombre).toBe(403);
     expect(estado.lecturas).toBe(0);
+  });
+});
+
+// Bloque B con la cadena real: el contenido y la exportación piden su propia operación, y la sonda de `GET /catalogos`
+// dice lo mismo que dirían las guardas, sin registrar intentos denegados.
+describe('cadena real del bloque B (B-01, B-18, B-21)', () => {
+  const CADENA = ['menu.administracion', 'pagina.ia_consumo'];
+  const conceder = (...acciones: string[]) => {
+    estado.funcionesDelRol.push(...CADENA, ...acciones);
+    invalidarPermisosDe(USUARIO);
+  };
+  const contenido = (app: express.Express) => request(app).post(`${BASE}/registros/${UUID}/contenido`).set('Authorization', AUTH)
+    .send({ motivo: 'Revisión OCR' });
+  const exportar = (app: express.Express) => request(app).post(`${BASE}/registros/exportar`).set('Authorization', AUTH)
+    .send({ desde: hace6, hasta: hoy });
+
+  beforeEach(() => {
+    logPiiAccessOrThrowMock.mockClear();
+  });
+
+  it('con `accion.ia_consumo.ver`: el contenido responde 403 con `funcion` = `ia_consumo.contenido.ver`, sin leer ni auditar (B-01)', async () => {
+    conceder('accion.ia_consumo.ver');
+    const r = await contenido(await buildApp());
+    expect(r.status).toBe(403);
+    expect(r.body.funcion).toBe('ia_consumo.contenido.ver');
+    expect(estado.lecturas).toBe(0);
+    expect(logPiiAccessOrThrowMock).not.toHaveBeenCalled();
+  });
+
+  it('con `accion.ia_consumo.ver`: la exportación responde 403 con `funcion` = `ia_consumo.registros.exportar`', async () => {
+    conceder('accion.ia_consumo.ver');
+    const r = await exportar(await buildApp());
+    expect(r.status).toBe(403);
+    expect(r.body.funcion).toBe('ia_consumo.registros.exportar');
+    expect(estado.lecturas).toBe(0);
+  });
+
+  it('con `accion.ia_consumo.exportar` sola, su `apoyo` concede también ver: la exportación pasa las dos guardas (B-21)', async () => {
+    conceder('accion.ia_consumo.exportar');
+    estado.respuestas.push([]);
+    const r = await exportar(await buildApp());
+    expect(r.status).toBe(200);
+    expect(r.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(logPiiAccessOrThrowMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('`GET /catalogos` calcula las capacidades con el motor real y sin registrar intentos denegados (B-18)', async () => {
+    conceder('accion.ia_consumo.ver');
+    const app = await buildApp();
+    const soloVer = await peticiones.catalogos(app);
+    expect(soloVer.status).toBe(200);
+    expect(soloVer.body.capacidades).toEqual({ verContenido: false, exportar: false });
+    expect(registrarDenegadoMock).not.toHaveBeenCalled();
+
+    conceder('accion.ia_consumo.ver_contenido', 'accion.ia_consumo.exportar');
+    expect((await peticiones.catalogos(app)).body.capacidades).toEqual({ verContenido: true, exportar: true });
+    expect(registrarDenegadoMock).not.toHaveBeenCalled();
   });
 });
