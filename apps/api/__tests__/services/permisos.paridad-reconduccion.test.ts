@@ -262,6 +262,9 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'ia-consumo/ia-consumo.routes.ts GET /catalogos',
       'ia-consumo/ia-consumo.routes.ts POST /registros/buscar',
       'ia-consumo/ia-consumo.routes.ts GET /registros/:id',
+      // Bloque B: la exportación y el contenido, también sin reparto de partida.
+      'ia-consumo/ia-consumo.routes.ts POST /registros/exportar',
+      'ia-consumo/ia-consumo.routes.ts POST /registros/:id/contenido',
     ]);
   });
 });

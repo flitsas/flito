@@ -596,11 +596,14 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${TOR} POST /metricas/exportar [dinero]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
   op(`${TTB} POST * [dinero_tablero]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
   op(`${TTB} POST * [dinero_exportar]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
-  // Épica #14548 (ADR-0051): el visor de consumo de IA (solo lectura, bloque A). Nacen en el árbol
-  // (`arbol/acciones-ia-consumo.ts`); la 0321 siembra ítem y acciones. Sin `exigirFuncion` de exportar ni de contenido aquí.
+  // Épica #14548 (ADR-0051): el visor de consumo de IA (solo lectura). Nacen en el árbol (`arbol/acciones-ia-consumo.ts`);
+  // la 0321 siembra ítem y acciones. Bloque B: el contenido (su propia función) y la exportación, cuya primera guarda es
+  // la de ver (después exige `ia_consumo.registros.exportar`), como los `/exportar` de los tableros de la Torre.
   op(`${IAC} GET /catalogos`, 'ia_consumo.registros.ver', 'Ver los registros de consumo de IA', 'Consultar la lista y el detalle de los registros de consumo de IA, sin su contenido.'),
   op(`${IAC} POST /registros/buscar`, 'ia_consumo.registros.ver', 'Ver los registros de consumo de IA', 'Consultar la lista y el detalle de los registros de consumo de IA, sin su contenido.'),
   op(`${IAC} GET /registros/:id`, 'ia_consumo.registros.ver', 'Ver los registros de consumo de IA', 'Consultar la lista y el detalle de los registros de consumo de IA, sin su contenido.'),
+  op(`${IAC} POST /registros/exportar`, 'ia_consumo.registros.ver', 'Ver los registros de consumo de IA', 'Consultar la lista y el detalle de los registros de consumo de IA, sin su contenido.'),
+  op(`${IAC} POST /registros/:id/contenido`, 'ia_consumo.contenido.ver', 'Ver el contenido de un registro de consumo de IA', 'Leer el prompt y la respuesta de un registro, con un motivo, dejando rastro en la auditoría.'),
   // ADR-0047 (B1): el detalle universal. Nacen en el árbol (`arbol/acciones-torre.ts`); su migración siembra ítem y acciones.
   // En línea: el dinero y la función de origen de la cifra (sin ninguna de las del conjunto, 403 SIN_ORIGEN).
   op(`${TDT} POST /consultar`, 'torre.detalle.ver', 'Ver los registros de una cifra de la Torre', 'Abrir la lista de registros (placa, compañía y estado) detrás de una cifra de la Torre.'),
