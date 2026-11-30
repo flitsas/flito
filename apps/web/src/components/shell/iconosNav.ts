@@ -115,6 +115,7 @@ const META_RUTA: Record<string, MetaRuta> = {
   '/privacy': { icono: 'candado' },
   '/siigo/credenciales': { icono: 'candado-abierto' },
   '/admin/rendimiento': { icono: 'medidor', descripcion: 'Velocidad de la plataforma' },
+  '/admin/consumo-ia': { icono: 'consulta', descripcion: 'Llamadas a modelos de IA y su costo' },
   '/flito/torre/umbrales': { icono: 'alerta', descripcion: 'Límites de las alertas de la Torre' },
   // Torre de Control (Épica #14590)
   '/flito/torre/resumen': { icono: 'medidor', descripcion: 'Comercial, operación y finanzas en una vista' },
