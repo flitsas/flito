@@ -61364,6 +61364,23 @@ paths:
                       - desde
                       - hasta
                       - meses
+                  exportacion:
+                    type: object
+                    properties:
+                      maxFilas:
+                        type: number
+                    required:
+                      - maxFilas
+                  capacidades:
+                    type: object
+                    properties:
+                      verContenido:
+                        type: boolean
+                      exportar:
+                        type: boolean
+                    required:
+                      - verContenido
+                      - exportar
                 required:
                   - origenes
                   - resultados
@@ -61372,6 +61389,8 @@ paths:
                   - procesos
                   - modulos
                   - ventana
+                  - exportacion
+                  - capacidades
         "400":
           description: Petición inválida.
           content:
@@ -61381,8 +61400,6 @@ paths:
                 properties:
                   error:
                     type: string
-                    enum:
-                      - "Revisa los filtros: hay un valor que no es válido."
                   codigo:
                     type: string
                 required:
@@ -61438,8 +61455,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        default:
-          description: Estado calculado en tiempo de ejecución.
+        "503":
+          description: Servicio no disponible.
           content:
             application/json:
               schema:
@@ -61447,21 +61464,66 @@ paths:
                 properties:
                   error:
                     type: string
+                    enum:
+                      - "No pudimos registrar el acceso a datos personales, así que no mostramos la información. Intenta de nuevo en un momento."
                   codigo:
                     type: string
-                    enum:
-                      - datos_invalidos
-                      - no_encontrado
-                      - rango_invalido
-                      - rango_demasiado_amplio
-                      - fuera_de_ventana
-                      - cursor_invalido
-                      - consulta_demasiado_lenta
-                      - consulta_fallida
-                      - auditoria_no_disponible
                 required:
                   - error
                   - codigo
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                      tope:
+                        type: number
+                    required:
+                      - error
+                      - codigo
+                      - tope
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                    required:
+                      - error
+                      - codigo
   "/api/ia-consumo/registros/{id}":
     get:
       operationId: get-api-ia-consumo-registros-id
@@ -61699,8 +61761,6 @@ paths:
                 properties:
                   error:
                     type: string
-                    enum:
-                      - "Revisa los filtros: hay un valor que no es válido."
                   codigo:
                     type: string
                 required:
@@ -61756,8 +61816,128 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum:
+                      - "No pudimos registrar el acceso a datos personales, así que no mostramos la información. Intenta de nuevo en un momento."
+                  codigo:
+                    type: string
+                required:
+                  - error
+                  - codigo
         default:
           description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                      tope:
+                        type: number
+                    required:
+                      - error
+                      - codigo
+                      - tope
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                    required:
+                      - error
+                      - codigo
+  "/api/ia-consumo/registros/{id}/contenido":
+    post:
+      operationId: post-api-ia-consumo-registros-id-contenido
+      tags:
+        - ia-consumo
+      summary: "POST /api/ia-consumo/registros/:id/contenido"
+      description: "Fuente: apps/api/src/modules/ia-consumo/ia-consumo.routes.ts. Exige la función: ia_consumo.contenido.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - ia_consumo.contenido.ver
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                motivo:
+                  type: string
+                  minLength: 10
+                  maxLength: 150
+                  pattern: "^(?![\\s\\S]*\\d{6})(?![\\s\\S]*?[^\\s@]@[^\\s@]+\\.[^\\s@])[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+              required:
+                - motivo
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  promptTexto:
+                    type:
+                      - string
+                      - "null"
+                  respuestaTexto:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - promptTexto
+                  - respuestaTexto
+        "400":
+          description: Petición inválida.
           content:
             application/json:
               schema:
@@ -61767,19 +61947,128 @@ paths:
                     type: string
                   codigo:
                     type: string
-                    enum:
-                      - datos_invalidos
-                      - no_encontrado
-                      - rango_invalido
-                      - rango_demasiado_amplio
-                      - fuera_de_ventana
-                      - cursor_invalido
-                      - consulta_demasiado_lenta
-                      - consulta_fallida
-                      - auditoria_no_disponible
                 required:
                   - error
                   - codigo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum:
+                      - "No pudimos registrar el acceso a datos personales, así que no mostramos la información. Intenta de nuevo en un momento."
+                  codigo:
+                    type: string
+                required:
+                  - error
+                  - codigo
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                      tope:
+                        type: number
+                    required:
+                      - error
+                      - codigo
+                      - tope
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                    required:
+                      - error
+                      - codigo
   /api/ia-consumo/registros/buscar:
     post:
       operationId: post-api-ia-consumo-registros-buscar
@@ -61806,67 +62095,7 @@ paths:
                   minLength: 1
                   maxLength: 200
                 filtros:
-                  type: object
-                  properties:
-                    usuario:
-                      type: string
-                      minLength: 1
-                      maxLength: 80
-                      pattern: "^[^\\u0000-\\u001f\\u007f]*$"
-                    placa:
-                      type: string
-                    entidad:
-                      type: string
-                      minLength: 1
-                      maxLength: 64
-                      pattern: "^[^\\u0000-\\u001f\\u007f]*$"
-                    origen:
-                      type: string
-                      enum:
-                        - usuario
-                        - sistema
-                        - job
-                        - ciudadano
-                        - prueba_prompt
-                    modulo:
-                      type: string
-                    proceso:
-                      type: string
-                    tipoTarea:
-                      type: string
-                      enum:
-                        - validacion_identidad
-                        - ocr
-                        - clasificacion
-                        - orientacion
-                        - particion
-                        - chat
-                        - redaccion
-                        - captcha
-                        - recorte
-                        - salud
-                    proveedor:
-                      type: string
-                      enum:
-                        - anthropic
-                        - openai
-                        - kimi
-                        - deepseek
-                        - tesseract
-                    modelo:
-                      type: string
-                    resultado:
-                      type: string
-                      enum:
-                        - rechazado
-                        - timeout
-                        - red
-                        - no_configurado
-                        - exito
-                        - rate_limit
-                        - error_proveedor
-                        - respuesta_invalida
-                        - cancelado
+                  "$ref": "#/components/schemas/Forma-a235e45d35"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -61896,8 +62125,6 @@ paths:
                 properties:
                   error:
                     type: string
-                    enum:
-                      - "Revisa los filtros: hay un valor que no es válido."
                   codigo:
                     type: string
                 required:
@@ -61953,8 +62180,110 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum:
+                      - "No pudimos registrar el acceso a datos personales, así que no mostramos la información. Intenta de nuevo en un momento."
+                  codigo:
+                    type: string
+                required:
+                  - error
+                  - codigo
         default:
           description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                      tope:
+                        type: number
+                    required:
+                      - error
+                      - codigo
+                      - tope
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                    required:
+                      - error
+                      - codigo
+  /api/ia-consumo/registros/exportar:
+    post:
+      operationId: post-api-ia-consumo-registros-exportar
+      tags:
+        - ia-consumo
+      summary: POST /api/ia-consumo/registros/exportar
+      description: "La exportación va antes de `/registros/:id`: sus métodos difieren (POST frente a GET), pero así nadie tiene que comprobarlo para saber que `exportar` no se lee como un id. Fuente: apps/api/src/modules/ia-consumo/ia-consumo.routes.ts. Exige la función: ia_consumo.registros.exportar, ia_consumo.registros.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - ia_consumo.registros.exportar
+        - ia_consumo.registros.ver
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desde:
+                  type: string
+                hasta:
+                  type: string
+                filtros:
+                  "$ref": "#/components/schemas/Forma-a235e45d35"
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Petición inválida.
           content:
             application/json:
               schema:
@@ -61964,19 +62293,128 @@ paths:
                     type: string
                   codigo:
                     type: string
-                    enum:
-                      - datos_invalidos
-                      - no_encontrado
-                      - rango_invalido
-                      - rango_demasiado_amplio
-                      - fuera_de_ventana
-                      - cursor_invalido
-                      - consulta_demasiado_lenta
-                      - consulta_fallida
-                      - auditoria_no_disponible
                 required:
                   - error
                   - codigo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum:
+                      - "No pudimos registrar el acceso a datos personales, así que no mostramos la información. Intenta de nuevo en un momento."
+                  codigo:
+                    type: string
+                required:
+                  - error
+                  - codigo
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                      tope:
+                        type: number
+                    required:
+                      - error
+                      - codigo
+                      - tope
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                        enum:
+                          - export_demasiado_grande
+                          - datos_invalidos
+                          - no_encontrado
+                          - rango_invalido
+                          - rango_demasiado_amplio
+                          - fuera_de_ventana
+                          - cursor_invalido
+                          - contenido_restringido
+                          - sin_contenido
+                          - consulta_demasiado_lenta
+                          - consulta_fallida
+                          - auditoria_no_disponible
+                    required:
+                      - error
+                      - codigo
   /api/jornadas:
     get:
       operationId: get-api-jornadas
@@ -133277,6 +133715,69 @@ components:
         - total
         - limit
         - offset
+    Forma-a235e45d35:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        usuario:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
+        placa:
+          type: string
+        entidad:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
+        origen:
+          type: string
+          enum:
+            - usuario
+            - sistema
+            - job
+            - ciudadano
+            - prueba_prompt
+        modulo:
+          type: string
+        proceso:
+          type: string
+        tipoTarea:
+          type: string
+          enum:
+            - validacion_identidad
+            - ocr
+            - clasificacion
+            - orientacion
+            - particion
+            - chat
+            - redaccion
+            - captcha
+            - recorte
+            - salud
+        proveedor:
+          type: string
+          enum:
+            - anthropic
+            - openai
+            - kimi
+            - deepseek
+            - tesseract
+        modelo:
+          type: string
+        resultado:
+          type: string
+          enum:
+            - rechazado
+            - timeout
+            - red
+            - no_configurado
+            - exito
+            - rate_limit
+            - error_proveedor
+            - respuesta_invalida
+            - cancelado
     Forma-a6edf62c95:
       description: Forma que comparten varias operaciones.
       type: object

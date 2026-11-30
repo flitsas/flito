@@ -7,6 +7,7 @@ import request from 'supertest';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { getTableColumns, sql, type SQL } from 'drizzle-orm';
+import { TOPE_EXPORT_POR_DEFECTO } from '@operaciones/shared-types';
 import { hoyColombia } from '../../../src/shared/utils/fecha-rango.js';
 import { calcularVentana } from '../../../src/modules/ia-consumo/ia-consumo.service.js';
 import { iaConsumoLog } from '../../../src/db/schema.js';
@@ -73,8 +74,11 @@ vi.mock('../../../src/shared/logger.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loggerFor: () => ({ error: logError, warn: logWarn, info: logInfo, debug: logDebug }),
 }));
+// La vía cerrada y su error existen desde el bloque B (contenido y exportación); aquí no se ejercen.
 vi.mock('../../../src/shared/pii-audit.js', () => ({
   logPiiAccess: (...args: unknown[]) => logPiiAccessMock(...args),
+  logPiiAccessOrThrow: vi.fn().mockResolvedValue(undefined),
+  PiiAccessLogError: class PiiAccessLogError extends Error {},
 }));
 vi.mock('../../../src/shared/redis.js', () => ({
   getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false),
@@ -99,6 +103,8 @@ vi.mock('../../../src/shared/middleware/exigir-funcion.js', () => ({
     res.status(403).json({ error: 'No tienes permiso para esta acción.', funcion: codigo });
   },
   tieneFuncion: async () => false,
+  // La sonda de `GET /catalogos` (B-18): lo concedido de la lista, con el mismo conjunto que las guardas.
+  funcionesConcedidas: async (_req: Request, codigos: readonly string[]) => new Set(codigos.filter((c) => estado.concedidas.has(c))),
 }));
 
 const dialecto = new PgDialect();
@@ -221,6 +227,21 @@ describe('catálogos (A-02)', () => {
     ]);
     const modulosDelCatalogo = [...new Set([...Object.values(PROCESOS_IA_FLITO).map((p) => p.modulo), MODULO_DESCONOCIDO])].sort();
     expect(r.body.modulos).toEqual(modulosDelCatalogo);
+  });
+
+  it('añade el tope de la exportación y las capacidades de quien pregunta (B-18)', async () => {
+    const app = await buildApp();
+    const soloVer = await pedirCatalogos(app);
+    expect(soloVer.status).toBe(200);
+    // Sin `IA_CONSUMO_EXPORT_MAX_FILAS` en el entorno de la suite: el defecto.
+    expect(soloVer.body.exportacion).toEqual({ maxFilas: TOPE_EXPORT_POR_DEFECTO });
+    expect(soloVer.body.capacidades).toEqual({ verContenido: false, exportar: false });
+
+    estado.concedidas.add('ia_consumo.contenido.ver');
+    expect((await pedirCatalogos(app)).body.capacidades).toEqual({ verContenido: true, exportar: false });
+    estado.concedidas.add('ia_consumo.registros.exportar');
+    expect((await pedirCatalogos(app)).body.capacidades).toEqual({ verContenido: true, exportar: true });
+    expect(estado.consultas).toHaveLength(0);
   });
 });
 

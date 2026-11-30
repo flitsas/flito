@@ -862,4 +862,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'GET', ruta: '/catalogos', codigo: 'ia_consumo.registros.ver' },
   { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/buscar', codigo: 'ia_consumo.registros.ver' },
   { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'GET', ruta: '/registros/:id', codigo: 'ia_consumo.registros.ver' },
+  // Bloque B: la exportación (primera guarda `ia_consumo.registros.ver`, después `ia_consumo.registros.exportar`) y el contenido.
+  { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/exportar', codigo: 'ia_consumo.registros.ver' },
+  { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/:id/contenido', codigo: 'ia_consumo.contenido.ver' },
 ];
