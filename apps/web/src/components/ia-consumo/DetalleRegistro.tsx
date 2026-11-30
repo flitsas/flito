@@ -1,9 +1,10 @@
-// Épica #14548, bloque C1 — Panel de detalle de una llamada a IA (`Drawer`, spec UX Pantalla 2). Muestra todas las
-// columnas del registro (A-11) y NINGÚN texto de prompt ni respuesta: solo sus tamaños. El botón «Ver contenido», el
-// modal de motivo y el visor son del bloque C2 y se añaden en el bloque «Contenido».
+// Épica #14548, bloques C1 y C2 — Panel de detalle de una llamada a IA (`Drawer`, spec UX Pantalla 2). Muestra todas
+// las columnas del registro (A-11) y NINGÚN texto de prompt ni respuesta: solo sus tamaños. C2: «Ver contenido» abre el
+// modal del motivo y, con un 200, el visor. El texto vive solo en el estado `lectura` de este panel: se borra al cerrar
+// el visor, al cambiar de llamada o al cerrar el panel (C2-02). El 503 de auditoría deja un aviso persistente aquí.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
-  PROCESOS_CONTENIDO_RESTRINGIDO, type IaCapacidades, type IaRegistroDetalle, type IaRegistroLista,
+  PROCESOS_CONTENIDO_RESTRINGIDO, type IaCapacidades, type IaContenidoRespuesta, type IaRegistroDetalle, type IaRegistroLista,
 } from '@operaciones/shared-types';
 import Drawer from '../flit/Drawer';
 import InlineAlert from '../flit/InlineAlert';
@@ -17,6 +18,11 @@ import {
   tamano, usuarioVisible,
 } from '../../lib/ia-consumo';
 import { ChipResultado } from './TablaRegistros';
+import ModalMotivoContenido from './ModalMotivoContenido';
+import VisorContenido from './VisorContenido';
+
+/** La lectura del contenido en curso: pidiendo el motivo o mostrando el texto (que solo existe aquí). */
+type Lectura = { fase: 'motivo' } | { fase: 'visor'; contenido: IaContenidoRespuesta } | null;
 
 type Vista = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'noencontrado' } | { tipo: 'lleno'; detalle: IaRegistroDetalle };
 
@@ -45,8 +51,13 @@ export default function DetalleRegistro({ id, onCerrar, restoreFocusRef, capacid
   const [intento, setIntento] = useState(0);
   const cabeza = useRef<HTMLDivElement>(null);
   const saltar = useRef(false);
+  const botonVer = useRef<HTMLButtonElement>(null);
+  const [lectura, setLectura] = useState<Lectura>(null);
+  const [avisoAuditoria, setAvisoAuditoria] = useState(false);
 
   useEffect(() => { setActual(id); }, [id]);
+  // Otra llamada: ni texto ni aviso de la anterior.
+  useEffect(() => { setLectura(null); setAvisoAuditoria(false); }, [actual]);
 
   useEffect(() => {
     let vivo = true;
@@ -70,6 +81,16 @@ export default function DetalleRegistro({ id, onCerrar, restoreFocusRef, capacid
   return (
     <Drawer title="Detalle de la llamada" antetitulo="Consumo de IA" onClose={onCerrar} restoreFocusRef={restoreFocusRef}>
       <div className="flex flex-col gap-5" data-ia="detalle" data-vista={vista.tipo}>
+        {avisoAuditoria && (
+          <InlineAlert tono="danger" titulo="No se mostró el contenido"
+            accion={(
+              <button type="button" className={`${flitBtnSecondarySm} flit-focus`} onClick={() => setAvisoAuditoria(false)}>
+                Cerrar el aviso
+              </button>
+            )}>
+            No pudimos registrar el acceso a datos personales, así que no mostramos la información. Intenta de nuevo en un momento.
+          </InlineAlert>
+        )}
         {vista.tipo === 'cargando' && (
           <div role="status" aria-busy="true" className="flex flex-col gap-3">
             <span className="sr-only">Cargando el detalle…</span>
@@ -90,9 +111,20 @@ export default function DetalleRegistro({ id, onCerrar, restoreFocusRef, capacid
             accion={<button type="button" className={`${flitBtnSecondarySm} flit-focus`} onClick={onCerrar}>Cerrar</button>} />
         )}
         {vista.tipo === 'lleno' && (
-          <Cuerpo d={vista.detalle} capacidades={capacidades} cabeza={cabeza} onAbrir={abrirRelacionado} />
+          <Cuerpo d={vista.detalle} capacidades={capacidades} cabeza={cabeza} onAbrir={abrirRelacionado}
+            botonVer={botonVer} onVerContenido={() => setLectura({ fase: 'motivo' })} />
         )}
       </div>
+      {vista.tipo === 'lleno' && lectura?.fase === 'motivo' && (
+        <ModalMotivoContenido registroId={vista.detalle.id} restoreFocusRef={botonVer}
+          onCerrar={() => setLectura(null)}
+          onContenido={(contenido) => { setAvisoAuditoria(false); setLectura({ fase: 'visor', contenido }); }}
+          onAuditoria={() => { setLectura(null); setAvisoAuditoria(true); }} />
+      )}
+      {vista.tipo === 'lleno' && lectura?.fase === 'visor' && (
+        <VisorContenido detalle={vista.detalle} contenido={lectura.contenido} restoreFocusRef={botonVer}
+          onCerrar={() => setLectura(null)} />
+      )}
     </Drawer>
   );
 }
@@ -126,8 +158,9 @@ function BloqueError({ codigo, mensaje }: { codigo: string | null; mensaje: stri
   );
 }
 
-function Cuerpo({ d, capacidades, cabeza, onAbrir }: {
+function Cuerpo({ d, capacidades, cabeza, onAbrir, botonVer, onVerContenido }: {
   d: IaRegistroDetalle; capacidades: IaCapacidades; cabeza: RefObject<HTMLDivElement>; onAbrir: (r: IaRegistroLista) => void;
+  botonVer: RefObject<HTMLButtonElement>; onVerContenido: () => void;
 }) {
   const [traza, setTraza] = useState(false);
   const [meta, setMeta] = useState(false);
@@ -201,7 +234,13 @@ function Cuerpo({ d, capacidades, cabeza, onAbrir }: {
                 {d.posiblementeRecortado && (
                   <p className="m-0" style={SECUNDARIA}>Puede estar recortado: el registro guarda hasta 64 KB por texto.</p>
                 )}
-                {/* Bloque C2: aquí van la nota del motivo y el botón secundario «Ver contenido». */}
+                <p className="m-0" style={SECUNDARIA}>Para verlo te pediremos un motivo; el acceso queda registrado.</p>
+                <div>
+                  <button ref={botonVer} type="button" className={`${flitBtnSecondarySm} flit-focus w-full justify-center sm:w-auto`}
+                    onClick={onVerContenido}>
+                    Ver contenido
+                  </button>
+                </div>
               </>
             )}
           </div>

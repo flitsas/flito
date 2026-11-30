@@ -7,7 +7,8 @@
 //   - Una búsqueda nueva descarta el cursor y las filas; la última consulta gana. Bajo error no se afirma nada: la tabla
 //     queda sin filas (lección del Bug #11772). Un fallo de «Cargar más» conserva las filas, que siguen siendo ciertas.
 //   - El usuario busca con Enter (limitador de 60/min); el resto de filtros, con «Aplicar filtros» del panel.
-// El contenido (motivo + visor) y la exportación CSV son del bloque C2.
+// Bloque C2: «Exportar CSV» en la cabecera (solo con `capacidades.exportar`) exporta la última búsqueda aplicada; el
+// contenido con motivo vive en el panel de detalle.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { IaBusquedaCuerpo, IaCatalogos, IaFiltros, IaRegistroLista, IaVentana } from '@operaciones/shared-types';
 import { IA_RANGO_MAX_DIAS } from '@operaciones/shared-types';
@@ -21,6 +22,8 @@ import FiltrosIaConsumo, {
 } from '../../components/ia-consumo/FiltrosIaConsumo';
 import TablaRegistros, { type EstadoMas } from '../../components/ia-consumo/TablaRegistros';
 import DetalleRegistro from '../../components/ia-consumo/DetalleRegistro';
+import { BotonExportarConsumo, useExportConsumo } from '../../components/ia-consumo/ExportarConsumo';
+import { AvisoVisible } from '../../components/flito/ExportarCola';
 import {
   codigoDeError, diasIncluidos, errorDeBusqueda, errorDeCatalogos, fechaLarga, hoyColombia, iaConsumoApi, sumarDiasIso,
   type ErrorTraducido,
@@ -191,6 +194,11 @@ export default function IaConsumoPage() {
   const chips = chipsDe(aplicados);
   const conAnio = Boolean(rango && rango.desde.slice(0, 4) !== rango.hasta.slice(0, 4));
   const meses = c?.ventana.meses ?? 3;
+  // Se exporta lo aplicado (la última consulta válida), sin cursor; con el rango en error o a medias, nada.
+  const cuerpoExport = consulta && rangoCompleto && !errorRango
+    ? { desde: consulta.cuerpo.desde, hasta: consulta.cuerpo.hasta, ...(consulta.cuerpo.filtros ? { filtros: consulta.cuerpo.filtros } : {}) }
+    : null;
+  const exp = useExportConsumo(cuerpoExport, c?.ventana);
 
   return (
     <div className="mx-auto flex max-w-[1600px] flex-col gap-5 lg:gap-6" data-ia="visor">
@@ -199,7 +207,13 @@ export default function IaConsumoPage() {
         icono="auditoria"
         miga={MIGA}
         subtitle={`Llamadas a modelos de IA de los últimos ${meses} meses: quién las hizo, para qué, cuánto costaron y cómo terminaron.`}
+        actions={c?.capacidades.exportar
+          ? <BotonExportarConsumo ocupado={exp.ocupado} deshabilitado={!cuerpoExport} onExportar={exp.exportar} maxFilas={c.exportacion.maxFilas} />
+          : undefined}
       />
+      {c?.capacidades.exportar && !exp.ocupado && exp.aviso && (
+        <AvisoVisible aviso={exp.aviso} onReintentar={exp.exportar} onDescartar={exp.descartar} />
+      )}
       {cat.tipo === 'cargando' && (
         <div role="status" aria-busy="true">
           <span className="sr-only">Cargando el consumo de IA…</span>
