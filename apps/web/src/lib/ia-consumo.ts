@@ -1,8 +1,9 @@
 // Épica #14548 (ADR-0051), bloque C1 — Llamadas del visor de consumo de IA (`/api/ia-consumo`), solo por `api`.
-// Los filtros viajan en el CUERPO (AGENTS §14): ningún dato personal ni de filtro va en la URL. El contenido y la
-// exportación son del bloque C2 y no se cablean aquí.
-import type {
-  IaBusquedaCuerpo, IaBusquedaRespuesta, IaCatalogos, IaRegistroDetalle,
+// Los filtros viajan en el CUERPO (AGENTS §14): ningún dato personal ni de filtro va en la URL. Bloque C2: el contenido
+// con motivo (aquí) y la exportación CSV (`components/ia-consumo/ExportarConsumo.tsx`, por `api.downloadPostNamed`).
+import {
+  IA_MOTIVO_MAX, IA_MOTIVO_MIN,
+  type IaBusquedaCuerpo, type IaBusquedaRespuesta, type IaCatalogos, type IaContenidoRespuesta, type IaRegistroDetalle,
 } from '@operaciones/shared-types';
 import { api, ApiError } from './api';
 
@@ -10,7 +11,61 @@ export const iaConsumoApi = {
   catalogos: () => api.get<IaCatalogos>('/ia-consumo/catalogos'),
   buscar: (cuerpo: IaBusquedaCuerpo) => api.post<IaBusquedaRespuesta>('/ia-consumo/registros/buscar', cuerpo),
   detalle: (id: string) => api.get<IaRegistroDetalle>(`/ia-consumo/registros/${encodeURIComponent(id)}`),
+  /** El texto de la llamada. El motivo va en el cuerpo y queda en la auditoría de accesos con el usuario. */
+  contenido: (id: string, motivo: string) =>
+    api.post<IaContenidoRespuesta>(`/ia-consumo/registros/${encodeURIComponent(id)}/contenido`, { motivo }),
 };
+
+// ── Motivo del acceso al contenido (C2-01) ─────────────────────────────────────────────────────────────────────
+
+/** El motivo tal como se envía: sin caracteres de control (saltos de línea → espacio) y recortado. */
+export function normalizarMotivo(texto: string): string {
+  // eslint-disable-next-line no-control-regex
+  return texto.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
+}
+
+/** Mensaje en línea del motivo, o null si es válido (mismas reglas que el servidor). */
+export function errorDeMotivo(texto: string): string | null {
+  const m = normalizarMotivo(texto);
+  if (m.length < IA_MOTIVO_MIN) return `Escribe al menos ${IA_MOTIVO_MIN} caracteres.`;
+  if (m.length > IA_MOTIVO_MAX) return `El motivo admite hasta ${IA_MOTIVO_MAX} caracteres.`;
+  if (/\d{6,}/.test(m)) return 'Quita el número largo: el motivo no puede incluir números de 6 o más cifras.';
+  if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(m)) return 'Quita el correo: el motivo no puede incluir direcciones de correo.';
+  return null;
+}
+
+/**
+ * Qué hacer con un fallo de `POST …/contenido` (spec UX, «Estados del modal»):
+ * - `final`: el campo se oculta y queda la explicación con «Cerrar» (no hay nada que corregir);
+ * - `campo`: error del motivo, que se conserva; `reintento`: error en el modal, motivo conservado;
+ * - `auditoria`: el modal se cierra y el panel pinta el aviso persistente.
+ */
+export type FalloContenido =
+  | { tipo: 'final'; texto: string; tono: 'info' | 'danger' }
+  | { tipo: 'campo'; texto: string }
+  | { tipo: 'reintento'; texto: string }
+  | { tipo: 'auditoria' };
+
+export function falloDeContenido(e: unknown): FalloContenido {
+  const codigo = codigoDeError(e);
+  const status = e instanceof ApiError ? e.status : 0;
+  if (codigo === 'contenido_restringido') {
+    return { tipo: 'final', tono: 'info', texto: 'El contenido de este tipo de consulta no se muestra desde aquí, por política de datos personales.' };
+  }
+  if (codigo === 'sin_contenido') return { tipo: 'final', tono: 'info', texto: 'Este registro no tiene contenido guardado.' };
+  if (codigo === 'no_encontrado' || status === 404) {
+    return { tipo: 'final', tono: 'info', texto: 'No encontramos ese registro. Puede haber salido de la ventana de consulta.' };
+  }
+  if (status === 403) {
+    return { tipo: 'final', tono: 'danger', texto: 'Tu usuario ya no puede ver el contenido de las llamadas. Pídeselo a un administrador.' };
+  }
+  if (codigo === 'datos_invalidos' || status === 400) {
+    return { tipo: 'campo', texto: 'El motivo debe tener entre 10 y 150 caracteres y no puede incluir números de 6 o más cifras ni correos.' };
+  }
+  if (codigo === 'auditoria_no_disponible') return { tipo: 'auditoria' };
+  if (status === 429) return { tipo: 'reintento', texto: 'Hiciste demasiadas consultas seguidas. Espera un minuto y vuelve a intentarlo.' };
+  return { tipo: 'reintento', texto: 'No pudimos traer el contenido. Vuelve a intentarlo.' };
+}
 
 /** `codigo` estable del cuerpo de error del visor (`IaErrorRespuesta`), o null si no vino. */
 export function codigoDeError(e: unknown): string | null {
