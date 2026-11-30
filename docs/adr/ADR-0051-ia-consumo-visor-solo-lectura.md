@@ -1,6 +1,6 @@
 # ADR-0051 — Visor de solo lectura de los registros de consumo de IA
 
-- **Estado:** Propuesto (pendiente de aprobación del Líder Técnico humano; no es Aceptado)
+- **Estado:** Aceptado (David Chica, Líder Técnico, 2026-11-30)
 - **Fecha:** 2026-11-27
 - **Épica:** ADO #14548, «Consumo de IA». Modo Épica sola (D1): sin Features ni HUs; cuatro PRs en serie (A, B, C1, C2) sobre la rama `EPICA/14548-davidchica-ia-consumo-permisos-lectura`.
 - **Supersedes:** ninguno.
@@ -61,4 +61,4 @@ Ver «Riesgos abiertos» del diseño. Antes de desplegar el bloque C2 (botón de
 
 ## Estado de la aprobación
 
-Propuesto. Lo aprueba el Líder Técnico humano. Este documento no autoriza por sí solo ningún despliegue ni ninguna escritura en Azure DevOps.
+Aceptado por David Chica, Líder Técnico, el 2026-11-30, al pedir la promoción a QA (`staging`) del visor. La aprobación no cierra los riesgos abiertos: lo que la sección anterior exige decidir antes de desplegar el bloque C2 en PDN sigue pendiente. Este documento no autoriza por sí solo ningún despliegue ni ninguna escritura en Azure DevOps.
