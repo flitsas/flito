@@ -81,9 +81,9 @@ describe.skipIf(!URL)('Bug #14815 — backfill de pagos por módulo (PostgreSQL 
       VALUES (${`BUG14815B ${sello}`}, ${`5${sello}`.slice(0, 20)}, false, false, false) RETURNING id`;
     const companiaId = c!.id as number;
     creados.clients.push(companiaId);
-    const [bo] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa) VALUES ('compania', ${companiaId}, '1000000', true) RETURNING id`;
+    const [bo] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa) VALUES ('compania', 'Bolsa principal', ${companiaId}, '1000000', true) RETURNING id`;
     const bolsaId = bo!.id as string;
-    for (const concepto of ['soat', 'impuesto', 'derecho']) await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${bolsaId}, ${concepto})`;
+    for (const concepto of ['soat', 'impuesto', 'derecho']) await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${bolsaId}`;
     const org = libres.shift()!;
     const [t] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, saldo, activa) VALUES ('transito', ${`Tránsito BUG14815B ${sello}`}, '5000000', true) RETURNING id`;
     const transitoId = t!.id as string;

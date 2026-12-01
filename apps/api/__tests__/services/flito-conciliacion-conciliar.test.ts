@@ -378,6 +378,8 @@ function escenarioConciliacion(): void {
     .select('clients', consultaCliente)
     .select('flito_bolsas_unicas_movimientos', consultaLibroCliente)
     .select('flito_bolsas_unicas', consultaBolsas)
+    // Bug #14815: la bolsa del cliente que asienta el SOAT se resuelve por concepto.
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_CLIENTE }])
     .select('flito_bolsas_unicas_cierres', [])
     .select('flito_bolsas_unicas_cobertura', consultaCobertura)
     .update('flito_conciliacion_lineas', [])

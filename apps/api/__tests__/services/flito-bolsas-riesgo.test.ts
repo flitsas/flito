@@ -24,7 +24,8 @@ const AHORA = new Date('2026-07-30T15:00:00Z');
 /** Fila de la bolsa tal como la devuelve el join con clients. */
 function bolsa(companiaId: number, nombre: string, saldo: string, ultimaRecarga: string | null) {
   return {
-    id: `bolsa-${companiaId}`, companiaId, companiaNombre: nombre,
+    // Bug #14815: `nombre` es el de la bolsa (0322: las 1:1 migradas se llaman como su compañía).
+    id: `bolsa-${companiaId}`, nombre, companiaId, companiaNombre: nombre,
     saldo, ultimaRecargaValor: ultimaRecarga, ultimaRecargaEn: ultimaRecarga === null ? null : AHORA,
   };
 }
@@ -121,17 +122,17 @@ describe('bolsasConRiesgo — AC1: primero las que peor están', () => {
 // ─────────────────────────── Totales del periodo ─────────────────────────────
 
 describe('bolsasConRiesgo(periodo) — lo que se movió ese mes, por tarjeta', () => {
-  it('cada total se asigna al cliente que le corresponde', async () => {
-    // Los totales salen de UNA consulta agrupada por compañía y se cruzan en memoria; si el cruce
-    // fallara, el tablero enseñaría el movimiento de un cliente en la tarjeta de otro.
+  it('cada total se asigna a la bolsa que le corresponde', async () => {
+    // Los totales salen de UNA consulta agrupada por BOLSA (Bug #14815: una compañía puede tener varias) y
+    // se cruzan en memoria; si el cruce fallara, el tablero enseñaría el movimiento de una bolsa en la tarjeta de otra.
     kdb.when
       .select('flito_bolsas_unicas', [
         bolsa(1, 'Uno', '500000', '800000'),
         bolsa(2, 'Dos', '400000', '800000'),
       ])
       .select('flito_bolsas_unicas_movimientos', [
-        { companiaId: 2, entradas: '200000', salidas: '50000' },
-        { companiaId: 1, entradas: '800000', salidas: '300000' },
+        { bolsaId: 'bolsa-2', entradas: '200000', salidas: '50000' },
+        { bolsaId: 'bolsa-1', entradas: '800000', salidas: '300000' },
       ]);
 
     const lista = await bolsasConRiesgo('2026-06');
@@ -146,7 +147,7 @@ describe('bolsasConRiesgo(periodo) — lo que se movió ese mes, por tarjeta', (
     // justo cuando lleva un mes sin operar.
     kdb.when
       .select('flito_bolsas_unicas', [bolsa(1, 'Con movimientos', '500000', '800000'), bolsa(2, 'Quieto', '400000', '800000')])
-      .select('flito_bolsas_unicas_movimientos', [{ companiaId: 1, entradas: '800000', salidas: '300000' }]);
+      .select('flito_bolsas_unicas_movimientos', [{ bolsaId: 'bolsa-1', entradas: '800000', salidas: '300000' }]);
 
     const quieto = (await bolsasConRiesgo('2026-06')).find((b) => b.companiaId === 2);
     expect(quieto).toMatchObject({ entradasPeriodo: 0, salidasPeriodo: 0 });
