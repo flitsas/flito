@@ -38,8 +38,13 @@
 // HU #13910 (HU-E, Q4): `{ backfill: true }` salta SOLO RN-C2 `antes_del_corte` (el corte sigue siendo
 // obligatorio) y fecha el movimiento el día de ejecución (`hoyIso`); el periodo lo corre `periodoImputable`
 // si cae en mes cerrado. Lo usa `src/scripts/flito-bolsas-backfill-comprobantes.ts`; el gancho normal no cambia.
+// Bug #14815 (ADR-0053): el cobro es POR ÍTEM, venga de donde venga. RN-C5 pasa a llave por ítem para impuesto y
+// derecho (`salida:<concepto>:<tramiteId>`, compartida con el gancho de módulo `flito-bolsas.descuento-pago.ts`);
+// las salidas vivas con la llave previa `salida:comprobante:<id>` del mismo trámite × concepto se reconocen por
+// chequeo semántico (`cobroVivoDeItem`), sin reescribirlas. El núcleo del lado compañía (`cobrarCompania`) y la
+// reversión (`exigirSalidasReversibles` / `revertirSalidas`, por predicado) los comparten universal y módulo.
 
-import { and, asc, eq, getTableColumns, like, or, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, like, or, sql, type SQL } from 'drizzle-orm';
 import {
   AlcanceBolsa, ConceptoCosto, EstadoComprobante, type ConceptoBolsa, type DescuentoBolsaDto, type MovimientoBolsaDto,
 } from '@operaciones/shared-types';
@@ -49,7 +54,8 @@ import { loggerFor } from '../../shared/logger.js';
 import { TZ_COLOMBIA } from '../../shared/utils/fecha-rango.js';
 import { excepcionLogisticaViva, gestionaLogistica } from '../flito-liquidacion/gestiona-logistica.js';
 import {
-  asentarEnBolsa, bolsaBloqueadaPorId, type CtxUsuario, hoyIso, llaveReversada, movimientoPorLlave, num, periodosCerrados, PREFIJO_SALIDA, type Tx,
+  asentarEnBolsa, bolsaBloqueadaPorId, cobroVivoDeItem, type CtxUsuario, hoyIso, llaveItem, llaveReversada, movimientoPorLlave, num, periodosCerrados,
+  PREFIJO_SALIDA, type Tx,
 } from './flito-bolsas.libro.js';
 import { descontarTransito, type ReglasCompartidas } from './flito-bolsas.descuento-transito.js';
 import { bolsaCompaniaPara } from './flito-bolsas.resolver.js';
@@ -108,20 +114,20 @@ export async function cubiertoPorCorte(q: Lector, instante: Date): Promise<boole
 const COMPANIA = AlcanceBolsa.COMPANIA;
 type Motivo = DescuentoBolsaDto['omitidos'][number]['motivo'];
 
-function vacio(): DescuentoBolsaDto {
+export function vacio(): DescuentoBolsaDto {
   return { movimientos: [], omitidos: [], alertas: [] };
 }
 
-function omitido(motivo: Motivo): DescuentoBolsaDto {
+export function omitido(motivo: Motivo): DescuentoBolsaDto {
   return { movimientos: [], omitidos: [{ alcance: COMPANIA, motivo }], alertas: [] };
 }
 
 /** Motivo que aplica a los dos lados (no es pago, antes del corte): una omisión por alcance. */
-function omitidoAmbos(motivo: Motivo): DescuentoBolsaDto {
+export function omitidoAmbos(motivo: Motivo): DescuentoBolsaDto {
   return { movimientos: [], omitidos: [{ alcance: COMPANIA, motivo }, { alcance: AlcanceBolsa.TRANSITO, motivo }], alertas: [] };
 }
 
-function unir(a: DescuentoBolsaDto, b: DescuentoBolsaDto): DescuentoBolsaDto {
+export function unir(a: DescuentoBolsaDto, b: DescuentoBolsaDto): DescuentoBolsaDto {
   return { movimientos: [...a.movimientos, ...b.movimientos], omitidos: [...a.omitidos, ...b.omitidos], alertas: [...a.alertas, ...b.alertas] };
 }
 
@@ -136,7 +142,7 @@ export async function nombreVisibleBolsa(tx: Tx, bolsaId: string): Promise<strin
   return f?.nombre ?? f?.cliente ?? '';
 }
 
-async function conMovimiento(tx: Tx, m: MovimientoBolsaDto): Promise<DescuentoBolsaDto> {
+export async function conMovimiento(tx: Tx, m: MovimientoBolsaDto): Promise<DescuentoBolsaDto> {
   const r = vacio();
   r.movimientos.push({ bolsaId: m.bolsaId, alcance: COMPANIA, movimientoId: m.id, valor: m.valor, saldoResultante: m.saldoResultante });
   if (m.saldoResultante < 0) {
@@ -146,7 +152,7 @@ async function conMovimiento(tx: Tx, m: MovimientoBolsaDto): Promise<DescuentoBo
 }
 
 /** Lo que decide compañía, autogestión y llave del SOAT, en una sola lectura. */
-async function contextoTramite(tx: Tx, tramiteId: string) {
+export async function contextoTramite(tx: Tx, tramiteId: string) {
   const [f] = await tx.select({
     companiaId: flitoTramites.companiaId,
     soatId: flitoTramites.soatId,
@@ -166,7 +172,7 @@ async function contextoTramite(tx: Tx, tramiteId: string) {
     .where(eq(flitoTramites.id, tramiteId)).limit(1);
   return f;
 }
-type ContextoTramite = NonNullable<Awaited<ReturnType<typeof contextoTramite>>>;
+export type ContextoTramite = NonNullable<Awaited<ReturnType<typeof contextoTramite>>>;
 
 /** RN-C4: ¿FLITO gestiona (y por tanto cobra de la bolsa) este concepto en este trámite? */
 export function gestionaConcepto(concepto: string, f: Omit<ContextoTramite, 'companiaId' | 'soatId'>): boolean {
@@ -178,11 +184,9 @@ export function gestionaConcepto(concepto: string, f: Omit<ContextoTramite, 'com
   return true;
 }
 
-/** RN-C5: la llave de la salida. */
-export function llaveDescuento(concepto: string, comprobanteId: string, soatId: string | null): string {
-  return concepto === ConceptoCosto.SOAT && soatId
-    ? `${PREFIJO_SALIDA}soat:${soatId}`
-    : `${PREFIJO_SALIDA}comprobante:${comprobanteId}`;
+/** RN-C5: la llave de la salida (Bug #14815: por ítem si se conoce el trámite; ver `llaveItem`). */
+export function llaveDescuento(concepto: string, comprobanteId: string | null, soatId: string | null, tramiteId: string | null = null): string {
+  return llaveItem(PREFIJO_SALIDA, concepto, comprobanteId, soatId, tramiteId);
 }
 
 /**
@@ -201,14 +205,18 @@ async function cubiertoPorLiquidacion(tx: Tx, bolsaId: string, tramiteId: string
   return fila !== undefined;
 }
 
-/** Llave ya ocupada: de quién es. `null` = de este mismo comprobante (idempotencia). */
-function motivoLlaveOcupada(previo: MovimientoBolsaDto, comprobanteId: string): Motivo | null {
+/**
+ * Llave ya ocupada: de quién es. `null` = de este mismo pago (idempotencia): el mismo comprobante o, Bug
+ * #14815, un cobro por módulo (`comprobante_id` NULL) de un lado o del otro — el ítem ya está cobrado.
+ */
+function motivoLlaveOcupada(previo: MovimientoBolsaDto, comprobanteId: string | null): Motivo | null {
   if (previo.origen === 'automatico') return 'cubierto_por_liquidacion';
-  if (previo.origen === 'comprobante' && previo.comprobanteId === comprobanteId) return null;
+  if (previo.origen === 'comprobante'
+    && (previo.comprobanteId === comprobanteId || previo.comprobanteId === null || comprobanteId === null)) return null;
   return 'cubierto_por_conciliacion';
 }
 
-const REGLAS: ReglasCompartidas = { motivoLlaveOcupada, cubiertoPorLiquidacion };
+export const REGLAS: ReglasCompartidas = { motivoLlaveOcupada, cubiertoPorLiquidacion };
 
 /** HU #13910: opciones del backfill del corte. Sin ellas, el gancho normal (RN-C2 intacta). */
 export interface OpcionesDescuento {
@@ -241,25 +249,50 @@ export async function descontarComprobante(
   return unir(compania, transito);
 }
 
-/** El lado compañía (RN-C3..RN-C8). */
+/** El lado compañía del universal (RN-C3..RN-C8): resuelve el trámite y delega en `cobrarCompania`. */
 async function descontarCompania(
   tx: Tx, c: ComprobanteAplicado, valor: number, fecha: string, ctx: CtxUsuario, observacion?: string,
 ): Promise<DescuentoBolsaDto> {
   const f = await contextoTramite(tx, c.tramiteId);
   if (!f || f.companiaId === null) return omitido('sin_compania');
-  if (!gestionaConcepto(c.concepto, f)) return omitido('autogestionado');
+  return cobrarCompania(tx, {
+    comprobanteId: c.comprobanteId, tramiteId: c.tramiteId, soatId: f.soatId, companiaId: f.companiaId,
+    concepto: c.concepto, gestiona: gestionaConcepto(c.concepto, f),
+  }, valor, fecha, ctx, observacion ?? 'Descuento al aplicar el comprobante de pago');
+}
 
-  const llave = llaveDescuento(c.concepto, c.comprobanteId, f.soatId);
-  const ocupada = await movimientoPorLlave(tx, llave);
+/** Bug #14815: lo que el lado compañía necesita de un cobro, venga del universal o del módulo dueño. */
+export interface CobroCompania {
+  /** NULL = cobro por módulo (sin comprobante universal). */
+  comprobanteId: string | null;
+  /** NULL solo para un SOAT sin trámite (la conciliación ya asienta así). */
+  tramiteId: string | null;
+  soatId: string | null;
+  companiaId: number | null;
+  concepto: ConceptoCosto;
+  /** RN-C4 ya resuelta (`gestionaConcepto`). */
+  gestiona: boolean;
+}
+
+/** Núcleo del lado compañía (RN-C3..RN-C8), común al universal y al gancho de módulo (Bug #14815). */
+export async function cobrarCompania(
+  tx: Tx, c: CobroCompania, valor: number, fecha: string, ctx: CtxUsuario, observacion: string,
+): Promise<DescuentoBolsaDto> {
+  if (c.companiaId === null) return omitido('sin_compania');
+  if (!c.gestiona) return omitido('autogestionado');
+
+  const llave = llaveDescuento(c.concepto, c.comprobanteId, c.soatId, c.tramiteId);
+  // Bug #14815: la llave por ítem, o una salida viva previa del mismo ítem con la llave vieja `salida:comprobante:%`.
+  const ocupada = await movimientoPorLlave(tx, llave) ?? await cobroVivoDeItem(tx, COMPANIA, PREFIJO_SALIDA, c.concepto, c.tramiteId);
   if (ocupada) {
     const motivo = motivoLlaveOcupada(ocupada, c.comprobanteId);
     return motivo ? omitido(motivo) : await conMovimiento(tx, ocupada);
   }
 
-  const resuelta = await bolsaCompaniaPara(tx, f.companiaId, c.concepto);
+  const resuelta = await bolsaCompaniaPara(tx, c.companiaId, c.concepto);
   if (!resuelta.bolsa) return omitido(resuelta.motivo);
   const bolsa = resuelta.bolsa;
-  if (await cubiertoPorLiquidacion(tx, bolsa.id, c.tramiteId, c.concepto)) return omitido('cubierto_por_liquidacion');
+  if (c.tramiteId && await cubiertoPorLiquidacion(tx, bolsa.id, c.tramiteId, c.concepto)) return omitido('cubierto_por_liquidacion');
 
   const { movimiento, duplicado } = await asentarEnBolsa(tx, bolsa, {
     tipo: 'salida',
@@ -270,7 +303,7 @@ async function descontarCompania(
     tramiteId: c.tramiteId,
     comprobanteId: c.comprobanteId,
     llaveIdempotencia: llave,
-    observacion: observacion ?? 'Descuento al aplicar el comprobante de pago',
+    observacion,
     etiqueta: 'salida',
   }, ctx);
   // Carrera: otro escritor ocupó la llave mientras esperábamos el lock (RN-A5 del libro).
@@ -278,8 +311,8 @@ async function descontarCompania(
     const motivo = motivoLlaveOcupada(movimiento, c.comprobanteId);
     return motivo ? omitido(motivo) : await conMovimiento(tx, movimiento);
   }
-  log.info({ comprobanteId: c.comprobanteId, bolsaId: bolsa.id, movimientoId: movimiento.id, negativo: movimiento.saldoResultante < 0 },
-    'Bolsa de la compañía descontada por comprobante');
+  log.info({ comprobanteId: c.comprobanteId, tramiteId: c.tramiteId, soatId: c.soatId, bolsaId: bolsa.id, movimientoId: movimiento.id, negativo: movimiento.saldoResultante < 0 },
+    'Bolsa de la compañía descontada');
   return await conMovimiento(tx, movimiento);
 }
 
@@ -295,17 +328,18 @@ export class PeriodoCerradoError extends Error {
 }
 
 /**
- * Salidas VIVAS (`salida:%` en compañía, `consumo:%` en tránsito —HU #13909—; no reversadas) que este
- * comprobante dejó en cualquier bolsa. Orden fijo (`alcance` —'compania' < 'transito'—, `bolsa_id`, `id`):
+ * Salidas VIVAS (`salida:%` en compañía, `consumo:%` en tránsito —HU #13909—; no reversadas) de origen
+ * `comprobante` que cumplen `filtro`: las de un comprobante (`comprobante_id`) o, Bug #14815, las de un ítem
+ * (`flito-bolsas.descuento-pago.ts`). Orden fijo (`alcance` —'compania' < 'transito'—, `bolsa_id`, `id`):
  * mismo orden de locks que aplicar (RN-C9), sin cruce entre dos reversiones concurrentes, y el error de
  * D14 nombra siempre la misma bolsa.
  */
-async function salidasVivasDe(tx: Tx, comprobanteId: string) {
+async function salidasVivasDe(tx: Tx, filtro: SQL | undefined) {
   const M = flitoBolsasUnicasMovimientos;
   return tx.select(getTableColumns(M)).from(M)
     .innerJoin(flitoBolsasUnicas, eq(M.bolsaId, flitoBolsasUnicas.id))
     .where(and(
-      eq(M.comprobanteId, comprobanteId),
+      filtro,
       eq(M.origen, 'comprobante'),
       eq(M.tipo, 'salida'),
       or(like(M.llaveIdempotencia, `${PREFIJO_SALIDA}%`), like(M.llaveIdempotencia, `${PREFIJO_CONSUMO}%`)),
@@ -325,6 +359,8 @@ async function exigirPeriodoAbierto(tx: Tx, s: SalidaViva): Promise<void> {
   }
 }
 
+const delComprobante = (comprobanteId: string) => eq(flitoBolsasUnicasMovimientos.comprobanteId, comprobanteId);
+
 /**
  * Guarda de desaplicar/reemplazar (D14), ANTES de `revertirDescuentoComprobante` y dentro de la misma tx:
  * si CUALQUIER salida viva del comprobante cayó en un periodo cerrado de su bolsa, lanza
@@ -332,7 +368,12 @@ async function exigirPeriodoAbierto(tx: Tx, s: SalidaViva): Promise<void> {
  * sin bolsa, ya revertido) no hay nada que proteger.
  */
 export async function exigirDescuentoReversible(tx: Tx, comprobanteId: string): Promise<void> {
-  for (const s of await salidasVivasDe(tx, comprobanteId)) await exigirPeriodoAbierto(tx, s);
+  await exigirSalidasReversibles(tx, delComprobante(comprobanteId));
+}
+
+/** D14 por predicado (Bug #14815: también por ítem). */
+export async function exigirSalidasReversibles(tx: Tx, filtro: SQL | undefined): Promise<void> {
+  for (const s of await salidasVivasDe(tx, filtro)) await exigirPeriodoAbierto(tx, s);
 }
 
 /**
@@ -349,7 +390,14 @@ export async function exigirDescuentoReversible(tx: Tx, comprobanteId: string): 
 export async function revertirDescuentoComprobante(
   tx: Tx, comprobanteId: string, ctx: CtxUsuario, o: { motivo: string; compensacion?: boolean },
 ): Promise<MovimientoBolsaDto[]> {
-  const salidas = await salidasVivasDe(tx, comprobanteId);
+  return revertirSalidas(tx, delComprobante(comprobanteId), ctx, o);
+}
+
+/** La reversión por predicado (Bug #14815): la entrada hereda el `comprobante_id` de la salida (NULL si fue por módulo). */
+export async function revertirSalidas(
+  tx: Tx, filtro: SQL | undefined, ctx: CtxUsuario, o: { motivo: string; compensacion?: boolean },
+): Promise<MovimientoBolsaDto[]> {
+  const salidas = await salidasVivasDe(tx, filtro);
   if (o.compensacion !== true) for (const s of salidas) await exigirPeriodoAbierto(tx, s);
   const entradas: MovimientoBolsaDto[] = [];
   for (const s of salidas) {
@@ -363,7 +411,7 @@ export async function revertirDescuentoComprobante(
       concepto: s.concepto === null ? null : (s.concepto as ConceptoBolsa),
       organismoCodigo: s.organismoCodigo,
       tramiteId: s.tramiteId,
-      comprobanteId,
+      comprobanteId: s.comprobanteId,
       revierteMovimientoId: s.id,
       observacion: o.motivo.slice(0, 500),
       llaveIdempotencia: `contra:${s.id}`,
@@ -373,8 +421,8 @@ export async function revertirDescuentoComprobante(
     await tx.update(flitoBolsasUnicasMovimientos)
       .set({ llaveIdempotencia: llaveReversada(s.id, s.llaveIdempotencia) })
       .where(eq(flitoBolsasUnicasMovimientos.id, s.id));
-    log.info({ comprobanteId, bolsaId: s.bolsaId, movimientoId: movimiento.id, revierte: s.id, compensacion: o.compensacion === true },
-      'Descuento del comprobante revertido');
+    log.info({ comprobanteId: s.comprobanteId, tramiteId: s.tramiteId, bolsaId: s.bolsaId, movimientoId: movimiento.id, revierte: s.id, compensacion: o.compensacion === true },
+      'Descuento revertido');
   }
   return entradas;
 }

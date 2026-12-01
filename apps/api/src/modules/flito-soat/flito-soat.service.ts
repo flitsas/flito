@@ -6,13 +6,14 @@
 // (única vía a Pagado, RN-03) depende del OCR y llega en la Fase 3 (marcarPagado se exporta
 // para ese uso). Las reglas caras: 3 fronteras de la cola (CA-01/CA-09), envío atómico (CA-04),
 // aislamiento 404-no-403 (CA-09), RN-05/RN-06.
+// Bug #14815: `pagarEnTx` (ÚNICO punto a `pagado`) descuenta la bolsa y `reversarEnTx` la devuelve/cobra
+// (`flito-bolsas.descuento-pago.ts`); ambos con UNA llamada, antes de escribir la fila del SOAT.
 
 import { createHash } from 'crypto';
 import { and, asc, count, desc, eq, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgSelect } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
-  auditLogs,
   clients,
   flitoCompradores,
   flitoProveedores, flitoProveedoresSoat,
@@ -52,7 +53,8 @@ import { uploadEntityDocument } from '../../services/storage.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT, TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
 import { hayOtroAbiertoAlReabrir } from './flito-soat-actual.js';
-import { SoatError, ESTADOS_TRASPASO_GESTION, SOAT_NO_DESCARTADO, exigirCambioProveedorAdmitido, exigirMotivo, exigirReversable, noAdmiteTraspaso } from './flito-soat-vigente.js';
+import { SoatError, ESTADOS_TRASPASO_GESTION, SOAT_NO_DESCARTADO, auditEnTx, exigirCambioProveedorAdmitido, exigirMotivo, exigirReversable, noAdmiteTraspaso } from './flito-soat-vigente.js';
+import { bolsaAlReversarSoat, cobrarPagoSoat } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 export { SoatError };
 import { abrirEnLote, abrirFacturaCifrada, expandir } from './flito-soat-factura-cifrada.js';
 import type { RegistroZip } from '../../shared/soportes/soportes-zip.js';
@@ -1672,6 +1674,7 @@ export async function reversarEnTx(
   estadoDestino: EstadoSoat, motivo: string, ctx: Pick<SoatCtx, 'userId' | 'username'>,
 ): Promise<typeof flitoSoat.$inferSelect> {
   if (await hayOtroAbiertoAlReabrir(tx, soat.id, estadoDestino)) throw new SoatError(409, 'El vehículo ya tiene otro SOAT abierto');
+  await bolsaAlReversarSoat(tx, soat.id, soat.estado, estadoDestino, motivo, ctx); // Bug #14815 (409 periodo_cerrado en la ruta)
   const limpiar = estadoDestino === EstadoSoat.PENDIENTE
     ? { enviadoPorId: null, enviadoEn: null, pagadoEn: null, valorPagado: null, motivoRechazo: null }
     : {};
@@ -1871,12 +1874,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // es un comprobante de SOAT» divergirían en silencio: la corrida consultaría vehículos que la cola
 // no marca, o al revés, y las dos devolverían filas.
 
-/** Bitácora en la MISMA tx que el cambio, con la identidad del actor. Trazabilidad atómica del pago. */
-async function auditEnTx(tx: Tx, ctx: SoatCtx, resourceId: string, detail: string): Promise<void> {
-  await tx.insert(auditLogs).values({
-    userId: ctx.userId, userEmail: ctx.username, action: 'update', resource: 'flito_soat', resourceId, detail,
-  });
-}
+// `auditEnTx` (bitácora en la MISMA tx que el cambio) vive en `flito-soat-vigente.ts` desde el Bug #14815: salió
+// para dejar sitio, bajo el techo congelado, a las dos llamadas a la bolsa (`pagarEnTx` y `reversarEnTx`).
 
 /**
  * Lleva el SOAT a `Pagado` dentro de una tx. Es el ÚNICO punto que escribe `pagado` (RN-03): revalida
@@ -1890,6 +1889,7 @@ async function pagarEnTx(tx: Tx, soatId: string, vin: string, estadoAnterior: Es
   if (Number(n) === 0) throw new SoatError(400, 'No se puede marcar pagado un SOAT sin factura cargada');
 
   const valorTotal = extraccion[CampoSoat.VALOR_TOTAL]?.valor ?? null;
+  await cobrarPagoSoat(tx, soatId, valorTotal, ctx); // Bug #14815: la bolsa ANTES de escribir `pagado` (idempotente con el universal).
   // La póliza sube de `extraccion` a su columna en el mismo `set()` que el estado (Feature #11623):
   // son el mismo hecho, y separarlos dejaría SOAT pagados sin la llave con la que se concilian.
   // `polizaParaColumna` es la misma normalización que el backfill de la 0157, para que un SOAT

@@ -210,7 +210,7 @@ describe.skipIf(!URL)('HU #13910 — backfill de comprobantes aplicados antes de
     for (const dato of pii) expect(texto).not.toContain(dato);
   });
 
-  it('AC2 · --apply descuenta impuesto antes del corte: una salida en compañía y otra en tránsito con las llaves del comprobante', async () => {
+  it('AC2 · --apply descuenta impuesto antes del corte: una salida en compañía y otra en tránsito con las llaves por ítem (Bug #14815)', async () => {
     const a = await impuestoCubierto(200_000);
 
     const r = await correr([a.id], true);
@@ -220,11 +220,11 @@ describe.skipIf(!URL)('HU #13910 — backfill de comprobantes aplicados antes de
     const [mc, mt] = movs;
     expect(mc).toMatchObject({
       alcance: 'compania', bolsa_id: a.c.bolsaId, tipo: 'salida', origen: 'comprobante', concepto: 'impuesto',
-      llave_idempotencia: `salida:comprobante:${a.id}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
+      llave_idempotencia: `salida:impuesto:${a.t.tramiteId}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
     });
     expect(mt).toMatchObject({
       alcance: 'transito', bolsa_id: a.tb, tipo: 'salida', origen: 'comprobante', concepto: 'impuesto', organismo_codigo: a.org,
-      llave_idempotencia: `consumo:comprobante:${a.id}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
+      llave_idempotencia: `consumo:impuesto:${a.t.tramiteId}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
     });
     expect(Number(mc!.valor)).toBe(200_000);
     expect(Number(mt!.valor)).toBe(200_000);
