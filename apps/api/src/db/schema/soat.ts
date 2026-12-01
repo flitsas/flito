@@ -588,12 +588,22 @@ export const flitoSoportes = pgTable('flito_soportes', {
   // Descartado en la cola de revisión OCR: libera su hash para permitir recargar el mismo archivo
   // (un documento rechazado no debe contar como duplicado). Se excluye del dedup y de los listados.
   descartado: boolean('descartado').notNull().default(false),
+  // Épica #14783 (ADR-0052, migración 0323 provisional): retiro con evidencia. NO es `descartado`: el retirado se
+  // conserva y se consulta como evidencia (`flito_soporte_evidencias`); vigente = `descartado = false AND
+  // retirado_en IS NULL` (helper `soporteVigente()` de `shared/soportes/soporte-vigente.ts`).
+  retiradoEn: timestamp('retirado_en', { withTimezone: true }),
+  retiradoPorId: integer('retirado_por_id').references(() => users.id),
+  retiroAccion: varchar('retiro_accion', { length: 12 }), // 'reemplazado' | 'eliminado'
   // HU #13362 (0222): documento adicional del alta de SOAT — etiqueta, y la por validar de la que cuelga (sin CASCADE).
   etiqueta: varchar('etiqueta', { length: 150 }),
   soatIncompletaId: uuid('soat_incompleta_id').references(() => flitoSoatIncompletas.id),
 }, (t) => ({
   hashIdx: index('idx_flito_soportes_hash').on(t.hash),
   soatIncompletaIdx: index('idx_flito_soportes_soat_incompleta').on(t.soatIncompletaId).where(sql`${t.soatIncompletaId} IS NOT NULL`),
+  // Épica #14783: los tres campos del retiro van juntos (retirado_por_id puede faltar si el usuario se borró). El
+  // `IS NOT NULL` de la acción no sobra: `NULL IN (…)` es NULL y un CHECK NULL pasa.
+  retiroChk: check('flito_soportes_retiro_chk', sql`(${t.retiradoEn} IS NULL AND ${t.retiroAccion} IS NULL AND ${t.retiradoPorId} IS NULL)
+    OR (${t.retiradoEn} IS NOT NULL AND ${t.retiroAccion} IS NOT NULL AND ${t.retiroAccion} IN ('reemplazado', 'eliminado'))`),
   documentoAdicionalChk: check('flito_soportes_documento_adicional_chk', sql`${t.tipo} <> 'documento_adicional_soat' OR (${t.etiqueta} IS NOT NULL AND (${t.soatId} IS NOT NULL OR ${t.soatIncompletaId} IS NOT NULL))`),
   // AC3 — un solo documento de cada tipo por factura. La garantía es de la base y no del servicio:
   // entre el «¿ya está?» y el INSERT de un barrido periódico cabe otro ciclo.

@@ -28,6 +28,8 @@ export const ITEMS_GESTION: readonly ItemDef[] = [
     a('crear_demo', 'Crear trámites de demostración', 'Sembrar trámites de prueba en el ambiente.'),
     a('entregar', 'Entregar trámites', 'Marcar trámites como entregados y usar la compuerta de entrega.'),
     a('administrar_vistas_columnas', 'Administrar vistas de columnas', 'Crear vistas de columnas para todos y fijar la predeterminada general.'),
+    // Épica #14783 (ADR-0052, 0324 provisional): solo `admin`.
+    a('cambiar_soportes', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso; el anterior queda como evidencia.'),
   ] },
   { slug: 'flito_soat', clave: 'soat', nombre: 'SOAT', elemento: 'operaciones', orden: 20, acciones: [
     a('ver_listado', 'Ver el listado', 'Consultar la cola de SOAT, filtrarla y ver el detalle y el historial de cada solicitud.'),
