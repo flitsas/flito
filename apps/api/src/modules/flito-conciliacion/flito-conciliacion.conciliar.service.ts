@@ -52,14 +52,14 @@
 // Diseño y tradeoffs: docs/adr/ADR-0006-flito-conciliacion-boletas-soat.md §2, §4 y §7.3
 // Copy del aviso de éxito: docs/ux/flito-conciliacion.md, «El copy exacto — AC4 y AC5»
 
-import { eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   CodigoErrorConciliacion,
   type BolsaTransitoAfectadaDto, type ConciliacionRealizadaDto, type LineaAdoptadaDto,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
-  flitoBolsasUnicas, flitoBolsasUnicasMovimientos,
+  flitoBolsasUnicas, flitoBolsasUnicasConceptos, flitoBolsasUnicasMovimientos,
   flitoConciliacionBoletas, flitoConciliacionLineas,
 } from '../../db/schema.js';
 import {
@@ -404,6 +404,10 @@ function acumular(
 /**
  * Saldo del cliente DESPUÉS de la conciliación, leído de la bolsa.
  *
+ * Bug #14815 (D.4): una compañía puede tener varias bolsas; la de la conciliación es la que cubre el SOAT
+ * (la ÚNICA en la que `asentarSiHayBolsa` asienta aquí), activa primero. Sin bolsa que cubra el SOAT → 0. No
+ * es la suma de todas: el usuario coteja esta cifra contra el extracto de ESA bolsa.
+ *
  * Se lee y no se deduce del último movimiento: cuando TODAS las líneas fueron adopciones no se
  * asentó nada, y el `saldo_resultante` de un movimiento viejo es el saldo de otro día. Es la cifra
  * que el usuario va a cotejar contra el extracto, así que sale de la misma fila que el extracto lee.
@@ -411,7 +415,9 @@ function acumular(
 async function saldoCliente(tx: Tx, companiaId: number): Promise<number> {
   const [fila] = await tx.select({ saldo: flitoBolsasUnicas.saldo })
     .from(flitoBolsasUnicas)
-    .where(deCompania(companiaId))
+    .innerJoin(flitoBolsasUnicasConceptos, eq(flitoBolsasUnicasConceptos.bolsaId, flitoBolsasUnicas.id))
+    .where(and(deCompania(companiaId), eq(flitoBolsasUnicasConceptos.concepto, CONCEPTO_SOAT)))
+    .orderBy(desc(flitoBolsasUnicas.activa))
     .limit(1);
   return num(fila?.saldo ?? '0');
 }

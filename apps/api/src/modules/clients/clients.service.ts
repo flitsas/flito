@@ -6,7 +6,7 @@
 //       SOAT e impuestos con `estado NOT IN ('pagado','descartado')` (Épica #14707); trámites con `estado = 'asignado'` (NULL no
 //       cuenta); liquidaciones con `estado = 'liquidado'` de trámites de la compañía. Las tablas legacy `tramites`/`soat`,
 //       comparendos, derechos y actas de logística NO cuentan. Saldo = el de la bolsa única de la compañía
-//       (`flito_bolsas_unicas` con `alcance = 'compania'`, 1:1 por `uq_flito_bolsas_unicas_compania`; sin bolsa → 0;
+//       (`flito_bolsas_unicas` con `alcance = 'compania'`; Bug #14815: una compañía puede tener VARIAS → la suma; sin bolsa → 0;
 //       HU #13911 retiró el libro viejo `flito_bolsas`). `usuariosAfectados` = usuarios con esa compañía y sin baja lógica.
 //   · RN-CLI-2 — Cambio de estado OPTIMISTA: `UPDATE … WHERE id = :id AND active = :activoEsperado`. 0 filas → el
 //       cliente no existe (404) o ya tiene otro estado (409, otro administrador se adelantó).
@@ -30,7 +30,7 @@
 //       `session_invalidated_at`, dentro de `conSeguroAntiBloqueo` y con su rastro en la bitácora de permisos) y
 //       además `active = false`. Un eliminado (o inexistente) responde 404; si otro administrador lo eliminó mientras
 //       esta petición esperaba el bloqueo → 409 `EstadoClienteCambiadoError`.
-import { and, count, eq, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { SOAT_ABIERTO } from '../flito-soat/flito-soat-actual.js';
 import { db } from '../../db/client.js';
 import {
@@ -41,7 +41,7 @@ import { conSeguroAntiBloqueo } from '../../shared/permisos-anti-bloqueo.js';
 import { registrarCambiosPermisos, type ActorAuditoria } from '../../shared/historial/permisos-auditoria.js';
 import { clienteVigente } from './cliente-operable.js';
 
-/** La bolsa de la compañía en el modelo único (1:1 con `alcance = 'compania'`, ADR-0029 D1). */
+/** Las bolsas de la compañía en el modelo único (`alcance = 'compania'`; N desde la 0322, Bug #14815). */
 const bolsaDeCompania = (companiaId: number) =>
   and(eq(flitoBolsasUnicas.alcance, 'compania'), eq(flitoBolsasUnicas.companiaId, companiaId));
 
@@ -156,7 +156,7 @@ export async function impactoCliente(tx: Ejecutor, id: number): Promise<ImpactoC
     tx.select({ total: count() }).from(flitoLiquidaciones)
       .innerJoin(flitoTramites, eq(flitoTramites.id, flitoLiquidaciones.tramiteId))
       .where(and(eq(flitoTramites.companiaId, id), eq(flitoLiquidaciones.estado, 'liquidado'))),
-    tx.select({ saldo: flitoBolsasUnicas.saldo }).from(flitoBolsasUnicas).where(bolsaDeCompania(id)).limit(1),
+    tx.select({ saldo: sql<string>`coalesce(sum(${flitoBolsasUnicas.saldo}), 0)` }).from(flitoBolsasUnicas).where(bolsaDeCompania(id)),
     tx.select({ total: count() }).from(users).where(and(eq(users.companiaId, id), isNull(users.deletedAt))),
   ]);
 
@@ -243,7 +243,8 @@ export async function eliminarCliente(id: number, actor: ActorAuditoria): Promis
       .where(eq(clients.id, id)).limit(1).for('update');
     if (!cliente) throw new ClienteNoEncontradoError();
     if (cliente.deletedAt != null) throw new EstadoClienteCambiadoError();
-    await tx.select({ id: flitoBolsasUnicas.id }).from(flitoBolsasUnicas).where(bolsaDeCompania(id)).for('update');
+    await tx.select({ id: flitoBolsasUnicas.id }).from(flitoBolsasUnicas).where(bolsaDeCompania(id))
+      .orderBy(asc(flitoBolsasUnicas.id)).for('update');
 
     // Las condiciones, DESPUÉS de los bloqueos: ven lo confirmado hasta aquí (AC9).
     const impacto = await impactoCliente(tx, id);
