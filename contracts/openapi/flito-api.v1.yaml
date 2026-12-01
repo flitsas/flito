@@ -16369,13 +16369,26 @@ paths:
           description: Parámetro companiaId de la ruta.
           schema:
             type: string
+        - name: bolsaId
+          in: query
+          required: false
+          description: "[por verificar] Parámetro leído de req.query sin esquema; tipo y obligatoriedad sin confirmar."
+          schema:
+            type: string
       responses:
         "200":
           description: Respuesta exitosa.
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-b782fcf6fc"
+                allOf:
+                  - "$ref": "#/components/schemas/Forma-b782fcf6fc"
+                  - type: object
+                    properties:
+                      bolsaNombre:
+                        type: string
+                    required:
+                      - bolsaNombre
         "401":
           description: No autenticado.
           content:
@@ -16449,22 +16462,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
   "/api/flito/bolsas/{companiaId}/cierres":
     get:
       operationId: get-api-flito-bolsas-companiaId-cierres
@@ -16481,6 +16488,12 @@ paths:
           in: path
           required: true
           description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+        - name: bolsaId
+          in: query
+          required: false
+          description: "[por verificar] Parámetro leído de req.query sin esquema; tipo y obligatoriedad sin confirmar."
           schema:
             type: string
       responses:
@@ -16565,22 +16578,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
     post:
       operationId: post-api-flito-bolsas-companiaId-cierres
       tags:
@@ -16598,6 +16605,12 @@ paths:
           description: Parámetro companiaId de la ruta.
           schema:
             type: string
+        - name: bolsaId
+          in: query
+          required: false
+          description: "[por verificar] Parámetro leído de req.query sin esquema; tipo y obligatoriedad sin confirmar."
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -16610,6 +16623,8 @@ paths:
                 observaciones:
                   type: string
                   maxLength: 2000
+                bolsaId:
+                  type: string
               required:
                 - periodo
         description: Cuerpo que valida la ruta con su esquema de Zod.
@@ -16704,22 +16719,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
   "/api/flito/bolsas/{companiaId}/extracto":
     get:
       operationId: get-api-flito-bolsas-companiaId-extracto
@@ -16753,6 +16762,12 @@ paths:
             maximum: 500
             exclusiveMinimum: 0
           description: "Parámetro limite, validado con el esquema de Zod de la ruta."
+        - name: bolsaId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Parámetro bolsaId, validado con el esquema de Zod de la ruta."
       responses:
         "200":
           description: Respuesta exitosa.
@@ -16868,22 +16883,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
   "/api/flito/bolsas/{companiaId}/movimientos":
     get:
       operationId: get-api-flito-bolsas-companiaId-movimientos
@@ -16917,6 +16926,12 @@ paths:
             maximum: 500
             exclusiveMinimum: 0
           description: "Parámetro limite, validado con el esquema de Zod de la ruta."
+        - name: bolsaId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Parámetro bolsaId, validado con el esquema de Zod de la ruta."
       responses:
         "200":
           description: Respuesta exitosa.
@@ -17010,22 +17025,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
   "/api/flito/bolsas/{companiaId}/movimientos-manuales":
     post:
       operationId: post-api-flito-bolsas-companiaId-movimientos-manuales
@@ -17042,6 +17051,12 @@ paths:
           in: path
           required: true
           description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+        - name: bolsaId
+          in: query
+          required: false
+          description: "[por verificar] Parámetro leído de req.query sin esquema; tipo y obligatoriedad sin confirmar."
           schema:
             type: string
       requestBody:
@@ -17076,6 +17091,8 @@ paths:
                 organismoCodigo:
                   type: string
                   maxLength: 5
+                bolsaId:
+                  type: string
                 soporte:
                   type: string
                   format: binary
@@ -17183,22 +17200,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
   "/api/flito/bolsas/{companiaId}/movimientos/{movimientoId}/correccion":
     post:
       operationId: post-api-flito-bolsas-companiaId-movimientos-movimientoId-correccion
@@ -17339,22 +17350,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
   "/api/flito/bolsas/{companiaId}/recargas":
     post:
       operationId: post-api-flito-bolsas-companiaId-recargas
@@ -17373,6 +17378,12 @@ paths:
           description: Parámetro companiaId de la ruta.
           schema:
             type: string
+        - name: bolsaId
+          in: query
+          required: false
+          description: "[por verificar] Parámetro leído de req.query sin esquema; tipo y obligatoriedad sin confirmar."
+          schema:
+            type: string
       requestBody:
         content:
           multipart/form-data:
@@ -17388,6 +17399,8 @@ paths:
                 observacion:
                   type: string
                   maxLength: 1000
+                bolsaId:
+                  type: string
                 soporte:
                   type: string
                   format: binary
@@ -17513,22 +17526,16 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                      codigo:
-                        type: string
-                    required:
-                      - error
-                      - codigo
-                  - type: object
-                    properties:
-                      error:
-                        type: string
-                    required:
-                      - error
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  datos:
+                    description: "[por verificar] el código la tipa como `unknown`."
+                required:
+                  - error
   /api/flito/bolsas/alertas:
     get:
       operationId: get-api-flito-bolsas-alertas
@@ -17565,6 +17572,10 @@ paths:
                             - critico
                             - agotada
                             - sin_recargas
+                        bolsaId:
+                          type: string
+                        bolsaNombre:
+                          type: string
                         companiaId:
                           type: number
                         companiaNombre:
@@ -17580,6 +17591,8 @@ paths:
                       required:
                         - tipo
                         - nivel
+                        - bolsaId
+                        - bolsaNombre
                         - companiaId
                         - companiaNombre
                         - saldo
@@ -19105,6 +19118,12 @@ paths:
             maximum: 500
             exclusiveMinimum: 0
           description: "Parámetro limite, validado con el esquema de Zod de la ruta."
+        - name: bolsaId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Parámetro bolsaId, validado con el esquema de Zod de la ruta."
       responses:
         "200":
           description: Respuesta exitosa.
@@ -19113,7 +19132,14 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-b782fcf6fc"
+                  allOf:
+                    - "$ref": "#/components/schemas/Forma-b782fcf6fc"
+                    - type: object
+                      properties:
+                        bolsaNombre:
+                          type: string
+                      required:
+                        - bolsaNombre
         "400":
           description: Petición inválida.
           content:
@@ -29383,6 +29409,12 @@ paths:
                 required:
                   - error
                   - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -29552,6 +29584,12 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -46794,12 +46832,14 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-ecd8ae242e"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -137639,6 +137679,28 @@ components:
         - subidoEn
         - subidoPorNombre
         - url
+    Forma-ecd8ae242e:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - periodo_cerrado
+        bolsaId:
+          type: string
+        bolsaNombre:
+          type: string
+        periodo:
+          type: string
+      required:
+        - error
+        - codigo
+        - bolsaId
+        - bolsaNombre
+        - periodo
     Forma-edf4a3c221:
       description: Forma que comparten varias operaciones.
       type: object
