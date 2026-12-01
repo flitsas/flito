@@ -42,7 +42,7 @@
 
 import { sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { flitoCompradores, flitoTramites, organismosTransitoConfig } from '../../db/schema.js';
+import { flitoCompradores, flitoTramites, organismosTransitoConfig, vehicles } from '../../db/schema.js';
 import {
   bloqueTitular, bloqueTitularFlit2, CLASE_ID, ciudadDeOrganismo, expresionesFlitRaw,
   expresionTiposDocumentoFlit2, type CompradorFlit2Titular,
@@ -78,6 +78,16 @@ export interface ColumnasDeFila {
 // Las expresiones `->>` con la clave como PARÁMETRO y el `case jsonb_typeof` que descarta objetos y
 // arrays: es la misma proyección que alimenta los Excel de la cola.
 const raw = expresionesFlitRaw(flitoTramites.flitRaw);
+
+/**
+ * La LÍNEA del vehículo que muestra el reporte («Modelo» del Excel) — Bug #14817, PR 2.
+ *
+ * `vehicles.model` manda cuando tiene valor; si está vacío (en FLIT 1 casi siempre: 8619 de 8621
+ * trámites de la BD local) cae a la línea del crudo, `flit_raw` (`modelo` en FLIT 1, `vehiculo.linea`
+ * en FLIT 2; la misma expresión que el Excel de SOAT). En el `coalesce`, el orden de los argumentos
+ * ES la precedencia: `vehicles.model` va primero.
+ */
+export const LINEA_REPORTE = sql<string | null>`coalesce(nullif(trim(${vehicles.model}), ''), nullif(trim(${raw.linea}), ''))`;
 
 /**
  * Se compone en `SELECT_FILA`. Los nombres llevan sufijo `Flit` porque son el dato CRUDO del
