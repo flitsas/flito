@@ -54,6 +54,7 @@ const TODAS = [
 type Enlace = 'ninguno' | 'compania' | 'proveedor' | 'organismos_transito' | null;
 const ok = (userId: number, rol: string, tipoEnlace: Enlace, funciones: string[]): PermisosResueltos => ({
   ok: true, userId, rol, tipoEnlace, funciones: new Set(funciones), version: `v${userId}`, resueltoEn: new Date(),
+  proveedor: tipoEnlace === 'proveedor' ? { id: 'prov-a', activo: true, servicios: ['soat'] } : null,
 });
 
 /** Los usuarios del laboratorio, por `sub`. El enlace sale de aquí, NUNCA del rol del token. */
@@ -199,7 +200,7 @@ describe('AC3 — lo nuevo nace cerrado', () => {
       soat: ['compania', 'proveedor'],
       impuestos: ['compania', 'organismos_transito'],
       derechos: ['organismos_transito'],
-      tramites: ['compania'], bolsas: ['compania'], comprobantes: ['compania'], logistica: ['compania'], tablero: ['compania'],
+      tramites: ['compania'], bolsas: ['compania'], comprobantes: ['compania'], logistica: ['compania', 'proveedor'], tablero: ['compania'],
       transito: ['organismos_transito'],
     });
     // El panel no la puede ampliar: las rutas de permisos no la importan; el servicio de roles solo
@@ -253,7 +254,7 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
     }
   });
 
-  it('TC-05c: las transversales son un array congelado de nueve, cada una con su porqué; su forma es exacta', () => {
+  it('TC-05c: las transversales son un array congelado de once, cada una con su porqué; su forma es exacta', () => {
     // HU #13428 (P-22): «Ver mis datos» (`GET /api/auth/perfil`, solo datos propios) se suma a las de sesión.
     expect(RUTAS_TRANSVERSALES.map((r) => `${r.metodo} ${r.patron}`)).toEqual([
       'GET /api/auth/me', 'GET /api/permisos/mios', 'POST /api/auth/logout', 'PATCH /api/users/:id/password',
@@ -264,7 +265,13 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
       'POST /api/flito/dr-flit/casos-soporte',
       // HU #13856 (IA-4): chat con IA del propio usuario (mismas guardas + limitador + autorización `ia`).
       'POST /api/flito/dr-flit/chat',
+      // Épica #14707 (ADR-0049 §7): avisos personales; solo filas del propio usuario (`sub`).
+      'GET /api/flito/avisos', 'POST /api/flito/avisos/visto',
     ]);
+    expect(esRutaTransversal('GET', '/api/flito/avisos')).toBe(true);
+    expect(esRutaTransversal('POST', '/api/flito/avisos/visto')).toBe(true);
+    expect(esRutaTransversal('GET', '/api/flito/avisos/visto')).toBe(false);
+    expect(esRutaTransversal('POST', '/api/flito/avisos/otra')).toBe(false);
     expect(esRutaTransversal('POST', '/api/flito/dr-flit/chat')).toBe(true);
     expect(esRutaTransversal('GET', '/api/flito/dr-flit/chat')).toBe(false);
     expect(esRutaTransversal('GET', '/api/flito/dr-flit/autorizacion')).toBe(true);

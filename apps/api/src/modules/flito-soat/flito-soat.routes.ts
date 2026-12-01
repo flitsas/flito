@@ -1,5 +1,7 @@
 // FLITO — SOAT (HTTP). Portado de packages/server/src/soat/soat.controlador.ts. Opera sobre
 // flito_soat; coexiste con el módulo legacy /api/soat (soat_requests). Montado en /api/flito/soat.
+// Bug #14815: `POST /:id/reversar` responde 409 `periodo_cerrado` `{ bolsaId, bolsaNombre, periodo }` si lo cobrado
+// de la bolsa por ese SOAT cayó en un periodo cerrado (nada se escribe).
 //
 // Fase 3: carga de factura (POST /:id/factura, POST /facturas) — única vía a Pagado (RN-03),
 // sobre el motor OCR Anthropic (modules/flito-ocr) y storage S3.
@@ -26,22 +28,23 @@ import {
 import {
   CARGA_MASIVA_ARCHIVOS_POR_PETICION, CARGA_MASIVA_MAX_BYTES_ARCHIVO, esFiltroVigenciaCola,
   EstadoSoat, FILTROS_VIGENCIA_COLA, TipoSoporteZip,
+  type ResultadoGestion, type TarjetaSoatGestion,
 } from '@operaciones/shared-types';
 import {
   asumirEnOperaciones, cambiarProveedor, cargarFactura, cargarFacturasMasivo, cola, contextoSoat,
   devolverAlGestor, facetasCola, detalle, enviarAlGestor, historialConAcceso,
-  reactivar, rechazar, registrosZipSoat, reversar, SoatError,
-  type SoatColaItemSalida,
+  reactivar, rechazar, registrosZipSoat, reversar, SoatError, type SoatColaItemSalida,
 } from './flito-soat.service.js';
 import { drFlitGestionLimiter, soatPdfContrasenaLimiter, soatPdfNombreClaveLimiter } from '../../shared/middleware/rateLimiter.js';
+import type { ArchivoConClave } from './flito-soat-factura-cifrada.js';
 import { busquedaGestionSchema, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
-import type { ResultadoGestion, TarjetaSoatGestion } from '@operaciones/shared-types';
-import type { ArchivoConClave } from './flito-soat-factura-cifrada.js';
 import {
   construirFilasExportSoat, nombreArchivoExportSoat,
 } from './flito-soat.export.service.js';
 import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
+import { ProveedorSoatNoUsableError } from '../flito-parametrizacion/flito-proveedores-estado.service.js';
+import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -125,6 +128,8 @@ function handleError(res: Response, e: unknown): void {
     res.status(e.status).json(cuerpo); return;
   }
   if (e instanceof OcrNoDisponibleError) { res.status(e.status).json({ error: e.message }); return; }
+  // RN-PROV-5 (HU #13959): el gestor elegido está inactivo o eliminado → 409 (AC1/AC2).
+  if (e instanceof ProveedorSoatNoUsableError) { res.status(409).json({ error: e.message }); return; }
   throw e;
 }
 
@@ -171,33 +176,6 @@ const fechaSchema = z.string().regex(FORMATO_FECHA, 'La fecha debe ser yyyy-mm-d
 // tercera. El registro va DESPUÉS de la consulta y con `await`, como en `clients.routes.ts`:
 // `filas` no se sabe antes, y esperar cuesta una inserción best-effort a cambio de que el rastro
 // esté escrito antes de que la respuesta salga.
-
-// HU #13941 (AC4/AC6): consulta de gestión de Dr. Flit. Función «Consultar la gestión» PRIMERO.
-const CAMPOS_PII_TARJETA_SOAT = ['placa', 'vin'] as const;
-
-function aTarjetaSoat(f: SoatColaItemSalida, conCompania: boolean): TarjetaSoatGestion {
-  return {
-    id: f.id, placa: f.placa,
-    ...(f.placa ? {} : { vin: f.vin }),
-    estado: f.estado,
-    ...(conCompania ? { compania: f.companiaNombre } : {}),
-    solicitado: f.enviadoEn, pagado: f.pagadoEn,
-  };
-}
-
-router.post('/buscar', exigirConsultaGestionDrFlit, exigirFuncion('soat.cola.ver'), drFlitGestionLimiter, async (req: Request, res: Response) => {
-  const parsed = busquedaGestionSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos' }); return; }
-  const ctx = await contextoSoat(req.user!);
-  const { items, total } = await cola(ctx, { buscar: parsed.data.valor, ...PAGINA_GESTION });
-  await registrarAccesoSoat(req, { accion: 'search', filas: items.length, campos: CAMPOS_PII_TARJETA_SOAT });
-  const cuerpo: ResultadoGestion<TarjetaSoatGestion> = {
-    total, items: items.map((f) => aTarjetaSoat(f, !ctx.proyeccionCliente)),
-  };
-  res.set('Cache-Control', 'no-store');
-  res.json(cuerpo);
-});
-
 router.get('/', exigirFuncion('soat.cola.ver'), async (req: Request, res: Response) => {
   const ctx = await contextoSoat(req.user!);
   const estados = lista(req.query.estado)
@@ -227,6 +205,41 @@ router.get('/', exigirFuncion('soat.cola.ver'), async (req: Request, res: Respon
   });
   await registrarAccesoSoat(req, { accion: 'search', filas: pagina.items.length });
   res.json(pagina);
+});
+
+// POST /buscar — consulta de gestión de Dr. Flit (HU #13837, Feature #13834). El valor (placa, VIN o id
+// FLIT) va en el BODY (AGENTS.md §14). Mismo permiso, servicio y alcance (`contextoSoat`: compañía /
+// proveedor) que el GET /; primera página de `TARJETAS_POR_MODULO` filas + total real. Rastro PII con 200
+// (también con 0 filas) por `registrarAccesoSoat`, cuyo motivo lleva solo `filas=N`; con 400/403 no hay
+// rastro. El valor no entra en el motivo, ni en logs ni en `audit`.
+//
+// La tarjeta (UX F6.6) usa solo campos presentes en las DOS ramas de `SoatColaItemSalida` (interna y del
+// canal Cliente): nada de proveedor, gestión, valor ni vigencia. La compañía viaja solo si la cola se la
+// muestra al usuario (sin proyección del canal Cliente) y el VIN solo cuando no hay placa (es el título).
+const CAMPOS_PII_TARJETA_SOAT = ['placa', 'vin'] as const;
+
+function aTarjetaSoat(f: SoatColaItemSalida, conCompania: boolean): TarjetaSoatGestion {
+  return {
+    id: f.id, placa: f.placa,
+    ...(f.placa ? {} : { vin: f.vin }),
+    estado: f.estado,
+    ...(conCompania ? { compania: f.companiaNombre } : {}),
+    solicitado: f.enviadoEn, pagado: f.pagadoEn,
+  };
+}
+
+// HU #13941 (AC4/AC6): la función «Consultar la gestión» de Dr. Flit PRIMERO; la frontera sigue siendo `conAlcance`.
+router.post('/buscar', exigirConsultaGestionDrFlit, exigirFuncion('soat.cola.ver'), drFlitGestionLimiter, async (req: Request, res: Response) => {
+  const parsed = busquedaGestionSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos' }); return; }
+  const ctx = await contextoSoat(req.user!);
+  const { items, total } = await cola(ctx, { buscar: parsed.data.valor, ...PAGINA_GESTION });
+  await registrarAccesoSoat(req, { accion: 'search', filas: items.length, campos: CAMPOS_PII_TARJETA_SOAT });
+  const cuerpo: ResultadoGestion<TarjetaSoatGestion> = {
+    total, items: items.map((f) => aTarjetaSoat(f, !ctx.proyeccionCliente)),
+  };
+  res.set('Cache-Control', 'no-store');
+  res.json(cuerpo);
 });
 
 /**
@@ -626,7 +639,8 @@ router.post('/enviar', exigirFuncion('soat.solicitud.enviar'), async (req: Reque
   if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() }); return; }
   const { ids, proveedorSoatId, gestionOperaciones } = parsed.data;
   const ctx = await contextoSoat(req.user!);
-  const resultado = await enviarAlGestor(ids, ctx, { proveedorSoatId, gestionOperaciones });
+  let resultado;
+  try { resultado = await enviarAlGestor(ids, ctx, { proveedorSoatId, gestionOperaciones }); } catch (e) { handleError(res, e); return; }
   if (resultado.enviados.length > 0) {
     const destino = gestionOperaciones ? 'gestión de Operaciones' : `proveedor ${proveedorSoatId}`;
     await audit(req, { action: 'update', resource: 'flito_soat', resourceId: resultado.enviados.join(','), detail: `Enviados a ${destino}: ${resultado.enviados.length} (pendiente→en_adquisicion)` });
@@ -682,7 +696,11 @@ router.post('/:id/reversar', exigirFuncion('soat.solicitud.reversar'), async (re
     const soat = await reversar(req.params.id, parsed.data.estadoDestino, parsed.data.motivo, ctx);
     await audit(req, { action: 'update', resource: 'flito_soat', resourceId: soat.id, detail: `Reversa → ${parsed.data.estadoDestino}: ${parsed.data.motivo.trim()}` });
     await responderDetalle(res, ctx, soat);
-  } catch (e) { handleError(res, e); }
+  } catch (e) {
+    // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → no se reversa (nada se escribió).
+    if (e instanceof PeriodoCerradoError) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
+    handleError(res, e);
+  }
 });
 
 // POST /:id/proveedor — cambio de proveedor (RN-05). Solo Operaciones.

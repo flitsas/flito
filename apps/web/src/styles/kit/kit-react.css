@@ -26,7 +26,7 @@
 .kit-etiqueta[data-tono="ok"] { --c: #8cc63f; --ct: #4f7121; }
 .kit-etiqueta[data-tono="warn"] { --c: #ff4e00; --ct: #bd3a00; }
 .kit-etiqueta[data-tono="danger"] { --c: #c10000; --ct: #c10000; }
-.kit-etiqueta[data-tono="info"] { --c: #1d53ff; --ct: #1d53ff; }
+.kit-etiqueta[data-tono="info"] { --c: var(--kit-azul); --ct: var(--color-action); }
 .kit-etiqueta[data-tono="neutro"] { --c: #5e6a7b; --ct: #5e6a7b; }
 .kit-etiqueta[data-tono="tinta"] { --c: #162744; --ct: #162744; }
 .kit-etiqueta[data-tono="radicado"], .kit-etiqueta[data-tono="entregado"] { --c: #00a99d; --ct: #00736b; }
@@ -181,8 +181,8 @@ button.kit-paso__boton:hover .kit-paso__etiqueta { color: var(--kit-azul); }
 .menu-usuario__seccion + li > .menu-usuario__entrada { border-top: 0; }
 .menu-flotante .menu-usuario__pie .btn, .menu-flotante .menu-usuario__pie .btn:hover { background: var(--kit-naranja-boton); color: var(--kit-sobre-relleno); }
 .menu-usuario { max-height: calc(100dvh - 84px); overflow-y: auto; }
-/* Cabeceras azules (menú de usuario y menús del dock): relleno #1D53FF en los dos temas, para que el texto blanco
-   cumpla AA también en oscuro (--kit-azul allí es #8FB0FF, color de texto, no de relleno). */
+/* Cabeceras azules (menú de usuario y menús del dock): relleno --kit-azul-relleno (#557eff) en los dos temas, no --kit-azul
+   (en oscuro es #8FB0FF, color de texto, no de relleno). Blanco encima a 3,61:1: par del waiver de ADR-0050. */
 .dock__cabeza, .menu-usuario__cabeza { background: var(--kit-azul-relleno); }
 /* Teléfono: el menú de usuario no se mete bajo el dock (barra 72 + dock ~96). */
 @media (max-width: 640px) { .menu-usuario { max-height: calc(100dvh - 72px - 104px); } }
@@ -242,6 +242,106 @@ button.kit-paso__boton:hover .kit-paso__etiqueta { color: var(--kit-azul); }
 .menu-lateral__flecha { flex: none; transition: transform var(--motion-fast) var(--ease); }
 .menu-lateral__fila[aria-expanded="true"] .menu-lateral__flecha { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .menu-lateral__flecha { transition: none; } }
+
+/* ---------- Menú por áreas (Épica #14678, spec docs/ux/epica-14678-menu-por-areas.md; maqueta aprobada) ----------
+   Paneles del dock SIN scroll: rejilla de 3 columnas y, en Kyverum (> 24 entradas), riel vertical de subgrupos.
+   Estados dentro de la cápsula. Movimiento sutil con los tokens del kit; las dos duraciones aprobadas fuera de
+   --motion-fast/--motion-base quedan declaradas aquí con nombre propio (spec §8). Todo se apaga con reduced-motion. */
+:root { --motion-entrada: 240ms; --motion-giro: 600ms; }
+
+.dock .dock__menu.dock__menu--area { width: min(880px, calc(100vw - 64px)); }
+@media (min-width: 1024px) and (max-width: 1100px) { .dock .dock__menu--area { width: min(880px, calc(100vw - 64px)); } }
+.rejilla-area { padding: 0 var(--space-12) var(--space-4); }
+.rejilla-area > .dock__seccion + .dock__seccion { margin-top: var(--space-4); }
+.dock__menu .rejilla-sub { margin: var(--space-10) 0 var(--space-4); padding: 0 12px; font-size: var(--text-micro); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-tertiary); }
+.dock__menu ul.rejilla-entradas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px var(--space-8); padding: 0; }
+.dock__menu .rejilla-entradas li + li > a { border-top: 0; }
+.dock__menu a.entrada-compacta { min-height: 44px; padding: 6px 10px; border-radius: var(--radius-md); gap: var(--space-10);
+  transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.dock__menu a.entrada-compacta:hover { background: var(--kit-hover); }
+.dock__menu a.entrada-compacta:focus-visible { outline: 2px solid var(--color-action); outline-offset: 2px; }
+.entrada-compacta .kico { width: 32px; height: 32px; flex: none; transition: background-color var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease); }
+/* Hasta 2 líneas, nunca «…»: un nombre de módulo cortado no se puede leer. */
+.dock__entrada .entrada-compacta__nombre { display: -webkit-box; flex: 1; min-width: 0; font-weight: 500; line-height: 1.25;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; transition: color var(--motion-fast) var(--ease); }
+/* Hover: el disco se tiñe y crece apenas (escala 1,06: excepción aprobada por el humano, spec §12); el nombre toma la acción. */
+.dock__menu a.entrada-compacta:hover .kico { background: var(--color-accent-soft); transform: scale(1.06); }
+.dock__menu a.entrada-compacta:hover .entrada-compacta__nombre { color: var(--color-action); }
+
+.panel-riel { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: var(--space-12); padding: var(--space-4) var(--space-12); }
+.riel { position: relative; display: flex; flex-direction: column; gap: 2px; padding-right: var(--space-10); border-right: 1px solid var(--color-border); }
+.riel__tab { display: flex; align-items: center; gap: var(--space-8); width: 100%; min-height: 40px; padding: 8px 12px; border: 0;
+  border-radius: var(--radius-md); background: transparent; color: var(--color-text-primary); font: inherit; font-weight: 500;
+  text-align: left; cursor: pointer; transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.riel__tab:hover { background: var(--kit-hover); }
+.riel__tab[aria-selected="true"] { background: var(--color-accent-soft); color: var(--color-action); font-weight: 600; }
+.riel__tab:focus-visible { outline: 2px solid var(--color-action); outline-offset: 2px; }
+.riel__nombre { flex: 1; min-width: 0; }
+.riel__cuenta { font-size: var(--text-caption); color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+.riel__marca { position: absolute; left: 0; top: 0; width: 3px; height: 40px; border-radius: 3px; background: var(--color-action); z-index: 1;
+  transition: transform var(--motion-base) var(--ease), height var(--motion-base) var(--ease); }
+.riel__panel { align-self: start; min-width: 0; }
+
+/* Indicador del dock: la píldora del estado abierto (--kit-hover) se desliza al botón abierto. */
+.dock--indicador .dock__grupo, .dock--indicador > .dock__item { position: relative; z-index: 1; }
+.dock--indicador .dock__item { transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.dock--indicador .dock__item[aria-expanded="true"] { background: transparent; }
+.dock__indicador { position: absolute; z-index: 0; left: 0; top: 0; width: 0; height: 0; border-radius: var(--radius-pill); background: var(--kit-hover);
+  opacity: 0; pointer-events: none; transition: transform var(--motion-base) var(--ease), width var(--motion-base) var(--ease), opacity var(--motion-fast) var(--ease); }
+
+@keyframes dock-entrar { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes entrada-suave { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes panel-salir { to { opacity: 0; transform: translateY(6px); } }
+@keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cajon-entrar { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+.dock.dock--entra { animation: dock-entrar var(--motion-entrada) var(--ease) both; }
+.dock__menu.dock__menu--saliendo { animation: panel-salir var(--motion-fast) var(--ease) both; pointer-events: none; }
+.dock__menu .rejilla-entradas > li, .riel__tab { animation: entrada-suave var(--motion-base) var(--ease) both; animation-delay: calc(var(--i, 0) * 14ms); }
+
+/* Estados del dock: dentro de la cápsula, misma silueta que en reposo (spec §4). */
+.dock-esqueleto { display: inline-flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-4); }
+.dock-esqueleto__pastilla { display: inline-block; width: 128px; height: 36px; border-radius: var(--radius-pill); }
+.dock-aviso { display: inline-flex; align-items: center; gap: var(--space-8); min-height: 40px; padding: 0 var(--space-12) 0 var(--space-8);
+  font-size: var(--text-caption); color: var(--color-text-primary); animation: aparecer var(--motion-base) var(--ease) both; }
+.dock .dock-aviso { white-space: nowrap; }
+.dock-aviso__icono { width: 22px; height: 22px; flex: none; }
+.dock-aviso[data-tono="danger"] { color: var(--flit-danger-ink); font-weight: 600; }
+.dock-reintentar .dock__nombre, .dock-reintentar .menu-lateral__nombre { color: var(--color-action); font-weight: 600; }
+.dock-reintentar__giro svg { animation: kit-girar var(--motion-giro) var(--ease); }
+.dock-reintentar:focus-visible { outline: 2px solid var(--color-action); outline-offset: 2px; }
+
+/* Menú lateral (< 1024 px): entra desde la izquierda; acordeones con altura animada; lo cerrado no entra en Tab. */
+.menu-lateral__velo { animation: aparecer var(--motion-base) var(--ease) both; }
+.kit-modal.menu-lateral { animation: cajon-entrar var(--motion-entrada) var(--ease) both; }
+.menu-lateral__plegable { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden;
+  transition: grid-template-rows var(--motion-base) var(--ease), opacity var(--motion-base) var(--ease), visibility 0s linear var(--motion-base); }
+.menu-lateral__plegable[data-abierto="true"] { grid-template-rows: 1fr; opacity: 1; visibility: visible;
+  transition: grid-template-rows var(--motion-base) var(--ease), opacity var(--motion-base) var(--ease), visibility 0s; }
+.menu-lateral__plegable-interior { overflow: hidden; min-height: 0; }
+.menu-lateral__sub { justify-content: flex-start; font-weight: 600; color: var(--color-text-secondary); }
+.menu-lateral__sub .menu-lateral__nombre { text-align: left; }
+.menu-lateral__sub[aria-expanded="true"] .menu-lateral__flecha { transform: rotate(180deg); }
+.menu-lateral__entradas--sub { padding-left: var(--space-12); }
+.menu-lateral__entradas .menu-lateral__entrada.menu-lateral__sub { min-height: 44px; }
+.menu-lateral__esqueleto { display: grid; gap: var(--space-4); padding: var(--space-4); }
+.menu-lateral__esqueleto-fila { display: block; height: 44px; border-radius: 9px; }
+.menu-lateral__estado { display: grid; gap: var(--space-4); padding: var(--space-4); }
+.menu-lateral__aviso { margin: 0; padding: var(--space-8); white-space: normal; }
+/* Áreas sin pantallas (PR 4, spec «Áreas sin pantallas (Próximamente)»): el panel usa el ancho BASE del kit (.dock__menu,
+   320 px), solo texto, sin ícono extra ni botón. En el drawer, el mismo aviso alineado con el nombre de la fila. */
+.dock-proximamente { padding: var(--space-4) var(--space-18) var(--space-8); }
+.dock-proximamente__titulo { margin: 0; font-weight: 600; color: var(--color-text-primary); }
+.dock-proximamente__texto { margin: 2px 0 0; font-size: var(--text-caption); color: var(--color-text-secondary); }
+.dock__menu .dock-proximamente-sub { margin: 0 0 var(--space-4); padding: 0 12px; font-size: var(--text-caption); color: var(--color-text-secondary); }
+.menu-lateral__proximamente { padding: 2px var(--space-12) var(--space-10) calc(4px + 36px + var(--space-10)); }
+.menu-lateral__proximamente p { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dock, .dock *, .dock__indicador, .riel__marca, .menu-lateral__plegable, .kit-modal.menu-lateral, .menu-lateral *, .menu-lateral__velo {
+    animation: none !important; transition: none !important; }
+  .dock__menu a.entrada-compacta:hover .kico { transform: none; }
+}
 
 /* ---------- Correcciones de integración del rediseño (S1–S6) ---------- */
 /* #1 Cabecera: el ícono del módulo va en el flujo flex (no absoluto). Absoluto y centrado en el alto, se montaba sobre
@@ -378,3 +478,178 @@ html { scroll-padding-top: calc(var(--kit-alto-barra) + var(--space-8)); scroll-
   .tabla-wrap.kit-matriz table.matriz tfoot td,
   .tabla-wrap.kit-matriz table.matriz tfoot th[scope="row"] { border-top: 2px solid var(--color-border); }
 }
+
+/* ---------- Placas por tipo (Épica #14707, UX rediseño Trámites §7.1; tokens en tokens.css §3) ----------
+   Van aquí y no en kit-propuesta.css (generado): esta hoja carga después en la misma capa y gana por orden. Iguales en
+   los dos temas, como el objeto real. Moto: amarillo naranjado. Servicio público: blanca con filete (sin él desaparece
+   sobre una tarjeta blanca). Moto pública: blanca, con el doble filete que conserva la señal de moto. */
+.placa.placa--moto { background-image: none; background-color: var(--placa-fondo-moto); box-shadow: inset 0 0 0 2px var(--placa-texto); }
+.placa.placa--publico { background-image: none; background-color: var(--placa-fondo-publico); box-shadow: inset 0 0 0 2px var(--placa-texto); }
+.placa.placa--moto.placa--publico { box-shadow: inset 0 0 0 2px var(--placa-texto), inset 0 0 0 5px var(--placa-fondo-moto); }
+/* Sin placa todavía (ajustes 14707): la misma forma, sin número y en tono neutro para que no pase por una placa real. */
+.placa.placa--vacia { background-image: none; background-color: var(--color-surface-sunken); box-shadow: inset 0 0 0 2px var(--color-border); }
+
+/* ---------- Modal de detalle apaisado (FlitModalHorizontal; UX rediseño Trámites §8.1; maqueta aprobada) ----------
+   < lg: pantalla completa y UN solo scroll (el de .kit-modal__columnas), en BLOQUE y no en grid: en un grid el
+   contenedor del índice sticky sería su propia celda y no se pegaría. ≥ lg: más ancho que alto, lateral (+ índice) y
+   contenido, cada columna con su scroll. Solo tokens: el oscuro hereda. */
+.kit-modal--horizontal { width: 100%; height: 100dvh; border-radius: 0; border: 0; overflow: hidden; }
+.kit-modal--horizontal .kit-modal__cabeza { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: var(--space-8) var(--space-16); text-align: left; padding: var(--space-16) var(--space-24); border-bottom: 1px solid var(--color-border); }
+.kit-modal--horizontal .kit-modal__cerrar { position: static; flex: none; }
+.kit-modal__cabeza-texto { display: grid; gap: 4px; min-width: 0; flex: 1 1 24rem; }
+.kit-modal__cabeza-linea { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-10); }
+.kit-modal__cabeza-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.kit-modal__columnas { flex: 1; min-height: 0; overflow-y: auto; display: block; }
+.kit-modal__lateral { padding: var(--space-16); border-bottom: 1px solid var(--color-border); }
+.kit-modal__indice { position: sticky; top: 0; z-index: 1; background: var(--color-surface-elevated); overflow-x: auto;
+  border-bottom: 1px solid var(--color-border); padding: var(--space-4) var(--space-16); }
+.kit-modal__contenido { padding: var(--space-16); min-width: 0; }
+.kit-modal__contenido > * + * { margin-top: var(--space-16); }
+.kit-modal__contenido .card { padding: var(--space-16) var(--space-20); box-shadow: none; }
+.kit-modal__contenido .card + .card { margin-top: var(--space-16); }
+.kit-modal__contenido .zona + .zona { margin-top: var(--space-16); padding-top: var(--space-16); border-top: 1px solid var(--color-divider); }
+@media (max-width: 1023.98px) {
+  .kit-modal__cabeza-nav { order: 3; flex-basis: 100%; }
+  .kit-modal--horizontal .kit-modal__cerrar { order: 2; }
+  .kit-modal__cabeza-texto { flex-basis: 0; }
+  /* La fila de acciones baja bajo el título en 2 columnas; la primaria (.btn sin variante) a todo el ancho. */
+  .kit-modal--horizontal .acciones-fila { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .kit-modal--horizontal .acciones-fila > * { width: 100%; min-width: 0; justify-content: center; white-space: normal; }
+  .kit-modal--horizontal .acciones-fila > .btn:not(.secondary):not(.ghost), .kit-modal--horizontal .acciones-fila > .acciones-fila__primaria { grid-column: 1 / -1; }
+}
+@media (min-width: 1024px) {
+  .kit-modal--horizontal { width: min(88rem, 94vw); height: min(44rem, 86dvh); border-radius: 9px; border: 1px solid var(--color-border); }
+  .kit-modal__columnas { display: grid; grid-template-columns: var(--kit-modal-lateral, 21rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+  .kit-modal__lateral { grid-column: 1; grid-row: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; border-bottom: 0;
+    border-right: 1px solid var(--color-border); padding: var(--space-16) var(--space-20); }
+  .kit-modal__columnas:not(:has(.kit-modal__indice)) .kit-modal__lateral { grid-row: 1 / span 2; }
+  .kit-modal__indice { position: static; grid-column: 1; grid-row: 2; overflow-x: visible; overflow-y: auto; min-height: 0;
+    border-bottom: 0; border-right: 1px solid var(--color-border); border-top: 1px solid var(--color-divider); padding: var(--space-12) var(--space-20); }
+  .kit-modal__contenido { grid-column: 2; grid-row: 1 / span 2; overflow-y: auto; min-height: 0; padding: var(--space-16) var(--space-24) var(--space-24); }
+}
+/* Bloque principal: título de sección a la izquierda y fila compacta de acciones (botones sm, con la primaria) a la derecha. */
+.bloque-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-16); margin-bottom: var(--space-12); }
+.bloque-cabeza .seccion__titulo { margin: 0; }
+.acciones-fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.seccion__titulo, .lateral-titulo { margin: 0 0 var(--space-10); font-size: var(--text-micro); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-text-secondary); }
+.lateral-bloque + .lateral-bloque { margin-top: var(--space-16); padding-top: var(--space-16); border-top: 1px solid var(--color-divider); }
+.dl-lateral { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-8) var(--space-12); align-items: center; margin: 0; font-size: var(--text-caption); }
+.dl-lateral dt { color: var(--color-text-tertiary); }
+.dl-lateral dd { margin: 0; font-weight: 600; color: var(--color-text-primary); min-width: 0; }
+.lista-simple { margin: 0; padding: 0; list-style: none; }
+.lista-simple > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px var(--space-12); padding: 6px 0; font-size: var(--text-caption); border-top: 1px solid var(--color-divider); }
+.lista-simple > li:first-child { border-top: 0; }
+.indice-lista { display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.indice-lista button { border: 0; background: transparent; font: inherit; font-size: var(--text-caption); color: var(--color-text-secondary); text-align: left;
+  padding: 8px 10px; border-radius: 7px; cursor: pointer; transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.indice-lista button:hover { background: var(--kit-hover); color: var(--color-text-primary); }
+.indice-lista button:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+.indice-lista button[aria-current="true"] { color: var(--color-action); font-weight: 600; background: var(--kit-hover); }
+@media (min-width: 1024px) { .indice-lista { flex-direction: column; } .indice-lista button { width: 100%; } }
+/* Enlace-botón (consulta en el lateral: «Ver soporte», «Descargar»): texto de acción, hover de fondo y subrayado, foco del kit. */
+.enlace-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 4px 6px; margin: -4px -6px; border: 0; border-radius: 6px;
+  background: transparent; font: inherit; font-size: var(--text-caption); font-weight: 600; color: var(--color-action); text-decoration: none; cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease); }
+.enlace-btn:hover { background: var(--kit-hover); text-decoration: underline; text-underline-offset: 3px; }
+.enlace-btn:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+.enlace-btn[aria-disabled="true"] { color: var(--color-text-tertiary); cursor: not-allowed; text-decoration: none; }
+.enlace-btn[aria-disabled="true"]:hover { background: transparent; }
+.aviso-motivo { padding: var(--space-12); border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); font-size: var(--text-caption); }
+.aviso-motivo > p:first-child { display: flex; align-items: center; gap: var(--space-8); font-weight: 600; color: var(--kit-rojo-texto); }
+.aviso-motivo p + p { margin-top: 4px; }
+.error-accion { margin: var(--space-10) 0 0; font-size: 0.875rem; color: var(--flit-danger-ink); }
+.detalle__fichas.tres { grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr)); }
+.lateral-bloque:empty { display: none; }
+
+/* ═════════ Gestión Trámites: filtros desplegables (Épica #14707 bloque 4, UX §5.4 / R10–R12) ═════════
+   Misma piel que el acordeón de Sincronización. Fila del encabezado: [› Filtros (n)] [buscador 1fr] [Vistas rápidas]
+   [Columnas · Orden]. ≥ 1280 px, en una línea; 1024–1279 px, Columnas y Orden bajan a su propia línea, a la derecha;
+   < 1024 px, vistas y herramientas bajan a todo el ancho y envuelven. Solo tokens: el oscuro hereda. */
+.acordeon-filtros { border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-elevated); }
+.acordeon-fila { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-8) var(--space-12); padding: var(--space-8) var(--space-16); }
+@media (min-width: 1024px) { .acordeon-fila { grid-template-columns: auto minmax(0, 1fr) auto; } }
+.acordeon-cabeza--compacta { display: inline-flex; align-items: center; gap: var(--space-8); height: 40px; padding: 0 var(--space-8); margin-left: calc(var(--space-8) * -1);
+  border: 0; border-radius: 9px; background: transparent; font: inherit; color: var(--color-text-primary); cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
+.acordeon-cabeza--compacta:hover { background: var(--kit-hover); }
+.acordeon-cabeza--compacta:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+.acordeon-cabeza--compacta .chev { flex: none; color: var(--color-text-tertiary); transition: transform var(--motion-fast) var(--ease); }
+.acordeon-cabeza--compacta[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--color-action); }
+@media (prefers-reduced-motion: reduce) { .acordeon-cabeza--compacta .chev { transition: none; } }
+/* El kit oculta la cuenta ≤480 px; aquí es la única pista de que hay filtros puestos. */
+.acordeon-filtros .acordeon__cuenta { display: inline-grid; min-width: 24px; height: 24px; padding: 0 6px; font-size: var(--text-micro); font-weight: 700; }
+.acordeon-fila .filtros__buscar { min-width: 0; }
+.acordeon-fila .filtros__buscar .control { height: 40px; min-height: 0; width: 100%; }
+.vistas-cabecera { grid-column: 1 / -1; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-8); overflow-x: auto; min-width: 0; }
+@media (min-width: 1024px) { .vistas-cabecera { grid-column: auto; } }
+.filtros__herramientas { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-8) var(--space-10); min-width: 0; }
+.filtros__orden { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-8); min-width: 0; font-size: var(--text-caption); font-weight: 600; color: var(--color-text-secondary); }
+.filtros__orden .control { height: 40px; min-height: 0; width: auto; min-width: 0; padding: 0 var(--space-12); font-size: 0.875rem; cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease); }
+.filtros__orden .control:hover { border-color: var(--kit-azul); }
+.filtros__orden .control:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+@media (max-width: 1023.98px) {
+  /* El rótulo y el chip envuelven en vez de desbordar (a 375 px el chip llegaba 5 px más allá de la pantalla). */
+  .vistas-cabecera { flex-wrap: wrap; overflow-x: visible; }
+  .vistas-cabecera .chip--sm { max-width: 100%; white-space: normal; text-align: left; }
+  .filtros__herramientas { justify-content: flex-start; }
+  .filtros__orden { flex: 1 1 15rem; } /* < 15rem libres junto a Columnas: Orden baja a su línea y el select no recorta su texto */
+  .filtros__orden .control { flex: 1 1 auto; }
+}
+@media (min-width: 1280px) {
+  .acordeon-fila { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .filtros__herramientas { grid-column: auto; flex-wrap: nowrap; }
+}
+.vistas-cabecera .chip--sm { height: 40px; min-height: 0; white-space: nowrap; }
+.filtros-rotulo { font-size: var(--text-micro); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-text-secondary); white-space: nowrap; }
+.acordeon-filtros .acordeon__cuerpo { display: grid; gap: var(--space-16); padding: var(--space-16); border-top: 1px solid var(--color-divider); }
+.filtros-rejilla { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
+@media (min-width: 640px) { .filtros-rejilla { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .filtros-rejilla { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.campo-filtro { display: grid; grid-template-rows: auto 40px; gap: 6px; min-width: 0; }
+.campo-filtro--ancla { position: relative; }
+.campo-filtro__rotulo { font-size: var(--text-caption); font-weight: 600; line-height: 1.3; color: var(--color-text-secondary); }
+.control.control-filtro { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); width: 100%; height: 40px; min-height: 0;
+  padding: 0 var(--space-12); font-size: 0.875rem; text-align: left; cursor: pointer; background-color: var(--color-surface-elevated); color: var(--color-text-primary);
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+.control.control-filtro:hover { background-color: var(--kit-hover); }
+.control.control-filtro:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+.control.control-filtro[data-puesto] { border-color: var(--kit-azul); color: var(--color-action); font-weight: 600; }
+.control.control-filtro > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.control.control-filtro svg { flex: none; color: var(--color-text-tertiary); }
+/* `position: absolute` explícito: en teléfono el kit convierte todo `.menu-flotante` en una hoja fija bajo la barra
+   (kit-propuesta, menú de usuario); el de un filtro se queda anclado a su celda, que está en el flujo de la página. */
+.menu-filtro { position: absolute; left: 0; right: auto; top: calc(100% + 4px); width: 100%; min-width: min(15rem, 100%); max-height: 18rem; overflow: auto; display: grid; gap: 2px; }
+.menu-filtro--fechas { width: max-content; min-width: 18rem; max-width: calc(100vw - 2rem); overflow: visible; max-height: none; }
+.menu-filtro--fechas .kit-rango > summary { display: none; }
+.menu-filtro--fechas .kit-rango__panel { position: static; width: 100%; max-width: 100%; margin: 0; border: 0; box-shadow: none; padding: 0; }
+.opcion-filtro { display: flex; align-items: center; gap: var(--space-8); padding: 6px 8px; border-radius: 7px; font-size: var(--text-caption); color: var(--color-text-primary);
+  cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
+.opcion-filtro:hover { background: var(--kit-hover); }
+.opcion-filtro--vacia { cursor: default; color: var(--color-text-tertiary); }
+.opcion-filtro--vacia:hover { background: transparent; }
+.filtros-pie { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--color-divider); }
+.filtros-pie .filtros__activos { display: flex; flex-wrap: wrap; gap: var(--space-8); flex: 1 1 20rem; min-width: 0; }
+.filtros-pie__limpiar { margin-left: auto; }
+
+/* Barra de LOTE de Trámites (UX §5.5; ajustes 14707): solo existe con selección, y entonces queda fija arriba al bajar
+   por la tabla. Opaca: tinte de acción mezclado con la superficie, texto en tinta (ADR-0050 P2). Sin selección no se
+   pinta nada sobre la tabla. */
+.barra-tabla { position: sticky; top: calc(var(--kit-alto-barra) + 0.5rem); z-index: 20; margin-bottom: var(--space-8); padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-action) 10%, var(--color-surface)); }
+.barra-tabla__fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-10); }
+.barra-tabla__der { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-10); }
+.barra-tabla__cuenta { font-size: var(--text-caption); font-weight: 600; color: var(--color-text-primary); }
+.barra-tabla__desajuste { margin: var(--space-8) 0 0; font-size: 0.875rem; color: var(--color-text-primary); }
+.barra-tabla__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+@media (max-width: 1023.98px) {
+  .barra-tabla__acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .barra-tabla__acciones > * { min-width: 0; width: 100%; }
+  .barra-tabla__acciones > .btn, .barra-tabla__acciones > button { white-space: normal; height: auto; min-height: 40px; justify-content: center; text-align: center; }
+  .barra-tabla__acciones .barra-tabla__primaria { grid-column: 1 / -1; }
+}
+.paginacion-tramites { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-12); padding-top: var(--space-16); font-size: var(--text-caption); }
+/* Pie de la tabla: «‹ Anterior · 1.284 trámites · Página 1 de 26 · Siguiente ›». El conteo vive aquí (no sobre la tabla). */
+.paginacion-tramites span { font-weight: 600; color: var(--color-text-secondary); }
+.paginacion-tramites .paginacion-tramites__sep { color: var(--color-text-tertiary); font-weight: 400; }
+.paginacion-tramites .paginacion-tramites__cuenta { color: var(--color-text-primary); }

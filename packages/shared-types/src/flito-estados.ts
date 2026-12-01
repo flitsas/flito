@@ -6,6 +6,7 @@
 // (RN-01, CA-03/04, compuerta) se apoyan en estos catálogos.
 
 import type { SoatActivoRunt, VigenciaProximaSoat } from './flito-soat-activo.js';
+import type { CampoExtraido, UltimoCambioDocumentoFactura } from './flito-ocr.js';
 
 /**
  * Estado del trámite en FLIT (fuente externa, sincronizada; FLITO no es dueño).
@@ -167,6 +168,8 @@ export const EstadoSoat = {
   SOLICITADO: 'solicitado',
   CON_NOVEDAD: 'con_novedad',
   PAGADO: 'pagado',
+  /** Épica #14707 (ADR-0049 §2): su trámite murió en FLIT. Terminal; el trigger FL409 impide salir. */
+  DESCARTADO: 'descartado',
 } as const;
 
 export type EstadoSoat = (typeof EstadoSoat)[keyof typeof EstadoSoat];
@@ -176,6 +179,7 @@ export const ESTADO_SOAT_LABEL: Record<EstadoSoat, string> = {
   solicitado: 'Solicitado',
   con_novedad: 'Con novedad',
   pagado: 'Pagado',
+  descartado: 'Descartado',
 };
 
 /**
@@ -199,7 +203,13 @@ export function soatBloqueaReencolado(estado: EstadoSoat): boolean {
  * es historial del vehículo; los otros tres (`pendiente`, `solicitado`, `con_novedad`) son ABIERTOS
  * ("en proceso") y de ellos puede haber uno solo por vehículo (índices únicos parciales de la 0267).
  */
-export const ESTADOS_SOAT_TERMINALES: readonly EstadoSoat[] = ['pagado'];
+export const ESTADOS_SOAT_TERMINALES: readonly EstadoSoat[] = ['pagado', 'descartado'];
+
+/**
+ * Épica #14707 (ADR-0049 §2): estados que cuentan en colas, tablero y filtros (todos menos `descartado`).
+ * Toda lectura que liste «todos los estados» usa esta lista, nunca `Object.values(EstadoSoat)`.
+ */
+export const ESTADOS_SOAT_OPERATIVOS: readonly EstadoSoat[] = ['pendiente', 'solicitado', 'con_novedad', 'pagado'];
 
 /** ¿El SOAT está abierto (en proceso), es decir, NO terminal? */
 export function soatEstaAbierto(estado: EstadoSoat): boolean {
@@ -256,6 +266,8 @@ export const EstadoImpuesto = {
   SOLICITADO: 'solicitado',
   CON_NOVEDAD: 'con_novedad',
   PAGADO: 'pagado',
+  /** Épica #14707 (ADR-0049 §2): su trámite murió en FLIT. Terminal; el trigger FL409 impide salir. */
+  DESCARTADO: 'descartado',
 } as const;
 
 export type EstadoImpuesto = (typeof EstadoImpuesto)[keyof typeof EstadoImpuesto];
@@ -265,7 +277,11 @@ export const ESTADO_IMPUESTO_LABEL: Record<EstadoImpuesto, string> = {
   solicitado: 'Solicitado',
   con_novedad: 'Con novedad',
   pagado: 'Pagado',
+  descartado: 'Descartado',
 };
+
+/** Épica #14707: estados del impuesto que cuentan en colas, tablero y filtros (todos menos `descartado`). */
+export const ESTADOS_IMPUESTO_OPERATIVOS: readonly EstadoImpuesto[] = ['pendiente', 'solicitado', 'con_novedad', 'pagado'];
 
 /**
  * HU #12825: ciclo del análisis post-envío de un impuesto (OCR de la factura + RUNT + semáforo), que
@@ -322,6 +338,35 @@ export interface CorregirDireccionImpuestoBody {
  * la marca «Dirección sin confirmar». Solo se envía con `incluirPago: true`.
  */
 export const CABECERA_DIRECCIONES_SIN_CONFIRMAR = 'X-Direcciones-Sin-Confirmar';
+
+/**
+ * HU #14664 — número, fecha y avalúo de la factura de venta, con su último cambio manual. Solo
+ * estos 3 campos + auditoría: nada del comprador/vehículo (AGENTS.md §14 — PII fuera de este bloque).
+ * `null` en un campo = sin lectura (ni OCR ni corrección) de ese dato; `ultimoCambio: null` = nunca
+ * se corrigió ni se reintentó.
+ */
+export interface DatosDocumentoFacturaImpuesto {
+  numeroFactura: CampoExtraido | null;
+  fechaFactura: CampoExtraido | null;
+  avaluoComercial: CampoExtraido | null;
+  ultimoCambio: UltimoCambioDocumentoFactura | null;
+}
+
+/**
+ * Body de `PATCH /api/flito/impuestos/:id/documento-factura` (HU #14664, AC2). Omitir una llave no
+ * toca ese campo; `''` (tras recorte) lo vacía. `motivo` es obligatorio siempre.
+ */
+export interface CorregirDocumentoFacturaBody {
+  numeroFactura?: string;
+  fechaFactura?: string;
+  avaluoComercial?: string;
+  motivo: string;
+}
+
+/** Body de `POST /api/flito/impuestos/:id/documento-factura/reintentar` (HU #14664, AC3). */
+export interface ReintentarDocumentoFacturaBody {
+  motivo: string;
+}
 
 /** Estados de Impuestos visibles para el gestor (nunca `Pendiente`). */
 export const ESTADOS_IMPUESTO_VISIBLES_GESTOR: readonly EstadoImpuesto[] = [
@@ -508,13 +553,17 @@ export type DocumentosImpuesto = 'liquidacion' | 'pago' | 'ambos';
  *
  * Son dos documentos de dos orígenes con el mismo literal. Reutilizar el enum habría hecho que
  * «marcar factura de venta» en Trámites metiera en el ZIP el adjunto del cliente creyendo que mete
- * la factura de FLIT —o las dos—, sin que ningún tipo lo impidiera. Y `RECIBO_IMPUESTO` tampoco es
- * un alias: en el ZIP resuelve a `recibo_impuesto_sin_marca_agua` con caída a `recibo_impuesto` (ver
- * `shared/soportes/soportes-zip.ts`), o sea a UN documento de entre DOS tipos de la tabla.
+ * la factura de FLIT —o las dos—, sin que ningún tipo lo impidiera.
+ *
+ * Las dos fases del recibo del impuesto (HU #12590) son DOS tipos del ZIP y no uno (Bug #14532):
+ * `LIQUIDACION_IMPUESTO` resuelve SOLO a `recibo_impuesto_sin_marca_agua` y `PAGO_IMPUESTO` SOLO a
+ * `recibo_impuesto` (el que lleva el sello PAGADO). Sin caída cruzada: antes había un único
+ * `RECIBO_IMPUESTO` que prefería la liquidación y caía al pago solo si no la había, así que el
+ * soporte pagado nunca se descargaba en un impuesto ya liquidado. Ver `shared/soportes/soportes-zip.ts`.
  *
  * Lo que este catálogo nombra es «qué puede marcar el usuario en la pantalla», no «qué fila hay en
- * la base». Cada superficie admite un subconjunto: SOAT solo `FACTURA_SOAT`, Impuestos los dos
- * primeros, Trámites los tres.
+ * la base». Cada superficie admite un subconjunto: SOAT solo `FACTURA_SOAT`, Impuestos los tres
+ * primeros, Trámites los cuatro.
  */
 export const TipoSoporteZip = {
   /** La factura de venta que emite FLIT (S3 de FLIT), NO el adjunto del canal Cliente. */

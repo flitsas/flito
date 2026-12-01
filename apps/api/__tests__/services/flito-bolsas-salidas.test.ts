@@ -257,6 +257,8 @@ function escenarioSellado(calculo: Fila = {}, ids: Fila = {}, servicios: Fila[] 
     .selectOnce('flito_tramites', [{ id: TRAMITE, idFlit: 'FLIT-1' }])
     .select('flito_bolsas_unicas_movimientos', consultaMovimientos)
     .select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }])
     .insert('flito_liquidaciones', [filaLiquidacion])
     .insert('flito_liquidacion_eventos', []);
 }
@@ -266,7 +268,9 @@ function escenarioReverso(): void {
   kdb.when
     .select('flito_liquidaciones', [filaLiquidacion])
     .select('flito_bolsas_unicas_movimientos', consultaMovimientos)
-    .select('flito_bolsas_unicas', bolsaVigente);
+    .select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }]);
 }
 
 beforeEach(() => {
@@ -719,6 +723,8 @@ describe('registrarSalidasLiquidacion — AC6: reintentar el sellado no duplica'
   it('la segunda pasada no asienta nada y el saldo no se mueve', async () => {
     kdb.when
       .select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }])
       .select('flito_bolsas_unicas_movimientos', consultaMovimientos);
 
     const primera = await registrarSalidasLiquidacion(tx, datos, CTX);
@@ -737,6 +743,8 @@ describe('registrarSalidasLiquidacion — AC6: reintentar el sellado no duplica'
     // en vez de rechazarlo todo.
     kdb.when
       .select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }])
       .select('flito_bolsas_unicas_movimientos', consultaMovimientos);
 
     await registrarSalidasLiquidacion(tx, { ...datos, conceptos: [conceptos[0]] }, CTX);
@@ -834,7 +842,9 @@ describe('reversar — AC5: el reverso devuelve el dinero con contramovimientos'
     kdb.when
       .select('flito_liquidaciones', [filaLiquidacion])
       .select('flito_bolsas_unicas_movimientos', [])
-      .select('flito_bolsas_unicas', bolsaVigente);
+      .select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }]);
 
     await reversar(TRAMITE, 'Motivo suficiente', 9);
 
@@ -871,7 +881,9 @@ describe('reversarSalidasLiquidacion — un movimiento de conciliación queda fu
     saldoBolsa = 550000;
     kdb.when
       .select('flito_bolsas_unicas_movimientos', consultaMovimientos)
-      .select('flito_bolsas_unicas', bolsaVigente);
+      .select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }]);
 
     const contras = await reversarSalidasLiquidacion(kdb.db as never, TRAMITE, CTX);
 
@@ -910,7 +922,9 @@ describe('reversarSalidasLiquidacion — un movimiento de conciliación queda fu
       c.where = (cond: unknown) => { condicion = cond; return original(cond); };
       return c;
     });
-    kdb.when.select('flito_bolsas_unicas_movimientos', []).select('flito_bolsas_unicas', bolsaVigente);
+    kdb.when.select('flito_bolsas_unicas_movimientos', []).select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }]);
 
     await reversarSalidasLiquidacion(kdb.db as never, TRAMITE, CTX);
 
@@ -928,7 +942,9 @@ describe('reversarSalidasLiquidacion — devuelve lo que asentó', () => {
 
     kdb.when
       .select('flito_bolsas_unicas_movimientos', consultaMovimientos)
-      .select('flito_bolsas_unicas', bolsaVigente);
+      .select('flito_bolsas_unicas', bolsaVigente)
+    // Bug #14815: la bolsa de compañía se resuelve por concepto (`uq_flito_bolsas_unicas_conceptos_activo`).
+    .select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }]);
 
     const contras = await reversarSalidasLiquidacion(kdb.db as never, TRAMITE, CTX);
     expect(contras.map((c) => c.concepto))

@@ -10,8 +10,11 @@
 //
 // HU #12635: la cabecera lleva el mismo chip de seis estados que la fila (`asociacionDe`) y la
 // línea «Ver trámite {idFlit} ↗ · Ver soportes»; el visor de soportes se abre ENCIMA del detalle.
+//
+// HU #13904: la ficha de un APLICADO gana un pie con «Desaplicar» / «Reemplazar» (`CorregirAplicado`,
+// cada uno guardado por su función). Tras un 200 el detalle se repinta con lo devuelto, sin cerrar.
 
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   CONCEPTO_COSTO_LABEL, CodigoErrorComprobante, MotivoPendienteComprobante,
   TIPO_DOCUMENTO_COMPROBANTE_LABEL, type ComprobanteDetalleDto, type CruceComprobante,
@@ -20,15 +23,16 @@ import { ApiError, api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import {
   ASOCIACION_COMPROBANTE_LABEL, RUTA_COMPROBANTES, TONO_ASOCIACION, abrirArchivoComprobante, asociacionDe, chipConfianza, esPdfArchivo,
-  hrefVerTramite, labelCampo, pesosComprobante, textoAsociacion, textoCarga, textoPaginas,
+  hrefVerTramite, labelCampo, pesosComprobante, textoAsociacion, textoCarga, textoPaginas, type AlertaSaldoBolsa,
 } from '../../lib/comprobantes';
 import { hasPage } from '../../lib/permissions';
 import FlitModal from '../flit/FlitModal';
 import StatusChip, { type ChipTone } from '../flit/StatusChip';
 import VisorPdf from '../flit/VisorPdf';
 import VisorSoportes from '../flit/VisorSoportes';
-import { flitBtnSecondary, flitBtnSecondaryStyle } from '../flit/flitPageKit';
+import CorregirAplicado, { type Correccion } from './CorregirAplicado';
 import PanelAsociacion from './PanelAsociacion';
+import GradientButton from '../flit/GradientButton';
 
 const COPY_SIN_LECTURA = 'FLITO no pudo leer este documento.';
 const COPY_RELEER_503 = 'El lector sigue sin estar disponible. Inténtalo más tarde.';
@@ -58,13 +62,15 @@ function useArchivoComprobante(id: string, habilitado: boolean) {
   return { archivo, error, reintentar: () => setNonce((n) => n + 1) };
 }
 
-export default function DetalleComprobante({ id, onClose, onColaActualizada, onResuelto, restoreFocusRef }: {
+export default function DetalleComprobante({ id, onClose, onColaActualizada, onResuelto, onCorregido, restoreFocusRef }: {
   id: string;
   onClose: () => void;
   /** Tras releer con éxito, o al pulsar «Actualizar la cola» en un 404 / `ya_resuelto`: la página refresca y anuncia. */
   onColaActualizada: () => void;
   /** Aplicado, adjuntado o descartado con éxito: la página muestra el toast, refresca y cierra. */
-  onResuelto: (toast: string) => void;
+  onResuelto: (toast: string, alertas?: AlertaSaldoBolsa[]) => void;
+  /** HU #13904: desaplicado o reemplazado con éxito: la página muestra el toast (y las alertas de saldo) y refresca, SIN cerrar. */
+  onCorregido: (toast: string, alertas: AlertaSaldoBolsa[]) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const { user, hasFuncion } = useAuth();
@@ -77,6 +83,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   const [errorReleer, setErrorReleer] = useState<string | null>(null);
   const [esPdf, setEsPdf] = useState<boolean | null>(null);
   const [errorSoporte, setErrorSoporte] = useState<string | null>(null);
+  const lecturaRef = useRef<HTMLElement>(null);
   const puedeAbrirArchivo = hasFuncion('comprobantes.archivo.descargar');
   const { archivo, error: errorArchivo, reintentar: reintentarArchivo } = useArchivoComprobante(id, puedeAbrirArchivo);
   const contentType = detalle?.archivo.contentType;
@@ -123,6 +130,14 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   const sinLectura = detalle?.motivoPendiente === MotivoPendienteComprobante.OCR_NO_DISPONIBLE;
   const puedeReleer = sinLectura && detalle?.estado === 'pendiente' && hasFuncion('comprobantes.comprobante.releer');
   const actualizarCola = () => { onColaActualizada(); onClose(); };
+  // HU #13904: repinta con lo devuelto (pendiente → panel; descartado → solo lectura) y lleva el foco
+  // al diálogo, cuyo nombre accesible es el título de la ficha repintada.
+  const alCorregido = (c: Correccion) => {
+    setDetalle(c.detalle); setVersion((v) => v + 1);
+    onCorregido(c.toast, c.alertas);
+    requestAnimationFrame(() => lecturaRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus());
+  };
+  const recargar = () => { setNonce((n) => n + 1); onColaActualizada(); };
   const verSoporteAplicado = () => {
     setErrorSoporte(null);
     abrirArchivoComprobante(id, true).catch((e) => setErrorSoporte(`No se pudo abrir el soporte aplicado. ${errorMessage(e)}`));
@@ -149,7 +164,7 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
           <StatusChip tone={chipTipo.tono}>{chipTipo.texto}</StatusChip>
         </p>
         {detalle.estado === 'aplicado' && (
-          <p style={{ color: 'var(--flit-text-primary)' }}>
+          <p style={{ color: 'var(--color-text-primary)' }}>
             {[detalle.esPago ? 'Comprobante de pago' : 'Documentación', detalle.concepto ? CONCEPTO_COSTO_LABEL[detalle.concepto] : null,
               detalle.tramite?.idFlit, detalle.tramite?.placa, detalle.cruce ? `cruce por ${CRUCE_LABEL[detalle.cruce]}` : null].filter(Boolean).join(' · ')}
           </p>
@@ -157,13 +172,13 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
         {(hrefTramite || tramiteSoportes) && (
           <p className="flex flex-wrap items-center gap-2">
             {hrefTramite && detalle.tramite && (
-              <a href={hrefTramite} target="_blank" rel="noopener" className="flit-focus underline" style={{ color: 'var(--flit-blue-text)' }}>
+              <a href={hrefTramite} target="_blank" rel="noopener" className="flit-focus underline" style={{ color: 'var(--color-action)' }}>
                 Ver trámite {detalle.tramite.idFlit} ↗
               </a>
             )}
-            {hrefTramite && tramiteSoportes && <span aria-hidden="true" style={{ color: 'var(--flit-text-muted)' }}>·</span>}
+            {hrefTramite && tramiteSoportes && <span aria-hidden="true" style={{ color: 'var(--color-text-tertiary)' }}>·</span>}
             {tramiteSoportes && (
-              <button type="button" className="flit-focus underline" style={{ color: 'var(--flit-blue-text)' }} onClick={() => setVerSoportes(true)}>
+              <button type="button" className="flit-focus underline" style={{ color: 'var(--color-action)' }} onClick={() => setVerSoportes(true)}>
                 Ver soportes
               </button>
             )}
@@ -173,14 +188,14 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
 
       {sinLectura && (
         <div className="space-y-2">
-          <p style={{ color: 'var(--flit-text-primary)' }}>{COPY_SIN_LECTURA}</p>
+          <p style={{ color: 'var(--color-text-primary)' }}>{COPY_SIN_LECTURA}</p>
           {puedeReleer && (
             <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} disabled={releyendo} onClick={releer}>Releer</button>
+              <GradientButton variant="secondary" type="button" disabled={releyendo} onClick={releer}>Releer</GradientButton>
               {releyendo && <span role="status" aria-live="polite" className="text-xs">Releyendo…</span>}
             </div>
           )}
-          {errorReleer && <p role="alert" className="text-red-600">{errorReleer}</p>}
+          {errorReleer && <p role="alert" className="text-[color:var(--kit-rojo-texto)]">{errorReleer}</p>}
         </div>
       )}
     </>
@@ -192,78 +207,78 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
         <section aria-label="Documento" className="flex min-h-0 flex-col gap-2 max-lg:max-h-[45vh]">
           <div className="min-h-0 flex-1">
             {!puedeAbrirArchivo ? (
-              <p className="text-sm" style={{ color: 'var(--flit-text-secondary)' }}>{COPY_SIN_ARCHIVO}</p>
+              <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{COPY_SIN_ARCHIVO}</p>
             ) : errorArchivo ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-sm">
-                <p role="alert" className="text-red-600">No se pudo abrir el documento.</p>
-                <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={reintentarArchivo}>Reintentar</button>
+                <p role="alert" className="text-[color:var(--kit-rojo-texto)]">No se pudo abrir el documento.</p>
+                <GradientButton variant="secondary" onClick={reintentarArchivo}>Reintentar</GradientButton>
               </div>
             ) : !archivo || !detalle || esPdf === null ? (
-              <div className="flex h-full items-center justify-center text-sm" style={{ color: 'var(--flit-text-muted)' }}>Cargando el documento…</div>
+              <div className="flex h-full items-center justify-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>Cargando el documento…</div>
             ) : esPdf ? (
               <VisorPdf url={archivo.url} nombre={detalle.archivo.nombre} paginaInicial={detalle.paginas?.[0]} />
             ) : (
-              <div className="h-full overflow-auto rounded-md" style={{ background: 'var(--flit-border-soft)' }}>
-                <img src={archivo.url} alt={detalle.archivo.nombre} className="w-full rounded-sm bg-white" />
+              <div className="h-full overflow-auto rounded-md" style={{ background: 'var(--color-border)' }}>
+                <img src={archivo.url} alt={detalle.archivo.nombre} className="w-full rounded-sm bg-[var(--color-surface-elevated)]" />
               </div>
             )}
           </div>
           {puedeAbrirArchivo && archivo && (
-            <a href={archivo.url} target="_blank" rel="noopener" className="flit-focus self-start text-sm underline" style={{ color: 'var(--flit-blue-text)' }}>
+            <a href={archivo.url} target="_blank" rel="noopener" className="flit-focus self-start text-sm underline" style={{ color: 'var(--color-action)' }}>
               Abrir el archivo original ↗
             </a>
           )}
         </section>
 
-        <section aria-label="Lectura" className="flex min-h-0 flex-col text-sm" style={{ color: 'var(--flit-text-secondary)' }}>
+        <section ref={lecturaRef} aria-label="Lectura" className="flex min-h-0 flex-col text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           {error ? (
             <div className="space-y-3">
-              <p role="alert" className="text-red-600">{error.noExiste ? error.texto : `No se pudo abrir el comprobante. ${error.texto}`}</p>
+              <p role="alert" className="text-[color:var(--kit-rojo-texto)]">{error.noExiste ? error.texto : `No se pudo abrir el comprobante. ${error.texto}`}</p>
               {error.noExiste
-                ? <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={actualizarCola}>Actualizar la cola</button>
-                : <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={() => setNonce((n) => n + 1)}>Reintentar</button>}
+                ? <GradientButton variant="secondary" onClick={actualizarCola}>Actualizar la cola</GradientButton>
+                : <GradientButton variant="secondary" onClick={() => setNonce((n) => n + 1)}>Reintentar</GradientButton>}
             </div>
           ) : !detalle ? (
-            <div className="animate-pulse space-y-3 motion-reduce:animate-none" aria-hidden="true">
-              {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-4 rounded" style={{ background: 'var(--flit-border-soft)', width: i < 3 ? '60%' : '100%' }} />)}
+            <div className="space-y-3" aria-hidden="true">
+              {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="kit-esqueleto h-4" style={{ width: i < 3 ? '60%' : '100%' }} />)}
             </div>
           ) : detalle.estado === 'pendiente' ? (
             <PanelAsociacion key={`${detalle.id}-${version}`} detalle={detalle} onResuelto={onResuelto} onActualizarCola={actualizarCola}>
               {cabecera}
             </PanelAsociacion>
           ) : (
-            <div className="min-h-0 flex-1 space-y-4 overflow-auto">
+            <FichaSoloLectura detalle={detalle} version={version} onCorregido={alCorregido} onActualizar={recargar} onActualizarCola={actualizarCola}>
               {cabecera}
               {detalle.estado === 'aplicado' && detalle.esPago && (
-                <p className="flex items-center justify-between gap-2 border-b pb-2" style={{ borderColor: 'var(--flit-border-soft)' }}>
-                  <span className="text-xs font-semibold" style={{ color: 'var(--flit-text-primary)' }}>Valor al aplicar</span>
-                  <span style={{ color: 'var(--flit-text-primary)' }}>{pesosComprobante(detalle.valor)}</span>
+                <p className="flex items-center justify-between gap-2 border-b pb-2" style={{ borderColor: 'var(--color-border)' }}>
+                  <span className="text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>Valor al aplicar</span>
+                  <span style={{ color: 'var(--color-text-primary)' }}>{pesosComprobante(detalle.valor)}</span>
                 </p>
               )}
               {motivoFicha && <p>Motivo: «{motivoFicha}»</p>}
               {detalle.estado === 'aplicado' && detalle.soporteAplicadoId && puedeAbrirArchivo && (
                 <div className="space-y-1">
-                  <button type="button" className="flit-focus text-sm underline" style={{ color: 'var(--flit-blue-text)' }} onClick={verSoporteAplicado}>
+                  <button type="button" className="flit-focus text-sm underline" style={{ color: 'var(--color-action)' }} onClick={verSoporteAplicado}>
                     Ver el soporte aplicado ↗
                   </button>
-                  {errorSoporte && <p role="alert" style={{ color: 'var(--flit-danger-ink)' }}>{errorSoporte}</p>}
+                  {errorSoporte && <p role="alert" style={{ color: 'var(--kit-rojo-texto)' }}>{errorSoporte}</p>}
                 </div>
               )}
-              <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--flit-text-muted)' }}>Datos leídos</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Datos leídos</p>
               <dl className="space-y-2">
                 {detalle.campos.map((c) => {
                   const chip = chipConfianza(c);
                   return (
-                    <div key={c.campo} className="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-0.5 border-b pb-2" style={{ borderColor: 'var(--flit-border-soft)' }}>
-                      <dt className="text-xs font-semibold" style={{ color: 'var(--flit-text-primary)' }}>{labelCampo(c.campo)}</dt>
+                    <div key={c.campo} className="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-0.5 border-b pb-2" style={{ borderColor: 'var(--color-border)' }}>
+                      <dt className="text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>{labelCampo(c.campo)}</dt>
                       <dd className="row-span-2 self-center"><StatusChip tone={chip.tono}>{chip.texto}</StatusChip></dd>
                       {/* Sin lectura = vacío. Nunca se inventa un valor (D11). */}
-                      <dd className="min-h-[1.25rem] break-words" style={{ color: 'var(--flit-text-primary)' }}>{c.valor ?? ''}</dd>
+                      <dd className="min-h-[1.25rem] break-words" style={{ color: 'var(--color-text-primary)' }}>{c.valor ?? ''}</dd>
                     </div>
                   );
                 })}
               </dl>
-            </div>
+            </FichaSoloLectura>
           )}
         </section>
       </div>
@@ -274,3 +289,19 @@ export default function DetalleComprobante({ id, onClose, onColaActualizada, onR
   );
 }
 
+
+/**
+ * Ficha de solo lectura. En un APLICADO la envuelve `CorregirAplicado` (pie con Desaplicar /
+ * Reemplazar si hay función); en un descartado sigue sin botones (UX §7.8).
+ */
+function FichaSoloLectura({ detalle, version, children, onCorregido, onActualizar, onActualizarCola }: {
+  detalle: ComprobanteDetalleDto; version: number; children: ReactNode;
+  onCorregido: (c: Correccion) => void; onActualizar: () => void; onActualizarCola: () => void;
+}) {
+  if (detalle.estado !== 'aplicado') return <div className="min-h-0 flex-1 space-y-4 overflow-auto">{children}</div>;
+  return (
+    <CorregirAplicado key={`${detalle.id}-${version}`} detalle={detalle} onCorregido={onCorregido} onActualizar={onActualizar} onActualizarCola={onActualizarCola}>
+      {children}
+    </CorregirAplicado>
+  );
+}

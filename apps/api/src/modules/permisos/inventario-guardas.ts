@@ -85,7 +85,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'comparendos', fichero: 'flito-comparendos/flito-comparendos.routes.ts' },
   { modulo: 'liquidacion', fichero: 'flito-liquidacion/flito-liquidacion.routes.ts' },
   { modulo: 'parametrizacion', fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts' },
-  { modulo: 'parametrizacion', fichero: 'flito-parametrizacion/flito-proveedores-logistica.routes.ts' }, // HU #14103
+  { modulo: 'parametrizacion', fichero: 'flito-parametrizacion/flito-tarifas-proveedor.routes.ts' }, // Épica #13763 (ADR-0041)
+  { modulo: 'parametrizacion', fichero: 'flito-parametrizacion/flito-proveedores.routes.ts' }, // HU #14332
   { modulo: 'sync', fichero: 'flito-sync/flito-sync.routes.ts' },
   { modulo: 'tramite', fichero: 'tramites/tramites.routes.ts' },
   { modulo: 'tramite', fichero: 'tramites/ocr-docs.routes.ts' },
@@ -110,9 +111,10 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #12833: corrección de la dirección del comprador; sub-router propio de impuestos (así el
   // inventario no arrastra `POST /:id/reanalizar`, cuyo código ya es de `POST /:id/certificar`).
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.direccion.routes.ts' },
+  // HU #14664: corregir o reintentar número/fecha/avalúo de la factura; sub-router propio.
+  { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts' },
   // HU #13269: reemplazo del comprobante de pago; sub-router propio de impuestos (solo esta ruta).
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts' },
-  // Épica #14163: certificación de impuesto sin trámite.
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts' },
   // HU #12997: lectura de las solicitudes SOAT incompletas (RUNT caído); fichero hermano de soat.
   { modulo: 'soat', fichero: 'flito-soat/flito-soat-incompletas.routes.ts' },
@@ -126,6 +128,14 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #13941: las funciones de Dr. Flit, en línea (`tieneFuncion`) en su fichero de guardas; las usan
   // `dr-flit.routes.ts`, `dr-flit-chat.routes.ts` y los POST /buscar de trámites, SOAT, impuestos y derechos.
   { modulo: 'drflit', fichero: 'flito-dr-flit/dr-flit.funciones.ts' },
+  // Épica #14590: la Torre de Control (`exigirFuncion` por ruta).
+  { modulo: 'torre', fichero: 'flito-torre/flito-torre.routes.ts' },
+  { modulo: 'torre', fichero: 'flito-torre/flito-torre.tableros.routes.ts' },
+  // ADR-0047 (B1): el detalle universal; en línea, el dinero y las funciones de origen de cada cifra.
+  { modulo: 'torre', fichero: 'flito-torre/flito-torre.detalle.routes.ts' },
+  // Épica #14560 (ADR-0045): vistas de columnas; solo su función de administración es literal (la de acceso a la
+  // tabla la resuelve `guardaTabla` desde el catálogo de tablas).
+  { modulo: 'tramites', fichero: 'flito-vistas-columnas/flito-vistas-columnas.routes.ts' },
 ];
 
 /**

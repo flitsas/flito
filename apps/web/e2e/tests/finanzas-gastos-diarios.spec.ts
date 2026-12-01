@@ -64,18 +64,20 @@ test.describe('FLITO — Finanzas · Gastos diarios (HU #12624)', () => {
   test.use({ viewport: { width: 1366, height: 768 } });
 
   test('AC2 — con la página: ítem «Gastos diarios» tras «Reporte de costos», ruta protegida y ⌘K', async ({ page }) => {
+    // 1920 px: el dock completo cabe en la fila (Épica #14678: el área es «Financiera»).
+    await page.setViewportSize({ width: 1920, height: 900 });
     await loginAs(page, OPERACIONES_USER);
     await mockGastos(page);
     await page.goto('/finanzas/gastos-diarios');
     await expect(page.getByRole('heading', { name: 'Gastos diarios' })).toBeVisible();
 
     const nav = page.getByRole('navigation', { name: 'Navegación principal' });
-    await nav.getByRole('button', { name: 'Finanzas', exact: true }).click();
-    const enlaces = page.locator('#flit-navbar-panel-finanzas a');
+    await nav.getByRole('button', { name: 'Financiera', exact: true }).click();
+    const enlaces = page.locator('#flit-navbar-panel-financiera a');
     const textos = await enlaces.allInnerTexts();
     const iCostos = textos.findIndex((t) => /^Reporte de costos$/.test(t.trim()));
     const iGastos = textos.findIndex((t) => /^Gastos diarios$/.test(t.trim()));
-    expect(iCostos, 'Reporte de costos está en Finanzas').toBeGreaterThanOrEqual(0);
+    expect(iCostos, 'Reporte de costos está en Financiera').toBeGreaterThanOrEqual(0);
     expect(iGastos, 'Gastos diarios va justo después de Reporte de costos').toBe(iCostos + 1);
     await expect(page.getByRole('link', { name: 'Gastos diarios', exact: true })).toHaveAttribute('href', '/finanzas/gastos-diarios');
     await page.keyboard.press('Escape');
@@ -94,7 +96,7 @@ test.describe('FLITO — Finanzas · Gastos diarios (HU #12624)', () => {
     expect(peticiones).toHaveLength(0);
 
     const nav = page.getByRole('navigation', { name: 'Navegación principal' });
-    await nav.getByRole('button', { name: 'Finanzas', exact: true }).click();
+    await nav.getByRole('button', { name: 'Financiera', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Reporte de costos', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Gastos diarios', exact: true })).toHaveCount(0);
   });
@@ -373,7 +375,7 @@ test.describe('FLITO — Finanzas · Gastos diarios: gráfica de evolución diar
     // Sin hex fijo: las series y los ejes se pintan con tokens del tema (AC5).
     const trazos = await figura(page).locator('svg pattern *, svg line').evaluateAll((els) => els.map((e) => `${e.getAttribute('fill') ?? ''}|${e.getAttribute('stroke') ?? ''}`));
     expect(trazos.every((t) => !/#[0-9a-f]{3,8}/i.test(t))).toBe(true);
-    expect(trazos.some((t) => t.includes('var(--flit-serie-soat)'))).toBe(true);
+    expect(trazos.some((t) => t.includes('var(--kit-azul)'))).toBe(true);
   });
 
   test('AC2 — la leyenda es el filtro: ocultar «Logística» quita el segmento, atenúa, reescala el eje y NO consulta', async ({ page }) => {

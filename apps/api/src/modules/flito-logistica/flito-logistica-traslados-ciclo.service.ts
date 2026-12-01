@@ -15,14 +15,16 @@ import {
   flitoLogisticaTrasladoLts, flitoLogisticaTraslados,
 } from '../../db/schema.js';
 import { uploadEntityDocument } from '../../services/storage.js';
-import { bufDesdeDataUrl, log, LogisticaError, transicionar, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
+import { bloquearCompania, bufDesdeDataUrl, log, LogisticaError, pasarAlProveedorVigente, transicionar, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
+import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
 import { protegerDocumento } from './flito-logistica.cifrado.js';
 import {
   DatosInvalidosTrasladoError, EntregaSinEntregadasError, FirmaLlegadaRequeridaError,
   TrasladoActaNoEncontradaError, TrasladoEstadoNoAdmisibleError, TrasladoLtsNoCoincidenError,
   TrasladoNoEncontradoError,
 } from './flito-logistica-traslados.errors.js';
+import { COLUMNAS_TRAMITE_DE_DOCUMENTO, exigirDocumentosVivos } from '../../shared/tramite-vigente.js';
 
 export interface DespachoTrasladoInput { mensajeroId: number; firmaEntrega?: string | null; entregaNombre?: string | null }
 
@@ -51,9 +53,9 @@ export interface ResultadoCicloTraslado {
 }
 
 interface TrasladoMin {
-  id: string; destino: string; origen: string; estado: string; mensajeroId: number | null;
+  id: string; companiaId: number; destino: string; origen: string; estado: string; mensajeroId: number | null;
 }
-interface ActaMin { id: string; estado: string; mensajeroId: number | null }
+interface ActaMin { id: string; estado: string; mensajeroId: number | null; proveedorId: string | null }
 interface LineaMin {
   id: string; documentoId: string; estado: string; precio: string | null; motivoLlegadaId: string | null;
 }
@@ -72,7 +74,7 @@ export async function destinoDeTraslado(id: string): Promise<'cliente' | 'flit' 
 
 async function cargarTraslado(exec: DbOrTx, id: string): Promise<TrasladoMin> {
   const [t] = await exec.select({
-    id: flitoLogisticaTraslados.id, destino: flitoLogisticaTraslados.destino,
+    id: flitoLogisticaTraslados.id, companiaId: flitoLogisticaTraslados.companiaId, destino: flitoLogisticaTraslados.destino,
     origen: flitoLogisticaTraslados.origen, estado: flitoLogisticaTraslados.estado,
     mensajeroId: flitoLogisticaTraslados.mensajeroId,
   }).from(flitoLogisticaTraslados).where(eq(flitoLogisticaTraslados.id, id)).limit(1).for('update');
@@ -83,15 +85,24 @@ async function cargarTraslado(exec: DbOrTx, id: string): Promise<TrasladoMin> {
 async function actaDeTraslado(exec: DbOrTx, trasladoId: string): Promise<ActaMin> {
   const [a] = await exec.select({
     id: flitoLogisticaActas.id, estado: flitoLogisticaActas.estado, mensajeroId: flitoLogisticaActas.mensajeroId,
+    proveedorId: flitoLogisticaActas.proveedorLogisticaId,
   }).from(flitoLogisticaActas).where(eq(flitoLogisticaActas.trasladoId, trasladoId)).limit(1);
   if (!a) throw new TrasladoActaNoEncontradaError();
   return a;
+}
+
+/** Viaje que se cierra: el cliente va después del viaje y antes de líneas y licencias (ADR-0039 §6.3). */
+async function cargarTrasladoQueCierra(tx: Tx, id: string): Promise<TrasladoMin> {
+  const t = await cargarTraslado(tx, id);
+  await bloquearCompania(tx, t.companiaId);
+  return t;
 }
 
 /** Variante tolerante: un viaje sin acta asociada devuelve null en vez de lanzar. */
 async function actaOpcionalDeTraslado(exec: DbOrTx, trasladoId: string): Promise<ActaMin | null> {
   const [a] = await exec.select({
     id: flitoLogisticaActas.id, estado: flitoLogisticaActas.estado, mensajeroId: flitoLogisticaActas.mensajeroId,
+    proveedorId: flitoLogisticaActas.proveedorLogisticaId,
   }).from(flitoLogisticaActas).where(eq(flitoLogisticaActas.trasladoId, trasladoId)).limit(1);
   return a ?? null;
 }
@@ -105,9 +116,10 @@ async function lineasDe(exec: DbOrTx, trasladoId: string): Promise<LineaMin[]> {
     .orderBy(flitoLogisticaTrasladoLts.documentoId).for('update');
 }
 
-async function docsDe(exec: DbOrTx, ids: string[]): Promise<Array<{ id: string; estado: string }>> {
+async function docsDe(exec: DbOrTx, ids: string[]): Promise<Array<{ id: string; estado: string; tramiteEstado?: string | null }>> {
   if (!ids.length) return [];
-  return exec.select({ id: flitoLogisticaDocumentos.id, estado: flitoLogisticaDocumentos.estado })
+  // Épica #14707: con el estado del trámite de cada LT (`exigirDocumentosVivos`), sin otra lectura.
+  return exec.select({ id: flitoLogisticaDocumentos.id, estado: flitoLogisticaDocumentos.estado, ...COLUMNAS_TRAMITE_DE_DOCUMENTO })
     .from(flitoLogisticaDocumentos).where(inArray(flitoLogisticaDocumentos.id, ids))
     .orderBy(flitoLogisticaDocumentos.id).for('update');
 }
@@ -125,8 +137,8 @@ function exigirPropia(ctx: LogisticaCtx, mensajeroId: number | null, accion: str
   }
 }
 
-async function regenerarPdf(actaId: string, que: string): Promise<void> {
-  try { await generarActaPdf(actaId); }
+async function regenerarPdf(actaId: string, que: string, ctx: LogisticaCtx): Promise<void> {
+  try { await generarActaPdf(actaId, ctx.req); }
   catch (e) { log.warn({ actaId, err: (e as Error).message }, `no se pudo regenerar el PDF del acta tras ${que}`); }
 }
 
@@ -145,8 +157,10 @@ export async function despacharTraslado(
     const t = await cargarTraslado(tx, trasladoId);
     if (t.estado !== 'registrado') throw new TrasladoEstadoNoAdmisibleError(t.estado, 'despachar');
     const acta = await actaDeTraslado(tx, t.id);
+    await exigirMensajeroAsignable(tx, datos.mensajeroId, ctx.alcance, acta.proveedorId);
     const lineas = await lineasDe(tx, t.id);
     const docs = await docsDe(tx, lineas.map((l) => l.documentoId));
+    exigirDocumentosVivos(docs); // Épica #14707 (T): ninguna LT de un trámite muerto avanza (409)
     const ahora = new Date();
     const nombre = datos.entregaNombre?.trim() || ctx.username;
     if (firmaKey) {
@@ -174,7 +188,7 @@ export async function despacharTraslado(
     }
     return { documentos: docs.length, trasladoId: t.id, estado: 'en_ruta' as const, actaId: acta.id };
   });
-  await regenerarPdf(res.actaId, 'despacho');
+  await regenerarPdf(res.actaId, 'despacho', ctx);
   return { documentos: res.documentos, trasladoId: res.trasladoId, estado: res.estado };
 }
 
@@ -223,7 +237,7 @@ export async function entregarTraslado(
     : null;
 
   const res = await db.transaction(async (tx) => {
-    const t = await cargarTraslado(tx, trasladoId);
+    const t = await cargarTrasladoQueCierra(tx, trasladoId);
     if (t.destino === 'flit') throw new DatosInvalidosTrasladoError();
     if (t.estado !== 'en_ruta') throw new TrasladoEstadoNoAdmisibleError(t.estado, 'entregar');
     const acta = await actaDeTraslado(tx, t.id);
@@ -232,6 +246,7 @@ export async function entregarTraslado(
     const { entregadas, devueltas } = partirLineas(lineas, datos);
     if (entregadas.length === 0) throw new EntregaSinEntregadasError();
     const docs = await docsDe(tx, lineas.map((l) => l.documentoId));
+    exigirDocumentosVivos(docs); // Épica #14707 (T): ninguna LT de un trámite muerto avanza (409)
     const porId = new Map(docs.map((d) => [d.id, d]));
     const ahora = new Date();
     const firmaId = randomUUID();
@@ -278,12 +293,13 @@ export async function entregarTraslado(
         });
       }
     }
+    await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return {
       documentos: docs.length, trasladoId: t.id, estado: estadoTraslado, actaId: acta.id,
       entregados: entregadas.length, devueltos: devueltas.length, firmaId,
     };
   });
-  await regenerarPdf(res.actaId, 'entrega');
+  await regenerarPdf(res.actaId, 'entrega', ctx);
   const { actaId: _a, ...out } = res;
   return out;
 }
@@ -302,7 +318,7 @@ export async function firmarLlegadaFlit(
     'flito-logistica-firmas-llegada', trasladoId, 'firma-llegada.png', bufDesdeDataUrl(firma), 'image/png',
   );
   const res = await db.transaction(async (tx) => {
-    const t = await cargarTraslado(tx, trasladoId);
+    const t = await cargarTrasladoQueCierra(tx, trasladoId);
     if (t.destino !== 'flit') throw new DatosInvalidosTrasladoError();
     if (t.estado !== 'en_ruta') throw new TrasladoEstadoNoAdmisibleError(t.estado, 'entregar');
     const acta = await actaDeTraslado(tx, t.id);
@@ -311,6 +327,7 @@ export async function firmarLlegadaFlit(
     const { entregadas, devueltas } = partirLineas(lineas, datos);
     if (entregadas.length === 0) throw new EntregaSinEntregadasError();
     const docs = await docsDe(tx, lineas.map((l) => l.documentoId));
+    exigirDocumentosVivos(docs); // Épica #14707 (T): ninguna LT de un trámite muerto avanza (409)
     const porId = new Map(docs.map((d) => [d.id, d]));
     const ahora = new Date();
     const firmaId = randomUUID();
@@ -354,12 +371,13 @@ export async function firmarLlegadaFlit(
         });
       }
     }
+    await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return {
       documentos: docs.length, trasladoId: t.id, estado: 'entregado' as const, actaId: acta.id,
       entregados: entregadas.length, devueltos: devueltas.length, firmaId,
     };
   });
-  await regenerarPdf(res.actaId, 'llegada a FLIT');
+  await regenerarPdf(res.actaId, 'llegada a FLIT', ctx);
   const { actaId: _a, ...out } = res;
   return out;
 }
@@ -371,7 +389,7 @@ export async function devolverTraslado(
   const m = motivo?.trim();
   if (!m) throw new LogisticaError('La devolución requiere motivo (RN-04)');
   return db.transaction(async (tx) => {
-    const t = await cargarTraslado(tx, trasladoId);
+    const t = await cargarTrasladoQueCierra(tx, trasladoId);
     if (t.estado !== 'en_ruta') throw new TrasladoEstadoNoAdmisibleError(t.estado, 'devolver');
     const acta = await actaDeTraslado(tx, t.id);
     exigirPropia(ctx, t.mensajeroId ?? acta.mensajeroId, 'registrar devoluciones de');
@@ -396,6 +414,7 @@ export async function devolverTraslado(
         payload: { trasladoId: t.id, actaId: acta.id },
       });
     }
+    await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return { documentos: docs.length, trasladoId: t.id, estado: 'devuelto', devueltos: docs.length };
   });
 }
@@ -407,7 +426,7 @@ export async function anularTraslado(
   const m = motivo?.trim();
   if (!m) throw new LogisticaError('La anulación requiere motivo');
   return db.transaction(async (tx) => {
-    const t = await cargarTraslado(tx, trasladoId);
+    const t = await cargarTrasladoQueCierra(tx, trasladoId);
     if (t.estado !== 'registrado') throw new TrasladoEstadoNoAdmisibleError(t.estado, 'anular');
     const acta = await actaOpcionalDeTraslado(tx, t.id);
     const lineas = await lineasDe(tx, t.id);
@@ -433,6 +452,7 @@ export async function anularTraslado(
         payload: { trasladoId: t.id, actaId: acta?.id },
       });
     }
+    await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return { documentos: docs.length, trasladoId: t.id, estado: 'anulado' };
   });
 }

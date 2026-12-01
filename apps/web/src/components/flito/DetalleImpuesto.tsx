@@ -4,38 +4,51 @@
 // comprobante» (liquidación o pago por fase, `ModalCargaReciboFase`). La HU #13270 suma la celda
 // «Comprobante en FLIT 2» (solo lectura) y «Reemplazar comprobante» (`ModalReemplazoComprobante`); la
 // HU #13312 la generaliza a FLIT 1 (`EnvioComprobante`).
+//
+// Apaisado desde la Épica #14707, bloque 4 (`FlitModalHorizontal`; UX `docs/ux/flito-tramites-rediseno.md` §10.2):
+// título visible «Impuesto» con el nombre accesible «Impuesto · {placa}» de siempre. Lateral: aviso (2) y
+// comprobante en consulta (4: «Ver soporte», destino de `verSoporteRef`, y «Comprobante en FLIT 1/2»). Contenido:
+// bloque «Datos» con la fila de acciones (3 y las cargas de 4, sin primaria, como antes), el vehículo y las
+// fichas (5); después la particularidad (6), «Corregir el caso» en ghost (7) e historial (8). Solo se movió JSX.
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import {
-  ESTADO_IMPUESTO_LABEL, EstadoImpuesto, TipoSoporte, type DireccionCompradorImpuesto, type FaseRecibo, type ReprogramacionEnvioComprobante,
+  ESTADO_IMPUESTO_LABEL, EstadoImpuesto, TipoSoporte,
+  type DatosDocumentoFacturaImpuesto, type DireccionCompradorImpuesto, type FaseRecibo, type ReprogramacionEnvioComprobante,
 } from '@operaciones/shared-types';
 import { api, errorMessage } from '../../lib/api';
-import FlitModal from '../flit/FlitModal';
+import FlitModalHorizontal from '../flit/FlitModalHorizontal';
+import { claseBoton } from '../flit/GradientButton';
+import { Vehiculo, textoServicioVehiculo } from '../flit/Placa';
 import HistorialEstados from '../flit/HistorialEstados';
 import StatusChip from '../flit/StatusChip';
 import ChipSinGestion from '../flit/ChipSinGestion';
 import VisorSoportes from '../flit/VisorSoportes';
 import ModalFacturaVenta, { esNombrePlacaOrganismo, nombreFacturaVenta } from '../flit/ModalFacturaVenta';
-import { documentoConTipo } from '../flit/columnasComunes';
+import { documentoConTipo, fechaCorta } from '../flit/columnasComunes';
+import { Fichas } from '../flit/Bloques';
+import { Icono } from '../flit/kit/Icono';
 import { FlitField, flitInp, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitBtnSecondaryStyle } from '../flit/flitPageKit';
 import ModalReciboCaja from './ModalReciboCaja';
 import ModalCargaReciboFase, { type ResultadoConEscritura } from './ModalCargaReciboFase';
 import ModalReemplazoComprobante from './ModalReemplazoComprobante';
 import { CeldaEnvioComprobante, textoToastReemplazo } from './EnvioComprobante';
 import { toastOk } from '../flit/ToastFlito';
-import { ChipDocumentos, TONO_IMPUESTO, fecha, pesos, type ImpuestoItem } from './ImpuestoCola';
+import { ChipDocumentos, fecha, pesos, type ImpuestoItem } from './ImpuestoCola';
+import ChipEstadoImpuesto from './impuestos/ChipEstadoImpuesto';
 import { SeccionValidacion, useDetalleValidacion, type Carga } from './ValidacionRunt';
 import { AvisoDireccion, DireccionComprador, EstadoCargaDireccion } from './DireccionComprador';
+import { DatosDocumentoFactura, EstadoCargaDocumentoFactura } from './DatosDocumentoFactura';
 
 const ESTADOS_OPERACIONES: EstadoImpuesto[] = [
   EstadoImpuesto.PENDIENTE, EstadoImpuesto.SOLICITADO, EstadoImpuesto.CON_NOVEDAD, EstadoImpuesto.PAGADO,
 ];
 
-type Accion = 'idle' | 'rechazar' | 'reactivar' | 'reversar' | 'asumir' | 'devolver';
+type Accion = 'idle' | 'rechazar' | 'reactivar' | 'reversar' | 'asumir' | 'devolver' | 'corregirFactura' | 'reintentarFactura';
 
 export default function DetalleImpuesto({
   imp, esOperaciones, esGestor, soloLectura, puedeCargarCaja, puedeCargarComprobante = false, puedeCorregirDireccion = false,
-  puedeReemplazarComprobante = false,
+  puedeReemplazarComprobante = false, puedeCorregirFactura = false,
   onClose, onCambio, onTraspaso, accionReintento, sinPermisoReintento,
 }: {
   imp: ImpuestoItem; esOperaciones: boolean; esGestor: boolean; soloLectura: boolean;
@@ -50,6 +63,8 @@ export default function DetalleImpuesto({
   puedeCorregirDireccion?: boolean;
   /** `hasFuncion('impuestos.recibos.reemplazar')` (HU #13270): sin ella «Reemplazar comprobante» no se pinta. */
   puedeReemplazarComprobante?: boolean;
+  /** `hasFuncion('impuestos.tramite.certificar')` (HU #14664): mismo permiso de «Reintentar validación»; sin ella «Corregir»/«Reintentar lectura» no se pintan. */
+  puedeCorregirFactura?: boolean;
 }) {
   const [accion, setAccion] = useState<Accion>('idle');
   const [motivo, setMotivo] = useState('');
@@ -80,8 +95,18 @@ export default function DetalleImpuesto({
   // tabla comparativa muestra lo guardado en el mismo render.
   const { carga: cargaApi, recargar } = useDetalleValidacion(imp.id, true, imp.analisisEstado);
   const [direccionGuardada, setDireccionGuardada] = useState<DireccionCompradorImpuesto | null>(null);
-  const carga: Carga = cargaApi.fase === 'listo' && direccionGuardada
-    ? { fase: 'listo', datos: { ...cargaApi.datos, direccionComprador: direccionGuardada } }
+  // HU #14664: la corrección o el reintento de número/fecha/avalúo se parcha aquí, sin recargar todo
+  // el detalle — mismo criterio que `direccionGuardada`.
+  const [datosFacturaActualizados, setDatosFacturaActualizados] = useState<DatosDocumentoFacturaImpuesto | null>(null);
+  const carga: Carga = cargaApi.fase === 'listo' && (direccionGuardada || datosFacturaActualizados)
+    ? {
+      fase: 'listo',
+      datos: {
+        ...cargaApi.datos,
+        ...(direccionGuardada ? { direccionComprador: direccionGuardada } : {}),
+        ...(datosFacturaActualizados ? { datosDocumentoFactura: datosFacturaActualizados } : {}),
+      },
+    }
     : cargaApi;
   const direccion = carga.fase === 'listo' ? carga.datos.direccionComprador : null;
   const campoDireccionRef = useRef<HTMLInputElement>(null);
@@ -191,52 +216,128 @@ export default function DetalleImpuesto({
   };
   const refrescarTodo = () => { recargar(); onTraspaso(); };
 
+  // Los formularios de motivo se pintan en el sitio del grupo que los abrió (zona 3 o 7) y su error va
+  // junto a su «Confirmar»; el resto de errores (p. ej. abrir la factura) va en la zona 2.
+  const formAbierto = accion === 'rechazar' || accion === 'reactivar' || accion === 'asumir' || accion === 'devolver' || accion === 'reversar';
+  const cancelar = () => { setAccion('idle'); setMotivo(''); setError(null); };
+  const hayAccionDelEstado = !soloLectura && ((enGestion && (esOperaciones || esGestor)) || (rechazado && esOperaciones));
+  const hayCorreccion = !soloLectura && esOperaciones;
+  const formCorreccion = accion === 'asumir' || accion === 'devolver' || accion === 'reversar';
+  // VIN, marca y línea van en el bloque del vehículo, encima de las fichas.
+  const datos: Array<{ etiqueta: string; valor: ReactNode }> = [
+    { etiqueta: 'Trámite FLIT', valor: imp.tipoTramite ? `${imp.idFlit} · ${imp.tipoTramite}` : imp.idFlit },
+    { etiqueta: 'Compañía', valor: imp.companiaNombre },
+    { etiqueta: 'Organismo', valor: imp.organismoNombre ?? imp.organismoCodigo },
+    { etiqueta: 'Gestiona', valor: imp.gestionOperaciones ? 'Operaciones (contingencia)' : 'Gestor del organismo' },
+    // Llegan aquí desde la tabla (Épica #14560, §3.3): datos de consulta, no de decisión.
+    { etiqueta: 'Trámite creado', valor: fechaCorta(imp.fechaCreacion) },
+    { etiqueta: 'Trámite aprobado', valor: imp.fechaAprobacion ? fechaCorta(imp.fechaAprobacion) : 'Sin aprobar' },
+    { etiqueta: 'Comprador', valor: imp.compradorNombre ?? '—' },
+    { etiqueta: 'Documento', valor: documentoConTipo(imp.compradorTipoDocumento, imp.compradorDocumento) },
+    { etiqueta: 'Enviado por', valor: imp.enviadoPorNombre ?? '—' },
+    { etiqueta: 'Enviado', valor: fecha(imp.enviadoEn) },
+    { etiqueta: 'Valor liquidado', valor: pesos(imp.valorLiquidado) },
+    { etiqueta: 'Liquidado el', valor: fecha(imp.liquidadoEn) },
+    { etiqueta: 'Valor pagado', valor: pesos(imp.valorPagado) },
+    { etiqueta: 'Pagado el', valor: fecha(imp.pagadoEn) },
+    {
+      etiqueta: 'Factura de venta',
+      valor: imp.tieneFacturaVenta
+        ? (
+          <button type="button" onClick={verFactura}
+            className="flit-focus rounded font-semibold underline transition-colors hover:bg-[var(--kit-hover)]"
+            style={{ color: 'var(--color-action)' }}>
+            En FLIT · Ver / descargar
+          </button>
+        )
+        : <span style={{ color: 'var(--flit-warning)' }}>Sin factura en FLIT</span>,
+    },
+  ];
+
+  const idDatos = useId();
+  const btnSm = (v: 'secondary' | 'ghost') => claseBoton(v, 'sm');
+  const nombreVehiculo = `${imp.marca ?? ''} ${imp.linea ?? ''}`.trim();
+  const metaVehiculo = [textoServicioVehiculo(imp.tipoServicio), imp.vin ? `VIN ${imp.vin}` : null].filter(Boolean).join(' · ');
+  const hayCargas = ofreceComprobante || ofreceCaja || ofreceReemplazo;
+  const filaAcciones = (hayAccionDelEstado && accion === 'idle') || (hayCargas && !formAbierto);
+
+  // Orden (Épica #14560, `docs/ux/flito-soat-impuestos-patron-unificado.md` §4.1), repartido en el apaisado:
+  // lateral = 2 · aviso contextual y 4 · comprobante en consulta; contenido = 3 · acción del estado + cargas,
+  // 5 · datos, 6 · particularidad, 7 · «Corregir el caso», 8 · historial. Qué botón se ofrece, cuándo y con qué
+  // permiso sigue igual.
+  const lateral = (
+    <>
+      {/* 2 · aviso contextual: todo lo persistente. */}
+      {(imp.motivoRechazo || soloLectura) && (
+        <div className="lateral-bloque space-y-3">
+          {imp.motivoRechazo && (
+            <div role="alert" className="aviso-motivo">
+              <p><Icono nombre="alerta" size={18} className="shrink-0" />Motivo de rechazo</p>
+              <p style={{ color: 'var(--color-text-primary)' }}>{imp.motivoRechazo}</p>
+            </div>
+          )}
+          {soloLectura && (
+            <div role="status" className="flex items-center gap-2 rounded-lg p-3 text-xs"
+              style={{ background: 'var(--color-surface)', color: 'var(--color-text-primary)' }}>
+              <Icono nombre="candado" size={16} className="shrink-0" />
+              Solo lectura · Auditoría observa, no ejecuta acciones.
+            </div>
+          )}
+        </div>
+      )}
+      {/* 4 · comprobante (consulta): el recibo del organismo se mira desde donde se gestiona (el gestor del
+          organismo no entra al reporte de costos). «Comprobante en FLIT 1/2» (HU #13270/#13312): solo lectura. */}
+      <div className="lateral-bloque">
+        <h3 className="lateral-titulo">Comprobante</h3>
+        <ul className="lista-simple">
+          <li>
+            <span>Recibos del impuesto</span>
+            <button ref={verSoporteRef} type="button" className="enlace-btn" onClick={() => setVerSoportes(true)}>
+              <Icono nombre="ojo" size={14} className="shrink-0" />Ver soporte
+            </button>
+          </li>
+        </ul>
+        <dl className="dl mt-3">
+          <CeldaEnvioComprobante impId={imp.id} carga={carga} recargar={recargar} hayCargarComprobante={ofreceComprobante} />
+        </dl>
+      </div>
+    </>
+  );
+
   return (
-    <FlitModal title={`Impuesto · ${imp.placa ?? imp.vin}`} onClose={onClose} wide>
-      <div className="space-y-3 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusChip tone={TONO_IMPUESTO[imp.estado]}>{ESTADO_IMPUESTO_LABEL[imp.estado]}</StatusChip>
+    <FlitModalHorizontal nombreAccesible={`Impuesto · ${imp.placa ?? imp.vin}`} titulo="Impuesto"
+      chips={(
+        <>
+          <ChipEstadoImpuesto estado={imp.estado} />
           {imp.estancado && <ChipSinGestion desde={imp.enviadoEn} />}
           {imp.marcadoPorDiferencia && <StatusChip tone="warning">Diferencia de valor</StatusChip>}
           <ChipDocumentos imp={imp} />
-        </div>
-
-        {/* HU #12834 (AC1, AC3): aviso persistente arriba, bajo los chips. */}
+        </>
+      )}
+      lateral={lateral} etiquetaLateral="Estado del impuesto"
+      etiquetaContenido={`Datos del impuesto ${imp.placa ?? imp.vin}`}
+      onClose={onClose}>
+      <div className="text-sm">
+        {/* HU #12834 (AC1, AC3): aviso persistente de la dirección, primero en el contenido (su «Revisar» lleva al campo). */}
         <AvisoDireccion direccion={direccion} puedeCorregir={puedeCorregirDireccion && !soloLectura} onRevisar={revisarDireccion} />
 
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-          <Dato k="VIN" v={imp.vin} /><Dato k="Trámite FLIT" v={imp.idFlit} />
-          <Dato k="Compañía" v={imp.companiaNombre} /><Dato k="Organismo" v={imp.organismoNombre ?? imp.organismoCodigo} />
-          <Dato k="Gestiona" v={imp.gestionOperaciones ? 'Operaciones (contingencia)' : 'Gestor del organismo'} />
-          <Dato k="Comprador" v={imp.compradorNombre ?? '—'} /><Dato k="Documento" v={documentoConTipo(imp.compradorTipoDocumento, imp.compradorDocumento)} />
-          <Dato k="Valor liquidado" v={pesos(imp.valorLiquidado)} /><Dato k="Liquidado el" v={fecha(imp.liquidadoEn)} />
-          <Dato k="Valor pagado" v={pesos(imp.valorPagado)} />
-          <div>
-            <dt className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--flit-text-muted)' }}>Factura de venta</dt>
-            <dd className="text-sm">
-              {imp.tieneFacturaVenta
-                ? <button className="font-semibold underline" style={{ color: 'var(--flit-blue-text)' }} onClick={verFactura}>En FLIT · Ver / descargar</button>
-                : <span style={{ color: 'var(--flit-warning)' }}>Sin factura en FLIT</span>}
-            </dd>
-          </div>
-          {/* El recibo del organismo se carga desde esta pantalla, pero para verlo había que irse
-              al reporte de costos, en el que el gestor del organismo no entra. Es la evidencia del
-              pago: se mira desde donde se gestiona. El recibo de caja va al lado de la evidencia,
-              no en la fila de acciones de gestión (Rechazar/Asumir/Reversar): es otra visita. */}
-          <div className="col-span-2 sm:col-span-1">
-            <dt className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--flit-text-muted)' }}>Soporte</dt>
-            <dd className="text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <button ref={verSoporteRef} type="button" className="font-semibold underline" style={{ color: 'var(--flit-blue-text)' }}
-                  onClick={() => setVerSoportes(true)}>Ver soporte</button>
+        <section className="card mt-4 first:mt-0" aria-labelledby={idDatos}>
+          <div className="bloque-cabeza">
+            <h3 id={idDatos} className="seccion__titulo">Datos</h3>
+            {/* 3 · la acción del estado (Rechazar en gestión / Reactivar con novedad) y las cargas de la zona 4. */}
+            {filaAcciones && (
+              <div role="group" aria-label="Acciones del impuesto" className="acciones-fila">
+                {hayAccionDelEstado && accion === 'idle' && enGestion && (esOperaciones || esGestor) && (
+                  <button type="button" className={btnSm('secondary')} onClick={() => setAccion('rechazar')}>Rechazar</button>
+                )}
+                {hayAccionDelEstado && accion === 'idle' && rechazado && esOperaciones && (
+                  <button type="button" className={btnSm('secondary')} onClick={() => setAccion('reactivar')}>Reactivar</button>
+                )}
                 {ofreceComprobante && (
-                  <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
-                    onClick={() => setComprobante(true)}>
-                    Cargar comprobante
-                  </button>
+                  <button type="button" className={btnSm('secondary')} onClick={() => setComprobante(true)}>Cargar comprobante</button>
                 )}
                 {ofreceCaja && (
-                  <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
+                  <button type="button" className={btnSm('secondary')}
                     aria-disabled={sinLiquidacion || undefined}
                     aria-describedby={sinLiquidacion ? 'recibo-caja-motivo' : undefined}
                     onClick={() => { if (!sinLiquidacion) setReciboCaja(true); }}>
@@ -244,30 +345,53 @@ export default function DetalleImpuesto({
                   </button>
                 )}
                 {ofreceReemplazo && (
-                  <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
-                    onClick={() => setReemplazo(true)}>
-                    Reemplazar comprobante
-                  </button>
+                  <button type="button" className={btnSm('secondary')} onClick={() => setReemplazo(true)}>Reemplazar comprobante</button>
                 )}
               </div>
-              {ofreceCaja && sinLiquidacion && (
-                <p id="recibo-caja-motivo" className="mt-1 text-xs" style={{ color: 'var(--flit-text-secondary)' }}>
-                  {ofreceComprobante
-                    ? 'Este impuesto no tiene liquidación cargada. Cárgala primero con «Cargar comprobante».'
-                    : 'Este impuesto no tiene liquidación cargada; el recibo de caja se carga sobre una liquidación'}
-                </p>
-              )}
-            </dd>
+            )}
           </div>
-          <CeldaEnvioComprobante impId={imp.id} carga={carga} recargar={recargar} hayCargarComprobante={ofreceComprobante} />
-          <Dato k="Enviado por" v={imp.enviadoPorNombre ?? '—'} /><Dato k="Enviado" v={fecha(imp.enviadoEn)} />
-        </dl>
+          {ofreceCaja && sinLiquidacion && (
+            <p id="recibo-caja-motivo" className="mb-3 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+              {ofreceComprobante
+                ? 'Este impuesto no tiene liquidación cargada. Cárgala primero con «Cargar comprobante».'
+                : 'Este impuesto no tiene liquidación cargada; el recibo de caja se carga sobre una liquidación'}
+            </p>
+          )}
+          {error && !formAbierto && <p role="alert" className="mb-3" style={{ color: 'var(--kit-rojo-texto)' }}>{error}</p>}
+          {(accion === 'rechazar' || accion === 'reactivar') && (
+            <div className="mb-4">
+              <FormMotivo etiqueta={accion === 'rechazar' ? 'Motivo del rechazo' : 'Motivo de la corrección'}
+                motivo={motivo} setMotivo={setMotivo} enviando={enviando} error={error} onCancelar={cancelar}
+                onConfirmar={() => ejecutar(() => api.post(`/flito/impuestos/${imp.id}/${accion}`, { motivo }))} />
+            </div>
+          )}
 
-        {/* HU #12831 (AC2): entre el <dl> y el historial. «Reintentar validación» llega con la #12832. */}
+          {imp.placa
+            ? <Vehiculo icono={null} placa={imp.placa} tipoServicio={imp.tipoServicio} anunciarServicio={false}
+              nombre={nombreVehiculo || '—'} meta={metaVehiculo || undefined} />
+            : <p className="vehiculo__nombre m-0 font-semibold">{nombreVehiculo || '—'} <span className="font-normal">{metaVehiculo}</span></p>}
+          {/* 5 · datos */}
+          <div className="mt-4"><Fichas items={datos} /></div>
+        </section>
+
+        {/* 6 · particularidad de Impuestos: validación RUNT (HU #12831), documento de factura (HU #14664)
+            y dirección del comprador (HU #12834), al mismo nivel. */}
+        <div className="mt-4 space-y-4 border-t pt-4" style={{ borderColor: 'var(--color-divider)' }}>
         <SeccionValidacion imp={imp} accionReintento={accionReintento} sinPermiso={sinPermisoReintento} detalle={{ carga, recargar }} />
 
-        {/* HU #12834: bajo la validación. Con el análisis terminado, cargando y error ya los pinta la
-            sección de arriba; sin terminar, los pinta este bloque. */}
+        {/* Mismo fetch compartido; cargando/error solo si la validación de arriba todavía no los cubre. */}
+        {carga.fase === 'listo'
+          ? (
+            <DatosDocumentoFactura impId={imp.id} datos={carga.datos.datosDocumentoFactura ?? null}
+              puedeCorregir={puedeCorregirFactura && !soloLectura}
+              abierta={accion === 'corregirFactura' ? 'corregir' : accion === 'reintentarFactura' ? 'reintentar' : null}
+              bloqueada={accion !== 'idle' && accion !== 'corregirFactura' && accion !== 'reintentarFactura'}
+              onAbrir={(forma) => setAccion(forma === 'corregir' ? 'corregirFactura' : 'reintentarFactura')}
+              onCerrar={() => setAccion('idle')}
+              onActualizado={(d) => { setDatosFacturaActualizados(d); setAccion('idle'); }} />
+          )
+          : !analisisTerminado && <EstadoCargaDocumentoFactura fase={carga.fase} onRecargar={recargar} />}
+
         {carga.fase === 'listo'
           ? (
             <DireccionComprador impId={imp.id} direccion={direccion} puedeCorregir={puedeCorregirDireccion && !soloLectura}
@@ -275,6 +399,49 @@ export default function DetalleImpuesto({
               onGuardada={(d) => { setDireccionGuardada(d); onTraspaso(); }} />
           )
           : !analisisTerminado && <EstadoCargaDireccion fase={carga.fase} onRecargar={recargar} />}
+        </div>
+
+        {/* 7 · correcciones de Operaciones: acciones de excepción, aparte de la del estado y en ghost. */}
+        {/* Con un formulario de otra zona abierto (Rechazar/Reactivar, factura) no se pinta: quedaba
+            el título sin ningún botón debajo. */}
+        {hayCorreccion && (accion === 'idle' || formCorreccion) && (
+          <Seccion titulo="Corregir el caso">
+            {formCorreccion ? (
+              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--color-border)' }}>
+                {/* Devolver no pide destinatario: el gestor sale del organismo del trámite, que no cambia. */}
+                {(accion === 'asumir' || accion === 'devolver') && (
+                  <FormMotivo etiqueta={accion === 'asumir'
+                    ? 'Motivo para asumirlo en Operaciones (mín. 5 caracteres)'
+                    : 'Motivo de la devolución al gestor (mín. 5 caracteres)'}
+                    motivo={motivo} setMotivo={setMotivo} enviando={enviando} error={error} minLen={5} onCancelar={cancelar}
+                    onConfirmar={() => traspasar(accion === 'asumir' ? 'asumir-operaciones' : 'devolver-gestor')} />
+                )}
+                {accion === 'reversar' && (
+                  <>
+                    <FlitField label="Estado destino">
+                      <select className={flitInp} value={estadoDestino} onChange={(e) => setEstadoDestino(e.target.value as EstadoImpuesto)}>
+                        {ESTADOS_OPERACIONES.map((e) => <option key={e} value={e}>{ESTADO_IMPUESTO_LABEL[e]}</option>)}
+                      </select>
+                    </FlitField>
+                    <FormMotivo etiqueta="Motivo de la reversa (mín. 5 caracteres)" motivo={motivo} setMotivo={setMotivo}
+                      enviando={enviando} error={error} minLen={5} onCancelar={cancelar}
+                      onConfirmar={() => ejecutar(() => api.post(`/flito/impuestos/${imp.id}/reversar`, { estadoDestino, motivo }))} />
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {traspasable && !imp.gestionOperaciones && (
+                  <button type="button" className={btnSm('ghost')} onClick={() => setAccion('asumir')}>Asumir en Operaciones</button>
+                )}
+                {traspasable && imp.gestionOperaciones && (
+                  <button type="button" className={btnSm('ghost')} onClick={() => setAccion('devolver')}>Devolver al gestor</button>
+                )}
+                <button type="button" className={btnSm('ghost')} onClick={() => setAccion('reversar')}>Reversar</button>
+              </div>
+            )}
+          </Seccion>
+        )}
 
         {verSoportes && (
           <VisorSoportes ruta={`/flito/impuestos/${imp.id}/soportes`} titulo={`Impuesto ${imp.placa ?? imp.vin}`}
@@ -300,76 +467,25 @@ export default function DetalleImpuesto({
             onClose={() => setReemplazo(false)} onReemplazado={listoReemplazo} onRefrescar={refrescarTodo} />
         )}
 
-        <HistorialEstados concepto="impuesto" registroId={imp.id} />
-
-        {imp.motivoRechazo && <p className="rounded-md bg-red-50 p-2 text-red-700">Motivo de rechazo: {imp.motivoRechazo}</p>}
-        {soloLectura && <div className="rounded-md bg-blue-50 p-2 text-blue-800">Solo lectura · Auditoría observa, no ejecuta acciones.</div>}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-
-        {!soloLectura && accion === 'idle' && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {enGestion && (esOperaciones || esGestor) && (
-              <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={() => setAccion('rechazar')}>Rechazar</button>
-            )}
-            {rechazado && esOperaciones && (
-              <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={() => setAccion('reactivar')}>Reactivar</button>
-            )}
-            {esOperaciones && traspasable && !imp.gestionOperaciones && (
-              <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={() => setAccion('asumir')}>Asumir en Operaciones</button>
-            )}
-            {esOperaciones && traspasable && imp.gestionOperaciones && (
-              <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={() => setAccion('devolver')}>Devolver al gestor</button>
-            )}
-            {esOperaciones && (
-              <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={() => setAccion('reversar')}>Reversar</button>
-            )}
-          </div>
-        )}
-
-        {/* Devolver no pide destinatario: el gestor sale del organismo del trámite, que no cambia. */}
-        {(accion === 'asumir' || accion === 'devolver') && (
-          <FormMotivo etiqueta={accion === 'asumir'
-            ? 'Motivo para asumirlo en Operaciones (mín. 5 caracteres)'
-            : 'Motivo de la devolución al gestor (mín. 5 caracteres)'}
-            motivo={motivo} setMotivo={setMotivo} enviando={enviando} minLen={5}
-            onCancelar={() => { setAccion('idle'); setMotivo(''); }}
-            onConfirmar={() => traspasar(accion === 'asumir' ? 'asumir-operaciones' : 'devolver-gestor')} />
-        )}
-
-        {(accion === 'rechazar' || accion === 'reactivar') && (
-          <FormMotivo etiqueta={accion === 'rechazar' ? 'Motivo del rechazo' : 'Motivo de la corrección'}
-            motivo={motivo} setMotivo={setMotivo} enviando={enviando} onCancelar={() => { setAccion('idle'); setMotivo(''); }}
-            onConfirmar={() => ejecutar(() => api.post(`/flito/impuestos/${imp.id}/${accion}`, { motivo }))} />
-        )}
-
-        {accion === 'reversar' && (
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--flit-border-soft)' }}>
-            <FlitField label="Estado destino">
-              <select className={flitInp} value={estadoDestino} onChange={(e) => setEstadoDestino(e.target.value as EstadoImpuesto)}>
-                {ESTADOS_OPERACIONES.map((e) => <option key={e} value={e}>{ESTADO_IMPUESTO_LABEL[e]}</option>)}
-              </select>
-            </FlitField>
-            <FormMotivo etiqueta="Motivo de la reversa (mín. 5 caracteres)" motivo={motivo} setMotivo={setMotivo}
-              enviando={enviando} minLen={5} onCancelar={() => { setAccion('idle'); setMotivo(''); }}
-              onConfirmar={() => ejecutar(() => api.post(`/flito/impuestos/${imp.id}/reversar`, { estadoDestino, motivo }))} />
-          </div>
-        )}
+        {/* 8 · historial (sin canal Cliente en Impuestos: siempre visible). */}
+        <div className="mt-4"><HistorialEstados concepto="impuesto" registroId={imp.id} /></div>
       </div>
-    </FlitModal>
+    </FlitModalHorizontal>
   );
 }
 
-function Dato({ k, v }: { k: string; v: string }) {
+/** Sección de consulta tras el bloque principal (`zona` del kit apaisado). */
+function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col">
-      <dt className="text-[11px] uppercase" style={{ color: 'var(--flit-text-muted)' }}>{k}</dt>
-      <dd className="font-medium">{v}</dd>
+    <div className="mt-4 border-t pt-4" style={{ borderColor: 'var(--color-divider)' }}>
+      <h3 className="seccion__titulo">{titulo}</h3>
+      {children}
     </div>
   );
 }
 
-function FormMotivo({ etiqueta, motivo, setMotivo, enviando, minLen = 1, onConfirmar, onCancelar }: {
-  etiqueta: string; motivo: string; setMotivo: (v: string) => void; enviando: boolean; minLen?: number;
+function FormMotivo({ etiqueta, motivo, setMotivo, enviando, error, minLen = 1, onConfirmar, onCancelar }: {
+  etiqueta: string; motivo: string; setMotivo: (v: string) => void; enviando: boolean; error: string | null; minLen?: number;
   onConfirmar: () => void; onCancelar: () => void;
 }) {
   return (
@@ -377,12 +493,13 @@ function FormMotivo({ etiqueta, motivo, setMotivo, enviando, minLen = 1, onConfi
       <FlitField label={etiqueta}>
         <textarea className={`${flitInp} min-h-[64px]`} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
       </FlitField>
-      <div className="flex gap-2">
-        <button className={flitBtnPrimary} style={flitBtnPrimaryStyle}
+      {error && <p role="alert" style={{ color: 'var(--kit-rojo-texto)' }}>{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={flitBtnPrimary} style={flitBtnPrimaryStyle}
           disabled={enviando || motivo.trim().length < minLen} onClick={onConfirmar}>
           {enviando ? 'Enviando…' : 'Confirmar'}
         </button>
-        <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onCancelar}>Cancelar</button>
+        <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onCancelar}>Cancelar</button>
       </div>
     </div>
   );

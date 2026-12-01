@@ -154,6 +154,7 @@ export default function CertificarEditor(p: Props) {
       required={alta}
       hint={p.pdf ? p.pdf.name : 'Elige el PDF de la factura'}
       accept="application/pdf,.pdf"
+      alcanzable
       state={leyendo ? 'uploading' : p.pdf ? 'verified' : 'idle'}
       count={p.pdf ? 1 : 0}
       onFile={p.onPdf}

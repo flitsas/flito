@@ -4,9 +4,12 @@
 //   pendiente de firma y se firma después con el mismo endpoint. Confirmar exige señal; escanear no.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, PencilLine } from 'lucide-react';
+import { iconoComo } from '../../flit/kit/iconoComo';
+const Camera = iconoComo('rejilla');
+const PencilLine = iconoComo('lapiz');
 import { parseLicenciaTransito } from '@operaciones/shared-types';
 import { api } from '../../../lib/api';
+import { useAuth } from '../../../lib/auth';
 import { submitCampo } from '../../../lib/offlineQueue';
 import { obtenerUbicacion } from '../../../lib/geo';
 import { precargarOcr } from '../../../lib/ocrLt';
@@ -18,7 +21,7 @@ import IngresoManual from './IngresoManual';
 import PasoFirma, { type ResumenRecogida } from './PasoFirma';
 import TarjetaLtRecogida from './TarjetaLtRecogida';
 import {
-  entra, estadoDeEscaneo, estadoDeValidacion, mensajeEscanear, nuevaKey,
+  avisoPendienteSinPermiso, entra, estadoDeEscaneo, estadoDeValidacion, mensajeEscanear, mensajeValidar, nuevaKey, statusDe,
   type Candidato, type DatosManual, type FilaLt, type RespuestaEscaneo, type RespuestaValidacion,
 } from './recogidaTipos';
 
@@ -35,6 +38,9 @@ function BotonEscanear({ primaria, otra, onClick }: { primaria: boolean; otra: b
 }
 
 export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { puedeConfirmar: boolean; onVerRecogidas: () => void }) {
+  const { hasFuncion, tipoEnlace } = useAuth();
+  // Doble cerradura (HU #14353, AC4): no aparece aunque un administrador le asigne la función a un rol de proveedor.
+  const puedeDejarPendiente = hasFuncion('logistica.documento.dejar_pendiente') && tipoEnlace !== 'proveedor';
   const [filas, setFilas] = useState<FilaLt[]>([]);
   const [vista, setVista] = useState<Vista>('lista');
   const [escaneando, setEscaneando] = useState(false);
@@ -68,7 +74,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
     ...(f.dejarPendiente ? { dejarPendiente: true, organismoCodigo: f.organismoCodigo ?? undefined } : {}),
     ...geo,
   });
-  const registrarUna = async (f: FilaLt, geo: { lat?: string; lng?: string }): Promise<'ok' | 'elegir' | 'encolada' | 'error'> => {
+  const registrarUna = async (f: FilaLt, geo: { lat?: string; lng?: string }): Promise<'ok' | 'elegir' | 'encolada' | 'error' | 'sin_permiso'> => {
     patch(f.key, { registro: 'registrando' });
     try {
       const { queued, result } = await submitCampo('/flito/logistica/escanear', cuerpo(f, geo), `LT ${f.placa}`);
@@ -76,13 +82,19 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
       const r = result as RespuestaEscaneo;
       const estado = f.dejarPendiente && (r.resultado === 'recogido' || r.resultado === 'novedad') ? 'pendiente' : estadoDeEscaneo(r);
       patch(f.key, {
-        estado, motivo: r.motivo ?? null, documentoId: r.documentoId, vin: r.vin ?? f.vin, propietario: r.propietarioNombre ?? f.propietario,
+        estado, motivo: r.motivo ?? null, documentoId: r.documentoId, vin: r.vin || f.vin, propietario: r.propietarioNombre ?? f.propietario,
         numeroLicencia: r.numeroLicencia ?? f.numeroLicencia, candidatos: r.candidatos ?? null,
-        organismoCodigo: r.organismoCodigo ?? f.organismoCodigo, companiaNombre: r.companiaNombre ?? f.companiaNombre, registro: estado === 'elegir' ? 'no' : 'registrada',
+        organismoCodigo: r.organismoCodigo ?? f.organismoCodigo, companiaNombre: estado === 'sin_tramite' ? null : r.companiaNombre ?? f.companiaNombre, registro: estado === 'elegir' ? 'no' : 'registrada',
       });
       if (estado === 'elegir') { setHojaKey(f.key); return 'elegir'; }
       return 'ok';
     } catch (e) {
+      // AC5: la función se retiró con la sesión abierta. La LT vuelve a «Elige trámite» y la lista sigue viva.
+      if (f.dejarPendiente && statusDe(e) === 403) {
+        patch(f.key, { registro: 'no', estado: 'elegir', dejarPendiente: false, motivo: null });
+        setAviso({ tipo: 'status', texto: avisoPendienteSinPermiso(f.placa) });
+        return 'sin_permiso';
+      }
       patch(f.key, { registro: 'error', estado: 'error', motivo: mensajeEscanear(e) });
       return 'error';
     }
@@ -96,7 +108,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
       const estado = estadoDeValidacion(r);
       patch(f.key, { estado, motivo: r.motivo ?? null, candidatos: r.candidatos ?? null, organismoCodigo: r.organismoCodigo ?? null, companiaNombre: r.companiaNombre ?? null });
       if (estado === 'elegir') setHojaKey(f.key);
-    } catch { patch(f.key, { estado: 'error', motivo: 'No pudimos validar la LT. Revisa la señal e inténtalo de nuevo.' }); }
+    } catch (e) { patch(f.key, { estado: 'error', motivo: mensajeValidar(e) }); }
   };
   const procesar = (rawValue: string, numeroLt?: string | null) => {
     const p = parseLicenciaTransito(rawValue);
@@ -115,7 +127,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
   const agregarManual = async (datos: DatosManual, candidato: Candidato | undefined): Promise<string | null> => {
     const f = nueva({
       placa: datos.placa, manual: datos, numeroLicencia: datos.numeroLicencia, numeroLt: datos.numeroLt,
-      tramiteId: candidato?.gestionable ? candidato.tramiteId : undefined,
+      tramiteId: candidato?.tramiteId,
       companiaNombre: candidato?.companiaNombre ?? null, organismoCodigo: candidato?.organismoCodigo ?? null,
     });
     setFilas((fs) => [f, ...fs]);
@@ -142,7 +154,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
   const dejarPendiente = () => {
     if (!filaHoja) return;
     const org = filaHoja.candidatos?.[0]?.organismoCodigo ?? null;
-    void continuarTrasHoja(filaHoja, { tramiteId: undefined, dejarPendiente: true, estado: 'pendiente', companiaNombre: null, organismoCodigo: org, candidatos: null });
+    void continuarTrasHoja(filaHoja, { tramiteId: undefined, dejarPendiente: true, estado: 'pendiente', companiaNombre: null, organismoCodigo: org }); // conserva los candidatos: si la API lo rechaza, se vuelve a elegir
   };
   const cancelarHoja = () => { if (filaHoja) quitar(filaHoja); setHojaKey(null); };
 
@@ -158,7 +170,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
       let encoladas = 0; let errores = 0;
       for (const f of sinRegistrar) {
         const r = await registrarUna(filasRef.current.find((x) => x.key === f.key) ?? f, geo);
-        if (r === 'elegir') { setRegistrando(false); return; } // la hoja ya está abierta; se retoma al terminar
+        if (r === 'elegir' || r === 'sin_permiso') { setRegistrando(false); return; } // hoja abierta o aviso visible; se retoma al resolverla
         if (r === 'encolada') encoladas += 1;
         if (r === 'error') errores += 1;
       }
@@ -166,7 +178,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
       if (errores) { setAviso({ tipo: 'alert', texto: 'No pudimos registrar las LT. Revisa la señal e inténtalo de nuevo.' }); return; }
       if (encoladas) { setAviso({ tipo: 'status', texto: 'Sin señal: las LT quedan guardadas. Se necesita señal para confirmar la recogida.' }); return; }
     }
-    if (!puedeConfirmar) { setAviso({ tipo: 'status', texto: 'Guardamos tus LT escaneadas. Tu usuario no puede confirmar recogidas: pide a Operaciones que lo haga.' }); return; }
+    if (!puedeConfirmar) { setAviso({ tipo: 'status', texto: 'Guardamos tus LT escaneadas. Tu usuario no puede confirmar recogidas: pide a Operaciones de FLITO que lo haga.' }); return; }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { setAviso({ tipo: 'status', texto: 'Sin señal: las LT quedan guardadas. Se necesita señal para confirmar la recogida.' }); return; }
     setVista('firma');
   };
@@ -192,8 +204,8 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
   return (
     <section className="space-y-3" aria-labelledby="recoger-titulo">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="recoger-titulo" className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--flit-text-secondary)' }}>Recoger licencias</h2>
-        {!vacia && <span className="text-xs" style={{ color: 'var(--flit-text-muted)' }}>{filas.length} {filas.length === 1 ? 'escaneada' : 'escaneadas'}</span>}
+        <h2 id="recoger-titulo" className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>Recoger licencias</h2>
+        {!vacia && <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{filas.length} {filas.length === 1 ? 'escaneada' : 'escaneadas'}</span>}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -207,7 +219,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
       {vacia && <FlitEmpty>Aún no has escaneado licencias. Pulsa {camara ? 'Escanear LT y apunta al código de barras del reverso' : 'Ingresar a mano y escribe los datos de la licencia'}.</FlitEmpty>}
 
       {hayRegistradasSinFirma && (
-        <p role="status" className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--flit-border-soft)', background: 'var(--flit-bg-card)', color: 'var(--flit-warning-ink)' }}>
+        <p role="status" className="rounded-[9px] border px-3 py-2 text-sm" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)', color: 'var(--kit-naranja-texto)' }}>
           {firmables.length} {firmables.length === 1 ? 'LT escaneada' : 'LT escaneadas'} con el acta pendiente de firma. Pulsa Firmar acta cuando el funcionario pueda firmar.
         </p>
       )}
@@ -223,13 +235,13 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
       )}
 
       {aviso && (
-        <div role={aviso.tipo} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--flit-border-soft)', background: 'var(--flit-bg-card)', color: aviso.tipo === 'alert' ? 'var(--flit-danger-ink)' : 'var(--flit-text-primary)' }}>
+        <div role={aviso.tipo} className="rounded-[9px] border px-3 py-2 text-sm" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)', color: aviso.tipo === 'alert' ? 'var(--kit-rojo-texto)' : 'var(--color-text-primary)' }}>
           {aviso.texto}
         </div>
       )}
 
       {!vacia && (
-        <div className="sticky bottom-3 z-10 lg:bottom-24 rounded-xl p-1" style={{ background: 'var(--flit-bg-app)' }}>
+        <div className="sticky bottom-3 z-10 lg:bottom-24 rounded-xl p-1" style={{ background: 'var(--color-surface)' }}>
           <button type="button" className={`${flitBtnPrimary} w-full justify-center`} style={{ ...flitBtnPrimaryStyle, minHeight: 48 }}
             disabled={registrando || entran.length === 0 || (!puedeConfirmar && sinRegistrar.length === 0)} onClick={() => void continuar()}>
             {registrando ? 'Registrando…' : `${etiqueta} (${entran.length})`}
@@ -240,7 +252,7 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
       {escaneando && <Escaner onScan={procesar} onClose={() => { setEscaneando(false); disparador.current?.focus(); }} />}
       {manual && <IngresoManual onAgregar={agregarManual} onCerrar={() => { setManual(false); disparador.current?.focus(); }} />}
       {filaHoja?.candidatos && (
-        <HojaElegirTramite placa={filaHoja.placa} candidatos={filaHoja.candidatos} onElegir={elegirTramite} onPendiente={dejarPendiente} onCancelar={cancelarHoja} />
+        <HojaElegirTramite placa={filaHoja.placa} candidatos={filaHoja.candidatos} puedeDejarPendiente={puedeDejarPendiente} onElegir={elegirTramite} onPendiente={dejarPendiente} onCancelar={cancelarHoja} />
       )}
     </section>
   );
@@ -248,24 +260,24 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
 
 function PantallaConfirmada({ r, onListo, onVer }: { r: ResumenRecogida; onListo: () => void; onVer: () => void }) {
   return (
-    <section role="status" className="space-y-4 rounded-xl border bg-flit-card p-4" style={{ borderColor: 'var(--flit-border-soft)' }} aria-labelledby="confirmada-titulo">
-      <h2 id="confirmada-titulo" className="text-lg font-bold" style={{ color: 'var(--flit-success-ink)' }}>✓ Recogida confirmada</h2>
-      <p className="text-sm" style={{ color: 'var(--flit-text-primary)' }}>
+    <section role="status" className="space-y-4 rounded-xl border bg-flit-card p-4" style={{ borderColor: 'var(--color-border)' }} aria-labelledby="confirmada-titulo">
+      <h2 id="confirmada-titulo" className="text-lg font-bold" style={{ color: 'var(--kit-verde-texto)' }}>✓ Recogida confirmada</h2>
+      <p className="text-sm" style={{ color: 'var(--color-text-primary)' }}>
         {r.actas === 1 ? '1 acta generada' : `${r.actas} actas generadas`} con una firma.
       </p>
       <ul className="space-y-1 text-sm">
         {r.companias.map((c) => (
-          <li key={c.nombre} className="flex justify-between gap-2" style={{ color: 'var(--flit-text-secondary)' }}><span>{c.nombre}</span><span className="shrink-0 tabular-nums">{c.lt} LT</span></li>
+          <li key={c.nombre} className="flex justify-between gap-2" style={{ color: 'var(--color-text-secondary)' }}><span>{c.nombre}</span><span className="shrink-0 tabular-nums">{c.lt} LT</span></li>
         ))}
       </ul>
       {r.pendientes > 0 && (
-        <p className="text-sm" style={{ color: 'var(--flit-text-secondary)' }}>
-          {r.pendientes} {r.pendientes === 1 ? 'LT pendiente' : 'LT pendientes'} de trámite: quedó firmada, sin acta. Operaciones elegirá el trámite.
+        <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          {r.pendientes} {r.pendientes === 1 ? 'LT pendiente' : 'LT pendientes'} de trámite: quedó firmada, sin acta. Operaciones de FLITO elegirá el trámite.
         </p>
       )}
       <div className="flex flex-col gap-2">
         <button type="button" autoFocus className={`${flitBtnPrimary} w-full justify-center`} style={{ ...flitBtnPrimaryStyle, minHeight: 48 }} onClick={onListo}>Listo</button>
-        <button type="button" className="flit-focus mx-auto rounded px-2 py-2 text-sm font-medium underline-offset-2 transition-colors hover:underline" style={{ color: 'var(--flit-blue-text)', minHeight: 40 }} onClick={onVer}>
+        <button type="button" className="flit-focus mx-auto rounded px-2 py-2 text-sm font-medium underline-offset-2 transition-colors hover:underline" style={{ color: 'var(--color-action)', minHeight: 40 }} onClick={onVer}>
           Ver en Mis recogidas
         </button>
       </div>

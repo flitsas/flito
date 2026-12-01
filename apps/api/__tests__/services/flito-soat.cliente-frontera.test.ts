@@ -50,6 +50,13 @@ import { conAlcance } from '../helpers/frontera.js';
 
 const selectMock = vi.fn();
 
+// Bug #14815: el gancho de bolsa del módulo dueño se prueba contra PostgreSQL en flito-bolsas-descuento-pago.test.ts;
+// aquí (BD simulada) se sustituye por funciones vacías para no exigirle al stub de la tx las lecturas del libro.
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', () => ({
+  cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
+  bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+  PeriodoCerradoError: class PeriodoCerradoError extends Error {}, cuerpoPeriodoCerrado: vi.fn(),
+}));
 vi.mock('../../src/db/client.js', () => ({
   db: {
     // `selectDistinct` comparte el espía con `select`: las facetas lo usan y el conteo de consultas
@@ -534,6 +541,7 @@ describe('B2 — las plantillas del historial dejan de escribir datos internos e
 
     const insertados: Record<string, unknown>[] = [];
     const tx = {
+      select: () => chain([{ id: PROV, nombre: 'Gestora', activo: true, deletedAt: null }]), // padre y perfil FOR SHARE (RN-PROV-5)
       update: () => ({ set: () => ({ where: () => ({ returning: () => Promise.resolve([{ id: SOAT_ID }]) }) }) }),
       insert: () => ({ values: (v: Record<string, unknown>) => { insertados.push(v); return Promise.resolve(undefined); } }),
     };
@@ -545,9 +553,8 @@ describe('B2 — las plantillas del historial dejan de escribir datos internos e
     selectMock.mockReturnValueOnce(chain([{ id: SOAT_ID, estado: 'solicitado', gestionOperaciones: false, proveedorSoatId: PROV }]));
     await asumirEnOperaciones(SOAT_ID, 'el proveedor no responde', ctx);
 
-    // Devolver: ya lo gestiona Operaciones y el proveedor destino existe.
+    // Devolver: ya lo gestiona Operaciones; el proveedor destino se valida dentro de la tx.
     selectMock.mockReturnValueOnce(chain([{ id: SOAT_ID, estado: 'solicitado', gestionOperaciones: true, proveedorSoatId: null }]));
-    selectMock.mockReturnValueOnce(chain([{ id: PROV }]));
     await devolverAlGestor(SOAT_ID, PROV, 'ya puede retomarlo', ctx);
 
     const motivos = insertados.filter((v) => 'estadoNuevo' in v).map((v) => String(v.motivo));

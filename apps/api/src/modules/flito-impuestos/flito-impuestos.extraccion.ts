@@ -10,6 +10,8 @@
 //        departamento del bloque Adquiriente. Cada campo `{ valor, confianza, confiable }`.
 //   AC2  Sin Notas Finales reconocibles (PDF escaneado, imagen, otra plantilla) → motor OCR existente
 //        con el prompt `PROMPT_FACTURA_VENTA_VEHICULO`. `OcrNoDisponibleError` se relanza.
+//   HU #14293  Además número, fecha de emisión y avalúo, de las dos fuentes. Se muestran en el Excel
+//        y no deciden nada: no entran en `confiables()` ni en el semáforo.
 //
 // Desenlace (lo decide la cola, este paso solo lanza o no): sin factura, descarga fallida o OCR caído
 // → el paso LANZA → `error_analisis`, sin escribir nada. Parser u OCR respondieron (aunque haya
@@ -46,7 +48,7 @@ import { textoPdf } from '../flito-ocr/flito-ocr-local.js';
 import { extraerVehiculoFacturaVenta } from '../flito-ocr/flito-ocr.service.js';
 import {
   CAMPOS_DIRECCION_FACTURA, CAMPOS_VEHICULO_FACTURA, descripcionProducto, extraccionCompleta,
-  lineaDesdeDescripcion, parsearAdquiriente, parsearNotasFinales,
+  lineaDesdeDescripcion, parsearAdquiriente, parsearDatosDocumento, parsearNotasFinales,
 } from '../flito-ocr/flito-ocr-factura-flit.js';
 import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { RECURSO_IMPUESTO } from './flito-impuestos.pii.js';
@@ -211,21 +213,25 @@ export async function extraerDeFactura(
     const texto = await textoPdf(factura.bytes, '-layout');
     const notas = parsearNotasFinales(texto);
     if (notas) {
+      // HU #14293: el avalúo necesita contar las filas de producto, así que `-raw` se lee una vez
+      // con o sin línea confiable. `textoPdf` no lanza: si falla da `''` y el avalúo queda ausente.
+      const textoRaw = await textoPdf(factura.bytes, '-raw');
       // La línea NO está en Notas Finales en las facturas FLIT: sale de la «Descripción» del
       // producto. Una etiqueta `Linea:` en Notas Finales, si FLIT la añade, tiene prioridad.
       if (!notas.linea.confiable) {
-        const producto = descripcionProducto(await textoPdf(factura.bytes, '-raw'));
+        const producto = descripcionProducto(textoRaw);
         const linea = lineaDesdeDescripcion(producto, notas.marca.confiable ? notas.marca.valor : null);
         if (linea.confiable || notas.linea.valor === null) notas.linea = linea;
       }
-      return { ...extraccionCompleta(notas, parsearAdquiriente(texto)), fuente: 'notas_finales' };
+      const documento = parsearDatosDocumento(texto, textoRaw, notas.vin.confiable ? notas.vin.valor : null);
+      return { ...extraccionCompleta(notas, parsearAdquiriente(texto), documento), fuente: 'notas_finales' };
     }
   }
   const ocr = await extraerVehiculoFacturaVenta({
     // Nombre genérico: el motor no lo necesita para leer y así no viaja el id de FLIT.
     nombreArchivo: 'factura-venta', contenido: factura.bytes, contentType: factura.contentType, umbral: umbralPara(null),
   });
-  return { ...extraccionCompleta(ocr, ocr), fuente: 'ocr' };
+  return { ...extraccionCompleta(ocr, ocr, ocr), fuente: 'ocr' };
 }
 
 /**
@@ -252,15 +258,35 @@ const confiables = (e: ExtraccionFacturaVentaImpuesto): number =>
   [...CAMPOS_VEHICULO_FACTURA, ...CAMPOS_DIRECCION_FACTURA]
     .filter((c) => (e[c] as CampoExtraido | undefined)?.confiable).length;
 
+/**
+ * Guarda del reintento (preparada en HU #14663 para HU #14664, mismo principio que `NO_MANUAL` /
+ * `LIMPIEZA_DIRECCION_REANALISIS` en `flito-impuestos.direccion.ts`): si una corrección manual de
+ * número/fecha/avalúo llega a guardar su auditoría bajo la clave `ultimoCambioDocumento` del mismo
+ * jsonb, el reanálisis la conserva en vez de pisarla con la lectura fresca. Hoy esa clave no existe
+ * en ninguna fila, así que esto es un no-op: `ultimoCambioDocumento` siempre es `undefined` y
+ * `extraccionFinal` queda igual a `extraccion`.
+ */
+function conUltimoCambioDocumentoPreservado(
+  extraccion: ExtraccionFacturaVentaImpuesto, previa: unknown,
+): ExtraccionFacturaVentaImpuesto {
+  const ultimoCambioDocumento = (previa as { ultimoCambioDocumento?: unknown } | null | undefined)?.ultimoCambioDocumento;
+  if (ultimoCambioDocumento === undefined) return extraccion;
+  return { ...extraccion, ultimoCambioDocumento } as ExtraccionFacturaVentaImpuesto;
+}
+
 /** Paso `extraccion` de la cola de la HU 12825. No consulta el RUNT. */
 export const pasoExtraccion: PasoAnalisis = async ({ impuestoId }) => {
   const factura = await descargarFacturaDeImpuesto(impuestoId);
   const extraccion = await extraerDeFactura(factura);
+  const [previa] = await db.select({ extraccion: flitoImpuestos.extraccionFacturaVenta })
+    .from(flitoImpuestos).where(eq(flitoImpuestos.id, impuestoId)).limit(1);
+  const extraccionFinal = conUltimoCambioDocumentoPreservado(extraccion, previa?.extraccion);
   // Solo si sigue `en_curso`: no pisa una fila que se reseteó mientras el job corría.
-  await db.update(flitoImpuestos).set({ extraccionFacturaVenta: extraccion })
+  await db.update(flitoImpuestos).set({ extraccionFacturaVenta: extraccionFinal })
     .where(and(eq(flitoImpuestos.id, impuestoId), eq(flitoImpuestos.analisisEstado, AnalisisEstadoImpuesto.EN_CURSO)));
   await registrarAccesoSistema(
-    impuestoId, ['direccion', 'municipio', 'departamento', 'vin'], `extracción factura de venta · fuente=${extraccion.fuente!}`,
+    impuestoId, ['direccion', 'municipio', 'departamento', 'vin', 'numero_factura', 'fecha_factura', 'avaluo_comercial'],
+    `extracción factura de venta · fuente=${extraccion.fuente!}`,
   );
   log.info({ impuestoId, fuente: extraccion.fuente, camposConfiables: confiables(extraccion) }, 'extraccion: factura analizada');
 };

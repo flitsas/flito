@@ -32,6 +32,8 @@ import {
 import { ITEMS_LEGADO_OPS } from './arbol/acciones-legado.js';
 import { ACCIONES_NACIDAS_TRAS_LA_SIEMBRA, OPERACIONES_NACIDAS_EN_EL_ARBOL } from './arbol/acciones-finanzas.js';
 import { ITEMS_ADMINISTRACION_OPS } from './arbol/acciones-administracion.js';
+import { REPARTO_TORRE } from './arbol/acciones-torre.js';
+import { ELEMENTO_ANTERIOR } from './arbol/menu-por-areas.js';
 import { NOMBRES_LEGADO } from './catalogo-operaciones.legado.js';
 
 export interface FuncionCatalogo {
@@ -83,7 +85,14 @@ export function moduloDeGrupo(label: string): string {
  * `catalogoPlano()` (que sigue siendo exactamente lo sembrado por las migraciones ≤ 0231) y entran en
  * `catalogoCompleto()` como ítem del árbol.
  */
-export const PAGINAS_NACIDAS_EN_EL_ARBOL: readonly PageSlug[] = ['admin_rendimiento', 'flito_dr_flit']; // HU #13941: la 0254
+export const PAGINAS_NACIDAS_EN_EL_ARBOL: readonly PageSlug[] = [
+  'admin_rendimiento', 'flito_dr_flit', // HU #13941: la 0254
+  // Épica #14590: la Torre de Control (la 0303).
+  'torre_360', 'torre_comercial', 'torre_operativa', 'torre_financiera', 'torre_explorador', 'torre_umbrales',
+  'torre_detalle', // ADR-0047: su propia migración
+  'torre_productos', // B3: su propia migración (0308)
+  'torre_logistica', // B4: su propia migración (0309)
+];
 
 /**
  * Las funciones de tipo `pagina`: una por slug CONCEDIBLE, con el label de `PAGES` como nombre.
@@ -344,6 +353,26 @@ const ITEMS_DE_OPERACION_LEGADA: ReadonlyMap<string, string[]> = (() => {
 })();
 
 /**
+ * ADR-0040 (0299, HU #14351 y #14353) — Reparto sembrado DESPUÉS del árbol, sobre nodos que ya existen: no entra
+ * al mundo plano (los tests de las migraciones históricas no lo ven) y sí al de hoy (`repartoDePartida`, AC9 de la
+ * 0233). El rol `proveedor` trae el perfil «Coordinador de proveedor» de logística; la rama `menu.gestion` ya la
+ * tenía por SOAT. Lo que NO se siembra (cerrar lote, reversar, viajes adicionales, firmar en FLIT, dejar pendiente,
+ * resolver trámite, ver documento del firmante, motivos) queda fuera a propósito: ADR-0039 §6 y D3.
+ */
+const REPARTO_POSTERIOR_AL_ARBOL: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['proveedor', [
+    'pagina.flito_logistica', 'pagina.flito_logistica_ruta',
+    'accion.logistica.ver_consola', 'accion.logistica.ver_actas', 'accion.logistica.generar_actas',
+    'accion.logistica.despachar_entregar_devolver', 'accion.mi_ruta.ver', 'accion.mi_ruta.escanear',
+    'accion.mi_ruta.reportar_novedad',
+    'logistica.actas.descargar', 'logistica.actas.despachar', 'logistica.actas.operar_ajenas',
+    'logistica.recogida.confirmar', 'logistica.traslado.registrar', 'logistica.traslado.anular',
+  ]],
+  // Épica #14590 (0303): la Torre de Control a financiera, auditor y las dos gerencias (`acciones-torre.ts`).
+  ...REPARTO_TORRE,
+];
+
+/**
  * El catálogo entero: el plano MENOS lo que absorbió el árbol (operaciones de acciones y de ítems antiguos,
  * y las páginas que absorbe una acción) MÁS las acciones y, desde la #13429, los elementos `menu.*`. Es lo
  * que la base debe tener (arranque, AC9) y lo que siembran las migraciones.
@@ -384,11 +413,21 @@ export function catalogoCompleto(guardas?: GuardaLeida[]): FuncionCatalogo[] {
   }
   for (const e of ELEMENTOS_PERMISOS.filter((x) => !x.derivado)) {
     const roles = new Set<string>();
-    for (const [pagina, rs] of rolesPorCodigo) if (PADRE.get(pagina) === e.codigo) for (const r of rs) roles.add(r);
+    // Épica #14678 (ADR-0048, expand): también los roles de las páginas que la 0315 le quitó — no pierde marcas.
+    for (const [pagina, rs] of rolesPorCodigo) {
+      if (PADRE.get(pagina) === e.codigo || ELEMENTO_ANTERIOR.get(pagina) === e.codigo) for (const r of rs) roles.add(r);
+    }
     salida.push({
       codigo: e.codigo, modulo: e.codigo.slice(PREFIJO_ELEMENTO.length), nombreNegocio: e.nombre,
       descripcion: `Ver la sección «${e.nombre}» del menú.`, tipo: 'elemento', roles: [...roles].sort(), nivel: 1, orden: e.orden,
     });
+  }
+  for (const [rol, codigos] of REPARTO_POSTERIOR_AL_ARBOL) {
+    for (const c of codigos) {
+      const f = salida.find((x) => x.codigo === c);
+      if (!f) { errores.push(`reparto posterior al árbol sobre un código que no está en el catálogo: ${rol} ${c}`); continue; }
+      if (!f.roles.includes(rol)) f.roles = [...f.roles, rol].sort();
+    }
   }
   if (errores.length) throw new CatalogoIncoherenteError(`El árbol de permisos y el catálogo no coinciden:\n  ${errores.join('\n  ')}`);
   return marcarExclusivasAdmin(salida).sort((a, b) => a.codigo.localeCompare(b.codigo));

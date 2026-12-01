@@ -44,6 +44,7 @@ const IMP = 'flito-impuestos/flito-impuestos.routes.ts';
 const IMP_DIR = 'flito-impuestos/flito-impuestos.direccion.routes.ts';
 const IMP_REEMP = 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts';
 const IMP_CERT = 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts';
+const IMP_DOCFAC = 'flito-impuestos/flito-impuestos.documento-factura.routes.ts';
 const DER = 'flito-derechos/flito-derechos.routes.ts';
 const REV = 'flito-revisiones/flito-revisiones.routes.ts';
 const COMP = 'flito-compuerta/flito-compuerta.routes.ts';
@@ -59,7 +60,8 @@ const CON = 'flito-conciliacion/flito-conciliacion.routes.ts';
 const CMP = 'flito-comparendos/flito-comparendos.routes.ts';
 const LIQ = 'flito-liquidacion/flito-liquidacion.routes.ts';
 const PAR = 'flito-parametrizacion/flito-parametrizacion.routes.ts';
-const PLOG = 'flito-parametrizacion/flito-proveedores-logistica.routes.ts'; // HU #14103
+const PROV = 'flito-parametrizacion/flito-proveedores.routes.ts'; // HU #14332
+const TPROV = 'flito-parametrizacion/flito-tarifas-proveedor.routes.ts'; // Épica #13763 (ADR-0041)
 const SYN = 'flito-sync/flito-sync.routes.ts';
 const FL2 = 'flito-sync/flit2.routes.ts';
 const SYI = 'flito-sync/flito-sync-interruptores.routes.ts';
@@ -75,6 +77,10 @@ const CPR = 'flito-comprobantes/flito-comprobantes.routes.ts';
 const LOGV = 'flito-logistica/flito-logistica-viajes.routes.ts';
 const BDOC = 'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts'; // HU #13889 (ADR-0028)
 const DRF = 'flito-dr-flit/dr-flit.funciones.ts'; // HU #13941
+const TOR = 'flito-torre/flito-torre.routes.ts'; // Épica #14590
+const TTB = 'flito-torre/flito-torre.tableros.routes.ts'; // Épica #14590
+const TDT = 'flito-torre/flito-torre.detalle.routes.ts'; // ADR-0047 (Épica #14590, B1)
+const VCOL = 'flito-vistas-columnas/flito-vistas-columnas.routes.ts'; // Épica #14560 (ADR-0045)
 
 const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // ── SOAT (portal FLITO) ───────────────────────────────────────────────────────────────────────
@@ -153,7 +159,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${IMP_DIR} PATCH /:id/direccion`, 'impuestos.tramite.corregir_direccion', 'Corregir dirección del comprador', 'Guardar la dirección, municipio y departamento correctos del comprador de un trámite de impuestos.'),
   // HU #13269: textos byte a byte con la 0220. Nace sin rol (AC7).
   op(`${IMP_REEMP} POST /:id/recibos/reemplazar-pago`, 'impuestos.recibos.reemplazar', 'Reemplazar el comprobante de pago de un impuesto', 'Sustituir el comprobante de pago ya cargado en un impuesto por otro corregido y, si el trámite viene de FLIT 2, reenviarlo allá.'),
-  // Épica #14163: un solo código; la acción lo absorbe (no se siembra) y lo concede por apoyo.
+  // HU #14664: mismo código que certificar (quien certifica corrige/reintenta estos 3 campos).
+  op(`${IMP_DOCFAC} PATCH /:id/documento-factura`, 'impuestos.tramite.certificar', 'Certificar un trámite de impuestos', 'Dar por pagado y certificado el impuesto de un vehículo.'),
+  op(`${IMP_DOCFAC} POST /:id/documento-factura/reintentar`, 'impuestos.tramite.certificar', 'Certificar un trámite de impuestos', 'Dar por pagado y certificado el impuesto de un vehículo.'),
+  // Un solo código para la pantalla: la acción lo absorbe (predecesor) y lo concede (apoyo).
   op(`${IMP_CERT} GET /certificacion-directa/catalogo`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} POST /certificacion-directa/extraer`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} GET /certificacion-directa`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
@@ -163,6 +172,7 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${IMP_CERT} POST /certificacion-directa/:id/consultar`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} GET /certificacion-directa/:id`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} PATCH /certificacion-directa/:id`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
+  // HU #14665: eliminar, eliminar en lote y el ZIP de certificados; mismo código (la acción ya lo absorbe).
   op(`${IMP_CERT} DELETE /certificacion-directa/:id`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} POST /certificacion-directa/eliminar-lote`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} POST /certificacion-directa/certificados/zip`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
@@ -184,10 +194,11 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${REV} GET /campos/:modulo`, 'revisiones.campos.ver', 'Ver los campos revisables de un módulo', 'Consultar qué campos entran a revisión en cada módulo.'),
   op(`${REV} GET /soporte/:soporteId/archivo`, 'revisiones.soporte.descargar', 'Abrir el documento en revisión', 'Ver el archivo original del que salió el dato dudoso.'),
   op(`${REV} POST /:id/resolver`, 'revisiones.revision.resolver', 'Resolver una revisión OCR', 'Confirmar o corregir el valor leído y darlo por bueno.'),
-  op(`${REV} POST /:id/descartar`, 'revisiones.revision.descartar', 'Descartar una revisión OCR', 'Cerrar la revisión sin cambiar el dato.'),
-  // Bug #14569: buscador de trámite y reintento OCR; reutilizan `revisiones.revision.resolver`.
+  // Bug #14569 (punto 8): el buscador de trámite solo sirve a resolver → misma función, nombre y descripción byte a byte.
   op(`${REV} POST /:id/candidatos/buscar`, 'revisiones.revision.resolver', 'Resolver una revisión OCR', 'Confirmar o corregir el valor leído y darlo por bueno.'),
+  // Bug #14569 (punto 9): reintentar la lectura OCR solo sirve a resolver → misma función, nombre y descripción byte a byte.
   op(`${REV} POST /:id/reintentar-lectura`, 'revisiones.revision.resolver', 'Resolver una revisión OCR', 'Confirmar o corregir el valor leído y darlo por bueno.'),
+  op(`${REV} POST /:id/descartar`, 'revisiones.revision.descartar', 'Descartar una revisión OCR', 'Cerrar la revisión sin cambiar el dato.'),
 
   // ── Compuerta de entrega ──────────────────────────────────────────────────────────────────────
   op(`${COMP} GET /`, 'compuerta.cola.ver', 'Ver la compuerta de entrega', 'Abrir el listado de trámites listos para entregar.'),
@@ -198,6 +209,13 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${TRA} GET /`, 'tramites.cola.ver', 'Ver la cola de trámites FLITO', 'Abrir la bandeja de trámites de SOAT e impuestos.'),
   op(`${TRA} GET /facetas`, 'tramites.cola.filtrar', 'Filtrar la cola de trámites FLITO', 'Leer los contadores y las facetas de la bandeja.'),
   op(`${TRA} GET /:id/historial`, 'tramites.tramite.ver_historial', 'Ver el historial de un trámite FLITO', 'Consultar la línea de tiempo del trámite.'),
+  // Épica #14560 (ADR-0046): el detalle del trámite reutiliza `tramites.cola.ver` del listado (sin función nueva ni siembra).
+  op(`${TRA} GET /:id/detalle`, 'tramites.cola.ver', 'Ver la cola de trámites FLITO', 'Abrir la bandeja de trámites de SOAT e impuestos.'),
+  // Épica #14560 (ADR-0045): vistas compartidas y predeterminada general. Nace en el árbol, absorbida por
+  // `accion.tramites.administrar_vistas_columnas` (solo `admin`, 0305). En la general va en la ruta; en las
+  // compartidas, en línea (`tieneFuncion` en `actorDe`), porque el alcance viene en el cuerpo.
+  op(`${VCOL} PUT /:tablaId/predeterminada/general`, 'tramites.vistas_columnas.administrar', 'Administrar vistas de columnas', 'Crear vistas de columnas para todos y fijar la predeterminada general.'),
+  op(`${VCOL} POST * [compartidas]`, 'tramites.vistas_columnas.administrar', 'Administrar vistas de columnas', 'Crear vistas de columnas para todos y fijar la predeterminada general.'),
   op(`${TRA} GET /:id/soportes`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
   op(`${TRA} POST /soportes/zip`, 'tramites.soportes.descargar', 'Descargar soportes de trámites en ZIP', 'Bajar en un solo archivo los soportes de los trámites seleccionados.'),
   op(`${TRA} POST /crear-empresa`, 'tramites.empresa.crear', 'Crear una empresa cliente', 'Dar de alta la compañía a la que se le van a radicar trámites.'),
@@ -220,6 +238,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // ── Logística ─────────────────────────────────────────────────────────────────────────────────
   op(`${LOG} GET /`, 'logistica.consola.ver', 'Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'),
   op(`${LOG} GET /facetas`, 'logistica.consola.filtrar', 'Filtrar la consola de logística', 'Leer los contadores y las facetas de la consola.'),
+  // HU #14351 (H3): las facetas también pasan con `traslado.registrar` (en línea), aunque falte `consola.filtrar`.
+  op(`${LOG} GET /facetas [registraTraslados]`, 'logistica.traslado.registrar', 'Registrar un viaje de logística', 'Registrar el viaje a cliente de las LT de una compañía, con el precio congelado.'),
+  // HU #14351: búsqueda por body de la consola (PII fuera de la URL); reutiliza `consola.ver`.
+  op(`${LOG} POST /buscar`, 'logistica.consola.ver', 'Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'),
   op(`${LOG} GET /:id`, 'logistica.documento.ver', 'Ver un documento en logística', 'Consultar el detalle y el recorrido de un documento.'),
   // HU #14124: las dos lecturas de la línea de tiempo reutilizan la misma función (sin función nueva ni siembra).
   op(`${LOG} GET /documentos/:id/linea-tiempo`, 'logistica.documento.ver', 'Ver un documento en logística', 'Consultar el detalle y el recorrido de un documento.'),
@@ -227,10 +249,14 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOG} GET /mi-ruta`, 'logistica.ruta.ver', 'Ver mi ruta de mensajería', 'Consultar las recogidas y entregas asignadas al mensajero.'),
   op(`${LOG} GET /actas`, 'logistica.actas.listar', 'Ver las actas de logística', 'Listar las actas de despacho y entrega.'),
   op(`${LOG} GET /actas/:id`, 'logistica.actas.ver', 'Ver un acta de logística', 'Abrir el detalle de un acta y sus documentos.'),
+  // HU #14353 (R1): mensajeros a los que se puede despachar el acta; reutiliza `actas.despachar`.
+  op(`${LOG} GET /actas/:id/mensajeros`, 'logistica.actas.despachar', 'Despachar un acta', 'Poner en ruta el acta y sus documentos.'),
   op(`${LOG} GET /actas/:id/pdf`, 'logistica.actas.descargar', 'Descargar el PDF de un acta', 'Bajar el acta firmada en formato PDF.'),
   op(`${LOG} POST /validar-lt`, 'logistica.lt.validar', 'Validar un número de guía', 'Comprobar que la guía de transporte existe y corresponde.'),
   op(`${LOG} POST /consultar-vehiculo`, 'logistica.documento.escanear', 'Escanear un documento en campo', 'Registrar el paso de un documento leyendo su código de barras.'),
   op(`${LOG} POST /escanear`, 'logistica.documento.escanear', 'Escanear un documento en campo', 'Registrar el paso de un documento leyendo su código de barras.'),
+  // HU #14348 (ADR-0039 §7.3): guarda en línea, según el cuerpo. Sin `dejarPendiente`, basta `escanear`.
+  op(`${LOG} POST /escanear [dejarPendiente]`, 'logistica.documento.dejar_pendiente', 'Dejar una licencia pendiente de trámite', 'Registrar una licencia sin elegir su trámite, cuando el vehículo tiene varios, para que Operaciones lo resuelva después.'),
   // HU #14110 (ADR-0030 §17): función NUEVA para confirmar la recogida y consultar mis recogidas (ya no `escanear`).
   op(`${LOG} POST /recogidas/confirmar`, 'logistica.recogida.confirmar', 'Confirmar la recogida con la firma del organismo', 'Registrar la firma del funcionario del organismo y generar un acta de organismo por compañía y consultar mis recogidas.'),
   op(`${LOG} GET /recogidas/mias`, 'logistica.recogida.confirmar', 'Confirmar la recogida con la firma del organismo', 'Registrar la firma del funcionario del organismo y generar un acta de organismo por compañía y consultar mis recogidas.'),
@@ -363,22 +389,20 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${PAR} PATCH /companias/:id [general]`, 'parametrizacion.companias.editar', 'Editar una compañía cliente', 'Cambiar la configuración comercial y operativa de la compañía.'),
   op(`${PAR} PATCH /companias/:id [autogestion]`, 'parametrizacion.companias.autogestion', 'Habilitar o revocar la autogestión de una compañía', 'Encender o apagar la autogestión de SOAT, impuestos y logística de la compañía.'),
   op(`${PAR} PATCH /companias/:id [sinTramite]`, 'parametrizacion.companias.soat_sin_tramite', 'Elegir proveedor de SOAT sin trámite de una compañía', 'Elegir el proveedor al que van los SOAT sin trámite de la compañía (Sin proveedor cierra el canal).'),
-  op(`${PAR} GET /proveedores-soat`, 'parametrizacion.proveedores.listar', 'Ver los proveedores SOAT', 'Consultar los gestores SOAT registrados.'),
-  op(`${PAR} POST /proveedores-soat`, 'parametrizacion.proveedores.crear', 'Añadir un proveedor SOAT', 'Registrar un gestor SOAT nuevo.'),
-  op(`${PAR} PATCH /proveedores-soat/:id`, 'parametrizacion.proveedores.editar', 'Editar un proveedor SOAT', 'Cambiar los datos o el estado de un gestor SOAT.'),
-  // HU #13958: nacen absorbidas por «Activar o desactivar proveedores» (exclusiva del Administrador, 0261).
-  op(`${PAR} GET /proveedores-soat/:id/impacto`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
-  op(`${PAR} PATCH /proveedores-soat/:id/estado`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
-  // HU #13960: nace absorbida por «Eliminar proveedores» (exclusiva del Administrador, 0263).
-  op(`${PAR} DELETE /proveedores-soat/:id`, 'parametrizacion.proveedores.eliminar', 'Eliminar proveedores', 'Eliminar (baja lógica) un proveedor SOAT inactivo, sin SOAT en curso ni compañías asignadas.'),
-  // HU #14103: proveedores de logística; reutilizan las funciones de proveedores SOAT (gestión de proveedores).
-  op(`${PLOG} GET /`, 'parametrizacion.proveedores.listar', 'Ver los proveedores SOAT', 'Consultar los gestores SOAT registrados.'),
-  op(`${PLOG} POST /`, 'parametrizacion.proveedores.crear', 'Añadir un proveedor SOAT', 'Registrar un gestor SOAT nuevo.'),
-  op(`${PLOG} PATCH /:id`, 'parametrizacion.proveedores.editar', 'Editar un proveedor SOAT', 'Cambiar los datos o el estado de un gestor SOAT.'),
-  op(`${PLOG} GET /:id/impacto`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
-  op(`${PLOG} DELETE /:id`, 'parametrizacion.proveedores.eliminar', 'Eliminar proveedores', 'Eliminar (baja lógica) un proveedor SOAT inactivo, sin SOAT en curso ni compañías asignadas.'),
-  op(`${PAR} GET /proveedores`, 'parametrizacion.proveedores.listar', 'Ver los proveedores SOAT', 'Consultar los gestores SOAT registrados.'),
-  op(`${PLOG} PATCH /:id/estado`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
+  // HU #14354 (F5): `GET /proveedores-soat`, `GET /proveedores-soat/:id/impacto` y las lecturas de `proveedores-logistica`
+  // se retiraron; sus funciones siguen guardando las rutas de `${PROV}`.
+  // HU #14332–#14335: gestión unificada de proveedores (ADR-0039 §7.1); `historial` es la única función nueva (0294).
+  op(`${PROV} GET /`, 'parametrizacion.proveedores.listar', 'Ver los proveedores SOAT', 'Consultar los gestores SOAT registrados.'),
+  op(`${PROV} GET /selector`, 'parametrizacion.proveedores.listar', 'Ver los proveedores SOAT', 'Consultar los gestores SOAT registrados.'),
+  op(`${PROV} GET /asignables-usuario`, 'parametrizacion.proveedores.listar', 'Ver los proveedores SOAT', 'Consultar los gestores SOAT registrados.'),
+  op(`${PROV} GET /:id`, 'parametrizacion.proveedores.listar', 'Ver los proveedores SOAT', 'Consultar los gestores SOAT registrados.'),
+  op(`${PROV} POST /`, 'parametrizacion.proveedores.crear', 'Añadir un proveedor SOAT', 'Registrar un gestor SOAT nuevo.'),
+  op(`${PROV} PATCH /:id`, 'parametrizacion.proveedores.editar', 'Editar un proveedor SOAT', 'Cambiar los datos o el estado de un gestor SOAT.'),
+  op(`${PROV} DELETE /:id/servicios/:servicio`, 'parametrizacion.proveedores.editar', 'Editar un proveedor SOAT', 'Cambiar los datos o el estado de un gestor SOAT.'),
+  op(`${PROV} GET /:id/impacto`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
+  op(`${PROV} PATCH /:id/estado`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
+  op(`${PROV} DELETE /:id`, 'parametrizacion.proveedores.eliminar', 'Eliminar proveedores', 'Eliminar (baja lógica) un proveedor SOAT inactivo, sin SOAT en curso ni compañías asignadas.'),
+  op(`${PROV} GET /:id/historial`, 'parametrizacion.proveedores.historial', 'Ver el historial de un proveedor', 'Consultar quién cambió un proveedor, cuándo y qué valor tenía, con los datos personales enmascarados.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
@@ -389,6 +413,12 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // HU #12373: `DELETE /tarifas/:id` (parametrizacion.tarifas.borrar) se retiró — una vigencia no se borra, se cierra.
   op(`${PAR} GET /tarifas/companias/:id`, 'parametrizacion.tarifas.ver_por_cliente', 'Ver las tarifas de una compañía', 'Consultar el valor vigente de cada concepto de una compañía y quién lo fijó.'),
   op(`${PAR} GET /tarifas/companias/:id/historial`, 'parametrizacion.tarifas.historial', 'Ver el historial de tarifas de una compañía', 'Consultar las vigencias pasadas y presentes de cada concepto, con quién las fijó y quién las cerró.'),
+  // Épica #13763 (ADR-0041 D8): costos de proveedor; reutilizan las funciones de las tarifas, sin funciones nuevas.
+  op(`${TPROV} GET /`, 'parametrizacion.tarifas.listar', 'Ver las tarifas', 'Consultar lo que se le cobra a cada compañía por cada concepto.'),
+  op(`${TPROV} GET /:proveedorId`, 'parametrizacion.tarifas.listar', 'Ver las tarifas', 'Consultar lo que se le cobra a cada compañía por cada concepto.'),
+  op(`${TPROV} GET /:proveedorId/historial`, 'parametrizacion.tarifas.historial', 'Ver el historial de tarifas de una compañía', 'Consultar las vigencias pasadas y presentes de cada concepto, con quién las fijó y quién las cerró.'),
+  op(`${TPROV} POST /:proveedorId/vigencias`, 'parametrizacion.tarifas.crear', 'Crear una tarifa', 'Fijar el precio de un concepto para una compañía.'),
+  op(`${TPROV} PATCH /vigencias/:vigenciaId`, 'parametrizacion.tarifas.editar', 'Editar una tarifa', 'Cambiar el precio o la vigencia de una tarifa.'),
   // HU #12541: catálogo de tipos de servicio adicional (baja lógica: sin DELETE ni reactivación).
   op(`${PAR} GET /servicios-adicionales`, 'parametrizacion.servicios_adicionales.listar', 'Ver los tipos de servicio adicional', 'Consultar el catálogo de tipos de servicio adicional y su valor.'),
   op(`${PAR} POST /servicios-adicionales`, 'parametrizacion.servicios_adicionales.crear', 'Crear un tipo de servicio adicional', 'Dar de alta un tipo de servicio adicional con su nombre, descripción y valor.'),
@@ -535,12 +565,65 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${CPR} POST /:id/aplicar`, 'comprobantes.comprobante.aplicar', 'Aplicar o adjuntar un comprobante', 'Asociar un comprobante a un trámite y concepto: como pago o como documentación.'),
   op(`${CPR} POST /:id/descartar`, 'comprobantes.comprobante.descartar', 'Descartar un comprobante', 'Sacar de la cola un comprobante que no corresponde, dejando el motivo.'),
   // HU #13903: dos operaciones nuevas con la partida de `aplicar` (arbol/acciones-finanzas.ts), dentro de «Asociar».
+  op(`${CPR} POST /:id/desaplicar`, 'comprobantes.comprobante.desaplicar', 'Desaplicar un comprobante', 'Deshacer la aplicación de un comprobante (y el pago que registró) devolviéndolo a la cola o descartándolo, con motivo.'),
+  op(`${CPR} POST /:id/reemplazar`, 'comprobantes.comprobante.reemplazar', 'Reemplazar un comprobante aplicado', 'Descartar un comprobante aplicado y aplicar otro pendiente al mismo trámite y concepto, con motivo.'),
   op(`${CPR} POST /:id/diferencia/aceptar`, 'comprobantes.diferencia.aceptar', 'Aceptar la diferencia de un comprobante', 'Aceptar con motivo la diferencia entre el valor del comprobante y la tarifa de referencia.'),
   // HU #13941: las funciones de Dr. Flit, en línea en su fichero de guardas. Nacen en el árbol (General · Dr. Flit,
   // `arbol/acciones-dr-flit.ts`); `drflit.manuales.ver` no tiene guarda (es sonda del servicio de la IA).
   op(`${DRF} POST * [usar_ia]`, 'drflit.ia.usar', 'Usar la IA de Dr. Flit', 'Preguntarle a la IA de Dr. Flit y aceptar su autorización de tratamiento de datos.'),
   op(`${DRF} POST * [radicar_soporte]`, 'drflit.soporte.radicar', 'Radicar casos de soporte en Dr. Flit', 'Enviar un caso a la mesa de soporte y aceptar su autorización de tratamiento de datos.'),
   op(`${DRF} POST * [consultar_gestion]`, 'drflit.gestion.consultar', 'Consultar la gestión desde Dr. Flit', 'Buscar desde Dr. Flit trámites, SOAT, impuestos y derechos (con la cola de cada módulo).'),
+  // Épica #14590: la Torre de Control. Nacen en el árbol (`arbol/acciones-torre.ts`); la 0303 siembra ítems y acciones.
+  op(`${TOR} POST /metricas/consultar`, 'torre.metricas.consultar', 'Consultar métricas de la Torre', 'Consultar una métrica agregada del catálogo de la Torre con sus filtros y agrupación.'),
+  op(`${TOR} POST /metricas/exportar`, 'torre.metricas.exportar', 'Exportar métricas de la Torre', 'Descargar en Excel o PDF el resultado agregado de una consulta de la Torre.'),
+  op(`${TOR} POST /placa/buscar`, 'torre.placa.buscar', 'Buscar una placa en la Torre', 'Abrir la ficha de un trámite por su placa, sin datos personales del comprador.'),
+  op(`${TOR} GET /umbrales`, 'torre.umbrales.ver', 'Ver los umbrales de la Torre', 'Consultar los umbrales que usan las alertas de la Torre.'),
+  op(`${TOR} PUT /umbrales/:clave`, 'torre.umbrales.editar', 'Editar un umbral de la Torre', 'Cambiar el valor de un umbral de la Torre.'),
+  op(`${TTB} POST /ejecutivo`, 'torre.tablero_ejecutivo.ver', 'Ver la vista 360° de la Torre', 'Consultar el tablero ejecutivo de la Torre de Control.'),
+  op(`${TTB} POST /comercial`, 'torre.tablero_comercial.ver', 'Ver el tablero comercial de la Torre', 'Consultar el volumen y la evolución por compañía.'),
+  op(`${TTB} POST /operativa`, 'torre.tablero_operativo.ver', 'Ver el tablero operativo de la Torre', 'Consultar los tiempos, el trabajo en curso y los trámites en riesgo.'),
+  op(`${TTB} POST /financiera`, 'torre.tablero_financiero.ver', 'Ver el tablero financiero de la Torre', 'Consultar costos, pagos, ingreso liquidado y lo pendiente de facturar.'),
+  op(`${TOR} GET /opciones`, 'torre.metricas.consultar', 'Consultar métricas de la Torre', 'Consultar una métrica agregada del catálogo de la Torre con sus filtros y agrupación.'),
+  // ADR-0044 (Explorador flexible): sugerencias de placa; reutiliza la función de la ficha (sin función ni migración nuevas).
+  op(`${TOR} POST /placa/sugerencias`, 'torre.placa.buscar', 'Buscar una placa en la Torre', 'Abrir la ficha de un trámite por su placa, sin datos personales del comprador.'),
+  op(`${TTB} POST /ejecutivo/exportar`, 'torre.tablero_ejecutivo.ver', 'Ver la vista 360° de la Torre', 'Consultar el tablero ejecutivo de la Torre de Control.'),
+  op(`${TTB} POST /comercial/exportar`, 'torre.tablero_comercial.ver', 'Ver el tablero comercial de la Torre', 'Consultar el volumen y la evolución por compañía.'),
+  op(`${TTB} POST /operativa/exportar`, 'torre.tablero_operativo.ver', 'Ver el tablero operativo de la Torre', 'Consultar los tiempos, el trabajo en curso y los trámites en riesgo.'),
+  op(`${TTB} POST /financiera/exportar`, 'torre.tablero_financiero.ver', 'Ver el tablero financiero de la Torre', 'Consultar costos, pagos, ingreso liquidado y lo pendiente de facturar.'),
+  // El permiso de dinero se decide EN LÍNEA (`tieneFuncion`): en las dos rutas del explorador y en los dos handlers comunes de los tableros.
+  op(`${TOR} POST /metricas/consultar [dinero]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
+  op(`${TOR} POST /metricas/exportar [dinero]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
+  op(`${TTB} POST * [dinero_tablero]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
+  op(`${TTB} POST * [dinero_exportar]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
+  // ADR-0047 (B1): el detalle universal. Nacen en el árbol (`arbol/acciones-torre.ts`); su migración siembra ítem y acciones.
+  // En línea: el dinero y la función de origen de la cifra (sin ninguna de las del conjunto, 403 SIN_ORIGEN).
+  op(`${TDT} POST /consultar`, 'torre.detalle.ver', 'Ver los registros de una cifra de la Torre', 'Abrir la lista de registros (placa, compañía y estado) detrás de una cifra de la Torre.'),
+  op(`${TDT} POST /exportar`, 'torre.detalle.exportar', 'Exportar los registros de una cifra de la Torre', 'Descargar en Excel los registros detrás de una cifra de la Torre.'),
+  op(`${TDT} POST * [dinero_detalle]`, 'torre.metricas.dinero', 'Ver las métricas de dinero de la Torre', 'Ver costos, impuestos, derechos, ingreso liquidado y lo pendiente de facturar en la Torre; sin ella, esas cifras salen vacías.'),
+  op(`${TDT} POST * [origen_ejecutivo]`, 'torre.tablero_ejecutivo.ver', 'Ver la vista 360° de la Torre', 'Consultar el tablero ejecutivo de la Torre de Control.'),
+  op(`${TDT} POST * [origen_comercial]`, 'torre.tablero_comercial.ver', 'Ver el tablero comercial de la Torre', 'Consultar el volumen y la evolución por compañía.'),
+  op(`${TDT} POST * [origen_operativo]`, 'torre.tablero_operativo.ver', 'Ver el tablero operativo de la Torre', 'Consultar los tiempos, el trabajo en curso y los trámites en riesgo.'),
+  op(`${TDT} POST * [origen_financiero]`, 'torre.tablero_financiero.ver', 'Ver el tablero financiero de la Torre', 'Consultar costos, pagos, ingreso liquidado y lo pendiente de facturar.'),
+  op(`${TDT} POST * [origen_explorador]`, 'torre.metricas.consultar', 'Consultar métricas de la Torre', 'Consultar una métrica agregada del catálogo de la Torre con sus filtros y agrupación.'),
+  // Épica #14590 (B2): pestañas del Operativo, con la función de su tablero (sin función ni migración nuevas).
+  op(`${TTB} POST /operativa/inventario`, 'torre.tablero_operativo.ver', 'Ver el tablero operativo de la Torre', 'Consultar los tiempos, el trabajo en curso y los trámites en riesgo.'),
+  op(`${TTB} POST /operativa/soportes`, 'torre.tablero_operativo.ver', 'Ver el tablero operativo de la Torre', 'Consultar los tiempos, el trabajo en curso y los trámites en riesgo.'),
+  // Épica #14590 (B3): el área Productos (SOAT · Impuestos · Derechos). Nace en el árbol; la 0308 siembra ítem y acción.
+  op(`${TTB} POST /productos`, 'torre.tablero_productos.ver', 'Ver el tablero de productos de la Torre', 'Consultar el estado de los SOAT, los impuestos y los derechos de tránsito.'),
+  op(`${TTB} POST /productos/exportar`, 'torre.tablero_productos.ver', 'Ver el tablero de productos de la Torre', 'Consultar el estado de los SOAT, los impuestos y los derechos de tránsito.'),
+  op(`${TDT} POST * [origen_productos]`, 'torre.tablero_productos.ver', 'Ver el tablero de productos de la Torre', 'Consultar el estado de los SOAT, los impuestos y los derechos de tránsito.'),
+  // Épica #14590 (B4): el área Logística (nace en el árbol; la 0309 siembra ítem y acción) y las subvistas Facturación y
+  // Bolsas de Financiera, con la función de su tablero (sin función ni migración nuevas).
+  op(`${TTB} POST /logistica`, 'torre.tablero_logistica.ver', 'Ver el tablero de logística de la Torre', 'Consultar los traslados de documentos, las actas de entrega y los viajes adicionales.'),
+  op(`${TTB} POST /logistica/exportar`, 'torre.tablero_logistica.ver', 'Ver el tablero de logística de la Torre', 'Consultar los traslados de documentos, las actas de entrega y los viajes adicionales.'),
+  op(`${TDT} POST * [origen_logistica]`, 'torre.tablero_logistica.ver', 'Ver el tablero de logística de la Torre', 'Consultar los traslados de documentos, las actas de entrega y los viajes adicionales.'),
+  op(`${TTB} POST /financiera/facturacion`, 'torre.tablero_financiero.ver', 'Ver el tablero financiero de la Torre', 'Consultar costos, pagos, ingreso liquidado y lo pendiente de facturar.'),
+  op(`${TTB} POST /financiera/bolsas`, 'torre.tablero_financiero.ver', 'Ver el tablero financiero de la Torre', 'Consultar costos, pagos, ingreso liquidado y lo pendiente de facturar.'),
+  op(`${TTB} POST /financiera/facturacion/exportar`, 'torre.tablero_financiero.ver', 'Ver el tablero financiero de la Torre', 'Consultar costos, pagos, ingreso liquidado y lo pendiente de facturar.'),
+  op(`${TTB} POST /financiera/bolsas/exportar`, 'torre.tablero_financiero.ver', 'Ver el tablero financiero de la Torre', 'Consultar costos, pagos, ingreso liquidado y lo pendiente de facturar.'),
+  // Épica #14590 (B5): la pestaña Equipo de Operativa (nace en el árbol; la 0310 siembra la acción). Sin `/exportar`.
+  op(`${TTB} POST /operativa/equipo`, 'torre.equipo.ver', 'Ver la operación del equipo en la Torre', 'Consultar las gestiones, la carga abierta y los pendientes fuera de ANS de cada funcionario.'),
+  op(`${TDT} POST * [origen_equipo]`, 'torre.equipo.ver', 'Ver la operación del equipo en la Torre', 'Consultar las gestiones, la carga abierta y los pendientes fuera de ANS de cada funcionario.'),
 ];
 
 // HU #13421 (ADR-0023): los módulos legacy reconducidos se declaran aparte (regla de 800 líneas).

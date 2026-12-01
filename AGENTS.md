@@ -12,15 +12,15 @@ Monorepo **npm workspaces** (nunca pnpm, nunca yarn, nunca dotnet):
 
 | Workspace | Qué es |
 |---|---|
-| `apps/api` | Express 4 + TypeScript **ESM** + **Drizzle ORM** + PostgreSQL + **Zod**. Módulos en `src/modules/<modulo>/` con el par `.routes.ts` / `.service.ts` (más `.cron.ts` opcional). Esquema en `src/db/schema.ts` (las tablas `permisos_*` viven en `src/db/schema/permisos.ts` y `schema.ts` las re-exporta; el resto sigue ahí), migraciones en `src/db/migrations/`. Transversales en `src/shared/` (middleware `auth.ts`, `audit.ts`, `rateLimiter.ts`, `errorHandler.ts`, `pii-audit.ts`, `redis.ts`, `logger.ts` con pino, `metrics.ts`). Tests **Vitest + supertest** en `__tests__/` |
+| `apps/api` | Express 4 + TypeScript **ESM** + **Drizzle ORM** + PostgreSQL + **Zod**. Módulos en `src/modules/<modulo>/` con el par `.routes.ts` / `.service.ts` (más `.cron.ts` opcional). Esquema en `src/db/schema.ts`, que es solo un barril de re-exportaciones: toda tabla nueva va en `src/db/schema/<dominio>.ts` (lo que dos o más de esos archivos evalúan al cargar, como enums compartidos o `bytea`, va en `src/db/schema/_comunes.ts`), migraciones en `src/db/migrations/`. Transversales en `src/shared/` (middleware `auth.ts`, `audit.ts`, `rateLimiter.ts`, `errorHandler.ts`, `pii-audit.ts`, `redis.ts`, `logger.ts` con pino, `metrics.ts`). Tests **Vitest + supertest** en `__tests__/` |
 | `apps/web` | Vite 5 + React 18.3 + **react-router-dom 6** + **Tailwind CSS 4** (`@tailwindcss/vite`). Páginas en `src/pages/`, cliente HTTP único en `src/lib/api.ts` (`BASE = '/api'`, token en `localStorage`, timeout 90 s). **No hay TanStack Query, ni Vitest, ni RTL**: los tests son **Playwright E2E** en `e2e/tests/` + `tsc --noEmit` |
-| `packages/shared-types` | Contrato de tipos entre ambos, importado como `@operaciones/shared-types`. **No hay OpenAPI**: el contrato vive aquí y en los documentos de diseño |
+| `packages/shared-types` | Contrato de tipos entre ambos, importado como `@operaciones/shared-types`. Hacia afuera, el contrato HTTP es `contracts/openapi/flito-api.v1.yaml`, **generado** desde `apps/api` con `npm run contrato:generar` (no se edita a mano); el CI falla si una ruta de Express no está en él |
 
 Infra en el repo: `docker-compose.yml` (local), `docker-compose.prod.yml` (legacy: el stack viejo de PDN, ya no se despliega), `scripts/`.
 **Ambientes (fuente de verdad: `.github/workflows/cd.yml`):** DEV y QA viven desde el 2026-10-18 en el **k3s de la 177** (namespaces `flito-dev` / `flito-qa`) y se despliegan por **GitOps**: el CD escribe los digests de imagen en el repo `flit-gitops` (`services/flito-<env>/kustomization.yaml`) y **Argo CD** los aplica (rollback = revertir ese commit). **PDN** también va por GitOps desde el 2026-10-23 (k3s de la 145, Argo CD sobre `flit-gitops`); no hay deploy por SSH en ningún ambiente. `ecosystem.config.cjs` (PM2) es **legacy**: no se usa en ningún ambiente.
 Dependencias externas ya integradas (la barra para añadir otra es alta): PostgreSQL, Redis, MinIO/S3, Google Drive API, OCR (Tesseract + motor Anthropic), firma digital (`@signpdf`), RUNT/RNDC.
 
-**No existen aquí:** Next.js / App Router, .NET / C# / EF Core, Prisma / TypeORM, Clean Architecture por capas (`Domain/`, `Application/`), `services/core-api/`, `contracts/openapi/`, `frontend/`, `.cursor/workflows/`. Si un prompt menciona algo de eso, es contexto de otro proyecto: dilo y pide aclaración.
+**No existen aquí:** Next.js / App Router, .NET / C# / EF Core, Prisma / TypeORM, Clean Architecture por capas (`Domain/`, `Application/`), `services/core-api/`, `frontend/`, `.cursor/workflows/`. Si un prompt menciona algo de eso, es contexto de otro proyecto: dilo y pide aclaración.
 
 ## Convención de módulos FLITO
 
@@ -38,7 +38,7 @@ Las reglas de negocio documentadas viven en comentarios de cabecera de los módu
 4. Toda ruta con `authMiddleware` (más `requireRole` si aplica), salvo endpoint público explícito en la HU y comentado en el código.
 5. Credenciales, hosts y rutas de bucket por `process.env` / `src/config` — nunca hardcodeadas. **Dónde vive esa configuración por ambiente:** en **DEV/QA**, en el repo `flit-gitops` (`services/flito-<env>/configmaps.yaml` y `sealed-secrets.yaml`) — cambiarla es un commit allí que Argo CD aplica, **no** un SSH al servidor ni un `.env` de máquina; en **PDN**, en el `.env` del VPS (plantilla `apps/api/.env.example`); en local, `apps/api/.env`.
 6. Migraciones: **SQL plano escrito a mano** en `apps/api/src/db/migrations/`, numeración secuencial `NNNN_descripcion.sql`, idempotente cuando se pueda. Solo `0001-0004` salieron de `drizzle-kit generate`; de `0005` en adelante no se usa. Se aplican con `npm run db:apply` (runner propio con su tabla de aplicadas).
-   - **Nunca** `drizzle-kit generate` ni `drizzle-kit migrate`: el journal se quedó en `0004`, así que el primero emitiría una migración recreando ~120 tablas y el segundo aplicaría 5 de 64, dejando la BD inconsistente.
+   - **Nunca** `drizzle-kit generate` ni `drizzle-kit migrate` (retirados, ADR-0035): el journal de drizzle-kit se quedó en `0004`, así que el primero emitiría una migración recreando ~120 tablas y el segundo aplicaría 5 de 64, dejando la BD inconsistente.
    - Una migración **ya aplicada en cualquier ambiente no se modifica**: el runner calcula lo pendiente **por nombre de archivo**, así que la edición no se ejecutaría allá y quedaría deriva silenciosa entre el SQL en disco y el esquema real. Se corrige con una migración nueva. Editarla antes de aplicarla en ningún lado sí es seguro.
    - **Quién las aplica fuera de local (ver `cd.yml`):** desde el 2026-10-23 los **tres ambientes** se despliegan por **GitOps** (DEV/QA en el k3s de la 177, PDN en el k3s de la 145, Argo CD sobre `flit-gitops`) y las migraciones las corre el **initContainer `db-apply`** de la api en cada rollout: automático, y el pod nuevo no arranca sin el esquema al día. **No hay `db-apply` manual en ningún ambiente remoto** ni deploy por SSH (un `docker compose` en el VPS levantaría el stack viejo con crons duplicados). En PDN: `pg_dump` previo a la promoción. Si una migración falla, el rollout queda sin Ready: se ve en los logs del initContainer, no en el health. En local las corre el job one-shot `migrate` de `docker-compose.yml` en cada `up` y la api depende de él.
    - Detalle y modos del runner en `apps/api/src/db/migrations/README.md`.
@@ -50,7 +50,7 @@ Las reglas de negocio documentadas viven en comentarios de cabecera de los módu
 9. Toda vista con datos tiene sus **4 estados**: cargando, error (con reintento), vacío, lleno. Es bloqueante.
 10. Toda página nueva se registra en `src/App.tsx` con `lazy()` + guarda de permiso (`hasPage` / `PageSlug`) — nunca import estático post-login.
 11. `dangerouslySetInnerHTML` solo con sanitización en la misma expresión.
-12. Accesibilidad bloqueante: `<label>` asociado a cada input, botón con texto o `aria-label`, foco visible, contraste ≥ 4.5:1.
+12. Accesibilidad bloqueante: `<label>` asociado a cada input, botón con texto o `aria-label`, foco visible, contraste ≥ 4.5:1. **Única excepción:** los pares de color del azul de marca `#557eff` listados en `scripts/contraste-waivers.json` (decisión de David, [ADR-0050](docs/adr/ADR-0050-azul-557eff-waiver-contraste.md)); lo que no esté en esa lista sigue exigiendo 4.5:1, y el texto sobre superficies con tinte azul va en tinta.
 13. Sin drift visual: replicar patrones de `components/flit/` y `components/shell/`; colores y espaciados de las utilidades Tailwind ya usadas, no de HEX sueltos. El prefijo `flit/` es el kit de **FLITO** (no el producto FLIT). Componer el kit con claridad (`docs/ux/_principios-flito.md`): mostrar lo que se vino a ver, una acción primaria, sin efectos vistosos. **Responsive y feedback son parte del patrón, no opciones:** grids con breakpoints (móvil usable <`lg`, sin columnas fijas), barras que envuelven (`flex-wrap`), tablas con el scroll del kit, una sola altura de control por barra, y todo control interactivo con hover sutil + foco visible — la prohibición de «efectos vistosos» es de **adorno**, no de affordance. Toasts cerrables y con copy pulido (nunca el error crudo del API); el estado persistente va en aviso de página, no en toast.
 
 ### Seguridad y datos personales (Ley 1581 — Habeas Data)
@@ -61,14 +61,14 @@ Las reglas de negocio documentadas viven en comentarios de cabecera de los módu
     - **Excepción GET+query** solo si un ADR lo declara y `security-agent` lo acepta, con mitigaciones obligatorias: auth + `requireRole`, `logPiiAccess` en la lectura, DTO sin payloads crudos, y sin registrar la query en claro en access logs/logger.
     - Roles canónicos: solo los de `USER_ROLES` en `packages/shared-types/src/permissions.ts`. El rol `operaciones` **ya no existe** (fusionado en `admin`, CF-12): no diseñarlo ni usarlo en `requireRole` / matrices UX.
 15. Nunca commitear secretos ni `.env*`. Un secreto real en el diff es **bloqueante absoluto**: se rota y no se mergea. Si un secreto real se **pega en el chat**, advertir de inmediato que quedó comprometido (los transcripts quedan en disco), recomendar rotación si se usa fuera de DEV, y nunca escribirlo a archivos del repo.
-16. El producto maneja datos de conductores y propietarios: cifrado en reposo cuando aplica, registro en la auditoría PII (`apps/api/src/shared/pii-audit.ts`), política de retención declarada. Anclas: módulos `laft/` y `privacy/`.
+16. El producto maneja datos de conductores y propietarios: cifrado en reposo cuando aplica, registro en la auditoría PII (`apps/api/src/shared/pii-audit.ts`), política de retención declarada. Anclas: módulos `laft/` y `privacy/`. Se registra en `pii_access_log` toda lectura que proyecte columnas personales del titular, cifradas o no. No se registran las mutaciones, que van por `audit()`, ni las rutas sin datos del titular. Biométricos y certificado fallan cerrado; documentos, colas y bandejas fallan abierto, con el fallo en el log.
 17. `multer` siempre con `fileFilter` y `limits`; validación de MIME real, no solo por extensión.
 18. Endpoints sensibles (auth, OCR, cargas masivas) con `rateLimiter`.
 
 ### Calidad y tamaño (gate `npm run lint`)
 
 19. Archivos de producto ≤ **800 líneas** (sin contar blanks ni comentarios) — es `error` en ESLint y bloquea CI. Los 11 archivos legacy que hoy lo superan tienen **techo congelado** en `eslint.config.mjs` (ratchet: pueden bajar, no subir; al bajar de 800 se retira la entrada). Tests, specs y assets vendor no tienen límite.
-20. `npm run lint` sin errores antes de abrir PR. Los warnings heredados son deuda visible: no sumes nuevos; al limpiar una categoría se sube de `warn` a `error` en `eslint.config.mjs` (ruta de endurecimiento gradual).
+20. `npm run lint` sin errores antes de abrir PR. Los warnings heredados son deuda visible con **ratchet por regla** (job `lint`, `scripts/check-lint-baseline.mjs`): el conteo de cada regla no puede superar su línea base (`scripts/lint-baseline.json`), y en un PR a `develop` que lo reduce la línea base baja en el mismo PR con `node scripts/check-lint-baseline.mjs --update`, que nunca sube. Con 0 warnings la regla se sella: se sube de `warn` a `error` en `eslint.config.mjs` y el mismo comando la saca de la línea base; apagar o reabrir una regla del ratchet falla el gate.
 
 ## Git flow
 
@@ -80,6 +80,7 @@ Las reglas de negocio documentadas viven en comentarios de cabecera de los módu
   | `HU/<ID>-<desarrollador>-<descripcion-breve>` | `HU <ID>: <descripción>` |
   | `BUG/<ID>-<desarrollador>-<descripcion-breve>` | `BUG <ID>: <descripción>` |
   | `FEATURE/<ID del Feature>-<desarrollador>-<descripcion-breve>` | `FEATURE <ID>: <descripción>` — **Modo Feature**, un PR con todas las HUs del Feature (ver abajo) |
+  | `EPICA/<ID de la Épica>-<desarrollador>-<descripcion-breve>` | `EPICA <ID>: <descripción>` — **PR de una Épica** (sin Features ni HUs sueltas; trabajo sobre la Épica, en bloques de PR en serie) |
 | `CHORE/` · `DOCS/<desarrollador>-<descripcion-breve>` | `CHORE:` · `DOCS: <descripción>` |
   | Promoción (`develop`→`staging`→`release`) | `RELEASE: <descripción>` |
 
@@ -109,9 +110,18 @@ Las reglas de negocio documentadas viven en comentarios de cabecera de los módu
 9. **Autorización única por Épica (no se re-pregunta por Feature).** La pregunta del Paso 0 de `flit-flujo-local` (directo a DEV vs flujo local) también se hace **una vez al arrancar la Épica**, con unidad de prueba propuesta «Épica»; su respuesta rige todos los Features. Al arrancar la Épica, tras la ronda de cierre de vacíos (P9) que cubre **todos** sus Features, el humano da **un solo «sí»** que autoriza: las escrituras en lote de ADO (inicio y cierre) de **todos** los Features de esa Épica, el merge a `develop` de cada PR y el paso al siguiente Feature. Terminado un Feature el hilo **no pregunta**: cierra su ledger y arranca el siguiente. Solo para y pregunta por lo que decide el producto (AC ambiguo, decisión de negocio, CI rojo repetido) o por un gate humano que sigue vigente: **sesión de evidencias en DEV** (una sola, con la **Épica completa** en DEV, cubriendo todos sus Features; no hay sesión por Feature) y **promoción a `staging`/`release`**.
 10. **Paralelismo.** Tres niveles, de menor a mayor riesgo:
     - **Dentro de un Feature (defecto):** primero un paso *contract-first* serial (esquema/migración + `shared-types` + stubs de ruta, un solo agente); luego, **en paralelo**, `backend-agent` (servicios/rutas) y `frontend-agent` (UI), y entre HUs independientes bloques que **no compartan archivos**. El `architecture-agent` declara el reparto en «Archivos por bloque»; si dos bloques tocan el mismo archivo, van en serie. Cada agente paralelo trabaja en su **propio worktree** (`Agent` con `isolation: "worktree"`, `npm install` antes) y el hilo integra a la rama del Feature (cherry-pick/merge en orden contract → backend → frontend) y corre P1 sobre el conjunto.
-    - **Features distintos en paralelo:** solo si `architecture-agent` demuestra que no comparten `schema.ts`, migraciones (numeración secuencial), `shared-types`, `App.tsx` ni módulos. Cada uno con su rama `FEATURE/` y su worktree; `orchestrator-agent` (bloque `DUEÑOS`) lo planifica **antes de codear**. Con archivos compartidos, se serializan: el que toca el contrato va primero.
+      **El paralelismo lo garantiza el mecanismo, no la intención: las dos llamadas `Agent` (`backend-agent` y `frontend-agent`) van en el mismo mensaje, un solo turno con dos tool calls — nunca una y, en un turno aparte, la otra.** Verificado el 2026-11-19 sobre el historial local: despachadas en turnos separados, el solape real baja a ~68% (19/28 sesiones con ambos agentes); el otro 32% termina siendo secuencial de hecho aunque la intención fuera paralela. Ya hay precedente real de hacerlo bien: Feature Torre (#14590), `architecture-agent` «Mesa redonda: arquitectura del motor» → `backend-agent` «Contract-first Torre (F0)» despachado acto seguido. Eso es la meta, no la excepción.
+    - **Features distintos en paralelo:** solo si `architecture-agent` demuestra que no comparten el mismo archivo de `src/db/schema/` (ni el barril `schema.ts`), migraciones (numeración secuencial), `shared-types`, `App.tsx` ni módulos. Cada uno con su rama `FEATURE/` y su worktree; `orchestrator-agent` (bloque `DUEÑOS`) lo planifica **antes de codear**. Con archivos compartidos, se serializan: el que toca el contrato va primero.
     - **Gates y ADO** no se paralelizan con el código del mismo diff, salvo lo ya permitido (QA ∥ code-review; security ∥ db-review).
-    Tope: **al menos 5 agentes de código simultáneos** (sin techo duro; lo fija la máquina y la independencia de archivos, no una cifra). Si hay más bloques independientes que agentes, se encolan. Una migración numera con el siguiente `NNNN` libre **al integrar**, no al escribirse en el worktree.
+    **Topes de memoria (techo duro desde 2026-11-12; reemplaza el «al menos 5 simultáneos»).** La máquina de desarrollo tiene **14 GB de RAM**, `build:api` pide hasta 8 GB de heap y cada sesión de Claude arrastra ~1 GB de servidores MCP (Playwright ×2 + ADO) antes de lanzar nada. Las implementaciones se han caído repetidamente por memoria agotada, así que:
+    - **Sesiones de Claude en paralelo en la máquina: máx. 2.** Una tercera sesión (S1…S6 del rediseño, otro Feature) espera a que cierre una.
+    - **Agentes de código simultáneos por sesión: máx. 2** (`backend-agent` ∥ `frontend-agent`); por defecto **1**. Los bloques independientes restantes **se encolan**, no se lanzan. Gates de solo lectura (`security-agent`, `db-review-agent`, `code-review`) no cuentan, pero `qa-agent` B **sí** (corre tests).
+    - **Un solo proceso pesado a la vez en toda la máquina:** `build:api`, `build:web`, Vitest de API, Playwright E2E, `npm install` en un worktree. Si otro agente/sesión tiene uno corriendo, se espera; nunca dos `build:api` a la vez.
+    - **Un dev server por sesión** (vite/api), y se detiene al terminar la verificación; nada de servidores huérfanos por worktree.
+    - **Antes de lanzar un agente de código o un proceso pesado:** `free -g`; con `available` < 4 GB no se lanza, se espera o se encola.
+    - **Features distintos en paralelo: no por defecto** (aunque `architecture-agent` demuestre independencia); solo con pedido explícito del humano y respetando los topes anteriores.
+    - **Worktrees:** se eliminan (`git worktree remove`) en cuanto su rama se mergea o su agente termina; no se acumulan.
+    Una migración numera con el siguiente `NNNN` libre **al integrar**, no al escribirse en el worktree.
 11. **Mockups:** `ux-agent` los produce como wireframe ASCII + (si la pantalla es nueva) una **maqueta HTML/React descartable construida con el kit `components/flit/`** y capturada con Playwright MCP en `docs/ux/` — sin dependencia de Claude Design ni de otra herramienta externa. Herramientas externas (Stitch, Figma MCP…) solo como inspiración, con el humano.
 
 ## Verificación (salida real, nunca inventada)
@@ -211,7 +221,7 @@ Copy, alias de mensaje, CSS de layout, tests-only sin rutas nuevas, sin PII/auth
 `package*.json`/laft/privacy → `security-agent`: **no aplica** (declarado). No invocarlo
 «por si acaso». Si se invocó igual: HANDOFF `PASS` N/A en ≤2 comprobaciones del diff, sin capas 1–4.
 
-`db-review-agent` solo con `schema.ts` o `migrations/`. M1: **una vez al tip de la ráfaga**, nunca
+`db-review-agent` solo con `schema.ts`, `src/db/schema/` o `migrations/`. M1: **una vez al tip de la ráfaga**, nunca
 por cada HU intermedia. `architecture`/`ux` **omit** en copy/a11y/BACKEND-only — declarado.
 
 ### P6. Migración nueva = ese SQL, dos veces
@@ -276,6 +286,35 @@ Nota (P4), nunca Bug. Detalle: `.cursor/rules/planeacion-cierre-vacios.mdc`.
 
 Preguntar alcance **no** contradice el anti-estancamiento: prohibido «qué sigue» / «puedo mergear»;
 obligatorio preguntar lo que decide el producto.
+
+### P10. Toda shell en background se cierra antes del HANDOFF
+
+Verificado el 2026-11-19 sobre el historial local de sesiones (1545 invocaciones de subagentes de
+este proyecto): **0** llamadas a `KillShell` y **0** a `BashOutput`. Toda shell lanzada con
+`run_in_background` fue fire-and-forget. Caso confirmado: `frontend-agent` levanta un servidor Vite
+(`npx vite --port <N> --strictPort`) para la verificación visual del paso 8 y no lo cierra — quedó
+un caso real corriendo **más de 3 horas** sin hacer nada, bloqueando la entrega hasta que el humano
+lo pidió explícitamente. Esto aplica a **todo agente con tool `Bash`** (todos salvo `ux-agent`, que
+no la tiene).
+
+Regla, con la distinción que evita ceremonia innecesaria:
+
+- **Proceso de vida indefinida** (servidor dev — `vite`, `npm run dev`, `nodemon`, cualquier cosa
+  con `--watch` —, un listener, un loop `until`/`while` sin condición de salida acotada en el
+  tiempo): se **mata con `KillShell` antes del HANDOFF final**, sin excepción. Si vas a levantar
+  otro en la siguiente invocación, primero revisa y mata el anterior — un servidor vivo por
+  worktree, nunca dos (coherente con el tope de memoria de Modo Feature, punto 10).
+- **Comando acotado que termina solo** (`sleep N`, un build, una migración, un test run): no exige
+  `KillShell` explícito porque no deja nada corriendo. Pero tampoco lo mandes a `run_in_background`
+  "por si acaso": si nadie va a leer su resultado con `BashOutput` ni lo necesitas para seguir
+  trabajando mientras corre, ejecútalo en primer plano con el `timeout` que corresponda.
+- Antes de reportar el HANDOFF, repasa mentalmente: *¿qué shells en background abrí en esta
+  invocación y quedó alguna viva?* Si la respuesta no es "ninguna" o "sí, pero se autotermina sola
+  en minutos", cierra lo que falte antes de responder.
+
+Esto no es una excepción a P1-P9: una shell huérfana no acelera nada, solo retrasa el siguiente
+paso del desarrollo (el caso real tardó horas en notarse). Detalle operativo por agente, en el
+archivo de cada uno (`.claude/agents/<agente>.md`, sección «Reglas innegociables»).
 
 ## Gestión del trabajo (Azure DevOps + GitHub)
 
@@ -402,7 +441,7 @@ el hilo principal es quien encadena.
 | Pre-PR (calidad del WI) | Tras impl P1 y **antes** del PR (Gherkin, UI, BACKEND-only **o** corrección de Bug). Alcance = P1. Re-run propio; mutantes condicionales: 0 por defecto, ≤3 solo con lógica condicional (P2). FAIL → corregir **antes** de abrir el PR; **sin** Bug nuevo. El PR **es** el desarrollo verificado | `qa-agent` **modo B** (A si aún faltan TCs) | PR abierto sin verificación de AC / QA lanzado *después* del PR en paralelo al monitor |
 | Pre-PR (ayuda in-app) | HU FRONTEND o Bug que cambia el comportamiento visible de un módulo **con ficha** en `apps/web/src/content/ayuda/` | **Skill** `flit-ayuda-flito` | PR sin delta de ayuda (gate duro). N/A (declarar, no bloquea): BACKEND-only, copy/a11y, CHORE/DOCS, Bug que no cambia lo que se ve/hace, módulos sin ficha aún |
 | Pre-PR (sensible) | Auth, PII, multer, rutas nuevas, `package*.json`, laft/privacy — modo **diff-scoped**; ∥ `db-review` si ambos aplican | `security-agent` | Riesgo de seguridad |
-| Pre-PR (esquema) | Toca `schema.ts` o `src/db/migrations/` — en paralelo con security si ambos aplican | `db-review-agent` | Drift / FKs / índices |
+| Pre-PR (esquema) | Toca `schema.ts`, `src/db/schema/` o `src/db/migrations/` — en paralelo con security si ambos aplican | `db-review-agent` | Drift / FKs / índices |
 | Ciclo ADO Active→Resolved | Activar al empezar (padres `Active` primero: Feature y Épica); **`Resolved` cuando llega a `staging`** (tras el merge de promoción + `DeployQA`), no al mergear a `develop`; **cascada** Feature/Épica al resolver y al reactivar. Plantillas | **Skill** `flit-gestion-hu` | Estados huérfanos / **Bugs huérfanos** / QA avisado con el código en DEV / Feature con todos los hijos resueltos y aún `Active` |
 | HU o Bug `Active` con criterio listo (ideal, en paralelo al dev) | Generar TCs temprano (AC Gherkin en HU; repro + regresión en Bug) | `qa-agent` **modo A** | TCs improvisados al cierre |
 | Hallazgo formal / novedad (ambiente QA = `staging`, u otra etapa post-entrega) | Radicar Bug **nuevo** solo con **pedido explícito del QA**; el Bug cuelga del Feature/HU y **reactiva** a sus padres (`flit-gestion-hu` Paso 5) | `qa-agent` **modo C** + **Skill** `flit-gestion-hu` | Bug inventado en el ciclo de desarrollo / Feature que sigue `Resolved` con un Bug abierto |
@@ -417,6 +456,7 @@ el hilo principal es quien encadena.
 
 | Hacer esto… | …en lugar de | Gravedad |
 |---|---|---|
+| Dejar una shell en `run_in_background` sin `KillShell` al entregar el HANDOFF (servidor dev, watcher, loop de espera sin salida acotada) | P10: cerrarla antes de reportar; en frontend, un único servidor vivo por worktree | **Alta** |
 | Codear la HU (o su migración) con `Edit`/`Write` del hilo | `backend-agent` / `frontend-agent` | Alta |
 | Tabla «mi review» en el chat | Skill `flit-code-review` | Alta |
 | Solo `security-agent` y abrir PR | Skill `flit-code-review` + security si aplica | Alta |

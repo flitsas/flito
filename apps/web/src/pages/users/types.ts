@@ -30,8 +30,10 @@ export interface User {
   transitoCodigo?: string | null;
   /** Compañía cuando `tipoEnlace = 'compania'`. */
   companiaId?: number | null;
-  /** Proveedor SOAT cuando `tipoEnlace = 'proveedor'`. */
-  flitoProveedorSoatId: string | null;
+  /** Proveedor, de cualquier servicio, cuando `tipoEnlace = 'proveedor'` (HU #14341). */
+  flitoProveedorId?: string | null;
+  /** Nombre de ese proveedor, aunque ya esté inactivo. */
+  proveedorNombre?: string | null;
   /**
    * Organismos cuando `tipoEnlace = 'organismos_transito'` (gestor, tránsito, roles nuevos).
    * **Siempre un array**, nunca `null` ni ausente: `[]` si no aplica o aún no hay filas.
@@ -97,3 +99,9 @@ export const ROLE_TONE: Record<string, ChipTone> = {
   // `success` están reservados a perfiles internos, y el Cliente es el primer rol EXTERNO a FLIT.
   cliente: 'neutral',
 };
+
+/** Id del proveedor del usuario (modelo nuevo, HU #14354). `''` si no tiene. */
+export const proveedorDeUsuario = (u: Pick<User, 'flitoProveedorId'>): string => u.flitoProveedorId ?? '';
+
+/** Miga del rediseño 2026: Inicio › Administración › Usuarios (Inicio y el actual los pone `Miga`). */
+export const MIGA_USUARIOS = [{ etiqueta: 'Administración' }];

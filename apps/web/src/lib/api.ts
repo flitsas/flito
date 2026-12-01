@@ -1,6 +1,9 @@
+import {
+  CODIGO_TRAMITE_NO_VIGENTE, MOTIVOS_DESCARTE, type AvisosUsuarioRespuesta, type MarcarAvisosVistosRespuesta, type MotivoDescarte,
+} from '@operaciones/shared-types';
 import type {
   BolsaDetalleDto, BolsaResumenDto, CierreBolsaTransitoDto, MovimientoTransitoDto, BuscarBolsasDto, CrearBolsaDto, EditarBolsaDto,
-  EstadoBolsaCompaniaConAutogestionDto,
+  EstadoBolsaCompaniaConAutogestionDto, CierreDto, ExtractoCliente, MovimientoBolsaDto, RespuestaMovimiento, RespuestaRecarga,
 } from '@operaciones/shared-types';
 import type {
   ArbolRolRespuesta, ArbolUsuarioRespuesta, CrearRolInput, CuadroRol, EditarRolInput, RespuestaGuardarCuadro, RespuestaReemplazoComprobante, RolCatalogo, TipoEnlace,
@@ -8,6 +11,9 @@ import type {
 import type {
   DocumentoBolsaDto, EstadoExpedienteLoteBody, EstadoExpedienteLoteRespuesta, ExpedienteCompaniaDto,
   DocumentoExpedienteDto, HistorialDocumentoBolsaDto, RetirarDocumentoBolsaBody, TipoDocumentoBolsa,
+} from '@operaciones/shared-types';
+import type {
+  ConsultaDetalle, ExportarDetalle, FiltroTorre, InventarioEstadoTorre, ResultadoDetalle, SoportesFaltantesTorre,
 } from '@operaciones/shared-types';
 
 const BASE = '/api';
@@ -137,6 +143,34 @@ export class ApiError extends Error {
     }
     return this.message;
   }
+}
+
+/**
+ * Épica #14707 (ADR-0049, UX `docs/ux/epica-14707-tramite-muerto.md` §6): 409 `TRAMITE_NO_VIGENTE`. La pantalla aún
+ * mostraba el trámite vivo y FLIT lo anuló o revocó entre la carga y el clic. Nunca se muestra el mensaje ni el
+ * código del API: cada pantalla pone su copy y refresca la vista para que el estado real aparezca solo. Sigue
+ * siendo un `ApiError` (`instanceof ApiError` vale igual).
+ */
+export class TramiteNoVigenteError extends ApiError {
+  public readonly vigencia: MotivoDescarte | null;
+  constructor(message: string, rawDetails: unknown) {
+    super(409, message, undefined, rawDetails);
+    this.name = 'TramiteNoVigenteError';
+    const v = (rawDetails as { vigencia?: unknown } | null | undefined)?.vigencia;
+    this.vigencia = (MOTIVOS_DESCARTE as readonly unknown[]).includes(v) ? v as MotivoDescarte : null;
+  }
+}
+
+/** ¿Es el 409 `TRAMITE_NO_VIGENTE`? */
+export function esTramiteNoVigente(e: unknown): e is TramiteNoVigenteError {
+  return e instanceof TramiteNoVigenteError;
+}
+
+/** Un solo punto que construye el `ApiError` de una respuesta: tipa el 409 de trámite no vigente. */
+function errorDeRespuesta(status: number, message: string, fieldErrors: Record<string, string[]> | undefined, cuerpo: unknown): ApiError {
+  const codigo = (cuerpo as { code?: unknown } | null | undefined)?.code;
+  if (status === 409 && codigo === CODIGO_TRAMITE_NO_VIGENTE) return new TramiteNoVigenteError(message, cuerpo);
+  return new ApiError(status, message, fieldErrors, cuerpo);
 }
 
 function statusToMessage(status: number, backendMsg?: string): string {
@@ -272,7 +306,7 @@ async function pedirYLeer<T>(path: string, opts: RequestInit, alRecibir?: Gancho
         ? data.message
         : undefined;
     const details = (data?.details ?? null) as { fieldErrors?: Record<string, string[]> } | null;
-    throw new ApiError(res.status, statusToMessage(res.status, backendMsg), details?.fieldErrors, data);
+    throw errorDeRespuesta(res.status, statusToMessage(res.status, backendMsg), details?.fieldErrors, data);
   }
 
   // 204 No Content (típicamente DELETE) y respuestas vacías: no parsear JSON.
@@ -369,7 +403,7 @@ async function errorVestidoDeArchivo(status: number, blob: Blob): Promise<ApiErr
     ? cuerpo.error
     : typeof cuerpo.message === 'string' ? cuerpo.message : undefined;
   const details = (cuerpo.details ?? null) as { fieldErrors?: Record<string, string[]> } | null;
-  return new ApiError(status, statusToMessage(status, backendMsg), details?.fieldErrors, cuerpo);
+  return errorDeRespuesta(status, statusToMessage(status, backendMsg), details?.fieldErrors, cuerpo);
 }
 
 export const api = {
@@ -410,12 +444,6 @@ export const api = {
   postConTimeout: <T>(path: string, body: unknown, timeoutMs: number, extraHeaders?: Record<string, string>) =>
     request<T>('POST', path, body, extraHeaders, undefined, timeoutMs),
   patch: <T>(path: string, body?: unknown, extraHeaders?: Record<string, string>) => request<T>('PATCH', path, body, extraHeaders),
-  patchForm: <T>(path: string, fields: Record<string, string>, file?: File | null, fieldName = 'file') => {
-    const form = new FormData();
-    if (file) form.append(fieldName, file);
-    for (const [k, v] of Object.entries(fields)) form.append(k, v);
-    return request<T>('PATCH', path, form);
-  },
   put: <T>(path: string, body?: unknown, extraHeaders?: Record<string, string>) => request<T>('PUT', path, body, extraHeaders),
   delete: <T>(path: string, extraHeaders?: Record<string, string>) => request<T>('DELETE', path, undefined, extraHeaders),
   upload: <T>(path: string, file: File, fieldName = 'file', fields?: Record<string, string>) => {
@@ -423,6 +451,13 @@ export const api = {
     form.append(fieldName, file);
     if (fields) for (const [k, v] of Object.entries(fields)) form.append(k, v);
     return request<T>('POST', path, form);
+  },
+  /** Igual que `upload`, en PATCH. El archivo es opcional: la corrección puede conservar el PDF. */
+  patchForm: <T>(path: string, fields: Record<string, string>, file?: File | null, fieldName = 'file') => {
+    const form = new FormData();
+    if (file) form.append(fieldName, file);
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    return request<T>('PATCH', path, form);
   },
   /** Carga varios archivos bajo el MISMO campo (multer `upload.array`), p.ej. un lote de recibos. */
   uploadMany: <T>(path: string, files: File[], fieldName = 'archivos', fields?: Record<string, string>) => {
@@ -609,6 +644,17 @@ export const impuestosApi = {
     api.upload<RespuestaReemplazoComprobante>(`/flito/impuestos/${encodeURIComponent(impuestoId)}/recibos/reemplazar-pago`, archivo, 'archivo'),
 };
 
+/**
+ * Avisos del usuario (Épica #14707, módulo `flito-avisos`): las solicitudes de SOAT/impuesto que se retiraron
+ * porque FLIT anuló o revocó su trámite. Sin query: el servidor lee el usuario del token (también con enlace).
+ * «Marcar visto» manda la lista EXACTA de ids mostrados, no «todos»: un retiro que llegó después de pintar el
+ * aviso no se oculta sin haberse visto.
+ */
+export const avisosApi = {
+  listar: () => api.get<AvisosUsuarioRespuesta>('/flito/avisos'),
+  marcarVisto: (ids: string[]) => api.post<MarcarAvisosVistosRespuesta>('/flito/avisos/visto', { ids }),
+};
+
 // ── Bolsas: catálogo (HU #13901, contrato de la HU #13900) ─────────────────────
 //
 // Los filtros del listado van SIEMPRE en el body de `POST /buscar` (Ley 1581): el nombre y el NIT
@@ -636,6 +682,38 @@ export const bolsasApi = {
     api.get<CierreBolsaTransitoDto[]>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`),
   cerrarMesTransito: (bolsaId: string, periodo: string) =>
     api.post<CierreBolsaTransitoDto>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`, { periodo }),
+};
+
+// ── Bolsas de COMPAÑÍA por `/:companiaId/*` (Bug #14815) ─────────────────────────────────────────
+//
+// Una compañía puede tener varias bolsas: toda llamada lleva el `bolsaId` (uuid opaco, sin PII) — en la
+// query en los GET y en el cuerpo/form en los POST. Sin él, con más de una bolsa, la API responde 409
+// `bolsa_ambigua`. La corrección cuelga de un movimiento, cuyo `bolsa_id` manda: no lo necesita.
+const qBolsa = (bolsaId: string, periodo?: string | null): string => {
+  const q = new URLSearchParams({ bolsaId });
+  if (periodo) q.set('periodo', periodo);
+  return `?${q.toString()}`;
+};
+
+export const bolsasCompaniaApi = {
+  extracto: (companiaId: number, bolsaId: string, periodo: string) =>
+    api.get<ExtractoCliente>(`/flito/bolsas/${companiaId}/extracto${qBolsa(bolsaId, periodo)}`),
+  /** `periodo = null` trae el libro entero. */
+  movimientos: (companiaId: number, bolsaId: string, periodo: string | null) =>
+    api.get<MovimientoBolsaDto[]>(`/flito/bolsas/${companiaId}/movimientos${qBolsa(bolsaId, periodo)}`),
+  cierres: (companiaId: number, bolsaId: string) =>
+    api.get<CierreDto[]>(`/flito/bolsas/${companiaId}/cierres${qBolsa(bolsaId)}`),
+  /** Multipart (`valor`, `fecha`, `observacion?`, `soporte?`); el `bolsaId` se añade aquí al form. */
+  recargar: (companiaId: number, bolsaId: string, form: FormData, idempotencyKey: string) => {
+    form.set('bolsaId', bolsaId);
+    return api.post<RespuestaRecarga>(`/flito/bolsas/${companiaId}/recargas`, form, { 'Idempotency-Key': idempotencyKey });
+  },
+  movimientoManual: (companiaId: number, bolsaId: string, form: FormData) => {
+    form.set('bolsaId', bolsaId);
+    return api.post<RespuestaMovimiento>(`/flito/bolsas/${companiaId}/movimientos-manuales`, form);
+  },
+  cerrarPeriodo: (companiaId: number, bolsaId: string, cuerpo: { periodo: string; observaciones?: string }) =>
+    api.post<CierreDto>(`/flito/bolsas/${companiaId}/cierres`, { ...cuerpo, bolsaId }),
 };
 
 // ── Bolsas: expediente documental de la compañía (HU #13892, ADR-0028 §5) ─────────────────────────
@@ -666,4 +744,23 @@ export const bolsasDocumentosApi = {
     );
     entregarArchivo(blob, nombre);
   },
+};
+
+// ── Torre de Control: detalle universal (Épica #14590, ADR-0047) ─────────────
+//
+// Las dos rutas son POST: el filtro de placa (PII, AGENTS §14) viaja SOLO en el body, nunca en la URL.
+// La exportación descarga con el nombre que declara el servidor (`torre-detalle-<conjunto>-<fecha>.xlsx`, sin placa).
+export const torreDetalleApi = {
+  consultar: (consulta: ConsultaDetalle) => api.post<ResultadoDetalle>('/flito/torre/detalle/consultar', consulta),
+  exportar: (consulta: ExportarDetalle) =>
+    api.downloadPostNamed('/flito/torre/detalle/exportar', 'torre-detalle.xlsx', consulta),
+};
+
+// Torre de Control › Operativa: subvistas Inventario por estado y Soportes (Épica #14590 B2, spec UX §6.2). POST con
+// `{ filtro }` como los tableros; el organismo (código DANE, opaco) se suma al filtro de la Torre.
+export const torreOperativaApi = {
+  inventario: (filtro: FiltroTorre, organismo: string | null) =>
+    api.post<InventarioEstadoTorre>('/flito/torre/tableros/operativa/inventario', { filtro, organismo }),
+  soportes: (filtro: FiltroTorre) =>
+    api.post<SoportesFaltantesTorre>('/flito/torre/tableros/operativa/soportes', { filtro }),
 };

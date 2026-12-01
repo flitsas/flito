@@ -390,7 +390,7 @@ describe('calcular — qué bloquea el sellado', () => {
     selectMock.mockReturnValueOnce(chain([filaCompleta()]));
     const c = await calcular('t1');
     expect(c.tramiteDigital.valor).toBeNull();
-    expect(c.tramiteDigital.origen).toBe('No configurado');
+    expect(c.tramiteDigital.origen).toBe('Sin configurar');
     expect(c.faltantes).toContain('Tarifa de trámite digital no configurada para la compañía');
     expect(c.faltantes).toContain('Tarifa de logística no configurada para la compañía');
   });
@@ -420,6 +420,20 @@ describe('calcular — redondeo', () => {
     // 333.333 + 1 + 200.000 (digital) + 15.000 (logística) = 548.334; × 0,004 = 2.193,336
     expect(c.baseGmf).toBe(548334);
     expect(c.valorGmf).toBe(2193.34);
+  });
+
+  // HU #14291 (R9): valores de frontera fijados con la fórmula original, ejecutada antes de extraerla a
+  // `shared/utils/redondeo.ts`. `conceptoServicios` es la vía pura hasta ella.
+  it.each([
+    [['1.005'], 1],
+    [['100.005'], 100.01],
+    [['-1.005'], -1],
+    [['-1.555'], -1.55],
+    [['0'], 0],
+    [['0.1', '0.2'], 0.3],
+  ])('los servicios %j redondean a %s', (valores, esperado) => {
+    const filas = valores.map((valor) => servicio({ valor }));
+    expect(conceptoServicios(filas as never).valor).toBe(esperado);
   });
 });
 
@@ -509,6 +523,8 @@ function espiarSellado(
   const respuestas: Array<[string, unknown[]]> = [
     ['bloqueo', [{ id: 't1', idFlit: 'FLIT-1' }]], ['documental', documentalEnTx], ['servicios', serviciosEnTx],
     ['viajes', viajesEnTx], ['traslados', trasladosEnTx],
+    // ADR-0041 §13.6: el costo de proveedor se lee con el MISMO `tx`, tras el bloqueo y las demás lecturas.
+    ['costosProveedor', []],
   ];
   let n = 0;
   const select = vi.fn(() => {
@@ -567,8 +583,8 @@ describe('liquidar — sella los servicios adicionales leyéndolos DENTRO de la 
 
     await liquidar('t1', 1);
 
-    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados']);
-    expect(espia.tx.select).toHaveBeenCalledTimes(5);
+    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados', 'costosProveedor']);
+    expect(espia.tx.select).toHaveBeenCalledTimes(6); // + costo de proveedor (ADR-0041 §13.6)
   });
 
   it('sin servicios, la columna va NULL y la clave del detalle se escribe igual, con items vacío (M-SA5)', async () => {
@@ -888,7 +904,7 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     expect(c.logistica.bloquea).toBe(true);
     expect(c.logistica.valor).toBeNull();
     expect(c.logistica.tarifa).toBeNull();
-    expect(c.logistica.origen).toBe('No configurado');
+    expect(c.logistica.origen).toBe('Sin configurar');
     // El desglose se conserva para que la pantalla enseñe qué hay registrado; no cambia el bloqueo.
     expect(c.logistica.viajes).toHaveLength(1);
     expect(c.logistica.totalViajes).toBe(2);
@@ -916,8 +932,8 @@ describe('conceptoLogistica — la función pura', () => {
   });
 
   it('con base bloqueada, `valor` es null y el origen se conserva tal cual', () => {
-    const c = conceptoLogistica({ valor: null, origen: 'No configurado', bloquea: true }, [viaje()]);
-    expect(c).toMatchObject({ valor: null, origen: 'No configurado', bloquea: true, tarifa: null, totalViajes: 2 });
+    const c = conceptoLogistica({ valor: null, origen: 'Sin configurar', bloquea: true }, [viaje()]);
+    expect(c).toMatchObject({ valor: null, origen: 'Sin configurar', bloquea: true, tarifa: null, totalViajes: 2 });
   });
 });
 
@@ -980,7 +996,7 @@ describe('liquidar — sella la logística con los viajes leídos DENTRO de la t
 
     await liquidar('t1', 1);
 
-    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados']);
+    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados', 'costosProveedor']);
     // Los SEIS selects de `db` son los de fuera de la tx (liquidación, cálculo, servicios, viajes,
     // traslados, identificadores). Un séptimo sería la relectura de viajes con `db`, que es el mutante.
     expect(selectMock).toHaveBeenCalledTimes(6);
@@ -1349,8 +1365,8 @@ describe('AC5 — el documental se relee bajo el bloqueo del trámite (lo sellad
 
     await liquidar('t1', 1);
 
-    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados']);
-    expect(espia.tx.select).toHaveBeenCalledTimes(5);
+    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados', 'costosProveedor']);
+    expect(espia.tx.select).toHaveBeenCalledTimes(6); // + costo de proveedor (ADR-0041 §13.6)
     // Los SEIS selects de `db` son los de fuera de la tx: ninguna relectura documental con `db`.
     expect(selectMock).toHaveBeenCalledTimes(6);
     const liquidacion = espia.escritas.find((e) => e.tabla === 'flito_liquidaciones')!;

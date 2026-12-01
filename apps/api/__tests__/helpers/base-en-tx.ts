@@ -20,6 +20,23 @@ export const leerMigracion = (archivo: string): string => readFileSync(path.join
 
 const ROLLBACK = Symbol('rollback');
 
+/**
+ * Un administrador activo: `conSeguroAntiBloqueo` rechaza toda baja de usuarios si no queda ninguno, y una base recién migrada
+ * no tiene usuarios. Dentro de `enTx` se deshace solo; con una conexión real, quien lo llama lo borra con `borrarAdminDePrueba`.
+ */
+export const USUARIO_ADMIN_DE_PRUEBA = 'admin_de_prueba_antibloqueo';
+
+export async function sembrarAdminActivo(sql: postgres.Sql | postgres.TransactionSql): Promise<number> {
+  const [f] = await sql`INSERT INTO users (username, name, password_hash, role, active)
+    VALUES (${USUARIO_ADMIN_DE_PRUEBA}, 'Admin de prueba', 'h', 'admin', true)
+    ON CONFLICT (username) DO UPDATE SET active = true, deleted_at = NULL RETURNING id`;
+  return f!.id as number;
+}
+
+export async function borrarAdminDePrueba(sql: postgres.Sql): Promise<void> {
+  await sql`DELETE FROM users WHERE username = ${USUARIO_ADMIN_DE_PRUEBA}`;
+}
+
 export function abrirBase(): postgres.Sql {
   return postgres(URL_BASE!, { max: 1, onnotice: () => {} });
 }
@@ -31,6 +48,32 @@ export async function enTx<T>(sql: postgres.Sql, fn: (tx: postgres.TransactionSq
     await sql.begin(async (tx) => { salida = await fn(tx); throw ROLLBACK; });
   } catch (e) { if (e !== ROLLBACK) throw e; }
   return salida;
+}
+
+/**
+ * HU #13911 (migración 0266): los seis libros viejos de bolsas salieron de `public` a `archivo_bolsas`.
+ * Las pruebas de las migraciones que los LEEN (0250, 0257, 0266) los necesitan en `public`: esto los
+ * devuelve allí DENTRO de la transacción —es el mismo paso del rollback del runbook— y el ROLLBACK de
+ * `enTx` los deja otra vez en el archivo. En una base sin la 0266 aplicada no hace nada.
+ */
+export const LIBROS_VIEJOS_BOLSAS = [
+  'flito_bolsas', 'flito_bolsa_movimientos', 'flito_bolsa_cierres',
+  'flito_bolsas_transito', 'flito_bolsa_transito_cobertura', 'flito_bolsa_transito_movimientos',
+] as const;
+
+export async function librosViejosEnPublic(tx: postgres.TransactionSql): Promise<void> {
+  for (const t of LIBROS_VIEJOS_BOLSAS) {
+    const [f] = await tx`SELECT to_regclass(${`public.${t}`}) IS NULL AS falta,
+                                to_regclass(${`archivo_bolsas.${t}`}) IS NOT NULL AS archivada`;
+    if (f!.falta && f!.archivada) await tx.unsafe(`ALTER TABLE archivo_bolsas.${t} SET SCHEMA public`);
+  }
+}
+
+/** `enTx` con los libros viejos de bolsas en `public` (ver `librosViejosEnPublic`). */
+export async function enTxLibrosViejos<T>(
+  sql: postgres.Sql, fn: (tx: postgres.TransactionSql) => Promise<T>,
+): Promise<T> {
+  return enTx(sql, async (tx) => { await librosViejosEnPublic(tx); return fn(tx); });
 }
 
 /** El DDL de la 0110, para poder desdoblar en una base que ya aplicó la 0182 (la tabla vieja no existe). */

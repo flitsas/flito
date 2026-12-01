@@ -22,9 +22,6 @@ import { columnasCertificar } from '../components/flito/impuestos/CertificarColu
 import { AvisoCertificadosZip, DescargarCertificadosZip } from '../components/flito/DescargarCertificadosZip';
 import { useDescargaCertificadosDirecta } from '../components/flito/DescargarCertificadosCertificacionDirecta';
 import { api, errorMessage } from '../lib/api';
-import { Link } from 'react-router-dom';
-import PageHeaderCard from '../components/flit/PageHeaderCard';
-import { flitBtnSecondary, flitBtnSecondaryStyle } from '../components/flit/flitPageKit';
 
 const BASE = '/flito/impuestos/certificacion-directa';
 
@@ -370,15 +367,9 @@ export default function FlitoImpuestosCertificar() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeaderCard
-        title="Certificar sin trámite"
-        subtitle="Certifica ante el RUNT los vehículos que no tienen trámite en FLITO."
-        actions={(
-          <Link to="/flito/impuestos" className={flitBtnSecondary} style={flitBtnSecondaryStyle}>
-            Volver a Impuestos
-          </Link>
-        )}
-      />
+      {/* Sección dentro del shell de Impuestos: la h1 es la cabecera del módulo; la h2 sostiene la
+          jerarquía para el lector de pantalla. El subtítulo lo pone la cabecera según la pestaña. */}
+      <h2 className="sr-only">Certificar sin trámite</h2>
       {/* La acción va al hueco de la cabecera del módulo, como la carga masiva de la cola. */}
       <AccionesCabecera>
         {vista === 'lista' ? (

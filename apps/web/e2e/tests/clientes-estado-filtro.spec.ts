@@ -31,7 +31,7 @@ async function montar(page: Page, respuesta: () => { status: number; body: unkno
   let pedidos = 0;
   await page.route(RE_CLIENTES, (route) => { pedidos += 1; const r = respuesta(); return json(route, r.status, r.body); });
   await page.route(/\/api\/siigo\/clientes\/validacion\/detalle/, (route) => json(route, 200, { data: [] }));
-  await page.route(/\/api\/flito\/parametrizacion\/proveedores-soat$/, (route) => json(route, 200, []));
+  await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat$/, (route) => json(route, 200, []));
   await page.goto('/clients');
   return { pedidos: () => pedidos };
 }
@@ -145,8 +145,8 @@ test.describe('HU #13948 · Clientes — estado y filtro', () => {
     await montar(page, () => ({ status: 200, body: CINCO }));
     await pill(page, 'Inactivos').click();
     await expect(pie(page)).toHaveText('Mostrando 2 de 5');
-    await page.getByRole('button', { name: 'Proveedores', exact: true }).click();
-    await page.getByRole('button', { name: 'Clientes', exact: true }).click();
+    await page.getByRole('tab', { name: 'Proveedores', exact: true }).click();
+    await page.getByRole('tab', { name: 'Clientes', exact: true }).click();
     await expect(pill(page, 'Todos')).toHaveAttribute('aria-pressed', 'true');
     await expect(pie(page)).toHaveText('Mostrando 5 de 5');
   });

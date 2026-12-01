@@ -14,11 +14,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-test:
-    name: build + test
+  # 2026-10-26 — el antiguo job monolítico `build-test` (~12 min y creciendo) se partió en
+  # cuatro caminos paralelos: `checks` (guardas de solo-fuentes), `test-api` (suite API en
+  # 4 shards matrix), `build-api` (typecheck) y `build-web` (typecheck + vite + guards de
+  # dist). El camino crítico pasa a ser npm ci + el shard más lento (~4-5 min). El job
+  # `build-test-gate` conserva el nombre de check «build + test» que exige la protección
+  # de rama y vigila `pr-monitor-agent`: falla si cualquiera de los cuatro falla.
+  #
+  # 2026-11-12 — `alcance` decide si el PR toca código (scripts/ci-alcance.mjs). Si solo trae
+  # documentación (docs/, .claude/, .cursor/, .md fuera de apps/ y packages/), checks, test-api,
+  # build-api, build-web y e2e se omiten y «build + test» sale verde por omisión declarada. En push
+  # (develop/staging/release/main) corre siempre todo.
+  alcance:
+    name: alcance
     runs-on: ubuntu-latest
-    # Los tests mockean Postgres/Redis (drizzle chain + env de __tests__/setup.ts),
-    # por eso NO se necesitan servicios externos en CI.
+    timeout-minutes: 5
+    outputs:
+      codigo: ${{ steps.alcance.outputs.codigo }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # En un PR, HEAD es el merge commit y HEAD^1 la punta de la base: su diff es exactamente
+          # lo que trae el PR, sin fetch adicional.
+          fetch-depth: 2
+
+      - name: Tests del cálculo de alcance
+        run: node --test scripts/ci-alcance.test.mjs
+
+      - name: ¿El PR toca código?
+        id: alcance
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "Evento ${{ github.event_name }}: se corre todo."
+            echo "codigo=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only HEAD^1 HEAD > /tmp/alcance.txt || : > /tmp/alcance.txt
+          node scripts/ci-alcance.mjs --files-from /tmp/alcance.txt
+
+  checks:
+    name: checks
+    needs: alcance
+    if: needs.alcance.outputs.codigo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       # @playwright/test está en devDeps de apps/web; ESTE job no corre e2e, así que evitamos
       # descargar navegadores en el npm ci. El único que sí los necesita es `e2e-visor-pdf`
@@ -27,17 +66,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
+      - uses: ./.github/actions/instalar-deps
 
-      - name: Install (workspaces)
-        run: npm ci
-
-      - name: Build shared-types (tsc)
-        run: npm run build -w @operaciones/shared-types
-
+      # Sin `npm run build -w @operaciones/shared-types`: el alias de
+      # `apps/api/vitest.config.ts` resuelve el paquete a su FUENTE, y los checks
+      # siguientes solo leen fuentes (AST/regex). Este job no compila nada.
       - name: Test shared-types (vitest)
         run: npm run test:shared-types
 
@@ -88,16 +121,110 @@ jobs:
       - name: Origen del worker de pdfjs (web)
         run: npm run check:pdf-worker
 
-      # Typecheck: el build de API es `tsc`, el de web es `tsc --noEmit && vite build`.
+      # 2026-10-26 — gate estático de patrón visual FLITO (decisión «ux-enforcement»):
+      # `<table>` cruda en módulos FLITO (la tabla es la FlitTable del kit), HEX sueltos
+      # (regla 13 de AGENTS.md: tokens --flit-*, no HEX) y controles crudos con altura fija
+      # `h-N` (la altura la fija el kit). AST no hace falta: línea a línea sin comentarios.
+      - name: Patrón visual FLITO (check + test)
+        run: |
+          node --test scripts/check-ui.test.mjs
+          node scripts/check-ui.mjs
+
+  # Suite API en 4 shards matrix (2026-10-26), cada uno un job aparte con su subconjunto de
+  # archivos. 2026-11-12 — dentro de cada shard los archivos ya corren en paralelo (VITEST_PARALELO=1,
+  # ver apps/api/vitest.config.ts): cada archivo es su propio proceso, así que los mocks de
+  # módulo no se cruzan; los pocos que miran os.tmpdir() van en un grupo serial al final.
+  # `fail-fast: false`: si un shard se rompe, los demás terminan y el diagnóstico es completo.
+  test-api:
+    name: test api (shard ${{ matrix.shard }}/4)
+    needs: alcance
+    if: needs.alcance.outputs.codigo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      # HU #13207: los tests de compresión de comprobantes usan pdftotext/pdftoppm reales (poppler).
+      # Se lanza en segundo plano (7-28 s de apt) para que corra a la vez que la caché de
+      # node_modules y el build de shared-types; «Esperar poppler-utils» lo exige antes de
+      # vitest. Un proceso en segundo plano sobrevive entre pasos del mismo job (el runner lo
+      # limpia al final).
+      # Bug #14569: qpdf en la misma línea; el test real de shared/pdf/pdf-cifrado.ts lo usa.
+      - name: Instalar poppler-utils (en segundo plano)
+        run: |
+          nohup bash -c 'sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils qpdf' \
+            > /tmp/poppler.log 2>&1 &
+          echo $! > /tmp/poppler.pid
+
+      - uses: ./.github/actions/instalar-deps
+
+      # Los tests mockean Postgres/Redis (drizzle chain + env de __tests__/setup.ts), por eso
+      # NO se necesitan servicios externos. El alias de `apps/api/vitest.config.ts` resuelve
+      # shared-types a fuente DENTRO de vitest, pero los tests de seed (migracion-0179/0205)
+      # lanzan `npx tsx` como subproceso, que resuelve `@operaciones/shared-types` por su
+      # `main` → `dist/`: sin este build esos archivos fallan con «action no cuelga de
+      # ninguna página» o MODULE_NOT_FOUND. ~20 s que no se pueden ahorrar.
+      - name: Build shared-types (tsc)
+        run: npm run build -w @operaciones/shared-types
+
+      - name: Esperar poppler-utils
+        run: |
+          while kill -0 "$(cat /tmp/poppler.pid)" 2>/dev/null; do sleep 1; done
+          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null || ! command -v qpdf >/dev/null; then
+            echo "::error::poppler-utils/qpdf no quedó instalado"; cat /tmp/poppler.log; exit 1
+          fi
+
+      - name: Test API (vitest, shard ${{ matrix.shard }}/4)
+        env:
+          VITEST_PARALELO: '1'
+        run: npm run test -w apps/api -- --shard=${{ matrix.shard }}/4
+
+  build-api:
+    name: build api
+    needs: alcance
+    if: needs.alcance.outputs.codigo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/instalar-deps
+
+      - name: Build shared-types (tsc)
+        run: npm run build -w @operaciones/shared-types
+
+      # Typecheck: el build de API es `tsc -b && tsc-alias`. El heap lo pone el entorno del
+      # runner (ver «Heap de build:api» en AGENTS.md): sin flag y con el árbol frío compila.
       - name: Build API (tsc)
         run: npm run build:api
 
-      # HU #13207: los tests de compresión de comprobantes usan pdftotext/pdftoppm reales (poppler).
-      - name: Instalar poppler-utils
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      # DOCS: contratos de Atlas. Toda ruta de Express debe estar en contracts/openapi/flito-api.v1.yaml, y al revés. El
+      # inventario sale del Express real (sin BD ni red), con shared-types ya compilado arriba. Corrección: npm run contrato:generar.
+      - name: Rutas de Express contra el contrato OpenAPI
+        run: |
+          node --test scripts/contratos/rutas-openapi.test.mjs
+          npm run check:contrato-rutas
 
-      - name: Test API (vitest)
-        run: npm run test -w apps/api
+  build-web:
+    name: build web
+    needs: alcance
+    if: needs.alcance.outputs.codigo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/instalar-deps
 
       - name: Build web (typecheck + vite)
         run: npm run build:web
@@ -116,28 +243,83 @@ jobs:
       - name: Bundle budget (web)
         run: npm run check:bundle
 
+  # Agregador: conserva el check «build + test» que la protección de rama y
+  # `pr-monitor-agent` vigilan. `if: always()` es la pieza clave: sin él, un fallo en un
+  # need marcaría este job como «skipped» y la protección de rama podría contarlo como
+  # verde; con él, el job corre siempre y sale rojo nombrando al culpable.
+  build-test-gate:
+    name: build + test
+    needs: [alcance, checks, test-api, build-api, build-web]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # `skipped` solo vale como verde cuando `alcance` corrió bien y dijo `codigo=false` (PR de
+      # solo documentación). Si `alcance` falla, sus dependientes quedan `skipped` y eso es rojo.
+      - name: Veredicto agregado de checks / test-api / builds
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          CODIGO: ${{ needs.alcance.outputs.codigo }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "  \(.key): \(.value.result)"'
+          if [ "$(echo "$NEEDS" | jq -r '.alcance.result')" != "success" ]; then
+            echo "::error::build + test en rojo: el job alcance no terminó en verde."
+            exit 1
+          fi
+          if [ "$CODIGO" = "false" ]; then
+            echo "build + test — OK por omisión: el PR solo trae documentación (ver job alcance)."
+            exit 0
+          fi
+          ROTO=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success") | "\(.key)=\(.value.result)"' | paste -sd' ' -)
+          if [ -n "$ROTO" ]; then
+            echo "::error::build + test en rojo por: $ROTO"
+            exit 1
+          fi
+          echo "build + test — OK: checks, test-api (4 shards), build api y build web en verde."
+
   # Gate de lint — ESLint flat config (eslint.config.mjs). Son ERROR (= check
   # rojo) max-lines (800 global; techos congelados por archivo legacy) y
   # react-hooks/rules-of-hooks. La deuda preexistente reporta como warnings
-  # sin bloquear; endurecimiento gradual documentado en AGENTS.md.
+  # sin bloquear, con ratchet por regla (scripts/check-lint-baseline.mjs); detalle en AGENTS.md.
   lint:
     name: lint
     runs-on: ubuntu-latest
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # Caché de ESLint compartida por los dos pasos que analizan el repo (ESLint y el ratchet,
+      # que lee de aquí en vez de reanalizar) y guardada entre runs. Estrategia `content`: en CI
+      # el checkout reescribe los mtimes, así que la caché por fecha no acertaría nunca.
+      ESLINT_CACHE_LOCATION: .eslintcache
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
+      - uses: ./.github/actions/instalar-deps
 
-      - name: Install (workspaces)
-        run: npm ci
+      # La clave cambia en cada commit; `restore-keys` recupera la caché más reciente y ESLint
+      # solo reanaliza los archivos cuyo contenido (o config) cambió. Una caché vieja no puede dar
+      # un falso verde: ESLint invalida la entrada si cambia el archivo, el config o el plugin.
+      - name: Caché de ESLint
+        uses: actions/cache@v4
+        with:
+          path: .eslintcache
+          key: eslint-v1-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-${{ github.sha }}
+          restore-keys: |
+            eslint-v1-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-
+
+      - name: Tests del ratchet de warnings
+        run: node --test scripts/check-lint-baseline.test.mjs
 
       - name: ESLint
-        run: npm run lint
+        run: npm run lint -- --cache --cache-location "$ESLINT_CACHE_LOCATION" --cache-strategy content
+
+      # El checkout de un PR solo trae el merge commit; el ratchet compara su línea base con la de
+      # develop (AC3 de HU #13985). En promociones no aplica: un hotfix en la base no es una subida.
+      - name: Traer la línea base de develop
+        if: github.base_ref == 'develop'
+        run: git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop
+
+      - name: Ratchet de warnings por regla
+        run: node scripts/check-lint-baseline.mjs
 
   # Gate de seguridad SCA — precondición de merge #6 de flit-integration-ado.
   # Falla con cualquier vulnerabilidad High o Critical en dependencias de
@@ -150,13 +332,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-
-      - name: Install (workspaces)
-        run: npm ci
+      - uses: ./.github/actions/instalar-deps
 
       - name: npm audit (dependencias de producción)
         run: node scripts/dependency-audit.mjs
@@ -204,6 +380,15 @@ jobs:
             --branch "$HEAD_REF" \
             --title "$PR_TITLE" \
             --files-from /tmp/naming-changed.txt
+
+      # ADR-0035 §C: entrar a develop equivale a aplicarse en DEV. Va en este job porque ya es
+      # check obligatorio, corre solo en PRs y hace fetch-depth: 0. En promociones no aplica.
+      - name: Tests del check de migraciones inmutables
+        run: node --test scripts/check-migraciones-inmutables.test.mjs
+
+      - name: Migraciones existentes en develop inmutables
+        if: github.base_ref == 'develop'
+        run: node scripts/check-migraciones-inmutables.mjs --base origin/develop
 
   # Gate de veredictos pre-PR — enforcement parcial de la disciplina de
   # .cursor/rules/pre-pr-gates.mdc. Los gates (flit-code-review, qa-agent B,
@@ -272,7 +457,7 @@ jobs:
   # cargarse —MIME, caché o desajuste de versión API↔worker—: la pantalla monta igual y solo enseña
   # «Setting up fake worker failed». Sin este job, el primero en enterarse sería un usuario.
   #
-  # Es el único que descarga navegador, por eso va aparte del `build-test` (que conserva su
+  # Es el único que descarga navegador, por eso va aparte de los jobs de fuentes (que conservan su
   # PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD): son ~2 minutos de `playwright install` que no tiene sentido
   # pagar en los jobs que solo leen fuentes.
   #
@@ -282,6 +467,8 @@ jobs:
   # escuchando en el 3005 al que apunta el proxy de Vite).
   e2e-visor-pdf:
     name: e2e · visor PDF real
+    needs: alcance
+    if: needs.alcance.outputs.codigo == 'true'
     # Fijado a 24.04: ubuntu-latest pasó a 26.04 y Playwright 1.59.1 no publica Chromium para esa
     # versión («Playwright does not support chromium on ubuntu26.04-x64»). Volver a ubuntu-latest
     # cuando se suba Playwright a una versión que lo soporte.
@@ -293,14 +480,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-
-      - name: Install (workspaces)
-        run: npm ci
-        working-directory: .
+      - uses: ./.github/actions/instalar-deps
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium

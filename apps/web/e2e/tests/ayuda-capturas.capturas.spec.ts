@@ -22,6 +22,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ADMIN_USER, CLIENTE_CON_CANAL, FUNCIONES_POR_ROL, loginAs, MENSAJERO_USER } from '../helpers/auth';
+import { elegirTipoInicial } from '../helpers/soat-tipo';
 import { FUNCIONES_BOLSAS, detalleDe, resumenDe } from '../helpers/bolsas';
 import {
   BOLSAS_DEMO,
@@ -33,9 +34,10 @@ import {
   CONCILIACION_BOLETAS_DEMO,
   CONCILIACION_DETALLE_DEMO,
   interceptarApiDemo,
+  type ManejadorDemo,
   LOGISTICA_ACTAS_DEMO,
   LOGISTICA_DETALLE_DEMO,
-  LOGISTICA_FACETAS_DEMO,
+  LOGISTICA_FACETAS_DEMO, LOGISTICA_MENSAJEROS_DEMO,
   LOGISTICA_TRAMITES_DEMO,
   LOGISTICA_VIAJES_DEMO,
   LT_DEMO,
@@ -97,6 +99,10 @@ import {
   TABLERO_DEMO,
   TRAMITES_DEMO,
   TRAMITES_FACETAS_DEMO,
+  VISTAS_COLUMNAS_TRAMITES_DEMO,
+  DETALLE_TRAMITE_DEMO,
+  SOPORTES_TRAMITE_DEMO,
+  HISTORIAL_TRAMITE_DEMO,
   DRIVE_CARPETA_DEMO,
   DRIVE_PROCESO_DEMO,
   DRIVE_RAIZ_DEMO,
@@ -119,6 +125,14 @@ import {
   PANEL_VENCIMIENTOS_DEMO,
   EXPEDIENTE_BOLSA_DEMO,
   ESTADO_LOTE_BOLSAS_DEMO,
+  TORRE_DETALLE_DEMO,
+  TORRE_METRICA_DEMO,
+  TORRE_OPCIONES_DEMO,
+  TORRE_OPERATIVA_DEMO,
+  TORRE_INVENTARIO_DEMO,
+  TORRE_PRODUCTOS_DEMO,
+  TORRE_BOLSAS_DEMO,
+  TORRE_EJECUTIVO_DEMO,
 } from '../helpers/datos-demo';
 import { accion, arbolRol, codigosDe, elemento, item, opcional, type NodoDef } from '../helpers/arbolPermisos';
 
@@ -128,6 +142,15 @@ const NOMBRE_CAPTURA = /^\d{2}-[a-z0-9-]+\.png$/;
 
 // Rutas que fija `loginAs` (sesión sintética). Se registran después del interceptor y le ganan.
 const RUTAS_DE_SESION = /^GET \/api\/(auth\/me|auth\/perfil|permisos\/mios)$/;
+
+/**
+ * `interceptarApiDemo` compara contra el pathname, sin query: un `?servicio=` en la regex nunca casa y la pantalla
+ * recibiría `[]`. El servicio se lee en el manejador; Logística no tiene proveedores en estas capturas.
+ */
+const SELECTOR_PROVEEDORES_DEMO: [RegExp, ManejadorDemo] = [
+  /\/api\/flito\/parametrizacion\/proveedores\/selector$/,
+  (route) => ({ body: new URL(route.request().url()).searchParams.get('servicio') === 'soat' ? PROVEEDORES_SOAT_DEMO : [] }),
+];
 
 function prepararCarpeta(clave: string): string {
   const dir = resolve(DIR_PUBLICO, clave);
@@ -228,77 +251,108 @@ const MARCAS_GESTOR = [
 test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
   test('flito_logistica_ruta @capturas', async ({ page, context }) => {
     const dir = prepararCarpeta('flito_logistica_ruta');
+    const candidato = {
+      tramiteId: 't-demo-1', idFlit: 'FLIT-DEMO-1', companiaNombre: EMPRESAS_DEMO[0],
+      organismoCodigo: '11001', vin: DATOS_DEMO.vins[0],
+      organismoNombre: 'STT Bogotá', vehiculo: { marca: 'Renault', linea: 'Duster', modelo: 2024 },
+    };
     const api = await interceptarApiDemo(page, [
       [/\/api\/flito\/logistica\/mi-ruta$/, () => ({ body: MI_RUTA_DEMO })],
-      [/\/api\/flito\/logistica\/validar-lt$/, (route) => {
-        const { rawValue } = route.request().postDataJSON() as { rawValue: string };
-        return rawValue === LT_DEMO.relacionada.raw
-          ? { body: { resultado: 'relacionada' } }
-          : { body: { resultado: 'sin_match', motivo: 'No hay ningún trámite aprobado con esta placa.' } };
+      [/\/api\/flito\/logistica\/consultar-vehiculo$/, (route) => {
+        const { placa } = route.request().postDataJSON() as { placa: string };
+        const hit = Object.values(LT_DEMO).some((lt) => lt.placa === placa);
+        return hit
+          ? { body: { encontrado: true, candidatos: [candidato] } }
+          : { body: { encontrado: false } };
       }],
       [/\/api\/flito\/logistica\/escanear$/, (route) => {
-        const { rawValue } = route.request().postDataJSON() as { rawValue: string };
-        const placa = Object.values(LT_DEMO).find((lt) => lt.raw === rawValue)?.placa;
-        return { body: { resultado: 'recogido', placa } };
+        const { placa } = route.request().postDataJSON() as { placa: string };
+        return {
+          body: {
+            resultado: 'recogido', placa, documentoId: `doc-scan-${placa}`,
+            organismoCodigo: '11001', companiaNombre: EMPRESAS_DEMO[0],
+            vin: DATOS_DEMO.vins[0], numeroLicencia: '10038156339',
+            propietarioNombre: NOMBRES_DEMO[0],
+          },
+        };
       }],
+      [/\/api\/flito\/logistica\/recogidas\/confirmar$/, () => ({
+        body: { firmanteId: 'f-demo', actas: [{ actaId: 'a-demo-1', companiaId: 901, documentos: 1 }], pendientesTramite: 0 },
+      })],
     ]);
-    await entrarComoDemo(page, { ...MENSAJERO_USER, username: 'mensajero_demo', name: NOMBRE_USUARIO_DEMO });
+    await entrarComoDemo(page, {
+      ...MENSAJERO_USER, username: 'mensajero_demo', name: NOMBRE_USUARIO_DEMO,
+      funciones: [...FUNCIONES_POR_ROL.mensajero, 'logistica.documento.escanear', 'logistica.recogida.confirmar'],
+    });
 
     await page.goto('/flito/ruta');
     await expect(page.getByRole('heading', { name: 'Mi ruta' })).toBeVisible();
     await expect(page.getByText('Entregas (1)')).toBeVisible();
 
-    // Paso 1 — Recoger licencias: respaldo «Pega el contenido del código» con una LT demo.
-    await page.getByText('Pega el contenido del código').click();
-    await page.getByPlaceholder(/10038156339/).fill(LT_DEMO.relacionada.raw);
-    await page.getByPlaceholder(/N.º de LT/).fill(LT_DEMO.relacionada.numeroLt);
-    await expect(page.getByRole('button', { name: 'Agregar' })).toBeEnabled();
-    await capturar(page, dir, '01-recoger-licencias');
-
-    // Paso 2 — Resultado de la validación en cada tarjeta.
-    await page.getByRole('button', { name: 'Agregar' }).click();
-    await expect(page.getByText('✓ Relacionada')).toBeVisible();
-    await page.getByPlaceholder(/10038156339/).fill(LT_DEMO.sinTramite.raw);
-    await page.getByRole('button', { name: 'Agregar' }).click();
-    await expect(page.getByText('Sin trámite')).toBeVisible();
-    await page.getByText('Pega el contenido del código').click(); // cierra el respaldo: se ven las tarjetas
-    await capturar(page, dir, '02-resultado-validacion');
-
-    // Paso 3 — Confirmar recogida: la LT relacionada pasa a Registrada.
-    await page.getByRole('button', { name: /Confirmar recogida/ }).click();
-    await expect(page.getByText('✓ Registrada')).toBeVisible();
-    await capturar(page, dir, '03-confirmar-recogida');
-
-    // Paso 4 — Entregar: receptor y firma (sin confirmar: la confirmación pide ubicación).
+    // Paso 4 primero (HU #14116): el listado de entregas sigue visible; sin confirmar (pide ubicación).
     await page.getByRole('button', { name: 'Entregar', exact: true }).click();
-    await page.getByPlaceholder('Nombre del receptor').fill(RECEPTOR_DEMO.nombre);
-    await page.getByPlaceholder('Documento del receptor').fill(RECEPTOR_DEMO.documento);
-    await page.getByLabel('Firma del receptor').evaluate((el: HTMLCanvasElement) => {
+    await expect(page.getByText('LT de este viaje')).toBeVisible();
+    await page.getByLabel('Nombre de quien recibe').fill(RECEPTOR_DEMO.nombre);
+    await page.getByLabel('Cédula de quien recibe').fill(RECEPTOR_DEMO.documento);
+    await page.getByRole('img', { name: 'Firma de quien recibe, vacía' }).evaluate((el: HTMLCanvasElement) => {
       const r = el.getBoundingClientRect();
       const pe = (type: string, x: number, y: number) =>
         el.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, bubbles: true, pointerId: 1 }));
       pe('pointerdown', 20, 40); pe('pointermove', 70, 15); pe('pointermove', 120, 55); pe('pointermove', 170, 20); pe('pointerup', 170, 20);
     });
     await expect(page.getByRole('button', { name: 'Confirmar entrega' })).toBeEnabled();
-    // Centrada: la cabecera translúcida no deja ver contenido borroso detrás.
-    await page.getByPlaceholder('Nombre del receptor').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.getByLabel('Nombre de quien recibe').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await capturar(page, dir, '04-entregar');
-
-    // Paso 5 — Sin red: la recogida se encola y se avisa de los cambios sin sincronizar.
     await page.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.getByRole('button', { name: 'Entregar', exact: true })).toBeVisible();
+
+    const agregarAMano = async (lt: typeof LT_DEMO.relacionada) => {
+      await page.getByRole('button', { name: 'Ingresar a mano' }).click();
+      await page.getByLabel('Placa', { exact: true }).fill(lt.placa);
+      await expect(page.getByText('Confirma que es el vehículo')).toBeVisible();
+      await page.getByLabel(/licencia de tránsito/).fill('10038156339');
+      await page.getByLabel(/sustrato/).fill(lt.numeroLt);
+      await page.getByRole('button', { name: 'Agregar LT' }).click();
+      await expect(page.getByRole('dialog', { name: 'Ingresar a mano' })).toBeHidden();
+    };
+
+    // Paso 1 — Recoger licencias: formulario Ingresar a mano (HU #14111; el pegado del código ya no existe).
+    await page.getByRole('button', { name: 'Ingresar a mano' }).click();
+    await page.getByLabel('Placa', { exact: true }).fill(LT_DEMO.relacionada.placa);
+    await expect(page.getByText('Confirma que es el vehículo')).toBeVisible();
+    await page.getByLabel(/licencia de tránsito/).fill('10038156339');
+    await page.getByLabel(/sustrato/).fill(LT_DEMO.relacionada.numeroLt);
+    await capturar(page, dir, '01-recoger-licencias');
+    await page.getByRole('button', { name: 'Agregar LT' }).click();
+    await expect(page.getByRole('dialog', { name: 'Ingresar a mano' })).toBeHidden();
+
+    // Paso 2 — Tarjeta de la LT ingresada.
+    await expect(page.getByRole('article', { name: `LT ${LT_DEMO.relacionada.placa}` })).toBeVisible();
+    await capturar(page, dir, '02-resultado-validacion');
+
+    // Paso 3 — Confirmar recogida: firma del funcionario (sin cédula en URL).
+    await page.getByRole('button', { name: /Continuar a la firma/ }).click();
+    await page.getByLabel('Nombre', { exact: true }).fill(NOMBRES_DEMO[4]);
+    await page.getByLabel('Cédula', { exact: true }).fill(DATOS_DEMO.cedulas[0]);
+    await page.getByRole('img', { name: /Firma del funcionario, vacía/ }).evaluate((el: HTMLCanvasElement) => {
+      const r = el.getBoundingClientRect();
+      const pe = (type: string, x: number, y: number) =>
+        el.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, bubbles: true, pointerId: 1 }));
+      pe('pointerdown', 20, 20); pe('pointermove', 90, 60); pe('pointermove', 140, 30); pe('pointerup', 140, 30);
+    });
+    await page.getByRole('button', { name: 'Confirmar recogida' }).click();
+    await expect(page.getByRole('heading', { name: /Recogida confirmada/ })).toBeVisible();
+    await capturar(page, dir, '03-confirmar-recogida');
+    await page.getByRole('button', { name: 'Listo' }).click();
+
+    // Paso 5 — Sin red: Ingresar a mano encola la LT.
     await context.setOffline(true);
-    await page.getByText('Pega el contenido del código').click();
-    await page.getByPlaceholder(/10038156339/).fill(LT_DEMO.offline.raw);
-    await page.getByRole('button', { name: 'Agregar' }).click();
-    await expect(page.getByText('Sin validar (offline)')).toBeVisible();
-    await page.getByRole('button', { name: /Confirmar recogida/ }).click();
-    await expect(page.getByText(/1 cambio\(s\) sin sincronizar/)).toBeVisible();
-    await page.getByText('Pega el contenido del código').click(); // cierra el respaldo (su ejemplo no es demo)
+    await agregarAMano(LT_DEMO.offline);
+    await expect(page.getByText('Sin conexión · 1 cambio(s) sin sincronizar')).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await capturar(page, dir, '05-sin-conexion');
     await context.setOffline(false);
 
-    // AC2 (todo /api con fixture) y AC1 (nombres estables: exactamente estos archivos).
     comprobarCierre(api, dir, [
       '01-recoger-licencias.png',
       '02-resultado-validacion.png',
@@ -312,11 +366,37 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
   test('flito_logistica @capturas', async ({ page }) => {
     const dir = prepararCarpeta('flito_logistica');
     const api = await interceptarApiDemo(page, [
-      [/\/api\/flito\/logistica$/, () => ({ body: LOGISTICA_TRAMITES_DEMO })],
+      [/\/api\/flito\/logistica\/buscar$/, () => ({ body: LOGISTICA_TRAMITES_DEMO })],
+      [/\/api\/flito\/logistica\/actas\/[^/]+\/mensajeros$/, () => ({ body: LOGISTICA_MENSAJEROS_DEMO })],
       [/\/api\/flito\/logistica\/facetas$/, () => ({ body: LOGISTICA_FACETAS_DEMO })],
       [/\/api\/flito\/logistica\/actas$/, () => ({ body: LOGISTICA_ACTAS_DEMO })],
       [/\/api\/flito\/logistica\/tramites\/tram-log-demo-2\/viajes$/, () => ({ body: LOGISTICA_VIAJES_DEMO })],
+      [/\/api\/flito\/logistica\/tramites\/[^/]+\/linea-tiempo$/, () => ({ body: {
+        documentoId: 'doc-log-demo-2',
+        tramiteId: 'tram-log-demo-2',
+        hitos: [
+          { id: 'h-log-demo-2', tipo: null, fecha: '2026-10-21T15:10:00.000Z', actorNombre: null, destino: null, motivo: null, estadoNuevo: 'clasificado' },
+          { id: 'h-log-demo-1', tipo: 'recogida', fecha: '2026-10-21T14:00:00.000Z', actorNombre: null, destino: null, motivo: null, estadoNuevo: 'recogido' },
+        ],
+      } })],
       [/\/api\/flito\/logistica\/tram-log-demo-2$/, () => ({ body: LOGISTICA_DETALLE_DEMO })],
+      [/\/api\/flito\/logistica\/traslados\/buscar$/, () => ({ body: {
+        viajes: [
+          { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', companiaId: 1, companiaNombre: 'Concesionario Demo Norte', destino: 'cliente', estado: 'en_ruta', cantidadLt: 2, registradoEn: '2026-10-28T14:40:00.000Z' },
+          { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', companiaId: 2, companiaNombre: 'Concesionario Demo Sur', destino: 'flit', estado: 'registrado', cantidadLt: 1, registradoEn: '2026-10-27T13:15:00.000Z' },
+        ],
+        companias: [
+          { companiaId: 1, nombre: 'Concesionario Demo Norte' },
+          { companiaId: 2, nombre: 'Concesionario Demo Sur' },
+        ],
+        truncado: false,
+      } })],
+      [/\/api\/flito\/logistica\/motivos-llegada$/, () => ({ body: [
+        { id: 'motivo-demo-1', nombre: 'Sin dirección de entrega al recoger', activo: true, orden: 10 },
+        { id: 'motivo-demo-2', nombre: 'Destino lejano (transportadora externa)', activo: true, orden: 20 },
+        { id: 'motivo-demo-3', nombre: 'Otro', activo: true, orden: 30 },
+        { id: 'motivo-demo-4', nombre: 'Documentos incompletos en el organismo', activo: true, orden: 40 },
+      ] })],
     ]);
     await entrarComoAdminDemo(page);
 
@@ -329,10 +409,12 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await capturar(page, dir, '01-tramites');
     await mostrarBarra();
 
-    // Paso 2 — Detalle de la licencia Registrada: datos, Viajes adicionales y Bitácora.
+    // Paso 2 — Detalle de la licencia Registrada: datos, Viajes adicionales y Línea de tiempo.
     await page.getByRole('row', { name: /FLIT-DEMO-302/ }).getByRole('button', { name: 'Detalle' }).click();
     const detalle = page.getByRole('dialog', { name: /^Licencia · / });
     await expect(detalle.getByText('Viajes: 2 (incluye el viaje 1)')).toBeVisible();
+    await expect(detalle.getByRole('heading', { name: 'Línea de tiempo' })).toBeVisible();
+    await expect(detalle.getByText('Clasificado', { exact: true })).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '02-detalle', detalle);
 
@@ -347,14 +429,22 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.keyboard.press('Escape');
     await expect(detalle).toBeHidden();
 
-    // Paso 5 — Generación de actas: empresas con LT registradas y Generar acta.
-    await page.getByRole('button', { name: /^Generación de actas/ }).click();
-    await expect(page.getByText('2 LT registrada(s)')).toBeVisible();
+    // Paso 6 — Viajes: precio de Cliente y de FLIT (HU #14123).
+    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await expect(page.getByText(/Cliente \$12\.000 por LT/)).toBeVisible();
+    await expect(page.getByText(/FLIT \$8\.000 por LT/)).toBeVisible();
     await sinFoco(page);
-    await capturar(page, dir, '04-generacion-de-actas');
+    await capturar(page, dir, '04-viajes-a-cliente');
+
+    // Paso 7 — Entregas (HU #14125): tabla de seguimiento, sin acciones de destino.
+    await page.getByRole('tab', { name: 'Entregas' }).click();
+    await expect(page.getByRole('columnheader', { name: 'Compañía' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Concesionario Demo Norte' })).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '08-entregas');
 
     // Paso 6 — Actas: Generada, Despachada y Entregada con sus acciones.
-    await page.getByRole('button', { name: /^Actas/ }).click();
+    await page.getByRole('tab', { name: /^Actas/ }).click();
     await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '05-actas');
@@ -374,8 +464,17 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await capturar(page, dir, '06-firmar-y-despachar', despachar);
     await page.keyboard.press('Escape');
 
+    // Paso 11 — Motivos de llegada (HU #14120): catálogo en orden, sin badge.
+    await page.getByRole('tab', { name: 'Motivos de llegada' }).click();
+    await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
+    const mostrarBarraMotivos = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '07-motivos-de-llegada');
+    await mostrarBarraMotivos();
+
     comprobarCierre(api, dir, [
-      '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-generacion-de-actas.png', '05-actas.png', '06-firmar-y-despachar.png',
+      '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
+      '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png', '08-entregas.png',
     ]);
   });
 
@@ -416,7 +515,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // AC4 (HU #13774): solo la previsualización tiene fixture. La anonimización no se pulsa ni se mockea: si la
     // captura la disparara, `comprobarCierre` la vería como petición sin fixture.
     const api = await interceptarApiDemo(page, [
-      [/\/api\/privacy\/preview\/[^/]+$/, () => ({ body: PRIVACY_PREVIEW_DEMO })],
+      [/\/api\/privacy\/preview$/, () => ({ body: PRIVACY_PREVIEW_DEMO })],
     ]);
     await entrarComoAdminDemo(page);
     await page.goto('/privacy');
@@ -490,7 +589,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         return { body: { rol: { codigo, nombre: rol?.nombre ?? codigo, tipoEnlace: 'ninguno' }, arbol: arbolRol(ARBOL_DEMO, new Set(MARCAS_GESTOR)) } };
       }],
       [/\/api\/flito\/parametrizacion\/companias$/, () => ({ body: COMPANIAS_DEMO })],
-      [/\/api\/flito\/parametrizacion\/proveedores-soat$/, () => ({ body: [] })],
+      [/\/api\/flito\/parametrizacion\/proveedores\/asignables-usuario$/, () => ({ body: [] })],
       [/\/api\/flito\/parametrizacion\/organismos$/, () => ({ body: [] })],
     ]);
     await entrarComoAdminDemo(page);
@@ -514,7 +613,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
 
     // Paso 6 — Historial: quién cambió qué y cuándo.
     await page.getByRole('tab', { name: 'Historial' }).click();
-    await expect(page.getByText(USUARIOS_TITULARES_DEMO[0].username).first()).toBeVisible();
+    await expect(page.getByText(USUARIOS_TITULARES_DEMO[0].username).locator('visible=true').first()).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '03-historial');
 
@@ -873,13 +972,13 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await entrarComoAdminDemo(page);
 
     await page.goto('/flito/tarifas/901');
-    await expect(page.getByRole('button', { name: /Fijar valor · / })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Fijar valor · Entrega a FLIT de / })).toBeVisible();
 
     // Paso 1 — Elegir la compañía: la lista marca las que tienen valores sin configurar.
     await capturar(page, dir, '01-elegir-compania');
 
-    // Paso 2 — Fijar valor en la fila Sin configurar.
-    await page.getByRole('button', { name: /Fijar valor · / }).click();
+    // Paso 2 — Fijar valor en el panel «Entrega a FLIT», Sin configurar.
+    await page.getByRole('button', { name: /Fijar valor · Entrega a FLIT de / }).click();
     await page.getByRole('textbox').last().fill('45000');
     await capturar(page, dir, '02-fijar-valor');
     await page.getByRole('button', { name: /Cancelar · / }).click();
@@ -952,31 +1051,67 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.goto('/finanzas/reporte-costos');
     await expect(page.getByText('FLIT-DEMO-1').first()).toBeVisible();
 
-    // Pasos 1 y 2 — Etapas, filtros y periodo.
+    // Paso 1 — Etapas, Periodo, búsqueda, «Más filtros» y los chips de lo puesto.
+    await sinFoco(page);
     await capturar(page, dir, '01-filtros-y-periodo');
 
-    // Pasos 3 y 4 — La tabla compacta con sus tres secciones y los valores.
-    await page.getByText('FLIT-DEMO-1').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    const mostrarBarra = await sinBarraFlotante(page); // tapaba la última fila
-    await capturar(page, dir, '02-tabla');
+    // Paso 2 — «Más filtros» abierto, con «Costo de proveedor sin configurar».
+    const masFiltros = page.locator('summary').filter({ hasText: 'Más filtros' });
+    await masFiltros.click();
+    await expect(page.getByRole('checkbox', { name: 'Costo de proveedor sin configurar' })).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '02-mas-filtros');
+    await page.keyboard.press('Escape');
+    if (await masFiltros.evaluate((el) => (el.parentElement as HTMLDetailsElement).open)) await masFiltros.click();
+
+    // Paso 3 — La tabla por defecto: Esencial y Cobro al cliente.
+    const region = page.getByRole('region', { name: 'Reporte de costos, detalle' });
+    // Recorte a la tarjeta de la tabla (con su barra y la paginación): a 1280 px, encima van los
+    // filtros, los contadores y el envío, y la página no da para dejarla bajo la barra superior.
+    const tarjetaTabla = page.locator('div.card').filter({ has: page.locator('summary').filter({ hasText: 'Columnas' }) }).last();
+    await tarjetaTabla.scrollIntoViewIfNeeded();
+    const mostrarBarra = await sinBarraFlotante(page); // tapaba la última fila y el pie
+    await sinFoco(page);
+    await capturar(page, dir, '03-tabla', tarjetaTabla);
+
+    // Paso 4 — El panel «Columnas», con sus grupos y «Restablecer columnas».
+    const columnas = page.locator('summary').filter({ hasText: 'Columnas' });
+    await columnas.click();
+    await expect(page.getByRole('button', { name: 'Restablecer columnas' })).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '04-columnas', columnas.locator('xpath=following-sibling::div[1]'));
+    await columnas.click();
+
+    // Paso 5 — El grupo «Costo de proveedor», con su pie de totales del filtro.
+    // Justo hasta «Costo SOAT»: las columnas fijas (casilla, Trámite, Placa) tapan lo que queda a su izquierda.
+    await region.evaluate((el) => {
+      const ths = [...el.querySelectorAll('thead tr:nth-child(2) th')] as HTMLElement[];
+      const placa = ths.find((t) => t.textContent?.trim() === 'Placa');
+      const costo = ths.find((t) => t.textContent?.trim() === 'Costo SOAT');
+      if (placa && costo) el.scrollLeft = costo.offsetLeft - (placa.offsetLeft + placa.offsetWidth);
+    });
+    await sinFoco(page);
+    await capturar(page, dir, '05-costo-de-proveedor', region);
+
+    // Paso 6 — Acciones de la fila: la acción principal y el menú ⋮.
+    await page.getByRole('button', { name: 'Más acciones de FLIT-DEMO-3', exact: true }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.mouse.move(2, 400);
+    await capturar(page, dir, '06-acciones-de-fila', tarjetaTabla);
+    await page.keyboard.press('Escape');
     await mostrarBarra();
 
-    // Paso 5 — Acciones de cada fila: la tabla se desplaza a la derecha hasta la columna de acciones.
-    await page.getByText('FLIT-DEMO-1').first().evaluate((el) => {
-      let p: HTMLElement | null = el.parentElement;
-      while (p && p.scrollWidth <= p.clientWidth) p = p.parentElement;
-      if (p) p.scrollLeft = p.scrollWidth;
-    });
-    await capturar(page, dir, '03-acciones-de-fila');
-
-    // Paso 6 — Consolidado por cliente y periodo.
+    // Paso 7 — Consolidado por cliente y periodo, con el grupo de costo de proveedor aparte.
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.getByRole('button', { name: 'Consolidado' }).click();
     await expect(page.locator('table').getByText(EMPRESAS_DEMO[2])).toBeVisible();
     await sinFoco(page);
-    await capturar(page, dir, '04-consolidado');
+    await capturar(page, dir, '07-consolidado');
 
-    comprobarCierre(api, dir, ['01-filtros-y-periodo.png', '02-tabla.png', '03-acciones-de-fila.png', '04-consolidado.png']);
+    comprobarCierre(api, dir, [
+      '01-filtros-y-periodo.png', '02-mas-filtros.png', '03-tabla.png', '04-columnas.png',
+      '05-costo-de-proveedor.png', '06-acciones-de-fila.png', '07-consolidado.png',
+    ]);
   });
 
   test('finanzas_gastos_diarios @capturas', async ({ page }) => {
@@ -1042,7 +1177,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.waitForTimeout(1500); // los contadores animados terminan de subir
     const mostrarBarra = await sinBarraFlotante(page);
     await sinFoco(page);
-    await capturar(page, dir, '01-estado-operativo');
+    // Rediseño 2026: el banner con degradado no comprime; se recorta al contenido (sin la barra superior).
+    await capturar(page, dir, '01-estado-operativo', page.locator('main'));
 
     // Paso 3 — Atención operativa y la fila de atajos.
     await page.getByRole('region', { name: 'Atención operativa' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -1051,6 +1187,108 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await mostrarBarra();
 
     comprobarCierre(api, dir, ['01-estado-operativo.png', '02-atencion-y-atajos.png']);
+  });
+
+  // Épica #14590 — Torre de Control: la cifra que se explica, su lista de registros y «Ver registros» del Explorador.
+  // El Administrador demo con las funciones de la Torre (ver tableros, abrir y exportar las listas).
+  test('torre_explorador @capturas', async ({ page }) => {
+    const dir = prepararCarpeta('torre_explorador');
+    const api = await interceptarApiDemo(page, [
+      [/\/api\/flito\/torre\/opciones$/, () => ({ body: TORRE_OPCIONES_DEMO })],
+      [/\/api\/flito\/torre\/tableros\/operativa$/, () => ({ body: TORRE_OPERATIVA_DEMO })],
+      [/\/api\/flito\/torre\/tableros\/operativa\/inventario$/, () => ({ body: TORRE_INVENTARIO_DEMO })],
+      [/\/api\/flito\/torre\/tableros\/productos$/, () => ({ body: TORRE_PRODUCTOS_DEMO })],
+      [/\/api\/flito\/torre\/tableros\/financiera\/bolsas$/, () => ({ body: TORRE_BOLSAS_DEMO })],
+      [/\/api\/flito\/torre\/tableros\/ejecutivo$/, () => ({ body: TORRE_EJECUTIVO_DEMO })],
+      [/\/api\/flito\/torre\/detalle\/consultar$/, (route) => {
+        const c = route.request().postDataJSON() as { origen: unknown; segmentos?: unknown[] };
+        return { body: { ...TORRE_DETALLE_DEMO, origen: c.origen, segmentos: c.segmentos ?? [] } };
+      }],
+      [/\/api\/flito\/torre\/metricas\/consultar$/, () => ({ body: TORRE_METRICA_DEMO })],
+    ]);
+    const conTorre = {
+      ...ADMIN_DEMO,
+      funciones: [
+        ...FUNCIONES_POR_ROL.admin, 'torre.tablero_operativo.ver', 'torre.tablero_productos.ver', 'torre.tablero_financiero.ver', 'torre.tablero_ejecutivo.ver', 'torre.metricas.consultar', 'torre.metricas.exportar',
+        'torre.placa.buscar', 'torre.detalle.ver', 'torre.detalle.exportar',
+      ],
+    };
+    await entrarComoAdminDemo(page, conTorre);
+
+    // Paso 2 — La cifra con su frase, «Foto de hoy» y «¿Cómo se calcula?» desplegado.
+    await page.goto('/flito/torre/operativa');
+    const kpi = page.getByRole('article', { name: 'Borradores abandonados' });
+    await expect(kpi).toContainText(TORRE_OPERATIVA_DEMO.explicaciones.borradoresAbandonados.frase);
+    await kpi.getByRole('button', { name: /¿Cómo se calcula\?/ }).click();
+    await expect(kpi.locator('[data-torre="definicion"]')).toBeVisible();
+    const rejilla = page.locator('[data-torre="tablero"] > div').first();
+    await rejilla.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    const mostrarBarra = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '01-cifra-explicada', rejilla);
+    await mostrarBarra();
+
+    // Paso 4 — La lista de registros de esa cifra.
+    await kpi.getByRole('link', { name: /Ver los 4 borradores/ }).click();
+    await expect(page.locator('[data-torre="detalle"]')).toHaveAttribute('data-estado', 'lleno');
+    await expect(page.getByText(DATOS_DEMO.placas[0])).toBeVisible();
+    const ocultar = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '02-lista-de-registros', page.locator('main'));
+    await ocultar();
+
+    // Paso 7 — El Explorador agrupado por compañía con «Ver los N registros».
+    await page.goto('/flito/torre/explorador');
+    const resultado = page.locator('[data-torre="resultado"][data-estado="lleno"]');
+    await expect(resultado.getByRole('link', { name: /Ver los 64 registros/ })).toBeVisible();
+    const tabla = resultado.locator('[data-kit="tabla"]').last();
+    await tabla.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const sinBarra = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '03-explorador-ver-registros', tabla);
+    await sinBarra();
+
+    // Paso 7 (Operativa) — Inventario por estado: la matriz con ▲ donde se pasa el umbral.
+    await page.goto('/flito/torre/operativa?vista=inventario');
+    const inventario = page.locator('[data-torre="inventario"][data-estado="lleno"]');
+    await expect(inventario.locator('[data-umbral]').first()).toBeVisible();
+    await inventario.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    const sinBarraInv = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '04-inventario-por-estado', inventario);
+    await sinBarraInv();
+
+    // Paso 8 — Productos, pestaña SOAT: las cifras y la tabla por estado con «Ver los N» en cada fila.
+    await page.goto('/flito/torre/productos');
+    const productos = page.locator('[data-torre="tablero"][data-estado="lleno"]');
+    await expect(productos.locator('[data-torre="tabla-principal"]')).toBeVisible();
+    await productos.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    const sinBarraProd = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '05-productos-soat', productos);
+    await sinBarraProd();
+
+    // Paso 10 — Financiera › Bolsas: la cobertura por bolsa con su semáforo y «Ver los N movimientos».
+    await page.goto('/flito/torre/financiera?vista=bolsas');
+    const bolsas = page.locator('[data-torre="tabla-principal"]');
+    await expect(bolsas.getByRole('link', { name: /Ver los 38 movimientos/ })).toBeVisible();
+    await bolsas.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    const sinBarraBol = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '06-financiera-bolsas', bolsas);
+    await sinBarraBol();
+
+    // Pasos 1–2 (Resumen 360°) — «Para hoy»: los frentes por atender con su gravedad, su cifra y su «Ver los N».
+    await page.goto('/flito/torre/resumen');
+    const paraHoy = page.locator('[data-torre="bloque-para-hoy"]');
+    await expect(paraHoy.locator('[data-torre="frente"]')).toHaveCount(TORRE_EJECUTIVO_DEMO.paraHoy.length);
+    await paraHoy.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    const sinBarraHoy = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '07-para-hoy', paraHoy);
+    await sinBarraHoy();
+
+    comprobarCierre(api, dir, ['01-cifra-explicada.png', '02-lista-de-registros.png', '03-explorador-ver-registros.png', '04-inventario-por-estado.png', '05-productos-soat.png', '06-financiera-bolsas.png', '07-para-hoy.png']);
   });
 
   // HU #13775 — Organismos de tránsito: tabla y las tres pestañas de Editar. No se guarda nada.
@@ -1113,12 +1351,35 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
 
   test('flito_revisiones @capturas', async ({ page }) => {
     const dir = prepararCarpeta('flito_revisiones');
+    // BUG #14569: la primera póliza tiene DOS trámites con su placa (no se elige solo) y la segunda uno
+    // solo (se elige automáticamente): así 01 y 02 muestran pasos distintos.
+    const [rev1, rev2] = REVISIONES_DEMO;
+    const candidatos = [
+      ...REVISION_CANDIDATOS_SOAT,
+      { ...REVISION_CANDIDATOS_SOAT[0], id: 'soat-demo-3', idFlit: 'FLIT-DEMO-3', vin: rev2.extraccion.vin.valor.replace(/.$/, '0'),
+        etiqueta: `FLIT-DEMO-3 · ${rev1.placaSugerida}`, detalle: 'Chevrolet Onix' },
+      { ...REVISION_CANDIDATOS_SOAT[1], id: 'soat-demo-4', idFlit: 'FLIT-DEMO-4', placa: rev2.placaSugerida, vin: rev2.extraccion.vin.valor,
+        etiqueta: `FLIT-DEMO-4 · ${rev2.placaSugerida}`, detalle: 'Mazda 2' },
+    ];
+    // Punto 9: «Reintentar lectura» devuelve la segunda póliza con la confianza nueva.
+    const releida = { ...rev2, extraccion: Object.fromEntries(Object.entries(rev2.extraccion as Record<string, { valor: string }>)
+      .map(([k, c]) => [k, { valor: c.valor, confianza: 0.96, confiable: true }])) };
     const api = await interceptarApiDemo(page, [
       [/\/api\/flito\/revisiones$/, (route) => ({
         body: new URL(route.request().url()).searchParams.get('modulo') === 'soat' ? REVISIONES_DEMO : [],
       })],
       [/\/api\/flito\/revisiones\/campos\/soat$/, () => ({ body: REVISION_CAMPOS_SOAT })],
-      [/\/api\/flito\/soat$/, () => ({ body: REVISION_CANDIDATOS_SOAT })],
+      // BUG #14569: el buscador recibe placa/VIN en el body y devuelve las coincidencias exactas.
+      [/\/api\/flito\/revisiones\/[^/]+\/candidatos\/buscar$/, (route) => {
+        const b = (route.request().postDataJSON() ?? {}) as { placa?: string; vin?: string };
+        const items = candidatos
+          .map((c) => ({ ...c, coincide: { placa: !!b.placa && c.placa === b.placa, vin: !!b.vin && c.vin === b.vin } }))
+          .filter((c) => c.coincide.placa || c.coincide.vin);
+        return { body: { items, total: items.length, truncado: false, registroActual: null } };
+      }],
+      [/\/api\/flito\/revisiones\/[^/]+\/reintentar-lectura$/, () => ({
+        body: { revision: releida, sinLectura: false, camposLeidos: Object.keys(releida.extraccion).length },
+      })],
       [/\/api\/flito\/revisiones\/soporte\/[^/]+\/archivo$/, () => ({ body: PDF_DEMO, contentType: 'application/pdf' })],
     ]);
     await entrarComoAdminDemo(page);
@@ -1126,33 +1387,62 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.goto('/flito/revisiones');
     await expect(page.getByText(`poliza-${DATOS_DEMO.placas[0]}.pdf`).first()).toBeVisible();
     await expect(page.getByText('Número de póliza')).toBeVisible();
+    // Dos trámites con la placa leída: el campo queda por elegir.
+    await expect(page.getByLabel('Trámite contra el que se concilia *')).toHaveText('Selecciona el trámite…');
+    await page.waitForTimeout(500);
+    await expect(page.getByLabel('Trámite contra el que se concilia *')).toHaveText('Selecciona el trámite…');
 
     // Pasos 1 y 2 — Grupo, cola y documento.
+    await sinFoco(page);
     await capturar(page, dir, '01-cola-y-documento');
 
-    // Paso 3 — Elegir el trámite y revisar los campos.
-    await page.getByLabel('Trámite contra el que se concilia *').selectOption('soat-demo-1');
+    // Paso 3 — Elegir el trámite y revisar los campos (segunda póliza: un único trámite, elegido solo).
+    await page.getByRole('button', { name: new RegExp(`poliza-${DATOS_DEMO.placas[1]}\\.pdf`) }).click();
+    await expect(page.getByText(/Elegido automáticamente/)).toBeVisible();
     await expect(page.getByText('Leído del PDF')).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '02-revisar-campos');
 
-    // Paso 4 — Confirmar y resolver deja constancia.
+    // Paso 4 — Reintentar lectura: vuelve a leer el documento sin resolver la revisión.
+    await page.getByRole('button', { name: 'Reintentar lectura' }).click();
+    await expect(page.getByText(/Lectura actualizada/)).toBeVisible();
+    await page.getByText(/Lectura actualizada/).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await sinFoco(page);
+    await capturar(page, dir, '04-reintentar-lectura');
+
+    // Paso 5 — Confirmar y resolver deja constancia.
     await page.getByRole('button', { name: 'Confirmar y resolver' }).click();
     await page.getByText('Deja constancia de qué validaste').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await sinFoco(page);
     await capturar(page, dir, '03-constancia');
 
-    comprobarCierre(api, dir, ['01-cola-y-documento.png', '02-revisar-campos.png', '03-constancia.png']);
+    comprobarCierre(api, dir, ['01-cola-y-documento.png', '02-revisar-campos.png', '03-constancia.png', '04-reintentar-lectura.png']);
   });
 
   test('clients @capturas', async ({ page }) => {
     const dir = prepararCarpeta('clients');
     const api = await interceptarApiDemo(page, [
-      [/\/api\/clients$/, () => ({ body: CLIENTES_FICHA_DEMO })],
-      [/\/api\/flito\/parametrizacion\/proveedores-soat$/, () => ({ body: PROVEEDORES_SOAT_DEMO })],
+      // HU #14162: `GET /clients` ya trae el proveedor de logística (id y nombre).
+      [/\/api\/clients$/, () => ({
+        body: (CLIENTES_FICHA_DEMO as any[]).map((c) => (c.logisticaAutogestionable
+          ? { ...c, proveedorLogisticaId: null, proveedorLogisticaNombre: null }
+          : { ...c, proveedorLogisticaId: '11111111-aaaa-4aaa-8aaa-111111111111', proveedorLogisticaNombre: 'Logística Demo' })),
+      })],
+      SELECTOR_PROVEEDORES_DEMO,
+      // HU #14337: la pestaña Proveedores lee el listado de gestión (`ProveedorListaItemDto`).
+      [/\/api\/flito\/parametrizacion\/proveedores$/, () => ({
+        body: (PROVEEDORES_SOAT_DEMO as any[]).map((p, i) => ({
+          id: p.id, nombre: p.nombre, nit: i === 0 ? null : `99900000${i}-1`,
+          servicios: i === 1 ? ['soat', 'logistica'] : ['soat'], activo: p.activo,
+          companiasPorServicio: i === 1 ? { soat: 2, logistica: 3 } : { soat: 1 },
+          datosCompletos: i !== 0, umbralOcr: p.umbralOcr ?? null, slaHoras: p.slaHoras ?? null, version: 1,
+        })),
+      })],
       [/\/api\/siigo\/clientes\/validacion\/detalle$/, () => ({ body: SIIGO_VALIDACION_DETALLE_DEMO })],
     ]);
-    await entrarComoAdminDemo(page);
+    // HU #14337: «Nuevo proveedor», «Editar» y ⋮ dependen de las funciones de proveedores.
+    await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [...FUNCIONES_POR_ROL.admin,
+      ...['crear', 'editar', 'estado', 'eliminar'].map((f) => `parametrizacion.proveedores.${f}`)] });
 
     await page.goto('/clients');
     await expect(page.getByText(EMPRESAS_DEMO[0]).first()).toBeVisible();
@@ -1160,18 +1450,21 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // Pasos 1 a 3 — Clientes con su autogestión.
     await capturar(page, dir, '01-clientes');
 
-    // Paso 4 — SOAT sin trámite: canal y gestor por defecto.
-    await page.getByRole('button', { name: new RegExp(`^SOAT sin trámite de ${EMPRESAS_DEMO[0]}`) }).click();
+    // Paso 4 — SOAT sin trámite: el proveedor de la compañía, con el aviso del permiso sin efecto.
+    // Desde HU #14105 el proveedor se edita en el modal «Editar» de la compañía (el chip ya no es un botón).
+    await page.getByRole('button', { name: `Editar ${EMPRESAS_DEMO[2]}`, exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await capturar(page, dir, '02-soat-sin-tramite', page.getByRole('dialog'));
     await page.keyboard.press('Escape');
     await sinFoco(page);
 
     // Paso 6 — Proveedores.
-    await page.getByRole('button', { name: 'Proveedores', exact: true }).click();
+    await page.getByRole('tab', { name: 'Proveedores', exact: true }).click();
     await expect(page.getByText(ASEGURADORAS_DEMO[1])).toBeVisible();
+    const mostrarBarraProv = await sinBarraFlotante(page); // tapaba la nota del ANS al pie
     await sinFoco(page);
     await capturar(page, dir, '03-proveedores');
+    await mostrarBarraProv();
 
     comprobarCierre(api, dir, ['01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png']);
   });
@@ -1227,11 +1520,15 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/tramites$/, () => ({ body: TRAMITES_DEMO })],
       [/\/api\/flito\/tramites\/facetas$/, () => ({ body: TRAMITES_FACETAS_DEMO })],
       [/\/api\/flito\/parametrizacion\/companias$/, () => ({ body: COMPANIAS_DEMO })],
-      [/\/api\/flito\/parametrizacion\/proveedores-soat$/, () => ({ body: PROVEEDORES_SOAT_DEMO })],
+      SELECTOR_PROVEEDORES_DEMO,
       [/\/api\/flito\/sync\/interruptores$/, () => ({ body: SYNC_DEMO.interruptores })],
       [/\/api\/flito\/sync\/estado$/, () => ({ body: SYNC_DEMO.estado1 })],
       [/\/api\/flito\/sync\/flit2\/estado$/, () => ({ body: SYNC_DEMO.estado2 })],
       [/\/api\/flito\/sync\/flit1\/estado-lectura$/, () => ({ body: SYNC_DEMO.lectura1 })],
+      [/\/api\/flito\/vistas-columnas\/flito-tramites$/, () => ({ body: VISTAS_COLUMNAS_TRAMITES_DEMO })],
+      [/\/api\/flito\/tramites\/tra-demo-1\/detalle$/, () => ({ body: DETALLE_TRAMITE_DEMO })],
+      [/\/api\/flito\/tramites\/tra-demo-1\/soportes$/, () => ({ body: SOPORTES_TRAMITE_DEMO })],
+      [/\/api\/flito\/tramites\/tra-demo-1\/historial$/, () => ({ body: HISTORIAL_TRAMITE_DEMO })],
     ]);
     await entrarComoAdminDemo(page);
 
@@ -1247,27 +1544,58 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await cabecera.click();
     await sinFoco(page);
 
-    // Paso 3 — Buscar, filtrar y la tabla.
-    await page.getByText('FLIT-DEMO-101').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    // Paso 3 — Buscar, filtrar y la tabla (Épica #14707, bloque 4): el panel de Filtros desplegado, con un
+    // filtro puesto para que se vean el borde azul y el pie de aplicados, con Columnas y Orden en la misma fila.
+    const botonFiltros = page.getByRole('region', { name: 'Búsqueda y filtros' }).getByRole('button', { name: /^Filtros/ });
+    await expect(async () => {
+      if ((await botonFiltros.getAttribute('aria-expanded')) !== 'true') await botonFiltros.click();
+      await expect(botonFiltros).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+    }).toPass();
+    await page.getByRole('button', { name: /^Filtrar por fuente/ }).click();
+    await page.getByRole('radio', { name: 'FLIT 1', exact: true }).click();
+    await page.getByRole('region', { name: 'Búsqueda y filtros' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     const mostrarBarra = await sinBarraFlotante(page);
     await capturar(page, dir, '02-filtros-y-tabla');
+    await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+    await botonFiltros.click();
 
     // Pasos 4 y 5 — Marcar trámites: los botones dicen sobre cuántos actúan.
     for (const placa of DATOS_DEMO.placas) await page.getByLabel(`Seleccionar ${placa}`).check();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.getByText('FLIT-DEMO-101').evaluate((el) => el.scrollIntoView({ block: 'end' }));
     await sinFoco(page);
-    await capturar(page, dir, '03-seleccion');
+    await capturar(page, dir, '05-seleccion');
     await mostrarBarra();
 
     // Paso 6 — Descargar soportes: elegir los documentos del ZIP.
     await page.getByRole('button', { name: /^Descargar soportes \(/ }).click();
     const zip = page.getByRole('dialog', { name: 'Documentos del ZIP' });
     await expect(zip).toBeVisible();
-    await capturar(page, dir, '04-documentos-del-zip', zip);
+    await capturar(page, dir, '06-documentos-del-zip', zip);
+    await page.keyboard.press('Escape');
+    await expect(zip).toBeHidden();
+
+    // Paso 4 — El panel Columnas (03-columnas): columnas visibles y vistas guardadas.
+    for (const placa of DATOS_DEMO.placas) await page.getByLabel(`Seleccionar ${placa}`).uncheck();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByRole('button', { name: /^Columnas/ }).click();
+    const panel = page.getByRole('dialog', { name: 'Columnas de la tabla' });
+    await expect(panel.getByText('Columnas visibles')).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '03-columnas', panel);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+
+    // Paso 5 — Detalle del trámite (04-detalle) en ventana, con el índice de secciones.
+    await page.getByRole('button', { name: 'Ver el detalle del trámite FLIT-DEMO-101' }).click();
+    const detalle = page.getByRole('dialog', { name: /FLIT-DEMO-101/ });
+    await expect(detalle.getByText('Soportes (2)').first()).toBeVisible();
+    await expect(detalle.getByText('Propietario principal')).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '04-detalle', detalle);
     await page.keyboard.press('Escape');
 
-    comprobarCierre(api, dir, ['01-sincronizacion.png', '02-filtros-y-tabla.png', '03-seleccion.png', '04-documentos-del-zip.png']);
+    comprobarCierre(api, dir, ['01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png', '05-seleccion.png', '06-documentos-del-zip.png']);
   });
 
   test('soat @capturas', async ({ page }) => {
@@ -1280,15 +1608,17 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         const items = estados.includes('incompleta') ? [SOAT_POR_VALIDAR_DEMO] : [];
         return { body: { items, total: items.length, conteos: { incompleta: 1, descartada: 0 } } };
       }],
-      [/\/api\/flito\/parametrizacion\/proveedores-soat$/, () => ({ body: PROVEEDORES_SOAT_DEMO })],
+      SELECTOR_PROVEEDORES_DEMO,
       [/\/api\/flito\/soat\/soat-demo-2\/documentos-adicionales$/, () => ({ body: SOAT_DOCUMENTOS_ADICIONALES_DEMO })],
+      // Épica #14707: la cola pide los avisos de retiro del usuario; sin retiros, el aviso no se pinta.
+      [/\/api\/flito\/avisos$/, () => ({ body: { avisos: [], noVistos: 0 } })],
     ]);
     await entrarComoAdminDemo(page);
 
     await page.goto('/flito/soat');
     await expect(page.getByText(DATOS_DEMO.placas[0]).first()).toBeVisible();
 
-    // Pasos 1 y 2 — Pastillas, buscador, Más filtros y vistas rápidas; arriba, la solicitud por validar.
+    // Pasos 1 y 2 — Pastillas, buscador, Filtros y vistas rápidas; arriba, la solicitud por validar.
     await capturar(page, dir, '01-cola');
 
     // Paso 4 — Marcar filas y enviar al gestor: el botón dice sobre cuántas actúa.
@@ -1313,6 +1643,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     ]);
     await entrarComoDemo(cliente, { ...CLIENTE_CON_CANAL, username: 'cliente_demo', name: NOMBRES_DEMO[0], companiaId: 901 });
     await cliente.goto('/flito/soat/solicitud');
+    await elegirTipoInicial(cliente);
     await expect(cliente.getByText(EMPRESAS_DEMO[0]).first()).toBeVisible();
     await expect(cliente.getByRole('button', { name: 'Consultar el RUNT' })).toBeVisible();
     await sinFoco(cliente);
@@ -1329,6 +1660,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/impuestos$/, () => ({ body: { items: IMPUESTOS_COLA_DEMO, total: IMPUESTOS_COLA_DEMO.length, page: 1, pageSize: 50 } })],
       [/\/api\/flito\/impuestos\/facetas$/, () => ({ body: IMPUESTOS_FACETAS_DEMO })],
       [/\/api\/flito\/impuestos\/imp-demo-2$/, () => ({ body: IMPUESTO_DETALLE_DEMO })],
+      // Épica #14707: la cola pide los avisos de retiro del usuario; sin retiros, el aviso no se pinta.
+      [/\/api\/flito\/avisos$/, () => ({ body: { avisos: [], noVistos: 0 } })],
     ]);
     await entrarComoAdminDemo(page);
 
@@ -1409,7 +1742,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await mostrarBarraCarga();
 
     // Paso 4 — Drive · Medellín: consolidados del día, Procesar o Reprocesar y el registro de pasadas.
-    await page.getByRole('button', { name: 'Drive · Medellín' }).click();
+    await page.getByRole('tab', { name: 'Drive · Medellín' }).click();
     await page.getByRole('button', { name: /^Ver el registro/ }).click();
     await expect(page.getByText('Registro de procesamientos')).toBeVisible();
     await page.getByRole('button', { name: 'Reprocesar' }).evaluate((el) => el.scrollIntoView({ block: 'end' }));
@@ -1420,7 +1753,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await mostrarBarraDrive();
 
     // Paso 5 — Registrados: buscar, filtrar, abrir el soporte o los documentos; la fila con advertencia.
-    await page.getByRole('button', { name: /^Registrados/ }).click();
+    await page.getByRole('tab', { name: /^Registrados/ }).click();
     await page.getByText('FLIT-DEMO-103').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const mostrarBarra = await sinBarraFlotante(page);
     await sinFoco(page);

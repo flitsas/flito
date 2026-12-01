@@ -31,7 +31,7 @@ import {
 import { registrarCargaTransito } from './flito-bolsas-transito.service.js';
 import { routerCatalogo } from './flito-bolsas.catalogo.routes.js';
 import { routerCatalogoTransito } from './flito-bolsas.catalogo-transito.routes.js';
-import { MSG_CLIENTE_ELIMINADO_BOLSA } from './flito-bolsas.libro.js';
+import { bolsaIdDeCompania, cuerpoBolsaError, MSG_CLIENTE_ELIMINADO_BOLSA } from './flito-bolsas.libro.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -73,8 +73,9 @@ function recibirSoporte(req: Request, res: Response, next: (e?: unknown) => void
 /** BolsaError es de negocio; lo demás sube al error handler. */
 function fallo(res: Response, e: unknown): void {
   if (e instanceof BolsaError) {
-    // HU #13899: `codigo` (bolsa_inexistente, bolsa_inactiva…) solo cuando el error lo trae.
-    res.status(e.estado).json(e.codigo ? { error: e.message, codigo: e.codigo } : { error: e.message });
+    // HU #13899: `codigo` (bolsa_inexistente, bolsa_inactiva…) solo cuando el error lo trae; Bug #14815: `datos`
+    // en el 409 `bolsa_ambigua` (`{ bolsas }`).
+    res.status(e.estado).json(cuerpoBolsaError(e));
     return;
   }
   throw e;
@@ -99,6 +100,21 @@ function companiaIdDe(req: Request): number {
   const id = Number(req.params.companiaId);
   if (!Number.isInteger(id) || id <= 0) throw new BolsaError('Compañía inválida');
   return id;
+}
+
+const UUID_BOLSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Bug #14815: la bolsa sobre la que opera una ruta `/:companiaId/*` (una compañía puede tener varias). Viene del
+ * path cuando la ruta es `/bolsa/:bolsaId/*` (delegada por el catálogo), de la query `bolsaId` en los GET y del
+ * campo `bolsaId` del cuerpo (JSON o multipart) en los POST. uuid opaco, sin PII. Ausente → `undefined` (con UNA
+ * bolsa se usa esa; con varias, el servicio responde 409 `bolsa_ambigua`). Mal formado → 400.
+ */
+function bolsaIdDe(req: Request): string | undefined {
+  const bruto = req.params.bolsaId ?? (req.method === 'GET' ? req.query.bolsaId : req.body?.bolsaId);
+  if (bruto === undefined || bruto === '') return undefined;
+  if (typeof bruto !== 'string' || !UUID_BOLSA.test(bruto)) throw new BolsaError('Bolsa inválida');
+  return bruto;
 }
 
 // GET /consolidado — saldo agregado de todas las bolsas. Antes de /:companiaId para que
@@ -147,7 +163,7 @@ router.use(routerCatalogo({
 // GET /:companiaId — bolsa y saldo del cliente.
 router.get('/:companiaId', exigirFuncion('bolsas.bolsa.ver'), companiaPropia('leer'), async (req: Request, res: Response) => {
   try {
-    const bolsa = await bolsaConRiesgoDe(companiaIdDe(req));
+    const bolsa = await bolsaConRiesgoDe(companiaIdDe(req), bolsaIdDe(req));
     // Sin bolsa no es un error: es un cliente que todavía no ha recibido su primera recarga.
     if (!bolsa) { res.status(404).json({ error: 'El cliente aún no tiene bolsa' }); return; }
     res.json(bolsa);
@@ -158,13 +174,14 @@ router.get('/:companiaId', exigirFuncion('bolsas.bolsa.ver'), companiaPropia('le
 const filtroSchema = z.object({
   periodo: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
   limite: z.coerce.number().int().positive().max(500).optional(),
+  bolsaId: z.string().regex(UUID_BOLSA).optional(), // Bug #14815: lo lee `bolsaIdDe`
 });
 router.get('/:companiaId/movimientos', exigirFuncion('bolsas.movimientos.ver'), companiaPropia('leer'), verMovimientos);
 async function verMovimientos(req: Request, res: Response): Promise<void> {
   const parsed = filtroSchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: 'Filtros inválidos' }); return; }
   try {
-    const movs = await movimientosDe(companiaIdDe(req), parsed.data);
+    const movs = await movimientosDe(companiaIdDe(req), parsed.data, bolsaIdDe(req));
     // Habeas Data (HU #13426): la compañía no recibe el nombre de quien de FLIT registró cada movimiento
     // (`''`: el contrato lo declara `string`, y su vacío no cambia la forma).
     res.json(esProyeccionCliente(await alcanceDe(req)) ? movs.map((m) => ({ ...m, registradoPorNombre: '' })) : movs);
@@ -190,6 +207,7 @@ const recargaSchema = z.object({
     .positive({ message: 'El valor de la recarga debe ser mayor que cero' }),
   fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   observacion: z.string().trim().max(1000).optional(),
+  bolsaId: z.string().optional(), // Bug #14815: lo valida `bolsaIdDe`
 });
 
 router.post('/:companiaId/recargas', exigirFuncion('bolsas.recarga.registrar'), companiaPropia('escribir'), recibirSoporte, registrarRecargaHttp);
@@ -214,6 +232,8 @@ async function registrarRecargaHttp(req: Request, res: Response): Promise<void> 
     const companiaId = companiaIdDe(req);
     const invalido = await checkMagicNumber(req.file.buffer, req.file.mimetype, MIMES_SOPORTE);
     if (invalido) { res.status(400).json({ error: invalido }); return; }
+    // Bug #14815: la bolsa se resuelve ANTES de subir (409 `bolsa_ambigua` sin dejar el archivo en storage).
+    const bolsaId = await bolsaIdDeCompania(db, companiaId, bolsaIdDe(req));
 
     storageKey = await subirComprobante(companiaId, req.file);
     const { movimiento, saldo, duplicado } = await registrarRecarga(
@@ -230,6 +250,7 @@ async function registrarRecargaHttp(req: Request, res: Response): Promise<void> 
           tamanoBytes: req.file.size,
         },
         claveIdempotencia: clave,
+        bolsaId,
       },
       ctx,
     );
@@ -244,7 +265,7 @@ async function registrarRecargaHttp(req: Request, res: Response): Promise<void> 
 
     await audit(req, {
       action: 'create', resource: 'flito_bolsa_movimiento', resourceId: movimiento.id,
-      detail: `Recarga de ${movimiento.valor} en la bolsa de la compañía ${companiaId}: saldo ${saldo}`,
+      detail: `Recarga de ${movimiento.valor} en la bolsa ${movimiento.bolsaId} de la compañía ${companiaId}: saldo ${saldo}`,
     });
     res.status(201).json({ movimiento, saldo, duplicado: false });
   } catch (e) {
@@ -355,7 +376,7 @@ router.get('/:companiaId/extracto', exigirFuncion('bolsas.extracto.descargar'), 
   const parsed = filtroSchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: 'Filtros inválidos' }); return; }
   try {
-    res.json(await extractoDe(companiaIdDe(req), parsed.data.periodo));
+    res.json(await extractoDe(companiaIdDe(req), parsed.data.periodo, bolsaIdDe(req)));
   } catch (e) { fallo(res, e); }
 });
 
@@ -373,6 +394,7 @@ const manualSchema = z.object({
   fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   concepto: z.enum(['derecho', 'soat', 'impuesto', 'tramite_digital', 'logistica']).optional(),
   organismoCodigo: z.string().trim().max(5).optional(),
+  bolsaId: z.string().optional(), // Bug #14815: lo valida `bolsaIdDe`
 });
 
 router.post('/:companiaId/movimientos-manuales', exigirFuncion('bolsas.movimiento.registrar'), companiaPropia('escribir'), recibirSoporte, async (req: Request, res: Response) => {
@@ -389,6 +411,7 @@ router.post('/:companiaId/movimientos-manuales', exigirFuncion('bolsas.movimient
     const companiaId = companiaIdDe(req);
     const invalido = await checkMagicNumber(req.file.buffer, req.file.mimetype, MIMES_SOPORTE);
     if (invalido) { res.status(400).json({ error: invalido }); return; }
+    const bolsaId = await bolsaIdDeCompania(db, companiaId, bolsaIdDe(req)); // Bug #14815: antes de subir
 
     storageKey = await subirComprobante(companiaId, req.file);
     const { movimiento, saldo } = await registrarMovimientoManual(
@@ -400,6 +423,7 @@ router.post('/:companiaId/movimientos-manuales', exigirFuncion('bolsas.movimient
         fecha: parsed.data.fecha,
         concepto: parsed.data.concepto ?? null,
         organismoCodigo: parsed.data.organismoCodigo ?? null,
+        bolsaId,
         soporte: {
           nombreArchivo: req.file.originalname,
           contentType: req.file.mimetype,
@@ -413,7 +437,7 @@ router.post('/:companiaId/movimientos-manuales', exigirFuncion('bolsas.movimient
 
     await audit(req, {
       action: 'create', resource: 'flito_bolsa_movimiento', resourceId: movimiento.id,
-      detail: `Movimiento manual (${movimiento.tipo}) de ${movimiento.valor} en la bolsa de la compañía ${companiaId}: saldo ${saldo}`,
+      detail: `Movimiento manual (${movimiento.tipo}) de ${movimiento.valor} en la bolsa ${movimiento.bolsaId} de la compañía ${companiaId}: saldo ${saldo}`,
     });
     res.status(201).json({ movimiento, saldo });
   } catch (e) {
@@ -459,7 +483,7 @@ router.post('/:companiaId/movimientos/:movimientoId/correccion', exigirFuncion('
 router.get('/:companiaId/cierres', exigirFuncion('bolsas.cierres.ver'), companiaPropia('leer'), verCierres);
 async function verCierres(req: Request, res: Response): Promise<void> {
   try {
-    const cierres = await cierresDe(companiaIdDe(req));
+    const cierres = await cierresDe(companiaIdDe(req), bolsaIdDe(req));
     res.json(esProyeccionCliente(await alcanceDe(req)) ? cierres.map((c) => ({ ...c, cerradoPorNombre: '' })) : cierres); // ídem
   } catch (e) { fallo(res, e); }
 }
@@ -472,6 +496,7 @@ async function verCierres(req: Request, res: Response): Promise<void> {
 const cierreSchema = z.object({
   periodo: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'El periodo debe tener la forma AAAA-MM' }),
   observaciones: z.string().trim().max(2000).optional(),
+  bolsaId: z.string().optional(), // Bug #14815: lo valida `bolsaIdDe`
 });
 router.post('/:companiaId/cierres', exigirFuncion('bolsas.cierre.crear'), companiaPropia('escribir'), crearCierre);
 async function crearCierre(req: Request, res: Response): Promise<void> {
@@ -483,7 +508,7 @@ async function crearCierre(req: Request, res: Response): Promise<void> {
   try {
     const companiaId = companiaIdDe(req);
     const ctx = { userId: req.user?.sub ?? null, nombre: req.user?.username ?? 'sistema' };
-    const cierre = await cerrarPeriodo(companiaId, parsed.data.periodo, parsed.data.observaciones ?? null, ctx);
+    const cierre = await cerrarPeriodo(companiaId, parsed.data.periodo, parsed.data.observaciones ?? null, ctx, bolsaIdDe(req));
     await audit(req, {
       action: 'create', resource: 'flito_bolsa_cierre', resourceId: cierre.id,
       detail: `Cierre de ${cierre.periodo} para la compañía ${companiaId}: entradas ${cierre.totalEntradas}, salidas ${cierre.totalSalidas}, saldo final ${cierre.saldoFinal}`,

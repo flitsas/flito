@@ -6,16 +6,17 @@
 // (única vía a Pagado, RN-03) depende del OCR y llega en la Fase 3 (marcarPagado se exporta
 // para ese uso). Las reglas caras: 3 fronteras de la cola (CA-01/CA-09), envío atómico (CA-04),
 // aislamiento 404-no-403 (CA-09), RN-05/RN-06.
+// Bug #14815: `pagarEnTx` (ÚNICO punto a `pagado`) descuenta la bolsa y `reversarEnTx` la devuelve/cobra
+// (`flito-bolsas.descuento-pago.ts`); ambos con UNA llamada, antes de escribir la fila del SOAT.
 
 import { createHash } from 'crypto';
 import { and, asc, count, desc, eq, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgSelect } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
-  auditLogs,
   clients,
   flitoCompradores,
-  flitoProveedoresSoat,
+  flitoProveedores, flitoProveedoresSoat,
   flitoRevisiones,
   flitoSoat,
   flitoSoatSolicitud,
@@ -39,6 +40,7 @@ import { ANS_OPERATIVO,
   MotivoRevision,
   polizaParaColumna,
   TipoPropiedad,
+  TipoSoat,
   type ExtraccionSoat,
   type FiltroVigenciaCola,
   type VigenciaSoatVista,
@@ -46,9 +48,14 @@ import { ANS_OPERATIVO,
 import { clasificacionDeTipoFlit, expresionesFlitRaw } from '../../shared/export/cola-flito-derivados.js';
 import { extraerFacturaSoat, placaDesdeNombre, type DocumentoAAnalizar } from '../flito-ocr/flito-ocr.service.js';
 import { carpetaDe, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { exigirProveedorSoatUsable } from '../flito-parametrizacion/flito-proveedores-estado.service.js';
 import { uploadEntityDocument } from '../../services/storage.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT, TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
+import { hayOtroAbiertoAlReabrir } from './flito-soat-actual.js';
+import { SoatError, ESTADOS_TRASPASO_GESTION, SOAT_NO_DESCARTADO, auditEnTx, exigirCambioProveedorAdmitido, exigirMotivo, exigirReversable, noAdmiteTraspaso } from './flito-soat-vigente.js';
+import { bolsaAlReversarSoat, cobrarPagoSoat } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
+export { SoatError };
 import { abrirEnLote, abrirFacturaCifrada, expandir } from './flito-soat-factura-cifrada.js';
 import type { RegistroZip } from '../../shared/soportes/soportes-zip.js';
 import { resolverPermisos, type PermisosResueltos } from '../../shared/permisos-efectivos.js';
@@ -242,6 +249,8 @@ export interface SoatColaItem {
    * de nombre con `numero_poliza`, que es otro número (el que el OCR sacó de la factura de FLITO).
    */
   vigencia: { estado: VigenciaSoatVista; verificadaEn: string | null; venceEl: string | null } | null;
+  /** Inicial/Renovación de la solicitud del canal (HU #14017); `null` = fila de trámite, sin solicitud. */
+  tipoSoat: TipoSoat | null;
 }
 
 /**
@@ -489,7 +498,7 @@ function filtrosPermitidos(ctx: SoatCtx, f: FiltrosCola): FiltrosCola {
  */
 export function condicionesCola(ctx: SoatCtx, filtros: FiltrosCola): SQL[] | null {
   const f = filtrosPermitidos(ctx, filtros);
-  const conds = [FRONTERA_AUTOGESTION_SOAT];
+  const conds = [FRONTERA_AUTOGESTION_SOAT, SOAT_NO_DESCARTADO()]; // Épica #14707: un descartado no existe en la cola
 
   if (ctx.alcance === 'nada') return null; // fallo cerrado (Bug #12869): nunca «sin frontera»
   if (esGestor(ctx)) {
@@ -601,8 +610,12 @@ export function conJoinsCola<Q extends PgSelect>(q: Q) {
     .innerJoin(vehicles, eq(flitoSoat.vehiculoId, vehicles.id))
     .innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
     .leftJoin(organismosTransitoConfig, eq(flitoSoat.organismoCodigo, organismosTransitoConfig.codigo))
+    // HU #14354 (R21): el nombre sale del padre; SLA y umbral de OCR siguen en el perfil SOAT.
+    .leftJoin(flitoProveedores, eq(flitoSoat.proveedorSoatId, flitoProveedores.id))
     .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
-    .leftJoin(users, eq(flitoSoat.enviadoPorId, users.id));
+    .leftJoin(users, eq(flitoSoat.enviadoPorId, users.id))
+    // HU #14017: `flito_soat_solicitud` es 1:1 por PK (`soat_id`), así que no multiplica filas.
+    .leftJoin(flitoSoatSolicitud, eq(flitoSoatSolicitud.soatId, flitoSoat.id));
 }
 
 /**
@@ -695,9 +708,9 @@ export async function cola(ctx: SoatCtx, f: FiltrosCola = {}): Promise<ColaSoatP
       tipoServicio: vehicles.tipoServicio,
       companiaNombre: clients.name,
       organismoNombre: organismosTransitoConfig.alias,
-      proveedorSoatNombre: flitoProveedoresSoat.nombre,
-      proveedorSlaHoras: flitoProveedoresSoat.slaHoras,
+      proveedorSoatNombre: flitoProveedores.nombre, proveedorSlaHoras: flitoProveedoresSoat.slaHoras,
       enviadoPorNombre: users.name,
+      tipoSoat: flitoSoatSolicitud.tipoSoat,
       ...PROYECCION_VIGENCIA,
     }).from(flitoSoat).$dynamic()).where(where)
       // Lo más RECIENTE arriba (HU #11963). La cola abre por lo que acaba de entrar para que una
@@ -754,7 +767,7 @@ export async function facetasCola(ctx: SoatCtx): Promise<FacetasCola> {
     // entero por la puerta de al lado, y encima ordenado. No se lee lo que no se va a devolver.
     esExterno(ctx)
       ? Promise.resolve([] as { id: string | null; nombre: string | null }[])
-      : conJoinsCola(db.selectDistinct({ id: flitoProveedoresSoat.id, nombre: flitoProveedoresSoat.nombre }).from(flitoSoat).$dynamic()).where(where),
+      : conJoinsCola(db.selectDistinct({ id: flitoProveedores.id, nombre: flitoProveedores.nombre }).from(flitoSoat).$dynamic()).where(where),
   ]);
 
   return {
@@ -814,6 +827,8 @@ type ColaRow = {
   companiaNombre: string;
   organismoNombre: string | null; proveedorSoatNombre: string | null; proveedorSlaHoras: number | null;
   enviadoPorNombre: string | null;
+  /** `null` en filas de trámite (sin solicitud del canal). */
+  tipoSoat: string | null;
   /** Los tres persistidos (Feature #12075). `venceEl` es `date`, o sea `yyyy-mm-dd` en texto. */
   estadoVigencia: string; verificadaEn: Date | null; venceEl: string | null;
   /** ¿Esta fila entra en la verificación diaria? Es el `EXISTS` del censo, no un `estado = pagado`. */
@@ -1029,6 +1044,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx): Promise<SoatColaIte
       estancado: estaEstancado(r.estado, r.enviadoEn),
       motivoRechazo: r.motivoRechazo,
       creadoEn: r.createdAt.toISOString(),
+      tipoSoat: r.tipoSoat === null ? null : r.tipoSoat === 'renovacion' ? TipoSoat.RENOVACION : TipoSoat.INICIAL,
       // El bloque entero es `null` cuando la fila no entra en la verificación diaria. Y NO se emite
       // «vacío con nulls dentro»: la pantalla distingue una fila muda de una con pastilla, y un
       // objeto presente con todo a null la obligaría a inventarse un cuarto caso.
@@ -1408,16 +1424,18 @@ export async function detalle(id: string, ctx: SoatCtx): Promise<(SoatColaItemSa
       // cuya fila en la cola sí muestra el dato.
       cilindraje: vehicles.cilindraje, carroceria: vehicles.carroceria, tipoServicio: vehicles.tipoServicio,
       companiaNombre: clients.name, organismoNombre: organismosTransitoConfig.alias,
-      proveedorSoatNombre: flitoProveedoresSoat.nombre, proveedorSlaHoras: flitoProveedoresSoat.slaHoras,
-      enviadoPorNombre: users.name,
+      proveedorSoatNombre: flitoProveedores.nombre, proveedorSlaHoras: flitoProveedoresSoat.slaHoras,
+      enviadoPorNombre: users.name, tipoSoat: flitoSoatSolicitud.tipoSoat,
       ...PROYECCION_VIGENCIA,
     })
     .from(flitoSoat)
     .innerJoin(vehicles, eq(flitoSoat.vehiculoId, vehicles.id))
     .innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
     .leftJoin(organismosTransitoConfig, eq(flitoSoat.organismoCodigo, organismosTransitoConfig.codigo))
+    .leftJoin(flitoProveedores, eq(flitoSoat.proveedorSoatId, flitoProveedores.id))
     .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
     .leftJoin(users, eq(flitoSoat.enviadoPorId, users.id))
+    .leftJoin(flitoSoatSolicitud, eq(flitoSoatSolicitud.soatId, flitoSoat.id))
     .where(eq(flitoSoat.id, id))
     .limit(1);
 
@@ -1519,6 +1537,8 @@ export async function enviarAlGestor(
   if (alcance === null) return { enviados: [], yaEnviados: [...ids] };
 
   const enviados = await db.transaction(async (tx) => {
+    // RN-PROV-5 (HU #13959): inactivo o eliminado → 409, con FOR SHARE en ESTA tx (AC6).
+    if (destino.proveedorSoatId) await exigirProveedorSoatUsable(tx, destino.proveedorSoatId);
     // FOR UPDATE OF flito_soat SKIP LOCKED: el segundo usuario que envíe el mismo registro no
     // ve la fila que el primero bloqueó (CA-04). Solo bloquea flito_soat (no clients).
     const locked = await tx
@@ -1574,10 +1594,6 @@ export async function enviarAlGestor(
 
 // ───────────────────────────── Rechazo / reactivación / reversa / proveedor ──
 
-export class SoatError extends Error {
-  constructor(public status: number, message: string, public codigo?: string) { super(message); }
-}
-
 /** Rechazo del proveedor (CA-08). Solo desde En adquisición; motivo obligatorio. */
 export async function rechazar(id: string, motivo: string, ctx: SoatCtx): Promise<typeof flitoSoat.$inferSelect> {
   const soat = await buscarConAcceso(id, ctx);
@@ -1628,7 +1644,7 @@ export async function reactivar(id: string, motivo: string, ctx: SoatCtx): Promi
 export async function reversar(id: string, estadoDestino: EstadoSoat, motivo: string, ctx: SoatCtx): Promise<typeof flitoSoat.$inferSelect> {
   const [soat] = await db.select().from(flitoSoat).where(eq(flitoSoat.id, id)).limit(1);
   if (!soat || !dentroDeAlcance(soat, ctx)) throw new SoatError(404, 'El SOAT no existe');
-  if (!motivo?.trim() || motivo.trim().length < 5) throw new SoatError(400, 'La reversa exige un motivo que explique el porqué');
+  exigirReversable(soat, motivo); // Épica #14707: nunca desde `descartado` (409); motivo ≥ 5 (400).
   if (soat.estado === estadoDestino) throw new SoatError(400, 'El SOAT ya está en ese estado');
 
   // ── Aquí vivían las dos guardas del canal Cliente, y se van con sus estados (HU #12080) ─────────
@@ -1645,22 +1661,34 @@ export async function reversar(id: string, estadoDestino: EstadoSoat, motivo: st
   // Dejar las dos guardas sería pedirle a `ESTADOS_SOAT_CANAL_CLIENTE` que siguiera existiendo solo
   // para defenderse de valores inalcanzables.
 
+  return db.transaction(async (tx) => reversarEnTx(tx, soat, estadoDestino, motivo, ctx));
+}
+
+/**
+ * La escritura de la reversa (RN-06) dentro de una tx ajena: la usan `reversar` y la desaplicación de un
+ * comprobante (HU #13903), que necesita deshacer el pago en la MISMA tx que cambia el comprobante. Las
+ * guardas (alcance, motivo ≥5, mismo estado) son de quien llama; aquí solo se reescribe y se deja rastro.
+ */
+export async function reversarEnTx(
+  tx: Tx, soat: Pick<typeof flitoSoat.$inferSelect, 'id' | 'estado'>,
+  estadoDestino: EstadoSoat, motivo: string, ctx: Pick<SoatCtx, 'userId' | 'username'>,
+): Promise<typeof flitoSoat.$inferSelect> {
+  if (await hayOtroAbiertoAlReabrir(tx, soat.id, estadoDestino)) throw new SoatError(409, 'El vehículo ya tiene otro SOAT abierto');
+  await bolsaAlReversarSoat(tx, soat.id, soat.estado, estadoDestino, motivo, ctx); // Bug #14815 (409 periodo_cerrado en la ruta)
   const limpiar = estadoDestino === EstadoSoat.PENDIENTE
     ? { enviadoPorId: null, enviadoEn: null, pagadoEn: null, valorPagado: null, motivoRechazo: null }
     : {};
-  return db.transaction(async (tx) => {
-    const [updated] = await tx.update(flitoSoat)
-      .set({ estado: estadoDestino, ...limpiar, updatedAt: new Date() })
-      .where(eq(flitoSoat.id, id)).returning();
-    // La reversa es la operación que más falta hace explicar después: es la única que saca a un VIN
-    // de `pagado`, así que el motivo va literal al historial.
-    await registrarCambio(tx, {
-      concepto: 'soat', registroId: id,
-      estadoAnterior: soat.estado, estadoNuevo: estadoDestino,
-      motivo: `Reversa: ${motivo.trim()}`, usuarioId: ctx.userId, usuarioEmail: ctx.username,
-    });
-    return updated;
+  const [updated] = await tx.update(flitoSoat)
+    .set({ estado: estadoDestino, ...limpiar, updatedAt: new Date() })
+    .where(eq(flitoSoat.id, soat.id)).returning();
+  // La reversa es la operación que más falta hace explicar después: es la única que saca a un VIN
+  // de `pagado`, así que el motivo va literal al historial.
+  await registrarCambio(tx, {
+    concepto: 'soat', registroId: soat.id,
+    estadoAnterior: soat.estado, estadoNuevo: estadoDestino,
+    motivo: `Reversa: ${motivo.trim()}`, usuarioId: ctx.userId, usuarioEmail: ctx.username,
   });
+  return updated!;
 }
 
 /**
@@ -1671,44 +1699,23 @@ export async function reversar(id: string, estadoDestino: EstadoSoat, motivo: st
 export async function cambiarProveedor(id: string, proveedorSoatId: string, motivo: string, ctx: SoatCtx): Promise<{ soat: typeof flitoSoat.$inferSelect; anterior: string | null }> {
   const [soat] = await db.select().from(flitoSoat).where(eq(flitoSoat.id, id)).limit(1);
   if (!soat || !dentroDeAlcance(soat, ctx)) throw new SoatError(404, 'El SOAT no existe'); // Bug #12869
-  if (soat.estado === EstadoSoat.SOLICITADO) {
-    throw new SoatError(400, 'RN-05: para cambiar el proveedor de un SOAT en adquisición, primero hay que reversarlo a Pendiente con justificación.');
-  }
+  exigirCambioProveedorAdmitido(soat); // RN-05 (400) + Épica #14707 (409 si está `descartado`).
   if (!motivo?.trim()) throw new SoatError(400, 'El motivo del cambio de proveedor es obligatorio');
-  const [prov] = await db.select({ id: flitoProveedoresSoat.id }).from(flitoProveedoresSoat).where(eq(flitoProveedoresSoat.id, proveedorSoatId)).limit(1);
-  if (!prov) throw new SoatError(404, 'El proveedor no existe');
 
   const anterior = soat.proveedorSoatId;
-  const [updated] = await db.update(flitoSoat)
-    .set({ proveedorSoatId, proveedorSobrescrito: true, updatedAt: new Date() })
-    .where(eq(flitoSoat.id, id)).returning();
-  return { soat: updated, anterior };
+  return db.transaction(async (tx) => {
+    // RN-PROV-5: inactivo, eliminado o sin servicio SOAT → 409. El FOR SHARE va antes de tocar `flito_soat` (ADR-0039).
+    await exigirProveedorSoatUsable(tx, proveedorSoatId);
+    const [updated] = await tx.update(flitoSoat)
+      .set({ proveedorSoatId, proveedorSobrescrito: true, updatedAt: new Date() })
+      .where(eq(flitoSoat.id, id)).returning();
+    return { soat: updated, anterior };
+  });
 }
 
 // ─────────────────── Traspaso de gestión: Operaciones ↔ proveedor (HU #11153) ─
 
-/**
- * Estados en los que el traspaso tiene sentido: el registro ya salió a gestión y todavía no se
- * pagó. `pendiente` no ha salido —para eso está el destino del envío (HU #11152)— y `pagado` ya
- * consumió el dinero, así que cambiarle el gestor no describe nada real.
- */
-const ESTADOS_TRASPASO_GESTION: readonly EstadoSoat[] = [EstadoSoat.SOLICITADO, EstadoSoat.CON_NOVEDAD];
-
-const MOTIVO_MINIMO = 5;
-
-/** Mensaje según por qué el estado no admite traspaso: el usuario necesita saber cuál de los dos es. */
-function noAdmiteTraspaso(estado: EstadoSoat): SoatError {
-  if (estado === EstadoSoat.PAGADO) {
-    return new SoatError(400, 'Este SOAT ya está pagado: su gestión no se traspasa. Si hay que rehacerlo, primero reversarlo con justificación.');
-  }
-  return new SoatError(400, `Este SOAT aún no se ha enviado a gestión (está en "${ESTADO_SOAT_LABEL[estado]}"). Elige el destino al enviarlo.`);
-}
-
-function exigirMotivo(motivo: string, accion: string): string {
-  const limpio = motivo?.trim() ?? '';
-  if (limpio.length < MOTIVO_MINIMO) throw new SoatError(400, `${accion} exige un motivo que explique el porqué`);
-  return limpio;
-}
+// `ESTADOS_TRASPASO_GESTION`, `noAdmiteTraspaso` y `exigirMotivo` viven en `flito-soat-vigente.ts` (Épica #14707).
 
 /**
  * Operaciones asume la gestión de un SOAT que ya está con un proveedor (contingencia).
@@ -1768,12 +1775,10 @@ export async function devolverAlGestor(id: string, proveedorSoatId: string, moti
   if (!soat.gestionOperaciones) throw new SoatError(400, 'Este SOAT no lo gestiona Operaciones: no hay nada que devolver');
   if (!ESTADOS_TRASPASO_GESTION.includes(soat.estado as EstadoSoat)) throw noAdmiteTraspaso(soat.estado as EstadoSoat);
 
-  const [prov] = await db.select({ id: flitoProveedoresSoat.id }).from(flitoProveedoresSoat)
-    .where(eq(flitoProveedoresSoat.id, proveedorSoatId)).limit(1);
-  if (!prov) throw new SoatError(404, 'El proveedor no existe');
-
   const ahora = new Date();
   return db.transaction(async (tx) => {
+    // RN-PROV-5: inactivo, eliminado o sin servicio SOAT → 409. El FOR SHARE va antes de tocar `flito_soat` (ADR-0039).
+    await exigirProveedorSoatUsable(tx, proveedorSoatId);
     const [updated] = await tx.update(flitoSoat).set({
       gestionOperaciones: false,
       gestionOperacionesMotivo: null,
@@ -1869,12 +1874,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // es un comprobante de SOAT» divergirían en silencio: la corrida consultaría vehículos que la cola
 // no marca, o al revés, y las dos devolverían filas.
 
-/** Bitácora en la MISMA tx que el cambio, con la identidad del actor. Trazabilidad atómica del pago. */
-async function auditEnTx(tx: Tx, ctx: SoatCtx, resourceId: string, detail: string): Promise<void> {
-  await tx.insert(auditLogs).values({
-    userId: ctx.userId, userEmail: ctx.username, action: 'update', resource: 'flito_soat', resourceId, detail,
-  });
-}
+// `auditEnTx` (bitácora en la MISMA tx que el cambio) vive en `flito-soat-vigente.ts` desde el Bug #14815: salió
+// para dejar sitio, bajo el techo congelado, a las dos llamadas a la bolsa (`pagarEnTx` y `reversarEnTx`).
 
 /**
  * Lleva el SOAT a `Pagado` dentro de una tx. Es el ÚNICO punto que escribe `pagado` (RN-03): revalida
@@ -1888,6 +1889,7 @@ async function pagarEnTx(tx: Tx, soatId: string, vin: string, estadoAnterior: Es
   if (Number(n) === 0) throw new SoatError(400, 'No se puede marcar pagado un SOAT sin factura cargada');
 
   const valorTotal = extraccion[CampoSoat.VALOR_TOTAL]?.valor ?? null;
+  await cobrarPagoSoat(tx, soatId, valorTotal, ctx); // Bug #14815: la bolsa ANTES de escribir `pagado` (idempotente con el universal).
   // La póliza sube de `extraccion` a su columna en el mismo `set()` que el estado (Feature #11623):
   // son el mismo hecho, y separarlos dejaría SOAT pagados sin la llave con la que se concilian.
   // `polizaParaColumna` es la misma normalización que el backfill de la 0157, para que un SOAT
@@ -2086,7 +2088,7 @@ async function buscarEnAdquisicion(placa: string | null, vin: string | null, ctx
     .innerJoin(vehicles, eq(flitoSoat.vehiculoId, vehicles.id))
     .innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
     .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
-    .where(and(...conds)).limit(1);
+    .where(and(...conds)).orderBy(desc(flitoSoat.createdAt), desc(flitoSoat.id)).limit(1); // determinista (D10)
   return r ? { ...r, estado: r.estado as EstadoSoat } : null;
 }
 

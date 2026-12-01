@@ -1,7 +1,10 @@
-// Chip de estado de «Certificar sin trámite» (Épica #14163).
+// Chip de estado de «Certificar sin trámite» con su glifo (HU #14665): el MISMO estilo que
+// `ChipEstadoImpuesto` —estado por texto e ícono, no solo por color—. Textos y tonos son los de
+// siempre de la pantalla; los glifos se registran con el prefijo `certificacion-` para no pisar las
+// claves del kit, y el embudo de la pestaña usa las mismas claves.
 import StatusChip, { type ChipTone } from '../../flit/StatusChip';
-import { Icono } from '../../flit/kit/Icono';
-import { estadoKit, registrarEstados } from '../../flit/kit/tonos';
+import { registrarEstados } from '../../flit/kit/tonos';
+import { IconoEstado } from '../soat/ChipEstadoSoat';
 
 export type EstadoCertificacion = 'radicado' | 'sin_respuesta' | 'sin_vehiculo' | 'sin_coincidencia' | 'certificado';
 
@@ -13,6 +16,7 @@ export const ESTADO_CERTIFICACION: Record<EstadoCertificacion, { texto: string; 
   certificado: { texto: 'Certificado', tono: 'success' },
 };
 
+/** Orden del embudo y de la spec (§3). */
 export const ESTADOS_CERTIFICACION: EstadoCertificacion[] = [
   'radicado', 'sin_respuesta', 'sin_vehiculo', 'sin_coincidencia', 'certificado',
 ];
@@ -27,9 +31,8 @@ registrarEstados({
 
 export default function ChipEstadoCertificacion({ estado }: { estado: EstadoCertificacion }) {
   const e = ESTADO_CERTIFICACION[estado];
-  const k = estadoKit(`certificacion-${estado}`);
   return (
-    <StatusChip tone={e.tono} icono={k.glifo ? <Icono nombre={k.glifo} size={14} /> : undefined}>
+    <StatusChip tone={e.tono} icono={<IconoEstado clave={`certificacion-${estado}`} />}>
       {e.texto}
     </StatusChip>
   );

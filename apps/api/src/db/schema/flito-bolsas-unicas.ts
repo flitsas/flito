@@ -1,5 +1,6 @@
-// Feature #13886 / HU #13899 (ADR-0029) — modelo ÚNICO de bolsa: alcance COMPAÑÍA (1:1) o TRÁNSITO
-// (N secretarías). Vive aparte de `schema.ts` por el techo de max-lines (3400), como `schema/permisos.ts`;
+// Feature #13886 / HU #13899 (ADR-0029) — modelo ÚNICO de bolsa: alcance COMPAÑÍA o TRÁNSITO
+// (N secretarías). Bug #14815 (ADR-0053, migración 0322): N bolsas de compañía por compañía, con nombre
+// obligatorio y único por compañía, y cada concepto en a lo sumo UNA bolsa activa de la compañía. Vive aparte de `schema.ts` por el techo de max-lines (3400), como `schema/permisos.ts`;
 // `schema.ts` lo re-exporta con un `export *`.
 //
 // Sucede a `flito_bolsas` / `flito_bolsa_movimientos` / `flito_bolsa_cierres` (cliente, migrado en la
@@ -13,6 +14,7 @@
 // callbacks perezosos, así que el ciclo ESM resuelve sin problema.
 import {
   pgTable, uuid, varchar, text, boolean, numeric, date, jsonb, integer, timestamp, index, uniqueIndex, check, primaryKey, smallint,
+  foreignKey,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { clients, flitoSoportes, flitoTramites, organismosTransitoConfig, users } from '../schema.js';
@@ -27,8 +29,11 @@ export const flitoBolsasUnicas = pgTable('flito_bolsas_unicas', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** 'compania' | 'transito'. Inmutable. */
   alcance: varchar('alcance', { length: 12 }).notNull(),
-  /** Tránsito: obligatorio. Compañía: NULL (se muestra el nombre del cliente). */
-  nombre: varchar('nombre', { length: 120 }),
+  /**
+   * Obligatorio en ambos alcances (0322). Compañía: único por compañía sin distinguir mayúsculas ni espacios
+   * extremos (`nombreCompaniaUq`); las que no lo tenían recibieron el nombre del cliente. Tránsito: único global.
+   */
+  nombre: varchar('nombre', { length: 120 }).notNull(),
   // RESTRICT: es un libro contable; borrar un cliente no puede llevarse su saldo ni su histórico.
   companiaId: integer('compania_id').references(() => clients.id, { onDelete: 'restrict' }),
   activa: boolean('activa').notNull().default(true),
@@ -48,22 +53,40 @@ export const flitoBolsasUnicas = pgTable('flito_bolsas_unicas', {
   formaChk: check('flito_bolsas_unicas_forma_chk', sql`
     (${t.alcance} = 'compania' AND ${t.companiaId} IS NOT NULL)
     OR (${t.alcance} = 'transito' AND ${t.companiaId} IS NULL AND ${t.nombre} IS NOT NULL)`),
+  nombreChk: check('flito_bolsas_unicas_nombre_chk', sql`btrim(${t.nombre}) <> ''`),
   inactivaChk: check('flito_bolsas_unicas_inactiva_chk', sql`${t.activa} OR ${t.inactivadaEn} IS NOT NULL`),
   // Hereda flito_bolsas_ultima_recarga_coherente (0116): valor y fecha de la última entrada van juntos.
   ultimaEntradaChk: check('flito_bolsas_unicas_ultima_entrada_chk',
     sql`(${t.ultimaEntradaValor} IS NULL) = (${t.ultimaEntradaEn} IS NULL)`),
-  // D1/D3: 1:1 compañía-bolsa, INCLUIDA la inactiva (se reactiva, no se crea otra). Parcial: la tabla
-  // NO tiene unique(compania_id) — #13407 no debe asumirlo (contrato (d)).
-  companiaUq: uniqueIndex('uq_flito_bolsas_unicas_compania').on(t.companiaId).where(sql`${t.alcance} = 'compania'`),
+  // Bug #14815 (0322): se retiró el 1:1 `uq_flito_bolsas_unicas_compania`. El nombre es único por compañía
+  // entre TODAS sus bolsas (activas e inactivas); este índice sirve además las lecturas por `compania_id`.
+  nombreCompaniaUq: uniqueIndex('uq_flito_bolsas_unicas_nombre_compania')
+    .on(t.companiaId, sql`lower(btrim(${t.nombre}))`).where(sql`${t.alcance} = 'compania'`),
+  // Destino de la FK compuesta de conceptos (Postgres exige un índice único no parcial sobre esas columnas).
+  idCompaniaActivaUq: uniqueIndex('uq_flito_bolsas_unicas_id_compania_activa').on(t.id, t.companiaId, t.activa),
   nombreUq: uniqueIndex('uq_flito_bolsas_unicas_nombre_transito').on(t.nombre).where(sql`${t.alcance} = 'transito'`),
 }));
 
-/** Conceptos que descuenta una bolsa de COMPAÑÍA. (Tránsito los expresa en la cobertura.) */
+/**
+ * Conceptos que descuenta una bolsa de COMPAÑÍA. (Tránsito los expresa en la cobertura.)
+ * `companiaId` y `activa` son COPIA de la bolsa (0322): el índice de concepto activo las necesita, y la FK
+ * compuesta con ON UPDATE CASCADE impide que diverjan (inactivar/reactivar la bolsa las propaga). Al
+ * insertar se copian de la bolsa; la FK rechaza (23503) cualquier otro valor.
+ */
 export const flitoBolsasUnicasConceptos = pgTable('flito_bolsas_unicas_conceptos', {
   bolsaId: uuid('bolsa_id').notNull().references(() => flitoBolsasUnicas.id, { onDelete: 'restrict' }),
   concepto: varchar('concepto', { length: 30 }).notNull(),
+  companiaId: integer('compania_id').notNull(),
+  activa: boolean('activa').notNull(),
 }, (t) => ({
   pk: primaryKey({ columns: [t.bolsaId, t.concepto] }),
+  bolsaCompaniaFk: foreignKey({
+    name: 'fk_flito_bolsas_unicas_conceptos_bolsa_compania',
+    columns: [t.bolsaId, t.companiaId, t.activa],
+    foreignColumns: [flitoBolsasUnicas.id, flitoBolsasUnicas.companiaId, flitoBolsasUnicas.activa],
+  }).onUpdate('cascade').onDelete('restrict'),
+  // Bug #14815: (compañía, concepto) → a lo sumo UNA bolsa activa. 23505 aquí = `concepto_en_otra_bolsa`.
+  conceptoActivoUq: uniqueIndex('uq_flito_bolsas_unicas_conceptos_activo').on(t.companiaId, t.concepto).where(sql`${t.activa}`),
   conceptoChk: check('flito_bolsas_unicas_conceptos_chk', sql`${t.concepto} IN
     ('soat','impuesto','derecho','tramite_digital','logistica','servicios_adicionales')`),
 }));

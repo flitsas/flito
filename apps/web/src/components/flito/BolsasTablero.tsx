@@ -11,6 +11,9 @@
 // `POST /buscar` (una sola llamada; las filas se reparten por `alcance`). Filtro Alcance nuevo
 // (Todas · Compañías · Tránsito). Las filas de tránsito NO tienen la celda del expediente #13407.
 //
+// Bug #14815: una compañía puede tener varias bolsas. Una fila POR BOLSA (listado y alertas de saldo); bajo
+// la compañía, el nombre de la bolsa cuando difiere del de la compañía. Cada «Ver detalle» abre SU bolsa.
+//
 // El orden de las filas NO lo pone esta pantalla: llega del servidor, y reordenar aquí sería abrir
 // la puerta a que dos vistas del mismo dato prioricen distinto.
 
@@ -21,19 +24,18 @@ import {
 } from '@operaciones/shared-types';
 import { api, bolsasApi } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { errorBolsa, pesos, saldoConSigno, TONO_NIVEL, TONO_NIVEL_TRANSITO } from '../../lib/bolsas';
+import { errorBolsa, nombreCompletoBolsa, pesos, saldoConSigno, TONO_NIVEL, TONO_NIVEL_TRANSITO } from '../../lib/bolsas';
 import { FUNCION_VER_DOCUMENTOS_BOLSA } from '../../lib/bolsasDocumentos';
 import ChipExpediente from '../flito-bolsas-documentos/ChipExpediente';
 import { useEstadoExpedientes } from '../flito-bolsas-documentos/useEstadoExpedientes';
 import FiltroSegmentado from '../flit/FiltroSegmentado';
 import FlitAcordeon from '../flit/FlitAcordeon';
-import {
-  FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitInp,
-  flitBtnSecondary, flitBtnSecondaryStyle, flitBtnSecondarySm,
-} from '../flit/flitPageKit';
+import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitInp, flitBtnSecondarySm } from '../flit/flitPageKit';
+import { Cargador, ErrorVista } from '../flit/Cargador';
 import KpiCard from '../flit/KpiCard';
 import PageContentSkeleton from '../flit/PageContentSkeleton';
 import StatusChip from '../flit/StatusChip';
+import GradientButton from '../flit/GradientButton';
 
 type FiltroEstado = 'todas' | 'activas' | 'inactivas';
 
@@ -55,10 +57,8 @@ const OPCIONES_ALCANCE = [
 const DEBOUNCE_MS = 300;
 
 interface Props {
-  /** Abre el detalle de una bolsa de compañía por su id. */
+  /** Abre el detalle de una bolsa de compañía por su id (fila del listado o alerta de saldo, Bug #14815). */
   onVerBolsa: (bolsa: { id: string; nombre: string }) => void;
-  /** Abre el detalle por compañía (alertas de saldo, que solo conocen la compañía). */
-  onVerCompania: (compania: { companiaId: number; nombre: string }) => void;
   onVerTransito: (bolsa: { id: string; nombre: string }) => void;
   /** `null` = el usuario no puede crear bolsas: el botón del vacío no se pinta (AC7). */
   onCrear: (() => void) | null;
@@ -66,7 +66,7 @@ interface Props {
   nonce: number;
 }
 
-export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito, onCrear, nonce }: Props) {
+export default function BolsasTablero({ onVerBolsa, onVerTransito, onCrear, nonce }: Props) {
   const { hasFuncion } = useAuth();
   /** `bolsas.transito.listar`: sin ella no hay acordeón Tránsitos ni opción «Tránsito» en Alcance. */
   const verTransito = hasFuncion('bolsas.transito.listar');
@@ -155,12 +155,7 @@ export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito
   if (errorResumen) {
     return (
       <FlitCard>
-        <p role="alert" className="text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
-          No pudimos cargar las bolsas. Revisa tu conexión e intenta de nuevo.
-        </p>
-        <button type="button" className={`${flitBtnSecondary} mt-3`} style={flitBtnSecondaryStyle} onClick={reintentar}>
-          Reintentar
-        </button>
+        <ErrorVista texto="No pudimos cargar las bolsas. Revisa tu conexión e intenta de nuevo." onReintentar={reintentar} />
       </FlitCard>
     );
   }
@@ -179,9 +174,9 @@ export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito
               : 'Todavía no hay bolsas. Pídele a Financiera que cree la primera.'}
           </p>
           {onCrear && (
-            <button type="button" className={`${flitBtnSecondary} mt-3`} style={flitBtnSecondaryStyle} onClick={onCrear}>
+            <GradientButton variant="secondary" type="button" className="mt-3" onClick={onCrear}>
               Crear bolsa
-            </button>
+            </GradientButton>
           )}
         </div>
       </FlitEmpty>
@@ -196,12 +191,12 @@ export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito
   return (
     <div className="space-y-4">
       <section aria-label="Resumen de bolsas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <KpiCard label="Saldo total" value={pesos(consolidado?.saldoTotal ?? 0)}
+        <KpiCard label="Saldo total" icono="simulador" value={pesos(consolidado?.saldoTotal ?? 0)}
           hint={`${consolidado?.clientes ?? 0} cliente(s) con bolsa.`} />
-        <KpiCard label="Bolsas en riesgo" value={enRiesgo}
+        <KpiCard label="Bolsas en riesgo" icono="errores" pendiente={enRiesgo > 0} value={enRiesgo}
           hint="Saldo crítico o agotado. Son las que frenan trámites."
           chip={enRiesgo > 0 ? { tone: 'danger', label: 'Requiere atención' } : undefined} />
-        <KpiCard label="Conciliación pendiente"
+        <KpiCard label="Conciliación pendiente" icono="flito-conciliacion" pendiente={conciliacionPendiente > 0}
           value={conciliacionPendiente}
           hint={`${alertas?.conciliacion.soportesSinTramite ?? 0} soporte(s) sin trámite · ${alertas?.conciliacion.movimientosSinSoporte ?? 0} movimiento(s) sin soporte · ${alertas?.conciliacion.boletasSinComprobante ?? 0} boleta(s) sin comprobante.`}
           chip={conciliacionPendiente > 0 ? { tone: 'warning', label: 'Revisar' } : undefined} />
@@ -210,7 +205,7 @@ export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito
       <FlitCard>
         <div className="flex flex-wrap items-end gap-4">
           <label className="block w-full sm:w-80">
-            <span className="mb-1 block text-[11px] font-semibold" style={{ color: 'var(--flit-text-primary)' }}>
+            <span className="mb-1 block text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>
               Buscar
             </span>
             <input type="search" className={flitInp} value={texto} placeholder="Compañía, bolsa o NIT…"
@@ -239,32 +234,37 @@ export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito
       >
         {alertas && alertas.saldo.length > 0 && (
           <div className="mb-4">
-            <h3 className="mb-1 text-sm font-bold" style={{ color: 'var(--flit-blue-text)' }}>
+            <h3 className="mb-1 text-sm font-bold" style={{ color: 'var(--color-action)' }}>
               Alertas de saldo ({alertas.saldo.length})
             </h3>
-            <p className="mb-3 text-xs" style={{ color: 'var(--flit-text-muted)' }}>
-              Las compañías que ya no están en nivel normal. Quien nunca ha recargado no aparece aquí:
+            <p className="mb-3 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              Las bolsas que ya no están en nivel normal. Quien nunca ha recargado no aparece aquí:
               no tiene un problema de saldo, todavía no ha empezado a operar.
             </p>
             <ul className="flex flex-col gap-2">
               {alertas.saldo.map((a) => (
-                <li key={a.companiaId}
+                <li key={a.bolsaId} data-testid={`alerta-bolsa-${a.bolsaId}`}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2"
-                  style={{ borderColor: 'var(--flit-border-soft)' }}>
+                  style={{ borderColor: 'var(--color-border)' }}>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusChip tone={TONO_NIVEL[a.nivel]}>{NIVEL_RIESGO_BOLSA_LABEL[a.nivel]}</StatusChip>
                       <span className="text-sm font-semibold">{a.companiaNombre}</span>
                     </div>
+                    {a.bolsaNombre !== a.companiaNombre && (
+                      <p className="truncate text-xs" title={a.bolsaNombre} style={{ color: 'var(--color-text-secondary)' }}>
+                        {a.bolsaNombre}
+                      </p>
+                    )}
                     {/* El motivo lo redacta el servidor: es el mismo texto que verá quien reciba la
                         alerta por otro canal, y reescribirlo aquí lo haría divergir. */}
-                    <p className="mt-0.5 text-xs" style={{ color: 'var(--flit-text-secondary)' }}>{a.mensaje}</p>
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--color-text-secondary)' }}>{a.mensaje}</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-semibold tabular-nums">{pesos(a.saldo)}</span>
                     <button type="button" className={flitBtnSecondarySm}
-                      aria-label={`Ver el detalle de la bolsa de ${a.companiaNombre} (compañía)`}
-                      onClick={() => onVerCompania({ companiaId: a.companiaId, nombre: a.companiaNombre })}>
+                      aria-label={etiquetaVerDetalle(a.bolsaNombre, a.companiaNombre)}
+                      onClick={() => onVerBolsa({ id: a.bolsaId, nombre: nombreCompletoBolsa(a.bolsaNombre, a.companiaNombre) })}>
                       Ver detalle
                     </button>
                   </div>
@@ -278,7 +278,7 @@ export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito
           texto={textoBuscado} estado={estado} hayFiltro={hayFiltro}
           onLimpiar={limpiarFiltros} onVerInactivas={() => setEstado('todas')}
           verExpediente={hasFuncion(FUNCION_VER_DOCUMENTOS_BOLSA)}
-          onVer={(b) => onVerBolsa({ id: b.id, nombre: b.nombre })} />
+          onVer={(b) => onVerBolsa({ id: b.id, nombre: nombreCompletoBolsa(b.nombre, b.companiaNombre) })} />
       </FlitAcordeon>
       )}
 
@@ -300,6 +300,13 @@ export default function BolsasTablero({ onVerBolsa, onVerCompania, onVerTransito
   );
 }
 
+/** «Ver detalle» de una bolsa de compañía: con nombre propio lo dice; si se llama como la compañía, como antes. */
+function etiquetaVerDetalle(nombre: string, compania: string | null): string {
+  return !compania || nombre === compania
+    ? `Ver el detalle de la bolsa de ${compania ?? nombre} (compañía)`
+    : `Ver el detalle de la bolsa ${nombre} de ${compania} (compañía)`;
+}
+
 function TablaCompanias({
   filas, error, onReintentar, texto, estado, hayFiltro, onLimpiar, onVerInactivas, onVer, verExpediente,
 }: {
@@ -315,32 +322,26 @@ function TablaCompanias({
   /** #13893: `bolsas.documentos.ver`. Sin él (o con 403 del lote) la columna Expediente no existe. */
   verExpediente: boolean;
 }) {
-  // #13893: un solo lote por carga del listado; la tabla no lo espera.
-  const companiaIds = useMemo(() => filas?.map((f) => f.companiaId) ?? null, [filas]);
+  // #13893: un solo lote por carga del listado; la tabla no lo espera. Varias bolsas de una compañía comparten
+  // su expediente (#13407): se pide una vez por compañía y se repite en cada fila (es correcto).
+  const companiaIds = useMemo(() => (filas === null ? null : [...new Set(filas.map((f) => f.companiaId))]), [filas]);
   const { estado: lote, reintentar: reintentarLote } = useEstadoExpedientes(companiaIds, verExpediente);
   const conExpediente = verExpediente && lote.fase !== 'sin-permiso';
 
   if (error === 'permiso') {
     return (
-      <p role="alert" className="text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
+      <p role="alert" className="text-sm text-[color:var(--kit-rojo-texto)]">
         No tienes permiso para ver el listado de bolsas. Pídeselo a un administrador.
       </p>
     );
   }
   if (error === 'red') {
     return (
-      <div>
-        <p role="alert" className="text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
-          No pudimos cargar las bolsas. Revisa tu conexión e intenta de nuevo.
-        </p>
-        <button type="button" className={`${flitBtnSecondary} mt-3`} style={flitBtnSecondaryStyle} onClick={onReintentar}>
-          Reintentar
-        </button>
-      </div>
+      <ErrorVista texto="No pudimos cargar las bolsas. Revisa tu conexión e intenta de nuevo." onReintentar={onReintentar} />
     );
   }
   if (filas === null) {
-    return <p role="status" className="text-sm" style={{ color: 'var(--flit-text-muted)' }}>Buscando bolsas…</p>;
+    return <Cargador texto="Buscando bolsas…" />;
   }
   if (filas.length === 0) {
     if (!hayFiltro) {
@@ -358,13 +359,13 @@ function TablaCompanias({
         <div data-testid="sin-bolsas-filtro">
           <p>{texto ? `Ninguna bolsa coincide con «${texto}»${enQue}.` : `No hay bolsas${enQue}.`}</p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onLimpiar}>
+            <GradientButton variant="secondary" type="button" onClick={onLimpiar}>
               Limpiar filtros
-            </button>
+            </GradientButton>
             {estado === 'activas' && (
-              <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onVerInactivas}>
+              <GradientButton variant="secondary" type="button" onClick={onVerInactivas}>
                 Ver también las inactivas
-              </button>
+              </GradientButton>
             )}
           </div>
         </div>
@@ -376,7 +377,7 @@ function TablaCompanias({
     <>
     {conExpediente && lote.fase === 'error' && (
       <div role="status" data-testid="aviso-expediente-lote"
-        className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs" style={{ color: 'var(--flit-text-secondary)' }}>
+        className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
         <span>No pudimos cargar el estado de los documentos.</span>
         <button type="button" className={flitBtnSecondarySm} onClick={reintentarLote}>Reintentar</button>
       </div>
@@ -395,15 +396,21 @@ function TablaCompanias({
       <tbody>
         {filas.map((fila) => (
           <FlitTr key={fila.id}>
-            <td className="max-w-[16rem] truncate px-4 py-2 text-sm font-semibold" title={fila.nombre}
-              data-testid={`fila-bolsa-${fila.companiaId}`}>
-              {fila.nombre}
+            <td className="max-w-[16rem] px-4 py-2 text-sm" data-testid={`fila-bolsa-${fila.id}`}>
+              <span className="block truncate font-semibold" title={fila.companiaNombre ?? fila.nombre}>
+                {fila.companiaNombre ?? fila.nombre}
+              </span>
+              {fila.companiaNombre !== null && fila.nombre !== fila.companiaNombre && (
+                <span className="block truncate text-xs" title={fila.nombre} style={{ color: 'var(--color-text-secondary)' }}>
+                  {fila.nombre}
+                </span>
+              )}
             </td>
             <td className="px-4 py-2">
               <StatusChip tone={fila.activa ? 'success' : 'draft'}>{fila.activa ? 'Activa' : 'Inactiva'}</StatusChip>
             </td>
             <td className="whitespace-nowrap px-4 py-2 text-right text-sm font-semibold tabular-nums"
-              style={{ color: fila.saldo < 0 ? 'var(--flit-danger-ink)' : 'var(--flit-text-primary)' }}>
+              style={{ color: fila.saldo < 0 ? 'var(--kit-rojo-texto)' : 'var(--color-text-primary)' }}>
               {fila.saldo < 0 ? `− ${pesos(Math.abs(fila.saldo))}` : pesos(fila.saldo)}
             </td>
             <td className="px-4 py-2">
@@ -416,7 +423,7 @@ function TablaCompanias({
             )}
             <td className="px-4 py-2 text-right">
               <button type="button" className={flitBtnSecondarySm}
-                aria-label={`Ver el detalle de la bolsa de ${fila.nombre} (compañía)`}
+                aria-label={etiquetaVerDetalle(fila.nombre, fila.companiaNombre)}
                 onClick={() => onVer(fila)}>
                 Ver detalle
               </button>
@@ -447,25 +454,18 @@ function TablaTransito({ filas, error, onReintentar, texto, estado, hayFiltro, o
 }) {
   if (error === 'permiso') {
     return (
-      <p role="alert" className="text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
+      <p role="alert" className="text-sm text-[color:var(--kit-rojo-texto)]">
         No tienes permiso para ver el listado de bolsas. Pídeselo a un administrador.
       </p>
     );
   }
   if (error === 'red') {
     return (
-      <div>
-        <p role="alert" className="text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
-          No pudimos cargar las bolsas. Revisa tu conexión e intenta de nuevo.
-        </p>
-        <button type="button" className={`${flitBtnSecondary} mt-3`} style={flitBtnSecondaryStyle} onClick={onReintentar}>
-          Reintentar
-        </button>
-      </div>
+      <ErrorVista texto="No pudimos cargar las bolsas. Revisa tu conexión e intenta de nuevo." onReintentar={onReintentar} />
     );
   }
   if (filas === null) {
-    return <p role="status" className="text-sm" style={{ color: 'var(--flit-text-muted)' }}>Buscando bolsas…</p>;
+    return <Cargador texto="Buscando bolsas…" />;
   }
   if (filas.length === 0) {
     if (!hayFiltro) {
@@ -483,9 +483,9 @@ function TablaTransito({ filas, error, onReintentar, texto, estado, hayFiltro, o
         <div data-testid="sin-bolsas-transito-filtro">
           <p>{texto ? `Ninguna bolsa de tránsito coincide con «${texto}»${enQue}.` : `No hay bolsas de tránsito${enQue}.`}</p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onLimpiar}>
+            <GradientButton variant="secondary" type="button" onClick={onLimpiar}>
               Limpiar filtros
-            </button>
+            </GradientButton>
           </div>
         </div>
       </FlitEmpty>
@@ -516,7 +516,7 @@ function TablaTransito({ filas, error, onReintentar, texto, estado, hayFiltro, o
                 <StatusChip tone={fila.activa ? 'success' : 'draft'}>{fila.activa ? 'Activa' : 'Inactiva'}</StatusChip>
               </td>
               <td className="whitespace-nowrap px-4 py-2 text-right text-sm font-semibold tabular-nums"
-                style={{ color: fila.saldo < 0 ? 'var(--flit-danger-ink)' : 'var(--flit-text-primary)' }}>
+                style={{ color: fila.saldo < 0 ? 'var(--kit-rojo-texto)' : 'var(--color-text-primary)' }}>
                 {saldoConSigno(fila.saldo)}
               </td>
               <td className="px-4 py-2">

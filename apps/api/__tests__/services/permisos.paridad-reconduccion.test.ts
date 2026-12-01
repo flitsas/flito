@@ -59,11 +59,14 @@ const DE_TODOS = new Set(ACCIONES_UNIVERSALES.flatMap((u) => operacionesDe(u.acc
  */
 const DE_EXCLUSIVAS = new Set([
   ...FUNCIONES_EXCLUSIVAS_ADMIN.flatMap((a) => ACCIONES_ARBOL[a]?.operaciones ?? []),
-  ...OPERACIONES_NACIDAS_EN_EL_ARBOL, // Épica #14163: certificacion_directa.gestionar nace en el árbol
+  // Épica #14163: nace en el árbol (0274), sin partida en el mundo plano; la concede `apoyo` de su acción.
+  ...OPERACIONES_NACIDAS_EN_EL_ARBOL,
 ]);
 import {
   fijarFuenteDePermisos, invalidarPermisosDe, resolverPermisos, type FilasPermisos,
 } from '../../src/shared/permisos-efectivos.js';
+import { ROLES_NUEVOS_TORRE } from '../../src/modules/permisos/arbol/sql-torre.js';
+import { OPERACIONES_TORRE } from '../../src/modules/permisos/arbol/acciones-torre.js';
 
 const ROLES = [...USER_ROLES] as string[];
 /** Un `sub` por rol, fijo: el resolutor cachea por usuario y aquí cada rol es un usuario. */
@@ -173,7 +176,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // HU #13893 (ADR-0028 §5 E6): el estado del lote reutiliza `bolsas.documentos.ver`, sin reparto de partida.
       'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts POST /estado-lote',
       'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts POST /:id/recibos/reemplazar-pago',
-      // Épica #14163: certificacion_directa.gestionar nace en el árbol (0274); no se siembra.
+      // Épica #14163: `impuestos.certificacion_directa.gestionar` nace en el árbol (0274; `accion.impuestos.certificar_sin_tramite`, solo `admin`); no se siembra.
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts GET /certificacion-directa/catalogo',
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts POST /certificacion-directa/extraer',
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts GET /certificacion-directa',
@@ -183,40 +186,92 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts POST /certificacion-directa/:id/consultar',
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts GET /certificacion-directa/:id',
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts PATCH /certificacion-directa/:id',
+      // HU #14665: eliminar, eliminar en lote y el ZIP de certificados reutilizan el mismo código, sin reparto de partida.
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts DELETE /certificacion-directa/:id',
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts POST /certificacion-directa/eliminar-lote',
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts POST /certificacion-directa/certificados/zip',
+      // Épica #14560 (ADR-0045): `tramites.vistas_columnas.administrar` nace en el árbol (0305;
+      // `accion.tramites.administrar_vistas_columnas`, solo `admin`); no se siembra.
+      'flito-vistas-columnas/flito-vistas-columnas.routes.ts PUT /:tablaId/predeterminada/general',
+      'flito-vistas-columnas/flito-vistas-columnas.routes.ts POST * [compartidas]',
       // HU #13945: `clients.clientes.estado` nace absorbida por la acción exclusiva del Administrador
       // `accion.clientes.activar_desactivar`; la siembra la 0255 (solo `admin`), no el seed plano.
       'clients/clients.routes.ts GET /:id/impacto',
       'clients/clients.routes.ts PATCH /:id/estado',
       // HU #13954: `clients.clientes.eliminar`, absorbida por `accion.clientes.eliminar` (0258, solo `admin`).
       'clients/clients.routes.ts DELETE /:id',
-      // HU #13958: `parametrizacion.proveedores.estado`, absorbida por `accion.clientes.activar_desactivar_proveedores`
-      // (0261, solo `admin`).
-      'flito-parametrizacion/flito-parametrizacion.routes.ts GET /proveedores-soat/:id/impacto',
-      'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /proveedores-soat/:id/estado',
-      // HU #14103: `PATCH /:id/estado` de proveedores de logística reutiliza `parametrizacion.proveedores.estado` (misma absorción 0261).
-      'flito-parametrizacion/flito-proveedores-logistica.routes.ts PATCH /:id/estado',
-      // HU #14148: impacto de logística reutiliza `…proveedores.estado` (0261). El listado unificado reutiliza `…proveedores.listar`
-      // (no absorbida, igual que los listados por tipo).
-      'flito-parametrizacion/flito-proveedores-logistica.routes.ts GET /:id/impacto',
+      // HU #14354 (F5): los impactos de `proveedores-soat` y `proveedores-logistica` se retiraron; queda el de la gestión unificada.
       // HU #14148: la baja de proveedores de logística reutiliza `…proveedores.eliminar` (0263).
-      'flito-parametrizacion/flito-proveedores-logistica.routes.ts DELETE /:id',
+      // HU #14334: la gestión unificada reutiliza `…proveedores.estado` y `…proveedores.eliminar`, absorbidas (0261, 0263).
+      'flito-parametrizacion/flito-proveedores.routes.ts GET /:id/impacto',
+      'flito-parametrizacion/flito-proveedores.routes.ts PATCH /:id/estado',
+      'flito-parametrizacion/flito-proveedores.routes.ts DELETE /:id',
       // HU #13960: `parametrizacion.proveedores.eliminar`, absorbida por `accion.clientes.eliminar_proveedores` (0263).
-      'flito-parametrizacion/flito-parametrizacion.routes.ts DELETE /proveedores-soat/:id',
+      // Épica #14590: las de la Torre de Control nacen en el árbol (la 0303 las da con su acción).
+      'flito-torre/flito-torre.routes.ts POST /metricas/consultar',
+      'flito-torre/flito-torre.routes.ts POST /metricas/exportar',
+      'flito-torre/flito-torre.routes.ts POST /placa/buscar',
+      'flito-torre/flito-torre.routes.ts GET /umbrales',
+      'flito-torre/flito-torre.routes.ts PUT /umbrales/:clave',
+      'flito-torre/flito-torre.tableros.routes.ts POST /ejecutivo',
+      'flito-torre/flito-torre.tableros.routes.ts POST /comercial',
+      'flito-torre/flito-torre.tableros.routes.ts POST /operativa',
+      'flito-torre/flito-torre.tableros.routes.ts POST /financiera',
+      // Y las nueve que la siguen: `GET /opciones`, los cuatro `/<tablero>/exportar` y el dinero EN LÍNEA (×4).
+      'flito-torre/flito-torre.routes.ts GET /opciones',
+      // ADR-0044 (Explorador flexible): las sugerencias de placa reutilizan `torre.placa.buscar`, también del árbol.
+      'flito-torre/flito-torre.routes.ts POST /placa/sugerencias',
+      'flito-torre/flito-torre.tableros.routes.ts POST /ejecutivo/exportar',
+      'flito-torre/flito-torre.tableros.routes.ts POST /comercial/exportar',
+      'flito-torre/flito-torre.tableros.routes.ts POST /operativa/exportar',
+      'flito-torre/flito-torre.tableros.routes.ts POST /financiera/exportar',
+      // Épica #14590 (B2): pestañas del Operativo; reutilizan `torre.tablero_operativo.ver` (nace en el árbol).
+      'flito-torre/flito-torre.tableros.routes.ts POST /operativa/inventario',
+      'flito-torre/flito-torre.tableros.routes.ts POST /operativa/soportes',
+      'flito-torre/flito-torre.routes.ts POST /metricas/consultar [dinero]',
+      'flito-torre/flito-torre.routes.ts POST /metricas/exportar [dinero]',
+      'flito-torre/flito-torre.tableros.routes.ts POST * [dinero_tablero]',
+      'flito-torre/flito-torre.tableros.routes.ts POST * [dinero_exportar]',
+      // ADR-0047 (B1): el detalle universal; sus dos funciones nacen en el árbol (su migración), y en línea reutiliza el
+      // dinero y las funciones de los tableros y del Explorador (también del árbol).
+      'flito-torre/flito-torre.detalle.routes.ts POST /consultar',
+      'flito-torre/flito-torre.detalle.routes.ts POST /exportar',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [dinero_detalle]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_ejecutivo]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_comercial]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_operativo]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_financiero]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_explorador]',
+      // Épica #14590 (B3): el área Productos; su función nace en el árbol (0308).
+      'flito-torre/flito-torre.tableros.routes.ts POST /productos',
+      'flito-torre/flito-torre.tableros.routes.ts POST /productos/exportar',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_productos]',
+      // Épica #14590 (B4): el área Logística (su función nace en el árbol, 0309) y las subvistas de Financiera.
+      'flito-torre/flito-torre.tableros.routes.ts POST /logistica',
+      'flito-torre/flito-torre.tableros.routes.ts POST /logistica/exportar',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_logistica]',
+      // Épica #14590 (B5): la pestaña Equipo de Operativa (su función nace en el árbol, 0310; sin `/exportar`).
+      'flito-torre/flito-torre.tableros.routes.ts POST /operativa/equipo',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_equipo]',
+      'flito-torre/flito-torre.tableros.routes.ts POST /financiera/facturacion',
+      'flito-torre/flito-torre.tableros.routes.ts POST /financiera/bolsas',
+      'flito-torre/flito-torre.tableros.routes.ts POST /financiera/facturacion/exportar',
+      'flito-torre/flito-torre.tableros.routes.ts POST /financiera/bolsas/exportar',
     ]);
   });
 });
 
 describe('HU #13428 (P-22) — las guardas de Perfil: antes las pasaba cualquiera; después, cada rol por su acción', () => {
-  it('las dos filas de Perfil están en la lista y en la foto con los 12 roles', () => {
+  it('las dos filas de Perfil están en la lista y en la foto con los 12 roles que había el día de la foto', () => {
     const filas = RUTAS_RECONDUCIDAS.filter((f) => DE_TODOS.has(f.codigo));
     expect(filas.map((f) => f.codigo).sort()).toEqual(['perfil.contrasena.cambiar', 'perfil.datos.ver']);
-    for (const f of filas) expect([...antesDe(f)].sort()).toEqual([...ROLES].sort());
+    // Épica #14590: los dos roles de gerencia nacen en la 0303, después de la foto; Perfil se lo da la 0303
+    // como a todo rol nuevo (lo comprueba el test siguiente, que pliega las migraciones).
+    const deLaFoto = ROLES.filter((r) => !(ROLES_NUEVOS_TORRE as readonly string[]).includes(r));
+    for (const f of filas) expect([...antesDe(f)].sort()).toEqual([...deLaFoto].sort());
   });
 
-  it('plegadas las migraciones hasta la 0237, el motor se las concede a los 12 roles', async () => {
+  it('plegadas las migraciones (la 0303 incluida, por los dos roles de gerencia), el motor se las concede a los 14 roles', async () => {
     fijarFuenteDePermisos(fuenteDesde(leerRepartoSembrado()));
     try {
       for (const rol of ROLES) invalidarPermisosDe(subDe(rol));
@@ -248,5 +303,8 @@ describe.skipIf(!URL_BASE)('AC7 — la misma matriz, leyendo permisos_rol_funcio
       }
     } finally { await sql.end(); }
   });
-  matriz('base real', () => repartoDeLaBase);
+  // Épica #14590: la Torre no tiene «antes» (la foto la registra sin rol: nació en el árbol con la 0303), así que la
+  // paridad con el `requireRole` no se puede medir; su reparto rol a rol (`REPARTO_TORRE`) lo fija
+  // `flito-torre/flito-torre-permisos.test.ts` contra el SQL de la 0303.
+  matriz('base real', () => repartoDeLaBase, undefined, new Set(OPERACIONES_TORRE));
 });

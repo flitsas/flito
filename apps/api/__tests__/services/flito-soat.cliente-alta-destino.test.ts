@@ -363,7 +363,8 @@ describe('AC2 — el destino sale del gestor por defecto de la compañía', () =
     expect(consultaDelResolutor()).toHaveLength(1);
     const q = consultaDelResolutor()[0];
     expect(q.tabla).toBe('clients');
-    expect(q.joins).toEqual(['flito_proveedores_soat']);
+    // HU #14354 (R21): el perfil SOAT (su baja) y el padre (`activo`), los dos por la PK: siguen siendo UNA consulta.
+    expect(q.joins).toEqual(['flito_proveedores_soat', 'flito_proveedores']);
     // Y no hay una SEGUNDA consulta al catálogo: «sin gestor» y «gestor inactivo» son el mismo
     // desenlace y tienen que leerse en el mismo instante.
     expect(consultas.filter((c) => c.tabla === 'flito_proveedores_soat')).toHaveLength(0);
@@ -473,6 +474,7 @@ describe('AC2e — el destino del SOAT POR TRÁMITE no depende de la configuraci
       flito_soat: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
       // HU #13959 (RN-PROV-5): el envío relee el proveedor elegido `FOR SHARE`; activo y vigente.
       flito_proveedores_soat: [{ id: OTRO_GESTOR, nombre: 'Otro', activo: true, deletedAt: null }],
+      flito_proveedores: [{ id: OTRO_GESTOR, nombre: 'Otro', activo: true, deletedAt: null }], // R11: padre y perfil, los dos FOR SHARE.
     });
 
     const r = await enviarAlGestor(

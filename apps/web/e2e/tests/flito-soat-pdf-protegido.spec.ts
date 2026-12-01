@@ -78,10 +78,10 @@ test.describe('BUG #14569 — PDF de SOAT protegido con contraseña', () => {
 
   test('detalle: antes de cargar no hay casilla del nombre y un PDF sin contraseña entra directo', async ({ page }) => {
     const { dialogo, envios } = await detalleConFactura(page, (_c, _f, route) => json(route, { ok: true }));
-    await expect(dialogo.getByText('Cargar factura')).toBeVisible();
+    await expect(dialogo.getByText('Cargar comprobante de SOAT')).toBeVisible();
     await expect(dialogo.getByLabel('Usar el nombre del archivo como contraseña')).toHaveCount(0);
     await dialogo.locator('input[type="file"]').setInputFiles({ name: 'factura.pdf', mimeType: 'application/pdf', buffer: PDF_PLANO });
-    await expect(page.getByText('Factura cargada para XYZ789.')).toBeVisible();
+    await expect(page.getByText('Comprobante de SOAT cargado para XYZ789.')).toBeVisible();
     expect(envios).toEqual([{ clave: null, flag: 'false' }]);
   });
 
@@ -93,7 +93,7 @@ test.describe('BUG #14569 — PDF de SOAT protegido con contraseña', () => {
     await expect(dialogo.getByLabel('Usar el nombre del archivo como contraseña')).toBeChecked();
     await expect(dialogo.getByLabel('Contraseña de factura.pdf')).toHaveCount(0);
     await dialogo.getByRole('button', { name: 'Cargar con contraseña' }).click();
-    await expect(page.getByText('Factura cargada para XYZ789.')).toBeVisible();
+    await expect(page.getByText('Comprobante de SOAT cargado para XYZ789.')).toBeVisible();
     expect(envios).toEqual([{ clave: null, flag: 'false' }, { clave: null, flag: 'true' }]);
   });
 
@@ -118,7 +118,7 @@ test.describe('BUG #14569 — PDF de SOAT protegido con contraseña', () => {
 
     await clave.fill('clave-buena');
     await dialogo.getByRole('button', { name: 'Cargar con contraseña' }).click();
-    await expect(page.getByText('Factura cargada para XYZ789.')).toBeVisible();
+    await expect(page.getByText('Comprobante de SOAT cargado para XYZ789.')).toBeVisible();
     expect(envios).toEqual([
       { clave: null, flag: 'false' }, { clave: 'clave-mala', flag: 'false' }, { clave: 'clave-buena', flag: 'false' },
     ]);
@@ -139,7 +139,7 @@ test.describe('BUG #14569 — PDF de SOAT protegido con contraseña', () => {
     await expect(clave).toBeVisible();
     await clave.fill('clave-buena');
     await dialogo.getByRole('button', { name: 'Cargar con contraseña' }).click();
-    await expect(page.getByText('Factura cargada para XYZ789.')).toBeVisible();
+    await expect(page.getByText('Comprobante de SOAT cargado para XYZ789.')).toBeVisible();
     expect(envios).toEqual([{ clave: null, flag: 'false' }, { clave: null, flag: 'true' }, { clave: 'clave-buena', flag: 'false' }]);
   });
 
@@ -156,7 +156,7 @@ test.describe('BUG #14569 — PDF de SOAT protegido con contraseña', () => {
     await dialogo.getByRole('button', { name: 'Cancelar', exact: true }).click();
     await expect(dialogo.getByLabel('Usar el nombre del archivo como contraseña')).toHaveCount(0);
     await expect(dialogo.getByLabel('Contraseña de factura.pdf')).toHaveCount(0);
-    await expect(dialogo.getByText('Cargar factura')).toBeVisible();
+    await expect(dialogo.getByText('Cargar comprobante de SOAT')).toBeVisible();
   });
 
   test('masiva: una clave por protegido y el reintento manda solo esos, con `contrasenas` alineado', async ({ page }) => {
@@ -187,7 +187,7 @@ test.describe('BUG #14569 — PDF de SOAT protegido con contraseña', () => {
       });
     });
     await page.goto('/flito/soat');
-    await page.getByRole('button', { name: 'Cargar facturas (masivo)' }).click();
+    await page.getByRole('button', { name: 'Cargar comprobantes de SOAT (masivo)' }).click();
     const dialogo = page.getByRole('dialog');
     await dialogo.getByLabel('Facturas o ZIP de la carga masiva').setInputFiles([
       { name: 'a.pdf', mimeType: 'application/pdf', buffer: PDF_PLANO },
@@ -240,7 +240,7 @@ test.describe('BUG #14569 — PDF de SOAT protegido con contraseña', () => {
       return respuestaSegunda(route);
     });
     await page.goto('/flito/soat');
-    await page.getByRole('button', { name: 'Cargar facturas (masivo)' }).click();
+    await page.getByRole('button', { name: 'Cargar comprobantes de SOAT (masivo)' }).click();
     const dialogo = page.getByRole('dialog');
     await dialogo.getByLabel('Facturas o ZIP de la carga masiva').setInputFiles(
       nombres.map((name) => ({ name, mimeType: 'application/pdf', buffer: PDF_PLANO })));

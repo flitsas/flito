@@ -15,6 +15,11 @@
 // + `factura_soat`, o la fila del hijo), así que SOAT y derecho corren TRAS el commit de la tx del
 // comprobante (patrón de `resolverSoat` / `resolverDerecho` en revisiones, que hacen exactamente eso).
 //
+// Bug #14815 (bolsa): el dueño descuenta la bolsa por su cuenta (`flito-bolsas.descuento-pago.ts`). En el impuesto
+// `conciliar` corre DENTRO de la tx de `aplicar` y ANTES de su descuento, así que aquí se le pasa `'universal'`
+// para que no cobre: lo cobra `aplicar` atado al comprobante. SOAT y derecho, tras el commit, ven la salida viva
+// del universal (misma llave por ítem) y no vuelven a cobrar.
+//
 // Ningún log lleva contenido leído (Habeas Data).
 
 import { eq } from 'drizzle-orm';
@@ -138,7 +143,8 @@ export interface PagoArgs {
 export async function pagarEnTx(tx: Tx, destino: DestinoPago, a: PagoArgs): Promise<{ valorPagado: string | null; marcadoPorDiferencia: boolean } | null> {
   if (destino.concepto !== ConceptoCosto.IMPUESTO || !destino.candidato) return null;
   const extraccion = remarcarConfiable(a.extraccionDestino as ExtraccionImpuesto, umbralPara(null));
-  return conciliar(tx, destino.candidato, extraccion, a.soporteAplicadoId, { ...a.ctx, organismos: [], alcance: { enlace: 'ninguno' } }, a.fechaPago ?? new Date());
+  // Bug #14815: 'universal' — la bolsa la descuenta `aplicarEnTx` justo después, atada al comprobante (y su llave por ítem).
+  return conciliar(tx, destino.candidato, extraccion, a.soporteAplicadoId, { ...a.ctx, organismos: [], alcance: { enlace: 'ninguno' } }, a.fechaPago ?? new Date(), 'universal');
 }
 
 /**

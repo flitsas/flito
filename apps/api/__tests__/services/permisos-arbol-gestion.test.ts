@@ -28,7 +28,7 @@ const { filtrarPorFuncion } = await import('../../src/shared/permisos-efectivos.
 
 /** El catálogo aprobado (Discussion de #13416, decisiones del PO del 2026-10-09), ítem → acciones. */
 const APROBADO: Record<string, string[]> = {
-  'pagina.flito_tramites': ['ver_listado', 'solicitar_soat', 'solicitar_impuestos', 'descargar_soportes', 'sincronizar', 'configurar_sincronizacion', 'crear_demo', 'entregar'],
+  'pagina.flito_tramites': ['ver_listado', 'solicitar_soat', 'solicitar_impuestos', 'descargar_soportes', 'sincronizar', 'configurar_sincronizacion', 'crear_demo', 'entregar', 'administrar_vistas_columnas'], // + Épica #14560 (0305)
   'pagina.flito_soat': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'cambiar_proveedor', 'solicitar_sin_tramite', 'gestionar_solicitudes', 'ver_por_validar', 'descargar_zip', 'ver_documentos_adicionales', 'cargar_documentos_adicionales', 'eliminar_documentos_adicionales'],
   'pagina.flito_impuestos': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'descargar_zip', 'gestionar_solicitudes', 'certificar_runt', 'cargar_recibo_caja', 'reemplazar_comprobante', 'corregir_direccion', 'descargar_certificado', 'certificar_sin_tramite'],
   'pagina.flito_derechos': ['ver_listado', 'cargar', 'procesar_drive', 'ver_soportes'],
@@ -45,7 +45,7 @@ const CLAVE_ITEM: Record<string, string> = {
   'pagina.flito_derechos': 'derechos', 'pagina.flito_revisiones': 'revisiones', 'pagina.flito_logistica': 'logistica',
   'pagina.flito_logistica_ruta': 'mi_ruta', 'pagina.flito_comparendos': 'comparendos', 'pagina.transito_organismos': 'organismos_stt',
 };
-/** Los 55 códigos `accion.*` que salen del catálogo aprobado: el oráculo de AC1, independiente del código. */
+/** Los 57 códigos `accion.*` que salen del catálogo aprobado: el oráculo de AC1, independiente del código. */
 const ACCIONES_APROBADAS = Object.entries(APROBADO).flatMap(([item, claves]) => claves.map((c) => `accion.${CLAVE_ITEM[item]}.${c}`)).sort();
 
 const nodo = new Map(ARBOL_GESTION.map((n) => [n.codigo, n]));
@@ -61,11 +61,12 @@ const itemDe = (codigo: string): string => {
 };
 
 describe('AC1 — el catálogo de Gestión y Tránsito es la lista aprobada', () => {
-  it('9 ítems, con su elemento: 8 en Gestión y Organismos STT en Tránsito; en el orden del menú', () => {
+  // Épica #14678 (ADR-0048): los 8 de Gestión cuelgan de Operaciones; Organismos STT, de Administración.
+  it('9 ítems, con su elemento: 8 en Operaciones y Organismos STT en Administración; en el orden del menú', () => {
     const items = ARBOL_GESTION.filter((n) => n.tipo === 'item');
     expect(items.map((n) => n.codigo)).toEqual(Object.keys(APROBADO));
-    expect(items.filter((n) => n.padre === 'menu.gestion')).toHaveLength(8);
-    expect(nodo.get('pagina.transito_organismos')!.padre).toBe('menu.transito');
+    expect(items.filter((n) => n.padre === 'menu.operaciones')).toHaveLength(8);
+    expect(nodo.get('pagina.transito_organismos')!.padre).toBe('menu.administracion');
     expect(ITEMS_GESTION.map((i) => i.nombre)).toEqual(['Gestión Trámites', 'SOAT', 'Impuestos', 'Derechos', 'Revisiones OCR', 'Logística', 'Mi ruta', 'Comparendos', 'Organismos STT']);
   });
 
@@ -108,17 +109,18 @@ describe('AC1 — el catálogo de Gestión y Tránsito es la lista aprobada', ()
     expect([...r.filasRol, ...r.filasUsuario].filter((f) => ABSORBIDOS_GESTION.has(f.codigo))).toEqual([]);
   });
 
-  it('elementos de nivel 1 en el orden del menú, con «LAFT» (P-13) y «Ayuda» derivada', () => {
+  it('elementos de nivel 1 en el orden del menú, con «LAFT» (P-13) y «Ayuda» derivada; Épica #14678: los 4 por áreas, las 5 sin pantallas (PR 4) y 8 deprecados', () => {
     const elementos = ARBOL_PERMISOS.filter((n) => n.tipo === 'elemento');
-    expect(elementos.map((n) => n.nombre)).toEqual(['General', 'Gestión', 'Tránsito', 'Flota', 'Mantenimiento', 'PESV', 'RNDC', 'LAFT', 'Finanzas', 'Administración', 'Ayuda', 'Perfil']);
+    expect(elementos.map((n) => n.nombre)).toEqual(['Operaciones', 'Financiera', 'Comercial', 'Diseño', 'Tecnología', 'Infraestructura', 'Producto', 'Gerencial', 'Kyverum', 'General', 'Gestión', 'Tránsito', 'Flota', 'Mantenimiento', 'PESV', 'RNDC', 'LAFT', 'Finanzas', 'Administración', 'Ayuda', 'Perfil']);
+    expect(elementos.filter((n) => n.deprecado).map((n) => n.codigo)).toEqual(['menu.gestion', 'menu.transito', 'menu.flota', 'menu.mantenimiento', 'menu.pesv', 'menu.rndc', 'menu.laft', 'menu.finanzas']);
     expect(elementos.filter((n) => n.derivado).map((n) => n.codigo)).toEqual(['menu.ayuda']);
     for (const e of elementos) expect(e.codigo.startsWith(PREFIJO_ELEMENTO)).toBe(true);
   });
 
-  it('el catálogo del código emite las 55 acciones (nivel 3, padre en la base) y marca nivel 2 a los 9 ítems', () => {
+  it('el catálogo del código emite las 57 acciones (nivel 3, padre en la base) y marca nivel 2 a los 9 ítems', () => {
     const cat = catalogoCompleto();
     const acciones = cat.filter((f) => f.tipo === 'accion' && DE_GESTION.has(f.codigo));
-    expect(ACCIONES_APROBADAS).toHaveLength(56);
+    expect(ACCIONES_APROBADAS).toHaveLength(57);
     expect(acciones.map((f) => f.codigo).sort()).toEqual(ACCIONES_APROBADAS);
     expect(Object.keys(ACCIONES_GESTION).sort()).toEqual(ACCIONES_APROBADAS);
     for (const a of acciones) {
@@ -379,6 +381,7 @@ describe('Opcionales (PO, 2026-10-13): ni grupo, ni expansión, ni retiro', () =
       'logistica.recogida.confirmar', // HU #14110: opcional de accion.mi_ruta.escanear (firma del organismo)
       'logistica.documento.resolver_tramite', // HU #14143: opcional de accion.logistica.reversar_paso (resolver el trámite de una LT pendiente)
       'logistica.traslado.registrar', // HU #14114: opcional de accion.mi_ruta.escanear (registrar viaje a cliente)
+      'logistica.documento.dejar_pendiente', // HU #14348: opcional de accion.mi_ruta.escanear (dejar una LT pendiente de trámite)
       'logistica.traslado.anular', // HU #14115: opcional de accion.logistica.reversar_paso (anular viaje registrado)
       'logistica.motivos.gestionar', // HU #14119: opcional de accion.logistica.ver_consola (catálogo de motivos de llegada)
       'logistica.actas.firmar_flit', // HU #14122: opcional de accion.logistica.despachar_entregar_devolver (firma de llegada a FLIT)

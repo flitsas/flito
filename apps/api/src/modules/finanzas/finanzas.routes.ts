@@ -1,7 +1,7 @@
 // Finanzas (HTTP). Montado en /api/finanzas. Lectura para el rol `financiera` (+ admin/auditor).
 // Los dos exports son POST con el filtro en el cuerpo y devuelven `.xlsx` (HU #12531).
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
@@ -13,8 +13,9 @@ import {
   ExportColaDemasiadoGrandeError, exportColaLimiter, nombreArchivoColaExport,
 } from '../../shared/export/cola-flito-excel.js';
 import {
-  ETAPAS, facetas, filasParaExportar, reporteCostos, resumenFacturacionElectronicaDelReporte,
-  type EtapaReporte, type FiltrosReporte,
+  ETAPAS, facetas, filasParaExportar, paginaReporteCostos, reporteCostos,
+  resumenFacturacionElectronicaDelReporte, totalesReporteCostos,
+  type EtapaReporte, type FiltrosReporte, type PaginaReporteCostos, type TotalesReporteCostos,
 } from './finanzas.service.js';
 import { consolidadoReporte, PERIODOS_CONSOLIDADO, periodoConsolidado } from './finanzas.consolidado.js';
 import { gastosDiarios, resolverRango } from './finanzas.gastos-diarios.js';
@@ -87,6 +88,20 @@ const fecha = (v: unknown): string | undefined => {
   return s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined;
 };
 
+/**
+ * ADR-0041 §13 (C7) — `costoProveedorSinConfigurar` es un booleano sin PII: `true`, `false` o nada.
+ * Cualquier otro valor es 400 y no «todo el universo»: un filtro de aviso mal escrito que se ignorara
+ * en silencio diría «no hay costos sin configurar» cuando sí los hay.
+ */
+function validarFiltroCostoProveedor(req: Request, res: Response, next: NextFunction): void {
+  const v = req.query.costoProveedorSinConfigurar;
+  if (v === undefined || v === 'true' || v === 'false') { next(); return; }
+  res.status(400).json({ error: 'costoProveedorSinConfigurar debe ser true o false' });
+}
+
+// Antes de cualquier ruta del reporte: los tres GET que leen `filtrosDe` (y el resto, que no lo traen, pasan).
+router.use('/reporte-costos', validarFiltroCostoProveedor);
+
 function filtrosDe(q: Request['query']): FiltrosReporte {
   return {
     buscar: str(q.buscar), estados: lista(q.estados), empresas: lista(q.empresas), tipos: lista(q.tipos),
@@ -100,15 +115,37 @@ function filtrosDe(q: Request['query']): FiltrosReporte {
     // HU #12432 — códigos de organismo, con el mismo `lista()` que los demás. Llega a las cuatro
     // rutas porque las cuatro pasan por aquí.
     organismos: lista(q.organismos),
+    costoProveedorSinConfigurar: q.costoProveedorSinConfigurar === 'true',
     page: Number(q.page) || 1, pageSize: Number(q.pageSize) || 50,
   };
 }
 
-// GET /reporte-costos — listado con valores sellados o estimados, y totales del universo filtrado.
+/**
+ * `sinTotales=1` (o `true`) quita de la respuesta `totales` y `totalesCostosProveedor`, que se piden
+ * aparte en `GET /reporte-costos/totales`: son las agregaciones caras y no cambian al paginar.
+ * Cualquier otro valor es 400, como `costoProveedorSinConfigurar`: un parámetro mal escrito que se
+ * ignorara en silencio devolvería la respuesta lenta sin que nadie supiera por qué.
+ */
+const sinTotalesSchema = z.object({ sinTotales: z.enum(['1', 'true']).optional() });
+
+// GET /reporte-costos — listado con valores sellados o estimados, y totales del universo filtrado
+// (sin ellos con `sinTotales=1`; la respuesta sin el parámetro es la de siempre).
 router.get('/reporte-costos', exigirFuncion('finanzas.reporte_costos.ver'), async (req: Request, res: Response) => {
-  const reporte = await reporteCostos(filtrosDe(req.query));
+  const q = sinTotalesSchema.safeParse(req.query);
+  if (!q.success) { res.status(400).json({ error: 'sinTotales debe ser 1 o true' }); return; }
+  const filtros = filtrosDe(req.query);
+  // Tipo explícito para que el contrato generado declare los totales como opcionales y no los pierda.
+  const reporte: PaginaReporteCostos & Partial<TotalesReporteCostos> = q.data.sinTotales
+    ? await paginaReporteCostos(filtros) : await reporteCostos(filtros);
   await registrarAccesoPii(req, 'read');
   res.json(reporte);
+});
+
+// GET /reporte-costos/totales — totales y costo de proveedor del universo filtrado, con los MISMOS
+// filtros que el listado (`filtrosDe`; la paginación se ignora). Sin registro PII: solo cifras
+// agregadas, ningún dato del titular.
+router.get('/reporte-costos/totales', exigirFuncion('finanzas.reporte_costos.ver'), async (req: Request, res: Response) => {
+  res.json(await totalesReporteCostos(filtrosDe(req.query)));
 });
 
 // GET /reporte-costos/facetas — valores para los filtros (estados, empresas, tipos).
@@ -190,6 +227,7 @@ const exportDetalleSchema = z.object({
   etapa: z.enum(ETAPAS).optional(),
   documentacionCompleta: z.boolean().optional(),
   conDiferencias: z.boolean().optional(),
+  costoProveedorSinConfigurar: z.boolean().optional(),
   desde: fechaSchema.optional(), hasta: fechaSchema.optional(),
   aprobadoDesde: fechaSchema.optional(), aprobadoHasta: fechaSchema.optional(),
   estadoFacturacion: z.enum(SIIGO_ESTADOS_REPORTE).optional(),
@@ -207,6 +245,7 @@ function filtrosDeCuerpo(b: z.infer<typeof exportDetalleSchema>): FiltrosReporte
     buscar: b.buscar, estados: noVacia(b.estados), empresas: noVacia(b.empresas), tipos: noVacia(b.tipos),
     etapa: b.etapa, documentacionCompleta: b.documentacionCompleta === true,
     conDiferencias: b.conDiferencias === true,
+    costoProveedorSinConfigurar: b.costoProveedorSinConfigurar === true,
     desde: b.desde, hasta: b.hasta, aprobadoDesde: b.aprobadoDesde, aprobadoHasta: b.aprobadoHasta,
     estadoFacturacion: b.estadoFacturacion, organismos: noVacia(b.organismos),
   };

@@ -147,7 +147,7 @@ function multipart(postData: string | null): { archivos: string[]; rutas: string
 }
 
 async function mockSoat(page: import('@playwright/test').Page) {
-  await page.route(/\/api\/flito\/parametrizacion\/proveedores-soat/, (route) =>
+  await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }));
   await page.route(/\/api\/flito\/soat\/facetas/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FACETAS_SOAT) }));
@@ -396,7 +396,7 @@ test.describe('HU #12056 — el ZIP se abre en el navegador', () => {
     });
 
     await page.goto('/flito/soat');
-    await page.getByRole('button', { name: 'Cargar facturas (masivo)' }).click();
+    await page.getByRole('button', { name: 'Cargar comprobantes de SOAT (masivo)' }).click();
     const modal = page.getByRole('dialog');
     await modal.locator('input[type="file"]').setInputFiles([archivoZip('agosto.zip', await zipCon(DOCE_RECIBOS))]);
     await modal.getByRole('button', { name: 'Subir y procesar' }).click();

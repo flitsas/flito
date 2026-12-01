@@ -89,7 +89,7 @@ test.describe('FLITO — Ayuda · navegación, unidad pura (HU #13705)', () => {
   });
 
   test('GRUPOS_ORDEN vive en el catálogo y cubre todos los grupos', () => {
-    expect([...GRUPOS_ORDEN]).toEqual(['general', 'gestion', 'transito', 'finanzas', 'administracion']); // HU #13775: Tránsito
+    expect([...GRUPOS_ORDEN]).toEqual(['general', 'torre', 'gestion', 'transito', 'finanzas', 'administracion']); // HU #13775: Tránsito; Épica #14590: Torre
     for (const e of CATALOGO_AYUDA) expect(GRUPOS_ORDEN).toContain(e.grupo);
   });
 
@@ -220,7 +220,7 @@ Texto.
   test('HU #13775 — Siguiente y Anterior cruzan Gestión → Tránsito → Finanzas', async ({ page }) => {
     const ultimaGestion = CATALOGO_AYUDA.filter((c) => c.grupo === 'gestion').at(-1)!;
     const primeraFinanzas = CATALOGO_AYUDA.find((c) => c.grupo === 'finanzas')!;
-    expect(GRUPOS_ORDEN.slice(1, 4)).toEqual(['gestion', 'transito', 'finanzas']);
+    expect(GRUPOS_ORDEN.slice(2, 5)).toEqual(['gestion', 'transito', 'finanzas']);
     await loginAs(page, OPERACIONES_USER); // admin: ve todas las fichas
     await page.goto(`/flito/ayuda/${ultimaGestion.clave}`);
     const nav = page.getByRole('navigation', { name: 'Navegación entre fichas' });
@@ -428,7 +428,7 @@ test.describe('FLITO — Ayuda · árbol lateral de fichas (HU #13896)', () => {
     expect(await page.evaluate(() => (window as unknown as { __sinRecarga?: number }).__sinRecarga)).toBe(1);
     await expect(arbol(page).locator('[aria-current="page"]')).toHaveText(entrada(destino).etiqueta);
 
-    await expect(page.getByRole('link', { name: '← Volver al índice' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Volver al índice', exact: true })).toBeVisible();
     const i = claves.indexOf(destino);
     const nav = page.getByRole('navigation', { name: 'Navegación entre fichas' });
     if (i > 0) await expect(nav.getByRole('link', { name: `Ficha anterior: ${entrada(claves[i - 1]).etiqueta}` })).toBeVisible();
@@ -472,7 +472,7 @@ test.describe('FLITO — Ayuda · árbol lateral de fichas (HU #13896)', () => {
     // Plegar el grupo actual está permitido; al volver a abrir una ficha de Gestión se fuerza desplegado.
     await grupoBtn(page, 'Gestión').click();
     await expect(grupoBtn(page, 'Gestión')).toHaveAttribute('aria-expanded', 'false');
-    await page.getByRole('link', { name: '← Volver al índice' }).click();
+    await page.getByRole('link', { name: 'Volver al índice', exact: true }).click();
     await expect(arbol(page)).toHaveCount(0);
     await page.getByRole('link', { name: `Abrir ficha de ${entrada(gestion).etiqueta}`, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/flito/ayuda/${gestion}$`));

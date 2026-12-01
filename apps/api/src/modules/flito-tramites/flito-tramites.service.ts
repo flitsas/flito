@@ -15,12 +15,13 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   EstadoImpuesto, EstadoTramiteFlito, ESTADOS_TRAMITE_FLITO_TERMINADOS,
-  ANS_OPERATIVO, type AlertaOperativa,
+  ANS_OPERATIVO, CampoDocumentoFacturaImpuesto, tramiteMuerto, vigenciaTramite, type AlertaOperativa,
+  type VigenciaTramite,
 } from '@operaciones/shared-types';
 import type { FuenteTramite } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
-  clients, flitoCompradores, flitoExcepcionesAutogestion, flitoImpuestos, flitoLogisticaDocumentos, flitoProveedoresSoat, flitoSoat,
+  clients, flitoCompradores, flitoExcepcionesAutogestion, flitoImpuestos, flitoLogisticaDocumentos, flitoProveedores, flitoProveedoresSoat, flitoSoat,
   flitoTramiteHistorial, flitoTramites, organismosTransitoConfig, users, vehicles,
 } from '../../db/schema.js';
 import { flitoDerechosTramite } from '../../db/schema.js';
@@ -33,6 +34,9 @@ import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js
 import type { SoatCtx } from '../flito-soat/flito-soat.service.js';
 import type { ImpuestoCtx } from '../flito-impuestos/flito-factura-venta.service.js';
 import { condicionAlcanceTramites } from './flito-tramites.alcance.js';
+import { BORRADOR_ABANDONADO, diasBorradorAbandonado } from './flito-tramites.borrador.js';
+import { arrancarTramiteGuardado, COLUMNAS_TRAMITE_GUARDADO } from '../flito-sync/arrancar-tramite-guardado.js';
+import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 export interface TramitesCtx { userId: number; username: string; role: string; alcance: AlcanceResuelto }
 
@@ -94,6 +98,11 @@ export interface TramiteFila {
   semaforo: SemaforoTramite;
   /** Estado crudo de FLIT (todos los estados se muestran). */
   estado: string;
+  /**
+   * Épica #14707 (D7): anulado, abortado o revocado = NO EXISTE en FLITO. La fila sigue visible (sin acciones); su
+   * SOAT/impuesto puede venir `descartado`.
+   */
+  vigenciaTramite: VigenciaTramite;
   /** true solo si el estado FLIT es 'Asignado' → habilita SOAT/impuestos. */
   asignado: boolean;
   tipoTramite: string | null; ciudad: string | null; fechaAprobacion: string | null;
@@ -107,7 +116,13 @@ export interface TramiteFila {
   companiaNombre: string | null; empresaExiste: boolean; empresaNit: string | null;
   organismoNombre: string | null; secretariaEmparejada: boolean; transitoNombre: string | null;
   facturaVentaFlitId: string | null;
-  vehiculo: { vin: string | null; placa: string | null; marca: string | null; linea: string | null; tipoVehiculo: string | null };
+  /** Persona que gestiona el trámite (PII; null = la fuente no lo trajo). */
+  nombreGestor: string | null; correoGestor: string | null;
+  vehiculo: {
+    vin: string | null; placa: string | null; marca: string | null; linea: string | null; tipoVehiculo: string | null;
+    /** `vehicles.tipo_servicio` (p. ej. «Público»): placa blanca del rediseño. */
+    tipoServicio: string | null;
+  };
   compradorPrincipal: Comprador | null; compradores: Comprador[];
   soat: FilaSoat | null; soatAutogestionado: boolean; impuesto: FilaImpuesto | null; impuestosAutogestionado: boolean;
   soatResuelto: boolean; impuestosResueltos: boolean; listoParaEntregar: boolean;
@@ -207,9 +222,11 @@ export interface ResultadoCrearEmpresa { companiaId: number; yaExistia: boolean;
 
 /**
  * Crea la empresa (cliente) de un trámite cuya compañía FLIT no existía aún y la re-vincula: fija
- * `companiaId` en todos los trámites de ese NIT que estaban sin compañía, dejándolos accionables sin
- * esperar a un nuevo sync. El cambio queda en el historial con origen 'usuario'. Idempotente: si ya
- * existe un cliente con ese NIT, lo reutiliza (yaExistia) y solo re-vincula los pendientes.
+ * `companiaId` en todos los trámites de ese NIT que estaban sin compañía, deja el cambio en el historial
+ * con origen 'usuario' y les arranca SOAT e impuesto con las mismas reglas que al activar una compañía
+ * (`arrancarTramiteGuardado`), porque FLIT no vuelve a enviarlos y nada más los arrancaría (Bug #14414).
+ * Todo va en UNA transacción: si un arranque falla, no queda ni la empresa ni la vinculación.
+ * Idempotente: si ya existe un cliente con ese NIT, lo reutiliza (yaExistia) y solo re-vincula los pendientes.
  */
 export async function crearEmpresaDesdeTramite(
   nombre: string, nit: string, autogestion: { soat: boolean; impuestos: boolean; logistica: boolean }, ctx: TramitesCtx,
@@ -221,39 +238,50 @@ export async function crearEmpresaDesdeTramite(
   // tercero y el segundo pisaría al primero; aquí, además, el duplicado nace sin la marca de
   // conflicto que sí puso la migración 0132 a los preexistentes, así que parece limpio.
   const docCliente = doc.toUpperCase();
-  const [existente] = await db.select({ id: clients.id }).from(clients)
-    .where(sql`trim(upper(${clients.document})) = ${docCliente}`).limit(1);
-  let companiaId: number;
-  let yaExistia = false;
-  if (existente) { companiaId = existente.id; yaExistia = true; }
-  else {
-    const [creada] = await db.insert(clients)
-      .values({
-        name: nombre.trim(), document: docCliente, documentType: 'NIT',
-        soatAutogestionable: autogestion.soat, impuestosAutogestionable: autogestion.impuestos,
-        logisticaAutogestionable: autogestion.logistica,
-      })
-      .returning({ id: clients.id });
-    companiaId = creada.id;
-  }
-  const pendientes = await db.select({ id: flitoTramites.id }).from(flitoTramites)
-    .where(and(eq(flitoTramites.companiaNit, doc), sql`${flitoTramites.companiaId} is null`));
-  if (pendientes.length > 0) {
-    const ids = pendientes.map((t) => t.id);
-    await db.update(flitoTramites).set({ companiaId }).where(inArray(flitoTramites.id, ids));
-    await db.insert(flitoTramiteHistorial).values(ids.map((tid) => ({
-      tramiteId: tid, campo: 'compania_id', valorAnterior: null, valorNuevo: String(companiaId),
-      origen: 'usuario', usuarioId: ctx.userId,
-    })));
-  }
-  return { companiaId, yaExistia, revinculados: pendientes.length };
+  return db.transaction(async (tx) => {
+    const [existente] = await tx.select({ id: clients.id }).from(clients)
+      .where(sql`trim(upper(${clients.document})) = ${docCliente}`).limit(1);
+    let companiaId: number;
+    let yaExistia = false;
+    if (existente) { companiaId = existente.id; yaExistia = true; }
+    else {
+      const [creada] = await tx.insert(clients)
+        .values({
+          name: nombre.trim(), document: docCliente, documentType: 'NIT',
+          soatAutogestionable: autogestion.soat, impuestosAutogestionable: autogestion.impuestos,
+          logisticaAutogestionable: autogestion.logistica,
+        })
+        .returning({ id: clients.id });
+      companiaId = creada.id;
+    }
+    // `for update`: dos vinculaciones simultáneas del mismo NIT no arrancan dos veces el mismo trámite;
+    // la segunda espera y, al ver `companiaId` ya puesto, lo descarta.
+    const pendientes = await tx.select(COLUMNAS_TRAMITE_GUARDADO).from(flitoTramites)
+      .where(and(eq(flitoTramites.companiaNit, doc), sql`${flitoTramites.companiaId} is null`))
+      .orderBy(asc(flitoTramites.createdAt), asc(flitoTramites.id))
+      .for('update');
+    if (pendientes.length > 0) {
+      const ids = pendientes.map((t) => t.id);
+      await tx.update(flitoTramites).set({ companiaId }).where(inArray(flitoTramites.id, ids));
+      await tx.insert(flitoTramiteHistorial).values(ids.map((tid) => ({
+        tramiteId: tid, campo: 'compania_id', valorAnterior: null, valorNuevo: String(companiaId),
+        origen: 'usuario', usuarioId: ctx.userId,
+      })));
+      // `for share`: choca con el `UPDATE … active` de `cambiarEstadoCliente` (mismo criterio que `cliente-operable.ts`).
+      const [compania] = await tx.select().from(clients).where(eq(clients.id, companiaId)).limit(1).for('share');
+      const contadores = { soatCreados: 0, soatBloqueadosPorVin: 0, impuestosCreados: 0, impuestosBloqueadosPorVehiculo: 0 };
+      for (const t of pendientes) await arrancarTramiteGuardado(tx, t, compania, contadores);
+    }
+    return { companiaId, yaExistia, revinculados: pendientes.length };
+  });
 }
 
 export interface TramiteReferencia { tramiteId: string; idFlit: string; placa: string | null }
-export interface ResultadoSolicitudSoat { enviados: number; yaEnviados: number; autogestionados: number; sinRegistro: number }
-export interface ResultadoSolicitudImpuestos { enviados: number; yaEnviados: number; noEnviables: number }
+// Épica #14707 (UX §11.5): `noVigentes` = trámites muertos del lote (subconjunto de `sinRegistro`/`noEnviables`/`noHabilitados`).
+export interface ResultadoSolicitudSoat { enviados: number; yaEnviados: number; autogestionados: number; sinRegistro: number; noVigentes: number }
+export interface ResultadoSolicitudImpuestos { enviados: number; yaEnviados: number; noEnviables: number; noVigentes: number }
 export interface ResultadoSolicitudAmbos { soat: ResultadoSolicitudSoat; impuestos: ResultadoSolicitudImpuestos }
-export interface ResultadoEntrega { entregados: number; noHabilitados: Array<{ tramiteId: string; idFlit: string; placa: string; motivo: string }> }
+export interface ResultadoEntrega { entregados: number; noVigentes: number; noHabilitados: Array<{ tramiteId: string; idFlit: string; placa: string; motivo: string }> }
 
 // Filtros y paginación del listado (todo se resuelve en SQL: el cliente ya no trae todo a memoria).
 export interface FiltrosListado {
@@ -288,7 +316,7 @@ export const esOrdenListado = (v: unknown): v is OrdenListado =>
 export interface ListadoTramites { items: TramiteFila[]; total: number; page: number; pageSize: number; marca: string }
 export interface FacetasTramites { estados: string[]; tramites: string[]; ciudades: string[]; transitos: string[] }
 
-function proyeccion() {
+export function proyeccion() {
   return db.select({
     // Campos que consume decidir() (compuerta) — mismos nombres que FilaCompuerta.
     tramiteId: flitoTramites.id,
@@ -321,6 +349,8 @@ function proyeccion() {
     companiaNit: flitoTramites.companiaNit,
     transitoNombreFlit: flitoTramites.transitoNombreFlit,
     facturaVentaFlitId: flitoTramites.facturaVentaFlitId,
+    nombreGestor: flitoTramites.nombreGestor,
+    correoGestor: flitoTramites.correoGestor,
     fechaAprobacion: flitoTramites.fechaAprobacion,
     fechaCreacionFlit: flitoTramites.fechaCreacionFlit,
     creadoEn: flitoTramites.createdAt,
@@ -338,9 +368,11 @@ function proyeccion() {
     marca: vehicles.brand,
     linea: vehicles.model,
     tipoVehiculo: vehicles.tipoVehiculo,
+    tipoServicio: vehicles.tipoServicio,
     soatId: flitoSoat.id,
     soatProveedorId: flitoSoat.proveedorSoatId,
-    soatProveedorNombre: flitoProveedoresSoat.nombre,
+    // HU #14354 (R21): el nombre sale del padre; el SLA, del perfil SOAT.
+    soatProveedorNombre: flitoProveedores.nombre,
     soatSlaHoras: flitoProveedoresSoat.slaHoras,
     soatEnviadoEn: flitoSoat.enviadoEn,
     soatPagadoEn: flitoSoat.pagadoEn,
@@ -362,13 +394,14 @@ function proyeccion() {
     .leftJoin(organismosTransitoConfig, eq(flitoTramites.organismoCodigo, organismosTransitoConfig.codigo))
     .leftJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
     .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
+    .leftJoin(flitoProveedores, eq(flitoSoat.proveedorSoatId, flitoProveedores.id))
     .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id))
     .leftJoin(flitoDerechosTramite, eq(flitoDerechosTramite.tramiteId, flitoTramites.id))
     // Estado logístico de la LT (tracking): a lo sumo una por trámite (unique tramite+tipo).
     .leftJoin(flitoLogisticaDocumentos, and(eq(flitoLogisticaDocumentos.tramiteId, flitoTramites.id), eq(flitoLogisticaDocumentos.tipo, 'licencia_transito')));
 }
 
-type FilaCruda = Awaited<ReturnType<ReturnType<typeof proyeccion>['where']>>[number];
+export type FilaCruda = Awaited<ReturnType<ReturnType<typeof proyeccion>['where']>>[number];
 
 /**
  * Solicitado hace más de lo que aguanta el SLA. Sirve igual a SOAT (SLA del proveedor) y a impuestos
@@ -380,9 +413,14 @@ function estancadoPorAns(estado: string | null, enviadoEn: Date | null): boolean
   return (Date.now() - enviadoEn.getTime()) / 3_600_000 > ANS_OPERATIVO.SIN_GESTION_HORAS;
 }
 
-function coincidenciaDe(extraccion: unknown): number | null {
+/** HU #14293: número, fecha y avalúo se muestran en el Excel y no deciden: no entran en la coincidencia. */
+const CLAVES_DOCUMENTO_FACTURA: ReadonlySet<string> = new Set(Object.values(CampoDocumentoFacturaImpuesto));
+
+export function coincidenciaDe(extraccion: unknown): number | null {
   if (!extraccion || typeof extraccion !== 'object') return null;
-  const confianzas = Object.values(extraccion as Record<string, { confianza?: number } | undefined>)
+  const confianzas = Object.entries(extraccion as Record<string, { confianza?: number } | undefined>)
+    .filter(([clave]) => !CLAVES_DOCUMENTO_FACTURA.has(clave))
+    .map(([, c]) => c)
     .filter((c): c is { confianza: number } => Boolean(c) && typeof c!.confianza === 'number')
     .map((c) => c.confianza);
   return confianzas.length ? Math.min(...confianzas) : null;
@@ -390,7 +428,7 @@ function coincidenciaDe(extraccion: unknown): number | null {
 
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 
-function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'>[]): TramiteFila {
+export function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'>[]): TramiteFila {
   // decidir() (compuerta) exige autogestión booleana; sin compañía emparejada, se asume false.
   const veredicto = decidir({ ...f, soatAutogestionable: f.soatAutogestionable ?? false, impuestosAutogestionable: f.impuestosAutogestionable ?? false, companiaNombre: f.companiaNombre ?? '' });
   // HU #11947. El tipo lo afirma el TRÁMITE (`flit_raw->>'tipo'`) y se cuelga de cada uno de sus
@@ -418,6 +456,7 @@ function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'>[]): T
     excepcionesAutogestion: [],
     semaforo,
     estado: f.flitEstado ?? f.estadoTramite ?? '—',
+    vigenciaTramite: vigenciaTramite(f.estadoTramite, f.flitEstado),
     asignado,
     tipoTramite: f.tipoTramite,
     ciudad: f.ciudad,
@@ -434,7 +473,9 @@ function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'>[]): T
     secretariaEmparejada: f.organismoCodigo !== null,
     transitoNombre: f.transitoNombreFlit,
     facturaVentaFlitId: f.facturaVentaFlitId,
-    vehiculo: { vin: f.vin, placa: f.placa, marca: f.marca, linea: f.linea, tipoVehiculo: f.tipoVehiculo },
+    nombreGestor: f.nombreGestor,
+    correoGestor: f.correoGestor,
+    vehiculo: { vin: f.vin, placa: f.placa, marca: f.marca, linea: f.linea, tipoVehiculo: f.tipoVehiculo, tipoServicio: f.tipoServicio },
     compradorPrincipal: principal,
     compradores: orden,
     soat: f.soatId ? {
@@ -502,7 +543,8 @@ const ESTADOS_ESPERANDO_APROBACION = ['entregado', 'rechazado'] as const;
 const sqlEstadosEsperandoAprobacion = () =>
   sql.join(ESTADOS_ESPERANDO_APROBACION.map((e) => sql`${e}`), sql`, `);
 
-export function condicionAlerta(alerta: AlertaOperativa): SQL {
+/** `diasBorrador` = el umbral `dias_borrador_abandonado` vigente (`diasBorradorAbandonado()`, RN-TRA-B2). */
+export function condicionAlerta(alerta: AlertaOperativa, diasBorrador: number = ANS_OPERATIVO.BORRADOR_DIAS): SQL {
   // Antigüedad del trámite: la fecha de FLIT, con la de ingesta como respaldo.
   const nacimiento = sql`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`;
   // make_interval en vez de concatenar texto: `$1 || ' days'` deja el tipo del parámetro ambiguo.
@@ -510,19 +552,9 @@ export function condicionAlerta(alerta: AlertaOperativa): SQL {
   const horasSinGestion = ANS_OPERATIVO.SIN_GESTION_HORAS;
 
   switch (alerta) {
-    case 'borrador_5d': {
-      // Cuándo entró a Borrador, según el historial. Un trámite que NACIÓ en Borrador y nunca
-      // cambió no tiene fila de historial (solo se registra en UPDATE), de ahí el COALESCE.
-      const entroABorrador = sql`COALESCE((
-        SELECT MAX(${flitoTramiteHistorial.createdAt})
-          FROM ${flitoTramiteHistorial}
-         WHERE ${flitoTramiteHistorial.tramiteId} = ${flitoTramites.id}
-           AND ${flitoTramiteHistorial.campo} = 'flit_estado'
-           AND LOWER(TRIM(COALESCE(${flitoTramiteHistorial.valorNuevo}, ''))) = 'borrador'
-      ), ${nacimiento})`;
-      return sql`LOWER(TRIM(COALESCE(${flitoTramites.flitEstado}, ''))) = 'borrador'
-        AND ${entroABorrador} < NOW() - make_interval(days => ${ANS_OPERATIVO.BORRADOR_DIAS})`;
-    }
+    case 'borrador_5d':
+      // RN-TRA-B1/B2: la regla única de borrador abandonado, la misma de la Torre (`flito-tramites.borrador.ts`).
+      return BORRADOR_ABANDONADO(diasBorrador);
     case 'sin_aprobar_ans':
       // Solo lo que está en manos del organismo: Entregado (esperando revisión) y Rechazado
       // (devuelto y aún sin subsanar).
@@ -534,10 +566,11 @@ export function condicionAlerta(alerta: AlertaOperativa): SQL {
       return sql`LOWER(TRIM(COALESCE(${flitoTramites.flitEstado}, ''))) IN (${sqlEstadosEsperandoAprobacion()})
         AND ${nacimiento} < NOW() - make_interval(days => ${ANS_OPERATIVO.SIN_APROBAR_DIAS})`;
     case 'soat_sin_gestion':
-      return sql`${flitoSoat.estado} = 'solicitado' AND ${flitoSoat.enviadoEn} IS NOT NULL
+      // Épica #14707: el SOAT que sigue abierto por un vivo no se alerta desde el trámite muerto que lo compartía.
+      return sql`${flitoSoat.estado} = 'solicitado' AND ${flitoSoat.enviadoEn} IS NOT NULL AND ${TRAMITE_VIVO()}
         AND ${flitoSoat.enviadoEn} < NOW() - make_interval(hours => ${horasSinGestion})`;
     case 'impuesto_sin_gestion':
-      return sql`${flitoImpuestos.estado} = 'solicitado' AND ${flitoImpuestos.enviadoEn} IS NOT NULL
+      return sql`${flitoImpuestos.estado} = 'solicitado' AND ${flitoImpuestos.enviadoEn} IS NOT NULL AND ${TRAMITE_VIVO()}
         AND ${flitoImpuestos.enviadoEn} < NOW() - make_interval(hours => ${horasSinGestion})`;
   }
 }
@@ -550,7 +583,11 @@ export function condicionAlerta(alerta: AlertaOperativa): SQL {
 // en silencio los que no tienen equivalente en el enum interno: `estado` es nullable y
 // `NULL NOT IN (...)` evalúa a NULL, no a true, así que Borrador y Enviado a OT desaparecían del
 // listado, del contador y de las facetas sin que nada lo delatara.
-export function construirCondiciones(f: FiltrosListado): SQL[] {
+/** Solo la alerta de borrador lee el umbral: el resto de listados no paga la consulta. */
+export const umbralBorradorDe = async (alerta?: AlertaOperativa | null): Promise<number | undefined> =>
+  (alerta === 'borrador_5d' ? diasBorradorAbandonado() : undefined);
+
+export function construirCondiciones(f: FiltrosListado, diasBorrador?: number): SQL[] {
   // HU #13946 (AC2): un trámite retenido (cliente inactivo) no sale en la bandeja, ni en su conteo ni en novedades.
   const conds: SQL[] = [sql`NOT ${flitoTramites.retenido}`];
 
@@ -575,9 +612,10 @@ export function construirCondiciones(f: FiltrosListado): SQL[] {
   // «Revocado» como estado de origen, así que filtrar por «Anulado» también trae los revocados.
   // Expansión de un solo sentido: elegir solo «Revocado» trae solo los revocados (la opción sigue
   // en las facetas), ningún otro estado cambia, y si vienen los dos no se duplica.
+  // Épica #14707 (D7): «Anulado» trae también los abortados (los tres son el mismo trámite muerto en FLITO).
   if (f.estados?.length) {
-    const estados = f.estados.includes('Anulado') && !f.estados.includes('Revocado')
-      ? [...f.estados, 'Revocado'] : f.estados;
+    const estados = f.estados.includes('Anulado')
+      ? [...new Set([...f.estados, 'Revocado', 'Abortado'])] : f.estados;
     conds.push(inArray(flitoTramites.flitEstado, estados));
   }
   if (f.ciudades?.length) conds.push(inArray(flitoTramites.ciudad, f.ciudades));
@@ -598,7 +636,7 @@ export function construirCondiciones(f: FiltrosListado): SQL[] {
   // Los valores llegan como texto libre del cliente; se castean al enum de la columna (drizzle es estricto).
   if (f.soat?.length) conds.push(inArray(flitoSoat.estado, f.soat as Array<(typeof flitoSoat.estado.enumValues)[number]>));
   if (f.impuesto?.length) conds.push(inArray(flitoImpuestos.estado, f.impuesto as Array<(typeof flitoImpuestos.estado.enumValues)[number]>));
-  if (f.alerta) conds.push(condicionAlerta(f.alerta));
+  if (f.alerta) conds.push(condicionAlerta(f.alerta, diasBorrador));
   // Inclusivos por día: `<= hasta::date + 1 day` en vez de `<= hasta`, que dejaría fuera todo lo
   // ocurrido ese mismo día después de medianoche.
   const nacimiento = sql`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`;
@@ -632,7 +670,7 @@ export function conteoBase() {
 export async function listar(filtros: FiltrosListado = {}, alcance: AlcanceResuelto = { enlace: 'ninguno' }): Promise<ListadoTramites> {
   const page = Math.max(1, Math.floor(filtros.page ?? 1));
   const pageSize = Math.min(200, Math.max(1, Math.floor(filtros.pageSize ?? 50)));
-  const conds = construirCondiciones(filtros);
+  const conds = construirCondiciones(filtros, await umbralBorradorDe(filtros.alerta));
   // HU #13426 (AC2): la condición de alcance va en las condiciones COMPARTIDAS por página y COUNT.
   const porAlcance = condicionAlcanceTramites(alcance);
   if (porAlcance) conds.push(porAlcance);
@@ -798,15 +836,18 @@ export async function registrosZipTramites(ids: string[], alcance: AlcanceResuel
  */
 export async function solicitarSoat(tramiteIds: string[], proveedorSoatId: string, ctx: TramitesCtx): Promise<ResultadoSolicitudSoat> {
   const tramites = await db.select({
-    soatId: flitoTramites.soatId, soatAutogestionable: clients.soatAutogestionable,
+    soatId: flitoTramites.soatId, soatAutogestionable: clients.soatAutogestionable, estado: flitoTramites.estado,
   }).from(flitoTramites)
     .innerJoin(clients, eq(flitoTramites.companiaId, clients.id))
     .where(inArray(flitoTramites.id, tramiteIds));
 
   let autogestionados = 0;
   let sinRegistro = 0;
+  let noVigentes = 0;
   const soatIds = new Set<string>();
   for (const t of tramites) {
+    // Épica #14707 (TL): un trámite muerto se OMITE del lote (no habilitado: cuenta como sin registro), sin 409.
+    if (tramiteMuerto(t.estado)) { sinRegistro += 1; noVigentes += 1; continue; }
     if (t.soatAutogestionable) { autogestionados += 1; continue; }
     if (!t.soatId) { sinRegistro += 1; continue; }
     soatIds.add(t.soatId);
@@ -816,7 +857,7 @@ export async function solicitarSoat(tramiteIds: string[], proveedorSoatId: strin
   // opera desde el módulo SOAT, que es donde se ve de quién se retoma cada registro. Aquí solo se
   // adapta la forma de la llamada, sin cambiar el comportamiento.
   const { enviados, yaEnviados } = await enviarSoat([...soatIds], soatCtx(ctx), { proveedorSoatId });
-  return { enviados: enviados.length, yaEnviados: yaEnviados.length, autogestionados, sinRegistro };
+  return { enviados: enviados.length, yaEnviados: yaEnviados.length, autogestionados, sinRegistro, noVigentes };
 }
 
 /**
@@ -826,7 +867,7 @@ export async function solicitarSoat(tramiteIds: string[], proveedorSoatId: strin
 export async function solicitarImpuestos(tramiteIds: string[], ctx: TramitesCtx): Promise<ResultadoSolicitudImpuestos> {
   const tramites = await db.select({
     tramiteId: flitoTramites.id, idFlit: flitoTramites.idFlit, placa: vehicles.plate,
-    impuestoId: flitoImpuestos.id, impuestoEstado: flitoImpuestos.estado,
+    impuestoId: flitoImpuestos.id, impuestoEstado: flitoImpuestos.estado, estado: flitoTramites.estado,
   }).from(flitoTramites)
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id))
@@ -834,14 +875,17 @@ export async function solicitarImpuestos(tramiteIds: string[], ctx: TramitesCtx)
 
   const enviables: string[] = [];
   let noEnviables = 0;
+  let noVigentes = 0;
   for (const t of tramites) {
+    // Épica #14707 (TL): un trámite muerto se OMITE (no enviable), sin 409. Su impuesto ya es `descartado`.
+    if (tramiteMuerto(t.estado)) { noEnviables += 1; noVigentes += 1; continue; }
     // Sin registro de impuesto = autogestionado (exento); solo 'pendiente' es enviable al gestor.
     if (t.impuestoId && t.impuestoEstado === EstadoImpuesto.PENDIENTE) enviables.push(t.impuestoId);
     else noEnviables += 1;
   }
 
   const { enviados, yaEnviados } = await enviarImpuestos(enviables, impuestoCtx(ctx));
-  return { enviados: enviados.length, yaEnviados: yaEnviados.length, noEnviables };
+  return { enviados: enviados.length, yaEnviados: yaEnviados.length, noEnviables, noVigentes };
 }
 
 export async function solicitarAmbos(tramiteIds: string[], proveedorSoatId: string, ctx: TramitesCtx): Promise<ResultadoSolicitudAmbos> {
@@ -857,20 +901,22 @@ export async function solicitarAmbos(tramiteIds: string[], proveedorSoatId: stri
  */
 export async function entregar(tramiteIds: string[], ctx: TramitesCtx): Promise<ResultadoEntrega> {
   let entregados = 0;
+  let noVigentes = 0;
   const noHabilitados: ResultadoEntrega['noHabilitados'] = [];
   for (const tramiteId of tramiteIds) {
     try {
       await entregarCompuerta(tramiteId, { userId: ctx.userId, username: ctx.username, role: ctx.role });
       entregados += 1;
     } catch (error) {
-      const [t] = await db.select({ idFlit: flitoTramites.idFlit, placa: vehicles.plate })
+      const [t] = await db.select({ idFlit: flitoTramites.idFlit, placa: vehicles.plate, estado: flitoTramites.estado })
         .from(flitoTramites).innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
         .where(eq(flitoTramites.id, tramiteId)).limit(1);
+      if (tramiteMuerto(t?.estado)) noVigentes += 1;
       noHabilitados.push({
         tramiteId, idFlit: t?.idFlit ?? tramiteId, placa: t?.placa ?? '—',
         motivo: error instanceof Error ? error.message : 'No habilitado',
       });
     }
   }
-  return { entregados, noHabilitados };
+  return { entregados, noVigentes, noHabilitados };
 }

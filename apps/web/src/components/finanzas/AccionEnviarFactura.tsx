@@ -13,7 +13,7 @@
 
 import { useState } from 'react';
 import type { ElegibilidadTramite } from '@operaciones/shared-types';
-import { flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondarySm } from '../flit/flitPageKit';
+import { flitBtnSecondarySm } from '../flit/flitPageKit';
 
 interface Props {
   tramiteId: string;
@@ -28,7 +28,7 @@ interface Props {
   onEnviar: () => void;
 }
 
-const SECUNDARIO = { borderColor: 'var(--flit-border-input)', color: 'var(--flit-text-secondary)' } as const;
+const SECUNDARIO = { borderColor: 'var(--color-border-control)', color: 'var(--color-text-secondary)' } as const;
 
 export default function AccionEnviarFactura({
   tramiteId, idFlit, veredicto, cargando, error, onReintentar, onEnviar,
@@ -40,7 +40,8 @@ export default function AccionEnviarFactura({
 
   return (
     <>
-      <button type="button" className={flitBtnPrimary} style={flitBtnPrimaryStyle}
+      {/* Secundaria (rediseño, Épica #13763): la primaria de la visita es la acción masiva. */}
+      <button type="button" className={flitBtnSecondarySm} style={SECUNDARIO}
         disabled={!elegible}
         // El texto visible se repite en 50 filas; el nombre accesible tiene que distinguirlas,
         // igual que ya hace la casilla de selección.
@@ -66,7 +67,7 @@ export default function AccionEnviarFactura({
       )}
 
       <ul id={idMotivos} hidden={!abierto} className="w-full list-disc pl-4 text-[11px]"
-        style={{ color: 'var(--flit-text-secondary)' }}>
+        style={{ color: 'var(--color-text-secondary)' }}>
         {motivos.map((m) => <li key={m.motivo}>{m.detalle}</li>)}
       </ul>
     </>

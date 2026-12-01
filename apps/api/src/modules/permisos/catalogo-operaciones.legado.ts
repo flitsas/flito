@@ -364,6 +364,7 @@ export const OPERACIONES_DECLARADAS_LEGADO: OperacionDeclarada[] = [
   op(`${FINA_FINANZAS} GET /reporte-costos/facetas`, 'finanzas.reporte_costos.ver'),
   op(`${FINA_FINANZAS} GET /reporte-costos/facturacion-electronica`, 'finanzas.reporte_costos.ver'),
   op(`${FINA_FINANZAS} GET /reporte-costos/consolidado`, 'finanzas.reporte_costos.ver'),
+  op(`${FINA_FINANZAS} GET /reporte-costos/totales`, 'finanzas.reporte_costos.ver'), // Épica #14560: totales aparte, misma función
   op(`${FINA_FINANZAS} POST /reporte-costos/export`, 'finanzas.reporte_costos.exportar'),
   op(`${FINA_FINANZAS} POST /reporte-costos/consolidado/export`, 'finanzas.reporte_costos.exportar'),
   op(`${FINA_FINANZAS} GET /tramites/:id/soportes`, 'finanzas.reporte_costos.ver_soportes'),
@@ -438,7 +439,7 @@ export const OPERACIONES_DECLARADAS_LEGADO: OperacionDeclarada[] = [
   op('laft/officer/officer.routes.ts POST /', 'laft.oficial.administrar'),
   op('laft/officer/officer.routes.ts POST /:id/revocar', 'laft.oficial.administrar'),
   op('privacy/privacy.routes.ts POST /forget', 'privacy.olvido.administrar'),
-  op('privacy/privacy.routes.ts GET /preview/:docNumber', 'privacy.titulares.operar'),
+  op('privacy/privacy.routes.ts POST /preview', 'privacy.titulares.operar'),
   op('privacy/pii-access.routes.ts GET /', 'privacy.accesos_pii.ver'),
   op('privacy/pii-access.routes.ts GET /stats', 'privacy.accesos_pii.ver'),
   op('firma/firma.routes.ts POST /:id/firma/solicitar', 'firma.solicitud.administrar'),

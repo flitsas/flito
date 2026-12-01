@@ -133,7 +133,7 @@ test.describe('HU #14137 · AC1 — SOAT inicial en masa', () => {
     await expect(page.getByRole('button', { name: 'Descargar rechazadas' })).toHaveCount(0);
     const otro = page.getByRole('button', { name: 'Cargar otro archivo' });
     await expect(otro).toBeVisible();
-    await expect(otro).toHaveAttribute('style', /flit-gradient-primary/);
+    await expect(otro).toHaveAttribute('data-variante', 'primario');
   });
 
   test('plantilla equivocada y archivo vacío se explican con el copy de Inicial, no con el mensaje del API', async ({ page }) => {
@@ -182,7 +182,7 @@ interface OpcionesCola {
 async function montarCola(page: Page, o: OpcionesCola = {}) {
   let quedan = [F_INICIAL, F_RENOVACION];
   const cap = { facturas: 0, confirmaciones: [] as unknown[], buscadas: 0, bodyFactura: '' };
-  await page.route(/\/api\/flito\/parametrizacion\/proveedores-soat/, (r) => json(r, 200, []));
+  await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (r) => json(r, 200, []));
   await page.route(/\/api\/flito\/soat\/facetas/, (r) => json(r, 200, { companias: [], organismos: [], proveedores: [] }));
   await page.route(/\/api\/flito\/soat\?/, (r) => json(r, 200, { items: [], total: 0, page: 1, pageSize: 50 }));
   await page.route(/\/api\/flito\/soat\/cliente\/incompletas\/buscar$/, (r) => {

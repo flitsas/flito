@@ -6,6 +6,7 @@ import type { Request, Response } from 'express';
 import { loggerFor } from '../logger.js';
 import { rateLimitBloqueadoTotal } from '../metrics.js';
 import { env } from '../../config/env.js';
+import { rutaSinDato } from './ruta-segura.js';
 
 // Helper: keyGenerator que prefiere userId si está autenticado, sino normaliza IP (IPv6 /64).
 // Sin esta normalización, atacantes con IPv6 pueden bypassear los límites cambiando los bits bajos.
@@ -56,7 +57,7 @@ const logFreno = loggerFor('rate-limit');
  *
  * **Nada de datos personales**, y no por costumbre: `logger` no redacta lo que no reconoce, y aquí
  * el 429 puede venir de una petición cuya query trae un documento o una placa. Por eso se escribe
- * la llave y NO el correo, y por eso la ruta va sin query string. Un log de frenos que copiara la
+ * la llave y NO el correo, y por eso la ruta va sin query string ni dato de path (HU #14280). Un log de frenos que copiara la
  * consulta sería una copia sin control de aquello que el resto de esta HU se ha dedicado a acotar.
  *
  * Responde igual que el handler por defecto —mismo estado y mismo cuerpo, tomados de `options`—
@@ -73,8 +74,8 @@ export function frenoConRastro(limitador: string): Options['handler'] {
       // La llave, no el usuario: lleva el `sub` y nunca el correo ni el nombre.
       llave: info?.key ?? null,
       metodo: req.method,
-      // Sin query string: ahí es donde viajan el documento y la placa.
-      ruta: (req.originalUrl || req.url || '').split('?')[0]!.slice(0, 300),
+      // Sin query ni parámetros de path: ahí es donde viajan el documento, la placa y el token.
+      ruta: rutaSinDato(req),
       limite: info?.limit ?? null,
       intentos: info?.used ?? null,
     }, 'Limitador activado: peticion rechazada con 429');
@@ -409,6 +410,93 @@ export const soatLecturaFacturaLimiter = rateLimit({
 });
 
 /**
+ * Reintento de lectura OCR desde la cola de revisión (Bug #14569, punto 9). Cada reintento vuelve a
+ * pasar el soporte guardado por el motor de OCR —un encargado externo con coste por llamada— y por
+ * eso se raciona aparte (AGENTS.md §18), con contador propio por usuario: un clic repetido sobre la
+ * misma revisión no le quita presupuesto a ninguna otra ruta. 10 en 15 minutos sobra para quien
+ * revisa a mano y corta un bucle de clics o un script.
+ */
+export const revisionReintentoOcrLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('revision-ocr:'),
+  handler: frenoConRastro('revision-ocr'),
+  message: { error: 'Demasiados reintentos de lectura seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:revision-ocr:'),
+});
+
+/**
+ * Reintento de lectura de número/fecha/avalúo de la factura desde el detalle de Impuestos (HU
+ * #14664, AC3): vuelve a pasar el documento ya guardado por el motor de OCR, encargado externo con
+ * coste por llamada (AGENTS.md §18). Contador propio por usuario, calco de
+ * {@link revisionReintentoOcrLimiter}: 10 en 15 minutos.
+ */
+export const documentoFacturaReintentoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('documento-factura-reintento:'),
+  handler: frenoConRastro('documento-factura-reintento'),
+  message: { error: 'Demasiados reintentos de lectura seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:documento-factura-reintento:'),
+});
+
+/**
+ * Intentos de contraseña de un comprobante SOAT en PDF cifrado (Bug #14569; calco de
+ * {@link soatLecturaFacturaLimiter}). La clave suele ser la cédula o el NIT del titular: sin tope,
+ * la carga de factura sería un oráculo para adivinarla por fuerza bruta. 10 intentos cada 15 min
+ * por usuario (decisión del humano).
+ *
+ * **Excepción al «va delante de multer»:** este limitador solo cuenta las peticiones que TRAEN
+ * contraseña (`skip` sin `contrasena`/`contrasenas`), y esos campos viven en el cuerpo multipart,
+ * que no existe hasta que multer lo procesa. Por eso se monta DESPUÉS de multer en
+ * `POST /:id/factura` y `POST /facturas`. Una carga sin clave no gasta cupo.
+ *
+ * Llave y store propios (`soat-pdf-clave:` / `rl:soat-pdf-clave:`), como los demás.
+ */
+export const soatPdfContrasenaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('soat-pdf-clave:'),
+  handler: frenoConRastro('soat-pdf-clave'),
+  skip: (req) => !req.body?.contrasena && !req.body?.contrasenas,
+  message: { error: 'Demasiados intentos de contraseña seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:soat-pdf-clave:'),
+});
+
+/**
+ * Modo «nombre del archivo como contraseña» de la carga de comprobantes SOAT (Bug #14569, punto 10;
+ * calco de {@link soatPdfContrasenaLimiter}). Cada archivo protegido prueba hasta 3 variantes de su
+ * nombre, así que el cupo es propio y no gasta el de contraseñas escritas. 60 peticiones en quince
+ * minutos = 300 archivos a 5 por petición (`CARGA_MASIVA_ARCHIVOS_POR_PETICION`): dos lotes
+ * completos de 150. Va DESPUÉS de multer (el flag viene en el body) y solo cuenta las peticiones que
+ * lo piden: `usarNombreComoClave === 'true'` (individual) o al menos un `true` en `nombresComoClave`
+ * (masiva, arreglo JSON por posición). Llave y store propios.
+ */
+/** ¿`nombresComoClave` (JSON) trae al menos un `true`? Mal formado = no (la ruta lo rechaza con 400). */
+function pideNombreEnLote(bruto: unknown): boolean {
+  if (typeof bruto !== 'string' || bruto === '') return false;
+  try { const v: unknown = JSON.parse(bruto); return Array.isArray(v) && v.includes(true); } catch { return false; }
+}
+
+export const soatPdfNombreClaveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('soat-pdf-nombre:'),
+  handler: frenoConRastro('soat-pdf-nombre'),
+  skip: (req) => req.body?.usarNombreComoClave !== 'true' && !pideNombreEnLote(req.body?.nombresComoClave),
+  message: { error: 'Demasiados intentos de abrir PDFs protegidos con el nombre del archivo. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:soat-pdf-nombre:'),
+});
+
+/**
  * Carga de comprobantes universales (`POST /api/flito/comprobantes`, HU #12629 AC9; calco de
  * {@link soatLecturaFacturaLimiter}): cada petición son hasta 5 archivos que pasan por el OCR
  * (gasto externo por byte, como la lectura de factura) y el lote entero son hasta 150 archivos = 30
@@ -587,76 +675,55 @@ export const consultarVehiculoLimiter = rateLimit({
   store: makeStore('rl:flito-log-consultar-vehiculo:'),
 });
 
-export const revisionReintentoOcrLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: userOrIpKey('revision-ocr:'),
-  handler: frenoConRastro('revision-ocr'),
-  message: { error: 'Demasiados reintentos de lectura seguidos. Espera unos minutos e intenta de nuevo.' },
-  store: makeStore('rl:revision-ocr:'),
-});
-
 /**
- * Intentos de contraseña de un comprobante SOAT en PDF cifrado (Bug #14569; calco de
- * {@link soatLecturaFacturaLimiter}). La clave suele ser la cédula o el NIT del titular: sin tope,
- * la carga de factura sería un oráculo para adivinarla por fuerza bruta. 10 intentos cada 15 min
- * por usuario (decisión del humano).
- *
- * **Excepción al «va delante de multer»:** este limitador solo cuenta las peticiones que TRAEN
- * contraseña (`skip` sin `contrasena`/`contrasenas`), y esos campos viven en el cuerpo multipart,
- * que no existe hasta que multer lo procesa. Por eso se monta DESPUÉS de multer en
- * `POST /:id/factura` y `POST /facturas`. Una carga sin clave no gasta cupo.
- *
- * Llave y store propios (`soat-pdf-clave:` / `rl:soat-pdf-clave:`), como los demás.
+ * Épica #14590 — Torre de Control. Tres bolsas propias, todas DETRÁS de `exigirFuncion` (quien no tiene la función
+ * no gasta presupuesto) y con `frenoConRastro`, que no registra el cuerpo (filtros y placa):
+ *   · consultar métricas (`POST /api/flito/torre/metricas/consultar`): 60 / min por usuario — los tableros piden varias.
+ *   · exportar (`POST …/metricas/exportar`): 10 / 15 min por usuario — hasta 50.000 filas por archivo.
+ *   · buscar una placa (`POST …/placa/buscar`, cuasi-PII): 30 / min por usuario, para que no se enumeren placas.
+ *   · sugerencias de placa (`POST …/placa/sugerencias`, cuasi-PII, ADR-0044 D4): 60 / min por usuario, bolsa aparte
+ *     de la ficha para que escribir (con debounce) no agote `placa/buscar`.
  */
-
-export const soatPdfContrasenaLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: userOrIpKey('soat-pdf-clave:'),
-  handler: frenoConRastro('soat-pdf-clave'),
-  skip: (req) => !req.body?.contrasena && !req.body?.contrasenas,
-  message: { error: 'Demasiados intentos de contraseña seguidos. Espera unos minutos e intenta de nuevo.' },
-  store: makeStore('rl:soat-pdf-clave:'),
-});
-
-/**
- * Modo «nombre del archivo como contraseña» de la carga de comprobantes SOAT (Bug #14569, punto 10;
- * calco de {@link soatPdfContrasenaLimiter}). Cada archivo protegido prueba hasta 3 variantes de su
- * nombre, así que el cupo es propio y no gasta el de contraseñas escritas. 60 peticiones en quince
- * minutos = 300 archivos a 5 por petición (`CARGA_MASIVA_ARCHIVOS_POR_PETICION`): dos lotes
- * completos de 150. Va DESPUÉS de multer (el flag viene en el body) y solo cuenta las peticiones que
- * lo piden: `usarNombreComoClave === 'true'` (individual) o al menos un `true` en `nombresComoClave`
- * (masiva, arreglo JSON por posición). Llave y store propios.
- */
-/** ¿`nombresComoClave` (JSON) trae al menos un `true`? Mal formado = no (la ruta lo rechaza con 400). */
-function pideNombreEnLote(bruto: unknown): boolean {
-  if (typeof bruto !== 'string' || bruto === '') return false;
-  try { const v: unknown = JSON.parse(bruto); return Array.isArray(v) && v.includes(true); } catch { return false; }
-}
-
-export const soatPdfNombreClaveLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+export const torreConsultaLimiter = rateLimit({
+  windowMs: 60_000,
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: userOrIpKey('soat-pdf-nombre:'),
-  handler: frenoConRastro('soat-pdf-nombre'),
-  skip: (req) => req.body?.usarNombreComoClave !== 'true' && !pideNombreEnLote(req.body?.nombresComoClave),
-  message: { error: 'Demasiados intentos de abrir PDFs protegidos con el nombre del archivo. Espera unos minutos e intenta de nuevo.' },
-  store: makeStore('rl:soat-pdf-nombre:'),
+  keyGenerator: userOrIpKey('flito-torre-consulta:'),
+  handler: frenoConRastro('flito-torre-consulta'),
+  message: { error: 'Demasiadas consultas seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-torre-consulta:'),
 });
 
-/**
- * Carga de comprobantes universales (`POST /api/flito/comprobantes`, HU #12629 AC9; calco de
- * {@link soatLecturaFacturaLimiter}): cada petición son hasta 5 archivos que pasan por el OCR
- * (gasto externo por byte, como la lectura de factura) y el lote entero son hasta 150 archivos = 30
- * peticiones (`CARGA_MASIVA_MAX_ARCHIVOS / CARGA_MASIVA_ARCHIVOS_POR_PETICION`). 60 en quince
- * minutos son DOS lotes completos seguidos por persona: por encima de eso no se está cargando el
- * correo del día, se está vaciando una carpeta. Va DELANTE de multer: el exceso se frena antes de
- * leer el cuerpo. Llave y store propios, como los demás. Cota revisable y sin telemetría.
- */
+export const torreExportLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-torre-export:'),
+  handler: frenoConRastro('flito-torre-export'),
+  message: { error: 'Demasiadas exportaciones seguidas. Espera unos minutos.' },
+  store: makeStore('rl:flito-torre-export:'),
+});
+
+export const torrePlacaLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-torre-placa:'),
+  handler: frenoConRastro('flito-torre-placa'),
+  message: { error: 'Demasiadas búsquedas seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-torre-placa:'),
+});
+
+export const torrePlacaSugerirLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-torre-placa-sugerir:'),
+  handler: frenoConRastro('flito-torre-placa-sugerir'),
+  message: { error: 'Demasiadas búsquedas seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-torre-placa-sugerir:'),
+});

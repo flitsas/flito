@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { mensajesDeTipo } from '../shared/utils/zod-mensajes.js';
+import { validarLlavesPii } from '../shared/utils/pii-keyring.js';
 import dotenv from 'dotenv';
 import {
   COMPARENDOS_EXPORT_MAX_FILAS, CONCILIACION_MAX_FILAS, FLITO_COLA_EXPORT_MAX_FILAS,
@@ -57,8 +58,13 @@ const envSchema = z.object({
   INTEGRACIONES_MODE: z.enum(['direct', 'cea-proxy', 'auto']).default('auto'),
   FASECOLDA_USER: z.string().optional(),
   FASECOLDA_PASS: z.string().optional(),
-  // Sin default: en producción debe venir del .env. Si falta, el boot falla con error claro.
-  PII_ENC_KEY: z.string().min(32, 'PII_ENC_KEY es requerido (mín 32 chars)'),
+  // Versión 1 de la llave PII, para siempre. Sin default. Opcional solo para poder retirarla tras una
+  // rotación (ADR-0034 D1): el superRefine exige la llave de la versión vigente, que por defecto es esta.
+  // Las versiones n ≥ 2 son `PII_ENC_KEY_V<n>` y se leen por patrón en `shared/utils/pii-keyring.ts`.
+  PII_ENC_KEY: z.preprocess(vacioComoAusente, z.string().min(32, 'PII_ENC_KEY es requerido (mín 32 chars)').optional()),
+  // Versión con la que se escribe. Variable y no constante para que agregar una llave y empezar a
+  // escribir con ella sean dos rollouts: ninguna réplica escribe con una llave que otra aún no lee.
+  PII_ENC_KEY_CURRENT_VERSION: z.preprocess(vacioComoAusente, z.coerce.number().int().min(1).max(32767).default(1)),
   // Clave HMAC dedicada para búsqueda determinística de cédula (32 bytes hex = 64 chars).
   // Separada de PII_ENC_KEY por principio de mínimo privilegio (ISO A.9.4):
   // si HMAC_KEY se compromete, no compromete la confidencialidad del cifrado.
@@ -399,17 +405,6 @@ const envSchema = z.object({
   SYNC_CRON: z.string().default('0 */5 * * * *'),
   // Habilita el job de sincronización FLITO. Default true; 'false'/'0' lo apaga.
   SYNC_HABILITADO: z.string().optional().transform((v) => v !== 'false' && v !== '0'),
-  // Contrato `ia-consumo` v1 (ADR-0047): registro de consumo de IA. Maestra encendida por defecto (solo
-  // 'false'/'0' la apagan). El detalle (prompt + respuesta) también encendido por defecto y sin purga
-  // (decisión del 2026-11-19): nada de este registro se borra solo.
-  IA_CONSUMO_LOG: z.string().optional().transform((v) => !['false', '0'].includes((v ?? '').trim().toLowerCase())),
-  IA_CONSUMO_DETALLE: z.string().optional().transform((v) => !['false', '0'].includes((v ?? '').trim().toLowerCase())),
-  // Columna `ambiente` del registro (misma variable que FLIT). La imagen trae NODE_ENV=production en los tres
-  // ambientes, así que sin esta variable (ni DEPLOY_ENVIRONMENT) DEV y QA se registrarían como PDN.
-  IA_CONSUMO_AMBIENTE: z.preprocess(
-    (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim().toLowerCase() : undefined),
-    z.enum(['dev', 'qa', 'pdn', 'local']).optional(),
-  ),
   // ── Dr. Flit soporte (Feature #13695, HU #13803) ─────────────────────────────────────────────
   // Ambiente del despliegue. NUNCA se deriva de NODE_ENV (salvo el fallback DEV de `development` en
   // `dr-flit.config.ts`). Ausente en producción → soporte no disponible (fallo cerrado).
@@ -474,7 +469,26 @@ const envSchema = z.object({
   DRFLIT_IA_MAX_TOKENS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(100).max(2000).default(600)),
   // Puerta POSITIVA de la purga de intentos a 12 meses (RN-DRF3): solo con =1.
   DRFLIT_PURGA_CRON_ENABLED: z.string().optional().transform((v) => v === '1'),
+  // HU #13989 (ADR-0033): conteo de uso de rutas legacy. Defecto encendido (una puerta positiva olvidada
+  // perdería la ventana de 4 semanas); solo '0' no monta las capas.
+  USO_LEGACY_CONTEO_ENABLED: z.string().optional().transform((v) => v !== '0'),
+  // Contrato `ia-consumo` v1 (ADR-0047): registro de consumo de IA. Maestra encendida por defecto (solo
+  // 'false'/'0' la apagan). El detalle (prompt + respuesta) también encendido por defecto y sin purga
+  // (decisión del 2026-11-19): nada de este registro se borra solo.
+  IA_CONSUMO_LOG: z.string().optional().transform((v) => !['false', '0'].includes((v ?? '').trim().toLowerCase())),
+  IA_CONSUMO_DETALLE: z.string().optional().transform((v) => !['false', '0'].includes((v ?? '').trim().toLowerCase())),
+  // Columna `ambiente` del registro (misma variable que FLIT). La imagen trae NODE_ENV=production en los tres
+  // ambientes, así que sin esta variable (ni DEPLOY_ENVIRONMENT) DEV y QA se registrarían como PDN.
+  IA_CONSUMO_AMBIENTE: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim().toLowerCase() : undefined),
+    z.enum(['dev', 'qa', 'pdn', 'local']).optional(),
+  ),
 }).superRefine((data, ctx) => {
+  // Feature #13978 (ADR-0034 D2): etapa estática de las llaves PII. La de arranque, con BD, está en
+  // `modules/privacy/rotacion/comprobar-llaves.ts`. `process.env` porque el esquema descarta `PII_ENC_KEY_V<n>`.
+  for (const problema of validarLlavesPii(data.PII_ENC_KEY, data.PII_ENC_KEY_CURRENT_VERSION)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [problema.variable], message: problema.mensaje });
+  }
   // HU #13803 (P9-1): el cliente simulado de FLIT - SOPORTE no puede arrancar en PDN. Desde HU #13913
   // una producción sin DEPLOY_ENVIRONMENT se asume PDN, así que tampoco admite el simulado.
   if (data.DRFLIT_ADO_MODO === 'simulado' && data.DEPLOY_ENVIRONMENT === 'PDN') {

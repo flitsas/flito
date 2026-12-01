@@ -28,7 +28,7 @@
 //     selector que pueda quedar inhabilitado tiene que traer `onReintentar`**.
 //   · **Foco visible y contraste**, con lo aprendido en el Bug #11604: `.flit-focus` sin prefijo de
 //     scope (llega también a lo que cuelga de `<body>` por `ModalPortal`) y colores de TINTA
-//     —`--flit-danger-ink`, `--flit-text-secondary`— y no de superficie, que es lo que no llegaba al
+//     —`--flit-danger-text`, `--flit-text-secondary`— y no de superficie, que es lo que no llegaba al
 //     4,5:1 al usarlos como color de letra.
 //
 // Lo que deliberadamente NO hace: buscar dentro de las opciones, permitir selección múltiple ni
@@ -141,7 +141,7 @@ interface Props {
  * ya cumple contraste y es la que el usuario reconoce como «esto se despliega».
  */
 const CLASE_SELECT = `${flitInp} disabled:cursor-not-allowed `
-  + 'disabled:bg-[color:var(--flit-bg-table-header)] disabled:text-[color:var(--flit-text-secondary)]';
+  + 'appearance-none bg-[url(/kit/flecha-select.svg)] bg-[length:16px] bg-[right_14px_center] bg-no-repeat pr-10';
 
 export default function FlitSelect({
   label, value, opciones, onChange, ayuda, mensaje, fallo, disabled, onReintentar, textoReintento,
@@ -160,7 +160,7 @@ export default function FlitSelect({
   const etiqueta = (
     <label
       htmlFor={id}
-      className={`${accesorio ? '' : 'mb-1 '}block text-[11px] font-semibold`}
+      className={`${accesorio ? '' : 'mb-1.5 '}block text-[0.8125rem] font-semibold`}
       style={{ color: 'var(--flit-text-primary)' }}
     >
       {label}
@@ -207,7 +207,7 @@ export default function FlitSelect({
         <span
           id={idMensaje}
           role="status"
-          style={{ color: mensaje && fallo ? 'var(--flit-danger-ink)' : 'var(--flit-text-secondary)' }}
+          style={{ color: mensaje && fallo ? 'var(--flit-danger-text)' : 'var(--flit-text-secondary)' }}
         >
           {mensaje ?? ayuda}
         </span>
@@ -223,7 +223,7 @@ export default function FlitSelect({
         )}
       </div>
       {error && (
-        <p id={idError} role="alert" className="mt-1 text-xs" style={{ color: 'var(--flit-danger-ink)' }}>
+        <p id={idError} role="alert" className="mt-1 text-xs" style={{ color: 'var(--flit-danger-text)' }}>
           {error}
         </p>
       )}

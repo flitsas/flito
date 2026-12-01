@@ -4,6 +4,8 @@
 // módulo para no pisar las claves del kit. Las colas no exponen conteos por estado: el chip va sin cifra.
 // Nombres accesibles y `aria-pressed` sin cambio: el ícono es decorativo y el texto es la etiqueta de siempre.
 // Los glifos de los estados se registran en ChipEstadoSoat / ChipEstadoImpuesto: se importan para que existan al pintar.
+import './soat/ChipEstadoSoat';
+import './impuestos/ChipEstadoImpuesto';
 import './impuestos/ChipEstadoCertificacion';
 import { Embudo } from '../flit/Bloques';
 import { registrarEstados } from '../flit/kit/tonos';

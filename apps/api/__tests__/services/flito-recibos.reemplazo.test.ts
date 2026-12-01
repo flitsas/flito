@@ -13,6 +13,13 @@ import { chain } from '../helpers/db.js';
 
 const selectMock = vi.fn();
 const transactionMock = vi.fn();
+// Bug #14815: el gancho de bolsa del módulo dueño se prueba contra PostgreSQL en flito-bolsas-descuento-pago.test.ts;
+// aquí (BD simulada) se sustituye por funciones vacías para no exigirle al stub de la tx las lecturas del libro.
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', () => ({
+  cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
+  bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+  PeriodoCerradoError: class PeriodoCerradoError extends Error {}, cuerpoPeriodoCerrado: vi.fn(),
+}));
 vi.mock('../../src/db/client.js', () => ({
   db: { select: selectMock, update: vi.fn(), insert: vi.fn(), delete: vi.fn(), transaction: transactionMock, execute: vi.fn() },
   getPoolStats: vi.fn(),
@@ -31,6 +38,7 @@ const { reemplazarComprobantePago, ReemplazoComprobanteError, MENSAJE_SIN_COMPRO
   await import('../../src/modules/flito-impuestos/flito-recibos.reemplazo.js');
 const { DETALLE_CARGA_POR_FASE } = await import('../../src/modules/flito-impuestos/flito-recibos.service.js');
 const { flitoSoportes } = await import('../../src/db/schema.js');
+const bolsa = await import('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js');
 
 const ID = '71030cce-1a4c-4fb6-855d-fcc80aadc4e9';
 const CTX = { userId: 7, username: 'op@flitsas.io', role: 'admin', organismos: [] as string[], alcance: { enlace: 'ninguno' as const } };
@@ -115,6 +123,29 @@ describe('AC1 — reemplazo: descarta, inserta y reprograma en UNA transacción'
     const [txEnvio, impuestoId, soporteId, ctx] = envio.reprogramarEnvioComprobante.mock.calls[0]!;
     expect(txEnvio).toBe(tx); // NO `db`: el outbox es atómico con el reemplazo
     expect([impuestoId, soporteId, ctx]).toEqual([ID, 'sop-nuevo', CTX]);
+  });
+
+  it('Bug #14815 (R6): la bolsa se devuelve y se vuelve a cobrar DENTRO de la tx del reemplazo, antes del FOR UPDATE y del descarte', async () => {
+    armarFeliz();
+    const { tx } = txDelReemplazo();
+    vi.mocked(bolsa.recobrarAlReemplazarImpuesto).mockClear();
+    await reemplazarComprobantePago(ID, PDF, CTX);
+    expect(vi.mocked(bolsa.recobrarAlReemplazarImpuesto).mock.calls).toEqual([[tx, ID, CTX]]);
+    expect(vi.mocked(bolsa.recobrarAlReemplazarImpuesto).mock.calls[0]![0]).toBe(tx); // identidad: NO `db`
+    const llamada = vi.mocked(bolsa.recobrarAlReemplazarImpuesto).mock.invocationCallOrder[0]!;
+    expect(llamada).toBeLessThan(tx.select.mock.invocationCallOrder[0]!); // orden de locks: trámite → bolsa → impuesto
+    expect(llamada).toBeLessThan(tx.update.mock.invocationCallOrder[0]!);
+  });
+
+  it('Bug #14815 (R6): PeriodoCerradoError de la bolsa → se propaga y no se descarta, inserta ni reprograma nada', async () => {
+    armarFeliz();
+    const { tx } = txDelReemplazo();
+    const error = new bolsa.PeriodoCerradoError('cerrado');
+    vi.mocked(bolsa.recobrarAlReemplazarImpuesto).mockRejectedValueOnce(error);
+    await expect(reemplazarComprobantePago(ID, PDF, CTX)).rejects.toBe(error);
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(rec.insertarSoporte).not.toHaveBeenCalled();
+    expect(envio.reprogramarEnvioComprobante).not.toHaveBeenCalled();
   });
 
   it('orden: descartar → insertar → auditar → reprogramar', async () => {

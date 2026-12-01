@@ -329,6 +329,8 @@ describe('cerrarPeriodo — cerrar es reportar, no mover saldo', () => {
 
 describe('cierresDe — la lista que ve Financiera', () => {
   it('los numeric llegan como número, no como string', async () => {
+    // Bug #14815: los cierres se leen por la bolsa (la única de la compañía aquí).
+    kdb.when.select('flito_bolsas_unicas', [{ id: BOLSA_ID }]);
     kdb.when.select('flito_bolsas_unicas_cierres', [{
       id: 'c1', companiaId: COMPANIA, periodo: MES_PASADO,
       saldoInicial: '1200000.00', totalEntradas: '500000.00', totalSalidas: '320000.50',

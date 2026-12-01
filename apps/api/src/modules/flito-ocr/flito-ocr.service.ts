@@ -17,7 +17,7 @@ import { procesoIa, type ProcesoIaFlito } from '../../shared/ia-consumo/catalogo
 import { anotarConsumoIa } from '../../shared/ia-consumo/escritor.js';
 import { registrarConsumoIa } from '../../shared/ia-consumo/registro.js';
 import {
-  CampoSoat, CampoImpuesto, CampoFacturaVenta, CampoVehiculoFacturaVenta, CampoDerechoTramite, CampoComprobante,
+  CampoSoat, CampoImpuesto, CampoFacturaVenta, CampoVehiculoFacturaVenta, CampoDocumentoFacturaImpuesto, CampoDerechoTramite, CampoComprobante,
   CAMPOS_COMPRADOR_FACTURA, TIPOS_DOCUMENTO_RUNT, TIPOS_DOCUMENTO_COMPROBANTE, CONCEPTOS_COSTO,
   type CampoExtraido, type ExtraccionSoat, type ExtraccionImpuesto, type ExtraccionFacturaVenta,
   type ExtraccionDerechoTramite, type ExtraccionComprobante, type ExtraccionFacturaVentaImpuestoCampos,
@@ -28,7 +28,9 @@ import {
   type CampoCrudo, type ConfianzaCategorica,
 } from './flito-ocr.prompts.js';
 import { textoDocumento, camposDesdeTexto } from './flito-ocr-local.js';
-import { anioVehiculoN, cilindradaN, lineaN, vinFacturaN } from './flito-ocr-factura-flit.js';
+import {
+  anioVehiculoN, CAMPOS_DOCUMENTO_FACTURA, cilindradaN, fechaFacturaN, importeFacturaN, lineaN, numeroFacturaN, vinFacturaN,
+} from './flito-ocr-factura-flit.js';
 
 const log = loggerFor('flito-ocr');
 
@@ -228,6 +230,7 @@ async function extraerLocal(
   campos: readonly string[],
   normalizadores: Record<string, (v: string) => string | null>,
   motivo: 'sin_api_key' | 'anthropic_fallo',
+  camposSinLecturaLocal: readonly string[],
 ): Promise<Record<string, CampoExtraido>> {
   // Contrato `ia-consumo` v1: el respaldo local también deja su fila (proveedor `tesseract`, 0 tokens, costo NULL).
   const inicio = new Date();
@@ -242,7 +245,7 @@ async function extraerLocal(
     throw e;
   }
   registrarConsumoIa({ proveedor: 'tesseract', inicio, fin: new Date(), resultado: 'exito', metadatos: { motivo, caracteres: texto.length } });
-  const crudoLocal = camposDesdeTexto(texto, campos) ?? {};
+  const crudoLocal = camposDesdeTexto(texto, campos.filter((c) => !camposSinLecturaLocal.includes(c))) ?? {};
   const salidaLocal: Record<string, CampoExtraido> = {};
   for (const campo of campos) {
     salidaLocal[campo] = aCampoExtraido(crudoLocal[campo] ?? { valor: null, confianza: null }, doc.umbral, normalizadores[campo]);
@@ -268,9 +271,10 @@ async function extraer(
   campos: readonly string[],
   camposEscalacion: readonly string[],
   normalizadores: Record<string, (v: string) => string | null>,
+  camposSinLecturaLocal: readonly string[] = [],
 ): Promise<Record<string, CampoExtraido>> {
   return enContextoDocumento(proceso, doc, () => conContextoIa({ archivo: archivoIa(doc) },
-    () => extraerEnContexto(doc, prompt, campos, camposEscalacion, normalizadores)));
+    () => extraerEnContexto(doc, prompt, campos, camposEscalacion, normalizadores, camposSinLecturaLocal)));
 }
 
 async function extraerEnContexto(
@@ -279,9 +283,10 @@ async function extraerEnContexto(
   campos: readonly string[],
   camposEscalacion: readonly string[],
   normalizadores: Record<string, (v: string) => string | null>,
+  camposSinLecturaLocal: readonly string[],
 ): Promise<Record<string, CampoExtraido>> {
   if (!env.ANTHROPIC_API_KEY) {
-    return extraerLocal(doc, campos, normalizadores, 'sin_api_key');
+    return extraerLocal(doc, campos, normalizadores, 'sin_api_key', camposSinLecturaLocal);
   }
 
   let crudo: Record<string, CampoCrudo>;
@@ -292,7 +297,7 @@ async function extraerEnContexto(
     if (!(e instanceof OcrNoDisponibleError)) throw e;
     // Sin PII del documento: solo status/mensaje del upstream.
     log.warn({ status: e.status, err: e.message }, 'OCR: Anthropic no disponible; se usa fallback local');
-    return extraerLocal(doc, campos, normalizadores, 'anthropic_fallo');
+    return extraerLocal(doc, campos, normalizadores, 'anthropic_fallo', camposSinLecturaLocal);
   }
 
   const necesitaEscalar = camposEscalacion.some((c) => crudo[c]?.confianza !== 'alta');
@@ -551,15 +556,41 @@ export async function extraerFacturaVenta(doc: DocumentoAAnalizar): Promise<Extr
  * escalan VIN, año y marca, que son las llaves del cruce con el RUNT (HU 12827). Los normalizadores
  * de VIN/año/cilindrada/línea son los del parser determinístico, para que las dos fuentes
  * persistan la misma forma.
+ *
+ * HU #14293: número, fecha de emisión y avalúo tienen también los normalizadores del parser, y no
+ * escalan: se muestran, no deciden.
+ *
+ * HU #14663: el fallback local SÍ los lee (`camposSinLecturaLocal = []`), con tope de confianza
+ * `'media'` —nunca `'alta'`: el motor local no confirma el orden día/mes de la fecha de emisión ni
+ * la fila del producto del avalúo— y solo con etiqueta explícita en el documento (`FECHA DE
+ * EMISIÓN`, `SUBTOTAL BASE GRAVABLE`); sin esa etiqueta el campo queda ausente en vez de tomar por
+ * accidente otra fecha u otro monto del documento.
+ *
+ * HU #14665: además los cinco campos de IDENTIDAD del propietario/comprador (`tipoDocumento`,
+ * `numeroDocumento`, `nombres`, `apellidos`, `razonSocial`), con los MISMOS normalizadores que usa
+ * `extraerFacturaVenta` para esos campos. Entran a `escalacion` por el mismo criterio que allí: son
+ * los que decidan a nombre de quién queda la certificación, y es donde el error caro de esta
+ * plantilla —confundir al comprador con el concesionario emisor— produce un valor plausible y
+ * equivocado. El fallback local no tiene patrón de identidad: sin motor esos cinco quedan ausentes.
  */
 export async function extraerVehiculoFacturaVenta(doc: DocumentoAAnalizar): Promise<ExtraccionFacturaVentaImpuestoCampos> {
   const campos = [
     CampoVehiculoFacturaVenta.VIN, CampoVehiculoFacturaVenta.MARCA, CampoVehiculoFacturaVenta.LINEA, CampoVehiculoFacturaVenta.ANIO_VEHICULO,
     CampoVehiculoFacturaVenta.COLOR, CampoVehiculoFacturaVenta.CILINDRADA, CampoVehiculoFacturaVenta.CLASE,
     CampoFacturaVenta.DIRECCION, CampoFacturaVenta.MUNICIPIO, CampoFacturaVenta.DEPARTAMENTO,
+    CampoFacturaVenta.TIPO_DOCUMENTO, CampoFacturaVenta.NUMERO_DOCUMENTO,
+    CampoFacturaVenta.NOMBRES, CampoFacturaVenta.APELLIDOS, CampoFacturaVenta.RAZON_SOCIAL,
+    ...CAMPOS_DOCUMENTO_FACTURA,
   ] as const;
-  const escalacion = [CampoVehiculoFacturaVenta.VIN, CampoVehiculoFacturaVenta.ANIO_VEHICULO, CampoVehiculoFacturaVenta.MARCA];
+  const escalacion = [
+    CampoVehiculoFacturaVenta.VIN, CampoVehiculoFacturaVenta.ANIO_VEHICULO, CampoVehiculoFacturaVenta.MARCA,
+    CampoFacturaVenta.TIPO_DOCUMENTO, CampoFacturaVenta.NUMERO_DOCUMENTO,
+    CampoFacturaVenta.NOMBRES, CampoFacturaVenta.APELLIDOS, CampoFacturaVenta.RAZON_SOCIAL,
+  ];
   const r = await extraer('ocr_vehiculo_factura_venta', doc, PROMPT_FACTURA_VENTA_VEHICULO, campos, escalacion, {
+    [CampoDocumentoFacturaImpuesto.NUMERO_FACTURA]: numeroFacturaN,
+    [CampoDocumentoFacturaImpuesto.FECHA_FACTURA]: fechaFacturaN,
+    [CampoDocumentoFacturaImpuesto.AVALUO_COMERCIAL]: importeFacturaN,
     [CampoVehiculoFacturaVenta.VIN]: vinFacturaN,
     [CampoVehiculoFacturaVenta.MARCA]: textoTitularN(60),
     [CampoVehiculoFacturaVenta.LINEA]: lineaN,
@@ -570,7 +601,13 @@ export async function extraerVehiculoFacturaVenta(doc: DocumentoAAnalizar): Prom
     [CampoFacturaVenta.DIRECCION]: textoTitularN(300),
     [CampoFacturaVenta.MUNICIPIO]: textoTitularN(100),
     [CampoFacturaVenta.DEPARTAMENTO]: textoTitularN(100),
-  });
+    // Mismos normalizadores que `extraerFacturaVenta` para el titular (HU #14665).
+    [CampoFacturaVenta.TIPO_DOCUMENTO]: tipoDocumentoN,
+    [CampoFacturaVenta.NUMERO_DOCUMENTO]: numeroDocumentoN,
+    [CampoFacturaVenta.NOMBRES]: textoTitularN(200),
+    [CampoFacturaVenta.APELLIDOS]: textoTitularN(200),
+    [CampoFacturaVenta.RAZON_SOCIAL]: textoTitularN(200),
+  }, []);
   return r as ExtraccionFacturaVentaImpuestoCampos;
 }
 
