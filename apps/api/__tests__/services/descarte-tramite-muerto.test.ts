@@ -446,6 +446,41 @@ describeDb('Épica #14783 — descarte con impuesto compartido (D5) y soportes d
       expect(logMock.info).toHaveBeenLastCalledWith(expect.objectContaining({ soportesDescartados: 0, impuestosConservados: 0 }), expect.any(String));
     });
   });
+
+  it('R4 anulado: los soportes de conciliación (comprobante aplicado o de origen) del SOAT y del impuesto siguen vigentes', async () => {
+    await enTx(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const m = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+      const s = await soat(tx, { vin: v.vin, vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'solicitado', origenTramiteId: m });
+      await ligar(tx, m, s);
+      const imp = await impuesto(tx, { tramiteId: m, companiaId: b.companiaA, org: b.orgA, estado: 'pagado' });
+      // Conciliación: la factura del SOAT es el `soporte_aplicado_id` de un comprobante (su archivo de origen es otro
+      // soporte, sin padre); el recibo del impuesto es el `soporte_id` (origen) de otro comprobante.
+      const archivo = await soporteDe(tx, { tipo: 'comprobante' });
+      const facturaConc = await soporteDe(tx, { tipo: 'factura_soat', soatId: s });
+      const reciboConc = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp });
+      const comprobante = (origen: string, aplicado: string | null, concepto: string) => tx.execute(sql`INSERT INTO flito_comprobantes
+          (lote_id, soporte_id, soporte_aplicado_id, estado, concepto, tramite_id, es_pago, aplicado_en, aplicado_automaticamente,
+           extraccion, subido_por_id, subido_por_nombre)
+        VALUES (gen_random_uuid(), ${origen}, ${aplicado}, 'aplicado', ${concepto}, ${m}, false, now(), true,
+                '{}'::jsonb, ${b.usuarioId}, 'Prueba 14783')`);
+      await comprobante(archivo, facturaConc, 'soat');
+      await comprobante(reciboConc, null, 'impuesto');
+      // Testigos: los del mismo registro que NO son de conciliación sí se descartan.
+      const facturaLibre = await soporteDe(tx, { tipo: 'factura_soat', soatId: s });
+      const reciboLibre = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp });
+
+      const r = await descartarDeTramiteMuerto(tx as never, await morir(tx, m), opciones);
+
+      expect(r).toMatchObject({ soats: 1, impuestos: 1, soportesDescartados: 2 });
+      const vigente = async (id: string) => una(tx, sql`SELECT descartado, retirado_en FROM flito_soportes WHERE id = ${id}`);
+      expect(await vigente(facturaConc)).toEqual({ descartado: false, retirado_en: null });
+      expect(await vigente(reciboConc)).toEqual({ descartado: false, retirado_en: null });
+      expect(await descartadoDe(tx, facturaLibre)).toBe(true);
+      expect(await descartadoDe(tx, reciboLibre)).toBe(true);
+    });
+  });
 });
 
 describeDb('Épica #14707 — saneo 0319 (decisión cerrada 2: solo descarta y reasigna; idempotente)', () => {

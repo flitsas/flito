@@ -96,6 +96,9 @@ export const flitoComprobantes = pgTable('flito_comprobantes', {
   tramiteIdx: index('idx_flito_comprobantes_tramite').on(t.tramiteId, t.concepto)
     .where(sql`${t.tramiteId} IS NOT NULL`),
   soporteIdx: index('idx_flito_comprobantes_soporte').on(t.soporteId),
+  /** Épica #14783 (0326): el `NOT EXISTS … soporte_aplicado_id = sp.id` del predicado de conciliación. */
+  soporteAplicadoIdx: index('idx_flito_comprobantes_soporte_aplicado').on(t.soporteAplicadoId)
+    .where(sql`${t.soporteAplicadoId} IS NOT NULL`),
   /**
    * D2: UNA verdad documental viva por (trámite, concepto) en trámite digital y logística. SOAT/
    * impuesto/derecho no entran: su verdad es la columna del destino (puede haber complementos).

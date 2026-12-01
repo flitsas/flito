@@ -1,4 +1,4 @@
-// Evidencia del retiro de un soporte (Épica #14783, ADR-0052; migración 0323 provisional, se numera al integrar).
+// Evidencia del retiro de un soporte (Épica #14783, ADR-0052; migración 0323).
 // Una fila por soporte retirado — por Reemplazar/Eliminar (`via = 'cambio'`) o al reversar el estado del registro
 // (`via = 'reversa'`, solo `eliminado`). Se lista por REGISTRO PADRE (exactamente uno de soat/impuesto/derecho): un SOAT
 // compartido la ve en todos sus trámites. `contexto`/`tramite_id` dicen desde dónde se actuó (NULL si fue desde el

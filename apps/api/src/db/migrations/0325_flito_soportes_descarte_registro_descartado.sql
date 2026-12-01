@@ -1,5 +1,5 @@
--- 0325_flito_soportes_descarte_registro_descartado.sql  (número PROVISIONAL: se renumera al integrar; va DESPUÉS de la
---   de retiro —usa `retirado_en`— y de la de permiso)
+-- 0325_flito_soportes_descarte_registro_descartado.sql  (va DESPUÉS de la de retiro —usa `retirado_en`— y de la de
+--   permiso)
 -- Épica #14783 (ADR-0052, decisión 5; corrige la Épica #14707 / ADR-0049; R4 del 1-dic-2026) — diseño
 -- docs/diseno/epica-14783-reemplazar-eliminar-soportes.md §«Corrección 14707». Autor: equipo FLITO.
 --

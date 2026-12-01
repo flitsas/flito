@@ -1,4 +1,4 @@
--- 0323_flito_soportes_retiro_evidencia.sql  (número PROVISIONAL: se renumera al integrar; la 0322 la reserva el Bug #14815)
+-- 0323_flito_soportes_retiro_evidencia.sql
 -- Épica #14783 «Reemplazar o eliminar un soporte y conservar el anterior» — ADR-0052, diseño
 -- docs/diseno/epica-14783-reemplazar-eliminar-soportes.md §«Modelo de datos». Autor: equipo FLITO.
 --
@@ -18,7 +18,9 @@ ALTER TABLE flito_soportes ADD COLUMN IF NOT EXISTS retiro_accion varchar(12);
 DO $retiro_0323$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'flito_soportes_retiro_chk') THEN
-    -- NOT VALID + VALIDATE: no retiene ACCESS EXCLUSIVE mientras recorre la tabla (todas las filas nacen NULL).
+    -- NOT VALID + VALIDATE: el runner aplica el archivo en UNA transacción, así que el lock del ADD CONSTRAINT se
+    -- mantiene hasta el COMMIT (el par no lo acorta). Es seguro igual: las columnas son nuevas y valen NULL en todas
+    -- las filas, así que el VALIDATE no encuentra nada que rechazar.
     -- `retiro_accion IS NOT NULL` explícito: sin él, `NULL IN (…)` deja la rama en NULL y un CHECK NULL PASA.
     ALTER TABLE flito_soportes ADD CONSTRAINT flito_soportes_retiro_chk CHECK (
       (retirado_en IS NULL AND retiro_accion IS NULL AND retirado_por_id IS NULL)

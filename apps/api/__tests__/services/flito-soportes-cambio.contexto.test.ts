@@ -11,7 +11,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { tramiteEnCurso } from '@operaciones/shared-types';
 import { URL_BASE } from '../helpers/base-en-tx.js';
 import {
-  abrirDrizzle, base, cerrarDrizzle, enTxDrizzle, filas, impuesto, soat, soporte, tramite, vehiculo,
+  abrirDrizzle, base, cerrarDrizzle, enTxDrizzle, filas, impuesto, soat, soporte, tramite, una, vehiculo,
 } from '../helpers/soportes-cambio-fixtures.js';
 
 vi.mock('../../src/services/storage.js', () => ({ firmarDescargaEntidad: (k: string) => `/api/files?k=${k}` }));
@@ -21,6 +21,7 @@ const { TRAMITE_EN_CURSO } = await import('../../src/shared/tramite-vigente.js')
 const { EN_CURSO } = await import('../../src/modules/flito-torre/flito-torre.catalogo.js');
 const { motivoNoCambiableDe, motivoPorOrigen, conCambio } = await import('../../src/shared/soportes/soportes-cambiabilidad.js');
 const { estadoCambio } = await import('../../src/modules/flito-soportes-cambio/flito-soportes-cambio.service.js');
+const { heredadoDelSoat } = await import('../../src/shared/soportes/soportes-consulta.js');
 
 const fila = (o: Partial<Parameters<typeof motivoNoCambiableDe>[0]>) => ({
   id: 'x', tipo: 'factura_soat', nombreArchivo: 'a.pdf', subidoEn: new Date(), soatId: 's', impuestoId: null, derechoId: null,
@@ -138,6 +139,55 @@ describeDb('Épica #14783 — regla de vivo y contexto (PostgreSQL real, ROLLBAC
         devolucionBolsa: null, anteriores: 1,
       });
       expect(c!.cambio).toMatchObject({ cambiable: false, motivoNoCambiable: 'logistica', eliminable: false });
+    });
+  });
+
+  it('P-29 `avisoReemplazo`: se_reenvia_a_flit solo para el pago/caja de un impuesto pagado cuyo envío salió y es reprogramable', async () => {
+    await enTxDrizzle(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      // Un impuesto por caso (el outbox es único por impuesto). `envio`: estado + si ya salió (soporte_enviado_id).
+      const caso = async (o: { estadoImpuesto: string; tipo: string; envio: { estado: string; salio: boolean } | null }) => {
+        const t = await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org });
+        const i = await impuesto(tx, { tramiteId: t, companiaId: b.companiaA, org: b.org, estado: o.estadoImpuesto });
+        const sp = await soporte(tx, { tipo: o.tipo, impuestoId: i });
+        if (o.envio) {
+          await tx.execute(sql`INSERT INTO flito_impuesto_envios_flit2 (impuesto_id, estado, soporte_id, soporte_enviado_id, destino)
+            VALUES (${i}, ${o.envio.estado}, ${sp}, ${o.envio.salio ? sp : null}, 'flit2')`);
+        }
+        const [r] = await conCambio([{ id: sp, origen: 'impuesto', tipo: o.tipo }], { lector: tx as never });
+        return r!.cambio.avisoReemplazo;
+      };
+      // Sale (ENVIO_SALIO) y es reprogramable (REPROGRAMABLES): `enviado`, o `error` con un soporte ya enviado.
+      expect(await caso({ estadoImpuesto: 'pagado', tipo: 'recibo_impuesto', envio: { estado: 'enviado', salio: true } })).toBe('se_reenvia_a_flit');
+      expect(await caso({ estadoImpuesto: 'pagado', tipo: 'recibo_impuesto', envio: { estado: 'error', salio: true } })).toBe('se_reenvia_a_flit');
+      // Caja ≡ pago (P-24, diseño §P-29: «el pago o recibo de caja»): mismo papel, mismo aviso.
+      expect(await caso({ estadoImpuesto: 'pagado', tipo: 'recibo_caja_impuesto', envio: { estado: 'enviado', salio: true } })).toBe('se_reenvia_a_flit');
+      // Liquidación: otro papel → sin aviso aunque el envío haya salido.
+      expect(await caso({ estadoImpuesto: 'pagado', tipo: 'recibo_impuesto_sin_marca_agua', envio: { estado: 'enviado', salio: true } })).toBeNull();
+      // Impuesto que no está `pagado` → sin aviso.
+      expect(await caso({ estadoImpuesto: 'solicitado', tipo: 'recibo_impuesto', envio: { estado: 'enviado', salio: true } })).toBeNull();
+      // Envío que no ha salido (pendiente sin nada enviado) o sin fila de outbox → sin aviso.
+      expect(await caso({ estadoImpuesto: 'pagado', tipo: 'recibo_impuesto', envio: { estado: 'pendiente', salio: false } })).toBeNull();
+      expect(await caso({ estadoImpuesto: 'pagado', tipo: 'recibo_impuesto', envio: null })).toBeNull();
+      // `ya_cargado_gestor`: salió (ENVIO_SALIO) pero NO es reprogramable (gana el gestor) → sin aviso.
+      expect(await caso({ estadoImpuesto: 'pagado', tipo: 'recibo_impuesto', envio: { estado: 'ya_cargado_gestor', salio: false } })).toBeNull();
+    });
+  });
+
+  it('D5 `heredadoDelSoat`: SOAT compartido → origen de OTRA compañía = null; de la MISMA = { tramiteId, idFlit }; el propio origen = null', async () => {
+    await enTxDrizzle(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const s = await soat(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, estado: 'pagado' });
+      const origen = await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, soatId: s, creado: '2026-11-01T00:00:00Z' });
+      const otraCia = await tramite(tx, { vehiculoId: v, companiaId: b.companiaB, org: b.org, soatId: s, creado: '2026-11-02T00:00:00Z' });
+      const mismaCia = await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, soatId: s, creado: '2026-11-03T00:00:00Z' });
+      const idFlit = String((await una(tx, sql`SELECT id_flit FROM flito_tramites WHERE id = ${origen}`)).id_flit);
+
+      expect(await heredadoDelSoat(s, otraCia, b.companiaB, tx as never)).toBeNull();
+      expect(await heredadoDelSoat(s, mismaCia, b.companiaA, tx as never)).toEqual({ tramiteId: origen, idFlit });
+      expect(await heredadoDelSoat(s, origen, b.companiaA, tx as never)).toBeNull();
     });
   });
 });

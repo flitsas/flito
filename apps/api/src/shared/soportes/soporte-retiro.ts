@@ -117,7 +117,11 @@ export async function retirarSoporteEnTx(tx: Tx, d: DatosRetiro): Promise<string
   return registrarRetiroEnTx(tx, d);
 }
 
-/** Retirados del mismo registro padre y tipo, por soporte vigente (el contador «N anteriores»). */
+/**
+ * Retirados del mismo registro padre y tipo, por soporte vigente (el contador «N anteriores»). `descartado = false` es
+ * equivalente por invariante (solo se retira un vigente; descarte y saneo excluyen a los retirados) y deja usar los
+ * índices parciales `idx_flito_soportes_{soat,impuesto,derecho}_tipo` (0326).
+ */
 export async function contarAnteriores(
   lector: typeof db | Tx, padres: { soatIds: string[]; impuestoIds: string[]; derechoIds: string[] },
 ): Promise<Map<string, number>> {
@@ -125,7 +129,7 @@ export async function contarAnteriores(
   if (soatIds.length + impuestoIds.length + derechoIds.length === 0) return new Map();
   const arr = (xs: string[]) => sql`ARRAY[${sql.join(xs.length ? xs.map((x) => sql`${x}`) : [sql`NULL`], sql`, `)}]::uuid[]`;
   const filas = (await lector.execute(sql`SELECT tipo, soat_id, impuesto_id, derecho_id, count(*)::int AS n
-      FROM flito_soportes WHERE retirado_en IS NOT NULL
+      FROM flito_soportes WHERE retirado_en IS NOT NULL AND descartado = false
        AND (soat_id = ANY(${arr(soatIds)}) OR impuesto_id = ANY(${arr(impuestoIds)}) OR derecho_id = ANY(${arr(derechoIds)}))
      GROUP BY tipo, soat_id, impuesto_id, derecho_id`)) as unknown as {
     tipo: string; soat_id: string | null; impuesto_id: string | null; derecho_id: string | null; n: number;

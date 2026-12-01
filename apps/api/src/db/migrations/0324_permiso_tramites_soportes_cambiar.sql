@@ -1,4 +1,4 @@
--- 0324_permiso_tramites_soportes_cambiar.sql  (número PROVISIONAL: se renumera al integrar; va tras la de retiro)
+-- 0324_permiso_tramites_soportes_cambiar.sql  (va tras la de retiro)
 -- Épica #14783 «Reemplazar o eliminar un soporte y conservar el anterior» — ADR-0052, diseño
 -- docs/diseno/epica-14783-reemplazar-eliminar-soportes.md §«SQL — NNNN+1». Autor: equipo FLITO.
 --
