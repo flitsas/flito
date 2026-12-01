@@ -105,6 +105,8 @@ function cruda(over: Record<string, unknown> = {}): Record<string, unknown> {
     titularDocumento: '1020304050', organismoCodigo: '05266', organismoAlias: 'Envigado',
     // HU #12531 — contacto del primer comprador, por la misma subconsulta que el documento.
     titularCorreo: 'ana@correo.co', titularTelefono: '3001234567', titularDireccion: 'CL 10 # 20-30',
+    // Bug #14817 — por defecto, un trámite de FLIT 1: el titular sale del `flit_raw`, sin fallback.
+    titularFuente: 'flit', titularTiposFlit2: null, titularOrden: 0, titularNombreCompletoFlit2: null,
     // Para `totalesDe` (la misma fila sirve a las cuatro consultas del mock).
     total: '868460', totalReintegro: '668460', totalServicio: '200000', filasIncompletas: 0,
     ...over,
@@ -173,17 +175,19 @@ describe('AC1 — titular persona natural (RN-01)', () => {
 
   it('el documento va por SUBCONSULTA correlacionada a flito_compradores, no por join (no multiplica filas)', () => {
     const { sql } = SQL_FILA();
-    expect(sql).toMatch(/\(SELECT "flito_compradores"\."numero_documento" FROM "flito_compradores"\s+WHERE "flito_compradores"\."tramite_id" = "flito_tramites"\."id" ORDER BY "flito_compradores"\."id" LIMIT 1\)/);
+    // Bug #14817: el comprador PRINCIPAL es el de menor `orden` (desempate por id), como en SOAT. Mutante
+    // «ORDER BY id» (el de antes): elegía un copropietario al azar.
+    expect(sql).toMatch(/\(SELECT "flito_compradores"\."numero_documento" FROM "flito_compradores"\s+WHERE "flito_compradores"\."tramite_id" = "flito_tramites"\."id" ORDER BY "flito_compradores"\."orden" ASC, "flito_compradores"\."id" ASC LIMIT 1\)/);
     expect(renderizar(SELECT_FILA.titularDocumento).sql).toContain('FROM "flito_compradores"');
     // Mutante «leftJoin a compradores»: la tabla NO aparece en la lista de JOIN de `conJoins`.
     expect(SQL_JOINS().sql).not.toMatch(/join "flito_compradores"/i);
   });
 
-  it('HU #12531: correo, celular y dirección van por la MISMA subconsulta (ORDER BY id LIMIT 1), sin join', async () => {
+  it('HU #12531: correo, celular y dirección van por la MISMA subconsulta (ORDER BY orden, id LIMIT 1), sin join', async () => {
     const { sql } = SQL_FILA();
     for (const col of ['correo', 'celular', 'direccion']) {
       // Mutante «join a compradores para el contacto» o «subconsulta sin ORDER BY/LIMIT»: no casaría.
-      expect(sql, col).toMatch(new RegExp(`\\(SELECT "flito_compradores"\\."${col}" FROM "flito_compradores"\\s+WHERE "flito_compradores"\\."tramite_id" = "flito_tramites"\\."id" ORDER BY "flito_compradores"\\."id" LIMIT 1\\)`));
+      expect(sql, col).toMatch(new RegExp(`\\(SELECT "flito_compradores"\\."${col}" FROM "flito_compradores"\\s+WHERE "flito_compradores"\\."tramite_id" = "flito_tramites"\\."id" ORDER BY "flito_compradores"\\."orden" ASC, "flito_compradores"\\."id" ASC LIMIT 1\\)`));
     }
     expect(renderizar(SELECT_FILA.titularCorreo).sql).toContain('"flito_compradores"."correo"');
     expect(renderizar(SELECT_FILA.titularTelefono).sql).toContain('"flito_compradores"."celular"');
@@ -243,6 +247,71 @@ describe('AC3 — apellidos en blanco y tipo desconocido (S-05)', () => {
     const f = await filaDe({ titularTipoFlit: { a: 1 } });
     expect(f.titularTipoDocumento).toBeNull();
     expect(f.titularNombres).toBeNull();
+  });
+});
+
+// ───────────────────────────── Bug #14817 — titular de FLIT 2 desde el comprador principal ─────────────────────────────
+
+/** Un trámite de FLIT 2: `flit_raw` no trae tipo/nombres/apellidos; el titular sale del comprador principal. */
+const FLIT2 = { titularFuente: 'flit2', titularTipoFlit: null, titularNombresFlit: null, titularApellidosFlit: null } as const;
+
+describe('Bug #14817 — titular de FLIT 2 desde el comprador principal', () => {
+  it('(a) persona natural CC: Tipo CC, Nombres = nombre completo, Apellidos vacío, Nombre completo = ese nombre', async () => {
+    // Mutante «leer nombres/apellidos del crudo (vacío en FLIT 2)»: Nombres y Nombre completo saldrían vacíos.
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ', titularDocumento: '1020304050' });
+    expect(f.titularTipoDocumento).toBe('CC');
+    expect(f.titularNombres).toBe('ANA MARÍA PÉREZ');
+    expect(f.titularApellidos).toBeNull();
+    expect(f.titularRazonSocial).toBeNull();
+    expect(f.titularDocumento).toBe('1020304050');
+    expect(celda(f, 'apellidos')).toBeNull();
+    expect(celda(f, 'nombreCompleto')).toBe('ANA MARÍA PÉREZ');
+  });
+
+  it('(b) persona jurídica NIT: el nombre completo es la razón social; nombres y apellidos vacíos', async () => {
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['NIT'], titularOrden: 0, titularNombreCompletoFlit2: 'TRANSPORTES ABC SAS', titularDocumento: '900123456' });
+    expect(f.titularTipoDocumento).toBe('NIT');
+    expect(f.titularRazonSocial).toBe('TRANSPORTES ABC SAS');
+    expect(f.titularNombres).toBeNull();
+    expect(f.titularApellidos).toBeNull();
+    expect(celda(f, 'nombreCompleto')).toBe('TRANSPORTES ABC SAS');
+  });
+
+  it('(c) copropiedad: el titular y el documento son los del principal (orden 1), no los del primero por id', async () => {
+    // Dos compradores: el de orden 0 es NIT y el de orden 1 es CC. La fila llega ya con los datos del
+    // principal (orden 1). Mutante «tipos[0]» o «primer comprador por id»: daría NIT o el documento ajeno.
+    const { sql } = SQL_FILA();
+    expect(renderizar(SELECT_FILA.titularNombreCompletoFlit2).sql)
+      .toMatch(/ORDER BY "flito_compradores"\."orden" ASC, "flito_compradores"\."id" ASC LIMIT 1\)/);
+    expect(sql).toMatch(/ORDER BY "flito_compradores"\."orden" ASC, "flito_compradores"\."id" ASC LIMIT 1\)/);
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['NIT', 'CC'], titularOrden: 1, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ', titularDocumento: '1020304050' });
+    expect(f.titularTipoDocumento).toBe('CC');
+    expect(f.titularNombres).toBe('ANA MARÍA PÉREZ');
+    expect(f.titularRazonSocial).toBeNull();
+    expect(f.titularDocumento).toBe('1020304050');
+  });
+
+  it('(d) FLIT 1 no cambia: sin `flit_raw` partido el titular queda vacío aunque el crudo de FLIT 2 esté a mano', async () => {
+    // Mutante «aplicar el fallback a todos los trámites»: FLIT 1 con tipo vacío tomaría el tipo del
+    // comprador y dejaría de ser una celda vacía.
+    const f = await filaDe({ titularFuente: 'flit', titularTipoFlit: null, titularNombresFlit: null, titularApellidosFlit: null, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ' });
+    expect(f.titularTipoDocumento).toBeNull();
+    expect(f.titularNombres).toBeNull();
+    expect(f.titularRazonSocial).toBeNull();
+  });
+
+  it('(d) FLIT 1 con `flit_raw` completo sigue leyendo el crudo (nombres partidos)', async () => {
+    const f = await filaDe({ titularFuente: 'flit', titularTiposFlit2: ['NIT'], titularOrden: 0, titularNombreCompletoFlit2: 'OTRO NOMBRE' });
+    expect(f.titularNombres).toBe('ANA MARÍA');
+    expect(f.titularApellidos).toBe('PÉREZ');
+    expect(f.titularTipoDocumento).toBe('CC');
+  });
+
+  it('FLIT 2 sin comprador: el bloque queda vacío y el documento no aparece, sin fallar', async () => {
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: null, titularNombreCompletoFlit2: null, titularDocumento: null });
+    expect(f.titularTipoDocumento).toBeNull();
+    expect(f.titularNombres).toBeNull();
+    expect(f.titularDocumento).toBeNull();
   });
 });
 
@@ -700,12 +769,13 @@ describe('AC10 — el archivo con las 32 columnas literales del Excel de Financi
 
 describe('AC11 — el acceso al titular queda registrado (Ley 1581)', () => {
   // HU #12531: el contacto del primer comprador también sale, y se declara.
+  // Bug #14817: FLIT 2 entrega el nombre en `nombre_completo` del comprador principal.
   const CAMPOS = [
-    'nombres', 'apellidos', 'razon_social', 'numero_documento', 'tipo_documento', 'placa', 'vin',
+    'nombres', 'apellidos', 'razon_social', 'nombre_completo', 'numero_documento', 'tipo_documento', 'placa', 'vin',
     'correo', 'celular', 'direccion',
   ];
 
-  it('POST /export registra accion «export» con los diez campos', async () => {
+  it('POST /export registra accion «export» con los once campos', async () => {
     const app = await buildApp();
     kdb.when.select('flito_tramites', [cruda()]);
     const r = await request(app).post('/api/finanzas/reporte-costos/export').set('Authorization', await authExport())
