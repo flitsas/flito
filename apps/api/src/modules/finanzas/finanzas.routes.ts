@@ -49,6 +49,9 @@ router.use(authMiddleware);
  * mienta por omisión). El JSON del `GET /reporte-costos` también proyecta esas tres columnas desde
  * esta HU (viajan en `FilaReporte`), así que la misma lista vale para `read` y para `export`.
  *
+ * Bug #14817: FLIT 2 entrega el nombre en `nombre_completo` del comprador principal, y de ahí sale el
+ * nombre o la razón social de la fila; por eso la columna se declara aquí.
+ *
  * `resourceId` es null: el recurso es el reporte entero, no un trámite, y el filtro puede cubrir
  * miles. Ningún nombre, documento ni correo va a las trazas de la aplicación; en `motivo` solo el
  * NÚMERO de filas entregadas, que es lo que permite recalibrar el tope (ADR-0004), como hace
@@ -56,7 +59,7 @@ router.use(authMiddleware);
  */
 const RECURSO_PII = 'finanzas_reporte_costos';
 const CAMPOS_PII_REPORTE = [
-  'nombres', 'apellidos', 'razon_social', 'numero_documento', 'tipo_documento', 'placa', 'vin',
+  'nombres', 'apellidos', 'razon_social', 'nombre_completo', 'numero_documento', 'tipo_documento', 'placa', 'vin',
   'correo', 'celular', 'direccion',
 ] as const;
 const registrarAccesoPii = (
