@@ -24,6 +24,8 @@
 // R5 (Bug #14815): `PeriodoCerradoError` (Eliminar que devuelve a «Solicitado», Reemplazar el pago de un `pagado`) → 409
 // `periodo_cerrado` con el cuerpo de 14815 (`cuerpoPeriodoCerrado`); también se audita como rechazo.
 import '../flito-impuestos/flito-recibos.cambio.js';
+import '../flito-soat/flito-soat.soporte-cambio.js';
+import '../flito-derechos/flito-derechos.soporte-cambio.js';
 
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';

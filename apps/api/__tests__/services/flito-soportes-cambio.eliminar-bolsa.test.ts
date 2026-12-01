@@ -1,17 +1,19 @@
 /**
  * Épica #14783 (R5, Bug #14815) — la devolución a la bolsa al Eliminar / Reemplazar / Reversar un comprobante del
- * IMPUESTO, con los adaptadores reales y el libro de bolsas de 14815, contra PostgreSQL de verdad (datos confirmados y
- * borrados al final: el reemplazo lee con el `db` global). Parte del SOAT: B3.
+ * IMPUESTO y del SOAT, con los adaptadores reales y el libro de bolsas de 14815, contra PostgreSQL de verdad (datos
+ * confirmados y borrados al final: el reemplazo lee con el `db` global).
  *
  *   (1) eliminar el pago único de un `pagado` con descuento → `solicitado`, entrada `contra:` y saldo restituido; el GET
  *       previo dice el mismo `devolucionBolsa.valor`;
- *   (3) periodo cerrado → `PeriodoCerradoError` (409 `periodo_cerrado` en la ruta) y NADA cambia;
+ *   (2) lo mismo con la `factura_soat` de un SOAT `pagado` (bolsa de la compañía Y de tránsito);
+ *   (3) periodo cerrado, en el impuesto y en el SOAT → `PeriodoCerradoError` (409 `periodo_cerrado` en la ruta) y NADA cambia;
  *   (4) `queda_otro_vigente` con descuento y periodo cerrado → 200 sin movimientos, `devolucionBolsa = null`;
  *   (5) `pagado` sin descuento → `devolucionBolsa = null` y eliminar sin movimientos;
  *   (6) `ya_enviado_a_flit` + `confirmarIrreversible` → también devuelve;
  *   (7) reemplazar el pago de un `pagado` → RN-R5 neto cero por la ruta nueva y por la vieja; periodo cerrado → error;
  *   (8) carrera Eliminar del pago ∥ `cobrarPagoImpuesto` del mismo trámite, sin deadlock;
- *   (R) la reversa desde `pagado` con descuento retira Y devuelve (las llamadas de 14815 sobreviven al envoltorio).
+ *   (R) la reversa desde `pagado` con descuento retira Y devuelve (las llamadas de 14815 sobreviven al envoltorio), en
+ *       el impuesto y en el SOAT.
  * Se salta sin `TEST_DATABASE_URL`. Datos sintéticos.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
@@ -45,11 +47,12 @@ describe.skipIf(!URL)('Épica #14783 (R5) — Eliminar / Reemplazar / Reversar e
   let nucleo: typeof import('../../src/modules/flito-soportes-cambio/flito-soportes-cambio.service.js');
   let reemplazo: typeof import('../../src/modules/flito-impuestos/flito-recibos.reemplazo.js');
   let imp: typeof import('../../src/modules/flito-impuestos/flito-impuestos.service.js');
+  let soatSvc: typeof import('../../src/modules/flito-soat/flito-soat.service.js');
   let USER: number;
   let quien: { userId: number; username: string; role: string; organismos: string[]; alcance: { enlace: 'ninguno' } };
   let n = 0;
   let conceptosConCompania = false;
-  const creados = { clients: [] as number[], vehicles: [] as number[], tramites: [] as string[] };
+  const creados = { clients: [] as number[], vehicles: [] as number[], tramites: [] as string[], soats: [] as string[], transito: [] as string[] };
 
   beforeAll(async () => {
     const { default: postgres } = await import('postgres');
@@ -58,6 +61,8 @@ describe.skipIf(!URL)('Épica #14783 (R5) — Eliminar / Reemplazar / Reversar e
     corte = (await import('../helpers/corte-bolsas.js')).corteDePrueba(sql);
     p = await import('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js');
     await import('../../src/modules/flito-impuestos/flito-recibos.cambio.js');
+    await import('../../src/modules/flito-soat/flito-soat.soporte-cambio.js');
+    soatSvc = await import('../../src/modules/flito-soat/flito-soat.service.js');
     nucleo = await import('../../src/modules/flito-soportes-cambio/flito-soportes-cambio.service.js');
     reemplazo = await import('../../src/modules/flito-impuestos/flito-recibos.reemplazo.js');
     imp = await import('../../src/modules/flito-impuestos/flito-impuestos.service.js');
@@ -71,6 +76,19 @@ describe.skipIf(!URL)('Épica #14783 (R5) — Eliminar / Reemplazar / Reversar e
   afterAll(async () => {
     if (!sql) return;
     await corte.restaurar();
+    // SOAT (B3): sus bolsas de tránsito, soportes, rastro y la fila (antes que trámites y vehículos).
+    const tb = creados.transito.length ? creados.transito : [NADA];
+    await sql`DELETE FROM flito_bolsas_unicas_movimientos WHERE revierte_movimiento_id IS NOT NULL AND bolsa_id IN ${sql(tb)}`;
+    await sql`DELETE FROM flito_bolsas_unicas_movimientos WHERE bolsa_id IN ${sql(tb)}`;
+    await sql`DELETE FROM flito_bolsas_unicas_cierres WHERE bolsa_id IN ${sql(tb)}`;
+    await sql`DELETE FROM flito_bolsas_unicas_cobertura WHERE bolsa_id IN ${sql(tb)}`;
+    await sql`DELETE FROM flito_bolsas_unicas WHERE id IN ${sql(tb)}`;
+    const so = creados.soats.length ? creados.soats : [NADA];
+    await sql`DELETE FROM flito_soporte_evidencias WHERE soat_id IN ${sql(so)}`;
+    await sql`DELETE FROM flito_soportes WHERE soat_id IN ${sql(so)}`;
+    await sql`DELETE FROM flito_estado_historial WHERE registro_id::text IN ${sql(so)}`;
+    await sql`DELETE FROM audit_logs WHERE resource = 'flito_soat' AND resource_id::text IN ${sql(so)}`;
+    await sql`UPDATE flito_tramites SET soat_id = NULL WHERE soat_id IN ${sql(so)}`;
     const ids = creados.clients.length ? creados.clients : [-1];
     const bolsas = sql`SELECT id FROM flito_bolsas_unicas WHERE alcance = 'compania' AND compania_id IN ${sql(ids)}`;
     await sql`DELETE FROM flito_bolsas_unicas_movimientos WHERE revierte_movimiento_id IS NOT NULL AND bolsa_id IN (${bolsas})`;
@@ -88,6 +106,7 @@ describe.skipIf(!URL)('Épica #14783 (R5) — Eliminar / Reemplazar / Reversar e
     await sql`DELETE FROM flito_soportes WHERE impuesto_id IN (${imps})`;
     await sql`DELETE FROM flito_impuestos WHERE tramite_id IN ${sql(tr)}`;
     await sql`DELETE FROM flito_tramites WHERE id IN ${sql(tr)}`;
+    await sql`DELETE FROM flito_soat WHERE id IN ${sql(so)}`;
     if (creados.vehicles.length) await sql`DELETE FROM vehicles WHERE id IN ${sql(creados.vehicles)}`;
     await sql`DELETE FROM clients WHERE id IN ${sql(ids)}`;
     await sql.end();
@@ -289,5 +308,92 @@ describe.skipIf(!URL)('Épica #14783 (R5) — Eliminar / Reemplazar / Reversar e
     expect(await retirado(pago)).toBe(true);
     expect(await estado(e.impuestoId)).toBe('solicitado');
     expect(await saldo(e.bolsaId)).toBe(1_000_000);
+  });
+
+  // ─────────────────────────── SOAT (B3) ───────────────────────────
+
+  interface EscenarioSoat { bolsaId: string; transitoId: string; soatId: string }
+
+  /** Compañía con bolsa, bolsa de tránsito que cubre el SOAT en su secretaría, y SOAT `pagado` por 480.000 ligado a un trámite en curso. */
+  async function escenarioSoat(): Promise<EscenarioSoat> {
+    const e = await escenario();
+    n += 1;
+    const [org] = await sql`SELECT codigo FROM organismos_transito_config o
+      WHERE NOT EXISTS (SELECT 1 FROM flito_bolsas_unicas_cobertura c WHERE c.organismo_codigo = o.codigo) ORDER BY codigo LIMIT 1`;
+    const [t] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, saldo, activa)
+      VALUES ('transito', ${`Tránsito E14783 ${Math.floor(Math.random() * 1e8)}${n}`}, '5000000', true) RETURNING id`;
+    const transitoId = t!.id as string;
+    creados.transito.push(transitoId);
+    await sql`INSERT INTO flito_bolsas_unicas_cobertura (bolsa_id, organismo_codigo, concepto, activa) VALUES (${transitoId}, ${org!.codigo as string}, 'soat', true)`;
+    const [comp] = await sql`SELECT compania_id FROM flito_impuestos WHERE id = ${e.impuestoId}`;
+    const [v] = await sql`INSERT INTO vehicles DEFAULT VALUES RETURNING id`;
+    creados.vehicles.push(v!.id as number);
+    const [s] = await sql`INSERT INTO flito_soat (vin, vehiculo_id, compania_id, origen, organismo_codigo, estado, valor_pagado, pagado_en)
+      VALUES (${`S14783${Math.floor(Math.random() * 1e8)}${n}`.slice(0, 17)}, ${v!.id as number}, ${comp!.compania_id as number}, 'tramite',
+        ${org!.codigo as string}, 'pagado', '480000', ${DIC_3}) RETURNING id`;
+    const soatId = s!.id as string;
+    creados.soats.push(soatId);
+    await sql`UPDATE flito_tramites SET soat_id = ${soatId} WHERE id = ${e.tramiteId}`;
+    return { bolsaId: e.bolsaId, transitoId, soatId };
+  }
+  async function factura(soatId: string): Promise<string> {
+    n += 1;
+    const [f] = await sql`INSERT INTO flito_soportes (tipo, nombre_archivo, content_type, storage_key, hash, tamano_bytes, subido_por_nombre, soat_id, subido_en)
+      VALUES ('factura_soat', 'f.pdf', 'application/pdf', ${`e14783/s${n}.pdf`}, ${`e14783s${Math.random()}${n}`.slice(0, 64)}, 10, 'test', ${soatId}, ${DIC_3})
+      RETURNING id`;
+    return f!.id as string;
+  }
+  const cobrarSoat = (e: EscenarioSoat) => db.transaction((tx) => p.cobrarPagoSoat(tx, e.soatId, '480000', quien));
+  const estadoSoat = async (soatId: string) => (await sql`SELECT estado FROM flito_soat WHERE id = ${soatId}`)[0]!.estado as string;
+  const eliminarFactura = (e: EscenarioSoat, soporteId: string) =>
+    nucleo.cambiarSoporte({ accion: 'eliminar', entrada: { contexto: 'soat', id: e.soatId }, soporteId, actor: actor() });
+
+  it('(2) factura única de un SOAT pagado con descuento → solicitado; devuelve a la bolsa de la compañía Y a la de tránsito', async () => {
+    const e = await escenarioSoat();
+    const f = await factura(e.soatId);
+    const antes = { compania: await saldo(e.bolsaId), transito: await saldo(e.transitoId) };
+    await cobrarSoat(e);
+    const salidas = [...await movimientos(e.bolsaId), ...await movimientos(e.transitoId)].filter((x) => x.tipo === 'salida');
+    expect(salidas).toHaveLength(2); // un movimiento por alcance (14815)
+    const total = salidas.reduce((a, x) => a + Number(x.valor), 0);
+    expect((await nucleo.conCambioSoportes([{ id: f, origen: 'soat', tipo: 'factura_soat' }]))[0]!.cambio.devolucionBolsa).toEqual({ valor: total });
+
+    const r = await eliminarFactura(e, f);
+    expect(r.efectoAplicado).toBe('vuelve_a_solicitado');
+    expect(await estadoSoat(e.soatId)).toBe('solicitado');
+    expect(await retirado(f)).toBe(true);
+    for (const bolsa of [e.bolsaId, e.transitoId]) {
+      const m = await movimientos(bolsa);
+      const salida = m.find((x) => x.tipo === 'salida')!;
+      const entrada = m.find((x) => x.tipo === 'entrada')!;
+      expect(entrada).toMatchObject({ revierte_movimiento_id: salida.id, llave_idempotencia: `contra:${salida.id}` });
+      expect(String(entrada.observacion)).toContain('Reversa del SOAT: Comprobante eliminado (sin motivo)');
+    }
+    expect({ compania: await saldo(e.bolsaId), transito: await saldo(e.transitoId) }).toEqual(antes);
+  });
+
+  it('(3) SOAT con el periodo cerrado → PeriodoCerradoError con bolsa y periodo; nada cambia (factura vigente, sin evidencia, pagado, sin movimientos)', async () => {
+    const e = await escenarioSoat();
+    const f = await factura(e.soatId);
+    await cobrarSoat(e);
+    await cerrar(e.bolsaId);
+    await expect(eliminarFactura(e, f)).rejects.toBeInstanceOf(p.PeriodoCerradoError);
+    await expect(eliminarFactura(e, f)).rejects.toMatchObject({ bolsaId: e.bolsaId, periodo: '2026-12' });
+    expect(await retirado(f)).toBe(false);
+    expect(await sql`SELECT 1 FROM flito_soporte_evidencias WHERE soporte_anterior_id = ${f}`).toHaveLength(0);
+    expect(await estadoSoat(e.soatId)).toBe('pagado');
+    expect(await movimientos(e.bolsaId)).toHaveLength(1);
+    expect(await movimientos(e.transitoId)).toHaveLength(1);
+  });
+
+  it('(R) la reversa del SOAT desde pagado con descuento retira la factura Y devuelve lo cobrado (motivo opcional)', async () => {
+    const e = await escenarioSoat();
+    const f = await factura(e.soatId);
+    const antes = await saldo(e.bolsaId);
+    await cobrarSoat(e);
+    await soatSvc.reversar(e.soatId, 'solicitado' as never, undefined, { ...quien, proyeccionCliente: false, alcance: 'todo' } as never);
+    expect(await retirado(f)).toBe(true);
+    expect(await estadoSoat(e.soatId)).toBe('solicitado');
+    expect(await saldo(e.bolsaId)).toBe(antes);
   });
 });

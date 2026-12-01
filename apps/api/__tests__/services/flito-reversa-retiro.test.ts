@@ -1,11 +1,13 @@
 /**
  * Épica #14783 (ADR-0052, decisión 2) — la reversa RETIRA a evidencia lo que deja de sostener el estado. Parte del
- * IMPUESTO (B2; la del SOAT va en B3), con `reversarConRetiroEnTx` contra PostgreSQL de verdad (ROLLBACK):
+ * IMPUESTO (B2) y del SOAT (B3), con `reversarConRetiroEnTx` de cada módulo contra PostgreSQL de verdad (ROLLBACK):
  *
  *   · tabla origen → destino (qué se retira y qué se limpia; P-18: hacia `pendiente` también la liquidación);
  *   · motivo vacío → «(sin motivo)» en el historial y en el audit;
  *   · envío ya salido sin / con `confirmarIrreversible`; envío en vuelo → 409 `envio_en_curso`;
- *   · la desaplicación (HU #13903) llama a `reversarEnTx` directo y NO retira.
+ *   · la desaplicación (HU #13903) llama a `reversarEnTx` directo y NO retira;
+ *   · SOAT: `pagado` → `solicitado`/`pendiente` retira las facturas (vía reversa, sin trámite) y limpia el pago; otro → otro
+ *     no retira; sin motivo → «Reversa (sin motivo)»; mismo estado → 400.
  * La devolución a la bolsa (R5) con un descuento real va en `flito-soportes-cambio.eliminar-bolsa.test.ts`.
  * Se salta sin `TEST_DATABASE_URL`. Datos sintéticos.
  */
@@ -13,7 +15,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { URL_BASE } from '../helpers/base-en-tx.js';
 import {
-  abrirDrizzle, base, cerrarDrizzle, enTxDrizzle, filas, impuesto, soporte, tramite, una, vehiculo, type DTx,
+  abrirDrizzle, base, cerrarDrizzle, enTxDrizzle, filas, impuesto, soat, soporte, tramite, una, vehiculo, type DTx,
 } from '../helpers/soportes-cambio-fixtures.js';
 
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
@@ -21,6 +23,9 @@ vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: 
 await import('../../src/modules/flito-impuestos/flito-recibos.cambio.js'); // adaptadores reales: definen qué es cambiable
 const { reversarConRetiroEnTx } = await import('../../src/modules/flito-impuestos/flito-impuestos.reversa-retiro.js');
 const { reversarEnTx } = await import('../../src/modules/flito-impuestos/flito-impuestos.service.js');
+await import('../../src/modules/flito-soat/flito-soat.soporte-cambio.js'); // la factura del SOAT es cambiable
+const soatRetiro = await import('../../src/modules/flito-soat/flito-soat.reversa-retiro.js');
+const soatSvc = await import('../../src/modules/flito-soat/flito-soat.service.js');
 
 const describeDb = URL_BASE ? describe : describe.skip;
 beforeAll(() => { abrirDrizzle(); });
@@ -141,6 +146,79 @@ describeDb('Épica #14783 — reversa del impuesto con retiro (PostgreSQL real, 
       await expect(reversa(tx, e, 'pagado', 'x')).rejects.toMatchObject({ status: 400 });
       await reversarEnTx(tx as never, e.imp as never, 'solicitado' as never, 'Desaplicación', e.ctx as never);
       expect(await retirados(tx, e.i)).toEqual([]);
+    });
+  });
+});
+
+// ─────────────────────────── SOAT (B3) ───────────────────────────
+
+/** SOAT en `estado` (pagado: con pago y valor) con dos facturas vigentes, ligado a un trámite. */
+async function escenarioSoat(tx: DTx, estado: string) {
+  const b = await base(tx);
+  const v = await vehiculo(tx);
+  const s = await soat(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, estado });
+  await tx.execute(sql`UPDATE flito_soat SET pagado_en = ${estado === 'pagado' ? new Date().toISOString() : null}::timestamptz,
+      valor_pagado = ${estado === 'pagado' ? '480000' : null} WHERE id = ${s}`);
+  const t = await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, soatId: s });
+  await soporte(tx, { tipo: 'factura_soat', soatId: s });
+  await soporte(tx, { tipo: 'factura_soat', soatId: s });
+  const ctx = { userId: b.usuarioId, username: b.usuario };
+  return { b, s, t, ctx, fila: { id: s, estado } };
+}
+const facturasRetiradas = async (tx: DTx, s: string) =>
+  (await filas(tx, sql`SELECT 1 FROM flito_soportes WHERE soat_id = ${s} AND retirado_en IS NOT NULL`)).length;
+const soatFila = (tx: DTx, s: string) => una(tx, sql`SELECT estado, pagado_en, valor_pagado FROM flito_soat WHERE id = ${s}`);
+const reversaSoat = (tx: DTx, e: Awaited<ReturnType<typeof escenarioSoat>>, destino: string, motivo: string | null) =>
+  soatRetiro.reversarConRetiroEnTx(tx as never, e.fila as never, destino as never, motivo, e.ctx);
+
+describeDb('Épica #14783 — reversa del SOAT con retiro (PostgreSQL real, ROLLBACK)', () => {
+  it('pagado → solicitado: retira todas las facturas (evidencia vía reversa, sin trámite) y limpia pagado_en/valor_pagado', async () => {
+    await enTxDrizzle(async (tx) => {
+      const e = await escenarioSoat(tx, 'pagado');
+      const fin = await reversaSoat(tx, e, 'solicitado', 'Factura de otro vehículo');
+      expect(fin.estado).toBe('solicitado');
+      expect(await facturasRetiradas(tx, e.s)).toBe(2);
+      expect(await soatFila(tx, e.s)).toMatchObject({ estado: 'solicitado', pagado_en: null, valor_pagado: null });
+      const ev = await filas(tx, sql`SELECT accion, via, contexto, tramite_id FROM flito_soporte_evidencias WHERE soat_id = ${e.s}`);
+      expect(ev).toHaveLength(2);
+      expect(ev[0]).toMatchObject({ accion: 'eliminado', via: 'reversa', contexto: 'soat', tramite_id: null });
+      const h = await una(tx, sql`SELECT motivo FROM flito_estado_historial WHERE registro_id = ${e.s} ORDER BY id DESC LIMIT 1`);
+      expect(h.motivo).toBe('Reversa: Factura de otro vehículo');
+    });
+  });
+
+  it('pagado → pendiente: retira las facturas y queda sin pago', async () => {
+    await enTxDrizzle(async (tx) => {
+      const e = await escenarioSoat(tx, 'pagado');
+      await reversaSoat(tx, e, 'pendiente', null);
+      expect(await facturasRetiradas(tx, e.s)).toBe(2);
+      expect(await soatFila(tx, e.s)).toMatchObject({ estado: 'pendiente', pagado_en: null, valor_pagado: null });
+    });
+  });
+
+  it('solicitado → con_novedad: no retira nada', async () => {
+    await enTxDrizzle(async (tx) => {
+      const e = await escenarioSoat(tx, 'solicitado');
+      await reversaSoat(tx, e, 'con_novedad', 'Novedad');
+      expect(await facturasRetiradas(tx, e.s)).toBe(0);
+    });
+  });
+
+  it('sin motivo → historial «Reversa (sin motivo)»', async () => {
+    await enTxDrizzle(async (tx) => {
+      const e = await escenarioSoat(tx, 'pagado');
+      await reversaSoat(tx, e, 'solicitado', null);
+      const h = await una(tx, sql`SELECT motivo FROM flito_estado_historial WHERE registro_id = ${e.s} ORDER BY id DESC LIMIT 1`);
+      expect(h.motivo).toBe('Reversa (sin motivo)');
+    });
+  });
+
+  it('mismo estado → 400 sin retirar; la desaplicación (reversarEnTx directo) no retira', async () => {
+    await enTxDrizzle(async (tx) => {
+      const e = await escenarioSoat(tx, 'pagado');
+      await expect(reversaSoat(tx, e, 'pagado', 'x')).rejects.toMatchObject({ status: 400 });
+      await soatSvc.reversarEnTx(tx as never, e.fila as never, 'solicitado' as never, 'Desaplicación', e.ctx);
+      expect(await facturasRetiradas(tx, e.s)).toBe(0);
     });
   });
 });

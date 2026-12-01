@@ -18,6 +18,7 @@ vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', async (
   ...(await orig() as object),
   cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
   bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+  exigirDescuentoDeItemReversible: vi.fn(),
 }));
 const auditSoatMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: auditSoatMock }));
@@ -124,10 +125,16 @@ describe('flito-soat — validaciones y errores', () => {
     const r = await request(await buildApp()).post('/api/flito/soat/enviar').set('Authorization', await auth('admin')).send({ ids: [] });
     expect(r.status).toBe(400);
   });
-  it('reversar con motivo < 5 → 400', async () => {
-    const r = await request(await buildApp()).post('/api/flito/soat/00000000-0000-0000-0000-000000000001/reversar')
-      .set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', motivo: 'x' });
-    expect(r.status).toBe(400);
+  // Épica #14783 (ADR-0052, decisión 2): el motivo pasa a opcional (antes: ≥ 5 → 400). Siguen siendo 400 el motivo de
+  // más de 500 y `confirmarIrreversible`, que el SOAT no admite (no se envía a FLIT; schema `strict`).
+  it('reversar con motivo > 500 o con confirmarIrreversible → 400 (schema strict)', async () => {
+    const url = '/api/flito/soat/00000000-0000-0000-0000-000000000001/reversar';
+    const largo = await request(await buildApp()).post(url)
+      .set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', motivo: 'x'.repeat(501) });
+    expect(largo.status).toBe(400);
+    const conConfirmacion = await request(await buildApp()).post(url)
+      .set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', confirmarIrreversible: true });
+    expect(conConfirmacion.status).toBe(400);
   });
   it('reactivar un SOAT inexistente → 404 (SoatError)', async () => {
     selectMock.mockReturnValueOnce(chain([])); // no existe
@@ -151,7 +158,9 @@ describe('Bug #14815 — POST /:id/reversar con lo cobrado en un periodo cerrado
     selectMock.mockReturnValueOnce(chain([{ id: ID, estado: 'pagado', companiaId: 1, proveedorSoatId: null, vehiculoId: 1 }]));
     const txUpdate = vi.fn();
     transactionMock.mockImplementation(async (cb: (t: unknown) => unknown) => cb({ select: () => chain([]), update: txUpdate, insert: vi.fn() }));
-    vi.mocked(bolsa.bolsaAlReversarSoat).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
+    // Épica #14783 (R5): la reversa pasa por `reversarConRetiroEnTx`, que exige el periodo abierto en su prefijo de locks
+    // (antes de bloquear el SOAT); ahí salta ahora el periodo cerrado, antes de `bolsaAlReversarSoat`.
+    vi.mocked(bolsa.exigirDescuentoDeItemReversible).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
     auditSoatMock.mockClear();
     const r = await request(await buildApp()).post(`/api/flito/soat/${ID}/reversar`)
       .set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', motivo: 'Factura equivocada' });

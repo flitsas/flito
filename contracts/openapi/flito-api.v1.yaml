@@ -47337,10 +47337,8 @@ paths:
                     - pagado
                 motivo:
                   type: string
-                  minLength: 5
               required:
                 - estadoDestino
-                - motivo
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":

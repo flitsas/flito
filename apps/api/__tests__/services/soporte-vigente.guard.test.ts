@@ -7,8 +7,6 @@
 //
 // Este test recorre `src/` y falla con cualquier filtro suelto fuera de las excepciones declaradas:
 //   · SIN CAMBIO (clasificado en el barrido): consultas que no son de vigencia o sobre tipos que nunca se retiran.
-//   · PENDIENTES TRAS REBASE 14815: archivos que la otra sesión (Bug #14815) también toca; se barren tras el rebase y
-//     su número exacto de apariciones queda congelado aquí para que no crezca entretanto.
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -27,14 +25,6 @@ const SIN_CAMBIO: Readonly<Record<string, { n: number; porque: string }>> = {
     porque: 'documentos adicionales del alta de SOAT y factura de venta: tipos fuera de TIPOS_SOPORTE_CAMBIABLES (nunca '
       + 'se retiran); el borrado y el índice parcial de hash espejan `descartado = false` literal',
   },
-};
-
-// TODO tras rebase 14815: barrer estos archivos (los toca el Bug #14815) y quitar cada entrada al dejarla en 0.
-// Barridos ya (B2): flito-impuestos.service, flito-recibos.service, flito-recibos.reemplazo, flito-bolsas.service.
-// Quedan los de SOAT y derechos: van en B3/B4.
-const PENDIENTES_TRAS_REBASE_14815: Readonly<Record<string, number>> = {
-  'modules/flito-soat/flito-soat.service.ts': 3,
-  'modules/flito-derechos/flito-derechos.service.ts': 1,
 };
 
 function archivos(dir: string): string[] {
@@ -63,14 +53,13 @@ describe('Épica #14783 — guarda: vigencia de soportes solo con soporteVigente
 
   it('ningún filtro `descartado = false` suelto fuera de las excepciones declaradas', () => {
     const sueltos = [...real.entries()]
-      .filter(([f]) => !(f in SIN_CAMBIO) && !(f in PENDIENTES_TRAS_REBASE_14815))
+      .filter(([f]) => !(f in SIN_CAMBIO))
       .map(([f, n]) => `${f} (${n})`);
     expect(sueltos, 'usa soporteVigente() / soporteVigenteEn(alias) de shared/soportes/soporte-vigente.ts').toEqual([]);
   });
 
   it('las excepciones no crecen (y una que baja a 0 se retira de la lista)', () => {
     for (const [f, { n }] of Object.entries(SIN_CAMBIO)) expect(real.get(f) ?? 0, f).toBe(n);
-    for (const [f, n] of Object.entries(PENDIENTES_TRAS_REBASE_14815)) expect(real.get(f) ?? 0, f).toBe(n);
   });
 
   it('el patrón detecta las formas que se barren (control del propio test)', () => {
