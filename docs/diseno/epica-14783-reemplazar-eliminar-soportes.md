@@ -4,6 +4,8 @@
 > + **delta slim del 1-dic, ronda 2** (decisiones D1–D6 de David; mandan sobre lo anterior donde lo contradigan)
 > + **delta slim del 1-dic, ronda 4** (R4: la corrección 14707 vuelve al PR 1 y se acota a anulado/abortado; manda
 > sobre D6/P-21).
+> + **delta slim del 1-dic, ronda 5** (R5: Eliminar que devuelve un SOAT o impuesto a «Solicitado» devuelve también a
+> la bolsa lo cobrado, como la Reversa del Bug #14815; B2 y B3 dependen del PR 1 de 14815).
 > ADR: [ADR-0052](../adr/ADR-0052-flito-soportes-reemplazar-eliminar-con-evidencia.md) (**Aceptado** el 1-dic-2026 por el
 > Líder Técnico, David).
 > Spec UX: [`docs/ux/flito-tramites-reemplazar-eliminar-soporte-14783-slim.md`](../ux/flito-tramites-reemplazar-eliminar-soporte-14783-slim.md).
@@ -34,6 +36,7 @@
 | D5 | **David 1-dic, ronda 2.** P-19 resuelta sin ADR aparte: el comprobante vigente pasa (se comparte) al trámite nuevo con marca de origen `heredadoDe`; origen ya anulado = sin herencia; dueño que se anula con un hermano que comparte = el registro no se descarta; doble pago residual aceptado | §«Impuesto compartido» (4) y (5), §`shared-types`, R-7, R-14, P-27, P-28; ADR-0052 (supersede parcial de ADR-0049 ampliado) |
 | D6 | **David 1-dic, ronda 2.** P-18, P-20, P-22…P-25 con la recomendación; P-21: la corrección 14707 iba en una rama `BUG/` aparte (**revertido por R4**: vuelve al PR 1, sin Bug); la Épica sigue en 2 PRs; «en revisión» sigue sin acciones | §«Archivos por bloque» (B6), §«Tamaño del PR 1 y corte», §«Corrección 14707», §«Preguntas de negocio» |
 | R4 | **David 1-dic, ronda 4.** (1) La corrección 14707 vuelve **dentro de la Épica, en el PR 1** (migración `NNNN+2` en el bloque 0; código en el sub-bloque B6, tras B5), sin Bug ni rama `BUG/`. (2) Solo descarta los soportes si el trámite murió por `anulado` o `abortado` (`vigenciaLiberaPagos`); un **revocado** conserva sus soportes vigentes, como conserva lo cobrado (D11 de ADR-0049). (3) ADR-0052 **Aceptado** con R-13, R-14 y el tamaño del PR 1 como riesgos aceptados | §«Corrección 14707», §(4), §(5), §«Archivos por bloque», §«Tamaño del PR 1 y corte», P-21, P-30, R-7, R-12, R-15; ADR-0052 |
+| R5 | **David 1-dic, ronda 5.** Eliminar con `efectoEliminar = 'vuelve_a_solicitado'` (SOAT o impuesto `pagado`) revierte en la **misma tx** el descuento cobrado a la bolsa, como la Reversa del Bug #14815 (ADR-0053 D4). Orden de locks trámite → bolsa → ítem. Periodo de la bolsa cerrado = 409 `periodo_cerrado` (bloqueo de integridad contable, compatible con D1). El panel dice «se devuelve $X a la bolsa» (`devolucionBolsa`). Reversar no cambia (ya trae `bolsaAlReversar*`); Reemplazar el pago conserva RN-R5 (`recobrarAlReemplazarImpuesto`); con `queda_otro_vigente` la bolsa no se toca. B2 y B3 van después del merge del PR 1 de 14815 | §«Devolución a la bolsa (R5)», §«Eliminar con cambio de estado» (bloqueos), §«Reversar retira a evidencia», §«Decisión y justificación» (6), §Contrato, §`shared-types`, §«Archivos por bloque», §Notas backend/frontend, P-31, P-32, R-16, R-17; ADR-0052 (punto 8) |
 
 ## Contexto
 
@@ -153,6 +156,11 @@ módulos necesitarían el retiro), la primitiva vive en `apps/api/src/shared/sop
    **409 `{ codigo: 'TRAMITE_NO_VIVO' }`** (no 200 + `resultado`: es una regla nueva, no un rechazo del documento) y
    `DetalleImpuesto` lo mapea a la copy de «cerrado» en el PR 2. Cambia el comportamiento de hoy: un impuesto pagado de
    un trámite aprobado ya no reemplaza su pago.
+6. **RN-R5 del Bug #14815 (R5).** El PR 1 de 14815 añade a `reemplazarComprobantePago`, dentro de su tx,
+   `recobrarAlReemplazarImpuesto(tx, impuestoId, ctx)`: devuelve lo cobrado a la bolsa y lo vuelve a cobrar hoy (neto
+   cero; periodo cerrado → 409 `periodo_cerrado`). Al convertir la función en envoltorio esa llamada **no se pierde**:
+   pasa al adaptador del pago (`flito-recibos.cambio.ts`, en `aplicar`, con el impuesto `pagado`) y vale igual para la
+   ruta vieja y la nueva, porque las dos usan el núcleo. Se comprueba con `grep` tras el rebase (§«Archivos por bloque»).
 
 ## Diagrama de secuencia — Reemplazar
 
@@ -279,6 +287,10 @@ el servidor al ejecutar (`efectoDeEliminar` y `advertenciasDeEliminar` en `sopor
 - `avisoReemplazo: 'se_reenvia_a_flit' | null` (P-29): el pago o recibo de caja de un impuesto `pagado` cuyo outbox
   cumple `ENVIO_SALIO` **y** cuyo estado está en `REPROGRAMABLES` (es decir, el reemplazo lo reabre y FLIT recibirá un
   segundo comprobante). Con `ya_cargado_gestor` vale `null` porque no se reenvía. Informativo: no exige confirmación.
+- `devolucionBolsa: { valor: number } | null` (R5): lo que Eliminar devolverá a la bolsa. Solo con `efectoEliminar =
+  'vuelve_a_solicitado'`. Es la suma de las salidas vivas del ítem (compañía y tránsito), el mismo conjunto que revierte
+  `revertirDescuentoDeItem`, leída con `descuentoVivoDeItem` (§«Devolución a la bolsa (R5)»). `null` si no hay descuento
+  (pagado antes del corte, autogestionado, sin bolsa) o si el efecto es otro. Informativo: no exige confirmación.
 
 ## Eliminar con cambio de estado (decisión 1)
 
@@ -294,6 +306,7 @@ la confirmación; solo se bloquea lo que rompe integridad o concurrencia:
 | SOAT sin trámites ligados | 409 `TRAMITE_NO_VIVO` (`motivoNoVivo = 'sin_tramites'`, P-23) | sin trámite a quien atribuir el cambio |
 | Único comprobante vigente de un derecho registrado | 409 `derecho_registrado` | integridad: el registro apunta a él |
 | Factura que sostiene un SOAT `pagado` con otro SOAT abierto del vehículo | 409 `soat_otro_abierto` | integridad: índices únicos parciales `uq_flito_soat_vehiculo_abierto` / `uq_flito_soat_vin_abierto` (ADR-0049) |
+| Eliminar que devuelve a «Solicitado» un SOAT o impuesto cuyo descuento cayó en un periodo de bolsa **cerrado** (R5) | 409 `periodo_cerrado` (`{ bolsaId, bolsaNombre, periodo }`) | integridad contable: lo cobrado en un periodo cerrado no se devuelve (ADR-0053 D4) |
 | `ya_enviado_a_flit` sin `confirmarIrreversible: true` | 409 `confirmacion_requerida` (+ `advertencias`) | no es bloqueo: la UI repite con la confirmación |
 
 No cambian (no son políticas de Eliminar sino del plan aprobado, que no se reabre): la regla de vivo
@@ -346,10 +359,81 @@ derecho. Con ella `efectoEliminar = null`: el estado no cambia.
   los trámites del SOAT (P-3b).
 - **Censo de vigencia.** Con el barrido, `EXISTS_COMPROBANTE_SOAT` usa `soporteVigente()`: un SOAT devuelto a
   `solicitado` sin factura vigente sale del censo esa misma noche.
-- **Bloqueos.** Orden de siempre (padre `FOR UPDATE` → trámites `FOR SHARE` → soporte `FOR UPDATE`) y, para el impuesto,
+- **Bloqueos.** (R5: este orden lo **sustituye** el de §«Devolución a la bolsa (R5)», trámite → bolsa → padre.) Orden de siempre (padre `FOR UPDATE` → trámites `FOR SHARE` → soporte `FOR UPDATE`) y, para el impuesto,
   después la fila del outbox `FOR UPDATE` (§siguiente). La comprobación «sostiene», «en vuelo», «ya salió» (advertencias +
   confirmación) y «único derecho» se repite **dentro** de la tx tras los bloqueos. Si el envío salió entre el GET y el
   POST, el POST sin confirmación responde `confirmacion_requerida` con `advertencias` y la UI repregunta.
+
+### Devolución a la bolsa (R5, Bug #14815)
+
+**Decisión (David, 1-dic, ronda 5).** Cuando Eliminar saca un SOAT o un impuesto de `pagado` (`efectoEliminar =
+'vuelve_a_solicitado'`, con o sin `ya_enviado_a_flit`), la misma tx revierte el descuento que se cobró a la bolsa, igual
+que la Reversa del Bug #14815 (ADR-0053 D4).
+
+**Cómo, sin código nuevo de dinero.** Eliminar ya devuelve el registro con `reversarEnTx(tx, X, SOLICITADO,
+motivoTexto)`. En el PR 1 de 14815, `reversarEnTx` de SOAT y de impuestos llama a `bolsaAlReversarSoat` /
+`bolsaAlReversarImpuesto` antes de su `UPDATE`, y desde `pagado` hacia otro estado eso ejecuta
+`exigirDescuentoDeItemReversible` + `revertirDescuentoDeItem`. Tras el rebase, Eliminar **hereda** la devolución por ese
+camino. La Épica no llama a `revertirDescuentoDeItem` por su cuenta: sería un segundo contrato, que ADR-0053 D4 prohíbe
+(y la segunda llamada sería un no-op). Lo que la Épica añade es el orden de locks, el 409 antes de escribir y el dato del
+panel.
+
+Ítem de bolsa, el mismo de 14815: impuesto `{ concepto: IMPUESTO, registroId: impuestoId, tramiteId:
+flito_impuestos.tramite_id }`; SOAT `{ concepto: SOAT, registroId: soatId, tramiteId: null }` (RN-P4 de 14815: el SOAT no
+bloquea trámite). Lo construye `itemDeRegistro` (export nuevo en `flito-bolsas`, §«Archivos por bloque»), no cada
+adaptador.
+
+**Orden de locks (R5; sustituye al de §«Eliminar con cambio de estado» y al de §Notas backend).** Trámite → bolsa →
+ítem, el de ADR-0053 D3, en **todas** las tx del núcleo (Reemplazar y Eliminar) y en los dos envoltorios de Reversa:
+
+1. Los trámites del contexto, en orden de `id`. El trámite dueño de un impuesto (`flito_impuestos.tramite_id`) se toma
+   con `bloquearTramite` (`FOR UPDATE`) **directamente**, nunca `FOR SHARE` para subirlo después (dos tx con `SHARE` que
+   suben a `UPDATE` se interbloquean). El resto, `FOR SHARE`. SOAT: todos `FOR SHARE`.
+2. Las bolsas, solo si el efecto provisional mueve dinero (Eliminar `vuelve_a_solicitado`, Reemplazar el pago de un
+   impuesto `pagado`, Reversa desde `pagado`). `exigirDescuentoDeItemReversible(tx, item)` bloquea las bolsas de las
+   salidas vivas del ítem (por `bolsa_id`) y lanza `PeriodoCerradoError` → **409 `periodo_cerrado`** antes de la primera
+   escritura. No cambia nada: el soporte sigue vigente, no hay evidencia, el estado sigue `pagado` y el outbox queda
+   intacto.
+3. El padre (`flito_soat` / `flito_impuestos` / `flito_derechos_tramite`) `FOR UPDATE`.
+4. El soporte `FOR UPDATE`.
+5. (impuesto) La fila del outbox `FOR UPDATE`.
+
+Después, `reversarEnTx` → `bolsaAlReversar*` vuelve a tomar el trámite y las bolsas en la misma tx (Postgres lo
+admite sin esperar) y revierte.
+
+**Efecto provisional y recomprobación.** El efecto del paso 2 se calcula **sin** bloqueo con `efectoDeEliminar` (la
+misma función del GET) y se recalcula tras el paso 5:
+
+- Provisional `vuelve_a_solicitado` y real otro (alguien subió otra factura entretanto): sigue. Las bolsas bloqueadas
+  sobran y no hay movimiento.
+- Provisional otro y real `vuelve_a_solicitado` (alguien retiró el otro comprobante entretanto): **409
+  `soporte_ya_cambiado`** sin escribir, porque tomar la bolsa después del padre invertiría el orden. La UI ya refresca
+  con ese código.
+- Residual aceptado: con el periodo cerrado, un provisional `vuelve_a_solicitado` que bajo lock ya no lo sería responde
+  409 `periodo_cerrado`. Es una carrera de milisegundos y el reintento ve el estado nuevo.
+
+**`motivo` de la bolsa.** `bolsaAlReversar*` espera `motivo: string` (el del SOAT hace `motivo.trim()`). Como la Épica
+cambia `reversarEnTx` a `motivo: string | null`, la llamada pasa `motivo ?? 'sin motivo'`. Desde Eliminar llega
+`motivoTexto` (`Comprobante eliminado: …`), así que el movimiento queda como «Reversa del SOAT: Comprobante eliminado:
+…». No se edita la lógica de `flito-bolsas`.
+
+**Dato del panel.** `devolucionBolsa = { valor }` sale de `descuentoVivoDeItem(lector, item)`: la suma de `valor` de las
+salidas vivas del ítem con el mismo predicado de `revertirDescuentoDeItem` (`delItem` + `salidasVivasDe`), para que el
+aviso y lo que se devuelve sean una sola verdad. `conCambio` lo calcula solo para el soporte con `efectoEliminar =
+'vuelve_a_solicitado'` (una lectura por registro, no por soporte). El GET no anticipa `periodo_cerrado`, porque es un dato
+contable que puede cambiar con un cierre: lo dice el POST.
+
+| Camino | Bolsa |
+|---|---|
+| Eliminar · `vuelve_a_solicitado` (SOAT o impuesto, con o sin `ya_enviado_a_flit`) | devuelve lo cobrado (`bolsaAlReversar*` vía `reversarEnTx`); periodo cerrado → 409 `periodo_cerrado` |
+| Eliminar · `queda_otro_vigente` (`efectoEliminar = null`) | **no se toca**: el estado no cambia (sigue `pagado`) y no hay prefijo de bolsa; `devolucionBolsa = null`; un periodo cerrado no bloquea |
+| Eliminar · `pierde_liquidacion` | no se toca (el impuesto sigue `solicitado`; la liquidación no cobra bolsa) |
+| Eliminar · derecho duplicado (D3) | no se toca (el derecho sigue registrado) |
+| Reversar desde `pagado` | sin cambio de comportamiento: `bolsaAlReversar*` de 14815. El envoltorio solo ordena los locks (pasos 1 y 2) |
+| Reemplazar el pago (`recibo_impuesto`) de un impuesto `pagado` | RN-R5: `recobrarAlReemplazarImpuesto` (neto cero; periodo cerrado → 409), por la ruta vieja y por la nueva |
+| Reemplazar la caja de un impuesto `pagado` | no se toca: el valor no cambia (RN-R4) y RN-R5 de 14815 solo cubre el pago (P-32) |
+| Reemplazar `factura_soat` de un SOAT `pagado` | no se toca: 14815 **no** tiene equivalente de RN-R5 en el SOAT (no existía reemplazo de la factura) y el valor no cambia (RN-R4 generalizada) |
+| Reemplazar la liquidación o el derecho | no se toca |
 
 ### Cancelación del envío pendiente a FLIT (impuesto)
 
@@ -496,6 +580,13 @@ Un helper `textoConMotivo(prefijo, motivo?)` en `shared/soportes/soporte-retiro.
   `reversa[destino].soportes` no está vacío, añade la advertencia («El comprobante actual se retira y queda como
   evidencia»); si `reversa[destino].comprobanteEnviadoAFlit`, añade la advertencia irreversible y un
   check de confirmación, y envía `confirmarIrreversible: true` (D2). Un 409 `envio_en_curso` se muestra en línea.
+
+- **Bolsa (R5).** La Reversa **no cambia** de comportamiento: la devolución a la bolsa ya la hace `reversarEnTx` con
+  `bolsaAlReversarSoat` / `bolsaAlReversarImpuesto` (PR 1 de 14815), y las rutas ya traducen `PeriodoCerradoError` a
+  409 `periodo_cerrado` (`cuerpoPeriodoCerrado`). Al rebasear, `reversarConRetiroEnTx` conserva esas llamadas (invoca
+  `reversarEnTx`, no lo copia) y aplica antes de su `FOR UPDATE` del padre los pasos 1 y 2 de §«Devolución a la bolsa
+  (R5)»: trámite (impuesto) → `exigirDescuentoDeItemReversible` → padre. Sin ese prefijo, el envoltorio bloquearía ítem →
+  trámite → bolsa, al revés que los embudos de 14815.
 
 ## SOAT con contraseña (decisión 3)
 
@@ -739,7 +830,8 @@ BEGIN
                   WHERE i.estado = 'descartado'
                     AND t.estado = 'anulado'
                     AND lower(btrim(COALESCE(t.flit_estado, ''))) <> 'revocado'))
-       AND COALESCE(sp.origen, '') NOT IN ('conciliacion', 'comprobante')
+       -- (bloque 0) `flito_soportes.origen` no existe: es un campo calculado de `SoporteVista`; lo cubren
+       -- `conciliacion_boleta_id IS NULL` y el NOT EXISTS sobre `flito_comprobantes`.
        AND sp.conciliacion_boleta_id IS NULL
        AND NOT EXISTS (SELECT 1 FROM flito_comprobantes c WHERE c.soporte_id = sp.id OR c.soporte_aplicado_id = sp.id)
        AND NOT EXISTS (SELECT 1 FROM flito_organismo_pagos op WHERE op.soporte_id = sp.id)
@@ -839,6 +931,11 @@ es texto interno: la UI decide **por `codigo`**, nunca por el texto.
 En la lista se usa `camposAccedidos: ['evidencia_soportes']` y `motivo: '<ctx>:<id>'`. Falla abierto (regla 16:
 documentos, colas y bandejas).
 
+**Delta R5 (bolsa).** `POST {base}/:id/soportes/:soporteId/eliminar` (efecto `vuelve_a_solicitado`) y `…/reemplazar`
+(pago de un impuesto `pagado`) responden además **409 `periodo_cerrado`** con el cuerpo de 14815, `cuerpoPeriodoCerrado(e)`
+= `{ error, codigo: 'periodo_cerrado', bolsaId, bolsaNombre, periodo }`. La ruta vieja `reemplazar-pago` y las de
+reversa ya lo hacen desde 14815. `GET {base}/:id/soportes/cambio` gana `cambio.devolucionBolsa`.
+
 ## Modelo de datos (Drizzle)
 
 `apps/api/src/db/schema/soat.ts`, dentro de `flitoSoportes` (tras `descartado`):
@@ -917,7 +1014,8 @@ BEGIN
     -- NOT VALID + VALIDATE: no bloquea la tabla con ACCESS EXCLUSIVE mientras recorre (todas las filas son NULL).
     ALTER TABLE flito_soportes ADD CONSTRAINT flito_soportes_retiro_chk CHECK (
       (retirado_en IS NULL AND retiro_accion IS NULL AND retirado_por_id IS NULL)
-      OR (retirado_en IS NOT NULL AND retiro_accion IN ('reemplazado', 'eliminado'))) NOT VALID;
+      OR (retirado_en IS NOT NULL AND retiro_accion IS NOT NULL AND retiro_accion IN ('reemplazado', 'eliminado'))) NOT VALID;
+    -- (bloque 0) `IS NOT NULL` explícito: `NULL IN (…)` es NULL y un CHECK NULL deja pasar la fila.
     ALTER TABLE flito_soportes VALIDATE CONSTRAINT flito_soportes_retiro_chk;
   END IF;
 END $retiro_NNNN$;
@@ -988,6 +1086,7 @@ export type AdvertenciaEliminar = 'ya_enviado_a_flit' | 'queda_otro_vigente';
 export const CodigoErrorCambioSoporte = {
   NO_ENCONTRADO: 'no_encontrado', TRAMITE_NO_VIVO: 'TRAMITE_NO_VIVO', SOPORTE_YA_CAMBIADO: 'soporte_ya_cambiado',
   ENVIO_EN_CURSO: 'envio_en_curso', CONFIRMACION_REQUERIDA: 'confirmacion_requerida', DERECHO_REGISTRADO: 'derecho_registrado', SOAT_OTRO_ABIERTO: 'soat_otro_abierto',
+  PERIODO_CERRADO: 'periodo_cerrado', // R5: mismo literal que `CodigoErrorBolsa.PERIODO_CERRADO` (flito-bolsas.ts)
   TIPO_NO_CAMBIABLE: 'tipo_no_cambiable', ARCHIVO_INVALIDO: 'archivo_invalido', PLACA_NO_COINCIDE: 'placa_no_coincide',
   TIPO_DISTINTO: 'tipo_distinto', DUPLICADO: 'duplicado', ILEGIBLE: 'ilegible', ARCHIVO_PROTEGIDO: 'archivo_protegido',
   CONTRASENA_INCORRECTA: 'contrasena_incorrecta', OCR_NO_DISPONIBLE: 'ocr_no_disponible',
@@ -1010,6 +1109,9 @@ export interface CambioSoporteVista {
   quedaVigente: { id: string; tipo: string; archivo: string } | null;
   /** P-29: el reemplazo reenviará a FLIT un comprobante que ya salió. Informativo. */
   avisoReemplazo: 'se_reenvia_a_flit' | null;
+  /** R5: lo que Eliminar devolverá a la bolsa (salidas vivas del ítem, compañía + tránsito). Solo con
+   *  `efectoEliminar = 'vuelve_a_solicitado'`; null sin descuento o con otro efecto. */
+  devolucionBolsa: { valor: number } | null;
   /** Retirados del mismo registro padre y tipo (el contador «N anteriores»). */
   anteriores: number;
 }
@@ -1058,6 +1160,8 @@ export interface ErrorCambioSoporte {
   error: string; codigo: CodigoErrorCambioSoporte; motivo?: MotivoNoCambiable;
   /** Solo con `confirmacion_requerida`: las advertencias vigentes al ejecutar (la UI repregunta). */
   advertencias?: AdvertenciaEliminar[];
+  /** Solo con `periodo_cerrado` (R5): el cuerpo de `cuerpoPeriodoCerrado` de 14815. */
+  bolsaId?: string; bolsaNombre?: string; periodo?: string;
 }
 /** D5: trámite origen del registro compartido/heredado (misma compañía). `idFlit` = `flito_tramites.id_flit` (el `FL-…` que ve Operaciones). */
 export interface HeredadoDe { tramiteId: string; idFlit: string }
@@ -1082,6 +1186,34 @@ Rama `EPICA/14783-davidchica-reemplazar-eliminar-soportes`. **2 PRs en serie**, 
 sesión local de la Épica completa): **PR 1** = bloque 0 + bloque B (esquema, API, Reversar, herencia D5, corrección 14707);
 **PR 2** = bloque F (UI, ayuda, E2E), apilado sobre el PR 1. Las migraciones se numeran **al integrar**. La corrección
 14707 va **dentro del PR 1** (R4): su migración en el bloque 0 y su código en el sub-bloque B6, tras B5.
+
+**Dependencia del Bug #14815 (R5).** B2 y B3 se implementan **después** del merge a `develop` del PR 1 de 14815, y la
+rama de la Épica rebasea sobre él antes de empezarlos. El bloque 0 y B1 no dependen de 14815 y pueden ir antes. Funciones
+de 14815 que consumen (en `flito-bolsas/flito-bolsas.descuento-pago.ts`, salvo donde se indica):
+
+| Función (firma del diff de 14815) | Consumidor | Uso |
+|---|---|---|
+| `exigirDescuentoDeItemReversible(tx: Tx, item: Pick<PagoItem, 'concepto' \| 'registroId' \| 'tramiteId'>): Promise<void>` | B2 (impuesto) y B3 (SOAT): hook `antesDeBloquearPadre` del adaptador y prefijo de `reversarConRetiroEnTx` | bloquea las bolsas; `PeriodoCerradoError` antes de escribir |
+| `revertirDescuentoDeItem(tx: Tx, item: Pick<PagoItem, 'concepto' \| 'registroId' \| 'tramiteId'>, ctx: CtxUsuario, o: { motivo: string; compensacion?: boolean })` | **nadie directamente**: lo llaman `bolsaAlReversar*` y `recobrarAlReemplazarImpuesto` | — |
+| `bolsaAlReversarImpuesto(tx: Tx, impuestoId: string, desde: string, hacia: string, motivo: string, quien: QuienPaga): Promise<void>` | B2: se conserva en `reversarEnTx` de `flito-impuestos.service.ts` (Eliminar y Reversa pasan por ahí) | `motivo ?? 'sin motivo'` |
+| `bolsaAlReversarSoat(tx: Tx, soatId: string, desde: string, hacia: string, motivo: string, quien: QuienPaga): Promise<void>` | B3: se conserva en `reversarEnTx` de `flito-soat.service.ts` | ídem |
+| `recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, quien: QuienPaga): Promise<void>` | B2: pasa de `flito-recibos.reemplazo.ts` al adaptador del pago (`flito-recibos.cambio.ts`, `aplicar`, impuesto `pagado`) | RN-R5 |
+| `class PeriodoCerradoError` (`flito-bolsas.descuento.ts`: `bolsaId`, `periodo`, `bolsaNombre`) y `cuerpoPeriodoCerrado(e: PeriodoCerradoError)` | B2: `handleError` de `flito-soportes-cambio.routes.ts` | 409 `periodo_cerrado` |
+| `bloquearTramite(tx: Tx, tramiteId: string)` (`finanzas-servicios-adicionales.service.ts`; **ya está en `develop`**) | B1: paso 1 del orden de locks | trámite dueño del impuesto `FOR UPDATE` |
+
+**Verificación tras el rebase.** Es bloqueante antes de cerrar B2 y B3 (R-17: riesgo de perder RN-R5 en silencio). Cada
+`grep` debe devolver al menos una línea; si alguno sale vacío, el sub-bloque no se cierra:
+
+```bash
+grep -n  "bolsaAlReversarImpuesto"         apps/api/src/modules/flito-impuestos/flito-impuestos.service.ts
+grep -n  "bolsaAlReversarSoat"             apps/api/src/modules/flito-soat/flito-soat.service.ts
+grep -n  "recobrarAlReemplazarImpuesto"    apps/api/src/modules/flito-impuestos/flito-recibos.cambio.ts
+grep -rn "exigirDescuentoDeItemReversible" apps/api/src/modules/flito-impuestos/ apps/api/src/modules/flito-soat/
+grep -rn "PeriodoCerradoError"             apps/api/src/modules/flito-soportes-cambio/
+```
+
+Además, `recobrarAlReemplazarImpuesto` ya **no** debe aparecer en `flito-recibos.reemplazo.ts`: el envoltorio delega en el
+núcleo, y dos llamadas dejarían movimientos de más.
 
 **Bloque 0: contract-first.** En serie, un solo agente (`backend-agent`), PR 1.
 
@@ -1110,6 +1242,7 @@ sesión local de la Épica completa): **PR 1** = bloque 0 + bloque B (esquema, A
 | B1 | `modules/flito-soportes-cambio/flito-soportes-cambio.service.ts` | crear: `cambiarSoporte`, tx, hook `alRetirar`, `auditEnTx` genérico |
 | B1 | `modules/flito-soportes-cambio/flito-soportes-cambio.contexto.ts` | crear: 3 resolutores (frontera, pertenencia con compartidos, en curso con hermanos) |
 | B1 | `modules/flito-soportes-cambio/flito-soportes-cambio.adaptadores.ts` | crear: registro `TipoCambiable → AdaptadorSoporte` |
+| B1 (R5) | `flito-soportes-cambio.service.ts` · `.adaptadores.ts` · `shared/soportes/soportes-cambiabilidad.ts` | orden de locks R5 (trámites por `id`, el dueño del impuesto con `bloquearTramite`); hooks opcionales `antesDeBloquearPadre(tx, registro, efecto)` y `devolucionBolsa(lector, registro)` en `AdaptadorSoporte` (por defecto no-op y `null`); recomprobación del efecto (409 `soporte_ya_cambiado`); `devolucionBolsa` en `conCambio`. **Sin** imports de 14815 |
 | B1 | `modules/flito-soportes-cambio/flito-soportes-cambio.evidencia.ts` | crear: lista + «Ver anterior» |
 | B1 | `modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts` | rellenar los stubs |
 | B1 | `shared/soportes/soportes-cambiabilidad.ts` | crear: `conCambio(soportes, entrada)` (motivos, eliminable, `efectoDeEliminar`, `advertenciasDeEliminar`, `quedaVigente`, anteriores) y `retiroAlReversar(lector, registro)` (lo usan el GET y los envoltorios de reversa) |
@@ -1126,12 +1259,15 @@ sesión local de la Épica completa): **PR 1** = bloque 0 + bloque B (esquema, A
 | B2 | `modules/flito-impuestos/flito-recibos.reemplazo.ts` | pasa a envoltorio del núcleo (409 `TRAMITE_NO_VIVO`) |
 | B2 | `modules/flito-impuestos/flito-recibos.service.ts` | solo `export` de `abrirLote`, `umbralDelCandidato` y `docDe` + barrido |
 | B2 | `modules/flito-impuestos/impuesto-hermanos.ts` | crear: `tramitesHermanosDeImpuesto`, `impuestosCompartidosConTramite`, `impuestoConHermanoNoMuerto` (D5) |
+| B2 bolsa (R5) | `modules/flito-bolsas/flito-bolsas.descuento-pago.ts` · `flito-bolsas.descuento.ts` (de 14815) | añadir `itemDeRegistro(lector, { tipo: 'soat' \| 'impuesto'; id })` y `descuentoVivoDeItem(lector, item): Promise<number \| null>`; `export` de `salidasVivasDe` (que acepte `DbOrTx`). ≈ 25 líneas: vigilar `max-lines` |
+| B2 bolsa (R5) | `flito-recibos.cambio.ts` · `flito-impuestos.reversa-retiro.ts` · `flito-impuestos.service.ts` · `flito-soportes-cambio.routes.ts` | hook `antesDeBloquearPadre` (impuesto) con `exigirDescuentoDeItemReversible`; `devolucionBolsa` del adaptador; RN-R5 en `aplicar` del pago; prefijo de locks en la reversa; `reversarEnTx` conserva `bolsaAlReversarImpuesto` con `motivo ?? 'sin motivo'`; `PeriodoCerradoError` → 409 `cuerpoPeriodoCerrado` |
 | B3 SOAT | `modules/flito-soat/flito-soat.soporte-cambio.ts` | crear: adaptador `factura_soat` (con `abrirFacturaCifrada`, `alRetirar`) |
 | B3 | `modules/flito-soat/flito-soat.soporte-retiro.ts` | crear: `devolverSoatASolicitadoEnTx` |
 | B3 | `modules/flito-soat/flito-soat.reversa-retiro.ts` | crear: `reversarConRetiroEnTx` (SOAT) |
 | B3 | `modules/flito-soat/flito-soat.service.ts` (congelado) | `export` de `datosCargaPorId`, `facturaDuplicada`, `archivarFactura`, `docDe`; `reversar` llama a `reversarConRetiroEnTx`; `reversarEnTx` con `textoConMotivo` + barrido. **Sin crecer** (compensar) |
 | B3 | `modules/flito-soat/flito-soat-vigente.ts` | `exigirReversable` sin `exigirMotivo` |
 | B3 | `modules/flito-soat/flito-soat.routes.ts` (:686) | `reversarSchema.motivo` opcional; texto de `audit` sin motivo |
+| B3 bolsa (R5) | `flito-soat.soporte-cambio.ts` · `flito-soat.reversa-retiro.ts` · `flito-soat.service.ts` (congelado) | hook `antesDeBloquearPadre` (SOAT, sin trámite: RN-P4) con `exigirDescuentoDeItemReversible`; `devolucionBolsa`; prefijo en la reversa; `reversarEnTx` conserva `bolsaAlReversarSoat` con `motivo ?? 'sin motivo'`, **sin crecer** |
 | B4 derechos | `modules/flito-derechos/flito-derechos.soporte-cambio.ts` | crear: adaptador `derecho_tramite` (Eliminar: único vigente → 409 `derecho_registrado`; con otro vigente → retiro + `soporte_id` al otro en `alRetirar`, D3). Separa archivado de inserción (`subirDerecho()`) |
 | B4 | `modules/flito-derechos/flito-derechos.service.ts` (congelado) | `export` de `duplicadoPorHash`, `parametrosOrganismo`, `esPaginaSinContenido`; dividir `archivar` en storage + insert **sin crecer** |
 | B5 herencia (D5) | `modules/flito-sync/descarte-impuesto.ts` | guarda: no descarta el impuesto si `impuestoConHermanoNoMuerto` (supersede parcial de ADR-0049) |
@@ -1139,6 +1275,7 @@ sesión local de la Épica completa): **PR 1** = bloque 0 + bloque B (esquema, A
 | B6 | `modules/flito-sync/descarte-soat.ts` · `descarte-impuesto.ts` | una llamada cada uno con `c.motivo` (en `descarte-impuesto.ts`, tras la guarda D5 de B5: mismo agente, en serie) |
 | B6 | `modules/flito-sync/descarte-comun.ts` · `descarte-tramite-muerto.ts` | `soportesDescartados` en `ResultadoDescarte`; el orquestador solo lo lleva a la traza (`detail` + `log.info`), sin cambio de lógica |
 | Tests (P1) | `__tests__/services/flito-soportes-cambio.{reemplazar,eliminar,contexto,evidencia}.test.ts`, `flito-soportes-cambio.eliminar-estado.test.ts` (SOAT/impuesto → solicitado, liquidación única, `ya_enviado_a_flit` sin/con `confirmarIrreversible` → `confirmacion_requerida`/éxito con evidencia `ya_enviado_a_flit`, `envio_en_curso`, `queda_otro_vigente` con `efectoEliminar = null`, `soat_otro_abierto`, derecho único → `derecho_registrado`, derecho duplicado → `soporte_id` al otro), `flito-impuestos.envio-cancelacion.test.ts` (tabla de estados con `ya_salio` no-op y en vuelo → 409, + carrera por `version`), `flito-soportes-cambio.contrasena.test.ts` (422 `archivo_protegido`/`contrasena_incorrecta`, 503, la clave no aparece en audit/log), `impuesto-hermanos.test.ts` (misma compañía sí, otra no, año, sin comprador; `impuestoConHermanoNoMuerto`), `flito-reversa-retiro.test.ts` (tabla origen→destino, motivo vacío, desaplicación no retira, envío salido sin/con confirmación), `soporte-vigente.guard.test.ts`, `__tests__/db/migracion-NNNN.test.ts`, test del descarte de `flito-sync` (impuesto con hermano no muerto de la misma compañía no se descarta; de otra compañía o con el hermano anulado, sí), `flito-soportes-consulta.heredado.test.ts` (`heredadoDe` SOAT e impuesto; otra compañía → null; propio → null); actualizar `flito-recibos.reemplazo.routes.test.ts`, los tests de `reversar` de SOAT e impuestos (motivo ≥5 → opcional) y `permisos.auditor-observa.test.ts`; **B6 (R4):** `__tests__/db/migracion-NNNN+2.test.ts` y el test del descarte de `flito-sync` ampliado (anulado/abortado descartan soportes; revocado los deja intactos; detalle en §«Corrección 14707») |
+| Tests (P1, R5; tras el rebase) | `__tests__/services/flito-soportes-cambio.eliminar-bolsa.test.ts` (crear): (1) eliminar el pago único de un impuesto `pagado` con descuento → `solicitado`, entrada `rev:` por el valor y saldo restituido; el GET previo daba el mismo `devolucionBolsa.valor`; (2) lo mismo con la `factura_soat` de un SOAT `pagado` (compañía y tránsito); (3) periodo cerrado, en impuesto y en SOAT → 409 `periodo_cerrado` con `bolsaId`/`periodo` y **nada cambia** (soporte vigente, sin evidencia ni historial, estado `pagado`, sin movimientos, outbox intacto); (4) `queda_otro_vigente` con descuento y periodo cerrado → 200, sin movimientos, `devolucionBolsa = null`; (5) `pagado` sin descuento → `devolucionBolsa = null` y eliminar sin movimientos; (6) con `ya_enviado_a_flit` + `confirmarIrreversible` → también devuelve; (7) reemplazar el pago de un impuesto `pagado` → RN-R5 neto cero por la ruta nueva y por la vieja, y periodo cerrado → 409; (8) carrera Eliminar del pago ∥ `cobrarPagoImpuesto` del mismo trámite, sin deadlock. `flito-reversa-retiro.test.ts` (ampliar): reversa desde `pagado` con descuento retira **y** devuelve (las llamadas de 14815 sobreviven al envoltorio) |
 
 **Bloque F: frontend** (`frontend-agent`, PR 2, apilado sobre el PR 1).
 
@@ -1156,6 +1293,7 @@ exclusivos del bloque 0 (el YAML se regenera de nuevo al cerrar B). Dentro de B,
 B1 (barrido) y B2 (reversa), `flito-soat.service.ts` B1 y B3, y `flito-sync/descarte-impuesto.ts` B5 (guarda D5) y
 B6 (llamada 14707): **mismo agente, en serie**. Si B necesita cambiar un
 tipo de `shared-types`, para y lo pide al hilo.
+R5: `flito-soportes-cambio.routes.ts` lo tocan B1 y B2, y `flito-bolsas/*` (de 14815) solo B2: mismo agente, en serie.
 
 Gates de la corrección 14707: los del PR 1. `db-review-agent` ya dispara por el esquema y revisa también el saneo de
 PDN de la `NNNN+2`; no hay work item, rama ni gates propios (R4).
@@ -1176,24 +1314,32 @@ Estimación de líneas de producto (sin tests, sin YAML generado), recalculada t
 | Guarda de herencia en `descarte-impuesto.ts` (D5) | 15 |
 | Corrección 14707 (R4): `descarte-soportes.ts` 55 con la guarda de vigencia, 3 llamadas + traza 10, saneo `NNNN+2` 35 con el filtro de revocado | 100 |
 | Barrido de `descartado` (~20 archivos) + Torre + permisos + `app.ts` | 100 |
-| **Total PR 1** | **≈ 2 870** (≈ 2 770 + ≈ 100: los ≈ 90 de la 14707 más ≈ 10 del filtro de revocado) |
+| Devolución a la bolsa (R5): orden de locks y hooks del núcleo 25, adaptadores y envoltorios 20, exports de `flito-bolsas` 25 | 70 |
+| **Total PR 1** | **≈ 2 940** (≈ 2 770 + ≈ 100 de la 14707 —≈ 90 más ≈ 10 del filtro de revocado— + ≈ 70 de R5) |
 
 **Decidido (R4, revisa D6/P-21):** la Épica sigue en **2 PRs**. El PR 1 (≈ 2 870) incluye la corrección 14707 y se
 revisa por sub-bloques B1…B6, con un commit por sub-bloque y la tabla de clasificación del barrido en el cuerpo; PR 2 =
 UI. Meter la 14707 sube el PR 1 en ≈ 100 líneas (≈ 3,6 %) y ata el saneo de datos de PDN a la promoción de la Épica; se
 acepta a cambio de no abrir Bug ni rama aparte. Riesgo declarado y aceptado con el ADR-0052: revisión larga de un diff
 con esquema + dinero + PII + saneo; sigue por encima de ~1 500 con el corte en 2 PRs aceptado.
+R5 suma ≈ 70 líneas (≈ 2,4 %) dentro del mismo riesgo aceptado y no cambia el corte.
 
 ## Notas operativas por agente
 
 **backend-agent**
 
-- Orden de bloqueo en la tx (siempre el mismo para no interbloquear con `cargarReciboPorFase`, el envoltorio y las
-  reversas):
-  1. el padre (`flito_impuestos` / `flito_soat` / `flito_derechos_tramite`) `FOR UPDATE`;
-  2. los trámites del contexto `FOR SHARE` (frena el sync solo durante el commit);
-  3. el soporte `FOR UPDATE`;
-  4. (impuesto) la fila de `flito_impuesto_envios_flit2` `FOR UPDATE`.
+- Orden de bloqueo en la tx (**R5**, el de ADR-0053 D3; siempre el mismo para no interbloquear con los embudos de
+  14815, `cargarReciboPorFase`, el envoltorio y las reversas):
+  1. los trámites del contexto en orden de `id`: el dueño de un impuesto con `bloquearTramite` (`FOR UPDATE`, directo,
+     sin subir desde `SHARE`); el resto `FOR SHARE` (frena el sync solo durante el commit);
+  2. si el efecto provisional mueve dinero, las bolsas con `exigirDescuentoDeItemReversible` (409 `periodo_cerrado`);
+  3. el padre (`flito_impuestos` / `flito_soat` / `flito_derechos_tramite`) `FOR UPDATE`;
+  4. el soporte `FOR UPDATE`;
+  5. (impuesto) la fila de `flito_impuesto_envios_flit2` `FOR UPDATE`.
+
+  [SUPUESTO: el único camino de 14815 que bloquea el ítem antes que el trámite es `reemplazarComprobantePago`, y
+  desaparece al pasar al núcleo. Si tras el rebase `grep` muestra otro embudo de 14815 con el `FOR UPDATE` del ítem antes
+  de `bloquearTramite`, se declara como Nota del PR y no se corrige en la Épica.]
 - Recomprobar dentro de la tx: vigente, en curso, «sostiene», en vuelo, «ya salió» (advertencias +
   `confirmarIrreversible`), único derecho. Los dos 409 de FLIT van antes de la primera escritura. Un `23505` sobre
   `uq_flito_soporte_evid_anterior` se traduce a 409 `soporte_ya_cambiado`.
@@ -1235,6 +1381,9 @@ con esquema + dinero + PII + saneo; sigue por encima de ~1 500 con el corte en 2
   Un 409 `confirmacion_requerida` (el envío salió entre el GET y el POST) reabre la confirmación con las `advertencias`
   del cuerpo.
 - 4 estados en las dos tarjetas. Toasts solo en éxito (cerrables). Rechazos en línea, por `codigo`.
+- **R5:** con `cambio.devolucionBolsa` no nulo, el aviso de `vuelve_a_solicitado` añade «se devuelve $X a la bolsa»
+  (formato de moneda del kit; copy del delta de `ux-agent`). Un 409 `periodo_cerrado` (en Eliminar y en Reemplazar el
+  pago) es un rechazo en línea con `bolsaNombre` y `periodo` del cuerpo: no cambió nada y el panel sigue abierto.
 
 ## Preguntas de negocio
 
@@ -1293,6 +1442,13 @@ con esquema + dinero + PII + saneo; sigue por encima de ~1 500 con el corte en 2
 | P-30 | ¿La corrección 14707 aplica a todo trámite muerto? | **No: solo anulado y abortado** (`vigenciaLiberaPagos`). Un revocado conserva sus soportes vigentes, como conserva lo cobrado (D11 de ADR-0049) |
 | — | ADR-0052 | **Aceptado** por el Líder Técnico (David), 1-dic-2026, con R-13, R-14 y el tamaño del PR 1 como riesgos aceptados |
 
+### Decididas (1-dic-2026, ronda 5 — R5)
+
+| # | Pregunta | Decisión |
+|---|---|---|
+| P-31 | Eliminar que devuelve a «Solicitado» un SOAT o impuesto `pagado` con descuento en la bolsa | **Revierte el descuento en la misma tx**, como la Reversa de 14815. Orden trámite → bolsa → ítem. Periodo cerrado = 409 `periodo_cerrado`. El panel dice «se devuelve $X a la bolsa». Reversar no cambia; Reemplazar el pago conserva RN-R5; `queda_otro_vigente` no toca la bolsa |
+| P-32 | ¿RN-R5 (revertir y volver a cobrar) aplica también al reemplazo del **recibo de caja** de un impuesto `pagado`? | **Decisión de diseño, pendiente de que David la ratifique:** no. 14815 la define solo para el pago, el valor no cambia (RN-R4) y aplicarla solo añadiría un 409 con el periodo cerrado sin mover dinero |
+
 No quedan preguntas de negocio abiertas ni prerrequisitos humanos de diseño: el ADR-0052 está aceptado y la corrección
 14707 no necesita work item propio.
 
@@ -1302,7 +1458,7 @@ No quedan preguntas de negocio abiertas ni prerrequisitos humanos de diseño: el
   - Si un sitio de **vigencia** queda sin `soporteVigente()`, lo retirado sigue en ZIP, finanzas, envío a FLIT o censo.
   - Si un sitio de **retención o purga** lo recibe, los retirados quedan fuera de la política de retención (Ley 1581).
   - Mitigación: test de guarda, tabla de clasificación en el cuerpo del PR 1 y `db-review-agent`.
-- **R-2: interbloqueo.** Orden fijo padre → trámites `FOR SHARE` → soporte → outbox. Puede chocar con el sync (actualiza
+- **R-2: interbloqueo.** (R5: el orden pasa a trámite → bolsa → padre → soporte → outbox; ver R-16.) Orden fijo padre → trámites `FOR SHARE` → soporte → outbox. Puede chocar con el sync (actualiza
   `flito_tramites` y luego impuestos/SOAT al descartar). Mitigación: misma secuencia en envoltorio y reversas, revisión de
   `db-review-agent`. Alternativa si aparece: no bloquear los trámites.
 - **R-3: generador del contrato.** Router factory montado tres veces. Si el generador no lo soporta, tres archivos
@@ -1345,6 +1501,13 @@ No quedan preguntas de negocio abiertas ni prerrequisitos humanos de diseño: el
   archivo sigue ocupando el hash del dedup (cargar el mismo PDF en otro registro da `duplicado`). Es intencional:
   protege contra reusar un pago que el revocado conserva (D11/D8 de ADR-0049). Liberar uno no tiene acción hoy (el
   trámite no está en curso: `TRAMITE_NO_VIVO`); sería un pedido nuevo.
+- **R-16 (R5): orden de locks nuevo.** trámite → bolsa → padre → soporte → outbox sustituye a padre → trámites →
+  soporte → outbox (R-2). Mitigado con el mismo orden en el núcleo y en los dos envoltorios de Reversa, el dueño del
+  impuesto en `FOR UPDATE` directo y la recomprobación del efecto (409 `soporte_ya_cambiado` si bajo lock aparece un
+  efecto con dinero cuyas bolsas el prefijo no bloqueó). Test de carrera (8) de los tests R5.
+- **R-17 (R5): perder RN-R5 o `bolsaAlReversar*` en el rebase.** El envoltorio reescribe `flito-recibos.reemplazo.ts` y
+  B2/B3 tocan `reversarEnTx`: una resolución de conflictos puede borrar la llamada sin que falle ningún test de la Épica.
+  Mitigado con los `grep` bloqueantes de §«Archivos por bloque» y con los casos (1), (2) y (7) de los tests R5.
 - **Deuda D-1 (preexistente, Nota):** `GET …/soportes` de los tres módulos no llama a `logPiiAccess`.
 - **Deuda D-2:** dos funciones de permiso para reemplazar el pago (`impuestos.recibos.reemplazar` y
   `tramites.soportes.cambiar`).

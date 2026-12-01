@@ -1,7 +1,7 @@
 # ADR-0052 — Reemplazar o eliminar un soporte vigente: retiro con evidencia, núcleo único y adaptadores por tipo
 
 - **Estado:** Aceptado — 2026-12-01, aprobado por el Líder Técnico (David). Ver «Aprobación y riesgos aceptados».
-- **Fecha:** 2026-11-30 · **Actualizado:** 2026-12-01 (decisiones del humano de las rondas de cierre del 30-nov y 1-dic, segunda ronda del 1-dic: D1–D6, y cuarta ronda del 1-dic: R4)
+- **Fecha:** 2026-11-30 · **Actualizado:** 2026-12-01 (decisiones del humano de las rondas de cierre del 30-nov y 1-dic, segunda ronda del 1-dic: D1–D6, cuarta ronda del 1-dic: R4, y quinta ronda del 1-dic: R5, que amplía el punto 8 sin cambiar el estado del ADR)
 - **Épica:** ADO #14783 (sin Features ni HUs; rama `EPICA/14783-davidchica-…`, 2 PRs en serie con flujo local; la corrección 14707 va dentro del PR 1, sin Bug ni rama aparte, R4)
 - **Diseño completo:** [`docs/diseno/epica-14783-reemplazar-eliminar-soportes.md`](../diseno/epica-14783-reemplazar-eliminar-soportes.md)
 - **Supersedes parcialmente:**
@@ -15,7 +15,8 @@
     dueño muere **no** se descarta mientras lo comparta un hermano no muerto de la misma compañía (D5; el SOAT ya se
     conservaba por D3a). El resto de ADR-0049 (D3a/D3b/D9/D11) no cambia.
 - **Relacionados:** ADR-0049 (trámite muerto; ver «Impacto sobre 14707» en el diseño), ADR-0021 (destino FLIT 1),
-  Bug #14569 (PDF de SOAT cifrado).
+  Bug #14569 (PDF de SOAT cifrado), ADR-0053 (bolsas: descuento por módulo y reversión por ítem, Bug #14815; en su PR 1,
+  aún no en `develop`; R5).
 
 ## Contexto
 
@@ -77,6 +78,18 @@ El sistema hoy tiene estas características:
    - Si tras eliminar queda **otro vigente con el mismo papel** (SOAT, impuesto —pago ↔ caja— o derecho), se advierte
      `queda_otro_vigente` con `quedaVigente` (cuál queda) y el estado no cambia (`efectoEliminar = null`). En el derecho
      registrado con duplicado, el registro pasa a apuntar al que queda (D3).
+   - **Ampliación R5 (2026-12-01, quinta ronda, decidida por David).** Cuando Eliminar devuelve un SOAT o un impuesto
+     `pagado` a «Solicitado» (`vuelve_a_solicitado`), la misma tx **revierte el descuento cobrado a la bolsa**, igual que
+     la Reversa del Bug #14815. Eliminar pasa por `reversarEnTx`, que tras el PR 1 de 14815 llama a `bolsaAlReversarSoat`
+     / `bolsaAlReversarImpuesto` (`exigirDescuentoDeItemReversible` + `revertirDescuentoDeItem`, ADR-0053 D4), así que la
+     Épica no añade un segundo contrato de dinero. El orden de locks es trámite → bolsa → ítem (ADR-0053 D3), también en
+     el núcleo y en los envoltorios de Reversa. Si el descuento cayó en un periodo de bolsa cerrado, Eliminar se bloquea
+     con **409 `periodo_cerrado`** (`{ bolsaId, bolsaNombre, periodo }`, el código de 14815): es integridad contable,
+     compatible con D1. El aviso previo dice «se devuelve $X a la bolsa» (`CambioSoporteVista.devolucionBolsa: { valor:
+     number } | null`). Con `queda_otro_vigente` el estado no cambia y la bolsa no se toca. Reversar no cambia (ya trae
+     `bolsaAlReversar*`). Reemplazar el pago de un impuesto `pagado` conserva RN-R5 de 14815
+     (`recobrarAlReemplazarImpuesto`, neto cero) dentro del núcleo; el SOAT no tiene equivalente. B2 y B3 se implementan
+     después del merge del PR 1 de 14815.
 9. **Envío a FLIT: cancelar lo pendiente, no tocar lo que ya salió (D2).** Helper nuevo `cancelarEnvioPendienteEnTx` y
    dos predicados: `ENVIO_SALIO` (estado `enviado`/`ya_cargado_gestor`, o `soporte_enviado_id`/`adjunto_id`/
    `archivo_flit1_id` presentes; alimenta la advertencia, por impuesto) y `ENVIO_EN_VUELO` (tomada por un worker dentro
@@ -153,9 +166,14 @@ origen (D5).
   - **Cambios de comportamiento:** el botón viejo «Reemplazar comprobante» exige trámite en curso; Eliminar y la
     reversa mueven dinero de estado (`pagado` → `solicitado`), también con el comprobante ya enviado a FLIT (con
     confirmación); un impuesto de trámite muerto con hermano no muerto de la misma compañía deja de descartarse.
+  - **Relación con ADR-0053 (R5):** la Épica consume las funciones de reversión por ítem de ADR-0053 D4 en lugar de
+    duplicarlas, como ese ADR exige a «cualquier flujo futuro que elimine o reemplace un soporte de pago». Queda acoplada
+    al PR 1 del Bug #14815: B2/B3 rebasean sobre él y comprueban con `grep` que `bolsaAlReversar*` y RN-R5 sobreviven.
+    Eliminar y Reemplazar el pago suman el 409 `periodo_cerrado`, y el PR 1 crece ≈ 70 líneas (≈ 2 940).
 - **Riesgos:**
   - Un filtro de `descartado` mal clasificado (retirados visibles o fuera de la retención).
-  - Interbloqueo: orden padre → trámites `FOR SHARE` → soporte → outbox.
+  - Interbloqueo: orden trámite → bolsa → padre → soporte → outbox (R5, alineado con ADR-0053 D3; antes, padre →
+    trámites `FOR SHARE` → soporte → outbox).
   - Carrera con el worker de envío: mitigada con un 409 transitorio `envio_en_curso` mientras dura el arriendo (≤5 min)
     y con la guarda de `version`.
   - Contraseña del PDF en logs: mitigada con Zod, audit sin cuerpo y test que la busca en audit/log.
