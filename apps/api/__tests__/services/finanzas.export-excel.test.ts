@@ -290,6 +290,39 @@ describe('AC5 — Nombre completo y contacto del primer comprador', () => {
     expect(celda(hoja, 'Placa2').type).toBe(ExcelJS.ValueType.Null);
   });
 
+  // Bug #14817 (PR 3): FLIT 2 manda el nombre en una sola pieza; en el Excel va SOLO en «Nombre completo».
+  const FLIT2_NATURAL = {
+    titularFuente: 'flit2', titularTipoFlit: null, titularNombresFlit: null, titularApellidosFlit: null,
+    titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ',
+  };
+
+  it('Bug #14817 — FLIT 2 natural, por la ruta real: Nombres y Apellidos VACÍOS, Nombre completo con el nombre, Tipo CC', async () => {
+    kdb.when.select('flito_tramites', [cruda(FLIT2_NATURAL)]);
+    const hoja = await libro((await exportar(RUTA_DETALLE, await sesion())).body as Buffer);
+    expect(celda(hoja, 'Tipo').value).toBe('CC');
+    // Mutante «Nombres ← titularNombres también en FLIT 2»: la celda llevaría el nombre entero.
+    expect(celda(hoja, 'Nombres').type).toBe(ExcelJS.ValueType.Null);
+    expect(celda(hoja, 'Apellidos').type).toBe(ExcelJS.ValueType.Null);
+    // Mutante «Nombre completo derivado de Nombres ya vaciado»: saldría vacío.
+    expect(celda(hoja, 'Nombre completo').value).toBe('ANA MARÍA PÉREZ');
+  });
+
+  it('Bug #14817 — FLIT 2 jurídica y FLIT 1 con solo nombres (S-05) no cambian: Nombres sigue con valor en FLIT 1', async () => {
+    kdb.when.select('flito_tramites', [
+      cruda({ ...FLIT2_NATURAL, titularTiposFlit2: ['NIT'], titularNombreCompletoFlit2: 'TRANSPORTES ABC SAS' }),
+      // FLIT 1 con apellidos en blanco: Nombres con valor y Apellidos null, la misma FORMA que FLIT 2
+      // natural. Mutante «vaciar Nombres cuando no hay apellidos»: la celda de FLIT 1 saldría vacía.
+      cruda({ tramiteId: 't-2', idFlit: 'F-2', titularApellidosFlit: ' ' }),
+    ]);
+    const hoja = await libro((await exportar(RUTA_DETALLE, await sesion())).body as Buffer);
+    expect(celda(hoja, 'Tipo', 2).value).toBe('NIT');
+    expect(celda(hoja, 'Nombre completo', 2).value).toBe('TRANSPORTES ABC SAS');
+    expect(celda(hoja, 'Nombres', 2).type).toBe(ExcelJS.ValueType.Null);
+    expect(celda(hoja, 'Nombres', 3).value).toBe('JUAN CARLOS');
+    expect(celda(hoja, 'Apellidos', 3).type).toBe(ExcelJS.ValueType.Null);
+    expect(celda(hoja, 'Nombre completo', 3).value).toBe('JUAN CARLOS');
+  });
+
   it('nombreCompletoTitular (pura): razón social manda; apellidos null (S-05) no dejan espacio colgando; nada → null', () => {
     expect(nombreCompletoTitular({ titularNombres: 'ANA', titularApellidos: null, titularRazonSocial: null })).toBe('ANA');
     expect(nombreCompletoTitular({ titularNombres: null, titularApellidos: 'PÉREZ', titularRazonSocial: null })).toBe('PÉREZ');
