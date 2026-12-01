@@ -4,27 +4,25 @@
 // `activa`, cuyo `_conceptos` contiene el concepto. La bolsa sale BLOQUEADA (`FOR UPDATE`): quien llama
 // ya tiene el comprobante y el trámite bloqueados, así que el orden de locks es
 // comprobante → trámite → bolsa compañía (→ bolsa tránsito, HU-H). Ver RN-A4 de `flito-bolsas.libro.ts`.
+// Bug #14815 (D.4): una compañía puede tener VARIAS bolsas; la que paga es la ACTIVA que cubre el concepto
+// (a lo sumo una, `uq_flito_bolsas_unicas_conceptos_activo`). La firma no cambia.
 //
 // No lanza por negocio: sin bolsa, inactiva o concepto sin marcar devuelve el motivo de omisión (D10, sin alerta).
 import { and, desc, eq } from 'drizzle-orm';
 import type { MotivoOmisionDescuento } from '@operaciones/shared-types';
-import { flitoBolsasUnicas, flitoBolsasUnicasCobertura, flitoBolsasUnicasConceptos } from '../../db/schema.js';
-import { bolsaBloqueadaPorId, bolsaCompaniaBloqueada, type BolsaEnLibro, type Tx } from './flito-bolsas.libro.js';
+import { flitoBolsasUnicas, flitoBolsasUnicasCobertura } from '../../db/schema.js';
+import {
+  bolsaBloqueadaPorId, bolsaCompaniaPorConceptoBloqueada, type BolsaEnLibro, type ResolucionBolsaCompania, type Tx,
+} from './flito-bolsas.libro.js';
 
-export type ResolucionBolsa =
-  | { bolsa: BolsaEnLibro; motivo?: undefined }
-  | { bolsa?: undefined; motivo: Extract<MotivoOmisionDescuento, 'sin_bolsa' | 'inactiva' | 'concepto_no_cubierto'> };
+/** Sus motivos son un subconjunto de `MotivoOmisionDescuento` (lo comprueba el tipo de abajo). */
+export type ResolucionBolsa = ResolucionBolsaCompania;
+type _MotivosCompatibles = Extract<ResolucionBolsa, { motivo: string }>['motivo'] extends MotivoOmisionDescuento ? true : never;
+export const MOTIVOS_COMPATIBLES: _MotivosCompatibles = true;
 
 /** La bolsa de la compañía que cubre `concepto`, bloqueada; o por qué no hay ninguna. */
 export async function bolsaCompaniaPara(tx: Tx, companiaId: number, concepto: string): Promise<ResolucionBolsa> {
-  const bolsa = await bolsaCompaniaBloqueada(tx, companiaId);
-  if (!bolsa) return { motivo: 'sin_bolsa' };
-  if (!bolsa.activa) return { motivo: 'inactiva' };
-  const [marcado] = await tx.select({ concepto: flitoBolsasUnicasConceptos.concepto })
-    .from(flitoBolsasUnicasConceptos)
-    .where(and(eq(flitoBolsasUnicasConceptos.bolsaId, bolsa.id), eq(flitoBolsasUnicasConceptos.concepto, concepto)))
-    .limit(1);
-  return marcado ? { bolsa } : { motivo: 'concepto_no_cubierto' };
+  return bolsaCompaniaPorConceptoBloqueada(tx, companiaId, concepto);
 }
 
 export type ResolucionBolsaTransito =

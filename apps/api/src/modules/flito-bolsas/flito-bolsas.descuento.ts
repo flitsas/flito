@@ -132,14 +132,14 @@ export function unir(a: DescuentoBolsaDto, b: DescuentoBolsaDto): DescuentoBolsa
 }
 
 /**
- * HU #13904: nombre visible de la bolsa — el suyo (tránsito) o, si es NULL (compañía), el del cliente.
+ * HU #13904: nombre visible de la bolsa (Bug #14815: el suyo, en ambos alcances).
  * Viaja en la alerta de saldo y en el 409 `periodo_cerrado`; NUNCA a logs (RN-C10: los logs llevan solo ids).
  */
 export async function nombreVisibleBolsa(tx: Tx, bolsaId: string): Promise<string> {
-  const [f] = await tx.select({ nombre: flitoBolsasUnicas.nombre, cliente: clients.name }).from(flitoBolsasUnicas)
-    .leftJoin(clients, eq(flitoBolsasUnicas.companiaId, clients.id))
+  // Bug #14815 (0322): `nombre` es obligatorio en toda bolsa; la etiqueta es SIEMPRE ese nombre.
+  const [f] = await tx.select({ nombre: flitoBolsasUnicas.nombre }).from(flitoBolsasUnicas)
     .where(eq(flitoBolsasUnicas.id, bolsaId)).limit(1);
-  return f?.nombre ?? f?.cliente ?? '';
+  return f?.nombre ?? '';
 }
 
 export async function conMovimiento(tx: Tx, m: MovimientoBolsaDto): Promise<DescuentoBolsaDto> {
