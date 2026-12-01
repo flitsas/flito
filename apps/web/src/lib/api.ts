@@ -3,7 +3,7 @@ import {
 } from '@operaciones/shared-types';
 import type {
   BolsaDetalleDto, BolsaResumenDto, CierreBolsaTransitoDto, MovimientoTransitoDto, BuscarBolsasDto, CrearBolsaDto, EditarBolsaDto,
-  EstadoBolsaCompaniaConAutogestionDto,
+  EstadoBolsaCompaniaConAutogestionDto, CierreDto, ExtractoCliente, MovimientoBolsaDto, RespuestaMovimiento, RespuestaRecarga,
 } from '@operaciones/shared-types';
 import type {
   ArbolRolRespuesta, ArbolUsuarioRespuesta, CrearRolInput, CuadroRol, EditarRolInput, RespuestaGuardarCuadro, RespuestaReemplazoComprobante, RolCatalogo, TipoEnlace,
@@ -682,6 +682,38 @@ export const bolsasApi = {
     api.get<CierreBolsaTransitoDto[]>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`),
   cerrarMesTransito: (bolsaId: string, periodo: string) =>
     api.post<CierreBolsaTransitoDto>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`, { periodo }),
+};
+
+// ── Bolsas de COMPAÑÍA por `/:companiaId/*` (Bug #14815) ─────────────────────────────────────────
+//
+// Una compañía puede tener varias bolsas: toda llamada lleva el `bolsaId` (uuid opaco, sin PII) — en la
+// query en los GET y en el cuerpo/form en los POST. Sin él, con más de una bolsa, la API responde 409
+// `bolsa_ambigua`. La corrección cuelga de un movimiento, cuyo `bolsa_id` manda: no lo necesita.
+const qBolsa = (bolsaId: string, periodo?: string | null): string => {
+  const q = new URLSearchParams({ bolsaId });
+  if (periodo) q.set('periodo', periodo);
+  return `?${q.toString()}`;
+};
+
+export const bolsasCompaniaApi = {
+  extracto: (companiaId: number, bolsaId: string, periodo: string) =>
+    api.get<ExtractoCliente>(`/flito/bolsas/${companiaId}/extracto${qBolsa(bolsaId, periodo)}`),
+  /** `periodo = null` trae el libro entero. */
+  movimientos: (companiaId: number, bolsaId: string, periodo: string | null) =>
+    api.get<MovimientoBolsaDto[]>(`/flito/bolsas/${companiaId}/movimientos${qBolsa(bolsaId, periodo)}`),
+  cierres: (companiaId: number, bolsaId: string) =>
+    api.get<CierreDto[]>(`/flito/bolsas/${companiaId}/cierres${qBolsa(bolsaId)}`),
+  /** Multipart (`valor`, `fecha`, `observacion?`, `soporte?`); el `bolsaId` se añade aquí al form. */
+  recargar: (companiaId: number, bolsaId: string, form: FormData, idempotencyKey: string) => {
+    form.set('bolsaId', bolsaId);
+    return api.post<RespuestaRecarga>(`/flito/bolsas/${companiaId}/recargas`, form, { 'Idempotency-Key': idempotencyKey });
+  },
+  movimientoManual: (companiaId: number, bolsaId: string, form: FormData) => {
+    form.set('bolsaId', bolsaId);
+    return api.post<RespuestaMovimiento>(`/flito/bolsas/${companiaId}/movimientos-manuales`, form);
+  },
+  cerrarPeriodo: (companiaId: number, bolsaId: string, cuerpo: { periodo: string; observaciones?: string }) =>
+    api.post<CierreDto>(`/flito/bolsas/${companiaId}/cierres`, { ...cuerpo, bolsaId }),
 };
 
 // ── Bolsas: expediente documental de la compañía (HU #13892, ADR-0028 §5) ─────────────────────────
