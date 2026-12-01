@@ -34,7 +34,7 @@ import {
   type ConciliacionSoatDeFila,
 } from './finanzas.conciliacion-soat.js';
 import {
-  columnasDeFila, facetaOrganismos, SELECT_COLUMNAS_REPORTE, subtotalesDe, type ColumnasDeFila,
+  columnasDeFila, facetaOrganismos, LINEA_REPORTE, SELECT_COLUMNAS_REPORTE, subtotalesDe, type ColumnasDeFila,
 } from './finanzas.reporte-columnas.js';
 import {
   EXPR_CON_DIFERENCIAS, SELECT_VALORES_DOCUMENTALES, valoresDocumentalesDeFila, type ValoresDocumentalesDeFila,
@@ -535,7 +535,8 @@ export const SELECT_FILA = {
   placa: vehicles.plate, estado: flitoTramites.flitEstado, empresa: clients.name, estadoTramite: flitoTramites.estado,
   // Homologación con las demás tablas: al vehículo le faltaban VIN, marca y línea; al trámite, la
   // fecha de creación.
-  vin: vehicles.vin, marca: vehicles.brand, linea: vehicles.model,
+  // Bug #14817 (PR 2): la línea cae al crudo cuando `vehicles.model` está vacío (FLIT 1). Ver LINEA_REPORTE.
+  vin: vehicles.vin, marca: vehicles.brand, linea: LINEA_REPORTE,
   tipoTramite: flitoTramites.tipoTramite,
   fechaAprobacion: flitoTramites.fechaAprobacion,
   // `nacimiento` ya se usa para filtrar por rango; aquí se proyecta para poder mostrarla.
