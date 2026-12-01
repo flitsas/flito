@@ -20,6 +20,8 @@ import { db } from '../../db/client.js';
 import { flitoImpuestoEnviosFlit2 } from '../../db/schema.js';
 import { soporteVigenteEn } from './soporte-vigente.js';
 import { claveAnteriores, contarAnteriores } from './soporte-retiro.js';
+// Una sola copia de los estados que un reemplazo reabre (Épica #14783): la del envío.
+import { REPROGRAMABLES } from '../../modules/flito-impuestos/flito-impuestos.envio-comun.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Lector = typeof db | Tx;
@@ -52,8 +54,6 @@ export const ENVIO_SALIO = (e = flitoImpuestoEnviosFlit2): SQL => sql`(
   OR ${e.soporteEnviadoId} IS NOT NULL
   OR ${e.adjuntoId} IS NOT NULL OR ${e.archivoFlit1Id} IS NOT NULL)`;
 
-/** Estados del outbox que un reemplazo reabre (espejo de `REPROGRAMABLES` de `flito-impuestos.envio-flit2.service.ts`). */
-const ENVIO_REPROGRAMABLE = ['enviado', 'error', 'pendiente', 'en_espera', 'sin_comprobante'];
 
 /** Todo lo que decide la cambiabilidad de un soporte de `flito_soportes`. */
 export interface FilaSoporteCambio {
@@ -158,7 +158,7 @@ export async function leerFilasCambio(lector: Lector, ids: readonly string[]): P
       EXISTS (SELECT 1 FROM flito_revisiones r WHERE r.soporte_id = sp.id AND r.resuelto = false) AS en_revision,
       COALESCE(s.estado::text, i.estado::text) AS padre_estado, i.liquidado_en,
       COALESCE(${e.id} IS NOT NULL AND ${ENVIO_SALIO(e)}, false) AS envio_salio,
-      COALESCE(${e.estado} IN (${sql.join(ENVIO_REPROGRAMABLE.map((x) => sql`${x}`), sql`, `)}), false) AS envio_reprogramable
+      COALESCE(${e.estado} IN (${sql.join(REPROGRAMABLES.map((x) => sql`${x}`), sql`, `)}), false) AS envio_reprogramable
     FROM flito_soportes sp
     LEFT JOIN flito_soat s ON s.id = sp.soat_id
     LEFT JOIN flito_impuestos i ON i.id = sp.impuesto_id

@@ -29451,6 +29451,7 @@ paths:
                           - no_encontrado
                           - estado_no_permitido
                           - sin_comprobante_vigente
+                          - TRAMITE_NO_VIVO
                     required:
                       - error
                       - codigo
@@ -29460,6 +29461,7 @@ paths:
                         type: string
                     required:
                       - error
+                  - "$ref": "#/components/schemas/Forma-85080495f2"
   "/api/flito/impuestos/{id}/reversar":
     post:
       operationId: post-api-flito-impuestos-id-reversar
@@ -29493,10 +29495,10 @@ paths:
                     - pagado
                 motivo:
                   type: string
-                  minLength: 5
+                confirmarIrreversible:
+                  type: boolean
               required:
                 - estadoDestino
-                - motivo
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -29544,6 +29546,10 @@ paths:
                             items:
                               type: string
                           motivo:
+                            type: array
+                            items:
+                              type: string
+                          confirmarIrreversible:
                             type: array
                             items:
                               type: string
@@ -29614,12 +29620,14 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-85080495f2"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
   "/api/flito/impuestos/{id}/soportes":
     get:
       operationId: get-api-flito-impuestos-id-soportes
@@ -29822,6 +29830,12 @@ paths:
                 required:
                   - error
                   - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -29961,6 +29975,12 @@ paths:
                 required:
                   - error
                   - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -47664,6 +47684,12 @@ paths:
                 required:
                   - error
                   - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -47803,6 +47829,12 @@ paths:
                 required:
                   - error
                   - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -60394,6 +60426,12 @@ paths:
                 required:
                   - error
                   - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -60533,6 +60571,12 @@ paths:
                 required:
                   - error
                   - codigo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-ecd8ae242e"
         "429":
           description: Límite de peticiones superado.
           headers:

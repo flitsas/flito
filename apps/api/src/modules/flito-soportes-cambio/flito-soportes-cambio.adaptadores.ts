@@ -34,7 +34,11 @@ export class CambioSoporteError extends Error {
 }
 
 /** Quién actúa (sin PII: id y nombre de usuario, como el resto de los audit). */
-export interface ActorCambio { userId: number; username: string; role: string }
+export interface ActorCambio {
+  userId: number; username: string; role: string;
+  /** Contexto propio del módulo dueño del tipo (p. ej. el `ImpuestoCtx` del envoltorio de `reemplazar-pago`). El núcleo no lo lee. */
+  ctxModulo?: unknown;
+}
 
 /** El archivo nuevo de Reemplazar, ya validado por la ruta (MIME real, tamaño). */
 export interface ArchivoCambio { buffer: Buffer; originalname: string; mimetype: string; size: number }

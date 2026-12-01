@@ -30,13 +30,11 @@ const SIN_CAMBIO: Readonly<Record<string, { n: number; porque: string }>> = {
 };
 
 // TODO tras rebase 14815: barrer estos archivos (los toca el Bug #14815) y quitar cada entrada al dejarla en 0.
+// Barridos ya (B2): flito-impuestos.service, flito-recibos.service, flito-recibos.reemplazo, flito-bolsas.service.
+// Quedan los de SOAT y derechos: van en B3/B4.
 const PENDIENTES_TRAS_REBASE_14815: Readonly<Record<string, number>> = {
-  'modules/flito-impuestos/flito-impuestos.service.ts': 2,
-  'modules/flito-impuestos/flito-recibos.service.ts': 2,
-  'modules/flito-impuestos/flito-recibos.reemplazo.ts': 1,
   'modules/flito-soat/flito-soat.service.ts': 3,
   'modules/flito-derechos/flito-derechos.service.ts': 1,
-  'modules/flito-bolsas/flito-bolsas.service.ts': 1,
 };
 
 function archivos(dir: string): string[] {

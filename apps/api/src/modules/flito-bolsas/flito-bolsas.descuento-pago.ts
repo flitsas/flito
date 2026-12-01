@@ -37,8 +37,9 @@ import { loggerFor } from '../../shared/logger.js';
 import { bloquearTramite } from '../finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js';
 import {
   cobrarCompania, contextoTramite, corteVigente, diaColombia, exigirSalidasReversibles, gestionaConcepto, omitido,
-  omitidoAmbos, PeriodoCerradoError, REGLAS, revertirSalidas, unir, vacio, type OpcionesDescuento,
+  omitidoAmbos, PeriodoCerradoError, REGLAS, revertirSalidas, salidasVivasDe, unir, vacio, type OpcionesDescuento,
 } from './flito-bolsas.descuento.js';
+import type { db } from '../../db/client.js';
 import { descontarTransito } from './flito-bolsas.descuento-transito.js';
 import { type CtxUsuario, num, PREFIJO_SALIDA, type Tx } from './flito-bolsas.libro.js';
 import { PREFIJO_CONSUMO } from './flito-bolsas-transito.service.js';
@@ -142,6 +143,23 @@ function delItem(item: Pick<PagoItem, 'concepto' | 'registroId' | 'tramiteId'>):
 /** D14 por ítem: lanza `PeriodoCerradoError` si alguna salida viva del ítem cayó en un periodo cerrado. */
 export async function exigirDescuentoDeItemReversible(tx: Tx, item: Pick<PagoItem, 'concepto' | 'registroId' | 'tramiteId'>): Promise<void> {
   await exigirSalidasReversibles(tx, delItem(item));
+}
+
+/** Épica #14783 (R5): el ítem de bolsa de un registro, el mismo de los embudos (impuesto con su trámite; SOAT sin él, RN-P4). */
+export async function itemDeRegistro(
+  lector: Tx | typeof db, r: { tipo: 'soat' | 'impuesto'; id: string },
+): Promise<Pick<PagoItem, 'concepto' | 'registroId' | 'tramiteId'> | null> {
+  if (r.tipo === 'soat') return { concepto: ConceptoCosto.SOAT, registroId: r.id, tramiteId: null };
+  const [f] = await lector.select({ tramiteId: flitoImpuestos.tramiteId }).from(flitoImpuestos).where(eq(flitoImpuestos.id, r.id)).limit(1);
+  return f ? { concepto: ConceptoCosto.IMPUESTO, registroId: r.id, tramiteId: f.tramiteId } : null;
+}
+
+/** Épica #14783 (R5): lo que `revertirDescuentoDeItem` devolvería hoy (mismo predicado). null = no hay salidas vivas. */
+export async function descuentoVivoDeItem(
+  lector: Tx | typeof db, item: Pick<PagoItem, 'concepto' | 'registroId' | 'tramiteId'>,
+): Promise<number | null> {
+  const salidas = await salidasVivasDe(lector, delItem(item));
+  return salidas.length === 0 ? null : salidas.reduce((a, s) => a + num(s.valor), 0);
 }
 
 /** Entrada enlazada por cada salida viva del ítem; libera su llave (`rev:`). Segunda llamada = no-op. */

@@ -19,6 +19,7 @@ import {
   flitoBolsasUnicas, flitoBolsasUnicasCierres, flitoBolsasUnicasMovimientos,
   flitoConciliacionBoletas, flitoDerechosPendientes, flitoSoportes,
 } from '../../db/schema.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 import {
   type AlertaBolsa, type AlertasConciliacion, type BolsaConRiesgo, type CierreDto, type ConceptoBolsa, CodigoErrorBolsa,
   EstadoBoleta, type ExtractoCliente, type LineaAgrupada, type MovimientoBolsaDto, type SaldoConsolidado,
@@ -477,7 +478,7 @@ export async function alertasDeConciliacion(companiaId?: CompaniaDeAlcance): Pro
         db.select({ uno: sql`1` }).from(flitoSoportes).where(and(
           eq(flitoSoportes.conciliacionBoletaId, flitoConciliacionBoletas.id),
           eq(flitoSoportes.tipo, TipoSoporte.COMPROBANTE_PSE),
-          eq(flitoSoportes.descartado, false),
+          soporteVigente(),
         )),
       ),
     ));

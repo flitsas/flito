@@ -21,6 +21,9 @@
 // deja registro. La evidencia y «Ver anterior» registran `logPiiAccess` (falla abierto, regla 16: documentos).
 // La `contrasena` (PII, solo `factura_soat`) nunca va al logger, al audit, al historial ni a la evidencia.
 // Adaptadores por tipo (B2-B4): cada uno se registra al cargarse; se importan aquí por su efecto.
+// R5 (Bug #14815): `PeriodoCerradoError` (Eliminar que devuelve a «Solicitado», Reemplazar el pago de un `pagado`) → 409
+// `periodo_cerrado` con el cuerpo de 14815 (`cuerpoPeriodoCerrado`); también se audita como rechazo.
+import '../flito-impuestos/flito-recibos.cambio.js';
 
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -36,6 +39,7 @@ import { makeStore, userOrIpKey } from '../../shared/middleware/rateLimiter.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { archivoConMimeReal, recibir } from '../flito-impuestos/flito-impuestos.recibo-fase.routes.js';
 import { CambioSoporteError, type ArchivoCambio } from './flito-soportes-cambio.adaptadores.js';
+import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 import { enFrontera, type Entrada } from './flito-soportes-cambio.contexto.js';
 import { documentoAnterior, listarEvidencia } from './flito-soportes-cambio.evidencia.js';
 import { cambiarSoporte, estadoCambio } from './flito-soportes-cambio.service.js';
@@ -90,13 +94,16 @@ function paramsUuid(...nombres: string[]): RequestHandler {
 async function rechazar(
   req: Request, res: Response, e: unknown, accion: 'reemplazar' | 'eliminar', entrada: Entrada, soporteId: string,
 ): Promise<void> {
-  if (!(e instanceof CambioSoporteError)) throw e;
-  if (e.status !== 400) {
+  const periodo = e instanceof PeriodoCerradoError;
+  if (!periodo && !(e instanceof CambioSoporteError)) throw e;
+  const codigo = periodo ? CodigoErrorCambioSoporte.PERIODO_CERRADO : e.codigo;
+  if (periodo || e.status !== 400) {
     await audit(req, {
       action: 'update', resource: 'flito_soporte', resourceId: soporteId,
-      detail: `Cambio de soporte rechazado (${accion}, ${e.codigo}) desde ${entrada.contexto} ${entrada.id}.`,
+      detail: `Cambio de soporte rechazado (${accion}, ${codigo}) desde ${entrada.contexto} ${entrada.id}.`,
     });
   }
+  if (periodo) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
   res.status(e.status).json({ error: e.message, codigo: e.codigo, ...e.extra });
 }
 

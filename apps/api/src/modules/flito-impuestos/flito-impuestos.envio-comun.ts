@@ -37,6 +37,15 @@ export type Cambios = Partial<typeof T.$inferInsert>;
 /** Toda salida de `en_espera` limpia ambas columnas (lo exige el CHECK de la 0219). */
 export const SALE_DE_ESPERA: Cambios = { syncVersionEspera: null, enEsperaDesde: null };
 
+/**
+ * Estados que el reemplazo devuelve a `pendiente` (diseño 13267 §12). `ya_cargado_gestor` queda fuera: gana el gestor.
+ * Una sola copia (Épica #14783): la usan `reprogramarEnvioComprobante` y el aviso `avisoReemplazo` de la cambiabilidad.
+ */
+export const REPROGRAMABLES: readonly EstadoEnvioFlit2[] = [
+  EstadoEnvioFlit2.ENVIADO, EstadoEnvioFlit2.ERROR, EstadoEnvioFlit2.PENDIENTE,
+  EstadoEnvioFlit2.EN_ESPERA, EstadoEnvioFlit2.SIN_COMPROBANTE,
+];
+
 /** Error de dominio del envío (no sale a HTTP: lo traduce el ciclo a un desenlace). */
 export class EnvioComprobanteError extends Error {
   constructor(public codigo: string, message: string) {
