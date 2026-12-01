@@ -21,10 +21,11 @@ neutralizarEnlaceDe('proveedor'); // HU #13426: gestor y tránsito llevan su enl
 const kdb = createKeyedDb();
 // Bug #14815: el gancho de bolsa del módulo dueño se prueba contra PostgreSQL en flito-bolsas-descuento-pago.test.ts;
 // aquí (BD simulada) se sustituye por funciones vacías para no exigirle al stub de la tx las lecturas del libro.
-vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', () => ({
+// `PeriodoCerradoError` y `cuerpoPeriodoCerrado` son los REALES: la ruta traduce el error de verdad a 409.
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', async (orig) => ({
+  ...(await orig() as object),
   cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
   bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
-  PeriodoCerradoError: class PeriodoCerradoError extends Error {}, cuerpoPeriodoCerrado: vi.fn(),
 }));
 vi.mock('../../src/db/client.js', () => ({ db: kdb.db, getPoolStats: vi.fn().mockResolvedValue({ utilization: 0, total: 0, idle: 0, waiting: 0 }) }));
 
@@ -52,6 +53,7 @@ const { fijarFuenteDePermisos } = await import('../../src/shared/permisos-efecti
 const { flitoImpuestos, flitoSoportes, flitoImpuestoEnviosFlit2 } = await import('../../src/db/schema.js');
 const { DETALLE_CARGA_POR_FASE } = await import('../../src/modules/flito-impuestos/flito-recibos.service.js');
 const { MENSAJE_SIN_COMPROBANTE_VIGENTE } = await import('../../src/modules/flito-impuestos/flito-recibos.reemplazo.js');
+const bolsa = await import('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js');
 
 const T_IMPUESTOS = getTableName(flitoImpuestos);
 const T_SOPORTES = getTableName(flitoSoportes);
@@ -278,5 +280,36 @@ describe('AC4 — sin comprobante de pago vigente', () => {
     expect(res.body).toEqual({ error: MENSAJE_SIN_COMPROBANTE_VIGENTE, codigo: 'sin_comprobante_vigente' });
     expect(extraerMock).not.toHaveBeenCalled();
     nadaEscrito();
+  });
+});
+
+// ─────────────── Bug #14815 (R6): el periodo cerrado de la bolsa es 409 en las rutas del impuesto ───────────────
+describe('Bug #14815 — lo cobrado de la bolsa cayó en un periodo cerrado → 409 periodo_cerrado, nada escrito', () => {
+  const CUERPO = { codigo: 'periodo_cerrado', bolsaId: 'b-14815', bolsaNombre: 'Cliente de prueba', periodo: '2026-12' };
+
+  it('POST /:id/recibos/reemplazar-pago: el reemplazo no se hace; 409 con { codigo, bolsaId, bolsaNombre, periodo }', async () => {
+    const app = await buildApp();
+    armarReemplazo('enviado');
+    vi.mocked(bolsa.recobrarAlReemplazarImpuesto).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
+    const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject(CUERPO);
+    expect(res.body.error).toEqual(expect.any(String));
+    expect(kdb.update).not.toHaveBeenCalled();
+    expect(kdb.insert).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it('POST /:id/reversar desde pagado: la reversa no se hace; 409 con { codigo, bolsaId, bolsaNombre, periodo }', async () => {
+    const app = await buildApp();
+    kdb.when.selectOnce(T_IMPUESTOS, [{ id: ID, tramiteId: 't1', estado: EstadoImpuesto.PAGADO, organismoCodigo: '05001' }]);
+    vi.mocked(bolsa.bolsaAlReversarImpuesto).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
+    const res = await request(app).post(`/api/flito/impuestos/${ID}/reversar`).set('Authorization', await auth('admin', 7, ['impuestos.tramite.reversar']))
+      .send({ estadoDestino: EstadoImpuesto.PENDIENTE, motivo: 'Recibo de otro trámite' });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject(CUERPO);
+    expect(vi.mocked(bolsa.bolsaAlReversarImpuesto).mock.calls[0]!.slice(1, 4)).toEqual([ID, EstadoImpuesto.PAGADO, EstadoImpuesto.PENDIENTE]);
+    expect(kdb.update).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
   });
 });
