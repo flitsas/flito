@@ -56,6 +56,7 @@ import { getTableName } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { createKeyedDb } from '../helpers/keyed-db.js';
 import { conAlcance } from '../helpers/frontera.js';
+import { ligadoA } from '../helpers/sql-ligado.js';
 import { testToken, type TestRole } from '../helpers/auth.js';
 
 /** Tope de filas del export durante esta suite. Pequeño a propósito (ver cabecera). */
@@ -2190,9 +2191,13 @@ describe('archivo ampliado — cada valor de pago bajo su cabecera, con centinel
     const q = new PgDialect().sqlToQuery(lectura[0].where as never);
     expect(q.sql).toMatch(/"soat_id" in/);
     expect(q.sql).toMatch(/"tipo" = /);
-    expect(q.sql).toMatch(/"descartado" = /);
     expect(q.params).toContain('factura_soat');
-    expect(q.params).toContain(false);
+    // Épica #14783 (ADR-0052): la vigencia sale de `soporteVigente()`, que compara contra el LITERAL `false` (no
+    // un parámetro) y exige además `retirado_en IS NULL`. Se afirma la comparación de ESA columna con ESE valor:
+    // si el predicado desaparece, `ligadoA` lanza.
+    const rq = { sql: q.sql, params: q.params as unknown[] };
+    expect(ligadoA(rq, '"flito_soportes"."descartado"')).toBe(false);
+    expect(q.sql).toMatch(/"flito_soportes"\."descartado" = false AND "flito_soportes"\."retirado_en" IS NULL/);
   });
 
   it('la proyección ampliada SUMA las columnas de pago y el proveedor sale del join que la cola ya hacía', async () => {
