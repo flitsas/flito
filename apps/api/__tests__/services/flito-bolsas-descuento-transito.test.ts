@@ -121,10 +121,10 @@ describe.skipIf(!URL)('HU #13909 — doble movimiento compañía + tránsito (Po
     const companiaId = c!.id as number;
     creados.clients.push(companiaId);
     if (o.sinBolsa) return { companiaId, bolsaId: null };
-    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa)
-      VALUES ('compania', ${companiaId}, '1000000', true) RETURNING id`;
+    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa)
+      VALUES ('compania', 'Bolsa principal', ${companiaId}, '1000000', true) RETURNING id`;
     for (const concepto of ['soat', 'impuesto', 'derecho', 'tramite_digital', 'logistica', 'servicios_adicionales']) {
-      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${b!.id}, ${concepto})`;
+      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${b!.id}`;
     }
     return { companiaId, bolsaId: b!.id as string };
   }

@@ -98,11 +98,11 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
     let bolsaId: string | null = null;
     if (companiaId !== null && !o.sinBolsa) {
       const activa = o.activa ?? true;
-      const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa, inactivada_en)
-        VALUES ('compania', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : new Date('2026-11-01T00:00:00Z')}) RETURNING id`;
+      const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa, inactivada_en)
+        VALUES ('compania', 'Bolsa principal', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : new Date('2026-11-01T00:00:00Z')}) RETURNING id`;
       bolsaId = b!.id as string;
       for (const concepto of o.conceptos ?? ['soat', 'impuesto', 'derecho', 'tramite_digital', 'logistica', 'servicios_adicionales']) {
-        await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${bolsaId}, ${concepto})`;
+        await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${bolsaId}`;
       }
     }
     const [v] = await sql`INSERT INTO vehicles DEFAULT VALUES RETURNING id`;
@@ -286,9 +286,8 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
       const id = await comprobante(e.tramiteId, 'derecho', 300_000);
       const r = await descontar(pago(id, e.tramiteId, 'derecho', 300_000));
       expect(await saldo(e.bolsaId!)).toBe(-200_000);
-      // Bolsa de compañía: `nombre` es NULL, así que el nombre visible es el del cliente.
-      const [cli] = await sql`SELECT name FROM clients WHERE id = ${e.companiaId}`;
-      expect(r!.alertas).toEqual([{ bolsaId: e.bolsaId, bolsaNombre: cli!.name, alcance: 'compania', saldoResultante: -200_000 }]);
+      // Bug #14815 (0322): el nombre visible es SIEMPRE el de la bolsa (obligatorio), no el del cliente.
+      expect(r!.alertas).toEqual([{ bolsaId: e.bolsaId, bolsaNombre: 'Bolsa principal', alcance: 'compania', saldoResultante: -200_000 }]);
     });
   });
 

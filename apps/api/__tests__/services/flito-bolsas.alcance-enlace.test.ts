@@ -44,6 +44,7 @@ let sub = 8400;
 const como = async (tipoEnlace: string, role = 'xyz_renombrado') =>
   `Bearer ${await testToken({ sub: ++sub, role: role as never, tipoEnlace, funciones: FUNCIONES })}`;
 const deC = () => h.cap.responder([{ c: C, p: null }]);
+const BOLSA_UNICA = 'bbbbbbbb-0000-4000-8000-000000000042';
 const wheres = () => h.cap.sqlDeWheres().filter((w) => !w.sql.includes('"users"'));
 
 beforeEach(() => { h.cap.reset(); h.subir.mockReset(); h.borrar.mockReset(); });
@@ -143,13 +144,13 @@ describe('Habeas Data (bloqueante de security) — la compañía no recibe nombr
 
   it('compañía: movimientos y cierres sin el nombre de quien los registró (`\'\'`, el vacío del contrato)', async () => {
     deC();
-    h.cap.responder([MOV]);
+    h.cap.responder([{ id: BOLSA_UNICA }], [MOV]); // Bug #14815: antes, la bolsa única de C
     const m = await request(await app()).get(`/api/flito/bolsas/${C}/movimientos`).set('Authorization', await conVer('compania'));
     expect(m.status).toBe(200);
     expect(m.body).toEqual([expect.objectContaining({ id: 'm1', registradoPorNombre: '' })]);
     h.cap.reset();
     deC();
-    h.cap.responder([CIERRE]);
+    h.cap.responder([{ id: BOLSA_UNICA }], [CIERRE]);
     const c = await request(await app()).get(`/api/flito/bolsas/${C}/cierres`).set('Authorization', await conVer('compania'));
     expect(c.status).toBe(200);
     expect(c.body).toEqual([expect.objectContaining({ id: 'k1', cerradoPorNombre: '' })]);
@@ -157,10 +158,10 @@ describe('Habeas Data (bloqueante de security) — la compañía no recibe nombr
   });
 
   it('sin enlace: movimientos y cierres nombran a quien los registró', async () => {
-    h.cap.responder([MOV]);
+    h.cap.responder([{ id: BOLSA_UNICA }], [MOV]); // Bug #14815: antes, la bolsa única de C
     const m = await request(await app()).get(`/api/flito/bolsas/${C}/movimientos`).set('Authorization', await conVer('ninguno', 'admin'));
     expect(m.body[0].registradoPorNombre).toBe('Ana Interna');
-    h.cap.responder([CIERRE]);
+    h.cap.responder([{ id: BOLSA_UNICA }], [CIERRE]);
     const c = await request(await app()).get(`/api/flito/bolsas/${C}/cierres`).set('Authorization', await conVer('ninguno', 'admin'));
     expect(c.body[0].cerradoPorNombre).toBe('Beto Interno');
   });
