@@ -215,8 +215,9 @@ export async function bolsaAlReversarSoat(
 }
 
 /**
- * Reemplazo del comprobante de pago del impuesto (`flito-recibos.reemplazo.ts`), tras el `FOR UPDATE` del impuesto y
- * antes de descartar el soporte: revierte lo cobrado y vuelve a cobrar hoy (RN-R4: el valor no cambia, neto cero).
+ * Reemplazo del comprobante de pago del impuesto (`flito-recibos.reemplazo.ts`), dentro de su tx y ANTES del
+ * `FOR UPDATE` del impuesto (orden trámite → bolsa → impuesto, RN-R5): revierte lo cobrado y vuelve a cobrar hoy
+ * (RN-R4: el valor no cambia, neto cero).
  * Periodo cerrado → `PeriodoCerradoError` y nada se escribe (decisión 3 del Bug #14815: igual que el universal).
  */
 export async function recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, quien: QuienPaga): Promise<void> {

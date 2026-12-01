@@ -14,6 +14,13 @@ vi.hoisted(() => {
   if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 });
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
+// R2 (carga por fase de la LIQUIDACIÓN por el camino real): sin OCR, sin almacenamiento y sin compresión de verdad.
+const extraerReciboMock = vi.hoisted(() => vi.fn());
+vi.mock('../../src/modules/flito-ocr/flito-ocr.service.js', async (orig) => ({ ...(await orig() as object), extraerReciboImpuesto: extraerReciboMock }));
+vi.mock('../../src/services/storage.js', async (orig) => ({ ...(await orig() as object), uploadEntityDocument: vi.fn().mockResolvedValue('bug14815/liquidacion.pdf') }));
+vi.mock('../../src/modules/flito-impuestos/flito-recibos.compresion.js', async (orig) => ({
+  ...(await orig() as object), comprimirComprobante: vi.fn(async (a: { buffer: Buffer }) => ({ buffer: a.buffer })),
+}));
 
 const CORTE = '2026-12-01';
 /** 03-dic-2026 10:00 COT. */
@@ -86,6 +93,7 @@ describe.skipIf(!URL)('Bug #14815 — descuento de bolsa por pago en el módulo 
     if (delDerecho.length) await sql`DELETE FROM audit_logs WHERE resource_id::text IN ${sql(delDerecho.map((f) => String(f.id)))}`;
     await sql`DELETE FROM flito_derechos_tramite WHERE tramite_id IN ${sql(tr)}`;
     await sql`DELETE FROM flito_soportes WHERE id IN ${sql(sop)}`;
+    await sql`DELETE FROM flito_soportes WHERE impuesto_id IN (SELECT id FROM flito_impuestos WHERE tramite_id IN ${sql(tr)})`;
     await sql`DELETE FROM flito_impuestos WHERE tramite_id IN ${sql(tr)}`;
     await sql`UPDATE flito_tramites SET soat_id = NULL WHERE id IN ${sql(tr)}`;
     await sql`DELETE FROM flito_tramites WHERE id IN ${sql(tr)}`;
@@ -376,6 +384,22 @@ describe.skipIf(!URL)('Bug #14815 — descuento de bolsa por pago en el módulo 
       const candU = await recibos.candidatoPorImpuestoId(u.impuestoId!);
       await db.transaction((tx) => recibos.conciliar(tx, candU!, extraccionImpuesto(260_000) as never, sopU, quien as never, new Date(), 'universal'));
       expect(await movimientos(u.bolsaId!)).toHaveLength(0);
+    });
+
+    it('R2 · la carga por fase de la LIQUIDACIÓN (camino real hasta `marcarLiquidado`) NO descuenta: cero movimientos en compañía y tránsito', async () => {
+      const e = await escenario({ impuesto: 'solicitado' });
+      extraerReciboMock.mockResolvedValueOnce({ valorTotal: { valor: '250000', confianza: 0.99, confiable: true } });
+      const archivo = { originalname: 'liquidacion.pdf', mimetype: 'application/pdf', buffer: Buffer.from(`%PDF-1.4 liquidación ${e.tramiteId}`), size: 60 };
+      const r = await recibos.cargarReciboPorFase(e.impuestoId!, 'liquidacion' as never, archivo as never, quien as never);
+      expect(r).toMatchObject({ resultado: 'liquidado', valorLiquidado: '250000' });
+      const [fila] = await sql`SELECT estado, valor_liquidado, liquidado_en FROM flito_impuestos WHERE id = ${e.impuestoId}`;
+      expect(fila).toMatchObject({ estado: 'solicitado' });
+      expect(Number(fila!.valor_liquidado)).toBe(250_000);
+      expect(fila!.liquidado_en).not.toBeNull();
+      expect(await movimientos(e.bolsaId!)).toHaveLength(0);
+      expect(await movimientos(e.transitoId!)).toHaveLength(0);
+      expect(await saldo(e.bolsaId!)).toBe(1_000_000);
+      expect(await saldo(e.transitoId!)).toBe(5_000_000);
     });
 
     it('S1/S2 · `marcarPagado` → `pagarEnTx` deja el SOAT pagado Y descuenta', async () => {
