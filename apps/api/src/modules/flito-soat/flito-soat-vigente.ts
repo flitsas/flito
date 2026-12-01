@@ -8,9 +8,11 @@
 //     trámites (D3b). `descartado` (su trámite murió en FLIT) → 409 `TRAMITE_NO_VIGENTE` en toda acción de avance.
 //   · Red de seguridad: el trigger FL409 de la 0318 impide salir de `descartado` aunque una acción olvide el guard.
 //   · Este archivo NO importa `flito-soat.service.ts` (sin ciclos).
+//   · Bug #14815: `auditEnTx` se muda aquí para dejar sitio bajo el techo a las llamadas a la bolsa.
 import { sql, type SQL } from 'drizzle-orm';
 import { EstadoSoat, ESTADO_SOAT_LABEL, type MotivoDescarte } from '@operaciones/shared-types';
-import { flitoSoat } from '../../db/schema.js';
+import type { db } from '../../db/client.js';
+import { auditLogs, flitoSoat } from '../../db/schema.js';
 import { exigirRegistroVigente } from '../../shared/tramite-vigente.js';
 
 /**
@@ -64,4 +66,13 @@ export function exigirCambioProveedorAdmitido(soat: { estado: string }): void {
   if (soat.estado === EstadoSoat.SOLICITADO) {
     throw new SoatError(400, 'RN-05: para cambiar el proveedor de un SOAT en adquisición, primero hay que reversarlo a Pendiente con justificación.');
   }
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Bitácora en la MISMA tx que el cambio, con la identidad del actor. Trazabilidad atómica del pago. */
+export async function auditEnTx(tx: Tx, ctx: { userId: number; username: string }, resourceId: string, detail: string): Promise<void> {
+  await tx.insert(auditLogs).values({
+    userId: ctx.userId, userEmail: ctx.username, action: 'update', resource: 'flito_soat', resourceId, detail,
+  });
 }

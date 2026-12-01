@@ -9,7 +9,7 @@ import {
   NivelRiesgoBolsa, getOrganismoByCodigo, CLAVE_AGRUPACION_SIN_ASIGNAR, CONCEPTO_BOLSA_LABEL,
   CONCEPTO_BOLSA_TRANSITO_LABEL,
   type ConceptoBolsa, type ConceptoBolsaTransito, type NivelBolsaTransito, type ParCoberturaOcupada,
-  type SoporteFirmado,
+  type SoporteFirmado, type SolapeBolsaDto, type BolsaElegibleDto,
 } from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from './api';
 import type { ChipTone } from '../components/flit/StatusChip';
@@ -230,4 +230,37 @@ export function avisoAutogestionTransito(secretarias: string[]): string | null {
     return `${unicas[0]}: este organismo es autogestionado para impuestos: no llegarán movimientos de impuesto a la bolsa salvo excepciones.`;
   }
   return `Estos organismos son autogestionados para impuestos: ${unicas.join(', ')}. No llegarán movimientos de impuesto a la bolsa salvo excepciones.`;
+}
+
+// ── Varias bolsas por compañía (Bug #14815) ──────────────────────────────────────────────────────
+
+/**
+ * Nombre de una bolsa de compañía donde el contexto no dice la compañía: la etiqueta es SIEMPRE el
+ * `nombre` de la bolsa, y se le antepone la compañía salvo que coincidan (las bolsas 1:1 migradas se
+ * llaman como su compañía y siguen viéndose igual que antes).
+ */
+export function nombreCompletoBolsa(nombre: string, companiaNombre: string | null): string {
+  if (!companiaNombre || nombre === companiaNombre) return companiaNombre ?? nombre;
+  return `${companiaNombre} · ${nombre}`;
+}
+
+/** `datos.solapes` del 409 `concepto_en_otra_bolsa`. `[]` si el cuerpo no los trae. */
+export function solapesDe(cuerpo: Record<string, unknown>): SolapeBolsaDto[] {
+  const datos = cuerpo.datos && typeof cuerpo.datos === 'object' ? (cuerpo.datos as Record<string, unknown>) : {};
+  const solapes = Array.isArray(datos.solapes) ? datos.solapes : [];
+  return solapes.filter((s): s is SolapeBolsaDto =>
+    !!s && typeof s === 'object'
+    && typeof (s as SolapeBolsaDto).concepto === 'string'
+    && typeof (s as SolapeBolsaDto).bolsaId === 'string'
+    && typeof (s as SolapeBolsaDto).bolsaNombre === 'string');
+}
+
+/** `datos.bolsas` del 409 `bolsa_ambigua`. `[]` si el cuerpo no las trae. */
+export function bolsasElegiblesDe(cuerpo: Record<string, unknown>): BolsaElegibleDto[] {
+  const datos = cuerpo.datos && typeof cuerpo.datos === 'object' ? (cuerpo.datos as Record<string, unknown>) : {};
+  const bolsas = Array.isArray(datos.bolsas) ? datos.bolsas : [];
+  return bolsas.filter((b): b is BolsaElegibleDto =>
+    !!b && typeof b === 'object'
+    && typeof (b as BolsaElegibleDto).bolsaId === 'string'
+    && typeof (b as BolsaElegibleDto).bolsaNombre === 'string');
 }

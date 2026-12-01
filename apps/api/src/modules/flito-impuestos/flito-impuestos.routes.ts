@@ -2,6 +2,8 @@
 // /api/flito/impuestos; coexiste con /api/tramites del grande.
 //
 // Fase 4 P1: factura de venta (precondición del envío). Cola/envío (P2) y recibos (P3) llegan después.
+// Bug #14815: `POST /:id/reversar` responde 409 `periodo_cerrado` `{ bolsaId, bolsaNombre, periodo }` si lo cobrado
+// de la bolsa por ese impuesto cayó en un periodo cerrado (nada se escribe).
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -60,6 +62,7 @@ import reciboFaseRouter from './flito-impuestos.recibo-fase.routes.js';
 import reciboReemplazoRouter from './flito-impuestos.recibo-reemplazo.routes.js';
 import soportePdfRouter from './flito-impuestos.soporte-pdf.routes.js';
 import { contarDireccionesSinConfirmar } from './flito-impuestos.export-pago.js';
+import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -841,7 +844,11 @@ router.post('/:id/reversar', exigirFuncion('impuestos.tramite.reversar'), async 
     const imp = await reversar(req.params.id, parsed.data.estadoDestino, parsed.data.motivo, ctx);
     await audit(req, { action: 'update', resource: 'flito_impuesto', resourceId: imp.id, detail: `Reversa → ${parsed.data.estadoDestino}: ${parsed.data.motivo.trim()}` });
     await responderDetalle(res, ctx, imp);
-  } catch (e) { handleError(res, e); }
+  } catch (e) {
+    // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → no se reversa (nada se escribió).
+    if (e instanceof PeriodoCerradoError) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
+    handleError(res, e);
+  }
 });
 
 // POST /recibos — carga MASIVA de recibos por fase (HU #12590). Operaciones o gestor. `fase` (campo

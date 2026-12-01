@@ -119,10 +119,10 @@ describe.skipIf(!URL)('HU #13972 — backfill de comprobantes vía SQL: paridad 
     creados.clients.push(companiaId);
     if (o.bolsa === 'ninguna') return { companiaId, bolsaId: null };
     const activa = o.bolsa !== 'inactiva';
-    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa, inactivada_en)
-      VALUES ('compania', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : sql`now()`}) RETURNING id`;
+    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa, inactivada_en)
+      VALUES ('compania', 'Bolsa principal', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : sql`now()`}) RETURNING id`;
     for (const concepto of o.conceptos ?? ['soat', 'impuesto', 'derecho']) {
-      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${b!.id}, ${concepto})`;
+      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${b!.id}`;
     }
     return { companiaId, bolsaId: b!.id as string };
   }
@@ -438,8 +438,8 @@ describe.skipIf(!URL)('HU #13972 — backfill de comprobantes vía SQL: paridad 
     expect(resumen(porSql.lineas, porCaso.posterior!)).toEqual([]);
     expect(porSql.lineas.filter((l) => l.comprobanteId === porCaso.periodo_cerrado).every((l) => l.negativo)).toBe(true);
     expect(movTs.every((m) => m.observacion === NOTA && m.registrado_por_id === USER && m.fecha === libro.hoyIso())).toBe(true);
-    expect(movTs.find((m) => m.comprobante_id === porCaso.derecho_sin_dueno && m.alcance === 'transito')?.llave_idempotencia)
-      .toBe(`consumo:comprobante:${porCaso.derecho_sin_dueno}`);
+    const consumoDerecho = movTs.find((m) => m.comprobante_id === porCaso.derecho_sin_dueno && m.alcance === 'transito');
+    expect(consumoDerecho?.llave_idempotencia).toBe(`consumo:derecho:${consumoDerecho?.tramite_id}`); // Bug #14815: llave por ítem
     // Ley 1581: ni el reporte ni los NOTICE llevan datos personales.
     const texto = [JSON.stringify(porSql.lineas), ...porSql.notices].join('\n');
     for (const dato of pii) expect(texto).not.toContain(dato);

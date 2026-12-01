@@ -20,11 +20,11 @@ import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe } from '../../shared/middleware/frontera-enlace.js';
 import { companiaDeAlcance, esProyeccionCliente } from '../../shared/alcance-filas.js';
 import {
-  type BolsaDetalleDto, type BolsaResumenDto, CodigoErrorBolsa, CONCEPTOS_BOLSA_COMPANIA,
+  type BolsaDetalleDto, type BolsaResumenDto, CodigoErrorBolsa, CONCEPTOS_BOLSA_COMPANIA, NOMBRE_BOLSA_MAX, NOMBRE_BOLSA_MIN,
 } from '@operaciones/shared-types';
-import { BolsaError, MSG_BOLSA_INACTIVA } from './flito-bolsas.libro.js';
+import { BolsaError, cuerpoBolsaError, MSG_BOLSA_INACTIVA } from './flito-bolsas.libro.js';
 import {
-  BolsaCompaniaExisteError, type BolsaGuarda, bolsaDetalle, bolsaParaGuarda, buscarBolsas, crearBolsaCompania,
+  type BolsaGuarda, bolsaDetalle, bolsaParaGuarda, buscarBolsas, crearBolsaCompania,
   editarBolsa, estadoConAutogestion, inactivarBolsa, MSG_TRANSITO_PENDIENTE, reactivarBolsa,
 } from './flito-bolsas.catalogo.service.js';
 
@@ -61,14 +61,13 @@ function datosInvalidos(res: Response, error: string): void {
   res.status(400).json({ error, codigo: CodigoErrorBolsa.DATOS_INVALIDOS });
 }
 
-/** BolsaError es de negocio (con `codigo` y, en el 409 de «ya existe», `{bolsaId, activa}`); lo demás sube. */
+/**
+ * BolsaError es de negocio (con `codigo` y, Bug #14815, `datos` en los 409 `concepto_en_otra_bolsa` —`{ solapes }`—
+ * y `bolsa_ambigua` —`{ bolsas }`—); lo demás sube.
+ */
 function fallo(res: Response, e: unknown): void {
-  if (e instanceof BolsaCompaniaExisteError) {
-    res.status(e.estado).json({ error: e.message, codigo: e.codigo, ...e.datos });
-    return;
-  }
   if (e instanceof BolsaError) {
-    res.status(e.estado).json(e.codigo ? { error: e.message, codigo: e.codigo } : { error: e.message });
+    res.status(e.estado).json(cuerpoBolsaError(e));
     return;
   }
   throw e;
@@ -122,14 +121,20 @@ function deCompania(opciones: { activa?: boolean } = {}) {
 
 const conceptosSchema = z.array(z.string().trim().min(1).max(30)).max(CONCEPTOS_BOLSA_COMPANIA.length * 2);
 
+/** Bug #14815 (R3): nombre obligatorio, 3–120 caracteres tras `trim`. */
+const MSG_NOMBRE = `El nombre de la bolsa debe tener entre ${NOMBRE_BOLSA_MIN} y ${NOMBRE_BOLSA_MAX} caracteres`;
+const nombreSchema = z.string({ error: MSG_NOMBRE }).trim().min(NOMBRE_BOLSA_MIN, MSG_NOMBRE).max(NOMBRE_BOLSA_MAX, MSG_NOMBRE);
+
 const crearCompaniaSchema = z.object({
   alcance: z.literal('compania'),
   companiaId: z.number().int().positive(),
+  nombre: nombreSchema,
   conceptos: conceptosSchema.min(1, 'Selecciona al menos un concepto'),
 }).strict();
 
 const editarCompaniaSchema = z.object({
   alcance: z.literal('compania').optional(),
+  nombre: nombreSchema,
   conceptos: conceptosSchema.min(1, 'Selecciona al menos un concepto'),
 }).strict();
 
@@ -192,7 +197,7 @@ export function routerCatalogo(d: DelegadosCompania): Router {
     res.json(await proyectar(req, bolsa));
   });
 
-  // PATCH /bolsa/:bolsaId — conceptos (AC4). No cambia alcance ni compañía.
+  // PATCH /bolsa/:bolsaId — nombre y conceptos (AC4; Bug #14815: renombrar). No cambia alcance ni compañía.
   router.patch('/bolsa/:bolsaId', exigirFuncion('bolsas.bolsa.editar'), bolsaPropia('escribir'), async (req: Request, res: Response) => {
     if (req.body?.alcance === 'transito' || bolsaDe(res).alcance !== 'compania') { datosInvalidos(res, MSG_TRANSITO_PENDIENTE); return; }
     const parsed = editarCompaniaSchema.safeParse(req.body ?? {});
@@ -200,7 +205,7 @@ export function routerCatalogo(d: DelegadosCompania): Router {
     try {
       const bolsa = await editarBolsa(bolsaDe(res).id, parsed.data, ctxDe(req));
       await audit(req, {
-        action: 'update', resource: 'flito_bolsa', resourceId: bolsa.id, detail: `Conceptos: ${bolsa.conceptos.join(', ')}`,
+        action: 'update', resource: 'flito_bolsa', resourceId: bolsa.id, detail: `Nombre y conceptos: ${bolsa.conceptos.join(', ')}`,
       });
       res.json(await proyectar(req, bolsa));
     } catch (e) { fallo(res, e); }

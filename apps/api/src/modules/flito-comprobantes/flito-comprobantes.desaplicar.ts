@@ -17,6 +17,8 @@
 //      `solicitado` al reemplazar, porque el camino normal de aplicar (la guarda de `duenos.ts`) solo
 //      acepta pagar un SOAT/impuesto en adquisición/gestión. El SOAT/impuesto tiene que estar `pagado`; si
 //      no, o si la reversa lanza, 409 `dueno_no_reversible` con su mensaje y rollback (AC6).
+//      Bug #14815: la reversa del dueño devuelve además lo que el ítem tenga cobrado por su módulo; su periodo
+//      cerrado también es 409 `periodo_cerrado` (los pasos 4 y 5 comparten la traducción).
 //   6. La fila: `pendiente` sin trámite y sin rastro de la aplicación (vuelve a la cola, AC1) o
 //      `descartado` con `descartado_por_id/en/motivo` (los del descarte de siempre, AC2, AC7). El rastro
 //      quién/cuándo/motivo de la desaplicación lo deja la RUTA en `audit_logs` (`audit`, como el resto del
@@ -177,6 +179,10 @@ async function desaplicarEnTx(tx: Tx, id: string, d: Desaplicacion, ctx: CtxDesa
     const usuario = { userId: ctx.userId, nombre: ctx.username };
     try {
       await exigirDescuentoReversible(tx, id);
+      await revertirDescuentoComprobante(tx, id, usuario, { motivo: `Desaplicación del comprobante: ${d.motivo}` });
+      // `conservar` (Épica #14707) llega solo desde el sistema; los caminos humanos traen su `ComprobanteCtx` completo.
+      // Bug #14815: la reversa del dueño devuelve además lo que el ítem tenga cobrado por su módulo (mismo 409).
+      if (d.duenoA !== 'conservar') await revertirDueno(tx, c.tramiteId, concepto, { ...d, duenoA: d.duenoA }, ctx as ComprobanteCtx);
     } catch (e) {
       if (e instanceof PeriodoCerradoError) {
         throw new ComprobanteError(409, CodigoErrorComprobante.PERIODO_CERRADO, e.message, {
@@ -185,9 +191,6 @@ async function desaplicarEnTx(tx: Tx, id: string, d: Desaplicacion, ctx: CtxDesa
       }
       throw e;
     }
-    await revertirDescuentoComprobante(tx, id, usuario, { motivo: `Desaplicación del comprobante: ${d.motivo}` });
-    // `conservar` (Épica #14707) llega solo desde el sistema; los caminos humanos traen su `ComprobanteCtx` completo.
-    if (d.duenoA !== 'conservar') await revertirDueno(tx, c.tramiteId, concepto, { ...d, duenoA: d.duenoA }, ctx as ComprobanteCtx);
     // AC11: la puente de servicios adicionales vuelve a como estaba antes de este pago.
     if (esPagoSa(c)) {
       await restaurarDesdeComprobante(tx, c.tramiteId, c.servicioTipoId!, { existia: c.saAsignacionPrevia === true, valor: c.saValorPrevio });

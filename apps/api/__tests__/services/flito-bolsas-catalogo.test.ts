@@ -1,6 +1,7 @@
 // HU #13900 (Feature #13886, ADR-0029) — catálogo de la bolsa de COMPAÑÍA por HTTP contra PostgreSQL de verdad:
 // crear, editar, inactivar, reactivar, buscar por body, detalle, estado (con autogestión, AC11), frontera por
-// enlace y recarga bloqueada sobre una bolsa inactiva.
+// enlace y recarga bloqueada sobre una bolsa inactiva. Bug #14815 (0322): nombre obligatorio y único en la compañía y
+// cada concepto en una sola bolsa activa (el resto de reglas de varias bolsas: `flito-bolsas-multibolsa.test.ts`).
 //
 // Se activa con `TEST_DATABASE_URL`; sin ella se SALTA (el CI no levanta Postgres). Un `skipped` NO es verde.
 // Las filas que crea (compañías y sus bolsas) se borran en `afterAll`. Lo que NO es de la base va mockeado:
@@ -99,36 +100,49 @@ describe.skipIf(!URL)('HU #13900 — catálogo de la bolsa de compañía (Postgr
   let bolsaB: string;
 
   it('AC1 · crear → 201 activa, saldo 0, esos conceptos, y evento «crear» con el usuario', async () => {
-    const r = await crear({ alcance: 'compania', companiaId: A, conceptos: ['soat', 'impuesto'] });
+    const r = await crear({ alcance: 'compania', companiaId: A, nombre: '  Operación Alfa  ', conceptos: ['soat', 'impuesto'] });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({
-      alcance: 'compania', companiaId: A, activa: true, saldo: 0, conceptos: ['impuesto', 'soat'], cobertura: [],
+      alcance: 'compania', nombre: 'Operación Alfa', companiaId: A, activa: true, saldo: 0, conceptos: ['impuesto', 'soat'], cobertura: [],
       inactivadaEn: null, motivoInactivacion: null, conceptosAutogestionados: [],
     });
     expect(r.body.companiaNombre).toMatch(/^HU13900 Alfa/);
     bolsaA = r.body.id;
     const ev = await eventos(bolsaA);
     expect(ev.map((e) => [e.accion, e.usuario_nombre])).toEqual([['crear', USUARIO]]);
-    expect(ev[0]!.snapshot).toEqual({ alcance: 'compania', companiaId: A, conceptos: ['impuesto', 'soat'] });
+    expect(ev[0]!.snapshot).toEqual({ alcance: 'compania', companiaId: A, nombre: 'Operación Alfa', conceptos: ['impuesto', 'soat'] });
 
-    const rb = await crear({ alcance: 'compania', companiaId: B, conceptos: ['soat'] });
+    const rb = await crear({ alcance: 'compania', companiaId: B, nombre: 'Operación Beta', conceptos: ['soat'] });
     expect(rb.status).toBe(201);
     bolsaB = rb.body.id;
   });
 
-  it('AC2 · la compañía ya tiene bolsa → 409 `bolsa_compania_existe` con {bolsaId, activa}; no se crea nada', async () => {
-    const r = await crear({ alcance: 'compania', companiaId: A, conceptos: ['derecho'] });
+  it('Bug #14815 · otra bolsa de A con un concepto ya cubierto → 409 `concepto_en_otra_bolsa` con solapes; no se crea nada', async () => {
+    const r = await crear({ alcance: 'compania', companiaId: A, nombre: 'Solo SOAT', conceptos: ['soat', 'derecho'] });
     expect(r.status).toBe(409);
-    expect(r.body).toMatchObject({ codigo: 'bolsa_compania_existe', bolsaId: bolsaA, activa: true });
+    expect(r.body).toMatchObject({
+      codigo: 'concepto_en_otra_bolsa', datos: { solapes: [{ concepto: 'soat', bolsaId: bolsaA, bolsaNombre: 'Operación Alfa' }] },
+    });
+    expect(r.body.error).toBe('El concepto SOAT ya lo cubre la bolsa "Operación Alfa". Quítalo de esta bolsa o inactiva la otra.');
+    const [n] = await sql`SELECT count(*)::int AS n FROM flito_bolsas_unicas WHERE alcance = 'compania' AND compania_id = ${A}`;
+    expect(n!.n).toBe(1);
+  });
+
+  it('Bug #14815 · nombre repetido en la compañía (sin mayúsculas ni espacios extremos) → 409 `nombre_bolsa_repetido`', async () => {
+    const r = await crear({ alcance: 'compania', companiaId: A, nombre: ' OPERACIÓN ALFA ', conceptos: ['derecho'] });
+    expect([r.status, r.body.codigo]).toEqual([409, 'nombre_bolsa_repetido']);
     const [n] = await sql`SELECT count(*)::int AS n FROM flito_bolsas_unicas WHERE alcance = 'compania' AND compania_id = ${A}`;
     expect(n!.n).toBe(1);
   });
 
   it.each([
-    ['sin conceptos', { alcance: 'compania', conceptos: [] }],
-    ['conceptos ausentes', { alcance: 'compania' }],
-    ['con GMF', { alcance: 'compania', conceptos: ['soat', 'gmf'] }],
-    ['concepto desconocido', { alcance: 'compania', conceptos: ['peaje'] }],
+    ['sin conceptos', { alcance: 'compania', nombre: 'Bolsa X', conceptos: [] }],
+    ['conceptos ausentes', { alcance: 'compania', nombre: 'Bolsa X' }],
+    ['con GMF', { alcance: 'compania', nombre: 'Bolsa X', conceptos: ['soat', 'gmf'] }],
+    ['concepto desconocido', { alcance: 'compania', nombre: 'Bolsa X', conceptos: ['peaje'] }],
+    ['sin nombre (Bug #14815)', { alcance: 'compania', conceptos: ['soat'] }],
+    ['nombre de 2 caracteres tras trim', { alcance: 'compania', nombre: '  ab  ', conceptos: ['soat'] }],
+    ['nombre de 121 caracteres', { alcance: 'compania', nombre: 'x'.repeat(121), conceptos: ['soat'] }],
   ])('AC3 · %s → 400 `datos_invalidos`', async (_c, body) => {
     const r = await crear({ ...body, companiaId: SIN });
     expect([r.status, r.body.codigo]).toEqual([400, 'datos_invalidos']);
@@ -137,22 +151,27 @@ describe.skipIf(!URL)('HU #13900 — catálogo de la bolsa de compañía (Postgr
   });
 
   it('AC3 · compañía inexistente → 404; alcance tránsito lo valida su rama (HU #13907): nombre corto → 400', async () => {
-    expect((await crear({ alcance: 'compania', companiaId: 2_147_000_000, conceptos: ['soat'] })).status).toBe(404);
+    expect((await crear({ alcance: 'compania', companiaId: 2_147_000_000, nombre: 'Bolsa X', conceptos: ['soat'] })).status).toBe(404);
     const t = await crear({ alcance: 'transito', nombre: 'X', organismos: ['05001'], conceptos: ['derecho'] });
     expect([t.status, t.body.codigo]).toEqual([400, 'datos_invalidos']);
     expect(t.body.error).toMatch(/nombre/);
   });
 
-  it('AC4 · PATCH de conceptos no cambia compañía ni alcance y deja «editar» con el antes y el después', async () => {
+  it('AC4 · PATCH de nombre y conceptos no cambia compañía ni alcance y deja «editar» con el antes y el después', async () => {
     const r = await request(app).patch(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth)
-      .send({ conceptos: ['soat', 'derecho'] });
+      .send({ nombre: 'Beta renombrada', conceptos: ['soat', 'derecho'] });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ id: bolsaB, alcance: 'compania', companiaId: B, conceptos: ['derecho', 'soat'] });
+    expect(r.body).toMatchObject({ id: bolsaB, alcance: 'compania', companiaId: B, nombre: 'Beta renombrada', conceptos: ['derecho', 'soat'] });
     const ev = (await eventos(bolsaB)).filter((e) => e.accion === 'editar');
-    expect(ev.map((e) => e.snapshot)).toEqual([{ antes: { conceptos: ['soat'] }, despues: { conceptos: ['derecho', 'soat'] } }]);
+    expect(ev.map((e) => e.snapshot)).toEqual([{
+      antes: { nombre: 'Operación Beta', conceptos: ['soat'] }, despues: { nombre: 'Beta renombrada', conceptos: ['derecho', 'soat'] },
+    }]);
+    // Sin nombre → 400 (Bug #14815: obligatorio también al editar).
+    const sinNombre = await request(app).patch(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth).send({ conceptos: ['soat'] });
+    expect([sinNombre.status, sinNombre.body.codigo]).toEqual([400, 'datos_invalidos']);
     // El cuerpo no puede mover la bolsa de compañía.
     const mover = await request(app).patch(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth)
-      .send({ conceptos: ['soat'], companiaId: A });
+      .send({ nombre: 'Beta renombrada', conceptos: ['soat'], companiaId: A });
     expect([mover.status, mover.body.codigo]).toEqual([400, 'datos_invalidos']);
   });
 
@@ -176,14 +195,13 @@ describe.skipIf(!URL)('HU #13900 — catálogo de la bolsa de compañía (Postgr
     expect([otra.status, otra.body.codigo]).toEqual([409, 'ya_inactiva']);
   });
 
-  it('AC2 · inactiva sigue contando: crear otra → 409 con {bolsaId, activa:false}', async () => {
-    const r = await crear({ alcance: 'compania', companiaId: B, conceptos: ['soat'] });
-    expect(r.status).toBe(409);
-    expect(r.body).toMatchObject({ codigo: 'bolsa_compania_existe', bolsaId: bolsaB, activa: false });
+  it('Bug #14815 · el nombre de una bolsa INACTIVA sigue ocupado: crear otra con ese nombre → 409 `nombre_bolsa_repetido`', async () => {
+    const r = await crear({ alcance: 'compania', companiaId: B, nombre: 'beta RENOMBRADA', conceptos: ['impuesto'] });
+    expect([r.status, r.body.codigo]).toEqual([409, 'nombre_bolsa_repetido']);
   });
 
   it('AC4 · editar una bolsa inactiva → 409 `bolsa_inactiva`', async () => {
-    const r = await request(app).patch(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth).send({ conceptos: ['soat'] });
+    const r = await request(app).patch(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth).send({ nombre: 'Beta renombrada', conceptos: ['soat'] });
     expect([r.status, r.body.codigo]).toEqual([409, 'bolsa_inactiva']);
   });
 
@@ -268,7 +286,7 @@ describe.skipIf(!URL)('HU #13900 — catálogo de la bolsa de compañía (Postgr
   });
 
   it('AC9 · sin `bolsas.bolsa.crear` → 403, sin crear nada', async () => {
-    const r = await crear({ alcance: 'compania', companiaId: SIN, conceptos: ['soat'] }, authSinCrear);
+    const r = await crear({ alcance: 'compania', companiaId: SIN, nombre: 'Bolsa X', conceptos: ['soat'] }, authSinCrear);
     expect(r.status).toBe(403);
     const [n] = await sql`SELECT count(*)::int AS n FROM flito_bolsas_unicas WHERE compania_id = ${SIN}`;
     expect(n!.n).toBe(0);
@@ -281,9 +299,9 @@ describe.skipIf(!URL)('HU #13900 — catálogo de la bolsa de compañía (Postgr
     expect((await request(app).get(`/api/flito/bolsas/bolsa/${bolsaA}`).set('Authorization', auth)).status).toBe(200);
     expect((await request(app).get(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth)).status).toBe(404);
     expect((await request(app).get(`/api/flito/bolsas/bolsa/${bolsaB}/movimientos`).set('Authorization', auth)).status).toBe(404);
-    const patch = await request(app).patch(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth).send({ conceptos: ['soat'] });
+    const patch = await request(app).patch(`/api/flito/bolsas/bolsa/${bolsaB}`).set('Authorization', auth).send({ nombre: 'Beta renombrada', conceptos: ['soat'] });
     expect(patch.status).toBe(403);
-    expect((await crear({ alcance: 'compania', companiaId: SIN, conceptos: ['soat'] })).status).toBe(403);
+    expect((await crear({ alcance: 'compania', companiaId: SIN, nombre: 'Bolsa X', conceptos: ['soat'] })).status).toBe(403);
     expect((await request(app).get(`/api/flito/bolsas/compania/${B}/estado`).set('Authorization', auth)).status).toBe(404);
   });
 
@@ -298,7 +316,7 @@ describe.skipIf(!URL)('HU #13900 — catálogo de la bolsa de compañía (Postgr
   it('AC11 · autogestión: crear marcando SOAT autogestionado → 201 (no se bloquea) y el dato sale en estado y detalle', async () => {
     const antes = await request(app).get(`/api/flito/bolsas/compania/${AUTO}/estado`).set('Authorization', auth);
     expect(antes.body).toEqual({ existe: false, activa: false, conceptosAutogestionados: ['soat'] });
-    const r = await crear({ alcance: 'compania', companiaId: AUTO, conceptos: ['soat', 'derecho'] });
+    const r = await crear({ alcance: 'compania', companiaId: AUTO, nombre: 'Autogestión', conceptos: ['soat', 'derecho'] });
     expect(r.status).toBe(201);
     expect(r.body.conceptosAutogestionados).toEqual(['soat']);
     const det = await request(app).get(`/api/flito/bolsas/bolsa/${r.body.id}`).set('Authorization', auth);

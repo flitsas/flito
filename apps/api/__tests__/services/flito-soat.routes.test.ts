@@ -13,7 +13,14 @@ vi.mock('../../src/db/client.js', () => ({
   db: { select: selectMock, update: updateMock, insert: vi.fn(), delete: vi.fn(), transaction: transactionMock, execute: vi.fn() },
   getPoolStats: vi.fn(),
 }));
-vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
+// Bug #14815: la bolsa del módulo dueño se sustituye; `PeriodoCerradoError` y `cuerpoPeriodoCerrado` son los REALES.
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', async (orig) => ({
+  ...(await orig() as object),
+  cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
+  bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+}));
+const auditSoatMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: auditSoatMock }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
 beforeEach(() => { selectMock.mockReset(); updateMock.mockReset(); transactionMock.mockReset(); });
@@ -133,5 +140,24 @@ describe('flito-soat — validaciones y errores', () => {
     const r = await request(await buildApp()).post('/api/flito/soat/00000000-0000-0000-0000-000000000001/reactivar')
       .set('Authorization', await auth('admin')).send({ motivo: 'corregido' });
     expect(r.status).toBe(400);
+  });
+});
+
+// ─────────────── Bug #14815 (R6): el periodo cerrado de la bolsa es 409 en la reversa del SOAT ───────────────
+describe('Bug #14815 — POST /:id/reversar con lo cobrado en un periodo cerrado → 409 periodo_cerrado, nada escrito', () => {
+  it('desde pagado: 409 con { codigo, bolsaId, bolsaNombre, periodo }; ni UPDATE ni audit', async () => {
+    const bolsa = await import('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js');
+    const ID = '00000000-0000-0000-0000-000000000001';
+    selectMock.mockReturnValueOnce(chain([{ id: ID, estado: 'pagado', companiaId: 1, proveedorSoatId: null, vehiculoId: 1 }]));
+    const txUpdate = vi.fn();
+    transactionMock.mockImplementation(async (cb: (t: unknown) => unknown) => cb({ select: () => chain([]), update: txUpdate, insert: vi.fn() }));
+    vi.mocked(bolsa.bolsaAlReversarSoat).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
+    auditSoatMock.mockClear();
+    const r = await request(await buildApp()).post(`/api/flito/soat/${ID}/reversar`)
+      .set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', motivo: 'Factura equivocada' });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ codigo: 'periodo_cerrado', bolsaId: 'b-14815', bolsaNombre: 'Cliente de prueba', periodo: '2026-12' });
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(auditSoatMock).not.toHaveBeenCalled();
   });
 });

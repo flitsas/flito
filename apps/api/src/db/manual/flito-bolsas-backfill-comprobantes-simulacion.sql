@@ -15,6 +15,9 @@
 --
 -- Ley 1581: el reporte lleva solo ids (comprobante, bolsa), concepto, valor y motivo. Nunca placa, VIN,
 -- NIT ni nombres.
+-- Bug #14815 (ADR-0053): llave por ítem para impuesto/derecho (`salida:<concepto>:<tramiteId>`,
+-- `consumo:<concepto>:<tramiteId>`, la misma del módulo dueño) y chequeo semántico de la llave previa
+-- `…comprobante:<id>` del mismo trámite × concepto; un cobro por módulo (comprobante NULL) es idempotente.
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════
 
 BEGIN;
@@ -48,7 +51,7 @@ CREATE OR REPLACE FUNCTION pg_temp.fb_motivo_llave(p_origen text, p_mov_comproba
 RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN
   IF p_origen = 'automatico' THEN RETURN 'cubierto_por_liquidacion'; END IF;
-  IF p_origen = 'comprobante' AND p_mov_comprobante = p_comprobante THEN RETURN NULL; END IF;
+  IF p_origen = 'comprobante' AND (p_mov_comprobante = p_comprobante OR p_mov_comprobante IS NULL OR p_comprobante IS NULL) THEN RETURN NULL; END IF;
   RETURN 'cubierto_por_conciliacion';
 END $$;
 --
@@ -258,10 +261,18 @@ BEGIN
         cm_motivo := 'autogestionado';
       ELSE
         v_llave := CASE WHEN k.concepto = 'soat' AND tc.soat_id IS NOT NULL       -- RN-C5
-                        THEN 'salida:soat:' || tc.soat_id ELSE 'salida:comprobante:' || k.id END;
+                        THEN 'salida:soat:' || tc.soat_id
+                        WHEN k.concepto IN ('impuesto', 'derecho') THEN 'salida:' || k.concepto || ':' || k.tramite_id  -- Bug #14815
+                        ELSE 'salida:comprobante:' || k.id END;
         SELECT m.bolsa_id, m.valor, m.saldo_resultante, m.origen, m.comprobante_id INTO prev
           FROM flito_bolsas_unicas_movimientos m JOIN flito_bolsas_unicas b ON b.id = m.bolsa_id
          WHERE m.llave_idempotencia = v_llave LIMIT 1;
+        IF NOT FOUND AND k.concepto IN ('impuesto', 'derecho') THEN               -- Bug #14815: llave previa del ítem
+          SELECT m.bolsa_id, m.valor, m.saldo_resultante, m.origen, m.comprobante_id INTO prev
+            FROM flito_bolsas_unicas_movimientos m JOIN flito_bolsas_unicas b ON b.id = m.bolsa_id
+           WHERE b.alcance = 'compania' AND m.tramite_id = k.tramite_id AND m.concepto = k.concepto
+             AND m.tipo = 'salida' AND m.llave_idempotencia LIKE 'salida:%' ORDER BY m.id LIMIT 1;
+        END IF;
         IF FOUND THEN
           cm_motivo := pg_temp.fb_motivo_llave(prev.origen, prev.comprobante_id, k.id);
           IF cm_motivo IS NULL THEN
@@ -321,10 +332,17 @@ BEGIN
         tm_motivo := 'sin_organismo';
       ELSE
         v_llave := CASE WHEN v_soat IS NOT NULL THEN 'consumo:soat:' || v_soat      -- RN-T4
+                        WHEN k.concepto IN ('impuesto', 'derecho') THEN 'consumo:' || k.concepto || ':' || k.tramite_id  -- Bug #14815
                         ELSE 'consumo:comprobante:' || k.id END;
         SELECT m.bolsa_id, m.valor, m.saldo_resultante, m.origen, m.comprobante_id INTO prev
           FROM flito_bolsas_unicas_movimientos m JOIN flito_bolsas_unicas b ON b.id = m.bolsa_id
          WHERE m.llave_idempotencia = v_llave LIMIT 1;
+        IF NOT FOUND AND k.concepto IN ('impuesto', 'derecho') THEN               -- Bug #14815: llave previa del ítem
+          SELECT m.bolsa_id, m.valor, m.saldo_resultante, m.origen, m.comprobante_id INTO prev
+            FROM flito_bolsas_unicas_movimientos m JOIN flito_bolsas_unicas b ON b.id = m.bolsa_id
+           WHERE b.alcance = 'transito' AND m.tramite_id = k.tramite_id AND m.concepto = k.concepto
+             AND m.tipo = 'salida' AND m.llave_idempotencia LIKE 'consumo:%' ORDER BY m.id LIMIT 1;
+        END IF;
         v_ocupada := FOUND;
         v_motivo_ocupada := CASE WHEN v_ocupada THEN pg_temp.fb_motivo_llave(prev.origen, prev.comprobante_id, k.id) END;
         IF v_motivo_ocupada IS NOT NULL THEN

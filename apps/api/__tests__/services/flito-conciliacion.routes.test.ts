@@ -520,6 +520,7 @@ describe('flito-conciliacion · HU #11677 · POST /boletas/:id/conciliar', () =>
       .select('clients', [{ nombre: 'ACME S.A.S.' }])
       .select('flito_bolsas_unicas_movimientos', [])
       .select('flito_bolsas_unicas', [{ id: 'bolsa-cliente', saldo: '5000000', companiaId: COMPANIA, activa: true }])
+      .select('flito_bolsas_unicas_conceptos', [{ bolsaId: 'bolsa-cliente' }]) // Bug #14815: por concepto
       .select('flito_bolsa_cierres', [])
       // Ninguna bolsa de tránsito cubre este par: la línea descuenta solo la del cliente.
       .select('flito_bolsa_transito_cobertura', [])

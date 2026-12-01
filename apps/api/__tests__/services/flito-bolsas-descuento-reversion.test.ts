@@ -97,10 +97,10 @@ describe.skipIf(!URL)('HU #13905 — reversión del descuento y periodo cerrado 
   interface Escenario { companiaId: number; bolsaId: string; tramiteId: string; soatId: string | null }
 
   async function bolsaDe(companiaId: number, saldo = 1_000_000): Promise<string> {
-    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa)
-      VALUES ('compania', ${companiaId}, ${String(saldo)}, true) RETURNING id`;
+    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa)
+      VALUES ('compania', 'Bolsa principal', ${companiaId}, ${String(saldo)}, true) RETURNING id`;
     for (const concepto of ['soat', 'impuesto', 'derecho', 'tramite_digital', 'logistica', 'servicios_adicionales']) {
-      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${b!.id}, ${concepto})`;
+      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${b!.id}`;
     }
     return b!.id as string;
   }
@@ -196,7 +196,7 @@ describe.skipIf(!URL)('HU #13905 — reversión del descuento y periodo cerrado 
       const entrada = filas.find((f) => f.tipo === 'entrada')!;
       expect(entrada).toMatchObject({ origen: 'comprobante', revierte_movimiento_id: salida!.id, comprobante_id: id, periodo: '2026-12' });
       expect(Number(entrada.valor)).toBe(250_000);
-      expect(filas.find((f) => f.id === salida!.id)!.llave_idempotencia).toBe(`rev:${salida!.id}:salida:comprobante:${id}`);
+      expect(filas.find((f) => f.id === salida!.id)!.llave_idempotencia).toBe(`rev:${salida!.id}:salida:impuesto:${e.tramiteId}`); // Bug #14815
       expect(await saldo(e.bolsaId)).toBe(1_000_000);
       expect((await estadoComprobante(id)).estado).toBe('pendiente');
     });
@@ -211,9 +211,8 @@ describe.skipIf(!URL)('HU #13905 — reversión del descuento y periodo cerrado 
       await descontar(pago(id, e.tramiteId, 'impuesto', 250_000));
       vi.setSystemTime(ENE_5);
       await cerrar(e.bolsaId, '2026-12');
-      // HU #13904: bolsa de compañía (`nombre` NULL) → el nombre visible es el del cliente.
-      const [cli] = await sql`SELECT name FROM clients WHERE id = ${e.companiaId}`;
-      return { e, id, bolsaNombre: cli!.name as string };
+      // Bug #14815 (0322): el nombre visible es SIEMPRE el de la bolsa (obligatorio), no el del cliente.
+      return { e, id, bolsaNombre: 'Bolsa principal' };
     }
 
     it('TC-03 · exigirDescuentoReversible lanza PeriodoCerradoError {bolsaId, periodo:"2026-12"}', async () => {
@@ -330,7 +329,7 @@ describe.skipIf(!URL)('HU #13905 — reversión del descuento y periodo cerrado 
       expect(Number(entrada.valor)).toBe(200_000);
       const nueva = filas.find((f) => f.tipo === 'salida' && f.comprobante_id === rid)!;
       expect(Number(nueva.valor)).toBe(210_000);
-      expect(nueva.llave_idempotencia).toBe(`salida:comprobante:${rid}`);
+      expect(nueva.llave_idempotencia).toBe(`salida:impuesto:${e.tramiteId}`); // Bug #14815: la llave por ítem, liberada por `rev:`
       expect(await saldo(e.bolsaId)).toBe(790_000);
     });
   });
