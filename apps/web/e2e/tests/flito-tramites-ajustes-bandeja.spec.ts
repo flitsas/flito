@@ -147,5 +147,14 @@ test.describe('Épica #14707 — ajustes de la bandeja de Gestión Trámites', (
     await expect(cabecera(page).getByLabel('Orden')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(page.getByTestId('pie-tramites').getByRole('status')).toHaveText('1.284 trámites');
+    // Regresión #860: ningún control de la barra (p. ej. «Recién llegados sin gestionar») se sale del borde de la barra.
+    const sobrantes = await page.evaluate(() => {
+      const barra = document.querySelector('section[aria-label="Búsqueda y filtros"]')!.getBoundingClientRect();
+      return Array.from(document.querySelectorAll('section[aria-label="Búsqueda y filtros"] :is(button, select, input)'))
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && r.right > barra.right + 0.5)
+        .map(({ el, r }) => `${el.textContent?.trim() || el.getAttribute('aria-label')} → ${Math.round(r.right)} > ${Math.round(barra.right)}`);
+    });
+    expect(sobrantes).toEqual([]);
   });
 });

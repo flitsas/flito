@@ -589,6 +589,9 @@ html { scroll-padding-top: calc(var(--kit-alto-barra) + var(--space-8)); scroll-
 .filtros__orden .control:hover { border-color: var(--kit-azul); }
 .filtros__orden .control:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
 @media (max-width: 1023.98px) {
+  /* El rótulo y el chip envuelven en vez de desbordar (a 375 px el chip llegaba 5 px más allá de la pantalla). */
+  .vistas-cabecera { flex-wrap: wrap; overflow-x: visible; }
+  .vistas-cabecera .chip--sm { max-width: 100%; white-space: normal; text-align: left; }
   .filtros__herramientas { justify-content: flex-start; }
   .filtros__orden { flex: 1 1 15rem; } /* < 15rem libres junto a Columnas: Orden baja a su línea y el select no recorta su texto */
   .filtros__orden .control { flex: 1 1 auto; }
