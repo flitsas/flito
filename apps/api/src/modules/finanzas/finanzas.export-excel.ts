@@ -19,8 +19,8 @@
 //
 //   cliente ← empresa · Mes/Trimestre ← trimestre · FLIT ← idFlit · Placa y Placa2 ← placa (dos
 //   veces, como en el adjunto) · Tipo ← titularTipoDocumento (CC/NIT) · CC-NIT ← titularDocumento
-//   COMO TEXTO · Nombres/Apellidos/Correo/Teléfono/Dirección ← titular* · Nombre completo ←
-//   nombreCompletoTitular · Estado ← estado · OT ← organismoNombre · Tipo Trámite y Tramite ←
+//   COMO TEXTO · Nombres/Apellidos/Correo/Teléfono/Dirección ← titular* (Nombres/Apellidos VACÍOS en
+//   FLIT 2 natural: `nombresApellidosExcel`, Bug #14817) · Nombre completo ← nombreCompletoTitular · Estado ← estado · OT ← organismoNombre · Tipo Trámite y Tramite ←
 //   tipoTramite (la misma categoría, dos veces) · SOAT/Impuesto/GMF ← el concepto · Trámite ←
 //   derechoTramite (pesos) · Total Reintegro ← totalReintegro · Servicio ← totalServicio · Factura ←
 //   facturaNumero · Vin ← vin · fecha_aprobacion ← fechaExcel(fechaAprobacion) · Filtromes ← mes.
@@ -46,6 +46,7 @@
 import { ETIQUETA_ESTADO_COSTO_PROVEEDOR, type CostoProveedorConcepto } from '@operaciones/shared-types';
 import type { ExcelColumn } from '../../shared/utils/excel.js';
 import { SIN_APROBAR, type ConsolidadoReporte } from './finanzas.consolidado.js';
+import { esTitularFlit2Natural } from './finanzas.reporte-columnas.js';
 import type { FilaReporte } from './finanzas.service.js';
 
 /**
@@ -142,10 +143,12 @@ export function fechaExcel(iso: string | null): Date | null {
 
 /**
  * «Nombre completo»: la razón social si existe; si no, `nombres apellidos` recortado; y `null` si no
- * hay nada. Se DERIVA aquí de las tres columnas partidas y no se lee `flito_compradores.nombre_completo`
- * (la cadena fundida del sync): el titular ya llega clasificado por `bloqueTitular` (RN-01), que es
- * quien decide qué es nombre y qué es razón social, y una columna más en el `select` sería una
- * segunda verdad. Respeta S-05: los apellidos «␠» ya llegan como `null` desde `columnasDeFila`.
+ * hay nada. Se DERIVA aquí de las tres columnas partidas: el titular ya llega clasificado por
+ * `bloqueTitular` (FLIT 1, RN-01) o por `bloqueTitularFlit2` (FLIT 2, Bug #14817), que es quien decide
+ * qué es nombre y qué es razón social, y una columna más en el `select` sería una segunda verdad. Para
+ * FLIT 2 el nombre sí llega de `flito_compradores.nombre_completo` del comprador principal, ya repartido
+ * en nombres o razón social por `columnasDeFila`. Respeta S-05: los apellidos «␠» ya llegan como `null`
+ * desde `columnasDeFila`.
  */
 export function nombreCompletoTitular(f: Pick<FilaReporte, 'titularNombres' | 'titularApellidos' | 'titularRazonSocial'>): string | null {
   if (f.titularRazonSocial) return f.titularRazonSocial;
@@ -159,11 +162,28 @@ export function nombreCompletoTitular(f: Pick<FilaReporte, 'titularNombres' | 't
  * resto, que es exactamente lo que `aFila` ya resolvió—; los `null` se quedan `null`. El documento
  * va como TEXTO: un NIT o una cédula no es una cifra y Excel le quitaría los ceros a la izquierda.
  */
+/**
+ * «Nombres» y «Apellidos» del Excel (Bug #14817). FLIT 2 manda el nombre del comprador en UNA sola
+ * pieza (`nombre_completo`): para persona natural de FLIT 2 las dos celdas van VACÍAS y el nombre va
+ * SOLO en «Nombre completo». Jurídica de FLIT 2, FLIT 1 y canal: sin cambio. Es solo del Excel: el JSON
+ * del `GET` (y la tabla web) siguen con `titularNombres` = nombre completo. La fila se reconoce por la
+ * marca de `esTitularFlit2Natural` (clave símbolo, fuera del JSON y del contrato). El Excel de SOAT no se toca: su regla
+ * viene de otra decisión (Bug #14491).
+ *
+ * Separar nombres y apellidos es un cambio pendiente en FLIT 2: hoy su API solo entrega
+ * `nombreCompleto`. Cuando FLIT 2 mande `nombres`/`apellidos`, se leen aquí y Nombres/Apellidos dejan
+ * de ir vacíos (decisión del humano, Bug #14817).
+ */
+export function nombresApellidosExcel(f: FilaReporte): { nombres: string | null; apellidos: string | null } {
+  if (esTitularFlit2Natural(f)) return { nombres: null, apellidos: null };
+  return { nombres: f.titularNombres, apellidos: f.titularApellidos };
+}
+
 export function filasExcelDetalle(filas: FilaReporte[]): Record<string, unknown>[] {
   return filas.map((f) => ({
     cliente: f.empresa, mesTrimestre: f.trimestre, flit: f.idFlit, placa: f.placa,
     tipo: f.titularTipoDocumento, ccNit: f.titularDocumento,
-    nombres: f.titularNombres, apellidos: f.titularApellidos, nombreCompleto: nombreCompletoTitular(f),
+    ...nombresApellidosExcel(f), nombreCompleto: nombreCompletoTitular(f),
     modelo: f.linea, serviciosAdicionales: f.serviciosAdicionales,
     estado: f.estado, correo: f.titularCorreo, ot: f.organismoNombre,
     tipoTramite: f.tipoTramite, telefono: f.titularTelefono, direccion: f.titularDireccion,
