@@ -58,19 +58,28 @@ interface Opciones {
   estado?: unknown;
   eliminar?: Respuesta[];
   reemplazar?: Respuesta[];
+  /** Lista de soportes del visor (por defecto `SOPORTES`). */
+  soportes?: unknown[];
+  /** Respuesta de la evidencia por pedido (1, 2, …); puede tardar (estado cargando). Por defecto 200 con `EVIDENCIA`. */
+  evidencia?: (n: number) => Respuesta | Promise<Respuesta>;
 }
 
 async function montar(page: Page, o: Opciones = {}) {
   const posts: { url: string; body: string | null; json: unknown }[] = [];
+  const pedidos = { soportes: 0, cambio: 0, evidencia: 0 };
   const cola = { eliminar: [...(o.eliminar ?? [])], reemplazar: [...(o.reemplazar ?? [])] };
   await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector/, (r) => json(r, 200, []));
   await page.route(/\/api\/flito\/tramites\/facetas/, (r) => json(r, 200, { estados: ['Asignado'], tramites: ['Matricula'], ciudades: ['Manizales'], transitos: ['STT Manizales'] }));
   await page.route(/\/api\/flito\/vistas-columnas\//, (r) => json(r, 500, { error: 'sin vistas' }));
   await page.route(/\/api\/flito\/tramites\?/, (r) => json(r, 200, { items: [fila], total: 1, page: 1, pageSize: 50, marca: 'm' }));
   await page.route(/\/x\//, (r) => r.fulfill({ status: 404, body: '' }));
-  await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes$/, (r) => json(r, 200, SOPORTES));
-  await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes\/cambio$/, (r) => json(r, 200, o.estado ?? ESTADO_VIVO));
-  await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes\/evidencia$/, (r) => json(r, 200, EVIDENCIA));
+  await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes$/, (r) => { pedidos.soportes += 1; return json(r, 200, o.soportes ?? SOPORTES); });
+  await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes\/cambio$/, (r) => { pedidos.cambio += 1; return json(r, 200, o.estado ?? ESTADO_VIVO); });
+  await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes\/evidencia$/, async (r) => {
+    pedidos.evidencia += 1;
+    const resp = o.evidencia ? await o.evidencia(pedidos.evidencia) : { status: 200, body: EVIDENCIA };
+    return json(r, resp.status, resp.body);
+  });
   await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes\/evidencia\/[^/]+\/anterior$/, (r) =>
     json(r, 200, { url: '/x/anterior.pdf', nombreArchivo: 'pago_impuesto_v1.pdf', contentType: 'application/pdf' }));
   await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes\/[^/]+\/(eliminar|reemplazar)$/, (r) => {
@@ -88,7 +97,7 @@ async function montar(page: Page, o: Opciones = {}) {
   const visor = page.getByRole('dialog', { name: 'Documentos de FLIT-401' });
   await expect(visor).toBeVisible();
   await expect(visor.getByText('1 · Documentos vigentes')).toBeVisible();
-  return { visor, posts };
+  return { visor, posts, pedidos };
 }
 
 const item = (visor: ReturnType<Page['getByRole']>, re: RegExp) => visor.getByRole('button', { name: re });
@@ -252,5 +261,156 @@ test.describe('FLITO — Reemplazar o eliminar soportes (Épica #14783)', () => 
     await expect(visor.getByRole('status').filter({ hasText: 'Este trámite está anulado: sus soportes ya no se cambian, solo se consultan.' })).toBeVisible();
     await expect(visor.getByRole('button', { name: /^Reemplazar/ })).toHaveCount(0);
     await expect(visor.getByText('2 · Evidencia del documento anterior')).toBeVisible();
+  });
+});
+
+// ── Re-trabajo del gate QA (PR 2): variantes del panel, estados de la evidencia y Cancelar ─────────────────────────
+const LIQ_UNICA = {
+  id: ID(4), origen: 'impuesto', tipo: 'recibo_impuesto_sin_marca_agua', nombreArchivo: 'liquidacion_2026.pdf', url: '/x/liq.pdf',
+  subidoEn: '2026-11-25T10:00:00.000Z', cambio: cambio({ efectoEliminar: 'pierde_liquidacion' }), heredadoDe: null,
+};
+const PANEL = '¿Seguro que quieres hacer este cambio?';
+const evidenciaDe = (visor: ReturnType<Page['getByRole']>) =>
+  visor.getByRole('region', { name: '2 · Evidencia del documento anterior', exact: true });
+
+test.describe('FLITO — Reemplazar o eliminar soportes: variantes y estados (Épica #14783, gate QA)', () => {
+  test('Eliminar la única liquidación (`pierde_liquidacion`): copy de la variante con motivo opcional, sin casilla, y su toast', async ({ page }) => {
+    const { visor, posts } = await montar(page, {
+      soportes: [...SOPORTES, LIQ_UNICA],
+      eliminar: [{ status: 200, body: RESPUESTA_OK({ soporteAnteriorId: LIQ_UNICA.id, efectoAplicado: 'pierde_liquidacion' }) }],
+    });
+    await item(visor, /^Impuesto · Liquidación liquidacion_2026\.pdf/).click();
+    await visor.getByRole('button', { name: 'Eliminar Impuesto · Liquidación — liquidacion_2026.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await expect(panel.getByText('Vas a eliminar «liquidacion_2026.pdf», la única liquidación del impuesto. El impuesto sigue en «Solicitado», pero deja de estar marcado como liquidado y pierde el valor liquidado. La liquidación queda como evidencia. Esta acción no se deshace sola.')).toBeVisible();
+    await expect(panel.getByLabel('Motivo (opcional)')).toBeVisible();
+    await expect(panel.getByRole('checkbox')).toHaveCount(0);
+    const confirmar = panel.getByRole('button', { name: 'Sí, confirmar el cambio' });
+    await expect(confirmar).toBeEnabled();
+    await confirmar.click();
+    await expect(page.getByText('Eliminaste «liquidacion_2026.pdf»; quedó como evidencia y el impuesto ya no está marcado como liquidado.')).toBeVisible();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toContain(`/soportes/${LIQ_UNICA.id}/eliminar`);
+    expect(posts[0].json).toEqual({});
+  });
+
+  test('P-29 · Reemplazar con `avisoReemplazo = se_reenvia_a_flit`: línea «El nuevo comprobante se enviará a FLIT.», sin casilla; sin el aviso no aparece', async ({ page }) => {
+    const soportes = SOPORTES.map((s) => (s.id === S.pago ? { ...s, cambio: { ...s.cambio, avisoReemplazo: 'se_reenvia_a_flit' } } : s));
+    const { visor } = await montar(page, { soportes });
+    await item(visor, /^Impuesto · Pago pago_impuesto_2026\.pdf/).click();
+    await visor.getByRole('button', { name: 'Reemplazar Impuesto · Pago — pago_impuesto_2026.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await expect(panel.getByText('Vas a reemplazar «pago_impuesto_2026.pdf». Deja de ser el soporte y queda como evidencia. El archivo nuevo ocupa su lugar. Esta acción no se deshace sola.')).toBeVisible();
+    await expect(panel.getByText('El nuevo comprobante se enviará a FLIT.', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('checkbox')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Sí, confirmar el cambio' })).toBeEnabled();
+    await panel.getByRole('button', { name: 'Cancelar' }).click();
+    // El SOAT no trae el aviso: la línea no se pinta.
+    await item(visor, /^SOAT soat_poliza\.pdf/).click();
+    await visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' }).click();
+    await expect(visor.getByRole('group', { name: PANEL })).toBeVisible();
+    await expect(visor.getByText('El nuevo comprobante se enviará a FLIT.')).toHaveCount(0);
+  });
+
+  test('Evidencia: esqueleto mientras carga; el error ofrece «Reintentar» (sin el texto del API), vuelve a pedir y se llena; los vigentes siguen usables', async ({ page }) => {
+    let soltar!: () => void;
+    const puerta = new Promise<void>((r) => { soltar = r; });
+    let reintentado = false;
+    const { visor, pedidos } = await montar(page, {
+      evidencia: async () => {
+        if (reintentado) return { status: 200, body: EVIDENCIA };
+        await puerta;
+        return { status: 500, body: { error: 'boom interno evidencia' } };
+      },
+    });
+    const tarjeta = evidenciaDe(visor);
+    await expect(tarjeta.getByRole('status', { name: 'Cargando la evidencia…' })).toBeVisible();
+    await expect(visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' })).toBeVisible();
+    soltar();
+    const alerta = tarjeta.getByRole('alert');
+    await expect(alerta).toContainText('No pudimos cargar la evidencia. Los documentos vigentes no se ven afectados.');
+    await expect(alerta).not.toContainText('boom');
+    await expect(tarjeta.getByRole('status', { name: 'Cargando la evidencia…' })).toHaveCount(0);
+    await expect(visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' })).toBeEnabled();
+    const antes = pedidos.evidencia;
+    reintentado = true;
+    await alerta.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(tarjeta.getByText('pago_impuesto_v1.pdf')).toBeVisible();
+    await expect(tarjeta.getByRole('alert')).toHaveCount(0);
+    expect(pedidos.evidencia).toBeGreaterThan(antes);
+  });
+
+  test('Evidencia vacía: «Todavía no hay un documento anterior» con su línea, sin tabla', async ({ page }) => {
+    const { visor } = await montar(page, { evidencia: () => ({ status: 200, body: [] }) });
+    const tarjeta = evidenciaDe(visor);
+    await expect(tarjeta.getByText('Todavía no hay un documento anterior')).toBeVisible();
+    await expect(tarjeta.getByText('Cuando se reemplace o se elimine un soporte, el anterior queda aquí.')).toBeVisible();
+    await expect(tarjeta.getByRole('table')).toHaveCount(0);
+    await expect(tarjeta.getByRole('button', { name: /^Ver anterior/ })).toHaveCount(0);
+  });
+
+  test('Cancelar no cambia nada: Eliminar y Reemplazar (con archivo elegido) se cierran sin POST, sin recargar lista, estado ni evidencia', async ({ page }) => {
+    const { visor, posts, pedidos } = await montar(page);
+    const tarjeta = evidenciaDe(visor);
+    await expect(tarjeta.getByText('pago_impuesto_v1.pdf')).toBeVisible();
+    const antes = { ...pedidos };
+
+    await item(visor, /^Impuesto · Pago pago_impuesto_2026_dup\.pdf/).click();
+    await visor.getByRole('button', { name: 'Eliminar Impuesto · Pago — pago_impuesto_2026_dup.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(visor.getByRole('button', { name: 'Eliminar Impuesto · Pago — pago_impuesto_2026_dup.pdf' })).toBeVisible();
+
+    await visor.getByRole('button', { name: 'Reemplazar Impuesto · Pago — pago_impuesto_2026_dup.pdf' }).click();
+    await panel.locator('input[type="file"]').setInputFiles({ name: 'otro_pago.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 demo') });
+    await expect(panel.getByText(/otro_pago\.pdf · /)).toBeVisible();
+    await panel.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(panel).toHaveCount(0);
+
+    // El vigente sigue igual: los cuatro documentos en la lista, la misma evidencia y ningún toast de cambio.
+    for (const re of [/^SOAT soat_poliza\.pdf/, /^Impuesto · Pago pago_impuesto_2026\.pdf/, /^Impuesto · Pago pago_impuesto_2026_dup\.pdf/, /FE-DEMO-0001\.pdf/]) {
+      await expect(item(visor, re)).toBeEnabled();
+    }
+    await expect(tarjeta.getByRole('row')).toHaveCount(2);
+    await expect(page.getByText(/^(Eliminaste|Reemplazaste) /)).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(posts).toEqual([]);
+    expect(pedidos).toEqual(antes);
+  });
+
+  test('`periodo_cerrado` en línea con la bolsa y el periodo: sin «Reintentar», sin texto crudo, panel abierto', async ({ page }) => {
+    const { visor, posts } = await montar(page, { eliminar: [
+      { status: 409, body: { error: 'interno periodo', codigo: 'periodo_cerrado', bolsaNombre: 'Bolsa Norte', periodo: '2026-11' } },
+    ] });
+    await item(visor, /^Impuesto · Pago pago_impuesto_2026\.pdf/).click();
+    await visor.getByRole('button', { name: 'Eliminar Impuesto · Pago — pago_impuesto_2026.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await panel.getByRole('checkbox', { name: 'Entiendo que eliminarlo aquí no lo retira de FLIT y que no tiene reversa.' }).check();
+    await panel.getByRole('button', { name: 'Sí, confirmar el cambio' }).click();
+    const alerta = panel.getByRole('alert');
+    await expect(alerta).toHaveText('No se puede: el periodo 2026-11 de la bolsa «Bolsa Norte» ya está cerrado. Pide a Contabilidad que lo reabra o espera al siguiente periodo.');
+    await expect(alerta.getByRole('button')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+    expect(posts).toHaveLength(1);
+  });
+
+  test('`soat_otro_abierto` al eliminar la factura del SOAT: copy en línea y «Cerrar» cierra el panel con el foco en «Reemplazar», sin recargar', async ({ page }) => {
+    const soportes = SOPORTES.map((s) => (s.id === S.soat ? { ...s, cambio: cambio({ efectoEliminar: 'vuelve_a_solicitado' }) } : s));
+    const { visor, pedidos } = await montar(page, { soportes, eliminar: [
+      { status: 409, body: { error: 'interno soat', codigo: 'soat_otro_abierto' } },
+    ] });
+    await expect(evidenciaDe(visor).getByText('pago_impuesto_v1.pdf')).toBeVisible();
+    const antes = { ...pedidos };
+    await visor.getByRole('button', { name: 'Eliminar SOAT — soat_poliza.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await panel.getByRole('button', { name: 'Sí, confirmar el cambio' }).click();
+    const alerta = panel.getByRole('alert');
+    await expect(alerta).toContainText('El vehículo ya tiene otro SOAT abierto, así que este no puede volver a «Solicitado». No se eliminó nada; si la factura está mal, reemplázala.');
+    await alerta.getByRole('button', { name: 'Cerrar' }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' })).toBeFocused();
+    expect(pedidos).toEqual(antes);
   });
 });
