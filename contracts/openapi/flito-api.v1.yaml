@@ -11947,7 +11947,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-926ea7ad45"
+                  "$ref": "#/components/schemas/Forma-5642b8efcf"
         "401":
           description: No autenticado.
           content:
@@ -16942,7 +16942,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-5db50355b7"
+                  "$ref": "#/components/schemas/Forma-56512b93fb"
         "400":
           description: Petición inválida.
           content:
@@ -17112,7 +17112,7 @@ paths:
                 type: object
                 properties:
                   movimiento:
-                    "$ref": "#/components/schemas/Forma-5db50355b7"
+                    "$ref": "#/components/schemas/Forma-56512b93fb"
                   saldo:
                     type: number
                 required:
@@ -17262,7 +17262,7 @@ paths:
                 type: object
                 properties:
                   correccion:
-                    "$ref": "#/components/schemas/Forma-5db50355b7"
+                    "$ref": "#/components/schemas/Forma-56512b93fb"
                   saldo:
                     type: number
                 required:
@@ -17418,7 +17418,7 @@ paths:
                 type: object
                 properties:
                   movimiento:
-                    "$ref": "#/components/schemas/Forma-5db50355b7"
+                    "$ref": "#/components/schemas/Forma-56512b93fb"
                   saldo:
                     type: number
                   duplicado:
@@ -17435,7 +17435,7 @@ paths:
                 type: object
                 properties:
                   movimiento:
-                    "$ref": "#/components/schemas/Forma-5db50355b7"
+                    "$ref": "#/components/schemas/Forma-56512b93fb"
                   saldo:
                     type: number
                   duplicado:
@@ -18350,8 +18350,8 @@ paths:
                     origen:
                       type: string
                       enum:
-                        - automatico
                         - conciliacion
+                        - automatico
                         - carga
                     tramiteId:
                       type:
@@ -29646,7 +29646,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-926ea7ad45"
+                  "$ref": "#/components/schemas/Forma-5642b8efcf"
         "401":
           description: No autenticado.
           content:
@@ -29714,7 +29714,7 @@ paths:
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/impuestos/:id/soportes/:soporteId/eliminar"
-      description: "POST {base}/:id/soportes/:soporteId/eliminar — JSON `{ motivo?, confirmarIrreversible? }`. 400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio (B1) · 429. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/eliminar — JSON `{ motivo?, confirmarIrreversible? }`. 400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio · 429. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -29745,7 +29745,11 @@ paths:
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d7d1832591"
         "400":
           description: Petición inválida.
           content:
@@ -29835,24 +29839,19 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                "$ref": "#/components/schemas/Forma-85080495f2"
   "/api/flito/impuestos/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-impuestos-id-soportes-soporteId-reemplazar
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/impuestos/:id/soportes/:soporteId/reemplazar"
-      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (B1) · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -29885,7 +29884,11 @@ paths:
         description: Formulario con los archivos que recibe la ruta.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d7d1832591"
         "400":
           description: Petición inválida.
           content:
@@ -29975,17 +29978,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                "$ref": "#/components/schemas/Forma-85080495f2"
   "/api/flito/impuestos/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-impuestos-id-soportes-cambio
@@ -30004,7 +30002,11 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-4278a670ad"
         "401":
           description: No autenticado.
           content:
@@ -30078,24 +30080,13 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/impuestos/{id}/soportes/evidencia":
     get:
       operationId: get-api-flito-impuestos-id-soportes-evidencia
       tags:
         - flito-soportes-cambio
       summary: "GET /api/flito/impuestos/:id/soportes/evidencia"
-      description: "GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). B1: `logPiiAccess` (falla abierto). Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
+      description: "GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). `logPiiAccess` (falla abierto). Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
       security:
         - bearerAuth: []
       parameters:
@@ -30107,7 +30098,13 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/Forma-dba8a73e0e"
         "401":
           description: No autenticado.
           content:
@@ -30181,24 +30178,13 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/impuestos/{id}/soportes/evidencia/{evidenciaId}/anterior":
     get:
       operationId: get-api-flito-impuestos-id-soportes-evidencia-evidenciaId-anterior
       tags:
         - flito-soportes-cambio
       summary: "GET /api/flito/impuestos/:id/soportes/evidencia/:evidenciaId/anterior"
-      description: "GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. B1: `logPiiAccess`. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
+      description: "GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. `logPiiAccess`. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
       security:
         - bearerAuth: []
       parameters:
@@ -30216,7 +30202,22 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  nombreArchivo:
+                    type: string
+                  contentType:
+                    type: string
+                required:
+                  - url
+                  - nombreArchivo
+                  - contentType
         "401":
           description: No autenticado.
           content:
@@ -30290,17 +30291,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/impuestos/{id}/soportes/pdf":
     post:
       operationId: post-api-flito-impuestos-id-soportes-pdf
@@ -47498,7 +47488,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-926ea7ad45"
+                  "$ref": "#/components/schemas/Forma-5642b8efcf"
         "401":
           description: No autenticado.
           content:
@@ -47566,7 +47556,7 @@ paths:
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/soat/:id/soportes/:soporteId/eliminar"
-      description: "POST {base}/:id/soportes/:soporteId/eliminar — JSON `{ motivo?, confirmarIrreversible? }`. 400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio (B1) · 429. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/eliminar — JSON `{ motivo?, confirmarIrreversible? }`. 400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio · 429. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -47597,7 +47587,11 @@ paths:
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d7d1832591"
         "400":
           description: Petición inválida.
           content:
@@ -47687,24 +47681,19 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                "$ref": "#/components/schemas/Forma-85080495f2"
   "/api/flito/soat/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-soat-id-soportes-soporteId-reemplazar
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/soat/:id/soportes/:soporteId/reemplazar"
-      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (B1) · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -47737,7 +47726,11 @@ paths:
         description: Formulario con los archivos que recibe la ruta.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d7d1832591"
         "400":
           description: Petición inválida.
           content:
@@ -47827,17 +47820,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                "$ref": "#/components/schemas/Forma-85080495f2"
   "/api/flito/soat/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-soat-id-soportes-cambio
@@ -47856,7 +47844,11 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-4278a670ad"
         "401":
           description: No autenticado.
           content:
@@ -47930,24 +47922,13 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/soat/{id}/soportes/evidencia":
     get:
       operationId: get-api-flito-soat-id-soportes-evidencia
       tags:
         - flito-soportes-cambio
       summary: "GET /api/flito/soat/:id/soportes/evidencia"
-      description: "GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). B1: `logPiiAccess` (falla abierto). Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
+      description: "GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). `logPiiAccess` (falla abierto). Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
       security:
         - bearerAuth: []
       parameters:
@@ -47959,7 +47940,13 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/Forma-dba8a73e0e"
         "401":
           description: No autenticado.
           content:
@@ -48033,24 +48020,13 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/soat/{id}/soportes/evidencia/{evidenciaId}/anterior":
     get:
       operationId: get-api-flito-soat-id-soportes-evidencia-evidenciaId-anterior
       tags:
         - flito-soportes-cambio
       summary: "GET /api/flito/soat/:id/soportes/evidencia/:evidenciaId/anterior"
-      description: "GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. B1: `logPiiAccess`. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
+      description: "GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. `logPiiAccess`. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
       security:
         - bearerAuth: []
       parameters:
@@ -48068,7 +48044,22 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  nombreArchivo:
+                    type: string
+                  contentType:
+                    type: string
+                required:
+                  - url
+                  - nombreArchivo
+                  - contentType
         "401":
           description: No autenticado.
           content:
@@ -48142,17 +48133,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   /api/flito/soat/buscar:
     post:
       operationId: post-api-flito-soat-buscar
@@ -60238,7 +60218,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-926ea7ad45"
+                  "$ref": "#/components/schemas/Forma-5642b8efcf"
         "401":
           description: No autenticado.
           content:
@@ -60306,7 +60286,7 @@ paths:
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/tramites/:id/soportes/:soporteId/eliminar"
-      description: "POST {base}/:id/soportes/:soporteId/eliminar — JSON `{ motivo?, confirmarIrreversible? }`. 400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio (B1) · 429. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/eliminar — JSON `{ motivo?, confirmarIrreversible? }`. 400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio · 429. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -60337,7 +60317,11 @@ paths:
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d7d1832591"
         "400":
           description: Petición inválida.
           content:
@@ -60427,24 +60411,19 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                "$ref": "#/components/schemas/Forma-85080495f2"
   "/api/flito/tramites/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-tramites-id-soportes-soporteId-reemplazar
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/tramites/:id/soportes/:soporteId/reemplazar"
-      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (B1) · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -60477,7 +60456,11 @@ paths:
         description: Formulario con los archivos que recibe la ruta.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d7d1832591"
         "400":
           description: Petición inválida.
           content:
@@ -60567,17 +60550,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                "$ref": "#/components/schemas/Forma-85080495f2"
   "/api/flito/tramites/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-tramites-id-soportes-cambio
@@ -60596,7 +60574,11 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-4278a670ad"
         "401":
           description: No autenticado.
           content:
@@ -60670,24 +60652,13 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/tramites/{id}/soportes/evidencia":
     get:
       operationId: get-api-flito-tramites-id-soportes-evidencia
       tags:
         - flito-soportes-cambio
       summary: "GET /api/flito/tramites/:id/soportes/evidencia"
-      description: "GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). B1: `logPiiAccess` (falla abierto). Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
+      description: "GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). `logPiiAccess` (falla abierto). Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
       security:
         - bearerAuth: []
       parameters:
@@ -60699,7 +60670,13 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/Forma-dba8a73e0e"
         "401":
           description: No autenticado.
           content:
@@ -60773,24 +60750,13 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/tramites/{id}/soportes/evidencia/{evidenciaId}/anterior":
     get:
       operationId: get-api-flito-tramites-id-soportes-evidencia-evidenciaId-anterior
       tags:
         - flito-soportes-cambio
       summary: "GET /api/flito/tramites/:id/soportes/evidencia/:evidenciaId/anterior"
-      description: "GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. B1: `logPiiAccess`. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
+      description: "GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. `logPiiAccess`. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts."
       security:
         - bearerAuth: []
       parameters:
@@ -60808,7 +60774,22 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  nombreArchivo:
+                    type: string
+                  contentType:
+                    type: string
+                required:
+                  - url
+                  - nombreArchivo
+                  - contentType
         "401":
           description: No autenticado.
           content:
@@ -60882,17 +60863,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   /api/flito/tramites/buscar:
     post:
       operationId: post-api-flito-tramites-buscar
@@ -104277,8 +104247,8 @@ paths:
                       codigo:
                         type: string
                         enum:
-                          - no_existe
                           - sin_tramites
+                          - no_existe
                           - sin_conceptos
                           - lote
                     required:
@@ -104518,8 +104488,8 @@ paths:
                       codigo:
                         type: string
                         enum:
-                          - no_existe
                           - sin_tramites
+                          - no_existe
                           - sin_conceptos
                           - lote
                     required:
@@ -104790,8 +104760,8 @@ paths:
                       codigo:
                         type: string
                         enum:
-                          - no_existe
                           - sin_tramites
+                          - no_existe
                           - sin_conceptos
                           - lote
                     required:
@@ -105090,8 +105060,8 @@ paths:
                       codigo:
                         type: string
                         enum:
-                          - no_existe
                           - sin_tramites
+                          - no_existe
                           - sin_conceptos
                           - lote
                     required:
@@ -109187,8 +109157,8 @@ paths:
                   codigo:
                     type: string
                     enum:
-                      - no_existe
                       - sin_tramites
+                      - no_existe
                       - sin_conceptos
                       - lote
                 required:
@@ -109769,9 +109739,9 @@ paths:
                         fuente:
                           type: string
                           enum:
+                            - siigo
                             - liquidacion
                             - dian
-                            - siigo
                         tipo:
                           type: string
                         detalle:
@@ -129247,6 +129217,91 @@ components:
         - total
         - page
         - pageSize
+    Forma-0faacaa1ac:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        cambiable:
+          type: boolean
+        motivoNoCambiable:
+          type:
+            - string
+            - "null"
+          enum:
+            - logistica
+            - siigo
+            - conciliacion
+            - en_revision
+            - tipo_no_admitido
+            - null
+        eliminable:
+          type: boolean
+        motivoNoEliminable:
+          type:
+            - string
+            - "null"
+          enum:
+            - derecho_registrado
+            - null
+        efectoEliminar:
+          type:
+            - string
+            - "null"
+          enum:
+            - vuelve_a_solicitado
+            - pierde_liquidacion
+            - null
+        advertenciasEliminar:
+          type: array
+          items:
+            type: string
+            enum:
+              - ya_enviado_a_flit
+              - queda_otro_vigente
+        quedaVigente:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            tipo:
+              type: string
+            archivo:
+              type: string
+          required:
+            - id
+            - tipo
+            - archivo
+        avisoReemplazo:
+          type:
+            - string
+            - "null"
+          enum:
+            - se_reenvia_a_flit
+            - null
+        devolucionBolsa:
+          type:
+            - object
+            - "null"
+          properties:
+            valor:
+              type: number
+          required:
+            - valor
+        anteriores:
+          type: number
+      required:
+        - cambiable
+        - motivoNoCambiable
+        - eliminable
+        - motivoNoEliminable
+        - efectoEliminar
+        - advertenciasEliminar
+        - quedaVigente
+        - avisoReemplazo
+        - devolucionBolsa
+        - anteriores
     Forma-0fbdd10002:
       description: Forma que comparten varias operaciones.
       type: object
@@ -131093,6 +131148,98 @@ components:
         - docNumber
         - fullName
         - ownershipPct
+    Forma-4278a670ad:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        contexto:
+          type: string
+          enum:
+            - soat
+            - tramite
+            - impuesto
+        vivo:
+          type: boolean
+        motivoNoVivo:
+          type:
+            - string
+            - "null"
+          enum:
+            - descartado
+            - anulado
+            - abortado
+            - revocado
+            - aprobado
+            - rechazado
+            - sin_tramites
+            - null
+        tramite:
+          type:
+            - object
+            - "null"
+          properties:
+            idFlit:
+              type:
+                - string
+                - "null"
+            estado:
+              type:
+                - string
+                - "null"
+            flitEstado:
+              type:
+                - string
+                - "null"
+          required:
+            - idFlit
+            - estado
+            - flitEstado
+        tramitesTotal:
+          type:
+            - number
+            - "null"
+        tramitesEnCurso:
+          type:
+            - number
+            - "null"
+        reversa:
+          type:
+            - array
+            - "null"
+          items:
+            type: object
+            properties:
+              destino:
+                type: string
+              soportes:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    tipo:
+                      type: string
+                    nombreArchivo:
+                      type: string
+                  required:
+                    - id
+                    - tipo
+                    - nombreArchivo
+              comprobanteEnviadoAFlit:
+                type: boolean
+            required:
+              - destino
+              - soportes
+              - comprobanteEnviadoAFlit
+      required:
+        - contexto
+        - vivo
+        - motivoNoVivo
+        - tramite
+        - tramitesTotal
+        - tramitesEnCurso
+        - reversa
     Forma-42efb4dd5d:
       description: Forma que comparten varias operaciones.
       type: object
@@ -132143,6 +132290,141 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+    Forma-5642b8efcf:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        origen:
+          type: string
+        tipo:
+          type: string
+        nombreArchivo:
+          type: string
+        url:
+          type: string
+        subidoEn:
+          type: string
+        cambio:
+          "$ref": "#/components/schemas/Forma-0faacaa1ac"
+        heredadoDe:
+          type:
+            - object
+            - "null"
+          properties:
+            tramiteId:
+              type: string
+            idFlit:
+              type: string
+          required:
+            - tramiteId
+            - idFlit
+      required:
+        - id
+        - origen
+        - tipo
+        - nombreArchivo
+        - url
+        - subidoEn
+    Forma-56512b93fb:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        bolsaId:
+          type: string
+        companiaId:
+          type:
+            - number
+            - "null"
+        tipo:
+          type: string
+          enum:
+            - entrada
+            - salida
+        origen:
+          type: string
+          enum:
+            - manual
+            - comprobante
+            - conciliacion
+            - recarga
+            - automatico
+        concepto:
+          type:
+            - string
+            - "null"
+          enum:
+            - soat
+            - logistica
+            - impuesto
+            - derecho
+            - gmf
+            - tramite_digital
+            - servicios_adicionales
+            - null
+        organismoCodigo:
+          type:
+            - string
+            - "null"
+        tramiteId:
+          type:
+            - string
+            - "null"
+        idFlit:
+          type:
+            - string
+            - "null"
+        valor:
+          type: number
+        saldoResultante:
+          type: number
+        periodo:
+          type: string
+        fecha:
+          type: string
+        observacion:
+          type:
+            - string
+            - "null"
+        soporteId:
+          type:
+            - string
+            - "null"
+        comprobanteId:
+          type:
+            - string
+            - "null"
+        revierteMovimientoId:
+          type:
+            - string
+            - "null"
+        registradoPorNombre:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - bolsaId
+        - companiaId
+        - tipo
+        - origen
+        - concepto
+        - organismoCodigo
+        - tramiteId
+        - idFlit
+        - valor
+        - saldoResultante
+        - periodo
+        - fecha
+        - observacion
+        - soporteId
+        - comprobanteId
+        - revierteMovimientoId
+        - registradoPorNombre
+        - createdAt
     Forma-581f9028e2:
       description: Forma que comparten varias operaciones.
       type: object
@@ -132502,104 +132784,6 @@ components:
         - nivel
         - porcentaje
         - transito
-    Forma-5db50355b7:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        bolsaId:
-          type: string
-        companiaId:
-          type:
-            - number
-            - "null"
-        tipo:
-          type: string
-          enum:
-            - entrada
-            - salida
-        origen:
-          type: string
-          enum:
-            - manual
-            - comprobante
-            - recarga
-            - automatico
-            - conciliacion
-        concepto:
-          type:
-            - string
-            - "null"
-          enum:
-            - soat
-            - logistica
-            - impuesto
-            - derecho
-            - gmf
-            - tramite_digital
-            - servicios_adicionales
-            - null
-        organismoCodigo:
-          type:
-            - string
-            - "null"
-        tramiteId:
-          type:
-            - string
-            - "null"
-        idFlit:
-          type:
-            - string
-            - "null"
-        valor:
-          type: number
-        saldoResultante:
-          type: number
-        periodo:
-          type: string
-        fecha:
-          type: string
-        observacion:
-          type:
-            - string
-            - "null"
-        soporteId:
-          type:
-            - string
-            - "null"
-        comprobanteId:
-          type:
-            - string
-            - "null"
-        revierteMovimientoId:
-          type:
-            - string
-            - "null"
-        registradoPorNombre:
-          type: string
-        createdAt:
-          type: string
-      required:
-        - id
-        - bolsaId
-        - companiaId
-        - tipo
-        - origen
-        - concepto
-        - organismoCodigo
-        - tramiteId
-        - idFlit
-        - valor
-        - saldoResultante
-        - periodo
-        - fecha
-        - observacion
-        - soporteId
-        - comprobanteId
-        - revierteMovimientoId
-        - registradoPorNombre
-        - createdAt
     Forma-5fb5668929:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134141,6 +134325,50 @@ components:
         - errores
         - estado
         - createdAt
+    Forma-85080495f2:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          type: string
+          enum:
+            - logistica
+            - siigo
+            - conciliacion
+            - en_revision
+            - tipo_no_admitido
+        advertencias:
+          type: array
+          items:
+            type: string
+            enum:
+              - ya_enviado_a_flit
+              - queda_otro_vigente
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - derecho_registrado
+            - ocr_no_disponible
+            - archivo_invalido
+            - no_encontrado
+            - periodo_cerrado
+            - duplicado
+            - placa_no_coincide
+            - TRAMITE_NO_VIVO
+            - soporte_ya_cambiado
+            - envio_en_curso
+            - confirmacion_requerida
+            - soat_otro_abierto
+            - tipo_no_cambiable
+            - tipo_distinto
+            - ilegible
+            - archivo_protegido
+            - contrasena_incorrecta
+      required:
+        - error
+        - codigo
     Forma-888a110926:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134549,29 +134777,6 @@ components:
         - vigenciaHastaSoat
         - fechaExpedicionImpuesto
         - habilitado
-    Forma-926ea7ad45:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        origen:
-          type: string
-        tipo:
-          type: string
-        nombreArchivo:
-          type: string
-        url:
-          type: string
-        subidoEn:
-          type: string
-      required:
-        - id
-        - origen
-        - tipo
-        - nombreArchivo
-        - url
-        - subidoEn
     Forma-929cd99cef:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138356,6 +138561,84 @@ components:
         - deletedBy
         - organismosCodigos
         - funciones
+    Forma-d7d1832591:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        accion:
+          type: string
+          enum:
+            - reemplazado
+            - eliminado
+        evidenciaId:
+          type: string
+        soporteAnteriorId:
+          type: string
+        soporteVigente:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            tipo:
+              type: string
+            nombreArchivo:
+              type: string
+            url:
+              type: string
+            subidoEn:
+              type: string
+          required:
+            - id
+            - tipo
+            - nombreArchivo
+            - url
+            - subidoEn
+        efectoAplicado:
+          type:
+            - string
+            - "null"
+          enum:
+            - vuelve_a_solicitado
+            - pierde_liquidacion
+            - null
+        envio:
+          type:
+            - object
+            - "null"
+          properties:
+            destino:
+              type: string
+              enum:
+                - flit2
+                - flit1
+            estado:
+              type: string
+              enum:
+                - error
+                - pendiente
+                - en_espera
+                - enviado
+                - ya_cargado_gestor
+                - sin_comprobante
+            intentos:
+              type: number
+            ultimoIntentoEn:
+              type:
+                - string
+                - "null"
+          required:
+            - destino
+            - estado
+            - intentos
+            - ultimoIntentoEn
+      required:
+        - accion
+        - evidenciaId
+        - soporteAnteriorId
+        - soporteVigente
+        - efectoAplicado
     Forma-d89e19b589:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138607,6 +138890,73 @@ components:
         - motivoDetalle
         - registradoEn
         - registradoPorNombre
+    Forma-dba8a73e0e:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        accion:
+          type: string
+          enum:
+            - reemplazado
+            - eliminado
+        via:
+          type: string
+          enum:
+            - cambio
+            - reversa
+        tipo:
+          type: string
+        registro:
+          type: string
+          enum:
+            - soat
+            - impuesto
+            - derecho
+        nombreAnterior:
+          type: string
+        nombreVigente:
+          type:
+            - string
+            - "null"
+        usuarioNombre:
+          type: string
+        creadoEn:
+          type: string
+        contexto:
+          type: string
+          enum:
+            - soat
+            - tramite
+            - impuesto
+        heredadoDe:
+          type:
+            - object
+            - "null"
+          properties:
+            tramiteId:
+              type: string
+            idFlit:
+              type: string
+          required:
+            - tramiteId
+            - idFlit
+        yaEnviadoAFlit:
+          type: boolean
+      required:
+        - id
+        - accion
+        - via
+        - tipo
+        - registro
+        - nombreAnterior
+        - nombreVigente
+        - usuarioNombre
+        - creadoEn
+        - contexto
+        - heredadoDe
+        - yaEnviadoAFlit
     Forma-dc39e37cff:
       description: Forma que comparten varias operaciones.
       type: object

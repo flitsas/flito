@@ -34,6 +34,7 @@ import { columnasDeLectura, type ComprobanteCtx } from './flito-comprobantes.ser
 import { cruzarLectura, type ResultadoCruce } from './flito-comprobantes.cruce.js';
 import { CARPETA_COMPROBANTES } from './flito-comprobantes.expr.js';
 import { autoAplicar, resumenFallo, type AutoAplicado } from './flito-comprobantes.auto.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 const log = loggerFor('flito-comprobantes-carga');
 
@@ -128,7 +129,7 @@ async function duplicadoEnBase(hash: string): Promise<ItemCargaComprobante | nul
     id: flitoSoportes.id, tipo: flitoSoportes.tipo, subidoEn: flitoSoportes.subidoEn,
     soatId: flitoSoportes.soatId, impuestoId: flitoSoportes.impuestoId, derechoId: flitoSoportes.derechoId,
   }).from(flitoSoportes).where(and(
-    eq(flitoSoportes.hash, hash), eq(flitoSoportes.descartado, false),
+    eq(flitoSoportes.hash, hash), soporteVigente(),
     // HU #13362: un documento adicional del alta de SOAT no es un comprobante; no puede bloquear uno legítimo.
     ne(flitoSoportes.tipo, TipoSoporte.DOCUMENTO_ADICIONAL_SOAT),
   )).limit(1);

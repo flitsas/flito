@@ -26,6 +26,7 @@ import { auditLogs, flitoImpuestoEnviosFlit2, flitoImpuestos, flitoSoportes, fli
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { getEntityDocumentStream } from '../../services/storage.js';
 import { RECURSO_IMPUESTO } from './flito-impuestos.pii.js';
+import { soporteVigente as predicadoSoporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Escritor = Tx | typeof db;
@@ -72,7 +73,7 @@ export async function elegirComprobante(escritor: Escritor, impuestoId: string):
     .from(flitoSoportes)
     .where(and(
       eq(flitoSoportes.impuestoId, impuestoId),
-      eq(flitoSoportes.descartado, false),
+      predicadoSoporteVigente(),
       inArray(flitoSoportes.tipo, [TipoSoporte.RECIBO_IMPUESTO, TipoSoporte.RECIBO_CAJA_IMPUESTO]),
     ));
   return elegirDeSoportes(filas as SoporteCandidato[]);
@@ -216,9 +217,9 @@ export async function escribir(destino: DestinoEnvioComprobante, fila: FilaVersi
 /** Soporte vigente de la fila: el guardado si sigue vivo y es del impuesto; si no, se re-elige. */
 export async function soporteVigente(fila: Pick<FilaVersionada, 'impuestoId' | 'soporteId'>): Promise<{ id: string; storageKey: string } | null> {
   if (fila.soporteId) {
-    const [s] = await db.select({ id: flitoSoportes.id, storageKey: flitoSoportes.storageKey, descartado: flitoSoportes.descartado, impuestoId: flitoSoportes.impuestoId })
+    const [s] = await db.select({ id: flitoSoportes.id, storageKey: flitoSoportes.storageKey, descartado: flitoSoportes.descartado, retiradoEn: flitoSoportes.retiradoEn, impuestoId: flitoSoportes.impuestoId })
       .from(flitoSoportes).where(eq(flitoSoportes.id, fila.soporteId)).limit(1);
-    if (s && !s.descartado && s.impuestoId === fila.impuestoId) return { id: s.id, storageKey: s.storageKey };
+    if (s && !s.descartado && s.retiradoEn === null && s.impuestoId === fila.impuestoId) return { id: s.id, storageKey: s.storageKey };
   }
   const otro = await elegirComprobante(db, fila.impuestoId);
   if (!otro) return null;

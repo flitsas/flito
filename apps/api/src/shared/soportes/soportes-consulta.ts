@@ -9,14 +9,19 @@
 //
 // Todas las URLs son enlaces firmados y con caducidad (`/api/files?...`): el storage no se expone.
 
-import { and, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
-import { EstadoComprobante, EstadoSoat, TipoSoporte } from '@operaciones/shared-types';
+import { and, asc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import {
+  EstadoComprobante, EstadoSoat, TipoSoporte, type CambioSoporteVista, type HeredadoDe,
+} from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
   flitoComprobantes, flitoConciliacionLineas, flitoDerechosTramite, flitoImpuestos, flitoLogisticaActas,
   flitoLogisticaDocumentos, flitoSoat, flitoSoportes, flitoTramites, siigoFacturaTramites,
 } from '../../db/schema.js';
 import { firmarDescargaEntidad } from '../../services/storage.js';
+import { impuestosCompartidosConTramite } from '../../modules/flito-impuestos/impuesto-hermanos.js';
+import { soporteVigente } from './soporte-vigente.js';
+import type { Lector } from './soportes-cambiabilidad.js';
 
 /** Un documento listo para enseñar: con su enlace ya firmado. */
 export interface SoporteVista {
@@ -30,6 +35,16 @@ export interface SoporteVista {
   nombreArchivo: string;
   url: string;
   subidoEn: string;
+  /**
+   * Épica #14783: qué se puede hacer con él (Reemplazar/Eliminar) — solo en las 3 entradas de Gestión y sin enlace
+   * (`conCambio` de `soportes-cambiabilidad.ts`). Finanzas, derechos y comprobantes no lo reciben.
+   */
+  cambio?: CambioSoporteVista;
+  /**
+   * Épica #14783 D5: trámite origen del registro compartido/heredado (misma compañía), o null si es propio. Solo con
+   * `soportesDeTramite(…, { conHermanos: true })` (Gestión de trámites sin enlace).
+   */
+  heredadoDe?: HeredadoDe | null;
 }
 
 /** Del más reciente al más antiguo: lo último cargado es lo que se viene a mirar. */
@@ -46,7 +61,8 @@ export const TIPOS_SOPORTE_FUERA_DE_LISTA: readonly string[] = [TipoSoporte.DOCU
 /**
  * Soportes de `flito_soportes` que cuelgan de un registro concreto (SOAT, impuesto o derecho).
  *
- * Los descartados en la cola de revisión no son evidencia de nada: quedan fuera.
+ * Solo los VIGENTES (`soporteVigente()`, Épica #14783): los descartados en la cola de revisión no son evidencia de nada,
+ * y los retirados por Reemplazar/Eliminar/reversa se consultan aparte, como evidencia.
  *
  * `tipos` acota la lectura a los tipos que el actor puede ver (`null` = sin recorte, los once roles
  * internos). Va en la CONSULTA y no solo en un filtro posterior por la razón que la HU #11913 dejó
@@ -67,7 +83,7 @@ async function porRegistro(
   }).from(flitoSoportes)
     .where(and(
       eq(columna, registroId),
-      eq(flitoSoportes.descartado, false),
+      soporteVigente(),
       notInArray(flitoSoportes.tipo, [...TIPOS_SOPORTE_FUERA_DE_LISTA]),
       ...(tipos === null ? [] : [inArray(flitoSoportes.tipo, [...tipos])]),
     ));
@@ -116,7 +132,7 @@ export async function soportesDeComprobantesAplicados(
     .where(and(
       eq(flitoComprobantes.tramiteId, tramiteId),
       eq(flitoComprobantes.estado, EstadoComprobante.APLICADO),
-      eq(flitoSoportes.descartado, false),
+      soporteVigente(),
       ...(tipos === null ? [] : [inArray(flitoSoportes.tipo, [...tipos])]),
     ));
   return filas.map((f) => ({
@@ -154,7 +170,7 @@ async function comprobanteDeConciliacion(soatId: string): Promise<SoporteVista[]
       eq(flitoConciliacionLineas.soatId, soatId),
       isNotNull(flitoConciliacionLineas.conciliadaEn),
       eq(flitoSoportes.tipo, TipoSoporte.COMPROBANTE_PSE),
-      eq(flitoSoportes.descartado, false),
+      soporteVigente(),
     ));
   return filas.map((f) => ({
     id: f.id, origen: 'conciliacion', tipo: f.tipo, nombreArchivo: f.nombreArchivo,
@@ -343,10 +359,30 @@ export async function soportesDeDerecho(derechoId: string): Promise<SoporteVista
  *
  * Los tres primeros viven en `flito_soportes`; logística guarda los suyos aparte —la foto del
  * documento entregado y el acta firmada— y por eso se consultan por separado (HU #11025).
+ *
+ * Épica #14783 (D5) — `conHermanos: true` (solo Gestión de trámites SIN enlace): añade los soportes vigentes de los
+ * impuestos compartidos con este trámite (hermanos de la MISMA compañía, `impuestosCompartidosConTramite`) con
+ * `origen: 'impuesto'`, y marca `heredadoDe` en los del impuesto y del SOAT (null si son propios). Default `false`:
+ * finanzas y el resto ven lo de siempre.
  */
-export async function soportesDeTramite(tramiteId: string): Promise<SoporteVista[] | null> {
+export interface OpcionesSoportesTramite { conHermanos?: boolean }
+
+/** D5: origen del SOAT = el trámite ligado más antiguo; `heredadoDe` solo si no es este y es de la misma compañía. */
+export async function heredadoDelSoat(
+  soatId: string, tramiteId: string, companiaId: number | null, lector: Lector = db,
+): Promise<HeredadoDe | null> {
+  const [o] = await lector.select({ id: flitoTramites.id, idFlit: flitoTramites.idFlit, companiaId: flitoTramites.companiaId })
+    .from(flitoTramites).where(eq(flitoTramites.soatId, soatId))
+    .orderBy(asc(sql`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`), asc(flitoTramites.id)).limit(1);
+  if (!o || o.id === tramiteId || companiaId === null || o.companiaId !== companiaId) return null;
+  return { tramiteId: o.id, idFlit: o.idFlit };
+}
+
+export async function soportesDeTramite(tramiteId: string, opciones: OpcionesSoportesTramite = {}): Promise<SoporteVista[] | null> {
+  const conHermanos = opciones.conHermanos === true;
   const [t] = await db.select({
     soatId: flitoTramites.soatId, impuestoId: flitoImpuestos.id, derechoId: flitoDerechosTramite.id,
+    companiaId: flitoTramites.companiaId,
   }).from(flitoTramites)
     .leftJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
     .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id))
@@ -387,8 +423,22 @@ export async function soportesDeTramite(tramiteId: string): Promise<SoporteVista
     }
   }
 
-  if (t.soatId) salida.push(...await porRegistro(flitoSoportes.soatId, t.soatId, 'soat'));
-  if (t.impuestoId) salida.push(...await porRegistro(flitoSoportes.impuestoId, t.impuestoId, 'impuesto'));
+  if (t.soatId) {
+    const delSoat = await porRegistro(flitoSoportes.soatId, t.soatId, 'soat');
+    const heredadoDe = conHermanos ? await heredadoDelSoat(t.soatId, tramiteId, t.companiaId) : undefined;
+    salida.push(...(conHermanos ? delSoat.map((s) => ({ ...s, heredadoDe })) : delSoat));
+  }
+  if (t.impuestoId) {
+    const propios = await porRegistro(flitoSoportes.impuestoId, t.impuestoId, 'impuesto');
+    salida.push(...(conHermanos ? propios.map((s) => ({ ...s, heredadoDe: null })) : propios));
+  }
+  if (conHermanos) {
+    for (const c of await impuestosCompartidosConTramite(db, tramiteId)) {
+      if (c.impuestoId === t.impuestoId) continue;
+      const heredadoDe: HeredadoDe = { tramiteId: c.tramiteDuenoId, idFlit: String(c.idFlitDueno ?? '') };
+      salida.push(...(await porRegistro(flitoSoportes.impuestoId, c.impuestoId, 'impuesto')).map((s) => ({ ...s, heredadoDe })));
+    }
+  }
   if (t.derechoId) salida.push(...await porRegistro(flitoSoportes.derechoId, t.derechoId, 'derecho'));
 
   // El PDF y el XML de la factura electrónica (HU #11335). Se consultan aparte y no con los otros

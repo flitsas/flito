@@ -15,9 +15,12 @@
 //   - Escritura (POST reemplazar / eliminar): `tramites.soportes.cambiar` (acción `accion.tramites.cambiar_soportes`,
 //     solo `admin`), literal → `soportesCambioLimiter` → (reemplazar) `recibir` → `archivoConMimeReal`.
 //
-// BLOQUE 0 (contract-first): los handlers son STUBS 501; las guardas, el limitador, multer y Zod ya son los reales. La
-// lógica (núcleo, adaptadores, evidencia, `audit` de rechazos, `logPiiAccess` de la evidencia) llega en el sub-bloque B1.
+// Trazabilidad (Decisión 8): los cambios confirmados dejan su `audit_logs` en la tx del núcleo; los RECHAZOS de negocio
+// (404 sobre el soporte, 409, 422, 503) los registra esta ruta con `audit()` — código y contexto, nunca el nombre del
+// archivo, la URL, la placa leída ni la `contrasena` (no se serializa `req.body`). Cancelar en la UI no llama al API: no
+// deja registro. La evidencia y «Ver anterior» registran `logPiiAccess` (falla abierto, regla 16: documentos).
 // La `contrasena` (PII, solo `factura_soat`) nunca va al logger, al audit, al historial ni a la evidencia.
+// Adaptadores por tipo (B2-B4): cada uno se registra al cargarse; se importan aquí por su efecto.
 
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -27,9 +30,15 @@ import {
 } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { audit } from '../../shared/middleware/audit.js';
 import { soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
 import { makeStore, userOrIpKey } from '../../shared/middleware/rateLimiter.js';
+import { logPiiAccess } from '../../shared/pii-audit.js';
 import { archivoConMimeReal, recibir } from '../flito-impuestos/flito-impuestos.recibo-fase.routes.js';
+import { CambioSoporteError, type ArchivoCambio } from './flito-soportes-cambio.adaptadores.js';
+import { enFrontera, type Entrada } from './flito-soportes-cambio.contexto.js';
+import { documentoAnterior, listarEvidencia } from './flito-soportes-cambio.evidencia.js';
+import { cambiarSoporte, estadoCambio } from './flito-soportes-cambio.service.js';
 
 /**
  * Cada Reemplazar dispara OCR y cada cambio escribe en una tx con bloqueos (AGENTS §18). Cubo propio, por usuario (no
@@ -77,10 +86,21 @@ function paramsUuid(...nombres: string[]): RequestHandler {
   };
 }
 
-/** Stub del bloque 0. B1 lo sustituye por el handler real. */
-function pendiente(res: Response, accion: string): void {
-  res.status(501).json({ error: `Cambio de soportes (${accion}): pendiente de implementar (Épica #14783, B1)` });
+/** Rechazo de negocio → audit (sin cuerpo de la petición) + respuesta `{ error, codigo, …extra }`. Otro error: sube. */
+async function rechazar(
+  req: Request, res: Response, e: unknown, accion: 'reemplazar' | 'eliminar', entrada: Entrada, soporteId: string,
+): Promise<void> {
+  if (!(e instanceof CambioSoporteError)) throw e;
+  if (e.status !== 400) {
+    await audit(req, {
+      action: 'update', resource: 'flito_soporte', resourceId: soporteId,
+      detail: `Cambio de soporte rechazado (${accion}, ${e.codigo}) desde ${entrada.contexto} ${entrada.id}.`,
+    });
+  }
+  res.status(e.status).json({ error: e.message, codigo: e.codigo, ...e.extra });
 }
+
+const actorDe = (req: Request) => ({ userId: req.user!.sub, username: req.user!.username, role: req.user!.role });
 
 /** La función de lectura de cada contexto: la misma que exige `GET {base}/:id/soportes` en su módulo. */
 export const FUNCION_LECTURA_SOPORTES: Readonly<Record<ContextoCambioSoporte, string>> = {
@@ -95,44 +115,92 @@ export function flitoSoportesCambioRouter(contexto: ContextoCambioSoporte): Rout
   const lectura = exigirFuncion(FUNCION_LECTURA_SOPORTES[contexto]);
 
   /** GET {base}/:id/soportes/cambio → `EstadoCambioSoportes`. */
-  router.get('/:id/soportes/cambio', noStore, soloSinEnlace(), lectura, paramsUuid('id'),
-    (_req: Request, res: Response) => pendiente(res, `estado ${contexto}`));
+  router.get('/:id/soportes/cambio', noStore, soloSinEnlace(), lectura, paramsUuid('id'), async (req: Request, res: Response) => {
+    const entrada = { contexto, id: req.params.id };
+    const estado = await enFrontera(req, entrada) ? await estadoCambio(entrada) : null;
+    if (!estado) { noEncontrado(res); return; }
+    res.json(estado);
+  });
 
-  /** GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). B1: `logPiiAccess` (falla abierto). */
-  router.get('/:id/soportes/evidencia', noStore, soloSinEnlace(), lectura, paramsUuid('id'),
-    (_req: Request, res: Response) => pendiente(res, `evidencia ${contexto}`));
+  /** GET {base}/:id/soportes/evidencia → `EvidenciaSoporte[]` (desc, tope 200). `logPiiAccess` (falla abierto). */
+  router.get('/:id/soportes/evidencia', noStore, soloSinEnlace(), lectura, paramsUuid('id'), async (req: Request, res: Response) => {
+    const entrada = { contexto, id: req.params.id };
+    const lista = await enFrontera(req, entrada) ? await listarEvidencia(entrada) : null;
+    if (!lista) { noEncontrado(res); return; }
+    // `resourceId` es numérico en `pii_access_log`: el uuid va en `motivo`.
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_soporte_evidencia', resourceId: null, accion: 'read', camposAccedidos: ['evidencia_soportes'],
+      motivo: `${contexto}:${req.params.id}`,
+    });
+    res.json(lista);
+  });
 
-  /** GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. B1: `logPiiAccess`. */
+  /** GET {base}/:id/soportes/evidencia/:evidenciaId/anterior → `DocumentoAnterior`. `logPiiAccess`. */
   router.get('/:id/soportes/evidencia/:evidenciaId/anterior', noStore, soloSinEnlace(), lectura,
-    paramsUuid('id', 'evidenciaId'), (_req: Request, res: Response) => pendiente(res, `ver anterior ${contexto}`));
+    paramsUuid('id', 'evidenciaId'), async (req: Request, res: Response) => {
+      const entrada = { contexto, id: req.params.id };
+      const doc = await enFrontera(req, entrada) ? await documentoAnterior(entrada, req.params.evidenciaId) : null;
+      if (!doc) { noEncontrado(res); return; }
+      await logPiiAccess(req, {
+        resourceTipo: 'flito_soporte_evidencia', resourceId: null, accion: 'read', camposAccedidos: ['documento_anterior'],
+        motivo: `evidencia:${req.params.evidenciaId}`,
+      });
+      res.json(doc);
+    });
 
   /**
    * POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`.
-   *   400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (B1) · 429 limitador.
+   *   400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador.
    */
   router.post('/:id/soportes/:soporteId/reemplazar', noStore, soloSinEnlace(), exigirFuncion('tramites.soportes.cambiar'),
     soportesCambioLimiter, recibir, (req: Request, res: Response, next: NextFunction) => {
       const archivo = archivoConMimeReal(req, res);
       if (!archivo) return;
-      if (!cuerpoReemplazarSchema.safeParse(req.body ?? {}).success) {
+      const cuerpo = cuerpoReemplazarSchema.safeParse(req.body ?? {});
+      if (!cuerpo.success) {
         cuerpoInvalido(res, 'La carga trae campos no admitidos o una contraseña inválida');
         return;
       }
+      res.locals.archivo = archivo satisfies ArchivoCambio;
+      res.locals.contrasena = cuerpo.data.contrasena;
       next();
-    }, paramsUuid('id', 'soporteId'), (_req: Request, res: Response) => pendiente(res, `reemplazar ${contexto}`));
+    }, paramsUuid('id', 'soporteId'), async (req: Request, res: Response) => {
+      const entrada = { contexto, id: req.params.id };
+      const soporteId = req.params.soporteId;
+      try {
+        if (!await enFrontera(req, entrada)) { noEncontrado(res); return; }
+        res.json(await cambiarSoporte({
+          accion: 'reemplazar', entrada, soporteId, actor: actorDe(req),
+          archivo: res.locals.archivo as ArchivoCambio, contrasena: res.locals.contrasena as string | undefined,
+        }));
+      } catch (e) { await rechazar(req, res, e, 'reemplazar', entrada, soporteId); }
+    });
 
   /**
    * POST {base}/:id/soportes/:soporteId/eliminar — JSON `{ motivo?, confirmarIrreversible? }`.
-   *   400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio (B1) · 429.
+   *   400 archivo_invalido (body) · 403 · 404 · 409/422 de negocio · 429.
    */
   router.post('/:id/soportes/:soporteId/eliminar', noStore, soloSinEnlace(), exigirFuncion('tramites.soportes.cambiar'),
     soportesCambioLimiter, (req: Request, res: Response, next: NextFunction) => {
-      if (!cuerpoEliminarSchema.safeParse(req.body ?? {}).success) {
+      const cuerpo = cuerpoEliminarSchema.safeParse(req.body ?? {});
+      if (!cuerpo.success) {
         cuerpoInvalido(res, 'El cuerpo de la petición no es válido');
         return;
       }
+      res.locals.cuerpoEliminar = cuerpo.data;
       next();
-    }, paramsUuid('id', 'soporteId'), (_req: Request, res: Response) => pendiente(res, `eliminar ${contexto}`));
+    }, paramsUuid('id', 'soporteId'), async (req: Request, res: Response) => {
+      const entrada = { contexto, id: req.params.id };
+      const soporteId = req.params.soporteId;
+      const cuerpo = res.locals.cuerpoEliminar as z.infer<typeof cuerpoEliminarSchema>;
+      try {
+        if (!await enFrontera(req, entrada)) { noEncontrado(res); return; }
+        res.json(await cambiarSoporte({
+          accion: 'eliminar', entrada, soporteId, actor: actorDe(req),
+          motivo: cuerpo.motivo || undefined, confirmarIrreversible: cuerpo.confirmarIrreversible === true,
+        }));
+      } catch (e) { await rechazar(req, res, e, 'eliminar', entrada, soporteId); }
+    });
 
   return router;
 }

@@ -46,6 +46,7 @@ import {
 import { EXPR_DOC_LG, EXPR_DOC_TD } from '../flito-comprobantes/flito-comprobantes.expr.js';
 import { vigenciaTramite, type SiigoEstadoReporte, type SiigoResumenReporte, type VigenciaTramite } from '@operaciones/shared-types';
 import { TRAMITE_SUMA_EN_FINANZAS } from '../../shared/tramite-vigente.js';
+import { soporteVigenteEn } from '../../shared/soportes/soporte-vigente.js';
 
 /**
  * En qué punto del ciclo de cobro está el trámite. Son cuatro cajones EXCLUYENTES, y entre los
@@ -432,14 +433,14 @@ const EXPR_LISTA = sql`(NOT ${seLiquido} AND NOT ${EXPR_BLOQUEADA})`;
  */
 export const EXPR_DOC_COMPLETA = sql`(
      (NOT ${GESTIONA_SOAT} OR EXISTS (
-        SELECT 1 FROM flito_soportes s WHERE s.soat_id = ${flitoTramites.soatId} AND NOT s.descartado))
+        SELECT 1 FROM flito_soportes s WHERE s.soat_id = ${flitoTramites.soatId} AND ${soporteVigenteEn('s')}))
   -- El impuesto se salta con la MISMA regla con la que se exige (RN-01, los dos ejes): si el
   -- organismo no lo entrega en gestión, ese soporte no va a existir nunca y pedirlo dejaba al
   -- trámite eternamente «incompleto de papeles» por una decisión que no es de la compañía.
   AND (NOT ${GESTIONA_IMPUESTO} OR EXISTS (
-        SELECT 1 FROM flito_soportes s WHERE s.impuesto_id = ${flitoImpuestos.id} AND NOT s.descartado))
+        SELECT 1 FROM flito_soportes s WHERE s.impuesto_id = ${flitoImpuestos.id} AND ${soporteVigenteEn('s')}))
   AND EXISTS (
-        SELECT 1 FROM flito_soportes s WHERE s.derecho_id = ${flitoDerechosTramite.id} AND NOT s.descartado)
+        SELECT 1 FROM flito_soportes s WHERE s.derecho_id = ${flitoDerechosTramite.id} AND ${soporteVigenteEn('s')})
   AND (NOT ${GESTIONA_LOGISTICA} OR EXISTS (
         SELECT 1 FROM flito_logistica_documentos d WHERE d.tramite_id = ${flitoTramites.id}))
 )`;
