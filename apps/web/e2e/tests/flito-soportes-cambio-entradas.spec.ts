@@ -146,6 +146,8 @@ test.describe('FLITO — SOAT: «Ver soporte» y reversa (Épica #14783)', () =>
   for (const [quien, usuario] of [
     ['el Cliente', conFunciones(CLIENTE_USER, ['tramites.soportes.cambiar'])],
     ['un usuario con enlace (aunque tenga la función)', { ...CON_CAMBIAR, tipoEnlace: 'proveedor' }],
+    // Aísla la cláusula `esCliente` de `DetalleSoat`: canal cliente SIN enlace y con la función → igual de consulta.
+    ['el canal cliente sin enlace', { ...conFunciones(CLIENTE_USER, ['tramites.soportes.cambiar']), tipoEnlace: 'ninguno' }],
   ] as const) {
     test(`${quien}: «Ver soporte» abre el visor de consulta, sin franja ni acciones y sin pedir /cambio`, async ({ page }) => {
       const { detalle, pedidosCambio } = await montarSoat(page, usuario as UsuarioFixture);
