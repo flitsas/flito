@@ -11,6 +11,9 @@
 // HU #13908: la bolsa de tránsito vive en el mismo catálogo. El formulario único la crea y la edita, y
 // su detalle (`BolsaDetalleTransito`) trae su propio modal y su región desplazable.
 //
+// Bug #14815: una compañía puede tener varias bolsas; el listado y las alertas abren cada una por su id, y
+// el nombre que viaja a la cabecera del detalle es el completo («<Compañía> · <bolsa>» si difieren).
+//
 // La página coordina qué se está mirando y reparte: el tablero, el formulario y los detalles traen
 // sus propios datos.
 //
@@ -19,6 +22,7 @@
 
 import { useCallback, useState } from 'react';
 import { useAuth } from '../lib/auth';
+import { nombreCompletoBolsa } from '../lib/bolsas';
 import NoAccess from '../components/NoAccess';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import GradientButton from '../components/flit/GradientButton';
@@ -76,7 +80,6 @@ function Bolsas() {
         nonce={nonce}
         onCrear={puedeCrear ? () => abrirAlta() : null}
         onVerBolsa={(b) => setDetalle({ entrada: { bolsaId: b.id }, nombre: b.nombre })}
-        onVerCompania={(c) => setDetalle({ entrada: { companiaId: c.companiaId }, nombre: c.nombre })}
         onVerTransito={setDetalleTransito}
       />
 
@@ -110,7 +113,7 @@ function Bolsas() {
             setAlta(null);
             recargar();
             if (b.alcance === 'transito') setDetalleTransito({ id: b.id, nombre: b.nombre });
-            else setDetalle({ entrada: { bolsaId: b.id }, nombre: b.nombre });
+            else setDetalle({ entrada: { bolsaId: b.id }, nombre: nombreCompletoBolsa(b.nombre, b.companiaNombre) });
           }}
           onVerBolsa={(bolsaId) => {
             setAlta(null);
