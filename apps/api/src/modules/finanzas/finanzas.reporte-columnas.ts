@@ -55,6 +55,24 @@ export type TipoDocumentoTitular = (typeof CLASE_ID)[keyof typeof CLASE_ID];
 const CLASES_ID: readonly string[] = Object.values(CLASE_ID);
 const esTipoDocumento = (v: string | null): v is TipoDocumentoTitular => v !== null && CLASES_ID.includes(v);
 
+/**
+ * Marca de la fila cuyo titular es una persona NATURAL de FLIT 2 (Bug #14817): su nombre llega en una
+ * sola pieza (`nombre_completo`) y el Excel lo pone SOLO en «Nombre completo» (`filasExcelDetalle`).
+ * Es un `Symbol` a propósito: `JSON.stringify` ignora las claves símbolo, así que la marca viaja con la
+ * fila hasta el Excel sin aparecer en la respuesta del `GET /reporte-costos` ni en su contrato. El JSON
+ * (y la tabla web) siguen como estaban: `titularNombres` = nombre completo, `titularApellidos` = null.
+ */
+//
+// Tampoco va en el TIPO de la fila (`ColumnasDeFila`): `contrato:generar` recorre las propiedades del
+// tipo con el checker de TypeScript y una clave `unique symbol` aparecería en el OpenAPI del `GET`. Se
+// lee con `esTitularFlit2Natural`.
+const TITULAR_FLIT2_NATURAL = Symbol('titularFlit2Natural');
+
+/** ¿La fila lleva la marca de titular natural de FLIT 2? Solo la consulta el Excel. */
+export function esTitularFlit2Natural(fila: object): boolean {
+  return (fila as Record<symbol, unknown>)[TITULAR_FLIT2_NATURAL] === true;
+}
+
 /** Lo que las columnas de este archivo aportan a cada fila del reporte. */
 export interface ColumnasDeFila {
   titularNombres: string | null;
@@ -237,14 +255,17 @@ function titularDeFila(r: Record<string, unknown>) {
   const delCrudo = bloqueTitular({
     tipo: r.titularTipoFlit, nombres: r.titularNombresFlit, apellidos: r.titularApellidosFlit,
   });
-  if (delCrudo.claseId !== null || r.titularFuente !== 'flit2') return delCrudo;
-  return bloqueTitularFlit2(r.titularTiposFlit2, compradorPrincipalFlit2(r));
+  if (delCrudo.claseId !== null || r.titularFuente !== 'flit2') return { ...delCrudo, flit2: false };
+  return { ...bloqueTitularFlit2(r.titularTiposFlit2, compradorPrincipalFlit2(r)), flit2: true };
 }
 
 export function columnasDeFila(r: Record<string, unknown>, fechaAprobacionIso: string | null): ColumnasDeFila {
   const titular = titularDeFila(r);
   const codigo = celdaTexto(r.organismoCodigo as string | null);
   return {
+    // FLIT 2 sin razón social = persona natural: el Excel deja Nombres/Apellidos vacíos (ver la marca).
+    ...(titular.flit2 && titular.razonSocial === null && titular.nombrePila !== null
+      ? { [TITULAR_FLIT2_NATURAL]: true as const } : {}),
     titularNombres: titular.nombrePila,
     titularApellidos: titular.apellidos,
     titularRazonSocial: titular.razonSocial,

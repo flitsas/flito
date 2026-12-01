@@ -66,7 +66,7 @@ const {
   reporteCostos, resumenFacturacionElectronicaDelReporte, SELECT_FILA, SELECT_TOTALES, subtotalesDe,
 } = servicio;
 const { COLUMNAS_EXPORT_DETALLE, filasExcelDetalle } = await import('../../src/modules/finanzas/finanzas.export-excel.js');
-const { facetaOrganismos, LINEA_REPORTE } = await import('../../src/modules/finanzas/finanzas.reporte-columnas.js');
+const { facetaOrganismos, LINEA_REPORTE, esTitularFlit2Natural } = await import('../../src/modules/finanzas/finanzas.reporte-columnas.js');
 const { flitoTramites, organismosTransitoConfig } = await import('../../src/db/schema.js');
 const { getTableName, and } = await import('drizzle-orm');
 const { renderizar, ligadosA } = await import('../helpers/sql-ligado.js');
@@ -256,16 +256,37 @@ describe('AC3 — apellidos en blanco y tipo desconocido (S-05)', () => {
 const FLIT2 = { titularFuente: 'flit2', titularTipoFlit: null, titularNombresFlit: null, titularApellidosFlit: null } as const;
 
 describe('Bug #14817 — titular de FLIT 2 desde el comprador principal', () => {
-  it('(a) persona natural CC: Tipo CC, Nombres = nombre completo, Apellidos vacío, Nombre completo = ese nombre', async () => {
-    // Mutante «leer nombres/apellidos del crudo (vacío en FLIT 2)»: Nombres y Nombre completo saldrían vacíos.
+  it('(a) persona natural CC: el JSON sigue con Nombres = nombre completo y Apellidos vacío (PR 1, sin cambio)', async () => {
+    // Mutante «leer nombres/apellidos del crudo (vacío en FLIT 2)»: Nombres saldría vacío.
     const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ', titularDocumento: '1020304050' });
     expect(f.titularTipoDocumento).toBe('CC');
+    // PR 3: el cambio es SOLO del Excel. Mutante «vaciar Nombres en columnasDeFila»: la tabla web lo perdería.
     expect(f.titularNombres).toBe('ANA MARÍA PÉREZ');
     expect(f.titularApellidos).toBeNull();
     expect(f.titularRazonSocial).toBeNull();
     expect(f.titularDocumento).toBe('1020304050');
+  });
+
+  it('(a) PR 3 — persona natural CC en el Excel: Nombres y Apellidos VACÍOS, Nombre completo = el nombre, Tipo CC', async () => {
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ', titularDocumento: '1020304050' });
+    expect(esTitularFlit2Natural(f)).toBe(true);
+    // Mutante «Nombres ← titularNombres también en FLIT 2»: la celda llevaría el nombre entero.
+    expect(celda(f, 'nombres')).toBeNull();
     expect(celda(f, 'apellidos')).toBeNull();
     expect(celda(f, 'nombreCompleto')).toBe('ANA MARÍA PÉREZ');
+    expect(celda(f, 'tipo')).toBe('CC');
+  });
+
+  it('(a) PR 3 — la marca del Excel NO sale en el JSON del GET /reporte-costos (clave símbolo)', async () => {
+    const app = await buildApp();
+    kdb.when.select('flito_tramites', [cruda({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ' })]);
+    const r = await request(app).get('/api/finanzas/reporte-costos').set('Authorization', await auth());
+    expect(r.status).toBe(200);
+    expect(r.body.items[0].titularNombres).toBe('ANA MARÍA PÉREZ');
+    expect(r.body.items[0].titularApellidos).toBeNull();
+    // Mutante «marca como propiedad de texto»: aparecería una clave nueva en la respuesta (y en el contrato).
+    expect(r.text).not.toMatch(/titularFlit2Natural|FLIT2_NATURAL/i);
+    expect(Object.keys(r.body.items[0]).sort()).toEqual(Object.keys(JSON.parse(JSON.stringify(await filaDe({})))).sort());
   });
 
   it('(b) persona jurídica NIT: el nombre completo es la razón social; nombres y apellidos vacíos', async () => {
@@ -274,7 +295,10 @@ describe('Bug #14817 — titular de FLIT 2 desde el comprador principal', () => 
     expect(f.titularRazonSocial).toBe('TRANSPORTES ABC SAS');
     expect(f.titularNombres).toBeNull();
     expect(f.titularApellidos).toBeNull();
+    // PR 3: la jurídica no lleva la marca; el Excel no cambia.
+    expect(esTitularFlit2Natural(f)).toBe(false);
     expect(celda(f, 'nombreCompleto')).toBe('TRANSPORTES ABC SAS');
+    expect(celda(f, 'nombres')).toBeNull();
   });
 
   it('(c) copropiedad: el titular y el documento son los del principal (orden 1), no los del primero por id', async () => {
@@ -305,6 +329,11 @@ describe('Bug #14817 — titular de FLIT 2 desde el comprador principal', () => 
     expect(f.titularNombres).toBe('ANA MARÍA');
     expect(f.titularApellidos).toBe('PÉREZ');
     expect(f.titularTipoDocumento).toBe('CC');
+    // PR 3: FLIT 1 no lleva la marca; el Excel sigue partido.
+    expect(esTitularFlit2Natural(f)).toBe(false);
+    expect(celda(f, 'nombres')).toBe('ANA MARÍA');
+    expect(celda(f, 'apellidos')).toBe('PÉREZ');
+    expect(celda(f, 'nombreCompleto')).toBe('ANA MARÍA PÉREZ');
   });
 
   it('FLIT 2 sin comprador: el bloque queda vacío y el documento no aparece, sin fallar', async () => {
@@ -312,6 +341,8 @@ describe('Bug #14817 — titular de FLIT 2 desde el comprador principal', () => 
     expect(f.titularTipoDocumento).toBeNull();
     expect(f.titularNombres).toBeNull();
     expect(f.titularDocumento).toBeNull();
+    // PR 3: sin nombre no hay nada que mover; Nombre completo vacío.
+    expect(celda(f, 'nombreCompleto')).toBeNull();
   });
 });
 
