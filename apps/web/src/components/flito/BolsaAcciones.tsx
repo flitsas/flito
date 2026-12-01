@@ -10,7 +10,7 @@ import {
   CodigoErrorBolsa, ConceptoBolsa, CONCEPTO_BOLSA_LABEL, TipoMovimientoBolsa, OrigenMovimientoBolsa,
   type CierreDto, type MovimientoBolsaDto, type RespuestaMovimiento, type RespuestaRecarga,
 } from '@operaciones/shared-types';
-import { api, errorMessage } from '../../lib/api';
+import { api, bolsasCompaniaApi, errorMessage } from '../../lib/api';
 import { descargarCsv, errorBolsa, etiquetaPeriodo, fechaHora, hoyColombia, pesos } from '../../lib/bolsas';
 import Campo from './BolsaCampo';
 import FlitModal from '../flit/FlitModal';
@@ -24,6 +24,9 @@ type Accion = 'recarga' | 'manual' | 'correccion' | 'cierre' | null;
 
 interface Props {
   companiaId: number;
+  /** Bug #14815: la bolsa sobre la que se opera (una compañía puede tener varias). */
+  bolsaId: string;
+  /** Nombre completo de la bolsa («<Compañía> · <bolsa>», o solo la compañía si coinciden). */
   companiaNombre: string;
   periodo: string;
   /** El periodo ya tiene cierre. Es irreversible: no hay endpoint para reabrirlo. */
@@ -58,6 +61,11 @@ function errorDeAccion(e: unknown, onRefrescar: () => void): ErrorAccion {
     onRefrescar();
     return { texto: 'Reactiva la bolsa primero.' };
   }
+  if (codigo === CodigoErrorBolsa.BOLSA_AMBIGUA) {
+    // Bug #14815: no debería llegar (toda llamada lleva `bolsaId`); si llega, se relee el detalle.
+    onRefrescar();
+    return { texto: 'Esta compañía tiene varias bolsas. Vuelve a abrir la bolsa e intenta de nuevo.' };
+  }
   return { texto: errorMessage(e) };
 }
 
@@ -76,7 +84,7 @@ function AvisoErrorAccion({ error, onCrearBolsa }: { error: ErrorAccion; onCrear
 }
 
 export default function BolsaAcciones({
-  companiaId, companiaNombre, periodo, periodoCerrado, cierres, movimientos, saldoActual,
+  companiaId, bolsaId, companiaNombre, periodo, periodoCerrado, cierres, movimientos, saldoActual,
   activa = true, onCrearBolsa, onHecho,
 }: Props) {
   const [accion, setAccion] = useState<Accion>(null);
@@ -134,11 +142,11 @@ export default function BolsaAcciones({
           resultado —el duplicado y el reporte sellado— y cerrarlos al terminar la petición la haría
           desaparecer antes de que nadie la lea. Cierran cuando lo diga el usuario. */}
       {accion === 'recarga' && (
-        <ModalRecarga companiaId={companiaId} onClose={cerrar} onRefrescar={onHecho}
+        <ModalRecarga companiaId={companiaId} bolsaId={bolsaId} onClose={cerrar} onRefrescar={onHecho}
           onCrearBolsa={onCrearBolsa ? () => { cerrar(); onCrearBolsa(); } : undefined} />
       )}
       {accion === 'manual' && (
-        <ModalManual companiaId={companiaId} onClose={cerrar} onHecho={hecho} onRefrescar={onHecho}
+        <ModalManual companiaId={companiaId} bolsaId={bolsaId} onClose={cerrar} onHecho={hecho} onRefrescar={onHecho}
           onCrearBolsa={onCrearBolsa ? () => { cerrar(); onCrearBolsa(); } : undefined} />
       )}
       {accion === 'correccion' && (
@@ -146,7 +154,7 @@ export default function BolsaAcciones({
           onRefrescar={onHecho} />
       )}
       {accion === 'cierre' && (
-        <ModalCierre companiaId={companiaId} companiaNombre={companiaNombre} periodo={periodo}
+        <ModalCierre companiaId={companiaId} bolsaId={bolsaId} companiaNombre={companiaNombre} periodo={periodo}
           movimientos={movimientos} saldoActual={saldoActual} onClose={cerrar} onRefrescar={onHecho} />
       )}
     </>
@@ -176,10 +184,11 @@ function nuevaClave(): string {
  * manejo del duplicado, que es justo lo que impide acreditar el dinero dos veces.
  */
 export function ModalRecarga({
-  companiaId, titulo = 'Registrar una recarga', intro, selector, onClose, onRefrescar, onCrearBolsa,
+  companiaId, bolsaId, titulo = 'Registrar una recarga', intro, selector, onClose, onRefrescar, onCrearBolsa,
 }: {
   onCrearBolsa?: () => void;
   companiaId: number | null;
+  bolsaId: string | null;
   titulo?: string;
   intro?: ReactNode;
   selector?: ReactNode;
@@ -205,10 +214,10 @@ export function ModalRecarga({
 
   const valorNum = Number(valor);
   const valorInvalido = valor.trim() === '' || !Number.isFinite(valorNum) || valorNum <= 0;
-  const puedeGuardar = !valorInvalido && archivo !== null && !enviando && companiaId !== null;
+  const puedeGuardar = !valorInvalido && archivo !== null && !enviando && companiaId !== null && bolsaId !== null;
 
   async function guardar() {
-    if (!puedeGuardar || !archivo || companiaId === null) return;
+    if (!puedeGuardar || !archivo || companiaId === null || bolsaId === null) return;
     setEnviando(true);
     setError(null);
     try {
@@ -217,9 +226,7 @@ export function ModalRecarga({
       form.append('fecha', fecha);
       if (observacion.trim()) form.append('observacion', observacion.trim());
       form.append('soporte', archivo);
-      const r = await api.post<RespuestaRecarga>(
-        `/flito/bolsas/${companiaId}/recargas`, form, { 'Idempotency-Key': clave },
-      );
+      const r: RespuestaRecarga = await bolsasCompaniaApi.recargar(companiaId, bolsaId, form, clave);
 
       if (r.duplicado) {
         // El servidor no acreditó nada: este envío repetía una clave ya vista. Se enseña el
@@ -312,8 +319,8 @@ export function ModalRecarga({
 
 // ──────────────────────── Movimiento manual ──────────────────────────────────
 
-function ModalManual({ companiaId, onClose, onHecho, onRefrescar, onCrearBolsa }: {
-  companiaId: number; onClose: () => void; onHecho: () => void; onRefrescar: () => void; onCrearBolsa?: () => void;
+function ModalManual({ companiaId, bolsaId, onClose, onHecho, onRefrescar, onCrearBolsa }: {
+  companiaId: number; bolsaId: string; onClose: () => void; onHecho: () => void; onRefrescar: () => void; onCrearBolsa?: () => void;
 }) {
   const [tipo, setTipo] = useState<TipoMovimientoBolsa>(TipoMovimientoBolsa.SALIDA);
   const [valor, setValor] = useState('');
@@ -344,7 +351,7 @@ function ModalManual({ companiaId, onClose, onHecho, onRefrescar, onCrearBolsa }
       if (concepto) form.append('concepto', concepto);
       if (organismo) form.append('organismoCodigo', organismo);
       form.append('soporte', archivo);
-      const r = await api.post<RespuestaMovimiento>(`/flito/bolsas/${companiaId}/movimientos-manuales`, form);
+      const r = await bolsasCompaniaApi.movimientoManual(companiaId, bolsaId, form);
       toast.success(`Movimiento manual registrado. Saldo: ${pesos(r.saldo)}.`);
       onHecho();
     } catch (e) {
@@ -530,8 +537,8 @@ function ModalCorreccion({ companiaId, movimientos, onClose, onHecho, onRefresca
 
 // ───────────────────────────── Cierre ────────────────────────────────────────
 
-function ModalCierre({ companiaId, companiaNombre, periodo, movimientos, saldoActual, onClose, onRefrescar }: {
-  companiaId: number; companiaNombre: string; periodo: string;
+function ModalCierre({ companiaId, bolsaId, companiaNombre, periodo, movimientos, saldoActual, onClose, onRefrescar }: {
+  companiaId: number; bolsaId: string; companiaNombre: string; periodo: string;
   movimientos: MovimientoBolsaDto[]; saldoActual: number; onClose: () => void; onRefrescar: () => void;
 }) {
   const [observaciones, setObservaciones] = useState('');
@@ -546,7 +553,7 @@ function ModalCierre({ companiaId, companiaNombre, periodo, movimientos, saldoAc
     setEnviando(true);
     setError(null);
     try {
-      const c = await api.post<CierreDto>(`/flito/bolsas/${companiaId}/cierres`, {
+      const c = await bolsasCompaniaApi.cerrarPeriodo(companiaId, bolsaId, {
         periodo,
         ...(observaciones.trim() ? { observaciones: observaciones.trim() } : {}),
       });
