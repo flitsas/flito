@@ -2,6 +2,7 @@
 -- Bug #14815 (Épica #13412), PR 2 — varias bolsas de COMPAÑÍA por compañía (ADR-0053 + Adenda 2026-12-01;
 -- diseño `docs/diseno/bug-14815-bolsas-descuento-y-multibolsa.md` Parte D; UX
 -- `docs/ux/flito-bolsas-multibolsa-compania-14815-slim.md`, «Decisiones del humano tras ver la maqueta»).
+-- Autor: davidchica (rama BUG/14815-davidchica-multibolsa-compania), implementado con backend-agent. Ola: Épica #13412.
 --
 -- Qué cambia:
 --   a) `nombre` pasa a ser OBLIGATORIO en toda bolsa (tránsito ya lo exigía por `forma_chk`). Las de
