@@ -66,7 +66,7 @@ const {
   reporteCostos, resumenFacturacionElectronicaDelReporte, SELECT_FILA, SELECT_TOTALES, subtotalesDe,
 } = servicio;
 const { COLUMNAS_EXPORT_DETALLE, filasExcelDetalle } = await import('../../src/modules/finanzas/finanzas.export-excel.js');
-const { facetaOrganismos } = await import('../../src/modules/finanzas/finanzas.reporte-columnas.js');
+const { facetaOrganismos, LINEA_REPORTE } = await import('../../src/modules/finanzas/finanzas.reporte-columnas.js');
 const { flitoTramites, organismosTransitoConfig } = await import('../../src/db/schema.js');
 const { getTableName, and } = await import('drizzle-orm');
 const { renderizar, ligadosA } = await import('../helpers/sql-ligado.js');
@@ -312,6 +312,36 @@ describe('Bug #14817 — titular de FLIT 2 desde el comprador principal', () => 
     expect(f.titularTipoDocumento).toBeNull();
     expect(f.titularNombres).toBeNull();
     expect(f.titularDocumento).toBeNull();
+  });
+});
+
+// ───────────────────────────── Bug #14817 (PR 2) — «Modelo» = la línea, con respaldo al crudo ─────────────────────────────
+
+describe('Bug #14817 (PR 2) — la línea del reporte cae al crudo cuando vehicles.model está vacío', () => {
+  it('(a) SQL: coalesce(nullif(trim(vehicles.model), \'\'), <crudo>): el vehículo PRIMERO, el crudo después, y SELECT_FILA usa esa misma expresión', () => {
+    const { sql, params } = renderizar(SELECT_FILA.linea);
+    // Mutante «crudo primero»: la línea del vehículo quedaría tapada por el flit_raw.
+    // Mutante «sin nullif/trim»: un model «  » ganaría al crudo y «Modelo» saldría en blanco.
+    expect(sql).toMatch(/^coalesce\(nullif\(trim\("vehicles"\."model"\), ''\), nullif\(trim\(coalesce\(case jsonb_typeof\(/);
+    expect(sql.indexOf('"vehicles"."model"')).toBeLessThan(sql.indexOf('"flit_raw"'));
+    // La clave de la línea viaja ligada como parámetro: `modelo` en FLIT 1; `vehiculo`/`linea` en FLIT 2.
+    expect(params).toEqual(expect.arrayContaining(['modelo', 'vehiculo', 'linea']));
+    expect(renderizar(SELECT_FILA.linea).sql).toBe(renderizar(LINEA_REPORTE).sql);
+  });
+
+  it('(b) «Modelo» del Excel = la línea que llega a la fila', async () => {
+    // El mock NO evalúa el SQL: aquí se afirma el mapeo linea → modelo. Que el crudo se use cuando
+    // `vehicles.model` está vacío lo afirma el caso (a) sobre el SQL renderizado.
+    const f = await filaDe({ titularFuente: 'flit', linea: 'LOGAN' });
+    expect(f.linea).toBe('LOGAN');
+    expect(celda(f, 'modelo')).toBe('LOGAN');
+  });
+
+  it('(c) si vehicles.model tiene valor, gana: el crudo solo aparece como segundo argumento', () => {
+    const s = renderizar(LINEA_REPORTE).sql;
+    expect(s.match(/"vehicles"\."model"/g)).toHaveLength(1);
+    expect(s.indexOf('"vehicles"."model"')).toBeLessThan(s.indexOf('"flit_raw"'));
+    expect(s).toMatch(/nullif\(trim\("vehicles"\."model"\), ''\)/);
   });
 });
 
