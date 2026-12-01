@@ -26,4 +26,14 @@ export const EXEMPTIONS = new Map([
   // entrada pública con ese paquete. Retirar cuando minio/query-string suban el fix.
   ['https://github.com/advisories/GHSA-qr28-fpjm-wq7f',
     'decode-uri-component (vía minio→query-string): DoS por percent-encoding; FLITO no expone ese decoder a entrada pública. Sin bump no-breaking de minio (2026-10-30).'],
+  // Aprobada por el Líder Técnico (David Chica) el 2026-12-01, TEMPORAL. `react-router` 6.30.4 (vía
+  // react-router-dom ^6.26.0 de apps/web): ReDoS polinómico en matchPath/matchRoutes con barras
+  // finales (GHSA-x8j4-g9rr-8j87, high, afecta >=6.0.0 <7.18.3). No hay parche en la rama 6.x: el
+  // único fix es React Router >=7.18.3, un salto de versión mayor que va en su propia HU. Riesgo
+  // acotado: apps/web usa el router declarativo (<BrowserRouter>, App.tsx) sin SSR ni data router,
+  // así que el emparejamiento solo corre EN EL NAVEGADOR sobre la URL de la propia pestaña. El peor
+  // caso es que un enlace manipulado congele la pestaña de quien lo abre; el API no ejecuta ese
+  // código. Retirar al migrar a React Router >=7.18.3.
+  ['https://github.com/advisories/GHSA-x8j4-g9rr-8j87',
+    'react-router 6.x: ReDoS en matchPath/matchRoutes; solo corre en el navegador (router declarativo, sin SSR): el peor caso congela la pestaña propia. Sin parche en 6.x; fix = migrar a >=7.18.3 en HU aparte (2026-12-01).'],
 ]);
