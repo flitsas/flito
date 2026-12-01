@@ -212,7 +212,7 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
         tieneFacturaVenta={detalle?.costos.tieneFacturaVenta ?? false}
         puedeVer={hasFuncion('tramites.tramite.ver_soportes')}
         puedeDescargar={hasFuncion('tramites.soportes.descargar')}
-        onConteo={setConteoSoportes} />
+        onConteo={setConteoSoportes} placa={fila.vehiculo.placa} />
       {bloqueDetalle('costos', 'Costos y facturación', (d) => <ContenidoCostos d={d} />)}
       <SeccionHistorial key={`h-${fila.tramiteId}`} id={sid('historial')} tramiteId={fila.tramiteId}
         puedeVer={hasFuncion('tramites.tramite.ver_historial')} />

@@ -44,6 +44,8 @@ import CampoContrasenaPdf from './CampoContrasenaPdf';
 import { AYUDA_NOMBRE_NO_ABRE } from './ReintentoProtegidosSoat';
 import { DocumentosAdicionalesSeccion } from './DocumentosAdicionalesLista';
 import { ESTADOS_DESTINO_REVERSA, fecha, fechaDia, pesos, type SoatItem } from './tipos';
+import { useAuth } from '../../../lib/auth';
+import AvisoRetiroReversa, { retiroDelDestino, textoAvisoReversa, useRetiroReversa } from '../../flit/soportes/AvisoRetiroReversa';
 
 type Accion = 'idle' | 'rechazar' | 'reactivar' | 'reversar' | 'proveedor' | 'asumir' | 'devolver';
 
@@ -91,13 +93,17 @@ export const FUNCION_ACCION_SOAT: Record<keyof PermisosDetalleSoat, string> = {
   devolver: 'soat.solicitud.devolver',
 };
 
-export default function DetalleSoat({ soat, puede, soloLectura, esCliente, proveedores, restoreFocusRef, descarga, onClose, onCambio }: {
+export default function DetalleSoat({ soat, puede, soloLectura, esCliente, proveedores, restoreFocusRef, descarga, onClose, onCambio, onRefrescar }: {
   soat: SoatItem; puede: PermisosDetalleSoat; soloLectura: boolean; esCliente: boolean;
   /** `null` = sin `soat.soportes.descargar`: el botón no existe en el DOM (AC4). */
   descarga: EstadoDescargaComprobante | null;
   proveedores: CatalogoSelector; restoreFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void; onCambio: () => void;
+  /** Épica #14783: refresca la cola SIN cerrar el detalle (tras reemplazar/eliminar un soporte desde «Ver soporte»). */
+  onRefrescar?: () => void;
 }) {
+  const { tipoEnlace } = useAuth();
+  const idAvisoReversa = useId();
   const [accion, setAccion] = useState<Accion>('idle');
   const [motivo, setMotivo] = useState('');
   const [estadoDestino, setEstadoDestino] = useState<EstadoSoat>(EstadoSoat.PENDIENTE);
@@ -115,6 +121,9 @@ export default function DetalleSoat({ soat, puede, soloLectura, esCliente, prove
   // BUG #14569: como en la masiva, la casilla del nombre solo existe cuando el API ya dijo que el PDF
   // está protegido; ahí nace marcada y el campo de clave se esconde mientras lo esté.
   const [usarNombre, setUsarNombre] = useState(true);
+  // Épica #14783: qué retiraría la reversa a cada destino (advertencia «… queda como evidencia en «Ver soporte»»).
+  const retiro = useRetiroReversa('soat', soat.id, accion === 'reversar');
+  const filaRetiro = retiroDelDestino(retiro, estadoDestino);
 
   const placa = soat.placa ?? 'el SOAT';
   const enAdquisicion = soat.estado === EstadoSoat.SOLICITADO;
@@ -179,9 +188,10 @@ export default function DetalleSoat({ soat, puede, soloLectura, esCliente, prove
   const cancelarProtegido = () => { setProtegido(null); setContrasena(''); setError(null); };
 
   const formMotivo = (etiqueta: string, ruta: string, cuerpo: Record<string, unknown>, queSeIntento: string, exito: string,
-    opciones: { minLen?: number; deshabilitado?: boolean } = {}) => (
+    opciones: { minLen?: number; deshabilitado?: boolean; ayuda?: string; describedBy?: string } = {}) => (
     <FormMotivo etiqueta={etiqueta} motivo={motivo} setMotivo={setMotivo} enviando={enviando} error={error}
-      minLen={opciones.minLen} deshabilitado={opciones.deshabilitado} onCancelar={cancelar}
+      minLen={opciones.minLen} deshabilitado={opciones.deshabilitado} ayuda={opciones.ayuda} describedBy={opciones.describedBy}
+      onCancelar={cancelar}
       onConfirmar={() => ejecutar(() => api.post(`/flito/soat/${soat.id}/${ruta}`, { ...cuerpo, motivo }), queSeIntento, exito)} />
   );
 
@@ -340,7 +350,9 @@ export default function DetalleSoat({ soat, puede, soloLectura, esCliente, prove
         {verSoportes && (
           <VisorSoportes ruta={`/flito/soat/${soat.id}/soportes`} titulo={`SOAT ${soat.placa ?? soat.vin}`}
             vacio="Este SOAT no tiene ninguna factura cargada todavía."
-            onClose={() => setVerSoportes(false)} />
+            onClose={() => setVerSoportes(false)}
+            // Épica #14783: modo gestión sin enlace (el canal Cliente/proveedor ve el visor de siempre).
+            gestion={esCliente || tipoEnlace !== 'ninguno' ? undefined : { contexto: 'soat', id: soat.id, placa: soat.placa, onCambio: onRefrescar }} />
         )}
 
         {/* 6 · compradores */}
@@ -377,8 +389,14 @@ export default function DetalleSoat({ soat, puede, soloLectura, esCliente, prove
                         {ESTADOS_DESTINO_REVERSA.map((e) => <option key={e} value={e}>{ESTADO_SOAT_LABEL[e]}</option>)}
                       </select>
                     </FlitField>
-                    {formMotivo('Motivo de la reversa (mín. 5 caracteres)', 'reversar', { estadoDestino }, 'reversar el SOAT',
-                      `${placa} se reversó a ${ESTADO_SOAT_LABEL[estadoDestino]}.`, { minLen: 5 })}
+                    {/* Épica #14783: la reversa a Pendiente/Solicitado retira la factura vigente a evidencia; motivo opcional. */}
+                    <AvisoRetiroReversa id={idAvisoReversa}
+                      texto={filaRetiro ? textoAvisoReversa('soat', ESTADO_SOAT_LABEL[estadoDestino], filaRetiro) : null} />
+                    {formMotivo('Motivo (opcional)', 'reversar', { estadoDestino }, 'reversar el SOAT',
+                      filaRetiro
+                        ? `${placa} se reversó a ${ESTADO_SOAT_LABEL[estadoDestino]}; el comprobante quedó como evidencia.`
+                        : `${placa} se reversó a ${ESTADO_SOAT_LABEL[estadoDestino]}.`,
+                      { minLen: 0, ayuda: 'No escribas datos personales.', describedBy: filaRetiro ? idAvisoReversa : undefined })}
                   </>
                 )}
                 {accion === 'asumir' && formMotivo('Motivo para asumirlo en Operaciones (mín. 5 caracteres)', 'asumir-operaciones', {},
@@ -420,15 +438,19 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
   );
 }
 
-function FormMotivo({ etiqueta, motivo, setMotivo, enviando, error, minLen = 1, deshabilitado = false, onConfirmar, onCancelar }: {
+function FormMotivo({ etiqueta, motivo, setMotivo, enviando, error, minLen = 1, deshabilitado = false, ayuda, describedBy, onConfirmar, onCancelar }: {
   etiqueta: string; motivo: string; setMotivo: (v: string) => void; enviando: boolean; error: string | null; minLen?: number;
-  deshabilitado?: boolean; onConfirmar: () => void; onCancelar: () => void;
+  deshabilitado?: boolean; ayuda?: string; describedBy?: string; onConfirmar: () => void; onCancelar: () => void;
 }) {
+  const idAyuda = useId();
+  const describe = [describedBy, ayuda ? idAyuda : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className="mt-2 space-y-2">
       <FlitField label={etiqueta}>
-        <textarea className={`${flitInp} min-h-[64px]`} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        <textarea className={`${flitInp} min-h-[64px]`} value={motivo} maxLength={ayuda ? 500 : undefined} aria-describedby={describe}
+          onChange={(e) => setMotivo(e.target.value)} />
       </FlitField>
+      {ayuda && <p id={idAyuda} className="m-0 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{ayuda}</p>}
       {error && <p role="alert" style={{ color: 'var(--kit-rojo-texto)' }}>{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={flitBtnPrimary} style={flitBtnPrimaryStyle}
