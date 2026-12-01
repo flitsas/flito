@@ -88,10 +88,10 @@ describe.skipIf(!URL)('HU #13938 — compensación tras el rechazo del dueño de
     const [c] = await sql`INSERT INTO clients (name, document) VALUES (${`HU13938 ${sello}`}, ${`8${sello}`.slice(0, 20)}) RETURNING id`;
     const companiaId = c!.id as number;
     creados.clients.push(companiaId);
-    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa)
-      VALUES ('compania', ${companiaId}, '1000000', true) RETURNING id`;
+    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa)
+      VALUES ('compania', 'Bolsa principal', ${companiaId}, '1000000', true) RETURNING id`;
     const bolsaId = b!.id as string;
-    await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${bolsaId}, ${concepto})`;
+    await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${bolsaId}`;
     const [v] = await sql`INSERT INTO vehicles DEFAULT VALUES RETURNING id`;
     creados.vehicles.push(v!.id as number);
     const [t] = await sql`INSERT INTO flito_tramites (id_flit, vehiculo_id, sincronizado_en, compania_id)

@@ -686,6 +686,8 @@ describe('registrarRecarga — redondeo a dos decimales', () => {
 // ─────────────────────────── Lectura de la bolsa ─────────────────────────────
 
 describe('movimientosDe — el libro llega con el nombre del trámite, no con su UUID', () => {
+  // Bug #14815: el libro se lee por la bolsa; la compañía tiene una (resolución sin `bolsaId`).
+  beforeEach(() => { kdb.when.select('flito_bolsas_unicas', [{ id: BOLSA_ID }]); });
   /** Fila del libro: la proyección anida el movimiento en `m` y trae el `idFlit` del join. */
   const linea = (over: Record<string, unknown> = {}, idFlit: string | null = null) => ({
     m: {

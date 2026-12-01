@@ -19,6 +19,7 @@ const ARCHIVO = '0266_flito_bolsas_retiro_libros.sql';
 const SQL_0266 = leerMigracion(ARCHIVO);
 const SQL_0250 = leerMigracion('0250_flito_bolsas_unicas_datos_cliente.sql');
 const SQL_0257 = leerMigracion('0257_flito_bolsas_unicas_datos_transito.sql');
+const SQL_0322 = leerMigracion('0322_flito_bolsas_multibolsa_compania.sql');
 
 const NIT = '900913911-3';
 const NOMBRE = 'HU13911 Transportes Retiro S.A.S.';
@@ -86,8 +87,16 @@ async function sembrarYCopiar(tx: Tx): Promise<Sembrado> {
     (bolsa_id, tipo, origen, valor, saldo_resultante, periodo, fecha, registrado_por_nombre)
     VALUES (${transito}, 'entrada', 'carga', '300000', '300000', '2026-09', '2026-09-15', 'tesoreria@flit.io') RETURNING id`;
 
+  // Bug #14815: la base ya está en la 0322 y la 0250 histórica (no se edita) inserta sin `nombre` ni las copias de
+  // conceptos. Dentro de la tx del caso (rollback) se vuelve al esquema previo, se copian los datos y se reaplica la 0322.
+  await tx.unsafe(`
+    ALTER TABLE flito_bolsas_unicas_conceptos DROP CONSTRAINT IF EXISTS fk_flito_bolsas_unicas_conceptos_bolsa_compania;
+    ALTER TABLE flito_bolsas_unicas_conceptos ALTER COLUMN compania_id DROP NOT NULL, ALTER COLUMN activa DROP NOT NULL;
+    ALTER TABLE flito_bolsas_unicas DROP CONSTRAINT IF EXISTS flito_bolsas_unicas_nombre_chk;
+    ALTER TABLE flito_bolsas_unicas ALTER COLUMN nombre DROP NOT NULL;`);
   await tx.unsafe(SQL_0250);
   await tx.unsafe(SQL_0257);
+  await tx.unsafe(SQL_0322);
   return { companiaId, bolsaA, movsA, cierreA: ci!.id as string, transito, movT: mt!.id as string };
 }
 

@@ -184,6 +184,8 @@ describe('bolsas — AC3: la bolsa solo la ven y la mueven Administración y Fin
   });
 
   it('rol financiera SÍ lee el libro de movimientos', async () => {
+    // Bug #14815: el libro se lee por la bolsa (la única de la compañía, sin `bolsaId`).
+    kdb.when.select('flito_bolsas_unicas', [{ id: BOLSA_ID }]);
     kdb.when.select('flito_bolsas_unicas_movimientos', [filaLibro(filaMovimiento, 'FLIT-1')]);
     const r = await request(await buildApp()).get(`/api/flito/bolsas/${COMPANIA}/movimientos`).set('Authorization', await auth('financiera'));
 
@@ -236,6 +238,7 @@ describe('GET /:companiaId/movimientos — filtros', () => {
   });
 
   it('periodo bien formado → 200', async () => {
+    kdb.when.select('flito_bolsas_unicas', [{ id: BOLSA_ID }]); // Bug #14815: la bolsa única de la compañía
     kdb.when.select('flito_bolsas_unicas_movimientos', [filaLibro()]);
     const r = await request(await buildApp())
       .get(`/api/flito/bolsas/${COMPANIA}/movimientos?periodo=2026-03`)
@@ -596,6 +599,7 @@ describe('cierres — AC3 de acceso: siguen siendo cosa de Administración y Fin
   });
 
   it('rol financiera SÍ lista los cierres del cliente', async () => {
+    kdb.when.select('flito_bolsas_unicas', [{ id: BOLSA_ID }]); // Bug #14815: la bolsa única de la compañía
     kdb.when.select('flito_bolsas_unicas_cierres', [filaCierre]);
     const r = await request(await buildApp()).get(`/api/flito/bolsas/${COMPANIA}/cierres`)
       .set('Authorization', await auth('financiera'));
@@ -997,7 +1001,8 @@ describe('bolsa con nivel de riesgo', () => {
       .select('flito_bolsas_unicas', [
         { id: 'b1', companiaId: 1, companiaNombre: 'ACME', saldo: '500000', ultimaRecargaValor: '800000', ultimaRecargaEn: AHORA },
       ])
-      .select('flito_bolsas_unicas_movimientos', [{ companiaId: 1, entradas: '800000', salidas: '300000' }]);
+      // Bug #14815: los totales del periodo se agrupan por BOLSA.
+      .select('flito_bolsas_unicas_movimientos', [{ bolsaId: 'b1', entradas: '800000', salidas: '300000' }]);
 
     const r = await request(await buildApp()).get('/api/flito/bolsas/riesgo?periodo=2026-06')
       .set('Authorization', await auth('financiera'));

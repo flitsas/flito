@@ -136,11 +136,11 @@ describe.skipIf(!URL)('Bug #14815 — descuento de bolsa por pago en el módulo 
     creados.clients.push(companiaId);
     let bolsaId: string | null = null;
     if (!o.sinBolsa) {
-      const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa)
-        VALUES ('compania', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, true) RETURNING id`;
+      const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa)
+        VALUES ('compania', 'Bolsa principal', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, true) RETURNING id`;
       bolsaId = b!.id as string;
       for (const concepto of ['soat', 'impuesto', 'derecho']) {
-        await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${bolsaId}, ${concepto})`;
+        await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${bolsaId}`;
       }
     }
     const org = libres.shift();
@@ -211,6 +211,77 @@ describe.skipIf(!URL)('Bug #14815 — descuento de bolsa por pago en el módulo 
   const cobrarImpuesto = (e: Escenario, valor: number) => db.transaction((tx) => p.cobrarPagoImpuesto(tx, e.impuestoId!, String(valor), quien));
   const cobrarDerecho = (e: Escenario, valor: number) => db.transaction((tx) => p.cobrarPagoDerecho(tx, e.tramiteId, String(valor), quien));
   const cobrarSoat = (e: Escenario, valor: number) => db.transaction((tx) => p.cobrarPagoSoat(tx, e.soatId!, String(valor), quien));
+
+  // ───────────── D — varias bolsas por compañía (PR 2, 0322): la bolsa la elige el CONCEPTO ─────────────
+
+  describe('D — varias bolsas por compañía: cada pago cae en la bolsa que cubre su concepto', () => {
+    /** Repro central: TESLA con bolsa A «Impuestos» (impuesto + derecho) y bolsa B «SOAT» (soat). */
+    async function dosBolsas(e: Escenario): Promise<{ a: string; b: string }> {
+      const a = e.bolsaId!;
+      await sql`UPDATE flito_bolsas_unicas SET nombre = 'Impuestos' WHERE id = ${a}`;
+      await sql`DELETE FROM flito_bolsas_unicas_conceptos WHERE bolsa_id = ${a} AND concepto = 'soat'`;
+      const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa)
+        VALUES ('compania', 'SOAT', ${e.companiaId}, '2000000', true) RETURNING id`;
+      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) VALUES (${b!.id}, 'soat', ${e.companiaId}, true)`;
+      return { a, b: b!.id as string };
+    }
+
+    it('D1 · impuesto pagado por su módulo descuenta la bolsa A (impuestos), NO la B (SOAT)', async () => {
+      const e = await escenario({ impuesto: 'solicitado', sinTransito: true });
+      const { a, b } = await dosBolsas(e);
+      const r = await cobrarImpuesto(e, 250_000);
+      expect(r!.movimientos.filter((m) => m.alcance === 'compania').map((m) => m.bolsaId)).toEqual([a]);
+      expect(await movimientos(a)).toHaveLength(1);
+      expect(await movimientos(b)).toHaveLength(0);
+      expect([await saldo(a), await saldo(b)]).toEqual([750_000, 2_000_000]);
+    });
+
+    it('D2 · SOAT pagado por su módulo descuenta la bolsa B (SOAT), NO la A', async () => {
+      const e = await escenario({ soat: 'solicitado', sinTransito: true });
+      const { a, b } = await dosBolsas(e);
+      const r = await cobrarSoat(e, 400_000);
+      expect(r!.movimientos.filter((m) => m.alcance === 'compania').map((m) => m.bolsaId)).toEqual([b]);
+      expect(await movimientos(a)).toHaveLength(0);
+      expect([await saldo(a), await saldo(b)]).toEqual([1_000_000, 1_600_000]);
+    });
+
+    it('D3 · comprobante universal de derecho descuenta la bolsa A (que cubre derecho), no la B', async () => {
+      const e = await escenario({ sinTransito: true });
+      const { a, b } = await dosBolsas(e);
+      const c = await comprobante(e.tramiteId, 'derecho', 90_000);
+      const r = await universal(c, e.tramiteId, 'derecho', 90_000);
+      expect(r!.movimientos.filter((m) => m.alcance === 'compania').map((m) => m.bolsaId)).toEqual([a]);
+      expect(await movimientos(b)).toHaveLength(0);
+    });
+
+    it('D4 · concepto que ninguna bolsa activa cubre → `concepto_no_cubierto`; si solo lo cubre una INACTIVA → `inactiva`', async () => {
+      const e = await escenario({ soat: 'solicitado', sinTransito: true });
+      const { b } = await dosBolsas(e);
+      await sql`UPDATE flito_bolsas_unicas SET activa = false, inactivada_en = now() WHERE id = ${b}`;
+      const r = await cobrarSoat(e, 400_000);
+      const deCompania = (x: typeof r) => x!.omitidos.filter((o) => o.alcance === 'compania').map((o) => o.motivo);
+      expect(deCompania(r)).toEqual(['inactiva']);
+      await sql`DELETE FROM flito_bolsas_unicas_conceptos WHERE bolsa_id = ${b}`;
+      const r2 = await cobrarSoat(e, 400_000);
+      expect(deCompania(r2)).toEqual(['concepto_no_cubierto']);
+      expect(await movimientos(b)).toHaveLength(0);
+    });
+
+    it('D5 · la liquidación asienta cada concepto en SU bolsa (impuesto → A, soat → B) en una sola tx', async () => {
+      const e = await escenario({ sinTransito: true });
+      const { a, b } = await dosBolsas(e);
+      const { registrarSalidasLiquidacion } = await import('../../src/modules/flito-bolsas/flito-bolsas.libro.js');
+      const asentados = await db.transaction((tx) => registrarSalidasLiquidacion(tx, {
+        companiaId: e.companiaId, tramiteId: e.tramiteId, fecha: '2026-12-03',
+        conceptos: [
+          { concepto: 'soat', valor: 300_000, organismoCodigo: null, llave: `soat:liq-${e.tramiteId}` },
+          { concepto: 'impuesto', valor: 100_000, organismoCodigo: null, llave: `impuesto:liq-${e.tramiteId}` },
+        ],
+      }, ctx));
+      expect(asentados.map((m) => [m.concepto, m.bolsaId])).toEqual([['soat', b], ['impuesto', a]]);
+      expect([await saldo(a), await saldo(b)]).toEqual([900_000, 1_700_000]);
+    });
+  });
 
   // ─────────────────────────── Parte A — el gancho ───────────────────────────
 

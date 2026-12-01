@@ -119,10 +119,10 @@ describe.skipIf(!URL)('HU #13972 — backfill de comprobantes vía SQL: paridad 
     creados.clients.push(companiaId);
     if (o.bolsa === 'ninguna') return { companiaId, bolsaId: null };
     const activa = o.bolsa !== 'inactiva';
-    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa, inactivada_en)
-      VALUES ('compania', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : sql`now()`}) RETURNING id`;
+    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa, inactivada_en)
+      VALUES ('compania', 'Bolsa principal', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : sql`now()`}) RETURNING id`;
     for (const concepto of o.conceptos ?? ['soat', 'impuesto', 'derecho']) {
-      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${b!.id}, ${concepto})`;
+      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${b!.id}`;
     }
     return { companiaId, bolsaId: b!.id as string };
   }
