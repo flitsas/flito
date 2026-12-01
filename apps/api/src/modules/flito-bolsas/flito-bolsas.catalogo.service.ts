@@ -80,7 +80,8 @@ export const MSG_TRANSITO_PENDIENTE = 'Las bolsas de tránsito se crean y editan
 /** Lo mínimo que necesitan las guardas: alcance y dueño. */
 export interface BolsaGuarda { id: string; alcance: AlcanceBolsa; companiaId: number | null; activa: boolean }
 
-export interface DatosBolsaCompania { companiaId: number; conceptos: string[] }
+// Bug #14815 (contract-first): `nombre` llega opcional hasta que el bloque backend lo valide obligatorio (3–120).
+export interface DatosBolsaCompania { companiaId: number; nombre?: string; conceptos: string[] }
 
 const CONCEPTOS_VALIDOS = new Set<string>(CONCEPTOS_BOLSA_COMPANIA);
 
@@ -140,7 +141,7 @@ async function existeDe(companiaId: number): Promise<BolsaCompaniaExisteError | 
 export async function crearBolsaCompania(datos: DatosBolsaCompania, ctx: CtxUsuario): Promise<BolsaDetalleDto> {
   const conceptos = validarConceptos(datos.conceptos);
   // RN-CLI-9 (HU #13953): un cliente eliminado no recibe bolsa nueva; cuenta como inexistente.
-  const [compania] = await db.select({ id: clients.id }).from(clients)
+  const [compania] = await db.select({ id: clients.id, name: clients.name }).from(clients)
     .where(and(eq(clients.id, datos.companiaId), clienteVigente())).limit(1);
   if (!compania) throw new BolsaError('La compañía no existe', 404);
   const existe = await existeDe(datos.companiaId);
@@ -150,9 +151,11 @@ export async function crearBolsaCompania(datos: DatosBolsaCompania, ctx: CtxUsua
   try {
     bolsaId = await db.transaction(async (tx) => {
       const [bolsa] = await tx.insert(flitoBolsasUnicas)
-        .values({ alcance: 'compania', companiaId: datos.companiaId, creadaPorId: ctx.userId })
+        // Provisional (0322 exige nombre): sin nombre, el de la compañía, como lo rellenó la migración.
+        .values({ alcance: 'compania', nombre: datos.nombre?.trim() || compania.name.trim().slice(0, 120), companiaId: datos.companiaId, creadaPorId: ctx.userId })
         .returning({ id: flitoBolsasUnicas.id });
-      await tx.insert(flitoBolsasUnicasConceptos).values(conceptos.map((concepto) => ({ bolsaId: bolsa!.id, concepto })));
+      // `companiaId`/`activa` son copia de la bolsa (FK compuesta de la 0322).
+      await tx.insert(flitoBolsasUnicasConceptos).values(conceptos.map((concepto) => ({ bolsaId: bolsa!.id, concepto, companiaId: datos.companiaId, activa: true })));
       await registrarEvento(tx, bolsa!.id, 'crear', { alcance: 'compania', companiaId: datos.companiaId, conceptos }, ctx);
       return bolsa!.id;
     });
@@ -184,7 +187,8 @@ export async function editarBolsa(bolsaId: string, datos: { conceptos: string[] 
     if (!bolsa.activa) throw new BolsaError(MSG_BOLSA_INACTIVA, 409, CodigoErrorBolsa.BOLSA_INACTIVA);
     const antes = await conceptosDe(tx, bolsaId);
     await tx.delete(flitoBolsasUnicasConceptos).where(eq(flitoBolsasUnicasConceptos.bolsaId, bolsaId));
-    await tx.insert(flitoBolsasUnicasConceptos).values(conceptos.map((concepto) => ({ bolsaId, concepto })));
+    const companiaId = bolsa.companiaId as number; // alcance 'compania' ⇒ no nulo (CHECK de forma)
+    await tx.insert(flitoBolsasUnicasConceptos).values(conceptos.map((concepto) => ({ bolsaId, concepto, companiaId, activa: bolsa.activa })));
     await tx.update(flitoBolsasUnicas).set({ updatedAt: new Date() }).where(eq(flitoBolsasUnicas.id, bolsaId));
     await registrarEvento(tx, bolsaId, 'editar', { antes: { conceptos: antes }, despues: { conceptos } }, ctx);
   });

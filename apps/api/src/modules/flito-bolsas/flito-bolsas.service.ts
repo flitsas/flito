@@ -660,7 +660,9 @@ export async function alertasDeSaldo(companiaId?: CompaniaDeAlcance): Promise<Al
   return bolsas
     .filter((b) => b.nivel !== NivelRiesgoBolsa.NORMAL && b.nivel !== NivelRiesgoBolsa.SIN_RECARGAS)
     .map((b) => ({
-      tipo: 'saldo' as const,
+      // Bug #14815 R2 (contract-first): `bolsaNombre` provisional = compañía (lo que la 0322 dejó a las 1:1);
+      // el bloque backend lo toma de `flito_bolsas_unicas.nombre`.
+      tipo: 'saldo' as const, bolsaId: b.id, bolsaNombre: b.companiaNombre,
       nivel: b.nivel,
       companiaId: b.companiaId,
       companiaNombre: b.companiaNombre,
