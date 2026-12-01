@@ -238,7 +238,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #13892: paso 7 «Documentos» (v1.3); botón de descargar a la altura del kit en la 05 (v1.5).
     // HU #13908: tránsito en el catálogo único: filtro Alcance, tabla de tránsitos, alta y detalle (v1.6).
     // HU #13964: «Quitar» la versión vigente y el estado «retirada» del historial (v1.8).
-    flito_bolsas: { version: '1.13', fecha: '2026-11-25', diagrama: 'ciclo-periodo.svg', capturas: [
+    flito_bolsas: { version: '2.0', fecha: '2026-12-01', diagrama: 'ciclo-periodo.svg', capturas: [
       '01-cabecera-y-kpi.png', '02-companias.png', '03-crear-bolsa.png', '04-detalle-compania.png', '05-documentos.png'] },
     // Épica #13763: modo Proveedores (lo que cada proveedor cobra a FLITO) y selector «Ver tarifas de» (v2.0).
     flito_tarifas: { version: '2.5', fecha: '2026-11-25', diagrama: 'vigencias.svg', capturas: [
