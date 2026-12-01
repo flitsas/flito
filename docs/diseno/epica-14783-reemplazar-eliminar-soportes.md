@@ -1056,7 +1056,7 @@ CREATE INDEX IF NOT EXISTS idx_flito_soporte_evid_tramite  ON flito_soporte_evid
 Esta migración va aparte de la de esquema, como en las 0220 y 0321, para que db-review y permisos no se mezclen.
 
 - `permisos_funciones`:
-  - la operación `('tramites.soportes.cambiar', 'tramites', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso; el anterior queda como evidencia.', 'operacion')`;
+  - la operación `('tramites.soportes.cambiar', 'tramites', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.', 'operacion')`;
   - la acción de árbol `accion.tramites.cambiar_soportes`, colgada de `pagina.flito_tramites` y **generada** con
     `npm run permisos:seed -w apps/api -- --arbol …`. La fila se copia literal entre `-- ÁRBOL GENERADO (inicio/fin)`.
 - `permisos_rol_funcion`: `admin` recibe la acción y su cadena (`JOIN permisos_roles`, `ON CONFLICT DO NOTHING`).

@@ -221,8 +221,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // Épica #14783 (ADR-0052): Reemplazar/Eliminar un soporte (router factory montado en trámites, SOAT e impuestos). Nace
   // en el árbol, absorbida por `accion.tramites.cambiar_soportes` (solo `admin`, 0324 provisional). Las 3 lecturas del
   // mismo fichero reutilizan la «Ver soportes» de cada contexto (lista blanca de `permisos.reconduccion-cierre`).
-  op(`${SCAMB} POST /:id/soportes/:soporteId/reemplazar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso; el anterior queda como evidencia.'),
-  op(`${SCAMB} POST /:id/soportes/:soporteId/eliminar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso; el anterior queda como evidencia.'),
+  op(`${SCAMB} POST /:id/soportes/:soporteId/reemplazar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
+  op(`${SCAMB} POST /:id/soportes/:soporteId/eliminar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   op(`${TRA} GET /:id/soportes`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
   op(`${TRA} POST /soportes/zip`, 'tramites.soportes.descargar', 'Descargar soportes de trámites en ZIP', 'Bajar en un solo archivo los soportes de los trámites seleccionados.'),
   op(`${TRA} POST /crear-empresa`, 'tramites.empresa.crear', 'Crear una empresa cliente', 'Dar de alta la compañía a la que se le van a radicar trámites.'),

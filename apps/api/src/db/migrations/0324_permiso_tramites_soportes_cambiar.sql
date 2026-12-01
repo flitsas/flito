@@ -13,7 +13,7 @@
 -- INSERT idempotentes (ON CONFLICT DO NOTHING, y un DO UPDATE acotado a su código). Sin BEGIN/COMMIT (lo pone el runner).
 
 INSERT INTO permisos_funciones (codigo, modulo, nombre_negocio, descripcion, tipo, padre_codigo, nivel, orden) VALUES
-  ('accion.tramites.cambiar_soportes', 'tramites', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso; el anterior queda como evidencia.', 'accion', 'pagina.flito_tramites', '3', '100')
+  ('accion.tramites.cambiar_soportes', 'tramites', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.', 'accion', 'pagina.flito_tramites', '3', '100')
 ON CONFLICT (codigo) DO UPDATE SET modulo = EXCLUDED.modulo, nombre_negocio = EXCLUDED.nombre_negocio,
   descripcion = EXCLUDED.descripcion, tipo = EXCLUDED.tipo, padre_codigo = EXCLUDED.padre_codigo,
   nivel = EXCLUDED.nivel, orden = EXCLUDED.orden
