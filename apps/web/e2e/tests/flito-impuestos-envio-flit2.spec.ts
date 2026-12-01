@@ -294,6 +294,9 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
         'Este impuesto no tiene un comprobante de pago que reemplazar. Cárgalo con «Cargar comprobante».', 'Cerrar'],
       [{ status: 403, body: { error: 'RAW forbidden' } },
         'Tu usuario no tiene la función para reemplazar comprobantes. Pídela al administrador.', 'Cerrar'],
+      // Épica #14783: el reemplazo exige un trámite en curso; el 409 `TRAMITE_NO_VIVO` lleva copy de la spec UX.
+      [{ status: 409, body: { error: 'RAW tramite no vivo', codigo: 'TRAMITE_NO_VIVO' } },
+        'Ya no hay trámites en curso con este impuesto. No se reemplazó nada.', 'Cerrar'],
       [{ status: 400, body: { error: 'RAW multer', codigo: 'archivo_invalido' } },
         'El archivo debe ser PDF, JPG o PNG de máximo 15 MB. Elige otro archivo.', 'Elegir otro'],
       [{ status: 0, abortar: true }, 'No se pudo completar el reemplazo. Revisa tu conexión y reintenta.', 'Reintentar'],
@@ -321,6 +324,25 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
       await expect(modal).toHaveCount(0);
       await page.keyboard.press('Escape');
     }
+  });
+
+  test('Épica #14783 · Reversar con 403: copy genérico de permiso, sin hablar de cambiar soportes ni del error crudo', async ({ page }) => {
+    await iniciar(page);
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/soportes\/cambio$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        contexto: 'impuesto', vivo: true, motivoNoVivo: null, tramite: null, tramitesTotal: 1, tramitesEnCurso: 1, reversa: [],
+      }) }));
+    let reversas = 0;
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/reversar$/, (route) => {
+      reversas += 1;
+      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'RAW forbidden reversa' }) });
+    });
+    const detalle = await abrirDetalle(page, 'ENV001');
+    await detalle.getByRole('button', { name: 'Reversar', exact: true }).click();
+    await detalle.getByRole('button', { name: 'Confirmar' }).click();
+    await expect(detalle.getByText('Tu usuario no tiene permiso para reversar. Pídelo al administrador.')).toBeVisible();
+    expect(reversas).toBe(1);
+    await expect(detalle.getByText(/cambiar soportes|RAW/)).toHaveCount(0);
   });
 
   test('AC6 · error al cargar el detalle: la celda ofrece «Reintentar» y se recupera', async ({ page }) => {

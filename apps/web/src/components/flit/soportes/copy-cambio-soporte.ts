@@ -238,7 +238,8 @@ export function errorEnLinea(
 export function errorReversa(e: { status: number; codigo?: string } | null): string | null {
   if (!e) return null;
   if (e.status === 0) return 'No se pudo completar el cambio. Revisa tu conexión y reintenta.';
-  if (e.status === 403) return 'Tu usuario ya no tiene la función para cambiar soportes. Pídela al administrador.';
+  // La reversa tiene su propia función (no la de cambiar soportes): copy genérico de permiso.
+  if (e.status === 403) return 'Tu usuario no tiene permiso para reversar. Pídelo al administrador.';
   if (e.codigo === C.ENVIO_EN_CURSO || e.codigo === C.CONFIRMACION_REQUERIDA) return errorEnLinea(e, 'impuesto').texto;
   return null;
 }

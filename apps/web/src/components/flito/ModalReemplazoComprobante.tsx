@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
-  CodigoErrorReemplazoComprobante, type EnvioComprobante, type ReprogramacionEnvioComprobante,
+  CODIGO_TRAMITE_NO_VIVO, CodigoErrorReemplazoComprobante, type EnvioComprobante, type ReprogramacionEnvioComprobante,
   type RespuestaReemplazoComprobante,
 } from '@operaciones/shared-types';
 import { ApiError, impuestosApi } from '../../lib/api';
@@ -22,7 +22,7 @@ import GradientButton, { claseBoton } from '../flit/GradientButton';
 
 type SinEscritura = Extract<RespuestaReemplazoComprobante, { detalle: string }>;
 type AccionError = 'cerrar' | 'elegir_otro' | 'reintentar';
-type ClaveError = CodigoErrorReemplazoComprobante | 'permiso' | 'limite' | 'servicio' | 'red';
+type ClaveError = CodigoErrorReemplazoComprobante | 'permiso' | 'limite' | 'servicio' | 'red' | 'tramite_no_vivo';
 
 const ERRORES: Record<ClaveError, { texto: string; accion: AccionError; refrescar?: boolean }> = {
   [CodigoErrorReemplazoComprobante.ARCHIVO_INVALIDO]: {
@@ -38,6 +38,10 @@ const ERRORES: Record<ClaveError, { texto: string; accion: AccionError; refresca
   [CodigoErrorReemplazoComprobante.ESTADO_NO_PERMITIDO]: {
     texto: 'Solo se reemplaza el comprobante de un impuesto Pagado, y este ya no lo está. Cierra y revisa su estado.',
     accion: 'cerrar', refrescar: true,
+  },
+  // Épica #14783: el reemplazo exige un trámite en curso (409 `TRAMITE_NO_VIVO`). Copy de la spec UX, en «reemplazó».
+  tramite_no_vivo: {
+    texto: 'Ya no hay trámites en curso con este impuesto. No se reemplazó nada.', accion: 'cerrar', refrescar: true,
   },
   limite: { texto: 'Hiciste muchos reemplazos seguidos. Espera unos minutos y reintenta.', accion: 'reintentar' },
   servicio: { texto: 'El lector de comprobantes no respondió. No se reemplazó nada; reintenta en unos minutos.', accion: 'reintentar' },
@@ -62,6 +66,7 @@ function clasificarError(e: unknown): ClaveError {
   if (!(e instanceof ApiError)) return 'red';
   const cuerpo = e.rawDetails as Record<string, unknown> | null;
   const codigo = typeof cuerpo?.codigo === 'string' ? cuerpo.codigo : null;
+  if (codigo === CODIGO_TRAMITE_NO_VIVO) return 'tramite_no_vivo';
   if (codigo && CODIGOS.has(codigo)) return codigo as CodigoErrorReemplazoComprobante;
   return POR_STATUS[e.status] ?? 'red';
 }
