@@ -579,8 +579,9 @@ describe('AC9 — el rastro PII se escribe antes del primer byte, con los diez c
     expect(opts).toMatchObject({ resourceTipo: 'finanzas_reporte_costos', accion: 'export', resourceId: null });
     // Mutante «lista sin correo/celular/direccion»: el registro mentiría por omisión.
     expect([...(opts.camposAccedidos as string[])].sort()).toEqual([
-      'apellidos', 'celular', 'correo', 'direccion', 'nombres', 'numero_documento', 'placa', 'razon_social',
-      'tipo_documento', 'vin',
+      // Bug #14817: FLIT 2 entrega el nombre en `nombre_completo` del comprador principal.
+      'apellidos', 'celular', 'correo', 'direccion', 'nombre_completo', 'nombres', 'numero_documento', 'placa',
+      'razon_social', 'tipo_documento', 'vin',
     ]);
     expect(opts.motivo).toBe('Reporte de costos — filas=2');
     // Ningún nombre, documento ni correo en el registro.

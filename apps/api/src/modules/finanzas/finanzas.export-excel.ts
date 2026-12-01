@@ -142,10 +142,12 @@ export function fechaExcel(iso: string | null): Date | null {
 
 /**
  * «Nombre completo»: la razón social si existe; si no, `nombres apellidos` recortado; y `null` si no
- * hay nada. Se DERIVA aquí de las tres columnas partidas y no se lee `flito_compradores.nombre_completo`
- * (la cadena fundida del sync): el titular ya llega clasificado por `bloqueTitular` (RN-01), que es
- * quien decide qué es nombre y qué es razón social, y una columna más en el `select` sería una
- * segunda verdad. Respeta S-05: los apellidos «␠» ya llegan como `null` desde `columnasDeFila`.
+ * hay nada. Se DERIVA aquí de las tres columnas partidas: el titular ya llega clasificado por
+ * `bloqueTitular` (FLIT 1, RN-01) o por `bloqueTitularFlit2` (FLIT 2, Bug #14817), que es quien decide
+ * qué es nombre y qué es razón social, y una columna más en el `select` sería una segunda verdad. Para
+ * FLIT 2 el nombre sí llega de `flito_compradores.nombre_completo` del comprador principal, ya repartido
+ * en nombres o razón social por `columnasDeFila`. Respeta S-05: los apellidos «␠» ya llegan como `null`
+ * desde `columnasDeFila`.
  */
 export function nombreCompletoTitular(f: Pick<FilaReporte, 'titularNombres' | 'titularApellidos' | 'titularRazonSocial'>): string | null {
   if (f.titularRazonSocial) return f.titularRazonSocial;
