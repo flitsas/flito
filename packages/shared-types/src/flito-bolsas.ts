@@ -223,10 +223,15 @@ export interface SaldoConsolidado {
   saldoTotal: number;
 }
 
-/** Una bolsa que dejó de estar en nivel normal. */
+/**
+ * Una bolsa que dejó de estar en nivel normal. Bug #14815 (R2): una alerta POR BOLSA (una compañía puede
+ * tener varias); `bolsaId` abre esa bolsa y `bolsaNombre` es su nombre (la UI antepone la compañía si difiere).
+ */
 export interface AlertaBolsa {
   tipo: 'saldo';
   nivel: NivelRiesgoBolsa;
+  bolsaId: string;
+  bolsaNombre: string;
   companiaId: number;
   companiaNombre: string;
   saldo: number;
@@ -353,6 +358,19 @@ export const CodigoErrorBolsa = {
   PERIODO_CERRADO: 'periodo_cerrado',
   /** HU #13900: cuerpo de alta/edición inválido (sin conceptos, GMF, motivo corto…). */
   DATOS_INVALIDOS: 'datos_invalidos',
+  /**
+   * Bug #14815: un concepto ya lo cubre OTRA bolsa ACTIVA de la misma compañía (alta, edición o reactivación).
+   * Cuerpo: `ConceptoEnOtraBolsaErrorDto`. Reemplaza en la práctica a `BOLSA_COMPANIA_EXISTE`, que se deja en el
+   * enum por compatibilidad pero ya no se emite.
+   */
+  CONCEPTO_EN_OTRA_BOLSA: 'concepto_en_otra_bolsa',
+  /** Bug #14815: la compañía ya tiene una bolsa (activa o inactiva) con ese nombre (sin mayúsculas ni espacios extremos). */
+  NOMBRE_BOLSA_REPETIDO: 'nombre_bolsa_repetido',
+  /**
+   * Bug #14815: ruta heredada `/:companiaId/*` llamada SIN `bolsaId` sobre una compañía con más de una bolsa.
+   * Cuerpo: `BolsaAmbiguaErrorDto`.
+   */
+  BOLSA_AMBIGUA: 'bolsa_ambigua',
 } as const;
 export type CodigoErrorBolsa = (typeof CodigoErrorBolsa)[keyof typeof CodigoErrorBolsa];
 
@@ -365,15 +383,43 @@ export type CodigoErrorBolsa = (typeof CodigoErrorBolsa)[keyof typeof CodigoErro
  */
 export const CONCEPTOS_BOLSA_COMPANIA: readonly ConceptoCosto[] = Object.values(ConceptoCosto);
 
-/** Alta de una bolsa. Rama `transito` (HU #13907): nombre, secretarías (`organismo_codigo`) y conceptos de tránsito. */
+/** Bug #14815 (R3): largo del nombre de una bolsa (ambos alcances), contado tras `trim`. */
+export const NOMBRE_BOLSA_MIN = 3;
+export const NOMBRE_BOLSA_MAX = 120;
+
+/**
+ * Alta de una bolsa. Rama `transito` (HU #13907): nombre, secretarías (`organismo_codigo`) y conceptos de tránsito.
+ * Bug #14815: en `compania` el `nombre` es OBLIGATORIO (3–120 tras `trim`) y único en la compañía; una compañía
+ * puede tener varias bolsas, pero cada concepto solo en una ACTIVA.
+ */
 export type CrearBolsaDto =
-  | { alcance: 'compania'; companiaId: number; conceptos: ConceptoCosto[] }
+  | { alcance: 'compania'; companiaId: number; nombre: string; conceptos: ConceptoCosto[] }
   | { alcance: 'transito'; nombre: string; organismos: string[]; conceptos: string[] };
 
-/** Edición: NO cambia el alcance ni la compañía. */
+/** Edición: NO cambia el alcance ni la compañía. Bug #14815: la de compañía se puede RENOMBRAR (nombre obligatorio). */
 export type EditarBolsaDto =
-  | { alcance: 'compania'; conceptos: ConceptoCosto[] }
+  | { alcance: 'compania'; nombre: string; conceptos: ConceptoCosto[] }
   | { alcance: 'transito'; nombre: string; organismos: string[]; conceptos: string[] };
+
+/** Bug #14815: un concepto pedido que ya cubre otra bolsa ACTIVA de la misma compañía. */
+export interface SolapeBolsaDto { concepto: ConceptoCosto; bolsaId: string; bolsaNombre: string }
+
+/** Cuerpo del 409 `concepto_en_otra_bolsa` (alta, edición o reactivación de una bolsa de compañía). */
+export interface ConceptoEnOtraBolsaErrorDto {
+  error: string;
+  codigo: 'concepto_en_otra_bolsa';
+  datos: { solapes: SolapeBolsaDto[] };
+}
+
+/** Bug #14815: una de las bolsas entre las que hay que elegir (cuerpo del 409 `bolsa_ambigua`). */
+export interface BolsaElegibleDto { bolsaId: string; bolsaNombre: string; activa: boolean; conceptos: ConceptoCosto[] }
+
+/** Cuerpo del 409 `bolsa_ambigua`: la ruta necesita `bolsaId` porque la compañía tiene más de una bolsa. */
+export interface BolsaAmbiguaErrorDto {
+  error: string;
+  codigo: 'bolsa_ambigua';
+  datos: { bolsas: BolsaElegibleDto[] };
+}
 
 /** Filtros del listado. Van SIEMPRE en el body de `POST /buscar` (Ley 1581: NIT y nombre nunca en la URL). */
 export interface BuscarBolsasDto {
@@ -392,7 +438,10 @@ export interface CoberturaBolsaDto { organismoCodigo: string; concepto: string }
 export interface BolsaResumenDto {
   id: string;
   alcance: AlcanceBolsa;
-  /** Nombre a mostrar: el de la compañía (alcance compañía) o el de la bolsa (tránsito). */
+  /**
+   * Nombre de la bolsa, en ambos alcances (Bug #14815: obligatorio; la etiqueta es SIEMPRE este nombre). En las de
+   * compañía la UI antepone `companiaNombre` donde el contexto no la dice, salvo que coincidan.
+   */
   nombre: string;
   /** No nulo ⇔ alcance === 'compania'. Contrato (c) con #13407. */
   companiaId: number | null;
