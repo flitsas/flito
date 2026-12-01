@@ -1447,7 +1447,7 @@ R5 suma ≈ 70 líneas (≈ 2,4 %) dentro del mismo riesgo aceptado y no cambia 
 | # | Pregunta | Decisión |
 |---|---|---|
 | P-31 | Eliminar que devuelve a «Solicitado» un SOAT o impuesto `pagado` con descuento en la bolsa | **Revierte el descuento en la misma tx**, como la Reversa de 14815. Orden trámite → bolsa → ítem. Periodo cerrado = 409 `periodo_cerrado`. El panel dice «se devuelve $X a la bolsa». Reversar no cambia; Reemplazar el pago conserva RN-R5; `queda_otro_vigente` no toca la bolsa |
-| P-32 | ¿RN-R5 (revertir y volver a cobrar) aplica también al reemplazo del **recibo de caja** de un impuesto `pagado`? | **Decisión de diseño, pendiente de que David la ratifique:** no. 14815 la define solo para el pago, el valor no cambia (RN-R4) y aplicarla solo añadiría un 409 con el periodo cerrado sin mover dinero |
+| P-32 | ¿RN-R5 (revertir y volver a cobrar) aplica también al reemplazo del **recibo de caja** de un impuesto `pagado`? | **Ratificada por David (1-dic):** no. «El recibo de caja representa lo mismo que el comprobante de pago, con la diferencia de que se sube cuando solo se sube la liquidación». 14815 la define solo para el pago, el valor no cambia (RN-R4) y aplicarla solo añadiría un 409 con el periodo cerrado sin mover dinero |
 
 No quedan preguntas de negocio abiertas ni prerrequisitos humanos de diseño: el ADR-0052 está aceptado y la corrección
 14707 no necesita work item propio.
