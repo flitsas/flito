@@ -6,6 +6,9 @@
 // dijo el OCR": es que una persona escriba o confirme cada campo, y ese acto queda firmado en el
 // propio campo (`confirmadoPor`, `confirmadoEn`). Los gestores NO resuelven esta cola: si el gestor
 // que cargó la factura pudiera resolver su propia revisión, el umbral de OCR no serviría de nada.
+//
+// Bug #14815: el impuesto resuelto a mano (no pasa por `conciliar`) descuenta la bolsa con
+// `cobrarPagoImpuesto` en la misma tx, ANTES de escribir `pagado` (bloquea el trámite primero, RN-P4).
 
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import {
@@ -20,6 +23,7 @@ import { marcarPagado } from '../flito-soat/flito-soat.service.js';
 import { registrarDesdeRevision } from '../flito-derechos/flito-derechos.service.js';
 import { programarEnvioComprobante } from '../flito-impuestos/flito-impuestos.envio-flit2.service.js';
 import { exigirTramiteVivo } from '../../shared/tramite-vigente.js';
+import { cobrarPagoImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 export interface RevisionCtx { userId: number; username: string; role: string }
 
@@ -309,6 +313,7 @@ async function resolverImpuesto(revisionId: string, soporteId: string, motivoOri
 
   const valorPagado = aNumero(extraccion[CampoImpuesto.VALOR_TOTAL]?.valor);
   await db.transaction(async (tx) => {
+    await cobrarPagoImpuesto(tx, impuestoId, valorPagado, ctx); // Bug #14815
     await tx.update(flitoSoportes).set({ impuestoId }).where(eq(flitoSoportes.id, soporteId));
     // Comparación de diferencias apagada por ahora (D-5, ver conciliar() en recibos).
     await tx.update(flitoImpuestos).set({
