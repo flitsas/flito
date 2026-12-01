@@ -1,0 +1,218 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — Varias bolsas de compañía por compañía (Bug #14815, PR 2; Épica #13412).
+  Spec: docs/ux/flito-bolsas-multibolsa-compania-14815-slim.md («Brief de mockup»).
+  Diseño: docs/diseno/bug-14815-bolsas-descuento-y-multibolsa.md Parte D · ADR-0053.
+  No se importa a apps/web. Clases reales del kit + torre-maqueta.css. Vistas: ?vista=v1 … v8 · Tema: &tema=oscuro.
+  El JS solo pinta la maqueta (plantillas de las vistas): no hay lógica de negocio ni red. Datos 100 % ficticios.
+-->
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FLITO · Varias bolsas por compañía (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css">
+  <style>
+    /* Solo maqueta: composición con tokens del kit, sin HEX. */
+    .mq-demo + .mq-demo { margin-top: var(--space-24, 24px); }
+    .mq-demo .kit-velo { position: relative; inset: auto; display: block; min-height: 0; padding: var(--space-16); border-radius: 9px; }
+    .mq-demo .kit-modal { width: 100%; max-width: 44rem; max-height: none; margin: 0 auto; }
+    .mq-demo .kit-modal__cuerpo { text-align: left; }
+    .mq-demo-rotulo { font-size: var(--text-caption); color: var(--color-text-tertiary); margin: 0 0 var(--space-8); }
+    .mq-tarjeta { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); background: var(--color-surface-elevated); }
+    .mq-tarjeta-titulo { font-size: .9375rem; font-weight: 600; color: var(--color-text-primary); margin: 0 0 var(--space-12); }
+    .mq-comp { display: block; font-weight: 600; color: var(--color-text-primary); max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mq-etq { display: block; font-size: .75rem; color: var(--color-text-secondary); max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mq-campo { display: flex; flex-direction: column; gap: var(--space-4); }
+    .mq-campo > label, .mq-rotulo { font-size: .8125rem; font-weight: 600; color: var(--color-text-primary); }
+    .mq-radios { display: flex; flex-wrap: wrap; gap: var(--space-16); font-size: .875rem; color: var(--color-text-primary); }
+    .mq-conceptos { display: grid; grid-template-columns: 1fr; gap: var(--space-8) var(--space-16); }
+    @media (min-width: 640px) { .mq-conceptos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .mq-concepto label { display: flex; gap: var(--space-8); align-items: center; padding: var(--space-4) var(--space-8); border-radius: 6px; font-size: .875rem; color: var(--color-text-primary); cursor: pointer; }
+    .mq-concepto label:hover { background: var(--kit-hover); }
+    .mq-concepto input[type="checkbox"] { appearance: auto; -webkit-appearance: checkbox; position: static; opacity: 1; display: inline-block; clip: auto; }
+    .mq-concepto.ocupado label { color: var(--color-text-secondary); cursor: default; }
+    .mq-concepto.ocupado label:hover { background: transparent; }
+    .mq-concepto .mq-por { margin: 0; padding-left: var(--space-24, 24px); font-size: .75rem; color: var(--color-text-secondary); }
+    .mq-concepto .mq-por.err { color: var(--kit-rojo-texto); }
+    .mq-nota { margin: 0; font-size: .8125rem; color: var(--color-text-secondary); }
+    .mq-aviso { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); font-size: .875rem; color: var(--color-text-primary); background: var(--color-surface); }
+    .mq-aviso.err { border-color: var(--kit-rojo-texto); }
+    .mq-aviso.err > p:first-child { color: var(--kit-rojo-texto); font-weight: 500; }
+    .mq-aviso p { margin: 0; }
+    .mq-aviso ul { margin: var(--space-8) 0 0; padding-left: var(--space-16); }
+    .mq-aviso li + li { margin-top: var(--space-4); }
+    .mq-enlace { color: var(--color-action); text-decoration: underline; border-radius: 4px; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+    .mq-enlace:hover { color: var(--color-accent); }
+    .mq-botones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); margin-top: var(--space-8); }
+    .mq-selector { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+    .mq-saldo { font-size: 1.75rem; font-weight: 700; color: var(--color-text-primary); }
+    .mq-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); }
+    .mq-fila .der { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+    .mq-err-linea { font-size: .75rem; color: var(--color-text-secondary); margin: 0; }
+    .mq-esq { height: 18px; border-radius: 6px; }
+    .mq-variantes { display: grid; gap: var(--space-16); grid-template-columns: 1fr; }
+    @media (min-width: 1024px) { .mq-variantes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .mq-toast { display: flex; gap: var(--space-12); align-items: flex-start; max-width: 28rem; margin-left: auto; border: 1px solid var(--color-border);
+      border-radius: 9px; padding: var(--space-12); background: var(--color-surface-elevated); font-size: .875rem; color: var(--color-text-primary); }
+    .mq-toast button { background: none; border: 0; color: var(--color-text-secondary); font-size: 1.1rem; cursor: pointer; line-height: 1; }
+    td.tabular, .tabular { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    @media (max-width: 1023px) { .mq-demo .kit-velo { padding: 4px; } .mq-demo .kit-modal__cuerpo { padding-inline: var(--space-12); } }
+  </style>
+</head>
+<body class="kit-cuerpo">
+<main class="kit-main pila">
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Varias bolsas por compañía (Bug #14815) ·
+    <a href="?vista=v1">1 listado</a> · <a href="?vista=v2">2 crear</a> · <a href="?vista=v3">3 todos ocupados</a> ·
+    <a href="?vista=v4">4 choque al guardar</a> · <a href="?vista=v5">5 editar bolsa</a> · <a href="?vista=v6">6 detalle con selector</a> ·
+    <a href="?vista=v7">7 elegir bolsa</a> · <a href="?vista=v8">8 reactivar</a> ·
+    <a href="?vista=v2&amp;tema=oscuro">2 oscuro</a> · <a href="?vista=v6&amp;tema=oscuro">6 oscuro</a>
+  </nav>
+  <div id="vista"></div>
+</main>
+<script>
+  // Solo pinta la maqueta: plantillas por vista. Sin lógica de negocio ni red.
+  const q = new URLSearchParams(location.search);
+  document.documentElement.dataset.theme = q.get('tema') === 'oscuro' ? 'dark' : 'light';
+  const v = q.get('vista') || 'v1';
+  const AND = 'Transportes Andina S.A.S.';
+  const SOAT = 'Bolsa de SOAT';
+  const DI = 'Bolsa de derecho de tránsito e impuesto';
+  const CONCEPTOS = ['Derecho de tránsito', 'SOAT', 'Impuesto', 'Trámite digital', 'Logística', 'Servicios adicionales'];
+
+  const chip = (tono, x) => `<span class="kit-etiqueta" data-tono="${tono}"><span class="kit-etiqueta__punto" aria-hidden="true"></span>${x}</span>`;
+  const modal = (titulo, cuerpo, ancho) => `<div class="kit-velo"><div class="kit-modal" role="dialog" aria-modal="true" aria-labelledby="mt"${ancho ? ` style="max-width:${ancho}"` : ''}>
+      <div class="kit-modal__cabeza"><h2 class="kit-modal__titulo" id="mt">${titulo}</h2><button class="kit-modal__cerrar" type="button" aria-label="Cerrar">✕</button></div>
+      <div class="kit-modal__cuerpo pila">${cuerpo}</div></div></div>`;
+  const demo = (rotulo, html) => `<section class="mq-demo"><p class="mq-demo-rotulo">${rotulo}</p>${html}</section>`;
+
+  // conceptos: { nombre: { marcado, ocupadoPor, choque } }
+  const conceptos = (estado, ids = 'c') => `<fieldset class="pila" style="border:0;padding:0;margin:0">
+      <legend class="mq-rotulo">¿Qué conceptos descuenta? *</legend>
+      <div class="mq-conceptos">${CONCEPTOS.map((c, i) => {
+        const e = estado[c] || {};
+        const id = `${ids}${i}`;
+        const desc = e.ocupadoPor || e.choque ? ` aria-describedby="${id}-d"` : '';
+        const por = e.choque
+          ? `<p class="mq-por err" id="${id}-d">Ya lo cubre «${e.choque}». Desmárcalo para guardar.</p>`
+          : e.ocupadoPor ? `<p class="mq-por" id="${id}-d">Ya lo cubre «${e.ocupadoPor}». <a href="#" class="mq-enlace">Ver esa bolsa</a></p>` : '';
+        return `<div class="mq-concepto${e.ocupadoPor ? ' ocupado' : ''}"><label><input type="checkbox"${e.marcado ? ' checked' : ''}${e.ocupadoPor ? ' disabled' : ''}${desc}> ${c}</label>${por}</div>`;
+      }).join('')}</div></fieldset>`;
+
+  const nombreCampo = (preview) => `<div class="mq-campo"><label for="nb">Nombre de la bolsa (opcional)</label>
+      <input id="nb" class="control" placeholder="Ej. Bolsa operación Medellín" aria-describedby="nb-d">
+      <p class="mq-nota" id="nb-d">${preview}</p></div>`;
+
+  // Editar bolsa (decisión del humano: el nombre se puede cambiar; repetido en la misma compañía se bloquea).
+  const nombreEditar = (valor, id, repetido) => `<div class="mq-campo"><label for="ne-${id}">Nombre de la bolsa (opcional)</label>
+      <input id="ne-${id}" class="control" value="${valor}" placeholder="Ej. Bolsa operación Medellín" aria-describedby="ne-${id}-d"${repetido ? ' aria-invalid="true"' : ''}>
+      ${repetido
+        ? `<p class="mq-nota" id="ne-${id}-d" style="color:var(--kit-rojo-texto)">${AND} ya tiene una bolsa con ese nombre. Escribe otro o déjalo vacío.</p>`
+        : `<p class="mq-nota" id="ne-${id}-d">${valor ? 'Así se verá la bolsa en el listado y en el detalle.' : `Si lo dejas vacío, se verá como «${DI}».`}</p>`}</div>`;
+
+  const cabCrear = (nota) => `<div class="mq-campo"><span class="mq-rotulo">¿De quién es la bolsa?</span>
+      <div class="mq-radios"><label><input type="radio" name="al" checked> Compañía</label><label><input type="radio" name="al"> Tránsito</label></div></div>
+    <div class="mq-campo"><label for="cp">Compañía *</label><select id="cp" class="control"><option>${AND}</option></select>
+      ${nota ? `<p class="mq-nota" role="note">${nota}</p>` : ''}</div>`;
+
+  const pie = (prim, deshab) => `<div class="mq-botones"><button class="btn secondary" type="button">Cancelar</button><button class="btn" type="button"${deshab ? ' disabled aria-disabled="true"' : ''}>${prim}</button></div>`;
+
+  const VISTAS = {
+    v1: () => {
+      const filas = [
+        [AND, SOAT, chip('ok', 'Activa'), '$ 4.200.000', chip('ok', 'Normal'), chip('ok', 'Al día')],
+        [AND, DI, chip('ok', 'Activa'), '$ 1.150.000', chip('warn', 'Bajo'), chip('ok', 'Al día')],
+        ['Logística del Valle', null, chip('ok', 'Activa'), '$ 820.000', chip('danger', 'Crítico'), chip('neutro', 'Falta')],
+        ['Mensajería Ruta 9', 'Bolsa operación Bogotá', chip('neutro', 'Inactiva'), '$ 0', chip('danger', 'Agotada'), chip('ok', 'Al día')],
+      ];
+      const fila = (r) => `<tr><td><span class="mq-comp" title="${r[0]}">${r[0]}</span>${r[1] ? `<span class="mq-etq" title="${r[1]}">${r[1]}</span>` : ''}</td>
+        <td>${r[2]}</td><td class="tabular">${r[3]}</td><td>${r[4]}</td><td>${r[5]}</td>
+        <td><button class="btn secondary sm" type="button" aria-label="Ver el detalle de la bolsa ${r[1] || r[0]} de ${r[0]} (compañía)">Ver detalle</button></td></tr>`;
+      const alertas = [[AND, DI, '$ 1.150.000', chip('warn', 'Bajo')], ['Logística del Valle', null, '$ 820.000', chip('danger', 'Crítico')]];
+      return demo('W1 · Listado: una fila por bolsa; segunda línea solo si hay que distinguirla', `
+        <div class="mq-fila"><h1 class="mq-tarjeta-titulo" style="font-size:1.25rem">Bolsas</h1><button class="btn" type="button">Crear bolsa</button></div>
+        <section class="mq-tarjeta"><h2 class="mq-tarjeta-titulo">Alertas de saldo (2)</h2>
+          <div class="tabla-wrap"><table><thead><tr><th>Compañía</th><th>Saldo</th><th>Nivel</th><th><span class="sr-only">Acciones</span></th></tr></thead><tbody>
+          ${alertas.map((r) => `<tr><td><span class="mq-comp">${r[0]}</span>${r[1] ? `<span class="mq-etq">${r[1]}</span>` : ''}</td><td class="tabular">${r[2]}</td><td>${r[3]}</td><td><button class="btn secondary sm" type="button">Ver detalle</button></td></tr>`).join('')}
+          </tbody></table></div></section>
+        <section class="mq-tarjeta" style="margin-top:16px"><h2 class="mq-tarjeta-titulo">Compañías (4)</h2>
+          <div class="tabla-wrap"><table><thead><tr><th>Compañía</th><th>Estado</th><th>Saldo</th><th>Nivel</th><th>Expediente</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+          <tbody>${filas.map(fila).join('')}</tbody></table></div></section>`);
+    },
+    v2: () => demo('W2 · Crear: SOAT ya lo cubre otra bolsa activa; derecho + impuesto marcados; vista previa del nombre', modal('Crear bolsa',
+      cabCrear(`${AND} ya tiene 1 bolsa activa. Puedes crear otra con los conceptos que todavía no cubre.`)
+      + conceptos({ 'Derecho de tránsito': { marcado: true }, SOAT: { ocupadoPor: SOAT }, Impuesto: { marcado: true } })
+      + nombreCampo(`Si lo dejas vacío, se verá como «${DI}».`)
+      + pie('Crear bolsa'))
+      + `<div style="margin-top:16px"><p class="mq-demo-rotulo">Toast tras crear (cerrable)</p><div class="mq-toast" role="status"><span>Bolsa creada: ${AND} · ${DI}.</span><button type="button" aria-label="Cerrar aviso">✕</button></div></div>`),
+    v3: () => demo('W3 · Crear: todos los conceptos ya cubiertos → «Crear bolsa» deshabilitado', modal('Crear bolsa',
+      cabCrear(`${AND} ya tiene 3 bolsas activas. Puedes crear otra con los conceptos que todavía no cubren.`)
+      + conceptos({ 'Derecho de tránsito': { ocupadoPor: DI }, SOAT: { ocupadoPor: SOAT }, Impuesto: { ocupadoPor: DI },
+          'Trámite digital': { ocupadoPor: 'Bolsa de trámite digital, logística y servicios adicionales' },
+          'Logística': { ocupadoPor: 'Bolsa de trámite digital, logística y servicios adicionales' },
+          'Servicios adicionales': { ocupadoPor: 'Bolsa de trámite digital, logística y servicios adicionales' } })
+      + `<div class="mq-aviso" role="status"><p>⚠ Todos los conceptos de ${AND} ya están cubiertos por sus bolsas activas. Para crear otra, primero quita conceptos de una de ellas o inactívala.</p></div>`
+      + nombreCampo('Si lo dejas vacío, se verá como «Bolsa de» y los conceptos que marques.')
+      + pie('Crear bolsa', true))),
+    v4: () => demo('W4 · Choque al guardar (otra persona creó la bolsa antes): en línea + resumen role="alert"; nunca el texto del API', modal('Crear bolsa',
+      cabCrear('')
+      + conceptos({ SOAT: { marcado: true, choque: SOAT }, Impuesto: { marcado: true, choque: DI } })
+      + `<div class="mq-aviso err" role="alert"><p>Estos conceptos ya los cubre otra bolsa activa de la compañía. Desmárcalos para guardar:</p>
+          <ul><li>SOAT — en «${SOAT}» · <a href="#" class="mq-enlace">Ver esa bolsa</a></li><li>Impuesto — en «${DI}» · <a href="#" class="mq-enlace">Ver esa bolsa</a></li></ul></div>`
+      + nombreCampo(`Si lo dejas vacío, se verá como «Bolsa de SOAT e impuesto».`)
+      + pie('Crear bolsa', true))),
+    v5: () => `<div class="mq-variantes">`
+      + demo('Editar bolsa · cargando las otras bolsas', modal(`Editar la bolsa «${DI}» de ${AND}`,
+          nombreEditar('', 'a')
+          + `<p class="mq-nota" role="status">Revisando qué conceptos tienen las otras bolsas de la compañía…</p>`
+          + conceptos({ 'Derecho de tránsito': { marcado: true }, Impuesto: { marcado: true } }, 'a') + pie('Guardar cambios', true)))
+      + demo('Editar bolsa · lleno (SOAT en otra bolsa), con nombre', modal(`Editar la bolsa «${DI}» de ${AND}`,
+          nombreEditar('Bolsa operación Medellín', 'b')
+          + conceptos({ 'Derecho de tránsito': { marcado: true }, SOAT: { ocupadoPor: SOAT }, Impuesto: { marcado: true } }, 'b') + pie('Guardar cambios')))
+      + demo('Editar bolsa · nombre repetido en la misma compañía (se bloquea)', modal(`Editar la bolsa «${DI}» de ${AND}`,
+          nombreEditar('Bolsa de SOAT', 'r', true)
+          + conceptos({ 'Derecho de tránsito': { marcado: true }, SOAT: { ocupadoPor: SOAT }, Impuesto: { marcado: true } }, 'r') + pie('Guardar cambios', true)))
+      + demo('Editar bolsa · error no bloqueante', modal(`Editar la bolsa «${DI}» de ${AND}`,
+          nombreEditar('', 'e')
+          + `<p class="mq-nota">No pudimos revisar las otras bolsas de la compañía. Puedes guardar igual: si un concepto ya está en otra, te lo diremos al guardar. <button class="mq-enlace" type="button">Reintentar</button></p>`
+          + conceptos({ 'Derecho de tránsito': { marcado: true }, Impuesto: { marcado: true } }, 'e') + pie('Guardar cambios')))
+      + `</div>`,
+    v6: () => {
+      const selector = `<div class="mq-selector" role="group" aria-label="Bolsas de ${AND}"><span class="mq-rotulo">Bolsa</span>
+          <button class="chip chip--sm" type="button" aria-pressed="true">${SOAT}</button>
+          <button class="chip chip--sm" type="button" aria-pressed="false">${DI}</button>
+          <button class="chip chip--sm" type="button" aria-pressed="false">Bolsa de impuesto (inactiva)</button></div>`;
+      const tarjeta = `<div class="mq-tarjeta pila"><div class="mq-fila"><div class="der">${chip('ok', 'Activa')} ${chip('ok', 'Normal')}</div>
+          <div class="der"><button class="btn secondary sm" type="button">Editar bolsa</button><button class="btn secondary sm" type="button">Inactivar</button></div></div>
+          <span class="mq-saldo tabular">$ 4.200.000</span><p class="mq-nota">Descuenta: SOAT</p></div>
+          <div class="mq-campo" style="max-width:18rem"><label for="pc">Periodo contable</label><select id="pc" class="control"><option>noviembre de 2026</option></select></div>`;
+      return `<div class="mq-variantes">`
+        + demo('W5 · Detalle con selector de bolsa (solo si la compañía tiene más de una)', modal(`${AND} · ${SOAT}`, selector + tarjeta))
+        + demo('W5 · Error al cargar las otras bolsas: el detalle sigue funcionando', modal(`${AND} · ${SOAT}`,
+            `<p class="mq-err-linea">No pudimos cargar las otras bolsas de la compañía. <button class="mq-enlace" type="button">Reintentar</button></p>` + tarjeta))
+        + `</div>`;
+    },
+    v7: () => demo('W6 · Entrar por compañía con varias bolsas: elegir cuál (sin primaria)', modal(AND,
+      `<div class="mq-aviso" role="status"><p>${AND} tiene 3 bolsas. Elige cuál quieres ver.</p>
+        <div class="mq-selector" style="margin-top:12px"><button class="btn secondary" type="button">${SOAT}</button>
+        <button class="btn secondary" type="button">${DI}</button><button class="btn secondary" type="button">Bolsa de impuesto (inactiva)</button></div></div>`)),
+    v8: () => `<div class="mq-variantes">`
+      + demo('W7 · Reactivar con choque: sin Motivo y sin primaria', modal(`Reactivar la bolsa «Bolsa de impuesto» de ${AND}`,
+          `<div class="mq-aviso err" role="alert"><p>⚠ No puedes reactivarla mientras Impuesto esté en otra bolsa activa de la compañía: «${DI}». Quítalo de esa bolsa o inactívala, y vuelve aquí.</p>
+            <p style="margin-top:8px"><a href="#" class="mq-enlace">Ver esa bolsa</a></p></div>
+          <div class="mq-botones"><button class="btn secondary" type="button">Cancelar</button></div>`))
+      + demo('Reactivar sin choque: el modal de hoy', modal(`Reactivar la bolsa «Bolsa de impuesto» de ${AND}`,
+          `<p class="mq-nota" style="color:var(--color-text-primary)">La bolsa volverá a descontar sus conceptos desde ahora.</p>
+          <div class="mq-campo"><label for="mo">Motivo</label><textarea id="mo" class="control" maxlength="500"></textarea></div>` + pie('Reactivar bolsa')))
+      + `</div>`,
+  };
+  document.getElementById('vista').innerHTML = (VISTAS[v] || VISTAS.v1)();
+</script>
+</body>
+</html>
