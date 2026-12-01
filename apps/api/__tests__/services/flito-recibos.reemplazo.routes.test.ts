@@ -19,6 +19,13 @@ import { testToken, operacionesDePartida, fuenteDePrueba, type TestRole, neutral
 neutralizarEnlaceDe('proveedor'); // HU #13426: gestor y tránsito llevan su enlace real (organismos_transito)
 
 const kdb = createKeyedDb();
+// Bug #14815: el gancho de bolsa del módulo dueño se prueba contra PostgreSQL en flito-bolsas-descuento-pago.test.ts;
+// aquí (BD simulada) se sustituye por funciones vacías para no exigirle al stub de la tx las lecturas del libro.
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', () => ({
+  cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
+  bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+  PeriodoCerradoError: class PeriodoCerradoError extends Error {}, cuerpoPeriodoCerrado: vi.fn(),
+}));
 vi.mock('../../src/db/client.js', () => ({ db: kdb.db, getPoolStats: vi.fn().mockResolvedValue({ utilization: 0, total: 0, idle: 0, waiting: 0 }) }));
 
 const auditMock = vi.fn().mockResolvedValue(undefined);

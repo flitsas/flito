@@ -19,13 +19,18 @@
 //   RN-CLI-9 (HU #13953, AC5) Cliente ELIMINADO (`clients.deleted_at`): su bolsa no admite recargas, manuales ni
 //         correcciones (409 «El cliente fue eliminado; su bolsa no admite movimientos.»). Se mira ANTES que la
 //         bolsa (manda el motivo más fuerte). Los reversos y lecturas históricas no pasan por aquí.
+//   Bug #14815 (ADR-0053): impuesto y derecho se cobran con llave POR ÍTEM (`llaveItem`: `salida:<concepto>:<tramiteId>`,
+//         `consumo:<concepto>:<tramiteId>`), la misma para el comprobante universal y el módulo dueño; las salidas
+//         vivas previas con `…comprobante:<id>` del mismo ítem las reconoce `cobroVivoDeItem` (no se reescriben).
 
-import { and, eq, getTableColumns, like } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, like } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { clients, flitoBolsasUnicas, flitoBolsasUnicasCierres, flitoBolsasUnicasMovimientos, flitoSoportes } from '../../db/schema.js';
 import { aIso, parseFechaQuery, TZ_COLOMBIA } from '../../shared/utils/fecha-rango.js';
 import {
+  type AlcanceBolsa,
   CodigoErrorBolsa,
+  ConceptoCosto,
   type ConceptoBolsa,
   type MovimientoBolsaDto,
   type OrigenMovimientoBolsa,
@@ -236,6 +241,39 @@ export async function movimientoPorLlave(tx: DbOrTx, llave: string): Promise<Mov
     .innerJoin(flitoBolsasUnicas, eq(flitoBolsasUnicasMovimientos.bolsaId, flitoBolsasUnicas.id))
     .where(eq(flitoBolsasUnicasMovimientos.llaveIdempotencia, llave))
     .limit(1);
+  return fila ? aMovimientoDto(fila, fila.companiaId) : undefined;
+}
+
+/** Bug #14815: conceptos cuyo pago es 1:1 con el trámite (`UNIQUE tramite_id` en su tabla dueña). */
+const CONCEPTOS_POR_TRAMITE: ReadonlySet<string> = new Set([ConceptoCosto.IMPUESTO, ConceptoCosto.DERECHO]);
+
+/**
+ * Llave del cobro de un pago (ADR-0006; Bug #14815). SOAT → `<prefijo>soat:<soatId>` (la comparten sellado,
+ * conciliación, universal y módulo); impuesto/derecho con trámite → `<prefijo><concepto>:<tramiteId>` (la comparten
+ * universal y módulo: el mismo pago por dos vías choca en el índice único); resto → `<prefijo>comprobante:<id>`.
+ */
+export function llaveItem(prefijo: string, concepto: string, comprobanteId: string | null, soatId: string | null, tramiteId: string | null): string {
+  if (concepto === ConceptoCosto.SOAT && soatId) return `${prefijo}soat:${soatId}`;
+  if (CONCEPTOS_POR_TRAMITE.has(concepto) && tramiteId) return `${prefijo}${concepto}:${tramiteId}`;
+  return `${prefijo}comprobante:${comprobanteId}`;
+}
+
+/**
+ * Bug #14815, chequeo semántico: la salida VIVA (`<prefijo>%`; las `rev:` no) de una bolsa del `alcance` que ya cobró
+ * este trámite × concepto, con cualquier llave (la previa `…comprobante:<id>` incluida). Solo impuesto/derecho: el
+ * SOAT ya comparte su llave en todas las vías. `undefined` si no la hay.
+ */
+export async function cobroVivoDeItem(
+  tx: DbOrTx, alcance: AlcanceBolsa, prefijo: string, concepto: string, tramiteId: string | null,
+): Promise<MovimientoBolsaDto | undefined> {
+  if (!CONCEPTOS_POR_TRAMITE.has(concepto) || !tramiteId) return undefined;
+  const M = flitoBolsasUnicasMovimientos;
+  const [fila] = await tx.select({ ...getTableColumns(M), companiaId: flitoBolsasUnicas.companiaId }).from(M)
+    .innerJoin(flitoBolsasUnicas, eq(M.bolsaId, flitoBolsasUnicas.id))
+    .where(and(
+      eq(flitoBolsasUnicas.alcance, alcance), eq(M.tramiteId, tramiteId), eq(M.concepto, concepto),
+      eq(M.tipo, 'salida'), like(M.llaveIdempotencia, `${prefijo}%`),
+    )).orderBy(asc(M.id)).limit(1);
   return fila ? aMovimientoDto(fila, fila.companiaId) : undefined;
 }
 

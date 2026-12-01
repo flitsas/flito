@@ -230,17 +230,17 @@ describe.skipIf(!URL)('HU #13909 — doble movimiento compañía + tránsito (Po
   // ─────────────────────────── AC1 ───────────────────────────
 
   describe('AC1 — compañía y tránsito cubren: dos salidas del mismo valor', () => {
-    it('AC1 · impuesto 300.000 → salida 300.000 en compañía y en tránsito; la de tránsito con llave consumo:comprobante:<id> y la secretaría', async () => {
+    it('AC1 · impuesto 300.000 → salida 300.000 en compañía y en tránsito; la de tránsito con llave por ítem consumo:impuesto:<tramiteId> (Bug #14815) y la secretaría', async () => {
       const { c, org, bt, t, k, r } = await impuestoDescontado(300_000);
 
       const [mc, ...restoC] = await movimientos(c.bolsaId!);
       const [mt, ...restoT] = await movimientos(bt.id);
       expect(restoC).toHaveLength(0);
       expect(restoT).toHaveLength(0);
-      expect(mc).toMatchObject({ tipo: 'salida', origen: 'comprobante', comprobante_id: k.id, llave_idempotencia: `salida:comprobante:${k.id}` });
+      expect(mc).toMatchObject({ tipo: 'salida', origen: 'comprobante', comprobante_id: k.id, llave_idempotencia: `salida:impuesto:${t.tramiteId}` });
       expect(mt).toMatchObject({
         tipo: 'salida', origen: 'comprobante', concepto: 'impuesto', organismo_codigo: org, comprobante_id: k.id,
-        tramite_id: t.tramiteId, llave_idempotencia: `consumo:comprobante:${k.id}`, periodo: '2026-12',
+        tramite_id: t.tramiteId, llave_idempotencia: `consumo:impuesto:${t.tramiteId}`, periodo: '2026-12',
       });
       expect(Number(mc!.valor)).toBe(300_000);
       expect(Number(mt!.valor)).toBe(300_000);
@@ -460,7 +460,7 @@ describe.skipIf(!URL)('HU #13909 — doble movimiento compañía + tránsito (Po
         await d.descontarComprobante(tx, pago(r.id, t.tramiteId, 'impuesto', 210_000), ctx);
       });
       for (const [bolsaId, salida, prefijo, saldoFinal] of [
-        [c.bolsaId!, sc!, 'salida:comprobante:', 790_000], [bt.id, st!, 'consumo:comprobante:', 4_790_000],
+        [c.bolsaId!, sc!, 'salida:impuesto:', 790_000], [bt.id, st!, 'consumo:impuesto:', 4_790_000], // Bug #14815: llave por ítem
       ] as const) {
         const filas = await movimientos(bolsaId);
         expect(filas).toHaveLength(3);
@@ -469,7 +469,7 @@ describe.skipIf(!URL)('HU #13909 — doble movimiento compañía + tránsito (Po
         expect(Number(entrada.valor)).toBe(200_000);
         const nueva = filas.find((f) => f.tipo === 'salida' && f.comprobante_id === r.id)!;
         expect(Number(nueva.valor)).toBe(210_000);
-        expect(nueva.llave_idempotencia).toBe(`${prefijo}${r.id}`);
+        expect(nueva.llave_idempotencia).toBe(`${prefijo}${t.tramiteId}`);
         expect(await saldo(bolsaId)).toBe(saldoFinal);
       }
     });
@@ -532,7 +532,7 @@ describe.skipIf(!URL)('HU #13909 — doble movimiento compañía + tránsito (Po
         const filas = await movimientos(bolsaId);
         const salidas = filas.filter((f) => f.tipo === 'salida');
         expect(salidas).toHaveLength(2);
-        for (const sal of salidas) expect(String(sal.llave_idempotencia)).toMatch(new RegExp(`^rev:${sal.id}:(salida|consumo):comprobante:${k.id}$`));
+        for (const sal of salidas) expect(String(sal.llave_idempotencia)).toMatch(new RegExp(`^rev:${sal.id}:(salida|consumo):impuesto:${t.tramiteId}$`)); // Bug #14815
         expect(filas.filter((f) => f.tipo === 'entrada').map((f) => f.revierte_movimiento_id).sort()).toEqual(salidas.map((f) => f.id).sort());
         expect(await vivas(bolsaId)).toHaveLength(0);
         expect(await saldo(bolsaId)).toBe(saldoInicial);
@@ -630,7 +630,7 @@ describe.skipIf(!URL)('HU #13909 — doble movimiento compañía + tránsito (Po
       const [mt, ...resto] = await movimientos(bt.id);
       expect(resto).toHaveLength(0);
       expect(mt).toMatchObject({ tipo: 'salida', origen: 'comprobante', comprobante_id: id, organismo_codigo: org, concepto: 'derecho',
-        llave_idempotencia: `consumo:comprobante:${id}` });
+        llave_idempotencia: `consumo:derecho:${tramiteId}` }); // Bug #14815: llave por ítem; `registrar` no vuelve a cobrar
       expect(Number(mt!.valor)).toBe(340_000);
       expect(await saldo(bt.id)).toBe(4_660_000);
       expect(await saldo(c.bolsaId!)).toBe(660_000);

@@ -19,6 +19,13 @@ const transactionMock = vi.fn();
 vi.mock('../../src/modules/flito-impuestos/flito-impuestos.envio-flit2.service.js', () => ({
   programarEnvioComprobante: vi.fn(async () => 'sin_destino'), completarComprobanteFlit2: vi.fn(async () => {}), envioDeImpuesto: vi.fn(async () => ({ envioComprobante: null, envioFlit2: null })),
 }));
+// Bug #14815: el gancho de bolsa del módulo dueño se prueba contra PostgreSQL en flito-bolsas-descuento-pago.test.ts;
+// aquí (BD simulada) se sustituye por funciones vacías para no exigirle al stub de la tx las lecturas del libro.
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', () => ({
+  cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
+  bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+  PeriodoCerradoError: class PeriodoCerradoError extends Error {}, cuerpoPeriodoCerrado: vi.fn(),
+}));
 vi.mock('../../src/db/client.js', () => ({
   db: { select: selectMock, insert: insertMock, update: updateMock, delete: vi.fn(), transaction: transactionMock, execute: vi.fn() },
   getPoolStats: vi.fn(),
@@ -149,6 +156,18 @@ describe('resolver — impuesto en gestión pasa a pagado; factura de venta reac
     await resolver('r1', 'imp1', { [CampoImpuesto.VALOR_TOTAL]: '634900' }, 'valida', ctx);
     expect(vi.mocked(envio.programarEnvioComprobante).mock.calls).toEqual([[tx, 'imp1']]);
     expect(vi.mocked(envio.programarEnvioComprobante).mock.calls[0]![0]).toBe(tx);
+  });
+
+  it('Bug #14815 (I5): resolver a pagado descuenta la bolsa en la MISMA tx, con el impuesto y el valor confirmado', async () => {
+    const { tx } = txStub();
+    transactionMock.mockImplementation(async (cb: (t: unknown) => Promise<unknown>) => cb(tx));
+    selectMock
+      .mockReturnValueOnce(chain([{ id: 'r1', resuelto: false, modulo: FlujoRevision.IMPUESTOS, extraccion: {}, soporteId: 's1', motivo: 'x' }]))
+      .mockReturnValueOnce(chain([{ id: 'imp1', estado: EstadoImpuesto.SOLICITADO, valorLiquidado: '100' }]));
+    const bolsa = await import('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js');
+    vi.mocked(bolsa.cobrarPagoImpuesto).mockClear();
+    await resolver('r1', 'imp1', { [CampoImpuesto.VALOR_TOTAL]: '634900' }, 'valida', ctx);
+    expect(vi.mocked(bolsa.cobrarPagoImpuesto).mock.calls).toEqual([[tx, 'imp1', '634900', ctx]]);
   });
 
   it('HU #13268: la revisión contable de un impuesto YA pagado no es un camino a pagado → no programa', async () => {

@@ -438,8 +438,8 @@ describe.skipIf(!URL)('HU #13972 — backfill de comprobantes vía SQL: paridad 
     expect(resumen(porSql.lineas, porCaso.posterior!)).toEqual([]);
     expect(porSql.lineas.filter((l) => l.comprobanteId === porCaso.periodo_cerrado).every((l) => l.negativo)).toBe(true);
     expect(movTs.every((m) => m.observacion === NOTA && m.registrado_por_id === USER && m.fecha === libro.hoyIso())).toBe(true);
-    expect(movTs.find((m) => m.comprobante_id === porCaso.derecho_sin_dueno && m.alcance === 'transito')?.llave_idempotencia)
-      .toBe(`consumo:comprobante:${porCaso.derecho_sin_dueno}`);
+    const consumoDerecho = movTs.find((m) => m.comprobante_id === porCaso.derecho_sin_dueno && m.alcance === 'transito');
+    expect(consumoDerecho?.llave_idempotencia).toBe(`consumo:derecho:${consumoDerecho?.tramite_id}`); // Bug #14815: llave por ítem
     // Ley 1581: ni el reporte ni los NOTICE llevan datos personales.
     const texto = [JSON.stringify(porSql.lineas), ...porSql.notices].join('\n');
     for (const dato of pii) expect(texto).not.toContain(dato);
