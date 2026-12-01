@@ -19,13 +19,21 @@
 //   RN-CLI-9 (HU #13953, AC5) Cliente ELIMINADO (`clients.deleted_at`): su bolsa no admite recargas, manuales ni
 //         correcciones (409 «El cliente fue eliminado; su bolsa no admite movimientos.»). Se mira ANTES que la
 //         bolsa (manda el motivo más fuerte). Los reversos y lecturas históricas no pasan por aquí.
+//   Bug #14815 (ADR-0053): impuesto y derecho se cobran con llave POR ÍTEM (`llaveItem`: `salida:<concepto>:<tramiteId>`,
+//         `consumo:<concepto>:<tramiteId>`), la misma para el comprobante universal y el módulo dueño; las salidas
+//         vivas previas con `…comprobante:<id>` del mismo ítem las reconoce `cobroVivoDeItem` (no se reescriben).
 
-import { and, eq, getTableColumns, like } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, like } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { clients, flitoBolsasUnicas, flitoBolsasUnicasCierres, flitoBolsasUnicasMovimientos, flitoSoportes } from '../../db/schema.js';
+import {
+  clients, flitoBolsasUnicas, flitoBolsasUnicasCierres, flitoBolsasUnicasConceptos, flitoBolsasUnicasMovimientos, flitoSoportes,
+} from '../../db/schema.js';
 import { aIso, parseFechaQuery, TZ_COLOMBIA } from '../../shared/utils/fecha-rango.js';
 import {
+  type AlcanceBolsa,
+  type BolsaElegibleDto,
   CodigoErrorBolsa,
+  ConceptoCosto,
   type ConceptoBolsa,
   type MovimientoBolsaDto,
   type OrigenMovimientoBolsa,
@@ -39,6 +47,15 @@ export class BolsaError extends Error {
     super(message);
     this.name = 'BolsaError';
   }
+}
+
+/**
+ * Cuerpo HTTP de un `BolsaError`: `{ error, codigo? , datos? }`. Bug #14815: los 409 `concepto_en_otra_bolsa` y
+ * `bolsa_ambigua` llevan `datos` (solapes / bolsas elegibles); el resto, solo mensaje y código.
+ */
+export function cuerpoBolsaError(e: BolsaError): { error: string; codigo?: string; datos?: unknown } {
+  const datos = (e as BolsaError & { datos?: unknown }).datos;
+  return { error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}), ...(datos !== undefined ? { datos } : {}) };
 }
 
 /** Transacción drizzle o el `db` raíz: ambos exponen select/insert/update. */
@@ -147,19 +164,12 @@ function aBolsa(f: { id: string; saldo: string; companiaId: number | null; activ
   return { id: f.id, saldo: num(f.saldo), companiaId: f.companiaId, activa: f.activa };
 }
 
-/** Condición «la bolsa de alcance compañía de C» (la unicidad la da el índice parcial). */
+/**
+ * Condición «las bolsas de alcance compañía de C». Bug #14815 (0322): son N, no una; quien necesite UNA
+ * la elige por concepto (`bolsaCompaniaPorConceptoBloqueada`) o por id (`bolsaCompaniaPorIdBloqueada`).
+ */
 export function deCompania(companiaId: number) {
   return and(eq(flitoBolsasUnicas.alcance, 'compania'), eq(flitoBolsasUnicas.companiaId, companiaId))!;
-}
-
-/**
- * Bolsa de la compañía con la fila BLOQUEADA (`FOR UPDATE`), o `undefined` si no tiene. NO la crea
- * (RN-A1). El lock es lo que hace correcto el saldo denormalizado.
- */
-export async function bolsaCompaniaBloqueada(tx: Tx, companiaId: number): Promise<BolsaEnLibro | undefined> {
-  const [fila] = await tx.select(COLUMNAS_BOLSA).from(flitoBolsasUnicas)
-    .where(deCompania(companiaId)).for('update').limit(1);
-  return fila ? aBolsa(fila) : undefined;
 }
 
 /** Bolsa por id, bloqueada. */
@@ -167,6 +177,98 @@ export async function bolsaBloqueadaPorId(tx: Tx, bolsaId: string): Promise<Bols
   const [fila] = await tx.select(COLUMNAS_BOLSA).from(flitoBolsasUnicas)
     .where(eq(flitoBolsasUnicas.id, bolsaId)).for('update').limit(1);
   return fila ? aBolsa(fila) : undefined;
+}
+
+/**
+ * Bug #14815 (D.4): la bolsa `bolsaId` de la compañía, BLOQUEADA. 404 si no existe o no es de esa compañía:
+ * un `bolsaId` ajeno no salta la frontera de `companiaPropia` (misma respuesta que uno inexistente).
+ */
+export async function bolsaCompaniaPorIdBloqueada(tx: Tx, companiaId: number, bolsaId: string): Promise<BolsaEnLibro> {
+  const [fila] = await tx.select(COLUMNAS_BOLSA).from(flitoBolsasUnicas)
+    .where(and(deCompania(companiaId), eq(flitoBolsasUnicas.id, bolsaId))).for('update').limit(1);
+  if (!fila) throw new BolsaError('La bolsa no existe', 404);
+  return aBolsa(fila);
+}
+
+/** Motivos por los que un concepto de una compañía no se descuenta de ninguna bolsa (D10, sin alerta). */
+export type MotivoOmisionCompania = 'sin_bolsa' | 'inactiva' | 'concepto_no_cubierto';
+export type ResolucionBolsaCompania =
+  | { bolsa: BolsaEnLibro; motivo?: undefined }
+  | { bolsa?: undefined; motivo: MotivoOmisionCompania };
+
+/** La bolsa ACTIVA de la compañía que cubre el concepto (a lo sumo una: `uq_flito_bolsas_unicas_conceptos_activo`). */
+async function bolsaIdActivaPorConcepto(tx: DbOrTx, companiaId: number, concepto: string): Promise<string | undefined> {
+  const C = flitoBolsasUnicasConceptos;
+  const [fila] = await tx.select({ bolsaId: C.bolsaId }).from(C)
+    .where(and(eq(C.companiaId, companiaId), eq(C.concepto, concepto), eq(C.activa, true))).limit(1);
+  return fila?.bolsaId;
+}
+
+/** Sin bolsa activa que cubra el concepto: el motivo más útil de los tres. */
+async function motivoSinBolsaActiva(tx: Tx, companiaId: number, concepto: string): Promise<MotivoOmisionCompania> {
+  const C = flitoBolsasUnicasConceptos;
+  const [inactivaQueCubre] = await tx.select({ bolsaId: C.bolsaId }).from(C)
+    .where(and(eq(C.companiaId, companiaId), eq(C.concepto, concepto), eq(C.activa, false))).limit(1);
+  if (inactivaQueCubre) return 'inactiva';
+  const bolsas = await tx.select({ activa: flitoBolsasUnicas.activa }).from(flitoBolsasUnicas).where(deCompania(companiaId));
+  if (bolsas.length === 0) return 'sin_bolsa';
+  // Compatibilidad 1:1: la compañía cuyas bolsas están TODAS inactivas sigue informando `inactiva`.
+  return bolsas.some((b) => b.activa) ? 'concepto_no_cubierto' : 'inactiva';
+}
+
+/**
+ * Bug #14815 (D.4): la bolsa ACTIVA de la compañía que cubre `concepto`, BLOQUEADA (`FOR UPDATE`); o por qué no
+ * hay ninguna. Se lee el concepto sin lock y se re-comprueba tras bloquear la bolsa (patrón de `bolsaTransitoPara`):
+ * inactivar y editar conceptos toman el mismo `FOR UPDATE` antes de tocar la fila de conceptos, así que tras el
+ * lock el estado es el definitivo. Si cambió entre la lectura y el lock, se reintenta una vez.
+ */
+export async function bolsaCompaniaPorConceptoBloqueada(tx: Tx, companiaId: number, concepto: string): Promise<ResolucionBolsaCompania> {
+  for (let intento = 0; intento < 2; intento++) {
+    const bolsaId = await bolsaIdActivaPorConcepto(tx, companiaId, concepto);
+    if (!bolsaId) break;
+    const bolsa = await bolsaBloqueadaPorId(tx, bolsaId);
+    if (bolsa?.activa && (await bolsaIdActivaPorConcepto(tx, companiaId, concepto)) === bolsaId) return { bolsa };
+  }
+  return { motivo: await motivoSinBolsaActiva(tx, companiaId, concepto) };
+}
+
+/** Bug #14815: código del 409 de una ruta por compañía que necesita elegir bolsa (`datos.bolsas`). */
+export class BolsaAmbiguaError extends BolsaError {
+  constructor(readonly datos: { bolsas: BolsaElegibleDto[] }) {
+    super('La compañía tiene varias bolsas: indica cuál', 409, CodigoErrorBolsa.BOLSA_AMBIGUA);
+    this.name = 'BolsaAmbiguaError';
+  }
+}
+
+/** Las bolsas de la compañía con sus conceptos, para elegir (`bolsa_ambigua`), ordenadas por nombre. */
+export async function bolsasElegiblesDe(tx: DbOrTx, companiaId: number): Promise<BolsaElegibleDto[]> {
+  const filas = await tx.select({ id: flitoBolsasUnicas.id, nombre: flitoBolsasUnicas.nombre, activa: flitoBolsasUnicas.activa })
+    .from(flitoBolsasUnicas).where(deCompania(companiaId)).orderBy(asc(flitoBolsasUnicas.nombre), asc(flitoBolsasUnicas.id));
+  if (filas.length === 0) return [];
+  const conceptos = await tx.select({ bolsaId: flitoBolsasUnicasConceptos.bolsaId, concepto: flitoBolsasUnicasConceptos.concepto })
+    .from(flitoBolsasUnicasConceptos).where(inArray(flitoBolsasUnicasConceptos.bolsaId, filas.map((f) => f.id)))
+    .orderBy(asc(flitoBolsasUnicasConceptos.concepto));
+  return filas.map((f) => ({
+    bolsaId: f.id, bolsaNombre: f.nombre, activa: f.activa,
+    conceptos: conceptos.filter((c) => c.bolsaId === f.id).map((c) => c.concepto as ConceptoCosto),
+  }));
+}
+
+/**
+ * Bug #14815: el id de la bolsa de la compañía sobre la que opera una ruta heredada `/:companiaId/*`.
+ * Con `bolsaId` → esa (404 si no es de la compañía). Sin él: ninguna → `undefined` (cada llamador decide su
+ * 404/409 de siempre); UNA → esa (compatibilidad 1:1 intacta); varias → 409 `bolsa_ambigua` con las bolsas.
+ */
+export async function bolsaIdDeCompania(tx: DbOrTx, companiaId: number, bolsaId?: string): Promise<string | undefined> {
+  if (bolsaId) {
+    const [fila] = await tx.select({ id: flitoBolsasUnicas.id }).from(flitoBolsasUnicas)
+      .where(and(deCompania(companiaId), eq(flitoBolsasUnicas.id, bolsaId))).limit(1);
+    if (!fila) throw new BolsaError('La bolsa no existe', 404);
+    return fila.id;
+  }
+  const filas = await tx.select({ id: flitoBolsasUnicas.id }).from(flitoBolsasUnicas).where(deCompania(companiaId)).limit(2);
+  if (filas.length <= 1) return filas[0]?.id;
+  throw new BolsaAmbiguaError({ bolsas: await bolsasElegiblesDe(tx, companiaId) });
 }
 
 /** La bolsa existe y está activa, o 409 con el código del contrato (D6/Q7). */
@@ -190,10 +292,14 @@ export async function exigirClienteNoEliminado(tx: DbOrTx, companiaId: number, b
   if (cliente?.deletedAt != null) throw new BolsaError(MSG_CLIENTE_ELIMINADO_BOLSA, 409);
 }
 
-/** Fuera de transacción: 409 si la compañía no tiene bolsa o está inactiva. Para validar antes de subir/escribir. */
-export async function exigirBolsaActivaDe(tx: DbOrTx, companiaId: number): Promise<BolsaEnLibro> {
+/**
+ * Fuera de transacción: 409 si la compañía no tiene bolsa o está inactiva. Para validar antes de subir/escribir.
+ * Bug #14815: sobre la bolsa `bolsaId` (o la única; varias sin `bolsaId` → 409 `bolsa_ambigua`).
+ */
+export async function exigirBolsaActivaDe(tx: DbOrTx, companiaId: number, bolsaId?: string): Promise<BolsaEnLibro> {
   await exigirClienteNoEliminado(tx, companiaId);
-  const [fila] = await tx.select(COLUMNAS_BOLSA).from(flitoBolsasUnicas).where(deCompania(companiaId)).limit(1);
+  const id = await bolsaIdDeCompania(tx, companiaId, bolsaId);
+  const [fila] = id ? await tx.select(COLUMNAS_BOLSA).from(flitoBolsasUnicas).where(eq(flitoBolsasUnicas.id, id)).limit(1) : [];
   return exigirActiva(fila ? aBolsa(fila) : undefined);
 }
 
@@ -236,6 +342,39 @@ export async function movimientoPorLlave(tx: DbOrTx, llave: string): Promise<Mov
     .innerJoin(flitoBolsasUnicas, eq(flitoBolsasUnicasMovimientos.bolsaId, flitoBolsasUnicas.id))
     .where(eq(flitoBolsasUnicasMovimientos.llaveIdempotencia, llave))
     .limit(1);
+  return fila ? aMovimientoDto(fila, fila.companiaId) : undefined;
+}
+
+/** Bug #14815: conceptos cuyo pago es 1:1 con el trámite (`UNIQUE tramite_id` en su tabla dueña). */
+const CONCEPTOS_POR_TRAMITE: ReadonlySet<string> = new Set([ConceptoCosto.IMPUESTO, ConceptoCosto.DERECHO]);
+
+/**
+ * Llave del cobro de un pago (ADR-0006; Bug #14815). SOAT → `<prefijo>soat:<soatId>` (la comparten sellado,
+ * conciliación, universal y módulo); impuesto/derecho con trámite → `<prefijo><concepto>:<tramiteId>` (la comparten
+ * universal y módulo: el mismo pago por dos vías choca en el índice único); resto → `<prefijo>comprobante:<id>`.
+ */
+export function llaveItem(prefijo: string, concepto: string, comprobanteId: string | null, soatId: string | null, tramiteId: string | null): string {
+  if (concepto === ConceptoCosto.SOAT && soatId) return `${prefijo}soat:${soatId}`;
+  if (CONCEPTOS_POR_TRAMITE.has(concepto) && tramiteId) return `${prefijo}${concepto}:${tramiteId}`;
+  return `${prefijo}comprobante:${comprobanteId}`;
+}
+
+/**
+ * Bug #14815, chequeo semántico: la salida VIVA (`<prefijo>%`; las `rev:` no) de una bolsa del `alcance` que ya cobró
+ * este trámite × concepto, con cualquier llave (la previa `…comprobante:<id>` incluida). Solo impuesto/derecho: el
+ * SOAT ya comparte su llave en todas las vías. `undefined` si no la hay.
+ */
+export async function cobroVivoDeItem(
+  tx: DbOrTx, alcance: AlcanceBolsa, prefijo: string, concepto: string, tramiteId: string | null,
+): Promise<MovimientoBolsaDto | undefined> {
+  if (!CONCEPTOS_POR_TRAMITE.has(concepto) || !tramiteId) return undefined;
+  const M = flitoBolsasUnicasMovimientos;
+  const [fila] = await tx.select({ ...getTableColumns(M), companiaId: flitoBolsasUnicas.companiaId }).from(M)
+    .innerJoin(flitoBolsasUnicas, eq(M.bolsaId, flitoBolsasUnicas.id))
+    .where(and(
+      eq(flitoBolsasUnicas.alcance, alcance), eq(M.tramiteId, tramiteId), eq(M.concepto, concepto),
+      eq(M.tipo, 'salida'), like(M.llaveIdempotencia, `${prefijo}%`),
+    )).orderBy(asc(M.id)).limit(1);
   return fila ? aMovimientoDto(fila, fila.companiaId) : undefined;
 }
 
@@ -380,7 +519,7 @@ export async function asentarEnBolsa(
  * devuelve el original ANTES del lock: si ya existe, no hay nada que escribir.
  */
 export async function asentarMovimiento(
-  tx: Tx, companiaId: number, datos: DatosMovimiento, ctx: CtxUsuario,
+  tx: Tx, companiaId: number, datos: DatosMovimiento, ctx: CtxUsuario, bolsaId?: string,
 ): Promise<{ movimiento: MovimientoBolsaDto; duplicado: boolean }> {
   validarMovimiento(datos);
   if (datos.llaveIdempotencia) {
@@ -388,14 +527,18 @@ export async function asentarMovimiento(
     if (previo) return { movimiento: previo, duplicado: true };
   }
   await exigirClienteNoEliminado(tx, companiaId, true);
-  const bolsa = exigirActiva(await bolsaCompaniaBloqueada(tx, companiaId));
+  // Bug #14815 (D.4): por `bolsaId`; sin él, la única de la compañía (varias → 409 `bolsa_ambigua`).
+  const id = await bolsaIdDeCompania(tx, companiaId, bolsaId);
+  const bolsa = exigirActiva(id ? await bolsaCompaniaPorIdBloqueada(tx, companiaId, id) : undefined);
   return asentarEnBolsa(tx, bolsa, datos, ctx);
 }
 
 /**
- * Asiento de un DESCUENTO (liquidación, conciliación): sin bolsa o con la bolsa inactiva no asienta y
+ * Asiento de un DESCUENTO (liquidación, conciliación): sin bolsa activa que cubra el concepto no asienta y
  * devuelve `null`, sin error (D6/D10/Q7). Una llave ya ocupada se devuelve como duplicado aunque la
  * bolsa ya no esté activa: es la adopción de ADR-0006, no dinero nuevo.
+ * Bug #14815 (D.4): la bolsa se resuelve POR CONCEPTO (`datos.concepto` es obligatorio aquí: una compañía puede
+ * tener varias bolsas y solo una activa cubre cada concepto). Sin concepto no hay bolsa que elegir → `null`.
  */
 export async function asentarSiHayBolsa(
   tx: Tx, companiaId: number, datos: DatosMovimiento, ctx: CtxUsuario,
@@ -405,9 +548,24 @@ export async function asentarSiHayBolsa(
     const previo = await movimientoPorLlave(tx, datos.llaveIdempotencia);
     if (previo) return { movimiento: previo, duplicado: true };
   }
-  const bolsa = await bolsaCompaniaBloqueada(tx, companiaId);
-  if (!bolsa || !bolsa.activa) return null;
+  if (!datos.concepto) return null;
+  const { bolsa } = await bolsaCompaniaPorConceptoBloqueada(tx, companiaId, datos.concepto);
+  if (!bolsa) return null;
   return asentarEnBolsa(tx, bolsa, datos, ctx);
+}
+
+/**
+ * Bug #14815 (D.4, extensión de RN-A4 a N bolsas de compañía): bloquea, en orden de `bolsa_id`, las bolsas
+ * activas que cubren `conceptos`. Quien asienta varios conceptos en una tx (la liquidación) lo llama ANTES del
+ * primer asiento: dos liquidaciones concurrentes de la misma compañía piden los locks en el mismo orden y no
+ * se cruzan. Re-bloquear después la misma fila en la misma tx no espera.
+ */
+export async function bloquearBolsasDeConceptos(tx: Tx, companiaId: number, conceptos: readonly string[]): Promise<void> {
+  if (conceptos.length === 0) return;
+  const C = flitoBolsasUnicasConceptos;
+  const filas = await tx.select({ bolsaId: C.bolsaId }).from(C)
+    .where(and(eq(C.companiaId, companiaId), inArray(C.concepto, [...new Set(conceptos)]), eq(C.activa, true)));
+  for (const id of [...new Set(filas.map((f) => f.bolsaId))].sort()) await bolsaBloqueadaPorId(tx, id);
 }
 
 // ─────────────── Salidas automáticas del sellado de la liquidación (HU #11122) ───────────────
@@ -458,6 +616,7 @@ export async function registrarSalidasLiquidacion(
   tx: Tx, datos: DatosSalidasLiquidacion, ctx: CtxUsuario,
 ): Promise<MovimientoBolsaDto[]> {
   const asentados: MovimientoBolsaDto[] = [];
+  await bloquearBolsasDeConceptos(tx, datos.companiaId, datos.conceptos.map((c) => c.concepto));
   // En serie: cada asiento lee el saldo que dejó el anterior.
   for (const c of datos.conceptos) {
     const r = await asentarSiHayBolsa(tx, datos.companiaId, {

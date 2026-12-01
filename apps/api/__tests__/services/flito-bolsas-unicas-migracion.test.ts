@@ -20,6 +20,21 @@ import { URL_BASE, abrirBase, enTxLibrosViejos as enTx, leerMigracion } from '..
 const SQL_0249 = leerMigracion('0249_flito_bolsas_unicas.sql');
 const SQL_0250 = leerMigracion('0250_flito_bolsas_unicas_datos_cliente.sql');
 const SQL_0257 = leerMigracion('0257_flito_bolsas_unicas_datos_transito.sql');
+const SQL_0322 = leerMigracion('0322_flito_bolsas_multibolsa_compania.sql');
+
+/**
+ * Bug #14815: la base ya está en la 0322 (nombre obligatorio; conceptos con `compania_id`/`activa` y FK compuesta), y la
+ * 0250 —histórica, aplicada en todos los ambientes, no se edita— inserta sin esas columnas. Dentro de la tx del caso
+ * (rollback al salir) se vuelve al esquema anterior a la 0322 para re-ejecutar 0249/0250 tal como corrieron entonces;
+ * `migrar` aplica después la 0322, así que el caso prueba la cadena 0249 → 0250 → 0322 sobre los mismos datos.
+ */
+async function relajar0322(tx: Tx): Promise<void> {
+  await tx.unsafe(`
+    ALTER TABLE flito_bolsas_unicas_conceptos DROP CONSTRAINT IF EXISTS fk_flito_bolsas_unicas_conceptos_bolsa_compania;
+    ALTER TABLE flito_bolsas_unicas_conceptos ALTER COLUMN compania_id DROP NOT NULL, ALTER COLUMN activa DROP NOT NULL;
+    ALTER TABLE flito_bolsas_unicas DROP CONSTRAINT IF EXISTS flito_bolsas_unicas_nombre_chk;
+    ALTER TABLE flito_bolsas_unicas ALTER COLUMN nombre DROP NOT NULL;`);
+}
 
 const NIT_A = '900111222-1';
 const NOMBRE_A = 'HU13899 Transportes Alfa S.A.S.';
@@ -93,8 +108,10 @@ async function sembrar(tx: Tx): Promise<Sembrado & { movsA: string[]; cierreA: s
 }
 
 async function migrar(tx: Tx): Promise<void> {
+  await relajar0322(tx);
   await tx.unsafe(SQL_0249);
   await tx.unsafe(SQL_0250);
+  await tx.unsafe(SQL_0322);
 }
 
 describe.skipIf(!URL_BASE)('0249/0250 contra PostgreSQL (rollback al salir)', () => {
@@ -108,7 +125,10 @@ describe.skipIf(!URL_BASE)('0249/0250 contra PostgreSQL (rollback al salir)', ()
       await migrar(tx);
       const [u] = await tx`SELECT alcance, compania_id, activa, saldo, ultima_entrada_valor, nombre
         FROM flito_bolsas_unicas WHERE id = ${s.bolsaA}`;
-      expect(u).toMatchObject({ alcance: 'compania', compania_id: s.companiaA, activa: true, saldo: '420000.00', nombre: null });
+      // 0250 la copió sin nombre; la 0322 (Bug #14815) le dio el de su compañía.
+      expect(u).toMatchObject({ alcance: 'compania', compania_id: s.companiaA, activa: true, saldo: '420000.00', nombre: NOMBRE_A });
+      const copia = await tx`SELECT DISTINCT compania_id, activa FROM flito_bolsas_unicas_conceptos WHERE bolsa_id = ${s.bolsaA}`;
+      expect(copia).toEqual([{ compania_id: s.companiaA, activa: true }]);
       expect(u!.ultima_entrada_valor).toBe('500000.00');
       const conceptos = await tx`SELECT concepto FROM flito_bolsas_unicas_conceptos WHERE bolsa_id = ${s.bolsaA} ORDER BY 1`;
       expect(conceptos.map((c) => c.concepto)).toEqual(
@@ -193,6 +213,7 @@ describe.skipIf(!URL_BASE)('0249/0250 contra PostgreSQL (rollback al salir)', ()
   it('TC-09/TC-10 · con saldo ≠ libro lanza, el mensaje solo da el conteo (sin NIT ni nombre) y no deja ninguna fila', async () => {
     await enTx(sql, async (tx) => {
       const s = await sembrar(tx);
+      await relajar0322(tx);
       await tx.unsafe(SQL_0249);
       // Descuadre en la bolsa de A: el saldo denormalizado no es el del libro.
       await tx`UPDATE flito_bolsas SET saldo = 999999 WHERE id = ${s.bolsaA}`;

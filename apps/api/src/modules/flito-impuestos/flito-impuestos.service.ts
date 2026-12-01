@@ -6,6 +6,9 @@
 // (CA-05), y un gestor de impuestos solo ve SUS organismos (CA-10) — atadura =
 // flito_gestor_organismos (HU #12053), leída de BD, nunca el JWT; son VARIOS y la lista vacía
 // significa que no ve nada. El gestor NUNCA ve los Pendiente.
+//
+// Bug #14815: la reversa manual (`reversarEnTx`) mueve la bolsa ANTES de su UPDATE (`bolsaAlReversarImpuesto`):
+// desde `pagado` devuelve lo cobrado (periodo cerrado → `PeriodoCerradoError`, 409 en la ruta); hacia `pagado` cobra.
 
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { PgSelect } from 'drizzle-orm/pg-core';
@@ -33,6 +36,7 @@ import { bloqueDireccionDetalle, direccionFlitDe } from './flito-impuestos.direc
 import { bloqueDatosDocumentoFacturaDetalle } from './flito-impuestos.documento-factura.js';
 import { envioDeImpuesto, programarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { bolsaAlReversarImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -860,6 +864,7 @@ export async function reversarEnTx(
   estadoDestino: EstadoImpuesto, motivo: string, ctx: ImpuestoCtx,
 ): Promise<typeof flitoImpuestos.$inferSelect> {
   const id = imp.id;
+  await bolsaAlReversarImpuesto(tx, id, imp.estado, estadoDestino, motivo, ctx); // Bug #14815
   const limpiar = estadoDestino === EstadoImpuesto.PENDIENTE
     ? { enviadoPorId: null, enviadoEn: null, pagadoEn: null, motivoRechazo: null, marcadoPorDiferencia: false }
     : {};

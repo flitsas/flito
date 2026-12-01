@@ -33,7 +33,8 @@ const RIESGO = [CRITICO, BAJO, NORMAL];
 const ALERTAS = {
   saldo: [
     {
-      tipo: 'saldo', nivel: 'critico', companiaId: 1, companiaNombre: 'ACME SAS',
+      // Bug #14815 (R2): una alerta POR BOLSA, con su id y su nombre.
+      tipo: 'saldo', nivel: 'critico', bolsaId: 'b1', bolsaNombre: 'ACME SAS', companiaId: 1, companiaNombre: 'ACME SAS',
       saldo: 300000, porcentaje: 6, mensaje: 'ACME SAS tiene saldo crítico: 6 % de su última recarga.',
     },
   ],

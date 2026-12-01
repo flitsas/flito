@@ -162,37 +162,30 @@ test.describe('FLITO — Bolsas · catálogo de la bolsa de una compañía (HU #
     await modal.getByLabel('Compañía *').selectOption('2');
     await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeDisabled();
     await modal.getByRole('checkbox', { name: 'Derecho de tránsito' }).check();
+    // Bug #14815: el nombre es obligatorio; sin él no se crea.
+    await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeDisabled();
+    await modal.getByLabel('Nombre de la bolsa *').fill('  LOGISTICA DEL VALLE ');
     await modal.getByRole('button', { name: 'Crear bolsa' }).click();
 
-    expect(cuerpo).toEqual({ alcance: 'compania', companiaId: 2, conceptos: ['derecho'] });
-    await expect(page.getByText('Bolsa de LOGISTICA DEL VALLE creada.')).toBeVisible();
+    expect(cuerpo).toEqual({ alcance: 'compania', companiaId: 2, nombre: 'LOGISTICA DEL VALLE', conceptos: ['derecho'] });
+    await expect(page.getByText('Bolsa creada: LOGISTICA DEL VALLE.')).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'LOGISTICA DEL VALLE' })).toBeVisible();
   });
 
-  test('AC3: compañía con bolsa inactiva → aviso con enlace a su bolsa; el 409 pinta el mismo aviso', async ({ page }) => {
+  // Bug #14815: el AC3 de la #13901 («una bolsa por compañía») queda retirado. Una compañía con bolsa
+  // INACTIVA ya no bloquea crear otra; los casos de varias bolsas viven en el describe del Bug #14815.
+  test('Bug #14815: compañía con solo una bolsa inactiva → se puede crear otra, sin aviso ni conceptos ocupados', async ({ page }) => {
     await loginAs(page, FINANCIERA_USER, { funciones: TODAS });
-    await mock(page, { detalles: { 'b-3': detalle(RENTACAR) } });
-    await page.route(/\/api\/flito\/bolsas$/, (r) => json(r, {
-      error: 'La compañía ya tiene bolsa', codigo: 'bolsa_compania_existe', bolsaId: 'b-3', activa: false,
-    }, 409));
+    await mock(page);
     await page.goto('/flito/bolsas');
-
     await page.getByRole('button', { name: 'Crear bolsa' }).click();
     const modal = page.getByRole('dialog', { name: 'Crear bolsa' });
     await modal.getByLabel('Compañía *').selectOption('3');
-    await expect(modal.getByTestId('aviso-bolsa-existente')).toContainText('Esta compañía ya tiene bolsa (inactiva).');
-    await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeDisabled();
-
-    // Carrera: la compañía 2 no está en el mapa, pero el servidor responde 409.
-    await modal.getByLabel('Compañía *').selectOption('2');
-    await expect(modal.getByTestId('aviso-bolsa-existente')).toHaveCount(0);
+    await expect(modal.getByTestId('nota-bolsas-activas')).toHaveCount(0);
+    await expect(modal.getByRole('checkbox', { disabled: true })).toHaveCount(0);
     await modal.getByRole('checkbox', { name: 'SOAT' }).check();
-    await modal.getByRole('button', { name: 'Crear bolsa' }).click();
-    await expect(modal.getByTestId('aviso-bolsa-existente')).toContainText('Esta compañía ya tiene bolsa (inactiva).');
-    await expect(modal.getByText('La compañía ya tiene bolsa')).toHaveCount(0);
-
-    await modal.getByRole('button', { name: 'Ver su bolsa' }).click();
-    await expect(page.getByRole('dialog', { name: 'RENTACAR NORTE' })).toBeVisible();
+    await modal.getByLabel('Nombre de la bolsa *').fill('Bolsa nueva Rentacar');
+    await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeEnabled();
   });
 
   test('AC10: concepto autogestionado con marca, aviso y enlace a Clientes; se puede marcar igual', async ({ page }) => {
@@ -289,20 +282,6 @@ test.describe('FLITO — Bolsas · catálogo de la bolsa de una compañía (HU #
     await expect.poll(() => buscar.length).toBeGreaterThan(antes);
   });
 
-  test('AC6: compañía sin bolsa (desde una alerta) → «Crea la bolsa de la compañía primero» con «Crear bolsa»', async ({ page }) => {
-    await loginAs(page, FINANCIERA_USER, { funciones: TODAS });
-    await mock(page, {
-      alertas: [{ tipo: 'saldo', nivel: 'critico', companiaId: 2, companiaNombre: 'LOGISTICA DEL VALLE', saldo: 0, porcentaje: 0, mensaje: 'Saldo crítico' }],
-    });
-    await page.goto('/flito/bolsas');
-    await page.getByRole('button', { name: 'Ver el detalle de la bolsa de LOGISTICA DEL VALLE (compañía)' }).click();
-    const d = page.getByRole('dialog', { name: 'LOGISTICA DEL VALLE' });
-    await expect(d.getByTestId('aviso-sin-bolsa')).toContainText('Crea la bolsa de la compañía primero');
-    await d.getByRole('button', { name: 'Crear bolsa' }).click();
-    const form = page.getByRole('dialog', { name: 'Crear bolsa' });
-    await expect(form.getByLabel('Compañía *')).toHaveValue('2');
-  });
-
   test('AC10: sin acceso a Clientes, el aviso del detalle queda sin enlace', async ({ page }) => {
     await entrarSinClientes(page);
     await mock(page, { detalles: { 'b-1': detalle(ANDINOS, { conceptosAutogestionados: ['soat'] }) } });
@@ -364,7 +343,7 @@ test.describe('FLITO — Bolsas · catálogo de la bolsa de una compañía (HU #
     await page.getByRole('button', { name: 'Ver el detalle de la bolsa de TRANSPORTES ANDINOS (compañía)' }).click();
     const d = page.getByRole('dialog', { name: 'TRANSPORTES ANDINOS' });
     await expect(d.getByText('Descuenta:')).toBeVisible();
-    await expect(d.getByRole('button', { name: 'Editar conceptos' })).toHaveCount(0);
+    await expect(d.getByRole('button', { name: 'Editar bolsa' })).toHaveCount(0);
     await expect(d.getByRole('button', { name: 'Inactivar', exact: true })).toHaveCount(0);
     await d.getByRole('button', { name: 'Cerrar' }).first().click();
     await page.getByRole('button', { name: 'Ver el detalle de la bolsa de RENTACAR NORTE (compañía)' }).click();
@@ -785,5 +764,178 @@ test.describe('FLITO — Bolsas · bolsa de tránsito en el catálogo único (HU
     await d.getByRole('button', { name: 'Editar cobertura' }).click();
     await f.getByRole('checkbox', { name: 'Impuestos' }).uncheck();
     await expect(f.getByTestId('aviso-autogestion-transito')).toHaveCount(0);
+  });
+});
+
+// ─── Bug #14815 — varias bolsas por compañía (spec `docs/ux/flito-bolsas-multibolsa-compania-14815-slim.md`) ───
+//
+// TRANSPORTES ANDINOS tiene tres bolsas: la migrada (se llama como la compañía, descuenta derecho), «Bolsa de
+// SOAT» (activa, SOAT) y «Bolsa vieja» (inactiva, SOAT). El backend va mockeado con el contrato fijado en
+// shared-types (`concepto_en_otra_bolsa`, `nombre_bolsa_repetido`, `AlertaBolsa.bolsaId`, `?bolsaId=`).
+
+const A_MIGRADA = resumen({ id: 'b-1', nombre: 'TRANSPORTES ANDINOS', companiaId: 1, activa: true, saldo: 4250000, nivel: 'normal', conceptos: ['derecho'] });
+const A_SOAT = resumen({ id: 'b-4', nombre: 'Bolsa de SOAT', companiaNombre: 'TRANSPORTES ANDINOS', companiaId: 1, activa: true, saldo: 1150000, nivel: 'bajo', porcentaje: 23, conceptos: ['soat'] });
+const A_VIEJA = resumen({ id: 'b-5', nombre: 'Bolsa vieja', companiaNombre: 'TRANSPORTES ANDINOS', companiaId: 1, activa: false, saldo: 0, nivel: 'agotada', conceptos: ['soat'] });
+const MULTI = [A_MIGRADA, A_SOAT, A_VIEJA, RENTACAR];
+const DETALLES_MULTI = { 'b-1': detalle(A_MIGRADA), 'b-4': detalle(A_SOAT), 'b-5': detalle(A_VIEJA, { inactivadaEn: '2026-09-01T15:00:00.000Z' }) };
+
+test.describe('FLITO — Bolsas · varias bolsas por compañía (Bug #14815)', () => {
+  test('listado y alertas: una fila por bolsa con su nombre; la alerta abre SU bolsa y el selector cambia el libro', async ({ page }) => {
+    await loginAs(page, FINANCIERA_USER, { funciones: TODAS });
+    await mock(page, {
+      filas: MULTI, detalles: DETALLES_MULTI,
+      alertas: [{ tipo: 'saldo', nivel: 'bajo', bolsaId: 'b-4', bolsaNombre: 'Bolsa de SOAT', companiaId: 1, companiaNombre: 'TRANSPORTES ANDINOS', saldo: 1150000, porcentaje: 23, mensaje: 'Saldo bajo' }],
+    });
+    const libro: string[] = [];
+    page.on('request', (rq) => { if (/\/api\/flito\/bolsas\/\d+\/(extracto|movimientos|cierres)/.test(rq.url())) libro.push(rq.url()); });
+    await page.goto('/flito/bolsas');
+
+    const tabla = page.getByRole('region', { name: 'Bolsas de compañías' });
+    await expect(tabla.getByTestId('fila-bolsa-b-4')).toContainText('TRANSPORTES ANDINOS');
+    await expect(tabla.getByTestId('fila-bolsa-b-4')).toContainText('Bolsa de SOAT');
+    // La migrada se llama como la compañía: una sola línea, igual que antes.
+    await expect(tabla.getByTestId('fila-bolsa-b-1')).toHaveText('TRANSPORTES ANDINOS');
+    await expect(tabla.getByRole('button', { name: 'Ver el detalle de la bolsa Bolsa vieja de TRANSPORTES ANDINOS (compañía)' })).toBeVisible();
+
+    await page.getByTestId('alerta-bolsa-b-4')
+      .getByRole('button', { name: 'Ver el detalle de la bolsa Bolsa de SOAT de TRANSPORTES ANDINOS (compañía)' }).click();
+    const d = page.getByRole('dialog', { name: 'TRANSPORTES ANDINOS · Bolsa de SOAT' });
+    const selector = d.getByRole('group', { name: 'Bolsas de TRANSPORTES ANDINOS' });
+    await expect(selector.getByRole('button', { name: 'Bolsa de SOAT' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(selector.getByRole('button', { name: 'Bolsa vieja (inactiva)' })).toBeVisible();
+    await expect.poll(() => libro.some((u) => u.includes('bolsaId=b-4'))).toBe(true);
+    expect(libro.every((u) => u.includes('bolsaId='))).toBe(true);
+
+    await selector.getByRole('button', { name: 'TRANSPORTES ANDINOS' }).click();
+    // El título pasa a la otra bolsa y el foco se queda en la pastilla pulsada (W5).
+    const d1 = page.getByRole('dialog', { name: 'TRANSPORTES ANDINOS', exact: true });
+    await expect(d1).toBeVisible();
+    const pastilla = d1.getByRole('group', { name: 'Bolsas de TRANSPORTES ANDINOS' }).getByRole('button', { name: 'TRANSPORTES ANDINOS' });
+    await expect(pastilla).toHaveAttribute('aria-pressed', 'true');
+    await expect(pastilla).toBeFocused();
+    await expect.poll(() => libro.some((u) => u.includes('bolsaId=b-1'))).toBe(true);
+  });
+
+  test('crear: concepto de otra bolsa activa deshabilitado con su nombre; nombre obligatorio, ≥ 3 y único en la compañía', async ({ page }) => {
+    await loginAs(page, FINANCIERA_USER, { funciones: TODAS });
+    await mock(page, { filas: MULTI, detalles: DETALLES_MULTI });
+    const cuerpos: unknown[] = [];
+    await page.route(/\/api\/flito\/bolsas$/, (r) => {
+      cuerpos.push(r.request().postDataJSON());
+      return json(r, { error: 'nombre duplicado (texto interno)', codigo: 'nombre_bolsa_repetido' }, 409);
+    });
+    await page.goto('/flito/bolsas');
+    await page.getByRole('button', { name: 'Crear bolsa' }).click();
+    const modal = page.getByRole('dialog', { name: 'Crear bolsa' });
+    await modal.getByLabel('Compañía *').selectOption('1');
+
+    // Las inactivas no cuentan: 2 activas (la migrada y la de SOAT).
+    await expect(modal.getByTestId('nota-bolsas-activas')).toHaveText(
+      'TRANSPORTES ANDINOS ya tiene 2 bolsas activas. Puedes crear otra con los conceptos que todavía no cubren.');
+    await expect(modal.getByRole('checkbox', { name: 'SOAT' })).toBeDisabled();
+    await expect(modal.getByTestId('concepto-soat')).toContainText('Ya lo cubre «Bolsa de SOAT».');
+    await expect(modal.getByRole('checkbox', { name: 'Derecho de tránsito' })).toBeDisabled();
+    await modal.getByRole('checkbox', { name: 'Impuesto' }).check();
+
+    const nombre = modal.getByLabel('Nombre de la bolsa *');
+    await nombre.fill('ab');
+    await nombre.blur();
+    await expect(modal.getByText('Escribe al menos 3 caracteres.')).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeDisabled();
+    // Repetido contra TODAS las de la compañía (también la inactiva), sin mayúsculas ni espacios extremos.
+    await nombre.fill('  bolsa VIEJA ');
+    await expect(modal.getByText('TRANSPORTES ANDINOS ya tiene una bolsa con ese nombre. Escribe otro.')).toBeVisible();
+    await expect(nombre).toHaveAttribute('aria-invalid', 'true');
+    await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeDisabled();
+
+    // Carrera: el servidor responde 409 `nombre_bolsa_repetido` → el mismo aviso en línea, nunca su texto.
+    await nombre.fill('Bolsa impuestos');
+    await modal.getByRole('button', { name: 'Crear bolsa' }).click();
+    expect(cuerpos[0]).toEqual({ alcance: 'compania', companiaId: 1, nombre: 'Bolsa impuestos', conceptos: ['impuesto'] });
+    await expect(modal.getByText('TRANSPORTES ANDINOS ya tiene una bolsa con ese nombre. Escribe otro.')).toBeVisible();
+    await expect(modal.getByText(/texto interno/)).toHaveCount(0);
+
+    // «Ver esa bolsa» cierra el formulario y abre la bolsa que tiene el concepto.
+    await modal.getByTestId('concepto-soat').getByRole('button', { name: 'Ver esa bolsa' }).click();
+    await expect(page.getByRole('dialog', { name: 'TRANSPORTES ANDINOS · Bolsa de SOAT' })).toBeVisible();
+  });
+
+  test('crear: 409 concepto_en_otra_bolsa (carrera) se pinta en línea y en el resumen; desmarcar lo deja ocupado', async ({ page }) => {
+    await loginAs(page, FINANCIERA_USER, { funciones: TODAS });
+    await mock(page);
+    await page.route(/\/api\/flito\/bolsas$/, (r) => json(r, {
+      error: 'boom concepto ocupado', codigo: 'concepto_en_otra_bolsa',
+      datos: { solapes: [{ concepto: 'impuesto', bolsaId: 'b-9', bolsaNombre: 'Bolsa impuestos Valle' }] },
+    }, 409));
+    await page.goto('/flito/bolsas');
+    await page.getByRole('button', { name: 'Crear bolsa' }).click();
+    const modal = page.getByRole('dialog', { name: 'Crear bolsa' });
+    await modal.getByLabel('Compañía *').selectOption('2');
+    await modal.getByRole('checkbox', { name: 'Impuesto' }).check();
+    await modal.getByRole('checkbox', { name: 'SOAT' }).check();
+    await modal.getByLabel('Nombre de la bolsa *').fill('Bolsa Valle');
+    await modal.getByRole('button', { name: 'Crear bolsa' }).click();
+
+    const resumenAviso = modal.getByTestId('aviso-concepto-en-otra-bolsa');
+    await expect(resumenAviso).toContainText('Estos conceptos ya los cubre otra bolsa activa de la compañía. Desmárcalos para guardar:');
+    await expect(resumenAviso).toContainText('Impuesto — en «Bolsa impuestos Valle»');
+    await expect(modal.getByTestId('concepto-impuesto')).toContainText('Ya lo cubre «Bolsa impuestos Valle». Desmárcalo para guardar.');
+    await expect(modal.getByText('boom concepto ocupado')).toHaveCount(0);
+    await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeDisabled();
+    await expect(modal.getByLabel('Nombre de la bolsa *')).toHaveValue('Bolsa Valle');
+
+    await modal.getByRole('checkbox', { name: 'Impuesto' }).uncheck();
+    await expect(resumenAviso).toHaveCount(0);
+    await expect(modal.getByRole('checkbox', { name: 'Impuesto' })).toBeDisabled();
+    await expect(modal.getByRole('button', { name: 'Crear bolsa' })).toBeEnabled();
+  });
+
+  test('editar bolsa: renombrar con los conceptos de las hermanas ocupados; guarda nombre y conceptos', async ({ page }) => {
+    await loginAs(page, FINANCIERA_USER, { funciones: TODAS });
+    await mock(page, { filas: MULTI, detalles: DETALLES_MULTI });
+    let cuerpo: unknown = null;
+    await page.route(/\/api\/flito\/bolsas\/bolsa\/b-4$/, (r) => {
+      if (r.request().method() !== 'PATCH') return r.fallback();
+      cuerpo = r.request().postDataJSON();
+      return json(r, detalle({ ...A_SOAT, nombre: 'Bolsa SOAT 2027' }));
+    });
+    await page.goto('/flito/bolsas');
+    await page.getByRole('button', { name: 'Ver el detalle de la bolsa Bolsa de SOAT de TRANSPORTES ANDINOS (compañía)' }).click();
+    const d = page.getByRole('dialog', { name: 'TRANSPORTES ANDINOS · Bolsa de SOAT' });
+    await d.getByRole('button', { name: 'Editar bolsa' }).click();
+
+    const f = page.getByRole('dialog', { name: 'Editar la bolsa «Bolsa de SOAT» de TRANSPORTES ANDINOS' });
+    // Derecho lo tiene la migrada (activa); la inactiva no ocupa nada; SOAT es de esta misma bolsa.
+    await expect(f.getByRole('checkbox', { name: 'Derecho de tránsito' })).toBeDisabled();
+    await expect(f.getByTestId('concepto-derecho')).toContainText('Ya lo cubre «TRANSPORTES ANDINOS».');
+    await expect(f.getByRole('checkbox', { name: 'SOAT' })).toBeChecked();
+    await expect(f.getByRole('checkbox', { name: 'SOAT' })).toBeEnabled();
+    await expect(f.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
+
+    await f.getByLabel('Nombre de la bolsa *').fill('Bolsa SOAT 2027');
+    await f.getByRole('button', { name: 'Guardar cambios' }).click();
+    expect(cuerpo).toEqual({ alcance: 'compania', nombre: 'Bolsa SOAT 2027', conceptos: ['soat'] });
+    await expect(page.getByText('Bolsa actualizada.')).toBeVisible();
+  });
+
+  test('reactivar con choque: sin motivo ni primaria, dice qué bolsa tiene el concepto y «Ver esa bolsa» cambia el detalle', async ({ page }) => {
+    await loginAs(page, FINANCIERA_USER, { funciones: TODAS });
+    await mock(page, { filas: MULTI, detalles: DETALLES_MULTI });
+    let reactivadas = 0;
+    await page.route(/\/api\/flito\/bolsas\/bolsa\/b-5\/reactivar$/, (r) => { reactivadas += 1; return json(r, {}); });
+    await page.goto('/flito/bolsas');
+    await page.getByRole('button', { name: 'Ver el detalle de la bolsa Bolsa vieja de TRANSPORTES ANDINOS (compañía)' }).click();
+    const d = page.getByRole('dialog', { name: 'TRANSPORTES ANDINOS · Bolsa vieja' });
+    await d.getByRole('button', { name: 'Reactivar bolsa' }).click();
+
+    const m = page.getByRole('dialog', { name: 'Reactivar la bolsa «Bolsa vieja» de TRANSPORTES ANDINOS' });
+    await expect(m.getByTestId('aviso-choque-reactivar')).toContainText(
+      'No puedes reactivarla mientras SOAT esté en otra bolsa activa de la compañía: «Bolsa de SOAT». Quítalo de esa bolsa o inactívala, y vuelve aquí.');
+    await expect(m.getByLabel('Motivo *')).toHaveCount(0);
+    await expect(m.getByRole('button', { name: 'Reactivar bolsa' })).toHaveCount(0);
+
+    await m.getByRole('button', { name: 'Ver esa bolsa' }).click();
+    await expect(page.getByRole('dialog', { name: 'TRANSPORTES ANDINOS · Bolsa de SOAT' })).toBeVisible();
+    expect(reactivadas).toBe(0);
   });
 });

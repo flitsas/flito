@@ -5,7 +5,8 @@
 //   fragmento que lista el detalle. «En crítico» = `bolsas_cobertura` con `severidad: critico`.
 // RN-TOR-BO2 (= RN-TOR-LG6): la cobertura de cada bolsa (saldo, consumo de 30 días, días y semáforo) sale del SQL
 //   (`flito-torre.logistica-sql.ts`); `filasBolsas` es la ÚNICA lectura, y la usan esta subvista, el Resumen (B1) y el
-//   360°. Hay una bolsa de compañía por compañía (índice `uq_flito_bolsas_unicas_compania`): bolsa = compañía.
+//   360°. Bug #14815 (0322): una compañía puede tener VARIAS bolsas; cada fila es UNA bolsa y su etiqueta
+//   `compania` lleva el nombre de la bolsa tras el de la compañía cuando difieren («TESLA · SOAT»).
 // RN-TOR-BO3: cada fila de cobertura abre sus movimientos del periodo (`movimientos_bolsa_periodo` + `bolsa:<uuid>`).
 // RN-TOR-BO4 (dedupe, UX B6.2): `criticasConSaldo` = críticas que no están agotadas (las agotadas son críticas).
 // RN-TOR-BO5: solo conteos y sumas por compañía (sin placa ni datos del titular): sin `logPiiAccess` (regla 16).
@@ -31,20 +32,26 @@ export interface FilaBolsaSql {
   diasCobertura: number | null; severidad: SeveridadTorre;
 }
 
+/** Bug #14815: «<compañía> · <bolsa>», o solo la compañía si la bolsa se llama igual (las 1:1 migradas por la 0322). */
+export function etiquetaBolsa(compania: string, bolsa: string | null | undefined): string {
+  const b = (bolsa ?? '').trim();
+  return !b || b.toLowerCase() === compania.trim().toLowerCase() ? compania : `${compania} · ${b}`;
+}
+
 /** RN-TOR-BO2: todas las bolsas activas de compañía con su cobertura, ordenadas por días ↑ (sin consumo al final). */
 export async function filasBolsas(q: Ejecutor, ctx: ContextoTablero, rojo: number, amarillo: number): Promise<FilaBolsaSql[]> {
   const u = { dias_cobertura_rojo: rojo, dias_cobertura_amarillo: amarillo } as Umbrales;
   // `bolsas_agotadas` comparte `desde` y `base` (grupo `bolsa_foto`): se toma SOLO la base = todas las activas.
   const f = fragmentoConjunto('bolsas_agotadas', ctx, u);
   const B = flitoBolsasUnicas;
-  const filas = await q<{ id: string; cia: number; saldo: string; consumo: string; dias: string | null; sev: SeveridadTorre }>(sql`SELECT
-      ${B.id}::text AS id, ${B.companiaId} AS cia, ${B.saldo} AS saldo, ${CONSUMO_30} AS consumo, ${DIAS_COBERTURA} AS dias,
+  const filas = await q<{ id: string; cia: number; nombre: string; saldo: string; consumo: string; dias: string | null; sev: SeveridadTorre }>(sql`SELECT
+      ${B.id}::text AS id, ${B.companiaId} AS cia, ${B.nombre} AS nombre, ${B.saldo} AS saldo, ${CONSUMO_30} AS consumo, ${DIAS_COBERTURA} AS dias,
       ${severidadBolsa(rojo, amarillo)} AS sev
     FROM ${f.desde} WHERE ${donde(f.base)}
     ORDER BY ${DIAS_COBERTURA} ASC NULLS LAST, ${B.companiaId} ASC`);
   const nombres = await nombresCompania(q, filas.map((x) => Number(x.cia)));
   return filas.map((x) => ({
-    bolsaId: x.id, companiaId: Number(x.cia), compania: nombres.get(Number(x.cia)) ?? `Compañía ${x.cia}`,
+    bolsaId: x.id, companiaId: Number(x.cia), compania: etiquetaBolsa(nombres.get(Number(x.cia)) ?? `Compañía ${x.cia}`, x.nombre),
     saldo: num(x.saldo), consumoDiario: r1(num(x.consumo) / DIAS_CONSUMO_BOLSA),
     diasCobertura: x.dias == null ? null : Number(x.dias), severidad: x.sev,
   }));

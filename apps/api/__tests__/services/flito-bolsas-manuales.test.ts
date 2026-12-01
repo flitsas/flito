@@ -389,6 +389,8 @@ describe('periodo cerrado — lo manual se rechaza', () => {
     const mes = periodoDesplazado(-2);
     escenario([mes]);
     kdb.when.select('flito_bolsas_unicas_movimientos', []);
+    // Bug #14815: la salida automática resuelve su bolsa por concepto.
+    kdb.when.select('flito_bolsas_unicas_conceptos', [{ bolsaId: BOLSA_ID }]);
 
     const asentadas = await registrarSalidasLiquidacion(
       kdb.db as never,

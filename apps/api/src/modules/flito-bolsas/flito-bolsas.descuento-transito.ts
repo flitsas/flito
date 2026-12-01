@@ -28,12 +28,17 @@
 //
 // La reversión (desaplicar/reemplazar/compensación) la hace `revertirDescuentoComprobante`, que ya
 // recorre las salidas vivas de ambos alcances en el orden de locks.
+//
+// Bug #14815 (ADR-0053): también lo llama el gancho de módulo (`flito-bolsas.descuento-pago.ts`) con
+// `comprobanteId` NULL. RN-T4 pasa a llave por ítem para impuesto/derecho (`consumo:<concepto>:<tramiteId>`,
+// `llaveItem`) y reconoce la previa `consumo:comprobante:<id>` del mismo ítem (`cobroVivoDeItem`). Un SOAT
+// pagado por su módulo puede no tener trámite: llega con `soatId` y su secretaría se lee de `flito_soat`.
 
 import { eq } from 'drizzle-orm';
 import { AlcanceBolsa, ConceptoCosto, type ConceptoBolsa, type DescuentoBolsaDto, type MovimientoBolsaDto } from '@operaciones/shared-types';
 import { flitoDerechosTramite, flitoImpuestos, flitoSoat, flitoTramites } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
-import { asentarEnBolsa, type CtxUsuario, movimientoPorLlave, type Tx } from './flito-bolsas.libro.js';
+import { asentarEnBolsa, cobroVivoDeItem, type CtxUsuario, llaveItem, movimientoPorLlave, type Tx } from './flito-bolsas.libro.js';
 import { bolsaTransitoPara } from './flito-bolsas.resolver.js';
 import { PREFIJO_CONSUMO } from './flito-bolsas-transito.service.js';
 
@@ -43,8 +48,12 @@ type Motivo = DescuentoBolsaDto['omitidos'][number]['motivo'];
 
 /** Lo mínimo del comprobante que necesita el lado tránsito (el resto lo decide el lado compañía). */
 export interface ComprobanteTransito {
-  comprobanteId: string;
-  tramiteId: string;
+  /** Bug #14815: NULL = cobro por módulo. */
+  comprobanteId: string | null;
+  /** NULL solo para un SOAT sin trámite (Bug #14815; entonces llega `soatId`). */
+  tramiteId: string | null;
+  /** Bug #14815: el SOAT pagado por su módulo (sin pasar por `flito_tramites.soat_id`). */
+  soatId?: string | null;
   concepto: ConceptoCosto;
   valor: number;
   /** Día contable en Colombia (AAAA-MM-DD) de `aplicadoEn` (en el backfill, HU #13910: el día de ejecución). */
@@ -56,7 +65,7 @@ export interface ComprobanteTransito {
 /** Dependencias del lado compañía que el lado tránsito reutiliza (evita el import circular). */
 export interface ReglasCompartidas {
   /** RN-C5/RN-T4: de quién es una llave ya ocupada; `null` = de este mismo comprobante. */
-  motivoLlaveOcupada(previo: MovimientoBolsaDto, comprobanteId: string): Motivo | null;
+  motivoLlaveOcupada(previo: MovimientoBolsaDto, comprobanteId: string | null): Motivo | null;
   /** RN-C7/RN-T6: ¿una salida/consumo VIVO de la liquidación ya cobró trámite × concepto en la bolsa? */
   cubiertoPorLiquidacion(tx: Tx, bolsaId: string, tramiteId: string, concepto: string, prefijo: string): Promise<boolean>;
 }
@@ -64,7 +73,13 @@ export interface ReglasCompartidas {
 const CONCEPTOS_TRANSITO: ReadonlySet<string> = new Set([ConceptoCosto.SOAT, ConceptoCosto.IMPUESTO, ConceptoCosto.DERECHO]);
 
 /** RN-T2: la secretaría del registro dueño del pago y, para el SOAT, su id (la llave de ADR-0006). */
-async function registroDueno(tx: Tx, tramiteId: string, concepto: string): Promise<{ organismo: string | null; soatId: string | null }> {
+async function registroDueno(tx: Tx, c: ComprobanteTransito): Promise<{ organismo: string | null; soatId: string | null }> {
+  const { tramiteId, concepto } = c;
+  if (concepto === ConceptoCosto.SOAT && c.soatId) {
+    const [f] = await tx.select({ organismo: flitoSoat.organismoCodigo }).from(flitoSoat).where(eq(flitoSoat.id, c.soatId)).limit(1);
+    return { organismo: f?.organismo ?? null, soatId: c.soatId };
+  }
+  if (tramiteId === null) return { organismo: null, soatId: null };
   if (concepto === ConceptoCosto.SOAT) {
     const [f] = await tx.select({ soatId: flitoSoat.id, organismo: flitoSoat.organismoCodigo }).from(flitoTramites)
       .innerJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
@@ -82,9 +97,9 @@ async function registroDueno(tx: Tx, tramiteId: string, concepto: string): Promi
   return { organismo: f?.organismo ?? null, soatId: null };
 }
 
-/** RN-T4: la llave del consumo. */
-export function llaveConsumoComprobante(comprobanteId: string, soatId: string | null): string {
-  return soatId ? `${PREFIJO_CONSUMO}soat:${soatId}` : `${PREFIJO_CONSUMO}comprobante:${comprobanteId}`;
+/** RN-T4: la llave del consumo (Bug #14815: por ítem si se conoce el trámite; ver `llaveItem`). */
+export function llaveConsumoComprobante(comprobanteId: string | null, soatId: string | null, concepto = '', tramiteId: string | null = null): string {
+  return llaveItem(PREFIJO_CONSUMO, soatId ? ConceptoCosto.SOAT : concepto, comprobanteId, soatId, tramiteId);
 }
 
 function omitido(motivo: Motivo): DescuentoBolsaDto {
@@ -107,11 +122,11 @@ export async function descontarTransito(
   tx: Tx, c: ComprobanteTransito, ctx: CtxUsuario, reglas: ReglasCompartidas,
 ): Promise<DescuentoBolsaDto> {
   if (!CONCEPTOS_TRANSITO.has(c.concepto)) return omitido('concepto_no_cubierto');
-  const { organismo, soatId } = await registroDueno(tx, c.tramiteId, c.concepto);
+  const { organismo, soatId } = await registroDueno(tx, c);
   if (!organismo) return omitido('sin_organismo');
 
-  const llave = llaveConsumoComprobante(c.comprobanteId, soatId);
-  const ocupada = await movimientoPorLlave(tx, llave);
+  const llave = llaveConsumoComprobante(c.comprobanteId, soatId, c.concepto, c.tramiteId);
+  const ocupada = await movimientoPorLlave(tx, llave) ?? await cobroVivoDeItem(tx, TRANSITO, PREFIJO_CONSUMO, c.concepto, c.tramiteId);
   if (ocupada) {
     const motivo = reglas.motivoLlaveOcupada(ocupada, c.comprobanteId);
     if (motivo) return omitido(motivo);
@@ -121,7 +136,7 @@ export async function descontarTransito(
   if (!resuelta.bolsa) return omitido(resuelta.motivo);
   const bolsa = resuelta.bolsa;
   if (ocupada) return conMovimiento(ocupada, bolsa.nombre); // reintento de este mismo comprobante
-  if (await reglas.cubiertoPorLiquidacion(tx, bolsa.id, c.tramiteId, c.concepto, PREFIJO_CONSUMO)) {
+  if (c.tramiteId && await reglas.cubiertoPorLiquidacion(tx, bolsa.id, c.tramiteId, c.concepto, PREFIJO_CONSUMO)) {
     return omitido('cubierto_por_liquidacion');
   }
 
@@ -145,7 +160,7 @@ export async function descontarTransito(
     const motivo = reglas.motivoLlaveOcupada(movimiento, c.comprobanteId);
     return motivo ? omitido(motivo) : conMovimiento(movimiento, bolsa.nombre);
   }
-  log.info({ comprobanteId: c.comprobanteId, bolsaId: bolsa.id, movimientoId: movimiento.id, negativo: movimiento.saldoResultante < 0 },
-    'Bolsa de tránsito descontada por comprobante');
+  log.info({ comprobanteId: c.comprobanteId, tramiteId: c.tramiteId, soatId, bolsaId: bolsa.id, movimientoId: movimiento.id, negativo: movimiento.saldoResultante < 0 },
+    'Bolsa de tránsito descontada');
   return conMovimiento(movimiento, bolsa.nombre);
 }

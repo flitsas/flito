@@ -1,5 +1,7 @@
 // FLITO — SOAT (HTTP). Portado de packages/server/src/soat/soat.controlador.ts. Opera sobre
 // flito_soat; coexiste con el módulo legacy /api/soat (soat_requests). Montado en /api/flito/soat.
+// Bug #14815: `POST /:id/reversar` responde 409 `periodo_cerrado` `{ bolsaId, bolsaNombre, periodo }` si lo cobrado
+// de la bolsa por ese SOAT cayó en un periodo cerrado (nada se escribe).
 //
 // Fase 3: carga de factura (POST /:id/factura, POST /facturas) — única vía a Pagado (RN-03),
 // sobre el motor OCR Anthropic (modules/flito-ocr) y storage S3.
@@ -42,6 +44,7 @@ import {
 } from './flito-soat.export.service.js';
 import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
 import { ProveedorSoatNoUsableError } from '../flito-parametrizacion/flito-proveedores-estado.service.js';
+import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -693,7 +696,11 @@ router.post('/:id/reversar', exigirFuncion('soat.solicitud.reversar'), async (re
     const soat = await reversar(req.params.id, parsed.data.estadoDestino, parsed.data.motivo, ctx);
     await audit(req, { action: 'update', resource: 'flito_soat', resourceId: soat.id, detail: `Reversa → ${parsed.data.estadoDestino}: ${parsed.data.motivo.trim()}` });
     await responderDetalle(res, ctx, soat);
-  } catch (e) { handleError(res, e); }
+  } catch (e) {
+    // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → no se reversa (nada se escribió).
+    if (e instanceof PeriodoCerradoError) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
+    handleError(res, e);
+  }
 });
 
 // POST /:id/proveedor — cambio de proveedor (RN-05). Solo Operaciones.

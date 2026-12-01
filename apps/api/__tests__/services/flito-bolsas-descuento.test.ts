@@ -98,11 +98,11 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
     let bolsaId: string | null = null;
     if (companiaId !== null && !o.sinBolsa) {
       const activa = o.activa ?? true;
-      const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa, inactivada_en)
-        VALUES ('compania', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : new Date('2026-11-01T00:00:00Z')}) RETURNING id`;
+      const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa, inactivada_en)
+        VALUES ('compania', 'Bolsa principal', ${companiaId}, ${String(o.saldo ?? 1_000_000)}, ${activa}, ${activa ? null : new Date('2026-11-01T00:00:00Z')}) RETURNING id`;
       bolsaId = b!.id as string;
       for (const concepto of o.conceptos ?? ['soat', 'impuesto', 'derecho', 'tramite_digital', 'logistica', 'servicios_adicionales']) {
-        await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${bolsaId}, ${concepto})`;
+        await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${bolsaId}`;
       }
     }
     const [v] = await sql`INSERT INTO vehicles DEFAULT VALUES RETURNING id`;
@@ -170,7 +170,7 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
   // ─────────────────────────── AC2 ───────────────────────────
 
   describe('AC2 — con corte, la salida se asienta en la misma tx', () => {
-    it('TC-03 · impuesto 250.000 el 03-dic → salida origen comprobante, comprobante_id, llave salida:comprobante:<id>, saldo 750.000', async () => {
+    it('TC-03 · impuesto 250.000 el 03-dic → salida origen comprobante, comprobante_id, llave por ítem salida:impuesto:<tramiteId> (Bug #14815), saldo 750.000', async () => {
       const e = await escenario();
       const id = await comprobante(e.tramiteId, 'impuesto', 250_000);
       const r = await descontar(pago(id, e.tramiteId, 'impuesto', 250_000));
@@ -178,7 +178,7 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
       expect(resto).toHaveLength(0);
       expect(m).toMatchObject({
         tipo: 'salida', origen: 'comprobante', concepto: 'impuesto', comprobante_id: id, tramite_id: e.tramiteId,
-        llave_idempotencia: `salida:comprobante:${id}`, registrado_por_nombre: 'hu13902@flit.io', periodo: '2026-12',
+        llave_idempotencia: `salida:impuesto:${e.tramiteId}`, registrado_por_nombre: 'hu13902@flit.io', periodo: '2026-12',
       });
       expect(Number(m!.valor)).toBe(250_000);
       expect(await saldo(e.bolsaId!)).toBe(750_000);
@@ -286,9 +286,8 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
       const id = await comprobante(e.tramiteId, 'derecho', 300_000);
       const r = await descontar(pago(id, e.tramiteId, 'derecho', 300_000));
       expect(await saldo(e.bolsaId!)).toBe(-200_000);
-      // Bolsa de compañía: `nombre` es NULL, así que el nombre visible es el del cliente.
-      const [cli] = await sql`SELECT name FROM clients WHERE id = ${e.companiaId}`;
-      expect(r!.alertas).toEqual([{ bolsaId: e.bolsaId, bolsaNombre: cli!.name, alcance: 'compania', saldoResultante: -200_000 }]);
+      // Bug #14815 (0322): el nombre visible es SIEMPRE el de la bolsa (obligatorio), no el del cliente.
+      expect(r!.alertas).toEqual([{ bolsaId: e.bolsaId, bolsaNombre: 'Bolsa principal', alcance: 'compania', saldoResultante: -200_000 }]);
     });
   });
 
@@ -404,7 +403,7 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
       expect(entrada).toMatchObject({ origen: 'comprobante', revierte_movimiento_id: salida!.id, comprobante_id: id });
       expect(Number(entrada.valor)).toBe(250_000);
       const original = filas.find((f) => f.id === salida!.id)!;
-      expect(original.llave_idempotencia).toBe(`rev:${salida!.id}:salida:comprobante:${id}`);
+      expect(original.llave_idempotencia).toBe(`rev:${salida!.id}:salida:derecho:${e.tramiteId}`); // Bug #14815: llave por ítem
       expect(Number(original.valor)).toBe(250_000);
       expect(await saldo(e.bolsaId!)).toBe(1_000_000);
     });
@@ -442,7 +441,7 @@ describe.skipIf(!URL)('HU #13902 — descontarComprobante (PostgreSQL real)', ()
       });
       const filas = await movimientos(e.bolsaId!);
       expect(filas.map((f) => [f.tipo, f.origen])).toEqual([['salida', 'automatico'], ['entrada', 'automatico'], ['salida', 'comprobante']]);
-      expect(filas[2]).toMatchObject({ comprobante_id: id, llave_idempotencia: `salida:comprobante:${id}` });
+      expect(filas[2]).toMatchObject({ comprobante_id: id, llave_idempotencia: `salida:impuesto:${e.tramiteId}` }); // Bug #14815
       expect(await saldo(e.bolsaId!)).toBe(750_000);
     });
 

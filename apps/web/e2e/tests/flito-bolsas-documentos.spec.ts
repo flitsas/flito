@@ -183,6 +183,8 @@ test.describe('FLITO — Bolsas · expediente documental de la compañía (HU #1
     await expect(alta.getByText(/documento/i)).toHaveCount(0);
     await alta.getByLabel('Compañía *').selectOption('2');
     await alta.getByRole('checkbox', { name: 'SOAT' }).check();
+    // Bug #14815: el nombre de la bolsa de compañía es obligatorio.
+    await alta.getByLabel('Nombre de la bolsa *').fill('LOGISTICA DEL VALLE');
     await alta.getByRole('button', { name: 'Crear bolsa' }).click();
     const s = seccion(page.getByRole('dialog', { name: 'LOGISTICA DEL VALLE' }));
     await expect(s.getByText('Pendiente', { exact: true })).toHaveCount(5);
@@ -198,7 +200,7 @@ test.describe('FLITO — Bolsas · expediente documental de la compañía (HU #1
     const s = seccion(modal);
     await expect(s.getByRole('alert')).toHaveText('No pudimos cargar los documentos de la compañía. Intenta de nuevo.');
     // El resto del detalle sigue usable.
-    await expect(modal.getByRole('button', { name: 'Editar conceptos' })).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Editar bolsa' })).toBeVisible();
     falla = false;
     await s.getByRole('button', { name: 'Reintentar' }).click();
     await expect(s.getByText('Vigencia vencida')).toBeVisible();
@@ -332,7 +334,7 @@ test.describe('FLITO — Bolsas · expediente documental de la compañía (HU #1
     await loginAs(page, FINANCIERA_USER, { funciones: BOLSA });
     const peticiones = await mock(page);
     const modal = await abrir(page);
-    await expect(modal.getByText('Editar conceptos')).toBeVisible();
+    await expect(modal.getByText('Editar bolsa')).toBeVisible();
     await expect(modal.getByTestId('expediente-documental')).toHaveCount(0);
     expect(peticiones.e1).toBe(0);
   });

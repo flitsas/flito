@@ -97,10 +97,10 @@ describe.skipIf(!URL)('HU #13910 — backfill de comprobantes aplicados antes de
     creados.clients.push(companiaId);
     if (o.bolsa === 'ninguna') return { companiaId, bolsaId: null };
     const activa = o.bolsa !== 'inactiva';
-    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo, activa, inactivada_en)
-      VALUES ('compania', ${companiaId}, '1000000', ${activa}, ${activa ? null : sql`now()`}) RETURNING id`;
+    const [b] = await sql`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo, activa, inactivada_en)
+      VALUES ('compania', 'Bolsa principal', ${companiaId}, '1000000', ${activa}, ${activa ? null : sql`now()`}) RETURNING id`;
     for (const concepto of ['soat', 'impuesto', 'derecho']) {
-      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto) VALUES (${b!.id}, ${concepto})`;
+      await sql`INSERT INTO flito_bolsas_unicas_conceptos (bolsa_id, concepto, compania_id, activa) SELECT id, ${concepto}, compania_id, activa FROM flito_bolsas_unicas WHERE id = ${b!.id}`;
     }
     return { companiaId, bolsaId: b!.id as string };
   }
@@ -210,7 +210,7 @@ describe.skipIf(!URL)('HU #13910 — backfill de comprobantes aplicados antes de
     for (const dato of pii) expect(texto).not.toContain(dato);
   });
 
-  it('AC2 · --apply descuenta impuesto antes del corte: una salida en compañía y otra en tránsito con las llaves del comprobante', async () => {
+  it('AC2 · --apply descuenta impuesto antes del corte: una salida en compañía y otra en tránsito con las llaves por ítem (Bug #14815)', async () => {
     const a = await impuestoCubierto(200_000);
 
     const r = await correr([a.id], true);
@@ -220,11 +220,11 @@ describe.skipIf(!URL)('HU #13910 — backfill de comprobantes aplicados antes de
     const [mc, mt] = movs;
     expect(mc).toMatchObject({
       alcance: 'compania', bolsa_id: a.c.bolsaId, tipo: 'salida', origen: 'comprobante', concepto: 'impuesto',
-      llave_idempotencia: `salida:comprobante:${a.id}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
+      llave_idempotencia: `salida:impuesto:${a.t.tramiteId}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
     });
     expect(mt).toMatchObject({
       alcance: 'transito', bolsa_id: a.tb, tipo: 'salida', origen: 'comprobante', concepto: 'impuesto', organismo_codigo: a.org,
-      llave_idempotencia: `consumo:comprobante:${a.id}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
+      llave_idempotencia: `consumo:impuesto:${a.t.tramiteId}`, observacion: NOTA, registrado_por_id: USER, fecha: libro.hoyIso(),
     });
     expect(Number(mc!.valor)).toBe(200_000);
     expect(Number(mt!.valor)).toBe(200_000);
