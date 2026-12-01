@@ -196,7 +196,7 @@ describe.skipIf(!URL)('HU #13905 — reversión del descuento y periodo cerrado 
       const entrada = filas.find((f) => f.tipo === 'entrada')!;
       expect(entrada).toMatchObject({ origen: 'comprobante', revierte_movimiento_id: salida!.id, comprobante_id: id, periodo: '2026-12' });
       expect(Number(entrada.valor)).toBe(250_000);
-      expect(filas.find((f) => f.id === salida!.id)!.llave_idempotencia).toBe(`rev:${salida!.id}:salida:comprobante:${id}`);
+      expect(filas.find((f) => f.id === salida!.id)!.llave_idempotencia).toBe(`rev:${salida!.id}:salida:impuesto:${e.tramiteId}`); // Bug #14815
       expect(await saldo(e.bolsaId)).toBe(1_000_000);
       expect((await estadoComprobante(id)).estado).toBe('pendiente');
     });
@@ -330,7 +330,7 @@ describe.skipIf(!URL)('HU #13905 — reversión del descuento y periodo cerrado 
       expect(Number(entrada.valor)).toBe(200_000);
       const nueva = filas.find((f) => f.tipo === 'salida' && f.comprobante_id === rid)!;
       expect(Number(nueva.valor)).toBe(210_000);
-      expect(nueva.llave_idempotencia).toBe(`salida:comprobante:${rid}`);
+      expect(nueva.llave_idempotencia).toBe(`salida:impuesto:${e.tramiteId}`); // Bug #14815: la llave por ítem, liberada por `rev:`
       expect(await saldo(e.bolsaId)).toBe(790_000);
     });
   });

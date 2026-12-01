@@ -50,6 +50,13 @@ import { conAlcance } from '../helpers/frontera.js';
 
 const selectMock = vi.fn();
 
+// Bug #14815: el gancho de bolsa del módulo dueño se prueba contra PostgreSQL en flito-bolsas-descuento-pago.test.ts;
+// aquí (BD simulada) se sustituye por funciones vacías para no exigirle al stub de la tx las lecturas del libro.
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', () => ({
+  cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
+  bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+  PeriodoCerradoError: class PeriodoCerradoError extends Error {}, cuerpoPeriodoCerrado: vi.fn(),
+}));
 vi.mock('../../src/db/client.js', () => ({
   db: {
     // `selectDistinct` comparte el espía con `select`: las facetas lo usan y el conteo de consultas

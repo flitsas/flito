@@ -37,6 +37,10 @@
 // `archivar` pasa el comprobante por `comprimirComprobante` (flito-recibos.compresion.ts) y guarda el
 // resultado; `tamanoBytes` es el de lo guardado. Hash y OCR siguen sobre el original.
 //
+// ── Bolsa (Bug #14815, ADR-0053) ─────────────────────────────────────────────────────────────────
+// `conciliar` descuenta la bolsa de la compañía y la de tránsito al dejar el impuesto `pagado`, por la vía que
+// sea (masiva, caja, por fase): `cobrarPagoImpuesto` de `flito-bolsas.descuento-pago.ts`, misma tx, antes del UPDATE.
+//
 // ── Qué cambió en la HU #12053 ───────────────────────────────────────────────────────────────────
 // El gestor está atado a VARIOS organismos (`flito_gestor_organismos`), así que `ctx.organismos` es
 // una lista y hace falta separar las dos cosas que antes decidía un único código:
@@ -86,6 +90,7 @@ import { completarComprobanteFlit2, programarEnvioComprobante } from './flito-im
 import { esGestorDeOrganismo, type ArchivoSubido, type ImpuestoCtx } from './flito-factura-venta.service.js';
 import { condicionPorCompania } from '../../shared/alcance-filas.js';
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { cobrarPagoImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -615,13 +620,16 @@ async function marcarLiquidado(tx: Tx, cand: Candidato, extraccion: ExtraccionIm
  * La ÚNICA vía a `pagado` de un impuesto por documento (ADR-0018 §4, D1 de la Épica #12245): carga
  * masiva, recibo de caja y comprobantes universales (HU #12630) pasan por aquí. Escribe estado,
  * `valor_pagado`, `marcado_por_diferencia` (D-5), la auditoría y la fila de `flito_estado_historial`.
+ * Bug #14815: ANTES de escribir, bloquea el trámite y descuenta la bolsa (`cobrarPagoImpuesto`, RN-P4). El
+ * comprobante universal pasa `bolsa = 'universal'`: él mismo descuenta justo después en su tx, atado al comprobante.
  */
 export async function conciliar(
   tx: Tx, cand: Candidato, extraccion: ExtraccionImpuesto, soporteId: string, ctx: ImpuestoCtx,
   // HU #12591: la carga masiva sigue pagando «hoy»; el recibo de caja pasa la fecha leída del recibo.
-  pagadoEn: Date = new Date(),
+  pagadoEn: Date = new Date(), bolsa: 'modulo' | 'universal' = 'modulo',
 ): Promise<{ valorPagado: string | null; marcadoPorDiferencia: boolean }> {
   const valorPagado = aNumero(extraccion[CampoImpuesto.VALOR_TOTAL]?.valor);
+  if (bolsa === 'modulo') await cobrarPagoImpuesto(tx, cand.impuestoId, valorPagado, ctx);
   const marcadoPorDiferencia = evaluarDiferencia(cand, valorPagado);
   await tx.update(flitoImpuestos).set({
     estado: EstadoImpuesto.PAGADO, extraccion, valorPagado, marcadoPorDiferencia,
