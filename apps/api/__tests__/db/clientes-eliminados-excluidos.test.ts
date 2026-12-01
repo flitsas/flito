@@ -196,7 +196,7 @@ describe.skipIf(!URL_BASE)('HU #13953 — clientes eliminados fuera de lo que de
   it('alta de bolsa para un eliminado → 404 «La compañía no existe» y sin fila', async () => {
     await conBase(async (tx) => {
       const id = await cliente(tx, `13953${SUFIJO}K`, { eliminado: true });
-      const e = await crearBolsaCompania({ companiaId: id, conceptos: [CONCEPTOS_BOLSA_COMPANIA[0]!] }, ctx).catch((x: unknown) => x);
+      const e = await crearBolsaCompania({ companiaId: id, nombre: 'Bolsa principal', conceptos: [CONCEPTOS_BOLSA_COMPANIA[0]!] }, ctx).catch((x: unknown) => x);
       expect(e).toMatchObject({ message: 'La compañía no existe', estado: 404 });
       const [n] = await tx`SELECT count(*)::int AS n FROM flito_bolsas_unicas WHERE compania_id = ${id}`;
       expect(n!.n).toBe(0);

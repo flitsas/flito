@@ -50,7 +50,7 @@ async function sembrar(tx: Tx, s: Semilla = {}) {
       VALUES ('HU13954-1', now(), ${await vehiculo()}, ${id}, 'entregado'::flito_tramite_estado) RETURNING id`;
     await tx`INSERT INTO flito_liquidaciones (tramite_id, estado, total, base_gmf, valor_gmf) VALUES (${t!.id}, 'liquidado', 0, 0, 0)`;
   }
-  if (s.saldo !== null) await tx`INSERT INTO flito_bolsas_unicas (alcance, compania_id, saldo) VALUES ('compania', ${id}, ${s.saldo ?? 0})`;
+  if (s.saldo !== null) await tx`INSERT INTO flito_bolsas_unicas (alcance, nombre, compania_id, saldo) VALUES ('compania', 'Bolsa principal', ${id}, ${s.saldo ?? 0})`;
   // Un rol distinto de `admin`: los usuarios del cliente no son la población administradora.
   const [rol] = await tx`SELECT codigo FROM permisos_roles WHERE codigo <> 'admin' ORDER BY codigo LIMIT 1`;
   const usuario = async (n: string, compania: number, baja = false) =>
