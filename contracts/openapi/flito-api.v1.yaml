@@ -29329,6 +29329,8 @@ paths:
                               - destino
                               - reenviado
                               - motivo
+                      avisoValor:
+                        "$ref": "#/components/schemas/Forma-8d9d68c928"
                     required:
                       - resultado
                       - soporteId
@@ -29759,7 +29761,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -29904,7 +29906,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -47771,7 +47773,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -47916,7 +47918,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -53819,6 +53821,7 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
+                        - diferencia
                         - dias_en_estado
                         - funcionario
                         - codigo_flit
@@ -53844,7 +53847,6 @@ paths:
                         - dias_cobertura
                         - tipo_movimiento
                         - fecha_movimiento
-                        - diferencia
                         - que_se_gestiono
                         - gestionado_en
                         - ultimo_movimiento
@@ -54063,6 +54065,7 @@ paths:
                             - saldo
                             - entregado_en
                             - compania
+                            - diferencia
                             - dias_en_estado
                             - funcionario
                             - codigo_flit
@@ -54088,7 +54091,6 @@ paths:
                             - dias_cobertura
                             - tipo_movimiento
                             - fecha_movimiento
-                            - diferencia
                             - que_se_gestiono
                             - gestionado_en
                             - ultimo_movimiento
@@ -54373,6 +54375,15 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
+                            diferencia:
+                              anyOf:
+                                - type: string
+                                - type: number
+                                - type: boolean
+                                - type: array
+                                  items:
+                                    type: string
+                                - type: "null"
                             dias_en_estado:
                               anyOf:
                                 - type: string
@@ -54396,17 +54407,10 @@ paths:
                                 - type: string
                                 - type: number
                                 - type: boolean
-                                - type: array
-                                  items:
-                                    type: string
-                                - type: "null"
-                            aprobado_en:
-                              anyOf:
-                                - type: string
-                                - type: number
-                                - type: boolean
                                 - description: "[por verificar] respuesta recortada por tamaño."
                                 - type: "null"
+                            aprobado_en:
+                              description: "[por verificar] respuesta recortada por tamaño."
                             dias_antiguedad:
                               description: "[por verificar] respuesta recortada por tamaño."
                             faltan_soportes:
@@ -54448,8 +54452,6 @@ paths:
                             tipo_movimiento:
                               description: "[por verificar] respuesta recortada por tamaño."
                             fecha_movimiento:
-                              description: "[por verificar] respuesta recortada por tamaño."
-                            diferencia:
                               description: "[por verificar] respuesta recortada por tamaño."
                             que_se_gestiono:
                               description: "[por verificar] respuesta recortada por tamaño."
@@ -54822,6 +54824,7 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
+                        - diferencia
                         - dias_en_estado
                         - funcionario
                         - codigo_flit
@@ -54847,7 +54850,6 @@ paths:
                         - dias_cobertura
                         - tipo_movimiento
                         - fecha_movimiento
-                        - diferencia
                         - que_se_gestiono
                         - gestionado_en
                         - ultimo_movimiento
@@ -60513,7 +60515,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -60658,7 +60660,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -112495,10 +112497,10 @@ paths:
                   desenlace:
                     type: string
                     enum:
+                      - actualizado
                       - sin_cambios
                       - creado
                       - vinculado_existente
-                      - actualizado
                 required:
                   - clienteId
                   - siigoCustomerId
@@ -133608,6 +133610,86 @@ components:
         - valor
         - origen
         - bloquea
+    Forma-6cc634e274:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        accion:
+          type: string
+          enum:
+            - reemplazado
+            - eliminado
+        evidenciaId:
+          type: string
+        soporteAnteriorId:
+          type: string
+        soporteVigente:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            tipo:
+              type: string
+            nombreArchivo:
+              type: string
+            url:
+              type: string
+            subidoEn:
+              type: string
+          required:
+            - id
+            - tipo
+            - nombreArchivo
+            - url
+            - subidoEn
+        efectoAplicado:
+          type:
+            - string
+            - "null"
+          enum:
+            - vuelve_a_solicitado
+            - pierde_liquidacion
+            - null
+        envio:
+          type:
+            - object
+            - "null"
+          properties:
+            destino:
+              type: string
+              enum:
+                - flit2
+                - flit1
+            estado:
+              type: string
+              enum:
+                - error
+                - pendiente
+                - en_espera
+                - enviado
+                - ya_cargado_gestor
+                - sin_comprobante
+            intentos:
+              type: number
+            ultimoIntentoEn:
+              type:
+                - string
+                - "null"
+          required:
+            - destino
+            - estado
+            - intentos
+            - ultimoIntentoEn
+        avisoValor:
+          "$ref": "#/components/schemas/Forma-8d9d68c928"
+      required:
+        - accion
+        - evidenciaId
+        - soporteAnteriorId
+        - soporteVigente
+        - efectoAplicado
     Forma-6d65949e76:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134829,6 +134911,41 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+    Forma-8d9d68c928:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tipo:
+          type: string
+          enum:
+            - actualizado
+            - diferencia
+            - valor_no_leido
+        documento:
+          type: string
+          enum:
+            - liquidacion
+            - pago
+            - recibo_caja
+        valorNuevo:
+          type:
+            - number
+            - "null"
+        valorContraparte:
+          type:
+            - number
+            - "null"
+        contraparte:
+          type: string
+          enum:
+            - liquidacion
+            - pago
+      required:
+        - tipo
+        - documento
+        - valorNuevo
+        - valorContraparte
+        - contraparte
     Forma-8fa01c77c4:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138789,84 +138906,6 @@ components:
         - deletedBy
         - organismosCodigos
         - funciones
-    Forma-d7d1832591:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        accion:
-          type: string
-          enum:
-            - reemplazado
-            - eliminado
-        evidenciaId:
-          type: string
-        soporteAnteriorId:
-          type: string
-        soporteVigente:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            tipo:
-              type: string
-            nombreArchivo:
-              type: string
-            url:
-              type: string
-            subidoEn:
-              type: string
-          required:
-            - id
-            - tipo
-            - nombreArchivo
-            - url
-            - subidoEn
-        efectoAplicado:
-          type:
-            - string
-            - "null"
-          enum:
-            - vuelve_a_solicitado
-            - pierde_liquidacion
-            - null
-        envio:
-          type:
-            - object
-            - "null"
-          properties:
-            destino:
-              type: string
-              enum:
-                - flit2
-                - flit1
-            estado:
-              type: string
-              enum:
-                - error
-                - pendiente
-                - en_espera
-                - enviado
-                - ya_cargado_gestor
-                - sin_comprobante
-            intentos:
-              type: number
-            ultimoIntentoEn:
-              type:
-                - string
-                - "null"
-          required:
-            - destino
-            - estado
-            - intentos
-            - ultimoIntentoEn
-      required:
-        - accion
-        - evidenciaId
-        - soporteAnteriorId
-        - soporteVigente
-        - efectoAplicado
     Forma-d89e19b589:
       description: Forma que comparten varias operaciones.
       type: object
