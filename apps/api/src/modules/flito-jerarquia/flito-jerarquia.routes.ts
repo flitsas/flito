@@ -28,48 +28,51 @@
 //   RN-JER-13 Pendientes visibles: lo informado por FLIT 2 que aún no existe como cliente vigente y las anomalías se
 //             listan en `GET /pendientes`; lo ve todo el que entra a Clientes (`clients.clientes.ver`). Un fallo al
 //             cargarlos nunca bloquea la pantalla.
-//   RN-JER-14 El tipo se muestra como llega (código crudo de FLIT 2): sin tabla de traducción ni lista cerrada.
+//   RN-JER-14 El tipo se proyecta como llega (código crudo de FLIT 2): sin tabla de traducción ni lista cerrada, y un tipo
+//             desconocido nunca rompe la lectura. Es el ÚNICO uso del tipo para decidir algo: `CONCESION` y `MARCA_BLANCA`
+//             (`TIPOS_CABEZA_RED`, en el servicio) son `cabeza` aunque no tengan hijos. El rol `hijo` sale solo del padre
+//             informado; un RENTING/CONCESIONARIO/FLIT sin padre ni hijos es `independiente`.
 //
 // Ley 1581: en el path solo va el id opaco `clients.id`; ningún NIT ni nombre en URL, query ni logs. El DTO no proyecta
 // columnas personales del titular, así que no aplica `logPiiAccess` (AGENTS.md §16).
 //
-// B0 (contract-first): ESTAS RUTAS SON STUBS. Devuelven la forma final del contrato con «independiente» / sin pendientes
-// para que el web se desarrolle contra ellas; B1 las reemplaza por el servicio real (404 si el cliente no existe).
-import { Router, type Request, type Response } from 'express';
+// Rutas reales (B1): leen el espejo y `clients` por `flito-jerarquia.service.ts`; 404 si el cliente no existe o está eliminado.
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { FichaConcesionDto, PendientesJerarquiaRespuesta } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { ClienteNoEncontradoError, listarPendientes, obtenerFicha } from './flito-jerarquia.service.js';
 
 const router = Router();
 router.use(authMiddleware);
 
 const idSchema = z.object({ id: z.coerce.number().int().positive() });
 
-router.get('/companias/:id', exigirFuncion('clients.clientes.ver'), (req: Request, res: Response) => {
+router.get('/companias/:id', exigirFuncion('clients.clientes.ver'), async (req: Request, res: Response, next: NextFunction) => {
   const parsed = idSchema.safeParse(req.params);
   if (!parsed.success) {
     res.status(400).json({ error: 'Identificador de cliente inválido.' });
     return;
   }
-  // STUB B0: sin lectura de `clients` ni del espejo (nombre vacío; B1 lo completa y añade el 404).
-  const ficha: FichaConcesionDto = {
-    rol: 'independiente',
-    compania: { clienteId: parsed.data.id, nombre: '', nit: null, tipoFlit2: null, etiqueta: '' },
-    etiqueta: '',
-    padre: null,
-    padrePendiente: null,
-    hijos: [],
-    hijosPendientes: 0,
-  };
-  res.set('Cache-Control', 'no-store');
-  res.json(ficha);
+  try {
+    const ficha: FichaConcesionDto = await obtenerFicha(parsed.data.id);
+    res.set('Cache-Control', 'no-store');
+    res.json(ficha);
+  } catch (e) {
+    if (e instanceof ClienteNoEncontradoError) { res.status(404).json({ error: e.message }); return; }
+    next(e);
+  }
 });
 
-router.get('/pendientes', exigirFuncion('clients.clientes.ver'), (_req: Request, res: Response) => {
-  const cuerpo: PendientesJerarquiaRespuesta = { items: [] }; // STUB B0
-  res.set('Cache-Control', 'no-store');
-  res.json(cuerpo);
+router.get('/pendientes', exigirFuncion('clients.clientes.ver'), async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const cuerpo: PendientesJerarquiaRespuesta = await listarPendientes();
+    res.set('Cache-Control', 'no-store');
+    res.json(cuerpo);
+  } catch (e) {
+    next(e);
+  }
 });
 
 export default router;

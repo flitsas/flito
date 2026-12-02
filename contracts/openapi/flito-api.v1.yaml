@@ -32463,6 +32463,17 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
