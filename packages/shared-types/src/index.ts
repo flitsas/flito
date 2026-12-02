@@ -181,3 +181,5 @@ export * from './flito-torre-equipo.js';
 export * from './flito-tramites-detalle.js';
 // Placa del vehículo por tipo: moto y servicio público (Épica #14707, bloque 4).
 export * from './vehiculo-placa.js';
+// Jerarquía de compañías de concesión (Épica #14821, ADR-0054).
+export * from './flito-jerarquia.js';

@@ -320,7 +320,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // formulario de alta y la ficha fiscal no salen en ninguna).
     // HU #13961: Proveedores con Estado, filtro y ⋮ para desactivar y activar (03-proveedores regenerada).
     // HU #14336/#14337: proveedores con varios servicios (ficha 3.0 y 03-proveedores regenerada).
-    clients: { version: '3.7', fecha: '2026-11-25', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #14821: bloque «Concesión» de la ficha del cliente (3.8; capturas sin cambio, el demo es independiente).
+    clients: { version: '3.8', fecha: '2026-12-02', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     flito_tablero: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
   };
