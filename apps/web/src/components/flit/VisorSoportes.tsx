@@ -19,7 +19,7 @@
 // docs/ux/flito-tramites-reemplazar-eliminar-soporte-14783-slim.md.
 
 import { useEffect, useRef, useState } from 'react';
-import type { CambioSoporteVista, DocumentoAnterior, EvidenciaSoporte, HeredadoDe, RespuestaCambioSoporte } from '@operaciones/shared-types';
+import type { AvisoValorCambio as AvisoValor, CambioSoporteVista, DocumentoAnterior, EvidenciaSoporte, HeredadoDe, RespuestaCambioSoporte } from '@operaciones/shared-types';
 import { api, errorMessage, soportesCambioApi } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import FlitModal from './FlitModal';
@@ -29,6 +29,7 @@ import { claseBoton } from './GradientButton';
 import { toastOk } from './ToastFlito';
 import BarraAccionesSoporte from './soportes/BarraAccionesSoporte';
 import FranjaCambioSoportes from './soportes/FranjaCambioSoportes';
+import AvisoValorCambio, { textoAvisoValor, toastConValor } from './soportes/AvisoValorCambio';
 import { PanelEliminar, PanelReemplazar, type CierrePanel } from './soportes/PanelCambioSoporte';
 import TarjetaEvidenciaSoportes, { ACCION_EVIDENCIA, fechaEvidencia } from './soportes/TarjetaEvidenciaSoportes';
 import { rotuloSoporte, textoVacioGestion, toastEliminado, toastReemplazado } from './soportes/copy-cambio-soporte';
@@ -78,6 +79,8 @@ export default function VisorSoportes({ ruta, titulo, vacio, onClose, gestion }:
   const { hasFuncion } = useAuth();
   const g = useGestionSoportes(gestion, nonce);
   const [panel, setPanel] = useState<PanelAbierto>(null);
+  // Aviso persistente del valor tras reemplazar un documento de impuesto; se limpia al «Actualizar» o con otro cambio.
+  const [avisoValor, setAvisoValor] = useState<AvisoValor | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [anterior, setAnterior] = useState<{ ev: EvidenciaSoporte; doc: DocumentoAnterior } | null>(null);
   const [errorAnterior, setErrorAnterior] = useState(false);
@@ -147,7 +150,7 @@ export default function VisorSoportes({ ruta, titulo, vacio, onClose, gestion }:
                 <span style={{ color: 'var(--color-text-secondary)' }}>{soportes.length} documento(s)</span>
                 {/* Un comprobante cargado en otra pestaña aparece sin cerrar y volver a abrir. */}
                 <button type="button" className={`${BOTON_TEXTO} underline`} style={{ color: 'var(--color-action)' }}
-                  onClick={() => setNonce((n) => n + 1)}>Actualizar</button>
+                  onClick={() => { setAvisoValor(null); setNonce((n) => n + 1); }}>Actualizar</button>
               </div>
               {soportes.map((s) => {
                 const activa = activo?.id === s.id;
@@ -189,7 +192,9 @@ export default function VisorSoportes({ ruta, titulo, vacio, onClose, gestion }:
     setFoco('lista');
     recargar();
     gestion.onCambio?.();
-    toastOk(p.accion === 'reemplazar' ? toastReemplazado(p.soporte.nombreArchivo) : toastEliminado(p.soporte, r.efectoAplicado));
+    const av = p.accion === 'reemplazar' ? r.avisoValor : undefined;
+    setAvisoValor(av && textoAvisoValor(av) ? av : null);
+    toastOk(p.accion === 'reemplazar' ? toastConValor(toastReemplazado(p.soporte.nombreArchivo), av) : toastEliminado(p.soporte, r.efectoAplicado));
   };
   const cerrarPanel = (c: CierrePanel) => {
     const abierto = panel;
@@ -218,6 +223,7 @@ export default function VisorSoportes({ ruta, titulo, vacio, onClose, gestion }:
     <FlitModal title={`Documentos de ${titulo}`} onClose={onClose} full cierreBloqueado={ocupado}>
       <div className="flex flex-col gap-4" data-visor-gestion={contexto}>
         {estado && <FranjaCambioSoportes estado={estado} contexto={contexto} placa={gestion.placa} idFlit={titulo} />}
+        {avisoValor && <AvisoValorCambio aviso={avisoValor} />}
 
         <section ref={tarjeta1Ref} aria-labelledby="tarjeta-vigentes-soportes" className="rounded-[9px] border p-3"
           style={{ borderColor: 'var(--color-border)' }}>
@@ -240,7 +246,7 @@ export default function VisorSoportes({ ruta, titulo, vacio, onClose, gestion }:
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span style={{ color: 'var(--color-text-secondary)' }}>{soportes.length} documento(s)</span>
                   <button type="button" className={`${BOTON_TEXTO_GESTION} underline`} style={{ color: 'var(--color-action)' }}
-                    disabled={bloqueada} onClick={recargar}>Actualizar</button>
+                    disabled={bloqueada} onClick={() => { setAvisoValor(null); recargar(); }}>Actualizar</button>
                 </div>
                 {soportes.map((s) => {
                   const activa = !anterior && activo?.id === s.id;

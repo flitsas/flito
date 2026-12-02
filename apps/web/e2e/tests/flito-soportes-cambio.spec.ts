@@ -414,3 +414,47 @@ test.describe('FLITO — Reemplazar o eliminar soportes: variantes y estados (É
     expect(pedidos).toEqual(antes);
   });
 });
+
+// ── Aviso del valor al reemplazar liquidación/pago/recibo de caja (Épica #14783, decisión 2-dic-2026) ───────────────
+test.describe('FLITO — Reemplazar soporte de impuesto: aviso del valor', () => {
+  const reemplazarPago = async (page: Page, avisoValor?: Record<string, unknown>) => {
+    const { visor } = await montar(page, { reemplazar: [{ status: 200, body: RESPUESTA_OK({
+      accion: 'reemplazado', soporteAnteriorId: S.pago, soporteVigente: { id: S.pago, tipo: 'recibo_impuesto', archivo: 'pago_nuevo.pdf' },
+      ...(avisoValor ? { avisoValor } : {}),
+    }) }] });
+    await item(visor, /^Impuesto · Pago pago_impuesto_2026\.pdf/).click();
+    await visor.getByRole('button', { name: 'Reemplazar Impuesto · Pago — pago_impuesto_2026.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await panel.locator('input[type="file"]').setInputFiles({ name: 'pago_nuevo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 demo') });
+    await panel.getByRole('button', { name: 'Sí, confirmar el cambio' }).click();
+    await expect(visor.getByRole('group', { name: PANEL })).toHaveCount(0);
+    return visor;
+  };
+
+  test('`diferencia`: aviso persistente en el visor con ambos valores, que se limpia con «Actualizar»', async ({ page }) => {
+    const visor = await reemplazarPago(page, { tipo: 'diferencia', documento: 'pago', valorNuevo: 350000, valorContraparte: 360000, contraparte: 'liquidacion' });
+    const aviso = visor.locator('[data-aviso-valor="diferencia"]');
+    await expect(aviso).toHaveText(/El valor del documento nuevo \(\$\s?350\.000\) no coincide con la liquidación \(\$\s?360\.000\)\. Revisa cuál es el correcto\./);
+    await expect(aviso).toHaveAttribute('role', 'status');
+    await visor.getByRole('button', { name: 'Actualizar', exact: true }).first().click();
+    await expect(visor.locator('[data-aviso-valor]')).toHaveCount(0);
+  });
+
+  test('`valor_no_leido`: aviso persistente con su copy', async ({ page }) => {
+    const visor = await reemplazarPago(page, { tipo: 'valor_no_leido', documento: 'liquidacion', valorNuevo: null, valorContraparte: 350000, contraparte: 'pago' });
+    await expect(visor.locator('[data-aviso-valor="valor_no_leido"]')).toHaveText('No pudimos leer el valor del documento nuevo; revisa que coincida con el pago.');
+  });
+
+  test('`actualizado`: toast con el valor y sin aviso persistente', async ({ page }) => {
+    const visor = await reemplazarPago(page, { tipo: 'actualizado', documento: 'pago', valorNuevo: 350000, valorContraparte: 350000, contraparte: 'liquidacion' });
+    await expect(page.getByText(/el valor quedó en \$\s?350\.000\./)).toBeVisible();
+    await expect(visor.locator('[data-aviso-valor]')).toHaveCount(0);
+  });
+
+  test('sin `avisoValor`: ni aviso ni frase de valor en el toast', async ({ page }) => {
+    const visor = await reemplazarPago(page);
+    await expect(page.getByText(/^Reemplazaste «pago_impuesto_2026\.pdf»/)).toBeVisible();
+    await expect(page.getByText(/el valor quedó en/)).toHaveCount(0);
+    await expect(visor.locator('[data-aviso-valor]')).toHaveCount(0);
+  });
+});
