@@ -258,6 +258,41 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
     await expect(toast).toHaveCount(0);
   });
 
+  // Épica #14783: la ruta heredada también lleva la regla del valor (`avisoValor`).
+  const REEMPLAZADO = { resultado: 'reemplazado', soporteId: 'nuevo', soportesDescartados: ['sp'], envio: { destino: 'flit2', reenviado: true } };
+  const reemplazarConAviso = async (page: Page, avisoValor?: unknown) => {
+    await iniciar(page);
+    const { detalle, modal } = await abrirReemplazo(page, 'ERR001');
+    estado.respuesta = { status: 200, body: { ...REEMPLAZADO, ...(avisoValor ? { avisoValor } : {}) } };
+    await reemplazarCon(modal);
+    await expect(modal).toHaveCount(0);
+    return detalle;
+  };
+  test('Épica #14783 · diferencia: aviso persistente con ambos valores tras cerrar el modal', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page, { tipo: 'diferencia', documento: 'comprobante_pago', valorNuevo: 150000, valorContraparte: 120000, contraparte: 'liquidacion' });
+    const aviso = detalle.locator('[data-aviso-valor="diferencia"]');
+    await expect(aviso).toBeVisible();
+    await expect(aviso).toHaveAttribute('role', 'status');
+    await expect(aviso).toContainText('no coincide con la liquidación');
+    await expect(aviso).toContainText(/150\.000/);
+    await expect(aviso).toContainText(/120\.000/);
+  });
+  test('Épica #14783 · valor_no_leido: aviso persistente de revisión', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page, { tipo: 'valor_no_leido', documento: 'comprobante_pago', valorNuevo: null, valorContraparte: 120000, contraparte: 'liquidacion' });
+    await expect(detalle.locator('[data-aviso-valor="valor_no_leido"]')).toContainText('No pudimos leer el valor del documento nuevo');
+  });
+  test('Épica #14783 · actualizado: toast con el valor y sin aviso persistente', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page, { tipo: 'actualizado', documento: 'comprobante_pago', valorNuevo: 150000, valorContraparte: 150000, contraparte: 'liquidacion' });
+    await expect(page.getByRole('status').filter({ hasText: /el valor quedó en .*150\.000/ })).toBeVisible();
+    await expect(detalle.locator('[data-aviso-valor]')).toHaveCount(0);
+  });
+  test('Épica #14783 · sin avisoValor: nada nuevo', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page);
+    await expect(page.getByRole('status').filter({ hasText: 'Comprobante reemplazado. FLITO enviará el nuevo a FLIT 2.' })).toBeVisible();
+    await expect(page.getByText('el valor quedó en')).toHaveCount(0);
+    await expect(detalle.locator('[data-aviso-valor]')).toHaveCount(0);
+  });
+
   test('AC4 · variantes del toast según envio FLIT 2 (sin reenvío), idénticas a #13270', async ({ page }) => {
     await iniciar(page);
     const variantes: Array<[string, string]> = [
@@ -294,6 +329,9 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
         'Este impuesto no tiene un comprobante de pago que reemplazar. Cárgalo con «Cargar comprobante».', 'Cerrar'],
       [{ status: 403, body: { error: 'RAW forbidden' } },
         'Tu usuario no tiene la función para reemplazar comprobantes. Pídela al administrador.', 'Cerrar'],
+      // Épica #14783: el reemplazo exige un trámite en curso; el 409 `TRAMITE_NO_VIVO` lleva copy de la spec UX.
+      [{ status: 409, body: { error: 'RAW tramite no vivo', codigo: 'TRAMITE_NO_VIVO' } },
+        'Ya no hay trámites en curso con este impuesto. No se reemplazó nada.', 'Cerrar'],
       [{ status: 400, body: { error: 'RAW multer', codigo: 'archivo_invalido' } },
         'El archivo debe ser PDF, JPG o PNG de máximo 15 MB. Elige otro archivo.', 'Elegir otro'],
       [{ status: 0, abortar: true }, 'No se pudo completar el reemplazo. Revisa tu conexión y reintenta.', 'Reintentar'],
@@ -321,6 +359,105 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
       await expect(modal).toHaveCount(0);
       await page.keyboard.press('Escape');
     }
+  });
+
+  test('Épica #14783 · Reversar con 403: copy genérico de permiso, sin hablar de cambiar soportes ni del error crudo', async ({ page }) => {
+    await iniciar(page);
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/soportes\/cambio$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        contexto: 'impuesto', vivo: true, motivoNoVivo: null, tramite: null, tramitesTotal: 1, tramitesEnCurso: 1, reversa: [],
+      }) }));
+    let reversas = 0;
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/reversar$/, (route) => {
+      reversas += 1;
+      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'RAW forbidden reversa' }) });
+    });
+    const detalle = await abrirDetalle(page, 'ENV001');
+    await detalle.getByRole('button', { name: 'Reversar', exact: true }).click();
+    await detalle.getByRole('button', { name: 'Confirmar' }).click();
+    await expect(detalle.getByText('Tu usuario no tiene permiso para reversar. Pídelo al administrador.')).toBeVisible();
+    expect(reversas).toBe(1);
+    await expect(detalle.getByText(/cambiar soportes|RAW/)).toHaveCount(0);
+  });
+
+  test('Épica #14783 · «Ver soporte» del impuesto abre el visor en modo gestión: franja «Impuesto · placa», acciones y evidencia; pide /impuestos/:id/soportes/cambio', async ({ page }) => {
+    await iniciar(page, { ...CON_REEMPLAZO, funciones: [...CON_REEMPLAZO.funciones, 'tramites.soportes.cambiar'] });
+    const cambio = { cambiable: true, motivoNoCambiable: null, eliminable: true, motivoNoEliminable: null, efectoEliminar: null,
+      advertenciasEliminar: [], quedaVigente: null, avisoReemplazo: null, devolucionBolsa: null, anteriores: 0 };
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/soportes$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { id: 'sp', origen: 'impuesto', tipo: 'recibo_impuesto', nombreArchivo: 'pago.pdf', url: '/x/pago.pdf', subidoEn: '2026-09-04T12:00:00Z', cambio, heredadoDe: null },
+      ]) }));
+    const pedidosCambio: string[] = [];
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/soportes\/cambio$/, (route) => {
+      pedidosCambio.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        contexto: 'impuesto', vivo: true, motivoNoVivo: null, tramite: null, tramitesTotal: 2, tramitesEnCurso: 1, reversa: [],
+      }) });
+    });
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/soportes\/evidencia$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    await page.route(/\/x\//, (route) => route.fulfill({ status: 404, body: '' }));
+    const detalle = await abrirDetalle(page, 'ENV001');
+    await detalle.getByRole('region', { name: 'Estado del impuesto' }).getByRole('button', { name: 'Ver soporte' }).click();
+    const visor = page.getByRole('dialog', { name: 'Documentos de Impuesto ENV001' });
+    await expect(visor.getByText('Impuesto · ENV001', { exact: true })).toBeVisible();
+    await expect(visor.getByText('Usado en 2 trámites; 1 en curso.')).toBeVisible();
+    await expect(visor.getByRole('button', { name: 'Reemplazar Impuesto · Pago — pago.pdf' })).toBeVisible();
+    await expect(visor.getByRole('button', { name: 'Eliminar Impuesto · Pago — pago.pdf' })).toBeVisible();
+    await expect(visor.getByText('2 · Evidencia del documento anterior')).toBeVisible();
+    await expect.poll(() => pedidosCambio.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(pedidosCambio)).toEqual(new Set(['/api/flito/impuestos/en/soportes/cambio']));
+  });
+
+  test('Épica #14783 · Reversar el impuesto con el comprobante ya en FLIT: advertencia de retiro, bloque y casilla; «Confirmar» se habilita al marcarla, sin motivo; el POST lleva confirmarIrreversible', async ({ page }) => {
+    await iniciar(page);
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/soportes\/cambio$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        contexto: 'impuesto', vivo: true, motivoNoVivo: null, tramite: null, tramitesTotal: 1, tramitesEnCurso: 1,
+        reversa: [
+          { destino: 'pendiente', soportes: [{ id: 'sp', tipo: 'recibo_impuesto', nombreArchivo: 'pago.pdf' }], comprobanteEnviadoAFlit: true },
+          { destino: 'solicitado', soportes: [
+            { id: 'sp', tipo: 'recibo_impuesto', nombreArchivo: 'pago.pdf' }, { id: 'sc', tipo: 'recibo_caja_impuesto', nombreArchivo: 'caja.pdf' },
+          ], comprobanteEnviadoAFlit: false },
+          { destino: 'con_novedad', soportes: [], comprobanteEnviadoAFlit: false },
+        ],
+      }) }));
+    const cuerpos: unknown[] = [];
+    await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/reversar$/, (route) => {
+      cuerpos.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    const detalle = await abrirDetalle(page, 'ENV001');
+    await detalle.getByRole('button', { name: 'Reversar', exact: true }).click();
+    await expect(detalle.getByText('Al reversar a «Pendiente», el comprobante de pago vigente deja de ser soporte y queda como evidencia en «Ver soporte».')).toBeVisible();
+    await expect(detalle.getByText('El comprobante de pago ya se envió a FLIT.')).toBeVisible();
+    await expect(detalle.getByText('Reversar aquí no lo retira de FLIT y no se puede deshacer.')).toBeVisible();
+    const casilla = detalle.getByRole('checkbox', { name: 'Entiendo que este cambio no lo retira de FLIT y no se puede deshacer.' });
+    await expect(casilla).not.toBeChecked();
+    const confirmar = detalle.getByRole('button', { name: 'Confirmar' });
+    await expect(confirmar).toBeDisabled();
+
+    // Solicitado retira pago y recibo de caja, pero no salió a FLIT: otra variante del aviso y sin bloque.
+    const destino = detalle.getByLabel('Estado destino');
+    await destino.selectOption({ label: 'Solicitado' });
+    await expect(detalle.getByText('Al reversar a «Solicitado», el comprobante de pago y el recibo de caja vigentes dejan de ser soporte y quedan como evidencia en «Ver soporte».')).toBeVisible();
+    await expect(detalle.getByText('El comprobante de pago ya se envió a FLIT.')).toHaveCount(0);
+    await expect(confirmar).toBeEnabled();
+    // Con novedad no retira nada: sin aviso.
+    await destino.selectOption({ label: 'Con novedad' });
+    await expect(detalle.getByText(/Al reversar a «/)).toHaveCount(0);
+
+    // Volver a Pendiente: la casilla nace otra vez sin marcar; marcarla habilita «Confirmar» con el motivo vacío.
+    await destino.selectOption({ label: 'Pendiente' });
+    await expect(casilla).not.toBeChecked();
+    await expect(confirmar).toBeDisabled();
+    await casilla.check();
+    await expect(detalle.getByLabel('Motivo (opcional)')).toHaveValue('');
+    await expect(confirmar).toBeEnabled();
+    await confirmar.click();
+    await expect(page.getByText(/se reversó a Pendiente; el comprobante quedó como evidencia\./)).toBeVisible();
+    expect(cuerpos).toEqual([{ estadoDestino: 'pendiente', motivo: '', confirmarIrreversible: true }]);
   });
 
   test('AC6 · error al cargar el detalle: la celda ofrece «Reintentar» y se recupera', async ({ page }) => {
