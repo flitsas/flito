@@ -223,7 +223,7 @@ describe('AC6 — el mismo archivo ya cargado (de este impuesto o de otro) → 4
     nadaEscrito();
   });
 
-  it('la consulta de dedup liga el sha256 del buffer, `descartado = false` y los TRES tipos (leído del SQL; el mock ignora el where)', async () => {
+  it('la consulta de dedup liga el sha256 del buffer, solo VIGENTES (ni descartados ni retirados) y los TRES tipos (leído del SQL; el mock ignora el where)', async () => {
     const archivo = pdf('caja.pdf', '%PDF-hash');
     const wheres = escenario();
     extraerMock.mockResolvedValue(reciboCaja());
@@ -235,7 +235,8 @@ describe('AC6 — el mismo archivo ya cargado (de este impuesto o de otro) → 4
     const dedup = consultas.find((q) => /"flito_soportes"\."hash"/.test(q.sql));
     expect(dedup, 'no se encontró la consulta de dedup por hash').toBeDefined();
     expect(ligadoA(dedup!, '"flito_soportes"."hash"')).toBe(sha(archivo));
-    expect(ligadoA(dedup!, '"flito_soportes"."descartado"')).toBe(false);
+    // Épica #14783: «vigente» = ni descartado ni retirado (`soporteVigente()`, predicado literal, sin parámetro).
+    expect(dedup!.sql).toContain('"flito_soportes"."descartado" = false AND "flito_soportes"."retirado_en" IS NULL');
     expect(ligadosA(dedup!, '"flito_soportes"."tipo"').sort()).toEqual(
       [TipoSoporte.RECIBO_IMPUESTO, TipoSoporte.RECIBO_IMPUESTO_SIN_MARCA_AGUA, TipoSoporte.RECIBO_CAJA_IMPUESTO].sort(),
     );

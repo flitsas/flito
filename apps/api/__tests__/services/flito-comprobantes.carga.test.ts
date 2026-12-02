@@ -10,7 +10,7 @@ process.env.TZ = 'UTC';
 //   · AC2-M2 validar por MIME declarado → «un .pdf que es texto plano va a fallidos».
 //   · AC3-M1 invertir S3/BD → «upload que falla exige cero filas».
 //   · AC3-M2 `tipo` fijo → «consolidado → consolidado_comprobantes; uno → comprobante_pago».
-//   · AC4-M1 quitar `descartado = false` del dedup → «SQL renderizado liga descartado=false».
+//   · AC4-M1 quitar `soporteVigente()` del dedup → «SQL renderizado con el predicado de vigente».
 //   · AC4-M2 quitar `hashesVistos` → «dos idénticos en el mismo envío».
 //   · AC5-M1 intercambiar dos escalones de la precedencia → «la matriz de 6 casos».
 //   · AC5-M2 dejar que OcrNoDisponibleError suba → «OCR caído persiste igual con {}».
@@ -267,13 +267,13 @@ describe('AC4 — duplicado por contenido', () => {
     expect(espia.inserts).toEqual([]);
   });
 
-  it('AC4-M1: el dedup pregunta por hash Y descartado = false (SQL renderizado); un descartado se procesa como nuevo', async () => {
+  it('AC4-M1: el dedup pregunta por hash Y soporte vigente (SQL renderizado); un descartado o retirado se procesa como nuevo', async () => {
     await cargarLote([archivo('pol.pdf', PDF)], LOTE, CTX);
     const q = renderizar(espia.condicionesLeidas()[0] as never);
-    expect(q.sql).toMatch(/"flito_soportes"\."hash" = \$\d+ and "flito_soportes"\."descartado" = \$\d+/);
+    // Épica #14783: vigente = `descartado = false AND retirado_en IS NULL` (`soporteVigente()`), un solo predicado.
+    expect(q.sql).toMatch(/"flito_soportes"\."hash" = \$\d+ and \("flito_soportes"\."descartado" = false AND "flito_soportes"\."retirado_en" IS NULL\)/);
     const { createHash } = await import('node:crypto');
     expect(ligadoA(q, '"flito_soportes"."hash"')).toBe(createHash('sha256').update(PDF).digest('hex'));
-    expect(ligadoA(q, '"flito_soportes"."descartado"')).toBe(false);
     // El hash cuenta venga de la puerta que venga, SALVO un documento adicional del alta de SOAT
     // (HU #13362): única condición por `tipo`, un `<>` ligado a ese valor.
     const tipo = /"flito_soportes"\."tipo" <> \$(\d+)/.exec(q.sql);

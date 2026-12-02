@@ -105,8 +105,14 @@ describe('flito-impuestos — envío atómico y estados', () => {
     expect(r.status).toBe(400);
   });
 
-  it('reversar con motivo < 5 → 400', async () => {
-    const r = await request(await buildApp()).post(`/api/flito/impuestos/${UUID}/reversar`).set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', motivo: 'x' });
+  // Épica #14783 (decisión 2): el motivo es opcional; lo que se rechaza es el que pasa del tope (500) o un campo ajeno.
+  it('reversar con motivo de más de 500 caracteres → 400', async () => {
+    const r = await request(await buildApp()).post(`/api/flito/impuestos/${UUID}/reversar`).set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', motivo: 'x'.repeat(501) });
+    expect(r.status).toBe(400);
+  });
+
+  it('reversar con confirmarIrreversible no booleano → 400', async () => {
+    const r = await request(await buildApp()).post(`/api/flito/impuestos/${UUID}/reversar`).set('Authorization', await auth('admin')).send({ estadoDestino: 'pendiente', confirmarIrreversible: 'si' });
     expect(r.status).toBe(400);
   });
 });

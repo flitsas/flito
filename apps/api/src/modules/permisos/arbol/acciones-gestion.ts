@@ -78,6 +78,14 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     predecesores: [],
     apoyo: ['tramites.vistas_columnas.administrar'],
   },
+  // Épica #14783 (ADR-0052, 0324 provisional): nace después de la siembra, mismo molde que `administrar_vistas_columnas`:
+  // la operación nace absorbida (`OPERACIONES_NACIDAS_EN_EL_ARBOL`, no se siembra), la acción la concede por `apoyo` y
+  // no hay predecesores (nadie la tenía): solo `admin` la recibe. NO es de lectura (el auditor no la recibe).
+  'accion.tramites.cambiar_soportes': {
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['tramites.soportes.cambiar'],
+  },
   'accion.tramites.entregar': {
     operaciones: ['tramites.tramite.entregar', 'compuerta.cola.ver', 'compuerta.tramite.ver', 'compuerta.tramite.entregar', 'pagina.flito_compuerta'],
   },

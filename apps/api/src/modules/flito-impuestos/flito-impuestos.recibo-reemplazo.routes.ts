@@ -25,6 +25,7 @@ import type { ImpuestoCtx } from './flito-factura-venta.service.js';
 import { archivoConMimeReal, recibir } from './flito-impuestos.recibo-fase.routes.js';
 import { ReemplazoComprobanteError, reemplazarComprobantePago } from './flito-recibos.reemplazo.js';
 import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
+import { CambioSoporteError } from '../flito-soportes-cambio/flito-soportes-cambio.adaptadores.js';
 
 type Contexto = (user: NonNullable<Request['user']>) => Promise<ImpuestoCtx>;
 
@@ -74,6 +75,8 @@ export default function reciboReemplazoRouter(contextoImpuesto: Contexto): Route
         // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → el reemplazo no se hace (nada se escribió).
         if (e instanceof PeriodoCerradoError) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
         if (e instanceof OcrNoDisponibleError) { res.status(e.status).json({ error: e.message }); return; }
+        // Épica #14783: el núcleo (OCR caído = 503 `ocr_no_disponible`, revisión abierta = 422 `tipo_no_cambiable`…).
+        if (e instanceof CambioSoporteError) { res.status(e.status).json({ error: e.message, codigo: e.codigo, ...e.extra }); return; }
         throw e;
       }
     });

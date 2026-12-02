@@ -3,6 +3,7 @@
 // el CHECK `ck_flito_impuesto_envios_flit2_estado` (test de paridad en apps/api).
 
 import type { ReprogramacionEnvioComprobante } from './flito-envio-comprobante.js';
+import type { AvisoValorCambio } from './flito-soportes-cambio.js';
 
 export const EstadoEnvioFlit2 = {
   PENDIENTE: 'pendiente',
@@ -73,5 +74,7 @@ export type RespuestaReemplazoComprobante =
     envioFlit2: ReprogramacionEnvioFlit2;
     /** HU #13311: el envío con su destino (FLIT 1 o FLIT 2). */
     envio: ReprogramacionEnvioComprobante;
+    /** Épica #14783 (2-dic-2026): el valor del comprobante nuevo y la diferencia con la liquidación (mismo tipo que el núcleo). */
+    avisoValor?: AvisoValorCambio;
   }
   | { resultado: 'duplicado' | 'fase_no_coincide' | 'placa_no_coincide'; detalle: string };

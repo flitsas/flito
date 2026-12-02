@@ -46,13 +46,16 @@ import { ANS_OPERATIVO,
   type VigenciaSoatVista,
 } from '@operaciones/shared-types';
 import { clasificacionDeTipoFlit, expresionesFlitRaw } from '../../shared/export/cola-flito-derivados.js';
-import { extraerFacturaSoat, placaDesdeNombre, type DocumentoAAnalizar } from '../flito-ocr/flito-ocr.service.js';
-import { carpetaDe, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { extraerFacturaSoat, placaDesdeNombre } from '../flito-ocr/flito-ocr.service.js';
+import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { exigirProveedorSoatUsable } from '../flito-parametrizacion/flito-proveedores-estado.service.js';
-import { uploadEntityDocument } from '../../services/storage.js';
+import { archivarFactura, datosCargaPorId, docDe, facturaDuplicada, type DatosCarga } from './flito-soat-factura-datos.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT, TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
 import { hayOtroAbiertoAlReabrir } from './flito-soat-actual.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
+import { textoConMotivo } from '../../shared/soportes/soporte-retiro.js';
+import { reversarConRetiroEnTx } from './flito-soat.reversa-retiro.js';
 import { SoatError, ESTADOS_TRASPASO_GESTION, SOAT_NO_DESCARTADO, auditEnTx, exigirCambioProveedorAdmitido, exigirMotivo, exigirReversable, noAdmiteTraspaso } from './flito-soat-vigente.js';
 import { bolsaAlReversarSoat, cobrarPagoSoat } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 export { SoatError };
@@ -1638,14 +1641,15 @@ export async function reactivar(id: string, motivo: string, ctx: SoatCtx): Promi
 
 /**
  * Reversa de un estado por Operaciones (RN-06). Pagado es terminal, pero terminal no es
- * inmutable: solo Operaciones lo mueve, con justificación (≥5) y rastro. Reversar un pagado es
- * lo único que devuelve un VIN a la cola, por eso no está en ningún camino automático.
+ * inmutable: solo Operaciones lo mueve, con rastro. Reversar un pagado es lo único que devuelve un
+ * VIN a la cola, por eso no está en ningún camino automático. Épica #14783 (ADR-0052, decisión 2):
+ * el motivo es opcional y la reversa desde `pagado` RETIRA las facturas a evidencia
+ * (`reversarConRetiroEnTx`, que también rechaza el mismo estado con el SOAT ya bloqueado).
  */
-export async function reversar(id: string, estadoDestino: EstadoSoat, motivo: string, ctx: SoatCtx): Promise<typeof flitoSoat.$inferSelect> {
+export async function reversar(id: string, estadoDestino: EstadoSoat, motivo: string | null | undefined, ctx: SoatCtx): Promise<typeof flitoSoat.$inferSelect> {
   const [soat] = await db.select().from(flitoSoat).where(eq(flitoSoat.id, id)).limit(1);
   if (!soat || !dentroDeAlcance(soat, ctx)) throw new SoatError(404, 'El SOAT no existe');
-  exigirReversable(soat, motivo); // Épica #14707: nunca desde `descartado` (409); motivo ≥ 5 (400).
-  if (soat.estado === estadoDestino) throw new SoatError(400, 'El SOAT ya está en ese estado');
+  exigirReversable(soat); // Épica #14707: nunca desde `descartado` (409).
 
   // ── Aquí vivían las dos guardas del canal Cliente, y se van con sus estados (HU #12080) ─────────
   //
@@ -1661,20 +1665,21 @@ export async function reversar(id: string, estadoDestino: EstadoSoat, motivo: st
   // Dejar las dos guardas sería pedirle a `ESTADOS_SOAT_CANAL_CLIENTE` que siguiera existiendo solo
   // para defenderse de valores inalcanzables.
 
-  return db.transaction(async (tx) => reversarEnTx(tx, soat, estadoDestino, motivo, ctx));
+  return db.transaction(async (tx) => reversarConRetiroEnTx(tx, soat, estadoDestino, motivo ?? null, ctx));
 }
 
 /**
- * La escritura de la reversa (RN-06) dentro de una tx ajena: la usan `reversar` y la desaplicación de un
- * comprobante (HU #13903), que necesita deshacer el pago en la MISMA tx que cambia el comprobante. Las
- * guardas (alcance, motivo ≥5, mismo estado) son de quien llama; aquí solo se reescribe y se deja rastro.
+ * La escritura de la reversa (RN-06) dentro de una tx ajena: la usan `reversarConRetiroEnTx` (reversa manual y
+ * Eliminar la factura que sostenía `pagado`, Épica #14783) y la desaplicación de un comprobante (HU #13903), que
+ * necesita deshacer el pago en la MISMA tx que cambia el comprobante. Las guardas (alcance, mismo estado) son de quien
+ * llama; aquí solo se reescribe y se deja rastro. Motivo opcional: «Reversa (sin motivo)» en el historial.
  */
 export async function reversarEnTx(
   tx: Tx, soat: Pick<typeof flitoSoat.$inferSelect, 'id' | 'estado'>,
-  estadoDestino: EstadoSoat, motivo: string, ctx: Pick<SoatCtx, 'userId' | 'username'>,
+  estadoDestino: EstadoSoat, motivo: string | null, ctx: Pick<SoatCtx, 'userId' | 'username'>,
 ): Promise<typeof flitoSoat.$inferSelect> {
   if (await hayOtroAbiertoAlReabrir(tx, soat.id, estadoDestino)) throw new SoatError(409, 'El vehículo ya tiene otro SOAT abierto');
-  await bolsaAlReversarSoat(tx, soat.id, soat.estado, estadoDestino, motivo, ctx); // Bug #14815 (409 periodo_cerrado en la ruta)
+  await bolsaAlReversarSoat(tx, soat.id, soat.estado, estadoDestino, motivo ?? 'sin motivo', ctx); // Bug #14815 (409 periodo_cerrado en la ruta)
   const limpiar = estadoDestino === EstadoSoat.PENDIENTE
     ? { enviadoPorId: null, enviadoEn: null, pagadoEn: null, valorPagado: null, motivoRechazo: null }
     : {};
@@ -1686,7 +1691,7 @@ export async function reversarEnTx(
   await registrarCambio(tx, {
     concepto: 'soat', registroId: soat.id,
     estadoAnterior: soat.estado, estadoNuevo: estadoDestino,
-    motivo: `Reversa: ${motivo.trim()}`, usuarioId: ctx.userId, usuarioEmail: ctx.username,
+    motivo: textoConMotivo('Reversa', motivo), usuarioId: ctx.userId, usuarioEmail: ctx.username,
   });
   return updated!;
 }
@@ -1885,7 +1890,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  */
 async function pagarEnTx(tx: Tx, soatId: string, vin: string, estadoAnterior: EstadoSoat, extraccion: ExtraccionSoat, ctx: SoatCtx, soporteId: string | null): Promise<void> {
   const [{ n }] = await tx.select({ n: count() }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.soatId, soatId), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), eq(flitoSoportes.descartado, false)));
+    .where(and(eq(flitoSoportes.soatId, soatId), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), soporteVigente()));
   if (Number(n) === 0) throw new SoatError(400, 'No se puede marcar pagado un SOAT sin factura cargada');
 
   const valorTotal = extraccion[CampoSoat.VALOR_TOTAL]?.valor ?? null;
@@ -1939,43 +1944,10 @@ export async function marcarPagado(soatId: string, extraccion: ExtraccionSoat, c
     const [soat] = await tx.select().from(flitoSoat).where(eq(flitoSoat.id, soatId)).limit(1);
     if (!soat) throw new SoatError(404, 'El SOAT no existe');
     const [sop] = await tx.select({ id: flitoSoportes.id }).from(flitoSoportes)
-      .where(and(eq(flitoSoportes.soatId, soatId), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), eq(flitoSoportes.descartado, false)))
+      .where(and(eq(flitoSoportes.soatId, soatId), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), soporteVigente()))
       .orderBy(desc(flitoSoportes.subidoEn)).limit(1);
     await pagarEnTx(tx, soat.id, soat.vin, soat.estado as EstadoSoat, extraccion, ctx, sop?.id ?? null);
   });
-}
-
-// Datos de un SOAT necesarios para leer y archivar su factura: llave, compañía (carpeta S3) y umbral.
-interface DatosCarga {
-  soatId: string; vin: string; placa: string | null; estado: EstadoSoat;
-  // `document` NO se trae (HU #11770): la carpeta se nombra con el id de la compañía, no con su NIT.
-  companiaId: number; carpeta: string | null; umbralOcr: string | null;
-}
-
-async function datosCargaPorId(id: string): Promise<DatosCarga | null> {
-  const [r] = await db.select({
-    soatId: flitoSoat.id, vin: flitoSoat.vin, estado: flitoSoat.estado, placa: vehicles.plate,
-    companiaId: clients.id, carpeta: clients.flitoCarpetaStorage,
-    umbralOcr: flitoProveedoresSoat.umbralOcr,
-  }).from(flitoSoat)
-    .innerJoin(vehicles, eq(flitoSoat.vehiculoId, vehicles.id))
-    .innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
-    .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
-    .where(eq(flitoSoat.id, id)).limit(1);
-  return r ? { ...r, estado: r.estado as EstadoSoat } : null;
-}
-
-/** Duplicado por hash (CA-08): un mismo archivo no se concilia dos veces. */
-async function facturaDuplicada(hash: string): Promise<boolean> {
-  const [dup] = await db.select({ id: flitoSoportes.id }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.hash, hash), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), eq(flitoSoportes.descartado, false))).limit(1);
-  return !!dup;
-}
-
-/** Sube la factura a S3 y devuelve su storage_key. Va ANTES de tocar la BD (CA-11). */
-async function archivarFactura(datos: DatosCarga, archivo: ArchivoSubido): Promise<string> {
-  const carpeta = carpetaDe({ id: datos.companiaId, flitoCarpetaStorage: datos.carpeta }, 'soat/facturas');
-  return uploadEntityDocument(carpeta, datos.soatId, archivo.originalname, archivo.buffer, archivo.mimetype);
 }
 
 // Persiste soporte + (pago | revisión) en una sola tx. `aprobada` decide el desenlace.
@@ -2039,10 +2011,6 @@ export async function cargarFactura(id: string, archivo: ArchivoSubido, ctx: Soa
 
   return detalle(soat.id, ctx);
 }
-
-const docDe = (archivo: ArchivoSubido, umbral: number): DocumentoAAnalizar => ({
-  nombreArchivo: archivo.originalname, contentType: archivo.mimetype, contenido: archivo.buffer, umbral,
-});
 
 // ─────────────────────────── Carga masiva ────────────────────────────────────
 

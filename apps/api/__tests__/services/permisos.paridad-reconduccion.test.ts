@@ -195,6 +195,10 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // `accion.tramites.administrar_vistas_columnas`, solo `admin`); no se siembra.
       'flito-vistas-columnas/flito-vistas-columnas.routes.ts PUT /:tablaId/predeterminada/general',
       'flito-vistas-columnas/flito-vistas-columnas.routes.ts POST * [compartidas]',
+      // Épica #14783 (ADR-0052): `tramites.soportes.cambiar` nace en el árbol (0324 provisional;
+      // `accion.tramites.cambiar_soportes`, solo `admin`); no se siembra.
+      'flito-soportes-cambio/flito-soportes-cambio.routes.ts POST /:id/soportes/:soporteId/reemplazar',
+      'flito-soportes-cambio/flito-soportes-cambio.routes.ts POST /:id/soportes/:soporteId/eliminar',
       // HU #13945: `clients.clientes.estado` nace absorbida por la acción exclusiva del Administrador
       // `accion.clientes.activar_desactivar`; la siembra la 0255 (solo `admin`), no el seed plano.
       'clients/clients.routes.ts GET /:id/impacto',

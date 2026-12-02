@@ -245,6 +245,8 @@ export const flitoOrganismoPagos = pgTable('flito_organismo_pagos', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   organismoIdx: index('idx_flito_organismo_pagos_organismo').on(t.organismoCodigo, t.fecha),
+  // Épica #14783 (0326): el `NOT EXISTS … op.soporte_id = sp.id` del predicado de conciliación.
+  soporteIdx: index('idx_flito_organismo_pagos_soporte').on(t.soporteId).where(sql`${t.soporteId} IS NOT NULL`),
 }));
 
 // ============================================================================

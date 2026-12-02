@@ -37,6 +37,13 @@ vi.mock('../../src/shared/soportes/soportes-consulta.js', () => ({
   soportesDeDerecho: vi.fn(),
 }));
 
+// Épica #14783: sin enlace, la lista de Gestión de trámites trae el bloque `cambio` (lo calcula el núcleo contra la base;
+// aquí se mockea y se afirma que la ruta lo pide con los impuestos compartidos, `conHermanos: true`).
+const conCambioMock = vi.fn(async (s: { id: string }[]) => s.map((x) => ({ ...x, cambio: { cambiable: true } })));
+vi.mock('../../src/modules/flito-soportes-cambio/flito-soportes-cambio.service.js', () => ({
+  conCambioSoportes: (s: { id: string }[]) => conCambioMock(s),
+}));
+
 // Los detalles son los que aplican la frontera del gestor (404-no-403): se mockean para poder
 // decir «este registro no es tuyo» sin montar media base de datos.
 const detalleSoatMock = vi.fn();
@@ -87,6 +94,9 @@ describe('GET /flito/tramites/:id/soportes — Gestión de trámites', () => {
     const res = await get('/api/flito/tramites/t1/soportes', 'admin');
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
+    // Épica #14783: sin enlace → impuestos compartidos (`heredadoDe`) y bloque `cambio`.
+    expect(soportesDeTramiteMock).toHaveBeenCalledWith('t1', { conHermanos: true });
+    expect(res.body[0].cambio).toEqual({ cambiable: true });
   });
 
   it('HU #12873 (pérdida aprobada): auditoría ya no — «Descargar soportes» es descarga y se recibe con «todos»', async () => {

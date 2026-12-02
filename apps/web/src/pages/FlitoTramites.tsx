@@ -97,7 +97,7 @@ export default function FlitoTramites() {
   const [desbloqueo, setDesbloqueo] = useState<TramiteFila | null>(null);
   const [crearDemo, setCrearDemo] = useState(false); // trámite DEMO (pruebas de Logística)
   const [factura, setFactura] = useState<{ url: string; nombre: string } | null>(null);
-  const [soportesDe, setSoportesDe] = useState<{ tramiteId: string; idFlit: string } | null>(null);
+  const [soportesDe, setSoportesDe] = useState<{ tramiteId: string; idFlit: string; placa: string | null } | null>(null);
   const det = useDetalleTramite(data, page, total, PAGE_SIZE, setPage); // ADR-0046: detalle en memoria, no en la URL
 
   // HU #13684: el sondeo se pausa con cualquier diálogo propio abierto o una acción en curso.
@@ -268,7 +268,7 @@ export default function FlitoTramites() {
                     onHistorial={(fila) => det.abrir(fila, 'historial')} onFactura={verFactura} onDesbloqueo={setDesbloqueo} onCrearEmpresa={setCrearEmpresa}
                     onSolicitarSoat={puedePedirSoat ? () => { setFilaSolicitud(x); setDialogo('soat'); } : undefined}
                     onSolicitarImpuesto={esOperaciones ? () => solicitarImpuestosLote([x.tramiteId]) : undefined}
-                    onSoportes={() => setSoportesDe({ tramiteId: x.tramiteId, idFlit: x.idFlit })} onVer={() => det.abrir(x)} ver={vc.ver} />
+                    onSoportes={() => setSoportesDe({ tramiteId: x.tramiteId, idFlit: x.idFlit, placa: x.vehiculo.placa })} onVer={() => det.abrir(x)} ver={vc.ver} />
                 ))}
               </tbody>
             </FlitTable>
@@ -305,7 +305,10 @@ export default function FlitoTramites() {
       {resultado && <ModalResultado resultado={resultado} onCerrar={() => setResultado(null)} />}
       {factura && <ModalFacturaVenta url={factura.url} nombre={factura.nombre} onCerrar={cerrarFactura} />}
       {soportesDe && (
-        <VisorSoportes ruta={`/flito/tramites/${soportesDe.tramiteId}/soportes`} titulo={soportesDe.idFlit} onClose={() => setSoportesDe(null)} />
+        <VisorSoportes ruta={`/flito/tramites/${soportesDe.tramiteId}/soportes`} titulo={soportesDe.idFlit} onClose={() => setSoportesDe(null)}
+          // Épica #14783: modo gestión (franja, evidencia y, con `tramites.soportes.cambiar`, Reemplazar/Eliminar). Solo sin enlace
+          // (`tipoEnlace === 'ninguno'`); mientras los permisos no llegan, falla cerrado al visor de consulta.
+          gestion={sinEnlace ? { contexto: 'tramite', id: soportesDe.tramiteId, placa: soportesDe.placa, onCambio: () => setRecarga((n) => n + 1) } : undefined} />
       )}
       {desbloqueo && (
         <ModalDesbloqueo fila={desbloqueo} onCerrar={() => setDesbloqueo(null)} onHecho={() => { setDesbloqueo(null); refrescar(); }} />
