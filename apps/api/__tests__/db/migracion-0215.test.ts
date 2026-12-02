@@ -64,13 +64,16 @@ describe('0215 — análisis estático', () => {
     const l = getTableConfig(flitoSyncFlit2Lectura);
     expect(l.name).toBe('flito_sync_flit2_lectura');
     // `pii_enmascarada_desde`, `cursor_relectura` y su CHECK los añade la 0216 (HU #13094);
-    // `rechazos_firma_seguidos`, `ultimo_aviso_en` y su CHECK, la 0244 (HU #13632).
+    // `rechazos_firma_seguidos`, `ultimo_aviso_en` y su CHECK, la 0244 (HU #13632);
+    // `jerarquia_observada_en`, `jerarquia_pendiente_desde`, `cursor_relectura_jerarquia` y su CHECK, la 0327 (Épica #14821).
     expect(l.columns.map((c) => c.name).sort()).toEqual([
-      'atrasada', 'cursor', 'cursor_relectura', 'id', 'pii_enmascarada_desde', 'rechazos_firma_seguidos', 'since_arranque',
+      'atrasada', 'cursor', 'cursor_relectura', 'cursor_relectura_jerarquia', 'id', 'jerarquia_observada_en',
+      'jerarquia_pendiente_desde', 'pii_enmascarada_desde', 'rechazos_firma_seguidos', 'since_arranque',
       'ultima_exitosa_en', 'ultimo_aviso_en', 'ultimo_error_codigo', 'ultimo_intento_en', 'updated_at',
     ]);
     expect(l.checks.map((c) => c.name).sort()).toEqual([
-      'ck_flito_sync_flit2_lectura_cursor_len', 'ck_flito_sync_flit2_lectura_cursor_relectura_len',
+      'ck_flito_sync_flit2_lectura_cursor_len', 'ck_flito_sync_flit2_lectura_cursor_relectura_jerarquia_len',
+      'ck_flito_sync_flit2_lectura_cursor_relectura_len',
       'ck_flito_sync_flit2_lectura_rechazos_firma', 'ck_flito_sync_flit2_lectura_una_fila',
     ]);
   });
