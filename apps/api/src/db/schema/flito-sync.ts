@@ -71,6 +71,11 @@ export const flitoSyncFlit2Lectura = pgTable('flito_sync_flit2_lectura', {
   // Los vuelca la agenda de avisos como mucho cada 5 s por proceso (flit2-avisos.service.ts, decisión C2).
   ultimoAvisoEn: timestamp('ultimo_aviso_en', { withTimezone: true }),
   rechazosFirmaSeguidos: integer('rechazos_firma_seguidos').notNull().default(0),
+  // Épica #14821 (0327 provisional, ADR-0054): primera vez que se vio `parentTenantId` (apaga el sondeo), desde cuándo
+  // hay jerarquía por releer (null = nada pendiente) y cursor propio de esa relectura.
+  jerarquiaObservadaEn: timestamp('jerarquia_observada_en', { withTimezone: true }),
+  jerarquiaPendienteDesde: timestamp('jerarquia_pendiente_desde', { withTimezone: true }),
+  cursorRelecturaJerarquia: text('cursor_relectura_jerarquia'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   unaFila: check('ck_flito_sync_flit2_lectura_una_fila', sql`${t.id} = 1`),
@@ -79,6 +84,8 @@ export const flitoSyncFlit2Lectura = pgTable('flito_sync_flit2_lectura', {
     sql`${t.cursor} IS NULL OR length(${t.cursor}) BETWEEN 1 AND 2000`),
   cursorRelecturaLen: check('ck_flito_sync_flit2_lectura_cursor_relectura_len',
     sql`${t.cursorRelectura} IS NULL OR length(${t.cursorRelectura}) BETWEEN 1 AND 2000`),
+  cursorRelecturaJerarquiaLen: check('ck_flito_sync_flit2_lectura_cursor_relectura_jerarquia_len',
+    sql`${t.cursorRelecturaJerarquia} IS NULL OR length(${t.cursorRelecturaJerarquia}) BETWEEN 1 AND 2000`),
 }));
 
 /**

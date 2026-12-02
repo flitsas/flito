@@ -25,6 +25,7 @@ import { opcionesConEstado } from '../flit/opcionesConEstado';
 import {
   FlitPillGroup, FlitPillButton,
 } from '../flit/flitPageKit';
+import BloqueConcesion from './BloqueConcesion';
 import FichaFiscal from './FichaFiscal';
 import { useProveedoresSelector, type CatalogoSelector } from './proveedoresDatos';
 
@@ -262,6 +263,8 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
                 </div>
               ))}
             </dl>
+
+            <BloqueConcesion clienteId={cliente.id} />
 
             <section aria-labelledby={`${idAviso}-t`}>
               <h3 id={`${idAviso}-t`} className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Servicios</h3>

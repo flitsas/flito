@@ -1,0 +1,159 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — Bloque «Concesión» en la ficha del cliente (Épica #14821).
+  Spec: docs/ux/flito-clientes-concesion-14821-slim.md («Brief de mockup»). Diseño: docs/diseno/epica-14821-jerarquia-concesiones.md §5.3 · ADR-0054.
+  No se importa a apps/web. Clases reales del kit + torre-maqueta.css. Vistas: ?vista=v1 … v12 · Tema: &tema=oscuro.
+  El JS solo pinta la maqueta (plantillas de las vistas): no hay lógica de negocio ni red. Datos 100 % ficticios.
+-->
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FLITO · Concesión en la ficha del cliente (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css">
+  <style>
+    /* Solo maqueta: composición con tokens del kit, sin HEX. */
+    .mq-demo + .mq-demo { margin-top: var(--space-24, 24px); }
+    .mq-demo .kit-velo { position: relative; inset: auto; display: block; min-height: 0; padding: var(--space-16); border-radius: 9px; }
+    .mq-demo .kit-modal { width: 100%; max-width: 44rem; max-height: none; margin: 0 auto; }
+    .mq-demo .kit-modal__cuerpo { text-align: left; }
+    .mq-demo-rotulo { font-size: var(--text-caption); color: var(--color-text-tertiary); margin: 0 0 var(--space-8); }
+    .mq-nota-mq { font-size: .8125rem; color: var(--color-text-secondary); margin: var(--space-8) 0 0; }
+    .mq-h3 { margin: 0 0 var(--space-8); font-size: .875rem; font-weight: 600; color: var(--color-text-primary); }
+    .mq-txt { margin: 0; font-size: .875rem; color: var(--color-text-secondary); }
+    .mq-txt-p { margin: 0; font-size: .875rem; color: var(--color-text-primary); overflow-wrap: anywhere; }
+    .mq-dl { display: grid; grid-template-columns: 1fr; gap: var(--space-8) var(--space-16); margin: var(--space-8) 0 0; }
+    @media (min-width: 640px) { .mq-dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mq-dl .ancho { grid-column: span 2; } }
+    .mq-dl dt { font-size: 11px; font-weight: 600; color: var(--color-text-secondary); }
+    .mq-dl dd { margin: 0; font-size: .875rem; color: var(--color-text-primary); overflow-wrap: anywhere; }
+    .mq-region { margin-top: var(--space-8); max-height: 14rem; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-8) var(--space-12); }
+    .mq-region:focus-visible { outline: 2px solid var(--color-action); outline-offset: 2px; }
+    .mq-region ul { list-style: disc; margin: 0; padding-left: var(--space-16); }
+    .mq-region li + li { margin-top: var(--space-8); }
+    .mq-lin1 { display: block; font-size: .875rem; font-weight: 600; color: var(--color-text-primary); overflow-wrap: anywhere; }
+    .mq-lin2 { display: flex; flex-wrap: wrap; gap: 0 var(--space-8); font-size: .75rem; color: var(--color-text-secondary); }
+    .mq-sub { margin: var(--space-8) 0 var(--space-4); font-size: .75rem; font-weight: 600; color: var(--color-text-secondary); }
+    .mq-alerta-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); flex: 1; min-width: 0; }
+    .mq-alerta-fila > div { min-width: 0; flex: 1 1 14rem; }
+    .mq-alerta-fila p { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
+    .mq-alerta-fila p + p { margin-top: var(--space-4); }
+    .mq-servicios { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-8); }
+    .mq-pagina { display: grid; gap: var(--space-12); }
+    .mq-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); }
+    .mq-titulo { margin: 0; font-size: 1.25rem; font-weight: 700; color: var(--color-text-primary); }
+    td.tabular, .tabular { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    @media (max-width: 1023px) { .mq-demo .kit-velo { padding: 4px; } .mq-demo .kit-modal__cuerpo { padding-inline: var(--space-12); } }
+
+    /* Fidelidad con la app: lo que en la app resuelven Tailwind y rutas absolutas (/kit). */
+    .kit-interruptor { background-image: url('../../../apps/web/public/kit/interruptor-apagado.svg'); }
+    .kit-interruptor[aria-checked="true"] { background-image: url('../../../apps/web/public/kit/interruptor-encendido.svg'); }
+    .mq-pills-caja { display: block; }
+    .mq-pills { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; max-width: 100%; overflow-x: auto; background: var(--color-surface-elevated); border: 1px solid var(--color-border); }
+    .mq-pill { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--color-text-primary); font: inherit; font-size: .8125rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+    .mq-pill:hover { background: var(--kit-hover); }
+    .mq-pill[aria-pressed="true"] { background: var(--kit-azul-relleno); color: var(--kit-sobre-relleno); }
+    .mq-fs { border-bottom: 1px solid var(--color-border); padding: 12px 0; }
+    .mq-fs:last-child { border-bottom: 0; }
+    .mq-fs-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .mq-fs-tit { font-size: .875rem; font-weight: 600; color: var(--color-text-primary); }
+    .mq-fs-der { display: flex; align-items: center; gap: 8px; font-size: .875rem; color: var(--color-text-secondary); }
+    .mq-fs-nota { margin: 8px 0 0; font-size: .875rem; color: var(--color-text-secondary); }
+    .mq-y > * + * { margin-top: var(--space-16); }
+    .mq-pie-modal { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .mq-cab-texto { display: flex; align-items: center; gap: 16px; min-width: 0; }
+    .mq-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+    .mq-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 12px; }
+    .mq-filtro { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .mq-filtro-rot { margin-right: 4px; font-size: .75rem; font-weight: 600; color: var(--color-text-tertiary); }
+    .mq-filtro .chip { height: 40px; min-height: 0; white-space: nowrap; }
+    .mq-nota-pie { margin: 8px 0 0; font-size: .75rem; color: var(--color-text-tertiary); }
+    .mq-celda-empresa { font-weight: 600; color: var(--color-text-primary); }
+    .mq-celda-empresa .kit-etiqueta { margin-top: 4px; }
+    .mq-doc { font-size: .875rem; color: var(--color-text-secondary); white-space: nowrap; }
+    .mq-acc { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .mq-aviso-texto { flex: 1 1 14rem; min-width: 0; font-size: .875rem; }
+    .mq-aviso-texto p { margin: 0; overflow-wrap: anywhere; }
+    .mq-aviso-texto p + p { margin-top: 4px; font-weight: 400; }
+    .mq-aviso-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+  </style>
+</head>
+<body class="kit-cuerpo">
+<main class="kit-main pila">
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Concesión en la ficha (Épica #14821) ·
+    <a href="?vista=v1">1 cargando</a> · <a href="?vista=v2">2 error</a> · <a href="?vista=v3">3 independiente</a> ·
+    <a href="?vista=v4">4 hijo</a> · <a href="?vista=v5">5 cabeza</a> · <a href="?vista=v6">6 cabeza 12 hijos</a> ·
+    <a href="?vista=v7">7 cabeza sin hijos</a> · <a href="?vista=v8">8 padre pendiente</a> ·
+    <a href="?vista=v2&amp;tema=oscuro">2 oscuro</a> · <a href="?vista=v4&amp;tema=oscuro">4 oscuro</a> · <a href="?vista=v8&amp;tema=oscuro">8 oscuro</a>
+  </nav>
+  <div id="vista"></div>
+</main>
+<script>
+  // Solo pinta la maqueta: plantillas por vista. Sin lógica de negocio ni red.
+  const q = new URLSearchParams(location.search);
+  document.documentElement.dataset.theme = q.get('tema') === 'oscuro' ? 'dark' : 'light';
+  const v = q.get('vista') || 'v1';
+  const ICONO = '../../../apps/web/public/kit/aviso-alerta.svg';
+  const PADRE = 'Transportes Andina S.A.S.';
+  const NORTE = 'Andina Norte S.A.S.';
+
+  // Glifo «empresas» del kit (el de Icono nombre="empresas") dentro del disco, como en FlitModal y PageHeaderCard.
+  const SVG_EMP = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-7 103 1038 878" width="56%" height="56%" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M363 133H661Q703 133 703 175V218H741C766 218 785 238 785 263C785 283 774 297 757 302V487H902Q962 487 962 547V883H966C985 883 1001 898 1001 917C1001 936 986 952 966 952H58C38 952 23 936 23 917C23 898 39 883 62 883V547Q62 487 122 487H267V302C250 297 239 283 239 263C239 238 258 218 283 218H321V175Q321 133 363 133ZM354 308Q336 308 336 326V381Q336 399 354 399H404Q422 399 422 381V326Q422 308 404 308ZM486 308Q468 308 468 326V381Q468 399 486 399H537Q555 399 555 381V326Q555 308 537 308ZM619 308Q601 308 601 326V381Q601 399 619 399H670Q688 399 688 381V326Q688 308 670 308ZM354 445Q336 445 336 463V518Q336 536 354 536H404Q422 536 422 518V463Q422 445 404 445ZM486 445Q468 445 468 463V518Q468 536 486 536H537Q555 536 555 518V463Q555 445 537 445ZM619 445Q601 445 601 463V518Q601 536 619 536H670Q688 536 688 518V463Q688 445 670 445ZM157 583Q139 583 139 601V656Q139 674 157 674H208Q226 674 226 656V601Q226 583 208 583ZM354 582Q336 582 336 600V656Q336 674 354 674H404Q422 674 422 656V600Q422 582 404 582ZM486 582Q468 582 468 600V656Q468 674 486 674H537Q555 674 555 656V600Q555 582 537 582ZM619 582Q601 582 601 600V656Q601 674 619 674H670Q688 674 688 656V600Q688 582 670 582ZM816 583Q798 583 798 601V656Q798 674 816 674H867Q885 674 885 656V601Q885 583 867 583ZM157 719Q139 719 139 737V793Q139 811 157 811H208Q226 811 226 793V737Q226 719 208 719ZM816 719Q798 719 798 737V793Q798 811 816 811H867Q885 811 885 793V737Q885 719 867 719ZM452 726C433 726 417 741 417 760V892H606V760C606 741 591 726 572 726Z"/></svg>';
+  const disco = (px, extra = '') => `<span class="kit-disco ${extra}" style="width:${px}px;height:${px}px" aria-hidden="true">${SVG_EMP}</span>`;
+
+  // FlitModal wide: velo + kit-modal; cabecera con disco de 52 px, título y la X.
+  const modal = (titulo, cuerpo) => `<div class="kit-velo"><div class="kit-modal" role="dialog" aria-modal="true" aria-label="${titulo}">
+      <div class="kit-modal__cabeza">${disco(52)}<div style="min-width:0"><h2 class="kit-modal__titulo">${titulo}</h2></div><button class="kit-modal__cerrar" type="button" aria-label="Cerrar">✕</button></div>
+      <div class="kit-modal__cuerpo"><div class="mq-y">${cuerpo}</div></div></div></div>`;
+  const demo = (rotulo, html) => `<section class="mq-demo"><p class="mq-demo-rotulo">${rotulo}</p>${html}</section>`;
+
+  const alerta = (tono, rol, cuerpo, testid) => `<div class="kit-alerta" data-tono="${tono}" data-kit="alerta" role="${rol}" data-testid="${testid}">
+      <img src="${ICONO}" alt="" aria-hidden="true" class="kit-alerta__icono"><div class="mq-alerta-fila">${cuerpo}</div></div>`;
+
+  // Pestañas internas de la ficha (FlitPillGroup + FlitPillButton): «Datos y servicios» activa.
+  const pills = `<div class="mq-pills-caja"><div class="mq-pills" role="group"><button class="mq-pill" type="button" aria-pressed="true">Datos y servicios</button><button class="mq-pill" type="button" aria-pressed="false">Datos fiscales</button><button class="mq-pill" type="button" aria-pressed="false">Tarifas</button></div></div>`;
+  // Contexto del modal: datos del cliente (genéricos) → bloque Concesión → Servicios.
+  const datos = (doc) => `<dl class="mq-dl" aria-label="Datos del cliente"><div><dt>Documento</dt><dd>NIT ${doc}</dd></div><div><dt>Ciudad</dt><dd>Bogotá</dd></div>
+      <div><dt>Teléfono</dt><dd>300 000 0000</dd></div><div><dt>Email</dt><dd>contacto@ejemplo.test</dd></div></dl>`;
+  const sw = (on, nombre) => `<button class="kit-interruptor" type="button" role="switch" aria-checked="${on}" aria-label="FLITO gestiona ${nombre}"></button>`;
+  const filaSv = (titulo, on, extra = '') => `<div class="mq-fs"><div class="mq-fs-fila"><span class="mq-fs-tit">${titulo}</span><span class="mq-fs-der"><span>FLITO gestiona</span>${sw(on, titulo)}</span></div>${extra}</div>`;
+  const servicios = `<section aria-labelledby="sv-t"><h3 class="mq-h3" id="sv-t" style="margin:0">Servicios</h3>
+      ${filaSv('SOAT', true)}${filaSv('Impuestos', true)}${filaSv('Logística', false, '<p class="mq-fs-nota">Sin logística de FLITO, la compañía se encarga de sus viajes y no tendrá viajes en FLITO.</p>')}</section>`;
+  const ficha = (nombre, bloque, doc = '900.000.002-2') => modal(`Editar · ${nombre}`, pills + `<div class="mq-y">${datos(doc)}${bloque === null ? '' : `<section aria-labelledby="conc-t" data-testid="concesion"><h3 class="mq-h3" id="conc-t">Concesión</h3>${bloque}</section>`}${servicios}
+      <div class="mq-pie-modal"><button class="btn secondary" type="button">Cancelar</button><button class="btn" type="submit">Guardar cambios</button></div></div>`);
+
+  // Estados del bloque
+  // Cargando e independiente: NO se pinta nada (lo normal es que un cliente no pertenezca a una concesión).
+  const error = `<p class="mq-txt" role="status" data-testid="concesion-error">No pudimos cargar la concesión de este cliente. Puede seguir editando. <button class="btn secondary sm" type="button" data-testid="concesion-reintentar" style="margin-left:8px">Reintentar</button></p>`;
+  const hijo = () => `<div data-testid="concesion-lleno"><p class="mq-txt-p" data-testid="concesion-rol" data-rol="hijo">Pertenece a la concesión de <strong>${PADRE}</strong></p>
+      <dl class="mq-dl"><div><dt>Nombre en la concesión</dt><dd data-testid="concesion-etiqueta">${PADRE} / ${NORTE}</dd></div>
+      <div><dt>Padre</dt><dd data-testid="concesion-padre">${PADRE} · NIT 900.000.001-1</dd></div></dl></div>`;
+  const fila = (id, etq, nit) => `<li data-testid="concesion-hijo-${id}"><span class="mq-lin1">${etq}</span>${nit ? `<span class="mq-lin2"><span>NIT ${nit}</span></span>` : ''}</li>`;
+  const region = (filas) => `<div class="mq-region" role="region" aria-label="Hijos de la concesión" tabindex="0" data-testid="concesion-hijos"><ul>${filas}</ul></div>`;
+  const cabeza = (n, filas) => `<div data-testid="concesion-lleno" data-rol="cabeza"><p class="mq-txt" data-testid="concesion-hijos-conteo">${n} ${n === 1 ? 'hijo vinculado' : 'hijos vinculados'} como cliente</p>${region(filas)}</div>`;
+  const tres = fila(11, `${PADRE} / ${NORTE}`, '900.000.002-2') + fila(12, `${PADRE} / Andina Sur S.A.S.`, '900.000.003-3') + fila(13, `${PADRE} / Andina Centro S.A.S.`, '900.000.004-4');
+  const doce = Array.from({ length: 12 }, (_, i) => fila(20 + i, `${PADRE} / Andina Zona ${i + 1} S.A.S.`, `900.000.0${String(10 + i).padStart(2, '0')}-${i % 10}`)).join('');
+  const largo = fila(40, `${PADRE} / Operadora Regional de Transporte Intermunicipal de Pasajeros y Carga del Norte y Oriente del País S.A.S.`, '900.000.020-0');
+  const sinNit = fila(41, `${PADRE} / Persona natural ejemplo`, null);
+  const padrePend = `<div data-testid="concesion-lleno">${alerta('warn', 'status', `<div><p>Esta compañía es hija de <strong>${PADRE}</strong> (NIT 900.000.001-1) que aún no es cliente en FLITO. Créela con «Nuevo cliente» para ver el vínculo aquí.</p></div>`, 'concesion-padre-pendiente')}</div>`;
+
+  const VISTAS = {
+    v1: () => demo('1 · Cargando: NO se pinta nada (sin «Cargando…» en cada ficha). Si el cliente tiene concesión, el bloque aparece al llegar el dato', ficha(NORTE, null)),
+    v2: () => demo('2 · Error: línea discreta (sin aviso de color) con «Reintentar» secundario type="button"; el resto de la ficha sigue editable', ficha(NORTE, error)),
+    v3: () => demo('3 · Cliente independiente (lo normal): NO se pinta el bloque ni texto alguno. Lo cubre el E2E comprobando que no existe en el DOM', ficha('Logística del Valle S.A.S.', null)),
+    v4: () => demo('4a · Hijo vinculado: padre y etiqueta «Padre / Hijo» (sin fila de tipo)', ficha(NORTE, hijo())),
+    v5: () => demo('4b · Cabeza con 3 hijos (sin rótulo «Cabeza de concesión»)', ficha(PADRE, cabeza(3, tres))),
+    v6: () => demo('4b · Cabeza con 12 hijos (región con scroll, alcanzable con Tab), nombre muy largo y fila sin NIT (persona natural)', ficha(PADRE, cabeza(15, doce + largo + sinNit))),
+    v7: () => demo('4b · Cabeza sin hijos vinculados: una sola línea simple',
+      ficha(PADRE, `<div data-testid="concesion-lleno" data-rol="cabeza"><p class="mq-txt" data-testid="concesion-hijos-ninguno">Todavía no tiene hijos creados como cliente.</p></div>`)),
+    v8: () => demo('4c · Hijo cuyo padre aún no es cliente (aviso corto, sin botón ni enlace)', ficha(NORTE, padrePend)),
+  };
+  document.getElementById('vista').innerHTML = (VISTAS[v] || VISTAS.v1)();
+</script>
+</body>
+</html>
