@@ -128,6 +128,27 @@ export interface EvidenciaSoporte {
 /** `GET {base}/:id/soportes/evidencia/:evidenciaId/anterior`. */
 export interface DocumentoAnterior { url: string; nombreArchivo: string; contentType: string }
 
+/**
+ * Decisión 2-dic-2026 (sustituye RN-R4 en lo de valores): al REEMPLAZAR liquidación / pago / recibo de caja de un impuesto,
+ * el valor del documento nuevo actualiza `valor_liquidado` / `valor_pagado` (si el OCR lo lee con confianza) y se re-evalúa
+ * la coincidencia liquidación↔pago con la regla de la carga normal. NUNCA bloquea: es solo el aviso para la UI.
+ *  - `actualizado`: el valor se escribió y no hay diferencia que revisar.
+ *  - `diferencia`: se escribió y el impuesto queda marcado por diferencia con la contraparte.
+ *  - `valor_no_leido`: el OCR no leyó el valor con confianza; no se sobrescribió nada ni se marcó diferencia.
+ */
+export type TipoAvisoValorCambio = 'actualizado' | 'diferencia' | 'valor_no_leido';
+export type DocumentoValorCambio = 'liquidacion' | 'pago' | 'recibo_caja';
+export interface AvisoValorCambio {
+  tipo: TipoAvisoValorCambio;
+  /** El documento que se reemplazó. */
+  documento: DocumentoValorCambio;
+  /** Valor leído del documento nuevo (null si no se leyó con confianza). */
+  valorNuevo: number | null;
+  /** Valor de la contraparte (liquidación si se reemplazó pago/caja; pago si se reemplazó la liquidación); null si no hay. */
+  valorContraparte: number | null;
+  contraparte: 'liquidacion' | 'pago';
+}
+
 /** 200 de `POST …/soportes/:soporteId/{reemplazar|eliminar}`. */
 export interface RespuestaCambioSoporte {
   accion: AccionCambioSoporte;
@@ -139,6 +160,8 @@ export interface RespuestaCambioSoporte {
   efectoAplicado: EfectoEliminar | null;
   /** Solo pago o recibo de caja de un impuesto pagado. */
   envio?: EnvioComprobante | null;
+  /** Solo al reemplazar liquidación/pago/recibo de caja de un impuesto (ver `AvisoValorCambio`). */
+  avisoValor?: AvisoValorCambio;
 }
 
 /** Cuerpo de error de las rutas de cambio (4xx/503 de negocio). */

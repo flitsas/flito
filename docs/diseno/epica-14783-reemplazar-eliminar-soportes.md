@@ -37,6 +37,7 @@
 | D6 | **David 1-dic, ronda 2.** P-18, P-20, P-22…P-25 con la recomendación; P-21: la corrección 14707 iba en una rama `BUG/` aparte (**revertido por R4**: vuelve al PR 1, sin Bug); la Épica sigue en 2 PRs; «en revisión» sigue sin acciones | §«Archivos por bloque» (B6), §«Tamaño del PR 1 y corte», §«Corrección 14707», §«Preguntas de negocio» |
 | R4 | **David 1-dic, ronda 4.** (1) La corrección 14707 vuelve **dentro de la Épica, en el PR 1** (migración `NNNN+2` en el bloque 0; código en el sub-bloque B6, tras B5), sin Bug ni rama `BUG/`. (2) Solo descarta los soportes si el trámite murió por `anulado` o `abortado` (`vigenciaLiberaPagos`); un **revocado** conserva sus soportes vigentes, como conserva lo cobrado (D11 de ADR-0049). (3) ADR-0052 **Aceptado** con R-13, R-14 y el tamaño del PR 1 como riesgos aceptados | §«Corrección 14707», §(4), §(5), §«Archivos por bloque», §«Tamaño del PR 1 y corte», P-21, P-30, R-7, R-12, R-15; ADR-0052 |
 | R5 | **David 1-dic, ronda 5.** Eliminar con `efectoEliminar = 'vuelve_a_solicitado'` (SOAT o impuesto `pagado`) revierte en la **misma tx** el descuento cobrado a la bolsa, como la Reversa del Bug #14815 (ADR-0053 D4). Orden de locks trámite → bolsa → ítem. Periodo de la bolsa cerrado = 409 `periodo_cerrado` (bloqueo de integridad contable, compatible con D1). El panel dice «se devuelve $X a la bolsa» (`devolucionBolsa`). Reversar no cambia (ya trae `bolsaAlReversar*`); Reemplazar el pago conserva RN-R5 (`recobrarAlReemplazarImpuesto`); con `queda_otro_vigente` la bolsa no se toca. B2 y B3 van después del merge del PR 1 de 14815 | §«Devolución a la bolsa (R5)», §«Eliminar con cambio de estado» (bloqueos), §«Reversar retira a evidencia», §«Decisión y justificación» (6), §Contrato, §`shared-types`, §«Archivos por bloque», §Notas backend/frontend, P-31, P-32, R-16, R-17; ADR-0052 (punto 8) |
+| D7 | **David 2-dic.** Al **reemplazar** liquidación, pago o recibo de caja de un impuesto, el valor leído con confianza del documento nuevo actualiza `valor_liquidado` / `valor_pagado` y se re-evalúa la coincidencia liquidación↔pago (`evaluarDiferencia`, misma regla de la carga normal: flag por organismo + tolerancia de la compañía) en ambos sentidos; sin lectura confiable no se sobrescribe ni se marca (`valor_no_leido`). No bloquea: `RespuestaCambioSoporte.avisoValor`. No toca la bolsa. **Sustituye RN-R4 en lo de valores** | §«Delta 2-dic: valor y coincidencia liquidación↔pago al reemplazar»; `flito-impuestos.valor-cambio.ts` |
 
 ## Contexto
 
@@ -161,6 +162,20 @@ módulos necesitarían el retiro), la primitiva vive en `apps/api/src/shared/sop
    cero; periodo cerrado → 409 `periodo_cerrado`). Al convertir la función en envoltorio esa llamada **no se pierde**:
    pasa al adaptador del pago (`flito-recibos.cambio.ts`, en `aplicar`, con el impuesto `pagado`) y vale igual para la
    ruta vieja y la nueva, porque las dos usan el núcleo. Se comprueba con `grep` tras el rebase (§«Archivos por bloque»).
+
+
+## Delta 2-dic: valor y coincidencia liquidación↔pago al reemplazar
+
+Regla de negocio (David, 2-dic-2026): la liquidación y el pago/recibo de caja de un impuesto deben coincidir. **Sustituye RN-R4 en lo de valores** (el resto de RN-R4 sigue: no se tocan `pagado_en`, `liquidado_en` ni la póliza).
+
+- Reemplazar liquidación → `valor_liquidado` = valor del documento nuevo; reemplazar pago o recibo de caja → `valor_pagado`. Solo si el OCR lee el valor total con `confiable` (mismo criterio que la carga normal).
+- Sin lectura confiable: no se sobrescribe nada, no se marca diferencia y la respuesta trae `avisoValor.tipo = 'valor_no_leido'`.
+- Tras escribir se recalcula `marcado_por_diferencia` con `evaluarDiferencia` (flag `flitoDiferenciaValorActiva` del organismo, tolerancia `flitoToleranciaValorImpuesto` de la compañía), pudiendo pasar a `true` y volver a `false`.
+- No bloquea: el cambio se aplica siempre. `RespuestaCambioSoporte.avisoValor?: AvisoValorCambio` (`tipo: actualizado | diferencia | valor_no_leido`, `documento`, `valorNuevo`, `valorContraparte`, `contraparte`) alimenta el aviso de la UI.
+- Auditoría (`audit_logs`) e historial (`registrarCambio`, concepto `impuesto`) con valor anterior → nuevo; sin PII ni contraseña.
+- La bolsa no se toca (P-32: la caja no recobra; la diferencia de valor no mueve dinero).
+- Eliminar no cambia: `pierde_liquidacion` anula `valor_liquidado` y, sin pago, no hay marca; retirar el pago limpia `marcado_por_diferencia` (`limpiarPagoEnTx`).
+- Código: `flito-impuestos.valor-cambio.ts` (`aplicarValorAlReemplazar`), llamado desde `aplicar` de los adaptadores de liquidación, pago y caja en `flito-recibos.cambio.ts`.
 
 ## Diagrama de secuencia — Reemplazar
 

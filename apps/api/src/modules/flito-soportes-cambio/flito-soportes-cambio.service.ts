@@ -18,7 +18,7 @@
 // Cancelar en la UI no llega aquí: no deja registro. La contraseña nunca sale de `preparar`.
 import { eq } from 'drizzle-orm';
 import {
-  CODIGO_TRAMITE_NO_VIVO, CodigoErrorCambioSoporte, type AccionCambioSoporte, type CambioSoporteVista,
+  CODIGO_TRAMITE_NO_VIVO, CodigoErrorCambioSoporte, type AccionCambioSoporte, type AvisoValorCambio, type CambioSoporteVista,
   type EfectoEliminar, type EstadoCambioSoportes, type RespuestaCambioSoporte,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
@@ -184,11 +184,12 @@ export async function cambiarSoporte(p: PeticionCambio, ex: typeof db | Tx = db)
       let evidenciaId: string;
       let nuevo = null;
       let envio = undefined;
+      let avisoValor: AvisoValorCambio | undefined;
       const motivoTexto = p.accion === 'eliminar' ? textoConMotivo('Comprobante eliminado', p.motivo) : null;
       if (p.accion === 'reemplazar') {
         await marcarRetiradoEnTx(tx, anterior.id, accion, base.actor);
         const r = await adaptador.aplicar(tx, { ...comun, anterior, preparado: preparado! });
-        nuevo = r.nuevo; envio = r.envio;
+        nuevo = r.nuevo; envio = r.envio; avisoValor = r.avisoValor;
         evidenciaId = await registrarRetiroEnTx(tx, { ...base, vigente: { id: nuevo.id, nombreArchivo: nuevo.nombreArchivo } });
       } else {
         evidenciaId = await retirarSoporteEnTx(tx, { ...base, vigente: null });
@@ -212,6 +213,7 @@ export async function cambiarSoporte(p: PeticionCambio, ex: typeof db | Tx = db)
           subidoEn: nuevo.subidoEn.toISOString(),
         } : null,
         ...(envio !== undefined ? { envio } : {}),
+        ...(avisoValor ? { avisoValor } : {}),
       };
     });
   } catch (e) {
