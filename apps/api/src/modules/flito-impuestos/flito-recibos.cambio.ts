@@ -13,7 +13,7 @@
 // con la devolución a la bolsa de 14815; si queda otro (P-24) el estado no cambia y el outbox pasa al que queda si
 // apuntaba al retirado. Única liquidación de un `solicitado` → `pierde_liquidacion`.
 // Bolsa (R5): `antesDeBloquearPadre` bloquea las bolsas del ítem (409 `periodo_cerrado` antes de escribir) cuando el
-// cambio mueve dinero; RN-R5 (`recobrarAlReemplazarImpuesto`, neto cero) vive en `aplicar` del PAGO.
+// cambio mueve dinero; RN-R5 (`recobrarAlReemplazarImpuesto`; neto cero, o la diferencia si el valor del pago cambia — D8) vive en `aplicar` del PAGO.
 import { createHash } from 'crypto';
 import { eq } from 'drizzle-orm';
 import {
@@ -32,7 +32,7 @@ import {
 import type { ArchivoSubido, ImpuestoCtx } from './flito-factura-venta.service.js';
 import { bloquearEnvioEnTx, cancelarEnvioPendienteEnTx } from './flito-impuestos.envio-cancelacion.js';
 import { elegirComprobante, envioDesdeFila } from './flito-impuestos.envio-comun.js';
-import { aplicarValorAlReemplazar } from './flito-impuestos.valor-cambio.js';
+import { aplicarValorAlReemplazar, valorConfiable } from './flito-impuestos.valor-cambio.js';
 import { reprogramarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import { devolverImpuestoASolicitadoEnTx, limpiarLiquidacionEnTx } from './flito-impuestos.soporte-retiro.js';
 import {
@@ -138,8 +138,10 @@ function adaptadorComprobante(tipo: typeof TipoSoporte.RECIBO_IMPUESTO | typeof 
       const ctx = ctxDe(e.actor);
       const impuestoId = e.registro.id;
       const pagado = (await estadoDe(tx, impuestoId)) === EstadoImpuesto.PAGADO;
-      if (pagado && RECOBRA_AL_REEMPLAZAR.has(tipo)) await recobrarAlReemplazarImpuesto(tx, impuestoId, ctx); // RN-R5
+      // RN-R5 + D8 (2-dic): devuelve lo cobrado y cobra el valor NUEVO si el OCR lo leyó con confianza (neto = diferencia);
+      // periodo cerrado → PeriodoCerradoError ANTES de escribir el valor. Va antes de `aplicarValorAlReemplazar`.
       const d = e.preparado.datos as DatosPreparados;
+      if (pagado && RECOBRA_AL_REEMPLAZAR.has(tipo)) await recobrarAlReemplazarImpuesto(tx, impuestoId, ctx, valorConfiable(d.extraccion));
       const id = await insertarSoporte(tx, impuestoId, d.archivo, tipo, ctx, d.guardado, e.preparado.hash);
       if (pagado && (await elegirComprobante(tx, impuestoId)) === id) await reprogramarEnvioComprobante(tx, impuestoId, id, ctx);
       const avisoValor = await aplicarValorAlReemplazar(tx, tipo, impuestoId, d.extraccion, ctx) ?? undefined;

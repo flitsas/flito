@@ -131,7 +131,7 @@ El sistema hoy tiene estas características:
     (revocado excluido). Se entrega dentro de la Épica, en el PR 1 (R4: migración en el bloque contract-first tras la
     de retiro; código tras la guarda D5), sin Bug ni rama aparte.
 
-> **Delta 2-dic-2026 (David):** al reemplazar liquidación, pago o recibo de caja de un impuesto, el valor leído con confianza actualiza `valor_liquidado`/`valor_pagado` y se re-evalúa la coincidencia liquidación↔pago; sustituye RN-R4 en lo de valores. No bloquea (`avisoValor` en la respuesta) ni toca la bolsa. Ver el diseño, «Delta 2-dic».
+> **Delta 2-dic-2026 (David):** al reemplazar liquidación, pago o recibo de caja de un impuesto, el valor leído con confianza actualiza `valor_liquidado`/`valor_pagado` y se re-evalúa la coincidencia liquidación↔pago; sustituye RN-R4 en lo de valores. No bloquea (`avisoValor` en la respuesta). **D8:** al reemplazar el pago la bolsa se ajusta por la diferencia de valor (devolver y volver a cobrar el valor nuevo; neto = nuevo − anterior; liquidación y caja no mueven la bolsa). **D9:** la ruta heredada `reemplazar-pago` también devuelve `avisoValor`. Ver el diseño, «Delta 2-dic».
 
 ## Alternativas consideradas
 

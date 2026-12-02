@@ -3,7 +3,8 @@
 // actualiza `valor_liquidado` (liquidación) o `valor_pagado` (pago, recibo de caja) SI el OCR lo leyó con confianza, y se
 // re-evalúa `marcado_por_diferencia` con la misma regla de la carga normal (`evaluarDiferencia`: flag por organismo +
 // tolerancia de la compañía), en ambos sentidos. NO bloquea: la alerta viaja en la respuesta (`avisoValor`).
-// No toca la bolsa (P-32: el recibo de caja no recobra; la diferencia de valor no mueve dinero). Sin PII en la auditoría.
+// Este archivo no toca la bolsa: el ajuste por la diferencia del PAGO (D8, 2-dic) lo hace `recobrarAlReemplazarImpuesto` desde
+// el adaptador del pago ANTES de llamar aquí (liquidación y recibo de caja no mueven la bolsa, P-32). Sin PII en la auditoría.
 import { eq } from 'drizzle-orm';
 import {
   CampoImpuesto, TipoSoporte, type AvisoValorCambio, type DocumentoValorCambio, type ExtraccionImpuesto,

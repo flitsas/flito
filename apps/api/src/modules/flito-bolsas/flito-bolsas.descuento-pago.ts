@@ -235,10 +235,12 @@ export async function bolsaAlReversarSoat(
 /**
  * Reemplazo del comprobante de pago del impuesto (`flito-recibos.reemplazo.ts`), dentro de su tx y ANTES del
  * `FOR UPDATE` del impuesto (orden trámite → bolsa → impuesto, RN-R5): revierte lo cobrado y vuelve a cobrar hoy
- * (RN-R4: el valor no cambia, neto cero).
+ * (neto cero si el valor no cambia). Épica #14783 (D8, 2-dic-2026): con `valorNuevo` (el valor del pago nuevo leído CON
+ * confianza) vuelve a cobrar ESE valor: el efecto neto en la bolsa es la diferencia (nuevo − anterior), con el mismo
+ * manejo de saldo/cobertura que `cobrarPagoImpuesto` (es `descontarPagoDeItem`). Sin `valorNuevo` cobra el vigente.
  * Periodo cerrado → `PeriodoCerradoError` y nada se escribe (decisión 3 del Bug #14815: igual que el universal).
  */
-export async function recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, quien: QuienPaga): Promise<void> {
+export async function recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, quien: QuienPaga, valorNuevo?: string | null): Promise<void> {
   const f = await impuesto(tx, impuestoId);
   if (!f) return;
   await bloquearTramite(tx, f.tramiteId);
@@ -246,5 +248,5 @@ export async function recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, q
   await exigirDescuentoDeItemReversible(tx, item);
   const devueltas = await revertirDescuentoDeItem(tx, item, usuario(quien), { motivo: 'Reemplazo del comprobante de pago del impuesto' });
   // Solo se vuelve a cobrar lo que se devolvió: si no había cobro (antes del corte, autogestionado…) nada cambia.
-  if (devueltas.length > 0) await descontarPagoDeItem(tx, { ...item, valor: f.valorPagado, aplicadoEn: new Date() }, usuario(quien));
+  if (devueltas.length > 0) await descontarPagoDeItem(tx, { ...item, valor: valorNuevo ?? f.valorPagado, aplicadoEn: new Date() }, usuario(quien));
 }
