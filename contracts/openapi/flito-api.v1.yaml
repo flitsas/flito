@@ -32409,8 +32409,6 @@ paths:
                     type: array
                     items:
                       "$ref": "#/components/schemas/Forma-68392f3aee"
-                  hijosPendientes:
-                    type: number
                 required:
                   - rol
                   - compania
@@ -32418,7 +32416,6 @@ paths:
                   - padre
                   - padrePendiente
                   - hijos
-                  - hijosPendientes
         "400":
           description: Petición inválida.
           content:
@@ -32474,109 +32471,6 @@ paths:
                     type: string
                 required:
                   - error
-        "429":
-          description: Límite de peticiones superado.
-          headers:
-            Retry-After:
-              description: Segundos que hay que esperar antes de reintentar.
-              schema:
-                type: integer
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        "500":
-          description: Error interno del servidor.
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-  /api/flito/jerarquia/pendientes:
-    get:
-      operationId: get-api-flito-jerarquia-pendientes
-      tags:
-        - flito-jerarquia
-      summary: GET /api/flito/jerarquia/pendientes
-      description: "Fuente: apps/api/src/modules/flito-jerarquia/flito-jerarquia.routes.ts. Exige la función: clients.clientes.ver."
-      security:
-        - bearerAuth: []
-      x-flit-funciones:
-        - clients.clientes.ver
-      responses:
-        "200":
-          description: Respuesta exitosa.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  items:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        tenantId:
-                          type: string
-                        nombre:
-                          type:
-                            - string
-                            - "null"
-                        nit:
-                          type:
-                            - string
-                            - "null"
-                        tipo:
-                          type:
-                            - string
-                            - "null"
-                        motivo:
-                          type: string
-                          enum:
-                            - hijo_sin_cliente
-                            - padre_sin_cliente
-                            - profundidad_invalida
-                            - nit_duplicado
-                      required:
-                        - tenantId
-                        - nombre
-                        - nit
-                        - tipo
-                        - motivo
-                required:
-                  - items
-        "401":
-          description: No autenticado.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
-        "403":
-          description: Sin permisos.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  funcion:
-                    type: string
-                  motivo:
-                    type: string
-                    enum:
-                      - sin_funcion
-                      - sin_modulo
-                      - no_reconocida
-                      - no_resuelto
-                required:
-                  - error
-                  - funcion
-                  - motivo
         "429":
           description: Límite de peticiones superado.
           headers:

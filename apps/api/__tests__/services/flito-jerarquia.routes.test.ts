@@ -15,39 +15,35 @@ vi.mock('../../src/shared/redis.js', () => ({
   getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
 }));
 
-const servicio = vi.hoisted(() => ({ obtenerFicha: vi.fn(), listarPendientes: vi.fn() }));
+const servicio = vi.hoisted(() => ({ obtenerFicha: vi.fn() }));
 vi.mock('../../src/modules/flito-jerarquia/flito-jerarquia.service.js', async (orig) => {
   const real = await orig<typeof import('../../src/modules/flito-jerarquia/flito-jerarquia.service.js')>();
-  return { ...real, obtenerFicha: servicio.obtenerFicha, listarPendientes: servicio.listarPendientes };
+  return { ...real, obtenerFicha: servicio.obtenerFicha };
 });
 const { ClienteNoEncontradoError } = await import('../../src/modules/flito-jerarquia/flito-jerarquia.service.js');
 const { createApp } = await import('../../src/app.js');
 const app = createApp();
 
 const FICHA = '/api/flito/jerarquia/companias/42';
-const PENDIENTES = '/api/flito/jerarquia/pendientes';
 
 const FICHA_DTO = {
   rol: 'independiente',
   compania: { clienteId: 42, nombre: 'ACME SAS', nit: '900123456', tipoFlit2: null, etiqueta: 'ACME SAS' },
-  etiqueta: 'ACME SAS', padre: null, padrePendiente: null, hijos: [], hijosPendientes: 0,
+  etiqueta: 'ACME SAS', padre: null, padrePendiente: null, hijos: [],
 };
 
 describe('flito-jerarquia (rutas de lectura)', () => {
-  beforeEach(() => { servicio.obtenerFicha.mockReset(); servicio.listarPendientes.mockReset(); });
+  beforeEach(() => { servicio.obtenerFicha.mockReset(); });
 
-  it('sin token: 401 en las dos rutas', async () => {
+  it('sin token: 401 en la ruta', async () => {
     expect((await request(app).get(FICHA)).status).toBe(401);
-    expect((await request(app).get(PENDIENTES)).status).toBe(401);
     expect(servicio.obtenerFicha).not.toHaveBeenCalled();
   });
 
   it('un rol sin `clients.clientes.ver` recibe 403 (se prueba con un rol de enlace, cerrado a este módulo)', async () => {
     const token = await testToken({ role: 'transito', sub: 7001 });
     expect((await request(app).get(FICHA).set('Authorization', `Bearer ${token}`)).status).toBe(403);
-    expect((await request(app).get(PENDIENTES).set('Authorization', `Bearer ${token}`)).status).toBe(403);
     expect(servicio.obtenerFicha).not.toHaveBeenCalled();
-    expect(servicio.listarPendientes).not.toHaveBeenCalled();
   });
 
   it('con la función: GET /companias/:id entrega el DTO del servicio, sin caché, con el id numérico del path', async () => {
@@ -76,22 +72,11 @@ describe('flito-jerarquia (rutas de lectura)', () => {
     expect(JSON.stringify(r.body)).not.toContain('900123456');
   });
 
-  it('con la función: GET /pendientes entrega { items } del servicio', async () => {
-    const cuerpo = { items: [{ tenantId: 't', nombre: 'X', nit: '900', tipo: 'RENTING', motivo: 'hijo_sin_cliente' }] };
-    servicio.listarPendientes.mockResolvedValue(cuerpo);
+  it('la ruta /pendientes se retiró: GET → 404 y POST de escritura → 404', async () => {
     const token = await testToken({ role: 'admin', sub: 7002 });
-    const r = await request(app).get(PENDIENTES).set('Authorization', `Bearer ${token}`);
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual(cuerpo);
-    expect(r.headers['cache-control']).toBe('no-store');
-  });
-
-  it('no hay ruta de escritura ni filtro por NIT: POST → 404 y una query con NIT no llega al servicio', async () => {
-    const token = await testToken({ role: 'admin', sub: 7002 });
-    expect((await request(app).post(PENDIENTES).set('Authorization', `Bearer ${token}`).send({})).status).toBe(404);
-    servicio.listarPendientes.mockResolvedValue({ items: [] });
-    await request(app).get(`${PENDIENTES}?nit=900123456`).set('Authorization', `Bearer ${token}`);
-    expect(servicio.listarPendientes).toHaveBeenCalledWith();
+    expect((await request(app).get('/api/flito/jerarquia/pendientes').set('Authorization', `Bearer ${token}`)).status).toBe(404);
+    expect((await request(app).post(FICHA).set('Authorization', `Bearer ${token}`).send({})).status).toBe(404);
+    expect(servicio.obtenerFicha).not.toHaveBeenCalled();
   });
 
   it.each(['abc', '0', '-3', '1.5'])('el :id inválido «%s» responde 400', async (id) => {

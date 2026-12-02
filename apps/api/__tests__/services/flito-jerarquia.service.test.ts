@@ -21,7 +21,7 @@ vi.mock('../../src/shared/logger.js', () => ({
   loggerFor: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
 
-const { obtenerFicha, listarPendientes, ClienteNoEncontradoError } = await import('../../src/modules/flito-jerarquia/flito-jerarquia.service.js');
+const { obtenerFicha, ClienteNoEncontradoError } = await import('../../src/modules/flito-jerarquia/flito-jerarquia.service.js');
 
 const T = (n: number): string => `0189a0b1-c2d3-7e4f-a5b6-${String(n).padStart(12, '0')}`;
 const cliente = (id: number, name: string, document: string | null, personType: string | null = 'Company') => ({ id, name, document, personType });
@@ -44,7 +44,7 @@ describe('obtenerFicha', () => {
     expect(await obtenerFicha(5)).toEqual({
       rol: 'independiente',
       compania: { clienteId: 5, nombre: 'ACME SAS', nit: '900123456', tipoFlit2: null, etiqueta: 'ACME SAS' },
-      etiqueta: 'ACME SAS', padre: null, padrePendiente: null, hijos: [], hijosPendientes: 0,
+      etiqueta: 'ACME SAS', padre: null, padrePendiente: null, hijos: [],
     });
   });
 
@@ -67,7 +67,7 @@ describe('obtenerFicha', () => {
     );
     const f = await obtenerFicha(20);
     expect(f).toMatchObject({
-      rol: 'hijo', etiqueta: 'CONCESION SA / RENTING SAS', padrePendiente: null, hijos: [], hijosPendientes: 0,
+      rol: 'hijo', etiqueta: 'CONCESION SA / RENTING SAS', padrePendiente: null, hijos: [],
       compania: { clienteId: 20, nombre: 'RENTING SAS', nit: '900000002', tipoFlit2: 'RENTING', etiqueta: 'CONCESION SA / RENTING SAS' },
       padre: { clienteId: 10, nombre: 'CONCESION SA', nit: '900000001', tipoFlit2: 'MARCA_BLANCA', etiqueta: 'CONCESION SA' },
     });
@@ -103,7 +103,7 @@ describe('obtenerFicha', () => {
     expect(f).toMatchObject({ rol: 'hijo', padre: null, etiqueta: 'H', padrePendiente: { nombre: null, nit: '900000001' } });
   });
 
-  it('cabeza: sus hijos vinculados ordenados por nombre, tipo crudo y `hijosPendientes`; no mezcla hijos de otra concesión', async () => {
+  it('cabeza: sus hijos vinculados ordenados por nombre, tipo crudo; el hijo sin cliente no se lista; no mezcla hijos de otra concesión', async () => {
     encolar(
       [cliente(10, 'CONCESION SA', '900000001')],
       [espejo(1, { clienteId: 10, tipo: 'CONCESION' })],
@@ -123,7 +123,7 @@ describe('obtenerFicha', () => {
       [20, 'ALFA SAS', 'RENTING', 'CONCESION SA / ALFA SAS'],
       [30, 'ZETA SAS', 'FLIT', 'CONCESION SA / ZETA SAS'],
     ]);
-    expect(f.hijosPendientes).toBe(1);
+    expect(f).not.toHaveProperty('hijosPendientes');
     expect(f.padre).toBeNull();
   });
 
@@ -147,12 +147,12 @@ describe('obtenerFicha', () => {
     expect((await obtenerFicha(10)).rol).toBe('independiente');
   });
 
-  it.each(['CONCESION', 'MARCA_BLANCA', ' marca_blanca '])('cabeza de red «%s» SIN hijos: rol `cabeza`, hijos [] y hijosPendientes 0', async (tipo) => {
+  it.each(['CONCESION', 'MARCA_BLANCA', ' marca_blanca '])('cabeza de red «%s» SIN hijos: rol `cabeza`, hijos []', async (tipo) => {
     encolar([cliente(10, 'RED SA', '900000001')], [espejo(1, { clienteId: 10, tipo })], []);
     expect(await obtenerFicha(10)).toEqual({
       rol: 'cabeza',
       compania: { clienteId: 10, nombre: 'RED SA', nit: '900000001', tipoFlit2: tipo, etiqueta: 'RED SA' },
-      etiqueta: 'RED SA', padre: null, padrePendiente: null, hijos: [], hijosPendientes: 0,
+      etiqueta: 'RED SA', padre: null, padrePendiente: null, hijos: [],
     });
   });
 
@@ -187,7 +187,7 @@ describe('obtenerFicha', () => {
         [cliente(10, 'P SA', '900000001')], [espejo(1, { clienteId: 10, tipo })],
         [espejo(4, { clienteId: null, parentTenantId: T(1), estadoVinculo: 'hijo_sin_cliente' })],
       );
-      expect(await obtenerFicha(10)).toMatchObject({ rol: 'cabeza', hijos: [], hijosPendientes: 1 });
+      expect(await obtenerFicha(10)).toMatchObject({ rol: 'cabeza', hijos: [] });
     }
   });
 
@@ -201,33 +201,5 @@ describe('obtenerFicha', () => {
   it('el DTO solo proyecta id, nombre, NIT, tipo y etiqueta (nada de contacto del cliente)', async () => {
     encolar([{ ...cliente(5, 'ACME SAS', '900123456'), phone: '3100000000', email: 'x@ejemplo.test', address: 'CALLE 1' }], []);
     expect(JSON.stringify(await obtenerFicha(5))).not.toMatch(/3100000000|ejemplo\.test|CALLE 1/);
-  });
-});
-
-describe('listarPendientes', () => {
-  it('sin filas: { items: [] } sin segunda consulta', async () => {
-    encolar([]);
-    expect(await listarPendientes()).toEqual({ items: [] });
-    expect(cola.consultas).toBe(1);
-  });
-
-  it('mapea el estado a `motivo`, conserva el tipo crudo y omite el NIT si un cliente vigente con ese NIT es persona natural', async () => {
-    encolar(
-      [
-        espejo(1, { nombre: 'HIJO SAS', nit: '900000001', tipo: 'RENTING', estadoVinculo: 'hijo_sin_cliente' }),
-        espejo(2, { nombre: null, nit: '1000000002', estadoVinculo: 'padre_sin_cliente' }),
-        espejo(3, { nombre: 'X', nit: null, estadoVinculo: 'profundidad_invalida', clienteId: 3 }),
-        espejo(4, { nombre: 'Y', nit: '900000004', estadoVinculo: 'nit_duplicado' }),
-      ],
-      [{ document: '1000000002' }],
-    );
-    expect(await listarPendientes()).toEqual({
-      items: [
-        { tenantId: T(1), nombre: 'HIJO SAS', nit: '900000001', tipo: 'RENTING', motivo: 'hijo_sin_cliente' },
-        { tenantId: T(2), nombre: null, nit: null, tipo: null, motivo: 'padre_sin_cliente' },
-        { tenantId: T(3), nombre: 'X', nit: null, tipo: null, motivo: 'profundidad_invalida' },
-        { tenantId: T(4), nombre: 'Y', nit: '900000004', tipo: null, motivo: 'nit_duplicado' },
-      ],
-    });
   });
 });

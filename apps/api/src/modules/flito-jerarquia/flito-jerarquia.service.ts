@@ -7,16 +7,16 @@
 //   RN-JER-11  El DTO proyecta solo id, nombre, nit y tipo: nunca teléfono, correo ni dirección. `nit` va null si
 //              `clients.person_type` es 'Person' (podría ser una cédula) o si es un cliente sin dato de persona que
 //              el feed no conoce. Sin `logPiiAccess` (AGENTS.md §16: no proyecta columnas personales del titular).
-//   RN-JER-13  `listarPendientes`: lo informado por FLIT 2 que aún no existe como cliente vigente y las anomalías.
+//   RN-JER-13  Los estados pendientes/anómalos se conservan en el espejo (`estado_vinculo`); no se exponen por HTTP.
 //   RN-JER-14  El tipo va crudo (`tipoFlit2`); null → null. Sin tabla de traducción ni lista cerrada de tipos. ÚNICO uso del
 //              tipo para decidir algo: `TIPOS_CABEZA_RED` (abajo) hace `cabeza` a una compañía sin padre aunque aún no tenga
 //              hijos. Un tipo desconocido nunca rompe la lectura (simplemente no es cabeza de red).
 // Logs: nunca NIT ni nombres.
 
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type {
-  CompaniaJerarquiaDto, FichaConcesionDto, MotivoPendienteJerarquia, PendienteJerarquiaDto, PendientesJerarquiaRespuesta,
+  CompaniaJerarquiaDto, FichaConcesionDto,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { clients, flitoCompaniaFlit2 } from '../../db/schema.js';
@@ -42,9 +42,6 @@ export class ClienteNoEncontradoError extends Error {
     this.name = 'ClienteNoEncontradoError';
   }
 }
-
-/** Tope de la lista de pendientes: son decenas; el tope solo evita una respuesta sin cota. */
-const MAX_PENDIENTES = 500;
 
 interface ClienteFila {
   id: number;
@@ -96,7 +93,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     clienteId, nombre: cliente.name, nit: nitVisible(cliente, fila !== undefined), tipoFlit2: fila?.tipo ?? null, etiqueta,
   });
   const independiente = (): FichaConcesionDto => ({
-    rol: 'independiente', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [], hijosPendientes: 0,
+    rol: 'independiente', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [],
   });
   if (!fila) return independiente();
 
@@ -105,7 +102,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     if (fila.estadoVinculo === 'padre_sin_cliente') {
       const [padreFila] = await db.select().from(m).where(eq(m.tenantId, fila.parentTenantId)).limit(1);
       return {
-        rol: 'hijo', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, hijos: [], hijosPendientes: 0,
+        rol: 'hijo', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, hijos: [],
         padrePendiente: { nombre: padreFila?.nombre ?? null, nit: padreFila?.nit ?? fila.parentNit ?? null },
       };
     }
@@ -118,7 +115,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     const padre: CompaniaJerarquiaDto = {
       clienteId: padreC.id, nombre: padreC.name, nit: nitVisible(padreC, true), tipoFlit2: padreFila?.tipo ?? null, etiqueta: padreC.name,
     };
-    return { rol: 'hijo', compania: propia(etiqueta), etiqueta, padre, padrePendiente: null, hijos: [], hijosPendientes: 0 };
+    return { rol: 'hijo', compania: propia(etiqueta), etiqueta, padre, padrePendiente: null, hijos: [] };
   }
 
   // Cabeza: sin padre y (con hijos informados por FLIT 2, vinculados o aún sin cliente, o de tipo cabeza de red).
@@ -127,7 +124,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     const hijosFilas = await db.select().from(m).where(and(eq(m.parentTenantId, fila.tenantId), inArray(m.estadoVinculo, ['vinculado', 'hijo_sin_cliente'])));
     if (hijosFilas.length === 0) {
       return esCabezaDeRed(fila.tipo)
-        ? { rol: 'cabeza', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [], hijosPendientes: 0 }
+        ? { rol: 'cabeza', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [] }
         : independiente();
     }
     const vinculadas = hijosFilas.filter((h) => h.estadoVinculo === 'vinculado' && h.clienteId !== null && h.padreClienteId === clienteId);
@@ -144,37 +141,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     hijos.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.clienteId - b.clienteId);
     return {
       rol: 'cabeza', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos,
-      hijosPendientes: hijosFilas.filter((h) => h.estadoVinculo === 'hijo_sin_cliente').length,
     };
   }
   return independiente(); // profundidad_invalida / nit_duplicado: sin vínculo (RN-JER-2)
-}
-
-/**
- * Pendientes y anomalías del espejo (RN-JER-13). `hijo_sin_cliente` y `padre_sin_cliente` son los tenants a los que
- * les falta el cliente (el cliente aún no existe); `profundidad_invalida` y `nit_duplicado` son anomalías que se
- * corrigen en FLIT 2. El NIT se omite si algún cliente vigente con ese NIT es persona natural (RN-JER-11).
- */
-export async function listarPendientes(): Promise<PendientesJerarquiaRespuesta> {
-  const filas = await db.select().from(m)
-    .where(or(
-      and(isNull(m.clienteId), inArray(m.estadoVinculo, ['hijo_sin_cliente', 'padre_sin_cliente'])),
-      inArray(m.estadoVinculo, ['profundidad_invalida', 'nit_duplicado']),
-    ))
-    .orderBy(sql`${m.nombre} ASC NULLS LAST`, asc(m.tenantId))
-    .limit(MAX_PENDIENTES);
-  if (filas.length === 0) return { items: [] };
-
-  const nits = [...new Set(filas.map((f) => f.nit).filter((n): n is string => n !== null))];
-  const naturales = nits.length === 0 ? [] : await db.select({ document: clients.document }).from(clients)
-    .where(and(inArray(clients.document, nits), eq(clients.personType, 'Person'), clienteVigente()));
-  const ocultos = new Set(naturales.map((c) => c.document));
-  const items: PendienteJerarquiaDto[] = filas.map((f) => ({
-    tenantId: f.tenantId,
-    nombre: f.nombre,
-    nit: f.nit !== null && !ocultos.has(f.nit) ? f.nit : null,
-    tipo: f.tipo,
-    motivo: f.estadoVinculo as MotivoPendienteJerarquia,
-  }));
-  return { items };
 }

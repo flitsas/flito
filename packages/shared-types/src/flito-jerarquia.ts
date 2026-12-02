@@ -1,5 +1,5 @@
 // Épica #14821 (ADR-0054) — jerarquía de compañías de concesión, espejo de solo lectura de FLIT 2.
-// Contrato de `GET /api/flito/jerarquia/companias/:id` y `GET /api/flito/jerarquia/pendientes`
+// Contrato de `GET /api/flito/jerarquia/companias/:id`
 // (diseño docs/diseno/epica-14821-jerarquia-concesiones.md §5 y §8).
 //
 // El tipo (`tipoFlit2`) se muestra tal como llega de FLIT 2 (RN-JER-14): no hay lista cerrada ni traducción.
@@ -10,13 +10,6 @@ export type EstadoVinculoJerarquia =
   | 'sin_informar'
   | 'sin_padre'
   | 'vinculado'
-  | 'hijo_sin_cliente'
-  | 'padre_sin_cliente'
-  | 'profundidad_invalida'
-  | 'nit_duplicado';
-
-/** Por qué una compañía aparece en `GET /pendientes` (subconjunto de `EstadoVinculoJerarquia`). */
-export type MotivoPendienteJerarquia =
   | 'hijo_sin_cliente'
   | 'padre_sin_cliente'
   | 'profundidad_invalida'
@@ -50,18 +43,4 @@ export interface FichaConcesionDto {
   padre: CompaniaJerarquiaDto | null;
   padrePendiente: PadrePendienteJerarquiaDto | null;
   hijos: CompaniaJerarquiaDto[];
-  hijosPendientes: number;
-}
-
-/** Ítem de `GET /api/flito/jerarquia/pendientes` (RN-JER-13). */
-export interface PendienteJerarquiaDto {
-  tenantId: string;
-  nombre: string | null;
-  nit: string | null;
-  tipo: string | null;
-  motivo: MotivoPendienteJerarquia;
-}
-
-export interface PendientesJerarquiaRespuesta {
-  items: PendienteJerarquiaDto[];
 }
