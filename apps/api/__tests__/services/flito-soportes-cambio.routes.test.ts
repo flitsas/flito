@@ -84,6 +84,29 @@ describe('Épica #14783 — rutas de cambio de soportes', () => {
     expect(registrado).not.toContain('factura.pdf');
   });
 
+  it('reemplazar: el `motivo` del multipart llega al núcleo (recortado; vacío → undefined) y uno de > 500 caracteres es 400', async () => {
+    servicio.cambiarSoporte.mockResolvedValue({ accion: 'reemplazado', evidenciaId: EVI, soporteAnteriorId: SOP, soporteVigente: null, efectoAplicado: null });
+    const a = await app();
+    const url = `/api/flito/tramites/${ID}/soportes/${SOP}/reemplazar`;
+    const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
+    await request(a).post(url).set(auth()).field('motivo', '  comprobante duplicado ').attach('archivo', pdf, { filename: 'f.pdf', contentType: 'application/pdf' });
+    expect(servicio.cambiarSoporte).toHaveBeenLastCalledWith(expect.objectContaining({ accion: 'reemplazar', motivo: 'comprobante duplicado' }));
+    await request(a).post(url).set(auth()).field('motivo', '   ').attach('archivo', pdf, { filename: 'f.pdf', contentType: 'application/pdf' });
+    expect(servicio.cambiarSoporte).toHaveBeenLastCalledWith(expect.objectContaining({ motivo: undefined }));
+    servicio.cambiarSoporte.mockClear();
+    const r = await request(a).post(url).set(auth()).field('motivo', 'x'.repeat(501)).attach('archivo', pdf, { filename: 'f.pdf', contentType: 'application/pdf' });
+    expect(r.status).toBe(400);
+    expect(servicio.cambiarSoporte).not.toHaveBeenCalled();
+  });
+
+  it('422 motivo_requerido del núcleo → 422 con su código y rechazo auditado (sin el motivo)', async () => {
+    servicio.cambiarSoporte.mockRejectedValue(new CambioSoporteError(422, 'motivo_requerido', 'indica el motivo'));
+    const r = await request(await app()).post(`/api/flito/tramites/${ID}/soportes/${SOP}/eliminar`).set(auth()).send({});
+    expect(r.status).toBe(422);
+    expect(r.body.codigo).toBe('motivo_requerido');
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ detail: `Cambio de soporte rechazado (eliminar, motivo_requerido) desde tramite ${ID}.` }));
+  });
+
   it('éxito → 200 con la respuesta del núcleo y sin audit de ruta (el núcleo lo dejó en su tx)', async () => {
     servicio.cambiarSoporte.mockResolvedValue({ accion: 'eliminado', evidenciaId: EVI, soporteAnteriorId: SOP, soporteVigente: null, efectoAplicado: null });
     const r = await request(await app()).post(`/api/flito/tramites/${ID}/soportes/${SOP}/eliminar`).set(auth()).send({});
@@ -125,11 +148,12 @@ describe('Épica #14783 — rutas de cambio de soportes', () => {
   });
 
   it('GET cambio → el estado del núcleo; inexistente → 404', async () => {
-    servicio.estadoCambio.mockResolvedValueOnce({ contexto: 'tramite', vivo: true, motivoNoVivo: null, tramite: null, tramitesTotal: null, tramitesEnCurso: null, reversa: null });
+    servicio.estadoCambio.mockResolvedValueOnce({ contexto: 'tramite', vivo: true, motivoNoVivo: null, motivoObligatorio: true, tramite: null, tramitesTotal: null, tramitesEnCurso: null, reversa: null });
     const a = await app();
     const r = await request(a).get(`/api/flito/tramites/${ID}/soportes/cambio`).set(auth());
     expect(r.status).toBe(200);
     expect(r.body.vivo).toBe(true);
+    expect(r.body.motivoObligatorio).toBe(true);
     servicio.estadoCambio.mockResolvedValueOnce(null);
     expect((await request(a).get(`/api/flito/tramites/${ID}/soportes/cambio`).set(auth())).status).toBe(404);
   });

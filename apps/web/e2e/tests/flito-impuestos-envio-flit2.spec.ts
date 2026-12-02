@@ -84,6 +84,7 @@ const estado = {
   detalles: 0,
   listados: 0,
   posts: 0,
+  ultimoCuerpo: '',
 };
 
 async function mock(page: Page) {
@@ -105,6 +106,7 @@ async function mock(page: Page) {
   await page.route(/\/api\/flito\/impuestos\/[a-z0-9]+\/recibos\/reemplazar-pago$/, async (route) => {
     const id = new URL(route.request().url()).pathname.split('/').at(-3)!;
     estado.posts += 1;
+    estado.ultimoCuerpo = route.request().postData() ?? '';
     while (estado.retenerPost) await new Promise((r) => setTimeout(r, 50));
     const r = estado.respuesta;
     if (r.abortar) return route.abort('failed');
@@ -329,9 +331,9 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
         'Este impuesto no tiene un comprobante de pago que reemplazar. Cárgalo con «Cargar comprobante».', 'Cerrar'],
       [{ status: 403, body: { error: 'RAW forbidden' } },
         'Tu usuario no tiene la función para reemplazar comprobantes. Pídela al administrador.', 'Cerrar'],
-      // Épica #14783: el reemplazo exige un trámite en curso; el 409 `TRAMITE_NO_VIVO` lleva copy de la spec UX.
+      // Épica #14783 (2-dic-2026): el 409 `TRAMITE_NO_VIVO` ya solo aplica a un registro descartado, no al estado del trámite.
       [{ status: 409, body: { error: 'RAW tramite no vivo', codigo: 'TRAMITE_NO_VIVO' } },
-        'Ya no hay trámites en curso con este impuesto. No se reemplazó nada.', 'Cerrar'],
+        'Este comprobante ya no se puede cambiar porque el registro se descartó.', 'Cerrar'],
       [{ status: 400, body: { error: 'RAW multer', codigo: 'archivo_invalido' } },
         'El archivo debe ser PDF, JPG o PNG de máximo 15 MB. Elige otro archivo.', 'Elegir otro'],
       [{ status: 0, abortar: true }, 'No se pudo completar el reemplazo. Revisa tu conexión y reintenta.', 'Reintentar'],
@@ -359,6 +361,41 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
       await expect(modal).toHaveCount(0);
       await page.keyboard.press('Escape');
     }
+  });
+
+  test('Épica #14783 · motivo opcional en la ventana: se ofrece como «(opcional)» y viaja en el multipart solo si se escribe', async ({ page }) => {
+    await iniciar(page);
+    const { modal } = await abrirReemplazo(page, 'ENV001');
+    await expect(modal.getByLabel('Motivo (opcional)')).toBeVisible();
+    await expect(modal.getByText('No escribas datos personales.')).toBeVisible();
+    estado.respuesta = { status: 200, body: { resultado: 'reemplazado', soporteId: 'nuevo', soportesDescartados: ['sp'], envio: { destino: 'flit2', reenviado: true } } };
+    await modal.getByLabel('Motivo (opcional)').fill('Recibo ilegible');
+    await reemplazarCon(modal);
+    await expect(modal).toHaveCount(0);
+    expect(estado.ultimoCuerpo).toContain('name="motivo"');
+    expect(estado.ultimoCuerpo).toContain('Recibo ilegible');
+  });
+
+  test('Épica #14783 · 422 `motivo_requerido`: la etiqueta pasa a «obligatorio», error en línea, foco al campo, la ventana NO se cierra y el motivo desbloquea el envío', async ({ page }) => {
+    await iniciar(page);
+    const { modal } = await abrirReemplazo(page, 'ENV001');
+    estado.respuesta = { status: 422, body: { error: 'RAW motivo', codigo: 'motivo_requerido' } };
+    await reemplazarCon(modal);
+    await expect(modal).toBeVisible();
+    const motivo = modal.getByLabel('Motivo (obligatorio)');
+    await expect(motivo).toBeFocused();
+    await expect(modal.getByRole('alert')).toHaveText('Indica el motivo del cambio: el trámite ya está aprobado o entregado.');
+    await expect(modal.getByText(/RAW/)).toHaveCount(0);
+    // El archivo se conserva y, sin motivo, la primaria queda deshabilitada.
+    await expect(modal.getByText('nuevo-recibo.pdf', { exact: false })).toBeVisible();
+    const primaria = modal.getByRole('button', { name: 'Reemplazar comprobante' });
+    await expect(primaria).toBeDisabled();
+    await motivo.fill('Soporte equivocado');
+    await expect(primaria).toBeEnabled();
+    estado.respuesta = { status: 200, body: { resultado: 'reemplazado', soporteId: 'nuevo', soportesDescartados: ['sp'], envio: { destino: 'flit2', reenviado: true } } };
+    await primaria.click();
+    await expect(modal).toHaveCount(0);
+    expect(estado.ultimoCuerpo).toContain('Soporte equivocado');
   });
 
   test('Épica #14783 · Reversar con 403: copy genérico de permiso, sin hablar de cambiar soportes ni del error crudo', async ({ page }) => {

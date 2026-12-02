@@ -120,7 +120,9 @@ export { ESTADOS_FLIT_CERRADOS };
 
 /**
  * Trámite en curso: sin aprobar, en un estado de FLIT vivo y no muerto (Épica #14783, P-11: un anulado con
- * `flit_estado` vacío deja de contar). Una sola verdad con Reemplazar/Eliminar soportes: `TRAMITE_EN_CURSO()`.
+ * `flit_estado` vacío deja de contar). Hasta el 2-dic-2026 era «una sola verdad con
+ * Reemplazar/Eliminar soportes»; ya NO: esos cambios se permiten en CUALQUIER estado del trámite y no usan esta cláusula.
+ * Los conteos de Torre no se movieron: sigue siendo `TRAMITE_EN_CURSO()`.
  */
 export const EN_CURSO = TRAMITE_EN_CURSO();
 

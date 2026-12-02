@@ -20,6 +20,8 @@ import StatusChip from '../flit/StatusChip';
 import { esReciboCajaValido } from './ModalReciboCaja';
 import type { ImpuestoItem } from './ImpuestoCola';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
+import CampoMotivoCambio from '../flit/soportes/CampoMotivoCambio';
+import { COPY_MOTIVO_REQUERIDO } from '../flit/soportes/copy-cambio-soporte';
 
 type SinEscritura = Extract<RespuestaReemplazoComprobante, { detalle: string }>;
 type AccionError = 'cerrar' | 'elegir_otro' | 'reintentar';
@@ -40,9 +42,9 @@ const ERRORES: Record<ClaveError, { texto: string; accion: AccionError; refresca
     texto: 'Solo se reemplaza el comprobante de un impuesto Pagado, y este ya no lo está. Cierra y revisa su estado.',
     accion: 'cerrar', refrescar: true,
   },
-  // Épica #14783: el reemplazo exige un trámite en curso (409 `TRAMITE_NO_VIVO`). Copy de la spec UX, en «reemplazó».
+  // Épica #14783 (2-dic-2026): el 409 `TRAMITE_NO_VIVO` ya solo aplica a un registro descartado, no al estado del trámite.
   tramite_no_vivo: {
-    texto: 'Ya no hay trámites en curso con este impuesto. No se reemplazó nada.', accion: 'cerrar', refrescar: true,
+    texto: 'Este comprobante ya no se puede cambiar porque el registro se descartó.', accion: 'cerrar', refrescar: true,
   },
   limite: { texto: 'Hiciste muchos reemplazos seguidos. Espera unos minutos y reintenta.', accion: 'reintentar' },
   servicio: { texto: 'El lector de comprobantes no respondió. No se reemplazó nada; reintenta en unos minutos.', accion: 'reintentar' },
@@ -96,12 +98,22 @@ export default function ModalReemplazoComprobante({ imp, envioComprobante, resto
   const [rechazo, setRechazo] = useState<SinEscritura | null>(null);
   const [clave, setClave] = useState<ClaveError | null>(null);
   const primariaRef = useRef<HTMLButtonElement>(null);
+  // Épica #14783 (2-dic-2026): el motivo es opcional; pasa a obligatorio si el API lo exige (trámite Aprobado/Entregado).
+  const [motivo, setMotivo] = useState('');
+  const [motivoObligatorio, setMotivoObligatorio] = useState(false);
+  const [errorMotivo, setErrorMotivo] = useState(false);
+  const [focoMotivo, setFocoMotivo] = useState(0);
+  const motivoRef = useRef<HTMLTextAreaElement>(null);
 
   const cargando = paso === 'cargando';
   const idFalta = `reemplazo-falta-${imp.id}`;
   const idAviso = `reemplazo-aviso-${imp.id}`;
+  const idMotivo = `reemplazo-motivo-${imp.id}`;
+  const idAyudaMotivo = `reemplazo-motivo-ayuda-${imp.id}`;
+  const idErrorMotivo = `reemplazo-motivo-error-${imp.id}`;
 
   useEffect(() => { if (paso === 'resultado' || paso === 'error') primariaRef.current?.focus(); }, [paso]);
+  useEffect(() => { if (focoMotivo) motivoRef.current?.focus(); }, [focoMotivo]);
 
   const volverAlFormulario = (limpiarArchivo: boolean) => {
     if (limpiarArchivo) setArchivo(null);
@@ -117,13 +129,18 @@ export default function ModalReemplazoComprobante({ imp, envioComprobante, resto
   };
 
   const reemplazar = async () => {
-    if (!archivo) return;
-    setPaso('cargando');
+    if (!archivo || (motivoObligatorio && motivo.trim() === '')) return;
+    setPaso('cargando'); setErrorMotivo(false);
     try {
-      const r = await impuestosApi.reemplazarComprobantePago(imp.id, archivo);
+      const r = await impuestosApi.reemplazarComprobantePago(imp.id, archivo, motivo);
       if (r.resultado === 'reemplazado') { onReemplazado(r.envio, r.avisoValor); return; }
       setRechazo(r); setPaso('resultado');
     } catch (e) {
+      if (e instanceof ApiError && (e.rawDetails as Record<string, unknown> | null)?.codigo === 'motivo_requerido') {
+        // 422 antes de escribir: se vuelve al formulario con el archivo, la etiqueta obligatoria y el foco en el motivo.
+        setMotivoObligatorio(true); setErrorMotivo(true); setPaso('inicial'); setFocoMotivo((n) => n + 1);
+        return;
+      }
       setClave(clasificarError(e)); setPaso('error');
     }
   };
@@ -181,9 +198,13 @@ export default function ModalReemplazoComprobante({ imp, envioComprobante, resto
             {archivo && (
               <p className="break-all text-xs" style={secundario}>{archivo.name} · {megas(archivo.size)}</p>
             )}
+            <CampoMotivoCambio idCampo={idMotivo} idAyuda={idAyudaMotivo} obligatorio={motivoObligatorio} valor={motivo}
+              onCambio={(v) => { setMotivo(v); if (errorMotivo) setErrorMotivo(false); }} disabled={cargando}
+              describedBy={errorMotivo ? idErrorMotivo : undefined} campoRef={motivoRef} invalido={errorMotivo} />
+            {errorMotivo && <p id={idErrorMotivo} role="alert" style={{ color: 'var(--kit-rojo-texto)' }}>{COPY_MOTIVO_REQUERIDO}</p>}
             <div className="flex flex-wrap gap-2">
               <GradientButton type="button"
-                disabled={!archivo || cargando} aria-describedby={!archivo ? idFalta : undefined} onClick={reemplazar}>
+                disabled={!archivo || cargando || (motivoObligatorio && motivo.trim() === '')} aria-describedby={!archivo ? idFalta : undefined} onClick={reemplazar}>
                 {cargando ? 'Validando el comprobante…' : 'Reemplazar comprobante'}
               </GradientButton>
               <GradientButton variant="alerta" type="button" disabled={cargando} onClick={onClose}>
