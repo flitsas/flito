@@ -15,7 +15,7 @@
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { CodigoErrorReemplazoComprobante } from '@operaciones/shared-types';
+import { CodigoErrorReemplazoComprobante, MOTIVO_CAMBIO_SOPORTE_MAX } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
@@ -41,15 +41,18 @@ export const reciboReemplazoLimiter: RequestHandler = rateLimit({
 });
 
 const idSchema = z.string().guid();
+/** Campo `motivo` del multipart (2-dic-2026): opcional, obligatorio con un trámite Aprobado/Entregado (422 en el núcleo). */
+const motivoSchema = z.string().trim().max(MOTIVO_CAMBIO_SOPORTE_MAX).optional();
 
 export default function reciboReemplazoRouter(contextoImpuesto: Contexto): Router {
   const router = Router();
   router.use(authMiddleware);
 
   /**
-   * POST /:id/recibos/reemplazar-pago — multipart `archivo` (uno).
+   * POST /:id/recibos/reemplazar-pago — multipart `archivo` (uno) + `motivo?`.
    *   400 archivo_invalido · 403 sin función · 404 no_encontrado · 409 estado_no_permitido |
-   *   sin_comprobante_vigente · 429 limitador · 503 OCR caído · 200 `RespuestaReemplazoComprobante`
+   *   sin_comprobante_vigente · 422 motivo_requerido (trámite Aprobado/Entregado sin motivo) · 429 limitador ·
+   *   503 OCR caído · 200 `RespuestaReemplazoComprobante`
    */
   router.post('/:id/recibos/reemplazar-pago', exigirFuncion('impuestos.recibos.reemplazar'), reciboReemplazoLimiter, recibir,
     async (req: Request, res: Response) => {
@@ -60,9 +63,14 @@ export default function reciboReemplazoRouter(contextoImpuesto: Contexto): Route
         res.status(404).json({ error: 'El impuesto no existe', codigo: CodigoErrorReemplazoComprobante.NO_ENCONTRADO });
         return;
       }
+      const motivo = motivoSchema.safeParse((req.body as { motivo?: unknown } | undefined)?.motivo);
+      if (!motivo.success) {
+        res.status(400).json({ error: 'El motivo no es válido', codigo: CodigoErrorReemplazoComprobante.ARCHIVO_INVALIDO });
+        return;
+      }
       try {
         const ctx = await contextoImpuesto(req.user!);
-        const r = await reemplazarComprobantePago(id.data, archivo, ctx);
+        const r = await reemplazarComprobantePago(id.data, archivo, ctx, motivo.data || undefined);
         const detalle = r.resultado === 'reemplazado'
           ? `Reemplazo del comprobante de pago: soporte(s) ${r.soportesDescartados.join(', ')} → ${r.soporteId}. ` +
             `Envío${r.envio.destino ? ` a ${r.envio.destino === 'flit1' ? 'FLIT 1' : 'FLIT 2'}` : ''}: ` +

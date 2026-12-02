@@ -3,15 +3,17 @@
 // estado», §«Devolución a la bolsa (R5)», notas de backend).
 //
 // Fuera de la tx (sin bloqueo): contexto (404), pertenencia (404), vigente (409 `soporte_ya_cambiado`), tipo cambiable
-// (422 `tipo_no_cambiable` + motivo), en curso (409 `TRAMITE_NO_VIVO`), único derecho (409 `derecho_registrado`) y, en
-// Reemplazar, `preparar` del adaptador (OCR, dedup, archivo en storage: 422 / 503).
+// (422 `tipo_no_cambiable` + motivo), vivo (409 `TRAMITE_NO_VIVO`: SOLO padre `descartado` o SOAT `sin_tramites`; desde el
+// 2-dic-2026 NO depende del estado del trámite: se cambia en cualquier estado), motivo (422 `motivo_requerido` si algún
+// trámite del contexto está Aprobado o Entregado: antes de `preparar` y de cualquier escritura), único derecho
+// (409 `derecho_registrado`) y, en Reemplazar, `preparar` del adaptador (OCR, dedup, archivo en storage: 422 / 503).
 // En la tx, ORDEN DE LOCKS (R5, ADR-0053 D3; el mismo en toda tx del núcleo y en los envoltorios de reversa):
 //   1. trámites del contexto por `id` — el dueño de un impuesto con `bloquearTramite` (FOR UPDATE directo), el resto
 //      FOR SHARE (frena el sync solo durante el commit);
 //   2. `antesDeBloquearPadre` del adaptador (bolsas; 409 `periodo_cerrado`) si el efecto provisional mueve dinero;
 //   3. el padre FOR UPDATE; 4. el soporte FOR UPDATE; 5. lo propio del tipo (`antesDeEscribir`: outbox del impuesto…).
-// Luego RECOMPRUEBA con la misma `evaluarSoportes` del GET (una sola verdad): vigente, cambiable, en curso, padre no
-// descartado, único derecho, `confirmacion_requerida` (`ya_enviado_a_flit` sin `confirmarIrreversible`) y, si el efecto
+// Luego RECOMPRUEBA con la misma `evaluarSoportes` del GET (una sola verdad): vigente, cambiable, vivo, padre no
+// descartado, motivo, único derecho, `confirmacion_requerida` (`ya_enviado_a_flit` sin `confirmarIrreversible`) y, si el efecto
 // real pasa a `vuelve_a_solicitado` sin haberlo sido el provisional, 409 `soporte_ya_cambiado` (tomar la bolsa
 // después del padre invertiría el orden). Todo eso antes de la primera escritura.
 // Escritura: retiro (`retirado_*` + evidencia + historial) → `aplicar` / `alRetirar` del adaptador → `audit_logs`.
@@ -64,7 +66,15 @@ const noEncontrado = (): CambioSoporteError =>
 const yaCambiado = (): CambioSoporteError =>
   new CambioSoporteError(409, CodigoErrorCambioSoporte.SOPORTE_YA_CAMBIADO, 'El soporte ya no está vigente: otro cambio se aplicó antes');
 const noVivo = (): CambioSoporteError =>
-  new CambioSoporteError(409, CODIGO_TRAMITE_NO_VIVO, 'El trámite no está en curso: sus soportes ya no se pueden cambiar');
+  new CambioSoporteError(409, CODIGO_TRAMITE_NO_VIVO, 'El registro está descartado o no tiene trámites: sus soportes son de solo consulta');
+const motivoRequerido = (): CambioSoporteError =>
+  new CambioSoporteError(422, CodigoErrorCambioSoporte.MOTIVO_REQUERIDO,
+    'El trámite está Aprobado o Entregado: indica el motivo del cambio del soporte');
+
+/** 2-dic-2026: motivo obligatorio (vacío o solo espacios ≡ ausente) si algún trámite del contexto está Aprobado o Entregado. */
+function exigirMotivo(ctx: ContextoResuelto, motivo: string | undefined): void {
+  if (ctx.motivoObligatorio && (motivo ?? '').trim() === '') throw motivoRequerido();
+}
 
 /** Las comprobaciones de dominio comunes a la pre-validación y a la recomprobación en la tx. */
 function exigirCambiable(ctx: ContextoResuelto, ev: EvaluacionSoporte | undefined, accion: PeticionCambio['accion']): EvaluacionSoporte {
@@ -140,6 +150,7 @@ export async function cambiarSoporte(p: PeticionCambio, ex: typeof db | Tx = db)
   const ctx0 = await resolverContexto(ex, p.entrada);
   if (!ctx0) throw noEncontrado();
   const ev0 = exigirCambiable(ctx0, (await evaluarSoportes(ex, [p.soporteId], admitidos)).get(p.soporteId), p.accion);
+  exigirMotivo(ctx0, p.motivo); // ANTES de `preparar` (archivo en storage) y de toda escritura
   const adaptador = adaptadorObligatorio(ev0.fila.tipo);
   const registro = ev0.registro!;
   const anterior0 = (await leerAnterior(ex, p.soporteId, false))!;
@@ -165,6 +176,7 @@ export async function cambiarSoporte(p: PeticionCambio, ex: typeof db | Tx = db)
       const ctx = await resolverContexto(tx, p.entrada);
       if (!ctx) throw noEncontrado();
       const ev = exigirCambiable(ctx, (await evaluarSoportes(tx, [p.soporteId], admitidos)).get(p.soporteId), p.accion);
+      exigirMotivo(ctx, p.motivo);
       const efecto = p.accion === 'eliminar' ? ev.efectoEliminar : null;
       if (efecto === 'vuelve_a_solicitado' && efectoProvisional !== 'vuelve_a_solicitado') throw yaCambiado();
       const yaEnviadoAFlit = p.accion === 'eliminar' && ev.advertenciasEliminar.includes('ya_enviado_a_flit');
@@ -185,7 +197,9 @@ export async function cambiarSoporte(p: PeticionCambio, ex: typeof db | Tx = db)
       let nuevo = null;
       let envio = undefined;
       let avisoValor: AvisoValorCambio | undefined;
-      const motivoTexto = p.accion === 'eliminar' ? textoConMotivo('Comprobante eliminado', p.motivo) : null;
+      // Eliminar: el texto va también al historial de estado (`alRetirar`). Reemplazar: solo al audit (no cambia estado).
+      const motivoTexto = p.accion === 'eliminar' ? textoConMotivo('Comprobante eliminado', p.motivo)
+        : (p.motivo ?? '').trim() ? textoConMotivo('Comprobante reemplazado', p.motivo) : null;
       if (p.accion === 'reemplazar') {
         await marcarRetiradoEnTx(tx, anterior.id, accion, base.actor);
         const r = await adaptador.aplicar(tx, { ...comun, anterior, preparado: preparado! });
@@ -229,7 +243,7 @@ export async function estadoCambio(entrada: Entrada, ex: Ejecutor = db): Promise
   const reversa = entrada.contexto === 'tramite' || ctx.estadoRegistro === null ? null
     : await retiroAlReversar(ex, { tipo: entrada.contexto, id: entrada.id, estado: ctx.estadoRegistro }, tiposConAdaptador());
   return {
-    contexto: entrada.contexto, vivo: ctx.vivo, motivoNoVivo: ctx.vivo ? null : ctx.motivoNoVivo,
+    contexto: entrada.contexto, vivo: ctx.vivo, motivoNoVivo: ctx.vivo ? null : ctx.motivoNoVivo, motivoObligatorio: ctx.motivoObligatorio,
     tramite: ctx.tramite ? { idFlit: ctx.tramite.idFlit, estado: ctx.tramite.estado, flitEstado: ctx.tramite.flitEstado } : null,
     tramitesTotal: ctx.tramitesTotal, tramitesEnCurso: ctx.tramitesEnCurso, reversa,
   };

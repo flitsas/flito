@@ -12,7 +12,9 @@
 //   (`cambiarSoporte`, acción `reemplazar`): una transacción con el orden de locks trámite → bolsa → impuesto →
 //   soporte, el anterior RETIRADO a evidencia (ya no `descartado`), el nuevo insertado, `audit_logs` y
 //   `reprogramarEnvioComprobante` con esa tx. La respuesta conserva su forma (`envio` y `envioFlit2`).
-//   Trámite que no está en curso → 409 `TRAMITE_NO_VIVO`; si otro cambio se llevó el vigente → 409 sin escribir.
+//   Desde el 2-dic-2026 se reemplaza en CUALQUIER estado del trámite (ya no hay 409 `TRAMITE_NO_VIVO` por estado; solo
+//   impuesto `descartado`). Con un trámite Aprobado o Entregado el `motivo` es obligatorio (422 `motivo_requerido`, antes de
+//   archivar el archivo nuevo). Si otro cambio se llevó el vigente → 409 sin escribir.
 // RN-R4 Solo cambia el documento (`pagado_en` no se toca). Decisión 2-dic-2026 (D9): `valor_pagado` se actualiza con el
 //   valor leído con confianza del comprobante nuevo (`aplicarValorAlReemplazar`, vía el núcleo) y la respuesta trae `avisoValor`.
 // RN-R5 (Bug #14815, decisión 3) La bolsa se trata igual que en el universal: devuelve lo cobrado y vuelve a cobrar
@@ -80,12 +82,12 @@ const RECHAZO: Readonly<Partial<Record<string, 'duplicado' | 'fase_no_coincide' 
  *   404 no_encontrado → id inexistente o fuera de la frontera (`buscarConAcceso`)
  *   409 estado_no_permitido → el impuesto no está `pagado`
  *   409 sin_comprobante_vigente → no hay comprobante de pago vigente (AC4)
- *   409 TRAMITE_NO_VIVO → el trámite no está en curso (Épica #14783)
+ *   422 motivo_requerido → trámite Aprobado/Entregado sin `motivo` (2-dic-2026; lo lanza el núcleo, la ruta lo traduce)
  *   duplicado / placa_no_coincide / fase_no_coincide / 503 → `preparar` del adaptador del pago (AC3)
  *   reemplazado → RN-R3 (AC1, AC5, AC6)
  */
 export async function reemplazarComprobantePago(
-  impuestoId: string, archivo: ArchivoSubido, ctx: ImpuestoCtx,
+  impuestoId: string, archivo: ArchivoSubido, ctx: ImpuestoCtx, motivo?: string,
 ): Promise<RespuestaReemplazoComprobante> {
   await exigirCompaniaPropia([impuestoId], ctx); // HU #13426 (AC3)
   const imp = await buscarConAcceso(impuestoId, ctx);
@@ -101,7 +103,7 @@ export async function reemplazarComprobantePago(
   }
   try {
     const r = await cambiarSoporte({
-      accion: 'reemplazar', entrada: { contexto: 'impuesto', id: impuestoId }, soporteId, archivo,
+      accion: 'reemplazar', entrada: { contexto: 'impuesto', id: impuestoId }, soporteId, archivo, motivo,
       actor: { userId: ctx.userId, username: ctx.username, role: ctx.role, ctxModulo: ctx },
     });
     const envio = await reprogramacionDe(impuestoId, r.envio);

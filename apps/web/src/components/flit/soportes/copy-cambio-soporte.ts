@@ -58,22 +58,19 @@ export function textoFranjaRegistro(estado: EstadoCambioSoportes, contexto: 'soa
   if (estado.motivoNoVivo === 'descartado') {
     return { texto: `Este ${NOMBRE_REGISTRO[contexto]} está descartado: sus soportes solo se consultan.`, aviso: true };
   }
+  // 2-dic-2026: se puede cambiar en CUALQUIER estado del trámite; «en curso» es solo dato informativo.
   const n = estado.tramitesTotal ?? 0;
   const x = estado.tramitesEnCurso ?? 0;
-  if (x === 0) {
-    return n > 1
-      ? { texto: 'Todos sus trámites están cerrados: sus soportes solo se consultan.', aviso: true }
-      : { texto: 'Su trámite está cerrado: sus soportes solo se consultan.', aviso: true };
-  }
-  if (n === 1) return { texto: 'Usado en 1 trámite, en curso.', aviso: false };
-  return { texto: `Usado en ${n} trámites; ${x} en curso.`, aviso: false };
+  if (n === 1) return { texto: x > 0 ? 'Usado en 1 trámite, en curso.' : 'Usado en 1 trámite, que ya no está en curso.', aviso: false };
+  return { texto: `Usado en ${n} trámites; ${x > 0 ? x : 'ninguno'} en curso.`, aviso: false };
 }
 
-/** Aviso del trámite cerrado (contexto `tramite`). */
-export function textoTramiteCerrado(estado: EstadoCambioSoportes): string {
-  const palabra = (estado.motivoNoVivo ?? estado.tramite?.estado ?? 'cerrado').toLowerCase();
-  return `Este trámite está ${palabra}: sus soportes ya no se cambian, solo se consultan.`;
-}
+// ── Motivo del cambio (obligatorio si el trámite está Aprobado o Entregado) ──
+
+export const AYUDA_MOTIVO_OPCIONAL = 'No escribas datos personales.';
+export const AYUDA_MOTIVO_OBLIGATORIO =
+  'Este trámite ya está aprobado o entregado: indica por qué cambias el soporte. No escribas datos personales.';
+export const COPY_MOTIVO_REQUERIDO = 'Indica el motivo del cambio: el trámite ya está aprobado o entregado.';
 
 export function textoVacioGestion(contexto: ContextoCambioSoporte): string {
   const quien = contexto === 'tramite' ? 'Este trámite' : contexto === 'soat' ? 'Este SOAT' : 'Este impuesto';
@@ -203,12 +200,15 @@ export function errorEnLinea(
         accion: 'ninguna', codigo,
       };
     case C.TRAMITE_NO_VIVO:
+      // Solo registro descartado o SOAT sin trámites (ya no hay «trámite cerrado»).
       return {
         texto: contexto === 'tramite'
-          ? 'El trámite se cerró mientras hacías el cambio. No se cambió nada.'
-          : `Ya no hay trámites en curso con este ${contexto === 'soat' ? 'SOAT' : 'impuesto'}. No se cambió nada.`,
+          ? 'Este trámite ya no admite cambios en sus soportes. No se cambió nada.'
+          : `Este ${contexto === 'soat' ? 'SOAT' : 'impuesto'} se descartó o ya no está en ningún trámite, así que no admite cambios. No se cambió nada.`,
         accion: 'cerrar-recargar', codigo,
       };
+    case C.MOTIVO_REQUERIDO:
+      return { texto: COPY_MOTIVO_REQUERIDO, accion: 'ninguna', codigo };
     case C.SOPORTE_YA_CAMBIADO:
       return { texto: 'Este documento ya lo cambió otra persona. No se aplicó tu cambio.', accion: 'cerrar-recargar', codigo };
     case C.TIPO_NO_CAMBIABLE:

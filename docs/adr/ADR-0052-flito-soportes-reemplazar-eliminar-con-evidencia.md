@@ -133,6 +133,8 @@ El sistema hoy tiene estas características:
 
 > **Delta 2-dic-2026 (David):** al reemplazar liquidación, pago o recibo de caja de un impuesto, el valor leído con confianza actualiza `valor_liquidado`/`valor_pagado` y se re-evalúa la coincidencia liquidación↔pago; sustituye RN-R4 en lo de valores. No bloquea (`avisoValor` en la respuesta). **D8:** al reemplazar el pago la bolsa se ajusta por la diferencia de valor (devolver y volver a cobrar el valor nuevo; neto = nuevo − anterior; liquidación y caja no mueven la bolsa). **D9:** la ruta heredada `reemplazar-pago` también devuelve `avisoValor`. Ver el diseño, «Delta 2-dic».
 
+> **Delta 2-dic-2026 (David, sobre producción) — sustituye la Decisión 2 («en curso»):** Reemplazar y Eliminar se pueden hacer en **cualquier estado del trámite** (Aprobado, Entregado, Anulado, Revocado, Rechazado…). Motivo de negocio: hay trámites aprobados con dos comprobantes de SOAT; el sistema toma el último pero muestra el viejo y genera ruido, así que hay que poder eliminar el viejo. Se quita la guardia por estado (409 `TRAMITE_NO_VIVO`); siguen cerrando el registro padre `descartado` (ADR-0049) y el SOAT sin trámites, más todos los bloqueos que no son de estado del trámite (revisión, solo consulta, derecho registrado, `soat_otro_abierto`, `envio_en_curso`, `periodo_cerrado`, `confirmarIrreversible`). **D11:** con un trámite Aprobado o Entregado el motivo es obligatorio (422 `motivo_requerido`, antes de escribir y de archivar el archivo nuevo); en los demás estados sigue opcional; sin migración. **D12:** `TRAMITE_EN_CURSO()` y el `EN_CURSO` de Torre no se tocan (los conteos de Torre no se mueven). Ver el diseño, D10-D12.
+
 ## Alternativas consideradas
 
 | Opción | Resumen | Por qué no |

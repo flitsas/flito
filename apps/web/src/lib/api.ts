@@ -661,11 +661,12 @@ export const soportesCambioApi = {
   /** `GET …/evidencia/:evidenciaId/anterior`: URL firmada del documento anterior. */
   verAnterior: (contexto: ContextoCambioSoporte, id: string, evidenciaId: string) =>
     api.get<DocumentoAnterior>(`${rutaCambio(contexto, id)}/evidencia/${encodeURIComponent(evidenciaId)}/anterior`),
-  /** `POST …/:soporteId/reemplazar`: multipart `archivo` + `contrasena?` (solo el PDF de SOAT protegido). */
-  reemplazar: (contexto: ContextoCambioSoporte, id: string, soporteId: string, archivo: File, contrasena?: string) => {
+  /** `POST …/:soporteId/reemplazar`: multipart `archivo` + `contrasena?` (solo el PDF de SOAT protegido) + `motivo?` (≤ 500). */
+  reemplazar: (contexto: ContextoCambioSoporte, id: string, soporteId: string, archivo: File, contrasena?: string, motivo?: string) => {
     const form = new FormData();
     form.append('archivo', archivo);
     if (contrasena) form.append('contrasena', contrasena);
+    if (motivo?.trim()) form.append('motivo', motivo.trim());
     return api.post<RespuestaCambioSoporte>(`${rutaCambio(contexto, id)}/${encodeURIComponent(soporteId)}/reemplazar`, form);
   },
   /** `POST …/:soporteId/eliminar`: JSON `{ motivo?, confirmarIrreversible? }`; sin bloque de FLIT no se manda el campo. */
@@ -683,10 +684,12 @@ export function errorCambioSoporte(e: unknown): (Partial<ErrorCambioSoporte> & {
 export const impuestosApi = {
   /**
    * HU #13270: reemplaza el comprobante de pago vigente (`POST …/recibos/reemplazar-pago`, HU #13269).
-   * Multipart `archivo`, mismo patrón que la carga por fase. Solo el id opaco va en la URL.
+   * Multipart `archivo` + `motivo?` (Épica #14783: obligatorio si el trámite está Aprobado o Entregado; sin él, 422
+   * `motivo_requerido`). Mismo patrón que la carga por fase. Solo el id opaco va en la URL.
    */
-  reemplazarComprobantePago: (impuestoId: string, archivo: File) =>
-    api.upload<RespuestaReemplazoComprobante>(`/flito/impuestos/${encodeURIComponent(impuestoId)}/recibos/reemplazar-pago`, archivo, 'archivo'),
+  reemplazarComprobantePago: (impuestoId: string, archivo: File, motivo?: string) =>
+    api.upload<RespuestaReemplazoComprobante>(`/flito/impuestos/${encodeURIComponent(impuestoId)}/recibos/reemplazar-pago`, archivo, 'archivo',
+      motivo?.trim() ? { motivo: motivo.trim() } : undefined),
 };
 
 /**

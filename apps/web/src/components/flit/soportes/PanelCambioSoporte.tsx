@@ -6,15 +6,15 @@
 // ni consola, y se borra tras cada intento, al cambiar de archivo y al cerrar (el panel se desmonta).
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { MOTIVO_CAMBIO_SOPORTE_MAX, type ContextoCambioSoporte, type EstadoCambioSoportes, type RespuestaCambioSoporte } from '@operaciones/shared-types';
+import { type ContextoCambioSoporte, type EstadoCambioSoportes, type RespuestaCambioSoporte } from '@operaciones/shared-types';
 import { errorCambioSoporte, soportesCambioApi } from '../../../lib/api';
 import GradientButton, { claseBoton } from '../GradientButton';
 import FlitUploadBox from '../FlitUploadBox';
-import { flitInp } from '../flitPageKit';
 import { Icono } from '../kit/Icono';
 import CampoContrasenaPdf from '../../flito/soat/CampoContrasenaPdf';
 import type { Soporte } from '../VisorSoportes';
 import BloqueIrreversibleFlit from './BloqueIrreversibleFlit';
+import CampoMotivoCambio from './CampoMotivoCambio';
 import {
   COPY_ARCHIVO_INVALIDO, COPY_CONTRASENA_INCORRECTA, COPY_CONTRASENA_VACIA, COPY_SIN_ARCHIVO, FLIT_ELIMINAR,
   errorEnLinea, fraseCompartido, rechazoArchivo, rotuloSoporte, textoEliminar, textoReemplazar, type ErrorPanel,
@@ -83,26 +83,34 @@ export function PanelEliminar({ soporte, contexto, registroId, estado, onCancela
   const [motivo, setMotivo] = useState('');
   const [marcada, setMarcada] = useState(false);
   const [flitForzado, setFlitForzado] = useState(false);
+  const [motivoForzado, setMotivoForzado] = useState(false);
   const [error, setError] = useState<ErrorPanel | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const cancelarRef = useRef<HTMLButtonElement>(null);
   const casillaRef = useRef<HTMLInputElement>(null);
+  const motivoRef = useRef<HTMLTextAreaElement>(null);
   const [focoCasilla, setFocoCasilla] = useState(0);
+  const [focoMotivo, setFocoMotivo] = useState(0);
 
   const conFlit = flitForzado || !!c?.advertenciasEliminar.includes('ya_enviado_a_flit');
-  const conMotivo = !!c?.efectoEliminar;
+  // 2-dic-2026: obligatorio si el trámite está Aprobado/Entregado (o si el API lo exigió en una carrera).
+  const motivoObligatorio = !!estado?.motivoObligatorio || motivoForzado;
+  const sinMotivo = motivoObligatorio && motivo.trim() === '';
+  // El motivo opcional sigue solo en las variantes con efecto (spec 14783); obligatorio, aparece siempre.
+  const conMotivo = !!c?.efectoEliminar || motivoObligatorio;
   const compartido = fraseCompartido(estado, contexto);
 
   // Foco al abrir: «Cancelar» (calco de `ConfirmarEliminarAdicional`), no el motivo ni la casilla.
   useEffect(() => { cancelarRef.current?.focus(); }, []);
   useEffect(() => { if (focoCasilla) casillaRef.current?.focus(); }, [focoCasilla]);
+  useEffect(() => { if (focoMotivo) motivoRef.current?.focus(); }, [focoMotivo]);
 
   const enviar = async () => {
-    if (ocupado || (conFlit && !marcada)) return;
+    if (ocupado || (conFlit && !marcada) || sinMotivo) return;
     setOcupado(true); onOcupado(true); setError(null);
     try {
       const r = await soportesCambioApi.eliminar(contexto, registroId, soporte.id, {
-        ...(conMotivo && motivo.trim() ? { motivo: motivo.trim() } : {}),
+        ...(motivo.trim() ? { motivo: motivo.trim() } : {}),
         ...(conFlit ? { confirmarIrreversible: true } : {}),
       });
       onOcupado(false);
@@ -114,6 +122,9 @@ export function PanelEliminar({ soporte, contexto, registroId, estado, onCancela
       if (en.codigo === 'confirmacion_requerida') {
         // El envío salió entre el GET y el POST: aparece el bloque con la casilla SIN marcar y el foco va a ella.
         setFlitForzado(true); setMarcada(false); setFocoCasilla((n) => n + 1);
+      } else if (en.codigo === 'motivo_requerido') {
+        // El trámite pasó a Aprobado/Entregado entre el GET y el POST: el motivo se vuelve obligatorio y el foco va a él.
+        setMotivoForzado(true); setFocoMotivo((n) => n + 1);
       }
       setError(en);
     }
@@ -137,21 +148,14 @@ export function PanelEliminar({ soporte, contexto, registroId, estado, onCancela
           disabled={ocupado} casillaRef={casillaRef} />
       )}
       {conMotivo && (
-        <div>
-          <label htmlFor={ids.motivo} className="mb-1.5 block text-[0.8125rem] font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-            Motivo (opcional)
-          </label>
-          <textarea id={ids.motivo} className={`${flitInp} min-h-[72px] resize-y`} value={motivo} maxLength={MOTIVO_CAMBIO_SOPORTE_MAX}
-            disabled={ocupado} aria-describedby={`${ids.texto} ${ids.ayuda}`} onChange={(e) => setMotivo(e.target.value)} />
-          {/* El motivo se guarda en la auditoría y el historial (nota de seguridad del PR 1). */}
-          <p id={ids.ayuda} className="m-0 mt-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>No escribas datos personales.</p>
-        </div>
+        <CampoMotivoCambio idCampo={ids.motivo} idAyuda={ids.ayuda} obligatorio={motivoObligatorio} valor={motivo} onCambio={(v) => { setMotivo(v); if (error?.codigo === 'motivo_requerido') setError(null); }}
+          disabled={ocupado} describedBy={ids.texto} campoRef={motivoRef} invalido={error?.codigo === 'motivo_requerido' && sinMotivo} />
       )}
       {error && <LineaError error={error} ocupado={ocupado} onAccion={accionError} />}
       <Botones>
         <button ref={cancelarRef} type="button" className={BTN} disabled={ocupado} onClick={onCancelar}>Cancelar</button>
         <button type="button" className={BTN_PELIGRO} data-confirmar-cambio=""
-          disabled={conFlit && !marcada}
+          disabled={(conFlit && !marcada) || sinMotivo}
           aria-disabled={ocupado || undefined} aria-busy={ocupado || undefined}
           aria-describedby={conFlit ? `${ids.texto} ${ids.aviso}` : ids.texto}
           onClick={() => { void enviar(); }}>
@@ -169,7 +173,7 @@ const archivoValido = (f: File) =>
   f.size <= MAX_BYTES && (MIME_OK.includes(f.type) || /\.(pdf|jpe?g|png)$/i.test(f.name));
 
 export function PanelReemplazar({ soporte, contexto, registroId, estado, onCancelar, onCerrar, onExito, onOcupado }: PropsComunes) {
-  const ids = { titulo: useId(), texto: useId(), error: useId(), protegido: useId() };
+  const ids = { titulo: useId(), texto: useId(), error: useId(), protegido: useId(), motivo: useId(), ayuda: useId() };
   const esSoat = soporte.origen === 'soat';
   const [archivo, setArchivo] = useState<File | null>(null);
   const [errorCampo, setErrorCampo] = useState<string | null>(null);
@@ -179,11 +183,18 @@ export function PanelReemplazar({ soporte, contexto, registroId, estado, onCance
   const [ayudaClave, setAyudaClave] = useState<string | null>(null);
   const [intento, setIntento] = useState(0);
   const [ocupado, setOcupado] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [motivoForzado, setMotivoForzado] = useState(false);
+  const [focoMotivo, setFocoMotivo] = useState(0);
   const caja = useRef<HTMLDivElement>(null);
+  const motivoRef = useRef<HTMLTextAreaElement>(null);
+  const motivoObligatorio = !!estado?.motivoObligatorio || motivoForzado;
+  const sinMotivo = motivoObligatorio && motivo.trim() === '';
   const compartido = fraseCompartido(estado, contexto);
 
   // Foco al abrir: el input «Archivo nuevo» (la caja es alcanzable con el tabulador).
   useEffect(() => { caja.current?.querySelector<HTMLInputElement>('input[type="file"]')?.focus(); }, []);
+  useEffect(() => { if (focoMotivo) motivoRef.current?.focus(); }, [focoMotivo]);
 
   const elegir = (f: File) => {
     setError(null);
@@ -193,21 +204,24 @@ export function PanelReemplazar({ soporte, contexto, registroId, estado, onCance
   };
 
   const enviar = async () => {
-    if (ocupado) return;
+    if (ocupado || sinMotivo) return;
     if (!archivo) { setErrorCampo(COPY_SIN_ARCHIVO); return; }
     if (protegido && !contrasena) { setAyudaClave(COPY_CONTRASENA_VACIA); setIntento((n) => n + 1); return; }
     const clave = protegido ? contrasena : undefined;
     setContrasena('');
     setOcupado(true); onOcupado(true); setError(null); setErrorCampo(null);
     try {
-      const r = await soportesCambioApi.reemplazar(contexto, registroId, soporte.id, archivo, clave);
+      const r = await soportesCambioApi.reemplazar(contexto, registroId, soporte.id, archivo, clave, motivo);
       onOcupado(false);
       onExito(r);
       return;
     } catch (e) {
       const cuerpo = errorCambioSoporte(e);
       const codigo = cuerpo?.codigo;
-      if (esSoat && codigo === 'archivo_protegido') {
+      if (codigo === 'motivo_requerido') {
+        // Carrera: el trámite pasó a Aprobado/Entregado tras cargar el panel. No se escribió nada; el archivo se conserva.
+        setMotivoForzado(true); setFocoMotivo((n) => n + 1); setError(errorEnLinea(cuerpo, contexto));
+      } else if (esSoat && codigo === 'archivo_protegido') {
         // No es rechazo: el archivo se conserva y aparece el campo de la contraseña, vacío y con el foco.
         setProtegido(true); setAyudaClave(null); setIntento((n) => n + 1);
       } else if (esSoat && codigo === 'contrasena_incorrecta') {
@@ -260,11 +274,13 @@ export function PanelReemplazar({ soporte, contexto, registroId, estado, onCance
             disabled={ocupado} autoFocus ayuda={ayudaClave} />
         </div>
       )}
+      <CampoMotivoCambio idCampo={ids.motivo} idAyuda={ids.ayuda} obligatorio={motivoObligatorio} valor={motivo} onCambio={(v) => { setMotivo(v); if (error?.codigo === 'motivo_requerido') setError(null); }}
+        disabled={ocupado} describedBy={ids.texto} campoRef={motivoRef} invalido={error?.codigo === 'motivo_requerido' && sinMotivo} />
       {error && <LineaError error={error} ocupado={ocupado} onAccion={accionError} />}
       <Botones>
         <button type="button" className={BTN} disabled={ocupado} onClick={onCancelar}>Cancelar</button>
         <GradientButton type="button" className="max-lg:w-full max-lg:min-h-11" data-confirmar-cambio=""
-          aria-disabled={ocupado || undefined} aria-busy={ocupado || undefined}
+          disabled={sinMotivo} aria-disabled={ocupado || undefined} aria-busy={ocupado || undefined}
           aria-describedby={errorCampo ? `${ids.texto} ${ids.error}` : ids.texto} onClick={() => { void enviar(); }}>
           {ocupado ? 'Verificando el archivo…' : 'Sí, confirmar el cambio'}
         </GradientButton>

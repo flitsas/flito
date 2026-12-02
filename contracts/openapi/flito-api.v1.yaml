@@ -29219,7 +29219,7 @@ paths:
       tags:
         - flito-impuestos
       summary: "POST /api/flito/impuestos/:id/recibos/reemplazar-pago"
-      description: "POST /:id/recibos/reemplazar-pago — multipart `archivo` (uno). 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409 estado_no_permitido | sin_comprobante_vigente · 429 limitador · 503 OCR caído · 200 `RespuestaReemplazoComprobante` Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts. Exige la función: impuestos.recibos.reemplazar."
+      description: "POST /:id/recibos/reemplazar-pago — multipart `archivo` (uno) + `motivo?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409 estado_no_permitido | sin_comprobante_vigente · 422 motivo_requerido (trámite Aprobado/Entregado sin motivo) · 429 limitador · 503 OCR caído · 200 `RespuestaReemplazoComprobante` Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts. Exige la función: impuestos.recibos.reemplazar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -29237,10 +29237,12 @@ paths:
             schema:
               type: object
               properties:
+                motivo:
+                  description: "[por verificar] campo leído en el código; su tipo no se valida con un esquema."
                 archivo:
                   type: string
                   format: binary
-        description: Formulario con los archivos que recibe la ruta.
+        description: "[por verificar] La ruta lee estos campos de req.body sin esquema de Zod; pueden faltar otros."
       responses:
         "200":
           description: Respuesta exitosa.
@@ -29327,6 +29329,8 @@ paths:
                               - destino
                               - reenviado
                               - motivo
+                      avisoValor:
+                        "$ref": "#/components/schemas/Forma-8d9d68c928"
                     required:
                       - resultado
                       - soporteId
@@ -29461,7 +29465,7 @@ paths:
                         type: string
                     required:
                       - error
-                  - "$ref": "#/components/schemas/Forma-85080495f2"
+                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
   "/api/flito/impuestos/{id}/reversar":
     post:
       operationId: post-api-flito-impuestos-id-reversar
@@ -29621,7 +29625,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - "$ref": "#/components/schemas/Forma-85080495f2"
+                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
                   - type: object
                     properties:
                       error:
@@ -29757,7 +29761,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -29858,14 +29862,14 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-85080495f2"
+                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
   "/api/flito/impuestos/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-impuestos-id-soportes-soporteId-reemplazar
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/impuestos/:id/soportes/:soporteId/reemplazar"
-      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?` + `motivo?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (422 `motivo_requerido` con un trámite Aprobado/Entregado) · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -29892,6 +29896,8 @@ paths:
                 contrasena:
                   type: string
                   minLength: 1
+                motivo:
+                  type: string
                 archivo:
                   type: string
                   format: binary
@@ -29902,7 +29908,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -30003,7 +30009,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-85080495f2"
+                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
   "/api/flito/impuestos/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-impuestos-id-soportes-cambio
@@ -30026,7 +30032,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-4278a670ad"
+                "$ref": "#/components/schemas/Forma-9fc609d18e"
         "401":
           description: No autenticado.
           content:
@@ -47609,7 +47615,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -47710,14 +47716,14 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-85080495f2"
+                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
   "/api/flito/soat/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-soat-id-soportes-soporteId-reemplazar
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/soat/:id/soportes/:soporteId/reemplazar"
-      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?` + `motivo?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (422 `motivo_requerido` con un trámite Aprobado/Entregado) · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -47744,6 +47750,8 @@ paths:
                 contrasena:
                   type: string
                   minLength: 1
+                motivo:
+                  type: string
                 archivo:
                   type: string
                   format: binary
@@ -47754,7 +47762,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -47855,7 +47863,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-85080495f2"
+                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
   "/api/flito/soat/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-soat-id-soportes-cambio
@@ -47878,7 +47886,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-4278a670ad"
+                "$ref": "#/components/schemas/Forma-9fc609d18e"
         "401":
           description: No autenticado.
           content:
@@ -53657,6 +53665,7 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
+                        - diferencia
                         - dias_en_estado
                         - funcionario
                         - codigo_flit
@@ -53682,7 +53691,6 @@ paths:
                         - dias_cobertura
                         - tipo_movimiento
                         - fecha_movimiento
-                        - diferencia
                         - que_se_gestiono
                         - gestionado_en
                         - ultimo_movimiento
@@ -53901,6 +53909,7 @@ paths:
                             - saldo
                             - entregado_en
                             - compania
+                            - diferencia
                             - dias_en_estado
                             - funcionario
                             - codigo_flit
@@ -53926,7 +53935,6 @@ paths:
                             - dias_cobertura
                             - tipo_movimiento
                             - fecha_movimiento
-                            - diferencia
                             - que_se_gestiono
                             - gestionado_en
                             - ultimo_movimiento
@@ -54211,6 +54219,15 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
+                            diferencia:
+                              anyOf:
+                                - type: string
+                                - type: number
+                                - type: boolean
+                                - type: array
+                                  items:
+                                    type: string
+                                - type: "null"
                             dias_en_estado:
                               anyOf:
                                 - type: string
@@ -54234,17 +54251,10 @@ paths:
                                 - type: string
                                 - type: number
                                 - type: boolean
-                                - type: array
-                                  items:
-                                    type: string
-                                - type: "null"
-                            aprobado_en:
-                              anyOf:
-                                - type: string
-                                - type: number
-                                - type: boolean
                                 - description: "[por verificar] respuesta recortada por tamaño."
                                 - type: "null"
+                            aprobado_en:
+                              description: "[por verificar] respuesta recortada por tamaño."
                             dias_antiguedad:
                               description: "[por verificar] respuesta recortada por tamaño."
                             faltan_soportes:
@@ -54286,8 +54296,6 @@ paths:
                             tipo_movimiento:
                               description: "[por verificar] respuesta recortada por tamaño."
                             fecha_movimiento:
-                              description: "[por verificar] respuesta recortada por tamaño."
-                            diferencia:
                               description: "[por verificar] respuesta recortada por tamaño."
                             que_se_gestiono:
                               description: "[por verificar] respuesta recortada por tamaño."
@@ -54660,6 +54668,7 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
+                        - diferencia
                         - dias_en_estado
                         - funcionario
                         - codigo_flit
@@ -54685,7 +54694,6 @@ paths:
                         - dias_cobertura
                         - tipo_movimiento
                         - fecha_movimiento
-                        - diferencia
                         - que_se_gestiono
                         - gestionado_en
                         - ultimo_movimiento
@@ -60351,7 +60359,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -60452,14 +60460,14 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-85080495f2"
+                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
   "/api/flito/tramites/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-tramites-id-soportes-soporteId-reemplazar
       tags:
         - flito-soportes-cambio
       summary: "POST /api/flito/tramites/:id/soportes/:soporteId/reemplazar"
-      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
+      description: "POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?` + `motivo?`. 400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (422 `motivo_requerido` con un trámite Aprobado/Entregado) · 429 limitador. Fuente: apps/api/src/modules/flito-soportes-cambio/flito-soportes-cambio.routes.ts. Exige la función: tramites.soportes.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -60486,6 +60494,8 @@ paths:
                 contrasena:
                   type: string
                   minLength: 1
+                motivo:
+                  type: string
                 archivo:
                   type: string
                   format: binary
@@ -60496,7 +60506,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7d1832591"
+                "$ref": "#/components/schemas/Forma-6cc634e274"
         "400":
           description: Petición inválida.
           content:
@@ -60597,7 +60607,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-85080495f2"
+                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
   "/api/flito/tramites/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-tramites-id-soportes-cambio
@@ -60620,7 +60630,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-4278a670ad"
+                "$ref": "#/components/schemas/Forma-9fc609d18e"
         "401":
           description: No autenticado.
           content:
@@ -112333,10 +112343,10 @@ paths:
                   desenlace:
                     type: string
                     enum:
+                      - actualizado
                       - sin_cambios
                       - creado
                       - vinculado_existente
-                      - actualizado
                 required:
                   - clienteId
                   - siigoCustomerId
@@ -130925,6 +130935,51 @@ components:
         - lng
         - telefonoContacto
         - observaciones
+    Forma-3a63c6cdaf:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          type: string
+          enum:
+            - logistica
+            - siigo
+            - conciliacion
+            - en_revision
+            - tipo_no_admitido
+        advertencias:
+          type: array
+          items:
+            type: string
+            enum:
+              - ya_enviado_a_flit
+              - queda_otro_vigente
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - derecho_registrado
+            - ocr_no_disponible
+            - archivo_invalido
+            - no_encontrado
+            - periodo_cerrado
+            - duplicado
+            - placa_no_coincide
+            - TRAMITE_NO_VIVO
+            - motivo_requerido
+            - soporte_ya_cambiado
+            - envio_en_curso
+            - confirmacion_requerida
+            - soat_otro_abierto
+            - tipo_no_cambiable
+            - tipo_distinto
+            - ilegible
+            - archivo_protegido
+            - contrasena_incorrecta
+      required:
+        - error
+        - codigo
     Forma-3a8db84021:
       description: Forma que comparten varias operaciones.
       type: object
@@ -131190,98 +131245,6 @@ components:
         - docNumber
         - fullName
         - ownershipPct
-    Forma-4278a670ad:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        contexto:
-          type: string
-          enum:
-            - soat
-            - tramite
-            - impuesto
-        vivo:
-          type: boolean
-        motivoNoVivo:
-          type:
-            - string
-            - "null"
-          enum:
-            - descartado
-            - anulado
-            - abortado
-            - revocado
-            - aprobado
-            - rechazado
-            - sin_tramites
-            - null
-        tramite:
-          type:
-            - object
-            - "null"
-          properties:
-            idFlit:
-              type:
-                - string
-                - "null"
-            estado:
-              type:
-                - string
-                - "null"
-            flitEstado:
-              type:
-                - string
-                - "null"
-          required:
-            - idFlit
-            - estado
-            - flitEstado
-        tramitesTotal:
-          type:
-            - number
-            - "null"
-        tramitesEnCurso:
-          type:
-            - number
-            - "null"
-        reversa:
-          type:
-            - array
-            - "null"
-          items:
-            type: object
-            properties:
-              destino:
-                type: string
-              soportes:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id:
-                      type: string
-                    tipo:
-                      type: string
-                    nombreArchivo:
-                      type: string
-                  required:
-                    - id
-                    - tipo
-                    - nombreArchivo
-              comprobanteEnviadoAFlit:
-                type: boolean
-            required:
-              - destino
-              - soportes
-              - comprobanteEnviadoAFlit
-      required:
-        - contexto
-        - vivo
-        - motivoNoVivo
-        - tramite
-        - tramitesTotal
-        - tramitesEnCurso
-        - reversa
     Forma-42efb4dd5d:
       description: Forma que comparten varias operaciones.
       type: object
@@ -133422,6 +133385,86 @@ components:
         - valor
         - origen
         - bloquea
+    Forma-6cc634e274:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        accion:
+          type: string
+          enum:
+            - reemplazado
+            - eliminado
+        evidenciaId:
+          type: string
+        soporteAnteriorId:
+          type: string
+        soporteVigente:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            tipo:
+              type: string
+            nombreArchivo:
+              type: string
+            url:
+              type: string
+            subidoEn:
+              type: string
+          required:
+            - id
+            - tipo
+            - nombreArchivo
+            - url
+            - subidoEn
+        efectoAplicado:
+          type:
+            - string
+            - "null"
+          enum:
+            - vuelve_a_solicitado
+            - pierde_liquidacion
+            - null
+        envio:
+          type:
+            - object
+            - "null"
+          properties:
+            destino:
+              type: string
+              enum:
+                - flit2
+                - flit1
+            estado:
+              type: string
+              enum:
+                - error
+                - pendiente
+                - en_espera
+                - enviado
+                - ya_cargado_gestor
+                - sin_comprobante
+            intentos:
+              type: number
+            ultimoIntentoEn:
+              type:
+                - string
+                - "null"
+          required:
+            - destino
+            - estado
+            - intentos
+            - ultimoIntentoEn
+        avisoValor:
+          "$ref": "#/components/schemas/Forma-8d9d68c928"
+      required:
+        - accion
+        - evidenciaId
+        - soporteAnteriorId
+        - soporteVigente
+        - efectoAplicado
     Forma-6d65949e76:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134367,50 +134410,6 @@ components:
         - errores
         - estado
         - createdAt
-    Forma-85080495f2:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        motivo:
-          type: string
-          enum:
-            - logistica
-            - siigo
-            - conciliacion
-            - en_revision
-            - tipo_no_admitido
-        advertencias:
-          type: array
-          items:
-            type: string
-            enum:
-              - ya_enviado_a_flit
-              - queda_otro_vigente
-        error:
-          type: string
-        codigo:
-          type: string
-          enum:
-            - derecho_registrado
-            - ocr_no_disponible
-            - archivo_invalido
-            - no_encontrado
-            - periodo_cerrado
-            - duplicado
-            - placa_no_coincide
-            - TRAMITE_NO_VIVO
-            - soporte_ya_cambiado
-            - envio_en_curso
-            - confirmacion_requerida
-            - soat_otro_abierto
-            - tipo_no_cambiable
-            - tipo_distinto
-            - ilegible
-            - archivo_protegido
-            - contrasena_incorrecta
-      required:
-        - error
-        - codigo
     Forma-888a110926:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134643,6 +134642,41 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+    Forma-8d9d68c928:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tipo:
+          type: string
+          enum:
+            - actualizado
+            - diferencia
+            - valor_no_leido
+        documento:
+          type: string
+          enum:
+            - liquidacion
+            - pago
+            - recibo_caja
+        valorNuevo:
+          type:
+            - number
+            - "null"
+        valorContraparte:
+          type:
+            - number
+            - "null"
+        contraparte:
+          type: string
+          enum:
+            - liquidacion
+            - pago
+      required:
+        - tipo
+        - documento
+        - valorNuevo
+        - valorContraparte
+        - contraparte
     Forma-8fa01c77c4:
       description: Forma que comparten varias operaciones.
       type: object
@@ -135783,6 +135817,96 @@ components:
         - total
         - limit
         - offset
+    Forma-9fc609d18e:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        contexto:
+          type: string
+          enum:
+            - soat
+            - tramite
+            - impuesto
+        vivo:
+          type: boolean
+        motivoNoVivo:
+          type:
+            - string
+            - "null"
+          enum:
+            - descartado
+            - sin_tramites
+            - null
+        motivoObligatorio:
+          type: boolean
+        tramite:
+          type:
+            - object
+            - "null"
+          properties:
+            idFlit:
+              type:
+                - string
+                - "null"
+            estado:
+              type:
+                - string
+                - "null"
+            flitEstado:
+              type:
+                - string
+                - "null"
+          required:
+            - idFlit
+            - estado
+            - flitEstado
+        tramitesTotal:
+          type:
+            - number
+            - "null"
+        tramitesEnCurso:
+          type:
+            - number
+            - "null"
+        reversa:
+          type:
+            - array
+            - "null"
+          items:
+            type: object
+            properties:
+              destino:
+                type: string
+              soportes:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    tipo:
+                      type: string
+                    nombreArchivo:
+                      type: string
+                  required:
+                    - id
+                    - tipo
+                    - nombreArchivo
+              comprobanteEnviadoAFlit:
+                type: boolean
+            required:
+              - destino
+              - soportes
+              - comprobanteEnviadoAFlit
+      required:
+        - contexto
+        - vivo
+        - motivoNoVivo
+        - motivoObligatorio
+        - tramite
+        - tramitesTotal
+        - tramitesEnCurso
+        - reversa
     Forma-a235e45d35:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138603,84 +138727,6 @@ components:
         - deletedBy
         - organismosCodigos
         - funciones
-    Forma-d7d1832591:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        accion:
-          type: string
-          enum:
-            - reemplazado
-            - eliminado
-        evidenciaId:
-          type: string
-        soporteAnteriorId:
-          type: string
-        soporteVigente:
-          type:
-            - object
-            - "null"
-          properties:
-            id:
-              type: string
-            tipo:
-              type: string
-            nombreArchivo:
-              type: string
-            url:
-              type: string
-            subidoEn:
-              type: string
-          required:
-            - id
-            - tipo
-            - nombreArchivo
-            - url
-            - subidoEn
-        efectoAplicado:
-          type:
-            - string
-            - "null"
-          enum:
-            - vuelve_a_solicitado
-            - pierde_liquidacion
-            - null
-        envio:
-          type:
-            - object
-            - "null"
-          properties:
-            destino:
-              type: string
-              enum:
-                - flit2
-                - flit1
-            estado:
-              type: string
-              enum:
-                - error
-                - pendiente
-                - en_espera
-                - enviado
-                - ya_cargado_gestor
-                - sin_comprobante
-            intentos:
-              type: number
-            ultimoIntentoEn:
-              type:
-                - string
-                - "null"
-          required:
-            - destino
-            - estado
-            - intentos
-            - ultimoIntentoEn
-      required:
-        - accion
-        - evidenciaId
-        - soporteAnteriorId
-        - soporteVigente
-        - efectoAplicado
     Forma-d89e19b589:
       description: Forma que comparten varias operaciones.
       type: object

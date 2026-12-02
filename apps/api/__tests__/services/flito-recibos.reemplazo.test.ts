@@ -138,11 +138,29 @@ describe('errores del núcleo → los de la ruta', () => {
     expect(await reemplazarComprobantePago(ID, PDF, CTX)).toEqual({ resultado, detalle: 'texto del rechazo' });
   });
 
-  it('Épica #14783: trámite que no está en curso → 409 TRAMITE_NO_VIVO', async () => {
+  it('Épica #14783: registro descartado → 409 TRAMITE_NO_VIVO (el estado del trámite ya no cierra el reemplazo, 2-dic-2026)', async () => {
     armar();
-    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(409, 'TRAMITE_NO_VIVO', 'El trámite no está en curso'));
+    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(409, 'TRAMITE_NO_VIVO', 'El registro está descartado'));
     const e = await rechazo(reemplazarComprobantePago(ID, PDF, CTX));
     expect([e.status, e.codigo]).toEqual([409, 'TRAMITE_NO_VIVO']);
+  });
+
+  it('2-dic-2026: el `motivo` llega al núcleo; sin él, undefined', async () => {
+    armar();
+    nucleo.cambiarSoporte.mockResolvedValue({ soporteVigente: { id: 'n' }, soporteAnteriorId: 'v' } as never);
+    await reemplazarComprobantePago(ID, PDF, CTX, 'pago duplicado');
+    expect(nucleo.cambiarSoporte).toHaveBeenLastCalledWith(expect.objectContaining({ accion: 'reemplazar', motivo: 'pago duplicado' }));
+    armar();
+    nucleo.cambiarSoporte.mockResolvedValue({ soporteVigente: { id: 'n' }, soporteAnteriorId: 'v' } as never);
+    await reemplazarComprobantePago(ID, PDF, CTX);
+    expect(nucleo.cambiarSoporte).toHaveBeenLastCalledWith(expect.objectContaining({ motivo: undefined }));
+  });
+
+  it('2-dic-2026: trámite Aprobado/Entregado sin motivo → el 422 motivo_requerido del núcleo sube tal cual', async () => {
+    armar();
+    const err = new CambioSoporteError(422, 'motivo_requerido', 'indica el motivo');
+    nucleo.cambiarSoporte.mockRejectedValue(err);
+    await expect(reemplazarComprobantePago(ID, PDF, CTX)).rejects.toBe(err);
   });
 
   it('carrera (otro cambio se llevó el vigente) → 409 sin_comprobante_vigente', async () => {
