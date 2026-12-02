@@ -11,8 +11,8 @@ consultas:
   - cuánto le pagamos al proveedor por un trámite
   - cómo elijo las columnas del reporte
   - cómo exporto el reporte de costos
-version: 2.7
-fecha: 2026-11-25
+version: 2.9
+fecha: 2026-12-01
 ---
 ## Qué es
 
@@ -58,6 +58,8 @@ Los tres verbos del reporte, de un vistazo:
 - No configura tarifas de proveedor: un costo **Sin configurar** se resuelve en **Tarifas**, modo **Proveedores**.
 - El **Total reintegro** de FLITO incluye la **logística** y por eso no coincide con el **Total Reintegro** del Excel manual, que la dejaba fuera.
 - Los trámites viejos pueden salir sin **OT** o sin titular: FLIT no los traía. Un trámite sin **OT** queda fuera cuando se filtra por organismo.
+- En los trámites de FLIT 2 el titular llega con su nombre en una sola pieza, sin separar nombres y apellidos, y no se parte por espacios. En el archivo de Excel, en una persona el nombre va solo en **Nombre completo** y **Nombres** y **Apellidos** quedan vacíos; en la tabla aparece entero en **Nombres**. En una empresa, la razón social va en **Nombre completo**.
+- Con varios propietarios, el reporte trae solo al principal: su tipo y número de documento, su nombre, su correo, su teléfono y su dirección. Los copropietarios no salen en el archivo.
 - No calcula nada en el navegador: reintegro, servicio, costo de proveedor, mes, trimestre, totales y el consolidado vienen del servidor.
 - No carga boletas del portal: el chip de SOAT conciliado enlaza la boleta; el Excel se carga en **Conciliación**.
 - No parametriza productos ni terceros de Siigo: eso es **Facturación electrónica · Parametrización**. Tampoco es la bandeja de casos detenidos: eso es **Facturación electrónica · Operación**.
