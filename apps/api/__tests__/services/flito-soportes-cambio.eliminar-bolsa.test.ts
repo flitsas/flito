@@ -25,7 +25,9 @@ vi.hoisted(() => {
 });
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 const extraerReciboMock = vi.hoisted(() => vi.fn());
-vi.mock('../../src/modules/flito-ocr/flito-ocr.service.js', async (orig) => ({ ...(await orig() as object), extraerReciboImpuesto: extraerReciboMock }));
+vi.mock('../../src/modules/flito-ocr/flito-ocr.service.js', async (orig) => ({
+  ...(await orig() as object), extraerReciboImpuesto: extraerReciboMock, extraerReciboCaja: extraerReciboMock,
+}));
 vi.mock('../../src/services/storage.js', async (orig) => ({
   ...(await orig() as object), uploadEntityDocument: vi.fn().mockResolvedValue('t14783/nuevo.pdf'), firmarDescargaEntidad: (k: string) => `/f?k=${k}`,
 }));
@@ -395,5 +397,103 @@ describe.skipIf(!URL)('Épica #14783 (R5) — Eliminar / Reemplazar / Reversar e
     expect(await retirado(f)).toBe(true);
     expect(await estadoSoat(e.soatId)).toBe('solicitado');
     expect(await saldo(e.bolsaId)).toBe(antes);
+  });
+
+  // ─────────────────── D8 (2-dic): reemplazar el pago con valor DISTINTO ajusta la bolsa por la diferencia ───────────────────
+
+  /** Impuesto `pagado` con el pago por `valor` ya cobrado en la bolsa (saldo previo = 1.000.000 − valor). */
+  async function pagadoPor(valor: number) {
+    const e = await escenario();
+    await sql`UPDATE flito_impuestos SET valor_pagado = ${String(valor)} WHERE id = ${e.impuestoId}`;
+    const pago = await soporte('recibo_impuesto', e.impuestoId);
+    await db.transaction((tx) => p.cobrarPagoImpuesto(tx, e.impuestoId, String(valor), quien));
+    return { e, pago };
+  }
+  const valorPagado = async (id: string) => Number((await sql`SELECT valor_pagado FROM flito_impuestos WHERE id = ${id}`)[0]!.valor_pagado);
+  // `confiable` se re-marca por `confianza` contra el umbral del organismo al validar: «no confiable» = confianza baja.
+  const leer = (valor: string, confiable = true, sello = true) =>
+    extraerReciboMock.mockResolvedValue({
+      [CampoImpuesto.VALOR_TOTAL]: { valor, confianza: confiable ? 0.99 : 0.1, confiable },
+      ...(sello ? { [CampoImpuesto.SELLO_PAGADO]: campo('true') } : {}),
+    });
+  const reemplazarPago = (e: Escenario, soporteId: string) =>
+    nucleo.cambiarSoporte({ accion: 'reemplazar', entrada: { contexto: 'impuesto', id: e.impuestoId }, soporteId, actor: actor(), archivo: archivo() });
+
+  it('(D8-1) valor MAYOR (1.000.000 → 1.300.000): el saldo baja exactamente 300.000; valor_pagado = 1.300.000; libro con reversión y cobro nuevo', async () => {
+    const { e, pago } = await pagadoPor(1_000_000);
+    const antes = await saldo(e.bolsaId);
+    expect(antes).toBe(0);
+    leer('1300000');
+    await reemplazarPago(e, pago);
+    expect(await valorPagado(e.impuestoId)).toBe(1_300_000);
+    expect(await saldo(e.bolsaId)).toBe(antes - 300_000);
+    const m = await movimientos(e.bolsaId);
+    expect(m.map((x) => `${x.tipo}:${Number(x.valor)}`).sort()).toEqual(['entrada:1000000', 'salida:1000000', 'salida:1300000']);
+    expect(await estado(e.impuestoId)).toBe('pagado');
+  });
+
+  it('(D8-2) valor MENOR (1.000.000 → 700.000): el saldo sube exactamente 300.000', async () => {
+    const { e, pago } = await pagadoPor(1_000_000);
+    const antes = await saldo(e.bolsaId);
+    leer('700000');
+    await reemplazarPago(e, pago);
+    expect(await valorPagado(e.impuestoId)).toBe(700_000);
+    expect(await saldo(e.bolsaId)).toBe(antes + 300_000);
+    expect(await saldo(e.bolsaId)).toBe(300_000);
+  });
+
+  it('(D8-3) mismo valor: saldo intacto (neto cero)', async () => {
+    const { e, pago } = await pagadoPor(1_000_000);
+    const antes = await saldo(e.bolsaId);
+    leer('1000000');
+    await reemplazarPago(e, pago);
+    expect(await valorPagado(e.impuestoId)).toBe(1_000_000);
+    expect(await saldo(e.bolsaId)).toBe(antes);
+  });
+
+  it('(D8-4) OCR no confiable: valor_pagado no cambia y el saldo queda neto cero (se re-cobra el vigente)', async () => {
+    const { e, pago } = await pagadoPor(1_000_000);
+    const antes = await saldo(e.bolsaId);
+    leer('1300000', false);
+    await reemplazarPago(e, pago);
+    expect(await valorPagado(e.impuestoId)).toBe(1_000_000);
+    expect(await saldo(e.bolsaId)).toBe(antes);
+  });
+
+  it('(D8-5) periodo cerrado con valor distinto → PeriodoCerradoError; NADA cambia (saldo, valor_pagado, soportes, libro)', async () => {
+    const { e, pago } = await pagadoPor(1_000_000);
+    await cerrar(e.bolsaId);
+    const antes = await saldo(e.bolsaId);
+    leer('1300000');
+    await expect(reemplazarPago(e, pago)).rejects.toBeInstanceOf(p.PeriodoCerradoError);
+    expect(await saldo(e.bolsaId)).toBe(antes);
+    expect(await valorPagado(e.impuestoId)).toBe(1_000_000);
+    expect(await retirado(pago)).toBe(false);
+    expect(await sql`SELECT id FROM flito_soportes WHERE impuesto_id = ${e.impuestoId}`).toHaveLength(1);
+    expect(await movimientos(e.bolsaId)).toHaveLength(1);
+  });
+
+  it('(D8-6) valor mayor y saldo insuficiente: no bloquea (RN-C8) — la bolsa queda en negativo por la diferencia y se reemplaza', async () => {
+    const { e, pago } = await pagadoPor(1_000_000);
+    expect(await saldo(e.bolsaId)).toBe(0);
+    leer('1300000');
+    await reemplazarPago(e, pago);
+    expect(await saldo(e.bolsaId)).toBe(-300_000);
+    expect(await valorPagado(e.impuestoId)).toBe(1_300_000);
+    expect(await retirado(pago)).toBe(true);
+  });
+
+  it('(D8-7) reemplazar liquidación o recibo de caja con valor distinto: la bolsa NO se mueve', async () => {
+    const { e } = await pagadoPor(1_000_000);
+    const antes = await saldo(e.bolsaId);
+    const nMov = (await movimientos(e.bolsaId)).length;
+    leer('1300000', true, false); // liquidación y caja no llevan el sello PAGADO
+    for (const tipo of ['recibo_impuesto_sin_marca_agua', 'recibo_caja_impuesto']) {
+      const s = await soporte(tipo, e.impuestoId, new Date('2026-12-02T15:00:00Z'));
+      await reemplazarPago(e, s);
+      expect(await retirado(s)).toBe(true);
+      expect(await saldo(e.bolsaId)).toBe(antes);
+      expect(await movimientos(e.bolsaId)).toHaveLength(nMov);
+    }
   });
 });
