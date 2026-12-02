@@ -33,8 +33,8 @@ export const flitoCompaniaFlit2 = pgTable('flito_compania_flit2', {
 }, (t) => ({
   noEsPadreDeSiMismo: check('ck_flito_compania_flit2_padre_distinto',
     sql`${t.parentTenantId} IS NULL OR ${t.parentTenantId} <> ${t.tenantId}`),
-  padreExigeCliente: check('ck_flito_compania_flit2_padre_cliente_exige_cliente',
-    sql`${t.padreClienteId} IS NULL OR ${t.clienteId} IS NOT NULL`),
+  // Sin CHECK «padre ⇒ cliente»: contradiría `ON DELETE SET NULL` de `cliente_id` (un DELETE físico del hijo fallaría).
+  // `resolverVinculos` mantiene esa invariante.
   padreClienteDistinto: check('ck_flito_compania_flit2_padre_cliente_distinto',
     sql`${t.padreClienteId} IS NULL OR ${t.padreClienteId} <> ${t.clienteId}`),
   estadoValido: check('ck_flito_compania_flit2_estado_vinculo',

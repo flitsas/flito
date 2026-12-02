@@ -111,7 +111,7 @@ Tabla `flito_compania_flit2` keyed por `tenant_id` (clave natural y estable de F
 | `estado_vinculo` | varchar(24) not null default `'sin_informar'` | CHECK en: `sin_informar`, `sin_padre`, `vinculado`, `hijo_sin_cliente`, `padre_sin_cliente`, `profundidad_invalida`, `nit_duplicado` |
 | `observado_en` / `actualizado_en` | timestamptz | |
 
-Restricciones/índices: CHECK `padre_cliente_id IS NULL OR cliente_id IS NOT NULL`; CHECK `padre_cliente_id <> cliente_id`; **único parcial** `(cliente_id) WHERE cliente_id IS NOT NULL` (un cliente ↔ un tenant; si dos tenants comparten NIT, el segundo queda `nit_duplicado`); índices en `padre_cliente_id`, `parent_tenant_id`, `nit`.
+Restricciones/índices: CHECK `padre_cliente_id <> cliente_id` (sin CHECK «padre ⇒ cliente»: contradiría `ON DELETE SET NULL`; lo mantiene `resolverVinculos`); **único parcial** `(cliente_id) WHERE cliente_id IS NOT NULL` (un cliente ↔ un tenant; si dos tenants comparten NIT, el segundo queda `nit_duplicado`); índices en `padre_cliente_id`, `parent_tenant_id`, `nit`.
 
 - **FKs:** solo hacia `clients` (sin FK entre filas del mismo tipo) → **no hay FK circular ni auto-referencial**. `SET NULL` porque son caché re-resoluble (excepción razonada a la preferencia `RESTRICT` de ADR-0005; el borrado de clientes en el repo es lógico, así que el caso real es `deleted_at`, que la resolución maneja).
 - `flito_compania_flit2_cambios` (append-only): `id bigserial`, `tenant_id uuid`, `campo` (`padre`|`tipo`), `anterior`, `nuevo`, `observado_en`. Sin FK al espejo.

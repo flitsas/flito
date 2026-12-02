@@ -23,14 +23,15 @@ CREATE TABLE IF NOT EXISTS flito_compania_flit2 (
   actualizado_en        timestamptz  NOT NULL DEFAULT now(),
   CONSTRAINT ck_flito_compania_flit2_padre_distinto
     CHECK (parent_tenant_id IS NULL OR parent_tenant_id <> tenant_id),
-  CONSTRAINT ck_flito_compania_flit2_padre_cliente_exige_cliente
-    CHECK (padre_cliente_id IS NULL OR cliente_id IS NOT NULL),
   CONSTRAINT ck_flito_compania_flit2_padre_cliente_distinto
     CHECK (padre_cliente_id IS NULL OR padre_cliente_id <> cliente_id),
   CONSTRAINT ck_flito_compania_flit2_estado_vinculo
     CHECK (estado_vinculo IN ('sin_informar', 'sin_padre', 'vinculado', 'hijo_sin_cliente',
                               'padre_sin_cliente', 'profundidad_invalida', 'nit_duplicado'))
 );
+
+-- Sin CHECK «padre ⇒ cliente»: contradiría ON DELETE SET NULL de cliente_id. Se retira en BDs que ya lo tenían.
+ALTER TABLE flito_compania_flit2 DROP CONSTRAINT IF EXISTS ck_flito_compania_flit2_padre_cliente_exige_cliente;
 
 -- Un cliente ↔ un tenant (si dos tenants comparten NIT, el segundo queda `nit_duplicado`).
 CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_compania_flit2_cliente
