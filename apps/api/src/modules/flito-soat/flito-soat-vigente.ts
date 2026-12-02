@@ -54,10 +54,12 @@ export function exigirMotivo(motivo: string, accion: string): string {
   return limpio;
 }
 
-/** Reversa (RN-06): nunca DESDE `descartado` (409) y siempre con motivo (400). Mismo texto de siempre. */
-export function exigirReversable(soat: { estado: string }, motivo: string): void {
+/**
+ * Reversa (RN-06): nunca DESDE `descartado` (409). Épica #14783 (ADR-0052, decisión 2): el motivo es opcional, así que
+ * ya no llama a `exigirMotivo` (que sigue para otros usos).
+ */
+export function exigirReversable(soat: { estado: string }): void {
   exigirSoatVigente(soat);
-  exigirMotivo(motivo, 'La reversa');
 }
 
 /** RN-05 + Épica #14707: el proveedor no cambia en un descartado (409) ni en adquisición (400). */

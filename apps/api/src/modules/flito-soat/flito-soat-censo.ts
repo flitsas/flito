@@ -20,6 +20,7 @@
 import { and, eq, exists, sql, type SQL } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 import { flitoSoat, flitoSoportes } from '../../db/schema.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 /**
  * El `flito_soportes.tipo` del comprobante de compra del SOAT: la factura de la aseguradora.
@@ -74,6 +75,6 @@ export const EXISTS_COMPROBANTE_SOAT: SQL = exists(
   qb.select({ n: sql`1` }).from(flitoSoportes).where(and(
     eq(flitoSoportes.soatId, flitoSoat.id),
     eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT),
-    eq(flitoSoportes.descartado, false),
+    soporteVigente(),
   )),
 );

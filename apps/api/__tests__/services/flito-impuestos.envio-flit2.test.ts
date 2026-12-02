@@ -122,9 +122,9 @@ describe('AC2 — elección del comprobante', () => {
   it('la consulta excluye descartados y solo pide recibo de pago y de caja', async () => {
     await svc.elegirComprobante(db as never, IMP);
     const [g] = q(/from "flito_soportes"/);
-    expect(g.sql).toMatch(/"flito_soportes"\."descartado" = \$\d/);
+    expect(g.sql).toMatch(/"flito_soportes"\."descartado" = false AND "flito_soportes"\."retirado_en" IS NULL/); // Épica #14783: vigente
     expect(g.sql).toMatch(/"flito_soportes"\."tipo" in \(\$\d, \$\d\)/);
-    expect(g.params).toEqual(expect.arrayContaining([IMP, false, 'recibo_impuesto', 'recibo_caja_impuesto']));
+    expect(g.params).toEqual(expect.arrayContaining([IMP, 'recibo_impuesto', 'recibo_caja_impuesto']));
     expect(g.params).not.toContain('recibo_impuesto_sin_marca_agua');
   });
 });
@@ -307,7 +307,7 @@ describe('ciclo de envío', () => {
   const responderCiclo = (opts: { filas?: unknown[]; pausa?: { hasta: Date; codigo: string } | null } = {}) => (g: Grabada) => {
     if (/from "system_locks"/.test(g.sql)) return opts.pausa ? [opts.pausa] : [];
     if (/WITH candidatas/.test(g.sql)) return opts.filas ?? [tomada(1)];
-    if (/from "flito_soportes"/.test(g.sql)) return [{ id: SOP, storageKey: 'impuestos/recibos/x.pdf', descartado: false, impuestoId: IMP }];
+    if (/from "flito_soportes"/.test(g.sql)) return [{ id: SOP, storageKey: 'impuestos/recibos/x.pdf', descartado: false, retiradoEn: null, impuestoId: IMP }];
     if (/^update "flito_impuesto_envios_flit2".*returning/s.test(g.sql)) return [{ id: FILA }];
     return [];
   };

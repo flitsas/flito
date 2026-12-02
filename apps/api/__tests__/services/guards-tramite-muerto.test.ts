@@ -74,8 +74,10 @@ describe('S — SOAT descartado', () => {
     expect(() => soatVig.noAdmiteTraspaso('descartado')).toThrow(e409);
     expect(() => soatVig.exigirSoatVigente(descartado)).toThrow(e409);
   });
-  it('los 400 de siempre no cambian (motivo corto, RN-05, pagado / pendiente en traspaso)', () => {
-    expect(() => soatVig.exigirReversable({ estado: 'pagado' }, 'no')).toThrow(new SoatError(400, 'La reversa exige un motivo que explique el porqué'));
+  // Épica #14783 (ADR-0052): Reversar pasó a motivo OPCIONAL, así que el 400 por «motivo corto» ya no existe (cambio
+  // intencional, no regresión). Un SOAT pagado con motivo corto se puede reversar.
+  it('los 400 de siempre no cambian (RN-05, pagado / pendiente en traspaso); el motivo de la reversa es opcional', () => {
+    expect(() => soatVig.exigirReversable({ estado: 'pagado' }, 'no')).not.toThrow();
     expect(() => soatVig.exigirCambioProveedorAdmitido({ estado: 'solicitado' })).toThrow(/RN-05/);
     expect(() => soatVig.exigirCambioProveedorAdmitido({ estado: 'pendiente' })).not.toThrow();
     expect(soatVig.noAdmiteTraspaso('pagado')).toMatchObject({ status: 400, message: expect.stringMatching(/ya está pagado/) });

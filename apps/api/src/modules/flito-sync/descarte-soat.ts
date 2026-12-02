@@ -24,6 +24,7 @@ import { registrarCambio } from '../../shared/historial/estado-historial.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { registrarAvisoSolicitudRetirada } from '../flito-avisos/flito-avisos.escritura.js';
 import { auditSistema, motivoHistorial, type ContextoDescarte, type FilaTramite, type Tx } from './descarte-comun.js';
+import { descartarSoportesDelRegistroEnTx } from './descarte-soportes.js';
 
 export interface ResultadoDescarteSoat {
   /** El SOAT que se descartó en esta llamada (para D11), o null. */
@@ -51,6 +52,7 @@ async function marcarDescartado(tx: Tx, s: SoatBloqueado, c: ContextoDescarte): 
     motivo: motivoHistorial(c.tramite.idFlit, c.motivo, 'el SOAT'), origen: 'sistema',
   });
   c.r.soats += 1;
+  c.r.soportesDescartados += await descartarSoportesDelRegistroEnTx(tx, { soatId: s.id }, c.motivo); // Épica #14783 (R4)
   if (c.o.avisar && s.estado === EstadoSoat.SOLICITADO && s.enviadoPorId !== null) {
     const creado = await registrarAvisoSolicitudRetirada(tx, {
       usuarioId: s.enviadoPorId, concepto: 'soat', registroId: s.id, tramiteId: c.tramite.id, motivo: c.motivo,

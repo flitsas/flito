@@ -18,6 +18,7 @@ import {
 import { db } from '../../db/client.js';
 import { efectosExternosPermitidos } from './siigo.config.js';
 import type { SiigoAmbiente } from './credenciales.service.js';
+import { soporteVigenteEn } from '../../shared/soportes/soporte-vigente.js';
 
 /** Tope de trámites por consulta. El reporte pinta 200 por página; el doble sobra y acota el abuso. */
 export const TOPE_TRAMITES_CONSULTA = 400;
@@ -136,7 +137,7 @@ export async function facturacionDeTramites(tramiteIds: string[]): Promise<Factu
                bool_or(s.tipo = 'factura_electronica_xml') AS xml
           FROM flito_soportes s
          WHERE s.siigo_factura_id = sf.id
-           AND s.descartado = false
+           AND ${soporteVigenteEn('s')}
       ) doc ON true
       -- Envíos por correo. Cuántos y cuándo fue el último que SÍ salió: si el último intento falló,
       -- la pregunta útil sigue siendo cuándo recibió algo el cliente (AC5).

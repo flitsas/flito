@@ -36,6 +36,7 @@ import { esProyeccionCliente } from '../../shared/alcance-filas.js';
 import {
   CARGA_MASIVA_ARCHIVOS_POR_PETICION, CARGA_MASIVA_MAX_BYTES_ARCHIVO, CodigoErrorReciboCaja, EstadoImpuesto, FASES_RECIBO,
   FaseRecibo, ResultadoCertificacion, TipoSoporteZip, CABECERA_DIRECCIONES_SIN_CONFIRMAR, SEMAFOROS_IMPUESTO,
+  MOTIVO_CAMBIO_SOPORTE_MAX,
 } from '@operaciones/shared-types';
 import { ImpuestoError, type ArchivoSubido, type ImpuestoCtx } from './flito-factura-venta.service.js';
 import { certificacionVigenteConAcceso, certificarImpuesto, certificarLote } from './certificacion.service.js';
@@ -63,6 +64,9 @@ import reciboReemplazoRouter from './flito-impuestos.recibo-reemplazo.routes.js'
 import soportePdfRouter from './flito-impuestos.soporte-pdf.routes.js';
 import { contarDireccionesSinConfirmar } from './flito-impuestos.export-pago.js';
 import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
+import { conCambioSoportes } from '../flito-soportes-cambio/flito-soportes-cambio.service.js';
+import { CambioSoporteError } from '../flito-soportes-cambio/flito-soportes-cambio.adaptadores.js';
+import { textoConMotivo } from '../../shared/soportes/soporte-retiro.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -610,7 +614,9 @@ router.get('/:id/soportes', exigirFuncion('impuestos.tramite.ver_soportes'), asy
   if (!d) { res.status(404).json({ error: 'El impuesto no existe' }); return; }
   // Sin caché: un recibo cargado hace un minuto tiene que salir sin recargar la pantalla.
   res.set('Cache-Control', 'no-store');
-  res.json(await soportesDeImpuesto(req.params.id));
+  // Épica #14783: sin enlace, cada soporte trae su bloque `cambio` (Reemplazar/Eliminar); un enlace ve lo de siempre.
+  const soportes = await soportesDeImpuesto(req.params.id);
+  res.json(req.frontera?.enlace === 'ninguno' ? await conCambioSoportes(soportes) : soportes);
 });
 
 /**
@@ -831,22 +837,27 @@ router.post('/:id/reactivar', exigirFuncion('impuestos.tramite.reactivar'), asyn
   } catch (e) { handleError(res, e); }
 });
 
-// POST /:id/reversar — reversa manual. Solo Operaciones, motivo ≥5.
+// POST /:id/reversar — reversa manual. Solo Operaciones. Épica #14783 (decisión 2): motivo opcional; retira a evidencia
+// el comprobante que deja de sostener el estado; 409 `envio_en_curso` / `confirmacion_requerida` (`{ error, codigo,
+// advertencias? }`) si el pago ya está en FLIT o saliendo, y `confirmarIrreversible: true` para seguir.
 const reversarSchema = z.object({
   estadoDestino: z.enum([EstadoImpuesto.PENDIENTE, EstadoImpuesto.SOLICITADO, EstadoImpuesto.CON_NOVEDAD, EstadoImpuesto.PAGADO]),
-  motivo: z.string().min(5, 'La reversa exige un motivo que explique el porqué'),
+  motivo: z.string().trim().max(MOTIVO_CAMBIO_SOPORTE_MAX).optional(),
+  confirmarIrreversible: z.boolean().optional(),
 });
 router.post('/:id/reversar', exigirFuncion('impuestos.tramite.reversar'), async (req: Request, res: Response) => {
   const parsed = reversarSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() }); return; }
   try {
     const ctx = await contextoImpuesto(req.user!);
-    const imp = await reversar(req.params.id, parsed.data.estadoDestino, parsed.data.motivo, ctx);
-    await audit(req, { action: 'update', resource: 'flito_impuesto', resourceId: imp.id, detail: `Reversa → ${parsed.data.estadoDestino}: ${parsed.data.motivo.trim()}` });
+    const { estadoDestino, motivo, confirmarIrreversible } = parsed.data;
+    const imp = await reversar(req.params.id, estadoDestino, motivo, ctx, { confirmarIrreversible });
+    await audit(req, { action: 'update', resource: 'flito_impuesto', resourceId: imp.id, detail: textoConMotivo(`Reversa → ${estadoDestino}`, motivo) });
     await responderDetalle(res, ctx, imp);
   } catch (e) {
     // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → no se reversa (nada se escribió).
     if (e instanceof PeriodoCerradoError) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
+    if (e instanceof CambioSoporteError) { res.status(e.status).json({ error: e.message, codigo: e.codigo, ...e.extra }); return; }
     handleError(res, e);
   }
 });

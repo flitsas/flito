@@ -46,6 +46,7 @@ import { firmarDescargaEntidad } from '../../services/storage.js';
 import { carpetaDe } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import type { CtxUsuario, Tx } from '../flito-bolsas/flito-bolsas.service.js';
 import { ConciliacionError } from './flito-conciliacion.errores.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 type DbOrTx = typeof db | Tx;
 
@@ -130,7 +131,7 @@ async function soporteVivo(dbx: DbOrTx, boletaId: string): Promise<FilaSoporte |
     .where(and(
       eq(flitoSoportes.conciliacionBoletaId, boletaId),
       eq(flitoSoportes.tipo, TipoSoporte.COMPROBANTE_PSE),
-      eq(flitoSoportes.descartado, false),
+      soporteVigente(),
     ))
     .limit(1);
   return s ?? null;
