@@ -12,6 +12,7 @@ import {
   CODIGO_TRAMITE_NO_VIVO, CodigoErrorReemplazoComprobante, type EnvioComprobante, type ReprogramacionEnvioComprobante,
   type RespuestaReemplazoComprobante,
 } from '@operaciones/shared-types';
+import type { AvisoValorCambio } from '@operaciones/shared-types';
 import { ApiError, impuestosApi } from '../../lib/api';
 import FlitModal from '../flit/FlitModal';
 import FlitUploadBox from '../flit/FlitUploadBox';
@@ -86,7 +87,7 @@ export default function ModalReemplazoComprobante({ imp, envioComprobante, resto
   /** Cierre sin escritura (inicial, error, rechazo). */
   onClose: () => void;
   /** 200 `reemplazado`: quien lo monta cierra, avisa con toast y refresca. */
-  onReemplazado: (envio: ReprogramacionEnvioComprobante | undefined) => void;
+  onReemplazado: (envio: ReprogramacionEnvioComprobante | undefined, avisoValor?: AvisoValorCambio) => void;
   /** Refrescar sin cerrar el detalle (404 / 409). */
   onRefrescar: () => void;
 }) {
@@ -120,7 +121,7 @@ export default function ModalReemplazoComprobante({ imp, envioComprobante, resto
     setPaso('cargando');
     try {
       const r = await impuestosApi.reemplazarComprobantePago(imp.id, archivo);
-      if (r.resultado === 'reemplazado') { onReemplazado(r.envio); return; }
+      if (r.resultado === 'reemplazado') { onReemplazado(r.envio, r.avisoValor); return; }
       setRechazo(r); setPaso('resultado');
     } catch (e) {
       setClave(clasificarError(e)); setPaso('error');

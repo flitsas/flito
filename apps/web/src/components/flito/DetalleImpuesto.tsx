@@ -14,7 +14,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import {
   ESTADO_IMPUESTO_LABEL, EstadoImpuesto, TipoSoporte,
-  type DatosDocumentoFacturaImpuesto, type DireccionCompradorImpuesto, type FaseRecibo, type ReprogramacionEnvioComprobante,
+  type DatosDocumentoFacturaImpuesto, type DireccionCompradorImpuesto, type FaseRecibo, type ReprogramacionEnvioComprobante, type AvisoValorCambio as AvisoValor,
 } from '@operaciones/shared-types';
 import { api, errorCambioSoporte, errorMessage } from '../../lib/api';
 import FlitModalHorizontal from '../flit/FlitModalHorizontal';
@@ -36,6 +36,7 @@ import { CeldaEnvioComprobante, textoToastReemplazo } from './EnvioComprobante';
 import { toastOk } from '../flit/ToastFlito';
 import { useAuth } from '../../lib/auth';
 import AvisoRetiroReversa, { retiroDelDestino, textoAvisoReversa, useRetiroReversa } from '../flit/soportes/AvisoRetiroReversa';
+import AvisoValorCambio, { toastConValor } from '../flit/soportes/AvisoValorCambio';
 import BloqueIrreversibleFlit from '../flit/soportes/BloqueIrreversibleFlit';
 import { FLIT_REVERSA, errorReversa } from '../flit/soportes/copy-cambio-soporte';
 import { ChipDocumentos, fecha, pesos, type ImpuestoItem } from './ImpuestoCola';
@@ -78,6 +79,7 @@ export default function DetalleImpuesto({
   const { tipoEnlace } = useAuth();
   const retiro = useRetiroReversa('impuesto', imp.id, accion === 'reversar');
   const filaRetiro = retiroDelDestino(retiro, estadoDestino);
+  const [avisoValor, setAvisoValor] = useState<AvisoValor | null>(null);
   const [flitForzado, setFlitForzado] = useState(false);
   const [marcadaFlit, setMarcadaFlit] = useState(false);
   const conFlit = flitForzado || !!filaRetiro?.comprobanteEnviadoAFlit;
@@ -222,10 +224,12 @@ export default function DetalleImpuesto({
   };
 
   /** 200 `reemplazado`: cierra, un solo toast y dos refrescos sin cerrar el detalle (AC4). */
-  const listoReemplazo = (envio: ReprogramacionEnvioComprobante | undefined) => {
+  const listoReemplazo = (envio: ReprogramacionEnvioComprobante | undefined, avisoValor?: AvisoValor) => {
     setReemplazo(false);
+    // Épica #14783: `diferencia`/`valor_no_leido` quedan como aviso de página; `actualizado` solo amplía el toast.
+    setAvisoValor(avisoValor && avisoValor.tipo !== 'actualizado' ? avisoValor : null);
     const { texto, largo } = textoToastReemplazo(envio);
-    toastOk(texto, largo ? { duracionMs: 8_000 } : {});
+    toastOk(toastConValor(texto, avisoValor), largo ? { duracionMs: 8_000 } : {});
     recargar();
     onTraspaso();
   };
@@ -305,6 +309,7 @@ export default function DetalleImpuesto({
   const lateral = (
     <>
       {/* 2 · aviso contextual: todo lo persistente. */}
+      {avisoValor && <div className="lateral-bloque"><AvisoValorCambio aviso={avisoValor} /></div>}
       {(imp.motivoRechazo || soloLectura) && (
         <div className="lateral-bloque space-y-3">
           {imp.motivoRechazo && (

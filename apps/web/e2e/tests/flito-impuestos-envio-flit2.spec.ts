@@ -258,6 +258,41 @@ test.describe('FLITO — Impuestos · envío del comprobante a FLIT 2 y reemplaz
     await expect(toast).toHaveCount(0);
   });
 
+  // Épica #14783: la ruta heredada también lleva la regla del valor (`avisoValor`).
+  const REEMPLAZADO = { resultado: 'reemplazado', soporteId: 'nuevo', soportesDescartados: ['sp'], envio: { destino: 'flit2', reenviado: true } };
+  const reemplazarConAviso = async (page: Page, avisoValor?: unknown) => {
+    await iniciar(page);
+    const { detalle, modal } = await abrirReemplazo(page, 'ERR001');
+    estado.respuesta = { status: 200, body: { ...REEMPLAZADO, ...(avisoValor ? { avisoValor } : {}) } };
+    await reemplazarCon(modal);
+    await expect(modal).toHaveCount(0);
+    return detalle;
+  };
+  test('Épica #14783 · diferencia: aviso persistente con ambos valores tras cerrar el modal', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page, { tipo: 'diferencia', documento: 'comprobante_pago', valorNuevo: 150000, valorContraparte: 120000, contraparte: 'liquidacion' });
+    const aviso = detalle.locator('[data-aviso-valor="diferencia"]');
+    await expect(aviso).toBeVisible();
+    await expect(aviso).toHaveAttribute('role', 'status');
+    await expect(aviso).toContainText('no coincide con la liquidación');
+    await expect(aviso).toContainText(/150\.000/);
+    await expect(aviso).toContainText(/120\.000/);
+  });
+  test('Épica #14783 · valor_no_leido: aviso persistente de revisión', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page, { tipo: 'valor_no_leido', documento: 'comprobante_pago', valorNuevo: null, valorContraparte: 120000, contraparte: 'liquidacion' });
+    await expect(detalle.locator('[data-aviso-valor="valor_no_leido"]')).toContainText('No pudimos leer el valor del documento nuevo');
+  });
+  test('Épica #14783 · actualizado: toast con el valor y sin aviso persistente', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page, { tipo: 'actualizado', documento: 'comprobante_pago', valorNuevo: 150000, valorContraparte: 150000, contraparte: 'liquidacion' });
+    await expect(page.getByRole('status').filter({ hasText: /el valor quedó en .*150\.000/ })).toBeVisible();
+    await expect(detalle.locator('[data-aviso-valor]')).toHaveCount(0);
+  });
+  test('Épica #14783 · sin avisoValor: nada nuevo', async ({ page }) => {
+    const detalle = await reemplazarConAviso(page);
+    await expect(page.getByRole('status').filter({ hasText: 'Comprobante reemplazado. FLITO enviará el nuevo a FLIT 2.' })).toBeVisible();
+    await expect(page.getByText('el valor quedó en')).toHaveCount(0);
+    await expect(detalle.locator('[data-aviso-valor]')).toHaveCount(0);
+  });
+
   test('AC4 · variantes del toast según envio FLIT 2 (sin reenvío), idénticas a #13270', async ({ page }) => {
     await iniciar(page);
     const variantes: Array<[string, string]> = [
