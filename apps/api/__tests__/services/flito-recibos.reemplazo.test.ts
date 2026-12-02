@@ -92,6 +92,22 @@ describe('delega en el núcleo y conserva la respuesta de siempre', () => {
   });
 
   it.each([
+    ['diferencia', { tipo: 'diferencia', documento: 'pago', valorNuevo: 90000, valorContraparte: 100000, contraparte: 'liquidacion' }],
+    ['valor_no_leido', { tipo: 'valor_no_leido', documento: 'pago', valorNuevo: null, valorContraparte: 100000, contraparte: 'liquidacion' }],
+    ['actualizado', { tipo: 'actualizado', documento: 'pago', valorNuevo: 100000, valorContraparte: 100000, contraparte: 'liquidacion' }],
+  ])('(B1 D9) propaga avisoValor %s del núcleo', async (_n, aviso) => {
+    armar();
+    nucleo.cambiarSoporte.mockResolvedValue({ ...respuestaNucleo(envioFila('flit2', 'pendiente')), avisoValor: aviso });
+    expect(await reemplazarComprobantePago(ID, PDF, CTX)).toMatchObject({ resultado: 'reemplazado', avisoValor: aviso });
+  });
+
+  it('(B1) sin aviso del núcleo la respuesta no trae la clave avisoValor', async () => {
+    armar();
+    nucleo.cambiarSoporte.mockResolvedValue(respuestaNucleo(envioFila('flit2', 'pendiente')));
+    expect(await reemplazarComprobantePago(ID, PDF, CTX)).not.toHaveProperty('avisoValor');
+  });
+
+  it.each([
     ['FLIT 1 reprogramado (#13311 AC1)', envioFila('flit1', 'pendiente'), { destino: 'flit1', reenviado: true }, { reenviado: false, motivo: 'no_flit2' }],
     ['ya_cargado_gestor (#13269 AC6)', envioFila('flit2', 'ya_cargado_gestor'), { destino: 'flit2', reenviado: false, motivo: 'ya_cargado_gestor' },
       { reenviado: false, motivo: 'ya_cargado_gestor' }],

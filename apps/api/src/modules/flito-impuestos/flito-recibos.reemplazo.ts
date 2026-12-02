@@ -13,7 +13,8 @@
 //   soporte, el anterior RETIRADO a evidencia (ya no `descartado`), el nuevo insertado, `audit_logs` y
 //   `reprogramarEnvioComprobante` con esa tx. La respuesta conserva su forma (`envio` y `envioFlit2`).
 //   Trámite que no está en curso → 409 `TRAMITE_NO_VIVO`; si otro cambio se llevó el vigente → 409 sin escribir.
-// RN-R4 Solo cambia el documento: `extraccion`, `valor_pagado` y `pagado_en` del impuesto no se tocan.
+// RN-R4 Solo cambia el documento (`pagado_en` no se toca). Decisión 2-dic-2026 (D9): `valor_pagado` se actualiza con el
+//   valor leído con confianza del comprobante nuevo (`aplicarValorAlReemplazar`, vía el núcleo) y la respuesta trae `avisoValor`.
 // RN-R5 (Bug #14815, decisión 3) La bolsa se trata igual que en el universal: devuelve lo cobrado y vuelve a cobrar
 //   hoy (neto cero). Épica #14783: vive en el `aplicar` del adaptador del PAGO (`flito-recibos.cambio.ts`): una sola
 //   llamada, por esta ruta y por la nueva; las bolsas se bloquean antes del impuesto (`antesDeBloquearPadre`).
@@ -107,6 +108,7 @@ export async function reemplazarComprobantePago(
     return {
       resultado: 'reemplazado', soporteId: r.soporteVigente!.id, soportesDescartados: [r.soporteAnteriorId],
       envioFlit2: aReprogramacionFlit2(envio), envio,
+      ...(r.avisoValor ? { avisoValor: r.avisoValor } : {}), // D9 (2-dic): misma regla de valor que la ruta nueva
     };
   } catch (e) {
     if (!(e instanceof CambioSoporteError)) throw e;
