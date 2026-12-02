@@ -233,6 +233,8 @@ describe('PATCH /api/clients/:id (edición general) con `active` — AC8', () =>
     selectMock.mockReturnValueOnce(chain([previo]));
     const setSpy = vi.fn(() => ({ where: () => ({ returning: () => Promise.resolve([{ ...previo, name: 'Acme 2' }]) }) }));
     updateMock.mockReturnValueOnce({ set: setSpy });
+    // Bug #14871: la edición escribe dentro de `db.transaction`; el callback recibe los mismos mocks como `tx`.
+    transactionMock.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn({ select: selectMock, update: updateMock }));
     const app = await buildApp();
     const r = await request(app).patch('/api/clients/5').set('Authorization', `Bearer ${await adminToken()}`)
       .send({ name: 'Acme 2', active: true });
