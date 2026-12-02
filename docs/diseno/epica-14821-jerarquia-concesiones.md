@@ -88,7 +88,7 @@ Tabla `flito_compania_flit2` keyed por `tenant_id` (clave natural y estable de F
 | RN-JER-10 | **Backfill con sondeo automático:** mientras `jerarquia_observada_en IS NULL`, **cada corrida** lee 1 página corta del feed desde `since_arranque` (sin cursor propio, sin escribir nada) y, si algún ítem trae las claves de v3.5, fija `jerarquia_observada_en` + `jerarquia_pendiente_desde` y deja de sondear. Con `jerarquia_pendiente_desde` armada, una relectura propia (cursor `cursor_relectura_jerarquia`) recorre el feed desde `since_arranque` aplicando **solo** jerarquía: no escribe trámites y acepta el mismo `syncVersion`. También se arma tras cualquier fallo de jerarquía (RN-JER-9) y cuando una página normal trae las claves por primera vez. |
 | RN-JER-11 | Tipo y NIT de compañía **no son PII**. Los DTO proyectan solo `id`, `nombre`, `nit`, `tipo`, nunca contacto/dirección del cliente. Si `clients.person_type` es persona natural, `nit` se omite (null): un «NIT» ahí puede ser una cédula. |
 | RN-JER-12 | Cada cambio de padre o de tipo deja una fila en `flito_compania_flit2_cambios` (antes/después, instante). Sin PII. |
-| RN-JER-13 | **Pendientes visibles:** lo que FLIT 2 informa y aún no existe como cliente vigente (`hijo_sin_cliente`, `padre_sin_cliente`) y las anomalías (`profundidad_invalida`, `nit_duplicado`) se listan en `GET /pendientes` y se avisan en la pantalla de Clientes. Un fallo al cargarlos **nunca** bloquea la pantalla. Decisión cerrada: lo ve todo el que entra a Clientes (`clients.clientes.ver`); la invitación a crear el cliente solo con `clients.clientes.crear`. |
+| RN-JER-13 | **Sin aviso ni ruta de pendientes** (decisión del humano 2026-12-02): una compañía de concesión, o una hija, puede no gestionarse en FLITO, así que FLITO **no** invita a crearlas ni avisa en la pantalla de Clientes. Los estados `hijo_sin_cliente`, `padre_sin_cliente`, `profundidad_invalida` y `nit_duplicado` se conservan en el espejo (`estado_vinculo`) y se loguean sin PII, pero **no se exponen por HTTP**. La única señal de usuario es, en la ficha de un hijo cuyo padre aún no es cliente, el aviso corto de `padrePendiente`. |
 | RN-JER-14 | **El tipo no se muestra** (decisión del humano 2026-12-02, tras confirmar FLIT 2 los valores reales de `tenant_type`: `RENTING`=Radicadora, `CONCESIONARIO`=Cliente concesión, `FLIT`, `CONCESION`=Concesión, `MARCA_BLANCA`=Marca Blanca). La ficha dice «Cabeza de concesión» o «Pertenece a la concesión de …» sin código de tipo, así que FLITO **no mantiene tabla de traducción** de etiquetas. El tipo se guarda tal como llega (sin CHECK) y se usa para **una sola cosa**: reconocer una **cabeza de red** sin hijos (`CONCESION` y `MARCA_BLANCA`, constante `TIPOS_CABEZA_RED`). Un tipo desconocido nunca rompe la lectura. Las redes de **Marca Blanca entran** en la jerarquía igual que las de Concesión. La etiqueta «Padre / Hijo» se calcula en el backend, con los nombres. |
 
 ### 3.2 Esquema (archivo nuevo `apps/api/src/db/schema/flito-companias-jerarquia.ts`; el barril `schema.ts` solo suma el `export *`)
@@ -159,12 +159,12 @@ Numeración: **siguiente `NNNN` libre al integrar.** Hoy el último en `develop`
 | Cambia de padre | Se actualiza `parent_*`; `cambios`; la ficha muestra el padre nuevo en la siguiente corrida. |
 | Cambia `tipo` | Se actualiza `tipo`; `cambios`; el rol se recalcula (la ficha no muestra el tipo). |
 | Cambia el NIT de un tenant | Se actualiza `nit` (de la fila propia en sus trámites, o del stub por `parentNit`); `resolverVinculos` lo re-cruza: si ya no coincide con ningún cliente vigente, queda `hijo_sin_cliente`/`padre_sin_cliente` y sale en el aviso hasta que el cliente tenga el NIT nuevo. Los trámites conservan su cliente. |
-| Hijo llega antes que su cliente exista | Fila `hijo_sin_cliente`; aparece en pendientes (aviso); cuando alguien crea el cliente con ese NIT, la próxima corrida lo vincula. Sin relectura. |
+| Hijo llega antes que su cliente exista | Fila `hijo_sin_cliente` (solo en el espejo); cuando alguien crea el cliente con ese NIT, la próxima corrida lo vincula. Sin relectura. |
 | Padre mencionado, sin cliente en FLITO | Fila stub del padre (`nit = parentNit`); `padre_sin_cliente`; el hijo, en su ficha, ve «su concesión informada por FLIT 2 aún no existe como cliente». |
 | Padre eliminado (`deleted_at`) | `cliente_id` del padre → null; el hijo queda `padre_sin_cliente`. Si se recrea/restaura el cliente con ese NIT, se re-vincula solo. |
 | Padre inactivo (`active = false`, no eliminado) | Sigue vinculado (RN-CLI-9 mira `deleted_at`, no `active`). |
 | `parentTenantId` presente y `parentNit` null | Fila stub con `nit` null → `padre_sin_cliente`. |
-| Hijo cuyo padre ya tiene padre (no debería pasar) | `profundidad_invalida`, log warn, sin vínculo; sale en pendientes como anomalía. |
+| Hijo cuyo padre ya tiene padre (no debería pasar) | `profundidad_invalida`, log warn, sin vínculo; queda en el espejo. |
 | Falla del apply de jerarquía | Fail-open (RN-JER-9). |
 
 ---
@@ -176,7 +176,7 @@ Solo dos `GET`, ambos con `authMiddleware` + `exigirFuncion('clients.clientes.ve
 | Endpoint | Respuesta |
 |---|---|
 | `GET /api/flito/jerarquia/companias/:id` | `FichaConcesionDto`: `{ rol: 'cabeza'\|'hijo'\|'independiente', compania: CompaniaJerarquiaDto, etiqueta: string, padre: CompaniaJerarquiaDto\|null, padrePendiente: { nombre: string\|null, nit: string\|null } \| null, hijos: CompaniaJerarquiaDto[], hijosPendientes: number }`. Para un cliente sin vínculo: `rol: 'independiente'`, listas vacías. 404 si el cliente no existe o está eliminado. |
-| `GET /api/flito/jerarquia/pendientes` | `{ items: { tenantId, nombre, nit, tipo, motivo }[] }` con `motivo ∈ hijo_sin_cliente \| padre_sin_cliente \| profundidad_invalida \| nit_duplicado`. |
+| *(retirada)* `GET /api/flito/jerarquia/pendientes` | Ya no existe: sin aviso en la UI no tiene consumidor (RN-JER-13). |
 
 `CompaniaJerarquiaDto` (en `packages/shared-types/src/flito-jerarquia.ts`, exportado desde `index.ts`): `{ clienteId: number; nombre: string; nit: string|null; tipoFlit2: string|null; etiqueta: string }`. El contrato OpenAPI sale de `npm run contrato:generar` (no se edita a mano; el CI falla si falta una ruta).
 
@@ -200,8 +200,8 @@ La etiqueta se **calcula en el backend** (función pura `etiquetaCompania` en `f
 **Qué muestra (estado lleno):**
 - Encabezado `<h3>` «Concesión» (misma tipografía que «Servicios»).
 - *Cliente hijo vinculado:* texto «Pertenece a la concesión de **{padre}**» + `<dl>` con «Nombre en la concesión» (la etiqueta «Padre / Hijo»), y «Padre» (nombre + NIT). **Sin fila de tipo** (RN-JER-14).
-- *Cliente cabeza:* «Cabeza de concesión» + lista de hijos (una fila por hijo: etiqueta «Padre / Hijo» y NIT). Sin hijos: la línea «Todavía no tiene hijos creados como cliente.» Si `hijosPendientes > 0`: línea «N hijo(s) informado(s) por FLIT 2 aún no existen como cliente» (el detalle va en el aviso de la pantalla).
-- *Hijo cuyo padre aún no existe como cliente (`padrePendiente`):* aviso `kit-alerta data-tono="warn"` «FLIT 2 informa que pertenece a la concesión de {nombre} (NIT {nit}), que aún no existe como cliente en FLITO.»
+- *Cliente cabeza:* sin rótulo de rol: conteo «N hijos vinculados como cliente» + lista de hijos (una fila por hijo: etiqueta «Padre / Hijo» y NIT). Sin hijos vinculados: la línea «Todavía no tiene hijos creados como cliente.» No se avisa de hijos que aún no son cliente (el DTO ya no lleva `hijosPendientes`).
+- *Hijo cuyo padre aún no existe como cliente (`padrePendiente`):* aviso corto `kit-alerta data-tono="warn"` «Esta compañía es hija de **{nombre}** (NIT {nit}) que aún no es cliente en FLITO. Créela con «Nuevo cliente» para ver el vínculo aquí.» (nombre desconocido → «una compañía»; NIT desconocido → se omite «(NIT …)»).
 - Solo lectura: sin botones de edición ni navegación (la ficha del otro cliente no se abre desde aquí).
 
 **Los 4 estados (regla 9, bloqueante).** Son piezas **compactas** del kit, no `EstadoVista` a tamaño completo: el `Cargador` de 132 px y el `Vacio` de 72 px son desproporcionados dentro de un bloque de un modal. Cada estado lleva `data-testid`:
@@ -219,10 +219,10 @@ El error de la carga **no** impide editar el resto de la ficha. Un 404 se trata 
 
 **Responsive (regla 13):** `<dl>` con `grid-cols-1 sm:grid-cols-2` (como el `<dl>` de datos), textos `break-words` (nombres largos), filas de hijos con `flex-wrap`; usable a 375 px sin scroll horizontal; el modal ya es `wide` y responde por el kit.
 
-**Aviso de pendientes en la pantalla de Clientes:** componente nuevo `AvisoConcesionesPendientes`, renderizado en `TabClientes` junto a los avisos `kit-alerta` existentes (el de «sin proveedor de logística»). Texto: «N compañía(s) de concesión informada(s) por FLIT 2 aún no existen como cliente. Cree el cliente con el mismo NIT para vincularlas.» (la segunda frase solo si el usuario tiene `clients.clientes.crear`), con un botón «Ver cuáles» (`aria-expanded`) que despliega una lista: nombre · NIT · motivo en lenguaje claro (`hijo_sin_cliente` → «Hijo sin cliente en FLITO»; `padre_sin_cliente` → «Padre sin cliente en FLITO»). Las anomalías (`profundidad_invalida`, `nit_duplicado`) van como una segunda línea («N con inconsistencias; revíselas en FLIT 2») sin acción en FLITO. Es un aviso persistente de página (no toast, regla 13). **Estados:** el aviso es un enriquecimiento, no una vista de datos: mientras carga o si falla, **no se muestra** (degradación silenciosa; el fallo queda en consola sin PII) y la tabla de clientes conserva sus 4 estados; sin pendientes, no hay aviso; con pendientes, aviso. Se refresca al montar la pestaña y tras crear un cliente (`recargar`).
+**Sin aviso de pendientes en Clientes** (RN-JER-13): se retiró la pieza 2 y el componente `AvisoConcesionesPendientes`. La pantalla de Clientes no cambia; el único cambio de UI es el bloque «Concesión» de la ficha.
 
 ### 5.4 Pantallas que se tocan (solo estas)
-`apps/web/src/pages/Clients.tsx` (+ ~3 líneas: montar el aviso), `apps/web/src/components/clientes/ServiciosCliente.tsx` (+ ~3 líneas: montar el bloque), y archivos nuevos en `components/clientes/`. Ninguna otra pantalla.
+`apps/web/src/components/clientes/ServiciosCliente.tsx` (+ ~3 líneas: montar el bloque) y archivos nuevos en `components/clientes/`. `Clients.tsx` **no cambia**. Ninguna otra pantalla.
 
 ---
 
@@ -263,9 +263,6 @@ sequenceDiagram
   end
   Lec->>Jer: resolverVinculos(tx)
   Jer->>DB: cliente_id / padre_cliente_id por NIT vigente + estado
-  Web->>API: GET /api/flito/jerarquia/pendientes  (al montar la pestaña Clientes)
-  API->>DB: filas del espejo sin cliente / con anomalía
-  API-->>Web: pendientes → AvisoConcesionesPendientes
   Web->>API: GET /api/flito/jerarquia/companias/:id  (al abrir la ficha)
   API->>DB: espejo + clients vigentes
   API-->>Web: FichaConcesionDto → BloqueConcesion
@@ -286,9 +283,9 @@ sequenceDiagram
 | **Ciclo** | Imposible por profundidad 2 + una fila por tenant + CHECK `parent<>tenant`; el caso hijo→padre→abuelo se detecta y marca `profundidad_invalida`. |
 | **Cambio de tipo con hijos** (una cabeza pasa a RENTING con hijos) | FLIT 2 no debería permitirlo; si llega, se aplica el tipo y el rol sigue siendo *cabeza* mientras tenga hijos (la estructura manda; el tipo solo añade las cabezas sin hijos). |
 | **Padre sin hijos** | Rol «independiente» en la ficha (vacío). |
-| **Latencia de vínculo** al crear el cliente | Hasta una corrida (~`FLIT2_RESPALDO_MIN`); el aviso la hace visible. No se toca `clients.service` (legacy). |
+| **Latencia de vínculo** al crear el cliente | Hasta una corrida (~`FLIT2_RESPALDO_MIN`). No se toca `clients.service` (legacy). |
 | **Interruptor de FLIT 2 apagado (RN-24)** | No corre la resolución; se retoma al encender. |
-| **Aviso «ruidoso»** | Solo cuenta lo no resuelto; se apaga solo al crear el cliente y correr la resolución. |
+| **Aviso «ruidoso»** | Ya no hay aviso (RN-JER-13). |
 | **Techo de 800 líneas** | Todo lo nuevo en archivos nuevos; `flit2-lectura.service.ts` recibe ~45 líneas; `Clients.tsx` (397) y `ServiciosCliente.tsx` (326) quedan holgados. |
 
 ---
@@ -308,7 +305,7 @@ Se numera la migración al integrar.
 |---|---|---|---|
 | **B0 contract-first** (serial, un agente) | backend-agent | `apps/api/src/db/schema/flito-companias-jerarquia.ts` (nuevo); `apps/api/src/db/schema.ts` (+1 `export *`); `apps/api/src/db/schema/flito-sync.ts` (3 columnas); `apps/api/src/db/migrations/<NNNN>_flito_companias_jerarquia.sql` (nuevo); `packages/shared-types/src/flito-jerarquia.ts` (nuevo) + `index.ts` (+1 export); `apps/api/src/modules/flito-jerarquia/flito-jerarquia.routes.ts` (stubs que devuelven `rol: 'independiente'` / `items: []`); `apps/api/src/app.ts` (+1 `app.use`) | 1.º |
 | **B1 backend sync + lectura** | backend-agent | `flito-sync/flit2-sync.port.ts`, `flit2-sync-http.adapter.ts`, `flit2-sync-fake.adapter.ts`, `flit2-jerarquia.ts` (nuevo), `flit2-lectura.service.ts`, `flit2-estado.service.ts` (opc.); `flito-jerarquia/flito-jerarquia.service.ts` (nuevo), `flito-jerarquia.etiqueta.ts` (nuevo), `flito-jerarquia.routes.ts` (reemplaza stubs); tests en `__tests__/` de ambos módulos; `contracts/openapi/flito-api.v1.yaml` (regenerado); `docs/integraciones/flit2-api.md` (v3.5 cuando exista) | 2.º, **∥ B3** |
-| **B3 frontend (ficha + aviso)** | frontend-agent | `apps/web/src/components/clientes/BloqueConcesion.tsx` (nuevo); `components/clientes/AvisoConcesionesPendientes.tsx` (nuevo); `components/clientes/concesionDatos.ts` (nuevo; hook de carga, patrón de `proveedoresDatos.ts`); `components/clientes/ServiciosCliente.tsx` (+import y una línea); `pages/Clients.tsx` (+import y una línea); `apps/web/e2e/tests/clientes-concesion.spec.ts` (nuevo); `apps/web/src/content/ayuda/clients.md` (+ artefacto generado de Dr. Flit si `flit-ayuda-flito` lo exige) | 2.º, **∥ B1** |
+| **B3 frontend (solo ficha)** | frontend-agent | `apps/web/src/components/clientes/BloqueConcesion.tsx` (nuevo); `components/clientes/concesionDatos.ts` (nuevo; hook de carga, patrón de `proveedoresDatos.ts`); `components/clientes/ServiciosCliente.tsx` (+import y una línea); `apps/web/e2e/tests/clientes-concesion.spec.ts` (nuevo); `apps/web/src/content/ayuda/clients.md` (+ artefacto generado de Dr. Flit si `flit-ayuda-flito` lo exige) | 2.º, **∥ B1** |
 
 **Sin archivos compartidos entre B1 y B3** (B1 no toca `apps/web`; B3 no toca `apps/api` ni `packages/`). B3 se desarrolla contra los **stubs y tipos de B0**; su E2E usa respuestas simuladas de las dos rutas (Playwright) hasta que B1 integre. B0→B1 comparten `routes.ts`/`app.ts`: van en serie. El hilo integra en orden contract → backend → frontend y corre P1 sobre el conjunto. **Los dos agentes de código van en el mismo mensaje** (un turno, dos `Agent`), con `free -g` antes y un solo proceso pesado a la vez.
 
