@@ -9,8 +9,9 @@
 //              el feed no conoce. Sin `logPiiAccess` (AGENTS.md §16: no proyecta columnas personales del titular).
 //   RN-JER-13  Los estados pendientes/anómalos se conservan en el espejo (`estado_vinculo`); no se exponen por HTTP.
 //   RN-JER-14  El tipo va crudo (`tipoFlit2`); null → null. Sin tabla de traducción ni lista cerrada de tipos. ÚNICO uso del
-//              tipo para decidir algo: `TIPOS_CABEZA_RED` (abajo) hace `cabeza` a una compañía sin padre aunque aún no tenga
-//              hijos. Un tipo desconocido nunca rompe la lectura (simplemente no es cabeza de red).
+//              tipo para decidir algo: `TIPOS_CABEZA_RED` (`CONCESION`) hace `cabeza` a una compañía sin padre aunque aún no
+//              tenga hijos, y `TIPOS_SIN_CONCESION` (`MARCA_BLANCA`) saca de la jerarquía a su red entera (ella y sus hijas →
+//              `independiente`; enmienda 2026-12-02). Un tipo desconocido nunca rompe la lectura.
 // Logs: nunca NIT ni nombres.
 
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -26,13 +27,22 @@ import { etiquetaHijo, hayHomonimo, type ParConcesion } from './flito-jerarquia.
 const m = flitoCompaniaFlit2;
 
 /**
- * Cabezas de red en FLIT 2 (confirmado por FLIT 2 y el PO): `CONCESION` y `MARCA_BLANCA` entran en la jerarquía como
- * `cabeza` aunque todavía no tengan hijos. Es el ÚNICO lugar donde el tipo decide algo (RN-JER-14); el resto de tipos
- * (`RENTING`, `CONCESIONARIO`, `FLIT`, uno nuevo…) se proyecta crudo y no cambia la posición: la posición sale de la estructura
- * (padre informado → `hijo`; hijos informados → `cabeza`; ninguno → `independiente`).
+ * Cabezas de red en FLIT 2 que SÍ son concesión (decisión del PO, 2026-12-02): solo `CONCESION` entra en la jerarquía como
+ * `cabeza` aunque todavía no tenga hijos. Junto con `TIPOS_SIN_CONCESION` es el ÚNICO lugar donde el tipo decide algo
+ * (RN-JER-14); el resto de tipos (`RENTING`, `CONCESIONARIO`, `FLIT`, uno nuevo…) se proyecta crudo y no cambia la posición:
+ * la posición sale de la estructura (padre informado → `hijo`; hijos informados → `cabeza`; ninguno → `independiente`).
  */
-export const TIPOS_CABEZA_RED: readonly string[] = ['CONCESION', 'MARCA_BLANCA'];
+export const TIPOS_CABEZA_RED: readonly string[] = ['CONCESION'];
 const esCabezaDeRed = (tipo: string | null): boolean => tipo !== null && TIPOS_CABEZA_RED.includes(tipo.trim().toUpperCase());
+
+/**
+ * Tipos cuya red NO es concesión (decisión del PO, 2026-12-02: «Marca Blanca NO es concesión»). Una compañía de estos tipos
+ * y sus hijas se ven como `independiente`: ni ella ni sus hijas muestran el bloque «Concesión». El espejo sigue guardándolo
+ * todo (RN-JER-13); solo cambia cómo se proyecta la ficha.
+ */
+export const TIPOS_SIN_CONCESION: readonly string[] = ['MARCA_BLANCA'];
+export const esRedSinConcesion = (tipo: string | null | undefined): boolean =>
+  tipo != null && TIPOS_SIN_CONCESION.includes(tipo.trim().toUpperCase());
 
 /** 404: el cliente no existe o está eliminado (RN-CLI-9). */
 export class ClienteNoEncontradoError extends Error {
@@ -96,11 +106,14 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     posicion: 'independiente', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [],
   });
   if (!fila) return independiente();
+  // Marca Blanca no es concesión: su propia compañía es independiente aunque FLIT 2 le informe hijos (no se listan).
+  if (esRedSinConcesion(fila.tipo)) return independiente();
 
   // Hijo: tiene padre informado y el vínculo es válido (padre con cliente, o padre aún sin cliente).
   if (fila.parentTenantId && (fila.estadoVinculo === 'vinculado' || fila.estadoVinculo === 'padre_sin_cliente')) {
     if (fila.estadoVinculo === 'padre_sin_cliente') {
       const [padreFila] = await db.select().from(m).where(eq(m.tenantId, fila.parentTenantId)).limit(1);
+      if (esRedSinConcesion(padreFila?.tipo)) return independiente(); // hija de Marca Blanca: no es concesión
       return {
         posicion: 'hijo', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, hijos: [],
         padrePendiente: { nombre: padreFila?.nombre ?? null, nit: padreFila?.nit ?? fila.parentNit ?? null },
@@ -110,6 +123,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     const padreC = padres.get(fila.padreClienteId as number);
     if (!padreC) return independiente(); // el padre salió de vigentes entre dos lecturas: la próxima corrida lo resuelve
     const [padreFila] = await db.select().from(m).where(eq(m.tenantId, fila.parentTenantId)).limit(1);
+    if (esRedSinConcesion(padreFila?.tipo)) return independiente(); // hija de Marca Blanca: no es concesión
     const par: ParConcesion = { clienteId, padreNombre: padreC.name, hijoNombre: cliente.name };
     const etiqueta = etiquetaHijo(par, nitVisible(cliente, true), hayHomonimo(par, await paresVinculados()));
     const padre: CompaniaJerarquiaDto = {

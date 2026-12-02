@@ -28,9 +28,11 @@
 //   RN-JER-13 Los estados pendientes/anómalos se conservan en el espejo (`estado_vinculo`) y se loguean sin PII, pero no se
 //             exponen por HTTP: no hay aviso en la UI.
 //   RN-JER-14 El tipo se proyecta como llega (código crudo de FLIT 2): sin tabla de traducción ni lista cerrada, y un tipo
-//             desconocido nunca rompe la lectura. Es el ÚNICO uso del tipo para decidir algo: `CONCESION` y `MARCA_BLANCA`
-//             (`TIPOS_CABEZA_RED`, en el servicio) son `cabeza` aunque no tengan hijos. El rol `hijo` sale solo del padre
-//             informado; un RENTING/CONCESIONARIO/FLIT sin padre ni hijos es `independiente`.
+//             desconocido nunca rompe la lectura. Es el ÚNICO uso del tipo para decidir algo: `CONCESION`
+//             (`TIPOS_CABEZA_RED`, en el servicio) es `cabeza` aunque no tenga hijos. `MARCA_BLANCA` NO es concesión
+//             (`TIPOS_SIN_CONCESION`, decisión del PO 2026-12-02): ella y sus hijas se ven `independiente`, aunque el espejo
+//             las guarde. El rol `hijo` sale solo del padre informado (si el padre no es Marca Blanca); un
+//             RENTING/CONCESIONARIO/FLIT sin padre ni hijos es `independiente`.
 //
 // Ley 1581: en el path solo va el id opaco `clients.id`; ningún NIT ni nombre en URL, query ni logs. El DTO no proyecta
 // columnas personales del titular, así que no aplica `logPiiAccess` (AGENTS.md §16).

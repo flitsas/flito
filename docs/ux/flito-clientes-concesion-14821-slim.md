@@ -20,7 +20,7 @@ Tras ver la maqueta, el humano ajustó el copy y la ubicación. Donde una secci�
 | Cabeza sin hijos | **Una sola línea simple**, sin rótulo de rol | «Todavía no tiene hijos creados como cliente.» |
 | Padre pendiente | `kit-alerta` `data-tono="warn"` `role="status"` corto (2 líneas), sin botón ni enlace | «Esta compañía es hija de **{padre}** (NIT …) que aún no es cliente en FLITO. Créela con «Nuevo cliente» para ver el vínculo aquí.» |
 
-**Sin tipo en la ficha (decisión del humano, 2026-12-02):** FLIT 2 usa `RENTING`=Radicadora, `CONCESIONARIO`=Cliente concesión, `FLIT`, `CONCESION`=Concesión, `MARCA_BLANCA`=Marca Blanca; FLITO no muestra ningún tipo ni mantiene tabla de traducción. Las redes de Marca Blanca entran igual que las de Concesión: «Cabeza de concesión» y «Pertenece a la concesión de …» sirven para ambas. Se retira `concesion-tipo` de los `data-testid`. Una cabeza sin hijos se reconoce por su tipo (`CONCESION` o `MARCA_BLANCA`) en el backend.
+**Sin tipo en la ficha (decisión del humano, 2026-12-02):** FLIT 2 usa `RENTING`=Radicadora, `CONCESIONARIO`=Cliente concesión, `FLIT`, `CONCESION`=Concesión, `MARCA_BLANCA`=Marca Blanca; FLITO no muestra ningún tipo ni mantiene tabla de traducción. **Enmienda 2026-12-02 (decisión del PO): Marca Blanca no es concesión; su red se ignora.** Ni la Marca Blanca ni sus hijas muestran el bloque «Concesión»: se ven como cliente independiente (estado vacío). «Cabeza de concesión» y «Pertenece a la concesión de …» solo aplican a redes encabezadas por `CONCESION`. Se retira `concesion-tipo` de los `data-testid`. Una cabeza sin hijos se reconoce por su tipo (`CONCESION`) en el backend.
 
 **Sin aviso en la lista (decisión del humano, 2026-12-02):** una compañía de concesión, o una hija, puede no gestionarse en FLITO; por eso se **retira la Pieza 2** (aviso «compañías de concesión sin crear», «Ver cuáles», lista y `data-testid` `concesiones-pendientes*`) y la ruta `GET /pendientes`. Clients.tsx no cambia. Las secciones «Pieza 2» de más abajo quedan **sin vigencia**.
 
@@ -69,7 +69,7 @@ Público: operador/administrador y financiera de FLITO (quien tiene `clients.cli
 
 ## Tipo y etiqueta (decisiones ya tomadas, solo se aplican)
 
-- **Tipo**: se pinta **como llega** de FLIT 2 (`CONCESIONARIO`, `MARCA_BLANCA`, …) en texto plano, sin traducir, sin mapa de etiquetas, sin transformar mayúsculas. Si es `null` → «—».
+- **Tipo**: se pinta **como llega** de FLIT 2 (`CONCESIONARIO`, `FLIT`, …; una compañía `MARCA_BLANCA` no llega a pintarse: es independiente) en texto plano, sin traducir, sin mapa de etiquetas, sin transformar mayúsculas. Si es `null` → «—».
 - **Etiqueta «Padre / Hijo»**: viene calculada del backend en un solo campo (`etiqueta`); el web **no** la recalcula ni la compone. Si dos hijos comparten nombre, el backend ya añade ` (NIT …)`.
 - **NIT**: si el DTO trae `nit: null` (cliente persona natural) se **omite** el segmento completo («NIT 900… ·»), sin placeholder.
 - El rol y el tipo van **siempre en texto**, nunca solo en color o icono.
@@ -154,7 +154,7 @@ Concesión
  │ • Transportes Andina S.A.S. / Andina Norte S.A.S.                │
  │   NIT 900.000.002-2 · Tipo CONCESIONARIO                         │
  │ • Transportes Andina S.A.S. / Andina Sur S.A.S.                  │
- │   NIT 900.000.003-3 · Tipo MARCA_BLANCA                          │
+ │   NIT 900.000.003-3 · Tipo FLIT                                  │
  │ • Transportes Andina S.A.S. / Andina Centro S.A.S.               │
  │   NIT 900.000.004-4 · Tipo —                                     │
  └──────────────────────────────────────────────────────────────────┘
@@ -384,7 +384,7 @@ Se refresca al montar la pestaña y tras crear un cliente (junto a `recargar`), 
 
 **Archivo:** `docs/ux/mockups/flito-clientes-concesion-14821.html` (autocontenido, clases Tailwind y patrones reales de `components/flit/`; sin JS de negocio ni red). Capturas con Playwright MCP en `docs/ux/mockups/flito-clientes-concesion-14821-<estado>-<ancho>.png`, a **1366×768** y **375×812**, en **claro y oscuro** para las vistas marcadas ★.
 
-**Datos ficticios (obligatorio; se commitean):** compañías «Transportes Andina S.A.S.» (cabeza, CONCESIONARIO), hijos «Andina Norte S.A.S.», «Andina Sur S.A.S.», «Andina Centro S.A.S.»; NIT claramente ficticios `900.000.001-1` … `900.000.012-2`; tipos `CONCESIONARIO`, `MARCA_BLANCA` y uno sin tipo («—»). Sin cédulas, placas ni teléfonos reales; el `dl` de datos del modal con valores genéricos («Ciudad: Bogotá», «Teléfono: 300 000 0000», «Email: contacto@ejemplo.test»).
+**Datos ficticios (obligatorio; se commitean):** compañías «Transportes Andina S.A.S.» (cabeza, CONCESIONARIO), hijos «Andina Norte S.A.S.», «Andina Sur S.A.S.», «Andina Centro S.A.S.»; NIT claramente ficticios `900.000.001-1` … `900.000.012-2`; tipos `CONCESIONARIO`, `FLIT` y uno sin tipo («—»); la maqueta ya generada puede mostrar un tipo de Marca Blanca en un hijo, que tras la enmienda del 2026-12-02 no se pinta (solo texto corregido; maqueta sin regenerar). Sin cédulas, placas ni teléfonos reales; el `dl` de datos del modal con valores genéricos («Ciudad: Bogotá», «Teléfono: 300 000 0000», «Email: contacto@ejemplo.test»).
 
 **Vistas del modal «Editar · {nombre}», pestaña «Datos y servicios»** (mostrar la sección completa entre el `dl` de datos y «Servicios», con «Servicios» visible debajo para ver el ritmo):
 1. Cargando (`concesion-cargando`).
