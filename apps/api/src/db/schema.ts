@@ -36,3 +36,4 @@ export * from './schema/flito-vistas-columnas.js'; // ADR-0045: vistas de column
 export * from './schema/flito-torre.js'; // Épica #14590: umbrales de la Torre de Control
 export * from './schema/ia-consumo.js'; // Contrato ia-consumo v1 (ADR-0047): registro de consumo de IA
 export * from './schema/flito-avisos.js'; // Épica #14707 (ADR-0049 §7): avisos por usuario
+export * from './schema/flito-companias-jerarquia.js'; // Épica #14821 (ADR-0054): espejo de tenants de FLIT 2 y su vínculo con clients

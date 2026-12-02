@@ -357,3 +357,66 @@ describe('Bug #14491 · aItemFlit2 lee clase, modeloAno y capacidad del vehícul
     expect(conVehiculo({ modeloAno: 2100 })?.modeloAno).toBe(2100);
   });
 });
+
+// ── Épica #14821 (ADR-0054, RN-JER-3): `companiaGestora` con la jerarquía de v3.5 ──────────────────
+describe('Épica #14821 · aItemFlit2 lee tipo y padre de la compañía gestora (RN-JER-3)', () => {
+  const TH = '0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2';
+  const TP = '0189a0b1-c2d3-7e4f-a5b6-0000000000aa';
+  const gestora = (extra: Record<string, unknown>) => aItemFlit2(item({
+    companiaGestora: { tenantId: TH, nit: '901000000', nombre: 'HIJO SAS', ...extra },
+  }));
+
+  it('v3.4 (sin `tipo` ni `parentTenantId`): companiaGestora null y el NIT sigue en companiaNit', () => {
+    const it = gestora({});
+    expect(it).not.toBeNull();
+    expect(it!.companiaGestora).toBeNull();
+    expect(it!.companiaNit).toBe('901000000');
+  });
+
+  it('v3.5 con padre: tipo crudo, padre y NIT del padre; la clave presente cuenta como «informa»', () => {
+    expect(gestora({ tipo: 'CONCESIONARIO', parentTenantId: TP.toUpperCase(), parentNit: ' 900500000 ' })!.companiaGestora).toEqual({
+      tenantId: TH, nit: '901000000', nombre: 'HIJO SAS', tipo: 'CONCESIONARIO',
+      padreInformado: true, parentTenantId: TP, parentNit: '900500000',
+    });
+  });
+
+  it('clave presente con null = sin padre (informa y desvincula); el tipo null no pisa', () => {
+    expect(gestora({ tipo: null, parentTenantId: null, parentNit: null })!.companiaGestora)
+      .toMatchObject({ tipo: null, padreInformado: true, parentTenantId: null, parentNit: null });
+  });
+
+  it('solo `tipo` (v3.5 a medias): guarda el tipo y NO informa el padre', () => {
+    expect(gestora({ tipo: 'MARCA_BLANCA' })!.companiaGestora)
+      .toMatchObject({ tipo: 'MARCA_BLANCA', padreInformado: false, parentTenantId: null });
+  });
+
+  it.each([
+    ['no uuid', 'no-es-uuid'], ['número', 42], ['objeto', { a: 1 }], ['vacío', ''],
+  ])('`parentTenantId` mal formado (%s): el ítem sigue válido y NO cuenta como «informa» (no desvincula por un dato feo)', (_n, malo) => {
+    const it = gestora({ tipo: 'RENTING', parentTenantId: malo, parentNit: '900500000' });
+    expect(it).not.toBeNull();
+    expect(it!.companiaGestora).toMatchObject({ padreInformado: false, parentTenantId: null, parentNit: null });
+  });
+
+  it('tipo / parentNit con un tipo inesperado se normalizan a null sin invalidar el ítem', () => {
+    const it = gestora({ tipo: 7, parentTenantId: TP, parentNit: { x: 1 } });
+    expect(it).not.toBeNull();
+    expect(it!.companiaGestora).toMatchObject({ tipo: null, padreInformado: true, parentTenantId: TP, parentNit: null });
+  });
+
+  it('sin tenantId uuid no hay bloque de jerarquía, pero el ítem sigue siendo válido', () => {
+    const it = aItemFlit2(item({ companiaGestora: { tenantId: 'x', nit: '901000000', tipo: 'RENTING', parentTenantId: null } }));
+    expect(it).not.toBeNull();
+    expect(it!.companiaGestora).toBeNull();
+  });
+
+  it('sin `companiaGestora` o con un valor que no es objeto: null, sin invalidar', () => {
+    expect(aItemFlit2(item({ companiaGestora: null }))!.companiaGestora).toBeNull();
+    expect(aItemFlit2(item({ companiaGestora: undefined }))!.companiaGestora).toBeNull();
+  });
+
+  it('`raw` conserva `companiaGestora` completo (passthrough) para auditoría', () => {
+    const raw = gestora({ tipo: 'RENTING', parentTenantId: TP, parentNit: '900500000' })!.raw as { companiaGestora?: Record<string, unknown> };
+    expect(raw.companiaGestora).toMatchObject({ tipo: 'RENTING', parentTenantId: TP });
+  });
+});

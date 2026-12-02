@@ -35,7 +35,7 @@ import type { SoatCtx } from '../flito-soat/flito-soat.service.js';
 import type { ImpuestoCtx } from '../flito-impuestos/flito-factura-venta.service.js';
 import { condicionAlcanceTramites } from './flito-tramites.alcance.js';
 import { BORRADOR_ABANDONADO, diasBorradorAbandonado } from './flito-tramites.borrador.js';
-import { arrancarTramiteGuardado, COLUMNAS_TRAMITE_GUARDADO } from '../flito-sync/arrancar-tramite-guardado.js';
+import { vincularTramitesSinEmpresa } from './vincular-empresa.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 export interface TramitesCtx { userId: number; username: string; role: string; alcance: AlcanceResuelto }
@@ -254,25 +254,10 @@ export async function crearEmpresaDesdeTramite(
         .returning({ id: clients.id });
       companiaId = creada.id;
     }
-    // `for update`: dos vinculaciones simultáneas del mismo NIT no arrancan dos veces el mismo trámite;
-    // la segunda espera y, al ver `companiaId` ya puesto, lo descarta.
-    const pendientes = await tx.select(COLUMNAS_TRAMITE_GUARDADO).from(flitoTramites)
-      .where(and(eq(flitoTramites.companiaNit, doc), sql`${flitoTramites.companiaId} is null`))
-      .orderBy(asc(flitoTramites.createdAt), asc(flitoTramites.id))
-      .for('update');
-    if (pendientes.length > 0) {
-      const ids = pendientes.map((t) => t.id);
-      await tx.update(flitoTramites).set({ companiaId }).where(inArray(flitoTramites.id, ids));
-      await tx.insert(flitoTramiteHistorial).values(ids.map((tid) => ({
-        tramiteId: tid, campo: 'compania_id', valorAnterior: null, valorNuevo: String(companiaId),
-        origen: 'usuario', usuarioId: ctx.userId,
-      })));
-      // `for share`: choca con el `UPDATE … active` de `cambiarEstadoCliente` (mismo criterio que `cliente-operable.ts`).
-      const [compania] = await tx.select().from(clients).where(eq(clients.id, companiaId)).limit(1).for('share');
-      const contadores = { soatCreados: 0, soatBloqueadosPorVin: 0, impuestosCreados: 0, impuestosBloqueadosPorVehiculo: 0 };
-      for (const t of pendientes) await arrancarTramiteGuardado(tx, t, compania, contadores);
-    }
-    return { companiaId, yaExistia, revinculados: pendientes.length };
+    // Mismo re-enlace que usan Clientes y proveedores (RN-VINC-1…4, `vincular-empresa.ts`), sin la regla del cliente de
+    // referencia: aquí el cliente se resuelve por NIT arriba y se reutiliza si ya existía.
+    const revinculados = await vincularTramitesSinEmpresa(tx, { companiaId, nit: doc, usuarioId: ctx.userId });
+    return { companiaId, yaExistia, revinculados };
   });
 }
 
