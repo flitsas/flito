@@ -1439,6 +1439,10 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         })),
       })],
       [/\/api\/siigo\/clientes\/validacion\/detalle$/, () => ({ body: SIIGO_VALIDACION_DETALLE_DEMO })],
+      // Épica #14821: el cuadro «Editar» pide la concesión del cliente; una compañía independiente no pinta el bloque.
+      [/\/api\/flito\/jerarquia\/companias\/\d+$/, () => ({
+        body: { rol: 'independiente', compania: { clienteId: 0, nombre: '', nit: null, tipoFlit2: null, etiqueta: '' }, etiqueta: '', padre: null, padrePendiente: null, hijos: [] },
+      })],
     ]);
     // HU #14337: «Nuevo proveedor», «Editar» y ⋮ dependen de las funciones de proveedores.
     await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [...FUNCIONES_POR_ROL.admin,
