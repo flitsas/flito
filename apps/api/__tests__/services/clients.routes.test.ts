@@ -7,6 +7,10 @@ import { testToken } from '../helpers/auth.js';
 const selectMock = vi.fn();
 const insertMock = vi.fn();
 const updateMock = vi.fn();
+const transactionMock = vi.fn();
+// Bug #14871: el arranque de SOAT/impuestos del re-enlace de trámites; su lógica se prueba en
+// `flito-sync.arrancar-tramite-guardado.test.ts`. Aquí solo se afirma que la ruta lo invoca (o no).
+const arrancarMock = vi.fn();
 
 vi.mock('../../src/db/client.js', () => ({
   db: {
@@ -14,10 +18,15 @@ vi.mock('../../src/db/client.js', () => ({
     insert: insertMock,
     update: updateMock,
     delete: vi.fn(),
-    transaction: vi.fn(),
+    transaction: transactionMock,
     execute: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
   },
   getPoolStats: vi.fn().mockResolvedValue({ utilization: 0, total: 0, idle: 0, waiting: 0 }),
+}));
+
+vi.mock('../../src/modules/flito-sync/arrancar-tramite-guardado.js', () => ({
+  arrancarTramiteGuardado: arrancarMock,
+  COLUMNAS_TRAMITE_GUARDADO: {},
 }));
 
 const auditMock = vi.fn().mockResolvedValue(undefined);
@@ -51,6 +60,11 @@ beforeEach(() => {
   selectMock.mockImplementation(() => chain([]));
   insertMock.mockReset();
   updateMock.mockReset();
+  arrancarMock.mockReset();
+  // Bug #14871: el alta y la edición corren en `db.transaction`; el callback recibe los mismos mocks como `tx`.
+  transactionMock.mockReset();
+  transactionMock.mockImplementation((fn: (tx: unknown) => unknown) =>
+    fn({ select: selectMock, insert: insertMock, update: updateMock }));
   auditMock.mockClear();
 });
 
@@ -579,5 +593,145 @@ describe('auditoría de los datos fiscales (AC7)', () => {
 
     const detalle = auditMock.mock.calls.at(-1)?.[1].detail as string;
     expect(detalle).not.toContain('Datos fiscales');
+  });
+});
+
+// ── Bug #14871 — crear o editar un cliente re-enlaza los trámites que decían «Empresa no existe» ──────────────
+// El re-enlace (RN-VINC-1…4) vive en `flito-tramites/vincular-empresa.ts`; aquí se prueba su disparo desde las rutas.
+describe('Bug #14871 — re-enlace de trámites sin empresa', () => {
+  const TRAMITE = { id: 'tr-1', idFlit: 'RAD-1', flitEstado: 'Asignado', organismoCodigo: '11001', vehiculoId: 3 };
+  const COMPANIA = { id: 100, active: true };
+
+  /** El INSERT del cliente, capturando lo que se escribe. */
+  function insertCliente(fila: Record<string, unknown>) {
+    insertMock.mockReturnValueOnce({ values: () => ({ returning: () => Promise.resolve([fila]) }) });
+  }
+  /** El INSERT del historial: devuelve donde queda lo escrito. */
+  function insertHistorial() {
+    const escrito: { filas?: Array<Record<string, unknown>> } = {};
+    insertMock.mockReturnValueOnce({ values: (v: Array<Record<string, unknown>>) => { escrito.filas = v; return Promise.resolve(); } });
+    return escrito;
+  }
+  /** El UPDATE de `flito_tramites.compania_id`. */
+  function updateTramites() {
+    const escrito: { set?: Record<string, unknown> } = {};
+    updateMock.mockReturnValueOnce({ set: (v: Record<string, unknown>) => { escrito.set = v; return { where: () => Promise.resolve() }; } });
+    return escrito;
+  }
+
+  it('POST con el NIT de trámites sin empresa → quedan enlazados, con historial de usuario y arranque', async () => {
+    selectMock.mockReturnValueOnce(chain([]));                // unicidad NIT + sucursal
+    insertCliente({ id: 100, name: 'Acme SAS' });
+    selectMock.mockReturnValueOnce(chain([{ id: 100 }]));     // cliente de referencia del NIT: es este
+    selectMock.mockReturnValueOnce(chain([TRAMITE]));         // trámites con ese NIT y compania_id nulo
+    const upd = updateTramites();
+    const hist = insertHistorial();
+    selectMock.mockReturnValueOnce(chain([COMPANIA]));        // la compañía para el arranque
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Acme SAS', document: '900555111', branchOffice: 0 });
+    expect(r.status).toBe(201);
+    expect(r.body.id).toBe(100);
+    expect(transactionMock).toHaveBeenCalledTimes(1);
+    expect(upd.set).toEqual({ companiaId: 100 });
+    expect(hist.filas).toEqual([{
+      tramiteId: 'tr-1', campo: 'compania_id', valorAnterior: null, valorNuevo: '100', origen: 'usuario', usuarioId: 1,
+    }]);
+    expect(arrancarMock).toHaveBeenCalledTimes(1);
+    expect(arrancarMock.mock.calls[0]![1]).toBe(TRAMITE);
+    expect(arrancarMock.mock.calls[0]![2]).toBe(COMPANIA);
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'create', resource: 'client' }));
+  });
+
+  it('POST con un NIT sin trámites pendientes → 201 igual, 0 re-enlazados y nada arrancado', async () => {
+    selectMock.mockReturnValueOnce(chain([]));
+    insertCliente({ id: 101, name: 'Sin trámites' });
+    selectMock.mockReturnValueOnce(chain([{ id: 101 }]));
+    selectMock.mockReturnValueOnce(chain([]));                // ningún trámite pendiente
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Sin trámites', document: '900555222' });
+    expect(r.status).toBe(201);
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(insertMock).toHaveBeenCalledTimes(1);              // solo el cliente: sin historial
+    expect(arrancarMock).not.toHaveBeenCalled();
+  });
+
+  it('POST de una sucursal que NO es el cliente de referencia del NIT → no re-enlaza (RN-VINC-3)', async () => {
+    selectMock.mockReturnValueOnce(chain([]));
+    insertCliente({ id: 103, name: 'Sucursal 2' });
+    selectMock.mockReturnValueOnce(chain([{ id: 5 }]));       // la lectura del feed escogería el cliente 5
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Sucursal 2', document: '900555111', branchOffice: 2 });
+    expect(r.status).toBe(201);
+    expect(selectMock).toHaveBeenCalledTimes(2);              // unicidad + referencia; ni siquiera lee trámites
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(arrancarMock).not.toHaveBeenCalled();
+  });
+
+  it('POST sin documento no consulta ni toca trámites', async () => {
+    insertCliente({ id: 104, name: 'Sin NIT' });
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Sin NIT' });
+    expect(r.status).toBe(201);
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(arrancarMock).not.toHaveBeenCalled();
+  });
+
+  it('POST duplicado NIT + sucursal → 409 y no re-enlaza nada', async () => {
+    selectMock.mockReturnValueOnce(chain([{ id: 7 }]));
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Repetido', document: '900555111', branchOffice: 0 });
+    expect(r.status).toBe(409);
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(arrancarMock).not.toHaveBeenCalled();
+  });
+
+  it('PATCH que cambia el documento a un NIT con trámites sin empresa → los enlaza y los arranca', async () => {
+    prepararPatch(previo({ document: '900123456' }), { ...previo(), document: '900555111' }, true);
+    selectMock.mockReturnValueOnce(chain([{ id: 1 }]));       // el cliente editado es el de referencia del NIT nuevo
+    selectMock.mockReturnValueOnce(chain([TRAMITE]));
+    const upd = updateTramites();
+    const hist = insertHistorial();
+    selectMock.mockReturnValueOnce(chain([{ ...COMPANIA, id: 1 }]));
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).patch('/api/clients/1').set('Authorization', `Bearer ${token}`)
+      .send({ document: ' 900555111 ' });
+    expect(r.status).toBe(200);
+    expect(upd.set).toEqual({ companiaId: 1 });
+    expect(hist.filas).toEqual([expect.objectContaining({ tramiteId: 'tr-1', campo: 'compania_id', valorNuevo: '1', origen: 'usuario', usuarioId: 1 })]);
+    expect(arrancarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('PATCH que NO cambia el documento (otro dato, o el mismo NIT normalizado) no toca trámites', async () => {
+    prepararPatch(previo(), { ...previo(), name: 'Otro nombre' });
+    const token = await adminToken();
+    const app = await buildApp();
+    const r1 = await request(app).patch('/api/clients/1').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Otro nombre' });
+    expect(r1.status).toBe(200);
+    expect(selectMock).toHaveBeenCalledTimes(1);              // solo el estado previo
+
+    selectMock.mockReset();
+    selectMock.mockImplementation(() => chain([]));
+    updateMock.mockReset();
+    prepararPatch(previo(), previo(), true);
+    const r2 = await request(app).patch('/api/clients/1').set('Authorization', `Bearer ${token}`)
+      .send({ document: ' 900123456 ' });                    // mismo NIT, solo con espacios
+    expect(r2.status).toBe(200);
+    expect(selectMock).toHaveBeenCalledTimes(2);              // previo + unicidad; sin referencia ni trámites
+    expect(updateMock).toHaveBeenCalledTimes(1);              // solo el UPDATE del cliente
+    expect(arrancarMock).not.toHaveBeenCalled();
   });
 });
