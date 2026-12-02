@@ -1,9 +1,10 @@
 /**
  * Épica #14783 (ADR-0052) — regla de vivo, contexto y cambiabilidad.
- *   · Puro: el orden de los motivos de solo consulta; el predicado de Torre es `TRAMITE_EN_CURSO()`.
+ *   · Puro: el orden de los motivos de solo consulta; el EN_CURSO de Torre sigue siendo `TRAMITE_EN_CURSO()` (guarda: Torre no se movió).
  *   · PostgreSQL real (ROLLBACK; se salta sin `TEST_DATABASE_URL`): `TRAMITE_EN_CURSO()` ≡ `tramiteEnCurso` (shared-types)
  *     fila a fila, incluido el anulado con `flit_estado` vacío (P-11, nuevo para Torre); `estadoCambio` por contexto
- *     (SOAT sin trámites, impuesto vivo por un hermano de otra compañía, descartado); y el bloque `cambio` de la lista.
+ *     (2-dic-2026: vivo en cualquier estado del trámite; SOAT sin trámites y descartado siguen cerrados; `motivoObligatorio`
+ *     si algún trámite está Aprobado o Entregado); y el bloque `cambio` de la lista.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
@@ -43,7 +44,7 @@ describe('Épica #14783 — cambiabilidad (pura)', () => {
     expect(motivoPorOrigen('soat')).toBeNull();
   });
 
-  it('Torre usa el MISMO predicado que Reemplazar/Eliminar (TRAMITE_EN_CURSO)', () => {
+  it('Guarda de Torre: su EN_CURSO sigue siendo la cláusula compartida `TRAMITE_EN_CURSO()` (los conteos no se mueven; soportes ya no la usa)', () => {
     const d = new PgDialect();
     const texto = (q: Parameters<PgDialect['sqlToQuery']>[0]) => JSON.stringify(d.sqlToQuery(q));
     expect(texto(EN_CURSO)).toBe(texto(TRAMITE_EN_CURSO()));
@@ -81,33 +82,55 @@ describeDb('Épica #14783 — regla de vivo y contexto (PostgreSQL real, ROLLBAC
     });
   });
 
-  it('SOAT sin trámites ligados → no vivo, `sin_tramites`; con uno en curso de dos → vivo, franja 2/1', async () => {
+  it('SOAT sin trámites ligados → no vivo, `sin_tramites`; con dos (uno aprobado) → vivo, franja 2/1 y motivo obligatorio', async () => {
     await enTxDrizzle(async (tx) => {
       const b = await base(tx);
       const v = await vehiculo(tx);
       const s = await soat(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, estado: 'solicitado' });
       expect(await estadoCambio({ contexto: 'soat', id: s }, tx as never)).toMatchObject({
-        contexto: 'soat', vivo: false, motivoNoVivo: 'sin_tramites', tramitesTotal: 0, tramitesEnCurso: 0, tramite: null,
+        contexto: 'soat', vivo: false, motivoNoVivo: 'sin_tramites', motivoObligatorio: false, tramitesTotal: 0, tramitesEnCurso: 0, tramite: null,
       });
       await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, soatId: s, fechaAprobacion: '2026-11-20T00:00:00Z' });
       await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, soatId: s });
-      expect(await estadoCambio({ contexto: 'soat', id: s }, tx as never)).toMatchObject({ vivo: true, motivoNoVivo: null, tramitesTotal: 2, tramitesEnCurso: 1 });
+      expect(await estadoCambio({ contexto: 'soat', id: s }, tx as never)).toMatchObject({
+        vivo: true, motivoNoVivo: null, tramitesTotal: 2, tramitesEnCurso: 1, motivoObligatorio: true,
+      });
     });
   });
 
-  it('impuesto: dueño aprobado pero hermano (otra compañía) en curso → vivo; descartado → `descartado`', async () => {
+  it('impuesto: dueño aprobado → vivo con motivo obligatorio (ya no depende del estado); hermano en curso suma a la franja; descartado → `descartado`', async () => {
     await enTxDrizzle(async (tx) => {
       const b = await base(tx);
       const v = await vehiculo(tx);
       const dueno = await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, fechaAprobacion: '2026-11-20T00:00:00Z' });
       const i = await impuesto(tx, { tramiteId: dueno, companiaId: b.companiaA, org: b.org, estado: 'pagado' });
-      expect(await estadoCambio({ contexto: 'impuesto', id: i }, tx as never)).toMatchObject({ vivo: false, motivoNoVivo: 'aprobado', tramitesTotal: 1 });
+      expect(await estadoCambio({ contexto: 'impuesto', id: i }, tx as never)).toMatchObject({
+        vivo: true, motivoNoVivo: null, motivoObligatorio: true, tramitesTotal: 1, tramitesEnCurso: 0,
+      });
       await tramite(tx, { vehiculoId: v, companiaId: b.companiaB, org: b.org });
       const e = await estadoCambio({ contexto: 'impuesto', id: i }, tx as never);
-      expect(e).toMatchObject({ vivo: true, tramitesTotal: 2, tramitesEnCurso: 1 });
+      expect(e).toMatchObject({ vivo: true, tramitesTotal: 2, tramitesEnCurso: 1, motivoObligatorio: true });
       expect(e!.reversa).toEqual(expect.arrayContaining([expect.objectContaining({ destino: 'solicitado' })]));
       await tx.execute(sql`UPDATE flito_impuestos SET estado = 'descartado', descartado_en = now(), motivo_descarte = 'anulado' WHERE id = ${i}`);
       expect(await estadoCambio({ contexto: 'impuesto', id: i }, tx as never)).toMatchObject({ vivo: false, motivoNoVivo: 'descartado' });
+    });
+  });
+
+  it('`motivoObligatorio`: Aprobado y Entregado sí; Asignado, Anulado, Revocado y Rechazado no (contexto trámite)', async () => {
+    await enTxDrizzle(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const casos: [Parameters<typeof tramite>[1] extends infer O ? Partial<O> : never, boolean][] = [
+        [{ fechaAprobacion: '2026-11-20T00:00:00Z' }, true], [{ flitEstado: 'Aprobado' }, true],
+        [{ estado: 'entregado', flitEstado: 'Entregado' }, true],
+        [{ estado: 'asignado' }, false], [{ estado: 'anulado', flitEstado: 'Anulado' }, false],
+        [{ estado: 'anulado', flitEstado: 'Revocado' }, false], [{ flitEstado: 'Rechazado' }, false],
+      ];
+      for (const [c, obligatorio] of casos) {
+        const t = await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, ...c });
+        expect(await estadoCambio({ contexto: 'tramite', id: t }, tx as never), JSON.stringify(c))
+          .toMatchObject({ vivo: true, motivoNoVivo: null, motivoObligatorio: obligatorio });
+      }
     });
   });
 

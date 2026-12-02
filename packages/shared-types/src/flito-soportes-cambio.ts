@@ -7,7 +7,6 @@
 
 import type { EnvioComprobante } from './flito-envio-comprobante.js';
 import { TipoSoporte } from './flito-estados.js';
-import type { MotivoNoEnCurso } from './flito-tramite-vigencia.js';
 
 /** Tipos que admiten Reemplazar/Eliminar. `derecho_tramite` no está en `TipoSoporte` (vive en flito_soportes igual). */
 export const TIPOS_SOPORTE_CAMBIABLES = [
@@ -31,7 +30,10 @@ export const CONTRASENA_SOPORTE_MAX = 128;
 
 export const CodigoErrorCambioSoporte = {
   NO_ENCONTRADO: 'no_encontrado',
+  /** Desde el 2-dic-2026 ya NO depende del estado del trámite: solo registro padre `descartado` o SOAT `sin_tramites`. */
   TRAMITE_NO_VIVO: 'TRAMITE_NO_VIVO',
+  /** 2-dic-2026: 422 al Eliminar/Reemplazar sin motivo cuando algún trámite del contexto está Aprobado o Entregado. */
+  MOTIVO_REQUERIDO: 'motivo_requerido',
   SOPORTE_YA_CAMBIADO: 'soporte_ya_cambiado',
   ENVIO_EN_CURSO: 'envio_en_curso',
   CONFIRMACION_REQUERIDA: 'confirmacion_requerida',
@@ -90,10 +92,15 @@ export interface RetiroAlReversar {
 /** `GET {base}/:id/soportes/cambio`. */
 export interface EstadoCambioSoportes {
   contexto: ContextoCambioSoporte;
-  /** En curso (Decisión 2; código TRAMITE_NO_VIVO). */
+  /** Decisión 2-dic-2026 (sustituye la «guardia en curso» de la Decisión 2): se puede cambiar en CUALQUIER estado del
+   *  trámite. Vivo = registro padre no `descartado` y, en SOAT, con ≥ 1 trámite (código TRAMITE_NO_VIVO si no). */
   vivo: boolean;
-  /** `sin_tramites`: SOAT (p. ej. del canal Cliente) sin ningún trámite ligado → solo consulta (P-23). */
-  motivoNoVivo: MotivoNoEnCurso | 'descartado' | 'sin_tramites' | null;
+  /** `descartado`: registro padre descartado (ADR-0049). `sin_tramites`: SOAT (p. ej. del canal Cliente) sin ningún
+   *  trámite ligado → solo consulta (P-23). */
+  motivoNoVivo: 'descartado' | 'sin_tramites' | null;
+  /** 2-dic-2026: true si ALGÚN trámite del contexto está Aprobado o Entregado → el motivo es obligatorio al Eliminar y
+   *  al Reemplazar (422 `motivo_requerido`). En los demás estados sigue opcional. */
+  motivoObligatorio: boolean;
   /** Franja: solo en contexto `tramite` (o `impuesto`, el de su trámite). */
   tramite: { idFlit: string | null; estado: string | null; flitEstado: string | null } | null;
   /** SOAT e impuesto: franja «Usado en N trámites; X en curso». Impuesto: su trámite + hermanos (todas las compañías).

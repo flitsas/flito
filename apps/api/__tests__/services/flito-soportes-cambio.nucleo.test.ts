@@ -3,8 +3,9 @@
  * FALSO: lo propio de cada tipo (OCR, storage, estados, envío a FLIT, bolsa) lo prueban los adaptadores B2-B4.
  *
  * Cubre: retiro a evidencia + historial + audit (sin nombres de archivo), orden de hooks y de locks (R5: bolsa antes del
- * padre, solo si el efecto mueve dinero), 404 de pertenencia, 409 `soporte_ya_cambiado` / `TRAMITE_NO_VIVO` /
- * `derecho_registrado` / `confirmacion_requerida`, 422 de solo consulta y de rechazo del documento, y que un rechazo no
+ * padre, solo si el efecto mueve dinero), 404 de pertenencia, 409 `soporte_ya_cambiado` / `TRAMITE_NO_VIVO` (solo
+ * padre descartado o SOAT sin trámites: desde el 2-dic-2026 NO por estado del trámite) / 422 `motivo_requerido` (trámite
+ * Aprobado/Entregado sin motivo) / `derecho_registrado` / `confirmacion_requerida`, 422 de solo consulta y de rechazo del documento, y que un rechazo no
  * deja nada escrito. Se salta sin `TEST_DATABASE_URL`. Datos sintéticos.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -116,11 +117,72 @@ describeDb('Épica #14783 — núcleo Reemplazar (PostgreSQL real, ROLLBACK)', (
     });
   });
 
-  it('trámite aprobado → 409 TRAMITE_NO_VIVO antes de preparar (sin OCR)', async () => {
+  // Decisión 2-dic-2026: se cambia en CUALQUIER estado del trámite; Aprobado/Entregado exigen motivo (422 antes de preparar).
+  const ESTADOS: [string, { fechaAprobacion?: string; estado?: string; flitEstado?: string }, boolean][] = [
+    ['Aprobado (fecha de aprobación)', { fechaAprobacion: '2026-11-20T00:00:00Z' }, true],
+    ['Aprobado (flit_estado)', { flitEstado: 'Aprobado' }, true],
+    ['Entregado', { estado: 'entregado', flitEstado: 'Entregado' }, true],
+    ['Anulado', { estado: 'anulado', flitEstado: 'Anulado' }, false],
+    ['Revocado', { estado: 'anulado', flitEstado: 'Revocado' }, false],
+    ['Rechazado', { flitEstado: 'Rechazado' }, false],
+    ['Asignado', { estado: 'asignado' }, false],
+  ];
+
+  for (const [nombre, opts, obligatorio] of ESTADOS) {
+    it(`trámite ${nombre}: Reemplazar y Eliminar permitidos${obligatorio ? ' con motivo' : ' (motivo opcional)'}`, async () => {
+      await enTxDrizzle(async (tx) => {
+        const { b, t, f } = await escenarioSoat(tx, 'pagado', opts);
+        const entrada = { contexto: 'tramite' as const, id: t };
+        const r = await cambiarSoporte({ accion: 'reemplazar', entrada, soporteId: f, actor: actor(b), archivo: archivo(), motivo: obligatorio ? 'comprobante duplicado' : undefined }, tx as never);
+        expect(r.accion).toBe('reemplazado');
+        expect(fake.preparar).toHaveBeenCalledTimes(1);
+        const a = await una(tx, sql`SELECT detail FROM audit_logs WHERE resource = 'flito_soat' ORDER BY id DESC LIMIT 1`);
+        if (obligatorio) expect(String(a.detail)).toContain('Comprobante reemplazado: comprobante duplicado.');
+        else expect(String(a.detail)).not.toContain('Comprobante reemplazado');
+        const e = await cambiarSoporte({ accion: 'eliminar', entrada, soporteId: r.soporteVigente!.id, actor: actor(b), motivo: obligatorio ? 'sobra el viejo' : undefined }, tx as never);
+        expect(e.accion).toBe('eliminado');
+      });
+    });
+  }
+
+  for (const [nombre, opts] of ESTADOS.filter(([, , o]) => o)) {
+    it(`trámite ${nombre} sin motivo (vacío o solo espacios) → 422 motivo_requerido; nada escrito ni archivado`, async () => {
+      await enTxDrizzle(async (tx) => {
+        const { b, t, f } = await escenarioSoat(tx, 'pagado', opts);
+        const entrada = { contexto: 'tramite' as const, id: t };
+        for (const motivo of [undefined, '', '   ']) {
+          await esperarCodigo(cambiarSoporte({ accion: 'reemplazar', entrada, soporteId: f, actor: actor(b), archivo: archivo(), motivo }, tx as never), 422, 'motivo_requerido');
+          await esperarCodigo(cambiarSoporte({ accion: 'eliminar', entrada, soporteId: f, actor: actor(b), motivo }, tx as never), 422, 'motivo_requerido');
+        }
+        expect(fake.preparar).not.toHaveBeenCalled(); // antes de archivar el archivo nuevo
+        expect(fake.aplicar).not.toHaveBeenCalled();
+        expect(fake.alRetirar).not.toHaveBeenCalled();
+        expect(await estadoSoporte(tx, f)).toMatchObject({ retirado: false });
+        expect(await filas(tx, sql`SELECT 1 FROM flito_soporte_evidencias WHERE soporte_anterior_id = ${f}`)).toHaveLength(0);
+        expect(await filas(tx, sql`SELECT 1 FROM audit_logs WHERE detail LIKE ${`%${f}%`}`)).toHaveLength(0);
+      });
+    });
+  }
+
+  it('SOAT con un trámite Aprobado entre varios → el motivo es obligatorio también desde el SOAT; el motivo queda en el audit del Reemplazar', async () => {
     await enTxDrizzle(async (tx) => {
-      const { b, t, f } = await escenarioSoat(tx, 'pagado', { fechaAprobacion: '2026-11-20T00:00:00Z' });
-      await esperarCodigo(cambiarSoporte({ accion: 'reemplazar', entrada: { contexto: 'tramite', id: t }, soporteId: f, actor: actor(b), archivo: archivo() }, tx as never), 409, 'TRAMITE_NO_VIVO');
-      expect(fake.preparar).not.toHaveBeenCalled();
+      const { b, v, s, f } = await escenarioSoat(tx, 'pagado', { fechaAprobacion: '2026-11-20T00:00:00Z' });
+      await tramite(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, soatId: s });
+      const entrada = { contexto: 'soat' as const, id: s };
+      await esperarCodigo(cambiarSoporte({ accion: 'eliminar', entrada, soporteId: f, actor: actor(b) }, tx as never), 422, 'motivo_requerido');
+      await cambiarSoporte({ accion: 'eliminar', entrada, soporteId: f, actor: actor(b), motivo: 'viejo' }, tx as never);
+      const a = await una(tx, sql`SELECT detail FROM audit_logs WHERE resource = 'flito_soat' ORDER BY id DESC LIMIT 1`);
+      expect(String(a.detail)).toContain('Comprobante eliminado: viejo.');
+    });
+  });
+
+  it('SOAT sin trámites → 409 TRAMITE_NO_VIVO (sin_tramites sigue siendo solo consulta)', async () => {
+    await enTxDrizzle(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const s = await soat(tx, { vehiculoId: v, companiaId: b.companiaA, org: b.org, estado: 'solicitado' });
+      const f = await soporte(tx, { tipo: 'factura_soat', soatId: s, nombre: 'f.pdf' });
+      await esperarCodigo(cambiarSoporte({ accion: 'eliminar', entrada: { contexto: 'soat', id: s }, soporteId: f, actor: actor(b), motivo: 'x' }, tx as never), 409, 'TRAMITE_NO_VIVO');
     });
   });
 

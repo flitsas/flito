@@ -62,9 +62,11 @@ export const soportesCambioLimiter: RequestHandler = rateLimit({
 
 const idSchema = z.string().guid();
 
-/** Multipart de Reemplazar: solo `contrasena` (además del archivo). `strict`: NO acepta `usarNombreComoClave`. */
+/** Multipart de Reemplazar: `contrasena` y `motivo` (además del archivo). `strict`: NO acepta `usarNombreComoClave`.
+ *  `motivo` (2-dic-2026): opcional, pero obligatorio (422 `motivo_requerido`, en el núcleo) con un trámite Aprobado/Entregado. */
 export const cuerpoReemplazarSchema = z.object({
   contrasena: z.string().min(1).max(CONTRASENA_SOPORTE_MAX).optional(),
+  motivo: z.string().trim().max(MOTIVO_CAMBIO_SOPORTE_MAX).optional(),
 }).strict();
 
 /** JSON de Eliminar (`CuerpoEliminarSoporte`). */
@@ -158,8 +160,9 @@ export function flitoSoportesCambioRouter(contexto: ContextoCambioSoporte): Rout
     });
 
   /**
-   * POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?`.
-   *   400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio · 429 limitador.
+   * POST {base}/:id/soportes/:soporteId/reemplazar — multipart `archivo` (uno; PDF/JPG/PNG; ≤ 15 MB) + `contrasena?` + `motivo?`.
+   *   400 archivo_invalido · 403 sin función · 404 no_encontrado · 409/422/503 de negocio (422 `motivo_requerido` con un
+   *   trámite Aprobado/Entregado) · 429 limitador.
    */
   router.post('/:id/soportes/:soporteId/reemplazar', noStore, soloSinEnlace(), exigirFuncion('tramites.soportes.cambiar'),
     soportesCambioLimiter, recibir, (req: Request, res: Response, next: NextFunction) => {
@@ -172,6 +175,7 @@ export function flitoSoportesCambioRouter(contexto: ContextoCambioSoporte): Rout
       }
       res.locals.archivo = archivo satisfies ArchivoCambio;
       res.locals.contrasena = cuerpo.data.contrasena;
+      res.locals.motivo = cuerpo.data.motivo || undefined;
       next();
     }, paramsUuid('id', 'soporteId'), async (req: Request, res: Response) => {
       const entrada = { contexto, id: req.params.id };
@@ -181,6 +185,7 @@ export function flitoSoportesCambioRouter(contexto: ContextoCambioSoporte): Rout
         res.json(await cambiarSoporte({
           accion: 'reemplazar', entrada, soporteId, actor: actorDe(req),
           archivo: res.locals.archivo as ArchivoCambio, contrasena: res.locals.contrasena as string | undefined,
+          motivo: res.locals.motivo as string | undefined,
         }));
       } catch (e) { await rechazar(req, res, e, 'reemplazar', entrada, soporteId); }
     });

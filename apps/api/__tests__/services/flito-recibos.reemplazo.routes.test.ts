@@ -216,14 +216,44 @@ describe('AC1 — con la función: reemplaza y reprograma el envío', () => {
     expect(res.body.envioFlit2).toEqual({ reenviado: false, motivo: 'ya_cargado_gestor' });
   });
 
-  it('Épica #14783: trámite que no está en curso → 409 TRAMITE_NO_VIVO (el núcleo lo decide; nada escrito)', async () => {
+  it('Épica #14783: registro descartado → 409 TRAMITE_NO_VIVO (el núcleo lo decide; nada escrito; ya no por estado del trámite)', async () => {
     const app = await buildApp();
     armarReemplazo();
-    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(409, 'TRAMITE_NO_VIVO', 'El trámite no está en curso'));
+    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(409, 'TRAMITE_NO_VIVO', 'El registro está descartado'));
     const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
     expect(res.status).toBe(409);
-    expect(res.body).toEqual({ error: 'El trámite no está en curso', codigo: 'TRAMITE_NO_VIVO' });
+    expect(res.body).toEqual({ error: 'El registro está descartado', codigo: 'TRAMITE_NO_VIVO' });
     expect(kdb.update).not.toHaveBeenCalled();
+  });
+
+  it('2-dic-2026: el campo `motivo` del multipart llega al núcleo (recortado); vacío → undefined', async () => {
+    const app = await buildApp();
+    armarReemplazo();
+    const res = await post(app, await auth('admin')).field('motivo', '  pago duplicado  ').attach('archivo', PDF, 'nuevo.pdf');
+    expect(res.status).toBe(200);
+    expect(nucleo.cambiarSoporte).toHaveBeenLastCalledWith(expect.objectContaining({ accion: 'reemplazar', motivo: 'pago duplicado' }));
+    armarReemplazo();
+    await post(app, await auth('admin')).field('motivo', '   ').attach('archivo', PDF, 'nuevo.pdf');
+    expect(nucleo.cambiarSoporte).toHaveBeenLastCalledWith(expect.objectContaining({ motivo: undefined }));
+  });
+
+  it('2-dic-2026: trámite Aprobado/Entregado sin motivo → 422 motivo_requerido (lo decide el núcleo antes de escribir)', async () => {
+    const app = await buildApp();
+    armarReemplazo();
+    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(422, 'motivo_requerido', 'El trámite está Aprobado o Entregado: indica el motivo'));
+    const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ codigo: 'motivo_requerido' });
+    expect(kdb.update).not.toHaveBeenCalled();
+  });
+
+  it('2-dic-2026: motivo de más de 500 caracteres → 400 sin llamar al núcleo', async () => {
+    const app = await buildApp();
+    armarReemplazo();
+    nucleo.cambiarSoporte.mockClear();
+    const res = await post(app, await auth('admin')).field('motivo', 'x'.repeat(501)).attach('archivo', PDF, 'nuevo.pdf');
+    expect(res.status).toBe(400);
+    expect(nucleo.cambiarSoporte).not.toHaveBeenCalled();
   });
 
   it('Épica #14783: OCR caído en el núcleo → 503 ocr_no_disponible', async () => {

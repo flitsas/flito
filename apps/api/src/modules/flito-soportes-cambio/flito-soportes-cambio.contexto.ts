@@ -1,18 +1,22 @@
 // Épica #14783 (ADR-0052, Decisión 3) — resolutores del CONTEXTO desde el que se actúa: frontera (404), soportes que le
 // pertenecen y regla de vivo. Diseño §«Regla de vivo, contexto y pertenencia» e §«Impuesto compartido».
 //
-// | ctx      | Frontera (404)                              | Registros del contexto                                   | En curso
+// | ctx      | Frontera (404)                              | Registros del contexto                                   | Trámites del contexto
 // | tramite  | tramiteEnAlcance(id, alcanceDe(req))         | soat(t) ∪ imp(t) ∪ compartidos misma compañía ∪ der(t)   | ESE trámite
-// | soat     | buscarConAcceso(id, SoatCtx)                 | el SOAT                                                  | alguno de sus trámites (0 → `sin_tramites`)
-// | impuesto | exigirCompaniaPropia + buscarConAcceso       | el impuesto                                              | su trámite o algún hermano (cualquier compañía)
+// | soat     | buscarConAcceso(id, SoatCtx)                 | el SOAT                                                  | todos los suyos (0 → `sin_tramites`)
+// | impuesto | exigirCompaniaPropia + buscarConAcceso       | el impuesto                                              | su trámite y los hermanos (cualquier compañía)
 //
-// Además, el registro padre del soporte no puede estar `descartado` (ADR-0049): también 409 `TRAMITE_NO_VIVO`.
+// DECISIÓN 2-DIC-2026: Reemplazar y Eliminar se pueden hacer en CUALQUIER estado del trámite (Aprobado, Entregado,
+// Anulado, Revocado, Rechazado…): ya NO hay guardia «en curso». Motivo de negocio: en producción hay trámites aprobados con
+// dos comprobantes de SOAT; el sistema toma el último pero muestra el viejo → hay que poder eliminarlo. Siguen cerrando
+// (409 `TRAMITE_NO_VIVO`): el registro padre `descartado` (ADR-0049) y el SOAT sin trámites (`sin_tramites`).
+// `motivoObligatorio`: algún trámite del contexto está Aprobado o Entregado → el motivo es obligatorio (422 `motivo_requerido`).
 // Las fronteras de los módulos se cargan a demanda (`import()`): los módulos dueños importarán el núcleo (envoltorios
 // B2/B3) y un import estático cerraría el ciclo en la carga.
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Request } from 'express';
 import {
-  motivoNoEnCurso, type ContextoCambioSoporte, type EstadoCambioSoportes, type MotivoNoEnCurso,
+  EstadoTramiteFlito, motivoNoEnCurso, type ContextoCambioSoporte, type EstadoCambioSoportes,
 } from '@operaciones/shared-types';
 import { flitoDerechosTramite, flitoImpuestos, flitoSoat, flitoTramites } from '../../db/schema.js';
 import { alcanceDe } from '../../shared/middleware/frontera-enlace.js';
@@ -33,6 +37,8 @@ export interface ContextoResuelto {
   padres: PadresContexto;
   vivo: boolean;
   motivoNoVivo: MotivoNoVivo;
+  /** 2-dic-2026: algún trámite del contexto está Aprobado o Entregado → el motivo es obligatorio. */
+  motivoObligatorio: boolean;
   /** Trámites que se bloquean (paso 1 del orden de locks), sin el dueño del impuesto (ese va con `bloquearTramite`). */
   tramites: string[];
   /** Franja: contexto `tramite` o `impuesto` (el de su trámite). */
@@ -76,11 +82,14 @@ async function leerTramites(lector: Lector, ids: readonly string[]): Promise<Fil
   return lector.select(COLS_TRAMITE).from(flitoTramites).where(inArray(flitoTramites.id, [...ids])).orderBy(asc(flitoTramites.id));
 }
 
-/** Resumen de vivo sobre un conjunto de trámites: vivo si ALGUNO está en curso. */
-function vivoDe(ts: readonly FilaTramite[]): { vivo: boolean; motivo: MotivoNoEnCurso | null; enCurso: number } {
-  const motivos = ts.map((t) => motivoNoEnCurso(t));
-  const enCurso = motivos.filter((m) => m === null).length;
-  return { vivo: enCurso > 0, motivo: enCurso > 0 ? null : (motivos[0] ?? null), enCurso };
+/** «Aprobado» = `motivoNoEnCurso === 'aprobado'` (fecha de aprobación o flit_estado aprobado); «Entregado» = `estado = 'entregado'`. */
+function exigeMotivo(t: FilaTramite): boolean {
+  return motivoNoEnCurso(t) === 'aprobado' || t.estado === EstadoTramiteFlito.ENTREGADO;
+}
+
+/** Resumen informativo («Usado en N trámites; X en curso») y obligatoriedad del motivo sobre un conjunto de trámites. */
+function resumenDe(ts: readonly FilaTramite[]): { enCurso: number; motivoObligatorio: boolean } {
+  return { enCurso: ts.filter((t) => motivoNoEnCurso(t) === null).length, motivoObligatorio: ts.some(exigeMotivo) };
 }
 
 /**
@@ -97,7 +106,6 @@ export async function resolverContexto(lector: Lector, e: Entrada): Promise<Cont
       .where(eq(flitoTramites.id, e.id)).limit(1);
     if (!t) return null;
     const compartidos = await impuestosCompartidosConTramite(lector, e.id);
-    const motivo = motivoNoEnCurso(t);
     return {
       entrada: e,
       padres: {
@@ -105,7 +113,7 @@ export async function resolverContexto(lector: Lector, e: Entrada): Promise<Cont
         impuestoIds: [...new Set([...(t.impuestoId ? [t.impuestoId] : []), ...compartidos.map((c) => c.impuestoId)])],
         derechoIds: t.derechoId ? [t.derechoId] : [],
       },
-      vivo: motivo === null, motivoNoVivo: motivo, tramites: [e.id],
+      vivo: true, motivoNoVivo: null, motivoObligatorio: exigeMotivo(t), tramites: [e.id],
       tramite: { id: t.id, idFlit: t.idFlit, estado: t.estado, flitEstado: t.flitEstado },
       tramitesTotal: null, tramitesEnCurso: null, estadoRegistro: null,
     };
@@ -114,11 +122,11 @@ export async function resolverContexto(lector: Lector, e: Entrada): Promise<Cont
     const [s] = await lector.select({ id: flitoSoat.id, estado: flitoSoat.estado }).from(flitoSoat).where(eq(flitoSoat.id, e.id)).limit(1);
     if (!s) return null;
     const ts = await lector.select(COLS_TRAMITE).from(flitoTramites).where(eq(flitoTramites.soatId, e.id)).orderBy(asc(flitoTramites.id));
-    const v = vivoDe(ts);
-    const motivoNoVivo: MotivoNoVivo = s.estado === 'descartado' ? 'descartado' : ts.length === 0 ? 'sin_tramites' : v.motivo;
+    const v = resumenDe(ts);
+    const motivoNoVivo: MotivoNoVivo = s.estado === 'descartado' ? 'descartado' : ts.length === 0 ? 'sin_tramites' : null;
     return {
       entrada: e, padres: { soatIds: [e.id], impuestoIds: [], derechoIds: [] },
-      vivo: s.estado !== 'descartado' && v.vivo, motivoNoVivo: s.estado !== 'descartado' && v.vivo ? null : motivoNoVivo,
+      vivo: motivoNoVivo === null, motivoNoVivo, motivoObligatorio: v.motivoObligatorio,
       tramites: ts.map((t) => t.id), tramite: null, tramitesTotal: ts.length, tramitesEnCurso: v.enCurso, estadoRegistro: s.estado,
     };
   }
@@ -127,12 +135,12 @@ export async function resolverContexto(lector: Lector, e: Entrada): Promise<Cont
   if (!i) return null;
   const hermanos = await tramitesHermanosDeImpuesto(lector, e.id);
   const ts = await leerTramites(lector, [i.tramiteId, ...hermanos]);
-  const v = vivoDe(ts);
+  const v = resumenDe(ts);
   const dueno = ts.find((t) => t.id === i.tramiteId) ?? null;
   const descartado = i.estado === 'descartado';
   return {
     entrada: e, padres: { soatIds: [], impuestoIds: [e.id], derechoIds: [] },
-    vivo: !descartado && v.vivo, motivoNoVivo: descartado ? 'descartado' : v.vivo ? null : (dueno ? motivoNoEnCurso(dueno) : v.motivo),
+    vivo: !descartado, motivoNoVivo: descartado ? 'descartado' : null, motivoObligatorio: v.motivoObligatorio,
     // Solo el dueño se bloquea (con `bloquearTramite`, en el núcleo); los hermanos de otra compañía no se tocan.
     tramites: [],
     tramite: dueno ? { id: dueno.id, idFlit: dueno.idFlit, estado: dueno.estado, flitEstado: dueno.flitEstado } : null,
