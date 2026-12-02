@@ -175,7 +175,7 @@ Solo dos `GET`, ambos con `authMiddleware` + `exigirFuncion('clients.clientes.ve
 
 | Endpoint | Respuesta |
 |---|---|
-| `GET /api/flito/jerarquia/companias/:id` | `FichaConcesionDto`: `{ rol: 'cabeza'\|'hijo'\|'independiente', compania: CompaniaJerarquiaDto, etiqueta: string, padre: CompaniaJerarquiaDto\|null, padrePendiente: { nombre: string\|null, nit: string\|null } \| null, hijos: CompaniaJerarquiaDto[], hijosPendientes: number }`. Para un cliente sin vínculo: `rol: 'independiente'`, listas vacías. 404 si el cliente no existe o está eliminado. |
+| `GET /api/flito/jerarquia/companias/:id` | `FichaConcesionDto`: `{ posicion: 'cabeza'\|'hijo'\|'independiente', compania: CompaniaJerarquiaDto, etiqueta: string, padre: CompaniaJerarquiaDto\|null, padrePendiente: { nombre: string\|null, nit: string\|null } \| null, hijos: CompaniaJerarquiaDto[], hijosPendientes: number }`. Para un cliente sin vínculo: `rol: 'independiente'`, listas vacías. 404 si el cliente no existe o está eliminado. |
 | *(retirada)* `GET /api/flito/jerarquia/pendientes` | Ya no existe: sin aviso en la UI no tiene consumidor (RN-JER-13). |
 
 `CompaniaJerarquiaDto` (en `packages/shared-types/src/flito-jerarquia.ts`, exportado desde `index.ts`): `{ clienteId: number; nombre: string; nit: string|null; tipoFlit2: string|null; etiqueta: string }`. El contrato OpenAPI sale de `npm run contrato:generar` (no se edita a mano; el CI falla si falta una ruta).

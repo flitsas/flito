@@ -27,7 +27,7 @@ const app = createApp();
 const FICHA = '/api/flito/jerarquia/companias/42';
 
 const FICHA_DTO = {
-  rol: 'independiente',
+  posicion: 'independiente',
   compania: { clienteId: 42, nombre: 'ACME SAS', nit: '900123456', tipoFlit2: null, etiqueta: 'ACME SAS' },
   etiqueta: 'ACME SAS', padre: null, padrePendiente: null, hijos: [],
 };

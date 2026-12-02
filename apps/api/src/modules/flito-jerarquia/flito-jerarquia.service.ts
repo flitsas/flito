@@ -28,7 +28,7 @@ const m = flitoCompaniaFlit2;
 /**
  * Cabezas de red en FLIT 2 (confirmado por FLIT 2 y el PO): `CONCESION` y `MARCA_BLANCA` entran en la jerarquía como
  * `cabeza` aunque todavía no tengan hijos. Es el ÚNICO lugar donde el tipo decide algo (RN-JER-14); el resto de tipos
- * (`RENTING`, `CONCESIONARIO`, `FLIT`, uno nuevo…) se proyecta crudo y no cambia el rol: el rol sale de la estructura
+ * (`RENTING`, `CONCESIONARIO`, `FLIT`, uno nuevo…) se proyecta crudo y no cambia la posición: la posición sale de la estructura
  * (padre informado → `hijo`; hijos informados → `cabeza`; ninguno → `independiente`).
  */
 export const TIPOS_CABEZA_RED: readonly string[] = ['CONCESION', 'MARCA_BLANCA'];
@@ -93,7 +93,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     clienteId, nombre: cliente.name, nit: nitVisible(cliente, fila !== undefined), tipoFlit2: fila?.tipo ?? null, etiqueta,
   });
   const independiente = (): FichaConcesionDto => ({
-    rol: 'independiente', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [],
+    posicion: 'independiente', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [],
   });
   if (!fila) return independiente();
 
@@ -102,7 +102,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     if (fila.estadoVinculo === 'padre_sin_cliente') {
       const [padreFila] = await db.select().from(m).where(eq(m.tenantId, fila.parentTenantId)).limit(1);
       return {
-        rol: 'hijo', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, hijos: [],
+        posicion: 'hijo', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, hijos: [],
         padrePendiente: { nombre: padreFila?.nombre ?? null, nit: padreFila?.nit ?? fila.parentNit ?? null },
       };
     }
@@ -115,7 +115,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     const padre: CompaniaJerarquiaDto = {
       clienteId: padreC.id, nombre: padreC.name, nit: nitVisible(padreC, true), tipoFlit2: padreFila?.tipo ?? null, etiqueta: padreC.name,
     };
-    return { rol: 'hijo', compania: propia(etiqueta), etiqueta, padre, padrePendiente: null, hijos: [] };
+    return { posicion: 'hijo', compania: propia(etiqueta), etiqueta, padre, padrePendiente: null, hijos: [] };
   }
 
   // Cabeza: sin padre y (con hijos informados por FLIT 2, vinculados o aún sin cliente, o de tipo cabeza de red).
@@ -124,7 +124,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     const hijosFilas = await db.select().from(m).where(and(eq(m.parentTenantId, fila.tenantId), inArray(m.estadoVinculo, ['vinculado', 'hijo_sin_cliente'])));
     if (hijosFilas.length === 0) {
       return esCabezaDeRed(fila.tipo)
-        ? { rol: 'cabeza', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [] }
+        ? { posicion: 'cabeza', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos: [] }
         : independiente();
     }
     const vinculadas = hijosFilas.filter((h) => h.estadoVinculo === 'vinculado' && h.clienteId !== null && h.padreClienteId === clienteId);
@@ -140,7 +140,7 @@ export async function obtenerFicha(clienteId: number): Promise<FichaConcesionDto
     }
     hijos.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.clienteId - b.clienteId);
     return {
-      rol: 'cabeza', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos,
+      posicion: 'cabeza', compania: propia(cliente.name), etiqueta: cliente.name, padre: null, padrePendiente: null, hijos,
     };
   }
   return independiente(); // profundidad_invalida / nit_duplicado: sin vínculo (RN-JER-2)

@@ -42,7 +42,7 @@ describe('obtenerFicha', () => {
   it('independiente: sin fila en el espejo, listas vacías y el nombre como etiqueta', async () => {
     encolar([cliente(5, 'ACME SAS', '900123456')], []);
     expect(await obtenerFicha(5)).toEqual({
-      rol: 'independiente',
+      posicion: 'independiente',
       compania: { clienteId: 5, nombre: 'ACME SAS', nit: '900123456', tipoFlit2: null, etiqueta: 'ACME SAS' },
       etiqueta: 'ACME SAS', padre: null, padrePendiente: null, hijos: [],
     });
@@ -67,7 +67,7 @@ describe('obtenerFicha', () => {
     );
     const f = await obtenerFicha(20);
     expect(f).toMatchObject({
-      rol: 'hijo', etiqueta: 'CONCESION SA / RENTING SAS', padrePendiente: null, hijos: [],
+      posicion: 'hijo', etiqueta: 'CONCESION SA / RENTING SAS', padrePendiente: null, hijos: [],
       compania: { clienteId: 20, nombre: 'RENTING SAS', nit: '900000002', tipoFlit2: 'RENTING', etiqueta: 'CONCESION SA / RENTING SAS' },
       padre: { clienteId: 10, nombre: 'CONCESION SA', nit: '900000001', tipoFlit2: 'MARCA_BLANCA', etiqueta: 'CONCESION SA' },
     });
@@ -100,7 +100,7 @@ describe('obtenerFicha', () => {
       [espejo(1, { nombre: null, nit: null, estadoVinculo: 'padre_sin_cliente' })],
     );
     const f = await obtenerFicha(20);
-    expect(f).toMatchObject({ rol: 'hijo', padre: null, etiqueta: 'H', padrePendiente: { nombre: null, nit: '900000001' } });
+    expect(f).toMatchObject({ posicion: 'hijo', padre: null, etiqueta: 'H', padrePendiente: { nombre: null, nit: '900000001' } });
   });
 
   it('cabeza: sus hijos vinculados ordenados por nombre, tipo crudo; el hijo sin cliente no se lista; no mezcla hijos de otra concesión', async () => {
@@ -117,7 +117,7 @@ describe('obtenerFicha', () => {
       [],
     );
     const f = await obtenerFicha(10);
-    expect(f.rol).toBe('cabeza');
+    expect(f.posicion).toBe('cabeza');
     expect(f.compania).toMatchObject({ tipoFlit2: 'CONCESION', etiqueta: 'CONCESION SA' });
     expect(f.hijos.map((h) => [h.clienteId, h.nombre, h.tipoFlit2, h.etiqueta])).toEqual([
       [20, 'ALFA SAS', 'RENTING', 'CONCESION SA / ALFA SAS'],
@@ -144,13 +144,13 @@ describe('obtenerFicha', () => {
 
   it('un padre sin hijos informados y de tipo no cabeza (o sin tipo) es «independiente»', async () => {
     encolar([cliente(10, 'P', '900000001')], [espejo(1, { clienteId: 10 })], []);
-    expect((await obtenerFicha(10)).rol).toBe('independiente');
+    expect((await obtenerFicha(10)).posicion).toBe('independiente');
   });
 
   it.each(['CONCESION', 'MARCA_BLANCA', ' marca_blanca '])('cabeza de red «%s» SIN hijos: rol `cabeza`, hijos []', async (tipo) => {
     encolar([cliente(10, 'RED SA', '900000001')], [espejo(1, { clienteId: 10, tipo })], []);
     expect(await obtenerFicha(10)).toEqual({
-      rol: 'cabeza',
+      posicion: 'cabeza',
       compania: { clienteId: 10, nombre: 'RED SA', nit: '900000001', tipoFlit2: tipo, etiqueta: 'RED SA' },
       etiqueta: 'RED SA', padre: null, padrePendiente: null, hijos: [],
     });
@@ -159,7 +159,7 @@ describe('obtenerFicha', () => {
   it.each(['CONCESIONARIO', 'RENTING', 'FLIT', 'TIPO_NUEVO_DE_FLIT_2'])('«%s» sin padre ni hijos es `independiente` (un tipo desconocido no rompe nada)', async (tipo) => {
     encolar([cliente(10, 'X SAS', '900000001')], [espejo(1, { clienteId: 10, tipo })], []);
     const f = await obtenerFicha(10);
-    expect(f).toMatchObject({ rol: 'independiente', hijos: [], padre: null });
+    expect(f).toMatchObject({ posicion: 'independiente', hijos: [], padre: null });
     expect(f.compania.tipoFlit2).toBe(tipo); // el tipo se sigue proyectando crudo
   });
 
@@ -169,7 +169,7 @@ describe('obtenerFicha', () => {
       [espejo(2, { clienteId: 20, parentTenantId: T(1), padreClienteId: 10, estadoVinculo: 'vinculado', tipo: 'RENTING' })],
       [cliente(10, 'P SA', '900000001')], [espejo(1, { clienteId: 10, tipo: 'CONCESION' })], [],
     );
-    expect(await obtenerFicha(20)).toMatchObject({ rol: 'hijo', padre: { clienteId: 10 } });
+    expect(await obtenerFicha(20)).toMatchObject({ posicion: 'hijo', padre: { clienteId: 10 } });
   });
 
   it('un hijo cuyo tipo llega como cabeza (CONCESION con padre) sigue siendo `hijo`', async () => {
@@ -178,7 +178,7 @@ describe('obtenerFicha', () => {
       [espejo(2, { clienteId: 20, parentTenantId: T(1), parentNit: '900000001', estadoVinculo: 'padre_sin_cliente', tipo: 'CONCESION' })],
       [espejo(1, { nombre: null, nit: null })],
     );
-    expect((await obtenerFicha(20)).rol).toBe('hijo');
+    expect((await obtenerFicha(20)).posicion).toBe('hijo');
   });
 
   it('una cabeza con hijos sigue siendo cabeza aunque su tipo llegue raro, nulo o de hijo', async () => {
@@ -187,14 +187,14 @@ describe('obtenerFicha', () => {
         [cliente(10, 'P SA', '900000001')], [espejo(1, { clienteId: 10, tipo })],
         [espejo(4, { clienteId: null, parentTenantId: T(1), estadoVinculo: 'hijo_sin_cliente' })],
       );
-      expect(await obtenerFicha(10)).toMatchObject({ rol: 'cabeza', hijos: [] });
+      expect(await obtenerFicha(10)).toMatchObject({ posicion: 'cabeza', hijos: [] });
     }
   });
 
   it('profundidad_invalida / nit_duplicado: sin vínculo → independiente', async () => {
     for (const estado of ['profundidad_invalida', 'nit_duplicado']) {
       encolar([cliente(10, 'X', '900000001')], [espejo(1, { clienteId: 10, parentTenantId: T(9), estadoVinculo: estado })]);
-      expect((await obtenerFicha(10)).rol).toBe('independiente');
+      expect((await obtenerFicha(10)).posicion).toBe('independiente');
     }
   });
 

@@ -84,12 +84,12 @@ function Cabeza({ hijos }: { hijos: CompaniaJerarquiaDto[] }) {
 }
 
 function Contenido({ ficha }: { ficha: FichaConcesionDto }) {
-  if (ficha.rol === 'hijo') {
+  if (ficha.posicion === 'hijo') {
     if (ficha.padre) return <Hijo padre={ficha.padre} etiqueta={ficha.etiqueta} />;
     if (ficha.padrePendiente) return <PadrePendiente nombre={ficha.padrePendiente.nombre} nit={ficha.padrePendiente.nit} />;
     return null;
   }
-  if (ficha.rol === 'cabeza') return <Cabeza hijos={ficha.hijos} />;
+  if (ficha.posicion === 'cabeza') return <Cabeza hijos={ficha.hijos} />;
   return null;
 }
 
@@ -97,7 +97,7 @@ export default function BloqueConcesion({ clienteId }: { clienteId: number }) {
   const idTitulo = useId();
   const carga = useFichaConcesion(clienteId);
   if (carga.estado === 'cargando') return null;
-  if (carga.estado === 'ok' && carga.ficha.rol === 'independiente') return null;
+  if (carga.estado === 'ok' && carga.ficha.posicion === 'independiente') return null;
   return (
     <section aria-labelledby={idTitulo} data-testid="concesion">
       <h3 id={idTitulo} className="text-sm font-semibold" style={primario}>Concesión</h3>

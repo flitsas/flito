@@ -64,20 +64,20 @@ const dialogo = (page: Page) => page.getByRole('dialog');
 const bloque = (page: Page) => dialogo(page).getByTestId('concesion');
 
 const INDEPENDIENTE = (id: number) => ({
-  rol: 'independiente', compania: compania(id, 'Independiente S.A.S.', '900.1'), etiqueta: 'Independiente S.A.S.',
+  posicion: 'independiente', compania: compania(id, 'Independiente S.A.S.', '900.1'), etiqueta: 'Independiente S.A.S.',
   padre: null, padrePendiente: null, hijos: [],
 });
 const PADRE = compania(40, 'Concesiones del Valle S.A.S.', '900.555.111');
 const HIJO = {
-  rol: 'hijo', compania: compania(2, 'Hija Uno S.A.S.', '900.222', 'Concesiones del Valle / Hija Uno'),
+  posicion: 'hijo', compania: compania(2, 'Hija Uno S.A.S.', '900.222', 'Concesiones del Valle / Hija Uno'),
   etiqueta: 'Concesiones del Valle / Hija Uno', padre: PADRE, padrePendiente: null, hijos: [],
 };
 const HIJO_PENDIENTE = {
-  rol: 'hijo', compania: compania(3, 'Hija Pendiente S.A.S.', '900.333'), etiqueta: 'Hija Pendiente S.A.S.',
+  posicion: 'hijo', compania: compania(3, 'Hija Pendiente S.A.S.', '900.333'), etiqueta: 'Hija Pendiente S.A.S.',
   padre: null, padrePendiente: { nombre: 'Matriz Futura S.A.S.', nit: '800.777.000' }, hijos: [],
 };
 const CABEZA = (hijos: ReturnType<typeof compania>[]) => ({
-  rol: 'cabeza', compania: compania(4, 'Cabeza Tres S.A.S.', '900.444'), etiqueta: 'Cabeza Tres S.A.S.',
+  posicion: 'cabeza', compania: compania(4, 'Cabeza Tres S.A.S.', '900.444'), etiqueta: 'Cabeza Tres S.A.S.',
   padre: null, padrePendiente: null, hijos,
 });
 

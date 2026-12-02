@@ -27,7 +27,7 @@ export interface CompaniaJerarquiaDto {
   etiqueta: string;
 }
 
-export type RolJerarquia = 'cabeza' | 'hijo' | 'independiente';
+export type PosicionJerarquia = 'cabeza' | 'hijo' | 'independiente';
 
 /** Padre o hijo informado por FLIT 2 que aún no existe como cliente vigente. */
 export interface PadrePendienteJerarquiaDto {
@@ -37,7 +37,7 @@ export interface PadrePendienteJerarquiaDto {
 
 /** Respuesta de `GET /api/flito/jerarquia/companias/:id`: solo la concesión propia del cliente (RN-JER-8). */
 export interface FichaConcesionDto {
-  rol: RolJerarquia;
+  posicion: PosicionJerarquia;
   compania: CompaniaJerarquiaDto;
   etiqueta: string;
   padre: CompaniaJerarquiaDto | null;

@@ -13,7 +13,7 @@ Tras ver la maqueta, el humano ajustó el copy y la ubicación. Donde una secci�
 | Estado | Qué se renderiza | Copy exacto |
 |---|---|---|
 | Cargando | **Nada** (sin «Cargando concesión…»). El bloque aparece solo si el dato llega y el cliente tiene concesión | — |
-| Independiente (`rol: 'independiente'`) | **Nada**: ni bloque, ni título «Concesión», ni línea «no pertenece». No existe `concesion-vacio` en el DOM; el E2E comprueba que `concesion` **no existe** | — |
+| Independiente (`posicion: 'independiente'`) | **Nada**: ni bloque, ni título «Concesión», ni línea «no pertenece». No existe `concesion-vacio` en el DOM; el E2E comprueba que `concesion` **no existe** | — |
 | Error | Línea discreta, **sin** `kit-alerta` y sin ocupar color: `<p role="status">` + «Reintentar» secundario `type="button"` (dentro de un `<form>`). El resto de la ficha sigue editable | «No pudimos cargar la concesión de este cliente. Puede seguir editando.» |
 | Hijo vinculado | «Pertenece a la concesión de **{padre}**» + `dl` de dos celdas: Nombre en la concesión («Padre / Hijo») y Padre (nombre · NIT) | — |
 | Cabeza con hijos | Conteo + región con scroll con los hijos (nombre «Padre / Hijo» y NIT); **sin** rótulo «Cabeza de concesión» | «N hijos vinculados como cliente» |
@@ -121,11 +121,11 @@ Concesión
 ```
 - Una línea, `text-sm`, `var(--color-text-secondary)`. Sin ilustración, sin acción.
 - No es un error: así queda también todo cliente mientras FLIT 2 no informe jerarquía (ADR-0054 §5), así que el copy no debe sonar a falta.
-- También cae aquí, de forma defensiva, un `rol: 'cabeza'` sin hijos vinculados **y** con `hijosPendientes = 0`.
+- También cae aquí, de forma defensiva, un `posicion: 'cabeza'` sin hijos vinculados **y** con `hijosPendientes = 0`.
 
 ### Estado 4 — Lleno (`concesion-lleno`), tres variantes
 
-#### 4a. Hijo vinculado (`rol: 'hijo'`, `padre` presente)
+#### 4a. Hijo vinculado (`posicion: 'hijo'`, `padre` presente)
 
 ```
 Concesión
@@ -144,7 +144,7 @@ Concesión
 - «Tipo de concesión» = `padre.tipoFlit2` tal cual; «—» si es `null`.
 - «Padre» = nombre · NIT (el segmento NIT solo si `padre.nit` no es null). Ocupa las dos columnas (`sm:col-span-2`) para que el nombre largo no se parta mal.
 
-#### 4b. Cabeza (`rol: 'cabeza'`)
+#### 4b. Cabeza (`posicion: 'cabeza'`)
 
 ```
 Concesión
@@ -167,7 +167,7 @@ Concesión
 - La línea de pendientes va **fuera** de la región con scroll, en texto secundario (no es `kit-alerta`: el detalle ya está en el aviso de Clientes). Copy: «1 hijo informado por FLIT 2 aún no existe como cliente.» / «N hijos informados por FLIT 2 aún no existen como cliente.»
 - **Cabeza con 0 hijos vinculados pero con pendientes:** no se pinta la región vacía; en su lugar, «Ningún hijo está vinculado todavía como cliente.» y luego la línea de pendientes. El conteo «0 hijos vinculados» no se muestra.
 
-#### 4c. Hijo cuyo padre aún no existe como cliente (`rol: 'hijo'`, `padre: null`, `padrePendiente` presente)
+#### 4c. Hijo cuyo padre aún no existe como cliente (`posicion: 'hijo'`, `padre: null`, `padrePendiente` presente)
 
 ```
 Concesión

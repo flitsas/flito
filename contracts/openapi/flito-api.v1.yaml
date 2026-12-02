@@ -32961,7 +32961,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  rol:
+                  posicion:
                     type: string
                     enum:
                       - cabeza
@@ -33017,7 +33017,7 @@ paths:
                     items:
                       "$ref": "#/components/schemas/Forma-68392f3aee"
                 required:
-                  - rol
+                  - posicion
                   - compania
                   - etiqueta
                   - padre
