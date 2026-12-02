@@ -34,7 +34,7 @@ const SOPORTES = [
     cambio: cambio({ cambiable: false, motivoNoCambiable: 'siigo', eliminable: false }), heredadoDe: null },
 ];
 const ESTADO_VIVO = {
-  contexto: 'tramite', vivo: true, motivoNoVivo: null, tramite: { idFlit: 'FLIT-401', estado: 'Asignado', flitEstado: null },
+  contexto: 'tramite', vivo: true, motivoNoVivo: null, motivoObligatorio: false, tramite: { idFlit: 'FLIT-401', estado: 'Asignado', flitEstado: null },
   tramitesTotal: null, tramitesEnCurso: null, reversa: null,
 };
 const EVIDENCIA = [{
@@ -256,11 +256,109 @@ test.describe('FLITO — Reemplazar o eliminar soportes (Épica #14783)', () => 
     await expect(visor.getByText('La factura electrónica la emite Siigo; aquí solo se consulta.')).toHaveCount(0);
   });
 
-  test('trámite cerrado: la franja es aviso de página y ningún documento tiene acciones', async ({ page }) => {
-    const { visor } = await montar(page, { estado: { ...ESTADO_VIVO, vivo: false, motivoNoVivo: 'anulado', tramite: { idFlit: 'FLIT-401', estado: 'Anulado', flitEstado: 'anulado' } } });
-    await expect(visor.getByRole('status').filter({ hasText: 'Este trámite está anulado: sus soportes ya no se cambian, solo se consultan.' })).toBeVisible();
+  test('registro descartado: la franja es aviso de página y ningún documento tiene acciones (único motivo de solo consulta del estado)', async ({ page }) => {
+    const { visor } = await montar(page, { estado: { ...ESTADO_VIVO, vivo: false, motivoNoVivo: 'descartado' } });
+    await expect(visor.getByRole('status').filter({ hasText: 'Este trámite no admite cambios en sus soportes: solo se consultan.' })).toBeVisible();
     await expect(visor.getByRole('button', { name: /^Reemplazar/ })).toHaveCount(0);
     await expect(visor.getByText('2 · Evidencia del documento anterior')).toBeVisible();
+  });
+
+  // Decisión 2-dic-2026 (Épica #14783): se cambia en CUALQUIER estado del trámite; el motivo es obligatorio solo en Aprobado/Entregado.
+  for (const estadoTramite of ['Aprobado', 'Entregado', 'Anulado', 'Revocado', 'Rechazado']) {
+    test(`trámite ${estadoTramite}: el chip muestra su estado real y Reemplazar y Eliminar siguen disponibles (sin aviso de solo consulta)`, async ({ page }) => {
+      const obligatorio = estadoTramite === 'Aprobado' || estadoTramite === 'Entregado';
+      const { visor } = await montar(page, { estado: { ...ESTADO_VIVO, motivoObligatorio: obligatorio, tramite: { idFlit: 'FLIT-401', estado: estadoTramite, flitEstado: null } } });
+      await expect(visor.getByText(estadoTramite, { exact: true }).first()).toBeVisible();
+      await expect(visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' })).toBeVisible();
+      await expect(visor.getByRole('button', { name: 'Eliminar SOAT — soat_poliza.pdf' })).toBeVisible();
+      await expect(visor.getByText(/solo se consultan|ya no se cambian/)).toHaveCount(0);
+    });
+  }
+
+  test('motivo obligatorio (Aprobado): Eliminar sin efecto muestra el campo, confirmar deshabilitado hasta escribir y el motivo viaja en el cuerpo', async ({ page }) => {
+    const { visor, posts } = await montar(page, {
+      estado: { ...ESTADO_VIVO, motivoObligatorio: true, tramite: { idFlit: 'FLIT-401', estado: 'Aprobado', flitEstado: null } },
+      eliminar: [{ status: 200, body: RESPUESTA_OK() }],
+    });
+    await item(visor, /^Impuesto · Pago pago_impuesto_2026_dup\.pdf/).click();
+    await visor.getByRole('button', { name: 'Eliminar Impuesto · Pago — pago_impuesto_2026_dup.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    const motivo = panel.getByLabel('Motivo (obligatorio)');
+    await expect(motivo).toHaveAttribute('aria-required', 'true');
+    await expect(panel.getByText('Este trámite ya está aprobado o entregado: indica por qué cambias el soporte. No escribas datos personales.')).toBeVisible();
+    const confirmar = panel.getByRole('button', { name: 'Sí, confirmar el cambio' });
+    await expect(confirmar).toBeDisabled();
+    await motivo.fill('   ');
+    await expect(confirmar).toBeDisabled();
+    await motivo.fill('Soporte equivocado');
+    await expect(confirmar).toBeEnabled();
+    await confirmar.click();
+    await expect(page.getByText(/^Eliminaste «pago_impuesto_2026_dup\.pdf»/)).toBeVisible();
+    expect(posts[0].json).toEqual({ motivo: 'Soporte equivocado' });
+  });
+
+  test('motivo obligatorio (Entregado): Reemplazar deshabilita confirmar sin motivo y manda `motivo` en el multipart', async ({ page }) => {
+    const { visor, posts } = await montar(page, {
+      estado: { ...ESTADO_VIVO, motivoObligatorio: true, tramite: { idFlit: 'FLIT-401', estado: 'Entregado', flitEstado: null } },
+      reemplazar: [{ status: 200, body: RESPUESTA_OK({ accion: 'reemplazado', soporteVigente: { id: S.soat } }) }],
+    });
+    await visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await panel.locator('input[type="file"]').setInputFiles({ name: 'poliza_nueva.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 demo') });
+    const confirmar = panel.getByRole('button', { name: 'Sí, confirmar el cambio' });
+    await expect(confirmar).toBeDisabled();
+    await panel.getByLabel('Motivo (obligatorio)').fill('Póliza vencida');
+    await expect(confirmar).toBeEnabled();
+    await confirmar.click();
+    await expect(panel).toHaveCount(0);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toContain('name="motivo"');
+    expect(posts[0].body).toContain('Póliza vencida');
+  });
+
+  test('motivo NO obligatorio: Reemplazar lo ofrece como «(opcional)», confirma sin escribirlo y no manda el campo', async ({ page }) => {
+    const { visor, posts } = await montar(page, { reemplazar: [{ status: 200, body: RESPUESTA_OK({ accion: 'reemplazado', soporteVigente: { id: S.soat } }) }] });
+    await visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await expect(panel.getByLabel('Motivo (opcional)')).not.toHaveAttribute('aria-required', 'true');
+    await expect(panel.getByText('No escribas datos personales.')).toBeVisible();
+    await panel.locator('input[type="file"]').setInputFiles({ name: 'poliza_nueva.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 demo') });
+    const confirmar = panel.getByRole('button', { name: 'Sí, confirmar el cambio' });
+    await expect(confirmar).toBeEnabled();
+    await confirmar.click();
+    await expect(panel).toHaveCount(0);
+    expect(posts[0].body).not.toContain('name="motivo"');
+  });
+
+  test('422 `motivo_requerido` (carrera): copy en línea sin texto crudo, el campo pasa a obligatorio y recibe el foco; no se escribió nada', async ({ page }) => {
+    const { visor, posts } = await montar(page, { reemplazar: [{ status: 422, body: { error: 'interno motivo', codigo: 'motivo_requerido' } }] });
+    await visor.getByRole('button', { name: 'Reemplazar SOAT — soat_poliza.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await panel.locator('input[type="file"]').setInputFiles({ name: 'poliza_nueva.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 demo') });
+    await panel.getByRole('button', { name: 'Sí, confirmar el cambio' }).click();
+    const alerta = panel.getByRole('alert');
+    await expect(alerta).toHaveText('Indica el motivo del cambio: el trámite ya está aprobado o entregado.');
+    await expect(alerta).not.toContainText('interno');
+    const motivo = panel.getByLabel('Motivo (obligatorio)');
+    await expect(motivo).toBeFocused();
+    await expect(panel.getByRole('button', { name: 'Sí, confirmar el cambio' })).toBeDisabled();
+    // El archivo elegido se conserva.
+    await expect(panel.getByText(/poliza_nueva\.pdf · /)).toBeVisible();
+    expect(posts).toHaveLength(1);
+  });
+
+  test('422 `motivo_requerido` al Eliminar: aparece el campo obligatorio con el foco y el error se limpia al escribir', async ({ page }) => {
+    const { visor } = await montar(page, { eliminar: [{ status: 422, body: { error: 'x', codigo: 'motivo_requerido' } }] });
+    await item(visor, /^Impuesto · Pago pago_impuesto_2026_dup\.pdf/).click();
+    await visor.getByRole('button', { name: 'Eliminar Impuesto · Pago — pago_impuesto_2026_dup.pdf' }).click();
+    const panel = visor.getByRole('group', { name: PANEL });
+    await expect(panel.getByLabel(/^Motivo/)).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Sí, confirmar el cambio' }).click();
+    await expect(panel.getByRole('alert')).toHaveText('Indica el motivo del cambio: el trámite ya está aprobado o entregado.');
+    const motivo = panel.getByLabel('Motivo (obligatorio)');
+    await expect(motivo).toBeFocused();
+    await motivo.fill('Duplicado');
+    await expect(panel.getByRole('alert')).toHaveCount(0);
   });
 });
 

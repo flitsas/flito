@@ -681,3 +681,13 @@ Solo si el backend registra el cambio en el historial existente (del trámite, d
 20. Móvil: vista 1 (con un ítem heredado), franja SOAT, barra con `derecho_registrado`, panel eliminar con efecto + FLIT + casilla, y evidencia en tarjetas.
 
 **No mostrar:** placa leída por OCR, ids internos, rutas de almacenamiento, mensajes crudos del API, la contraseña en claro, la casilla «Usar el nombre del archivo como contraseña», botones por fila, chips o candados en la lista para tipos sin acciones, texto de permisos a usuarios sin la función, el motivo opcional en la tabla de evidencia, la palabra «Quitar», el texto viejo «ya se envió a FLIT: no se elimina», avisos de FLIT en la barra o en la lista, la casilla de FLIT ya marcada al abrir, la explicación de heredado repetida en cada ítem, el enlace al trámite de origen sin permiso, el bloque de FLIT en el panel de Reemplazar.
+
+---
+
+## Delta 2-dic-2026 — cualquier estado y motivo obligatorio (Épica #14783)
+
+- **Se quita el modo «solo consulta por estado».** Reemplazar y Eliminar se ofrecen en cualquier estado del trámite (Aprobado, Entregado, Anulado, Revocado, Rechazado…). Ya no existe el aviso «Este trámite está … : sus soportes ya no se cambian, solo se consultan». Solo siguen de consulta: registro descartado, SOAT sin trámites y los tipos/estados que el API sigue marcando (siigo, conciliación, logística, en revisión).
+- **Franja:** el chip muestra el estado real del trámite (`tramite.estado`), sin tono «en curso». En SOAT/impuesto se mantiene «Usado en N trámites; X en curso» como dato informativo.
+- **Motivo:** el campo aparece en Reemplazar y en Eliminar (en Eliminar, el opcional sigue solo en las variantes con efecto). Con `motivoObligatorio` (trámite Aprobado o Entregado): etiqueta «Motivo (obligatorio)», `aria-required`, ayuda «Este trámite ya está aprobado o entregado: indica por qué cambias el soporte. No escribas datos personales.», máx. 500 y «Sí, confirmar el cambio» deshabilitado mientras esté vacío o solo espacios. Sin obligatoriedad: «Motivo (opcional)» + «No escribas datos personales.».
+- **422 `motivo_requerido` (carrera):** en línea, «Indica el motivo del cambio: el trámite ya está aprobado o entregado.», el campo pasa a obligatorio y recibe el foco; el archivo elegido se conserva. Vale también para la ventana «Reemplazar comprobante» (que no se cierra).
+- **409 `tramite_no_vivo`:** ya solo por registro descartado; en la ventana de comprobante: «Este comprobante ya no se puede cambiar porque el registro se descartó.».

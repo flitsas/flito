@@ -3,7 +3,7 @@
 
 import type { ContextoCambioSoporte, EstadoCambioSoportes } from '@operaciones/shared-types';
 import StatusChip from '../StatusChip';
-import { textoFranjaRegistro, textoTramiteCerrado } from './copy-cambio-soporte';
+import { textoFranjaRegistro } from './copy-cambio-soporte';
 
 const AVISO = 'rounded-[9px] border p-3 text-sm';
 const ESTILO_AVISO = { borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)', color: 'var(--color-text-primary)' };
@@ -17,14 +17,17 @@ export default function FranjaCambioSoportes({ estado, contexto, placa, idFlit }
 }) {
   if (contexto === 'tramite') {
     const nombre = [estado.tramite?.idFlit ?? idFlit, placa].filter(Boolean).join(' · ');
-    const chip = estado.tramite?.estado ?? (estado.vivo ? 'En curso' : null);
+    // 2-dic-2026: `vivo` ya no significa «en curso»; el chip muestra el estado REAL del trámite (sin inventar uno).
+    const chip = estado.tramite?.estado ?? null;
     return (
       <div className="flex flex-col gap-2" data-franja-soportes="">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          {chip && <StatusChip tone={estado.vivo ? 'active' : 'neutral'}>{chip}</StatusChip>}
+          {chip && <StatusChip tone="neutral">{chip}</StatusChip>}
           {nombre && <strong style={{ color: 'var(--color-text-primary)' }}>{nombre}</strong>}
         </div>
-        {!estado.vivo && <div role="status" className={AVISO} style={ESTILO_AVISO}>{textoTramiteCerrado(estado)}</div>}
+        {estado.motivoNoVivo && (
+          <div role="status" className={AVISO} style={ESTILO_AVISO}>Este trámite no admite cambios en sus soportes: solo se consultan.</div>
+        )}
       </div>
     );
   }
