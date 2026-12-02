@@ -39,6 +39,7 @@ import flitoTramitesRoutes from './modules/flito-tramites/flito-tramites.routes.
 import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vistas-columnas.routes.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
+import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
 import flitoProveedoresRoutes from './modules/flito-parametrizacion/flito-proveedores.routes.js';
@@ -302,6 +303,9 @@ export function createApp() {
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
   app.use('/api/flito/avisos', flitoAvisosRoutes);
+  // Épica #14821 (ADR-0054): jerarquía de compañías de concesión, SOLO LECTURA. SIN `conAlcance`: cerrada a todo enlace
+  // (`guardiaFrontera`); cada ruta exige `clients.clientes.ver`.
+  app.use('/api/flito/jerarquia', flitoJerarquiaRoutes);
   // HU #13803 (Feature #13695) — Dr. Flit. SIN `conAlcance` a propósito (diseño F5 §D3): sus rutas son
   // de sesión (datos del propio usuario) y se declaran en `RUTAS_TRANSVERSALES`. HU #13941: sin exclusión por
   // enlace; cada ruta exige su función de Dr. Flit (`dr-flit.funciones.ts`).

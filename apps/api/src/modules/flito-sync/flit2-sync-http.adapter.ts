@@ -27,7 +27,7 @@ import { rawSinPii } from './flit2-mapeo.js';
 import { TIPO_LIQUIDACION_IMPUESTO, clasificarRespuestaAdjunto, leerProblema, urlDeEnvioAdjunto } from './flit2-adjuntos.js';
 import type {
   ArchivoAdjuntoFlit2, CompradorFlit2, Flit2SyncPort, ItemFlit2, PaginaFlit2, PosicionLectura, ResultadoEnvioAdjunto,
-  UrlAdjuntoFlit2, VehiculoFlit2,
+  JerarquiaFlit2, UrlAdjuntoFlit2, VehiculoFlit2,
 } from './flit2-sync.port.js';
 
 const log = loggerFor('flito-sync-flit2');
@@ -85,7 +85,11 @@ const itemSchema = z.object({
   organismo: z.object({ codigoSecretaria: texto, ciudad: texto, nombre: texto }).passthrough().nullish(),
   compradores: z.array(compradorSchema).nullish(),
   factura: z.object({ adjuntoId: texto }).passthrough().nullish(),
-  companiaGestora: z.object({ nit: texto }).passthrough().nullish(),
+  // Épica #14821 (v3.5): `tipo`, `parentTenantId` y `parentNit` van como `unknown` a propósito: un valor
+  // inesperado en ellos NUNCA invalida el ítem; se normalizan en `aJerarquiaFlit2` (mal formado → null).
+  companiaGestora: z.object({
+    nit: texto, tipo: z.unknown().optional(), parentTenantId: z.unknown().optional(), parentNit: z.unknown().optional(),
+  }).passthrough().nullish(),
   // Por confirmar con FLIT 2 (docs/integraciones/flit2-api.md): campos planos opcionales.
   nombreGestor: texto,
   correoGestor: texto,
@@ -173,6 +177,37 @@ function aComprador(c: z.infer<typeof compradorSchema>, i: number): CompradorFli
   };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuidONull = (v: unknown): string | null => (typeof v === 'string' && UUID.test(v.trim()) ? v.trim().toLowerCase() : null);
+const tieneClave = (o: Record<string, unknown>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * Épica #14821 (RN-JER-3). `companiaGestora` crudo → jerarquía, o null si el feed no la informa (v3.4: sin la
+ * clave `parentTenantId` ni `tipo`) o el tenant no trae uuid válido. NUNCA lanza ni invalida el ítem: un valor
+ * mal formado se normaliza a null. Clave `parentTenantId` presente con `null` = sin padre (informa); presente
+ * con un valor que no es uuid = no se puede fiar de él, no informa (no desvincula por un dato feo). Exportada para el test.
+ */
+export function aJerarquiaFlit2(cg: unknown): JerarquiaFlit2 | null {
+  if (!cg || typeof cg !== 'object' || Array.isArray(cg)) return null;
+  const o = cg as Record<string, unknown>;
+  const clavePadre = tieneClave(o, 'parentTenantId');
+  if (!clavePadre && !tieneClave(o, 'tipo')) return null;
+  const tenantId = uuidONull(o.tenantId);
+  if (!tenantId) return null;
+  const str = (v: unknown): string | null => (typeof v === 'string' ? s(v) : null);
+  const parentTenantId = uuidONull(o.parentTenantId);
+  const padreInformado = clavePadre && (o.parentTenantId === null || parentTenantId !== null);
+  return {
+    tenantId,
+    nit: str(o.nit),
+    nombre: str(o.nombre),
+    tipo: str(o.tipo),
+    padreInformado,
+    parentTenantId: padreInformado ? parentTenantId : null,
+    parentNit: padreInformado && parentTenantId ? str(o.parentNit) : null,
+  };
+}
+
 /** Ítem crudo → `ItemFlit2`, o null si no cumple el contrato (se cuenta como inválido). */
 export function aItemFlit2(crudo: unknown): ItemFlit2 | null {
   const p = itemSchema.safeParse(crudo);
@@ -191,6 +226,7 @@ export function aItemFlit2(crudo: unknown): ItemFlit2 | null {
     vehiculo: aVehiculo(it.vehiculo, it.id),
     organismo: org ? { codigoSecretaria: s(org.codigoSecretaria), ciudad: s(org.ciudad), nombre: s(org.nombre) } : null,
     companiaNit: s(it.companiaGestora?.nit),
+    companiaGestora: aJerarquiaFlit2((crudo as Record<string, unknown>).companiaGestora),
     nombreGestor: s(it.nombreGestor),
     correoGestor: s(it.correoGestor),
     facturaAdjuntoId: s(it.factura?.adjuntoId),

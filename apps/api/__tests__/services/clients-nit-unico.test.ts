@@ -12,13 +12,13 @@ import type { SQL } from 'drizzle-orm';
 import { testToken } from '../helpers/auth.js';
 import { esDuplicadoNitSucursal } from '../../src/modules/clients/clients.service.js';
 
-const { selectMock, insertMock, updateMock, auditMock } = vi.hoisted(() => ({
-  selectMock: vi.fn(), insertMock: vi.fn(), updateMock: vi.fn(), auditMock: vi.fn(),
+const { selectMock, insertMock, updateMock, auditMock, transactionMock } = vi.hoisted(() => ({
+  selectMock: vi.fn(), insertMock: vi.fn(), updateMock: vi.fn(), auditMock: vi.fn(), transactionMock: vi.fn(),
 }));
 
 vi.mock('../../src/db/client.js', () => ({
   db: {
-    select: selectMock, insert: insertMock, update: updateMock, delete: vi.fn(), transaction: vi.fn(),
+    select: selectMock, insert: insertMock, update: updateMock, delete: vi.fn(), transaction: transactionMock,
     execute: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
   },
   getPoolStats: vi.fn().mockResolvedValue({ utilization: 0, total: 0, idle: 0, waiting: 0 }),
@@ -27,6 +27,9 @@ vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: auditMock }));
 vi.mock('../../src/shared/redis.js', () => ({
   getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
 }));
+// Bug #14871: el re-enlace de trámites tras el alta/edición se prueba en `clients.routes.test.ts` y contra PostgreSQL;
+// aquí solo importa la unicidad, así que no lee ni escribe trámites.
+vi.mock('../../src/modules/flito-tramites/vincular-empresa.js', () => ({ vincularTramitesDeCliente: vi.fn().mockResolvedValue(0) }));
 vi.mock('../../src/shared/pii-audit.js', () => ({ logPiiAccess: vi.fn().mockResolvedValue(undefined) }));
 
 const dialecto = new PgDialect();
@@ -56,6 +59,9 @@ const previo = (extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   selectMock.mockReset(); insertMock.mockReset(); updateMock.mockReset();
+  // Bug #14871: el alta y la edición corren en `db.transaction`; el callback recibe los mismos mocks como `tx`.
+  transactionMock.mockReset().mockImplementation((fn: (tx: unknown) => unknown) =>
+    fn({ select: selectMock, insert: insertMock, update: updateMock }));
   auditMock.mockReset().mockResolvedValue(undefined);
   wheres = [];
 });

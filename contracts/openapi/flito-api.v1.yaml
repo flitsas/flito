@@ -59,6 +59,8 @@ tags:
     description: Módulo flito-dr-flit de apps/api.
   - name: flito-impuestos
     description: Módulo flito-impuestos de apps/api.
+  - name: flito-jerarquia
+    description: Módulo flito-jerarquia de apps/api.
   - name: flito-liquidacion
     description: Módulo flito-liquidacion de apps/api.
   - name: flito-logistica
@@ -32322,6 +32324,166 @@ paths:
                         type: string
                     required:
                       - error
+  "/api/flito/jerarquia/companias/{id}":
+    get:
+      operationId: get-api-flito-jerarquia-companias-id
+      tags:
+        - flito-jerarquia
+      summary: "GET /api/flito/jerarquia/companias/:id"
+      description: "Fuente: apps/api/src/modules/flito-jerarquia/flito-jerarquia.routes.ts. Exige la función: clients.clientes.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes.ver
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  posicion:
+                    type: string
+                    enum:
+                      - cabeza
+                      - hijo
+                      - independiente
+                  compania:
+                    "$ref": "#/components/schemas/Forma-68392f3aee"
+                  etiqueta:
+                    type: string
+                  padre:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      clienteId:
+                        type: number
+                      nombre:
+                        type: string
+                      nit:
+                        type:
+                          - string
+                          - "null"
+                      tipoFlit2:
+                        type:
+                          - string
+                          - "null"
+                      etiqueta:
+                        type: string
+                    required:
+                      - clienteId
+                      - nombre
+                      - nit
+                      - tipoFlit2
+                      - etiqueta
+                  padrePendiente:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      nombre:
+                        type:
+                          - string
+                          - "null"
+                      nit:
+                        type:
+                          - string
+                          - "null"
+                    required:
+                      - nombre
+                      - nit
+                  hijos:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Forma-68392f3aee"
+                required:
+                  - posicion
+                  - compania
+                  - etiqueta
+                  - padre
+                  - padrePendiente
+                  - hijos
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/api/flito/liquidacion/{tramiteId}":
     get:
       operationId: get-api-flito-liquidacion-tramiteId
@@ -130067,6 +130229,30 @@ components:
         - yaEnviados
         - noEnviables
         - noVigentes
+    Forma-68392f3aee:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        clienteId:
+          type: number
+        nombre:
+          type: string
+        nit:
+          type:
+            - string
+            - "null"
+        tipoFlit2:
+          type:
+            - string
+            - "null"
+        etiqueta:
+          type: string
+      required:
+        - clienteId
+        - nombre
+        - nit
+        - tipoFlit2
+        - etiqueta
     Forma-6cb54c2c7f:
       description: Forma que comparten varias operaciones.
       type: object
