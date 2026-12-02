@@ -3,7 +3,7 @@
 - **Épica:** #14821 (sin Features ni HUs). Rama futura `EPICA/14821-<dev>-jerarquia-concesiones`; PR `EPICA 14821: …` (**un solo PR**, ver §9).
 - **Modo:** full. **ADR:** `docs/adr/ADR-0054-flito-jerarquia-de-companias-de-concesion.md` (Propuesto).
 - **Fecha:** 2026-12-02 (revisado con el alcance y las decisiones del humano y las respuestas de FLIT 2). Autor: architecture-agent. Sin código de producción.
-- **Estado del contrato:** FLIT 2 **aún no despliega v3.5** (PR `flitsas/flit` #1139 contra `develop`, HU #14836, sin fecha). Este diseño tolera v3.4 indefinidamente y se activa solo cuando el feed trae las claves.
+- **Estado del contrato:** FLIT 2 **ya desplegó v3.5 en DEV y QA** (confirmado por el PO el 2026-12-02; PR `flitsas/flit` #1139, HU #14836); PDN/release pendiente. Este diseño tolera v3.4 indefinidamente y se activa solo cuando el feed trae las claves.
 - **Con qué módulos habla:** `flito-sync` (escribe) y un módulo **nuevo `flito-jerarquia`** (solo lectura), ambos `flito-*`. **Lee** la tabla legacy `clients` sin modificarla (y reutiliza el helper `clienteVigente()` de `modules/clients/cliente-operable.ts`, archivo sin imports). En web toca el módulo **Clientes y proveedores** (legacy, ruta `/clients`). **No** se unifica ni se mezcla con nada legacy; **`finanzas` no se toca.**
 - **Autorización:** el repo autoriza por **función** (`exigirFuncion('<función>')`), no con `requireRole` literal. Se reutiliza `clients.clientes.ver`; no se crea función ni rol nuevo (`operaciones` no existe).
 
@@ -119,7 +119,7 @@ Restricciones/índices: CHECK `padre_cliente_id <> cliente_id` (sin CHECK «padr
 - **Rol derivado** (no se guarda): *cabeza* = existe al menos una fila con `parent_tenant_id = tenant_id` **o** su `tipo` ∈ {`CONCESION`, `MARCA_BLANCA`} (una cabeza sin hijos sigue siendo cabeza; RN-JER-14); *hijo* = `padre_cliente_id` no nulo (o `parent_tenant_id` informado sin cliente del padre); resto *independiente* (un `RENTING`, `CONCESIONARIO` o `FLIT` sin padre ni hijos no es de ninguna red: la relación es `parentTenantId`, no el tipo de la hija). El tipo de un padre solo se conoce si ese padre ha sido gestor de algún trámite; como la ficha no muestra tipo, eso ya no afecta la pantalla.
 
 ### 3.3 Migración (SQL plano a mano, idempotente: `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, índices `IF NOT EXISTS`)
-Numeración: **siguiente `NNNN` libre al integrar.** Hoy el último en `develop` es `0322`, pero las ramas `EPICA/14783-*` ya reservan `0323–0326` (sin mergear): provisional **`0327_flito_companias_jerarquia.sql`**; se renumera al integrar. Verificación P6: aplicar **ese** archivo dos veces sobre la BD local ya migrada. No hay datos que sembrar: el espejo se llena solo cuando el feed trae v3.5.
+Numeración: **siguiente `NNNN` libre al integrar.** Con `0323–0326` (Épica #14783) ya en `develop`, la siguiente libre es **`0327_flito_companias_jerarquia.sql`** (definitiva salvo que otra rama la tome antes del merge). Verificación P6: aplicar **ese** archivo dos veces sobre la BD local ya migrada. No hay datos que sembrar: el espejo se llena solo cuando el feed trae v3.5.
 
 ---
 
