@@ -52,7 +52,7 @@ import {
 } from './flito-impuestos.envio-flit2.cola.js';
 import {
   EnvioComprobanteError, SALE_DE_ESPERA, auditar, destinoDeFuente, elegirComprobante, envioDeImpuesto, escribir as escribirComun, fuenteDelImpuesto,
-  leerBytes, registrarLecturaPii, soporteVigente, type Cambios, type Escritor,
+  leerBytes, registrarLecturaPii, REPROGRAMABLES, soporteVigente, type Cambios, type Escritor,
 } from './flito-impuestos.envio-comun.js';
 
 // Re-exportados: sus llamadores (pago, revisiones, detalle) y tests los importan de aquí.
@@ -99,11 +99,8 @@ export async function completarComprobanteFlit2(tx: Escritor, impuestoId: string
 
 // ── RN-10 / HU #13269: reprogramación por reemplazo del comprobante ─────────────────────────────
 
-/** Estados que el reemplazo devuelve a `pendiente` (diseño §12). `ya_cargado_gestor` queda fuera: gana el gestor. */
-const REPROGRAMABLES: readonly EstadoEnvioFlit2[] = [
-  EstadoEnvioFlit2.ENVIADO, EstadoEnvioFlit2.ERROR, EstadoEnvioFlit2.PENDIENTE,
-  EstadoEnvioFlit2.EN_ESPERA, EstadoEnvioFlit2.SIN_COMPROBANTE,
-];
+// `REPROGRAMABLES` (estados que el reemplazo devuelve a `pendiente`) vive en `flito-impuestos.envio-comun.ts`: una sola copia
+// (Épica #14783: la lee también la cambiabilidad de soportes, sin arrastrar el adaptador de FLIT 2).
 
 /**
  * RN-10 (HU #13269 y #13311, diseño 13267 §12 y 13309 §12). DENTRO de la transacción del reemplazo,

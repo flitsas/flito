@@ -1,0 +1,296 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — Reemplazar o eliminar un soporte y conservar el anterior (Épica #14783).
+  Spec: docs/ux/flito-tramites-reemplazar-eliminar-soporte-14783-slim.md («Brief de mockup», 20 vistas).
+  Diseño: docs/diseno/epica-14783-reemplazar-eliminar-soportes.md · ADR-0052 (Propuesto).
+  No se importa a apps/web. Clases reales del kit + torre-maqueta.css. Vistas: ?vista=v1 … v20 (v10a/v10b/v10c) · Tema: &tema=oscuro.
+  El JS solo pinta la maqueta (plantillas de las vistas): no hay lógica de negocio ni red. Datos 100 % ficticios.
+-->
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FLITO · Reemplazar o eliminar soportes (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css">
+  <style>
+    /* Solo maqueta: composición con tokens del kit, sin HEX (salvo el lienzo blanco del PDF). */
+    .mq-demo { position: relative; }
+    .mq-demo + .mq-demo { margin-top: var(--space-24, 24px); }
+    .mq-demo .kit-velo { position: relative; inset: auto; display: block; min-height: 0; padding: var(--space-16); border-radius: 9px; }
+    .mq-demo .kit-modal { width: 100%; max-width: none; max-height: none; margin: 0 auto; }
+    .mq-demo-rotulo { font-size: var(--text-caption); color: var(--color-text-tertiary); margin: 0 0 var(--space-8); }
+    .mq-franja { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); font-size: .875rem; }
+    .mq-franja strong { color: var(--color-text-primary); }
+    .mq-franja .mq-conteo { color: var(--color-text-secondary); }
+    .mq-aviso-pagina { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); background: var(--color-surface-elevated); font-size: .875rem; color: var(--color-text-primary); }
+    .mq-tarjeta { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); }
+    .mq-tarjeta + .mq-tarjeta { margin-top: var(--space-16); }
+    .mq-tarjeta-titulo { font-size: var(--text-caption); font-weight: 600; color: var(--color-text-secondary); margin: 0 0 var(--space-12); }
+    .mq-visor { display: flex; flex-direction: column; gap: var(--space-12); }
+    @media (min-width: 1024px) { .mq-visor { flex-direction: row; gap: var(--space-16); } }
+    .mq-lista { display: flex; flex-direction: column; gap: var(--space-8); max-height: 11rem; overflow-y: auto; flex-shrink: 0; }
+    @media (min-width: 1024px) { .mq-lista { width: 16rem; max-height: none; } }
+    .mq-lista-cab { display: flex; justify-content: space-between; align-items: center; gap: var(--space-8); font-size: .75rem; color: var(--color-text-secondary); }
+    .mq-btn-texto { background: none; border: 0; padding: 0 4px; color: var(--color-action); text-decoration: underline; font: inherit; cursor: pointer; border-radius: 4px; }
+    .mq-btn-texto:hover { background: var(--kit-hover); }
+    .mq-btn-texto[disabled] { opacity: .6; cursor: not-allowed; }
+    .mq-item { display: block; width: 100%; text-align: left; font: inherit; font-size: .75rem; color: inherit; background: transparent;
+      border: 1px solid var(--color-border-control); border-radius: 9px; padding: var(--space-8) var(--space-12); cursor: pointer; flex-shrink: 0; }
+    .mq-item:hover { background: var(--kit-hover); }
+    .mq-item[aria-pressed="true"] { border-color: var(--color-action); background: color-mix(in srgb, var(--color-action) 10%, transparent); }
+    .mq-item[disabled] { cursor: not-allowed; opacity: .6; }
+    .mq-item .t { display: block; font-weight: 600; color: var(--color-action); }
+    .mq-item .a { display: block; color: var(--color-text-secondary); word-break: break-all; }
+    .mq-item .f { display: block; color: var(--color-text-tertiary); }
+    .mq-item .h { display: block; color: var(--color-text-secondary); }
+    @media (max-width: 1023px) { .mq-item { min-height: 44px; } }
+    .mq-activo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-12); }
+    .mq-doc-nombre { font-size: .875rem; color: var(--color-text-primary); font-weight: 600; word-break: break-all; }
+    .mq-linea-xs { font-size: .75rem; color: var(--color-text-secondary); margin: var(--space-4) 0 0; }
+    .mq-linea-xs a { color: var(--flit-blue-text); }
+    .mq-linea-xs a:hover { text-decoration: underline; }
+    .mq-barra { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-8) var(--space-16); }
+    .mq-barra-acciones { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-8); }
+    .mq-motivo-t { font-size: .75rem; color: var(--color-text-tertiary); max-width: 22rem; margin: 0; }
+    .mq-pdf { background: #fff; border: 1px solid var(--color-border); border-radius: 9px; min-height: 340px; padding: var(--space-24, 24px); }
+    .mq-pdf i { display: block; height: 8px; border-radius: 4px; background: var(--color-border); margin-bottom: 12px; }
+    .mq-pdf i:nth-child(3n) { width: 62%; } .mq-pdf i:nth-child(3n+1) { width: 88%; } .mq-pdf i:nth-child(3n+2) { width: 75%; }
+    .mq-pdf .mq-pdf-nombre { font-size: .75rem; color: var(--color-text-tertiary); margin-bottom: 16px; }
+    @media (max-width: 1023px) { .mq-pdf { min-height: 200px; } }
+    .mq-panel { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-16); background: var(--color-surface-elevated); display: flex; flex-direction: column; gap: var(--space-12); }
+    .mq-panel h3 { font-size: .9375rem; font-weight: 600; color: var(--color-text-primary); }
+    .mq-panel p { font-size: .875rem; color: var(--color-text-primary); margin: 0; }
+    .mq-bloque { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); background: var(--color-surface); display: flex; flex-direction: column; gap: var(--space-8); }
+    .mq-bloque p { font-size: .875rem; }
+    .mq-casilla { display: flex; align-items: flex-start; gap: var(--space-8); font-size: .875rem; color: var(--color-text-primary); cursor: pointer; border-radius: 6px; padding: 2px 4px; }
+    .mq-casilla:hover { background: var(--kit-hover); }
+    .mq-casilla input { margin-top: 3px; width: 16px; height: 16px; flex-shrink: 0; }
+    @media (max-width: 1023px) { .mq-casilla { min-height: 44px; align-items: center; } }
+    .mq-campo-txt label { display: block; font-size: .875rem; font-weight: 500; color: var(--color-text-primary); margin-bottom: var(--space-4); }
+    textarea.control, input.control { width: 100%; }
+    textarea.control { resize: vertical; min-height: 4.5rem; }
+    .mq-error-linea { font-size: .875rem; color: var(--kit-rojo-texto); margin: 0; }
+    .mq-error-fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); }
+    .mq-ayuda { font-size: .75rem; color: var(--color-text-tertiary); }
+    .mq-ayuda--error { color: var(--kit-rojo-texto); }
+    .mq-botones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+    @media (max-width: 1023px) { .mq-botones { flex-direction: column-reverse; } .mq-botones .btn { width: 100%; min-height: 44px; } .mq-barra-acciones .btn { min-height: 44px; } }
+    .btn.mq-peligro { background: transparent; border: 1px solid var(--kit-rojo-texto); color: var(--kit-rojo-texto); }
+    .btn.mq-peligro:hover:not([disabled]) { background: var(--kit-hover); }
+    .btn[disabled] { opacity: .6; cursor: not-allowed; }
+    .mq-archivo-elegido { font-size: .875rem; color: var(--color-text-secondary); word-break: break-all; }
+    .mq-pass-cab { display: flex; align-items: center; gap: var(--space-8); font-size: .875rem; font-weight: 500; color: var(--color-text-primary); }
+    .tabla-wrap { overflow-x: auto; }
+    .tabla-wrap table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
+    .tabla-wrap th, .tabla-wrap td { padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
+    .tabla-wrap th { color: var(--color-text-secondary); font-weight: 600; white-space: nowrap; }
+    .mq-sub { display: block; color: var(--color-text-tertiary); font-size: .75rem; word-break: break-all; }
+    .mq-ev-tarjetas { display: none; }
+    @media (max-width: 1023px) { .mq-ev-tabla { display: none; } .mq-ev-tarjetas { display: block; } }
+    .mq-ev-tarjeta { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); font-size: .8125rem; display: flex; flex-direction: column; gap: var(--space-4); }
+    .mq-ev-tarjeta + .mq-ev-tarjeta { margin-top: var(--space-8); }
+    .mq-ev-tarjeta .btn { width: 100%; min-height: 44px; margin-top: var(--space-8); }
+    .mq-vacio-ev { text-align: center; padding: var(--space-16); }
+    .mq-vacio-ev strong { display: block; color: var(--color-text-primary); font-size: .875rem; }
+    .mq-vacio-ev span { font-size: .8125rem; color: var(--color-text-tertiary); }
+    .mq-esq { height: 36px; border-radius: 6px; margin-bottom: 8px; }
+    .mq-toast { position: absolute; right: var(--space-16); bottom: var(--space-16); max-width: 26rem; display: flex; gap: var(--space-12); align-items: flex-start;
+      border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-12); background: var(--color-surface-elevated); font-size: .875rem; color: var(--color-text-primary); z-index: 5; }
+    .mq-toast button { background: none; border: 0; color: var(--color-text-secondary); font-size: 1.1rem; cursor: pointer; line-height: 1; }
+    .mq-variantes { display: grid; gap: var(--space-16); grid-template-columns: 1fr; }
+    @media (min-width: 1024px) { .mq-variantes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .mq-seccion-cc { border: 1px solid var(--color-border); border-radius: 9px; padding: var(--space-16); display: flex; flex-direction: column; gap: var(--space-12); max-width: 46rem; background: var(--color-surface); }
+    .mq-seccion-cc h3 { font-size: .9375rem; font-weight: 600; color: var(--color-text-primary); }
+    .mq-seccion-cc p { margin: 0; font-size: .875rem; color: var(--color-text-primary); }
+    .mq-fila-destino { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); font-size: .875rem; }
+    .mq-fila-destino select { max-width: 14rem; }
+    .mq-demo .kit-modal__cuerpo { text-align: left; }
+    .mq-casilla input[type="checkbox"] { appearance: auto; -webkit-appearance: checkbox; position: static; opacity: 1; display: inline-block; clip: auto; }
+    .mq-panel p.mq-error-linea, .mq-seccion-cc p.mq-error-linea { color: var(--kit-rojo-texto); }
+    .mq-panel p.mq-archivo-elegido { color: var(--color-text-secondary); }
+    .mq-panel p.mq-motivo-t, .mq-panel p.mq-demo-rotulo { color: var(--color-text-tertiary); }
+    @media (max-width: 1023px) { .mq-demo .kit-velo { padding: 4px; } .mq-demo .kit-modal__cuerpo { padding-inline: var(--space-12); } }
+    .mq-demo .mq-item .mq-a, .mq-demo .mq-item .mq-h { color: var(--color-text-secondary); }
+    .mq-demo .mq-item .mq-f { color: var(--color-text-tertiary); }
+    .mq-panel p.mq-linea-xs, .mq-activo p.mq-linea-xs { font-size: .75rem; color: var(--color-text-secondary); }
+    .btn.mq-peligro[disabled] { opacity: .45; }
+  </style>
+</head>
+<body class="kit-cuerpo">
+<main class="kit-main pila">
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Soportes (Épica #14783) ·
+    <a href="?vista=v1">1 lleno</a> · <a href="?vista=v2">2 sin acciones</a> · <a href="?vista=v3">3 derecho registrado</a> ·
+    <a href="?vista=v4">4 reemplazar</a> · <a href="?vista=v5">5 rechazo</a> · <a href="?vista=v6">6 contraseña</a> ·
+    <a href="?vista=v7">7 eliminar simple</a> · <a href="?vista=v8">8 queda vigente</a> · <a href="?vista=v9">9 vuelve a Solicitado</a> ·
+    <a href="?vista=v10a">10a FLIT sin marcar</a> · <a href="?vista=v10b">10b marcada</a> · <a href="?vista=v10c">10c envío en curso</a> ·
+    <a href="?vista=v11">11 SOAT otro abierto</a> · <a href="?vista=v12">12 éxito</a> · <a href="?vista=v13">13 heredado</a> ·
+    <a href="?vista=v14">14 franja SOAT</a> · <a href="?vista=v15">15 anulado</a> · <a href="?vista=v16">16 ver anterior</a> ·
+    <a href="?vista=v17">17 estados</a> · <a href="?vista=v18">18 reversa</a> · <a href="?vista=v19">19 reversa FLIT</a> ·
+    <a href="?vista=v20">20 móvil</a> · <a href="?vista=v10a&amp;tema=oscuro">oscuro</a>
+  </nav>
+  <div id="vista"></div>
+</main>
+<script>
+  // Solo pinta la maqueta: plantillas por vista. Sin lógica de negocio ni red.
+  const q = new URLSearchParams(location.search);
+  document.documentElement.dataset.theme = q.get('tema') === 'oscuro' ? 'dark' : 'light';
+  const v = q.get('vista') || 'v1';
+
+  const DOCS = {
+    S: { t: 'SOAT', a: 'soat_poliza.pdf', f: '12 nov 26' },
+    D: { t: 'Derecho de tránsito', a: 'derecho_2026.pdf', f: '14 nov 26' },
+    L: { t: 'Impuesto · Liquidación', a: 'liquidacion_2026.pdf', f: '18 nov 26' },
+    P: { t: 'Impuesto · Pago', a: 'pago_impuesto_2026.pdf', f: '28 nov 26' },
+    X: { t: 'Impuesto · Pago', a: 'pago_impuesto_2026_dup.pdf', f: '29 nov 26' },
+    F: { t: 'Factura electrónica', a: 'FE-DEMO-0001.pdf', f: '29 nov 26' },
+  };
+  const BASE = ['S', 'D', 'L', 'P', 'F'];
+  const ORIGEN = 'FL-DEMO-0037';
+
+  const item = (k, o) => {
+    const d = DOCS[k];
+    return `<button type="button" class="mq-item" aria-pressed="${o.activo === k}"${o.bloqueada ? ' disabled' : ''}>
+      <span class="t">${d.t}</span><span class="a">${d.a}</span><span class="f">${d.f}</span>
+      ${o.heredado === k ? `<span class="h">Llegó del trámite ${ORIGEN}</span>` : ''}</button>`;
+  };
+  const pdf = (nombre) => `<div class="mq-pdf" role="img" aria-label="Vista previa de ${nombre}">${'<i></i>'.repeat(9)}</div>`;
+  const botones = (o = {}) => `<div class="mq-barra-acciones"><button class="btn secondary sm" type="button">Reemplazar</button>${o.sinEliminar ? '' : '<button class="btn secondary sm" type="button">Eliminar</button>'}</div>`;
+  const heredadoLinea = (conPermiso, bloqueado) => `<p class="mq-linea-xs">Llegó del trámite ${conPermiso
+      ? `<a href="#" ${bloqueado ? 'aria-disabled="true" tabindex="-1"' : ''} aria-label="Ver el trámite ${ORIGEN}, de donde llegó este comprobante"><strong>${ORIGEN}</strong></a>`
+      : `<strong>${ORIGEN}</strong>`}. Este trámite se creó con los mismos datos y el comprobante vigente pasó aquí.</p>`;
+
+  const bloqueFlit = (marcada, deshab) => `<div class="mq-bloque">
+      <p><strong style="font-weight:500">Este comprobante ya se envió a FLIT.</strong> Eliminarlo aquí no lo retira de FLIT y no tiene reversa.</p>
+      <label class="mq-casilla"><input type="checkbox" ${marcada ? 'checked' : ''} ${deshab ? 'disabled' : ''}> Entiendo que eliminarlo aquí no lo retira de FLIT y que no tiene reversa.</label>
+    </div>`;
+  const motivo = (id, deshab) => `<div class="mq-campo-txt"><label for="${id}">Motivo (opcional)</label><textarea id="${id}" class="control" maxlength="500" ${deshab ? 'disabled' : ''}></textarea></div>`;
+  const panel = (cuerpo, conf) => `<div class="mq-panel" role="group" aria-labelledby="pt-${conf.id}">
+      <h3 id="pt-${conf.id}">¿Seguro que quieres hacer este cambio?</h3>${cuerpo}
+      <div class="mq-botones">
+        <button class="btn secondary" type="button" ${conf.foco ? 'autofocus' : ''}>Cancelar</button>
+        <button class="btn ${conf.peligro ? 'mq-peligro' : ''}" type="button" ${conf.deshab ? 'disabled aria-disabled="true"' : ''}>${conf.texto || 'Sí, confirmar el cambio'}</button>
+      </div></div>`;
+
+  const EV_FILAS = [
+    ['Reemplazado', 'Impuesto · Pago', 'pago_impuesto_v1.pdf', 'pago_impuesto_2026.pdf', '28 nov 26', '10:42'],
+    ['Eliminado', 'Impuesto · Liquidación', 'liquidacion_duplicada.pdf', 'Ninguno', '27 nov 26', '16:05'],
+  ];
+  const chipNeutro = (x) => `<span class="kit-etiqueta" data-tono="neutro"><span class="kit-etiqueta__punto" aria-hidden="true"></span>${x}</span>`;
+  const evidencia = (filas = EV_FILAS) => `<section class="mq-tarjeta" aria-labelledby="ev-t"><h2 class="mq-tarjeta-titulo" id="ev-t">2 · Evidencia del documento anterior</h2>
+    <div class="tabla-wrap mq-ev-tabla"><table><thead><tr><th>Acción</th><th>Documento anterior</th><th>Quedó vigente</th><th>Quién</th><th>Cuándo</th><th><span class="sr-only">Acciones</span></th></tr></thead><tbody>
+    ${filas.map((r) => `<tr><td>${chipNeutro(r[0])}</td><td>${r[1]}<span class="mq-sub">${r[2]}</span></td><td style="word-break:break-all">${r[3]}</td><td>Operador Demo</td><td class="tabular" style="white-space:nowrap">${r[4]}<span class="mq-sub">${r[5]}</span></td><td><button class="btn secondary sm" type="button">Ver anterior</button></td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="mq-ev-tarjetas">${filas.map((r) => `<div class="mq-ev-tarjeta"><div class="fila" style="justify-content:space-between">${chipNeutro(r[0])}<span class="tabular">${r[4]} ${r[5]}</span></div>
+      <span>Antes: ${r[1]}</span><span class="mq-sub">${r[2]}</span><span>Quedó vigente:</span><span class="mq-sub">${r[3]}</span><span class="nota">Por Operador Demo</span>
+      <button class="btn secondary" type="button">Ver anterior</button></div>`).join('')}</div></section>`;
+
+  const franjaTramite = (estado = 'En curso', tono = 'info') => `<div class="mq-franja"><span class="kit-etiqueta" data-tono="${tono}"><span class="kit-etiqueta__punto" aria-hidden="true"></span>${estado}</span><strong>FL-DEMO-0042 · ZZZ999</strong></div>`;
+
+  function visor(o) {
+    const items = o.items || BASE;
+    const d = o.activo ? DOCS[o.activo] : null;
+    const cabeza = o.cabezaActivo ?? (d ? `<div class="mq-barra"><div><div class="mq-doc-nombre">${d.t} — ${d.a}</div>${o.lineas || ''}</div>${o.panel ? '' : (o.barra ?? botones())}</div>` : '');
+    const tarjeta1 = o.vacio1
+      ? `<section class="mq-tarjeta"><h2 class="mq-tarjeta-titulo">1 · Documentos vigentes</h2><div class="kit-vacio" data-kit="vacio"><p>${o.vacio1}</p></div></section>`
+      : `<section class="mq-tarjeta" aria-labelledby="t1"><h2 class="mq-tarjeta-titulo" id="t1">1 · Documentos vigentes</h2>
+        <div class="mq-visor"><aside class="mq-lista" aria-label="Documentos">
+          <div class="mq-lista-cab"><span>${items.length} documento(s)</span><button type="button" class="mq-btn-texto" ${o.bloqueada ? 'disabled' : ''}>Actualizar</button></div>
+          ${items.map((k) => item(k, o)).join('')}</aside>
+          <div class="mq-activo">${cabeza}${o.panel || ''}${pdf(o.pdfNombre || (d ? d.a : ''))}</div></div></section>`;
+    return `<div class="mq-demo">${o.rotulo ? `<p class="mq-demo-rotulo">${o.rotulo}</p>` : ''}<div class="kit-velo"><div class="kit-modal" role="dialog" aria-modal="true" aria-labelledby="mt">
+      <div class="kit-modal__cabeza"><div><h2 class="kit-modal__titulo" id="mt">${o.titulo || 'Documentos de FL-DEMO-0042'}</h2></div>
+        <button class="kit-modal__cerrar" type="button" aria-label="Cerrar" ${o.bloqueoCierre ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="kit-modal__cuerpo pila">${o.franja ?? franjaTramite()}${tarjeta1}${o.sinEvidencia ? '' : (o.evidencia ?? evidencia())}</div>
+      ${o.toast ? `<div class="mq-toast" role="status"><span>${o.toast}</span><button type="button" aria-label="Cerrar aviso">×</button></div>` : ''}
+    </div></div></div>`;
+  }
+
+  // Textos de panel (copy exacto de la spec).
+  const T = {
+    reemplazar: (a) => `<p>Vas a reemplazar «${a}». Deja de ser el soporte y queda como evidencia. El archivo nuevo ocupa su lugar. Esta acción no se deshace sola.</p>`,
+    simple: (a) => `<p>Vas a eliminar «${a}». Deja de ser soporte. El archivo no se borra: queda como evidencia. Esta acción no se deshace sola.</p>`,
+    otroVigente: (a, b) => `<p>Vas a eliminar «${a}». Deja de ser soporte y queda como evidencia. Queda vigente: «${b}», así que nada más cambia. Esta acción no se deshace sola.</p>`,
+    pagoImp: (a) => `<p>Vas a eliminar «${a}». Es el comprobante que respalda el pago del impuesto: el impuesto vuelve a «Solicitado» y el comprobante queda como evidencia. Esta acción no se deshace sola.</p>`,
+    soat: (a) => `<p>Vas a eliminar «${a}». Es el comprobante que respalda el pago del SOAT: el SOAT vuelve a «Solicitado» y el comprobante queda como evidencia. Esta acción no se deshace sola. Este SOAT lo usan 3 trámites: el cambio se ve en todos.</p>`,
+  };
+  const carga = (estado) => `<label class="carga kit-carga${estado === 'uploading' ? '' : ''}" ${estado === 'uploading' ? 'style="pointer-events:none;opacity:.6"' : ''}>
+      <span class="text-sm" style="font-weight:600;color:var(--color-text-primary)">Archivo nuevo *</span>
+      <small>Pago del impuesto · PDF, JPG o PNG · 15 MB</small>${estado === 'uploading' ? '<small style="color:var(--color-action)">Analizando...</small>' : ''}
+      <input type="file" class="sr-only" aria-label="Archivo nuevo"></label>`;
+
+  const V = {};
+  V.v1 = () => visor({ activo: 'P' });
+  V.v2 = () => visor({ activo: 'F', rotulo: 'Activo sin acciones: factura electrónica (siigo).', barra: '<p class="mq-motivo-t">La factura electrónica la emite Siigo; aquí solo se consulta.</p>' })
+    + visor({ activo: 'L', rotulo: 'Segundo ítem con revisión de lectura pendiente (en_revision).', sinEvidencia: true, barra: '<p class="mq-motivo-t">Este documento tiene una revisión de lectura pendiente: se podrá cambiar cuando se resuelva.</p>' });
+  V.v3 = () => visor({ activo: 'D', barra: `<div class="mq-barra-acciones" style="align-items:flex-start"><p class="mq-motivo-t">Es el único comprobante del derecho ya registrado: solo puedes reemplazarlo.</p><button class="btn secondary sm" type="button">Reemplazar</button></div>` });
+  V.v4 = () => visor({ activo: 'P', bloqueada: true, rotulo: 'Archivo elegido; el pago ya se envió a FLIT (P-29: línea informativa, sin casilla).',
+      panel: panel(T.reemplazar('pago_impuesto_2026.pdf') + '<p>El nuevo comprobante se enviará a FLIT.</p>' + carga() + '<p class="mq-archivo-elegido">pago_corregido.pdf · 0,4 MB</p>', { id: 'r4' }) })
+    + `<div class="mq-variantes" style="margin-top:var(--space-16)">
+        <div class="mq-panel"><p class="mq-demo-rotulo" style="margin:0">Vacío al confirmar</p><h3>¿Seguro que quieres hacer este cambio?</h3>${T.reemplazar('pago_impuesto_2026.pdf')}${carga()}<p class="mq-error-linea" role="alert" id="e4">Indica el archivo nuevo.</p><div class="mq-botones"><button class="btn secondary" type="button">Cancelar</button><button class="btn" type="button" aria-describedby="e4">Sí, confirmar el cambio</button></div></div>
+        <div class="mq-panel"><p class="mq-demo-rotulo" style="margin:0">Archivo elegido (sin envío previo a FLIT)</p><h3>¿Seguro que quieres hacer este cambio?</h3>${T.reemplazar('pago_impuesto_2026.pdf')}${carga()}<p class="mq-archivo-elegido">pago_corregido.pdf · 0,4 MB</p><div class="mq-botones"><button class="btn secondary" type="button">Cancelar</button><button class="btn" type="button">Sí, confirmar el cambio</button></div></div>
+        <div class="mq-panel"><p class="mq-demo-rotulo" style="margin:0">Verificando</p><h3>¿Seguro que quieres hacer este cambio?</h3>${T.reemplazar('pago_impuesto_2026.pdf')}${carga('uploading')}<p class="mq-archivo-elegido">pago_corregido.pdf · 0,4 MB</p><div class="mq-botones"><button class="btn secondary" type="button" disabled>Cancelar</button><button class="btn" type="button" aria-busy="true" aria-disabled="true">Verificando el archivo…</button></div></div>
+      </div>`;
+  V.v5 = () => visor({ activo: 'P', bloqueada: true,
+      panel: panel(T.reemplazar('pago_impuesto_2026.pdf') + carga() + '<p class="mq-error-linea" role="alert">El archivo no corresponde a la placa. El documento vigente no cambió.</p>', { id: 'r5' }) });
+  V.v6 = () => visor({ activo: 'S', bloqueada: true,
+      panel: panel(T.reemplazar('soat_poliza.pdf') + carga().replace('Pago del impuesto', 'Póliza SOAT') + `<p class="mq-archivo-elegido">poliza_nueva.pdf · 0,3 MB</p>
+        <div class="mq-bloque"><div class="mq-pass-cab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Este PDF está protegido con contraseña.</div>
+        <div class="mq-campo-txt"><label for="pw6">Contraseña</label><input id="pw6" class="control" type="password" aria-invalid="true" aria-describedby="pw6a" aria-label="Contraseña de poliza_nueva.pdf"><span id="pw6a" class="mq-ayuda mq-ayuda--error">La contraseña no abre este PDF.</span></div></div>`, { id: 'r6' }) });
+  V.v7 = () => visor({ activo: 'D', bloqueada: true, panel: panel(T.simple('derecho_2026.pdf'), { id: 'e7', peligro: true, foco: true }) });
+  V.v8 = () => visor({ items: ['S', 'D', 'L', 'P', 'X', 'F'], activo: 'X', bloqueada: true,
+      panel: panel(T.otroVigente('pago_impuesto_2026_dup.pdf', 'pago_impuesto_2026.pdf'), { id: 'e8', peligro: true }) });
+  V.v9 = () => visor({ activo: 'P', bloqueada: true, panel: panel(T.pagoImp('pago_impuesto_2026.pdf') + motivo('m9'), { id: 'e9', peligro: true }) });
+  V.v10a = () => visor({ activo: 'P', bloqueada: true, panel: panel(T.pagoImp('pago_impuesto_2026.pdf') + bloqueFlit(false) + motivo('m10'), { id: 'e10', peligro: true, deshab: true }) });
+  V.v10b = () => visor({ activo: 'P', bloqueada: true, panel: panel(T.pagoImp('pago_impuesto_2026.pdf') + bloqueFlit(true) + motivo('m10'), { id: 'e10', peligro: true }) });
+  V.v10c = () => visor({ activo: 'P', bloqueada: true, panel: panel(T.pagoImp('pago_impuesto_2026.pdf') + bloqueFlit(true) + motivo('m10')
+      + '<div class="mq-error-fila" role="alert"><p class="mq-error-linea">Se está enviando a FLIT en este momento. No se cambió nada; intenta de nuevo en unos minutos.</p><button class="btn secondary sm" type="button">Reintentar</button></div>', { id: 'e10', peligro: true }) });
+  V.v11 = () => visor({ activo: 'S', bloqueada: true, panel: panel(T.soat('soat_poliza.pdf') + motivo('m11')
+      + '<div class="mq-error-fila" role="alert"><p class="mq-error-linea">El vehículo ya tiene otro SOAT abierto, así que este no puede volver a «Solicitado». No se eliminó nada; si la factura está mal, reemplázala.</p><button class="btn secondary sm" type="button">Cerrar</button></div>', { id: 'e11', peligro: true }) });
+  V.v12 = () => visor({ items: ['S', 'D', 'L', 'F'], activo: 'S',
+      evidencia: evidencia([['Eliminado', 'Impuesto · Pago', 'pago_impuesto_2026.pdf', 'Ninguno', '1 dic 26', '09:15'], ...EV_FILAS]),
+      toast: 'Eliminaste «pago_impuesto_2026.pdf»; quedó como evidencia y el impuesto volvió a «Solicitado».' });
+  V.v13 = () => visor({ activo: 'S', heredado: 'S', lineas: heredadoLinea(true) })
+    + `<div class="mq-panel" style="margin-top:var(--space-16)"><p class="mq-demo-rotulo" style="margin:0">Variante sin la página de Gestión de trámites: el origen en texto plano</p>
+       <div class="mq-barra"><div><div class="mq-doc-nombre">SOAT — soat_poliza.pdf</div>${heredadoLinea(false)}</div>${botones()}</div></div>`;
+  V.v14 = () => visor({ titulo: 'Documentos de SOAT ZZZ999', items: ['S'], activo: 'S',
+      franja: '<div class="mq-franja"><strong>SOAT · ZZZ999</strong><span class="mq-conteo">Usado en 3 trámites; 1 en curso.</span></div>' })
+    + visor({ titulo: 'Documentos de SOAT ZZZ999', items: ['S'], activo: 'S', rotulo: 'Variante: todos sus trámites cerrados (aviso, sin botones).', sinEvidencia: true, barra: '',
+      franja: '<div class="mq-aviso-pagina" role="status"><strong>SOAT · ZZZ999</strong> &nbsp; Todos sus trámites están cerrados: sus soportes solo se consultan.</div>' });
+  V.v15 = () => visor({ activo: 'P', barra: '',
+      franja: franjaTramite('Anulado', 'anulado') + '<div class="mq-aviso-pagina" role="status">Este trámite está anulado: sus soportes ya no se cambian, solo se consultan.</div>' });
+  V.v16 = () => visor({ activo: null, pdfNombre: 'pago_impuesto_v1.pdf',
+      cabezaActivo: '<div class="mq-barra" tabindex="-1"><p class="mq-motivo-t" style="color:var(--color-text-secondary);max-width:none">Estás viendo un documento anterior (Reemplazado el 28 nov 26). No es soporte vigente.</p><button class="btn secondary sm" type="button">Volver a los vigentes</button></div>' });
+  V.v17 = () => visor({ vacio1: 'Este trámite no tiene soportes vigentes. Si se eliminó alguno, lo encuentras abajo, en la evidencia.', rotulo: 'Tarjeta 1 vacía en modo gestión (la evidencia sigue visible).' })
+    + `<div class="mq-variantes" style="margin-top:var(--space-16)">
+        <section class="mq-tarjeta" style="margin:0" role="status" aria-busy="true" aria-label="Cargando la evidencia…"><h2 class="mq-tarjeta-titulo">2 · Evidencia del documento anterior</h2><div class="kit-esqueleto mq-esq"></div><div class="kit-esqueleto mq-esq"></div></section>
+        <section class="mq-tarjeta" style="margin:0"><h2 class="mq-tarjeta-titulo">2 · Evidencia del documento anterior</h2><div class="mq-error-fila" role="alert"><p class="mq-error-linea">No pudimos cargar la evidencia. Los documentos vigentes no se ven afectados.</p><button class="btn secondary sm" type="button">Reintentar</button></div></section>
+        <section class="mq-tarjeta" style="margin:0"><h2 class="mq-tarjeta-titulo">2 · Evidencia del documento anterior</h2><div class="mq-vacio-ev"><strong>Todavía no hay un documento anterior</strong><span>Cuando se reemplace o se elimine un soporte, el anterior queda aquí.</span></div></section>
+      </div>`;
+  const reversa = (flit) => `<div class="mq-demo"><p class="mq-demo-rotulo">Detalle del impuesto · ZZZ999 (delta de la reversa; no se rediseña)</p><section class="mq-seccion-cc" aria-labelledby="cc">
+      <h3 id="cc">Corregir el caso</h3>
+      <div class="mq-fila-destino"><label for="dest">Estado destino</label><select id="dest" class="control"><option>Solicitado</option><option>Pendiente</option><option>Con novedad</option></select></div>
+      <p aria-live="polite">Al reversar a «Solicitado», el comprobante de pago vigente deja de ser soporte y queda como evidencia en «Ver soporte».</p>
+      ${flit ? `<div class="mq-bloque"><p><strong style="font-weight:500">El comprobante de pago ya se envió a FLIT.</strong> Reversar aquí no lo retira de FLIT y no se puede deshacer.</p>
+        <label class="mq-casilla"><input type="checkbox"> Entiendo que este cambio no lo retira de FLIT y no se puede deshacer.</label></div>` : ''}
+      ${motivo('mr')}
+      <div class="mq-botones"><button class="btn secondary" type="button">Cancelar</button><button class="btn" type="button" ${flit ? 'disabled aria-disabled="true"' : ''}>Confirmar</button></div>
+    </section></div>`;
+  V.v18 = () => reversa(false);
+  V.v19 = () => reversa(true);
+  V.v20 = () => visor({ activo: 'P', heredado: 'S', bloqueada: true, rotulo: 'Trámite: ítem heredado en la lista, panel de eliminar con efecto + FLIT + casilla, evidencia en tarjetas.',
+      panel: panel(T.pagoImp('pago_impuesto_2026.pdf') + bloqueFlit(false) + motivo('m20'), { id: 'e20', peligro: true, deshab: true }) })
+    + visor({ activo: 'D', rotulo: 'Barra con derecho_registrado.', sinEvidencia: true,
+      barra: `<div class="mq-barra-acciones" style="justify-content:flex-start"><button class="btn secondary sm" type="button">Reemplazar</button><p class="mq-motivo-t">Es el único comprobante del derecho ya registrado: solo puedes reemplazarlo.</p></div>` })
+    + visor({ titulo: 'Documentos de SOAT ZZZ999', items: ['S'], activo: 'S', rotulo: 'Franja SOAT.', sinEvidencia: true,
+      franja: '<div class="mq-franja"><strong>SOAT · ZZZ999</strong><span class="mq-conteo">Usado en 3 trámites; 1 en curso.</span></div>' });
+
+  document.getElementById('vista').innerHTML = (V[v] || V.v1)();
+</script>
+</body>
+</html>

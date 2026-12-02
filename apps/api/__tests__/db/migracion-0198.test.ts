@@ -100,7 +100,9 @@ describe('0198 — análisis estático', () => {
     const cfg = getTableConfig(flitoComprobantes);
     expect(cfg.name).toBe('flito_comprobantes');
     const INDICES_HOY = [...INDICES.filter((i) => i !== 'idx_flito_comprobantes_valor_documental'),
-      'idx_flito_comprobantes_valor_documental_td_lg', 'idx_flito_comprobantes_valor_documental_sa'];
+      'idx_flito_comprobantes_valor_documental_td_lg', 'idx_flito_comprobantes_valor_documental_sa',
+      // Épica #14783 (ADR-0052): la 0326 añade el índice de `soporte_aplicado_id` (los cambios de soporte lo buscan).
+      'idx_flito_comprobantes_soporte_aplicado'];
     expect(cfg.indexes.map((i) => i.config.name).sort()).toEqual(INDICES_HOY.sort());
     expect(cfg.indexes.find((i) => i.config.name === 'idx_flito_comprobantes_valor_documental_td_lg')!.config.unique).toBe(true);
     // HU #13903: + `flito_comprobantes_sa_previo_chk` de la 0251 (estado previo de la puente de SA, AC11).

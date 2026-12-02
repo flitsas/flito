@@ -4,6 +4,8 @@ process.env.TZ = 'UTC';
 // 403 sale de `exigirFuncion`, no de un stub. `db` es el mock keyed por tabla; la transacción corre
 // sobre él. El servicio, la validación (OCR/placa/sello) y el outbox son los REALES: aquí se prueba que
 // el reemplazo comparte los rechazos de la carga desde el impuesto (AC3) y que la función nace sin rol.
+// Épica #14783: el reemplazo es un envoltorio del núcleo de cambio de soportes; aquí `cambiarSoporte` se sustituye y se
+// prueba la traducción de la ruta. El núcleo con el adaptador real va contra PostgreSQL (`flito-soportes-cambio.eliminar-bolsa`).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
@@ -26,6 +28,12 @@ vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', async (
   ...(await orig() as object),
   cobrarPagoImpuesto: vi.fn(), cobrarPagoSoat: vi.fn(), cobrarPagoDerecho: vi.fn(),
   bolsaAlReversarImpuesto: vi.fn(), bolsaAlReversarSoat: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn(),
+  exigirDescuentoDeItemReversible: vi.fn(),
+}));
+const nucleo = vi.hoisted(() => ({ cambiarSoporte: vi.fn() }));
+vi.mock('../../src/modules/flito-soportes-cambio/flito-soportes-cambio.service.js', async (orig) => ({ ...(await orig() as object), ...nucleo }));
+vi.mock('../../src/modules/finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js', async (orig) => ({
+  ...(await orig() as object), bloquearTramite: vi.fn(),
 }));
 vi.mock('../../src/db/client.js', () => ({ db: kdb.db, getPoolStats: vi.fn().mockResolvedValue({ utilization: 0, total: 0, idle: 0, waiting: 0 }) }));
 
@@ -50,14 +58,14 @@ vi.mock('../../src/services/storage.js', async (orig) => {
 });
 
 const { fijarFuenteDePermisos } = await import('../../src/shared/permisos-efectivos.js');
-const { flitoImpuestos, flitoSoportes, flitoImpuestoEnviosFlit2 } = await import('../../src/db/schema.js');
+const { flitoImpuestos, flitoSoportes } = await import('../../src/db/schema.js');
 const { DETALLE_CARGA_POR_FASE } = await import('../../src/modules/flito-impuestos/flito-recibos.service.js');
 const { MENSAJE_SIN_COMPROBANTE_VIGENTE } = await import('../../src/modules/flito-impuestos/flito-recibos.reemplazo.js');
 const bolsa = await import('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js');
+const { CambioSoporteError } = await import('../../src/modules/flito-soportes-cambio/flito-soportes-cambio.adaptadores.js');
 
 const T_IMPUESTOS = getTableName(flitoImpuestos);
 const T_SOPORTES = getTableName(flitoSoportes);
-const T_ENVIOS = getTableName(flitoImpuestoEnviosFlit2);
 
 const CODIGO = 'impuestos.recibos.reemplazar';
 const ID = '71030cce-1a4c-4fb6-855d-fcc80aadc4e9';
@@ -73,22 +81,15 @@ const filaAcceso = () => ({
   imp: { id: ID, tramiteId: 't1', estado: EstadoImpuesto.PAGADO, organismoCodigo: '05001', gestionOperaciones: false, liquidadoEn: null },
   dentroDeFrontera: true,
 });
-const candidato = () => ({
-  impuestoId: ID, estado: EstadoImpuesto.PAGADO, organismoCodigo: '05001', tramiteIdFlit: 'FLIT-1', tramiteId: 't1',
-  placa: 'QIU744', companiaId: 1, carpeta: null, valorLiquidado: '350000', diferenciaActiva: false, tolerancia: '0', liquidadoEn: new Date(),
-});
 
-/** Feliz: acceso → vigentes → hash libre → candidato → (tx) FOR UPDATE → vigentes → fila del envío. */
-function armarReemplazo(envio: string | null = 'enviado', destino: 'flit1' | 'flit2' = 'flit2') {
-  kdb.when
-    .selectOnce(T_IMPUESTOS, [filaAcceso()])
-    .selectOnce(T_SOPORTES, [{ id: 'sop-viejo' }])
-    .selectOnce(T_SOPORTES, [])
-    .selectOnce(T_IMPUESTOS, [candidato()])
-    .selectOnce(T_IMPUESTOS, [{ estado: EstadoImpuesto.PAGADO }])
-    .selectOnce(T_SOPORTES, [{ id: 'sop-viejo' }])
-    .select(T_ENVIOS, envio ? [{ id: 'fila-1', estado: envio, destino }] : [])
-    .insert(T_SOPORTES, [{ id: 'sop-nuevo' }]);
+/** Feliz: acceso → pago vigente; el núcleo responde con el envío de la fila (`estado` del outbox tras el cambio). */
+function armarReemplazo(envio: string | null = 'pendiente', destino: 'flit1' | 'flit2' = 'flit2') {
+  kdb.when.selectOnce(T_IMPUESTOS, [filaAcceso()]).selectOnce(T_SOPORTES, [{ id: 'sop-viejo' }]);
+  nucleo.cambiarSoporte.mockResolvedValue({
+    accion: 'reemplazado', evidenciaId: 'ev-1', soporteAnteriorId: 'sop-viejo', efectoAplicado: null,
+    soporteVigente: { id: 'sop-nuevo', tipo: TipoSoporte.RECIBO_IMPUESTO, nombreArchivo: 'nuevo.pdf', url: '/f', subidoEn: '2026-12-01T00:00:00.000Z' },
+    envio: envio ? { destino, estado: envio, intentos: 0, ultimoIntentoEn: null } : null,
+  });
 }
 
 async function buildApp() {
@@ -105,12 +106,11 @@ async function buildApp() {
 const auth = async (role: TestRole, sub = 7, funciones: string[] = [CODIGO]) =>
   `Bearer ${await testToken({ sub, username: 'u@flitsas.io', role, funciones })}`;
 const post = (app: express.Express, bearer: string) => request(app).post(RUTA).set('Authorization', bearer);
-const tablasActualizadas = () => kdb.update.mock.calls.map((c) => getTableName(c[0] as never));
 
 beforeEach(() => {
   kdb.reset();
   auditMock.mockClear();
-  extraerMock.mockReset(); uploadMock.mockReset();
+  extraerMock.mockReset(); uploadMock.mockReset(); nucleo.cambiarSoporte.mockReset();
   uploadMock.mockResolvedValue('flito/impuestos/recibos/nuevo.pdf');
   extraerMock.mockResolvedValue(lectura());
 });
@@ -175,28 +175,20 @@ describe('AC2 — sin la función → 403 y nada cambia', () => {
 });
 
 describe('AC1 — con la función: reemplaza y reprograma el envío', () => {
-  it('200 reemplazado; descarta y reprograma en la tx; el nuevo es recibo de pago; audit con ids', async () => {
+  it('200 reemplazado; delega en el núcleo con el pago vigente; audit con ids', async () => {
     const app = await buildApp();
-    armarReemplazo('enviado');
-    const capturados: Record<string, unknown>[] = [];
-    const orig = kdb.insert.getMockImplementation();
-    kdb.insert.mockImplementation((tbl: unknown) => {
-      const c = orig!(tbl) as Record<string, unknown>;
-      if (getTableName(tbl as never) === T_SOPORTES) {
-        const values = c.values as (v: unknown) => unknown;
-        c.values = (v: Record<string, unknown>) => { capturados.push(v); return values(v); };
-      }
-      return c;
-    });
+    armarReemplazo('pendiente');
     const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       resultado: 'reemplazado', soporteId: 'sop-nuevo', soportesDescartados: ['sop-viejo'],
       envioFlit2: { reenviado: true }, envio: { destino: 'flit2', reenviado: true },
     });
-    expect(kdb.transaction).toHaveBeenCalledTimes(1);
-    expect(tablasActualizadas()).toEqual([T_SOPORTES, T_ENVIOS]);
-    expect(capturados[0]).toMatchObject({ tipo: TipoSoporte.RECIBO_IMPUESTO, contentType: 'application/pdf', impuestoId: ID });
+    expect(nucleo.cambiarSoporte).toHaveBeenCalledTimes(1);
+    expect(nucleo.cambiarSoporte.mock.calls[0]![0]).toMatchObject({
+      accion: 'reemplazar', entrada: { contexto: 'impuesto', id: ID }, soporteId: 'sop-viejo',
+      archivo: { originalname: 'nuevo.pdf', mimetype: 'application/pdf' }, actor: { userId: 7, ctxModulo: { userId: 7 } },
+    });
     expect(auditMock).toHaveBeenCalledTimes(1);
     expect(auditMock.mock.calls[0]![1]).toEqual({
       action: 'upload', resource: 'flito_impuesto', resourceId: ID,
@@ -206,12 +198,11 @@ describe('AC1 — con la función: reemplaza y reprograma el envío', () => {
 
   it('HU #13311 AC1: trámite FLIT 1 con envío enviado → 200; `envio` dice destino flit1 reprogramado; `envioFlit2` no_flit2; audit FLIT 1', async () => {
     const app = await buildApp();
-    armarReemplazo('enviado', 'flit1');
+    armarReemplazo('pendiente', 'flit1');
     const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
     expect(res.status).toBe(200);
     expect(res.body.envio).toEqual({ destino: 'flit1', reenviado: true });
     expect(res.body.envioFlit2).toEqual({ reenviado: false, motivo: 'no_flit2' });
-    expect(tablasActualizadas()).toEqual([T_SOPORTES, T_ENVIOS]);
     expect(auditMock.mock.calls[0]![1]).toMatchObject({
       detail: 'Reemplazo del comprobante de pago: soporte(s) sop-viejo → sop-nuevo. Envío a FLIT 1: reprogramado.',
     });
@@ -223,7 +214,25 @@ describe('AC1 — con la función: reemplaza y reprograma el envío', () => {
     const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
     expect(res.status).toBe(200);
     expect(res.body.envioFlit2).toEqual({ reenviado: false, motivo: 'ya_cargado_gestor' });
-    expect(tablasActualizadas()).toEqual([T_SOPORTES]);
+  });
+
+  it('Épica #14783: trámite que no está en curso → 409 TRAMITE_NO_VIVO (el núcleo lo decide; nada escrito)', async () => {
+    const app = await buildApp();
+    armarReemplazo();
+    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(409, 'TRAMITE_NO_VIVO', 'El trámite no está en curso'));
+    const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: 'El trámite no está en curso', codigo: 'TRAMITE_NO_VIVO' });
+    expect(kdb.update).not.toHaveBeenCalled();
+  });
+
+  it('Épica #14783: OCR caído en el núcleo → 503 ocr_no_disponible', async () => {
+    const app = await buildApp();
+    armarReemplazo();
+    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(503, 'ocr_no_disponible', 'OCR caído'));
+    const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ codigo: 'ocr_no_disponible' });
   });
 
   it('un PNG real declarado como PNG pasa la comprobación de bytes', async () => {
@@ -261,13 +270,12 @@ describe('AC3 — mismos rechazos que la carga desde el impuesto; el anterior si
   it('placa leída con confianza y distinta → 200 placa_no_coincide (texto de la carga); sin tx, sin storage, sin envío', async () => {
     const app = await buildApp();
     armarReemplazo();
-    extraerMock.mockResolvedValue(lectura('ABC123'));
+    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(422, 'placa_no_coincide', DETALLE_CARGA_POR_FASE.PLACA_DISTINTA));
     const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ resultado: 'placa_no_coincide', detalle: DETALLE_CARGA_POR_FASE.PLACA_DISTINTA });
     expect(kdb.transaction).not.toHaveBeenCalled();
     expect(kdb.update).not.toHaveBeenCalled();
-    expect(uploadMock).not.toHaveBeenCalled();
   });
 });
 
@@ -279,6 +287,7 @@ describe('AC4 — sin comprobante de pago vigente', () => {
     expect(res.status).toBe(409);
     expect(res.body).toEqual({ error: MENSAJE_SIN_COMPROBANTE_VIGENTE, codigo: 'sin_comprobante_vigente' });
     expect(extraerMock).not.toHaveBeenCalled();
+    expect(nucleo.cambiarSoporte).not.toHaveBeenCalled();
     nadaEscrito();
   });
 });
@@ -289,8 +298,8 @@ describe('Bug #14815 — lo cobrado de la bolsa cayó en un periodo cerrado → 
 
   it('POST /:id/recibos/reemplazar-pago: el reemplazo no se hace; 409 con { codigo, bolsaId, bolsaNombre, periodo }', async () => {
     const app = await buildApp();
-    armarReemplazo('enviado');
-    vi.mocked(bolsa.recobrarAlReemplazarImpuesto).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
+    armarReemplazo();
+    nucleo.cambiarSoporte.mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
     const res = await post(app, await auth('admin')).attach('archivo', PDF, 'nuevo.pdf');
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject(CUERPO);
@@ -303,12 +312,14 @@ describe('Bug #14815 — lo cobrado de la bolsa cayó en un periodo cerrado → 
   it('POST /:id/reversar desde pagado: la reversa no se hace; 409 con { codigo, bolsaId, bolsaNombre, periodo }', async () => {
     const app = await buildApp();
     kdb.when.selectOnce(T_IMPUESTOS, [{ id: ID, tramiteId: 't1', estado: EstadoImpuesto.PAGADO, organismoCodigo: '05001' }]);
-    vi.mocked(bolsa.bolsaAlReversarImpuesto).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
+    // Épica #14783 (R5): la reversa con retiro bloquea trámite → bolsas ANTES del impuesto; el periodo cerrado corta ahí.
+    vi.mocked(bolsa.exigirDescuentoDeItemReversible).mockRejectedValueOnce(new bolsa.PeriodoCerradoError('b-14815', '2026-12', 'Cliente de prueba'));
     const res = await request(app).post(`/api/flito/impuestos/${ID}/reversar`).set('Authorization', await auth('admin', 7, ['impuestos.tramite.reversar']))
       .send({ estadoDestino: EstadoImpuesto.PENDIENTE, motivo: 'Recibo de otro trámite' });
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject(CUERPO);
-    expect(vi.mocked(bolsa.bolsaAlReversarImpuesto).mock.calls[0]!.slice(1, 4)).toEqual([ID, EstadoImpuesto.PAGADO, EstadoImpuesto.PENDIENTE]);
+    expect(vi.mocked(bolsa.exigirDescuentoDeItemReversible).mock.calls[0]![1]).toEqual({ concepto: 'impuesto', registroId: ID, tramiteId: 't1' });
+    expect(bolsa.bolsaAlReversarImpuesto).not.toHaveBeenCalled();
     expect(kdb.update).not.toHaveBeenCalled();
     expect(auditMock).not.toHaveBeenCalled();
   });

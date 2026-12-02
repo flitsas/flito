@@ -37,3 +37,41 @@ export function vigenciaTramite(estado: string | null | undefined, flitEstado: s
 export function vigenciaLiberaPagos(v: VigenciaTramite): boolean {
   return v === 'anulado' || v === 'abortado';
 }
+
+// ── Épica #14783 (ADR-0052, Decisión 2): «trámite en curso» para Reemplazar/Eliminar un soporte ──
+// Espejo puro de `TRAMITE_EN_CURSO()` (`apps/api/src/shared/tramite-vigente.ts`) y del EN_CURSO de Torre, más la
+// regla de ADR-0049: un muerto nunca está en curso, aunque `flit_estado` venga vacío. La normalización de
+// `flit_estado` es la del SQL (`COALESCE(lower(flit_estado), '')`): cambiar una exige cambiar la otra.
+
+/** Estados de FLIT que cierran un trámite (ya no está en curso). */
+export const ESTADOS_FLIT_CERRADOS = ['aprobado', 'anulado', 'abortado', 'rechazado', 'revocado'] as const;
+export type MotivoNoEnCurso = (typeof ESTADOS_FLIT_CERRADOS)[number];
+
+/** Código 409 de Reemplazar/Eliminar un soporte (y de la ruta vieja de reemplazo de pago) fuera de un trámite en curso. */
+export const CODIGO_TRAMITE_NO_VIVO = 'TRAMITE_NO_VIVO' as const;
+
+/** Lo mínimo de `flito_tramites` que decide si está en curso. */
+export interface TramiteParaEnCurso {
+  fechaAprobacion: string | Date | null;
+  flitEstado: string | null;
+  estado?: string | null;
+}
+
+const CERRADOS: ReadonlySet<string> = new Set(ESTADOS_FLIT_CERRADOS);
+
+/**
+ * Por qué el trámite NO está en curso, o null si lo está. `aprobado` si tiene fecha de aprobación; si no, el
+ * `flit_estado` cerrado; un muerto (`estado = 'anulado'`) sin `flit_estado` cerrado → `anulado`.
+ */
+export function motivoNoEnCurso(t: TramiteParaEnCurso): MotivoNoEnCurso | null {
+  if (t.fechaAprobacion != null) return 'aprobado';
+  const flit = (t.flitEstado ?? '').toLowerCase();
+  if (CERRADOS.has(flit)) return flit as MotivoNoEnCurso;
+  if (tramiteMuerto(t.estado)) return 'anulado';
+  return null;
+}
+
+/** EN_CURSO de Torre + ADR-0049: sin fecha de aprobación, sin `flit_estado` cerrado y no muerto. */
+export function tramiteEnCurso(t: TramiteParaEnCurso): boolean {
+  return motivoNoEnCurso(t) === null;
+}

@@ -15,7 +15,7 @@
 import { eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { flitoImpuestos, flitoLogisticaDocumentos, flitoTramites } from '../db/schema.js';
-import { CODIGO_TRAMITE_NO_VIGENTE, vigenciaTramite, type MotivoDescarte } from '@operaciones/shared-types';
+import { CODIGO_TRAMITE_NO_VIGENTE, ESTADOS_FLIT_CERRADOS, vigenciaTramite, type MotivoDescarte } from '@operaciones/shared-types';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type EjecutorTramite = typeof db | Tx;
@@ -24,6 +24,14 @@ export type EjecutorTramite = typeof db | Tx;
 export const TRAMITE_MUERTO = (): SQL => sql`${flitoTramites.estado} = 'anulado'`;
 /** Vivo (un NULL cuenta como vivo). */
 export const TRAMITE_VIVO = (): SQL => sql`${flitoTramites.estado} IS DISTINCT FROM 'anulado'`;
+/**
+ * Épica #14783 (ADR-0052, Decisión 2): trámite EN CURSO — sin fecha de aprobación, sin `flit_estado` cerrado y no
+ * muerto. Espejo SQL de `tramiteEnCurso` (shared-types); Torre lo importa como su EN_CURSO (P-11: la cláusula de
+ * muerte es nueva para Torre). Cambiar la normalización de `flit_estado` aquí exige cambiarla allá.
+ */
+export const TRAMITE_EN_CURSO = (): SQL => sql`(${flitoTramites.fechaAprobacion} IS NULL
+  AND COALESCE(lower(${flitoTramites.flitEstado}), '') NOT IN ${[...ESTADOS_FLIT_CERRADOS]}
+  AND ${flitoTramites.estado} IS DISTINCT FROM 'anulado')`;
 /** Mismo predicado para SQL crudo con alias (`alias.estado`), p. ej. en subconsultas de lote. */
 export const tramiteVivoEn = (columnaEstado: SQL): SQL => sql`${columnaEstado} IS DISTINCT FROM 'anulado'`;
 

@@ -4,7 +4,9 @@
 //
 // Orden, un bloqueo por paso:
 //   1. vigencia (anulado | abortado | revocado) desde `flit_estado`.
-//   2. Impuesto (`descarte-impuesto.ts`): siempre `descartado` (D5) + aviso si estaba `solicitado` (D6).
+//   2. Impuesto (`descarte-impuesto.ts`): `descartado` (D5) + aviso si estaba `solicitado` (D6), salvo que un hermano no
+//      muerto de la misma compañía lo comparta (Épica #14783 D5: conservado). Sus soportes y los del SOAT descartado
+//      pasan a `descartado` si la vigencia libera pagos (R4); el conteo solo va a la traza (`soportesDescartados`).
 //   3. SOAT (`descarte-soat.ts`): tabla D3 / D9 y rearranque de los vivos desligados (D3a).
 //   4. D11 (`flito-comprobantes.liberar-descarte.ts`): se liberan los comprobantes aplicados AL DESCARTADO — del
 //      muerto solo si es anulado/abortado (un revocado conserva lo cobrado); de los vivos desligados por D3a, siempre.
@@ -58,7 +60,8 @@ export async function descartarDeTramiteMuerto(tx: Tx, tramite: FilaTramite, o: 
     resource: 'flito_tramite', resourceId: tramite.id,
     detail: `Trámite ${tramite.idFlit} ${vigencia} en FLIT: ya no existe en FLITO (Épica 14707). Impuestos descartados ${r.impuestos},`
       + ` SOAT descartados ${r.soats}, heredados ${r.soatsHeredados}, conservados ${r.soatsConservados}, vivos rearrancados ${r.vivosRearrancados},`
-      + ` comprobantes liberados ${r.comprobantesLiberados}, no liberados ${r.comprobantesNoLiberados}, avisos ${r.avisos}.`,
+      + ` comprobantes liberados ${r.comprobantesLiberados}, no liberados ${r.comprobantesNoLiberados}, avisos ${r.avisos},`
+      + ` impuestos conservados ${r.impuestosConservados}, soportes descartados ${r.soportesDescartados}.`,
   });
   log.info({ tramiteId: tramite.id, radicado: tramite.idFlit, vigencia, ...r }, 'trámite muerto: descarte aplicado');
   return r;
