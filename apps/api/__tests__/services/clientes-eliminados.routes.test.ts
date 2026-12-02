@@ -11,13 +11,13 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { testToken } from '../helpers/auth.js';
 
-const { selectMock, updateMock, auditMock } = vi.hoisted(() => ({
-  selectMock: vi.fn(), updateMock: vi.fn(), auditMock: vi.fn(),
+const { selectMock, updateMock, auditMock, transactionMock } = vi.hoisted(() => ({
+  selectMock: vi.fn(), updateMock: vi.fn(), auditMock: vi.fn(), transactionMock: vi.fn(),
 }));
 
 vi.mock('../../src/db/client.js', () => ({
   db: {
-    select: selectMock, insert: vi.fn(), update: updateMock, delete: vi.fn(), transaction: vi.fn(),
+    select: selectMock, insert: vi.fn(), update: updateMock, delete: vi.fn(), transaction: transactionMock,
     execute: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
   },
   getPoolStats: vi.fn().mockResolvedValue({ utilization: 0, total: 0, idle: 0, waiting: 0 }),
@@ -43,6 +43,8 @@ function select(filas: unknown[]) {
 
 beforeEach(() => {
   selectMock.mockReset(); updateMock.mockReset();
+  // Bug #14871: el PATCH escribe dentro de `db.transaction`; el callback recibe los mismos mocks como `tx`.
+  transactionMock.mockReset().mockImplementation((fn: (tx: unknown) => unknown) => fn({ select: selectMock, update: updateMock }));
   auditMock.mockReset().mockResolvedValue(undefined);
   wheres = [];
 });
