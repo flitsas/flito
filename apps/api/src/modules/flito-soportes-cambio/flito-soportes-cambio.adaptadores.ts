@@ -11,7 +11,7 @@
 //     ANTES de la primera escritura; orden trámite → bolsa → padre) y `devolucionBolsa` (dato del panel). Por defecto
 //     no-op y null. El núcleo no importa `flito-bolsas`.
 import type {
-  AdvertenciaEliminar, CodigoErrorCambioSoporte, ContextoCambioSoporte, EfectoEliminar, EnvioComprobante, MotivoNoCambiable,
+  AdvertenciaEliminar, AvisoValorCambio, CodigoErrorCambioSoporte, ContextoCambioSoporte, EfectoEliminar, EnvioComprobante, MotivoNoCambiable,
   TipoSoporteCambiable,
 } from '@operaciones/shared-types';
 import type { db } from '../../db/client.js';
@@ -83,9 +83,10 @@ export interface AdaptadorSoporte {
   preparar(e: EntradaComun & { archivo: ArchivoCambio; contrasena?: string }): Promise<ResultadoPreparar>;
   /**
    * Reemplazar, DENTRO de la tx, con el anterior ya marcado retirado: inserta el nuevo (mismo padre) y lo propio del tipo
-   * (`derecho.soporte_id`, reprogramar el envío a FLIT…). RN-R4 generalizada: no reescribe valores ni la póliza.
+   * (`derecho.soporte_id`, reprogramar el envío a FLIT…). RN-R4 generalizada: no reescribe la póliza; la única excepción
+   * son los valores del impuesto (decisión 2-dic-2026): el adaptador actualiza `valor_liquidado`/`valor_pagado` y devuelve `avisoValor`.
    */
-  aplicar(tx: Tx, e: EntradaComun & { preparado: Preparado }): Promise<{ nuevo: SoporteNuevo; envio?: EnvioComprobante | null }>;
+  aplicar(tx: Tx, e: EntradaComun & { preparado: Preparado }): Promise<{ nuevo: SoporteNuevo; envio?: EnvioComprobante | null; avisoValor?: AvisoValorCambio }>;
   /**
    * Comprobaciones propias del tipo DENTRO de la tx, tras los bloqueos y ANTES de la primera escritura (impuesto: fila
    * del outbox `FOR UPDATE` y 409 `envio_en_curso`; SOAT: 409 `soat_otro_abierto`). Lanza `CambioSoporteError`.
