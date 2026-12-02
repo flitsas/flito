@@ -9,7 +9,7 @@
 //   RN-JER-2  Un tenant tiene a lo sumo un `parent_tenant_id`. Profundidad ≤ 2: un hijo no puede ser padre
 //             (violación → `profundidad_invalida`, no se vincula, no frena el feed).
 //   RN-JER-3  Clave `parentTenantId` ausente = el feed no informa (no se toca nada); presente con null = sin padre
-//             (se desvincula). Un campo nuevo nunca invalida un ítem; un valor no-uuid se normaliza a null.
+//             (se desvincula). Un campo nuevo nunca invalida un ítem; un valor mal formado (no uuid) se trata como «no informa» y no desvincula.
 //   RN-JER-4  Padre = el vigente. Gana el último estado leído, sin guarda de `syncVersion` para la jerarquía.
 //             Aplicar el mismo estado dos veces no cambia ni registra nada (idempotente).
 //   RN-JER-5  El vínculo se resuelve por NIT exacto contra clientes vigentes (RN-CLI-9). FLITO nunca crea clientes por
