@@ -62,14 +62,14 @@ describe('obtenerFicha', () => {
       [cliente(20, 'RENTING SAS', '900000002')],
       [espejo(2, { clienteId: 20, parentTenantId: T(1), padreClienteId: 10, estadoVinculo: 'vinculado', tipo: 'RENTING' })],
       [cliente(10, 'CONCESION SA', '900000001')],
-      [espejo(1, { clienteId: 10, tipo: 'MARCA_BLANCA' })],
+      [espejo(1, { clienteId: 10, tipo: 'CONCESION' })],
       [{ clienteId: 20, padre: 'CONCESION SA', hijo: 'RENTING SAS' }],
     );
     const f = await obtenerFicha(20);
     expect(f).toMatchObject({
       posicion: 'hijo', etiqueta: 'CONCESION SA / RENTING SAS', padrePendiente: null, hijos: [],
       compania: { clienteId: 20, nombre: 'RENTING SAS', nit: '900000002', tipoFlit2: 'RENTING', etiqueta: 'CONCESION SA / RENTING SAS' },
-      padre: { clienteId: 10, nombre: 'CONCESION SA', nit: '900000001', tipoFlit2: 'MARCA_BLANCA', etiqueta: 'CONCESION SA' },
+      padre: { clienteId: 10, nombre: 'CONCESION SA', nit: '900000001', tipoFlit2: 'CONCESION', etiqueta: 'CONCESION SA' },
     });
   });
 
@@ -147,13 +147,57 @@ describe('obtenerFicha', () => {
     expect((await obtenerFicha(10)).posicion).toBe('independiente');
   });
 
-  it.each(['CONCESION', 'MARCA_BLANCA', ' marca_blanca '])('cabeza de red «%s» SIN hijos: rol `cabeza`, hijos []', async (tipo) => {
-    encolar([cliente(10, 'RED SA', '900000001')], [espejo(1, { clienteId: 10, tipo })], []);
+  it('cabeza de red «CONCESION» SIN hijos: rol `cabeza`, hijos []', async () => {
+    encolar([cliente(10, 'RED SA', '900000001')], [espejo(1, { clienteId: 10, tipo: 'CONCESION' })], []);
     expect(await obtenerFicha(10)).toEqual({
       posicion: 'cabeza',
+      compania: { clienteId: 10, nombre: 'RED SA', nit: '900000001', tipoFlit2: 'CONCESION', etiqueta: 'RED SA' },
+      etiqueta: 'RED SA', padre: null, padrePendiente: null, hijos: [],
+    });
+  });
+
+  it.each(['MARCA_BLANCA', ' marca_blanca '])('Marca Blanca «%s» SIN hijos NO es concesión: `independiente` (el tipo se proyecta crudo)', async (tipo) => {
+    encolar([cliente(10, 'RED SA', '900000001')], [espejo(1, { clienteId: 10, tipo })], []);
+    expect(await obtenerFicha(10)).toEqual({
+      posicion: 'independiente',
       compania: { clienteId: 10, nombre: 'RED SA', nit: '900000001', tipoFlit2: tipo, etiqueta: 'RED SA' },
       etiqueta: 'RED SA', padre: null, padrePendiente: null, hijos: [],
     });
+  });
+
+  it('Marca Blanca CON hijos vinculados sigue `independiente` y no lista hijos', async () => {
+    encolar(
+      [cliente(10, 'MB SA', '900000001')], [espejo(1, { clienteId: 10, tipo: 'MARCA_BLANCA' })],
+      [espejo(2, { clienteId: 20, parentTenantId: T(1), padreClienteId: 10, estadoVinculo: 'vinculado', tipo: 'CONCESIONARIO' })],
+    );
+    expect(await obtenerFicha(10)).toMatchObject({ posicion: 'independiente', hijos: [], padre: null, padrePendiente: null });
+  });
+
+  it('hija de Marca Blanca (padre vinculado) es `independiente`, no `hijo`', async () => {
+    encolar(
+      [cliente(20, 'HIJA SAS', '900000002')],
+      [espejo(2, { clienteId: 20, parentTenantId: T(1), padreClienteId: 10, estadoVinculo: 'vinculado', tipo: 'CONCESIONARIO' })],
+      [cliente(10, 'MB SA', '900000001')], [espejo(1, { clienteId: 10, tipo: ' marca_blanca ' })],
+    );
+    expect(await obtenerFicha(20)).toMatchObject({ posicion: 'independiente', padre: null, padrePendiente: null, hijos: [], etiqueta: 'HIJA SAS' });
+  });
+
+  it('hija de Marca Blanca con padre aún sin cliente (padre_sin_cliente) es `independiente`, sin `padrePendiente`', async () => {
+    encolar(
+      [cliente(20, 'HIJA SAS', '900000002')],
+      [espejo(2, { clienteId: 20, parentTenantId: T(1), parentNit: '900000001', estadoVinculo: 'padre_sin_cliente', tipo: 'CONCESIONARIO' })],
+      [espejo(1, { nombre: 'MB SA', nit: '900000001', tipo: 'MARCA_BLANCA', estadoVinculo: 'padre_sin_cliente' })],
+    );
+    expect(await obtenerFicha(20)).toMatchObject({ posicion: 'independiente', padre: null, padrePendiente: null, hijos: [] });
+  });
+
+  it('hija de CONCESION con padre aún sin cliente sigue siendo `hijo` con `padrePendiente`', async () => {
+    encolar(
+      [cliente(20, 'HIJA SAS', '900000002')],
+      [espejo(2, { clienteId: 20, parentTenantId: T(1), parentNit: '900000001', estadoVinculo: 'padre_sin_cliente', tipo: 'CONCESIONARIO' })],
+      [espejo(1, { nombre: 'CONC SA', nit: '900000001', tipo: 'CONCESION', estadoVinculo: 'padre_sin_cliente' })],
+    );
+    expect(await obtenerFicha(20)).toMatchObject({ posicion: 'hijo', padrePendiente: { nombre: 'CONC SA', nit: '900000001' } });
   });
 
   it.each(['CONCESIONARIO', 'RENTING', 'FLIT', 'TIPO_NUEVO_DE_FLIT_2'])('«%s» sin padre ni hijos es `independiente` (un tipo desconocido no rompe nada)', async (tipo) => {
