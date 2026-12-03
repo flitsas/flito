@@ -45,7 +45,9 @@ const filaCompania = (over: Record<string, unknown> = {}) => ({
 function escenario(previa: { logisticaAutogestionable: boolean; proveedorLogisticaId: string | null },
   proveedores: { id: string; nombre: string; activo: boolean }[] = [{ id: PROV, nombre: 'Andina', activo: true }],
   devuelve: Record<string, unknown> = filaCompania()) {
-  kdb.when.scenario({ clients: [{ id: COMPANIA, proveedorSinTramiteId: null, ...previa }], flito_proveedores: proveedores, flito_proveedores_logistica: proveedores });
+  // Épica #14713: el PATCH relee las banderas de autogestión con la fila bloqueada (`FOR NO KEY UPDATE`); son las
+  // mismas que devuelve el UPDATE (`filaCompania`), así que la reconciliación por modalidad no actúa.
+  kdb.when.scenario({ clients: [{ id: COMPANIA, proveedorSinTramiteId: null, soatAutogestionable: false, impuestosAutogestionable: false, ...previa }], flito_proveedores: proveedores, flito_proveedores_logistica: proveedores });
   kdb.when.update('clients', [devuelve]);
 }
 const patch = async (cuerpo: Record<string, unknown>) =>
