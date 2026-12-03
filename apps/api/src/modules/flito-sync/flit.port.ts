@@ -69,7 +69,9 @@ export interface TramiteFlit {
    * Un valor que no cabe en su columna es dato inválido, no un vacío: el adaptador lo descarta a
    * `undefined` (con warn sin el valor) para no borrar lo guardado por un error del proveedor.
    * Excepciones que NO siguen la convención (sus vacíos conservan): la placa (Bug #13585 / RN-04 de
-   * FLIT 2) y el titular (`compradores` → `owner_*`, RN-14 de FLIT 2).
+   * FLIT 2), el titular (`compradores` → `owner_*`, RN-14 de FLIT 2) y el motor/serie (columnas
+   * compartidas con el RUNT, HU #12401): el adaptador sí distingue `null`/`undefined`, pero el sync
+   * solo escribe estos tres con valor.
    */
   cilindraje?: string | null;
   carroceria?: string | null;
@@ -85,8 +87,10 @@ export interface TramiteFlit {
    * `numeroSerie` y aterrizan en `vehicles.num_motor` / `num_serie`, las MISMAS columnas que
    * escribe el RUNT (HU #12401): FLIT es la fuente por defecto y el RUNT completa donde ya escribe.
    *
-   * Misma convención de tres estados. A diferencia de los de arriba, lo que no cabe en la columna se
-   * RECORTA a 50 en vez de descartarse, porque es la regla que ya rige esa columna (`motorYSerieParaVehiculo`).
+   * El adaptador los entrega en tres estados, pero el sync es la EXCEPCIÓN: con valor sobrescribe, y vacío
+   * (`null`) o ausente (`undefined`) conservan lo guardado, que puede venir del RUNT (decisión del hilo,
+   * Épica #14713). Lo que no cabe en la columna se RECORTA a 50 en vez de descartarse, porque es la regla
+   * que ya rige esa columna (`motorYSerieParaVehiculo`).
    */
   numMotor?: string | null;
   numSerie?: string | null;

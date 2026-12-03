@@ -7,8 +7,8 @@
  *   TC-02 borde: sin las claves, o vacías, quedan ausentes (nunca '').
  *   TC-03 borde: 60 caracteres → 50 con un warn SIN el valor (misma regla que el RUNT).
  *   TC-04 UPDATE: `setVehiculoDesdeFlit` lleva `numMotor`/`numSerie` cuando hay valor. HOY CAE.
- *   TC-05 UPDATE: ausente → las claves NO viajan en el SET: no borra lo del RUNT. Desde la Épica #14713
- *         (decisión 8: FLIT manda) el vacío EXPLÍCITO sí viaja como NULL.
+ *   TC-05 UPDATE: vacío o ausente → las claves NO viajan en el SET (ni `null`): no borra lo del RUNT.
+ *         Excepción expresa a «FLIT manda» de la Épica #14713 (decisión del hilo).
  *   TC-06 ALTA: el INSERT de `upsertVehiculo` lleva los dos. HOY CAE.
  *   TC-07 ALTA sin dato: no se escribe un motor inventado ('' o cadena).
  *   TC-08 UPDATE por `sincronizar` (recorrido real, no solo el helper). HOY CAE.
@@ -118,13 +118,13 @@ describe('Bug #12643 · setVehiculoDesdeFlit — política de la #11906 sobre mo
     expect(set).toMatchObject({ numMotor: MOTOR, numSerie: SERIE });
   });
 
-  it('TC-05 (Épica #14713, decisión 8): ausente → las claves NO viajan (conserva lo del RUNT); vacío explícito → NULL', () => {
+  it('TC-05: vacío (null, "") o ausente → las claves NO viajan (ni null): no se borra lo que puso el RUNT', () => {
+    // Excepción a «FLIT manda» de la Épica #14713 (decisión del hilo): motor y serie solo se escriben con valor.
     // `'  '` no entra: el adaptador ya recortó espacios y normalizó el vacío a `null` (TC-02).
-    const ausente = setVehiculoDesdeFlit(tf());
-    expect(Object.keys(ausente)).not.toContain('numMotor');
-    expect(Object.keys(ausente)).not.toContain('numSerie');
-    for (const caso of [tf({ numMotor: null, numSerie: null }), tf({ numMotor: '', numSerie: '' })]) {
-      expect(setVehiculoDesdeFlit(caso)).toMatchObject({ numMotor: null, numSerie: null });
+    for (const caso of [tf(), tf({ numMotor: null, numSerie: null }), tf({ numMotor: '', numSerie: '' })]) {
+      const set = setVehiculoDesdeFlit(caso);
+      expect(Object.keys(set)).not.toContain('numMotor');
+      expect(Object.keys(set)).not.toContain('numSerie');
     }
     // Campo a campo: el que viene se escribe y el otro no pisa.
     const solo = setVehiculoDesdeFlit(tf({ numSerie: SERIE }));

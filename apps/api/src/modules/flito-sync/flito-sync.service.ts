@@ -305,7 +305,8 @@ function titularDe(tf: VehiculoFlit): { nombre: string | null; documento: string
 export function setVehiculoDesdeFlit(tf: VehiculoFlit): Partial<typeof vehicles.$inferInsert> {
   const titular = titularDe(tf);
   return {
-    // EXCEPCIONES a «FLIT manda» (Épica #14713): placa y titular solo se escriben con valor; su vacío conserva.
+    // EXCEPCIONES a «FLIT manda» (Épica #14713): placa, titular (aquí) y motor/serie (abajo) solo se escriben con
+    // valor; su vacío conserva.
     //   - Placa (Bug #13585; RN-04 de FLIT 2): un anulado y recreado sobre el mismo VIN llega sin placa, y
     //     borrarla dejaba la bandeja sin la placa del vigente.
     //   - Titular (RN-14 de FLIT 2): un reporte sin comprador no puede borrar el propietario que ya
@@ -325,9 +326,10 @@ export function setVehiculoDesdeFlit(tf: VehiculoFlit): Partial<typeof vehicles.
     ...segunFlit('carroceria', tf.carroceria),
     ...segunFlit('tipoServicio', tf.tipoServicio),
     ...segunFlit('vehicleClass', tf.clase),
-    // Bug #12643: motor y serie comparten columna con el RUNT (HU #12401); FLIT es la fuente por defecto.
-    ...segunFlit('numMotor', tf.numMotor),
-    ...segunFlit('numSerie', tf.numSerie),
+    // EXCEPCIÓN (decisión del hilo, Épica #14713): motor y serie comparten columna con el RUNT (HU #12401, Bug
+    // #12643). Con valor distinto FLIT sobrescribe; vacío o ausente NO borra (el dato puede venir del RUNT).
+    ...(tf.numMotor ? { numMotor: tf.numMotor } : {}),
+    ...(tf.numSerie ? { numSerie: tf.numSerie } : {}),
     // Bug #14491: solo los trae FLIT 2; en FLIT 1 llegan `undefined` y no van al SET.
     ...segunFlit('year', tf.modeloAno),
     ...segunFlit('pasajerosSentados', tf.capacidad),

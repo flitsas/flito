@@ -173,6 +173,22 @@ describe('Épica #14713 · FLIT 1 · cilindraje, tipo de servicio y clase en tre
     expect(e.de(e.updates, 'vehicles')).toEqual([]);
   });
 
+  // Excepción (decisión del hilo): motor y serie comparten columna con el RUNT. Guardado: MTR-1 / SER-1.
+  it('motor y serie vacíos (null o "") en FLIT → sin UPDATE: se conserva el valor guardado (puede ser del RUNT)', async () => {
+    for (const vacio of [null, '']) {
+      const e = espiar();
+      await sincronizar(RANGO, puerto([tramiteFlit({ numMotor: vacio, numSerie: vacio })]));
+      expect(e.de(e.updates, 'vehicles')).toEqual([]);
+    }
+  });
+
+  it('motor y serie con valor distinto en FLIT → el parche los sobrescribe', async () => {
+    const e = espiar();
+    await sincronizar(RANGO, puerto([tramiteFlit({ numMotor: 'MTR-2', numSerie: 'SER-2' })]));
+    const { updatedAt: _u, ...parche } = e.de(e.updates, 'vehicles')[0];
+    expect(parche).toEqual({ numMotor: 'MTR-2', numSerie: 'SER-2' });
+  });
+
   it('de punta a punta desde el JSON de FLIT 1: `""` limpia y la clave ausente conserva', async () => {
     const { aTramite } = await import('../../src/modules/flito-sync/flit-http.adapter.js');
     const desdeJson = aTramite({ Id: 'FLIT-013629', cilindraje: '', tipoServicio: '  ' });

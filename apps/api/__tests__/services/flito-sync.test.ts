@@ -248,8 +248,12 @@ describe('setVehiculoDesdeFlit — ausente conserva, vacío explícito limpia (�
     expect(set).not.toHaveProperty('numSerie');
   });
 
-  it('**motor y serie vacíos explícitos (null) → NULL en el SET (Épica #14713: FLIT manda)**', () => {
-    expect(setVehiculoDesdeFlit(tf({ numMotor: null, numSerie: null }))).toMatchObject({ numMotor: null, numSerie: null });
+  it('**motor y serie vacíos explícitos (null o "") → tampoco van al SET: EXCEPCIÓN, conserva lo del RUNT**', () => {
+    for (const caso of [tf({ numMotor: null, numSerie: null }), tf({ numMotor: '', numSerie: '' })]) {
+      const set = setVehiculoDesdeFlit(caso);
+      expect(set).not.toHaveProperty('numMotor');
+      expect(set).not.toHaveProperty('numSerie');
+    }
   });
 
   it('campo a campo: el motor viene y la serie no', () => {
