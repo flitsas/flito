@@ -88,6 +88,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Épica #14596 (bloque 3): interruptor del detector de adquirido (0332, sin siembra). Reutiliza el código del interruptor; el GET /detector-adquirido va fuera de la lista.
   { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/interruptor', codigo: 'tramites.sincronizacion.configurar' },
   { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/hora', codigo: 'tramites.sincronizacion.configurar' },
+  // Épica #14596 (bloque 5): reintento manual del detector; misma función, sin siembra.
+  { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'POST', ruta: '/detector-adquirido/reintento', codigo: 'tramites.sincronizacion.configurar' },
   // flito-parametrizacion/flito-parametrizacion.routes.ts
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/companias', codigo: 'parametrizacion.companias.listar' },
   // HU #13428 (§5-ter.1 punto 2): el PATCH decide en línea por grupo de campos.

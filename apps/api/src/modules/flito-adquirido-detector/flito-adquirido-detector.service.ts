@@ -9,19 +9,39 @@
 // El presupuesto es TOTAL: el recorrido de derechos recibe el instante en que se acaba el de la corrida
 // entera, no su propio tope. Si no, la corrida podría durar más que el TTL del candado.
 
+// Bloque 5 (Épica #14596, D2/D3): la corrida lee los DOS censos antes de consultar nada, fija el universo
+// en el avance (no salta a mitad, cuando entran los derechos) y pasa a los dos recorridos el avance y el
+// `debeSeguir` del interruptor. Sin opciones, se comporta como antes.
+
 import type { ResumenMotivosCorrida } from '@operaciones/shared-types';
 import {
-  PRESUPUESTO_CORRIDA_MS, recorrerVigenciaSoat, type RecorridoVigenciaParams,
+  leerCensoVigencia, PRESUPUESTO_CORRIDA_MS, recorrerVigenciaSoat, type RecorridoVigenciaParams,
   type ResultadoRecorridoVigencia,
 } from '../flito-soat/flito-soat-vigencia.service.js';
-import { recorrerDerechosPorVerificar } from './flito-adquirido-derechos.recorrido.js';
+import { derechosPorVerificar, recorrerDerechosPorVerificar } from './flito-adquirido-derechos.recorrido.js';
+import type { AvanceIntento } from './flito-adquirido-detector.avance.js';
+
+export interface OpcionesCorridaDetector {
+  avance?: AvanceIntento;
+  debeSeguir?: () => Promise<boolean>;
+}
 
 export async function recorrerDetectorAdquirido(
-  params: RecorridoVigenciaParams,
+  params: RecorridoVigenciaParams, opciones: OpcionesCorridaDetector = {},
 ): Promise<ResultadoRecorridoVigencia> {
   const finMs = Date.now() + PRESUPUESTO_CORRIDA_MS;
-  const soat = await recorrerVigenciaSoat(params);
-  const derechos = await recorrerDerechosPorVerificar({ ...params, finMs });
+  const { avance, debeSeguir } = opciones;
+
+  // Los dos censos primero: el universo se conoce desde el primer lote.
+  const vehiculos = await leerCensoVigencia(params.dia);
+  const filas = await derechosPorVerificar(params.dia);
+  if (avance) {
+    avance.fijarTotal(vehiculos.length + filas.length);
+    await avance.volcar();
+  }
+
+  const soat = await recorrerVigenciaSoat(params, { vehiculos, avance, debeSeguir });
+  const derechos = await recorrerDerechosPorVerificar({ ...params, finMs, opciones: { filas, avance, debeSeguir } });
 
   const motivos: Record<string, number> = { ...soat.motivos };
   for (const [clave, n] of Object.entries(derechos.motivos)) {
@@ -33,6 +53,7 @@ export async function recorrerDetectorAdquirido(
     verificados: soat.verificados + derechos.verificados,
     pendientes: soat.pendientes + derechos.pendientes,
     cambiaron: soat.cambiaron + derechos.cambiaron,
+    adquiridos: soat.adquiridos + derechos.adquiridos,
     motivos: motivos as ResumenMotivosCorrida,
   };
 }

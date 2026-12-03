@@ -9,12 +9,15 @@
 //                               · 400 datos_invalidos · 401 · 403   (Épica #14596, bloque 3)
 //   PUT /detector-adquirido/hora `tramites.sincronizacion.configurar` → 200 EstadoDetectorAdquirido
 //                               · 400 datos_invalidos (formato HH:MM 24 h, rango 00:00–19:00) · 401 · 403
+//   POST /detector-adquirido/reintento `tramites.sincronizacion.configurar` + `detectorReintentoLimiter` (4/h por
+//                               usuario, solo 2xx) → 200 EstadoDetectorAdquirido · 409 { error, codigo, estado }
+//                               · 400 datos_invalidos (body `{}` estricto) · 401 · 403 · 429   (Épica #14596, bloque 5)
 //   GET /interruptores, GET /flit1/parametros-lectura, GET /flit1/estado-lectura y GET /detector-adquirido:
 //                               montados desde
 //                               `flito-sync-interruptores-lectura.routes.ts`
 //
-// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`), con CUATRO guardas de la
-// misma función: los cuatro PUT. Los GET reutilizan el código en un fichero fuera de la lista (como
+// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`), con CINCO guardas de la
+// misma función: los cuatro PUT y el POST del reintento. Los GET reutilizan el código en un fichero fuera de la lista (como
 // `flit2-probar.routes.ts`).
 // `flito-sync.routes.ts` conserva sus dos guardas. Nada de credenciales de FLIT 2 en la respuesta.
 // Cada PUT se audita, también al mismo valor, con fuente y par anterior → nuevo, sin PII (AC10).
@@ -23,6 +26,7 @@
 // El interruptor del detector de adquirido (Épica #14596, bloque 3) se audita siempre, también al mismo
 // valor, con el par anterior → nuevo y sin PII. Responde el estado completo (interruptor + última corrida).
 // La hora del detector, igual: audit siempre con «hh:mm → hh:mm».
+// El reintento manual del detector se audita SOLO en 200 (día, intento y cuántos sin respuesta; sin PII).
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -44,6 +48,10 @@ import {
   detalleAuditoriaDetector, detalleAuditoriaHoraDetector, guardarHoraDetector, guardarInterruptorDetector,
 } from '../flito-adquirido-detector/flito-adquirido-detector.interruptor.service.js';
 import { leerUltimaCorridaDetector } from '../flito-adquirido-detector/flito-adquirido-detector.estado.js';
+import {
+  ReintentoDetectorNoDisponibleError, reintentarPendientesDetector,
+} from '../flito-adquirido-detector/flito-adquirido-detector.reintento.service.js';
+import { detectorReintentoLimiter } from '../../shared/middleware/rateLimiter.js';
 import lecturaRouter from './flito-sync-interruptores-lectura.routes.js';
 
 const router = Router();
@@ -159,7 +167,7 @@ router.put('/detector-adquirido/interruptor', exigirFuncion('tramites.sincroniza
       resourceId: 'detector',
       detail: detalleAuditoriaDetector(anterior, parsed.data.encendido),
     });
-    const estado: EstadoDetectorAdquirido = { ...actual, ultimaCorrida: await leerUltimaCorridaDetector() };
+    const estado: EstadoDetectorAdquirido = { ...actual, ultimaCorrida: await leerUltimaCorridaDetector(actual.encendido) };
     res.json(estado);
   } catch (e) {
     next(e);
@@ -193,9 +201,40 @@ router.put('/detector-adquirido/hora', exigirFuncion('tramites.sincronizacion.co
       resourceId: 'detector',
       detail: detalleAuditoriaHoraDetector(anterior, parsed.data.hora),
     });
-    const estado: EstadoDetectorAdquirido = { ...actual, ultimaCorrida: await leerUltimaCorridaDetector() };
+    const estado: EstadoDetectorAdquirido = { ...actual, ultimaCorrida: await leerUltimaCorridaDetector(actual.encendido) };
     res.json(estado);
   } catch (e) {
+    next(e);
+  }
+});
+
+/** Body vacío y estricto: el día es hoy (Bogotá), no se recibe nada. */
+const reintentoSchema = z.object({}).strict();
+
+/** Épica #14596, bloque 5 (D7): reintento manual de los pendientes del día del detector. */
+router.post('/detector-adquirido/reintento', exigirFuncion('tramites.sincronizacion.configurar'), detectorReintentoLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = reintentoSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    datosInvalidos(res, parsed.error.issues.map((i) => (
+      i.code === 'unrecognized_keys' ? `Campo no admitido: ${i.keys.join(', ')}.` : i.message)));
+    return;
+  }
+
+  try {
+    const { estado, dia, intento, pendientes } = await reintentarPendientesDetector(req.user?.sub ?? null);
+    await audit(req, {
+      action: 'create',
+      resource: 'flito_soat_verificacion_corridas',
+      resourceId: `${dia}#${intento}`,
+      detail: `Reintento manual del detector de adquirido (día ${dia}, intento ${intento}): `
+        + `${pendientes} vehículos sin respuesta del RUNT.`,
+    });
+    res.json(estado);
+  } catch (e) {
+    if (e instanceof ReintentoDetectorNoDisponibleError) {
+      res.status(409).json({ error: 'Reintento no disponible', codigo: e.codigo, estado: e.estado });
+      return;
+    }
     next(e);
   }
 });

@@ -1537,7 +1537,11 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       // de la captura está en el 21 oct.: mismas fechas fijas que `SYNC_DEMO`).
       [/\/api\/flito\/sync\/detector-adquirido$/, () => ({ body: {
         encendido: true, hora: '00:10', actualizadoEn: '2026-10-20T13:00:00Z', actualizadoPor: NOMBRES_DEMO[2],
-        ultimaCorrida: { dia: '2026-10-21', estado: 'completa', verificados: 1325, sinVerificar: 0, proximoIntentoEn: null },
+        ultimaCorrida: {
+          dia: '2026-10-21', estado: 'completa', verificados: 1325, sinVerificar: 0, proximoIntentoEn: null,
+          ejecutando: false, intentoEnEjecucion: null, universo: 1325, falloInterno: false, reintentoManualDisponible: false,
+          conteos: { procesados: 1325, adquiridos: 12, sinRegistro: 1313, sinRespuesta: 0 },
+        },
       } })],
       [/\/api\/flito\/vistas-columnas\/flito-tramites$/, () => ({ body: VISTAS_COLUMNAS_TRAMITES_DEMO })],
       [/\/api\/flito\/tramites\/tra-demo-1\/detalle$/, () => ({ body: DETALLE_TRAMITE_DEMO })],

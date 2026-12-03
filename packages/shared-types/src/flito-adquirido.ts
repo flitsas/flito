@@ -45,6 +45,31 @@ export interface InterruptorDetectorAdquirido {
   actualizadoPor: string | null;
 }
 
+// ── Épica #14596, bloque 5: estado visible de la corrida (diseño slim b5, D6) ─────────────────────────
+
+/** Tipo de un intento del día. No se persiste: se deriva de `manual` e `intento` de la fila. */
+export const TIPOS_INTENTO_DETECTOR = ['corrida', 'reintento_automatico', 'reintento_manual'] as const;
+export type TipoIntentoDetector = (typeof TIPOS_INTENTO_DETECTOR)[number];
+
+/** Consolidado del día: cada vehículo una vez, con su último resultado. Solo conteos. */
+export interface ConteosCorridaDetector {
+  /** `adquiridos + sinRegistro + sinRespuesta`. */
+  procesados: number;
+  /** «Marcados como adquiridos»: marcas NUEVAS del día (SOAT + derechos). */
+  adquiridos: number;
+  /** «Sin registro en el RUNT»: el RUNT respondió y no hubo marca nueva. */
+  sinRegistro: number;
+  /** «El RUNT no respondió». */
+  sinRespuesta: number;
+}
+
+/** El intento que está corriendo ahora mismo (`ejecutando = true`). */
+export interface IntentoEnEjecucionDetector {
+  tipo: TipoIntentoDetector;
+  /** ISO de `iniciada_en` del intento. */
+  inicio: string;
+}
+
 /**
  * La corrida más reciente del detector (`flito_soat_verificacion_corridas`, 0177): solo conteos, sin
  * ningún identificador de vehículo. Misma semántica que el estado del día que usa el cron.
@@ -54,12 +79,24 @@ export interface UltimaCorridaDetectorAdquirido {
   dia: string;
   /** Estado del último intento del día. */
   estado: 'en_curso' | 'completa' | 'parcial';
-  /** Suma de verificados de todos los intentos del día. */
+  /** Suma de verificados de todos los intentos del día. Se mantiene; la web deja de usarlo (bloque 5). */
   verificados: number;
-  /** Vehículos que quedaron sin verificar en el último intento. */
+  /** Vehículos que quedaron sin verificar en el último intento. Se mantiene; la web deja de usarlo (bloque 5). */
   sinVerificar: number;
-  /** ISO del próximo reintento si hay uno programado; `null` si no. */
+  /** ISO del próximo reintento automático si hay uno programado; `null` si no, y también si el detector está apagado. */
   proximoIntentoEn: string | null;
+  /** `true` si el último intento sigue abierto y con latido reciente. */
+  ejecutando: boolean;
+  /** El intento en curso; `null` si `ejecutando` es `false`. */
+  intentoEnEjecucion: IntentoEnEjecucionDetector | null;
+  /** Consolidado del día; `null` si el día tiene filas anteriores a la migración de avance (sin desglose). */
+  conteos: ConteosCorridaDetector | null;
+  /** Vehículos del universo de la corrida; solo con `ejecutando` y tipo `corrida`, si no `null`. */
+  universo: number | null;
+  /** El último intento cerró por una falla de FLITO o el proceso murió sin cerrarlo (latido caducado). */
+  falloInterno: boolean;
+  /** Regla única del servidor: `true` si el POST de reintento manual está disponible ahora. */
+  reintentoManualDisponible: boolean;
 }
 
 /** Respuesta del GET y de los dos PUT: el interruptor más la última corrida (`null` = nunca corrió aquí). */
@@ -72,3 +109,18 @@ export interface EstadoDetectorAdquirido extends InterruptorDetectorAdquirido {
  * reintentos horarios y el latido de 5 min, el tope 19:00 deja el último reintento antes de la medianoche.
  */
 export const HORA_DETECTOR_ADQUIRIDO = { min: '00:00', max: '19:00' } as const;
+
+/** Por qué el reintento manual no está disponible (orden de evaluación de la regla del servidor). */
+export const CODIGOS_REINTENTO_DETECTOR_NO_DISPONIBLE =
+  ['apagado', 'ya_en_ejecucion', 'sin_corrida_hoy', 'fallo_interno', 'sin_pendientes'] as const;
+export type CodigoReintentoDetectorNoDisponible = (typeof CODIGOS_REINTENTO_DETECTOR_NO_DISPONIBLE)[number];
+
+/**
+ * Cuerpo del 409 de `POST /api/flito/sync/detector-adquirido/reintento`: el motivo y el estado vigente,
+ * para que la UI lo aplique sin otro GET. El 200 responde `EstadoDetectorAdquirido`.
+ */
+export interface RespuestaReintentoDetectorNoDisponible {
+  error: string;
+  codigo: CodigoReintentoDetectorNoDisponible;
+  estado: EstadoDetectorAdquirido;
+}

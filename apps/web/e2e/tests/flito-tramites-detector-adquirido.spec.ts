@@ -1,7 +1,8 @@
-// Épica #14596, bloque 3 · grupo «Detector RUNT» en la sección «Sincronización» de Gestión Trámites.
-// Spec UX: `docs/ux/interruptor-detector-runt-slim.md`. Backend mockeado con `page.route` (sin API real):
-// `GET /api/flito/sync/detector-adquirido`, `PUT …/interruptor`, `PUT …/hora`, más los mocks mínimos de
-// FLIT 1/2 para que el resto del panel pinte.
+// Épica #14596, bloques 3 y 5 · grupo «Detector RUNT» en la sección «Sincronización» de Gestión Trámites.
+// Specs UX: `docs/ux/interruptor-detector-runt-slim.md` (b3) y `docs/ux/flito-detector-runt-estado-corrida.md` (b5).
+// Backend mockeado con `page.route` (sin API real): `GET /api/flito/sync/detector-adquirido`, `PUT …/interruptor`,
+// `PUT …/hora`, `POST …/reintento`, más los mocks mínimos de FLIT 1/2 para que el resto del panel pinte.
+// El refresco en vivo (cada 10 s) se acelera con `page.clock` en vez de esperar tiempo real.
 //
 // Los textos se escriben como literales a propósito: el spec vigila el copy que el usuario ve.
 import type { Page, Route } from '@playwright/test';
@@ -12,17 +13,43 @@ import { cabeceraSincronizacion, expandirSincronizacion } from '../helpers/sincr
 const RUTA_DETECTOR = /\/api\/flito\/sync\/detector-adquirido$/;
 const RUTA_INTERRUPTOR = /\/api\/flito\/sync\/detector-adquirido\/interruptor$/;
 const RUTA_HORA = /\/api\/flito\/sync\/detector-adquirido\/hora$/;
+const RUTA_REINTENTO = /\/api\/flito\/sync\/detector-adquirido\/reintento$/;
 /** Texto crudo del API: nunca debe llegar a la pantalla. */
 const CRUDO = 'ERROR-CRUDO-e2e-detector';
 
 const hace = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const hoyBogota = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
-interface Corrida { dia: string; estado: 'en_curso' | 'completa' | 'parcial'; verificados: number; sinVerificar: number; proximoIntentoEn: string | null }
+interface Conteos { procesados: number; adquiridos: number; sinRegistro: number; sinRespuesta: number }
+interface Corrida {
+  dia: string; estado: 'en_curso' | 'completa' | 'parcial'; verificados: number; sinVerificar: number; proximoIntentoEn: string | null;
+  ejecutando: boolean; intentoEnEjecucion: { tipo: 'corrida' | 'reintento_automatico' | 'reintento_manual'; inicio: string } | null;
+  conteos: Conteos | null; universo: number | null; falloInterno: boolean; reintentoManualDisponible: boolean;
+}
 interface Detector { encendido: boolean; hora: string; actualizadoEn: string | null; actualizadoPor: string | null; ultimaCorrida: Corrida | null }
 
 const detector = (extra: Partial<Detector> = {}): Detector => ({
   encendido: false, hora: '00:10', actualizadoEn: null, actualizadoPor: null, ultimaCorrida: null, ...extra,
+});
+
+/** ISO de una hora de hoy en Bogotá (`'10:31'` → `…T10:31:00-05:00`). */
+const aHoy = (hhmm: string) => `${hoyBogota()}T${hhmm}:00-05:00`;
+const conteos = (procesados: number, adquiridos: number, sinRegistro: number, sinRespuesta: number): Conteos =>
+  ({ procesados, adquiridos, sinRegistro, sinRespuesta });
+const corrida = (extra: Partial<Corrida> = {}): Corrida => ({
+  dia: hoyBogota(), estado: 'completa', verificados: 0, sinVerificar: 0, proximoIntentoEn: null,
+  ejecutando: false, intentoEnEjecucion: null, conteos: conteos(0, 0, 0, 0), universo: null,
+  falloInterno: false, reintentoManualDisponible: false, ...extra,
+});
+/** (d) corrida programada en ejecución: 420 de 1.325. */
+const enEjecucion = (extra: Partial<Corrida> = {}) => corrida({
+  estado: 'en_curso', ejecutando: true, intentoEnEjecucion: { tipo: 'corrida', inicio: aHoy('00:10') },
+  conteos: conteos(420, 12, 401, 7), universo: 1325, ...extra,
+});
+/** (f) el RUNT no respondió por 125, reintento automático a las 10:31 a. m., reintento manual disponible. */
+const runtSinRespuesta = (extra: Partial<Corrida> = {}) => corrida({
+  estado: 'en_curso', proximoIntentoEn: aHoy('10:31'), conteos: conteos(1325, 37, 1163, 125),
+  reintentoManualDisponible: true, ...extra,
 });
 
 const json = (route: Route, status: number, body: unknown) =>
@@ -34,6 +61,9 @@ async function mockear(page: Page, inicial: Detector = detector()) {
     det: inicial, getStatus: 200,
     putsInterruptor: [] as { encendido: boolean }[],
     putsHora: [] as { hora: string }[],
+    gets: 0,
+    postsReintento: [] as unknown[],
+    reintento: { status: 200, body: null as unknown },
   };
   const hoy = new Date().toISOString();
   await page.route(/\/api\/flito\/tramites\/facetas/, (r) => json(r, 200, { estados: [], tramites: [], ciudades: [], transitos: [] }));
@@ -57,8 +87,14 @@ async function mockear(page: Page, inicial: Detector = detector()) {
   await page.route(/\/api\/flito\/sync\/flit1\/estado-lectura$/, (r) => json(r, 200, {
     ultimaLecturaBuenaEn: hace(1), proximaLecturaPrevistaEn: null, ultimoFallo: null,
   }));
-  await page.route(RUTA_DETECTOR, (r) =>
-    json(r, ctl.getStatus, ctl.getStatus === 200 ? ctl.det : { error: CRUDO }));
+  await page.route(RUTA_DETECTOR, (r) => {
+    ctl.gets += 1;
+    return json(r, ctl.getStatus, ctl.getStatus === 200 ? ctl.det : { error: CRUDO });
+  });
+  await page.route(RUTA_REINTENTO, (r) => {
+    ctl.postsReintento.push(r.request().postDataJSON());
+    return json(r, ctl.reintento.status, ctl.reintento.body ?? { error: CRUDO });
+  });
   await page.route(RUTA_INTERRUPTOR, (r) => {
     const cuerpo = r.request().postDataJSON() as { encendido: boolean };
     ctl.putsInterruptor.push(cuerpo);
@@ -160,20 +196,20 @@ test.describe('Épica #14596 · bloque 3 · Detector RUNT en Sincronización', (
     await expect(campoHora(page)).toHaveValue('06:00');
   });
 
-  test('corrida parcial con el detector encendido: línea y aviso role=status; apagado, sin aviso', async ({ page }) => {
+  test('corrida completa: titular, cuatro conteos en un <dl> y sin aviso; el bloque va encima de la hora', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
-    const corrida: Corrida = { dia: hoyBogota(), estado: 'parcial', verificados: 1200, sinVerificar: 125, proximoIntentoEn: null };
-    const ctl = await mockear(page, detector({ encendido: true, ultimaCorrida: corrida }));
+    await mockear(page, detector({ encendido: true, ultimaCorrida: corrida({ conteos: conteos(1325, 37, 1288, 0) }) }));
     await abrir(page);
-    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · 1.200 revisados · 125 pendientes');
-    const aviso = grupo(page).getByRole('status');
-    await expect(aviso).toHaveText('125 quedaron sin respuesta del RUNT; se revisan de nuevo en la próxima corrida.');
-
-    await sw(page).click();
-    await expect(sw(page)).toHaveAttribute('aria-checked', 'false');
-    expect(ctl.putsInterruptor).toEqual([{ encendido: false }]);
-    await expect(grupo(page).getByTestId('detector-aviso-parcial')).toHaveCount(0);
-    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · 1.200 revisados · 125 pendientes');
+    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · completa');
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('1.325');
+    await expect(grupo(page).getByTestId('conteo-adquiridos')).toHaveText('37');
+    await expect(grupo(page).getByTestId('conteo-sin-registro')).toHaveText('1.288');
+    await expect(grupo(page).getByTestId('conteo-sin-respuesta')).toHaveText('0');
+    await expect(grupo(page).locator('dt')).toHaveText(['Procesados', 'Marcados como adquiridos', 'Sin registro en el RUNT', 'El RUNT no respondió']);
+    await expect(grupo(page).locator('.kit-alerta')).toHaveCount(0);
+    const yCorrida = (await grupo(page).getByTestId('detector-corrida').boundingBox())?.y ?? 0;
+    const yHora = (await campoHora(page).boundingBox())?.y ?? 0;
+    expect(yCorrida).toBeLessThan(yHora);
   });
 
   test('error del GET: Reintentar en el grupo, FLIT 1/2 siguen visibles y nunca el texto crudo', async ({ page }) => {
@@ -213,5 +249,182 @@ test.describe('Épica #14596 · bloque 3 · Detector RUNT en Sincronización', (
     await expect(sw(page)).toHaveCount(0);
     await expect(campoHora(page)).toHaveCount(0);
     await expect(grupo(page).getByTestId('quien-cuando-detector')).toHaveCount(0);
+  });
+});
+
+// ── Bloque 5 · estado de la corrida ──────────────────────────────────────────────────────────────
+
+const pastilla = (page: Page) => grupo(page).getByTestId('detector-pastilla');
+const botonReintentarAhora = (page: Page) => grupo(page).getByRole('button', { name: 'Reintentar ahora', exact: true });
+const dialogoReintento = (page: Page) => page.getByRole('dialog', { name: '¿Reintentar los vehículos sin respuesta?' });
+
+test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', () => {
+  test('(d) en ejecución: pastilla, conteos que se refrescan cada 10 s y el refresco para al terminar', async ({ page }) => {
+    await page.clock.install();
+    await loginAs(page, OPERACIONES_USER);
+    const ctl = await mockear(page, detector({ encendido: true, ultimaCorrida: enEjecucion() }));
+    await page.goto('/flito/tramites');
+    await expect(page.getByTestId('resumen-detector')).toHaveText('Detector RUNT: Encendido · corrida en ejecución');
+    await expandirSincronizacion(page);
+
+    await expect(pastilla(page)).toContainText('Corrida de hoy en ejecución…');
+    await expect(pastilla(page).getByRole('status')).toContainText('Corrida del detector RUNT en ejecución.');
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('420 de 1.325');
+    await expect(grupo(page).getByTestId('detector-corrida-linea')).toHaveText('Empezó a las 12:10 a. m. · el avance se actualiza solo.');
+    await expect(grupo(page).locator('.kit-alerta')).toHaveCount(0);
+    await expect(botonReintentarAhora(page)).toHaveCount(0);
+
+    ctl.det = { ...ctl.det, ultimaCorrida: enEjecucion({ conteos: conteos(800, 20, 760, 20) }) };
+    await page.clock.runFor(10_000);
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('800 de 1.325');
+
+    ctl.det = { ...ctl.det, ultimaCorrida: corrida({ conteos: conteos(1325, 37, 1288, 0) }) };
+    await page.clock.runFor(10_000);
+    await expect(pastilla(page)).toHaveCount(0);
+    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · completa');
+    await expect(grupo(page).getByTestId('detector-anuncio-fin')).toHaveText('Terminó la corrida del detector RUNT.');
+    await expect(page.getByTestId('resumen-detector')).toHaveText('Detector RUNT: Encendido');
+
+    const lecturas = ctl.gets;
+    await page.clock.runFor(30_000);
+    expect(ctl.gets).toBe(lecturas);
+  });
+
+  test('(d) refresco con 3 fallos seguidos: conserva los datos, pastilla sin actualizar y Reintentar lo reanuda', async ({ page }) => {
+    await page.clock.install();
+    await loginAs(page, OPERACIONES_USER);
+    const ctl = await mockear(page, detector({ encendido: true, ultimaCorrida: enEjecucion() }));
+    await abrir(page);
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('420 de 1.325');
+
+    ctl.getStatus = 500;
+    for (let k = 0; k < 3; k += 1) await page.clock.runFor(10_000);
+    await expect(grupo(page).getByTestId('detector-error-refresco')).toContainText('No se pudo actualizar el avance.');
+    await expect(pastilla(page)).toContainText('Corrida de hoy en ejecución (avance sin actualizar)');
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('420 de 1.325');
+    await expect(page.getByText(CRUDO)).toHaveCount(0);
+
+    ctl.getStatus = 200;
+    ctl.det = { ...ctl.det, ultimaCorrida: enEjecucion({ conteos: conteos(900, 30, 850, 20) }) };
+    await grupo(page).getByRole('button', { name: 'Reintentar la actualización del detector RUNT' }).click();
+    await expect(grupo(page).getByTestId('detector-error-refresco')).toHaveCount(0);
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('900 de 1.325');
+    await expect(pastilla(page)).toContainText('Corrida de hoy en ejecución…');
+  });
+
+  test('(f) ámbar + «Reintentar ahora»: Esc no envía; confirmar → 200, toast y pastilla del reintento manual', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const ctl = await mockear(page, detector({ encendido: true, ultimaCorrida: runtSinRespuesta() }));
+    await abrir(page);
+
+    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Corrida de hoy · esperando nuevo intento');
+    const aviso = grupo(page).getByTestId('detector-aviso-warn');
+    await expect(aviso).toHaveAttribute('role', 'status');
+    await expect(aviso).toContainText('El RUNT no respondió por 125 vehículos.');
+    await expect(aviso).toContainText('Nuevo intento automático a las 10:31 a. m.');
+    await expect(grupo(page)).not.toContainText('pendientes');
+
+    await botonReintentarAhora(page).click();
+    await expect(dialogoReintento(page)).toContainText('Se consultará otra vez el RUNT solo por los 125 vehículos que no tuvieron respuesta hoy.');
+    await expect(dialogoReintento(page)).toContainText('El intento automático a las 10:31 a. m. sigue programado.');
+    await expect(dialogoReintento(page).getByRole('button', { name: 'Cancelar', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialogoReintento(page)).toHaveCount(0);
+    expect(ctl.postsReintento).toHaveLength(0);
+
+    ctl.reintento = {
+      status: 200,
+      body: { ...ctl.det, ultimaCorrida: runtSinRespuesta({ ejecutando: true, reintentoManualDisponible: false,
+        intentoEnEjecucion: { tipo: 'reintento_manual', inicio: aHoy('10:42') } }) },
+    };
+    await botonReintentarAhora(page).click();
+    await dialogoReintento(page).getByRole('button', { name: 'Reintentar ahora', exact: true }).click();
+    await expect(page.getByText('Reintento en marcha para 125 vehículos.', { exact: true })).toBeVisible();
+    expect(ctl.postsReintento).toEqual([{}]);
+    await expect(pastilla(page)).toContainText('Reintento manual en ejecución…');
+    await expect(pastilla(page)).toBeFocused();
+    await expect(grupo(page).getByTestId('detector-corrida-linea'))
+      .toHaveText('Empezó a las 10:42 a. m. · consulta solo los vehículos sin respuesta del RUNT.');
+    await expect(botonReintentarAhora(page)).toHaveCount(0);
+  });
+
+  test('(g) singular y 409 ya_en_ejecucion: toast con frase propia y el panel aplica el estado del 409', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const ctl = await mockear(page, detector({
+      encendido: true,
+      ultimaCorrida: runtSinRespuesta({ estado: 'parcial', proximoIntentoEn: null, conteos: conteos(1325, 52, 1272, 1) }),
+    }));
+    await abrir(page);
+    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · parcial');
+    const aviso = grupo(page).getByTestId('detector-aviso-warn');
+    await expect(aviso).toContainText('El RUNT no respondió por 1 vehículo.');
+    await expect(aviso).toContainText('Ya se hicieron los reintentos automáticos de hoy; se revisan de nuevo en la próxima corrida.');
+
+    ctl.reintento = {
+      status: 409,
+      body: { error: CRUDO, codigo: 'ya_en_ejecucion', estado: { ...ctl.det, ultimaCorrida: enEjecucion({
+        intentoEnEjecucion: { tipo: 'reintento_automatico', inicio: aHoy('10:31') }, universo: null }) } },
+    };
+    await botonReintentarAhora(page).click();
+    await expect(dialogoReintento(page)).toContainText('solo por el vehículo que no tuvo respuesta hoy.');
+    await dialogoReintento(page).getByRole('button', { name: 'Reintentar ahora', exact: true }).click();
+    await expect(page.getByText('Ya hay una corrida en ejecución; el panel muestra su avance.', { exact: true })).toBeVisible();
+    await expect(pastilla(page)).toContainText('Reintento automático en ejecución…');
+    await expect(page.getByText(CRUDO)).toHaveCount(0);
+  });
+
+  test('POST 500: toast «No se pudo iniciar el reintento.» sin el error crudo; el aviso sigue', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const ctl = await mockear(page, detector({ encendido: true, ultimaCorrida: runtSinRespuesta() }));
+    ctl.reintento = { status: 500, body: null };
+    await abrir(page);
+    await botonReintentarAhora(page).click();
+    await dialogoReintento(page).getByRole('button', { name: 'Reintentar ahora', exact: true }).click();
+    await expect(page.getByText('No se pudo iniciar el reintento.', { exact: true })).toBeVisible();
+    await expect(page.getByText(CRUDO)).toHaveCount(0);
+    await expect(botonReintentarAhora(page)).toBeEnabled();
+  });
+
+  test('(h) fallo interno: aviso rojo sin botón ni código, y «Requiere atención» en la cabecera', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockear(page, detector({
+      encendido: true,
+      ultimaCorrida: corrida({ estado: 'en_curso', falloInterno: true, proximoIntentoEn: aHoy('11:31'), conteos: conteos(640, 18, 622, 0) }),
+    }));
+    await page.goto('/flito/tramites');
+    await expect(page.getByTestId('alerta-resumen-detector')).toHaveText('Requiere atención');
+    await expandirSincronizacion(page);
+    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · no terminó');
+    const aviso = grupo(page).getByTestId('detector-aviso-danger');
+    await expect(aviso).toHaveAttribute('role', 'status');
+    await expect(aviso).toContainText('La corrida no terminó por un error interno.');
+    await expect(aviso).toContainText('No es una falla del RUNT. Siguiente paso: avisar a soporte de FLITO.');
+    await expect(aviso).toContainText('Nuevo intento automático a las 11:31 a. m.');
+    await expect(botonReintentarAhora(page)).toHaveCount(0);
+  });
+
+  test('(b) apagado con el día abierto: aviso azul, sin hora de nuevo intento y sin «Reintentar ahora» (H5)', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    // Aunque el servidor dejara una hora de reintento, la UI no la anuncia con el detector apagado.
+    await mockear(page, detector({ encendido: false, ultimaCorrida: runtSinRespuesta({ reintentoManualDisponible: false }) }));
+    await abrir(page);
+    await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Corrida de hoy · sin terminar');
+    const aviso = grupo(page).getByTestId('detector-aviso-azul');
+    await expect(aviso).toContainText('El detector está apagado: hoy no habrá más intentos.');
+    await expect(aviso).toContainText('Los 125 vehículos sin respuesta del RUNT se revisan en la próxima corrida después de encenderlo.');
+    await expect(grupo(page)).not.toContainText('Nuevo intento');
+    await expect(botonReintentarAhora(page)).toHaveCount(0);
+  });
+
+  test('(i) solo lectura en (f): mismo aviso ámbar, sin botón y con «Un administrador puede reintentarlos ahora.»', async ({ page }) => {
+    const sinConfigurar = FUNCIONES_POR_ROL.admin.filter((f) => f !== 'tramites.sincronizacion.configurar');
+    await loginAs(page, { ...OPERACIONES_USER, funciones: sinConfigurar });
+    await mockear(page, detector({ encendido: true, ultimaCorrida: runtSinRespuesta() }));
+    await abrir(page);
+    const aviso = grupo(page).getByTestId('detector-aviso-warn');
+    await expect(aviso).toContainText('El RUNT no respondió por 125 vehículos.');
+    await expect(aviso).toContainText('Un administrador puede reintentarlos ahora.');
+    await expect(botonReintentarAhora(page)).toHaveCount(0);
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('1.325');
   });
 });

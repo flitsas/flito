@@ -453,6 +453,18 @@ export const flitoSoatVerificacionCorridas = pgTable('flito_soat_verificacion_co
   fallidos: integer('fallidos').notNull().default(0),
   /** {@link ResumenMotivosCorrida}: vocabulario cerrado, conteos. Nunca un `err.message` como clave. */
   motivos: jsonb('motivos').$type<ResumenMotivosCorrida>().notNull().default({}),
+  // ── Épica #14596, bloque 5 (migración 0333): avance en vivo, latido y origen del fallo ──────────
+  /** Intento pedido por un admin (`POST …/detector-adquirido/reintento`): no cuenta en los tres reintentos automáticos. */
+  manual: boolean('manual').notNull().default(false),
+  /**
+   * Marcas NUEVAS de adquirido en este intento (SOAT + derechos). Nullable a propósito: `NULL` = fila
+   * anterior a la 0333, sin desglose; las nuevas nacen en 0.
+   */
+  adquiridos: integer('adquiridos').default(0),
+  /** Último signo de vida del proceso que corre el intento (temporizador de 60 s). Con `cerrada_en NULL` y latido caducado, el intento murió. */
+  latidoEn: timestamp('latido_en', { withTimezone: true }),
+  /** El intento cerró por una excepción de FLITO, no por falta de respuesta del RUNT. */
+  falloInterno: boolean('fallo_interno').notNull().default(false),
 }, (t) => ({
   diaIntentoUq: uniqueIndex('uq_flito_soat_verif_corrida_dia_intento').on(t.dia, t.intento),
   // Declarado aquí y en la 0177, misma lección de la 0157.

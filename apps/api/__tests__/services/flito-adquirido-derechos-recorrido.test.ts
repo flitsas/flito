@@ -177,3 +177,61 @@ describe('recorrerDerechosPorVerificar — tope de la cola (solo lo que la regla
     expect(paramDe(w, '"flito_tramites"."estado" =')).toBe(EstadoTramiteFlito.APROBADO);
   });
 });
+
+// ── Épica #14596, bloque 5 (D2/D3): avance en vivo, apagado a mitad y marcas nuevas ───────────────
+
+/** Un avance falso que registra lo que el recorrido le suma (la escritura real es de `avance.ts`). */
+function avanceFalso() {
+  const sumas: Array<Record<string, number>> = [];
+  return {
+    sumas,
+    volcados: 0,
+    sumar(inc: Record<string, number>) { sumas.push(inc); },
+    async volcar() { this.volcados += 1; },
+  };
+}
+
+const colaDe = (n: number) => Array.from({ length: n }, (_, i) => ({
+  id: `d-${i}`, fechaAprobacion: APROBADO, vin: `VIN${String(i).padStart(14, '0')}`,
+}));
+
+describe('recorrerDerechosPorVerificar — bloque 5: avance, apagado y adquiridos', () => {
+  it('cuenta como `adquiridos` solo la rama que marca (la cola ya filtra lo marcado)', async () => {
+    const r = await recorrerDerechosPorVerificar(PARAMS);
+    expect(r).toMatchObject({ verificados: 1, adquiridos: 1 });
+
+    h.respuesta = { ok: true, data: { ...CONFIRMA.data, solicitudes: [] } };
+    const r2 = await recorrerDerechosPorVerificar(PARAMS);
+    expect(r2).toMatchObject({ verificados: 1, adquiridos: 0 });
+  });
+
+  it('apagado a mitad: termina la tanda de 20 en curso y el resto queda pendiente con motivo `apagado`', async () => {
+    const filas = colaDe(25);
+    const debeSeguir = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    const r = await recorrerDerechosPorVerificar({ ...PARAMS, opciones: { filas, debeSeguir } });
+
+    // El interruptor se mira ANTES de cada tanda: la primera (20) corre entera; la segunda no arranca.
+    expect(h.consultas).toHaveLength(20);
+    expect(debeSeguir).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ considerados: 25, verificados: 20, pendientes: 5, motivos: { apagado: 5 } });
+  });
+
+  it('usa la cola ya leída (no vuelve a consultar el censo) y vuelca el avance por tanda, con el resto como sin respuesta', async () => {
+    const filas = colaDe(25);
+    const avance = avanceFalso();
+    h.filas = []; // si el recorrido releyera el censo, no consultaría nada
+
+    const r = await recorrerDerechosPorVerificar({
+      ...PARAMS, opciones: { filas, avance: avance as never, debeSeguir: async () => true },
+    });
+
+    expect(h.consultas).toHaveLength(25);
+    expect(r.adquiridos).toBe(25);
+    expect(avance.sumas).toEqual([
+      { verificados: 20, adquiridos: 20, fallidos: 0 },
+      { verificados: 5, adquiridos: 5, fallidos: 0 },
+    ]);
+    expect(avance.volcados).toBe(2);
+  });
+});

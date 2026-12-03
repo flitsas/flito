@@ -115,7 +115,10 @@ let avisarEntrada: (() => void) | null = null;
  * configuración de vitest, una implementación de un solo uso que no se consume sobrevive al test y
  * se la come el siguiente.
  */
-const recorrerMock = vi.fn(async (p: { dia: string; intento: number }) => {
+/** Bloque 5: las opciones que el cron pasa al recorrido (avance y `debeSeguir`), del último llamado. */
+let ultimasOpciones: { debeSeguir?: () => Promise<boolean>; avance?: unknown } | undefined;
+const recorrerMock = vi.fn(async (p: { dia: string; intento: number }, o?: typeof ultimasOpciones) => {
+  ultimasOpciones = o;
   llamadas.push({ ...p, ts: new Date().toISOString() });
   avisarEntrada?.();
   if (bloqueo) await bloqueo;
@@ -125,7 +128,7 @@ const recorrerMock = vi.fn(async (p: { dia: string; intento: number }) => {
 // La corrida del cron es el DETECTOR (SOAT + cola de derechos). Se mockea el punto de entrada, no sus
 // dos recorridos: el latido, el candado y los reintentos son lo que este archivo mide.
 vi.mock('../../src/modules/flito-adquirido-detector/flito-adquirido-detector.service.js', () => ({
-  recorrerDetectorAdquirido: (p: { dia: string; intento: number }) => recorrerMock(p),
+  recorrerDetectorAdquirido: (p: { dia: string; intento: number }, o?: typeof ultimasOpciones) => recorrerMock(p, o),
 }));
 
 /**
@@ -157,7 +160,9 @@ vi.mock('../../src/shared/logger.js', () => ({ logger: loggerFalso, loggerFor: (
 const RUTA_CRON = '../../src/modules/flito-adquirido-detector/flito-adquirido-detector.cron.js';
 const {
   MAX_REINTENTOS,
+  abrirIntento,
   ahoraEnBogota,
+  correrIntento,
   decidirCorrida,
   latidoVigenciaSoat,
   leerEstadoDelDia,
@@ -177,6 +182,8 @@ interface FilaCorrida {
   estado: string;
   total: number; verificados: number; cambiaron: number; fallidos: number;
   motivos: Record<string, number>;
+  /** Bloque 5 (0333). */
+  manual?: boolean; falloInterno?: boolean; adquiridos?: number | null; latidoEn?: Date | null;
 }
 
 /** Los DEFAULT de la 0177: una fila insertada sin ellos nace así, no con `undefined`. */
@@ -272,12 +279,21 @@ function registrarCorridasPersistentes(): void {
     // Un agregado sin GROUP BY sobre un día sin filas devuelve UNA fila con `max` nulo y `count` 0,
     // no cero filas. Simularlo mal haría que `leerEstadoDelDia` pareciera correcto por el camino
     // equivocado.
-    if (delDia.length === 0) return [{ ultimoIntento: null, verificados: null, corridas: 0 }];
+    if (delDia.length === 0) {
+      return [{ ultimoIntento: null, verificados: null, corridas: 0, intentosAutomaticos: 0, anclaAutomatica: null }];
+    }
     const ultimo = delDia.reduce((a, b) => (b.intento > a.intento ? b : a));
+    // Bloque 5 (RN-D8): `count(*) FILTER (WHERE NOT manual)` y `max(iniciada_en) FILTER (WHERE NOT manual)`.
+    const automaticas = delDia.filter((f) => !f.manual);
+    const ancla = automaticas.reduce<Date | null>(
+      (a, f) => (a === null || f.iniciadaEn.getTime() > a.getTime() ? f.iniciadaEn : a), null,
+    );
     return [{
       ultimoIntento: ultimo.intento,
       verificados: delDia.reduce((s, f) => s + f.verificados, 0),
       corridas: delDia.length,
+      intentosAutomaticos: automaticas.length,
+      anclaAutomatica: ancla ? ancla.toISOString() : null,
       estado: ultimo.estado,
       fallidos: ultimo.fallidos,
       iniciadaEn: ultimo.iniciadaEn,
@@ -325,6 +341,7 @@ beforeEach(() => {
   recorridoLanza = null;
   bloqueo = null;
   avisarEntrada = null;
+  ultimasOpciones = undefined;
   interruptor.encendido = true;
   interruptor.hora = '00:10';
   interruptor.lanza = null;
@@ -923,12 +940,14 @@ describe('AC7 — los logs llevan host, día, intento y totales, y nada más', (
       // Los DOS que añade la HU #12096. `cambiaron` es un conteo como el resto; `motivos` es el
       // único valor ANIDADO de esta lista y por eso se le mira también por dentro, abajo.
       'cambiaron', 'motivos',
+      // Épica #14596, bloque 5: conteos y banderas, ninguno identifica un vehículo.
+      'manual', 'adquiridos', 'falloInterno',
     ]);
     const prohibidas = ['placa', 'vin', 'documento', 'nombre', 'cedula', 'nit', 'correo', 'email'];
     // Vocabulario CERRADO de `ResumenMotivosCorrida`. Un aserto sobre las claves de PRIMER nivel
     // daría verde con `motivos: { 'RUNT: placa ABC123 sin respuesta': 1 }` dentro — que es
     // exactamente lo que pasaría si alguien usara `err.message` como clave del mapa.
-    const motivosPermitidos = new Set(['timeout', 'red', 'circuito', 'otro', 'reintentos']);
+    const motivosPermitidos = new Set(['timeout', 'red', 'circuito', 'otro', 'reintentos', 'apagado']);
 
     expect(registros.length).toBeGreaterThan(3);
     for (const [datos] of registros) {
@@ -991,5 +1010,124 @@ describe('AC7 — los logs llevan host, día, intento y totales, y nada más', (
       dia: '2026-09-04', intento: 1, considerados: 12, verificados: 12, pendientes: 0, estado: 'completa',
     });
     expect(typeof cierre.host).toBe('string');
+  });
+});
+
+// ───────────── Épica #14596, bloque 5 — reintento manual, falla interna y apagado a mitad ────────
+
+describe('bloque 5 — RN-D8: el reintento manual no consume los tres automáticos ni mueve su hora', () => {
+  /** Una fila manual del día, ya cerrada, como la dejaría el POST de reintento. */
+  function filaManual(intento: number, iniciada: string, estado = 'en_curso', fallidos = 6): void {
+    tabla.push({
+      ...DEFECTOS, dia: '2026-09-04', intento, iniciadaEn: new Date(iniciada),
+      cerradaEn: new Date(Date.parse(iniciada) + 5 * 60_000), estado, fallidos, verificados: 0, manual: true,
+    });
+  }
+
+  it('con un manual a las 00:30, los automáticos siguen a 01:10, 02:10 y 03:10 (llaves 3, 4 y 5) y luego parcial', async () => {
+    respuesta = { considerados: 10, verificados: 4, pendientes: 6 };
+    const arranque = Date.parse('2026-09-04T05:00:00Z');
+    for (let i = 0; i <= 8 * 12; i++) {
+      vi.setSystemTime(arranque + i * 5 * 60_000);
+      if (i === 6) filaManual(2, '2026-09-04T05:30:00Z'); // 00:30 Bogotá, entre la corrida y el 1.er reintento
+      await latidoVigenciaSoat();
+    }
+
+    // MUTANTE — contar el manual en `intentosAutomaticos`: el tercer reintento automático (03:10) no ocurriría.
+    // MUTANTE — anclar la cadencia en el manual: el primero caería a las 01:30 y no a las 01:10.
+    expect(llamadas.map((l) => l.ts)).toEqual([
+      '2026-09-04T05:10:00.000Z',
+      '2026-09-04T06:10:00.000Z',
+      '2026-09-04T07:10:00.000Z',
+      '2026-09-04T08:10:00.000Z',
+    ]);
+    expect(llamadas.map((l) => l.intento)).toEqual([1, 3, 4, 5]);
+    expect(await persistido()).toMatchObject({ estado: 'parcial', intentos: 5, intentosAutomaticos: 4, proximoIntentoEn: null });
+  });
+
+  it('un manual en vuelo deja el próximo automático anclado en el último automático (+1 h)', async () => {
+    respuesta = { considerados: 3, verificados: 1, pendientes: 2 };
+    enUtc('2026-09-04T05:10:00Z');
+    await latidoVigenciaSoat();
+
+    enUtc('2026-09-04T05:40:00Z');
+    const previo = await persistido();
+    const abierto = await abrirIntento(ahoraEnBogota(), previo!.intentos + 1, previo, { manual: true });
+
+    expect(abierto).toMatchObject({ intento: 2, manual: true, ordinal: 1 });
+    expect(tabla.find((f) => f.intento === 2)).toMatchObject({ manual: true, cerradaEn: null, estado: 'en_curso' });
+    expect(await persistido()).toMatchObject({ intentos: 2, intentosAutomaticos: 1, proximoIntentoEn: '2026-09-04T06:10:00.000Z' });
+  });
+
+  it('cierre del manual: completa si no deja pendientes; si no, conserva el estado previo (nunca reabre un parcial)', async () => {
+    tabla.push({
+      ...DEFECTOS, dia: '2026-09-04', intento: 4, iniciadaEn: new Date('2026-09-04T08:10:00Z'),
+      cerradaEn: new Date('2026-09-04T08:20:00Z'), estado: 'parcial', fallidos: 3,
+    });
+    enUtc('2026-09-04T10:00:00Z');
+    respuesta = { considerados: 3, verificados: 1, pendientes: 2 };
+    let previo = await persistido();
+    await correrIntento(await abrirIntento(ahoraEnBogota(), 5, previo, { manual: true }));
+    expect(tabla.find((f) => f.intento === 5)).toMatchObject({ manual: true, estado: 'parcial' });
+    expect(await persistido()).toMatchObject({ estado: 'parcial', proximoIntentoEn: null });
+
+    respuesta = { considerados: 2, verificados: 2, pendientes: 0 };
+    previo = await persistido();
+    await correrIntento(await abrirIntento(ahoraEnBogota(), 6, previo, { manual: true }));
+    expect(await persistido()).toMatchObject({ estado: 'completa' });
+  });
+
+  it('re-lectura DENTRO del candado: si un manual cerró el día mientras el latido esperaba, el latido no corre ni escribe', async () => {
+    respuesta = { considerados: 3, verificados: 1, pendientes: 2 };
+    enUtc('2026-09-04T05:10:00Z');
+    await latidoVigenciaSoat();
+    const antes = escrituras().length;
+
+    withLockMock.mockImplementation(async (_n: string, _t: number, fn: () => Promise<unknown>) => {
+      filaManual(2, '2026-09-04T06:00:00Z', 'completa', 0); // el manual ganó la carrera
+      return fn();
+    });
+    enUtc('2026-09-04T06:10:00Z');
+    await latidoVigenciaSoat();
+
+    expect(recorrerMock).toHaveBeenCalledTimes(1);
+    expect(escrituras()).toHaveLength(antes);
+    expect(registros.some((r) => String(r[1]).includes('el estado del día cambió antes del candado'))).toBe(true);
+  });
+});
+
+describe('bloque 5 — FI: una falla interna no se cuenta como «el RUNT no respondió»', () => {
+  it('el catch cierra con fallo_interno = true y fallidos REALES (0), y aun así reprograma el reintento', async () => {
+    recorridoLanza = new Error('RecorridoVigenciaError');
+    enUtc('2026-09-04T05:10:00Z');
+    await latidoVigenciaSoat();
+
+    const fila = tabla.find((f) => f.intento === 1)!;
+    // MUTANTE — persistir el `Math.max(1, …)`: `fallidos` sería 1, un vehículo sin respuesta inventado (H3).
+    expect(fila).toMatchObject({ falloInterno: true, fallidos: 0, estado: 'en_curso' });
+    expect(await persistido()).toMatchObject({ estado: 'en_curso', proximoIntentoEn: '2026-09-04T06:10:00.000Z' });
+  });
+
+  it('sin excepción, el cierre deja fallo_interno = false y adquiridos del resumen', async () => {
+    respuesta = { considerados: 3, verificados: 3, pendientes: 0, adquiridos: 2 } as never;
+    enUtc('2026-09-04T05:10:00Z');
+    await latidoVigenciaSoat();
+    expect(tabla.find((f) => f.intento === 1)).toMatchObject({ falloInterno: false, adquiridos: 2, manual: false });
+  });
+});
+
+describe('bloque 5 — D3: el cron le pasa al recorrido un `debeSeguir` que lee el interruptor', () => {
+  it('encendido → sigue; apagado o ilegible → para (falla cerrado)', async () => {
+    enUtc('2026-09-04T05:10:00Z');
+    await latidoVigenciaSoat();
+    const debeSeguir = ultimasOpciones!.debeSeguir!;
+    expect(ultimasOpciones!.avance).toBeDefined();
+
+    expect(await debeSeguir()).toBe(true);
+    interruptor.encendido = false;
+    expect(await debeSeguir()).toBe(false);
+    interruptor.encendido = true;
+    interruptor.lanza = new Error('base caída');
+    expect(await debeSeguir()).toBe(false);
   });
 });
