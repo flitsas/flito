@@ -300,7 +300,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #13968: SOAT sin trámite por proveedor (soat y clients cambiaron de nuevo).
     // Épica #14560: pastillas de estado con ícono y la primaria junto a Exportar a Excel (1.17; 1.16 venía del merge).
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
-    soat: { version: '1.24', fecha: '2026-12-01', diagrama: 'ciclo-soat.svg', capturas: [
+    // Épica #14596 (PR #893, viaja como dependencia de la Épica #14713): marca «Adquirido · falta comprobante» (1.25).
+    soat: { version: '1.25', fecha: '2026-12-02', diagrama: 'ciclo-soat.svg', capturas: [
       '01-cola.png', '02-enviar-al-gestor.png', '03-detalle.png', '04-solicitar-soat.png'] },
     // Bug #14532: Liquidación y Pagado en la ventana del ZIP (04-documentos-del-zip regenerada).
     // Épica #14560: columna Propietario, panel Columnas (03-columnas) y detalle en ventana (04-detalle); selección y ZIP pasan a 05 y 06.
