@@ -2,7 +2,7 @@
 // Organismos (/transito/organismos) como columna + modal «Gestionar»; la autogestión de compañías
 // vive inline en Clientes. Consume /flito/parametrizacion/organismos/*.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   MODALIDAD_ORGANISMO_LABEL, ModalidadOrganismo, type ResultadoReconciliacion, type RetiroReconciliacion,
 } from '@operaciones/shared-types';
@@ -73,6 +73,8 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
   organismo: Organismo; editable: boolean; onCambio: () => void;
 }) {
   const [modalidad, setModalidad] = useState<ModalidadOrganismo>(organismo.modalidadVigente);
+  // La vigente vive en estado local: el modal sigue abierto tras el cambio y la prop capturada al abrir queda obsoleta.
+  const [vigente, setVigente] = useState<ModalidadOrganismo>(organismo.modalidadVigente);
   const [motivo, setMotivo] = useState('');
   const [umbral, setUmbral] = useState(organismo.umbralOcr != null ? String(organismo.umbralOcr) : '');
   const [sla, setSla] = useState(organismo.slaHoras != null ? String(organismo.slaHoras) : '');
@@ -83,9 +85,10 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
   const [retiros, setRetiros] = useState<RetiroReconciliacion[]>([]);
   const arranques = useArranquesReconciliacion({ organismo: organismo.codigo });
 
-  useEffect(() => {
+  const cargarVigencias = useCallback(() => {
     api.get<Vigencia[]>(`/flito/parametrizacion/organismos/${organismo.codigo}/vigencias`).then(setVigencias).catch(() => setVigencias([]));
   }, [organismo.codigo]);
+  useEffect(() => { cargarVigencias(); }, [cargarVigencias]);
 
   const cambiarModalidad = async () => {
     setGuardando(true); setError(null);
@@ -94,7 +97,9 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
         `/flito/parametrizacion/organismos/${organismo.codigo}/modalidad`, { modalidad, motivo });
       // El modal sigue abierto: el retiro viene en la respuesta y el arranque encolado se sigue con el sondeo.
       setRetiros(r.reconciliacion?.retiros ?? []);
+      setVigente(r.modalidadVigente ?? modalidad);
       setMotivo('');
+      cargarVigencias();
       arranques.recargar();
       onCambio();
     }
@@ -130,7 +135,7 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
           </FlitField>
           {editable && (
             <GradientButton
-              disabled={guardando || modalidad === organismo.modalidadVigente || motivo.trim().length < 5} onClick={cambiarModalidad}>
+              disabled={guardando || modalidad === vigente || motivo.trim().length < 5} onClick={cambiarModalidad}>
               Cambiar modalidad
             </GradientButton>
           )}
@@ -157,7 +162,7 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
         <div className="border-t pt-3" style={{ borderColor: 'var(--color-border)' }}>
           <p className="mb-1 text-sm font-semibold" style={{ color: 'var(--color-action)' }}>Historial de vigencias</p>
           {vigencias.length === 0 ? <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Sin vigencias registradas.</p> : (
-            <ul className="space-y-1 text-xs">
+            <ul aria-label="Historial de vigencias" className="space-y-1 text-xs">
               {vigencias.map((v) => (
                 <li key={v.id} className="flex flex-wrap items-center gap-2">
                   <StatusChip tone={MODALIDAD_TONO[v.modalidad]}>{MODALIDAD_ORGANISMO_LABEL[v.modalidad]}</StatusChip>

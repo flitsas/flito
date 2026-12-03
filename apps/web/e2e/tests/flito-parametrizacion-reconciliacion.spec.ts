@@ -50,9 +50,20 @@ async function abrirOrganismo(page: Page, modalidad: string, reconciliacion?: un
   const posts: unknown[] = [];
   await page.route('**/api/transito/organismos-config', (route) => json(route, 200, ORG_CONFIG));
   await page.route(/\/api\/flito\/parametrizacion\/organismos(\?|$)/, (route) => json(route, 200, flitoOrg(modalidad)));
+  // La respuesta del guardado devuelve la vigente nueva (la que se mandó), como la API real.
   await page.route(/\/api\/flito\/parametrizacion\/organismos\/05001\/modalidad$/, (route) => {
-    posts.push(route.request().postDataJSON());
-    return json(route, 200, { ...flitoOrg(modalidad)[0], reconciliacion });
+    const body = route.request().postDataJSON() as { modalidad: string };
+    posts.push(body);
+    return json(route, 200, { ...flitoOrg(body.modalidad)[0], reconciliacion });
+  });
+  // Historial de vigencias: la inicial más una por cada cambio guardado, la más reciente primero y la única abierta.
+  await page.route(/\/api\/flito\/parametrizacion\/organismos\/05001\/vigencias$/, (route) => {
+    const modalidades = [modalidad, ...posts.map((p) => (p as { modalidad: string }).modalidad)];
+    return json(route, 200, modalidades.map((m, i) => ({
+      id: `vig-${i}`, modalidad: m, desde: '2026-12-03T10:00:00.000Z',
+      hasta: i === modalidades.length - 1 ? null : '2026-12-03T10:00:00.000Z',
+      motivo: null, actorNombre: null, creadoEn: '2026-12-03T10:00:00.000Z',
+    })).reverse());
   });
   await loginAs(page, ADMIN_USER);
   await page.goto('/transito/organismos');
@@ -85,6 +96,34 @@ test.describe('Épica #14713 — reconciliación al cambiar la modalidad del org
     await expect(aviso).not.toContainText('compartido');
     // El modal sigue abierto y el motivo se limpia: el mismo cambio no se manda dos veces.
     await expect(modal.getByRole('button', { name: 'Cambiar modalidad' })).toBeDisabled();
+  });
+
+  test('tras el cambio el diálogo toma la vigente nueva: recarga el historial y deja revertir sin cerrarse', async ({ page }) => {
+    await mockArranques(page, [[]]);
+    const { modal, posts } = await abrirOrganismo(page, 'requiere_gestion', { retiros: [], arranques: [] });
+    const historial = modal.getByRole('list', { name: 'Historial de vigencias' });
+    await expect(historial.getByRole('listitem')).toHaveCount(1);
+    await expect(historial.getByRole('listitem').first()).toContainText('Requiere gestión FLITO');
+
+    await cambiarModalidad(page, 'autogestionado');
+    await expect(historial.getByRole('listitem')).toHaveCount(2);
+    await expect(historial.getByRole('listitem').first()).toContainText('Autogestionado por el organismo');
+    await expect(historial.getByRole('listitem').first()).toContainText('vigente');
+
+    // Volver a la modalidad anterior: el botón compara contra la vigente nueva, no contra la de la apertura.
+    const boton = modal.getByRole('button', { name: 'Cambiar modalidad' });
+    await modal.getByRole('combobox', { name: 'Modalidad' }).selectOption('requiere_gestion');
+    await modal.getByLabel(/Motivo del cambio/).fill('Reversión pedida por la secretaría');
+    await expect(boton).toBeEnabled();
+    await boton.click();
+    expect(posts).toEqual([
+      { modalidad: 'autogestionado', motivo: 'Cambio pedido por la secretaría' },
+      { modalidad: 'requiere_gestion', motivo: 'Reversión pedida por la secretaría' },
+    ]);
+    await expect(historial.getByRole('listitem')).toHaveCount(3);
+    await expect(historial.getByRole('listitem').first()).toContainText('Requiere gestión FLITO');
+    await expect(modal).toBeVisible();
+    await expect(boton).toBeDisabled();
   });
 
   test('pasar a requiere gestión: el arranque en curso se sondea cada 3 s hasta terminar y deja de consultar', async ({ page }) => {
