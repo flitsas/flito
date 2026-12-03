@@ -307,7 +307,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
     // Épica #14713, bloque 6: ficha técnica, descarga individual y visor de factura a pantalla completa (v2.8).
     // Épica #14713 (corrección de evidencias DEV): «Solicitar Impuestos» no cuenta No aplica / Verificar / Sin factura (v3.0; las capturas no cambian).
-    flito_tramites: { version: '3.0', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14713 (arranque por modalidad): chip «Impuestos autogestionado» del organismo y «Solicitar Impuestos» solo con impuesto solicitable (v3.1).
+    flito_tramites: { version: '3.1', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
@@ -323,7 +324,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #13961: Proveedores con Estado, filtro y ⋮ para desactivar y activar (03-proveedores regenerada).
     // HU #14336/#14337: proveedores con varios servicios (ficha 3.0 y 03-proveedores regenerada).
     // Épica #14821: bloque «Concesión» de la ficha del cliente (3.8; capturas sin cambio, el demo es independiente).
-    clients: { version: '3.8', fecha: '2026-12-02', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #14713 (arranque por modalidad): resumen del retiro/arranque al guardar y avance al reabrir (v3.9).
+    clients: { version: '3.9', fecha: '2026-12-03', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     flito_tablero: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
   };
@@ -537,7 +539,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   const TRANSITO_13775: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
     // Rediseño UI Kit 2026 (Épica #14560, S6): banner de Inicio con las cifras y esqueletos al cargar.
     dashboard: { version: '1.3', fecha: '2026-11-25', diagrama: 'que-ve-al-entrar.svg', capturas: ['01-estado-operativo.png', '02-atencion-y-atajos.png'] },
-    transito_organismos: { version: '1.2', fecha: '2026-11-25', diagrama: 'cambio-de-modalidad.svg', capturas: [
+    // Épica #14713 (arranque por modalidad): aviso del retiro y del arranque por lotes bajo «Cambiar modalidad» (v1.3).
+    transito_organismos: { version: '1.3', fecha: '2026-12-03', diagrama: 'cambio-de-modalidad.svg', capturas: [
       '01-organismos.png', '02-general.png', '03-autogestion.png', '04-plantilla.png'] },
   };
 

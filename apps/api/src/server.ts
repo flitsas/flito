@@ -44,6 +44,7 @@ import {
 } from './modules/flito-logistica/flito-logistica-retencion.cron.js';
 import { startAvisosPurgaCron, stopAvisosPurgaCron } from './modules/flito-avisos/flito-avisos.cron.js';
 import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
+import { startReconciliacionCron, stopReconciliacionCron } from './modules/flito-sync/reconciliar-por-modalidad.cron.js';
 import { startDrflitPurgaCron, stopDrflitPurgaCron } from './modules/flito-dr-flit/dr-flit.cron.js';
 import {
   startSoatBorradosPendientesCron, stopSoatBorradosPendientesCron,
@@ -153,6 +154,9 @@ const server = app.listen(env.PORT, () => {
     // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
     // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
     startSoatMasivoCron();
+    // Épica #14713: arranque por lotes de SOAT/impuesto al cambiar la modalidad de un organismo o la autogestión de
+    // una compañía (cola `flito_reconciliaciones`, SKIP LOCKED; sondeo cada 5 s, sin candado en el tick).
+    startReconciliacionCron();
     // Dr. Flit (HU #13804, D6): purga a 12 meses de los intentos de radicación en FLIT - SOPORTE
     // (03:00 de Colombia). Noop si DRFLIT_PURGA_CRON_ENABLED!=1. Candado `flito-drflit-purga`.
     startDrflitPurgaCron();
@@ -214,6 +218,7 @@ function shutdown(signal: string) {
   stopLogisticaRetencionCron();
   stopAvisosPurgaCron();
   stopSoatMasivoCron();
+  stopReconciliacionCron();
   stopDrflitPurgaCron();
   stopSoatBorradosPendientesCron();
 

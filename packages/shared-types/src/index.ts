@@ -187,3 +187,5 @@ export * from './vehiculo-placa.js';
 export * from './impuesto-condicion.js';
 // Jerarquía de compañías de concesión (Épica #14821, ADR-0054).
 export * from './flito-jerarquia.js';
+// Épica #14713: resumen de la reconciliación de SOAT e impuesto al cambiar modalidad o autogestión.
+export * from './flito-reconciliacion-modalidad.js';

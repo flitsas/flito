@@ -91,7 +91,9 @@ function escenario(opciones: {
     : opciones.previa;
 
   kdb.when.scenario({
-    clients: previa ? [{ id: COMPANIA, ...previa }] : [],
+    // Épica #14713: el PATCH relee las banderas de autogestión con la fila bloqueada (`FOR NO KEY UPDATE`); son
+    // las mismas que devuelve el UPDATE (`filaCompania`), así que la reconciliación por modalidad no actúa.
+    clients: previa ? [{ id: COMPANIA, soatAutogestionable: false, impuestosAutogestionable: false, ...previa }] : [],
     flito_proveedores: (opciones.proveedores ?? []).map((p) => ({ nombre: 'Gestor', activo: p.activo, deletedAt: null })),
     flito_proveedores_soat: (opciones.proveedores ?? []).map((p) => ({ id: p.id })),
   });

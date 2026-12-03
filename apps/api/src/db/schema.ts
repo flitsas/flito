@@ -39,3 +39,4 @@ export * from './schema/flito-avisos.js'; // Épica #14707 (ADR-0049 §7): aviso
 export * from './schema/flito-companias-jerarquia.js'; // Épica #14821 (ADR-0054): espejo de tenants de FLIT 2 y su vínculo con clients
 export * from './schema/flito-soportes-evidencia.js'; // Épica #14783 (ADR-0052): evidencia del retiro de soportes
 export * from './schema/flito-impuesto-clases-bajo-cilindraje.js'; // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje
+export * from './schema/flito-reconciliaciones.js'; // Épica #14713: cola del arranque por lotes al cambiar modalidad o autogestión

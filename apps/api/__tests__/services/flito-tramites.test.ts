@@ -401,6 +401,20 @@ describe('Bug #13585 · listar — la placa sale de flito_tramites.plate_complet
     expect(items.map((i) => [i.idFlit, i.vehiculo.placa])).toEqual([['F-ANU', null], ['F-APR', 'QTQ100']]);
   });
 
+  it('Épica #14713: `impuestosAutogestionadoOrganismo` sale de la vigencia del organismo y no pisa la autogestión de la compañía', async () => {
+    mockListado([
+      { ...filaBase, tramiteId: 'tA', idFlit: 'F-ORG', estadoTramite: 'activo', placa: null, impuestosAutogestionadoOrganismo: true },
+      { ...filaBase, tramiteId: 'tB', idFlit: 'F-GES', estadoTramite: 'activo', placa: null, impuestosAutogestionadoOrganismo: false },
+    ]);
+    const { items } = await listar();
+    const proyeccion = selectMock.mock.calls[1][0] as Record<string, unknown>;
+    const { sql: texto, params } = renderizar(proyeccion.impuestosAutogestionadoOrganismo as SQL);
+    expect(texto).toContain('"flito_tramites"."organismo_codigo" IS NOT NULL AND NOT EXISTS');
+    expect(params).toContain('requiere_gestion');
+    expect(items.map((i) => [i.idFlit, i.impuestosAutogestionadoOrganismo, i.impuestosAutogestionado]))
+      .toEqual([['F-ORG', true, false], ['F-GES', false, false]]);
+  });
+
   it('buscar por placa compara contra plate_complete (el anulado del mismo VIN no sale)', async () => {
     let where: SQL | undefined;
     // `buscar` arma primero la subconsulta de compradores; se sustituye por un SQL real para que el
