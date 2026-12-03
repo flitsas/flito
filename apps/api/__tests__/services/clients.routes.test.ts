@@ -11,6 +11,9 @@ const transactionMock = vi.fn();
 // Bug #14871: el arranque de SOAT/impuestos del re-enlace de trámites; su lógica se prueba en
 // `flito-sync.arrancar-tramite-guardado.test.ts`. Aquí solo se afirma que la ruta lo invoca (o no).
 const arrancarMock = vi.fn();
+// Épica #14821 (RN-JER-15): el vínculo de concesión tras el alta/edición; su lógica se prueba en
+// `flito-sync.flit2-jerarquia.resolver-tras-cliente.test.ts`. Aquí solo se afirma cuándo lo invoca la ruta.
+const resolverVinculoMock = vi.fn();
 
 vi.mock('../../src/db/client.js', () => ({
   db: {
@@ -27,6 +30,10 @@ vi.mock('../../src/db/client.js', () => ({
 vi.mock('../../src/modules/flito-sync/arrancar-tramite-guardado.js', () => ({
   arrancarTramiteGuardado: arrancarMock,
   COLUMNAS_TRAMITE_GUARDADO: {},
+}));
+
+vi.mock('../../src/modules/flito-sync/flit2-jerarquia.js', () => ({
+  resolverVinculoTrasCambioDeCliente: resolverVinculoMock,
 }));
 
 const auditMock = vi.fn().mockResolvedValue(undefined);
@@ -61,6 +68,8 @@ beforeEach(() => {
   insertMock.mockReset();
   updateMock.mockReset();
   arrancarMock.mockReset();
+  resolverVinculoMock.mockReset();
+  resolverVinculoMock.mockResolvedValue(undefined);
   // Bug #14871: el alta y la edición corren en `db.transaction`; el callback recibe los mismos mocks como `tx`.
   transactionMock.mockReset();
   transactionMock.mockImplementation((fn: (tx: unknown) => unknown) =>
@@ -733,5 +742,102 @@ describe('Bug #14871 — re-enlace de trámites sin empresa', () => {
     expect(selectMock).toHaveBeenCalledTimes(2);              // previo + unicidad; sin referencia ni trámites
     expect(updateMock).toHaveBeenCalledTimes(1);              // solo el UPDATE del cliente
     expect(arrancarMock).not.toHaveBeenCalled();
+  });
+});
+
+// ── Épica #14821 (RN-JER-15) — el vínculo de concesión se resuelve al crear o cambiar el NIT de un cliente ───────
+describe('RN-JER-15 — vínculo de concesión tras crear o cambiar el NIT', () => {
+  it('POST con NIT → crea el cliente y, YA confirmada la transacción, resuelve el vínculo', async () => {
+    selectMock.mockReturnValueOnce(chain([]));                // unicidad NIT + sucursal
+    insertMock.mockReturnValueOnce({ values: () => ({ returning: () => Promise.resolve([{ id: 200, name: 'Hijo SAS' }]) }) });
+    selectMock.mockReturnValueOnce(chain([{ id: 200 }]));     // cliente de referencia del NIT (Bug #14871)
+    selectMock.mockReturnValueOnce(chain([]));                // sin trámites pendientes
+    let confirmada = false;
+    transactionMock.mockImplementation(async (fn: (tx: unknown) => unknown) => {
+      const r = await fn({ select: selectMock, insert: insertMock, update: updateMock });
+      confirmada = true;
+      return r;
+    });
+    resolverVinculoMock.mockImplementation(async () => { expect(confirmada).toBe(true); });
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Hijo SAS', document: '900777111', branchOffice: 0 });
+    expect(r.status).toBe(201);
+    expect(resolverVinculoMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('POST sin documento no resuelve vínculos (no hay NIT que cruzar)', async () => {
+    insertMock.mockReturnValueOnce({ values: () => ({ returning: () => Promise.resolve([{ id: 201, name: 'Sin NIT' }]) }) });
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`).send({ name: 'Sin NIT' });
+    expect(r.status).toBe(201);
+    expect(resolverVinculoMock).not.toHaveBeenCalled();
+  });
+
+  it('POST duplicado → 409 y no resuelve vínculos', async () => {
+    selectMock.mockReturnValueOnce(chain([{ id: 7 }]));
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Repetido', document: '900555111', branchOffice: 0 });
+    expect(r.status).toBe(409);
+    expect(resolverVinculoMock).not.toHaveBeenCalled();
+  });
+
+  it('PATCH con un NIT distinto → resuelve el vínculo tras confirmar la edición', async () => {
+    prepararPatch(previo({ document: '900123456' }), { ...previo(), document: '900777222' }, true);
+    selectMock.mockReturnValueOnce(chain([{ id: 1 }]));       // referencia del NIT nuevo
+    selectMock.mockReturnValueOnce(chain([]));                // sin trámites pendientes
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).patch('/api/clients/1').set('Authorization', `Bearer ${token}`)
+      .send({ document: '900777222' });
+    expect(r.status).toBe(200);
+    expect(resolverVinculoMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('PATCH sin cambio de documento (otro dato, o el mismo NIT normalizado) NO resuelve vínculos', async () => {
+    prepararPatch(previo(), { ...previo(), name: 'Otro nombre' });
+    const token = await adminToken();
+    const app = await buildApp();
+    const r1 = await request(app).patch('/api/clients/1').set('Authorization', `Bearer ${token}`).send({ name: 'Otro nombre' });
+    expect(r1.status).toBe(200);
+    prepararPatch(previo(), previo(), true);
+    const r2 = await request(app).patch('/api/clients/1').set('Authorization', `Bearer ${token}`).send({ document: ' 900123456 ' });
+    expect(r2.status).toBe(200);
+    expect(resolverVinculoMock).not.toHaveBeenCalled();
+  });
+
+  it('PATCH de un cliente inexistente → 404 y no resuelve vínculos', async () => {
+    prepararPatch(previo(), null, true);
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).patch('/api/clients/1').set('Authorization', `Bearer ${token}`).send({ document: '900777333' });
+    expect(r.status).toBe(404);
+    expect(resolverVinculoMock).not.toHaveBeenCalled();
+  });
+
+  it('si resolver el vínculo falla (BD caída), el 201 no cambia y el error no se propaga (RN-JER-9)', async () => {
+    // Se usa el helper REAL: su `resolverVinculos` abre `db.transaction`, que aquí falla en la SEGUNDA llamada
+    // (la primera es la del alta, ya confirmada).
+    const real = await vi.importActual<typeof import('../../src/modules/flito-sync/flit2-jerarquia.js')>(
+      '../../src/modules/flito-sync/flit2-jerarquia.js');
+    resolverVinculoMock.mockImplementation(real.resolverVinculoTrasCambioDeCliente);
+    selectMock.mockReturnValueOnce(chain([]));
+    insertMock.mockReturnValueOnce({ values: () => ({ returning: () => Promise.resolve([{ id: 202, name: 'X' }]) }) });
+    selectMock.mockReturnValueOnce(chain([{ id: 202 }]));
+    selectMock.mockReturnValueOnce(chain([]));
+    transactionMock.mockImplementationOnce((fn: (tx: unknown) => unknown) =>
+      fn({ select: selectMock, insert: insertMock, update: updateMock }));
+    transactionMock.mockRejectedValueOnce(new Error('conexión caída 900777444'));
+    const token = await adminToken();
+    const app = await buildApp();
+    const r = await request(app).post('/api/clients').set('Authorization', `Bearer ${token}`)
+      .send({ name: 'X', document: '900777444', branchOffice: 0 });
+    expect(r.status).toBe(201);
+    expect(r.body.id).toBe(202);
+    expect(transactionMock).toHaveBeenCalledTimes(2);
   });
 });
