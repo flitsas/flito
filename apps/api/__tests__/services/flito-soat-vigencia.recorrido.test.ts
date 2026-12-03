@@ -879,7 +879,7 @@ describe('AC7 — el recorrido devuelve conteos y nada más', () => {
   it('un censo vacío es una corrida completa, no un fallo', async () => {
     censo([]);
     const r = await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 });
-    expect(r).toEqual({ considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {} });
+    expect(r).toEqual({ considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {}, adquiridos: 0 });
     expect(consultas).toHaveLength(0);
   });
 });
@@ -909,5 +909,71 @@ describe('el fallo de base sale con NOMBRE propio y sin el mensaje del driver', 
     await expect(recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 })).resolves.toMatchObject({
       pendientes: 1,
     });
+  });
+});
+
+// ── Épica #14596, bloque 5 (D2/D3): adquiridos nuevos, avance por tanda y apagado a mitad ─────────
+
+describe('bloque 5 — el recorrido del SOAT con las opciones de la corrida del detector', () => {
+  /** N vehículos sintéticos (VIN de 17 caracteres, ids internos), ya leídos por quien orquesta. */
+  const flota = (n: number, extra: Record<string, unknown> = {}) => Array.from({ length: n }, (_, i) => ({
+    soatId: `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`,
+    vin: `VIN${String(i).padStart(14, '0')}`,
+    vehiculoId: 9000 + i,
+    estadoVigencia: 'vigente',
+    adquiridoEn: null,
+    ...extra,
+  }));
+
+  /** Vigente con más de 30 días por correr y con `estado` (RN-A1 de `flito-adquirido-soat.ts`): cuenta como adquirido. */
+  const respAdquirible = {
+    ok: true,
+    data: {
+      vehiculo: { marca: 'MAZDA', linea: 'CX-30', numChasis: '9BW' },
+      soat: [{ estadoSoat: 'VIGENTE', estado: 'VIGENTE', fechaVencimSoat: '2099-03-12' }],
+    },
+  };
+
+  it('`adquiridos` cuenta solo las marcas NUEVAS: un SOAT ya marcado no suma otra vez', async () => {
+    const [nuevo] = flota(1);
+    const [yaMarcado] = flota(1, { adquiridoEn: new Date('2026-08-01T00:00:00Z') });
+    const vehiculos = [nuevo!, { ...yaMarcado!, soatId: SOAT_B, vin: VIN_B }];
+    respuestaPorDefecto = respAdquirible;
+
+    const r = await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 }, { vehiculos });
+
+    expect(r).toMatchObject({ considerados: 2, verificados: 2, adquiridos: 1 });
+  });
+
+  it('apagado a mitad: termina la tanda de 20 en curso y el resto queda pendiente con motivo `apagado`', async () => {
+    const vehiculos = flota(25);
+    const debeSeguir = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    const r = await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 }, { vehiculos, debeSeguir });
+
+    expect(consultas).toHaveLength(20);
+    expect(debeSeguir).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ considerados: 25, verificados: 20, pendientes: 5 });
+    expect(r.motivos).toMatchObject({ apagado: 5 });
+    expect(registros.some((l) => String(l[1]).includes('detector apagado a mitad de corrida'))).toBe(true);
+  });
+
+  it('usa el censo ya leído y vuelca el avance por tanda; lo no tomado va al avance como sin respuesta', async () => {
+    censo([]); // si releyera el censo, no consultaría nada
+    const vehiculos = flota(25);
+    const sumas: Array<Record<string, number>> = [];
+    let volcados = 0;
+    const avance = { sumar: (inc: Record<string, number>) => { sumas.push(inc); }, volcar: async () => { volcados += 1; } };
+    respuestaPorDefecto = respAdquirible;
+    respuestasPorVin = { [vehiculos[3]!.vin]: [respTimeout] };
+    const debeSeguir = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 }, { vehiculos, avance: avance as never, debeSeguir });
+
+    expect(sumas).toEqual([
+      { verificados: 19, adquiridos: 19, fallidos: 1 },
+      { verificados: 0, adquiridos: 0, fallidos: 5 },
+    ]);
+    expect(volcados).toBe(2);
   });
 });

@@ -174,10 +174,18 @@ describe('última corrida del detector (flito_soat_verificacion_corridas)', () =
    * fila del último intento) reciben la misma fila, que trae las columnas de las tres.
    */
   const corrida = (o: Record<string, unknown>) => kdb.when.select(CORRIDAS, [o]);
+  /**
+   * Épica #14596, bloque 5: los seis campos nuevos del DTO. Estas filas son anteriores a la 0333 (sin
+   * `adquiridos`): sin desglose, cerradas y de días pasados → neutros y sin reintento manual.
+   */
+  const NUEVOS = {
+    ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false,
+    reintentoManualDisponible: false,
+  };
 
   it('nunca corrió (max(dia) nulo) → null', async () => {
     corrida({ dia: null });
-    expect(await leerUltimaCorridaDetector()).toBeNull();
+    expect(await leerUltimaCorridaDetector(true)).toBeNull();
   });
 
   it('día parcial con varios intentos: verificados del día, sinVerificar del último, sin próximo intento', async () => {
@@ -185,8 +193,8 @@ describe('última corrida del detector (flito_soat_verificacion_corridas)', () =
       dia: '2026-09-04', ultimoIntento: 4, verificados: 12, corridas: 4,
       estado: 'parcial', fallidos: 3, iniciadaEn: new Date('2026-09-04T08:10:00Z'), cerradaEn: new Date('2026-09-04T08:20:00Z'),
     });
-    expect(await leerUltimaCorridaDetector()).toEqual({
-      dia: '2026-09-04', estado: 'parcial', verificados: 12, sinVerificar: 3, proximoIntentoEn: null,
+    expect(await leerUltimaCorridaDetector(true)).toEqual({
+      dia: '2026-09-04', estado: 'parcial', verificados: 12, sinVerificar: 3, proximoIntentoEn: null, ...NUEVOS,
     });
   });
 
@@ -195,8 +203,8 @@ describe('última corrida del detector (flito_soat_verificacion_corridas)', () =
       dia: '2026-09-05', ultimoIntento: 1, verificados: 4, corridas: 1,
       estado: 'en_curso', fallidos: 2, iniciadaEn: new Date('2026-09-05T05:10:00Z'), cerradaEn: new Date('2026-09-05T05:12:00Z'),
     });
-    expect(await leerUltimaCorridaDetector()).toEqual({
-      dia: '2026-09-05', estado: 'en_curso', verificados: 4, sinVerificar: 2, proximoIntentoEn: '2026-09-05T06:10:00.000Z',
+    expect(await leerUltimaCorridaDetector(true)).toEqual({
+      dia: '2026-09-05', estado: 'en_curso', verificados: 4, sinVerificar: 2, proximoIntentoEn: '2026-09-05T06:10:00.000Z', ...NUEVOS,
     });
   });
 
@@ -210,7 +218,7 @@ describe('última corrida del detector (flito_soat_verificacion_corridas)', () =
     expect(Object.keys(r).sort()).toEqual(['actualizadoEn', 'actualizadoPor', 'encendido', 'hora', 'ultimaCorrida']);
     expect(r).toEqual({
       encendido: true, hora: '00:10', actualizadoEn: EN.toISOString(), actualizadoPor: 'Usuaria Ejemplo',
-      ultimaCorrida: { dia: '2026-09-04', estado: 'completa', verificados: 9, sinVerificar: 0, proximoIntentoEn: null },
+      ultimaCorrida: { dia: '2026-09-04', estado: 'completa', verificados: 9, sinVerificar: 0, proximoIntentoEn: null, ...NUEVOS },
     });
   });
 });

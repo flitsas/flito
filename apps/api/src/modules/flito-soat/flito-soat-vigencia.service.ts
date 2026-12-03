@@ -54,6 +54,7 @@ import {
   type RespuestaKyverum,
 } from './flito-soat-cliente-runt.js';
 import { soatAdquiridoPorRunt, payloadAdquiridoSoat } from '../flito-adquirido-detector/flito-adquirido-soat.js';
+import type { AvanceIntento } from '../flito-adquirido-detector/flito-adquirido-detector.avance.js';
 import { extraerVehiculoRunt, runtSinRegistro } from '../flito-impuestos/certificacion-runt.js';
 import { motorYSerieParaVehiculo } from '../runt/vehiculo-motor-serie.js';
 
@@ -126,6 +127,27 @@ export interface ResultadoRecorridoVigencia {
   cambiaron: number;
   /** Conteos por causa de caída + reintentos gastados. Vocabulario cerrado (AC7). */
   motivos: ResumenMotivosCorrida;
+  /**
+   * Marcas NUEVAS de adquirido en este intento (Épica #14596, bloque 5, D2): `adquirido` y la fila
+   * aún sin `adquirido_en`. Una confirmación de algo ya marcado no cuenta: el COALESCE deja la primera.
+   */
+  adquiridos: number;
+}
+
+/**
+ * Lo que la corrida del detector le pasa al recorrido (Épica #14596, bloque 5, D2/D3). Todo opcional:
+ * sin opciones, el recorrido se comporta como antes.
+ */
+export interface OpcionesRecorridoVigencia {
+  /** El censo ya leído por quien orquesta la corrida (para fijar el universo antes de consultar nada). */
+  vehiculos?: VehiculoAVerificar[];
+  /** Avance en vivo del intento: se suma y se vuelca después de cada tanda. */
+  avance?: AvanceIntento;
+  /**
+   * ¿Se puede tomar la tanda siguiente? Lee el interruptor del detector: apagado (o ilegible) termina
+   * la tanda en curso y el resto queda pendiente con motivo `apagado`.
+   */
+  debeSeguir?: () => Promise<boolean>;
 }
 
 /** Lo que el recorrido necesita de cada fila. Ni placa, ni documento, ni propietario, ni la fila entera. */
@@ -147,6 +169,8 @@ export interface VehiculoAVerificar {
    * interno de FLITO sobre su propia fila.
    */
   estadoVigencia: string;
+  /** `adquirido_en` antes de esta corrida: decide si una marca es NUEVA (bloque 5, D2). */
+  adquiridoEn: Date | null;
 }
 
 /**
@@ -232,6 +256,7 @@ export async function vehiculosAVerificar(dia: string): Promise<VehiculoAVerific
       vin: flitoSoat.vin,
       vehiculoId: flitoSoat.vehiculoId,
       estadoVigencia: flitoSoat.estadoVigencia,
+      adquiridoEn: flitoSoat.adquiridoEn,
     })
     .from(flitoSoat)
     .where(condicionCenso(corteDelDia(dia)))
@@ -378,12 +403,12 @@ export async function verificarVehiculo(vin: string): Promise<ConsultaVehiculo> 
  * `detail` sin placa, sin VIN, sin documento: el `resourceId` ya es el id del SOAT, que es la llave
  * con la que se llega a la fila si hace falta mirar.
  *
- * Devuelve `true` si hubo cambio de estado.
+ * Devuelve si hubo cambio de estado y si la marca de adquirido es NUEVA (bloque 5).
  */
 async function escribirDesenlace(
   v: VehiculoAVerificar, d: DesenlaceVigencia, ahora: Date, params: RecorridoVigenciaParams,
   respuesta: RespuestaKyverum | null,
-): Promise<boolean> {
+): Promise<{ cambio: boolean; adquiridoNuevo: boolean }> {
   // ADR-0055 RN-A1: adquirido solo con respuesta vigente y más de 30 días. I2: sin respuesta, no se marca.
   const adquirido = respuesta?.ok === true && d.estado === 'vigente'
     && soatAdquiridoPorRunt(respuesta.data, diaEnBogota(ahora));
@@ -391,7 +416,8 @@ async function escribirDesenlace(
     .set({ ...payloadDeDesenlace(d, ahora), ...payloadAdquiridoSoat(adquirido, ahora) })
     .where(eq(flitoSoat.id, v.soatId));
 
-  if (d.estado === v.estadoVigencia) return false;
+  const adquiridoNuevo = adquirido && v.adquiridoEn == null;
+  if (d.estado === v.estadoVigencia) return { cambio: false, adquiridoNuevo };
 
   await db.insert(auditLogs).values({
     userId: null,
@@ -402,7 +428,7 @@ async function escribirDesenlace(
     detail: `Verificación diaria de vigencia contra el RUNT (día ${params.dia}, intento ${params.intento}): `
       + `${v.estadoVigencia} → ${d.estado}.`,
   });
-  return true;
+  return { cambio: true, adquiridoNuevo };
 }
 
 /**
@@ -458,7 +484,7 @@ async function auditarCorrida(params: RecorridoVigenciaParams, r: ResultadoRecor
 
 // ───────────────────────────────────── El recorrido ─────────────────────────────────────────────
 
-function sumar(motivos: ResumenMotivosCorrida, clave: MotivoCaidaRunt | 'reintentos', n = 1): void {
+function sumar(motivos: ResumenMotivosCorrida, clave: MotivoCaidaRunt | 'reintentos' | 'apagado', n = 1): void {
   if (n === 0) return;
   motivos[clave] = (motivos[clave] ?? 0) + n;
 }
@@ -470,21 +496,46 @@ function sumar(motivos: ResumenMotivosCorrida, clave: MotivoCaidaRunt | 'reinten
  * `pendiente` y el reintento horario lo recoge. Lo único que se propaga es un fallo de la propia
  * base, envuelto en {@link RecorridoVigenciaError} para que el cron loguee un nombre y no un mensaje.
  */
-export async function recorrerVigenciaSoat(
-  params: RecorridoVigenciaParams,
-): Promise<ResultadoRecorridoVigencia> {
-  const arranque = Date.now();
-
-  let vehiculos: VehiculoAVerificar[];
+/**
+ * El censo del recorrido, con el error envuelto: el mensaje de un fallo de base puede traer dentro el
+ * VIN de una fila, así que solo sobrevive el nombre (AC7). Exportado para que la corrida del detector
+ * lo lea ANTES de consultar nada y fije el universo (bloque 5, D2).
+ */
+export async function leerCensoVigencia(dia: string): Promise<VehiculoAVerificar[]> {
   try {
-    vehiculos = await vehiculosAVerificar(params.dia);
+    return await vehiculosAVerificar(dia);
   } catch {
-    // El mensaje de un fallo de base puede traer dentro el VIN de una fila; solo sobrevive el nombre.
     throw new RecorridoVigenciaError('no se pudo leer el censo de vehículos a verificar');
   }
+}
+
+export async function recorrerVigenciaSoat(
+  params: RecorridoVigenciaParams, opciones: OpcionesRecorridoVigencia = {},
+): Promise<ResultadoRecorridoVigencia> {
+  const arranque = Date.now();
+  const { avance, debeSeguir } = opciones;
+
+  const vehiculos = opciones.vehiculos ?? await leerCensoVigencia(params.dia);
 
   const r: ResultadoRecorridoVigencia = {
-    considerados: vehiculos.length, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {},
+    considerados: vehiculos.length, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {}, adquiridos: 0,
+  };
+
+  // Bloque 5, D2: el avance recibe el DELTA desde el último volcado, una vez por tanda.
+  const volcado = { verificados: 0, adquiridos: 0, pendientes: 0 };
+  const volcarAvance = async (): Promise<void> => {
+    if (!avance) return;
+    const delta = {
+      verificados: r.verificados - volcado.verificados,
+      adquiridos: r.adquiridos - volcado.adquiridos,
+      fallidos: r.pendientes - volcado.pendientes,
+    };
+    if (delta.verificados === 0 && delta.adquiridos === 0 && delta.fallidos === 0) return;
+    avance.sumar(delta);
+    volcado.verificados = r.verificados;
+    volcado.adquiridos = r.adquiridos;
+    volcado.pendientes = r.pendientes;
+    await avance.volcar();
   };
 
   for (let i = 0; i < vehiculos.length; i += VEHICULOS_POR_TANDA) {
@@ -507,6 +558,17 @@ export async function recorrerVigenciaSoat(
       log.warn(
         { dia: params.dia, intento: params.intento, pendientes: restantes },
         'corrida de vigencia: presupuesto agotado antes del TTL del candado, el resto queda pendiente',
+      );
+      break;
+    }
+    // Bloque 5, D3: apagar a mitad de corrida termina la tanda en curso y se detiene antes de la
+    // siguiente. Lo que falta queda pendiente con motivo `apagado` (el cierre decide el reintento).
+    if (debeSeguir && !(await debeSeguir())) {
+      r.pendientes += restantes;
+      sumar(r.motivos, 'apagado', restantes);
+      log.warn(
+        { dia: params.dia, intento: params.intento, pendientes: restantes },
+        'corrida de vigencia: detector apagado a mitad de corrida, el resto queda pendiente',
       );
       break;
     }
@@ -534,14 +596,20 @@ export async function recorrerVigenciaSoat(
       }
 
       try {
-        if (await escribirDesenlace(v, desenlace, new Date(), params, respuesta)) r.cambiaron += 1;
+        const escrito = await escribirDesenlace(v, desenlace, new Date(), params, respuesta);
+        if (escrito.cambio) r.cambiaron += 1;
+        if (escrito.adquiridoNuevo) r.adquiridos += 1;
       } catch {
         throw new RecorridoVigenciaError('no se pudo escribir el desenlace de la verificación');
       }
 
       await guardarMotorYSerie(v, respuesta, params);
     }
+
+    await volcarAvance();
   }
+  // Lo que quedó sin tomar (circuito, presupuesto o apagado) también va al avance como sin respuesta.
+  await volcarAvance();
 
   try {
     await auditarCorrida(params, r);

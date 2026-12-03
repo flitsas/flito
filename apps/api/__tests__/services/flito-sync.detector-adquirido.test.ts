@@ -57,7 +57,13 @@ const CORRIDA = {
   dia: '2026-09-04', ultimoIntento: 1, verificados: 9, corridas: 1,
   estado: 'completa', fallidos: 0, iniciadaEn: new Date('2026-09-04T05:10:00Z'), cerradaEn: new Date('2026-09-04T05:30:00Z'),
 };
-const ULTIMA = { dia: '2026-09-04', estado: 'completa', verificados: 9, sinVerificar: 0, proximoIntentoEn: null };
+// Bloque 5: los seis campos nuevos del DTO. La fila del mock es anterior a la 0333 (sin `adquiridos`):
+// sin desglose → `conteos: null`; cerrada → no se ejecuta; de un día pasado → sin reintento manual.
+const ULTIMA = {
+  dia: '2026-09-04', estado: 'completa', verificados: 9, sinVerificar: 0, proximoIntentoEn: null,
+  ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false,
+  reintentoManualDisponible: false,
+};
 
 function espiarInsert() {
   const escrito: { tabla: string; values?: Record<string, unknown>; conflicto?: { target: unknown; set: Record<string, unknown> } }[] = [];

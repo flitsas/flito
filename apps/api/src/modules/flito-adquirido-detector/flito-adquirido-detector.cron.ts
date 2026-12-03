@@ -26,10 +26,28 @@
 //        `log.error`, y el siguiente latido vuelve a intentarlo. La razón de la puerta no cambió: esto
 //        consulta una fuente externa por cada vehículo, y nada debe desatarlo sin que un admin lo pida.
 //        Consecuencias:
-//          · Apagar a mitad de una corrida NO la interrumpe (misma razón del AC3 de
-//            `stopAdquiridoDetectorCron`); el reintento siguiente ya ve el interruptor apagado.
+//          · Apagar a mitad de una corrida TERMINA EL LOTE EN CURSO Y SE DETIENE (Épica #14596, bloque 5,
+//            D3; supera al «no la interrumpe» del bloque 3): los recorridos leen el interruptor antes
+//            de cada tanda de 20 (`debeSeguir`, falla cerrado) y lo que falta queda pendiente con
+//            motivo `apagado`. El cierre es el de cualquier día con pendientes, y el reintento
+//            siguiente ya ve el interruptor apagado.
 //          · Encender NO lanza una corrida en ese momento: la próxima es la de la hora configurada,
 //            o el reintento del día si está vencido. La ventana estricta del AC2 no cambia.
+//
+// RN-D8  REINTENTO MANUAL (Épica #14596, bloque 5, D5; `flito-adquirido-detector.reintento.service.ts`).
+//        Es un intento más del día con su fila y `manual = true`: comparte la llave `(dia, intento)`
+//        (`max(intento) + 1`), el candado y el censo (que ya es «lo pendiente del día»). NO consume los
+//        tres reintentos automáticos ni mueve su cadencia: `leerEstadoDelDia` cuenta y ancla solo las
+//        filas `NOT manual`, y `abrirIntento` calcula el ORDINAL automático aparte de la llave. Cierra
+//        `completa` si no deja pendientes ni falla; si no, conserva el estado previo del día: nunca
+//        reabre los reintentos de un día `parcial`.
+//        Dentro del candado se VUELVE A LEER el estado del día, también en el cron: un latido que leyó
+//        antes de un manual completo no debe ganar luego el candado y pisar su fila.
+//
+// FI     Falla interna ≠ «el RUNT no respondió» (bloque 5, D4). Ningún fallo del RUNT lanza: se cuenta
+//        como pendiente. Lo que cae al `catch` es de FLITO: la fila cierra con `fallo_interno = true` y
+//        los conteos REALES del avance. `Math.max(1, …)` se conserva SOLO para decidir el cierre (que
+//        siga el reintento horario); ya no se persiste como vehículos sin respuesta.
 //
 // RN-D7  La HORA de arranque es PARAMETRIZABLE (Épica #14596, bloque 3): columna `hora_corrida` de la
 //        misma fila del interruptor, sembrada a las 00:10 y acotada a 00:00–19:00 (CHECK) para que la ventana, los
@@ -49,12 +67,13 @@
 // CF-08  Un solo servidor hace el trabajo. La corrida ENTERA va dentro de `withLock`; la instancia
 //        que no obtiene el candado lo registra y termina sin consultar nada.
 //
-//        Que el estado del día se lea UNA sola vez, y ANTES del candado, no lo justifica el candado:
-//        lo justifica la ESCRITURA DE ENTRADA de `ejecutarIntento`. El día pasa a `en_curso` con el
+//        Que el estado del día se lea ANTES del candado (y, desde el bloque 5, otra vez DENTRO, RN-D8) no lo justifica el candado:
+//        lo justifica la ESCRITURA DE ENTRADA de `abrirIntento`. El día pasa a `en_curso` con el
 //        próximo intento ya fechado antes de que arranque el recorrido, así que un latido de otra
 //        instancia que caiga a mitad de la corrida ajena lee un reintento no vencido y se va a
 //        esperar — aunque no llegue a pedir el candado. Esa escritura doble (entrada y cierre) ES la
-//        protección; «simplificarla» a una sola escritura al final, creyendo que el candado ya
+//        protección (bloque 5: hay un TERCER escritor, `flito-adquirido-detector.avance.ts`, que solo
+//        vuelca conteos y `latido_en` por la llave exacta durante el intento); «simplificarla» a una sola escritura al final, creyendo que el candado ya
 //        excluye a los demás, abre exactamente la ventana que hoy no existe: entre el arranque del
 //        intento y su cierre, los demás latidos verían un día sin estado y pedirían el candado en
 //        cada uno, y un proceso que muriera a mitad dejaría el día sin fecha de retome.
@@ -102,6 +121,7 @@ import { withLock } from '../../shared/utils/lock.js';
 import type { ResultadoRecorridoVigencia } from '../flito-soat/flito-soat-vigencia.service.js';
 import { recorrerDetectorAdquirido } from './flito-adquirido-detector.service.js';
 import { leerConfiguracionDetector } from './flito-adquirido-detector.interruptor.service.js';
+import { AvanceIntento } from './flito-adquirido-detector.avance.js';
 
 const log = loggerFor('flito-soat-vigencia-cron');
 const HOST_ID = `${os.hostname()}-${process.pid}`;
@@ -118,7 +138,7 @@ const HOST_ID = `${os.hostname()}-${process.pid}`;
  * El nombre sí es diagnóstico si la #12096 usa clases con nombre propio (`RuntSinRespuestaError`);
  * el detalle irreproducible por el nombre va al conteo de `pendientes`, no al log.
  */
-function nombreDeError(e: unknown): string {
+export function nombreDeError(e: unknown): string {
   return e instanceof Error && e.name ? e.name : 'error';
 }
 
@@ -152,7 +172,7 @@ const REINTENTO_MS = 60 * 60_000;
 export const MAX_REINTENTOS = 3;
 
 /** Nombre del candado (CF-08). Cabe en los 50 caracteres de `system_locks.lock_name`. */
-const NOMBRE_LOCK = 'flito-soat-vigencia';
+export const NOMBRE_LOCK = 'flito-soat-vigencia';
 
 /**
  * TTL del candado. Deliberadamente MENOR que la hora del reintento: si el dueño muere sin liberar,
@@ -160,7 +180,7 @@ const NOMBRE_LOCK = 'flito-soat-vigencia';
  * instancia congelaría la corrida del día entero. La HU #12096 tendrá que revisarlo si el recorrido
  * real puede tardar más de esto: pasarse del TTL es que otra instancia entre en paralelo.
  */
-const LOCK_TTL_MS = 50 * 60_000;
+export const LOCK_TTL_MS = 50 * 60_000;
 
 /**
  * La tabla donde vive el estado del día (HU #12096, migración 0177).
@@ -184,8 +204,13 @@ export interface EstadoDelDia {
   /** Día en Bogotá, `YYYY-MM-DD`. */
   dia: string;
   estado: EstadoCorrida;
-  /** Ejecuciones hechas hoy: 1 es la corrida inicial, 2..4 los reintentos. */
+  /** Ejecuciones hechas hoy: 1 es la corrida inicial, 2..4 los reintentos. Es la LLAVE (`max(intento)`), manuales incluidos. */
   intentos: number;
+  /**
+   * Intentos AUTOMÁTICOS del día (`NOT manual`, RN-D8). Es lo que acota los tres reintentos; un reintento
+   * manual no lo mueve. Ausente = sin manuales (igual a `intentos`).
+   */
+  intentosAutomaticos?: number;
   /** Verificados acumulados del día, para el log. */
   verificados: number;
   /** Sin verificar en el último intento. Mayor que cero es lo que reprograma. */
@@ -337,6 +362,9 @@ export async function leerEstadoDelDia(dia: string): Promise<EstadoDelDia | null
       ultimoIntento: sql<number | null>`max(${corridas.intento})`,
       verificados: sql<number | null>`sum(${corridas.verificados})`,
       corridas: sql<number>`count(*)::int`,
+      // RN-D8: el manual no cuenta en los tres reintentos ni ancla la cadencia.
+      intentosAutomaticos: sql<number | null>`(count(*) filter (where not ${corridas.manual}))::int`,
+      anclaAutomatica: sql<string | null>`max(${corridas.iniciadaEn}) filter (where not ${corridas.manual})`,
     })
     .from(corridas)
     .where(eq(corridas.dia, dia));
@@ -360,19 +388,24 @@ export async function leerEstadoDelDia(dia: string): Promise<EstadoDelDia | null
   const estado = fila.estado as EstadoCorrida;
   const iniciada = aFecha(fila.iniciadaEn);
   const cerrada = aFecha(fila.cerradaEn);
-  const sigueViva = estado === 'en_curso' && ultimoIntento <= MAX_REINTENTOS;
+  // RN-D8: sin manuales en el día, los dos números coinciden con la llave y con el último arranque.
+  const intentosAutomaticos = agregado.intentosAutomaticos == null
+    ? ultimoIntento : Number(agregado.intentosAutomaticos);
+  const ancla = aFecha(agregado.anclaAutomatica) ?? iniciada;
+  const sigueViva = estado === 'en_curso' && intentosAutomaticos <= MAX_REINTENTOS;
 
   return {
     dia,
     estado,
     intentos: ultimoIntento,
+    intentosAutomaticos,
     // Del DÍA entero y no del último intento: los verificados se acumulan sobre las filas del día,
     // que es para lo que la llave lleva el `intento` dentro.
     verificados: Number(agregado.verificados ?? 0),
     // Del ÚLTIMO intento: `pendientes` es «cuántos quedaron sin verificar la última vez», y es lo
     // que decide si hay reintento. Sumarlo sobre el día contaría cuatro veces al mismo vehículo.
     pendientes: Number(fila.fallidos ?? 0),
-    proximoIntentoEn: sigueViva && iniciada ? new Date(iniciada.getTime() + REINTENTO_MS).toISOString() : null,
+    proximoIntentoEn: sigueViva && ancla ? new Date(ancla.getTime() + REINTENTO_MS).toISOString() : null,
     // `cerrada_en` si el intento cerró; si murió a mitad, su arranque. Nunca `now()`: esta marca
     // dice cuándo se supo algo del día, no cuándo se preguntó.
     actualizadoEn: (cerrada ?? iniciada ?? new Date(0)).toISOString(),
@@ -397,15 +430,18 @@ export async function leerEstadoDelDia(dia: string): Promise<EstadoDelDia | null
  * midió la corrida inicial — y en la primera escritura de un día nuevo, la del día anterior.
  */
 export async function guardarEstadoDelDia(
-  estado: EstadoDelDia, resumen?: ResultadoRecorridoVigencia,
+  estado: EstadoDelDia, resumen?: ResultadoRecorridoVigencia, extra: { manual?: boolean; falloInterno?: boolean } = {},
 ): Promise<void> {
   const marca = new Date(estado.actualizadoEn);
 
   if (!resumen) {
     // ENTRADA. `cerrada_en: null` explícito: si un intento anterior con el mismo número hubiera
     // cerrado (reintento del mismo número tras un reinicio), dejar la marca vieja diría que este
-    // arrancó ya cerrado.
-    const entrada = { estado: estado.estado, iniciadaEn: marca, cerradaEn: null };
+    // arrancó ya cerrado. Bloque 5: `manual` (RN-D8), el primer latido y `fallo_interno` en falso.
+    const entrada = {
+      estado: estado.estado, iniciadaEn: marca, cerradaEn: null,
+      manual: extra.manual ?? false, latidoEn: marca, falloInterno: false,
+    };
     await db.insert(corridas)
       .values({ dia: estado.dia, intento: estado.intentos, ...entrada })
       .onConflictDoUpdate({ target: [corridas.dia, corridas.intento], set: entrada });
@@ -420,12 +456,54 @@ export async function guardarEstadoDelDia(
     // aquí el acumulado (`estado.verificados`) contaría cuatro veces los del intento 1.
     verificados: resumen.verificados,
     cambiaron: resumen.cambiaron,
-    fallidos: estado.pendientes,
+    // Los REALES del recorrido (FI): con una falla interna, `estado.pendientes` es el `Math.max(1, …)`
+    // que solo decide el cierre y no son vehículos sin respuesta del RUNT.
+    fallidos: resumen.pendientes,
+    adquiridos: resumen.adquiridos ?? 0,
+    falloInterno: extra.falloInterno ?? false,
     motivos: resumen.motivos,
   };
   await db.insert(corridas)
     .values({ dia: estado.dia, intento: estado.intentos, iniciadaEn: marca, ...cierre })
     .onConflictDoUpdate({ target: [corridas.dia, corridas.intento], set: cierre });
+}
+
+/** Una fila de intento del día, tal como la consume `consolidarCorrida` (bloque 5, D6). Solo conteos. */
+export interface FilaCorridaDelDia {
+  intento: number;
+  manual: boolean;
+  estado: string;
+  total: number;
+  verificados: number;
+  adquiridos: number | null;
+  fallidos: number;
+  iniciadaEn: Date | string | null;
+  cerradaEn: Date | string | null;
+  latidoEn: Date | string | null;
+  falloInterno: boolean;
+}
+
+/**
+ * Las filas del día (2 a 8). Sin `orderBy`: quien las consume ordena por `intento` en JS, que es lo
+ * que el mock passthrough de la suite sí deja comprobar.
+ */
+export async function leerFilasDelDia(dia: string): Promise<FilaCorridaDelDia[]> {
+  return db
+    .select({
+      intento: corridas.intento,
+      manual: corridas.manual,
+      estado: corridas.estado,
+      total: corridas.total,
+      verificados: corridas.verificados,
+      adquiridos: corridas.adquiridos,
+      fallidos: corridas.fallidos,
+      iniciadaEn: corridas.iniciadaEn,
+      cerradaEn: corridas.cerradaEn,
+      latidoEn: corridas.latidoEn,
+      falloInterno: corridas.falloInterno,
+    })
+    .from(corridas)
+    .where(eq(corridas.dia, dia));
 }
 
 // ─────────────────────────────────────── El latido ──────────────────────────────────────────────
@@ -505,7 +583,20 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
 
   enVuelo = true;
   try {
-    const corrio = await withLock(NOMBRE_LOCK, LOCK_TTL_MS, () => ejecutarIntento(reloj, decision.intento, estado));
+    const corrio = await withLock(NOMBRE_LOCK, LOCK_TTL_MS, async () => {
+      // RN-D8: re-lectura DENTRO del candado. Si un reintento manual cambió el día mientras este latido
+      // esperaba, la decisión ya no es la misma y no se escribe nada.
+      const releido = await leerEstadoDelDia(reloj.dia);
+      const otra = decidirCorrida(releido, reloj, config.hora);
+      if (otra.accion !== 'correr' || otra.intento !== decision.intento) {
+        log.info(
+          { host: HOST_ID, dia: reloj.dia, intento: decision.intento },
+          'el estado del día cambió antes del candado: este latido no corre',
+        );
+        return;
+      }
+      await correrIntento(await abrirIntento(reloj, decision.intento, releido));
+    });
     if (corrio === null) {
       log.info(
         { host: HOST_ID, dia: reloj.dia, intento: decision.intento, lock: NOMBRE_LOCK },
@@ -519,64 +610,125 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
   return decision;
 }
 
+/** Lo que la escritura de entrada deja listo para correr el intento (bloque 5, D5). */
+export interface IntentoAbierto {
+  reloj: RelojBogota;
+  /** La LLAVE de la fila: `max(intento) + 1`, manuales incluidos. */
+  intento: number;
+  manual: boolean;
+  /** Ordinal AUTOMÁTICO de este intento (RN-D8). En un manual, el de los automáticos ya hechos. */
+  ordinal: number;
+  base: EstadoDelDia;
+  acumuladoPrevio: number;
+  siguiente: string | null;
+  /** Estado del día antes del manual: lo que conserva si no completa (RN-D8). */
+  estadoPrevio: EstadoCorrida;
+}
+
 /**
- * Un intento completo, ya dentro del candado.
+ * La escritura de ENTRADA de un intento, ya dentro del candado.
  *
  * El estado se escribe DOS veces y no una: al empezar, con el siguiente intento ya fechado, y al
  * terminar, con el resultado. La escritura de entrada es la que hace que un proceso que muere a
  * mitad no deje el día colgado —a la hora, otra instancia (o esta misma tras reiniciar) ve un
  * reintento vencido y sigue—, y la que impide que un intento que se alargue más de una hora se
  * solape consigo mismo. Sin ella, un `en_curso` sin fecha sería un día muerto.
+ *
+ * Partida de `correrIntento` (bloque 5) para que el POST del reintento manual responda con la fila ya
+ * abierta y corra el recorrido en segundo plano.
  */
-async function ejecutarIntento(
-  reloj: RelojBogota, intento: number, previo: EstadoDelDia | null,
-): Promise<void> {
+export async function abrirIntento(
+  reloj: RelojBogota, intento: number, previo: EstadoDelDia | null, opciones: { manual?: boolean } = {},
+): Promise<IntentoAbierto> {
+  const manual = opciones.manual ?? false;
   // Lo del día de AYER no se arrastra: sin el guardia por día, un intento que muriera a mitad
   // dejaría escritos los pendientes de la corrida anterior como si fueran los de hoy.
   const deHoy = previo && previo.dia === reloj.dia ? previo : null;
   const acumuladoPrevio = deHoy?.verificados ?? 0;
-  // La cadencia se mide desde el ARRANQUE del intento: 00:10, 01:10, 02:10, 03:10, pase lo que pase
-  // con la duración de cada pasada (CF-06).
-  const siguiente = intento <= MAX_REINTENTOS ? new Date(reloj.ms + REINTENTO_MS).toISOString() : null;
+  const automaticosPrevios = deHoy ? (deHoy.intentosAutomaticos ?? deHoy.intentos) : 0;
+  // RN-D8: el manual no cuenta; el automático es el siguiente de los automáticos, no de la llave.
+  const ordinal = manual ? automaticosPrevios : automaticosPrevios + 1;
+  // La cadencia se mide desde el ARRANQUE del intento AUTOMÁTICO: 00:10, 01:10, 02:10, 03:10, pase lo
+  // que pase con la duración de cada pasada (CF-06). Un manual conserva la del día.
+  const siguiente = manual
+    ? (deHoy?.proximoIntentoEn ?? null)
+    : (ordinal <= MAX_REINTENTOS ? new Date(reloj.ms + REINTENTO_MS).toISOString() : null);
+  const estadoPrevio: EstadoCorrida = manual && deHoy ? deHoy.estado : 'en_curso';
 
   const base: EstadoDelDia = {
     dia: reloj.dia,
-    estado: 'en_curso',
+    estado: estadoPrevio,
     intentos: intento,
+    intentosAutomaticos: ordinal,
     verificados: acumuladoPrevio,
     pendientes: deHoy?.pendientes ?? 0,
     proximoIntentoEn: siguiente,
     actualizadoEn: new Date(reloj.ms).toISOString(),
   };
-  await guardarEstadoDelDia(base);
+  await guardarEstadoDelDia(base, undefined, { manual });
 
   log.info(
-    { host: HOST_ID, dia: reloj.dia, intento, maxReintentos: MAX_REINTENTOS },
-    intento === 1 ? 'corrida de vigencia del SOAT: arranca' : 'corrida de vigencia del SOAT: reintento',
+    { host: HOST_ID, dia: reloj.dia, intento, manual, maxReintentos: MAX_REINTENTOS },
+    manual
+      ? 'corrida de vigencia del SOAT: reintento manual'
+      : (ordinal === 1 ? 'corrida de vigencia del SOAT: arranca' : 'corrida de vigencia del SOAT: reintento'),
   );
+  return { reloj, intento, manual, ordinal, base, acumuladoPrevio, siguiente, estadoPrevio };
+}
 
-  let resumen: ResultadoRecorridoVigencia = {
-    considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {},
-  };
+/** Bloque 5, D3: ¿se puede tomar la tanda siguiente? Lee el interruptor; ilegible = no (falla cerrado). */
+async function detectorSigueEncendido(): Promise<boolean> {
+  try {
+    return (await leerConfiguracionDetector()).encendido;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * El recorrido y la escritura de CIERRE de un intento ya abierto. Con el latido de 60 s mientras corre
+ * (bloque 5, D2) y el avance volcado por tanda.
+ */
+export async function correrIntento(a: IntentoAbierto): Promise<void> {
+  const { reloj, intento, manual, ordinal, base, acumuladoPrevio, siguiente } = a;
+  const avance = new AvanceIntento(reloj.dia, intento);
+  avance.iniciarLatido();
+
+  let resumen: ResultadoRecorridoVigencia;
   let fallo: string | null = null;
 
   try {
     // Punto de extensión de la HU #12096. De aquí solo salen conteos: ningún identificador de
     // vehículo ni de persona llega a este archivo, que es lo que hace trivial el AC7.
     // ADR-0055 Bloque 2: la corrida hace el SOAT (vigencia + adquirido) y la cola de derechos.
-    resumen = await recorrerDetectorAdquirido({ dia: reloj.dia, intento });
+    resumen = await recorrerDetectorAdquirido(
+      { dia: reloj.dia, intento }, { avance, debeSeguir: detectorSigueEncendido },
+    );
   } catch (e) {
     // El NOMBRE del error, nunca su mensaje: ese texto viene de la #12096 y puede traer una placa.
     fallo = nombreDeError(e);
-    // Un recorrido que revienta es el caso extremo de «quedaron vehículos sin verificar»: se trata
-    // igual que un pendiente para que el reintento horario lo cubra. Lo que NO se hace es dar el día
-    // por bueno porque la excepción se tragó el conteo.
-    resumen = { ...resumen, pendientes: Math.max(1, resumen.pendientes) };
+    // FI: los conteos parciales REALES salen del avance, no de un resumen en cero.
+    const parcial = avance.instantanea();
+    resumen = {
+      considerados: parcial.total, verificados: parcial.verificados, pendientes: parcial.fallidos,
+      cambiaron: 0, adquiridos: parcial.adquiridos, motivos: {},
+    };
+  } finally {
+    avance.detenerLatido();
   }
 
-  const { considerados, verificados, pendientes, cambiaron } = resumen;
-  const agotados = intento > MAX_REINTENTOS;
-  const cierre: EstadoCorrida = pendientes === 0 ? 'completa' : (agotados ? 'parcial' : 'en_curso');
+  const { considerados, verificados, cambiaron } = resumen;
+  // Un recorrido que revienta es el caso extremo de «quedaron vehículos sin verificar»: para DECIDIR el
+  // cierre se trata igual que un pendiente, y así el reintento horario lo cubre (FI). No se persiste así.
+  const pendientes = fallo ? Math.max(1, resumen.pendientes) : resumen.pendientes;
+  let cierre: EstadoCorrida;
+  if (manual) {
+    // RN-D8: completa solo si no deja nada ni falla; si no, el estado previo del día.
+    cierre = pendientes === 0 ? 'completa' : a.estadoPrevio;
+  } else {
+    const agotados = ordinal > MAX_REINTENTOS;
+    cierre = pendientes === 0 ? 'completa' : (agotados ? 'parcial' : 'en_curso');
+  }
 
   // El resumen viaja al CIERRE y no a la entrada: es lo que distingue las dos escrituras y lo que
   // llena `total`/`verificados`/`cambiaron`/`fallidos`/`motivos` de la fila de esta corrida.
@@ -587,29 +739,31 @@ async function ejecutarIntento(
     pendientes,
     proximoIntentoEn: cierre === 'en_curso' ? siguiente : null,
     actualizadoEn: new Date().toISOString(),
-  }, resumen);
+  }, resumen, { falloInterno: fallo !== null });
 
   const datos = {
     host: HOST_ID,
     dia: reloj.dia,
     intento,
+    manual,
     considerados,
     verificados,
     verificadosDelDia: acumuladoPrevio + verificados,
     // Cuántos CAMBIARON de vigencia esta noche (HU #12096). Es un conteo, como el resto: la lista de
     // cuáles vive en `audit_logs`, con su id de SOAT y sin placa.
     cambiaron,
-    pendientes,
+    adquiridos: resumen.adquiridos,
+    pendientes: resumen.pendientes,
     estado: cierre,
-    // Vocabulario CERRADO de cuatro tokens más `reintentos` (`ResumenMotivosCorrida`). Es lo que
-    // permite distinguir en DEV un timeout de un circuito abierto sin que el mensaje de la pasarela
-    // —texto de un tercero, que puede traer una placa dentro— entre nunca en el log.
+    // Vocabulario CERRADO de cuatro tokens más `reintentos` y `apagado` (`ResumenMotivosCorrida`). Es
+    // lo que permite distinguir en DEV un timeout de un circuito abierto sin que el mensaje de la
+    // pasarela —texto de un tercero, que puede traer una placa dentro— entre nunca en el log.
     ...(Object.keys(resumen.motivos).length > 0 ? { motivos: resumen.motivos } : {}),
-    ...(fallo ? { err: fallo } : {}),
+    ...(fallo ? { err: fallo, falloInterno: true } : {}),
   };
 
   if (fallo) {
-    log.error(datos, 'corrida de vigencia del SOAT: el recorrido falló');
+    log.error(datos, 'corrida de vigencia del SOAT: el recorrido falló (falla interna)');
   }
   if (cierre === 'completa') {
     log.info(datos, 'corrida de vigencia del SOAT: completa');

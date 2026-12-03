@@ -223,9 +223,11 @@ describe('guardarEstadoDelDia — dos escrituras por intento, y no son la misma'
   it('ENTRADA (sin resumen): fija arranque, deja `cerrada_en` en null y no escribe totales', async () => {
     await guardarEstadoDelDia(ESTADO_BASE);
 
+    // Bloque 5: la entrada también marca el origen (`manual`), el primer latido y `fallo_interno` en falso.
     expect(upsert()).toEqual({
       dia: '2026-09-04', intento: 1, estado: 'en_curso',
       iniciadaEn: new Date('2026-09-04T05:10:00.000Z'), cerradaEn: null,
+      manual: false, latidoEn: new Date('2026-09-04T05:10:00.000Z'), falloInterno: false,
     });
     // Sin `total`/`verificados`/`cambiaron`/`fallidos`/`motivos`: el recorrido todavía no ha
     // ocurrido y los DEFAULT de la 0177 ya dicen cero. Escribir ceros aquí y totales después es lo
