@@ -60584,6 +60584,34 @@ paths:
                         type:
                           - string
                           - "null"
+                      claseFlit:
+                        type:
+                          - string
+                          - "null"
+                      carroceria:
+                        type:
+                          - string
+                          - "null"
+                      cilindraje:
+                        type:
+                          - string
+                          - "null"
+                      capacidad:
+                        type:
+                          - string
+                          - "null"
+                      anioModelo:
+                        type:
+                          - number
+                          - "null"
+                      numeroMotor:
+                        type:
+                          - string
+                          - "null"
+                      numeroSerie:
+                        type:
+                          - string
+                          - "null"
                     required:
                       - placa
                       - vin
@@ -60591,6 +60619,13 @@ paths:
                       - linea
                       - clase
                       - tipoServicio
+                      - claseFlit
+                      - carroceria
+                      - cilindraje
+                      - capacidad
+                      - anioModelo
+                      - numeroMotor
+                      - numeroSerie
                   propietarios:
                     type: array
                     items:

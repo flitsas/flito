@@ -206,6 +206,7 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
         </div>
       )}
       <BloqueVehiculo id={sid('vehiculo')} fila={fila} detalle={detalle} errorAccion={muerto ? null : errorAccion}
+        errorDetalle={!!error} onReintentarDetalle={() => setNonce((n) => n + 1)}
         acciones={botones.length > 0 ? (
           <div className="acciones-fila">
             {botones.map(([k, rotulo, fn]) => (
