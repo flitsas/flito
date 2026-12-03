@@ -274,3 +274,146 @@ Verificación: `npm run build -w packages/shared-types`, `npm run test:shared-ty
 - **D-1.** «Valor liquidado» cargado = liquidación cargada en FLITO (`liquidado_en`); el valor que manda FLIT en el alta no cuenta.
 - **D-2.** Organismo autogestionado con registro existente → se muestra el estado del registro; el chip solo sin registro.
 - **D-3.** Volumen en DEV (consulta de solo lectura); >2.000 candidatos → lotes tras el commit.
+
+---
+
+# Delta de ejecución por volumen (D-3: producción > 15.000 trámites) — MANDA sobre las secciones anteriores
+
+Respuestas humanas: **D-1** aceptado (solo `liquidado_en` cuenta como cargado). **D-2** confirmado sin ajuste: al
+retirar se borran solo los `pendiente` sin nada cargado; lo que avanzó de pendiente no se toca nunca; en pantalla todo
+registro existente muestra su estado y el chip solo sale sin registro. **D-3**: una transacción única no cabe en 90 s.
+
+## Ejecución híbrida (reemplaza «una transacción», los pasos de «Habilitar» y «Concurrencia»)
+
+| Acción | Cómo | Por qué |
+|---|---|---|
+| **Retirar** | Por **conjuntos en el mismo guardado**: bloquear, clasificar, INSERT…SELECT de historiales y audit, desligar `soat_id`, DELETE (~6 sentencias, segundos aunque sean miles) | Lógica nueva, sin reglas de arranque que duplicar; el borrado queda atómico con el cambio de configuración |
+| **Habilitar** | **Asíncrono (outbox)**: el guardado commitea la configuración **y** una fila de trabajo; un worker la procesa en lotes de 200 con `arrancarTramiteGuardado` | Reutiliza la regla exacta; replicarla en SQL repetiría la deriva de la migración 0291 |
+
+### Estado: tabla nueva `flito_reconciliaciones` (dispara db-review)
+
+Migración con el siguiente `NNNN` libre **al integrar**; esquema en `src/db/schema/flito-reconciliaciones.ts` + barril
+`schema.ts`. Patrón: `flito_soat_masivo_lotes` (ADR-0032, SKIP LOCKED). Redis (efímero) y `system_kv` (no es cola) descartados.
+
+Columnas: `id` uuid PK · `ambito` CHECK (`organismo`,`compania`) · `organismo_codigo` (FK `organismos_transito_config`) ·
+`compania_id` (FK `clients`) · CHECK exactamente uno según ámbito · `concepto` CHECK (`impuesto`,`soat`) · `estado` CHECK
+(`en_curso`,`terminado`,`cancelado`) · `anio` smallint (fijado al encolar) · `cursor_tramite_id` uuid · `revisados`,
+`creados`, `bloqueados`, `fallidos` int default 0 · `intentos` smallint default 0 · `proximo_intento_en` timestamptz ·
+`ultimo_error` varchar(60) (solo nombre del error) · `creado_por_id` (FK `users`), `creado_por_nombre`, `creado_en`,
+`latido_en`, `terminado_en` · CHECK `(estado <> 'en_curso') = (terminado_en IS NOT NULL)` · único parcial
+`(concepto, COALESCE(organismo_codigo,''), COALESCE(compania_id,0)) WHERE estado='en_curso'` · índice parcial
+`(proximo_intento_en) WHERE estado='en_curso'`. **Sin PII.**
+
+### Worker
+
+- `reconciliar-por-modalidad.cron.ts`: `setInterval` 5 s registrado en `server.ts` junto a `startSoatMasivoCron` (start/stop).
+- Lote = transacción corta: (1) `SELECT … WHERE estado='en_curso' AND proximo_intento_en <= now() ORDER BY creado_en LIMIT 1
+  FOR UPDATE SKIP LOCKED`; (2) hasta 200 trámites del prefiltro (con el `anio` del trabajo), `t.id > cursor ORDER BY t.id`;
+  (3) savepoint por trámite con `arrancarTramiteGuardado(sp, t, compania, r, conceptos)`: cualquier error revierte su
+  savepoint, suma `fallidos` y loguea nombre de error + id de trámite; (4) cursor, contadores y `latido_en` en la misma tx;
+  lote < 200 → `terminado` + `auditSistema` con el resumen; (5) cada tick procesa lotes hasta ~20 s y cede.
+- Proceso muerto: el lote se revierte y el candado se suelta; el siguiente tick retoma desde el cursor (idempotente).
+- Lote entero falla: en tx aparte `intentos += 1`, `ultimo_error`, `proximo_intento_en = now() + min(2^intentos × 30 s, 15 min)`;
+  sin estado terminal de fallo; un lote bueno reinicia `intentos`.
+
+### Cambiar otra vez mientras corre: se cancela
+
+- Habilitar → retirar (mismo ámbito y concepto): el retiro hace `SELECT … FOR UPDATE` del trabajo `en_curso` (espera el
+  lote en vuelo), lo pasa a `cancelado` y aplica el retiro por conjuntos, que borra también lo que el trabajo creó.
+- Volver a habilitar: trabajo nuevo; si choca el índice único, `ON CONFLICT DO NOTHING` y se devuelve el existente.
+- Ámbitos cruzados: `resolverImpuesto` lee `modalidadVigente(tx)` y la compañía en cada lote, así que deja de crear solo.
+
+### Concurrencia
+
+- Candado global de transacción `hashtext('flito-arranque')`: **compartido** (`pg_advisory_xact_lock_shared`) al empezar
+  `resolverSoat` y `resolverImpuesto` (lo toman sync FLIT 1/2, `liberar-retenidos`, vincular empresa y el worker; no se
+  bloquean entre sí); **exclusivo** (`pg_advisory_xact_lock`) solo en la sección de retiro del guardado. Cierra la carrera
+  «el sync leyó `requiere_gestion` antes del commit del retiro y su pendiente sobrevive». Coste: durante un retiro
+  (segundos) los arranques esperan.
+- Savepoint por trámite; ya no hace falta el caso especial `23505`.
+
+## Contrato (rehace el Bloque 0, d28e9ce8)
+
+En `packages/shared-types/src/flito-reconciliacion-modalidad.ts` se quitan `AccionReconciliacion` y `ReconciliacionConcepto`:
+
+```ts
+export interface RetiroReconciliacion {
+  concepto: 'impuesto' | 'soat';
+  revisados: number;      // pendientes en alcance evaluados
+  borrados: number;
+  conservados: { conDatos: number; excepcion: number; compartido: number };
+}
+export type EstadoArranqueReconciliacion = 'en_curso' | 'terminado' | 'cancelado';
+export interface ArranqueReconciliacion {
+  id: string;
+  concepto: 'impuesto' | 'soat';
+  estado: EstadoArranqueReconciliacion;
+  revisados: number; creados: number; bloqueados: number; fallidos: number;
+  reintentando: boolean;  // intentos > 0
+  creadoEn: string; terminadoEn: string | null;
+}
+export interface ResultadoReconciliacion {
+  retiros: RetiroReconciliacion[];     // hechos en el mismo guardado
+  arranques: ArranqueReconciliacion[]; // encolados por el guardado ('en_curso')
+}
+```
+
+- `POST /organismos/:codigo/modalidad` → `OrganismoDto & { reconciliacion: ResultadoReconciliacion }`;
+  `PATCH /companias/:id` → `CompaniaDto & { reconciliacion: ResultadoReconciliacion | null }`.
+- **Ruta nueva** `GET /api/flito/parametrizacion/reconciliaciones?organismo=<codigo>` | `?compania=<id>` (Zod: exactamente
+  uno). Devuelve `ArranqueReconciliacion[]` (en curso + último terminal por concepto del ámbito). Permiso por ámbito
+  (`parametrizacion.organismos.listar` | `parametrizacion.companias.listar`) con `tieneFuncion` en el handler; 403 sin él.
+  Sin PII en la query (código de catálogo público, id opaco). **Dispara security-agent.** Alta en `catalogo-operaciones.ts`
+  e `inventario.generado.ts`; regenerar OpenAPI.
+
+## Archivos por bloque (actualizado)
+
+**B0 (serial):** `flito-reconciliacion-modalidad.ts` (reescrito) + `index.ts`.
+
+**B1 (backend-agent)** — nuevo o cambiado respecto a lo anterior:
+- `apps/api/src/db/schema/flito-reconciliaciones.ts` (nuevo) + `apps/api/src/db/schema.ts`
+- `apps/api/src/db/migrations/NNNN_flito_reconciliaciones.sql` (nueva, idempotente)
+- `flito-sync/reconciliar-por-modalidad.ts`: `encolarArranque(tx, {…})`, `procesarLote()`, `leerArranques(ambito)`
+- `flito-sync/reconciliar-por-modalidad.cron.ts` (nuevo) + `apps/api/src/server.ts`
+- `flito-sync/retirar-pendientes-autogestion.ts`: por conjuntos, candado exclusivo, cancela el trabajo en curso
+- `flito-sync/flito-sync.service.ts`: además, candado compartido en `resolverSoat`/`resolverImpuesto`
+- `flito-parametrizacion/flito-parametrizacion.routes.ts`: retiro síncrono + encolado; GET nueva
+- `permisos/catalogo-operaciones.ts`, `permisos/inventario.generado.ts`; `contracts/openapi/flito-api.v1.yaml`
+- Sin cambios respecto a lo anterior: `arrancar-tramite-guardado.ts`, `flito-parametrizacion.service.ts`,
+  `flito-tramites.service.ts`, `flito-tramites-detalle.service.ts`.
+
+**B2 (frontend-agent)** — lo anterior, más:
+- `apps/web/src/components/flito/useArranquesReconciliacion.ts` (nuevo): GET vía `api`, sondeo cada 3 s mientras haya
+  `en_curso`, limpieza al desmontar, error con «Reintentar».
+- `autogestionPanels.tsx`: `InlineAlert` con retiro (respuesta) y arranques (hook); al abrir muestra el en curso o el último.
+- `ServiciosCliente.tsx`: toast al guardar + `InlineAlert` del hook al abrir el modal de la compañía.
+- `resumenReconciliacion.ts`: copy de retiros y arranques.
+
+## Copy
+
+- En curso: «Arrancando impuestos en los trámites de este año: {revisados} revisados, {creados} creados hasta ahora. Puedes
+  cerrar esta ventana; el proceso sigue.» + con `reintentando`: «Hubo un problema al procesar; se está reintentando.»
+- Terminado: «Listo: se crearon {creados} impuestos pendientes en trámites de este año. {bloqueados} no se crearon porque el
+  vehículo ya tiene el impuesto del año solicitado o pagado. {revisados−creados−bloqueados−fallidos} no cumplían las
+  condiciones de arranque. {fallidos} no se pudieron procesar.» (partes en 0 se omiten)
+- Cancelado: «Se detuvo el arranque de impuestos porque la configuración volvió a autogestionado. Lo que alcanzó a crearse
+  se retiró en ese cambio.»
+- Retiro: el copy de la sección anterior. SOAT: «impuestos» → «SOAT».
+
+## Tests P1 (actualizado)
+
+**B1:** `flito-sync.reconciliar-por-modalidad.test.ts` (encola con `anio`; lote de 200 con cursor y `terminado` <200; un
+trámite que falla suma `fallidos` y sigue; lote que falla suma `intentos` + backoff, uno bueno los reinicia; `cancelado`
+no se procesa; `modalidadVigente` recibe `tx`; `conceptos`) · nuevo `__tests__/db/flito-sync.reconciliar-por-modalidad.pg.test.ts`
+(SKIP LOCKED: dos procesadores no toman el mismo trabajo; tras rollback retoma del cursor; único activo) ·
+`flito-sync.retirar-pendientes-autogestion.pg.test.ts` (lo anterior + cancela el trabajo y borra lo que creó) ·
+`flito-parametrizacion.routes.test.ts` (forma `retiros`/`arranques`; GET 400 sin/ambos parámetros, 403 por ámbito, 200).
+P6: migración nueva dos veces sobre la BD local. `build:api` (8 GB), `contrato:generar`, `check:contrato-rutas`.
+
+**B2:** `typecheck -w apps/web`; `flito-parametrizacion-reconciliacion.spec.ts` (retiro inmediato; en curso → sondeo →
+terminado; reabrir muestra el en curso; cancelado; reintentando); `flito-tramites-autogestion-organismo.spec.ts` como antes.
+
+**Mutantes QA (≤3):** quitar `estado_anterior IS NOT NULL`; cursor que no avanza en el mismo UPDATE que los contadores;
+quitar el candado compartido de `resolverImpuesto`.
+
+**Gates:** db-review-agent **SÍ** (tabla + migración); security-agent **SÍ**, diff-scoped (GET nueva + worker).
