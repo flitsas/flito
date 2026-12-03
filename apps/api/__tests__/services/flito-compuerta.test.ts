@@ -103,6 +103,12 @@ describe('decidir — habilitado y valores', () => {
   it('trámite ya entregado nunca habilita, aunque todo esté resuelto', () => {
     expect(decidir({ ...filaOk(), estadoTramite: EstadoTramiteFlito.ENTREGADO }).habilitado).toBe(false);
   });
+  it('B4 (AC6) — trámite en Aprobado NO habilita Entrega, aunque todo esté resuelto: la compuerta sigue solo en Asignado', () => {
+    // Control en la MISMA fila base: con Asignado sí habilita. Así el `false` de Aprobado no sale de que
+    // `filaOk()` ya esté mal armada.
+    expect(decidir(filaOk()).habilitado).toBe(true);
+    expect(decidir({ ...filaOk(), estadoTramite: EstadoTramiteFlito.APROBADO }).habilitado).toBe(false);
+  });
   it('valores solo si hubo pago; null (no cero) para exento/no pagado', () => {
     const v = decidir({ ...filaOk(), soatAutogestionable: true, soatEstado: null, soatValorPagado: null, impuestoEstado: null, impuestoValorPagado: null });
     expect(v.valorSoat).toBeNull();

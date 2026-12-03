@@ -27,6 +27,8 @@ import {
   vehicles,
 } from '../../db/schema.js';
 import { aIso } from '../../shared/utils/fecha-rango.js';
+import { conceptoAdquirido } from '../flito-adquirido.js';
+import type { ConceptoAdquirido } from '@operaciones/shared-types';
 import {
   historialDe, registrarCambio, registrarCambios, type ItemHistorial,
 } from '../../shared/historial/estado-historial.js';
@@ -171,7 +173,7 @@ const FRONTERA_AUTOGESTION_SOAT = sql`(NOT COALESCE(${clients.soatAutogestionabl
 
 // ───────────────────────────── Cola (3 fronteras) ───────────────────────────
 
-export interface SoatColaItem {
+export interface SoatColaItem extends ConceptoAdquirido {
   id: string;
   vin: string;
   placa: string | null;
@@ -287,7 +289,7 @@ export interface SoatColaItem {
  * detalle—. Aplicarla en cada ruta habría dejado la del detalle a un olvido de distancia.
  */
 const CAMPOS_SOLO_INTERNOS = [
-  'proveedorSoatId', 'proveedorSoatNombre', 'gestionOperaciones', 'enviadoPorNombre', 'valorPagado',
+  'proveedorSoatId', 'proveedorSoatNombre', 'gestionOperaciones', 'enviadoPorNombre', 'valorPagado', 'adquiridoEn', 'sinSoporte',
   // `vigencia` (Feature #12075). «Sin SOAT en el RUNT» y «no se pudo consultar» son el estado de un
   // PROCESO INTERNO de FLITO: al Cliente le dirían que su póliza está en duda sin que él pueda hacer
   // nada, o le contarían que nuestra pasarela se cayó. Ningún AC pide enseñárselo y el principio del
@@ -314,7 +316,7 @@ export type SoatColaItemSalida = SoatColaItem | SoatColaItemCliente;
  * El `satisfies readonly (keyof SoatColaItem)[]` de la constante es la otra mitad: renombrar un
  * campo del DTO rompe la compilación AQUÍ en vez de dejar una cadena que ya no borra nada.
  */
-function sinCamposInternos(item: SoatColaItem): SoatColaItemCliente {
+export function sinCamposInternos(item: SoatColaItem): SoatColaItemCliente {
   const visible: Record<string, unknown> = { ...item };
   for (const campo of CAMPOS_SOLO_INTERNOS) delete visible[campo];
   return visible as SoatColaItemCliente;
@@ -700,6 +702,7 @@ export async function cola(ctx: SoatCtx, f: FiltrosCola = {}): Promise<ColaSoatP
       gestionOperaciones: flitoSoat.gestionOperaciones,
       enviadoEn: flitoSoat.enviadoEn,
       pagadoEn: flitoSoat.pagadoEn,
+      adquiridoEn: flitoSoat.adquiridoEn,
       valorPagado: flitoSoat.valorPagado,
       motivoRechazo: flitoSoat.motivoRechazo,
       createdAt: flitoSoat.createdAt,
@@ -824,7 +827,7 @@ type ColaRow = {
    * publicar un detalle de implementación que ninguna pantalla pide.
    */
   origen: string; proveedorSoatId: string | null; gestionOperaciones: boolean; enviadoEn: Date | null;
-  pagadoEn: Date | null; valorPagado: string | null; motivoRechazo: string | null; createdAt: Date;
+  pagadoEn: Date | null; adquiridoEn: Date | null; valorPagado: string | null; motivoRechazo: string | null; createdAt: Date;
   placa: string | null; marca: string | null; linea: string | null;
   cilindraje: string | null; carroceria: string | null; tipoServicio: string | null;
   companiaNombre: string;
@@ -1046,6 +1049,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx): Promise<SoatColaIte
       valorPagado: r.valorPagado === null ? null : Number(r.valorPagado),
       estancado: estaEstancado(r.estado, r.enviadoEn),
       motivoRechazo: r.motivoRechazo,
+      ...conceptoAdquirido(r.estado, r.adquiridoEn),
       creadoEn: r.createdAt.toISOString(),
       tipoSoat: r.tipoSoat === null ? null : r.tipoSoat === 'renovacion' ? TipoSoat.RENOVACION : TipoSoat.INICIAL,
       // El bloque entero es `null` cuando la fila no entra en la verificación diaria. Y NO se emite
@@ -1418,7 +1422,8 @@ export async function detalle(id: string, ctx: SoatCtx): Promise<(SoatColaItemSa
       id: flitoSoat.id, vin: flitoSoat.vin, estado: flitoSoat.estado, origen: flitoSoat.origen,
       proveedorSoatId: flitoSoat.proveedorSoatId,
       gestionOperaciones: flitoSoat.gestionOperaciones,
-      enviadoEn: flitoSoat.enviadoEn, pagadoEn: flitoSoat.pagadoEn, valorPagado: flitoSoat.valorPagado,
+      enviadoEn: flitoSoat.enviadoEn, pagadoEn: flitoSoat.pagadoEn, adquiridoEn: flitoSoat.adquiridoEn,
+      valorPagado: flitoSoat.valorPagado,
       motivoRechazo: flitoSoat.motivoRechazo, createdAt: flitoSoat.createdAt,
       placa: vehicles.plate, marca: vehicles.brand, linea: vehicles.model,
       // Por simetría con la cola. `detalle()` también alimenta `ensamblarCola`, así que si faltaran

@@ -13,7 +13,7 @@
 //   · **Lo que se escribe se mira en el `set()` real** (`espia-drizzle`), no en la fila que el mock
 //     devuelve. Y se mira sobre todo lo que NO está en el payload, que es la mitad del contrato.
 //
-// `TZ = 'UTC'` para todo el archivo, como en `flito-soat-vigencia.cron.test.ts`: el corte del censo
+// `TZ = 'UTC'` para todo el archivo, como en `flito-adquirido-detector.cron.test.ts`: el corte del censo
 // es medianoche de Bogotá y en una máquina en `-05` un corte calculado con el reloj del proceso daría
 // el mismo instante. El mutante del reloj sobreviviría sin esta línea.
 
@@ -177,7 +177,9 @@ describe('AC2 — qué vehículos entran, medido sobre el SQL que Postgres recib
 
   it('**es un EXISTS y no un JOIN**: `factura_soat` puede repetirse por SOAT', () => {
     const q = renderizar(condicionCenso(corte));
-    expect(q.sql).toMatch(/^\(exists \(select/);
+    // ADR-0055: el censo ahora empieza por la rama «solicitado sin adquirido», y el comprobante sigue
+    // siendo un EXISTS dentro del OR.
+    expect(q.sql).toMatch(/or exists \(select/);
     // MUTANTE — cambiarlo por un `innerJoin` a `flito_soportes`: duplicaría la fila del SOAT una vez
     // por comprobante, inflaría `considerados` y consultaría el RUNT dos veces por el mismo VIN. El
     // único índice único parcial por `soat_id` acota `factura_venta`, no este tipo.
@@ -265,6 +267,97 @@ describe('AC2 — qué vehículos entran, medido sobre el SQL que Postgres recib
     // excluir `gestion_operaciones` sería inventar alcance.
     expect(q.sql).not.toContain('gestion_operaciones');
     expect(q.sql).not.toContain('excepcion_autogestion');
+  });
+
+  // ── B1 (AC1/AC2, ADR-0055 Bloque 2): la rama `solicitado` del censo ────────────────────────────
+  it('AC1 — la rama `solicitado` entra SIN comprobante: `estado = solicitado` Y `adquirido_en IS NULL`, como alternativa del EXISTS', () => {
+    const q = renderizar(condicionCenso(corte));
+
+    expect(ligadoA(q, '"flito_soat"."estado"')).toBe('solicitado');
+    expect(q.sql).toContain('"flito_soat"."adquirido_en" is null');
+    // Forma del OR: la conjunción `solicitado AND adquirido_en IS NULL` va COMPLETA a la izquierda del
+    // OR, y la subconsulta del comprobante queda a la derecha. Si la rama solicitado se metiera DENTRO
+    // del EXISTS, exigiría comprobante y el AC1 dejaría de cumplirse sin que nada más se moviera.
+    expect(q.sql).toMatch(/\("flito_soat"\."estado" = \$\d+ and "flito_soat"\."adquirido_en" is null\) or exists \(select/);
+  });
+
+  it('AC2 — la rama `solicitado` NO lleva comprobante: el EXISTS de `factura_soat` no envuelve el estado', () => {
+    const q = renderizar(condicionCenso(corte));
+
+    // El estado no aparece dentro de la subconsulta del comprobante: la subconsulta solo mira
+    // `flito_soportes`, así que `flito_soat.estado` queda fuera de su paréntesis.
+    const enSubconsulta = q.sql.slice(q.sql.search(/exists \(select/i));
+    expect(enSubconsulta).not.toContain('"flito_soat"."estado"');
+    expect(enSubconsulta).toContain('"flito_soportes"."tipo"');
+  });
+
+  it('AC2 — el comprobante SIGUE entrando: un SOAT con factura cargada entra aunque no esté `solicitado`', () => {
+    const q = renderizar(condicionCenso(corte));
+
+    // La rama del comprobante no depende del estado: el EXISTS es la alternativa a la derecha del OR,
+    // sin conjunción con `flito_soat.estado`. Un refactor que atara el EXISTS al estado dejaría fuera
+    // a los SOAT con factura que no están `solicitado`, que el censo debe seguir detectando (AC2 de la HU).
+    expect(q.sql).toMatch(/or exists \(select[\s\S]*"flito_soportes"\."tipo" = \$\d+[\s\S]*\)\)/);
+    expect(q.sql).not.toMatch(/"flito_soat"\."estado" = \$\d+ and exists/);
+  });
+});
+
+// ── B1 (AC1/AC2): la escritura de la marca de adquirido en el desenlace del RUNT ───────────────
+describe('AC1/AC2 — la marca de adquirido se escribe solo con RUNT vigente >30 días', () => {
+  /**
+   * Forma REAL del nodo SOAT del RUNT: `estado` («VIGENTE») es la vigencia; `estadoSoat` («EMITIDA»)
+   * habla de la emisión. RN-A1 lee `estado` (`soatActivoRunt`), así que un fixture con
+   * `estadoSoat: 'VIGENTE'` —como `respVigente`— no es el RUNT y dejaría la marca sin disparar por
+   * una razón que nada tiene que ver con la regla.
+   */
+  const respVigenteReal = (vence: string) => ({
+    ok: true,
+    data: {
+      vehiculo: { marca: 'MAZDA', linea: 'CX-30', numChasis: '9BW' },
+      soat: [{ estado: 'VIGENTE', estadoSoat: 'EMITIDA', fechaVencimSoat: vence }],
+    },
+  });
+
+  it('RUNT VIGENTE con más de 30 días: `adquirido_fuente = runt_vigencia` y `adquirido_en` en el set', async () => {
+    censo([{ soatId: SOAT_A, vin: VIN_A, estadoVigencia: 'vigente' }]);
+    respuestaPorDefecto = respVigenteReal('2027-03-12'); // más de 30 días desde cualquier hoy de la corrida
+    await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 });
+
+    const set = espia.updatesEn('flito_soat').find((m) => m.filtros.includes(SOAT_A))!.datos;
+    expect(set).toHaveProperty('adquiridoFuente');
+    expect(set).toHaveProperty('adquiridoEn');
+    // Son SQL `COALESCE(...)`: la fuente viaja como parámetro y el instante como Date.
+    const fuente = renderizar(set.adquiridoFuente as SQL);
+    expect(fuente.sql.toLowerCase()).toContain('coalesce');
+    expect(fuente.params).toContain('runt_vigencia');
+    const instante = renderizar(set.adquiridoEn as SQL);
+    expect(instante.sql.toLowerCase()).toContain('coalesce');
+    expect(instante.params.some((p) => p instanceof Date)).toBe(true);
+  });
+
+  it('RUNT VIGENTE con más de 30 días: el set NO lleva `estado`, `valor_pagado` ni `pagado_en`', async () => {
+    censo([{ soatId: SOAT_A, vin: VIN_A, estadoVigencia: 'vigente' }]);
+    respuestaPorDefecto = respVigenteReal('2027-03-12');
+    await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 });
+
+    const set = espia.updatesEn('flito_soat').find((m) => m.filtros.includes(SOAT_A))!.datos;
+    // Lo que el detector NO escribe (I1 de flito-adquirido-soat.ts): el estado de la solicitud, el
+    // pago y la fecha de pago son del flujo de FLITO, no de la vigencia del RUNT.
+    expect(set).not.toHaveProperty('estado');
+    expect(set).not.toHaveProperty('valorPagado');
+    expect(set).not.toHaveProperty('pagadoEn');
+  });
+
+  it('RUNT `no_verificado` (transporte caído): el set NO lleva ninguna clave de adquirido', async () => {
+    censo([{ soatId: SOAT_A, vin: VIN_A, estadoVigencia: 'vigente' }]);
+    respuestaPorDefecto = respTimeout;
+    await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 });
+
+    const set = espia.updatesEn('flito_soat').find((m) => m.filtros.includes(SOAT_A))!.datos;
+    // Sin respuesta vigente no se marca (I2). Y tampoco se desmarca: la ausencia de la clave es lo que
+    // conserva el `adquirido_*` que ya hubiera (RN-A2).
+    expect(set).not.toHaveProperty('adquiridoFuente');
+    expect(set).not.toHaveProperty('adquiridoEn');
   });
 });
 
