@@ -2,7 +2,8 @@
 //
 // ── Por qué existe y no se abre y ya ────────────────────────────────────────
 //
-// La factura vive en el S3 de FLIT y la API la sirve (GET /flito/impuestos/:id/factura-venta).
+// La factura vive en el S3 de FLIT y la API la sirve: GET /flito/tramites/:id/factura-venta desde Gestión de
+// trámites (Épica #14713, con o sin impuesto) y GET /flito/impuestos/:id/factura-venta desde el detalle del impuesto.
 // Impuestos la abría con `window.open(URL.createObjectURL(blob))`: una URL `blob:` no tiene nombre,
 // así que al guardar el archivo el navegador lo llamaba como el identificador interno y SIN
 // extensión. Un fichero sin `.pdf` no abre con doble clic y hay que renombrarlo a mano cada vez.

@@ -172,12 +172,19 @@ export default function FlitoTramites() {
     async () => ({ tipo: 'entrega', entrega: await api.post<ResEntrega>('/flito/tramites/entregar', { tramiteIds }) }));
 
   // Factura de venta de FLIT: el nombre lo pone el SERVIDOR (HU #11910, AC5); el cliente valida la forma.
+  // Épica #14713, bloque 2: va por el trámite (con o sin impuesto). Los 404 son definitivos: sin «Reintentar».
   const verFactura = async (fila: TramiteFila) => {
     try {
-      const { blob, nombre } = await api.getBlobNamed(`/flito/impuestos/${fila.impuesto!.id}/factura-venta`, nombreFacturaVenta(fila.idFlit), esNombrePlacaOrganismo);
+      const { blob, nombre } = await api.getBlobNamed(`/flito/tramites/${fila.tramiteId}/factura-venta`, nombreFacturaVenta(fila.idFlit), esNombrePlacaOrganismo);
       setFactura({ url: URL.createObjectURL(blob), nombre });
-    } catch {
-      toastError(`No se pudo abrir la factura de venta del trámite ${fila.idFlit}. Intenta de nuevo.`, () => { void verFactura(fila); });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        toastError(/ya no est[aá] disponible/i.test(e.message)
+          ? 'FLIT ya no tiene disponible la factura de venta de este trámite.'
+          : 'Este trámite no tiene factura de venta.');
+      } else {
+        toastError('No se pudo abrir la factura de venta. Intente de nuevo.', () => { void verFactura(fila); });
+      }
     }
   };
   const cerrarFactura = () => { if (factura) URL.revokeObjectURL(factura.url); setFactura(null); };

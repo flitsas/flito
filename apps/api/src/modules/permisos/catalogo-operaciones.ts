@@ -230,6 +230,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${SCAMB} POST /:id/soportes/:soporteId/reemplazar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   op(`${SCAMB} POST /:id/soportes/:soporteId/eliminar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   op(`${TRA} GET /:id/soportes`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
+  // Épica #14713: la factura de venta de FLIT desde el trámite, con o sin impuesto; es uno más de sus documentos.
+  op(`${TRA} GET /:id/factura-venta`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
   op(`${TRA} POST /soportes/zip`, 'tramites.soportes.descargar', 'Descargar soportes de trámites en ZIP', 'Bajar en un solo archivo los soportes de los trámites seleccionados.'),
   op(`${TRA} POST /crear-empresa`, 'tramites.empresa.crear', 'Crear una empresa cliente', 'Dar de alta la compañía a la que se le van a radicar trámites.'),
   op(`${TRA} POST /demo`, 'tramites.demo.sembrar', 'Sembrar datos de demostración', 'Crear trámites de ejemplo para mostrar el producto.'),

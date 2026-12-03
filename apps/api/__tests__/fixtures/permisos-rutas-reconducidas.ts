@@ -222,6 +222,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/facetas', codigo: 'tramites.cola.filtrar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/historial', codigo: 'tramites.tramite.ver_historial' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/soportes', codigo: 'tramites.tramite.ver_soportes' },
+  // Épica #14713: la factura de venta desde el trámite, con la misma función que sus soportes.
+  { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/factura-venta', codigo: 'tramites.tramite.ver_soportes' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/soportes/zip', codigo: 'tramites.soportes.descargar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/crear-empresa', codigo: 'tramites.empresa.crear' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/demo', codigo: 'tramites.demo.sembrar' },
