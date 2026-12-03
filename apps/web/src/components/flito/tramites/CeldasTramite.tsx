@@ -113,13 +113,15 @@ export function CeldaImpuesto({ fila, onSolicitar }: { fila: TramiteFila; onSoli
   );
 }
 
-// Factura de venta (viene de FLIT): en la celda Soportes, como enlace. El visor va por el impuesto (la factura
-// vive en FLIT); sin impuesto no hay a qué apuntar y se dice en tenue.
+// Factura de venta (viene de FLIT): en la celda Soportes, como enlace. Épica #14713, bloque 2: el visor va por
+// el TRÁMITE (`GET /flito/tramites/:id/factura-venta`), así que el enlace sale siempre que FLIT tenga la factura,
+// con o sin impuesto (una moto ≤125 cc o un servicio público no tienen impuesto y sí factura).
 export function CeldaFacturaVenta({ fila, onVer }: { fila: TramiteFila; onVer: (fila: TramiteFila) => void }) {
   if (!fila.facturaVentaFlitId) return null;
-  return fila.impuesto
-    ? <button type="button" className={enlace} onClick={() => onVer(fila)}>Factura de venta</button>
-    : <span className={`text-xs ${tenue}`}>Factura en FLIT</span>;
+  return (
+    <button type="button" className={enlace} onClick={() => onVer(fila)}
+      aria-label={`Ver la factura de venta del trámite ${fila.idFlit}`}>Factura de venta</button>
+  );
 }
 
 // Tracking logístico de la LT: línea horizontal con un punto por paso y, arriba, el estado actual

@@ -363,6 +363,7 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/tramites/:id/historial',                                    'filtra'],
   ['GET /api/flito/tramites/:id/detalle',                                      'filtra'], // Épica #14560 (ADR-0046): alcance por compañía en el WHERE
   ['GET /api/flito/tramites/:id/soportes',                                     'filtra'],
+  ['GET /api/flito/tramites/:id/factura-venta',                               'filtra'], // Épica #14713: misma frontera que sus soportes
   ['POST /api/flito/tramites/soportes/zip',                                    'filtra'],
   ['POST /api/flito/tramites/crear-empresa',                                   'soloSinEnlace'],
   ['POST /api/flito/tramites/demo',                                            'soloSinEnlace'],
