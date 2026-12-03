@@ -58,6 +58,7 @@ import {
   companiaPorNit, modalidadVigente, organismoPorCodigo,
   type CompaniaRow,
 } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 import {
   anioGravableEnCurso, impuestoBloqueantePorVehiculo,
 } from '../flito-impuestos/impuesto-por-vehiculo.js';
@@ -71,6 +72,7 @@ import {
 } from './bitacora-sync.js';
 import type { FlitPort, RangoSync, ResultadoSync, TramiteFlit } from './flit.port.js';
 import { compradoresIguales, gestorSiViene, parcheVehiculo, tramiteCambia } from './solo-si-cambia.js';
+import { encolarDerechoAprobado } from '../flito-adquirido-detector/flito-adquirido-derechos.cola.js';
 
 const log = loggerFor('flito-sync');
 
@@ -90,7 +92,6 @@ export function fechaValida(v: string | null): Date | null {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 }
-export const esAsignado = (estadoFlit: string): boolean => estadoFlit.trim().toLowerCase() === 'asignado';
 
 /**
  * HU #13946 (RN-RET-1/3): ¿la compañía cruzada retiene? Sí si existe y está inactiva. Predicado ÚNICO de FLIT 1 y
@@ -237,9 +238,9 @@ async function sincronizarUno(tx: Tx, tf: TramiteFlit, r: ResultadoSync): Promis
   else if (huboCambios) r.tramitesActualizados += 1;
   else r.tramitesSinCambios += 1;
 
-  // SOAT/impuestos requieren compañía y organismo emparejados y estado Asignado; nunca para un retenido ni
-  // para una compañía inactiva (HU #13946, RN-RET-1/3).
-  if (esAsignado(tf.estadoFlit) && compania && organismo && !retenido && !companiaInactiva) {
+  // SOAT/impuestos requieren compañía y organismo emparejados y un estado que habilita soportes (Asignado,
+  // Entregado, Aprobado: `habilitaSoportes`); nunca para un retenido ni para una compañía inactiva (HU #13946, RN-RET-1/3).
+  if (habilitaSoportes(tf.estadoFlit) && compania && organismo && !retenido && !companiaInactiva) {
     await arrancarSoatEImpuesto(tx, tf, { tramiteId, soatId, vehiculoId, compania, organismoCodigo: organismo.codigo }, r);
   }
 
@@ -476,6 +477,8 @@ export async function escribirTramite(
   if (!existente) {
     // Un trámite que llega YA muerto no tiene nada ligado (solo se arranca en Asignado): no hay descarte.
     const [row] = await tx.insert(flitoTramites).values({ idFlit, ...valores }).returning();
+    // ADR-0055 §2: un trámite que nace aprobado entra a la cola del adquirido de derechos (idempotente).
+    if (row.estado === EstadoTramiteFlito.APROBADO) await encolarDerechoAprobado(tx, row.id);
     return { row, esNuevo: true, huboCambios: false, diferencias: [] };
   }
   if (opciones.soloSiCambia && !tramiteCambia(existente, valores)) {
@@ -487,6 +490,8 @@ export async function escribirTramite(
   // Historial de campos observables antes de pisar (origen 'api'): las 7 claves de siempre (AC8).
   const cambios = await registrarDiferencias(tx, existente.id, vistaHistorial(antes), vistaHistorial(despues));
   const [row] = await tx.update(flitoTramites).set({ ...valores, updatedAt: new Date() }).where(eq(flitoTramites.id, existente.id)).returning();
+  // ADR-0055 §2: el paso a «aprobado» encola el derecho para el detector (idempotente por tramite_id).
+  if (row.estado === EstadoTramiteFlito.APROBADO) await encolarDerechoAprobado(tx, row.id);
   const resultado = { row, esNuevo: false, huboCambios: cambios.length > 0, diferencias: diferenciasTramite(antes, despues) };
   // Épica #14707: transición vivo → muerto (D3/D5/D6/D9/D11), en esta misma tx.
   if (!tramiteMuerto(existente.estado) && tramiteMuerto(row.estado)) {
@@ -501,10 +506,10 @@ export async function escribirTramite(
 
 /**
  * Épica #14707 (D3a): ¿el trámite cumple las condiciones de arranque de SOAT/impuesto? Las mismas de `sincronizarUno`
- * (Asignado, compañía y organismo emparejados, no retenido, compañía activa).
+ * (estado que habilita soportes, compañía y organismo emparejados, no retenido, compañía activa).
  */
 export function puedeArrancar(estadoFlit: string | null, compania: CompaniaRow | null, organismoCodigo: string | null, retenido: boolean): boolean {
-  return estadoFlit !== null && esAsignado(estadoFlit) && compania !== null && organismoCodigo !== null && !retenido && !companiaRetiene(compania);
+  return habilitaSoportes(estadoFlit) && compania !== null && organismoCodigo !== null && !retenido && !companiaRetiene(compania);
 }
 
 /**

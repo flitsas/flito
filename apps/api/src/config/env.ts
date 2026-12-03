@@ -315,12 +315,12 @@ const envSchema = z.object({
   // que es el número que la pantalla anuncia antes de subir el archivo.
   CONCILIACION_MAX_FILAS: z.coerce.number().int().min(1).max(2_000)
     .default(CONCILIACION_MAX_FILAS),
-  // HU #12095 — interruptor de la verificación diaria de vigencia del SOAT (00:10 de Colombia).
+  // HU #12095 — interruptor del detector diario de adquirido (SOAT y derechos, 00:10 de Colombia; ADR-0055).
   // Puerta POSITIVA, igual que DRIVE_DERECHOS_CRON_ENABLED y PRIVACY_RETENTION_CRON_ENABLED: sin el
   // '1' explícito el cron no arranca y lo dice en el log. No se deduce del entorno porque la corrida
   // acabará consultando una fuente externa por cada vehículo con comprobante cargado (HU #12096), y
   // un contenedor mal configurado no debe ser suficiente para desatarla.
-  SOAT_VIGENCIA_CRON_ENABLED: z.string().optional().transform((v) => v === '1'),
+  ADQUIRIDO_DETECTOR_CRON_ENABLED: z.string().optional().transform((v) => v === '1'),
   // HU #13409 — purga por retención de los archivos de las solicitudes de SOAT por validar
   // DESCARTADAS (30 días tras el descarte, Ley 1581). Puerta POSITIVA como las de arriba: un job que
   // BORRA no se enciende por desplegarse; sin el '1' explícito no arranca y lo dice en el log.

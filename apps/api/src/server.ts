@@ -34,8 +34,8 @@ import {
   startComparendosPurgaCron, stopComparendosPurgaCron,
 } from './modules/flito-comparendos/flito-comparendos-purga.cron.js';
 import {
-  startSoatVigenciaCron, stopSoatVigenciaCron,
-} from './modules/flito-soat/flito-soat-vigencia.cron.js';
+  startAdquiridoDetectorCron, stopAdquiridoDetectorCron,
+} from './modules/flito-adquirido-detector/flito-adquirido-detector.cron.js';
 import {
   startSoatRetencionCron, stopSoatRetencionCron,
 } from './modules/flito-soat/flito-soat-retencion.cron.js';
@@ -135,10 +135,10 @@ const server = app.listen(env.PORT, () => {
     // FLITO: purga por retención de comparendos (HU #11511, Ley 1581). Consume
     // COMPARENDOS_RETENTION_MONTHS. Noop si COMPARENDOS_PURGA_CRON_ENABLED!=1.
     startComparendosPurgaCron();
-    // FLITO SOAT: verificación diaria de vigencia a las 00:10 de Colombia (HU #12095). Noop si
-    // SOAT_VIGENCIA_CRON_ENABLED!=1. Un solo servidor la ejecuta (candado `flito-soat-vigencia`) y
+    // FLITO adquirido (ADR-0055): detector diario SOAT y derechos a las 00:10 de Colombia. Noop si
+    // ADQUIRIDO_DETECTOR_CRON_ENABLED!=1. Un solo servidor la ejecuta (candado `flito-soat-vigencia`) y
     // un intento que deja vehículos sin verificar se reprograma cada hora, hasta tres veces.
-    startSoatVigenciaCron();
+    startAdquiridoDetectorCron();
     // FLITO SOAT: retención (HU #13409, Ley 1581) — borra la factura y los adicionales de las
     // solicitudes por validar descartadas hace 30 días o más (03:00 de Colombia). Noop si
     // SOAT_RETENCION_CRON_ENABLED!=1. Candado `flito-soat-retencion`.
@@ -209,7 +209,7 @@ function shutdown(signal: string) {
   stopSiigoDianCron();
   stopSiigoColaCron();
   stopComparendosPurgaCron();
-  stopSoatVigenciaCron();
+  stopAdquiridoDetectorCron();
   stopSoatRetencionCron();
   stopLogisticaRetencionCron();
   stopAvisosPurgaCron();

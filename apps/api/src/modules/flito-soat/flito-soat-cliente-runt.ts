@@ -265,7 +265,7 @@ function fechaValida(anio: number, mes: number, dia: number): string | null {
  * frontera inclusive del AC4 se correría un día entero para todas las solicitudes de la tarde.
  *
  * **La receta está DUPLICADA a propósito** (`Intl.DateTimeFormat('en-CA', { timeZone })` +
- * `formatToParts`): es la misma de `ahoraEnBogota` (`flito-soat-vigencia.cron.ts`) y no se importa
+ * `formatToParts`): es la misma de `ahoraEnBogota` (`flito-adquirido-detector.cron.ts`) y no se importa
  * porque `cron → vigencia.service → cliente-runt` ya es una cadena de imports, así que traerla
  * cerraría un ciclo. Consolidar las dos en un helper compartido es otra HU; mientras tanto, lo que
  * no puede divergir es el `timeZone` y el locale `en-CA` —que es el que emite `yyyy-mm-dd`—.
