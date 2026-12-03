@@ -49,7 +49,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_reconciliaciones_en_curso
 CREATE INDEX IF NOT EXISTS idx_flito_reconciliaciones_pendientes
   ON flito_reconciliaciones (proximo_intento_en) WHERE estado = 'en_curso';
 
--- Lectura por ámbito (GET /reconciliaciones) y FK de cada ámbito.
+-- Lectura por ámbito (GET /organismos/:codigo/reconciliaciones y /companias/:id/reconciliaciones) y FK de cada ámbito.
 CREATE INDEX IF NOT EXISTS idx_flito_reconciliaciones_organismo
   ON flito_reconciliaciones (organismo_codigo, concepto, creado_en DESC) WHERE organismo_codigo IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_flito_reconciliaciones_compania

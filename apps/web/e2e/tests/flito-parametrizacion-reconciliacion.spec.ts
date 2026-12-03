@@ -24,14 +24,14 @@ const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 /**
- * GET /reconciliaciones: cada llamada consume la siguiente respuesta de la cola y la última se repite. `poner` cambia
+ * GET …/(organismos/:codigo|companias/:id)/reconciliaciones: cada llamada consume la siguiente respuesta de la cola y la última se repite. `poner` cambia
  * la cola a mitad del test (el montaje en desarrollo consulta dos veces por StrictMode: contar llamadas no sirve).
  */
 async function mockArranques(page: Page, inicial: Array<Arranque[] | 500>) {
   const consultas: string[] = [];
   let cola = [...inicial];
-  await page.route(/\/api\/flito\/parametrizacion\/reconciliaciones\?/, (route) => {
-    consultas.push(new URL(route.request().url()).search);
+  await page.route(/\/api\/flito\/parametrizacion\/(organismos\/[^/]+|companias\/\d+)\/reconciliaciones$/, (route) => {
+    consultas.push(new URL(route.request().url()).pathname);
     const r = cola.length > 1 ? cola.shift()! : cola[0];
     return r === 500 ? json(route, 500, { error: 'detalle interno del servidor' }) : json(route, 200, r);
   });
@@ -102,7 +102,7 @@ test.describe('Épica #14713 — reconciliación al cambiar la modalidad del org
       'Listo: se crearon 30 impuestos pendientes en trámites de este año. 5 no se crearon porque el vehículo ya tiene el impuesto del año solicitado o pagado. 415 no cumplían las condiciones de arranque.',
       { timeout: 8_000 });
     await expect(modal.getByText(/Arrancando/)).toHaveCount(0);
-    expect(consultas[0]).toBe('?organismo=05001');
+    expect(consultas[0]).toBe('/api/flito/parametrizacion/organismos/05001/reconciliaciones');
     const tras = consultas.length;
     await page.waitForTimeout(3_500);
     expect(consultas.length).toBe(tras);
@@ -194,6 +194,6 @@ test.describe('Épica #14713 — reconciliación al cambiar la autogestión de l
     const { modal } = await abrirCompania(page, null);
     await expect(modal.getByRole('status').filter({ hasText: 'Arrancando' })).toHaveText(
       'Arrancando SOAT en los trámites de este año: 1 revisado, 1 creado hasta ahora. Puedes cerrar esta ventana; el proceso sigue.');
-    expect(consultas[0]).toBe('?compania=7');
+    expect(consultas[0]).toBe('/api/flito/parametrizacion/companias/7/reconciliaciones');
   });
 });

@@ -1,6 +1,6 @@
 // FLITO — Avance de los arranques por lotes de un organismo o una compañía (Épica #14713, D-3).
-// GET /flito/parametrizacion/reconciliaciones?organismo=<codigo>|compania=<id>: en curso + último terminal por
-// concepto. Sondea cada 3 s mientras haya uno `en_curso` y se detiene al terminar o al desmontar.
+// GET /flito/parametrizacion/organismos/:codigo/reconciliaciones | /companias/:id/reconciliaciones: en curso +
+// último terminal por concepto. Sondea cada 3 s mientras haya uno `en_curso` y se detiene al terminar o al desmontar.
 
 import { useCallback, useEffect, useState } from 'react';
 import type { ArranqueReconciliacion } from '@operaciones/shared-types';
@@ -19,9 +19,9 @@ export interface EstadoArranques {
 }
 
 export function useArranquesReconciliacion(ambito: AmbitoReconciliacion): EstadoArranques {
-  const query = 'organismo' in ambito
-    ? `organismo=${encodeURIComponent(ambito.organismo)}`
-    : `compania=${encodeURIComponent(String(ambito.compania))}`;
+  const ruta = 'organismo' in ambito
+    ? `/flito/parametrizacion/organismos/${encodeURIComponent(ambito.organismo)}/reconciliaciones`
+    : `/flito/parametrizacion/companias/${encodeURIComponent(String(ambito.compania))}/reconciliaciones`;
   const [data, setData] = useState<ArranqueReconciliacion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -31,7 +31,7 @@ export function useArranquesReconciliacion(ambito: AmbitoReconciliacion): Estado
     let temporizador: ReturnType<typeof setTimeout> | undefined;
     const consultar = async () => {
       try {
-        const lista = await api.get<ArranqueReconciliacion[]>(`/flito/parametrizacion/reconciliaciones?${query}`);
+        const lista = await api.get<ArranqueReconciliacion[]>(ruta);
         if (!vivo) return;
         setData(Array.isArray(lista) ? lista : []);
         setError(null);
@@ -47,7 +47,7 @@ export function useArranquesReconciliacion(ambito: AmbitoReconciliacion): Estado
     };
     void consultar();
     return () => { vivo = false; if (temporizador) clearTimeout(temporizador); };
-  }, [query, nonce]);
+  }, [ruta, nonce]);
 
   const recargar = useCallback(() => { setError(null); setNonce((n) => n + 1); }, []);
   return { data, error, cargando: data === null && error === null, recargar };

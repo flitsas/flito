@@ -7,7 +7,7 @@
  *     pendientes sin nada cargado; el resultado viaja en la respuesta (`retiros`).
  *   · Habilitar (pasa a gestionarlo FLITO): el guardado encola un trabajo que un worker procesa
  *     por lotes; la respuesta trae el trabajo encolado (`arranques`) y su avance se consulta en
- *     `GET /api/flito/parametrizacion/reconciliaciones`.
+ *     `GET /api/flito/parametrizacion/organismos/:codigo/reconciliaciones` o `GET /api/flito/parametrizacion/companias/:id/reconciliaciones`.
  *
  * Rutas: `POST /api/flito/parametrizacion/organismos/:codigo/modalidad` y
  * `PATCH /api/flito/parametrizacion/companias/:id`.

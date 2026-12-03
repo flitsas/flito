@@ -40224,6 +40224,94 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/flito/parametrizacion/companias/{id}/reconciliaciones":
+    get:
+      operationId: get-api-flito-parametrizacion-companias-id-reconciliaciones
+      tags:
+        - flito-parametrizacion
+      summary: "GET /api/flito/parametrizacion/companias/:id/reconciliaciones"
+      description: "Fuente: apps/api/src/modules/flito-parametrizacion/flito-parametrizacion.routes.ts. Exige la función: parametrizacion.companias.listar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - parametrizacion.companias.listar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/Forma-0cf5432f53"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   /api/flito/parametrizacion/organismos:
     get:
       operationId: get-api-flito-parametrizacion-organismos
@@ -40775,6 +40863,94 @@ paths:
                     type: string
                 required:
                   - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/flito/parametrizacion/organismos/{codigo}/reconciliaciones":
+    get:
+      operationId: get-api-flito-parametrizacion-organismos-codigo-reconciliaciones
+      tags:
+        - flito-parametrizacion
+      summary: "GET /api/flito/parametrizacion/organismos/:codigo/reconciliaciones"
+      description: "Fuente: apps/api/src/modules/flito-parametrizacion/flito-parametrizacion.routes.ts. Exige la función: parametrizacion.organismos.listar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - parametrizacion.organismos.listar
+      parameters:
+        - name: codigo
+          in: path
+          required: true
+          description: Parámetro codigo de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/Forma-0cf5432f53"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -43086,106 +43262,6 @@ paths:
                   - error
                   - funcion
                   - motivo
-        "429":
-          description: Límite de peticiones superado.
-          headers:
-            Retry-After:
-              description: Segundos que hay que esperar antes de reintentar.
-              schema:
-                type: integer
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        "500":
-          description: Error interno del servidor.
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-  /api/flito/parametrizacion/reconciliaciones:
-    get:
-      operationId: get-api-flito-parametrizacion-reconciliaciones
-      tags:
-        - flito-parametrizacion
-      summary: GET /api/flito/parametrizacion/reconciliaciones
-      description: "Fuente: apps/api/src/modules/flito-parametrizacion/flito-parametrizacion.routes.ts."
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: organismo
-          in: query
-          required: false
-          schema:
-            type: string
-            pattern: "^[0-9A-Za-z]{1,5}$"
-          description: "Parámetro organismo, validado con el esquema de Zod de la ruta."
-        - name: compania
-          in: query
-          required: false
-          schema:
-            type: integer
-            exclusiveMinimum: 0
-          description: "Parámetro compania, validado con el esquema de Zod de la ruta."
-      responses:
-        "200":
-          description: Respuesta exitosa.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  "$ref": "#/components/schemas/Forma-0cf5432f53"
-        "400":
-          description: Petición inválida.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  details:
-                    type: object
-                    properties:
-                      formErrors:
-                        type: array
-                        items:
-                          type: string
-                      fieldErrors:
-                        type: object
-                        properties:
-                          organismo:
-                            type: array
-                            items:
-                              type: string
-                          compania:
-                            type: array
-                            items:
-                              type: string
-                    required:
-                      - formErrors
-                      - fieldErrors
-                required:
-                  - error
-                  - details
-        "401":
-          description: "Token ausente, inválido o revocado."
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        "403":
-          description: Sin permisos.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
         "429":
           description: Límite de peticiones superado.
           headers:

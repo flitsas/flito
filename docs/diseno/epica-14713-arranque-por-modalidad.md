@@ -360,6 +360,10 @@ export interface ResultadoReconciliacion {
 
 - `POST /organismos/:codigo/modalidad` → `OrganismoDto & { reconciliacion: ResultadoReconciliacion }`;
   `PATCH /companias/:id` → `CompaniaDto & { reconciliacion: ResultadoReconciliacion | null }`.
+- **Corregido en el PR #904:** la lectura quedó en dos rutas por ámbito, `GET /api/flito/parametrizacion/organismos/:codigo/reconciliaciones`
+  (`exigirFuncion('parametrizacion.organismos.listar')`) y `GET /api/flito/parametrizacion/companias/:id/reconciliaciones`
+  (`exigirFuncion('parametrizacion.companias.listar')`). La guarda en línea con `tieneFuncion` que describe el punto siguiente
+  violaba `permisos.auditor-observa` (el auditor no puede tener códigos de guardas en línea).
 - **Ruta nueva** `GET /api/flito/parametrizacion/reconciliaciones?organismo=<codigo>` | `?compania=<id>` (Zod: exactamente
   uno). Devuelve `ArranqueReconciliacion[]` (en curso + último terminal por concepto del ámbito). Permiso por ámbito
   (`parametrizacion.organismos.listar` | `parametrizacion.companias.listar`) con `tieneFuncion` en el handler; 403 sin él.

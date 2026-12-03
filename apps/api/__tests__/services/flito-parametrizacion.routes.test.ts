@@ -840,33 +840,41 @@ describe('Épica #14713 — PATCH /companias/:id reconcilia la autogestión de S
   });
 });
 
-describe('Épica #14713 — GET /reconciliaciones', () => {
+describe('Épica #14713 — avance de la reconciliación, una ruta por ámbito', () => {
+  const ORG = '/api/flito/parametrizacion/organismos';
+  const CIA = '/api/flito/parametrizacion/companias';
+
   it.each([
-    ['sin parámetros', ''],
-    ['con los dos', '?organismo=25286&compania=1'],
-    ['compañía no numérica', '?compania=abc'],
-  ])('%s → 400', async (_n, q) => {
+    ['código de organismo con guion', `${ORG}/25-28/reconciliaciones`],
+    ['código de organismo de más de 5', `${ORG}/252860/reconciliaciones`],
+    ['id de compañía no numérico', `${CIA}/abc/reconciliaciones`],
+    ['id de compañía cero', `${CIA}/0/reconciliaciones`],
+    ['id de compañía negativo', `${CIA}/-3/reconciliaciones`],
+    ['id de compañía decimal', `${CIA}/1.5/reconciliaciones`],
+  ])('%s → 400', async (_n, url) => {
     const app = await buildApp();
-    const r = await request(app).get(`/api/flito/parametrizacion/reconciliaciones${q}`).set('Authorization', await auth('admin'));
+    const r = await request(app).get(url).set('Authorization', await auth('admin'));
     expect(r.status).toBe(400);
     expect(leerArranquesMock).not.toHaveBeenCalled();
   });
 
-  it('sin la función del ámbito → 403', async () => {
+  it.each([
+    ['organismo', `${ORG}/25286/reconciliaciones`],
+    ['compañía', `${CIA}/7/reconciliaciones`],
+  ])('%s sin la función del ámbito → 403', async (_n, url) => {
     const app = await buildApp();
-    const r = await request(app).get('/api/flito/parametrizacion/reconciliaciones?organismo=25286')
-      .set('Authorization', await auth('gestor_impuestos'));
+    const r = await request(app).get(url).set('Authorization', await auth('gestor_impuestos'));
     expect(r.status).toBe(403);
     expect(leerArranquesMock).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['?organismo=25286', { tipo: 'organismo', organismoCodigo: '25286' }],
-    ['?compania=7', { tipo: 'compania', companiaId: 7 }],
-  ])('%s con permiso → 200 con los arranques del ámbito', async (q, ambito) => {
+    [`${ORG}/25286/reconciliaciones`, { tipo: 'organismo', organismoCodigo: '25286' }],
+    [`${CIA}/7/reconciliaciones`, { tipo: 'compania', companiaId: 7 }],
+  ])('%s con permiso → 200 con los arranques del ámbito', async (url, ambito) => {
     leerArranquesMock.mockResolvedValueOnce([ARRANQUE]);
     const app = await buildApp();
-    const r = await request(app).get(`/api/flito/parametrizacion/reconciliaciones${q}`).set('Authorization', await auth('auditor'));
+    const r = await request(app).get(url).set('Authorization', await auth('auditor'));
     expect(r.status).toBe(200);
     expect(r.body).toEqual([ARRANQUE]);
     expect(leerArranquesMock).toHaveBeenCalledWith(ambito);

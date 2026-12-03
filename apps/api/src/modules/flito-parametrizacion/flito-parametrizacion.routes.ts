@@ -400,7 +400,7 @@ const cambiarModalidadSchema = z.object({
  *   · a `autogestionado`: retira (borra) los impuestos `pendiente` del organismo sin nada cargado; los que tienen algo
  *     cargado se conservan. Respuesta: `reconciliacion.retiros`.
  *   · a `requiere_gestion`: encola el arranque de impuestos de los trámites del organismo; un worker lo procesa por
- *     lotes. Respuesta: `reconciliacion.arranques` (avance en `GET /reconciliaciones?organismo=`).
+ *     lotes. Respuesta: `reconciliacion.arranques` (avance en `GET /organismos/:codigo/reconciliaciones`).
  * Los impuestos ya solicitados, con novedad, pagados o descartados no se tocan nunca. Responde
  * `OrganismoDto & { reconciliacion: ResultadoReconciliacion }`.
  */
@@ -443,30 +443,24 @@ router.post('/organismos/:codigo/modalidad', exigirFuncion('parametrizacion.orga
 });
 
 /**
- * Épica #14713 — avance del arranque por lotes de un ámbito: `?organismo=<codigo>` o `?compania=<id>` (exactamente
- * uno). Devuelve `ArranqueReconciliacion[]`: los `en_curso` y el último terminal de cada concepto. Permiso por ámbito
- * (`parametrizacion.organismos.listar` | `parametrizacion.companias.listar`), comprobado en el handler: 403 sin él. La
- * query solo lleva un código de catálogo público o un id opaco (sin PII).
+ * Épica #14713 — avance del arranque por lotes de un ámbito. Dos rutas, una por ámbito, cada una con su guarda
+ * declarada: el organismo pide `parametrizacion.organismos.listar` y la compañía `parametrizacion.companias.listar`
+ * (403 sin él). Devuelven `ArranqueReconciliacion[]`: los `en_curso` y el último terminal de cada concepto. El path
+ * solo lleva un código de catálogo público o un id opaco (sin PII).
  */
-const reconciliacionesQuerySchema = z.object({
-  organismo: z.string().trim().regex(/^[0-9A-Za-z]{1,5}$/).optional(),
-  compania: z.coerce.number().int().positive().optional(),
-}).refine((q) => (q.organismo === undefined) !== (q.compania === undefined), {
-  message: 'Indica exactamente uno: organismo o compania',
+const codigoOrganismoParamSchema = z.string().regex(/^[0-9A-Za-z]{1,5}$/);
+const idCompaniaParamSchema = z.coerce.number().int().positive();
+
+router.get('/organismos/:codigo/reconciliaciones', exigirFuncion('parametrizacion.organismos.listar'), async (req: Request, res: Response) => {
+  const parsed = codigoOrganismoParamSchema.safeParse(req.params.codigo);
+  if (!parsed.success) { res.status(400).json({ error: 'Código de organismo inválido' }); return; }
+  res.json(await leerArranques({ tipo: 'organismo', organismoCodigo: parsed.data }));
 });
 
-router.get('/reconciliaciones', async (req: Request, res: Response) => {
-  const parsed = reconciliacionesQuerySchema.safeParse(req.query);
-  if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() }); return; }
-  const { organismo, compania } = parsed.data;
-  // Códigos literales: el inventario de guardas lee `tieneFuncion(req, '<codigo>')` del fuente.
-  const permitido = organismo !== undefined
-    ? await tieneFuncion(req, 'parametrizacion.organismos.listar')
-    : await tieneFuncion(req, 'parametrizacion.companias.listar');
-  if (!permitido) { res.status(403).json({ error: 'Sin permisos' }); return; }
-  res.json(await leerArranques(organismo !== undefined
-    ? { tipo: 'organismo', organismoCodigo: organismo }
-    : { tipo: 'compania', companiaId: compania! }));
+router.get('/companias/:id/reconciliaciones', exigirFuncion('parametrizacion.companias.listar'), async (req: Request, res: Response) => {
+  const parsed = idCompaniaParamSchema.safeParse(req.params.id);
+  if (!parsed.success) { res.status(400).json({ error: 'Id de compañía inválido' }); return; }
+  res.json(await leerArranques({ tipo: 'compania', companiaId: parsed.data }));
 });
 
 const actualizarOrganismoSchema = z.object({
