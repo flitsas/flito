@@ -43,7 +43,7 @@
 //     el descartado del mismo trámite). La anomalía queda en `audit_logs`.
 //   - `resolverSoat` escribe `tramite_origen_id` al dar de alta: el originador que decide D3a.
 
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   auditLogs, flitoCompradores, flitoImpuestos, flitoSoat, flitoTramiteHistorial, flitoTramites, systemKv, vehicles,
@@ -305,52 +305,53 @@ function titularDe(tf: VehiculoFlit): { nombre: string | null; documento: string
 export function setVehiculoDesdeFlit(tf: VehiculoFlit): Partial<typeof vehicles.$inferInsert> {
   const titular = titularDe(tf);
   return {
+    // EXCEPCIONES a «FLIT manda» (Épica #14713): placa, titular (aquí) y motor/serie (abajo) solo se escriben con
+    // valor; su vacío conserva.
+    //   - Placa (Bug #13585; RN-04 de FLIT 2): un anulado y recreado sobre el mismo VIN llega sin placa, y
+    //     borrarla dejaba la bandeja sin la placa del vigente.
+    //   - Titular (RN-14 de FLIT 2): un reporte sin comprador no puede borrar el propietario que ya
+    //     conocíamos (p. ej. el que dejó el OCR de la tarjeta de propiedad), que leen la certificación RUNT
+    //     (HU #11165) y el refresco de SOAT.
     ...(tf.placa ? { plate: tf.placa } : {}),
-    ...(tf.marca ? { brand: tf.marca } : {}),
-    ...(tf.linea ? { model: tf.linea } : {}),
-    // El titular solo se escribe cuando FLIT lo trae: un reporte sin comprador no puede borrar el
-    // propietario que ya conocíamos (p. ej. el que dejó el OCR de la tarjeta de propiedad).
     ...(titular.nombre ? { ownerName: titular.nombre } : {}),
     ...(titular.documento ? { ownerDocument: titular.documento } : {}),
-    // Misma política que el propietario, y a propósito (HU #11906): un reporte con el campo vacío no
-    // borra el cilindraje / la carrocería / el tipo de servicio que ya conocíamos. Dos reglas
-    // opuestas en la misma función serían una trampa para el siguiente que la lea.
-    ...(tf.cilindraje ? { cilindraje: tf.cilindraje } : {}),
-    ...(tf.carroceria ? { carroceria: tf.carroceria } : {}),
-    ...(tf.tipoServicio ? { tipoServicio: tf.tipoServicio } : {}),
-    // Épica #14713 (decisión 4 del humano): FLIT manda en la clase, en FLIT 1 y en FLIT 2. Misma política: con
-    // valor sobrescribe (la regla de motos ≤125 cc del impuesto la lee); sin valor no borra.
-    ...(tf.clase ? { vehicleClass: tf.clase } : {}),
-    // Bug #12643: motor y serie, misma política. Un reporte sin ellos tampoco borra lo que ya puso
-    // el RUNT (HU #12401) en estas dos columnas; con valor, FLIT es la fuente por defecto.
+    // Épica #14713 (decisión 8 del humano): FLIT manda en el resto, en FLIT 1 y en FLIT 2, con la convención de
+    // tres estados de `flit.port.ts` — valor sobrescribe, vacío explícito (`null`) limpia, ausente
+    // (`undefined`) conserva. Antes un vacío no borraba (HU #11906, Bug #12643) y el año y la capacidad solo
+    // rellenaban la columna vacía (Bug #14491): un dato corregido en FLIT se quedaba congelado en FLITO, y la
+    // clase, el cilindraje y el tipo de servicio deciden el impuesto (regla de motos ≤125 cc).
+    ...segunFlit('brand', tf.marca),
+    ...segunFlit('model', tf.linea),
+    ...segunFlit('cilindraje', tf.cilindraje),
+    ...segunFlit('carroceria', tf.carroceria),
+    ...segunFlit('tipoServicio', tf.tipoServicio),
+    ...segunFlit('vehicleClass', tf.clase),
+    // EXCEPCIÓN (decisión del hilo, Épica #14713): motor y serie comparten columna con el RUNT (HU #12401, Bug
+    // #12643). Con valor distinto FLIT sobrescribe; vacío o ausente NO borra (el dato puede venir del RUNT).
     ...(tf.numMotor ? { numMotor: tf.numMotor } : {}),
     ...(tf.numSerie ? { numSerie: tf.numSerie } : {}),
+    // Bug #14491: solo los trae FLIT 2; en FLIT 1 llegan `undefined` y no van al SET.
+    ...segunFlit('year', tf.modeloAno),
+    ...segunFlit('pasajerosSentados', tf.capacidad),
   };
 }
 
-/**
- * Bug #14491 — año-modelo y capacidad (solo los trae FLIT 2), con OTRA política a propósito:
- * **solo llenan el vacío**. `coalesce(columna, valor)`: si la columna ya tiene dato (RUNT, OCR, otra
- * versión) se conserva; si está en NULL, FLIT 2 la completa. Sin valor, la clave no va al SET. FLIT 1
- * no los trae y aquí devuelve `{}`. Decisión del humano en el Bug: FLIT 2 no pisa estas dos.
- *
- * La CLASE salió de aquí en la Épica #14713 (decisión 4 del humano: FLIT manda): la escribe
- * `setVehiculoDesdeFlit`, que sobrescribe con valor, para FLIT 1 y FLIT 2.
- */
-export function rellenoVehiculoDesdeFlit(tf: VehiculoFlit): { year?: SQL; pasajerosSentados?: SQL } {
-  return {
-    ...(tf.modeloAno ? { year: sql`coalesce(${vehicles.year}, ${tf.modeloAno}::integer)` } : {}),
-    ...(tf.capacidad ? { pasajerosSentados: sql`coalesce(${vehicles.pasajerosSentados}, ${tf.capacidad})` } : {}),
-  };
+/** Una columna del SET en tres estados: `undefined` → sin clave (conserva); `null`/`''` → NULL; valor → valor. */
+function segunFlit<K extends string, V extends string | number>(
+  columna: K, v: V | null | undefined,
+): { [P in K]?: V | null } {
+  if (v === undefined) return {};
+  return { [columna]: v === '' ? null : v } as { [P in K]?: V | null };
 }
 
-/** Las 11 columnas que puede escribir `setVehiculoDesdeFlit`: lo que `soloSiCambia` compara. */
+/** Las 13 columnas que puede escribir `setVehiculoDesdeFlit`: lo que `soloSiCambia` compara. */
 export const COLUMNAS_VEHICULO_FLIT = {
   plate: vehicles.plate, brand: vehicles.brand, model: vehicles.model,
   ownerName: vehicles.ownerName, ownerDocument: vehicles.ownerDocument,
   cilindraje: vehicles.cilindraje, carroceria: vehicles.carroceria, tipoServicio: vehicles.tipoServicio,
   vehicleClass: vehicles.vehicleClass,
   numMotor: vehicles.numMotor, numSerie: vehicles.numSerie,
+  year: vehicles.year, pasajerosSentados: vehicles.pasajerosSentados,
 };
 
 /**
@@ -365,17 +366,14 @@ export const COLUMNAS_VEHICULO_FLIT = {
  * lo que hace que el AC3 (el próximo sync completa el histórico) se cumpla solo, sin backfill.
  *
  * Las dos ramas escriben con reglas DISTINTAS y a propósito: el UPDATE delega en
- * `setVehiculoDesdeFlit` (spreads condicionales: un vacío no borra), y el INSERT asigna los cinco tal
- * cual, porque en una fila nueva no hay nada previo que preservar y `null` es la forma correcta de
- * decir «FLIT no lo trajo».
+ * `setVehiculoDesdeFlit` (tres estados, Épica #14713: valor sobrescribe, vacío explícito limpia, ausente
+ * conserva; placa y titular solo con valor), y el INSERT asigna todo tal cual, porque en una fila nueva no
+ * hay nada previo que preservar y `null` es la forma correcta de decir «FLIT no lo trajo».
  *
- * RIESGO ASUMIDO, escrito para que nadie lo descubra en producción: los campos que FLIT puede dejar
- * vacíos se escriben **solo cuando traen valor**. La consecuencia es que si FLIT *corrige* un dato a
- * vacío —un cilindraje que estaba mal y ahora no se sabe—, FLITO conserva el viejo indefinidamente y
- * no hay forma de distinguirlo de un dato vivo. Se acepta porque la alternativa (pisar siempre)
- * borra con cada reporte incompleto lo que ya sabíamos, que es exactamente lo que el bloque del
- * propietario existe para impedir. Y no queda rastro: `registrarDiferencias` solo lleva historial de
- * `flito_tramites`, no de `vehicles`; corregir un valor a vacío es hoy trabajo manual sobre la fila.
+ * Antes de la Épica #14713 un vacío no borraba nunca, y un dato que FLIT corregía a vacío se quedaba
+ * congelado en FLITO. Ahora la distinción la hacen los adaptadores: solo una clave que viene VACÍA en el
+ * reporte limpia la columna; una que no viene (o trae un dato inválido o que no cabe) la conserva. Sigue
+ * sin quedar historial de `vehicles` (`registrarDiferencias` es de `flito_tramites`).
  *
  * `soloAlta` (Bug #13585): lo pasan FLIT 1 y FLIT 2 cuando el trámite está ANULADO. Con el VIN ya
  * existente devuelve su id SIN UPDATE: el vehículo es del trámite vigente que comparte VIN, no del
@@ -400,19 +398,18 @@ export async function upsertVehiculo(
       await tx.update(vehicles).set({ ...parche, updatedAt: new Date() }).where(eq(vehicles.id, existente.id));
       return existente.id;
     }
-    // Bug #14491: el relleno (solo-si-vacío) va solo en esta rama, la de FLIT 2; `soloSiCambia` es de
-    // FLIT 1, que no trae esos dos campos. La clase ya viene en `set` (Épica #14713: sobrescribe).
-    await tx.update(vehicles).set({ ...set, ...rellenoVehiculoDesdeFlit(tf), updatedAt: new Date() }).where(eq(vehicles.id, existente.id));
+    // FLIT 2: escribe el SET entero (año y capacidad incluidos: desde la Épica #14713 ya no rellenan con coalesce).
+    await tx.update(vehicles).set({ ...set, updatedAt: new Date() }).where(eq(vehicles.id, existente.id));
     return existente.id;
   }
   const [creado] = await tx.insert(vehicles)
     .values({
       vin: tf.vin, plate: tf.placa, brand: tf.marca ?? null, model: tf.linea ?? null, clientId: companiaId,
       ownerName: titular.nombre, ownerDocument: titular.documento,
-      // En el alta sí van los cinco tal cual: no hay nada previo que preservar, y `null` es la forma
-      // correcta de decir «FLIT no lo trajo» en una fila nueva.
-      cilindraje: tf.cilindraje, carroceria: tf.carroceria, tipoServicio: tf.tipoServicio,
-      numMotor: tf.numMotor, numSerie: tf.numSerie,
+      // En el alta sí van tal cual: no hay nada previo que preservar, y `null` es la forma
+      // correcta de decir «FLIT no lo trajo» en una fila nueva (ausente o vacío, da igual).
+      cilindraje: tf.cilindraje ?? null, carroceria: tf.carroceria ?? null, tipoServicio: tf.tipoServicio ?? null,
+      numMotor: tf.numMotor ?? null, numSerie: tf.numSerie ?? null,
       // Bug #14491: FLIT 1 no trae año ni capacidad (`undefined` → NULL). La clase sí (Épica #14713).
       vehicleClass: tf.clase ?? null, year: tf.modeloAno ?? null, pasajerosSentados: tf.capacidad ?? null,
     })

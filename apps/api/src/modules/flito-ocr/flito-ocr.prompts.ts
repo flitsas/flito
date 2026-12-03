@@ -165,7 +165,7 @@ Campos del VEHÍCULO:
 - linea: la LÍNEA o referencia comercial del vehículo (el nombre del modelo comercial). Suele estar en la descripción del producto. NO es el año.
 - anioVehiculo: el año del modelo del vehículo ("AÑO", "AÑO VEHÍCULO", "MODELO" cuando es un año). 4 dígitos.
 - color: el color del vehículo, tal como aparece.
-- cilindrada: la cilindrada en centímetros cúbicos. Solo dígitos.
+- cilindrada: la cilindrada en centímetros cúbicos, sin la unidad. Transcribe el número tal como aparece, CONSERVANDO el punto o la coma decimal (ej. "124.59", "144.8", "1.598"); no lo redondees ni quites el separador.
 - clase: la clase del vehículo (ej. "AUTOMÓVIL", "CAMIONETA", "MOTOCICLETA").
 
 Campos del COMPRADOR / ADQUIRIENTE:

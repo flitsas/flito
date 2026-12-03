@@ -3,8 +3,8 @@
  *
  * FLIT 1 manda la clase en el campo `clase` del reporte y el adaptador no la leía: sin ella la regla de motos ≤125 cc
  * del impuesto no reconoce ninguna moto de FLIT 1. Ahora `aTramite` la lee (con el tope de `vehicle_class`, 50),
- * `setVehiculoDesdeFlit` la escribe cuando trae valor (sobrescribe: FLIT manda, en FLIT 1 y en FLIT 2) y
- * `soloSiCambia` (FLIT 1) la compara.
+ * `setVehiculoDesdeFlit` la escribe (FLIT manda, en FLIT 1 y en FLIT 2; desde la decisión 8, vacía explícita la
+ * limpia y ausente la conserva) y `soloSiCambia` (FLIT 1) la compara.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createKeyedDb } from '../helpers/keyed-db.js';
@@ -19,7 +19,7 @@ const logMock = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn()
 vi.mock('../../src/shared/logger.js', () => ({ logger: logMock, loggerFor: () => logMock }));
 
 const { aTramite } = await import('../../src/modules/flito-sync/flit-http.adapter.js');
-const { setVehiculoDesdeFlit, rellenoVehiculoDesdeFlit, upsertVehiculo, COLUMNAS_VEHICULO_FLIT } =
+const { setVehiculoDesdeFlit, upsertVehiculo, COLUMNAS_VEHICULO_FLIT } =
   await import('../../src/modules/flito-sync/flito-sync.service.js');
 type VehiculoFlit = Parameters<typeof setVehiculoDesdeFlit>[0];
 
@@ -29,34 +29,37 @@ const base: VehiculoFlit = {
 };
 
 describe('FLIT 1 · el adaptador lee `clase`', () => {
-  it('la trae recortada; vacía o ausente → null', () => {
+  it('la trae recortada; vacía → null (limpia); ausente → undefined (conserva) — Épica #14713, decisión 8', () => {
     expect(aTramite({ Id: 'F-1', clase: '  MOTOCICLETA ' }).clase).toBe('MOTOCICLETA');
     expect(aTramite({ Id: 'F-1', clase: '   ' }).clase).toBeNull();
-    expect(aTramite({ Id: 'F-1' }).clase).toBeNull();
+    expect(aTramite({ Id: 'F-1' }).clase).toBeUndefined();
   });
 
-  it('más larga que `vehicle_class` (50) → se descarta a null con warn, sin el valor en el log', () => {
+  it('más larga que `vehicle_class` (50) → se descarta (undefined: no borra) con warn, sin el valor en el log', () => {
     logMock.warn.mockClear();
-    expect(aTramite({ Id: 'F-2', clase: 'X'.repeat(51) }).clase).toBeNull();
+    expect(aTramite({ Id: 'F-2', clase: 'X'.repeat(51) }).clase).toBeUndefined();
     expect(logMock.warn).toHaveBeenCalledWith({ idFlit: 'F-2', campo: 'clase', longitud: 51, max: 50 }, expect.any(String));
     expect(aTramite({ Id: 'F-3', clase: 'X'.repeat(50) }).clase).toBe('X'.repeat(50));
   });
 });
 
-describe('`setVehiculoDesdeFlit` · la clase sobrescribe con valor, sin valor no borra', () => {
+describe('`setVehiculoDesdeFlit` · la clase: valor sobrescribe, vacío limpia, ausente conserva', () => {
   it('FLIT 1 con clase → `vehicleClass` en el SET', () => {
     expect(setVehiculoDesdeFlit({ ...base, clase: 'MOTOCICLETA' })).toMatchObject({ vehicleClass: 'MOTOCICLETA' });
   });
 
-  it('sin clase (null o ausente) → la clave no va al SET (no borra la guardada)', () => {
-    expect(setVehiculoDesdeFlit({ ...base, clase: null })).not.toHaveProperty('vehicleClass');
-    expect(setVehiculoDesdeFlit(base)).not.toHaveProperty('vehicleClass');
+  it('clase vacía explícita (null) → `vehicleClass: null` en el SET (Épica #14713, decisión 8)', () => {
+    expect(setVehiculoDesdeFlit({ ...base, clase: null })).toHaveProperty('vehicleClass', null);
   });
 
-  it('FLIT 2 también sobrescribe: la clase sale del relleno coalesce (Bug #14491) y va por el SET', () => {
+  it('clase ausente (undefined) → la clave no va al SET (conserva la guardada)', () => {
+    expect(setVehiculoDesdeFlit(base)).not.toHaveProperty('vehicleClass');
+    expect(setVehiculoDesdeFlit({ ...base, clase: undefined })).not.toHaveProperty('vehicleClass');
+  });
+
+  it('FLIT 2 igual: la clase va por el SET, junto al año y la capacidad (ya sin relleno coalesce)', () => {
     const tf = { ...base, clase: 'MOTOCICLETA', modeloAno: 2024, capacidad: '2' };
-    expect(rellenoVehiculoDesdeFlit(tf)).not.toHaveProperty('vehicleClass');
-    expect(setVehiculoDesdeFlit(tf)).toMatchObject({ vehicleClass: 'MOTOCICLETA' });
+    expect(setVehiculoDesdeFlit(tf)).toMatchObject({ vehicleClass: 'MOTOCICLETA', year: 2024, pasajerosSentados: '2' });
   });
 
   it('`COLUMNAS_VEHICULO_FLIT` incluye la clase (lo que compara `soloSiCambia`)', () => {
