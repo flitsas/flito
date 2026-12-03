@@ -13,7 +13,7 @@
 //   PUT /vigencia-soat/hora              → 200 EstadoVigenciaSoatSync · 400 (mismo formato y rango) · 401 · 403
 //   GET /detector-adquirido y GET /vigencia-soat: en `flito-sync-interruptores-lectura.routes.ts`.
 //
-// Las cinco exigen `procesos_automaticos.corridas.configurar` (sembrada en la 0335). Fichero propio en la lista
+// Las cinco exigen `procesos_automaticos.corridas.configurar` (sembrada en la 0336). Fichero propio en la lista
 // del inventario de guardas con módulo `procesos_automaticos`: el catálogo exige que el código empiece por el
 // módulo de su fichero, y el de FLIT 1/2 es `tramites`. El literal va en la línea de la ruta porque el lector
 // de guardas solo lee literales; es el valor de `FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR` (shared-types), y

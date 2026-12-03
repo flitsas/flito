@@ -339,7 +339,7 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'sync.sync.ver_estado',
     // HU #13238: interruptores de sincronización por fuente en Gestión Trámites (0217: solo `admin`).
     'tramites.sincronizacion.configurar',
-    // Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT (0335: `admin` recibe las dos).
+    // Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT (0336: `admin` recibe las dos).
     'procesos_automaticos.corridas.ver', 'procesos_automaticos.corridas.configurar',
     'transito.tramite.tomar', 'transito.bandeja.ver_pendientes', 'transito.config.listar',
     'transito.config.editar',

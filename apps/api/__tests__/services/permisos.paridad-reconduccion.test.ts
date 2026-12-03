@@ -176,7 +176,7 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts POST /documentos/:documentoId/retirar',
       // HU #13893 (ADR-0028 §5 E6): el estado del lote reutiliza `bolsas.documentos.ver`, sin reparto de partida.
       'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts POST /estado-lote',
-      // Épica #14596, bloque 6 (D7): `procesos_automaticos.corridas.configurar` nace en el árbol (0335;
+      // Épica #14596, bloque 6 (D7): `procesos_automaticos.corridas.configurar` nace en el árbol (0336;
       // `accion.procesos_automaticos.configurar`, a `admin` y calcada a quien tiene `tramites.sincronizacion.configurar`); no se siembra.
       'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /detector-adquirido/interruptor',
       'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /detector-adquirido/hora',

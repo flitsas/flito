@@ -1,6 +1,6 @@
 // FLITO SOAT — estado de la verificación diaria de vigencia para la tarjeta Sincronización (Épica #14596,
 // bloque 6, D6 y D4-bis). Compone el interruptor (`flito-soat-vigencia.interruptor.service.ts`) con la
-// corrida más reciente de `flito_soat_vigencia_corridas` (0334).
+// corrida más reciente de `flito_soat_vigencia_corridas` (0335).
 //
 // Archivo aparte para no cerrar un ciclo de imports (calco de `flito-adquirido-detector.estado.ts`): la
 // última corrida reutiliza `leerEstadoDelDia` del cron, así que la UI y el cron no pueden dar cifras

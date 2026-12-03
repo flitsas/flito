@@ -1,7 +1,7 @@
-// Épica #14596, bloque 6 (D7) — El SQL GENERADO de la siembra de «Procesos automáticos» (0335): el ítem, sus dos
+// Épica #14596, bloque 6 (D7) — El SQL GENERADO de la siembra de «Procesos automáticos» (0336): el ítem, sus dos
 // acciones y el reparto a `admin`. `npm run permisos:seed -w apps/api -- --arbol procesos-automaticos` (siembra) y
-// `… --reparto` (reparto). Lo pegado entre las marcas «ÁRBOL GENERADO» de la 0335 es EXACTAMENTE esta salida;
-// `migracion-0335.test.ts` lo compara. Calco de `sql-ia-consumo.ts`.
+// `… --reparto` (reparto). Lo pegado entre las marcas «ÁRBOL GENERADO» de la 0336 es EXACTAMENTE esta salida;
+// `migracion-0336.test.ts` lo compara. Calco de `sql-ia-consumo.ts`.
 //
 // El calco a quien hoy tiene `tramites.sincronizacion.configurar` (roles y excepciones de usuario) NO es generado:
 // va escrito a mano después de las marcas, con la forma de la 0240.
@@ -10,7 +10,7 @@ import { ancestrosDe, ROL_CON_TODAS_LAS_ACCIONES } from './expansion.js';
 import { ACCIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
 import { lit } from './sql-arbol.js';
 
-/** El ítem que estrena la 0335 (nivel 2), bajo `menu.administracion`. */
+/** El ítem que estrena la 0336 (nivel 2), bajo `menu.administracion`. */
 export const ITEM_PROCESOS_AUTOMATICOS = 'pagina.procesos_automaticos';
 
 /** La acción y su cadena (acción → ítem → elemento), en ese orden. */
@@ -37,7 +37,7 @@ export function sqlSiembraProcesosAutomaticos(catalogo: FuncionCatalogo[] = cata
   ].join('\n');
 }
 
-/** Los pares (rol, función) que siembra la 0335 para `admin`: la cadena de cada acción (ADR-0022 AC2). */
+/** Los pares (rol, función) que siembra la 0336 para `admin`: la cadena de cada acción (ADR-0022 AC2). */
 export function paresRepartoProcesosAutomaticos(): [string, string][] {
   return [...new Set(Object.keys(ACCIONES_PROCESOS_AUTOMATICOS).flatMap(cadena))]
     .map((fn): [string, string] => [ROL_CON_TODAS_LAS_ACCIONES, fn])

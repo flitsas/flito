@@ -1,6 +1,6 @@
 // FLITO SOAT — interruptor y hora de la verificación diaria de vigencia RUNT (Épica #14596, bloque 6, D6).
 // Diseño: `docs/diseno/epica-14596-b6-detector-solo-solicitados-slim.md`; adenda del bloque 6 de ADR-0055 y
-// nota en ADR-0013. Tabla `flito_soat_vigencia_interruptor` (0334). Reemplaza a `SOAT_VIGENCIA_CRON_ENABLED`,
+// nota en ADR-0013. Tabla `flito_soat_vigencia_interruptor` (0335). Reemplaza a `SOAT_VIGENCIA_CRON_ENABLED`,
 // que no vuelve. Réplica del interruptor del detector (`flito-adquirido-detector.interruptor.service.ts`):
 // mismo contrato y mismas reglas, con su tabla, su log y sus textos de auditoría. Se replica en vez de
 // generalizar el del detector para no tocar código ya probado (decisión del diseño, D6).
@@ -15,7 +15,7 @@
 //        PUT a la vez se serializan y cada uno conoce su par anterior/nuevo para la auditoría. Guardar el
 //        mismo valor también escribe (quién y cuándo) y también se audita.
 // RN-V4  La HORA (`hora_corrida`, `HH:MM` en Bogotá) vive en la misma fila, acotada a 00:00–19:00 (CHECK
-//        de la 0334, el mismo rango que el detector: `HORA_DETECTOR_ADQUIRIDO`).
+//        de la 0335, el mismo rango que el detector: `HORA_DETECTOR_ADQUIRIDO`).
 
 import { eq } from 'drizzle-orm';
 import type { InterruptorDetectorAdquirido } from '@operaciones/shared-types';

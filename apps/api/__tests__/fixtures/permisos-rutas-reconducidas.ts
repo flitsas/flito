@@ -90,8 +90,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/hora', codigo: 'procesos_automaticos.corridas.configurar' },
   // Épica #14596 (bloque 5): reintento manual del detector; misma función, sin siembra.
   { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'POST', ruta: '/detector-adquirido/reintento', codigo: 'procesos_automaticos.corridas.configurar' },
-  // Épica #14596 (bloque 6): interruptor y hora de la vigencia SOAT (0334); el GET /vigencia-soat va fuera de la lista.
-  // Épica #14596 (bloque 6, D7): las cinco del detector y de la vigencia exigen `procesos_automaticos.corridas.configurar` (0335).
+  // Épica #14596 (bloque 6): interruptor y hora de la vigencia SOAT (0335); el GET /vigencia-soat va fuera de la lista.
+  // Épica #14596 (bloque 6, D7): las cinco del detector y de la vigencia exigen `procesos_automaticos.corridas.configurar` (0336).
   { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/vigencia-soat/interruptor', codigo: 'procesos_automaticos.corridas.configurar' },
   { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/vigencia-soat/hora', codigo: 'procesos_automaticos.corridas.configurar' },
   // flito-parametrizacion/flito-parametrizacion.routes.ts

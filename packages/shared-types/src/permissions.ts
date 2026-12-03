@@ -308,7 +308,7 @@ export const PAGES = {
   ia_consumo: 'Consumo de IA',
   // Épica #14596, bloque 6 (D7, decisión de David del 2026-12-03): «Procesos automáticos» (`/admin/procesos-automaticos`),
   // los interruptores del detector RUNT y de la verificación de vigencia SOAT, que salen de Trámites › Sincronización.
-  // Ítem de Administración (orden 80) con dos acciones (ver y configurar) que el API exige por ruta. Lo siembra la 0335:
+  // Ítem de Administración (orden 80) con dos acciones (ver y configurar) que el API exige por ruta. Lo siembra la 0336:
   // `admin` y quien hoy tiene `tramites.sincronizacion.configurar`. Sin fila en `ROLE_DEFAULT_PAGES`.
   procesos_automaticos: 'Procesos automáticos',
 } as const satisfies Record<string, string>;

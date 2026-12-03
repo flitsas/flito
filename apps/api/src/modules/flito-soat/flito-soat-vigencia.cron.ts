@@ -15,7 +15,7 @@
 //   · Censo de VIGENCIA (`leerCensoVigencia(dia, 'vigencia')`: SOAT con comprobante) y `marcarAdquirido:
 //     false`: como antes de la Épica, no escribe `adquirido_*`. Lo solicitado sin comprobante es del
 //     detector.
-//   · Tabla propia `flito_soat_vigencia_corridas` (0334); la de la 0177 queda para el detector.
+//   · Tabla propia `flito_soat_vigencia_corridas` (0335); la de la 0177 queda para el detector.
 //   · Interruptor y hora propios (`flito_soat_vigencia_interruptor`, RN-D6/RN-D7). No lee los del detector.
 //   · El MISMO candado que el detector (`NOMBRE_LOCK`, D3): los dos procesos no consultan el RUNT a la vez.
 //   · Las funciones puras de tiempo (`ahoraEnBogota`, `decidirCorrida`) se IMPORTAN del detector.
@@ -68,7 +68,7 @@
 //
 //        DÓNDE se persiste, desde la HU #12096: `flito_soat_verificacion_corridas` (migración
 //        0177) y, desde la Épica #14596 bloque 6, su tabla propia `flito_soat_vigencia_corridas`
-//        (0334, misma forma), UNA FILA POR CORRIDA con llave (día, intento). Hasta entonces vivía en una sola
+//        (0335, misma forma), UNA FILA POR CORRIDA con llave (día, intento). Hasta entonces vivía en una sola
 //        clave de `system_kv` que el día siguiente SOBRESCRIBÍA: si el 4 cerraba `parcial` con
 //        vehículos sin verificar, el 5 a las 00:10 esa constancia desaparecía de la base y solo
 //        quedaba en los logs. Servía para DECIDIR («¿corro hoy?») y no para responder «¿qué días
@@ -124,7 +124,7 @@ const LATIDO_MS = 5 * 60_000;
 const REINTENTO_MS = 60 * 60_000;
 
 /**
- * La tabla donde vive el estado del día de la VIGENCIA (Épica #14596, bloque 6, migración 0334). Hasta el
+ * La tabla donde vive el estado del día de la VIGENCIA (Épica #14596, bloque 6, migración 0335). Hasta el
  * bloque 6 era `flito_soat_verificacion_corridas` (0177), que desde la Épica es la tabla del detector: las
  * columnas son las mismas, sin las del bloque 5.
  */

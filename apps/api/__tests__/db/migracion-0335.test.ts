@@ -1,99 +1,145 @@
-// Épica #14596, bloque 6 (D7) — Migración 0335: «Administración › Procesos automáticos». Siembra el ítem
-// `pagina.procesos_automaticos` y sus dos acciones (generadas desde el código, como la 0321), las reparte a `admin` y
-// las CALCA a quien hoy configura la sincronización (roles y excepciones de usuario, forma de la 0240), sin quitarle
-// nada. Quien solo tiene `sync.sync.ver_estado` NO recibe nada (decisión humana).
+// Épica #14596, bloque 6 — Migración 0335: la verificación de vigencia SOAT vuelve a ser un proceso aparte, con
+// su tabla de corridas (`flito_soat_vigencia_corridas`, la forma de la 0177) y su interruptor
+// (`flito_soat_vigencia_interruptor`, una fila sembrada APAGADA a las 00:10, como la 0332). Reutiliza la función
+// `tramites.sincronizacion.configurar` de la 0217: no siembra funciones ni reparto. Calco de migracion-0332.test.ts.
 //
-// Se afirma «la anterior es 0334_» y NUNCA «la 0335 es la última».
+// Se afirma «la anterior es 0334_» (la de reconciliaciones de la Épica #14713, que llegó antes a develop) y NUNCA «la 0335 es la última»: una migración posterior no debe poner
+// este test en rojo.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
+import { getTableConfig } from 'drizzle-orm/pg-core';
 import { scanForTxControl } from '../../src/scripts/db-apply.js';
-import {
-  sqlRepartoProcesosAutomaticos, sqlSiembraProcesosAutomaticos,
-} from '../../src/modules/permisos/arbol/sql-procesos-automaticos.js';
-import { ACCIONES_PROCESOS_AUTOMATICOS } from '../../src/modules/permisos/arbol/acciones-procesos-automaticos.js';
-import { ACCIONES_ARBOL, CODIGOS_ABSORBIDOS } from '../../src/modules/permisos/arbol/expansion.js';
-import {
-  FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR, FUNCION_PROCESOS_AUTOMATICOS_VER, PAGE_GROUPS, PAGES, ROLE_DEFAULT_PAGES,
-} from '@operaciones/shared-types';
+import { funcionesDeSql, repartoDeSql } from '../helpers/permisos-seed-sql.js';
+import { OPERACIONES_DECLARADAS } from '../../src/modules/permisos/catalogo-operaciones.js';
+import { GUARDAS_MEDIDAS } from '../../src/modules/permisos/inventario.generado.js';
+import { llaveDe } from '../../src/modules/permisos/inventario-guardas.js';
+import { flitoSoatVigenciaCorridas, flitoSoatVigenciaInterruptor } from '../../src/db/schema.js';
+import { HORA_DETECTOR_ADQUIRIDO } from '@operaciones/shared-types';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ARCHIVO = '0335_procesos_automaticos_pagina.sql';
+const ARCHIVO = '0335_flito_soat_vigencia_corridas.sql';
 const DIR = path.resolve(__dirname, '../../src/db/migrations');
 const SQL_0335 = readFileSync(path.join(DIR, ARCHIVO), 'utf8');
 const SIN_COMENTARIOS = SQL_0335.replace(/--[^\n]*/g, '');
 const SQLS = readdirSync(DIR).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
-const ORIGENES = /WHERE (o|k)\.funcion_codigo IN \('accion\.tramites\.configurar_sincronizacion', 'tramites\.sincronizacion\.configurar'\)/g;
+
+// Épica #14596, bloque 6 (D7): la guarda pasó a la función propia de «Procesos automáticos» (sembrada en la 0336)
+// y la ruta, a su fichero hermano con los mismos paths. Esta migración no cambia: solo la expectativa del catálogo.
+const CONFIGURAR = 'procesos_automaticos.corridas.configurar';
+const LLAVE = 'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/interruptor';
+const LLAVE_HORA = 'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/hora';
 
 describe('0335 — análisis estático', () => {
-  it('sin BEGIN/COMMIT; DO etiquetado; sin `$$` sin etiqueta; número único; la anterior es la 0334_', () => {
+  it('sin BEGIN/COMMIT; DO etiquetado; sin `$$` sin etiqueta; número único', () => {
     expect(scanForTxControl(ARCHIVO, SQL_0335)).toEqual([]);
     expect(SQL_0335).toMatch(/DO \$resumen0335\$/);
     expect(SQL_0335).toMatch(/END \$resumen0335\$;/);
     expect(SIN_COMENTARIOS).not.toMatch(/\$\$/);
     expect(SQLS.filter((f) => f.startsWith('0335_'))).toEqual([ARCHIVO]);
+  });
+
+  it('la anterior es la 0334_ (reconciliaciones, Épica #14713); nunca «es la última»', () => {
     expect(SQLS[SQLS.indexOf(ARCHIVO) - 1]).toMatch(/^0334_/);
   });
 
-  it('la cabecera cumple la convención: archivo, Épica y autor', () => {
+  it('la cabecera cumple la convención del README: archivo, motivo (Épica) y autor', () => {
     const cabecera = SQL_0335.split('\n').slice(0, 12).join('\n');
     expect(cabecera.split('\n')[0]).toBe(`-- ${ARCHIVO}`);
     expect(cabecera).toMatch(/^-- Autor: /m);
     expect(cabecera).toMatch(/Épica #14596/);
   });
 
-  it('lo pegado entre las marcas «ÁRBOL GENERADO» es EXACTAMENTE la salida del generador', () => {
-    const m = /-- ÁRBOL GENERADO \(inicio\)\n([\s\S]*?)\n-- ÁRBOL GENERADO \(fin\)/.exec(SQL_0335);
-    expect(m).not.toBeNull();
-    expect(m![1]).toBe(`${sqlSiembraProcesosAutomaticos()}\n\n${sqlRepartoProcesosAutomaticos()}`);
+  it('crea la tabla de corridas con la forma de la 0177: llave única (dia, intento) y CHECK de estado', () => {
+    expect(SIN_COMENTARIOS).toMatch(/CREATE TABLE IF NOT EXISTS flito_soat_vigencia_corridas \(/);
+    for (const col of [
+      /\n\s+id\s+uuid PRIMARY KEY DEFAULT gen_random_uuid\(\),/,
+      /\n\s+dia\s+date NOT NULL,/,
+      /\n\s+intento\s+smallint NOT NULL,/,
+      /\n\s+iniciada_en timestamptz NOT NULL DEFAULT now\(\),/,
+      /\n\s+cerrada_en\s+timestamptz,/,
+      /\n\s+estado\s+varchar\(10\) NOT NULL DEFAULT 'en_curso',/,
+      /\n\s+fallidos\s+integer NOT NULL DEFAULT 0,/,
+      /\n\s+motivos\s+jsonb NOT NULL DEFAULT '\{\}'::jsonb,/,
+    ]) expect(SIN_COMENTARIOS).toMatch(col);
+    expect(SIN_COMENTARIOS).toMatch(
+      /CONSTRAINT flito_soat_vigencia_corrida_estado_chk CHECK \(estado IN \('en_curso', 'completa', 'parcial'\)\)/,
+    );
+    expect(SIN_COMENTARIOS).toMatch(
+      /CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_soat_vigencia_corrida_dia_intento\s+ON flito_soat_vigencia_corridas \(dia, intento\);/,
+    );
+    // Sin las columnas del bloque 5: son del detector.
+    expect(SIN_COMENTARIOS).not.toMatch(/\bmanual\b|\badquiridos\b|\blatido_en\b|\bfallo_interno\b/);
   });
 
-  it('siembra el ítem bajo Administración (orden 80) y las dos acciones bajo el ítem; `admin` con la cadena', () => {
-    expect(SQL_0335).toContain("('pagina.procesos_automaticos', 'administracion', 'Procesos automáticos'");
-    expect(SQL_0335).toMatch(/'pagina', 'menu\.administracion', '2', '80'\)/);
-    expect(SQL_0335).toMatch(/\('accion\.procesos_automaticos\.ver', 'administracion', 'Ver los procesos automáticos'[^\n]*'accion', 'pagina\.procesos_automaticos', '3', '10'\)/);
-    expect(SQL_0335).toMatch(/\('accion\.procesos_automaticos\.configurar', 'administracion', 'Configurar los procesos automáticos'[^\n]*'accion', 'pagina\.procesos_automaticos', '3', '20'\)/);
-    for (const fn of ['accion.procesos_automaticos.configurar', 'accion.procesos_automaticos.ver', 'menu.administracion', 'pagina.procesos_automaticos']) {
-      expect(SQL_0335).toContain(`('admin', '${fn}')`);
-    }
+  it('crea el interruptor como la 0332: una fila, apagado, 00:10, hora acotada, quién con FK a users', () => {
+    expect(SIN_COMENTARIOS).toMatch(/CREATE TABLE IF NOT EXISTS flito_soat_vigencia_interruptor \(/);
+    expect(SIN_COMENTARIOS).toMatch(/\n\s+id\s+smallint PRIMARY KEY DEFAULT 1,/);
+    expect(SIN_COMENTARIOS).toMatch(/\n\s+encendido\s+boolean NOT NULL DEFAULT false,/);
+    expect(SIN_COMENTARIOS).toMatch(/\n\s+hora_corrida\s+time NOT NULL DEFAULT '00:10',/);
+    expect(SIN_COMENTARIOS).toMatch(/\n\s+updated_by\s+integer NULL REFERENCES users\(id\),/);
+    expect(SIN_COMENTARIOS).toMatch(/CONSTRAINT ck_flito_soat_vigencia_interruptor_una_fila CHECK \(id = 1\)/);
+    expect(SIN_COMENTARIOS).toMatch(/CONSTRAINT ck_flito_soat_vigencia_interruptor_hora CHECK \(hora_corrida BETWEEN '00:00' AND '19:00'\)/);
   });
 
-  it('calca desde la sincronización (acción del árbol y operación absorbida), roles y usuarios; NUNCA desde ver_estado', () => {
-    expect([...SIN_COMENTARIOS.matchAll(ORIGENES)]).toHaveLength(3); // rol, conceder y revocar
-    expect(SIN_COMENTARIOS).not.toContain('sync.sync.ver_estado');
-    expect(SIN_COMENTARIOS).toMatch(/AND k\.efecto = 'conceder'/);
-    expect(SIN_COMENTARIOS).toMatch(/SELECT DISTINCT k\.user_id, 'pagina\.procesos_automaticos', 'revocar'/);
+  it('el esquema Drizzle declara las dos tablas con sus columnas, el índice y los CHECK', () => {
+    const c = getTableConfig(flitoSoatVigenciaCorridas);
+    expect(c.name).toBe('flito_soat_vigencia_corridas');
+    expect(c.columns.map((x) => x.name).sort()).toEqual([
+      'cambiaron', 'cerrada_en', 'dia', 'estado', 'fallidos', 'id', 'iniciada_en', 'intento', 'motivos', 'total', 'verificados',
+    ]);
+    expect(c.indexes.map((i) => i.config.name)).toEqual(['uq_flito_soat_vigencia_corrida_dia_intento']);
+    expect(c.indexes[0]!.config.unique).toBe(true);
+    expect(c.checks.map((x) => x.name)).toEqual(['flito_soat_vigencia_corrida_estado_chk']);
+
+    const i = getTableConfig(flitoSoatVigenciaInterruptor);
+    expect(i.name).toBe('flito_soat_vigencia_interruptor');
+    expect(i.columns.map((x) => x.name).sort()).toEqual(['encendido', 'hora_corrida', 'id', 'updated_at', 'updated_by']);
+    expect(i.columns.find((x) => x.name === 'encendido')!.default).toBe(false);
+    expect(i.columns.find((x) => x.name === 'hora_corrida')!.default).toBe('00:10');
+    expect(i.checks.map((x) => x.name).sort()).toEqual([
+      'ck_flito_soat_vigencia_interruptor_hora', 'ck_flito_soat_vigencia_interruptor_una_fila',
+    ]);
+    expect(i.foreignKeys).toHaveLength(1);
   });
 
-  it('aditiva: sin DELETE, sin UPDATE de permisos y sin DROP/ALTER', () => {
-    expect(SIN_COMENTARIOS).not.toMatch(/\bDELETE\b|\bDROP\b|\bALTER\b|\bUPDATE permisos/);
-    expect(SIN_COMENTARIOS).toMatch(/IF n_pagina <> 1 OR n_acciones <> 2/);
-  });
-});
-
-describe('0335 — el código que la acompaña', () => {
-  it('página en Administración, sin fila de rol por defecto', () => {
-    expect(PAGES.procesos_automaticos).toBe('Procesos automáticos');
-    expect(PAGE_GROUPS.find((g) => g.label === 'Administración')!.pages).toContain('procesos_automaticos');
-    expect(Object.values(ROLE_DEFAULT_PAGES).some((ps) => (ps as readonly string[]).includes('procesos_automaticos'))).toBe(false);
+  it('siembra la fila APAGADA a las 00:10 con ON CONFLICT DO NOTHING; aditiva (sin DROP, ALTER, DELETE ni UPDATE)', () => {
+    expect(SIN_COMENTARIOS).toMatch(
+      /INSERT INTO flito_soat_vigencia_interruptor \(id, encendido, hora_corrida\) VALUES \(1, false, '00:10'\)\s*ON CONFLICT \(id\) DO NOTHING;/,
+    );
+    expect(SIN_COMENTARIOS).not.toMatch(/DO UPDATE/);
+    expect(SIN_COMENTARIOS).not.toMatch(/\bDELETE\b|\bDROP\b|\bALTER\b|\bUPDATE\b/);
   });
 
-  it('las acciones conceden las operaciones de shared-types; configurar da también la lectura', () => {
-    expect(ACCIONES_PROCESOS_AUTOMATICOS['accion.procesos_automaticos.ver']!.operaciones).toEqual([FUNCION_PROCESOS_AUTOMATICOS_VER]);
-    expect(ACCIONES_PROCESOS_AUTOMATICOS['accion.procesos_automaticos.configurar']).toMatchObject({
-      operaciones: [FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR], apoyo: [FUNCION_PROCESOS_AUTOMATICOS_VER],
+  it('no siembra funciones ni reparto: reutiliza la de la 0217', () => {
+    expect(funcionesDeSql([SQL_0335]).size).toBe(0);
+    expect(repartoDeSql([SQL_0335]).size).toBe(0);
+    expect(SIN_COMENTARIOS).not.toMatch(/permisos_funciones|permisos_rol_funcion/);
+  });
+
+  it.each([LLAVE, LLAVE_HORA])('%s está en el catálogo con la función y los textos de «Procesos automáticos» (D7), y en la foto con solo admin', (llave) => {
+    const op = OPERACIONES_DECLARADAS.find((o) => o.llave === llave);
+    expect(op).toBeDefined();
+    expect(op!.codigo).toBe(CONFIGURAR);
+    expect({ nombre: op!.nombre, descripcion: op!.descripcion }).toEqual({
+      nombre: 'Configurar los procesos automáticos',
+      descripcion: 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.',
     });
-    expect(ACCIONES_ARBOL['accion.procesos_automaticos.configurar']).toBeDefined();
+    const g = GUARDAS_MEDIDAS.find((x) => llaveDe(x) === llave);
+    expect(g).toBeDefined();
+    expect(g!.heredada).toBe(false);
+    expect([...g!.roles]).toEqual(['admin']);
   });
 
-  it('`tramites.sincronizacion.configurar` sigue siendo de la sincronización (no la absorbe ninguna acción nueva)', () => {
-    const nuevas = Object.values(ACCIONES_PROCESOS_AUTOMATICOS);
-    expect(nuevas.flatMap((a) => [...a.operaciones, ...(a.predecesores ?? [])])).not.toContain('tramites.sincronizacion.configurar');
-    expect(ACCIONES_ARBOL['accion.tramites.configurar_sincronizacion']!.operaciones).toContain('tramites.sincronizacion.configurar');
-    expect(CODIGOS_ABSORBIDOS.has(FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR)).toBe(true);
+  it('el rango del CHECK es el mismo que el del detector (HORA_DETECTOR_ADQUIRIDO de shared-types)', () => {
+    expect(SIN_COMENTARIOS).toContain(`BETWEEN '${HORA_DETECTOR_ADQUIRIDO.min}' AND '${HORA_DETECTOR_ADQUIRIDO.max}'`);
+  });
+
+  it('resumen que revienta si no hay exactamente una fila', () => {
+    expect(SIN_COMENTARIOS).toMatch(/IF n_filas <> 1 THEN\s*RAISE EXCEPTION/);
   });
 });
 
@@ -106,21 +152,23 @@ describe.skipIf(!URL_BASE)('0335 — aplicar ×2 sobre BD ya migrada (P6)', () =
   beforeAll(() => { sql = postgres(URL_BASE!, { max: 1, onnotice: () => {} }); });
   afterAll(async () => { await sql?.end(); });
 
-  it('admin recibe todo; un rol con la sincronización recibe página y acciones; uno con solo ver_estado, nada; la 2a pasada no cambia filas', async () => {
+  it('la segunda pasada no duplica ni pisa lo cambiado; los CHECK y la llave única se cumplen', async () => {
     try {
       await sql.begin(async (tx) => {
-        await tx`INSERT INTO permisos_roles (codigo, nombre) VALUES ('rol_0335_sync', 'Rol 0335 sync'), ('rol_0335_ver', 'Rol 0335 ver') ON CONFLICT DO NOTHING`;
-        await tx`INSERT INTO permisos_rol_funcion (rol_codigo, funcion_codigo) VALUES ('rol_0335_sync', 'accion.tramites.configurar_sincronizacion'), ('rol_0335_ver', 'sync.sync.ver_estado') ON CONFLICT DO NOTHING`;
         await tx.unsafe(SQL_0335);
-        const contar = async () => (await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM permisos_rol_funcion WHERE funcion_codigo LIKE '%procesos_automaticos%'`)[0]!.n;
-        const primera = await contar();
+        await tx`UPDATE flito_soat_vigencia_interruptor SET encendido = true, hora_corrida = '02:00' WHERE id = 1`;
+        await tx`INSERT INTO flito_soat_vigencia_corridas (dia, intento) VALUES ('2026-12-03', 1)`;
         await tx.unsafe(SQL_0335);
-        expect(await contar()).toBe(primera);
-        const de = async (rol: string) => (await tx<{ f: string }[]>`SELECT funcion_codigo AS f FROM permisos_rol_funcion WHERE rol_codigo = ${rol} AND funcion_codigo LIKE '%procesos_automaticos%' ORDER BY 1`).map((r) => r.f);
-        const tres = ['accion.procesos_automaticos.configurar', 'accion.procesos_automaticos.ver', 'pagina.procesos_automaticos'];
-        expect(await de('admin')).toEqual(tres);
-        expect(await de('rol_0335_sync')).toEqual(tres);
-        expect(await de('rol_0335_ver')).toEqual([]);
+        const filas = await tx<{ id: number; encendido: boolean; hora: string }[]>`SELECT id, encendido, hora_corrida::text AS hora FROM flito_soat_vigencia_interruptor`;
+        expect(filas).toEqual([{ id: 1, encendido: true, hora: '02:00:00' }]);
+        await expect(tx.savepoint((sp) => sp`UPDATE flito_soat_vigencia_interruptor SET hora_corrida = '19:01' WHERE id = 1`))
+          .rejects.toMatchObject({ code: '23514' });
+        await expect(tx.savepoint((sp) => sp`INSERT INTO flito_soat_vigencia_interruptor (id) VALUES (2)`))
+          .rejects.toMatchObject({ code: '23514' });
+        await expect(tx.savepoint((sp) => sp`INSERT INTO flito_soat_vigencia_corridas (dia, intento) VALUES ('2026-12-03', 1)`))
+          .rejects.toMatchObject({ code: '23505' });
+        await expect(tx.savepoint((sp) => sp`INSERT INTO flito_soat_vigencia_corridas (dia, intento, estado) VALUES ('2026-12-03', 2, 'otro')`))
+          .rejects.toMatchObject({ code: '23514' });
         throw ROLLBACK;
       });
     } catch (e) {

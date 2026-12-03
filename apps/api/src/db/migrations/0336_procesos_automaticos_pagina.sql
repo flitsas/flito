@@ -1,4 +1,4 @@
--- 0335_procesos_automaticos_pagina.sql
+-- 0336_procesos_automaticos_pagina.sql
 -- Épica #14596, bloque 6 (D7, decisión de David del 2026-12-03) — «Administración › Procesos automáticos»: los
 --   interruptores del detector RUNT y de la verificación de vigencia SOAT salen de Trámites › Sincronización. Siembra
 --   el ítem `pagina.procesos_automaticos` (Administración, orden 80) y sus dos acciones `accion.procesos_automaticos.ver`
@@ -81,7 +81,7 @@ SELECT DISTINCT k.user_id, 'pagina.procesos_automaticos', 'revocar'
 ON CONFLICT (user_id, funcion_codigo) DO NOTHING;
 
 -- ── Resumen y consistencia, para el log del CD ───────────────────────────────────────────────────
-DO $resumen0335$
+DO $resumen0336$
 DECLARE n_pagina int; n_acciones int; n_admin int; n_roles int;
 BEGIN
   SELECT count(*) INTO n_pagina FROM permisos_funciones
@@ -95,8 +95,8 @@ BEGIN
      ('pagina.procesos_automaticos', 'accion.procesos_automaticos.ver', 'accion.procesos_automaticos.configurar');
   IF n_pagina <> 1 OR n_acciones <> 2
      OR (EXISTS (SELECT 1 FROM permisos_roles WHERE codigo = 'admin') AND n_admin <> 3) THEN
-    RAISE EXCEPTION '0335: procesos automáticos inconsistente (pagina=%, acciones=%, admin=%)', n_pagina, n_acciones, n_admin;
+    RAISE EXCEPTION '0336: procesos automáticos inconsistente (pagina=%, acciones=%, admin=%)', n_pagina, n_acciones, n_admin;
   END IF;
   SELECT count(DISTINCT rol_codigo) INTO n_roles FROM permisos_rol_funcion WHERE funcion_codigo = 'pagina.procesos_automaticos';
-  RAISE NOTICE '0335: pagina.procesos_automaticos sembrada con 2 acciones; % rol(es) con la página', n_roles;
-END $resumen0335$;
+  RAISE NOTICE '0336: pagina.procesos_automaticos sembrada con 2 acciones; % rol(es) con la página', n_roles;
+END $resumen0336$;

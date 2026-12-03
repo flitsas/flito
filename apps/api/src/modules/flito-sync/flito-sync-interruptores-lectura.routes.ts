@@ -13,7 +13,7 @@
 //   GET /vigencia-soat              la misma guarda → 200 EstadoVigenciaSoatSync · 401 · 403 (bloque 6).
 //
 // Épica #14596, bloque 6 (D7): las dos lecturas de los procesos automáticos (detector y vigencia) se guardan con las
-// funciones de «Administración › Procesos automáticos» (0335), ya no con las de la sincronización: `sync.sync.ver_estado`
+// funciones de «Administración › Procesos automáticos» (0336), ya no con las de la sincronización: `sync.sync.ver_estado`
 // deja de bastar. Los paths siguen bajo `/api/flito/sync` (deuda de nombre aceptada en D7.3: la web es el único consumidor).
 //
 // Reutilizan la función del PUT (no hay función «ver» aparte: quien configura es quien consulta).

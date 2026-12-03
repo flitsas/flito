@@ -109,7 +109,7 @@ function arbol(): string {
   if (area === 'torre') return process.argv.includes('--reparto') ? sqlRepartoTorre() : sqlSiembraTorre();
   // Épica #14548 (ADR-0051): `ia-consumo` (0321) estrena su ítem; reparte solo a `admin` (D4). Generador propio.
   if (area === 'ia-consumo') return process.argv.includes('--reparto') ? sqlRepartoIaConsumo() : sqlSiembraIaConsumo();
-  // Épica #14596, bloque 6 (D7): `procesos-automaticos` (0335) estrena su ítem; reparte a `admin` (el calco va a mano).
+  // Épica #14596, bloque 6 (D7): `procesos-automaticos` (0336) estrena su ítem; reparte a `admin` (el calco va a mano).
   if (area === 'procesos-automaticos') {
     return process.argv.includes('--reparto') ? sqlRepartoProcesosAutomaticos() : sqlSiembraProcesosAutomaticos();
   }

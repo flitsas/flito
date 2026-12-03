@@ -474,10 +474,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${SYP} PUT /detector-adquirido/hora`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
   // Épica #14596 (bloque 5) — reintento manual de los pendientes del día del detector; misma función de la 0217.
   op(`${SYP} POST /detector-adquirido/reintento`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
-  // Épica #14596 (bloque 6) — interruptor y hora de la verificación diaria de vigencia SOAT (0334). El GET /vigencia-soat va
+  // Épica #14596 (bloque 6) — interruptor y hora de la verificación diaria de vigencia SOAT (0335). El GET /vigencia-soat va
   // fuera de la lista.
   // Épica #14596 (bloque 6, D7): las cinco del detector y de la vigencia pasan a `procesos_automaticos.corridas.configurar`
-  // (operación que nace en el árbol bajo `accion.procesos_automaticos.configurar`, sembrada en la 0335). Las dos GET
+  // (operación que nace en el árbol bajo `accion.procesos_automaticos.configurar`, sembrada en la 0336). Las dos GET
   // (`procesos_automaticos.corridas.ver`) siguen fuera de la lista: su guarda es un O de dos funciones que el lector no lee.
   op(`${SYP} PUT /vigencia-soat/interruptor`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
   op(`${SYP} PUT /vigencia-soat/hora`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),

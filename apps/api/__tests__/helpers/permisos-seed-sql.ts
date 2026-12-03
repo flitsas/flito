@@ -99,7 +99,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0321_flito_ia_consumo_permisos.sql', // Épica #14548 (ADR-0051): visor de consumo de IA (ítem y tres acciones; solo admin)
   '0324_permiso_tramites_soportes_cambiar.sql', // Épica #14783 (ADR-0052): reemplazar/eliminar soportes; acción solo a admin (número provisional)
   '0330_permiso_impuestos_clases_bajo_cilindraje.sql', // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje; acción solo a admin
-  '0335_procesos_automaticos_pagina.sql', // Épica #14596 (bloque 6/D7): ítem «Procesos automáticos» + ver/configurar a admin (el calco desde `tramites.sincronizacion.configurar` lo hace la BD)
+  '0336_procesos_automaticos_pagina.sql', // Épica #14596 (bloque 6/D7): ítem «Procesos automáticos» + ver/configurar a admin (el calco desde `tramites.sincronizacion.configurar` lo hace la BD)
 ] as const;
 
 /**

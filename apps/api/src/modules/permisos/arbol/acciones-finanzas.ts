@@ -183,7 +183,7 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL: ReadonlySet<string> = new Set([
   'bolsas.documentos.cargar', 'bolsas.documentos.ver', ...OPERACIONES_NACIDAS_EN_EL_ARBOL_ADMINISTRACION, ...OPERACIONES_DR_FLIT,
   ...OPERACIONES_TORRE, // Épica #14590: nacen con los ítems de la Torre (0303); no se siembran.
   ...OPERACIONES_IA_CONSUMO, // Épica #14548 (ADR-0051): nacen con su ítem (0321); no se siembran.
-  ...OPERACIONES_PROCESOS_AUTOMATICOS, // Épica #14596, bloque 6 (D7): nacen con su ítem (0335); no se siembran.
+  ...OPERACIONES_PROCESOS_AUTOMATICOS, // Épica #14596, bloque 6 (D7): nacen con su ítem (0336); no se siembran.
   // Certificación de impuesto sin trámite: la absorbe `accion.impuestos.certificar_sin_tramite` (0274); no se siembra.
   'impuestos.certificacion_directa.gestionar',
   // Épica #14560 (ADR-0045): la absorbe `accion.tramites.administrar_vistas_columnas` (0305); no se siembra.
@@ -198,7 +198,7 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   ...Object.keys(ACCIONES_DR_FLIT),
   ...Object.keys(ACCIONES_TORRE), // Épica #14590 (0303)
   ...Object.keys(ACCIONES_IA_CONSUMO), // Épica #14548 (0321): después de la siembra, como la Torre.
-  ...Object.keys(ACCIONES_PROCESOS_AUTOMATICOS), // Épica #14596, bloque 6 (0335): después de la siembra.
+  ...Object.keys(ACCIONES_PROCESOS_AUTOMATICOS), // Épica #14596, bloque 6 (0336): después de la siembra.
   'accion.impuestos.certificar_sin_tramite',
   'accion.tramites.administrar_vistas_columnas', // Épica #14560 (0305)
   'accion.tramites.cambiar_soportes', // Épica #14783 (0324 provisional)

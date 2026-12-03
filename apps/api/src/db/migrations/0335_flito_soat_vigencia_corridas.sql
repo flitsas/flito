@@ -1,4 +1,4 @@
--- 0334_flito_soat_vigencia_corridas.sql
+-- 0335_flito_soat_vigencia_corridas.sql
 -- Épica #14596, bloque 6 — la verificación diaria de vigencia RUNT de los SOAT con comprobante vuelve a ser
 --   un proceso aparte del detector de adquirido (como antes de la Épica), con sus propias corridas y su
 --   propio interruptor y hora:
@@ -16,7 +16,7 @@
 --   - Aditiva e idempotente: IF NOT EXISTS / ON CONFLICT DO NOTHING. La 2a pasada NO apaga lo que un admin
 --     encendió entre pasadas.
 --   - Sin PII: solo conteos por día e intento. No siembra funciones ni reparto: las guardas usan
---     `procesos_automaticos.corridas.ver|configurar`, que siembra la 0335.
+--     `procesos_automaticos.corridas.ver|configurar`, que siembra la 0336.
 
 -- ── Paso 1 — Corridas de la vigencia ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS flito_soat_vigencia_corridas (
@@ -59,13 +59,13 @@ INSERT INTO flito_soat_vigencia_interruptor (id, encendido, hora_corrida) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- ── Resumen, para el log del CD ──────────────────────────────────────────────────────────────────
-DO $resumen0334$
+DO $resumen0335$
 DECLARE n_filas int; v_encendido boolean; v_hora time;
 BEGIN
   SELECT count(*) INTO n_filas FROM flito_soat_vigencia_interruptor;
   IF n_filas <> 1 THEN
-    RAISE EXCEPTION '0334: interruptor de la vigencia SOAT inconsistente (filas=%)', n_filas;
+    RAISE EXCEPTION '0335: interruptor de la vigencia SOAT inconsistente (filas=%)', n_filas;
   END IF;
   SELECT encendido, hora_corrida INTO v_encendido, v_hora FROM flito_soat_vigencia_interruptor WHERE id = 1;
-  RAISE NOTICE '0334: flito_soat_vigencia_corridas y flito_soat_vigencia_interruptor listas (encendido=%, hora=%)', v_encendido, v_hora;
-END $resumen0334$;
+  RAISE NOTICE '0335: flito_soat_vigencia_corridas y flito_soat_vigencia_interruptor listas (encendido=%, hora=%)', v_encendido, v_hora;
+END $resumen0335$;

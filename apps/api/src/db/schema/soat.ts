@@ -494,7 +494,7 @@ export const flitoAdquiridoDetectorInterruptor = pgTable('flito_adquirido_detect
 }));
 
 /**
- * Épica #14596, bloque 6 (migración 0334): corridas de la verificación diaria de vigencia RUNT de los SOAT
+ * Épica #14596, bloque 6 (migración 0335): corridas de la verificación diaria de vigencia RUNT de los SOAT
  * CON comprobante, que vuelve a ser un proceso aparte del detector (como antes de la Épica). Es la forma de
  * `flito_soat_verificacion_corridas` en la 0177, sin las columnas del bloque 5 (avance, latido, manual), que
  * son del detector. Misma llave `(dia, intento)`, mismo vocabulario de `estado`, solo conteos (sin PII).
@@ -516,13 +516,13 @@ export const flitoSoatVigenciaCorridas = pgTable('flito_soat_vigencia_corridas',
   motivos: jsonb('motivos').$type<ResumenMotivosCorrida>().notNull().default({}),
 }, (t) => ({
   diaIntentoUq: uniqueIndex('uq_flito_soat_vigencia_corrida_dia_intento').on(t.dia, t.intento),
-  // Declarado aquí y en la 0334, misma lección de la 0157.
+  // Declarado aquí y en la 0335, misma lección de la 0157.
   estadoChk: check('flito_soat_vigencia_corrida_estado_chk',
     sql`${t.estado} IN ('en_curso', 'completa', 'parcial')`),
 }));
 
 /**
- * Épica #14596, bloque 6 (migración 0334): interruptor y hora de la verificación de vigencia SOAT. Calco de
+ * Épica #14596, bloque 6 (migración 0335): interruptor y hora de la verificación de vigencia SOAT. Calco de
  * {@link flitoAdquiridoDetectorInterruptor}: UNA fila (`id = 1`) sembrada APAGADA a las 00:10; fila ausente =
  * apagado; hora acotada a 00:00–19:00. Reemplaza a `SOAT_VIGENCIA_CRON_ENABLED`, que no vuelve.
  */

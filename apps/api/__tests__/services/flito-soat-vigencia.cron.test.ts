@@ -159,7 +159,7 @@ interface FilaCorrida {
   motivos: Record<string, number>;
 }
 
-/** Los DEFAULT de la 0334 (los mismos de la 0177): una fila insertada sin ellos nace así. */
+/** Los DEFAULT de la 0335 (los mismos de la 0177): una fila insertada sin ellos nace así. */
 const DEFECTOS: Omit<FilaCorrida, 'dia' | 'intento' | 'iniciadaEn'> = {
   cerradaEn: null, estado: 'en_curso', total: 0, verificados: 0, cambiaron: 0, fallidos: 0, motivos: {},
 };

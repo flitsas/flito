@@ -1,6 +1,6 @@
 // Épica #14596, bloque 6 (D6) — interruptor y hora de la verificación diaria de vigencia SOAT: el servicio
 // `flito-soat-vigencia.interruptor.service.ts` (RN-V1..RN-V4). Réplica de
-// `flito-adquirido-detector.interruptor.test.ts` sobre la tabla `flito_soat_vigencia_interruptor` (0334).
+// `flito-adquirido-detector.interruptor.test.ts` sobre la tabla `flito_soat_vigencia_interruptor` (0335).
 // Datos SINTÉTICOS. El servicio corre de verdad sobre el mock keyed por tabla; la persistencia se lee de lo que
 // pasó a `insert().values()` y `onConflictDoUpdate()`.
 

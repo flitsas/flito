@@ -28,7 +28,7 @@ const SQL_0332 = readFileSync(path.join(DIR, ARCHIVO), 'utf8');
 const SIN_COMENTARIOS = SQL_0332.replace(/--[^\n]*/g, '');
 const SQLS = readdirSync(DIR).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
 
-// Épica #14596, bloque 6 (D7): la guarda pasó a la función propia de «Procesos automáticos» (sembrada en la 0335)
+// Épica #14596, bloque 6 (D7): la guarda pasó a la función propia de «Procesos automáticos» (sembrada en la 0336)
 // y la ruta, a su fichero hermano con los mismos paths. Esta migración no cambia: solo la expectativa del catálogo.
 const CONFIGURAR = 'procesos_automaticos.corridas.configurar';
 const LLAVE = 'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /detector-adquirido/interruptor';

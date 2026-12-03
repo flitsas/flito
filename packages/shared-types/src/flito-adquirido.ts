@@ -34,7 +34,7 @@ export function adquiridoSinSoporte(
 // ── Épica #14596, bloque 6 (D7): permisos de «Administración › Procesos automáticos» ─────────────
 // Las guardas del API de los interruptores del detector y de la vigencia SOAT (`/api/flito/sync/detector-adquirido…`
 // y `/api/flito/sync/vigencia-soat…`), y lo que la web consulta con `hasFuncion`. Las concede el ítem
-// `pagina.procesos_automaticos` por sus acciones `accion.procesos_automaticos.ver` / `.configurar` (0335).
+// `pagina.procesos_automaticos` por sus acciones `accion.procesos_automaticos.ver` / `.configurar` (0336).
 
 /** Ver el estado, la hora y la última corrida de los dos procesos (las dos GET). */
 export const FUNCION_PROCESOS_AUTOMATICOS_VER = 'procesos_automaticos.corridas.ver';
@@ -149,7 +149,7 @@ export interface RespuestaReintentoDetectorNoDisponible {
 
 /**
  * La última corrida de la verificación de vigencia RUNT de los SOAT con comprobante
- * (`flito_soat_vigencia_corridas`, 0334). Solo conteos, sin identificadores de vehículo.
+ * (`flito_soat_vigencia_corridas`, 0335). Solo conteos, sin identificadores de vehículo.
  */
 export interface UltimaCorridaVigenciaSoat {
   /** Día de la corrida en Bogotá, `YYYY-MM-DD`. */

@@ -19,7 +19,7 @@
    - Hora por defecto: 00:10.
    - El grupo muestra la última corrida: verificados y sin respuesta.
    - No lleva reintento manual.
-6. **Migración 0334 aprobada:** la tabla de corridas de la vigencia y lo que necesite su interruptor, en un solo archivo.
+6. **Migración 0335 aprobada:** la tabla de corridas de la vigencia y lo que necesite su interruptor, en un solo archivo.
 7. La hora del detector en DEV se queda en **08:40**.
 8. **Tercera ronda, mismo día:** los dos interruptores salen de Trámites y pasan a una página nueva de Administración, «Procesos automáticos». En Trámites no queda nada del detector. Todo va en un solo PR (D7).
 
@@ -76,7 +76,7 @@ condicionCensoVigencia(corte) = and(EXISTS_COMPROBANTE_SOAT, verificadaAntesDelC
 
 Las filas anteriores a la Épica que quedaron en la tabla del detector **no se mueven**: solo influyen si `max(dia)` es de esa época, y eso solo pasa si el detector nunca corrió.
 
-### Migración `0334_flito_soat_vigencia_corridas.sql` (corridas + interruptor, D6)
+### Migración `0335_flito_soat_vigencia_corridas.sql` (corridas + interruptor, D6)
 
 El número es provisional: al integrar se toma el siguiente `NNNN` libre. Es aditiva e idempotente; se aplica dos veces en local (P6).
 
@@ -113,7 +113,7 @@ COMMENT ON TABLE flito_soat_vigencia_interruptor IS
   'Épica #14596 (bloque 6): interruptor y hora de la verificación diaria de vigencia RUNT de los SOAT con comprobante, propio de cada ambiente. Una fila, sembrada apagada a las 00:10; fila ausente = apagado.';
 INSERT INTO flito_soat_vigencia_interruptor (id, encendido, hora_corrida) VALUES (1, false, '00:10')
 ON CONFLICT (id) DO NOTHING;
--- + bloque DO $resumen0334$ … como el de la 0332 (exactamente una fila; RAISE NOTICE con encendido y hora).
+-- + bloque DO $resumen0335$ … como el de la 0332 (exactamente una fila; RAISE NOTICE con encendido y hora).
 ```
 
 - **Sin siembra de permisos:** las rutas nuevas reutilizan funciones que ya existen (D6).
@@ -210,10 +210,10 @@ La comparación se hace en el render, así que con el panel abierto el texto cam
 
 ## Contrato delta
 
-> **D7 lo modifica:** las guardas pasan a `procesos_automaticos.corridas.ver|configurar`, hay una página nueva y una siembra (0335). Los paths no cambian.
+> **D7 lo modifica:** las guardas pasan a `procesos_automaticos.corridas.ver|configurar`, hay una página nueva y una siembra (0336). Los paths no cambian.
 
 ```
-Migración 0334 (provisional): tablas nuevas flito_soat_vigencia_corridas y flito_soat_vigencia_interruptor (aditivas; aprobadas)
+Migración 0335 (provisional): tablas nuevas flito_soat_vigencia_corridas y flito_soat_vigencia_interruptor (aditivas; aprobadas)
 GET  /api/flito/sync/vigencia-soat              (configurar o sync.sync.ver_estado)  → EstadoVigenciaSoatSync
 PUT  /api/flito/sync/vigencia-soat/interruptor  (tramites.sincronizacion.configurar)  body { encendido: boolean } → EstadoVigenciaSoatSync + audit()
 PUT  /api/flito/sync/vigencia-soat/hora         (tramites.sincronizacion.configurar)  body { hora: 'HH:MM' 00:00–19:00 } → EstadoVigenciaSoatSync + audit()
@@ -251,7 +251,7 @@ Sin dependencia nueva y sin cambio de roles ni de permisos sembrados.
 
 | Pieza | Precedente del detector (copiar la forma) | Vigencia |
 |---|---|---|
-| Persistencia | `flito_adquirido_detector_interruptor` (0332): una fila, `id = 1`, sembrada apagada, fila ausente = apagado | `flito_soat_vigencia_interruptor` (0334) |
+| Persistencia | `flito_adquirido_detector_interruptor` (0332): una fila, `id = 1`, sembrada apagada, fila ausente = apagado | `flito_soat_vigencia_interruptor` (0335) |
 | Servicio | `flito-adquirido-detector/flito-adquirido-detector.interruptor.service.ts`: `leerConfiguracionDetector`, `leerInterruptorDetector`, `guardarInterruptorDetector`, `guardarHoraDetector`, `detalleAuditoria*`, `HORA_DETECTOR_POR_DEFECTO` | **nuevo** `flito-soat/flito-soat-vigencia.interruptor.service.ts` con las mismas funciones (`…Vigencia`) |
 | Estado para la UI | `flito-adquirido-detector.estado.ts` → `leerEstadoDetector` | **nuevo** `flito-soat/flito-soat-vigencia.estado.ts` → `leerEstadoVigenciaSoat(ahora)`: interruptor más la última corrida (`max(dia)` de su tabla, con el `leerEstadoDelDia` del cron restaurado) |
 | GET | `flito-sync/flito-sync-interruptores-lectura.routes.ts:75`, `GET /detector-adquirido` con `configurarOVerEstado` | `GET /vigencia-soat` en el mismo archivo, con la misma guarda |
@@ -323,9 +323,9 @@ El resto de D1–D6 sigue igual.
    - Así nadie que hoy pueda cambiar el detector pierde esa capacidad.
    - Nadie pierde FLIT 1 ni FLIT 2, porque `tramites.sincronizacion.configurar` sigue sembrada igual y sigue guardando sus rutas.
 3. **`sync.sync.ver_estado` no se calca (default recomendado).** Hoy esa función deja a la operación de Trámites ver el panel del detector en solo lectura. Con D7 la operación deja de verlo, lo que encaja con «en Trámites no queda nada».
-   - **Pendiente humano** (P9, cambia comportamiento): si David quiere que esos usuarios sigan viendo el estado en Administración, la 0335 calca también desde `sync.sync.ver_estado`, pero **solo** página + menú + `ver`.
+   - **Pendiente humano** (P9, cambia comportamiento): si David quiere que esos usuarios sigan viendo el estado en Administración, la 0336 calca también desde `sync.sync.ver_estado`, pero **solo** página + menú + `ver`.
 
-**A verificar por `backend-agent`, sin rediseño.** En el reconocimiento no se encontró en `migrations/` la siembra de la operación `ia_consumo.registros.ver`, aunque sí la de `accion.ia_consumo.ver` (0321). Antes de escribir la 0335, localizar cómo cuelga la operación de la acción en el precedente `ia_consumo` (catálogo, `inventario.generado.ts` o una siembra posterior) y **replicar exactamente esa forma**. Si el modelo vigente solo admite una de las dos (operación plana como la 0217, o acción bajo página como la 0321), se usa esa con los mismos códigos y se declara en el HANDOFF.
+**A verificar por `backend-agent`, sin rediseño.** En el reconocimiento no se encontró en `migrations/` la siembra de la operación `ia_consumo.registros.ver`, aunque sí la de `accion.ia_consumo.ver` (0321). Antes de escribir la 0336, localizar cómo cuelga la operación de la acción en el precedente `ia_consumo` (catálogo, `inventario.generado.ts` o una siembra posterior) y **replicar exactamente esa forma**. Si el modelo vigente solo admite una de las dos (operación plana como la 0217, o acción bajo página como la 0321), se usa esa con los mismos códigos y se declara en el HANDOFF.
 
 ### D7.3 API
 
@@ -341,7 +341,7 @@ El resto de D1–D6 sigue igual.
   - las `op()` de FLIT 1/2 (L461, L464) **no se tocan**.
 - **`inventario.generado.ts`:**
   - filas reapuntadas, más las dos GET si entran;
-  - la cabecera: «Épica #14596, bloque 6 (D7): el detector y la vigencia pasan a `procesos_automaticos.corridas.*`, sembradas en la 0335».
+  - la cabecera: «Épica #14596, bloque 6 (D7): el detector y la vigencia pasan a `procesos_automaticos.corridas.*`, sembradas en la 0336».
 - **OpenAPI** (`contracts/openapi/flito-api.v1.yaml`): se regenera con `npm run contrato:generar`. Los paths son los mismos. Si el generador emite la función de la guarda, cambian las descripciones de esas rutas (siete, o nueve si entran las dos GET). El diff se commitea como esté.
 - **`shared-types`:**
   - `PAGES` y `PAGE_GROUPS` (D7.1);
@@ -349,10 +349,10 @@ El resto de D1–D6 sigue igual.
   - Los tipos `EstadoVigenciaSoatSync` y demás no cambian.
   - Grep obligatorio en `apps/web` de `PageSlug` y `PAGE_GROUPS` (regla 7). Los `Record<PageSlug, …>` totales, si existen, fallan en `typecheck` hasta añadir la clave.
 
-### D7.4 Siembra — migración aparte `0335_procesos_automaticos_pagina.sql`
+### D7.4 Siembra — migración aparte `0336_procesos_automaticos_pagina.sql`
 
-- **No va dentro de la 0334.** Aunque la 0334 aún se puede editar, una tabla nueva y una siembra de permisos son dos cosas que `db-review-agent` revisa con criterios distintos, y la 0334 se llama `flito_soat_vigencia_corridas`.
-- La 0335 usa la forma de la 0321 (`INSERT … ON CONFLICT (codigo) DO UPDATE … WHERE … IS DISTINCT FROM`) y la de la 0240 (calco de rol y de usuario, `ON CONFLICT DO NOTHING`). Es **idempotente**.
+- **No va dentro de la 0335.** Aunque la 0335 aún se puede editar, una tabla nueva y una siembra de permisos son dos cosas que `db-review-agent` revisa con criterios distintos, y la 0335 se llama `flito_soat_vigencia_corridas`.
+- La 0336 usa la forma de la 0321 (`INSERT … ON CONFLICT (codigo) DO UPDATE … WHERE … IS DISTINCT FROM`) y la de la 0240 (calco de rol y de usuario, `ON CONFLICT DO NOTHING`). Es **idempotente**.
 - Contenido:
   1. `pagina.procesos_automaticos`: `modulo = 'administracion'`, `padre_codigo = 'menu.administracion'`, `nivel = '2'`, `orden = '80'` (después de la 0321, que es `'70'`).
   2. Las dos acciones, u operaciones según la verificación de D7.2.
@@ -361,7 +361,7 @@ El resto de D1–D6 sigue igual.
   5. Un bloque `DO $$ … RAISE EXCEPTION` de consistencia, como el de la 0217: página = 1, funciones = 2, `admin` con las 3.
 - No borra nada. `tramites.sincronizacion.configurar` y `sync.sync.ver_estado` quedan intactas.
 - Numera con el siguiente libre **al integrar**.
-- Test: `apps/api/__tests__/db/migracion-0335.test.ts`, que replica el de la 0240 o el de la 0321:
+- Test: `apps/api/__tests__/db/migracion-0336.test.ts`, que replica el de la 0240 o el de la 0321:
   - `admin` recibe todo;
   - un rol con `configurar` recibe la página y las dos funciones;
   - un rol con solo `ver_estado` no recibe nada (salvo que el humano decida lo contrario);
@@ -396,7 +396,7 @@ El resto de D1–D6 sigue igual.
 |---|---|
 | `packages/shared-types/src/permissions.ts` | `PAGES.procesos_automaticos` + `PAGE_GROUPS` (D7.1) |
 | `packages/shared-types/src/flito-adquirido.ts` | `FUNCION_PROCESOS_AUTOMATICOS_VER` / `_CONFIGURAR` |
-| **nuevo** `apps/api/src/db/migrations/0335_procesos_automaticos_pagina.sql` | D7.4 |
+| **nuevo** `apps/api/src/db/migrations/0336_procesos_automaticos_pagina.sql` | D7.4 |
 | `apps/api/src/modules/flito-sync/flito-sync-interruptores-lectura.routes.ts` | `verOConfigurarProcesos` en las dos GET; cabecera |
 | `apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts` | los cinco PUT/POST con `exigirFuncion(FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR)`; FLIT 1/2 sin tocar |
 | `apps/api/src/modules/permisos/catalogo-operaciones.ts` | D7.3 |
@@ -411,7 +411,7 @@ El resto de D1–D6 sigue igual.
   - las GET con solo `sync.sync.ver_estado` → 403;
   - las GET con `…corridas.ver` → 200;
   - `PUT /interruptores/:fuente` con `tramites.sincronizacion.configurar` → 200 (FLIT 1/2 intacto).
-- **`migracion-0335.test.ts`**, nuevo (D7.4).
+- **`migracion-0336.test.ts`**, nuevo (D7.4).
 - **`permisos-catalogo.test.ts`** y el test de consistencia catálogo ↔ inventario ↔ rutas: los existentes.
 - `npm run build -w packages/shared-types`.
 
@@ -452,7 +452,7 @@ El resto de D1–D6 sigue igual.
 
 | Archivo | Cambio |
 |---|---|
-| `apps/api/src/db/migrations/0334_flito_soat_vigencia_corridas.sql` | **nuevo** (D2) |
+| `apps/api/src/db/migrations/0335_flito_soat_vigencia_corridas.sql` | **nuevo** (D2) |
 | `apps/api/src/db/schema/soat.ts` | `flitoSoatVigenciaCorridas` y `flitoSoatVigenciaInterruptor` |
 | `apps/api/src/modules/flito-soat/flito-soat-vigencia.service.ts` | D1: dos censos, parámetro de censo, `marcarAdquirido`; constante del candado si se mueve aquí; cabecera |
 | `apps/api/src/modules/flito-soat/flito-soat-censo.ts` | solo la cabecera (lectores: censo del detector negado, censo de vigencia, cola, carga) |
@@ -494,7 +494,7 @@ El resto de D1–D6 sigue igual.
   - PUT sin `configurar` → 403;
   - PUT con hora inválida → 400;
   - PUT válido → `audit()` y estado completo.
-- **Nuevo** `apps/api/__tests__/db/migracion-0334.test.ts`, que replica `migracion-0332.test.ts`.
+- **Nuevo** `apps/api/__tests__/db/migracion-0335.test.ts`, que replica `migracion-0332.test.ts`.
 - El test de consistencia catálogo ↔ inventario ↔ rutas del módulo `permisos`, el que falle si falta la fila: correr el existente.
 - `flito-adquirido-detector.estado.test.ts`: corrida de un día anterior en curso → `proximoIntentoEn: null`; hoy con la hora vencida → se devuelve tal cual.
 - `flito-adquirido-detector.reintento.test.ts`: candado ocupado sin intento del detector → `runt_ocupado`; con intento del detector → `ya_en_ejecucion`.
@@ -504,7 +504,7 @@ Más:
 
 - `npm run build -w packages/shared-types`
 - `NODE_OPTIONS=--max-old-space-size=8192 npm run build:api`
-- la migración 0334 aplicada **dos veces** en la BD local (P6), avisando al humano de que se tocó su BD.
+- la migración 0335 aplicada **dos veces** en la BD local (P6), avisando al humano de que se tocó su BD.
 
 ### Bloque F — `frontend-agent` (después del «ok» humano a la maqueta del `ux-agent`)
 
@@ -544,7 +544,7 @@ La regla «día ≠ hoy → `null`» queda cubierta por los tests de los dos `es
 | `flit-ayuda-flito` | sí | `flito_tramites.md` y `soat.md` |
 | `ux-agent` | slim (adenda) | grupo nuevo de la vigencia y, con D7, la página «Procesos automáticos» que lo aloja junto al detector. Hay `PageSlug` nuevo, pero los dos paneles ya están aprobados, así que basta una adenda slim con la maqueta de la página y el «ok» humano antes de F |
 | `security-agent` (D7) | sí, ya incluido | guardas reapuntadas y siembra de permisos |
-| `db-review-agent` (D7) | sí, ya incluido | 0335 |
+| `db-review-agent` (D7) | sí, ya incluido | 0336 |
 
 ## Notas operativas
 
@@ -562,5 +562,5 @@ La regla «día ≠ hoy → `null`» queda cubierta por los tests de los dos `es
 1. **«Ok» a la maqueta del grupo de la vigencia** (spec del `ux-agent` slim) antes de lanzar el bloque F. B puede arrancar ya.
 2. **Encender la vigencia** en cada ambiente desde la UI, después del despliegue: un admin, con confirmación. Mientras siga apagada, las fichas de SOAT (L59, L87) ya lo advierten.
 4. **D7: «ok» a la maqueta de la página «Procesos automáticos»** (adenda slim del `ux-agent`) antes de lanzar F. B2 puede arrancar ya.
-5. **D7.2: ¿los usuarios que hoy solo ven el estado (`sync.sync.ver_estado`) reciben la página en solo lectura?** El default recomendado es **no**: solo `admin` y quien hoy tiene `tramites.sincronizacion.configurar`. Si la respuesta es sí, la 0335 calca también desde `ver_estado` (página + menú + `ver`).
-3. Ya cerrado: la migración 0334 (corridas + interruptor) está aprobada, y la hora del detector en DEV se queda en 08:40. No queda nada más por decidir en este bloque.
+5. **D7.2: ¿los usuarios que hoy solo ven el estado (`sync.sync.ver_estado`) reciben la página en solo lectura?** El default recomendado es **no**: solo `admin` y quien hoy tiene `tramites.sincronizacion.configurar`. Si la respuesta es sí, la 0336 calca también desde `ver_estado` (página + menú + `ver`).
+3. Ya cerrado: la migración 0335 (corridas + interruptor) está aprobada, y la hora del detector en DEV se queda en 08:40. No queda nada más por decidir en este bloque.
