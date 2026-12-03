@@ -22,7 +22,7 @@
 // RN-TOR-L1: costo e ingreso excluyen las liquidaciones de trámites anulados/abortados/revocados (`LIQUIDACION_VIGENTE`).
 import { sql, type SQL } from 'drizzle-orm';
 import {
-  MOTIVOS_DESCARTE, esFechaBasePermitida, fechaBasePorDefecto, type ColumnaDetalleId, type FechaBaseTorre, type MetricaTorreId,
+  ESTADOS_FLIT_CERRADOS, MOTIVOS_DESCARTE, esFechaBasePermitida, fechaBasePorDefecto, type ColumnaDetalleId, type FechaBaseTorre, type MetricaTorreId,
 } from '@operaciones/shared-types';
 import {
   flitoDerechosTramite, flitoImpuestos, flitoLiquidaciones, flitoSoat, flitoSoportes, flitoTramiteHistorial, flitoTramites,
@@ -37,7 +37,7 @@ import {
   FECHA_DERECHO_CREACION, FECHA_DERECHO_PAGO, FECHA_IMPUESTO_CREACION, FECHA_IMPUESTO_PAGO, FECHA_SOAT_CREACION, FECHA_SOAT_PAGO,
 } from './flito-torre.productos-sql.js';
 import { TorreConsultaInvalidaError } from './flito-torre.service.js';
-import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { TRAMITE_EN_CURSO, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 export type FormaMetrica = 'conteo' | 'suma' | 'tasa' | 'tiempo';
 
@@ -116,11 +116,15 @@ export const SIN_FECHA_FLIT = sql`${T.fechaCreacionFlit} IS NULL`;
 export const HORAS_CICLO = sql`(EXTRACT(EPOCH FROM (${T.fechaAprobacion} - ${T.fechaCreacionFlit})) / 3600.0)`;
 
 /** Estados de FLIT que ya no están en curso (comparación en minúsculas: FLIT los manda capitalizados). */
-export const ESTADOS_FLIT_CERRADOS = ['aprobado', 'anulado', 'abortado', 'rechazado', 'revocado'] as const;
+export { ESTADOS_FLIT_CERRADOS };
 
-/** Trámite en curso: sin aprobar y en un estado de FLIT vivo. */
-export const EN_CURSO = sql`(${T.fechaAprobacion} IS NULL
-  AND COALESCE(lower(${T.flitEstado}), '') NOT IN ${[...ESTADOS_FLIT_CERRADOS]})`;
+/**
+ * Trámite en curso: sin aprobar, en un estado de FLIT vivo y no muerto (Épica #14783, P-11: un anulado con
+ * `flit_estado` vacío deja de contar). Hasta el 2-dic-2026 era «una sola verdad con
+ * Reemplazar/Eliminar soportes»; ya NO: esos cambios se permiten en CUALQUIER estado del trámite y no usan esta cláusula.
+ * Los conteos de Torre no se movieron: sigue siendo `TRAMITE_EN_CURSO()`.
+ */
+export const EN_CURSO = TRAMITE_EN_CURSO();
 
 /**
  * RN-TOR-L1: estados de FLIT cuya liquidación no se suma. «Rechazado» NO está (decisión L-β). Épica #14707: son los

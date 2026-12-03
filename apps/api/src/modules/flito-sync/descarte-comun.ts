@@ -11,11 +11,15 @@ export type FilaTramite = typeof flitoTramites.$inferSelect;
 export interface ResultadoDescarte {
   impuestos: number; soats: number; soatsHeredados: number; soatsConservados: number; vivosRearrancados: number;
   comprobantesLiberados: number; comprobantesNoLiberados: number; avisos: number;
+  /** Épica #14783 D5: impuestos que NO se descartan porque un hermano no muerto de la misma compañía los comparte. */
+  impuestosConservados: number;
+  /** Épica #14783 (R4): soportes vigentes que pasaron a `descartado` con su registro (0 si el muerto es revocado). */
+  soportesDescartados: number;
 }
 
 export const resultadoDescarteVacio = (): ResultadoDescarte => ({
   impuestos: 0, soats: 0, soatsHeredados: 0, soatsConservados: 0, vivosRearrancados: 0,
-  comprobantesLiberados: 0, comprobantesNoLiberados: 0, avisos: 0,
+  comprobantesLiberados: 0, comprobantesNoLiberados: 0, avisos: 0, impuestosConservados: 0, soportesDescartados: 0,
 });
 
 /**

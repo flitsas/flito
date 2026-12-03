@@ -15,6 +15,7 @@ import { esProyeccionCliente } from '../../shared/alcance-filas.js';
 import { exigirTramitesPropios, tramiteEnAlcance } from './flito-tramites.alcance.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { soportesDeTramite } from '../../shared/soportes/soportes-consulta.js';
+import { conCambioSoportes } from '../flito-soportes-cambio/flito-soportes-cambio.service.js';
 import {
   comprobarTopeRegistrosZip, registrarAccesoZipTramites, resolverEntradasZip,
   ZipError, zipSoportesLimiter,
@@ -181,11 +182,14 @@ router.get('/:id/detalle', exigirFuncion('tramites.cola.ver'), async (req: Reque
  */
 router.get('/:id/soportes', exigirFuncion('tramites.tramite.ver_soportes'), async (req: Request, res: Response) => {
   if (!await tramiteEnAlcance(req.params.id, await alcanceDe(req))) { res.status(404).json({ error: 'El trámite no existe' }); return; }
-  const soportes = await soportesDeTramite(req.params.id);
+  // Épica #14783: sin enlace (Gestión de trámites) la lista trae los impuestos compartidos con `heredadoDe` (D5) y el
+  // bloque `cambio` de cada soporte; un enlace ve lo de siempre.
+  const sinEnlace = req.frontera?.enlace === 'ninguno';
+  const soportes = await soportesDeTramite(req.params.id, { conHermanos: sinEnlace });
   if (!soportes) { res.status(404).json({ error: 'El trámite no existe' }); return; }
   // Sin caché: un soporte cargado hace un minuto tiene que salir sin recargar la pantalla.
   res.set('Cache-Control', 'no-store');
-  res.json(soportes);
+  res.json(sinEnlace ? await conCambioSoportes(soportes) : soportes);
 });
 
 /**

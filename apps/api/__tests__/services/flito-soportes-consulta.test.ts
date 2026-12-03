@@ -271,8 +271,9 @@ describe('HU #12633 — los comprobantes aplicados aparecen en los soportes del 
     const { sql, params } = aTexto(condiciones[0]);
     expect(sql).toContain('"flito_comprobantes"."tramite_id" = $1');
     expect(sql).toContain('"flito_comprobantes"."estado" = $2');
-    expect(sql).toContain('"flito_soportes"."descartado" = $3');
-    expect(params).toEqual(['t1', 'aplicado', false]);
+    // Épica #14783: vigente = no descartado y no retirado (`soporteVigente()`, sin parámetro ligado).
+    expect(sql).toContain('("flito_soportes"."descartado" = false AND "flito_soportes"."retirado_en" IS NULL)');
+    expect(params).toEqual(['t1', 'aplicado']);
     expect(sql).not.toMatch(/"estado" in \(/i);
   });
 
@@ -296,8 +297,8 @@ describe('HU #12633 — los comprobantes aplicados aparecen en los soportes del 
 
     expect(salida.map((s) => s.origen)).toEqual(['comprobante']);
     const { sql, params } = aTexto(deComprobantes().condiciones[0]);
-    expect(sql).toContain('"flito_soportes"."tipo" in ($4, $5)');
-    expect(params).toEqual(['t1', 'aplicado', false, 'honorarios', 'documentacion']);
+    expect(sql).toContain('"flito_soportes"."tipo" in ($3, $4)');
+    expect(params).toEqual(['t1', 'aplicado', 'honorarios', 'documentacion']);
   });
 
   it('AC3 — con `null` no se recorta, y con una lista se recorta: son dos consultas distintas', async () => {
@@ -308,7 +309,7 @@ describe('HU #12633 — los comprobantes aplicados aparecen en los soportes del 
 
     const [sinRecorte, conRecorte] = consultas.filter((q) => q.tabla === 'flito_comprobantes');
     expect(aTexto(sinRecorte.condiciones[0]).sql).not.toContain('"flito_soportes"."tipo"');
-    expect(aTexto(conRecorte.condiciones[0]).sql).toContain('"flito_soportes"."tipo" in ($4)');
+    expect(aTexto(conRecorte.condiciones[0]).sql).toContain('"flito_soportes"."tipo" in ($3)');
   });
 
   it('el bloque de comprobantes no altera los cinco orígenes que ya salían', async () => {

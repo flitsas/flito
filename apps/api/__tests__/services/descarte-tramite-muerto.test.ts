@@ -296,7 +296,7 @@ describeDb('Épica #14707 — descartarDeTramiteMuerto (PostgreSQL real, ROLLBAC
       const segunda = await descartarDeTramiteMuerto(tx as never, fila, opciones);
       expect(segunda).toEqual({
         impuestos: 0, soats: 0, soatsHeredados: 0, soatsConservados: 0, vivosRearrancados: 0,
-        comprobantesLiberados: 0, comprobantesNoLiberados: 0, avisos: 0,
+        comprobantesLiberados: 0, comprobantesNoLiberados: 0, avisos: 0, impuestosConservados: 0, soportesDescartados: 0,
       });
       expect(await una(tx, sql`SELECT count(*)::int AS n FROM flito_avisos_usuario WHERE tramite_id = ${m}`)).toEqual({ n: 2 });
     });
@@ -353,6 +353,132 @@ describeDb('Épica #14707 — modelo 0318: trigger FL409 (Tr), CHECK, índices �
       expect(await soatActualDelVin(tx as never, v.vin)).toBeNull();
       const nuevo = await soat(tx, { vin: v.vin, vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'pendiente' });
       expect((await soatActualDelVin(tx as never, v.vin))?.id).toBe(nuevo);
+    });
+  });
+});
+
+// ── Épica #14783: D5 (impuesto compartido con un hermano no muerto) y R4 (soportes del registro descartado) ──────────
+
+async function soporteDe(tx: Tx, o: { tipo: string; soatId?: string; impuestoId?: string; hash?: string; retirado?: boolean }): Promise<string> {
+  const s = sufijo();
+  const f = await una(tx, sql`INSERT INTO flito_soportes (tipo, nombre_archivo, content_type, tamano_bytes, storage_key, hash, soat_id, impuesto_id, subido_por_nombre,
+      retirado_en, retiro_accion)
+    VALUES (${o.tipo}, ${`d-${s}.pdf`}, 'application/pdf', 8, ${`t14783/${s}`}, ${(o.hash ?? `h${s}`).padEnd(64, '0').slice(0, 64)},
+            ${o.soatId ?? null}, ${o.impuestoId ?? null}, 'Prueba', ${o.retirado ? new Date().toISOString() : null}::timestamptz,
+            ${o.retirado ? 'eliminado' : null}) RETURNING id`);
+  return String(f.id);
+}
+const comprador = (tx: Tx, tramiteId: string, doc = '1000000001') =>
+  tx.execute(sql`INSERT INTO flito_compradores (tramite_id, nombre_completo, numero_documento, orden) VALUES (${tramiteId}, 'Sintético', ${doc}, 0)`);
+const descartadoDe = async (tx: Tx, id: string) => (await una(tx, sql`SELECT descartado FROM flito_soportes WHERE id = ${id}`)).descartado;
+
+describeDb('Épica #14783 — descarte con impuesto compartido (D5) y soportes del registro descartado (R4)', () => {
+  it('D5: el impuesto con un hermano no muerto de la MISMA compañía no se descarta; sus soportes quedan intactos', async () => {
+    await enTx(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const m = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+      const hermano = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+      await comprador(tx, m); await comprador(tx, hermano);
+      const imp = await impuesto(tx, { tramiteId: m, companiaId: b.companiaA, org: b.orgA, estado: 'pagado' });
+      const sp = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp });
+
+      const r = await descartarDeTramiteMuerto(tx as never, await morir(tx, m), opciones);
+
+      expect(r).toMatchObject({ impuestos: 0, impuestosConservados: 1, soportesDescartados: 0 });
+      expect((await una(tx, sql`SELECT estado::text FROM flito_impuestos WHERE id = ${imp}`)).estado).toBe('pagado');
+      expect(await descartadoDe(tx, sp)).toBe(false);
+    });
+  });
+
+  it('D5: hermano de OTRA compañía o ya anulado → el impuesto se descarta y (anulado) sus soportes también', async () => {
+    await enTx(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const m = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+      const otraCia = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaB, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+      const anulado = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'anulado', flitEstado: 'Anulado' });
+      for (const t of [m, otraCia, anulado]) await comprador(tx, t);
+      const imp = await impuesto(tx, { tramiteId: m, companiaId: b.companiaA, org: b.orgA, estado: 'pagado' });
+      const vigente = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp });
+      const retirado = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp, retirado: true });
+
+      const r = await descartarDeTramiteMuerto(tx as never, await morir(tx, m), opciones);
+
+      expect(r).toMatchObject({ impuestos: 1, impuestosConservados: 0, soportesDescartados: 1 });
+      expect(await descartadoDe(tx, vigente)).toBe(true);
+      expect(await descartadoDe(tx, retirado)).toBe(false); // la evidencia no se toca
+    });
+  });
+
+  it('R4 anulado/abortado: los soportes del SOAT descartado (D3c) pasan a descartado y su hash queda libre', async () => {
+    for (const flit of ['Anulado', 'Abortado']) {
+      await enTx(async (tx) => {
+        const b = await base(tx);
+        const v = await vehiculo(tx);
+        const m = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+        const s = await soat(tx, { vin: v.vin, vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'solicitado', origenTramiteId: m });
+        await ligar(tx, m, s);
+        const factura = await soporteDe(tx, { tipo: 'factura_soat', soatId: s, hash: 'hashlibre14783' });
+        const r = await descartarDeTramiteMuerto(tx as never, await morir(tx, m, flit), opciones);
+
+        expect(r.soats).toBe(1);
+        expect(await descartadoDe(tx, factura), flit).toBe(true);
+        expect(r.soportesDescartados, flit).toBe(1);
+        const libre = await filas(tx, sql`SELECT 1 FROM flito_soportes WHERE hash = ${'hashlibre14783'.padEnd(64, '0')} AND descartado = false AND retirado_en IS NULL`);
+        expect(libre, flit).toHaveLength(0);
+      });
+    }
+  });
+
+  it('R4 revocado: el registro se descarta pero sus soportes quedan vigentes (soportesDescartados = 0)', async () => {
+    await enTx(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const m = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+      const imp = await impuesto(tx, { tramiteId: m, companiaId: b.companiaA, org: b.orgA, estado: 'pagado' });
+      const sp = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp });
+
+      const r = await descartarDeTramiteMuerto(tx as never, await morir(tx, m, 'Revocado'), opciones);
+
+      expect(r).toMatchObject({ impuestos: 1, soportesDescartados: 0 });
+      expect(await descartadoDe(tx, sp)).toBe(false);
+      expect(logMock.info).toHaveBeenLastCalledWith(expect.objectContaining({ soportesDescartados: 0, impuestosConservados: 0 }), expect.any(String));
+    });
+  });
+
+  it('R4 anulado: los soportes de conciliación (comprobante aplicado o de origen) del SOAT y del impuesto siguen vigentes', async () => {
+    await enTx(async (tx) => {
+      const b = await base(tx);
+      const v = await vehiculo(tx);
+      const m = await tramite(tx, { vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'asignado', flitEstado: 'Asignado' });
+      const s = await soat(tx, { vin: v.vin, vehiculoId: v.id, companiaId: b.companiaA, org: b.orgA, estado: 'solicitado', origenTramiteId: m });
+      await ligar(tx, m, s);
+      const imp = await impuesto(tx, { tramiteId: m, companiaId: b.companiaA, org: b.orgA, estado: 'pagado' });
+      // Conciliación: la factura del SOAT es el `soporte_aplicado_id` de un comprobante (su archivo de origen es otro
+      // soporte, sin padre); el recibo del impuesto es el `soporte_id` (origen) de otro comprobante.
+      const archivo = await soporteDe(tx, { tipo: 'comprobante' });
+      const facturaConc = await soporteDe(tx, { tipo: 'factura_soat', soatId: s });
+      const reciboConc = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp });
+      const comprobante = (origen: string, aplicado: string | null, concepto: string) => tx.execute(sql`INSERT INTO flito_comprobantes
+          (lote_id, soporte_id, soporte_aplicado_id, estado, concepto, tramite_id, es_pago, aplicado_en, aplicado_automaticamente,
+           extraccion, subido_por_id, subido_por_nombre)
+        VALUES (gen_random_uuid(), ${origen}, ${aplicado}, 'aplicado', ${concepto}, ${m}, false, now(), true,
+                '{}'::jsonb, ${b.usuarioId}, 'Prueba 14783')`);
+      await comprobante(archivo, facturaConc, 'soat');
+      await comprobante(reciboConc, null, 'impuesto');
+      // Testigos: los del mismo registro que NO son de conciliación sí se descartan.
+      const facturaLibre = await soporteDe(tx, { tipo: 'factura_soat', soatId: s });
+      const reciboLibre = await soporteDe(tx, { tipo: 'recibo_impuesto', impuestoId: imp });
+
+      const r = await descartarDeTramiteMuerto(tx as never, await morir(tx, m), opciones);
+
+      expect(r).toMatchObject({ soats: 1, impuestos: 1, soportesDescartados: 2 });
+      const vigente = async (id: string) => una(tx, sql`SELECT descartado, retirado_en FROM flito_soportes WHERE id = ${id}`);
+      expect(await vigente(facturaConc)).toEqual({ descartado: false, retirado_en: null });
+      expect(await vigente(reciboConc)).toEqual({ descartado: false, retirado_en: null });
+      expect(await descartadoDe(tx, facturaLibre)).toBe(true);
+      expect(await descartadoDe(tx, reciboLibre)).toBe(true);
     });
   });
 });

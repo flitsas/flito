@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CABECERAS_ZIP_SOPORTES, TipoSoporteZip } from '@operaciones/shared-types';
 import { api, errorMessage } from '../../../../lib/api';
 import VisorSoportes, { type Soporte } from '../../../flit/VisorSoportes';
+import { useAuth } from '../../../../lib/auth';
 import { claseBoton } from '../../../flit/GradientButton';
 import { FlitEmpty } from '../../../flit/flitPageKit';
 import { ZIP_TRAMITES, avisoDeZip, fraseOmitidos } from '../../DescargarSoportesZip';
@@ -39,11 +40,14 @@ export interface PropsSeccionSoportes {
   puedeDescargar: boolean;
   /** Cuántos documentos hay (para el índice); null mientras no se sabe. */
   onConteo: (n: number | null) => void;
+  /** Placa del vehículo para la franja del visor en modo gestión (Épica #14783). */
+  placa?: string | null;
 }
 
 export default function SeccionSoportes({
-  id, tramiteId, idFlit, tieneFacturaVenta, puedeVer, puedeDescargar, onConteo,
+  id, tramiteId, idFlit, tieneFacturaVenta, puedeVer, puedeDescargar, onConteo, placa = null,
 }: PropsSeccionSoportes) {
+  const { tipoEnlace } = useAuth();
   const [soportes, setSoportes] = useState<Soporte[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -161,7 +165,9 @@ export default function SeccionSoportes({
           </div>
         )}
       {visor && (
-        <VisorSoportes ruta={`/flito/tramites/${tramiteId}/soportes`} titulo={idFlit} onClose={() => setVisor(false)} />
+        <VisorSoportes ruta={`/flito/tramites/${tramiteId}/soportes`} titulo={idFlit} onClose={() => setVisor(false)}
+          // Épica #14783: el visor de la pestaña abre en modo gestión (la pestaña sigue de consulta). Sin enlace.
+          gestion={tipoEnlace !== 'ninguno' ? undefined : { contexto: 'tramite', id: tramiteId, placa, onCambio: () => setNonce((n) => n + 1) }} />
       )}
     </Seccion>
   );

@@ -44,6 +44,12 @@ export function ligadosA(q: SqlRenderizado, columna: string): unknown[] {
   const igualdad = new RegExp(`${col}\\s*=\\s*\\$(\\d+)`).exec(q.sql);
   if (igualdad) return [q.params[Number(igualdad[1]) - 1]];
 
+  // Épica #14783 (ADR-0052): `soporteVigente()` (shared/soportes/soporte-vigente.ts) es `sql` crudo y compara contra el
+  // LITERAL booleano (`"flito_soportes"."descartado" = false AND … "retirado_en" IS NULL`), sin parámetro. Sigue siendo una
+  // comparación de ESA columna con ESE valor, así que cuenta igual; lo que no aparezca comparado sigue lanzando.
+  const literal = new RegExp(`${col}\\s*=\\s*(true|false)\\b`, 'i').exec(q.sql);
+  if (literal) return [literal[1]!.toLowerCase() === 'true'];
+
   const lista = new RegExp(`${col}\\s+in\\s*\\(([^)]*)\\)`, 'i').exec(q.sql);
   if (lista) {
     return [...lista[1].matchAll(/\$(\d+)/g)].map((m) => q.params[Number(m[1]) - 1]);

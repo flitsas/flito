@@ -136,6 +136,9 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // Épica #14560 (ADR-0045): vistas de columnas; solo su función de administración es literal (la de acceso a la
   // tabla la resuelve `guardaTabla` desde el catálogo de tablas).
   { modulo: 'tramites', fichero: 'flito-vistas-columnas/flito-vistas-columnas.routes.ts' },
+  // Épica #14783 (ADR-0052): reemplazar/eliminar soportes (router factory montado en trámites, SOAT e impuestos). Solo
+  // la escritura es literal (`tramites.soportes.cambiar`); la lectura es la «Ver soportes» del contexto del montaje.
+  { modulo: 'tramites', fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts' },
 ];
 
 /**

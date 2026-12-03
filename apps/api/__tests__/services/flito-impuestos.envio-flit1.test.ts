@@ -123,12 +123,12 @@ function responderCiclo(opts: { filas?: unknown[]; pausa?: { hasta: Date; codigo
     if (/from "system_locks"/.test(g.sql)) return opts.pausa ? [opts.pausa] : [];
     if (/WITH candidatas/.test(g.sql)) return opts.filas ?? [tomada()];
     if (/from "flito_soportes"/.test(g.sql)) {
-      if (opts.soporteDescartado) {
+      if (opts.soporteDescartado) { // Épica #14783: `soporteVigente()` filtra con literales (`descartado = false`)
         if (/"flito_soportes"\."id" = \$1/.test(g.sql) && g.params[0] === SOP) return [{ id: SOP, storageKey: 'k', descartado: true, impuestoId: IMP }];
-        if (/"flito_soportes"\."descartado" = \$\d/.test(g.sql)) return [{ id: SOP2, tipo: 'recibo_impuesto', subidoEn: AHORA }];
+        if (/"flito_soportes"\."descartado" = (\$\d|false)/.test(g.sql)) return [{ id: SOP2, tipo: 'recibo_impuesto', subidoEn: AHORA }];
         return [{ id: SOP2, storageKey: 'impuestos/recibos/y.pdf' }];
       }
-      return [{ id: SOP, storageKey: 'impuestos/recibos/x.pdf', descartado: false, impuestoId: IMP }];
+      return [{ id: SOP, storageKey: 'impuestos/recibos/x.pdf', descartado: false, retiradoEn: null, impuestoId: IMP }];
     }
     if (/^update "flito_impuesto_envios_flit2".*returning/s.test(g.sql)) return [{ id: FILA }];
     return [];
@@ -261,7 +261,7 @@ describe('HU #13311 — reemplazo: la fila FLIT 1 se reprograma y el ciclo sigui
     const fila = tomada({ ...previa, soporte_id: valorSet(up, 'soporte_id'), archivo_flit1_id: valorSet(up, 'archivo_flit1_id'), intentos: 0, version: 2 });
     estado.grabadas = [];
     estado.responder = (g) => {
-      if (/from "flito_soportes"/.test(g.sql)) return [{ id: SOP2, storageKey: KEY_NUEVO, descartado: false, impuestoId: IMP }];
+      if (/from "flito_soportes"/.test(g.sql)) return [{ id: SOP2, storageKey: KEY_NUEVO, descartado: false, retiradoEn: null, impuestoId: IMP }];
       return responderCiclo({ filas: [fila] })(g);
     };
   }

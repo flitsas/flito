@@ -588,12 +588,23 @@ export const flitoSoportes = pgTable('flito_soportes', {
   // Descartado en la cola de revisión OCR: libera su hash para permitir recargar el mismo archivo
   // (un documento rechazado no debe contar como duplicado). Se excluye del dedup y de los listados.
   descartado: boolean('descartado').notNull().default(false),
+  // Épica #14783 (ADR-0052, migración 0323): retiro con evidencia. NO es `descartado`: el retirado se
+  // conserva y se consulta como evidencia (`flito_soporte_evidencias`); vigente = `descartado = false AND
+  // retirado_en IS NULL` (helper `soporteVigente()` de `shared/soportes/soporte-vigente.ts`).
+  retiradoEn: timestamp('retirado_en', { withTimezone: true }),
+  retiradoPorId: integer('retirado_por_id').references(() => users.id),
+  retiroAccion: varchar('retiro_accion', { length: 12 }), // 'reemplazado' | 'eliminado'
   // HU #13362 (0222): documento adicional del alta de SOAT — etiqueta, y la por validar de la que cuelga (sin CASCADE).
   etiqueta: varchar('etiqueta', { length: 150 }),
   soatIncompletaId: uuid('soat_incompleta_id').references(() => flitoSoatIncompletas.id),
 }, (t) => ({
   hashIdx: index('idx_flito_soportes_hash').on(t.hash),
   soatIncompletaIdx: index('idx_flito_soportes_soat_incompleta').on(t.soatIncompletaId).where(sql`${t.soatIncompletaId} IS NOT NULL`),
+  // Épica #14783: los tres campos del retiro van juntos (retirado_por_id es NULL cuando retira el actor de sistema;
+  // no lo pone el borrado de usuarios). El
+  // `IS NOT NULL` de la acción no sobra: `NULL IN (…)` es NULL y un CHECK NULL pasa.
+  retiroChk: check('flito_soportes_retiro_chk', sql`(${t.retiradoEn} IS NULL AND ${t.retiroAccion} IS NULL AND ${t.retiradoPorId} IS NULL)
+    OR (${t.retiradoEn} IS NOT NULL AND ${t.retiroAccion} IS NOT NULL AND ${t.retiroAccion} IN ('reemplazado', 'eliminado'))`),
   documentoAdicionalChk: check('flito_soportes_documento_adicional_chk', sql`${t.tipo} <> 'documento_adicional_soat' OR (${t.etiqueta} IS NOT NULL AND (${t.soatId} IS NOT NULL OR ${t.soatIncompletaId} IS NOT NULL))`),
   // AC3 — un solo documento de cada tipo por factura. La garantía es de la base y no del servicio:
   // entre el «¿ya está?» y el INSERT de un barrido periódico cabe otro ciclo.
@@ -620,6 +631,10 @@ export const flitoSoportes = pgTable('flito_soportes', {
   // HU #12590 (migración 0196): calcado del anterior para `impuesto_id` — la cola de impuestos lee los documentos de cada página con `impuesto_id IN (...) AND tipo IN (...)`.
   impuestoTipoIdx: index('idx_flito_soportes_impuesto_tipo').on(t.impuestoId, t.tipo)
     .where(sql`${t.impuestoId} IS NOT NULL AND ${t.descartado} = false`),
+  // Épica #14783 (migración 0326): el tercero de la familia, para `derecho_id`. Sin él, el `soat_id = ANY OR
+  // impuesto_id = ANY OR derecho_id = ANY` de `vigentesDeRegistros` / `contarAnteriores` cae en Seq Scan.
+  derechoTipoIdx: index('idx_flito_soportes_derecho_tipo').on(t.derechoId, t.tipo)
+    .where(sql`${t.derechoId} IS NOT NULL AND ${t.descartado} = false`),
   // «Uno y solo uno» para las DOS FK nuevas del patrón. Lo escribió la 0139 para `siigo_factura_id`
   // y lo ensancha la 0157 con `conciliacion_boleta_id`: sin ensancharlo, un soporte podía colgar de
   // una factura Y de una boleta a la vez, contar como comprobante vivo en los dos índices parciales

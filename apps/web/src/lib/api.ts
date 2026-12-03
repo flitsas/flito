@@ -15,6 +15,10 @@ import type {
 import type {
   ConsultaDetalle, ExportarDetalle, FiltroTorre, InventarioEstadoTorre, ResultadoDetalle, SoportesFaltantesTorre,
 } from '@operaciones/shared-types';
+import type {
+  ContextoCambioSoporte, CuerpoEliminarSoporte, DocumentoAnterior, ErrorCambioSoporte, EstadoCambioSoportes, EvidenciaSoporte,
+  RespuestaCambioSoporte,
+} from '@operaciones/shared-types';
 
 const BASE = '/api';
 
@@ -635,13 +639,57 @@ export function cuerpoAntiBloqueo(e: unknown): CuerpoAntiBloqueo | null {
 }
 
 /** FLITO Impuestos — acciones del detalle que no caben en el CRUD genérico. */
+// ---------------------------------------------------------------------------
+// Épica #14783 (ADR-0052): reemplazar o eliminar un soporte y conservar el anterior como evidencia. Las cinco
+// rutas se montan igual en los tres contextos (`/flito/tramites`, `/flito/soat`, `/flito/impuestos`); solo uuids
+// opacos en el path. La contraseña de un PDF de SOAT viaja SOLO en el multipart (nunca en la URL ni en consola).
+// ---------------------------------------------------------------------------
+
+const BASE_CAMBIO_SOPORTE: Record<ContextoCambioSoporte, string> = {
+  tramite: '/flito/tramites', soat: '/flito/soat', impuesto: '/flito/impuestos',
+};
+const rutaCambio = (contexto: ContextoCambioSoporte, id: string) =>
+  `${BASE_CAMBIO_SOPORTE[contexto]}/${encodeURIComponent(id)}/soportes`;
+
+export const soportesCambioApi = {
+  /** `GET {base}/:id/soportes/cambio`: franja, vivo y qué retiraría la reversa. */
+  estado: (contexto: ContextoCambioSoporte, id: string) =>
+    api.get<EstadoCambioSoportes>(`${rutaCambio(contexto, id)}/cambio`),
+  /** `GET {base}/:id/soportes/evidencia`: lo retirado, del más reciente al más antiguo. */
+  evidencia: (contexto: ContextoCambioSoporte, id: string) =>
+    api.get<EvidenciaSoporte[]>(`${rutaCambio(contexto, id)}/evidencia`),
+  /** `GET …/evidencia/:evidenciaId/anterior`: URL firmada del documento anterior. */
+  verAnterior: (contexto: ContextoCambioSoporte, id: string, evidenciaId: string) =>
+    api.get<DocumentoAnterior>(`${rutaCambio(contexto, id)}/evidencia/${encodeURIComponent(evidenciaId)}/anterior`),
+  /** `POST …/:soporteId/reemplazar`: multipart `archivo` + `contrasena?` (solo el PDF de SOAT protegido) + `motivo?` (≤ 500). */
+  reemplazar: (contexto: ContextoCambioSoporte, id: string, soporteId: string, archivo: File, contrasena?: string, motivo?: string) => {
+    const form = new FormData();
+    form.append('archivo', archivo);
+    if (contrasena) form.append('contrasena', contrasena);
+    if (motivo?.trim()) form.append('motivo', motivo.trim());
+    return api.post<RespuestaCambioSoporte>(`${rutaCambio(contexto, id)}/${encodeURIComponent(soporteId)}/reemplazar`, form);
+  },
+  /** `POST …/:soporteId/eliminar`: JSON `{ motivo?, confirmarIrreversible? }`; sin bloque de FLIT no se manda el campo. */
+  eliminar: (contexto: ContextoCambioSoporte, id: string, soporteId: string, cuerpo: CuerpoEliminarSoporte) =>
+    api.post<RespuestaCambioSoporte>(`${rutaCambio(contexto, id)}/${encodeURIComponent(soporteId)}/eliminar`, cuerpo),
+};
+
+/** Cuerpo de rechazo de las rutas de cambio (la UI decide por `codigo`, nunca por `error`). `null` si no es un `ApiError`. */
+export function errorCambioSoporte(e: unknown): (Partial<ErrorCambioSoporte> & { status: number }) | null {
+  if (!(e instanceof ApiError)) return null;
+  const cuerpo = (e.rawDetails ?? {}) as Partial<ErrorCambioSoporte>;
+  return { ...cuerpo, status: e.status };
+}
+
 export const impuestosApi = {
   /**
    * HU #13270: reemplaza el comprobante de pago vigente (`POST …/recibos/reemplazar-pago`, HU #13269).
-   * Multipart `archivo`, mismo patrón que la carga por fase. Solo el id opaco va en la URL.
+   * Multipart `archivo` + `motivo?` (Épica #14783: obligatorio si el trámite está Aprobado o Entregado; sin él, 422
+   * `motivo_requerido`). Mismo patrón que la carga por fase. Solo el id opaco va en la URL.
    */
-  reemplazarComprobantePago: (impuestoId: string, archivo: File) =>
-    api.upload<RespuestaReemplazoComprobante>(`/flito/impuestos/${encodeURIComponent(impuestoId)}/recibos/reemplazar-pago`, archivo, 'archivo'),
+  reemplazarComprobantePago: (impuestoId: string, archivo: File, motivo?: string) =>
+    api.upload<RespuestaReemplazoComprobante>(`/flito/impuestos/${encodeURIComponent(impuestoId)}/recibos/reemplazar-pago`, archivo, 'archivo',
+      motivo?.trim() ? { motivo: motivo.trim() } : undefined),
 };
 
 /**

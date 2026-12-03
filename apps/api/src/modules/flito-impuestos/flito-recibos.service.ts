@@ -91,6 +91,7 @@ import { esGestorDeOrganismo, type ArchivoSubido, type ImpuestoCtx } from './fli
 import { condicionPorCompania } from '../../shared/alcance-filas.js';
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { cobrarPagoImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -114,8 +115,8 @@ const OCR_CONCURRENCIA_CARGA_MASIVA = 5;
 /** Solo el valor total bloquea (la placa se valida aparte, es la llave). Nº recibo/fecha/año no. */
 const CAMPOS_REQUERIDOS_RECIBO: readonly CampoImpuesto[] = [CampoImpuesto.VALOR_TOTAL];
 
-const normalizarLlave = (v: string | null | undefined): string => (v ?? '').toUpperCase().replace(/[\s-]/g, '');
-const docDe = (a: ArchivoSubido, umbral: number): DocumentoAAnalizar => ({ nombreArchivo: a.originalname, contentType: a.mimetype, contenido: a.buffer, umbral });
+export const normalizarLlave = (v: string | null | undefined): string => (v ?? '').toUpperCase().replace(/[\s-]/g, '');
+export const docDe = (a: ArchivoSubido, umbral: number): DocumentoAAnalizar => ({ nombreArchivo: a.originalname, contentType: a.mimetype, contenido: a.buffer, umbral });
 
 interface Veredicto { aprobada: boolean; motivo?: MotivoRevision; detalle?: string }
 
@@ -330,7 +331,7 @@ export interface LoteRecibos {
   umbrales: Map<string, number>;
 }
 
-async function abrirLote(ctx: ImpuestoCtx): Promise<LoteRecibos> {
+export async function abrirLote(ctx: ImpuestoCtx): Promise<LoteRecibos> {
   // HU #13426 (AC9): «gestor» lo decide el ENLACE `organismos_transito`, no el nombre del rol.
   const esGestor = esGestorDeOrganismo(ctx);
   const organismos = esGestor ? ctx.organismos : [];
@@ -348,7 +349,7 @@ async function abrirLote(ctx: ImpuestoCtx): Promise<LoteRecibos> {
  * El umbral que aplica a ESTE impuesto: el de su organismo cuando quien carga es el gestor. Para
  * Operaciones, el de siempre.
  */
-function umbralDelCandidato(lote: LoteRecibos, organismoCodigo: string): number {
+export function umbralDelCandidato(lote: LoteRecibos, organismoCodigo: string): number {
   if (!lote.esGestor) return lote.porDefecto;
   return lote.umbrales.get(organismoCodigo) ?? lote.porDefecto;
 }
@@ -369,7 +370,7 @@ export function remarcarConfiable(extraccion: ExtraccionImpuesto, umbral: number
 /** CA-08 (1): el mismo archivo, byte por byte, ya está cargado. */
 export async function hashReciboYaCargado(hash: string): Promise<string | null> {
   const [dup] = await db.select({ impuestoId: flitoSoportes.impuestoId }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.hash, hash), inArray(flitoSoportes.tipo, TIPOS_RECIBO), eq(flitoSoportes.descartado, false))).limit(1);
+    .where(and(eq(flitoSoportes.hash, hash), inArray(flitoSoportes.tipo, TIPOS_RECIBO), soporteVigente())).limit(1);
   return dup?.impuestoId ?? null;
 }
 
@@ -551,7 +552,7 @@ async function adjuntarComplemento(archivo: ArchivoSubido, placa: string, fase: 
 /** ¿El impuesto ya tiene un soporte vigente (no descartado) de ese tipo? Una revisión rechazada lo descarta. */
 async function faseYaCargada(escritor: Pick<typeof db, 'select'>, impuestoId: string, tipo: TipoSoporte): Promise<boolean> {
   const [fila] = await escritor.select({ n: sql<number>`count(*)` }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.impuestoId, impuestoId), eq(flitoSoportes.tipo, tipo), eq(flitoSoportes.descartado, false)));
+    .where(and(eq(flitoSoportes.impuestoId, impuestoId), eq(flitoSoportes.tipo, tipo), soporteVigente()));
   return Number(fila?.n ?? 0) > 0;
 }
 

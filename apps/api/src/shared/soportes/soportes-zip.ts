@@ -35,7 +35,7 @@ import archiver from 'archiver';
 import rateLimit from 'express-rate-limit';
 import { Readable } from 'node:stream';
 import type { Response } from 'express';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, inArray } from 'drizzle-orm';
 import {
   CABECERAS_ZIP_SOPORTES, CODIGO_ZIP_DEMASIADO_GRANDE, CODIGO_ZIP_DEMASIADOS_REGISTROS,
   CODIGO_ZIP_SIN_SOPORTES, ORDEN_TIPOS_SOPORTE_ZIP, TipoSoporte, TipoSoporteZip,
@@ -50,6 +50,7 @@ import { makeStore, userOrIpKey } from '../middleware/rateLimiter.js';
 import { getEntityDocumentStream } from '../../services/storage.js';
 import { getFlitAdapter } from '../../modules/flito-sync/flit.adapter.js';
 import { TZ_COLOMBIA } from '../utils/fecha-rango.js';
+import { soporteVigente } from './soporte-vigente.js';
 
 const log = loggerFor('soportes-zip');
 
@@ -410,7 +411,7 @@ async function soportesDeLote(
     inArray(columna, anclas),
     inArray(flitoSoportes.tipo, [...tiposBd]),
     // Un soporte descartado en la cola de revisión no es evidencia de nada.
-    eq(flitoSoportes.descartado, false),
+    soporteVigente(),
   ));
   return filas as SoporteZip[];
 }

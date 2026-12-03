@@ -230,6 +230,9 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Épica #14560 (ADR-0045): administrar vistas de columnas (nace en el árbol, 0305, solo `admin`).
   { fichero: 'flito-vistas-columnas/flito-vistas-columnas.routes.ts', metodo: 'PUT', ruta: '/:tablaId/predeterminada/general', codigo: 'tramites.vistas_columnas.administrar' },
   { fichero: 'flito-vistas-columnas/flito-vistas-columnas.routes.ts', metodo: 'POST', ruta: '*', condicion: 'compartidas', codigo: 'tramites.vistas_columnas.administrar' },
+  // Épica #14783 (ADR-0052): reemplazar/eliminar soportes; nace en el árbol (solo `admin`, 0324 provisional).
+  { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/reemplazar', codigo: 'tramites.soportes.cambiar' },
+  { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/eliminar', codigo: 'tramites.soportes.cambiar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/entregar', codigo: 'tramites.tramite.entregar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/desbloquear-autogestion', codigo: 'tramites.autogestion.desbloquear' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/revocar-autogestion', codigo: 'tramites.autogestion.revocar' },
