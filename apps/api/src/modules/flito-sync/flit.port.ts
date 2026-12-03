@@ -5,6 +5,20 @@
 // flito_mock_tramite para demo/tests. La sincronización solo pide "dame el reporte de este rango";
 // cómo lo consigue el adaptador no es asunto suyo. Ver docs/integracion/integracionFlit.md.
 
+/**
+ * Normaliza un campo crudo de FLIT (1 o 2) a la convención de tres estados (Épica #14713, decisión 8):
+ * clave ausente (`undefined`) → `undefined` (conservar); `null`, `''` o solo espacios → `null` (limpiar);
+ * texto → recortado (escribir). Cualquier otro tipo es dato inválido del proveedor y cuenta como ausente:
+ * un número donde iba texto no debe borrar lo que ya sabíamos.
+ */
+export function campoFlit(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return t === '' ? null : t;
+}
+
 export interface CompradorFlit {
   nombreCompleto: string;
   numeroDocumento: string;
@@ -42,42 +56,50 @@ export interface TramiteFlit {
    */
   fechaCreacionFlit: string | null;
   /**
-   * Datos técnicos del vehículo que el reporte SÍ trae (HU #11906). Medido contra el reporte real
-   * (2733 items): las tres claves vienen SIEMPRE y siempre como cadena; lo que varía es que el
-   * valor llegue vacío (10 en `cilindraje`, 14 en `carroceria`, 0 en `tipoServicio`).
+   * Datos técnicos del vehículo que el reporte trae (HU #11906). Medido contra el reporte real
+   * (2733 items): las tres claves vienen casi siempre como cadena, a veces vacía (10 en `cilindraje`,
+   * 14 en `carroceria`, 0 en `tipoServicio`).
    *
-   * Por eso son `string | null` NO opcionales, y no van al bloque «Solo mock» de abajo: `marca` y
-   * `linea` están ahí porque el reporte real NO las trae, que es otra cosa. Marcar estas tres como
-   * opcionales repetiría ese error al revés — dejaría creer que la clave puede faltar cuando lo que
-   * puede faltar es el valor, y eso ya lo dice el `null`.
-   *
-   * `null` = FLIT no lo trajo. El adaptador normaliza vacío → null y descarta a null (con warn) lo
-   * que no quepa en su columna, en vez de truncarlo.
+   * **Convención de tres estados (Épica #14713, decisión 8 del humano: «FLIT manda»).** Rige para
+   * estos campos del vehículo (`cilindraje`, `carroceria`, `tipoServicio`, `clase`, `numMotor`,
+   * `numSerie`, y `marca`/`linea` cuando vienen) y la usa `setVehiculoDesdeFlit`:
+   *   - `string`    → FLIT trae valor: se escribe si difiere del guardado.
+   *   - `null`      → FLIT manda la clave VACÍA (`''`, solo espacios o `null` en el JSON): se escribe NULL.
+   *   - `undefined` → la clave NO viene en el reporte: se conserva lo guardado.
+   * Un valor que no cabe en su columna es dato inválido, no un vacío: el adaptador lo descarta a
+   * `undefined` (con warn sin el valor) para no borrar lo guardado por un error del proveedor.
+   * Excepciones que NO siguen la convención (sus vacíos conservan): la placa (Bug #13585 / RN-04 de
+   * FLIT 2), el titular (`compradores` → `owner_*`, RN-14 de FLIT 2) y el motor/serie (columnas
+   * compartidas con el RUNT, HU #12401): el adaptador sí distingue `null`/`undefined`, pero el sync
+   * solo escribe estos tres con valor.
    */
-  cilindraje: string | null;
-  carroceria: string | null;
-  tipoServicio: string | null;
+  cilindraje?: string | null;
+  carroceria?: string | null;
+  tipoServicio?: string | null;
   /**
-   * Clase del vehículo (campo `clase` del reporte; Épica #14713, decisión 4 del humano). Mismo contrato que los tres
-   * de arriba: `null` = FLIT no la trajo; lo que no cabe en `vehicles.vehicle_class` (50) se descarta. FLIT manda:
-   * con valor, sobrescribe la clase guardada (la regla de motos ≤125 cc del impuesto la lee).
+   * Clase del vehículo (campo `clase` del reporte; Épica #14713, decisión 4 del humano). Misma convención de tres
+   * estados que los de arriba; lo que no cabe en `vehicles.vehicle_class` (50) se descarta (`undefined`). FLIT manda:
+   * con valor sobrescribe la clase guardada (la regla de motos ≤125 cc del impuesto la lee) y vacía la limpia.
    */
-  clase: string | null;
+  clase?: string | null;
   /**
    * Número de motor y de serie (Bug #12643). Vienen del reporte de FLIT como `numeroMotor` /
    * `numeroSerie` y aterrizan en `vehicles.num_motor` / `num_serie`, las MISMAS columnas que
    * escribe el RUNT (HU #12401): FLIT es la fuente por defecto y el RUNT completa donde ya escribe.
    *
-   * Mismo contrato que los tres de arriba: `string | null`, no opcionales; `null` = FLIT no lo
-   * trajo. A diferencia de ellos, lo que no cabe en la columna se RECORTA a 50 en vez de
-   * descartarse, porque es la regla que ya rige esa columna (`motorYSerieParaVehiculo`).
+   * El adaptador los entrega en tres estados, pero el sync es la EXCEPCIÓN: con valor sobrescribe, y vacío
+   * (`null`) o ausente (`undefined`) conservan lo guardado, que puede venir del RUNT (decisión del hilo,
+   * Épica #14713). Lo que no cabe en la columna se RECORTA a 50 en vez de descartarse, porque es la regla
+   * que ya rige esa columna (`motorYSerieParaVehiculo`).
    */
-  numMotor: string | null;
-  numSerie: string | null;
+  numMotor?: string | null;
+  numSerie?: string | null;
   /**
-   * Persona que gestiona el trámite (`nombreGestor`/`correoGestor` del reporte). PII. Opcionales y
-   * `null` = el reporte no los trajo (pueden faltar hasta que se corrija el SP de FLIT): el sync NO
-   * pisa con null un valor ya guardado.
+   * Persona que gestiona el trámite (`nombreGestor`/`correoGestor` del reporte). PII. Misma convención de
+   * tres estados que los datos del vehículo (Épica #14713): `undefined` = el reporte no trae la clave
+   * (pueden faltar hasta que se corrija el SP de FLIT) y se conserva lo guardado; `null` = FLIT la manda
+   * vacía y se limpia; texto = se escribe. Lo que no cabe en su columna, o un correo con formato inválido,
+   * se trata como ausente (`gestorSiViene`).
    */
   nombreGestor?: string | null;
   correoGestor?: string | null;

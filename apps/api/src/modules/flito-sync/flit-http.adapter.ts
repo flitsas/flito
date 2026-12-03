@@ -3,7 +3,7 @@
 
 import { loggerFor } from '../../shared/logger.js';
 import { motorYSerieParaVehiculo } from '../runt/vehiculo-motor-serie.js';
-import type { FlitPort, RangoSync, TramiteFlit } from './flit.port.js';
+import { campoFlit, type FlitPort, type RangoSync, type TramiteFlit } from './flit.port.js';
 
 const log = loggerFor('flit-http');
 
@@ -77,20 +77,24 @@ export const MAX_DATOS_VEHICULO = { cilindraje: 10, carroceria: 60, tipoServicio
 /** Ancho de `flito_tramites.nombre_gestor` / `correo_gestor` (migración 0320); el test de paridad lo contrasta. */
 export const MAX_GESTOR = { nombreGestor: 200, correoGestor: 254 } as const;
 
-/** Como `acotado`, para el gestor: descarta a null (con warn sin el valor) lo que no cabe. */
-export function gestorAcotado(v: unknown, campo: keyof typeof MAX_GESTOR, idFlit: string): string | null {
-  const valor = s(v);
-  if (valor === null) return null;
+/**
+ * Como `acotado`, para el gestor (tres estados, Épica #14713): ausente → `undefined`, vacío → `null`, y lo que no
+ * cabe se descarta a `undefined` (con warn sin el valor): un dato mal formado no borra el guardado.
+ */
+export function gestorAcotado(v: unknown, campo: keyof typeof MAX_GESTOR, idFlit: string): string | null | undefined {
+  const valor = campoFlit(v);
+  if (!valor) return valor;
   if (valor.length > MAX_GESTOR[campo]) {
     log.warn({ idFlit, campo, longitud: valor.length, max: MAX_GESTOR[campo] }, 'dato del gestor más largo que su columna: se descarta');
-    return null;
+    return undefined;
   }
   return valor;
 }
 
 /**
- * `s()` + tope de longitud. Lo que no cabe en la columna se DESCARTA a `null` con un warn; no se
- * trunca.
+ * `campoFlit()` (tres estados: ausente → `undefined`, vacío → `null`, texto) + tope de longitud. Lo que no
+ * cabe en la columna se DESCARTA a `undefined` con un warn —se conserva lo guardado: un dato inválido del
+ * proveedor no es un vacío explícito y no debe borrar nada—; no se trunca.
  *
  * Los dos motivos, en orden de importancia:
  *   1. Truncar cambia el dato. Un cilindraje recortado es OTRO cilindraje, y saldría en la cola con
@@ -103,21 +107,29 @@ export function gestorAcotado(v: unknown, campo: keyof typeof MAX_GESTOR, idFlit
  * El `log.warn` lleva el id del trámite, el campo y la longitud; NO el valor, para que un campo mal
  * alineado por el proveedor (una dirección donde debía ir la carrocería) no acabe en el log.
  */
-function acotado(v: unknown, campo: keyof typeof MAX_DATOS_VEHICULO, idFlit: string): string | null {
-  const valor = s(v);
-  if (valor === null) return null;
+function acotado(v: unknown, campo: keyof typeof MAX_DATOS_VEHICULO, idFlit: string): string | null | undefined {
+  const valor = campoFlit(v);
+  if (!valor) return valor;
   const max = MAX_DATOS_VEHICULO[campo];
   if (valor.length > max) {
     log.warn({ idFlit, campo, longitud: valor.length, max }, 'valor de FLIT más largo que su columna: se descarta');
-    return null;
+    return undefined;
   }
   return valor;
 }
 
-/** `numeroMotor`/`numeroSerie` del reporte → `numMotor`/`numSerie` del puerto (`null` = FLIT no lo trajo). */
+/**
+ * `numeroMotor`/`numeroSerie` del reporte → `numMotor`/`numSerie` del puerto, en tres estados (Épica #14713):
+ * clave ausente → `undefined` (conserva), vacía → `null` (limpia), con valor → el recortado del RUNT.
+ */
 function motorYSerie(it: ItemFlit): Pick<TramiteFlit, 'numMotor' | 'numSerie'> {
-  const ms = motorYSerieParaVehiculo({ numMotor: s(it.numeroMotor), numSerie: s(it.numeroSerie) }, log);
-  return { numMotor: ms.numMotor ?? null, numSerie: ms.numSerie ?? null };
+  const motor = campoFlit(it.numeroMotor);
+  const serie = campoFlit(it.numeroSerie);
+  const ms = motorYSerieParaVehiculo({ numMotor: motor ?? null, numSerie: serie ?? null }, log);
+  return {
+    numMotor: motor === undefined ? undefined : ms.numMotor ?? null,
+    numSerie: serie === undefined ? undefined : ms.numSerie ?? null,
+  };
 }
 
 /**
@@ -148,8 +160,8 @@ export function aTramite(it: ItemFlit): TramiteFlit {
     organismoCodigo: s(it.codigoSecretaria),
     fechaAprobacion: s(it.fecha_aprobacion ?? null),
     fechaCreacionFlit: s(it.fechaCreacion ?? null),
-    // HU #11906. Vacío o ausente → null, que es lo que la cola pinta como «—» (AC2): sin error y sin
-    // inventar un valor. `tipo` y `modelo` siguen SIN mapear: esta HU no los pide.
+    // HU #11906 + Épica #14713 (decisión 8): tres estados — ausente → `undefined` (el sync conserva), vacío →
+    // `null` (el sync limpia; la cola pinta «—»), valor → se escribe. `tipo` y `modelo` siguen SIN mapear.
     cilindraje: acotado(it.cilindraje, 'cilindraje', it.Id),
     carroceria: acotado(it.carroceria, 'carroceria', it.Id),
     tipoServicio: acotado(it.tipoServicio, 'tipoServicio', it.Id),

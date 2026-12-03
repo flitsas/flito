@@ -5,22 +5,28 @@
 // El adaptador normaliza el ítem crudo a `ItemFlit2` (o lo cuenta como inválido) y deja `raw` YA sin
 // PII. Los compradores completos viajan solo en memoria para la #13093: nunca van a un log.
 
+/**
+ * Vehículo del ítem. Salvo `vin` y `placa`, cada campo sigue la convención de tres estados del puerto de
+ * FLIT 1 (`flit.port.ts`, Épica #14713 decisión 8): valor → se escribe; `null` → FLIT 2 lo manda vacío y se
+ * limpia; `undefined` → la clave no viene (o trae un dato inválido/fuera de rango) y se conserva lo guardado.
+ * `placa` es la excepción (RN-04): `null` = no vino y NO borra la conocida.
+ */
 export interface VehiculoFlit2 {
   vin: string;
   placa: string | null;
-  marca: string | null;
-  linea: string | null;
-  cilindraje: string | null;
-  carroceria: string | null;
-  tipoServicio: string | null;
-  numMotor: string | null;
-  numSerie: string | null;
+  marca?: string | null;
+  linea?: string | null;
+  cilindraje?: string | null;
+  carroceria?: string | null;
+  tipoServicio?: string | null;
+  numMotor?: string | null;
+  numSerie?: string | null;
   /** Bug #14491: `vehicles.vehicle_class` (≤ 50). */
-  clase: string | null;
-  /** Bug #14491: `vehicles.year`, entero en rango o null. */
-  modeloAno: number | null;
+  clase?: string | null;
+  /** Bug #14491: `vehicles.year`, entero en rango. */
+  modeloAno?: number | null;
   /** Bug #14491: `vehicles.pasajeros_sentados`, el entero de FLIT 2 como texto. */
-  capacidad: string | null;
+  capacidad?: string | null;
 }
 
 /** Comprador tal como lo entrega FLIT 2. PII: solo en memoria; lo consume la #13093. */
@@ -81,9 +87,12 @@ export interface ItemFlit2 {
   companiaNit: string | null;
   /** Épica #14821: jerarquía de la gestora. null/ausente = el feed no la informa (v3.4). Opcional para no romper constructores existentes. */
   companiaGestora?: JerarquiaFlit2 | null;
-  /** Persona que gestiona el trámite (PII; por confirmar con FLIT 2). null = no vino. Nunca va en `raw`. */
-  nombreGestor: string | null;
-  correoGestor: string | null;
+  /**
+   * Persona que gestiona el trámite (PII; por confirmar con FLIT 2). Nunca va en `raw`. Tres estados (Épica
+   * #14713): `undefined` = la clave no vino (se conserva), `null` = vino vacía (se limpia), texto = se escribe.
+   */
+  nombreGestor?: string | null;
+  correoGestor?: string | null;
   /** Adjunto de la factura (#13095). */
   facturaAdjuntoId: string | null;
   compradores: CompradorFlit2[];
