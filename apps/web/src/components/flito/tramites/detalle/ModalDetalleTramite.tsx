@@ -20,7 +20,7 @@ import FlitModalHorizontal from '../../../flit/FlitModalHorizontal';
 import InlineAlert from '../../../flit/InlineAlert';
 import StatusChip from '../../../flit/StatusChip';
 import { claseBoton } from '../../../flit/GradientButton';
-import { esAccionable } from '../tiposTramites';
+import { esAccionable, impuestoSolicitable, puedeSolicitarSoportes } from '../tiposTramites';
 import type { NavDetalleTramite } from './useDetalleTramite';
 import {
   BloqueVehiculo, Cargando, ChipVigenciaTramite, ContenidoCostos, ContenidoPropietario, ContenidoResumen, ErrorSeccion,
@@ -142,13 +142,21 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
     </Seccion>
   );
 
-  const accionable = esAccionable(fila);
-  const botones = accionable ? ([
-    ['soat', 'Solicitar SOAT', acciones.soat],
-    ['impuestos', 'Solicitar Impuestos', acciones.impuestos],
-    ['ambos', 'Solicitar ambos', acciones.ambos],
-    ['entregar', 'Entregar', acciones.entregar],
-  ] as const).filter(([, , fn]) => !!fn) : [];
+  // Cada acción tiene su compuerta: Solicitar (SOAT/impuestos) por estado que habilita soportes; Entregar por `esAccionable`.
+  const soportesOk = puedeSolicitarSoportes(fila);
+  const entregaOk = esAccionable(fila);
+  // Épica #14713: sin impuesto solicitable (sin registro, autogestionado, no habilitado o ya en curso), «Solicitar
+  // Impuestos» y «Solicitar ambos» desaparecen (ausencia, no deshabilitado: «ambos» solo mandaría el SOAT y el
+  // nombre mentiría). «Solicitar SOAT» sigue.
+  const impuestoBloqueado = !impuestoSolicitable(fila);
+  const botones = ([
+    ['soat', 'Solicitar SOAT', acciones.soat, soportesOk],
+    ['impuestos', 'Solicitar Impuestos', acciones.impuestos, soportesOk],
+    ['ambos', 'Solicitar ambos', acciones.ambos, soportesOk],
+    ['entregar', 'Entregar', acciones.entregar, entregaOk],
+  ] as const)
+    .filter(([clave, , fn, ok]) => ok && !!fn && !(impuestoBloqueado && (clave === 'impuestos' || clave === 'ambos')))
+    .map(([k, rotulo, fn]) => [k, rotulo, fn] as const);
   const navBtn = claseBoton('ghost', 'sm');
   const aviso = muerto ? AVISO_MUERTO[vigencia === 'revocado' ? 'revocado' : 'anulado'] : null;
 
@@ -198,6 +206,7 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
         </div>
       )}
       <BloqueVehiculo id={sid('vehiculo')} fila={fila} detalle={detalle} errorAccion={muerto ? null : errorAccion}
+        errorDetalle={!!error} onReintentarDetalle={() => setNonce((n) => n + 1)}
         acciones={botones.length > 0 ? (
           <div className="acciones-fila">
             {botones.map(([k, rotulo, fn]) => (

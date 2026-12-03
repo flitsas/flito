@@ -24,9 +24,10 @@ import {
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
-  auditLogs, clients, flitoDerechosTramite, flitoRevisiones, flitoSoportes,
+  auditLogs, clients, flitoDerechosPorVerificar, flitoDerechosTramite, flitoRevisiones, flitoSoportes,
   flitoTramites, organismosTransitoConfig, procesamientoCuentas, vehicles,
 } from '../../db/schema.js';
+import { conceptoAdquiridoDerecho } from '../flito-adquirido.js';
 import { extraerDerechoTramite, placaDesdeNombre, type DocumentoAAnalizar } from '../flito-ocr/flito-ocr.service.js';
 import { carpetaDe, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { uploadEntityDocument } from '../../services/storage.js';
@@ -766,11 +767,14 @@ export async function listarDerechos(f: FiltrosDerechos = {}, alcance?: AlcanceR
     advertencias: flitoDerechosTramite.advertencias,
     soporteId: flitoDerechosTramite.soporteId,
     createdAt: flitoDerechosTramite.createdAt,
+    // ADR-0055: el adquirido de derechos vive solo en `flito_derechos_por_verificar` (una fila por trámite).
+    adquiridoEn: flitoDerechosPorVerificar.adquiridoEn,
   }).from(flitoDerechosTramite)
     .innerJoin(flitoTramites, eq(flitoDerechosTramite.tramiteId, flitoTramites.id))
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .leftJoin(clients, eq(flitoDerechosTramite.companiaId, clients.id))
-    .leftJoin(procesamientoCuentas, eq(flitoDerechosTramite.procesamientoId, procesamientoCuentas.id));
+    .leftJoin(procesamientoCuentas, eq(flitoDerechosTramite.procesamientoId, procesamientoCuentas.id))
+    .leftJoin(flitoDerechosPorVerificar, eq(flitoDerechosPorVerificar.tramiteId, flitoDerechosTramite.tramiteId));
 
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` })
     .from(flitoDerechosTramite)
@@ -778,9 +782,15 @@ export async function listarDerechos(f: FiltrosDerechos = {}, alcance?: AlcanceR
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .where(where);
 
-  const items = await base.where(where)
+  const filas = await base.where(where)
     .orderBy(desc(flitoDerechosTramite.createdAt))
     .limit(pageSize).offset((page - 1) * pageSize);
+  // Cada fila de esta lista ES un `flito_derechos_tramite`, así que el soporte existe por construcción:
+  // `sinSoporte` sale siempre `false` aquí. La marca «sin soporte» de derechos solo puede ser cierta en
+  // trámites SIN fila de derechos, que esta lista no lista (ADR-0055 §3; ver HANDOFF).
+  const items = filas.map(({ adquiridoEn, ...fila }) => ({
+    ...fila, ...conceptoAdquiridoDerecho(adquiridoEn, true),
+  }));
 
   return { items, total: Number(total ?? 0), page, pageSize };
 }

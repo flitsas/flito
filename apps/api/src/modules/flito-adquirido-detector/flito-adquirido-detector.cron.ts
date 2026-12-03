@@ -16,7 +16,7 @@
 //        una diferencia: allí la ventana es una hora en punto y aquí tiene minutos, así que el
 //        latido baja de 10 a 5 minutos para no llegar tarde a una ventana que empieza en :10.
 //
-// RN-D6  Puerta POSITIVA: sin `SOAT_VIGENCIA_CRON_ENABLED=1` explícito, el cron no arranca y lo
+// RN-D6  Puerta POSITIVA: sin `ADQUIRIDO_DETECTOR_CRON_ENABLED=1` explícito, el cron no arranca y lo
 //        dice en el log. Igual que `PRIVACY_RETENTION_CRON_ENABLED` y `DRIVE_DERECHOS_CRON_ENABLED`,
 //        y por la misma razón: esto acabará consultando una fuente externa por cada vehículo con
 //        comprobante cargado, y un contenedor mal configurado o un script con `NODE_ENV=production`
@@ -76,9 +76,8 @@ import { db } from '../../db/client.js';
 import { flitoSoatVerificacionCorridas } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
-import {
-  recorrerVigenciaSoat, type ResultadoRecorridoVigencia,
-} from './flito-soat-vigencia.service.js';
+import type { ResultadoRecorridoVigencia } from '../flito-soat/flito-soat-vigencia.service.js';
+import { recorrerDetectorAdquirido } from './flito-adquirido-detector.service.js';
 
 const log = loggerFor('flito-soat-vigencia-cron');
 const HOST_ID = `${os.hostname()}-${process.pid}`;
@@ -490,7 +489,8 @@ async function ejecutarIntento(
   try {
     // Punto de extensión de la HU #12096. De aquí solo salen conteos: ningún identificador de
     // vehículo ni de persona llega a este archivo, que es lo que hace trivial el AC7.
-    resumen = await recorrerVigenciaSoat({ dia: reloj.dia, intento });
+    // ADR-0055 Bloque 2: la corrida hace el SOAT (vigencia + adquirido) y la cola de derechos.
+    resumen = await recorrerDetectorAdquirido({ dia: reloj.dia, intento });
   } catch (e) {
     // El NOMBRE del error, nunca su mensaje: ese texto viene de la #12096 y puede traer una placa.
     fallo = nombreDeError(e);
@@ -555,13 +555,13 @@ async function ejecutarIntento(
 // ─────────────────────────────────────── El cron ────────────────────────────────────────────────
 
 /** Arranca el cron. Noop —y lo dice en el log— si la puerta de RN-D6 está cerrada. */
-export function startSoatVigenciaCron(): void {
+export function startAdquiridoDetectorCron(): void {
   if (timer) return;
 
-  if (!env.SOAT_VIGENCIA_CRON_ENABLED) {
+  if (!env.ADQUIRIDO_DETECTOR_CRON_ENABLED) {
     log.info(
       { host: HOST_ID },
-      'verificación de vigencia del SOAT DESHABILITADA (SOAT_VIGENCIA_CRON_ENABLED!=1)',
+      'verificación de vigencia del SOAT DESHABILITADA (ADQUIRIDO_DETECTOR_CRON_ENABLED!=1)',
     );
     return;
   }
@@ -588,7 +588,7 @@ export function startSoatVigenciaCron(): void {
  * pase, así que apagarlo entre corridas no deja ninguna a medio cerrar — como mucho deja un
  * reintento fechado que nadie recogerá hasta que se vuelva a encender.
  */
-export function stopSoatVigenciaCron(): void {
+export function stopAdquiridoDetectorCron(): void {
   if (timer) {
     clearInterval(timer);
     timer = null;

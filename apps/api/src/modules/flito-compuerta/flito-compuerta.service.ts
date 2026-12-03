@@ -15,6 +15,7 @@ import {
   auditLogs, clients, flitoImpuestos, flitoSoat, flitoTramites, vehicles,
 } from '../../db/schema.js';
 import { getFlitAdapter } from '../flito-sync/flit.adapter.js';
+import { CAMPOS_CONDICION, impuestoNoAplica, type CamposCondicionFila } from '../flito-impuestos/flito-impuestos.condicion.js';
 import type { FlitPort } from '../flito-sync/flit.port.js';
 
 export interface CompuertaCtx { userId: number; username: string; role: string }
@@ -53,7 +54,9 @@ export interface CompuertaDto extends Veredicto {
 }
 
 // Fila cruda del trámite con todo lo que la regla del §10 necesita, ya cargado por join.
-interface FilaCompuerta {
+// Épica #14713: `CamposCondicionFila` (tipo de servicio, cilindraje, clase en la lista blanca, factura) para la
+// condición del impuesto. Opcionales: quien no los proyecta queda como antes (un `pendiente` no resuelve).
+interface FilaCompuerta extends CamposCondicionFila {
   tramiteId: string;
   idFlit: string;
   estadoTramite: string | null;
@@ -90,6 +93,7 @@ function proyeccion() {
     impuestoValorPagado: flitoImpuestos.valorPagado,
     impuestoMarcadoPorDiferencia: flitoImpuestos.marcadoPorDiferencia,
     impuestoExtraccion: flitoImpuestos.extraccion,
+    ...CAMPOS_CONDICION, // Épica #14713: `vehicles` ya está unido; el EXISTS es subconsulta en el SELECT
   }).from(flitoTramites)
     .innerJoin(clients, eq(flitoTramites.companiaId, clients.id))
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
@@ -133,11 +137,17 @@ export function decidir(f: FilaCompuerta): Veredicto {
   // "sin registro" = exento (resuelto), y con registro sólo resuelve cuando está Pagado.
   let impuestosResueltos: boolean;
   let impuestosDetalle: string;
+  // Épica #14713 (decisión 1 del humano): un `pendiente` que «No aplica» (servicio público, moto ≤125 cc) queda en
+  // `pendiente` para siempre —la condición no se persiste— y cuenta como RESUELTO. `verificar` y `sin_factura`, no.
+  const noAplica = impuestoNoAplica(f.impuestoEstado, f);
   if (!f.impuestoEstado) {
     impuestosResueltos = true;
     impuestosDetalle = f.impuestosAutogestionable
       ? 'La compañía autogestiona sus impuestos'
       : 'El organismo autogestiona sus impuestos';
+  } else if (noAplica) {
+    impuestosResueltos = true;
+    impuestosDetalle = noAplica;
   } else if (f.impuestoEstado === EstadoImpuesto.PAGADO) {
     impuestosResueltos = true;
     impuestosDetalle = f.impuestoMarcadoPorDiferencia

@@ -132,6 +132,14 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     predecesores: [],
     apoyo: ['impuestos.certificacion_directa.gestionar'],
   },
+  // Épica #14713 (ADR-0056, 0330): nace después de la siembra, mismo molde que `certificar_sin_tramite`: la operación
+  // nace absorbida (`OPERACIONES_NACIDAS_EN_EL_ARBOL`, no se siembra), la acción la concede por `apoyo` y no hay
+  // predecesores (nadie la tenía): solo `admin` la recibe. NO es de lectura (el auditor no la recibe).
+  'accion.impuestos.editar_clases_bajo_cilindraje': {
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['impuestos.clases_bajo_cilindraje.editar'],
+  },
   'accion.impuestos.cargar_recibo_caja': { operaciones: ['impuestos.recibos.cargar_caja'] },
   'accion.impuestos.reemplazar_comprobante': { operaciones: ['impuestos.recibos.reemplazar'] },
   'accion.impuestos.corregir_direccion': { operaciones: ['impuestos.tramite.corregir_direccion'] },

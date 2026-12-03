@@ -21,6 +21,7 @@ import { env } from '../../config/env.js';
 import { loggerFor } from '../../shared/logger.js';
 import { motorYSerieParaVehiculo } from '../runt/vehiculo-motor-serie.js';
 import { MAX_DATOS_VEHICULO } from './flit-http.adapter.js';
+import { campoFlit } from './flit.port.js';
 import { obtenerPase, conPase } from './flit2-pase.service.js';
 import { Flit2Error, Flit2NoConfiguradoError, Flit2NoRespondeError, Flit2RespuestaError } from './flit2.errors.js';
 import { rawSinPii } from './flit2-mapeo.js';
@@ -111,12 +112,15 @@ const sobreSchema = z.object({
 
 const s = (v: string | null | undefined): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 
-/** `s()` + tope: lo que no cabe se descarta a null (misma regla que FLIT 1: truncar cambia el dato). */
-function acotado(v: string | null | undefined, max: number, idFlit2: string, campo: string): string | null {
-  const valor = s(v);
-  if (valor === null || valor.length <= max) return valor;
+/**
+ * `campoFlit()` (tres estados, Épica #14713: ausente → `undefined`, vacío → `null`, texto) + tope: lo que no
+ * cabe se descarta a `undefined` (misma regla que FLIT 1: truncar cambia el dato, y un dato inválido no borra).
+ */
+function acotado(v: unknown, max: number, idFlit2: string, campo: string): string | null | undefined {
+  const valor = campoFlit(v);
+  if (!valor || valor.length <= max) return valor;
   log.warn({ idFlit2, campo, longitud: valor.length, max }, 'valor de FLIT 2 más largo que su columna: se descarta');
-  return null;
+  return undefined;
 }
 
 /** Entero del contrato (`2026` o `"2026"`); cualquier otra cosa → null. */
@@ -126,39 +130,70 @@ function entero(v: unknown): number | null {
   return null;
 }
 
-/** Bug #14491: `vehiculo.modeloAno` → `vehicles.year`; no entero o fuera de rango → null. */
-export function modeloAnoFlit2(v: unknown): number | null {
+/** ¿Vacío explícito? `null`, `''` o solo espacios (Épica #14713: limpia la columna). */
+const vacioExplicito = (v: unknown): boolean => v === null || (typeof v === 'string' && v.trim() === '');
+
+/**
+ * Bug #14491 + Épica #14713: `vehiculo.modeloAno` → `vehicles.year` en tres estados. Ausente → `undefined`;
+ * vacío explícito → `null`; entero en rango → el año; no entero o fuera de rango → `undefined` (dato inválido:
+ * no borra el guardado).
+ */
+export function modeloAnoFlit2(v: unknown): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (vacioExplicito(v)) return null;
   const n = entero(v);
-  return n !== null && n >= RANGO_MODELO_ANO.min && n <= RANGO_MODELO_ANO.max ? n : null;
+  return n !== null && n >= RANGO_MODELO_ANO.min && n <= RANGO_MODELO_ANO.max ? n : undefined;
 }
 
 function aVehiculo(v: z.infer<typeof itemSchema>['vehiculo'], idFlit2: string): VehiculoFlit2 | null {
   const vin = acotado(v?.vin, MAX_VEHICULO.vin, idFlit2, 'vin');
   if (!v || !vin) return null;
-  const ms = motorYSerieParaVehiculo({ numMotor: s(v.numeroMotor), numSerie: s(v.numeroSerie) }, log);
-  const cilindraje = typeof v.cilindraje === 'number' && Number.isFinite(v.cilindraje)
-    ? acotado(String(v.cilindraje), MAX_DATOS_VEHICULO.cilindraje, idFlit2, 'cilindraje')
-    : acotado(v.cilindrajeTexto, MAX_DATOS_VEHICULO.cilindraje, idFlit2, 'cilindraje');
+  // Épica #14713 (decisión 8): tres estados por campo — ausente → `undefined` (conserva), vacío → `null`
+  // (limpia), valor → se escribe. La placa no: `null` = no vino y NO borra la conocida (RN-04).
+  const motor = campoFlit(v.numeroMotor);
+  const serie = campoFlit(v.numeroSerie);
+  const ms = motorYSerieParaVehiculo({ numMotor: motor ?? null, numSerie: serie ?? null }, log);
   return {
     vin,
-    placa: acotado(v.placa, MAX_VEHICULO.placa, idFlit2, 'placa'),
+    placa: acotado(v.placa, MAX_VEHICULO.placa, idFlit2, 'placa') ?? null,
     marca: acotado(v.marca, MAX_VEHICULO.marca, idFlit2, 'marca'),
     linea: acotado(v.linea, MAX_VEHICULO.linea, idFlit2, 'linea'),
-    cilindraje,
+    cilindraje: cilindrajeFlit2(v, idFlit2),
     carroceria: acotado(v.carroceria, MAX_DATOS_VEHICULO.carroceria, idFlit2, 'carroceria'),
-    tipoServicio: acotado(v.tipoServicio?.nombre, MAX_DATOS_VEHICULO.tipoServicio, idFlit2, 'tipoServicio'),
-    numMotor: ms.numMotor ?? null,
-    numSerie: ms.numSerie ?? null,
-    clase: typeof v.clase === 'string' ? acotado(v.clase, MAX_VEHICULO.clase, idFlit2, 'clase') : null,
+    // `tipoServicio: null` es vacío explícito; un objeto sin `nombre` no dice nada y conserva.
+    tipoServicio: v.tipoServicio === null
+      ? null : acotado(v.tipoServicio?.nombre, MAX_DATOS_VEHICULO.tipoServicio, idFlit2, 'tipoServicio'),
+    numMotor: motor === undefined ? undefined : ms.numMotor ?? null,
+    numSerie: serie === undefined ? undefined : ms.numSerie ?? null,
+    clase: acotado(v.clase, MAX_VEHICULO.clase, idFlit2, 'clase'),
     modeloAno: modeloAnoFlit2(v.modeloAno),
     capacidad: capacidadFlit2(v.capacidad, idFlit2),
   };
 }
 
-/** Bug #14491: `vehiculo.capacidad` (entero ≥ 0) → texto de `vehicles.pasajeros_sentados`; si no, null. */
-function capacidadFlit2(v: unknown, idFlit2: string): string | null {
+/**
+ * Cilindraje: el número manda; si no viene número, el texto. Tres estados (Épica #14713): las dos claves
+ * ausentes → `undefined`; vacío explícito (`cilindraje: null` sin texto, o texto vacío) → `null`.
+ */
+function cilindrajeFlit2(v: NonNullable<z.infer<typeof itemSchema>['vehiculo']>, idFlit2: string): string | null | undefined {
+  if (typeof v.cilindraje === 'number') {
+    return Number.isFinite(v.cilindraje)
+      ? acotado(String(v.cilindraje), MAX_DATOS_VEHICULO.cilindraje, idFlit2, 'cilindraje')
+      : undefined;
+  }
+  if (v.cilindrajeTexto !== undefined) return acotado(v.cilindrajeTexto, MAX_DATOS_VEHICULO.cilindraje, idFlit2, 'cilindraje');
+  return v.cilindraje === null ? null : undefined;
+}
+
+/**
+ * Bug #14491 + Épica #14713: `vehiculo.capacidad` (entero ≥ 0) → texto de `vehicles.pasajeros_sentados`, en tres
+ * estados: ausente → `undefined`; vacío explícito → `null`; inválido (negativo, no entero, no cabe) → `undefined`.
+ */
+function capacidadFlit2(v: unknown, idFlit2: string): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (vacioExplicito(v)) return null;
   const n = entero(v);
-  return n === null || n < 0 ? null : acotado(String(n), MAX_VEHICULO.capacidad, idFlit2, 'capacidad');
+  return n === null || n < 0 ? undefined : acotado(String(n), MAX_VEHICULO.capacidad, idFlit2, 'capacidad');
 }
 
 function aComprador(c: z.infer<typeof compradorSchema>, i: number): CompradorFlit2 {
@@ -227,8 +262,8 @@ export function aItemFlit2(crudo: unknown): ItemFlit2 | null {
     organismo: org ? { codigoSecretaria: s(org.codigoSecretaria), ciudad: s(org.ciudad), nombre: s(org.nombre) } : null,
     companiaNit: s(it.companiaGestora?.nit),
     companiaGestora: aJerarquiaFlit2((crudo as Record<string, unknown>).companiaGestora),
-    nombreGestor: s(it.nombreGestor),
-    correoGestor: s(it.correoGestor),
+    nombreGestor: campoFlit(it.nombreGestor),
+    correoGestor: campoFlit(it.correoGestor),
     facturaAdjuntoId: s(it.factura?.adjuntoId),
     compradores: (it.compradores ?? []).map(aComprador),
     raw: rawSinPii(crudo as Record<string, unknown>),

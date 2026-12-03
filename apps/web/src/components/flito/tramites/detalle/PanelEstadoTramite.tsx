@@ -7,6 +7,7 @@ import { EstadoImpuesto, EstadoSoat, type TramiteDetalle as DetalleTramite } fro
 import StatusChip from '../../../flit/StatusChip';
 import ChipEstadoSoat from '../../soat/ChipEstadoSoat';
 import ChipEstadoImpuesto from '../../impuestos/ChipEstadoImpuesto';
+import ChipCondicionImpuesto, { condicionVisible, etiquetaCilindraje, fraseDetalleCondicion } from '../../impuestos/ChipCondicionImpuesto';
 import type { TramiteFila } from '../tiposTramites';
 import { ChipSemaforo } from './SeccionesDetalle';
 
@@ -31,8 +32,26 @@ function impuesto(f: TramiteFila, muerto: boolean, revocado: boolean) {
   if (muerto) {
     return revocado && f.impuesto?.estado === EstadoImpuesto.PAGADO ? <ChipEstadoImpuesto estado={f.impuesto.estado} /> : <Tenue>Descartado</Tenue>;
   }
+  if (f.impuesto && !(f.impuestosAutogestionado && !f.excepcionesAutogestion.includes('impuesto'))) {
+    // Épica #14713: `pendiente` no habilitado → chip de condición (con glifo) + frase de detalle, como en la maqueta.
+    const condicion = condicionVisible(f.impuesto);
+    if (condicion) {
+      const cc = etiquetaCilindraje(f.impuesto);
+      return (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <ChipCondicionImpuesto condicion={condicion} />
+            {cc && <span className="text-xs font-normal tabular-nums text-[color:var(--color-text-secondary)]">{cc}</span>}
+          </div>
+          <p className="m-0 text-xs font-normal text-[color:var(--color-text-secondary)]">{fraseDetalleCondicion(f.impuesto)}</p>
+        </div>
+      );
+    }
+  }
   if (f.impuesto) return <ChipEstadoImpuesto estado={f.impuesto.estado} />;
-  return f.impuestosAutogestionado ? <StatusChip tone="neutral">Autogestionado</StatusChip> : <Tenue>Sin solicitar</Tenue>;
+  // Épica #14713: sin registro, «Autogestionado» también cuando lo autogestiona el organismo del trámite.
+  return f.impuestosAutogestionado || f.impuestosAutogestionadoOrganismo
+    ? <StatusChip tone="neutral">Autogestionado</StatusChip> : <Tenue>Sin solicitar</Tenue>;
 }
 
 export default function PanelEstadoTramite({ fila, detalle, errorDetalle }: {

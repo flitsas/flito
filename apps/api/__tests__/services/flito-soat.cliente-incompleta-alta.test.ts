@@ -298,7 +298,7 @@ describe('AC4 — la incompleta no llega al gestor, ni a la cola, ni al Excel, n
     ['Excel de la cola', 'modules/flito-soat/flito-soat.export.service.ts'],
     ['Excel de pago', 'modules/flito-soat/flito-soat.export-pago.ts'],
     ['ZIP de soportes', 'shared/soportes/soportes-consulta.ts'],
-    ['cron de vigencia', 'modules/flito-soat/flito-soat-vigencia.cron.ts'],
+    ['cron de vigencia', 'modules/flito-adquirido-detector/flito-adquirido-detector.cron.ts'],
     ['servicio de vigencia', 'modules/flito-soat/flito-soat-vigencia.service.ts'],
     ['censo de vigencia', 'modules/flito-soat/flito-soat-censo.ts'],
   ])('%s no lee `flito_soat_incompletas`', (_nombre, archivo) => {

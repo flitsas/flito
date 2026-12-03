@@ -86,11 +86,11 @@ export function ModalCrearTramiteDemo({ onCerrar, onCreado }: { onCerrar: () => 
       <div className="mt-3">
         <FlitField label="Estado del trámite *">
           <select className={flitInp} value={flitEstado} onChange={(e) => setFlitEstado(e.target.value)}>
-            <option value="Aprobado">Aprobado — habilita Logística</option>
-            <option value="Asignado">Asignado — habilita SOAT / Impuestos</option>
+            <option value="Aprobado">Aprobado — habilita Logística y SOAT / Impuestos</option>
+            <option value="Asignado">Asignado — habilita SOAT / Impuestos y Entrega</option>
             <option value="Borrador">Borrador</option>
             <option value="Enviado a OT">Enviado a OT</option>
-            <option value="Entregado">Entregado</option>
+            <option value="Entregado">Entregado — habilita SOAT / Impuestos</option>
             <option value="Anulado">Anulado</option>
             <option value="Rechazado">Rechazado</option>
           </select>

@@ -1299,6 +1299,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/transito\/organismos-config$/, () => ({ body: ORGANISMOS_CONFIG_DEMO })],
       [/\/api\/flito\/parametrizacion\/organismos\/[^/]+\/vigencias$/, () => ({ body: ORGANISMO_VIGENCIAS_DEMO })],
       [/\/api\/flito\/parametrizacion\/organismos$/, () => ({ body: ORGANISMOS_MODALIDAD_DEMO })],
+      // Épica #14713: la pestaña Autogestión consulta el arranque por lotes; sin trabajo no pinta aviso.
+      [/\/api\/flito\/parametrizacion\/organismos\/[^/]+\/reconciliaciones$/, () => ({ body: [] })],
     ]);
     await entrarComoAdminDemo(page);
     await page.goto('/transito/organismos');
@@ -1443,6 +1445,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/jerarquia\/companias\/\d+$/, () => ({
         body: { posicion: 'independiente', compania: { clienteId: 0, nombre: '', nit: null, tipoFlit2: null, etiqueta: '' }, etiqueta: '', padre: null, padrePendiente: null, hijos: [] },
       })],
+      // Épica #14713: el cuadro «Editar» consulta el arranque por lotes de la compañía; sin trabajo no pinta aviso.
+      [/\/api\/flito\/parametrizacion\/companias\/\d+\/reconciliaciones$/, () => ({ body: [] })],
     ]);
     // HU #14337: «Nuevo proveedor», «Editar» y ⋮ dependen de las funciones de proveedores.
     await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [...FUNCIONES_POR_ROL.admin,
@@ -1593,7 +1597,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // Paso 5 — Detalle del trámite (04-detalle) en ventana, con el índice de secciones.
     await page.getByRole('button', { name: 'Ver el detalle del trámite FLIT-DEMO-101' }).click();
     const detalle = page.getByRole('dialog', { name: /FLIT-DEMO-101/ });
-    await expect(detalle.getByText('Soportes (2)').first()).toBeVisible();
+    await expect(detalle.getByText('Soportes (3)').first()).toBeVisible();
     await expect(detalle.getByText('Propietario principal')).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '04-detalle', detalle);

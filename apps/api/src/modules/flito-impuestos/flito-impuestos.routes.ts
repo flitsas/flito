@@ -22,7 +22,7 @@ import {
 } from './flito-impuestos.pii.js';
 import {
   CAMPOS_PII_ZIP_SOPORTES, comprobarTopeRegistrosZip, nombrePorPlaca,
-  resolverEntradasZip, tipoPorBytes, ZipError, zipSoportesLimiter,
+  resolverEntradasZip, ZipError, zipSoportesLimiter,
 } from '../../shared/soportes/soportes-zip.js';
 import {
   CARPETAS_ZIP_IMPUESTOS, consolidarPorRegistro, emitirZipConsolidado,
@@ -52,8 +52,7 @@ import type { ResultadoGestion, TarjetaImpuestoGestion } from '@operaciones/shar
 import { soportesDeImpuesto } from '../../shared/soportes/soportes-consulta.js';
 import { cargarReciboCaja, cargarRecibos, normalizarRutas, ReciboCajaError } from './flito-recibos.service.js';
 import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
-import { getFlitAdapter } from '../flito-sync/flit.adapter.js';
-import { descargarFacturaVentaFlit2, FacturaNoDisponibleError } from './flito-impuestos.extraccion.js';
+import { descargarFacturaVenta } from './flito-factura-venta-descarga.service.js';
 import analisisRouter from './flito-impuestos.analisis.routes.js';
 import direccionRouter from './flito-impuestos.direccion.routes.js';
 import documentoFacturaRouter from './flito-impuestos.documento-factura.routes.js';
@@ -62,6 +61,7 @@ import certificacionDirectaRouter from './flito-impuestos.certificacion-directa.
 import reciboFaseRouter from './flito-impuestos.recibo-fase.routes.js';
 import reciboReemplazoRouter from './flito-impuestos.recibo-reemplazo.routes.js';
 import soportePdfRouter from './flito-impuestos.soporte-pdf.routes.js';
+import clasesBajoCilindrajeRouter from './flito-impuestos.clases-bajo-cilindraje.routes.js';
 import { contarDireccionesSinConfirmar } from './flito-impuestos.export-pago.js';
 import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 import { conCambioSoportes } from '../flito-soportes-cambio/flito-soportes-cambio.service.js';
@@ -78,6 +78,9 @@ router.use(certificacionDirectaRouter(contextoImpuesto));
 router.use(reciboFaseRouter(contextoImpuesto)); // HU #13208: POST /:id/recibos (carga por fase)
 router.use(reciboReemplazoRouter(contextoImpuesto)); // HU #13269: POST /:id/recibos/reemplazar-pago
 router.use(soportePdfRouter(contextoImpuesto)); // Bug #14532: POST /:id/soportes/pdf (un PDF por tipo)
+// Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. Antes de `GET /:id` (si no, el segmento se
+// leería como id); hereda el `authMiddleware` de arriba y además lleva el suyo (inventario de guardas).
+router.use('/clases-bajo-cilindraje', clasesBajoCilindrajeRouter);
 
 const ESTADOS = ['pendiente', 'solicitado', 'con_novedad', 'pagado'] as const;
 
@@ -172,49 +175,24 @@ router.get('/:id/factura-venta', exigirFuncion('impuestos.factura.ver'), async (
   const ctx = await contextoImpuesto(req.user!);
   const factura = await facturaVentaFlitConAcceso(req.params.id, ctx);
   if (!factura) { res.status(404).json({ error: 'El trámite no tiene factura de venta en FLIT' }); return; }
-  const cuerpo = factura.fuente === 'flit2'
-    ? await facturaFlit2(req.params.id, factura.idFlit2, factura.facturaId, res)
-    : await facturaFlit1(factura.facturaId, res);
-  if (!cuerpo) return;
+  // Épica #14713: la descarga (FLIT 1 / FLIT 2) vive en un servicio compartido con la ruta del trámite.
+  const d = await descargarFacturaVenta({
+    facturaId: factura.facturaId, fuente: factura.fuente, idFlit2: factura.idFlit2 ?? null, refLog: req.params.id,
+  });
+  if (!d.ok) {
+    if (d.motivo === 'no_disponible') res.status(404).json({ error: 'La factura de venta no está disponible en FLIT' });
+    else res.status(502).json({ error: 'No se pudo descargar la factura de venta desde FLIT' });
+    return;
+  }
 
-  const { contentType, extension } = tipoPorBytes(cuerpo);
-  res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Length', String(cuerpo.length));
+  res.setHeader('Content-Type', d.contentType);
+  res.setHeader('Content-Length', String(d.bytes.length));
   // `inline` para que el visor de la aplicación lo pinte; el nombre es el que usa el navegador al
   // guardarlo, así que lleva extensión pase lo que pase.
   const base = nombrePorPlaca(factura.placa);
-  res.setHeader('Content-Disposition', `inline; filename="${base}.${extension}"`);
-  res.send(cuerpo);
+  res.setHeader('Content-Disposition', `inline; filename="${base}.${d.extension}"`);
+  res.send(d.bytes);
 });
-
-/** FLIT 1: sin cambios (Bug #13230). `null` = la respuesta de error ya se envió. */
-async function facturaFlit1(facturaId: string, res: Response): Promise<Buffer | null> {
-  const url = await getFlitAdapter().obtenerUrlFactura(facturaId);
-  if (!url) { res.status(404).json({ error: 'La factura de venta no está disponible en FLIT' }); return null; }
-  const upstream = await fetch(url).catch(() => null);
-  if (!upstream || !upstream.ok) { res.status(502).json({ error: 'No se pudo descargar la factura de venta desde FLIT' }); return null; }
-  return Buffer.from(await upstream.arrayBuffer());
-}
-
-/**
- * Bug #13230. FLIT 2 por la MISMA vía que la extracción (allowlist de hosts, sin `Authorization`,
- * `redirect: 'error'`, tope y un reintento). Sin URL (404 del puerto, sin `idFlit2`) → 404; cualquier
- * otro desenlace (host no permitido, descarga, tope, pase) → 502. Nunca el error crudo ni la URL.
- */
-async function facturaFlit2(
-  impuestoId: string, idFlit2: string | null, facturaId: string, res: Response,
-): Promise<Buffer | null> {
-  try {
-    return (await descargarFacturaVentaFlit2(impuestoId, idFlit2, facturaId)).bytes;
-  } catch (e) {
-    if (e instanceof FacturaNoDisponibleError && e.motivo === 'url_nula') {
-      res.status(404).json({ error: 'La factura de venta no está disponible en FLIT' });
-    } else {
-      res.status(502).json({ error: 'No se pudo descargar la factura de venta desde FLIT' });
-    }
-    return null;
-  }
-}
 
 /**
  * POST /soportes/zip — factura de venta y/o recibo de impuesto de los marcados, en UN ZIP (AC3).

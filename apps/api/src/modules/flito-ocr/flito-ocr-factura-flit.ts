@@ -11,7 +11,7 @@
 // `Numerodecontacto1`, un teléfono— se descarta y nunca sale de este archivo. Del adquiriente solo se
 // leen dirección, ciudad y departamento; ni nombre, ni documento, ni correo, ni teléfono.
 
-import type { CampoExtraido, ExtraccionFacturaVentaImpuestoCampos } from '@operaciones/shared-types';
+import { parsearCilindrada, type CampoExtraido, type ExtraccionFacturaVentaImpuestoCampos } from '@operaciones/shared-types';
 
 /** Los 7 campos vehiculares que persiste el análisis post-envío (AC1). */
 export const CAMPOS_VEHICULO_FACTURA = ['vin', 'marca', 'linea', 'anioVehiculo', 'color', 'cilindrada', 'clase'] as const;
@@ -54,10 +54,14 @@ export function anioVehiculoN(v: string, ahora: Date = new Date()): string | nul
   return n >= 1950 && n <= ahora.getUTCFullYear() + 2 ? s : null;
 }
 
-/** Cilindrada: solo los dígitos («1.598», «1598 cc» → `1598`). `0` es válido (eléctrico). */
+/**
+ * Cilindrada en cc conservando el decimal (Épica #14713, decisión 10): «1.598», «1598 cc» → `1598`;
+ * «144.8» → `144.8`; «124,59» → `124.59`. Lo lee `parsearCilindrada` (shared-types). `0` es válido
+ * (eléctrico); ≥ 100000 o ilegible → `null`.
+ */
 export function cilindradaN(v: string): string | null {
-  const s = v.replace(/\D/g, '');
-  return /^\d{1,5}$/.test(s) ? String(Number(s)) : null;
+  const n = parsearCilindrada(v);
+  return n !== null && n < 100000 ? String(n) : null;
 }
 
 const textoN = (max: number) => (v: string): string | null => {

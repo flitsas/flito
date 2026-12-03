@@ -43,7 +43,7 @@
 //     el descartado del mismo trámite). La anomalía queda en `audit_logs`.
 //   - `resolverSoat` escribe `tramite_origen_id` al dar de alta: el originador que decide D3a.
 
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   auditLogs, flitoCompradores, flitoImpuestos, flitoSoat, flitoTramiteHistorial, flitoTramites, systemKv, vehicles,
@@ -58,6 +58,7 @@ import {
   companiaPorNit, modalidadVigente, organismoPorCodigo,
   type CompaniaRow,
 } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 import {
   anioGravableEnCurso, impuestoBloqueantePorVehiculo,
 } from '../flito-impuestos/impuesto-por-vehiculo.js';
@@ -71,6 +72,7 @@ import {
 } from './bitacora-sync.js';
 import type { FlitPort, RangoSync, ResultadoSync, TramiteFlit } from './flit.port.js';
 import { compradoresIguales, gestorSiViene, parcheVehiculo, tramiteCambia } from './solo-si-cambia.js';
+import { encolarDerechoAprobado } from '../flito-adquirido-detector/flito-adquirido-derechos.cola.js';
 
 const log = loggerFor('flito-sync');
 
@@ -90,7 +92,6 @@ export function fechaValida(v: string | null): Date | null {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 }
-export const esAsignado = (estadoFlit: string): boolean => estadoFlit.trim().toLowerCase() === 'asignado';
 
 /**
  * HU #13946 (RN-RET-1/3): ¿la compañía cruzada retiene? Sí si existe y está inactiva. Predicado ÚNICO de FLIT 1 y
@@ -237,9 +238,9 @@ async function sincronizarUno(tx: Tx, tf: TramiteFlit, r: ResultadoSync): Promis
   else if (huboCambios) r.tramitesActualizados += 1;
   else r.tramitesSinCambios += 1;
 
-  // SOAT/impuestos requieren compañía y organismo emparejados y estado Asignado; nunca para un retenido ni
-  // para una compañía inactiva (HU #13946, RN-RET-1/3).
-  if (esAsignado(tf.estadoFlit) && compania && organismo && !retenido && !companiaInactiva) {
+  // SOAT/impuestos requieren compañía y organismo emparejados y un estado que habilita soportes (Asignado,
+  // Entregado, Aprobado: `habilitaSoportes`); nunca para un retenido ni para una compañía inactiva (HU #13946, RN-RET-1/3).
+  if (habilitaSoportes(tf.estadoFlit) && compania && organismo && !retenido && !companiaInactiva) {
     await arrancarSoatEImpuesto(tx, tf, { tramiteId, soatId, vehiculoId, compania, organismoCodigo: organismo.codigo }, r);
   }
 
@@ -251,8 +252,9 @@ async function sincronizarUno(tx: Tx, tf: TramiteFlit, r: ResultadoSync): Promis
 export type VehiculoFlit = Pick<TramiteFlit,
   'vin' | 'placa' | 'marca' | 'linea' | 'cilindraje' | 'carroceria' | 'tipoServicio' | 'numMotor' | 'numSerie' | 'compradores'> & {
   /**
-   * Bug #14491: solo los trae FLIT 2. Opcionales a propósito: el reporte de FLIT 1 no los tiene, y su
-   * `undefined` cae en los spreads condicionales y no pisa lo guardado.
+   * Bug #14491: año-modelo y capacidad solo los trae FLIT 2. Opcionales a propósito: el reporte de FLIT 1 no los
+   * tiene, y su `undefined` cae en los spreads condicionales y no pisa lo guardado. La clase la traen los dos desde
+   * la Épica #14713 (FLIT 1, campo `clase`); sigue opcional para quien arme un `VehiculoFlit` sin ella.
    */
   clase?: string | null;
   modeloAno?: number | null;
@@ -303,46 +305,53 @@ function titularDe(tf: VehiculoFlit): { nombre: string | null; documento: string
 export function setVehiculoDesdeFlit(tf: VehiculoFlit): Partial<typeof vehicles.$inferInsert> {
   const titular = titularDe(tf);
   return {
+    // EXCEPCIONES a «FLIT manda» (Épica #14713): placa, titular (aquí) y motor/serie (abajo) solo se escriben con
+    // valor; su vacío conserva.
+    //   - Placa (Bug #13585; RN-04 de FLIT 2): un anulado y recreado sobre el mismo VIN llega sin placa, y
+    //     borrarla dejaba la bandeja sin la placa del vigente.
+    //   - Titular (RN-14 de FLIT 2): un reporte sin comprador no puede borrar el propietario que ya
+    //     conocíamos (p. ej. el que dejó el OCR de la tarjeta de propiedad), que leen la certificación RUNT
+    //     (HU #11165) y el refresco de SOAT.
     ...(tf.placa ? { plate: tf.placa } : {}),
-    ...(tf.marca ? { brand: tf.marca } : {}),
-    ...(tf.linea ? { model: tf.linea } : {}),
-    // El titular solo se escribe cuando FLIT lo trae: un reporte sin comprador no puede borrar el
-    // propietario que ya conocíamos (p. ej. el que dejó el OCR de la tarjeta de propiedad).
     ...(titular.nombre ? { ownerName: titular.nombre } : {}),
     ...(titular.documento ? { ownerDocument: titular.documento } : {}),
-    // Misma política que el propietario, y a propósito (HU #11906): un reporte con el campo vacío no
-    // borra el cilindraje / la carrocería / el tipo de servicio que ya conocíamos. Dos reglas
-    // opuestas en la misma función serían una trampa para el siguiente que la lea.
-    ...(tf.cilindraje ? { cilindraje: tf.cilindraje } : {}),
-    ...(tf.carroceria ? { carroceria: tf.carroceria } : {}),
-    ...(tf.tipoServicio ? { tipoServicio: tf.tipoServicio } : {}),
-    // Bug #12643: motor y serie, misma política. Un reporte sin ellos tampoco borra lo que ya puso
-    // el RUNT (HU #12401) en estas dos columnas; con valor, FLIT es la fuente por defecto.
+    // Épica #14713 (decisión 8 del humano): FLIT manda en el resto, en FLIT 1 y en FLIT 2, con la convención de
+    // tres estados de `flit.port.ts` — valor sobrescribe, vacío explícito (`null`) limpia, ausente
+    // (`undefined`) conserva. Antes un vacío no borraba (HU #11906, Bug #12643) y el año y la capacidad solo
+    // rellenaban la columna vacía (Bug #14491): un dato corregido en FLIT se quedaba congelado en FLITO, y la
+    // clase, el cilindraje y el tipo de servicio deciden el impuesto (regla de motos ≤125 cc).
+    ...segunFlit('brand', tf.marca),
+    ...segunFlit('model', tf.linea),
+    ...segunFlit('cilindraje', tf.cilindraje),
+    ...segunFlit('carroceria', tf.carroceria),
+    ...segunFlit('tipoServicio', tf.tipoServicio),
+    ...segunFlit('vehicleClass', tf.clase),
+    // EXCEPCIÓN (decisión del hilo, Épica #14713): motor y serie comparten columna con el RUNT (HU #12401, Bug
+    // #12643). Con valor distinto FLIT sobrescribe; vacío o ausente NO borra (el dato puede venir del RUNT).
     ...(tf.numMotor ? { numMotor: tf.numMotor } : {}),
     ...(tf.numSerie ? { numSerie: tf.numSerie } : {}),
+    // Bug #14491: solo los trae FLIT 2; en FLIT 1 llegan `undefined` y no van al SET.
+    ...segunFlit('year', tf.modeloAno),
+    ...segunFlit('pasajerosSentados', tf.capacidad),
   };
 }
 
-/**
- * Bug #14491 — clase, año-modelo y capacidad (solo los trae FLIT 2), con OTRA política a propósito:
- * **solo llenan el vacío**. `coalesce(columna, valor)`: si la columna ya tiene dato (RUNT, OCR, otra
- * versión) se conserva; si está en NULL, FLIT 2 la completa. Sin valor, la clave no va al SET. FLIT 1
- * no los trae y aquí devuelve `{}`. Decisión del humano en el Bug: FLIT 2 no pisa estas tres.
- */
-export function rellenoVehiculoDesdeFlit(tf: VehiculoFlit): { vehicleClass?: SQL; year?: SQL; pasajerosSentados?: SQL } {
-  return {
-    ...(tf.clase ? { vehicleClass: sql`coalesce(${vehicles.vehicleClass}, ${tf.clase})` } : {}),
-    ...(tf.modeloAno ? { year: sql`coalesce(${vehicles.year}, ${tf.modeloAno}::integer)` } : {}),
-    ...(tf.capacidad ? { pasajerosSentados: sql`coalesce(${vehicles.pasajerosSentados}, ${tf.capacidad})` } : {}),
-  };
+/** Una columna del SET en tres estados: `undefined` → sin clave (conserva); `null`/`''` → NULL; valor → valor. */
+function segunFlit<K extends string, V extends string | number>(
+  columna: K, v: V | null | undefined,
+): { [P in K]?: V | null } {
+  if (v === undefined) return {};
+  return { [columna]: v === '' ? null : v } as { [P in K]?: V | null };
 }
 
-/** Las 10 columnas que puede escribir `setVehiculoDesdeFlit`: lo que `soloSiCambia` compara. */
-const COLUMNAS_VEHICULO_FLIT = {
+/** Las 13 columnas que puede escribir `setVehiculoDesdeFlit`: lo que `soloSiCambia` compara. */
+export const COLUMNAS_VEHICULO_FLIT = {
   plate: vehicles.plate, brand: vehicles.brand, model: vehicles.model,
   ownerName: vehicles.ownerName, ownerDocument: vehicles.ownerDocument,
   cilindraje: vehicles.cilindraje, carroceria: vehicles.carroceria, tipoServicio: vehicles.tipoServicio,
+  vehicleClass: vehicles.vehicleClass,
   numMotor: vehicles.numMotor, numSerie: vehicles.numSerie,
+  year: vehicles.year, pasajerosSentados: vehicles.pasajerosSentados,
 };
 
 /**
@@ -357,17 +366,14 @@ const COLUMNAS_VEHICULO_FLIT = {
  * lo que hace que el AC3 (el próximo sync completa el histórico) se cumpla solo, sin backfill.
  *
  * Las dos ramas escriben con reglas DISTINTAS y a propósito: el UPDATE delega en
- * `setVehiculoDesdeFlit` (spreads condicionales: un vacío no borra), y el INSERT asigna los cinco tal
- * cual, porque en una fila nueva no hay nada previo que preservar y `null` es la forma correcta de
- * decir «FLIT no lo trajo».
+ * `setVehiculoDesdeFlit` (tres estados, Épica #14713: valor sobrescribe, vacío explícito limpia, ausente
+ * conserva; placa y titular solo con valor), y el INSERT asigna todo tal cual, porque en una fila nueva no
+ * hay nada previo que preservar y `null` es la forma correcta de decir «FLIT no lo trajo».
  *
- * RIESGO ASUMIDO, escrito para que nadie lo descubra en producción: los campos que FLIT puede dejar
- * vacíos se escriben **solo cuando traen valor**. La consecuencia es que si FLIT *corrige* un dato a
- * vacío —un cilindraje que estaba mal y ahora no se sabe—, FLITO conserva el viejo indefinidamente y
- * no hay forma de distinguirlo de un dato vivo. Se acepta porque la alternativa (pisar siempre)
- * borra con cada reporte incompleto lo que ya sabíamos, que es exactamente lo que el bloque del
- * propietario existe para impedir. Y no queda rastro: `registrarDiferencias` solo lleva historial de
- * `flito_tramites`, no de `vehicles`; corregir un valor a vacío es hoy trabajo manual sobre la fila.
+ * Antes de la Épica #14713 un vacío no borraba nunca, y un dato que FLIT corregía a vacío se quedaba
+ * congelado en FLITO. Ahora la distinción la hacen los adaptadores: solo una clave que viene VACÍA en el
+ * reporte limpia la columna; una que no viene (o trae un dato inválido o que no cabe) la conserva. Sigue
+ * sin quedar historial de `vehicles` (`registrarDiferencias` es de `flito_tramites`).
  *
  * `soloAlta` (Bug #13585): lo pasan FLIT 1 y FLIT 2 cuando el trámite está ANULADO. Con el VIN ya
  * existente devuelve su id SIN UPDATE: el vehículo es del trámite vigente que comparte VIN, no del
@@ -392,20 +398,19 @@ export async function upsertVehiculo(
       await tx.update(vehicles).set({ ...parche, updatedAt: new Date() }).where(eq(vehicles.id, existente.id));
       return existente.id;
     }
-    // Bug #14491: el relleno (solo-si-vacío) va solo en esta rama, la de FLIT 2; `soloSiCambia` es de
-    // FLIT 1, que no trae esos tres campos.
-    await tx.update(vehicles).set({ ...set, ...rellenoVehiculoDesdeFlit(tf), updatedAt: new Date() }).where(eq(vehicles.id, existente.id));
+    // FLIT 2: escribe el SET entero (año y capacidad incluidos: desde la Épica #14713 ya no rellenan con coalesce).
+    await tx.update(vehicles).set({ ...set, updatedAt: new Date() }).where(eq(vehicles.id, existente.id));
     return existente.id;
   }
   const [creado] = await tx.insert(vehicles)
     .values({
       vin: tf.vin, plate: tf.placa, brand: tf.marca ?? null, model: tf.linea ?? null, clientId: companiaId,
       ownerName: titular.nombre, ownerDocument: titular.documento,
-      // En el alta sí van los cinco tal cual: no hay nada previo que preservar, y `null` es la forma
-      // correcta de decir «FLIT no lo trajo» en una fila nueva.
-      cilindraje: tf.cilindraje, carroceria: tf.carroceria, tipoServicio: tf.tipoServicio,
-      numMotor: tf.numMotor, numSerie: tf.numSerie,
-      // Bug #14491: FLIT 1 no los trae (`undefined` → NULL, lo mismo que antes de existir).
+      // En el alta sí van tal cual: no hay nada previo que preservar, y `null` es la forma
+      // correcta de decir «FLIT no lo trajo» en una fila nueva (ausente o vacío, da igual).
+      cilindraje: tf.cilindraje ?? null, carroceria: tf.carroceria ?? null, tipoServicio: tf.tipoServicio ?? null,
+      numMotor: tf.numMotor ?? null, numSerie: tf.numSerie ?? null,
+      // Bug #14491: FLIT 1 no trae año ni capacidad (`undefined` → NULL). La clase sí (Épica #14713).
       vehicleClass: tf.clase ?? null, year: tf.modeloAno ?? null, pasajerosSentados: tf.capacidad ?? null,
     })
     .returning({ id: vehicles.id });
@@ -476,6 +481,8 @@ export async function escribirTramite(
   if (!existente) {
     // Un trámite que llega YA muerto no tiene nada ligado (solo se arranca en Asignado): no hay descarte.
     const [row] = await tx.insert(flitoTramites).values({ idFlit, ...valores }).returning();
+    // ADR-0055 §2: un trámite que nace aprobado entra a la cola del adquirido de derechos (idempotente).
+    if (row.estado === EstadoTramiteFlito.APROBADO) await encolarDerechoAprobado(tx, row.id);
     return { row, esNuevo: true, huboCambios: false, diferencias: [] };
   }
   if (opciones.soloSiCambia && !tramiteCambia(existente, valores)) {
@@ -487,6 +494,8 @@ export async function escribirTramite(
   // Historial de campos observables antes de pisar (origen 'api'): las 7 claves de siempre (AC8).
   const cambios = await registrarDiferencias(tx, existente.id, vistaHistorial(antes), vistaHistorial(despues));
   const [row] = await tx.update(flitoTramites).set({ ...valores, updatedAt: new Date() }).where(eq(flitoTramites.id, existente.id)).returning();
+  // ADR-0055 §2: el paso a «aprobado» encola el derecho para el detector (idempotente por tramite_id).
+  if (row.estado === EstadoTramiteFlito.APROBADO) await encolarDerechoAprobado(tx, row.id);
   const resultado = { row, esNuevo: false, huboCambios: cambios.length > 0, diferencias: diferenciasTramite(antes, despues) };
   // Épica #14707: transición vivo → muerto (D3/D5/D6/D9/D11), en esta misma tx.
   if (!tramiteMuerto(existente.estado) && tramiteMuerto(row.estado)) {
@@ -501,10 +510,10 @@ export async function escribirTramite(
 
 /**
  * Épica #14707 (D3a): ¿el trámite cumple las condiciones de arranque de SOAT/impuesto? Las mismas de `sincronizarUno`
- * (Asignado, compañía y organismo emparejados, no retenido, compañía activa).
+ * (estado que habilita soportes, compañía y organismo emparejados, no retenido, compañía activa).
  */
 export function puedeArrancar(estadoFlit: string | null, compania: CompaniaRow | null, organismoCodigo: string | null, retenido: boolean): boolean {
-  return estadoFlit !== null && esAsignado(estadoFlit) && compania !== null && organismoCodigo !== null && !retenido && !companiaRetiene(compania);
+  return habilitaSoportes(estadoFlit) && compania !== null && organismoCodigo !== null && !retenido && !companiaRetiene(compania);
 }
 
 /**
@@ -582,9 +591,28 @@ export interface DestinoArranque {
  */
 export async function arrancarSoatEImpuesto(
   tx: Tx, tf: TramiteArranque, d: DestinoArranque, r: ContadoresArranque,
+  conceptos: ConceptosArranque = AMBOS_CONCEPTOS,
 ): Promise<void> {
-  await resolverSoat(tx, tf, d.tramiteId, d.soatId, d.vehiculoId, d.compania, d.organismoCodigo, r);
-  await resolverImpuesto(tx, tf, d.tramiteId, d.vehiculoId, d.compania, d.organismoCodigo, r);
+  if (conceptos.soat) await resolverSoat(tx, tf, d.tramiteId, d.soatId, d.vehiculoId, d.compania, d.organismoCodigo, r);
+  if (conceptos.impuesto) await resolverImpuesto(tx, tf, d.tramiteId, d.vehiculoId, d.compania, d.organismoCodigo, r);
+}
+
+/**
+ * Épica #14713 — qué conceptos arranca una llamada. El sync y los arranques de un trámite guardado van con los dos
+ * (default); el arranque por lotes de un cambio de modalidad solo toca el concepto que cambió.
+ */
+export interface ConceptosArranque { soat: boolean; impuesto: boolean }
+export const AMBOS_CONCEPTOS: ConceptosArranque = Object.freeze({ soat: true, impuesto: true });
+
+/**
+ * Épica #14713 — candado global del arranque. Todo arranque (sync FLIT 1/2, liberar retenidos, vincular empresa, el
+ * worker de reconciliación) lo toma COMPARTIDO, así que no se bloquean entre sí; el retiro por conjuntos del guardado
+ * (`retirar-pendientes-autogestion.ts`) lo toma EXCLUSIVO. Cierra la carrera «el sync leyó `requiere_gestion` antes del
+ * commit del retiro y su pendiente sobrevive»: el arranque espera al retiro y relee la modalidad ya confirmada.
+ */
+export const CLAVE_CANDADO_ARRANQUE = 'flito-arranque';
+async function candadoArranqueCompartido(tx: Tx): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext(${CLAVE_CANDADO_ARRANQUE}))`);
 }
 
 /** Resuelve el SOAT (RN-01: por VIN, exento si la compañía autogestiona). Igual que el mock. */
@@ -592,6 +620,7 @@ async function resolverSoat(
   tx: Tx, tf: TramiteArranque, tramiteId: string, soatIdActual: string | null,
   vehiculoId: number, compania: CompaniaRow, organismoCodigo: string, r: ContadoresArranque,
 ): Promise<void> {
+  await candadoArranqueCompartido(tx); // Épica #14713
   if (compania.soatAutogestionable) return;
 
   // ADR-0031: el SOAT ACTUAL del VIN (abierto primero; si no, el último). Un `pagado` vencido se
@@ -631,13 +660,16 @@ async function resolverSoat(
 
 /**
  * Resuelve el impuesto. La modalidad decide (RN-01, sin default silencioso). La factura de venta ya
- * NO se carga a mano: viene de FLIT. Si el organismo requiere gestión y el trámite trae factura, el
- * impuesto arranca en 'pendiente' (listo para enviar); sin factura, en 'sin_factura'.
+ * NO se carga a mano: viene de FLIT. Si el organismo requiere gestión, el impuesto arranca SIEMPRE en
+ * 'pendiente' (el viejo estado 'sin_factura' ya no existe). Si se puede enviar —factura de venta, servicio
+ * público, moto ≤125 cc— no se persiste: se calcula en cada lectura y lo guarda `enviarAlGestor`
+ * (Épica #14713, ADR-0056).
  */
 async function resolverImpuesto(
   tx: Tx, tf: TramiteArranque, tramiteId: string, vehiculoId: number, compania: CompaniaRow, organismoCodigo: string,
   r: ContadoresArranque,
 ): Promise<void> {
+  await candadoArranqueCompartido(tx); // Épica #14713
   const [existente] = await tx.select().from(flitoImpuestos).where(eq(flitoImpuestos.tramiteId, tramiteId)).limit(1);
   // Épica #14707: un impuesto `descartado` del mismo trámite (murió y FLIT lo revivió) también llega aquí y NO se
   // recrea (decisión cerrada 5; la anomalía la audita `escribirTramite` en la transición). Su UPDATE de valor tampoco
@@ -650,7 +682,8 @@ async function resolverImpuesto(
     return;
   }
 
-  const modalidad = await modalidadVigente(organismoCodigo);
+  // Épica #14713: con `tx`. Dentro de la transacción que acaba de abrir la vigencia, el `db` global vería la anterior.
+  const modalidad = await modalidadVigente(organismoCodigo, tx);
   // Autogestionado (compañía o organismo) → exento: no se crea registro (como el SOAT autogestionado).
   if (!flitoGestionaImpuesto(compania.impuestosAutogestionable, modalidad)) return;
 

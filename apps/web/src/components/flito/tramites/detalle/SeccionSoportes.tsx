@@ -9,10 +9,16 @@
 // La selección es por TIPO de documento (granularidad aceptada por el humano): un tipo entra en el
 // ZIP si el trámite tiene al menos un documento de ese tipo. Los tipos sin documento (pendientes) y
 // los que no se pudieron comprobar (lista con error) van deshabilitados.
+//
+// Épica #14713, bloque 6 (UX `docs/ux/epica-14713-bloque6-detalle-tramite.md` §2): arriba, la fila «Factura de venta
+// de FLIT» (sale con `tieneFacturaVenta` del DETALLE, aunque la lista falle; un soporte `factura_venta` de la lista
+// no se repite), con «Ver factura» (visor a pantalla completa, bajo demanda) y «Descargar». Cada tarjeta suma su
+// «Descargar» (`useDescargaSoportes`). Toda descarga —individual, de la factura o en el visor— exige
+// `tramites.soportes.descargar`, la misma función del ZIP. El conteo «Soportes (n)» incluye la factura.
 
 import { useEffect, useRef, useState } from 'react';
 import { CABECERAS_ZIP_SOPORTES, TipoSoporteZip } from '@operaciones/shared-types';
-import { api, errorMessage } from '../../../../lib/api';
+import { api } from '../../../../lib/api';
 import VisorSoportes, { type Soporte } from '../../../flit/VisorSoportes';
 import { useAuth } from '../../../../lib/auth';
 import { claseBoton } from '../../../flit/GradientButton';
@@ -21,6 +27,8 @@ import { ZIP_TRAMITES, avisoDeZip, fraseOmitidos } from '../../DescargarSoportes
 import { AvisoVisible, type AvisoExport } from '../../ExportarCola';
 import { Cargando, ErrorSeccion, Seccion } from './SeccionesDetalle';
 import { fecha } from '../tiposTramites';
+import ModalFacturaVenta from '../../../flit/ModalFacturaVenta';
+import { CLAVE_FACTURA, useDescargaSoportes, type ErrorDescarga } from './useDescargaSoportes';
 
 const ORIGEN: Record<string, string> = {
   soat: 'SOAT', impuesto: 'Impuesto', derecho: 'Derecho de tránsito', logistica: 'Logística', comprobante: 'Comprobante',
@@ -44,6 +52,19 @@ export interface PropsSeccionSoportes {
   placa?: string | null;
 }
 
+/** Error de una descarga, en línea bajo su tarjeta o fila (`role="alert"`, `--flit-danger-ink`). */
+function ErrorDescargaEnLinea({ error, onReintentar, onActualizar }: {
+  error: ErrorDescarga; onReintentar: () => void; onActualizar: () => void;
+}) {
+  return (
+    <div role="alert" className="mt-2 flex flex-wrap items-center gap-2">
+      <p className="m-0 min-w-0 flex-1 text-xs" style={{ color: 'var(--flit-danger-ink)' }}>{error.texto}</p>
+      {error.accion === 'reintentar' && <button type="button" className={claseBoton('secondary', 'sm')} onClick={onReintentar}>Reintentar</button>}
+      {error.accion === 'actualizar' && <button type="button" className={claseBoton('secondary', 'sm')} onClick={onActualizar}>Actualizar soportes</button>}
+    </div>
+  );
+}
+
 export default function SeccionSoportes({
   id, tramiteId, idFlit, tieneFacturaVenta, puedeVer, puedeDescargar, onConteo, placa = null,
 }: PropsSeccionSoportes) {
@@ -56,17 +77,39 @@ export default function SeccionSoportes({
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<AvisoExport | null>(null);
   const enVuelo = useRef(false);
+  const [verFactura, setVerFactura] = useState(false);
+  const botonFactura = useRef<HTMLButtonElement>(null);
+  const ruta = `/flito/tramites/${tramiteId}/soportes`;
+
+  const recargarLista = async () => {
+    const s = await api.get<Soporte[]>(ruta);
+    const l = Array.isArray(s) ? s : [];
+    setSoportes(l);
+    return l;
+  };
+  const dl = useDescargaSoportes({ tramiteId, idFlit, recargarLista });
 
   useEffect(() => {
-    if (!puedeVer) { onConteo(null); return; }
+    if (!puedeVer) return;
     let vivo = true;
-    setSoportes(null); setError(null); onConteo(null);
-    api.get<Soporte[]>(`/flito/tramites/${tramiteId}/soportes`)
-      .then((s) => { if (!vivo) return; const l = Array.isArray(s) ? s : []; setSoportes(l); onConteo(l.length); })
-      .catch((e) => { if (vivo) setError(`No se pudieron cargar los soportes. ${errorMessage(e)}`); });
+    setSoportes(null); setError(null);
+    api.get<Soporte[]>(ruta)
+      .then((s) => { if (vivo) setSoportes(Array.isArray(s) ? s : []); })
+      .catch(() => { if (vivo) setError('No se pudieron cargar los soportes de este trámite. Vuelve a intentarlo.'); });
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tramiteId, puedeVer, nonce]);
+
+  const conFactura = puedeVer && tieneFacturaVenta;
+  // Sin duplicados: si la lista trae la factura de venta como soporte, no se repite como tarjeta.
+  const documentos = soportes?.filter((s) => !(conFactura && s.tipo === TipoSoporteZip.FACTURA_VENTA)) ?? null;
+  const conteo = !puedeVer || documentos === null ? null : documentos.length + (conFactura ? 1 : 0);
+  useEffect(() => { onConteo(conteo); }, [conteo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // El visor de la factura es un `FlitModal` propio (portal en <body>, con su trampa y su Escape de «el de más arriba»):
+  // la trampa del detalle escucha solo dentro de su contenedor, así que no compite con él y no hace falta apagarla
+  // (apagarla y volver a armarla movería el foco al contenedor del detalle en vez de devolverlo a «Ver factura»).
+  const abrirVisor = (abierto: boolean) => setVerFactura(abierto);
 
   const disponible = (t: TipoSoporteZip) =>
     !!soportes && (soportes.some((s) => s.tipo === t) || (t === TipoSoporteZip.FACTURA_VENTA && tieneFacturaVenta));
@@ -103,22 +146,62 @@ export default function SeccionSoportes({
   }
 
   return (
-    <Seccion id={id} titulo={soportes ? `Soportes (${soportes.length})` : 'Soportes'}>
+    <Seccion id={id} titulo={conteo !== null ? `Soportes (${conteo})` : 'Soportes'}>
+      {conFactura && (
+        <div className="mb-4 border-b border-[color:var(--color-border)] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="m-0 text-sm font-semibold text-[color:var(--color-text-primary)]">Factura de venta de FLIT</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button ref={botonFactura} type="button" className={claseBoton('secondary', 'sm')} onClick={() => abrirVisor(true)}
+                aria-label={`Ver la factura de venta del trámite ${idFlit}`}>Ver factura</button>
+              {puedeDescargar && (
+                <button type="button" className={claseBoton('ghost', 'sm')} disabled={dl.enCurso.has(CLAVE_FACTURA)}
+                  aria-busy={dl.enCurso.has(CLAVE_FACTURA) || undefined} onClick={() => { void dl.descargarFactura(); }}
+                  aria-label={`Descargar la factura de venta del trámite ${idFlit}`}>
+                  {dl.enCurso.has(CLAVE_FACTURA) ? 'Descargando…' : 'Descargar'}
+                </button>
+              )}
+            </div>
+          </div>
+          {dl.errores[CLAVE_FACTURA] && (
+            <ErrorDescargaEnLinea error={dl.errores[CLAVE_FACTURA]} onReintentar={() => { void dl.descargarFactura(); }}
+              onActualizar={() => setNonce((n) => n + 1)} />
+          )}
+        </div>
+      )}
       {error ? <ErrorSeccion texto={error} rotulo="Reintentar los soportes" onReintentar={() => setNonce((n) => n + 1)} />
-        : soportes === null ? <Cargando que="los soportes" />
-        : soportes.length === 0 && !tieneFacturaVenta ? <FlitEmpty>Este trámite no tiene ningún documento cargado todavía.</FlitEmpty>
-        : (
+        : documentos === null ? <Cargando que="los soportes" />
+        : documentos.length === 0 && !conFactura ? (
+          <FlitEmpty>Este trámite todavía no tiene documentos. Aparecerán aquí cuando se cargue el SOAT, el impuesto o la factura de FLIT.</FlitEmpty>
+        ) : (
           <div className="space-y-4">
-            {soportes.length > 0 && (
+            {documentos.length > 0 && (
               <>
                 <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-                  {soportes.map((s) => (
-                    <li key={s.id} className="min-w-0 rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-xs">
-                      <div className="font-semibold text-[color:var(--color-action)]">{ORIGEN[s.origen] ?? s.origen}</div>
-                      <div className="break-all text-[color:var(--color-text-secondary)]">{s.nombreArchivo}</div>
-                      <div className="text-[color:var(--color-text-tertiary)]">{fecha(s.subidoEn)}</div>
-                    </li>
-                  ))}
+                  {documentos.map((s) => {
+                    const origen = ORIGEN[s.origen] ?? s.origen;
+                    const bajando = dl.enCurso.has(s.id);
+                    const fallo = dl.errores[s.id];
+                    return (
+                      <li key={s.id} className="min-w-0 rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-xs">
+                        <div className="font-semibold text-[color:var(--color-action)]">{origen}</div>
+                        <div className="break-all text-[color:var(--color-text-secondary)]">{s.nombreArchivo}</div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[color:var(--color-text-tertiary)]">{fecha(s.subidoEn)}</span>
+                          {puedeDescargar && (
+                            <button type="button" className={claseBoton('ghost', 'sm')} disabled={bajando} aria-busy={bajando || undefined}
+                              aria-label={`Descargar ${origen} ${s.nombreArchivo}`} onClick={() => { void dl.descargarSoporte(s); }}>
+                              {bajando ? 'Descargando…' : 'Descargar'}
+                            </button>
+                          )}
+                        </div>
+                        {fallo && (
+                          <ErrorDescargaEnLinea error={fallo} onReintentar={() => { void dl.descargarSoporte(s); }}
+                            onActualizar={() => { dl.limpiarError(s.id); setNonce((n) => n + 1); }} />
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
                 <button type="button" className={claseBoton('secondary', 'sm')} onClick={() => setVisor(true)}>
                   Ver los documentos
@@ -164,8 +247,13 @@ export default function SeccionSoportes({
             )}
           </div>
         )}
+      <p className="sr-only" aria-live="polite">{dl.anuncio}</p>
+      {verFactura && (
+        <ModalFacturaVenta ruta={`/flito/tramites/${tramiteId}/factura-venta`} referencia={idFlit} placa={placa}
+          puedeDescargar={puedeDescargar} restoreFocusRef={botonFactura} onCerrar={() => abrirVisor(false)} />
+      )}
       {visor && (
-        <VisorSoportes ruta={`/flito/tramites/${tramiteId}/soportes`} titulo={idFlit} onClose={() => setVisor(false)}
+        <VisorSoportes ruta={ruta} titulo={idFlit} onClose={() => setVisor(false)}
           // Épica #14783: el visor de la pestaña abre en modo gestión (la pestaña sigue de consulta). Sin enlace.
           gestion={tipoEnlace !== 'ninguno' ? undefined : { contexto: 'tramite', id: tramiteId, placa, onCambio: () => setNonce((n) => n + 1) }} />
       )}

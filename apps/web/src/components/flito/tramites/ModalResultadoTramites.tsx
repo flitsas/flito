@@ -43,12 +43,20 @@ function DetalleSoat({ r }: { r: ResSoat }) {
 }
 
 function DetalleImpuestos({ r }: { r: ResImpuestos }) {
-  const vacio = !r.enviados && !r.yaEnviados && !r.noEnviables;
+  // Épica #14713: `noEnviables` ya no cuenta las tres condiciones; cada una tiene su línea. `?? 0` por si un API
+  // anterior al contrato responde sin ellas (el vacío no debe mentir).
+  const noAplica = r.noAplica ?? 0;
+  const verificar = r.verificar ?? 0;
+  const sinFactura = r.sinFactura ?? 0;
+  const vacio = !r.enviados && !r.yaEnviados && !r.noEnviables && !noAplica && !verificar && !sinFactura;
   return (
     <div className="space-y-1.5">
       {r.enviados > 0 && <Linea tono="success">{r.enviados} impuesto(s) enviado(s): pasan a «Solicitado».</Linea>}
       {r.yaEnviados > 0 && <Linea tono="neutral">{r.yaEnviados} ya solicitados o pagados: no se reenvían.</Linea>}
       {r.noEnviables > 0 && <Linea tono="neutral">{r.noEnviables} no enviables: autogestionados o no están en Pendiente.</Linea>}
+      {noAplica > 0 && <Linea tono="neutral">{noAplica} no aplican (moto ≤125 cc o servicio público): no se solicitan.</Linea>}
+      {verificar > 0 && <Linea tono="warning">{verificar} por verificar: falta un cilindraje válido de la moto en FLIT.</Linea>}
+      {sinFactura > 0 && <Linea tono="warning">{sinFactura} sin factura de venta: se envían cuando FLIT la tenga.</Linea>}
       <NoVigentes n={r.noVigentes} />
       {vacio && <Linea tono="neutral">Ningún trámite tenía impuesto por enviar.</Linea>}
     </div>

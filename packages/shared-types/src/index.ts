@@ -57,6 +57,8 @@ export * from './flito-estados.js';
 export * from './flito-tramite-vigencia.js';
 // Épica #14783 (ADR-0052): reemplazar o eliminar un soporte y conservar el anterior como evidencia.
 export * from './flito-soportes-cambio.js';
+// Épica #14596 (ADR-0055): «adquirido» (el RUNT confirma la compra) separado de «valor pagado».
+export * from './flito-adquirido.js';
 export * from './flito-avisos.js';
 // Tarifas como vigencias (HU #12373): catálogo cerrado de tipos y reglas del valor.
 export * from './flito-tarifas.js';
@@ -181,5 +183,9 @@ export * from './flito-torre-equipo.js';
 export * from './flito-tramites-detalle.js';
 // Placa del vehículo por tipo: moto y servicio público (Épica #14707, bloque 4).
 export * from './vehiculo-placa.js';
+// Épica #14713 (ADR-0056): condición del impuesto (motos ≤125 cc y servicio público), calculada en cada lectura.
+export * from './impuesto-condicion.js';
 // Jerarquía de compañías de concesión (Épica #14821, ADR-0054).
 export * from './flito-jerarquia.js';
+// Épica #14713: resumen de la reconciliación de SOAT e impuesto al cambiar modalidad o autogestión.
+export * from './flito-reconciliacion-modalidad.js';

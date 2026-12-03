@@ -129,13 +129,76 @@ describe('HU #13629 · AC6 · FLIT 1 con todo idéntico', () => {
     expect(e.inserts).toEqual([]);
   });
 
-  it('el vehículo se compara leyendo las 10 columnas que escribe el sync', async () => {
+  it('el vehículo se compara leyendo las 13 columnas que escribe el sync', async () => {
     const e = espiar();
     await sincronizar(RANGO, puerto([tramiteFlit()]));
     const proyecciones = e.selects.filter((s) => s.tabla === 'vehicles').map((s) => s.dato);
+    // Épica #14713: el adaptador de FLIT 1 trae `clase` → `vehicleClass` (insumo de la condición de impuestos), y
+    // año/capacidad (solo FLIT 2) dejaron de ser relleno coalesce: entran al SET y a la comparación.
     expect(proyecciones).toEqual([['id'], [
-      'plate', 'brand', 'model', 'ownerName', 'ownerDocument', 'cilindraje', 'carroceria', 'tipoServicio', 'numMotor', 'numSerie',
+      'plate', 'brand', 'model', 'ownerName', 'ownerDocument', 'cilindraje', 'carroceria', 'tipoServicio', 'vehicleClass',
+      'numMotor', 'numSerie', 'year', 'pasajerosSentados',
     ]]);
+  });
+});
+
+// Épica #14713 (decisión 8 del humano): FLIT manda en los datos del vehículo que deciden el impuesto. Tres estados
+// por campo: valor distinto → se escribe; vacío explícito (`null` del adaptador) → se limpia; ausente → se conserva.
+describe('Épica #14713 · FLIT 1 · cilindraje, tipo de servicio y clase en tres estados', () => {
+  const GUARDADO_CON_CLASE = { ...VEHICULO_GUARDADO, vehicleClass: 'AUTOMOVIL' };
+  beforeEach(() => { kdb.when.select('vehicles', [GUARDADO_CON_CLASE]); });
+
+  it('valor corregido en FLIT → el parche lleva SOLO esas columnas con el valor nuevo', async () => {
+    const e = espiar();
+    await sincronizar(RANGO, puerto([tramiteFlit({ cilindraje: '125', tipoServicio: 'Publico', clase: 'MOTOCICLETA' })]));
+    const sets = e.de(e.updates, 'vehicles');
+    expect(sets).toHaveLength(1);
+    const { updatedAt, ...parche } = sets[0];
+    expect(updatedAt).toBeInstanceOf(Date);
+    expect(parche).toEqual({ cilindraje: '125', tipoServicio: 'Publico', vehicleClass: 'MOTOCICLETA' });
+  });
+
+  it('vacío explícito en FLIT (null) → el parche los limpia a NULL', async () => {
+    const e = espiar();
+    await sincronizar(RANGO, puerto([tramiteFlit({ cilindraje: null, tipoServicio: null, clase: null })]));
+    const sets = e.de(e.updates, 'vehicles');
+    expect(sets).toHaveLength(1);
+    const { updatedAt: _u, ...parche } = sets[0];
+    expect(parche).toEqual({ cilindraje: null, tipoServicio: null, vehicleClass: null });
+  });
+
+  it('ausentes del reporte (undefined) → sin UPDATE del vehículo: se conserva lo guardado', async () => {
+    const e = espiar();
+    await sincronizar(RANGO, puerto([tramiteFlit({ cilindraje: undefined, tipoServicio: undefined, clase: undefined })]));
+    expect(e.de(e.updates, 'vehicles')).toEqual([]);
+  });
+
+  // Excepción (decisión del hilo): motor y serie comparten columna con el RUNT. Guardado: MTR-1 / SER-1.
+  it('motor y serie vacíos (null o "") en FLIT → sin UPDATE: se conserva el valor guardado (puede ser del RUNT)', async () => {
+    for (const vacio of [null, '']) {
+      const e = espiar();
+      await sincronizar(RANGO, puerto([tramiteFlit({ numMotor: vacio, numSerie: vacio })]));
+      expect(e.de(e.updates, 'vehicles')).toEqual([]);
+    }
+  });
+
+  it('motor y serie con valor distinto en FLIT → el parche los sobrescribe', async () => {
+    const e = espiar();
+    await sincronizar(RANGO, puerto([tramiteFlit({ numMotor: 'MTR-2', numSerie: 'SER-2' })]));
+    const { updatedAt: _u, ...parche } = e.de(e.updates, 'vehicles')[0];
+    expect(parche).toEqual({ numMotor: 'MTR-2', numSerie: 'SER-2' });
+  });
+
+  it('de punta a punta desde el JSON de FLIT 1: `""` limpia y la clave ausente conserva', async () => {
+    const { aTramite } = await import('../../src/modules/flito-sync/flit-http.adapter.js');
+    const desdeJson = aTramite({ Id: 'FLIT-013629', cilindraje: '', tipoServicio: '  ' });
+    expect([desdeJson.cilindraje, desdeJson.tipoServicio, desdeJson.clase]).toEqual([null, null, undefined]);
+    const e = espiar();
+    await sincronizar(RANGO, puerto([tramiteFlit({
+      cilindraje: desdeJson.cilindraje, tipoServicio: desdeJson.tipoServicio, clase: desdeJson.clase,
+    })]));
+    const { updatedAt: _u, ...parche } = e.de(e.updates, 'vehicles')[0];
+    expect(parche).toEqual({ cilindraje: null, tipoServicio: null });
   });
 });
 

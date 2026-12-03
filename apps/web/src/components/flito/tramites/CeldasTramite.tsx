@@ -8,14 +8,15 @@
 // llegó a Pagado conserva su chip como histórico, de solo lectura.
 
 import {
-  ESTADO_IMPUESTO_LABEL, ESTADO_SOAT_LABEL, EstadoImpuesto, EstadoSoat,
+  CONDICION_IMPUESTO_LABEL, ESTADO_IMPUESTO_LABEL, ESTADO_SOAT_LABEL, MOTIVO_CONDICION_IMPUESTO_TEXTO, EstadoImpuesto, EstadoSoat,
   ESTADO_LOGISTICA_SIMPLE_LABEL, ESTADOS_LOGISTICA_SIMPLE_ORDEN, simplificarEstadoLogistica,
   type EstadoLogisticaSimple,
 } from '@operaciones/shared-types';
 import type { ReactNode } from 'react';
 import StatusChip, { type ChipTone } from '../../flit/StatusChip';
 import GradientButton from '../../flit/GradientButton';
-import { esAccionable, pesos, type TramiteFila } from './tiposTramites';
+import { TONO_CONDICION, condicionVisible, etiquetaCilindraje } from '../impuestos/ChipCondicionImpuesto';
+import { impuestoSolicitable, puedeSolicitarSoportes, pesos, type TramiteFila } from './tiposTramites';
 
 // Semáforo de estados (SOAT e impuestos): pendiente naranja, solicitado azul, con novedad rojo,
 // pagado verde. `descartado` (Épica #14707) no se pinta como chip: es «Descartado» en tenue.
@@ -68,7 +69,7 @@ export function CeldaSoat({ fila, onSolicitar }: { fila: TramiteFila; onSolicita
   if (fila.soatAutogestionado && !desbloqueado) return <StatusChip tone="neutral">SOAT autogestionado</StatusChip>;
   if (!s) return <span className={`text-xs italic ${tenue}`}>Sin registro</span>;
   if (s.estado === EstadoSoat.DESCARTADO) return <Descartado />;
-  const puede = onSolicitar && esAccionable(fila) && s.estado === EstadoSoat.PENDIENTE;
+  const puede = onSolicitar && puedeSolicitarSoportes(fila) && s.estado === EstadoSoat.PENDIENTE;
   return (
     <CeldaConcepto c={{ ...s, tono: TONO_SOAT[s.estado], etiqueta: ESTADO_SOAT_LABEL[s.estado] }}
       solicitar={puede ? (
@@ -84,9 +85,28 @@ export function CeldaImpuesto({ fila, onSolicitar }: { fila: TramiteFila; onSoli
   const imp = fila.impuesto;
   if (fila.vigenciaTramite !== 'vigente') return celdaMuerta(fila, imp?.estado, imp ? TONO_IMP[imp.estado] : 'neutral', imp ? ESTADO_IMPUESTO_LABEL[imp.estado] : '');
   if (fila.impuestosAutogestionado && !desbloqueado) return <StatusChip tone="neutral">Impuestos autogestionado</StatusChip>;
-  if (!imp) return <span className={`text-xs italic ${tenue}`}>Sin registro</span>;
+  // Épica #14713 (D-2): sin registro y con el organismo autogestionando el impuesto → chip; con registro, su estado.
+  if (!imp) return fila.impuestosAutogestionadoOrganismo
+    ? <StatusChip tone="neutral">Impuestos autogestionado</StatusChip>
+    : <span className={`text-xs italic ${tenue}`}>Sin registro</span>;
   if (imp.estado === EstadoImpuesto.DESCARTADO) return <Descartado />;
-  const puede = onSolicitar && esAccionable(fila) && imp.estado === EstadoImpuesto.PENDIENTE;
+  // Épica #14713: `pendiente` no habilitado → chip de condición (sin glifo, como sus vecinos) + motivo, sin «Solicitar».
+  const condicion = condicionVisible(imp);
+  if (condicion) {
+    const cc = etiquetaCilindraje(imp);
+    return (
+      <div className="space-y-1">
+        <div className="flex items-center gap-2 whitespace-nowrap">
+          <StatusChip tone={TONO_CONDICION[condicion]}>{CONDICION_IMPUESTO_LABEL[condicion]}</StatusChip>
+          {cc && <span className="text-xs tabular-nums text-[color:var(--color-text-secondary)]">{cc}</span>}
+        </div>
+        {imp.motivoCondicion && (
+          <p className="m-0 max-w-[14rem] text-xs text-[color:var(--color-text-secondary)]">{MOTIVO_CONDICION_IMPUESTO_TEXTO[imp.motivoCondicion]}</p>
+        )}
+      </div>
+    );
+  }
+  const puede = onSolicitar && impuestoSolicitable(fila);
   return (
     <CeldaConcepto c={{ ...imp, tono: TONO_IMP[imp.estado], etiqueta: ESTADO_IMPUESTO_LABEL[imp.estado] }}
       solicitar={puede ? (
@@ -96,13 +116,15 @@ export function CeldaImpuesto({ fila, onSolicitar }: { fila: TramiteFila; onSoli
   );
 }
 
-// Factura de venta (viene de FLIT): en la celda Soportes, como enlace. El visor va por el impuesto (la factura
-// vive en FLIT); sin impuesto no hay a qué apuntar y se dice en tenue.
+// Factura de venta (viene de FLIT): en la celda Soportes, como enlace. Épica #14713, bloque 2: el visor va por
+// el TRÁMITE (`GET /flito/tramites/:id/factura-venta`), así que el enlace sale siempre que FLIT tenga la factura,
+// con o sin impuesto (una moto ≤125 cc o un servicio público no tienen impuesto y sí factura).
 export function CeldaFacturaVenta({ fila, onVer }: { fila: TramiteFila; onVer: (fila: TramiteFila) => void }) {
   if (!fila.facturaVentaFlitId) return null;
-  return fila.impuesto
-    ? <button type="button" className={enlace} onClick={() => onVer(fila)}>Factura de venta</button>
-    : <span className={`text-xs ${tenue}`}>Factura en FLIT</span>;
+  return (
+    <button type="button" className={enlace} onClick={() => onVer(fila)}
+      aria-label={`Ver la factura de venta del trámite ${fila.idFlit}`}>Factura de venta</button>
+  );
 }
 
 // Tracking logístico de la LT: línea horizontal con un punto por paso y, arriba, el estado actual

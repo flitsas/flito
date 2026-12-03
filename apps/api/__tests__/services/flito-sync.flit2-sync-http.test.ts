@@ -147,13 +147,15 @@ describe('HU #13091 · aItemFlit2 (normalización del ítem)', () => {
     expect(aItemFlit2(item({ vehiculo: { ...item().vehiculo, vin: '9FKTEST00000000000001' } }))?.vehiculo).toBeNull();
   });
 
-  it('gestor: nombreGestor/correoGestor planos se mapean; sin ellos van null; nunca en raw (PII)', () => {
+  it('gestor: nombreGestor/correoGestor planos se mapean; ausentes → undefined, vacíos → null (Épica #14713); nunca en raw (PII)', () => {
     const con = aItemFlit2(item({ nombreGestor: '  Marta Gómez ', correoGestor: 'marta@gestora.co' }))!;
     expect(con).toMatchObject({ nombreGestor: 'Marta Gómez', correoGestor: 'marta@gestora.co' });
     expect(JSON.stringify(con.raw)).not.toContain('Marta');
     expect(JSON.stringify(con.raw)).not.toContain('marta@gestora.co');
-    expect(aItemFlit2(item())).toMatchObject({ nombreGestor: null, correoGestor: null });
-    expect(aItemFlit2(item({ nombreGestor: '  ', correoGestor: null }))).toMatchObject({ nombreGestor: null, correoGestor: null });
+    const sin = aItemFlit2(item())!;
+    expect([sin.nombreGestor, sin.correoGestor]).toEqual([undefined, undefined]);
+    const vacios = aItemFlit2(item({ nombreGestor: '  ', correoGestor: null }))!;
+    expect([vacios.nombreGestor, vacios.correoGestor]).toEqual([null, null]);
   });
 
   it('tombstone con payload mínimo es válido', () => {
@@ -331,25 +333,43 @@ describe('Bug #14491 · aItemFlit2 lee clase, modeloAno y capacidad del vehícul
     expect(conVehiculo({ modeloAno: '2024', capacidad: '7' })).toMatchObject({ modeloAno: 2024, capacidad: '7' });
   });
 
-  it('ausentes o null → null (sin romper el ítem)', () => {
-    expect(conVehiculo({})).toMatchObject({ clase: null, modeloAno: null, capacidad: null });
+  // Épica #14713 (decisión 8): tres estados — ausente → undefined (conserva), vacío → null (limpia), inválido → undefined.
+  it('ausentes → undefined (se conserva lo guardado); null o vacío explícito → null (se limpia)', () => {
+    const sin = conVehiculo({})!;
+    expect([sin.clase, sin.modeloAno, sin.capacidad]).toEqual([undefined, undefined, undefined]);
     expect(conVehiculo({ clase: null, modeloAno: null, capacidad: null })).toMatchObject({ clase: null, modeloAno: null, capacidad: null });
+    expect(conVehiculo({ clase: '   ', modeloAno: '', capacidad: ' ' })).toMatchObject({ clase: null, modeloAno: null, capacidad: null });
   });
 
-  it('valores inválidos → null, y el ítem sigue siendo válido (antes no se validaban)', () => {
-    const v = conVehiculo({ clase: 42, modeloAno: 2021.5, capacidad: -1 });
-    expect(v).toMatchObject({ vin: '9FKTEST0000000001', clase: null, modeloAno: null, capacidad: null });
-    expect(conVehiculo({ modeloAno: 1899 })?.modeloAno).toBeNull();
-    expect(conVehiculo({ modeloAno: 2101 })?.modeloAno).toBeNull();
-    expect(conVehiculo({ modeloAno: Number.NaN, capacidad: Infinity })).toMatchObject({ modeloAno: null, capacidad: null });
-    expect(conVehiculo({ modeloAno: { a: 1 }, capacidad: ['5'], clase: '   ' })).toMatchObject({ modeloAno: null, capacidad: null, clase: null });
-    expect(conVehiculo({ modeloAno: '20x4', capacidad: '5 pasajeros' })).toMatchObject({ modeloAno: null, capacidad: null });
+  it('valores inválidos → undefined (no borran lo guardado), y el ítem sigue siendo válido', () => {
+    const v = conVehiculo({ clase: 42, modeloAno: 2021.5, capacidad: -1 })!;
+    expect(v.vin).toBe('9FKTEST0000000001');
+    expect([v.clase, v.modeloAno, v.capacidad]).toEqual([undefined, undefined, undefined]);
+    expect(conVehiculo({ modeloAno: 1899 })?.modeloAno).toBeUndefined();
+    expect(conVehiculo({ modeloAno: 2101 })?.modeloAno).toBeUndefined();
+    const nan = conVehiculo({ modeloAno: Number.NaN, capacidad: Infinity })!;
+    expect([nan.modeloAno, nan.capacidad]).toEqual([undefined, undefined]);
+    const raro = conVehiculo({ modeloAno: { a: 1 }, capacidad: ['5'] })!;
+    expect([raro.modeloAno, raro.capacidad]).toEqual([undefined, undefined]);
+    const texto = conVehiculo({ modeloAno: '20x4', capacidad: '5 pasajeros' })!;
+    expect([texto.modeloAno, texto.capacidad]).toEqual([undefined, undefined]);
   });
 
-  it('lo que no cabe en la columna se descarta a null, no se trunca', () => {
-    expect(conVehiculo({ clase: 'C'.repeat(51) })?.clase).toBeNull();
+  it('lo que no cabe en la columna se descarta (undefined: no borra), no se trunca', () => {
+    expect(conVehiculo({ clase: 'C'.repeat(51) })?.clase).toBeUndefined();
     expect(conVehiculo({ clase: 'C'.repeat(50) })?.clase).toBe('C'.repeat(50));
-    expect(conVehiculo({ capacidad: 12345678901 })?.capacidad).toBeNull();
+    expect(conVehiculo({ capacidad: 12345678901 })?.capacidad).toBeUndefined();
+  });
+
+  it('cilindraje y tipo de servicio en tres estados (Épica #14713)', () => {
+    expect(conVehiculo({ cilindraje: 125, cilindrajeTexto: undefined })?.cilindraje).toBe('125');
+    expect(conVehiculo({ cilindraje: null, cilindrajeTexto: null })?.cilindraje).toBeNull();
+    expect(conVehiculo({ cilindraje: null, cilindrajeTexto: '' })?.cilindraje).toBeNull();
+    expect(conVehiculo({ cilindraje: undefined, cilindrajeTexto: undefined })?.cilindraje).toBeUndefined();
+    expect(conVehiculo({ tipoServicio: { codigo: 'PUBLICO', nombre: 'Público' } })?.tipoServicio).toBe('Público');
+    expect(conVehiculo({ tipoServicio: null })?.tipoServicio).toBeNull();
+    expect(conVehiculo({ tipoServicio: { codigo: 'X', nombre: '  ' } })?.tipoServicio).toBeNull();
+    expect(conVehiculo({ tipoServicio: undefined })?.tipoServicio).toBeUndefined();
   });
 
   it('los extremos del rango del año entran', () => {

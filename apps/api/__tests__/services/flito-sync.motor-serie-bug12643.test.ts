@@ -8,6 +8,7 @@
  *   TC-03 borde: 60 caracteres → 50 con un warn SIN el valor (misma regla que el RUNT).
  *   TC-04 UPDATE: `setVehiculoDesdeFlit` lleva `numMotor`/`numSerie` cuando hay valor. HOY CAE.
  *   TC-05 UPDATE: vacío o ausente → las claves NO viajan en el SET (ni `null`): no borra lo del RUNT.
+ *         Excepción expresa a «FLIT manda» de la Épica #14713 (decisión del hilo).
  *   TC-06 ALTA: el INSERT de `upsertVehiculo` lleva los dos. HOY CAE.
  *   TC-07 ALTA sin dato: no se escribe un motor inventado ('' o cadena).
  *   TC-08 UPDATE por `sincronizar` (recorrido real, no solo el helper). HOY CAE.
@@ -117,8 +118,9 @@ describe('Bug #12643 · setVehiculoDesdeFlit — política de la #11906 sobre mo
     expect(set).toMatchObject({ numMotor: MOTOR, numSerie: SERIE });
   });
 
-  it('TC-05: vacío o ausente → las claves NO viajan (ni null): no se borra lo que puso el RUNT', () => {
-    // `'  '` no entra: el puerto es `string | null` y el adaptador ya recortó espacios (TC-02).
+  it('TC-05: vacío (null, "") o ausente → las claves NO viajan (ni null): no se borra lo que puso el RUNT', () => {
+    // Excepción a «FLIT manda» de la Épica #14713 (decisión del hilo): motor y serie solo se escriben con valor.
+    // `'  '` no entra: el adaptador ya recortó espacios y normalizó el vacío a `null` (TC-02).
     for (const caso of [tf(), tf({ numMotor: null, numSerie: null }), tf({ numMotor: '', numSerie: '' })]) {
       const set = setVehiculoDesdeFlit(caso);
       expect(Object.keys(set)).not.toContain('numMotor');

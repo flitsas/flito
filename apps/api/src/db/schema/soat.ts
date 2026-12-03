@@ -198,6 +198,13 @@ export const flitoSoat = pgTable('flito_soat', {
    * consta ninguna respuesta del registro.
    */
   verificadaEn: timestamp('verificada_en', { withTimezone: true }),
+  /**
+   * Épica #14596 (ADR-0055): «adquirido» = el RUNT confirma la compra; no exige soporte. Ortogonal a
+   * `estado` y a `valor_pagado`. Par: las dos juntas o ninguna. Nace NULL: el Bloque 1 no escribe.
+   * La marca «sin soporte» se DERIVA (`adquirido_en IS NOT NULL AND estado NOT IN ('pagado','descartado')`).
+   */
+  adquiridoFuente: varchar('adquirido_fuente', { length: 20 }).$type<'runt_vigencia'>(),
+  adquiridoEn: timestamp('adquirido_en', { withTimezone: true }),
   /** Hasta cuándo dice el RUNT que la póliza está vigente. `NULL` = respondió por estado, sin fecha. */
   venceEl: date('vence_el'),
   /**
@@ -260,6 +267,11 @@ export const flitoSoat = pgTable('flito_soat', {
   // tiene que morir con 23514 y no colarse.
   estadoVigenciaChk: check('flito_soat_estado_vigencia_chk',
     sql`${t.estadoVigencia} IN ('vigente', 'sin_registro', 'no_verificado')`),
+  // Épica #14596 (ADR-0055): vocabulario cerrado de la fuente y par «las dos juntas o ninguna».
+  adquiridoFuenteChk: check('flito_soat_adquirido_fuente_chk',
+    sql`${t.adquiridoFuente} IS NULL OR ${t.adquiridoFuente} IN ('runt_vigencia')`),
+  adquiridoParChk: check('flito_soat_adquirido_par_chk',
+    sql`(${t.adquiridoFuente} IS NULL) = (${t.adquiridoEn} IS NULL)`),
 }));
 
 // `flitoSoatCausalesRechazo` (`flito_soat_causales_rechazo`) vivía aquí: el catálogo del rechazo de
@@ -635,6 +647,10 @@ export const flitoSoportes = pgTable('flito_soportes', {
   // impuesto_id = ANY OR derecho_id = ANY` de `vigentesDeRegistros` / `contarAnteriores` cae en Seq Scan.
   derechoTipoIdx: index('idx_flito_soportes_derecho_tipo').on(t.derechoId, t.tipo)
     .where(sql`${t.derechoId} IS NOT NULL AND ${t.descartado} = false`),
+  // Épica #14713 (migración 0334): índices NO parciales por estado para la comprobación de las FK CASCADE al borrar
+  // impuestos y SOAT pendientes en el retiro (los de arriba filtran `descartado = false` y la FK no puede usarlos).
+  impuestoIdx: index('idx_flito_soportes_impuesto').on(t.impuestoId).where(sql`${t.impuestoId} IS NOT NULL`),
+  soatIdx: index('idx_flito_soportes_soat').on(t.soatId).where(sql`${t.soatId} IS NOT NULL`),
   // «Uno y solo uno» para las DOS FK nuevas del patrón. Lo escribió la 0139 para `siigo_factura_id`
   // y lo ensancha la 0157 con `conciliacion_boleta_id`: sin ensancharlo, un soporte podía colgar de
   // una factura Y de una boleta a la vez, contar como comprobante vivo en los dos índices parciales

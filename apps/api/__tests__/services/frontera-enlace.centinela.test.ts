@@ -261,10 +261,15 @@ type CapaPila = {
     path: string; methods: Record<string, boolean>;
     stack: { handle: { fronteraSoloSinEnlace?: boolean; fronteraSoloSinEnlaceOProveedor?: boolean; fronteraCerradaAlProveedor?: boolean } }[];
   };
+  regexp: RegExp;
   handle: { stack?: CapaPila[] };
 };
-/** Rutas de una pila de Express, entrando en los sub-routers (`router.use(subRouter)`). */
-function rutasDePila(pila: CapaPila[]): { verbo: string; path: string; cerrada: boolean; decision: Decision }[] {
+/**
+ * Rutas de una pila de Express, entrando en los sub-routers (`router.use(subRouter)`). Épica #14713: un sub-router
+ * montado CON prefijo (`router.use('/clases-bajo-cilindraje', sub)`) antepone ese prefijo a sus rutas; sin él, sus
+ * `GET /` y `DELETE /:id` se confundirían con los de la raíz del módulo.
+ */
+function rutasDePila(pila: CapaPila[], base = ''): { verbo: string; path: string; cerrada: boolean; decision: Decision }[] {
   return pila.flatMap((c) => {
     if (c.route) {
       const lleva = (m: 'fronteraSoloSinEnlace' | 'fronteraSoloSinEnlaceOProveedor' | 'fronteraCerradaAlProveedor') => c.route!.stack.some((l) => l.handle[m] === true);
@@ -272,9 +277,10 @@ function rutasDePila(pila: CapaPila[]): { verbo: string; path: string; cerrada: 
       const decision: Decision = cerrada ? 'soloSinEnlace'
         : lleva('fronteraSoloSinEnlaceOProveedor') ? 'soloSinEnlaceOProveedor'
           : lleva('fronteraCerradaAlProveedor') ? 'cerradaAlProveedor' : 'filtra';
-      return Object.keys(c.route.methods).map((v) => ({ verbo: v.toUpperCase(), path: c.route!.path, cerrada, decision }));
+      const ruta = c.route.path === '/' && base ? base : `${base}${c.route.path}`;
+      return Object.keys(c.route.methods).map((v) => ({ verbo: v.toUpperCase(), path: ruta, cerrada, decision }));
     }
-    return c.handle.stack ? rutasDePila(c.handle.stack) : [];
+    return c.handle.stack ? rutasDePila(c.handle.stack, `${base}${prefijoDe(c.regexp) ?? ''}`) : [];
   });
 }
 function rutasAbiertas(): { ruta: string; cerrada: boolean; decision: Decision }[] {
@@ -315,6 +321,11 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/impuestos/:id/recibos',                                    'filtra'],
   ['POST /api/flito/impuestos/:id/recibos/reemplazar-pago',                    'filtra'],
   ['POST /api/flito/impuestos/:id/soportes/pdf',                               'filtra'], // Bug #14532: misma frontera que el ZIP
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. Leerla es de quien ve la cola (regla global,
+  // sin datos del titular); editarla, de nadie con enlace.
+  ['GET /api/flito/impuestos/clases-bajo-cilindraje',                          'filtra'],
+  ['POST /api/flito/impuestos/clases-bajo-cilindraje',                         'soloSinEnlace'],
+  ['DELETE /api/flito/impuestos/clases-bajo-cilindraje/:id',                   'soloSinEnlace'],
   ['GET /api/flito/impuestos/:id/factura-venta',                               'filtra'],
   ['POST /api/flito/impuestos/soportes/zip',                                   'filtra'],
   ['GET /api/flito/impuestos',                                                 'filtra'],
@@ -352,6 +363,7 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/tramites/:id/historial',                                    'filtra'],
   ['GET /api/flito/tramites/:id/detalle',                                      'filtra'], // Épica #14560 (ADR-0046): alcance por compañía en el WHERE
   ['GET /api/flito/tramites/:id/soportes',                                     'filtra'],
+  ['GET /api/flito/tramites/:id/factura-venta',                               'filtra'], // Épica #14713: misma frontera que sus soportes
   ['POST /api/flito/tramites/soportes/zip',                                    'filtra'],
   ['POST /api/flito/tramites/crear-empresa',                                   'soloSinEnlace'],
   ['POST /api/flito/tramites/demo',                                            'soloSinEnlace'],

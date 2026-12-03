@@ -320,6 +320,19 @@ function whereDelExport(): { sql: string; params: unknown[] } {
   return new PgDialect().sqlToQuery(lecturas[0].where as never);
 }
 
+/**
+ * Épica #14713 (ADR-0056): la cola excluye en el servidor los `pendiente` no habilitados, así que `'pendiente'` SÍ
+ * entra en los params — una vez, como el `estado <> $n` de esa exclusión. Lo que este aserto sigue protegiendo es que
+ * ningún OTRO filtro (el de estados visibles del gestor) lo cuele como estado a mostrar: una segunda aparición, o una
+ * que no sea el `<>` de la exclusión, lo delata.
+ */
+function pendienteSoloEnLaExclusion(sql: string, params: unknown[]): void {
+  const posiciones = params.flatMap((p, i) => (p === 'pendiente' ? [i + 1] : []));
+  expect(posiciones, '`pendiente` aparece solo una vez en los params').toHaveLength(1);
+  expect(sql).toContain(`"estado" <> $${posiciones[0]} OR`);
+  expect(sql).toContain("= 'habilitado'");
+}
+
 // ── Lectura del workbook ─────────────────────────────────────────────────────────────────────────
 
 async function libro(cuerpo: Buffer): Promise<ExcelJS.Worksheet> {
@@ -1105,12 +1118,12 @@ describe('fronteras — quién puede descargar y qué', () => {
 
     const { sql, params } = whereDelExport();
     // Las dos fronteras de esta cola: su organismo (CA-10) y nada de lo asumido por Operaciones.
-    // Y solo los estados que le son visibles: `pendiente` NUNCA.
+    // Y solo los estados que le son visibles: `pendiente` NUNCA (su única aparición es la exclusión de no habilitados).
     expect(sql).toContain('organismo_codigo');
     expect(sql).toContain('gestion_operaciones');
     expect(params).toContain('25473');
     expect(params).toContain('solicitado');
-    expect(params).not.toContain('pendiente');
+    pendienteSoloEnLaExclusion(sql, params);
   });
 
   /**
@@ -1135,7 +1148,7 @@ describe('fronteras — quién puede descargar y qué', () => {
     expect(params).toContain('05001');
     // Y sigue sin poder descargar lo asumido por Operaciones ni los `pendiente`.
     expect(sql).toContain('gestion_operaciones');
-    expect(params).not.toContain('pendiente');
+    pendienteSoloEnLaExclusion(sql, params);
   });
 
   it('un gestor SIN NINGÚN organismo descarga un archivo VACÍO, no la tabla entera', async () => {

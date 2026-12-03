@@ -11,6 +11,8 @@ import 'express-async-errors';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { testToken } from '../helpers/auth.js';
 import { conAlcance } from '../helpers/frontera.js';
 import type { crearCaptura } from '../helpers/alcance-captura.js';
@@ -82,6 +84,18 @@ const comprador = {
   nombreCompleto: 'Ana Pérez', numeroDocumento: '1012345678', correo: 'ana@correo.co',
   celular: '3001234567', direccion: 'Cra 1 # 2-3', orden: 1, porcentajeParticipacion: '100',
 };
+
+const FICHA_NULA = {
+  claseFlit: null, carroceria: null, cilindraje: null, capacidad: null, anioModelo: null, numeroMotor: null, numeroSerie: null,
+};
+/** Fila cruda de la consulta aparte de la ficha técnica (columnas de `vehicles`, alias del contrato). */
+const ficha = {
+  claseFlit: 'MOTOCICLETA', carroceria: 'SIN CARROCERIA', cilindraje: '124.6', capacidad: '2',
+  anioModelo: 2027, numeroMotor: 'MTR-77AB12', numeroSerie: 'SER-9BW0001',
+};
+/** Nombres de columna SQL de una proyección de drizzle (`{ alias: columna }`). */
+const columnas = (proy: unknown): string[] => Object.values(proy as Record<string, { name?: string }>)
+  .map((c) => c?.name).filter((n): n is string => typeof n === 'string');
 
 beforeEach(() => { h.cap.reset(); pii.logPiiAccess.mockClear(); });
 
@@ -164,10 +178,27 @@ describe('ADR-0046 · GET /:id/detalle — 200', () => {
         total: 1_000_000,
       },
     });
-    // Solo campos del modelo: ni motor ni año-modelo inventados.
-    expect(Object.keys(r.body.vehiculo).sort()).toEqual(['clase', 'linea', 'marca', 'placa', 'vin']);
+    // Sin fila de ficha técnica: los 7 campos de FLIT viajan como null (nunca ausentes ni inventados).
+    expect(Object.keys(r.body.vehiculo).sort()).toEqual([
+      'anioModelo', 'capacidad', 'carroceria', 'cilindraje', 'clase', 'claseFlit', 'linea', 'marca',
+      'numeroMotor', 'numeroSerie', 'placa', 'vin',
+    ]);
+    expect(r.body.vehiculo).toMatchObject(FICHA_NULA);
     // Los compradores se piden SOLO del trámite del path.
     expect(h.cap.sqlDeWheres().some((w) => w.sql.includes('"flito_compradores"."tramite_id" = $') && w.params.includes(T1))).toBe(true);
+  });
+
+  it('Épica #14713: sin registro de impuesto, el organismo que autogestiona hace el concepto autogestionado; con registro, manda su estado', async () => {
+    h.cap.responder([{ ...fila, impuestosAutogestionadoOrganismo: true }], [comprador]);
+    const sin = await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+    expect(sin.status).toBe(200);
+    expect(sin.body.costos.conceptos[1]).toMatchObject({ concepto: 'impuesto', autogestionado: true, estado: null });
+
+    h.cap.reset();
+    h.cap.responder([{ ...fila, impuestosAutogestionadoOrganismo: true, impuestoId: '00000000-0000-0000-0000-0000000000a1', impuestoEstado: 'pendiente' }], [comprador]);
+    const con = await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+    expect(con.status).toBe(200);
+    expect(con.body.costos.conceptos[1]).toMatchObject({ concepto: 'impuesto', autogestionado: false, estado: 'pendiente' });
   });
 
   it('rastro PII `read`: recurso flito_tramite, uuid en el motivo (no cabe en resource_id integer), NOMBRES de campos del titular y ningún valor', async () => {
@@ -188,6 +219,69 @@ describe('ADR-0046 · GET /:id/detalle — 200', () => {
     const r = await request(await app()).get(URL_DETALLE).set('Authorization', await deCompania());
     expect(r.status).toBe(200);
     expect(pii.logPiiAccess).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Épica #14713 (decisión 12) · GET /:id/detalle — ficha técnica del vehículo que manda FLIT', () => {
+  it('trae los 7 campos de la ficha; anioModelo viaja como número y los textos tal cual', async () => {
+    h.cap.responder([fila], [comprador], [ficha]);
+    const r = await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+    expect(r.status).toBe(200);
+    expect(r.body.vehiculo).toMatchObject({ placa: 'QTQ100', clase: 'AUTOMOVIL', ...ficha });
+    expect(typeof r.body.vehiculo.anioModelo).toBe('number');
+    expect(r.body.vehiculo.anioModelo).toBe(2027);
+    expect(r.body.vehiculo.cilindraje).toBe('124.6');
+  });
+
+  it('columnas nulas en vehicles → cada campo viaja como null, sin tumbar el resto de la ficha', async () => {
+    h.cap.responder([fila], [comprador], [{ ...ficha, carroceria: null, anioModelo: null, numeroMotor: null }]);
+    const r = await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+    expect(r.status).toBe(200);
+    expect(r.body.vehiculo).toMatchObject({
+      claseFlit: 'MOTOCICLETA', carroceria: null, cilindraje: '124.6', capacidad: '2',
+      anioModelo: null, numeroMotor: null, numeroSerie: 'SER-9BW0001',
+    });
+  });
+
+  it('la ficha se pide aparte, de vehicles, SOLO por el trámite del path, con motor, serie y año', async () => {
+    const spy = vi.spyOn(h.cap.db, 'select');
+    try {
+      h.cap.responder([fila], [comprador], [ficha]);
+      await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+      const proyecciones = spy.mock.calls.map((c) => columnas(c[0]));
+      const deFicha = proyecciones.find((cols) => cols.includes('num_motor'));
+      expect(deFicha?.sort()).toEqual(
+        ['carroceria', 'cilindraje', 'num_motor', 'num_serie', 'pasajeros_sentados', 'vehicle_class', 'year'],
+      );
+      const wFicha = h.cap.consultas[proyecciones.indexOf(deFicha!)]!.wheres;
+      expect(wFicha).toHaveLength(1);
+      const q = new PgDialect().sqlToQuery(wFicha[0] as SQL);
+      expect(q.sql).toBe('"flito_tramites"."id" = $1');
+      expect(q.params).toEqual([T1]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('el LISTADO no engorda: la proyección compartida (`proyeccion`/`aFila`) no trae motor ni serie', async () => {
+    const spy = vi.spyOn(h.cap.db, 'select');
+    try {
+      const { proyeccion, aFila } = await import('../../src/modules/flito-tramites/flito-tramites.service.js');
+      proyeccion();
+      const cols = columnas(spy.mock.calls[0]![0]);
+      expect(cols).toContain('vin'); // la proyección es la real, no un objeto vacío
+      expect(cols).not.toContain('num_motor');
+      expect(cols).not.toContain('num_serie');
+      const salida = JSON.stringify(aFila({ ...fila, ...ficha } as never, [comprador]));
+      expect(salida).not.toMatch(/numeroMotor|numeroSerie|MTR-77AB12|SER-9BW0001/);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('ficha técnica fuera del rastro PII: son datos del vehículo, no del titular', async () => {
+    h.cap.responder([fila], [comprador], [ficha]);
+    await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+    const [, opts] = pii.logPiiAccess.mock.calls[0]!;
+    expect(opts.camposAccedidos).not.toEqual(expect.arrayContaining(['num_motor']));
+    expect(opts.camposAccedidos).not.toEqual(expect.arrayContaining(['num_serie']));
+    expect(JSON.stringify(opts)).not.toMatch(/MTR-77AB12|SER-9BW0001/);
   });
 });
 

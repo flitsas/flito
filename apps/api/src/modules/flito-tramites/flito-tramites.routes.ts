@@ -17,7 +17,7 @@ import { audit } from '../../shared/middleware/audit.js';
 import { soportesDeTramite } from '../../shared/soportes/soportes-consulta.js';
 import { conCambioSoportes } from '../flito-soportes-cambio/flito-soportes-cambio.service.js';
 import {
-  comprobarTopeRegistrosZip, registrarAccesoZipTramites, resolverEntradasZip,
+  comprobarTopeRegistrosZip, nombrePorPlaca, registrarAccesoZipTramites, resolverEntradasZip,
   ZipError, zipSoportesLimiter,
 } from '../../shared/soportes/soportes-zip.js';
 import { consolidarPorRegistro, emitirZipConsolidado } from '../../shared/soportes/soportes-zip-consolidar.js';
@@ -37,6 +37,7 @@ import { drFlitGestionLimiter, novedadesTramitesLimiter } from '../../shared/mid
 import { busquedaGestionSchema, motivoGestion, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
+import { facturaVentaDeTramite } from './flito-tramites-factura-venta.service.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -190,6 +191,43 @@ router.get('/:id/soportes', exigirFuncion('tramites.tramite.ver_soportes'), asyn
   // Sin caché: un soporte cargado hace un minuto tiene que salir sin recargar la pantalla.
   res.set('Cache-Control', 'no-store');
   res.json(sinEnlace ? await conCambioSoportes(soportes) : soportes);
+});
+
+/**
+ * GET /:id/factura-venta — la factura de venta de FLIT del trámite, con o sin impuesto (Épica #14713).
+ *
+ * Misma función y misma frontera que `GET /:id/soportes`: es uno más de los documentos del trámite.
+ * La referencia se lee en cada petición (RN-21) y la descarga es la de la ruta del impuesto
+ * (`descargarFacturaVenta`), con el mismo nombre `PLACA.<ext>` y las mismas cabeceras.
+ *
+ * Desenlaces: sin referencia → 404; FLIT ya no la sirve → 404 con otro texto (la pantalla los
+ * distingue); fallo de descarga → 502. Nunca el error crudo ni la URL firmada.
+ *
+ * La factura lleva los datos del comprador: la lectura deja fila en `pii_access_log` (AGENTS.md
+ * regla 16). Es un documento: el registro falla ABIERTO (`logPiiAccess`), con el fallo en el log.
+ */
+router.get('/:id/factura-venta', exigirFuncion('tramites.tramite.ver_soportes'), async (req: Request, res: Response) => {
+  const id = idTramiteSchema.safeParse(req.params.id);
+  // Un id que no es uuid no es de nadie: el mismo 404 que el inexistente (como `/:id/detalle`, ADR-0046).
+  if (!id.success) { res.status(404).json({ error: 'El trámite no existe' }); return; }
+  if (!await tramiteEnAlcance(id.data, await alcanceDe(req))) { res.status(404).json({ error: 'El trámite no existe' }); return; }
+  const factura = await facturaVentaDeTramite(id.data);
+  if (!factura.encontrada) { res.status(404).json({ error: 'El trámite no tiene factura de venta' }); return; }
+  const d = factura.descarga;
+  if (!d.ok) {
+    if (d.motivo === 'no_disponible') res.status(404).json({ error: 'La factura ya no está disponible en FLIT' });
+    else res.status(502).json({ error: 'No se pudo descargar la factura de venta desde FLIT' });
+    return;
+  }
+  await logPiiAccess(req, {
+    resourceTipo: 'flito_tramite', resourceId: null, accion: 'read',
+    camposAccedidos: ['factura_venta'], motivo: `Factura de venta del trámite — tramite=${id.data}`,
+  });
+  res.set('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', d.contentType);
+  res.setHeader('Content-Length', String(d.bytes.length));
+  res.setHeader('Content-Disposition', `inline; filename="${nombrePorPlaca(factura.placa)}.${d.extension}"`);
+  res.send(d.bytes);
 });
 
 /**

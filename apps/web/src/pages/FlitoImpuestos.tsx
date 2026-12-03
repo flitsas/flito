@@ -20,7 +20,7 @@ import DataTable from '../components/flit/DataTable';
 import Paginacion from '../components/flit/Paginacion';
 import InlineAlert from '../components/flit/InlineAlert';
 import AvisosUsuario, { copyColaNoVigente } from '../components/flit/AvisosUsuario';
-import { toastError } from '../components/flit/ToastFlito';
+import { toastError, toastOk } from '../components/flit/ToastFlito';
 import { BarraAccion } from '../components/flit/Bloques';
 import { Icono } from '../components/flit/kit/Icono';
 import type { Preset } from '../components/flit/FiltrosInteligentes';
@@ -43,12 +43,19 @@ import {
 import DetalleImpuesto from '../components/flito/DetalleImpuesto';
 import useSondeoAnalisis from '../components/flito/useSondeoAnalisis';
 import CargaRecibosImpuestos from '../components/flito/CargaRecibosImpuestos';
+import ModalClasesBajoCilindraje from '../components/flito/impuestos/ModalClasesBajoCilindraje';
 import {
   AccionesTramite, AvisoAnalisis, ModalValidacion, PRESET_CON_ALERTAS, ReintentarValidacion, SEMAFOROS_ALERTA, VACIO_CON_ALERTAS,
   type EnvioAnalisis,
 } from '../components/flito/ValidacionRunt';
 import type { ImpuestoItem } from '../components/flito/ImpuestoCola';
 import useDebounce from '../lib/useDebounce';
+import type { ImpuestoExcluido } from '@operaciones/shared-types';
+
+/** Épica #14713 (UX, ajuste del humano): copy del toast cuando el envío deja impuestos fuera por una carrera. */
+const copyExcluidosEnvio = (n: number) => (n === 1
+  ? '1 impuesto no se envió: sus datos cambiaron en FLIT. Míralo en Gestión de trámites.'
+  : `${n} impuestos no se enviaron: sus datos cambiaron en FLIT. Míralos en Gestión de trámites.`);
 
 interface ColaImpuestos { items: ImpuestoItem[]; total: number; page: number; pageSize: number }
 interface FacetasImpuestos {
@@ -102,6 +109,9 @@ export default function FlitoImpuestos() {
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const [validacionId, setValidacionId] = useState<string | null>(null); // HU #12831: modal del semáforo
   const [cargaRecibos, setCargaRecibos] = useState(false);
+  // Épica #14713: editor de la lista blanca de clases de bajo cilindraje (solo quien tiene la función; hoy admin).
+  const [clasesAbierto, setClasesAbierto] = useState(false);
+  const puedeEditarClases = hasFuncion('impuestos.clases_bajo_cilindraje.editar');
   const [recarga, setRecarga] = useState(0);
 
   const [facetas, setFacetas] = useState<FacetasImpuestos | null>(null);
@@ -418,11 +428,16 @@ export default function FlitoImpuestos() {
       {/* La cabecera del módulo es del shell (decisión D1). Sus acciones dependen del estado de esta
           cola (modal de carga, export con sus filtros), así que se pintan aquí pero DENTRO de la
           cabecera, en el hueco que deja el shell (Épica #14560): misma composición que la del SOAT. */}
-      {(esOperaciones || esGestor || puedeExportar) && (
+      {(esOperaciones || esGestor || puedeExportar || puedeEditarClases) && (
         <AccionesCabecera>
           {/* Carga masiva (primaria) y «Exportar a Excel» en UNA fila alineada a la derecha (sm+); la nota
               del export queda debajo. Bajo sm, todo apilado a ancho completo. */}
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-start sm:justify-end">
+            {puedeEditarClases && (
+              <GradientButton variant="ghost" className={ACCION_CABECERA} onClick={() => setClasesAbierto(true)}>
+                Clases de bajo cilindraje
+              </GradientButton>
+            )}
             {puedeExportar ? (
               <BotonExportarCola
                 antes={cargaRecibosBoton}
@@ -593,6 +608,7 @@ export default function FlitoImpuestos() {
       {cargaRecibos && (
         <CargaRecibosImpuestos onClose={() => setCargaRecibos(false)} onListo={() => { setCargaRecibos(false); refrescar(); }} />
       )}
+      {clasesAbierto && <ModalClasesBajoCilindraje onClose={() => setClasesAbierto(false)} onCambio={refrescar} />}
     </div>
   );
 }
@@ -654,10 +670,14 @@ function BarraSeleccion({ filasSeleccionadas, puedeEnviarFila, puedeCertificarFi
   const enviar = async (aOperaciones: boolean) => {
     setEnviando(aOperaciones ? 'operaciones' : 'gestor');
     try {
-      const r = await api.post<{ enviados?: string[] }>('/flito/impuestos/enviar',
+      const r = await api.post<{ enviados?: string[]; excluidos?: ImpuestoExcluido[] }>('/flito/impuestos/enviar',
         aOperaciones ? { ids: enviables, gestionOperaciones: true } : { ids: enviables });
       // HU #12830 (AC3): el conteo del aviso sale de la respuesta; sin ella, de lo que se pidió.
       onEnviados({ n: r?.enviados?.length ?? enviables.length, aOperaciones });
+      // Épica #14713: única huella de la condición en la cola. Si el dato cambió en FLIT entre la lectura y el envío,
+      // el servidor los deja fuera; se dice en un toast cerrable y `onListo` refresca (ya no aparecen en la cola).
+      const excluidos = r?.excluidos?.length ?? 0;
+      if (excluidos > 0) toastOk(copyExcluidosEnvio(excluidos), { duracionMs: 8_000 });
       onListo();
     }
     catch (e) { onError(errorMessage(e), e); }
