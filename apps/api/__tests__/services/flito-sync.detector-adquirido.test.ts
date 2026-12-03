@@ -1,6 +1,7 @@
 // Épica #14596, bloque 3 — interruptor del detector nocturno de adquirido. Frontera HTTP bajo
-// `/api/flito/sync`: GET /detector-adquirido (configurar O ver_estado), PUT /detector-adquirido/interruptor
-// y PUT /detector-adquirido/hora (solo configurar, audit siempre). Calco de `flito-sync.interruptores.test.ts`.
+// `/api/flito/sync`: GET /detector-adquirido (`procesos_automaticos.corridas.ver` O `.configurar`),
+// PUT /detector-adquirido/interruptor y PUT /detector-adquirido/hora (solo `.configurar`, audit siempre).
+// Bloque 6 (D7): `sync.sync.ver_estado` ya NO da acceso. Calco de `flito-sync.interruptores.test.ts`.
 // Datos SINTÉTICOS.
 //
 // El servicio del interruptor y la lectura de la última corrida corren de verdad sobre el mock keyed por
@@ -96,12 +97,22 @@ describe('GET /detector-adquirido', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 
-  it('con solo sync.sync.ver_estado → 200 (solo lectura en la UI)', async () => {
+  it('con solo procesos_automaticos.corridas.ver → 200 (solo lectura en la UI)', async () => {
+    kdb.when.select(TABLA, [FILA]);
+    kdb.when.select(CORRIDAS, [CORRIDA]);
+    const r = await request(await buildApp()).get(RUTA_GET).set('Authorization', await auth('auditor', ['procesos_automaticos.corridas.ver']));
+    expect(r.status).toBe(200);
+    expect(r.body.encendido).toBe(true);
+  });
+
+  it('D7: con solo sync.sync.ver_estado → 403 sin datos (ya no da acceso al detector)', async () => {
     kdb.when.select(TABLA, [FILA]);
     kdb.when.select(CORRIDAS, [CORRIDA]);
     const r = await request(await buildApp()).get(RUTA_GET).set('Authorization', await auth('auditor', ['sync.sync.ver_estado']));
-    expect(r.status).toBe(200);
-    expect(r.body.encendido).toBe(true);
+    expect(r.status).toBe(403);
+    expect(r.body).not.toHaveProperty('encendido');
+    expect(r.body).not.toHaveProperty('ultimaCorrida');
+    expect(JSON.stringify(r.body)).not.toContain('Usuaria Ejemplo');
   });
 
   it('nunca corrió y fila ausente → apagado y ultimaCorrida null', async () => {
@@ -219,10 +230,10 @@ describe('PUT /detector-adquirido/hora', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 
-  it('ver el estado (sync.sync.ver_estado) NO basta para cambiar la hora → 403', async () => {
+  it('ver las corridas (procesos_automaticos.corridas.ver) NO basta para cambiar la hora → 403', async () => {
     const escrito = espiarInsert();
     const r = await request(await buildApp()).put(RUTA_HORA)
-      .set('Authorization', await auth('auditor', ['sync.sync.ver_estado'])).send({ hora: '06:00' });
+      .set('Authorization', await auth('auditor', ['procesos_automaticos.corridas.ver'])).send({ hora: '06:00' });
     expect(r.status).toBe(403);
     expect(escrito).toEqual([]);
   });
@@ -246,10 +257,10 @@ describe('401 sin sesión, 403 sin la función', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 
-  it('ver el estado (sync.sync.ver_estado) NO basta para encender → 403 en el PUT', async () => {
+  it('ver las corridas (procesos_automaticos.corridas.ver) NO basta para encender → 403 en el PUT', async () => {
     const escrito = espiarInsert();
     const r = await request(await buildApp()).put(RUTA_PUT)
-      .set('Authorization', await auth('auditor', ['sync.sync.ver_estado'])).send({ encendido: true });
+      .set('Authorization', await auth('auditor', ['procesos_automaticos.corridas.ver'])).send({ encendido: true });
     expect(r.status).toBe(403);
     expect(escrito).toEqual([]);
   });

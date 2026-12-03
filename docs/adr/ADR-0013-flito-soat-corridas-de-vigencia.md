@@ -2,6 +2,8 @@
 
 ## Estado
 
+> **Nota (2026-12-03, Épica #14596 bloque 6):** este proceso vuelve a correr aparte del detector de adquirido, como antes de la Épica: cron propio con el mismo censo «comprobante cargado» de §3. Ya no se enciende con `SOAT_VIGENCIA_CRON_ENABLED`, sino con un interruptor y una hora propios en Trámites › Sincronización, sembrados apagados a las 00:10. Sus corridas pasan a una tabla propia, `flito_soat_vigencia_corridas`; la de §2 (`flito_soat_verificacion_corridas`) queda para el detector. Los dos comparten el candado `flito-soat-vigencia`. Ver la adenda del bloque 6 de [ADR-0055](./ADR-0055-flito-adquirido-separado-de-valor-pagado.md).
+
 **Propuesto** — HU [#12096](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/12096) (Feature [#12075](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/12075)). **Pendiente de aprobación del Líder Técnico**: no lo aprueba ningún agente.
 
 Redactado **antes** de implementar, sobre el punto de extensión que dejó la HU #12095. Recoge las

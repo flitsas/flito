@@ -143,7 +143,7 @@ export const PAGINAS_AYUDA_DRFLIT = Object.freeze([
   'clients', 'dashboard', 'drive', 'finanzas_gastos_diarios', 'finanzas_reporte_costos', 'flito_bitacora',
   'flito_bolsas', 'flito_comparendos', 'flito_comprobantes', 'flito_conciliacion', 'flito_derechos',
   'flito_impuestos', 'flito_logistica', 'flito_logistica_ruta', 'flito_revisiones', 'flito_servicios_adicionales',
-  'flito_soat', 'flito_tablero', 'flito_tarifas', 'flito_tramites', 'privacy', 'roles_permisos',
+  'flito_soat', 'flito_tablero', 'flito_tarifas', 'flito_tramites', 'privacy', 'procesos_automaticos', 'roles_permisos',
   'siigo_credenciales', 'siigo_operacion', 'siigo_parametrizacion', 'soat', 'torre_explorador',
   'transito_organismos', 'users',
 ] as const satisfies readonly PageSlug[]);

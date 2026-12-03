@@ -306,6 +306,11 @@ export const PAGES = {
   flito_ayuda: 'Ayuda FLITO',
   // Épica #14548 (ADR-0051): visor de solo lectura de los registros de consumo de IA (Administración, orden 70).
   ia_consumo: 'Consumo de IA',
+  // Épica #14596, bloque 6 (D7, decisión de David del 2026-12-03): «Procesos automáticos» (`/admin/procesos-automaticos`),
+  // los interruptores del detector RUNT y de la verificación de vigencia SOAT, que salen de Trámites › Sincronización.
+  // Ítem de Administración (orden 80) con dos acciones (ver y configurar) que el API exige por ruta. Lo siembra la 0336:
+  // `admin` y quien hoy tiene `tramites.sincronizacion.configurar`. Sin fila en `ROLE_DEFAULT_PAGES`.
+  procesos_automaticos: 'Procesos automáticos',
 } as const satisfies Record<string, string>;
 
 export type PageSlug = keyof typeof PAGES;
@@ -345,7 +350,7 @@ export const PAGE_GROUPS: { label: string; pages: PageSlug[] }[] = [
   { label: 'FLITO (SOAT e Impuestos)', pages: ['flito_tramites', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'flito_compuerta', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica', 'flito_logistica_ruta', 'flito_bolsas', 'flito_comparendos', 'flito_conciliacion'] },
   { label: 'Finanzas', pages: ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'siigo_parametrizacion', 'siigo_operacion', 'flito_tarifas', 'flito_servicios_adicionales', 'flito_comprobantes'] },
   { label: 'Torre de Control', pages: ['torre_360', 'torre_comercial', 'torre_operativa', 'torre_financiera', 'torre_explorador', 'torre_detalle', 'torre_productos', 'torre_logistica'] },
-  { label: 'Administración', pages: ['users', 'privacy', 'siigo_credenciales', 'roles_permisos', 'admin_rendimiento', 'torre_umbrales', 'ia_consumo'] },
+  { label: 'Administración', pages: ['users', 'privacy', 'siigo_credenciales', 'roles_permisos', 'admin_rendimiento', 'torre_umbrales', 'ia_consumo', 'procesos_automaticos'] },
 ];
 
 // ============================================================================

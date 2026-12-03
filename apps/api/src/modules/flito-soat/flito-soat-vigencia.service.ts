@@ -1,8 +1,20 @@
 // FLITO SOAT — verificación de vigencia: el RECORRIDO (Feature #12075, HU #12096).
 //
-// La HU #12095 entregó la PROGRAMACIÓN (`flito-adquirido-detector.cron.ts`): cuándo arranca, quién la
-// ejecuta, cómo se apaga y cuándo se reintenta. Aquí vive lo otro: QUÉ vehículos se toman, CÓMO se
-// consultan y QUÉ se escribe.
+// La HU #12095 entregó la PROGRAMACIÓN: cuándo arranca, quién la ejecuta, cómo se apaga y cuándo se
+// reintenta. Aquí vive lo otro: QUÉ vehículos se toman, CÓMO se consultan y QUÉ se escribe.
+//
+// ── Dos procesos, un solo recorrido (Épica #14596, bloque 6, D1) ─────────────────────────────────
+//
+//   · El DETECTOR de adquirido (`flito-adquirido-detector.cron.ts`, interruptor «Detector RUNT») toma
+//     solo los SOAT `solicitado` sin `adquirido_en` y SIN comprobante ({@link condicionCenso}) y marca
+//     adquirido (`marcarAdquirido: true`, el defecto).
+//   · La VERIFICACIÓN DE VIGENCIA (`flito-soat-vigencia.cron.ts`, su propio interruptor y hora) toma los
+//     SOAT CON comprobante ({@link condicionCensoVigencia}), como antes de la Épica, y NO marca adquirido
+//     (`marcarAdquirido: false`).
+//   Los dos censos son disjuntos por construcción (`NOT EXISTS` frente a `EXISTS` del comprobante) y
+//   comparten la exclusión por `verificada_en` y la fila actual por vehículo. Los dos procesos usan el
+//   mismo candado (`NOMBRE_LOCK` del cron del detector, que el cron de la vigencia importa): nunca
+//   consultan el RUNT a la vez (D3).
 //
 // Las dos ataduras con el andamiaje, que no son cosméticas y que este archivo tiene que respetar:
 //
@@ -40,7 +52,7 @@
 //        motivos son un vocabulario cerrado de cuatro tokens y nunca el mensaje de la pasarela, que
 //        es texto de un tercero y puede traer dentro la placa o el VIN con los que se consultó.
 
-import { and, eq, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, lt, not, or, sql, type SQL } from 'drizzle-orm';
 import type { MotivoCaidaRunt, ResumenMotivosCorrida } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
@@ -62,6 +74,9 @@ const log = loggerFor('flito-soat-vigencia');
 
 /** El circuito por el que sale `consultarVehiculoRunt` (`runt.service.ts`). Compartido — ver AC6. */
 const CIRCUITO_RUNT = 'runt-vehicle';
+
+/** Qué censo toma el recorrido (bloque 6, D1). */
+export type CensoVigencia = 'detector' | 'vigencia';
 
 /**
  * Reintentos POR VEHÍCULO dentro de una misma corrida: 1, o sea 2 consultas como mucho.
@@ -144,10 +159,18 @@ export interface OpcionesRecorridoVigencia {
   /** Avance en vivo del intento: se suma y se vuelca después de cada tanda. */
   avance?: AvanceIntento;
   /**
-   * ¿Se puede tomar la tanda siguiente? Lee el interruptor del detector: apagado (o ilegible) termina
-   * la tanda en curso y el resto queda pendiente con motivo `apagado`.
+   * ¿Se puede tomar la tanda siguiente? Lee el interruptor del proceso que corre (detector o vigencia):
+   * apagado (o ilegible) termina la tanda en curso y el resto queda pendiente con motivo `apagado`.
    */
   debeSeguir?: () => Promise<boolean>;
+  /**
+   * ¿Escribe la marca de adquirido? `true` por defecto (el detector). La verificación de vigencia pasa
+   * `false` y no escribe `adquirido_*`, como antes de la Épica (bloque 6, D1): un `solicitado` con la
+   * factura en revisión OCR no puede quedar como «Adquirido · falta comprobante».
+   */
+  marcarAdquirido?: boolean;
+  /** `resource` de la fila de auditoría de la corrida: la tabla de corridas del proceso. */
+  recursoAuditoria?: 'flito_soat_verificacion_corridas' | 'flito_soat_vigencia_corridas';
 }
 
 /** Lo que el recorrido necesita de cada fila. Ni placa, ni documento, ni propietario, ni la fila entera. */
@@ -225,20 +248,47 @@ export function corteDelDia(dia: string): Date {
  * suficiente para preguntar por ella; a quién le toque gestionar el SOAT no cambia si el RUNT lo
  * reconoce.
  */
+/** Exclusión compartida por los dos censos: no verificado con éxito desde el corte (ver arriba). */
+function verificadaAntesDelCorte(corte: Date): SQL {
+  return or(isNull(flitoSoat.verificadaEn), lt(flitoSoat.verificadaEn, corte))!;
+}
+
+/**
+ * ADR-0031 (AC9), compartida por los dos censos: UNA consulta al RUNT por vehículo, sobre su fila ACTUAL
+ * (el abierto primero; si no, el más reciente). Sin esto cada póliza histórica del mismo vehículo
+ * consultaría el RUNT. Épica #14707.
+ */
+const UNA_FILA_POR_VEHICULO = sql`${flitoSoat.id} IN (SELECT DISTINCT ON (vehiculo_id) id FROM flito_soat WHERE estado <> 'descartado' ORDER BY vehiculo_id, (estado NOT IN ('pagado', 'descartado')) DESC, created_at DESC, id DESC)`;
+
+/**
+ * Censo del DETECTOR de adquirido (Épica #14596, bloque 6, D1): los SOAT `solicitado` sin marca de
+ * adquirido y SIN comprobante. Mantiene el nombre para no mover a sus lectores. El `NOT EXISTS` hace
+ * falta: un SOAT puede seguir `solicitado` con la factura cargada mientras espera la revisión OCR, y ese
+ * es de la vigencia, no del detector. Deja sin efecto la frase del bloque 2 «lo que ya se verificaba
+ * sigue entrando igual»: eso ahora es {@link condicionCensoVigencia}.
+ */
 export function condicionCenso(corte: Date): SQL {
   return and(
-    // ADR-0055 (Bloque 2): lo solicitado SIN comprobante entra al censo, para detectar la compra antes
-    // de que llegue la factura. Lo que ya se verificaba (con comprobante) sigue entrando igual.
-    or(
-      and(eq(flitoSoat.estado, 'solicitado'), isNull(flitoSoat.adquiridoEn)),
-      EXISTS_COMPROBANTE_SOAT,
-    ),
-    or(isNull(flitoSoat.verificadaEn), lt(flitoSoat.verificadaEn, corte)),
-    // ADR-0031 (AC9): UNA consulta al RUNT por vehículo, sobre su fila ACTUAL (el abierto primero;
-    // si no, el más reciente). Sin esto cada póliza histórica del mismo vehículo consultaría el RUNT.
-    sql`${flitoSoat.id} IN (SELECT DISTINCT ON (vehiculo_id) id FROM flito_soat WHERE estado <> 'descartado' ORDER BY vehiculo_id, (estado NOT IN ('pagado', 'descartado')) DESC, created_at DESC, id DESC)`, // Épica #14707
+    eq(flitoSoat.estado, 'solicitado'),
+    isNull(flitoSoat.adquiridoEn),
+    not(EXISTS_COMPROBANTE_SOAT),
+    verificadaAntesDelCorte(corte),
+    UNA_FILA_POR_VEHICULO,
   )!;
 }
+
+/**
+ * Censo de la VERIFICACIÓN DE VIGENCIA (bloque 6, D1), como antes de la Épica: los SOAT con comprobante
+ * cargado y no verificados con éxito desde el corte. Disjunto del censo del detector por construcción.
+ */
+export function condicionCensoVigencia(corte: Date): SQL {
+  return and(EXISTS_COMPROBANTE_SOAT, verificadaAntesDelCorte(corte), UNA_FILA_POR_VEHICULO)!;
+}
+
+const CONDICION_POR_CENSO: Record<CensoVigencia, (corte: Date) => SQL> = {
+  detector: condicionCenso,
+  vigencia: condicionCensoVigencia,
+};
 
 /**
  * Los vehículos que toca verificar en este intento.
@@ -249,7 +299,9 @@ export function condicionCenso(corte: Date): SQL {
  * fresco y no lo más rancio. No hay ningún aserto de orden en la suite: el mock ignora `orderBy`,
  * así que un test sobre él sería verde vacío; queda como preferencia declarada, no como garantía.
  */
-export async function vehiculosAVerificar(dia: string): Promise<VehiculoAVerificar[]> {
+export async function vehiculosAVerificar(
+  dia: string, censo: CensoVigencia = 'detector',
+): Promise<VehiculoAVerificar[]> {
   const filas = await db
     .select({
       soatId: flitoSoat.id,
@@ -259,7 +311,7 @@ export async function vehiculosAVerificar(dia: string): Promise<VehiculoAVerific
       adquiridoEn: flitoSoat.adquiridoEn,
     })
     .from(flitoSoat)
-    .where(condicionCenso(corteDelDia(dia)))
+    .where(CONDICION_POR_CENSO[censo](corteDelDia(dia)))
     // `NULLS FIRST` explícito: el defecto de PostgreSQL para ASC es `NULLS LAST`, que pondría lo
     // NUNCA verificado al final — exactamente al revés de lo que se quiere.
     .orderBy(sql`${flitoSoat.verificadaEn} ASC NULLS FIRST`);
@@ -407,13 +459,16 @@ export async function verificarVehiculo(vin: string): Promise<ConsultaVehiculo> 
  */
 async function escribirDesenlace(
   v: VehiculoAVerificar, d: DesenlaceVigencia, ahora: Date, params: RecorridoVigenciaParams,
-  respuesta: RespuestaKyverum | null,
+  respuesta: RespuestaKyverum | null, marcarAdquirido: boolean,
 ): Promise<{ cambio: boolean; adquiridoNuevo: boolean }> {
   // ADR-0055 RN-A1: adquirido solo con respuesta vigente y más de 30 días. I2: sin respuesta, no se marca.
-  const adquirido = respuesta?.ok === true && d.estado === 'vigente'
+  // Bloque 6, D1: la verificación de vigencia no marca adquirido (el `set()` lleva solo el desenlace).
+  const adquirido = marcarAdquirido && respuesta?.ok === true && d.estado === 'vigente'
     && soatAdquiridoPorRunt(respuesta.data, diaEnBogota(ahora));
   await db.update(flitoSoat)
-    .set({ ...payloadDeDesenlace(d, ahora), ...payloadAdquiridoSoat(adquirido, ahora) })
+    .set(marcarAdquirido
+      ? { ...payloadDeDesenlace(d, ahora), ...payloadAdquiridoSoat(adquirido, ahora) }
+      : payloadDeDesenlace(d, ahora))
     .where(eq(flitoSoat.id, v.soatId));
 
   const adquiridoNuevo = adquirido && v.adquiridoEn == null;
@@ -467,13 +522,15 @@ async function guardarMotorYSerie(
 }
 
 /** La fila de auditoría de la corrida: los totales, una vez. Sin identificadores de vehículo. */
-async function auditarCorrida(params: RecorridoVigenciaParams, r: ResultadoRecorridoVigencia): Promise<void> {
+async function auditarCorrida(
+  params: RecorridoVigenciaParams, r: ResultadoRecorridoVigencia, recurso: string,
+): Promise<void> {
   const motivos = Object.entries(r.motivos).map(([k, n]) => `${k}=${n}`).join(', ') || 'ninguno';
   await db.insert(auditLogs).values({
     userId: null,
     userEmail: 'sistema',
     action: 'update',
-    resource: 'flito_soat_verificacion_corridas',
+    resource: recurso,
     // `dia#intento` y no un uuid: es la llave natural de la tabla y cabe de sobra en varchar(50).
     resourceId: `${params.dia}#${params.intento}`,
     detail: `Verificación diaria de vigencia del SOAT. Considerados ${r.considerados}, `
@@ -501,9 +558,11 @@ function sumar(motivos: ResumenMotivosCorrida, clave: MotivoCaidaRunt | 'reinten
  * VIN de una fila, así que solo sobrevive el nombre (AC7). Exportado para que la corrida del detector
  * lo lea ANTES de consultar nada y fije el universo (bloque 5, D2).
  */
-export async function leerCensoVigencia(dia: string): Promise<VehiculoAVerificar[]> {
+export async function leerCensoVigencia(
+  dia: string, censo: CensoVigencia = 'detector',
+): Promise<VehiculoAVerificar[]> {
   try {
-    return await vehiculosAVerificar(dia);
+    return await vehiculosAVerificar(dia, censo);
   } catch {
     throw new RecorridoVigenciaError('no se pudo leer el censo de vehículos a verificar');
   }
@@ -514,6 +573,7 @@ export async function recorrerVigenciaSoat(
 ): Promise<ResultadoRecorridoVigencia> {
   const arranque = Date.now();
   const { avance, debeSeguir } = opciones;
+  const marcarAdquirido = opciones.marcarAdquirido ?? true;
 
   const vehiculos = opciones.vehiculos ?? await leerCensoVigencia(params.dia);
 
@@ -568,7 +628,7 @@ export async function recorrerVigenciaSoat(
       sumar(r.motivos, 'apagado', restantes);
       log.warn(
         { dia: params.dia, intento: params.intento, pendientes: restantes },
-        'corrida de vigencia: detector apagado a mitad de corrida, el resto queda pendiente',
+        'corrida de vigencia: proceso apagado a mitad de corrida, el resto queda pendiente',
       );
       break;
     }
@@ -596,7 +656,7 @@ export async function recorrerVigenciaSoat(
       }
 
       try {
-        const escrito = await escribirDesenlace(v, desenlace, new Date(), params, respuesta);
+        const escrito = await escribirDesenlace(v, desenlace, new Date(), params, respuesta, marcarAdquirido);
         if (escrito.cambio) r.cambiaron += 1;
         if (escrito.adquiridoNuevo) r.adquiridos += 1;
       } catch {
@@ -612,7 +672,7 @@ export async function recorrerVigenciaSoat(
   await volcarAvance();
 
   try {
-    await auditarCorrida(params, r);
+    await auditarCorrida(params, r, opciones.recursoAuditoria ?? 'flito_soat_verificacion_corridas');
   } catch {
     throw new RecorridoVigenciaError('no se pudo auditar la corrida de verificación');
   }

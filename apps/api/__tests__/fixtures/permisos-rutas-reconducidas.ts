@@ -86,10 +86,14 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #13628: parámetros de la lectura de FLIT 1 (0241, sin siembra). Reutiliza el código del interruptor; los GET /flit1/* van fuera de la lista.
   { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'PUT', ruta: '/flit1/parametros-lectura', codigo: 'tramites.sincronizacion.configurar' },
   // Épica #14596 (bloque 3): interruptor del detector de adquirido (0332, sin siembra). Reutiliza el código del interruptor; el GET /detector-adquirido va fuera de la lista.
-  { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/interruptor', codigo: 'tramites.sincronizacion.configurar' },
-  { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/hora', codigo: 'tramites.sincronizacion.configurar' },
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/interruptor', codigo: 'procesos_automaticos.corridas.configurar' },
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/hora', codigo: 'procesos_automaticos.corridas.configurar' },
   // Épica #14596 (bloque 5): reintento manual del detector; misma función, sin siembra.
-  { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'POST', ruta: '/detector-adquirido/reintento', codigo: 'tramites.sincronizacion.configurar' },
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'POST', ruta: '/detector-adquirido/reintento', codigo: 'procesos_automaticos.corridas.configurar' },
+  // Épica #14596 (bloque 6): interruptor y hora de la vigencia SOAT (0335); el GET /vigencia-soat va fuera de la lista.
+  // Épica #14596 (bloque 6, D7): las cinco del detector y de la vigencia exigen `procesos_automaticos.corridas.configurar` (0336).
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/vigencia-soat/interruptor', codigo: 'procesos_automaticos.corridas.configurar' },
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/vigencia-soat/hora', codigo: 'procesos_automaticos.corridas.configurar' },
   // flito-parametrizacion/flito-parametrizacion.routes.ts
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/companias', codigo: 'parametrizacion.companias.listar' },
   // HU #13428 (§5-ter.1 punto 2): el PATCH decide en línea por grupo de campos.

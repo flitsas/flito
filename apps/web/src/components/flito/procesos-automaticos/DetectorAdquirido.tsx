@@ -1,14 +1,17 @@
-// FLITO — Gestión Trámites · grupo «Detector RUNT» de la sección «Sincronización» (Épica #14596, bloque 3).
-// Spec UX: `docs/ux/interruptor-detector-runt-slim.md`. Diseño: `docs/diseno/epica-14596-b3-interruptor-detector-slim.md`.
-// Contrato: `GET /api/flito/sync/detector-adquirido` (configurar | sync.sync.ver_estado),
-// `PUT …/detector-adquirido/interruptor`, `PUT …/detector-adquirido/hora` y (bloque 5)
-// `POST …/detector-adquirido/reintento` (solo configurar).
-// Bloque 5 (`docs/ux/flito-detector-runt-estado-corrida.md`): el estado de la corrida vive en `DetectorCorrida.tsx`;
-// aquí, el refresco en vivo (cada 10 s solo mientras `ejecutando`, pausa con la pestaña oculta, para al
-// desmontar, al terminar o tras 3 fallos seguidos), el refresco puntual y el POST del reintento manual.
+// FLITO — Administración › Procesos automáticos · grupo «Detector RUNT» (Épica #14596, bloques 3, 5 y 6).
+// Spec UX: `docs/ux/interruptor-detector-runt-slim.md` (b3) y `docs/ux/flito-detector-runt-estado-corrida.md` (b5);
+// página: `docs/ux/flito-procesos-automaticos.md` (b6, D7). Diseño: `docs/diseno/epica-14596-b6-detector-solo-solicitados-slim.md`.
+// Contrato: `GET /api/flito/sync/detector-adquirido` (`procesos_automaticos.corridas.ver` | `…configurar`),
+// `PUT …/detector-adquirido/interruptor`, `PUT …/detector-adquirido/hora` y `POST …/detector-adquirido/reintento`
+// (solo `…configurar`). Bloque 6 (D7): se mudó **tal cual** desde Trámites › Sincronización; solo cambian la
+// descripción, el contenedor (`section.card` con `h2`), el GET 403 (estado de tarjeta, sin Reintentar) y la frase
+// de coincidencia de horas con la vigencia SOAT bajo el campo de hora.
+// Bloque 5: el estado de la corrida vive en `DetectorCorrida.tsx`; aquí, el refresco en vivo (cada 10 s solo
+// mientras `ejecutando`, pausa con la pestaña oculta, para al desmontar, al terminar o tras 3 fallos seguidos), el
+// refresco puntual y el POST del reintento manual.
 //
 // Reglas:
-//   · el GET es propio: si falla, solo este grupo lo dice (FLIT 1/2 siguen pintando);
+//   · el GET es propio: si falla, solo esta tarjeta lo dice (la de la vigencia sigue pintando);
 //   · no optimista: el valor cambia con la respuesta del PUT; mientras tanto «Guardando…» y el control queda
 //     aria-disabled sin perder el foco (calca `CabeceraFuente`);
 //   · confirmar al ENCENDER (desata consultas reales al RUNT), no al apagar — al revés que FLIT 1/2, a propósito;
@@ -17,16 +20,15 @@
 //   · jamás se pinta el `e.message`, el código ni el status del API: cada caso tiene su frase.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  HORA_DETECTOR_ADQUIRIDO, type EstadoDetectorAdquirido, type RespuestaReintentoDetectorNoDisponible,
-} from '@operaciones/shared-types';
+import type { EstadoDetectorAdquirido, RespuestaReintentoDetectorNoDisponible } from '@operaciones/shared-types';
 import { ApiError, api } from '../../../lib/api';
-import FlitModal from '../../flit/FlitModal';
 import FlitSwitch from '../../flit/FlitSwitch';
 import { toastError, toastOk } from '../../flit/ToastFlito';
-import { FlitField, flitBtnPrimary, flitBtnSecondary, flitBtnSecondaryStyle, flitInp } from '../../flit/flitPageKit';
-import { Reintentar } from './LecturaFlit1';
-import DetectorCorrida, { aLas, fmtClaveDia, hhmmDeIso, hora12, instanteHoraDeHoy, textoDia } from './DetectorCorrida';
+import DetectorCorrida, { aLas, hora12, instanteHoraDeHoy } from './DetectorCorrida';
+import {
+  CampoHoraCorrida, DialogoEncenderProceso, ErrorLecturaProceso, LINEA_MUTED, MUTED, SECUNDARIO, TEXTO, TarjetaProceso,
+  fraseCoincidencia, quienCuandoProceso, type OtroProceso,
+} from './InterruptorHoraCorrida';
 
 const RUTA = '/flito/sync/detector-adquirido';
 const ID_TOAST = 'detector-runt';
@@ -39,19 +41,15 @@ const MARGEN_PUNTUAL_MS = 60_000;
 const DIA_MS = 24 * 60 * 60_000;
 const ID_HORA = 'detector-hora';
 const ID_AYUDA_HORA = 'detector-hora-ayuda';
-
-// La hora en 12 h ya termina en «m.»: no se añade otro punto final.
-const RANGO = `Entre ${hora12(HORA_DETECTOR_ADQUIRIDO.min)} y ${hora12(HORA_DETECTOR_ADQUIRIDO.max)}`;
-const ERROR_RANGO = `La hora debe estar entre ${hora12(HORA_DETECTOR_ADQUIRIDO.min)} y ${hora12(HORA_DETECTOR_ADQUIRIDO.max)}`;
-
-/** Fuera del rango admitido (o vacío/incompleto). Las cadenas `HH:MM` se comparan bien como texto. */
-const fueraDeRango = (h: string) =>
-  !/^\d{2}:\d{2}$/.test(h) || h < HORA_DETECTOR_ADQUIRIDO.min || h > HORA_DETECTOR_ADQUIRIDO.max;
+const ID_TITULO = 'detector-titulo';
+const COINCIDENCIA =
+  'A esta hora también corre la verificación de vigencia SOAT: nunca consultan el RUNT a la vez, así que una espera a que la otra termine.';
 
 // ── Hook ────────────────────────────────────────────────────────────────────────────────────────
 
 export type FaseDetector =
-  | { fase: 'oculto' }
+  /** Sin la función de ver, o el GET respondió 403: estado de tarjeta, sin Reintentar. */
+  | { fase: 'sin_permiso' }
   | { fase: 'cargando' }
   | { fase: 'error' }
   | { fase: 'listo'; dato: EstadoDetectorAdquirido };
@@ -81,6 +79,8 @@ const TOAST_409: Record<RespuestaReintentoDetectorNoDisponible['codigo'], string
   sin_corrida_hoy: 'El estado del detector cambió; el panel ya muestra el actual.',
   fallo_interno: 'El estado del detector cambió; el panel ya muestra el actual.',
   sin_pendientes: 'El estado del detector cambió; el panel ya muestra el actual.',
+  // Bloque 6 (D3): el candado del RUNT lo tiene la verificación de vigencia SOAT.
+  runt_ocupado: 'Ahora mismo está corriendo la verificación de vigencia SOAT, que también consulta el RUNT. Puede intentarlo en unos minutos.',
 };
 
 function esEstado(r: unknown): r is EstadoDetectorAdquirido {
@@ -88,7 +88,7 @@ function esEstado(r: unknown): r is EstadoDetectorAdquirido {
   return !!o && typeof o.encendido === 'boolean' && typeof o.hora === 'string';
 }
 
-/** `puede` = tiene `tramites.sincronizacion.configurar` o `sync.sync.ver_estado`. */
+/** `puede` = tiene `procesos_automaticos.corridas.ver` o `…configurar` (bloque 6, D7). */
 export function useDetectorAdquirido(puede: boolean): UsoDetector {
   const [estado, setEstado] = useState<FaseDetector>({ fase: 'cargando' });
   const [guardando, setGuardando] = useState<UsoDetector['guardando']>(null);
@@ -101,8 +101,9 @@ export function useDetectorAdquirido(puede: boolean): UsoDetector {
       const r = await api.get<EstadoDetectorAdquirido>(RUTA);
       if (mia !== secuencia.current) return;
       setEstado(esEstado(r) ? { fase: 'listo', dato: r } : { fase: 'error' });
-    } catch {
-      if (mia === secuencia.current) setEstado({ fase: 'error' });
+    } catch (e) {
+      if (mia !== secuencia.current) return;
+      setEstado(e instanceof ApiError && e.status === 403 ? { fase: 'sin_permiso' } : { fase: 'error' });
     }
   }, []);
 
@@ -273,104 +274,21 @@ export function useDetectorAdquirido(puede: boolean): UsoDetector {
   }, [dato, aplicar, leerSilencioso]);
 
   return {
-    estado: puede ? estado : { fase: 'oculto' }, guardando, revocado, cambiar, guardarHora, reintentar,
+    estado: puede ? estado : { fase: 'sin_permiso' }, guardando, revocado, cambiar, guardarHora, reintentar,
     refrescoFallido, reanudarRefresco, pidiendoReintento, reintentarCorrida,
   };
 }
 
-// ── Textos del grupo ────────────────────────────────────────────────────────────────────────────
-
-/** «Encendido por Ana Pérez hoy a las 9:02 a. m.»; null si nadie lo ha cambiado. */
-function quienCuando(d: EstadoDetectorAdquirido): string | null {
-  if (!d.actualizadoEn) return null;
-  const hhmm = hhmmDeIso(d.actualizadoEn);
-  if (!hhmm) return null;
-  const dia = textoDia(fmtClaveDia.format(new Date(d.actualizadoEn)));
-  const cuando = dia === 'hoy' ? `hoy ${aLas(hhmm)}` : `el ${dia} ${aLas(hhmm)}`;
-  const quien = d.actualizadoPor ? ` por ${d.actualizadoPor}` : '';
-  return `${d.encendido ? 'Encendido' : 'Apagado'}${quien} ${cuando}`;
-}
-
-// ── Diálogo de encendido ────────────────────────────────────────────────────────────────────────
-
-function DialogoEncender({ hora, onCancelar, onConfirmar, restoreFocusRef }: {
-  hora: string; onCancelar: () => void; onConfirmar: () => void;
-  restoreFocusRef: React.RefObject<HTMLElement | null>;
-}) {
-  const cancelarRef = useRef<HTMLButtonElement>(null);
-  // La trampa de foco del modal enfoca el primer control al montar; Cancelar gana un tic después.
-  useEffect(() => { const t = setTimeout(() => cancelarRef.current?.focus(), 0); return () => clearTimeout(t); }, []);
-  return (
-    <FlitModal title="¿Encender el detector RUNT?" onClose={onCancelar} restoreFocusRef={restoreFocusRef}>
-      <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-        Cada día {aLas(hora)} consultará el RUNT por los SOAT y derechos sin comprobante. Son consultas reales desde este ambiente.
-      </p>
-      <div className="mt-5 flex flex-wrap justify-end gap-3">
-        <button ref={cancelarRef} type="button" className={`${flitBtnSecondary} w-full sm:w-auto`} style={flitBtnSecondaryStyle}
-          data-variante="secundario" onClick={onCancelar}>Cancelar</button>
-        <button type="button" className={`${flitBtnPrimary} w-full sm:w-auto`} onClick={onConfirmar}>Encender</button>
-      </div>
-    </FlitModal>
-  );
-}
-
-// ── Campo de hora (solo con `configurar`) ───────────────────────────────────────────────────────
-
-function CampoHora({ uso, guardada }: { uso: UsoDetector; guardada: string }) {
-  // null = sin edición: el campo muestra la hora guardada.
-  const [edicion, setEdicion] = useState<string | null>(null);
-  const [error, setError] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const valor = edicion ?? guardada;
-  const pendiente = valor !== guardada;
-  const ocupado = uso.guardando === 'hora';
-
-  const guardar = async () => {
-    if (fueraDeRango(valor)) { setError(true); inputRef.current?.focus(); return; }
-    const r = await uso.guardarHora(valor);
-    if (r === 'ok') { setEdicion(null); setError(false); } else if (r === 'rango') setError(true);
-  };
-
-  return (
-    <FlitField label="Hora de la corrida" inputId={ID_HORA}>
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <input ref={inputRef} id={ID_HORA} type="time" step={60} value={valor}
-          min={HORA_DETECTOR_ADQUIRIDO.min} max={HORA_DETECTOR_ADQUIRIDO.max}
-          className={`${flitInp} h-10 w-full sm:w-44`} aria-describedby={ID_AYUDA_HORA}
-          aria-invalid={error ? true : undefined} data-testid="detector-hora"
-          onChange={(ev) => {
-            const v = ev.target.value;
-            setEdicion(v === guardada ? null : v);
-            if (error) setError(v !== guardada && fueraDeRango(v));
-          }}
-          onBlur={() => { if (pendiente) setError(fueraDeRango(valor)); }} />
-        {pendiente && (
-          <button type="button" className={`${flitBtnSecondary} h-10 w-full justify-center sm:w-auto`} style={flitBtnSecondaryStyle}
-            disabled={ocupado} aria-busy={ocupado || undefined} onClick={() => { void guardar(); }}>
-            Guardar hora
-          </button>
-        )}
-      </div>
-      <p id={ID_AYUDA_HORA} className="mt-1.5 break-words text-xs" data-testid="detector-hora-ayuda"
-        style={{ color: error ? 'var(--kit-rojo-texto)' : 'var(--color-text-tertiary)' }}>
-        {error ? ERROR_RANGO : RANGO}
-      </p>
-    </FlitField>
-  );
-}
-
 // ── Grupo ───────────────────────────────────────────────────────────────────────────────────────
 
-const GRUPO = 'flex min-w-0 flex-col gap-3 rounded-lg border p-4 lg:col-span-2';
-const ESTILO_GRUPO = { borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)' } as const;
-const LINEA_MUTED = 'break-words text-[11px] leading-tight';
-const TEXTO = 'break-words text-sm';
-
-export default function DetectorAdquirido({ uso, editable }: { uso: UsoDetector; editable: boolean }) {
+export default function DetectorAdquirido({ uso, editable, otro }: {
+  uso: UsoDetector; editable: boolean;
+  /** La vigencia SOAT (encendida + hora guardada), para la frase de coincidencia; `null` si su GET no respondió. */
+  otro: OtroProceso;
+}) {
   const [confirmar, setConfirmar] = useState(false);
   const switchRef = useRef<HTMLButtonElement>(null);
   const e = uso.estado;
-  if (e.fase === 'oculto') return null;
   const dato = e.fase === 'listo' ? e.dato : null;
   const cargando = e.fase === 'cargando';
   const ocupado = uso.guardando === 'interruptor';
@@ -389,37 +307,20 @@ export default function DetectorAdquirido({ uso, editable }: { uso: UsoDetector;
       );
     }
   }
-  const qc = editable && dato ? quienCuando(dato) : null;
-  const muted = { color: 'var(--color-text-tertiary)' };
-  const secundario = { color: 'var(--color-text-secondary)' };
+  const coincidencia = dato ? fraseCoincidencia(dato.hora, otro, COINCIDENCIA) : null;
 
   return (
-    <div className={GRUPO} style={ESTILO_GRUPO} data-testid="grupo-detector-runt" aria-busy={cargando || undefined}>
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-x-3">
-          <h3 className="min-w-0 break-words text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Detector RUNT</h3>
-          <div className="flex shrink-0 items-center gap-x-2">
-            {control}
-            {textoEstado && (
-              <span id={ID_ESTADO} className="whitespace-nowrap text-sm font-medium" style={secundario}
-                data-testid="estado-detector" aria-live={editable ? 'polite' : undefined}>
-                {!editable && <span className="sr-only">Detector RUNT: </span>}{textoEstado}
-              </span>
-            )}
-          </div>
-        </div>
-        {qc && <p className={LINEA_MUTED} style={muted} data-testid="quien-cuando-detector">{qc}</p>}
-      </div>
-
-      <p className={TEXTO} style={secundario}>
-        Consulta al RUNT para verificar los SOAT y derechos que ya aparecen en el RUNT y cuyo comprobante no ha sido cargado.
+    <TarjetaProceso idTitulo={ID_TITULO} titulo="Detector RUNT" testId="grupo-detector-runt" cargando={cargando}
+      control={control} textoEstado={textoEstado} idEstado={ID_ESTADO} testIdEstado="estado-detector" editable={editable}
+      quienCuando={editable && dato ? quienCuandoProceso(dato, false) : null} testIdQuienCuando="quien-cuando-detector">
+      <p className={TEXTO} style={SECUNDARIO} data-testid="descripcion-detector">
+        Una vez al día revisa en el RUNT los SOAT solicitados y los derechos aprobados que aún no tienen comprobante
+        cargado, y marca los que el RUNT ya muestra como adquiridos.
       </p>
 
-      {e.fase === 'error' && (
-        <p role="alert" className={TEXTO} style={{ color: 'var(--kit-rojo-texto)' }} data-testid="error-detector">
-          No se pudo consultar el detector.{' '}
-          <Reintentar onClick={uso.reintentar} etiqueta="Reintentar la consulta del detector RUNT" />
-        </p>
+      {(e.fase === 'error' || e.fase === 'sin_permiso') && (
+        <ErrorLecturaProceso sinPermiso={e.fase === 'sin_permiso'} texto="No se pudo consultar el detector."
+          etiqueta="Reintentar la consulta del detector RUNT" onReintentar={uso.reintentar} testId="error-detector" />
       )}
 
       {cargando && (
@@ -439,17 +340,25 @@ export default function DetectorAdquirido({ uso, editable }: { uso: UsoDetector;
             reanudarRefresco={uso.reanudarRefresco} pidiendoReintento={uso.pidiendoReintento}
             reintentarCorrida={uso.reintentarCorrida} />
           {editable
-            ? <CampoHora uso={uso} guardada={dato.hora} />
-            : <p className={TEXTO} style={secundario} data-testid="detector-hora-texto">Hora de la corrida: {hora12(dato.hora)}</p>}
-          {!editable && <p className={LINEA_MUTED} style={muted}>Solo un administrador puede cambiarlo.</p>}
+            ? <CampoHoraCorrida guardada={dato.hora} ocupado={uso.guardando === 'hora'} guardarHora={uso.guardarHora}
+                idInput={ID_HORA} idAyuda={ID_AYUDA_HORA} testId="detector-hora" coincidencia={coincidencia} />
+            : (
+              <div className="space-y-1">
+                <p className={TEXTO} style={SECUNDARIO} data-testid="detector-hora-texto">Hora de la corrida: {hora12(dato.hora)}</p>
+                {coincidencia && <p className={LINEA_MUTED} style={MUTED} data-testid="detector-hora-coincidencia">{coincidencia}</p>}
+              </div>
+            )}
+          {!editable && <p className={LINEA_MUTED} style={MUTED}>Solo un administrador puede cambiarlo.</p>}
         </>
       )}
 
       {confirmar && dato && (
-        <DialogoEncender hora={dato.hora} restoreFocusRef={switchRef}
+        <DialogoEncenderProceso titulo="¿Encender el detector RUNT?" restoreFocusRef={switchRef}
           onCancelar={() => setConfirmar(false)}
-          onConfirmar={() => { setConfirmar(false); uso.cambiar(true); }} />
+          onConfirmar={() => { setConfirmar(false); uso.cambiar(true); }}>
+          Cada día {aLas(dato.hora)} consultará el RUNT por los SOAT y derechos sin comprobante. Son consultas reales desde este ambiente.
+        </DialogoEncenderProceso>
       )}
-    </div>
+    </TarjetaProceso>
   );
 }

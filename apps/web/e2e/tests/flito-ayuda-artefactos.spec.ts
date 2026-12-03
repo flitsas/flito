@@ -300,14 +300,18 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #13968: SOAT sin trámite por proveedor (soat y clients cambiaron de nuevo).
     // Épica #14560: pastillas de estado con ícono y la primaria junto a Exportar a Excel (1.17; 1.16 venía del merge).
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
-    soat: { version: '1.25', fecha: '2026-12-02', diagrama: 'ciclo-soat.svg', capturas: [
+    // Épica #14596, bloque 6 (D7): la vigencia apunta a Administración › Procesos automáticos (1.26; capturas sin cambio).
+    soat: { version: '1.26', fecha: '2026-12-03', diagrama: 'ciclo-soat.svg', capturas: [
       '01-cola.png', '02-enviar-al-gestor.png', '03-detalle.png', '04-solicitar-soat.png'] },
     // Bug #14532: Liquidación y Pagado en la ventana del ZIP (04-documentos-del-zip regenerada).
     // Épica #14560: columna Propietario, panel Columnas (03-columnas) y detalle en ventana (04-detalle); selección y ZIP pasan a 05 y 06.
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
     // Épica #14713, bloque 6: ficha técnica, descarga individual y visor de factura a pantalla completa (v2.8).
     // Épica #14596, bloque 5: estado de la corrida del detector RUNT, conteos y «Reintentar ahora» (v2.9).
-    flito_tramites: { version: '2.9', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14713 (corrección de evidencias DEV): «Solicitar Impuestos» no cuenta No aplica / Verificar / Sin factura (v3.0; las capturas no cambian).
+    // Épica #14713 (arranque por modalidad): chip «Impuestos autogestionado» del organismo y «Solicitar Impuestos» solo con impuesto solicitable (v3.1).
+    // Épica #14596, bloque 6 (D7): sale el detector RUNT, mudado a Procesos automáticos (01-sincronizacion regenerada); v3.2 = merge con la Épica #14713.
+    flito_tramites: { version: '3.2', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
@@ -323,7 +327,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #13961: Proveedores con Estado, filtro y ⋮ para desactivar y activar (03-proveedores regenerada).
     // HU #14336/#14337: proveedores con varios servicios (ficha 3.0 y 03-proveedores regenerada).
     // Épica #14821: bloque «Concesión» de la ficha del cliente (3.8; capturas sin cambio, el demo es independiente).
-    clients: { version: '3.8', fecha: '2026-12-02', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #14713 (arranque por modalidad): resumen del retiro/arranque al guardar y avance al reabrir (v3.9).
+    clients: { version: '3.9', fecha: '2026-12-03', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     flito_tablero: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
   };
@@ -489,6 +494,9 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     privacy: { version: '1.2', fecha: '2026-11-17', diagrama: 'derecho-al-olvido.svg', capturas: ['01-documento.png', '02-registros-afectados.png'] },
     siigo_credenciales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-credencial.svg', capturas: [
       '01-ambientes.png', '02-registrar.png', '03-probar-conexion.png', '04-historial.png'] },
+    // Épica #14596, bloque 6 (D7): ficha nueva; recoge el detector RUNT que estaba en Trámites y la vigencia SOAT.
+    procesos_automaticos: { version: '1.0', fecha: '2026-12-03', diagrama: null, capturas: [
+      '01-procesos-automaticos.png', '02-encender-vigencia.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(ADMIN_13774)) {
@@ -537,7 +545,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   const TRANSITO_13775: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
     // Rediseño UI Kit 2026 (Épica #14560, S6): banner de Inicio con las cifras y esqueletos al cargar.
     dashboard: { version: '1.3', fecha: '2026-11-25', diagrama: 'que-ve-al-entrar.svg', capturas: ['01-estado-operativo.png', '02-atencion-y-atajos.png'] },
-    transito_organismos: { version: '1.2', fecha: '2026-11-25', diagrama: 'cambio-de-modalidad.svg', capturas: [
+    // Épica #14713 (arranque por modalidad): aviso del retiro y del arranque por lotes bajo «Cambiar modalidad» (v1.3).
+    transito_organismos: { version: '1.3', fecha: '2026-12-03', diagrama: 'cambio-de-modalidad.svg', capturas: [
       '01-organismos.png', '02-general.png', '03-autogestion.png', '04-plantilla.png'] },
   };
 

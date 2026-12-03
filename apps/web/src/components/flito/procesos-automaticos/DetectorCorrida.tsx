@@ -1,4 +1,5 @@
-// FLITO — Gestión Trámites · bloque «Corrida» del grupo «Detector RUNT» (Épica #14596, bloque 5).
+// FLITO — Administración › Procesos automáticos · bloque «Corrida» del grupo «Detector RUNT» (Épica #14596, bloque 5;
+// bloque 6 D7: se mudó tal cual desde Trámites › Sincronización).
 // Spec UX: `docs/ux/flito-detector-runt-estado-corrida.md` (estados a–j). Maqueta aprobada:
 // `docs/ux/mockups/detector-runt-estado-corrida.html`. Diseño: `docs/diseno/epica-14596-b5-estado-corrida-detector-slim.md`.
 //
@@ -10,7 +11,10 @@
 //   · con el detector apagado jamás se anuncia un «nuevo intento» ni se ofrece «Reintentar ahora» (H5);
 //   · la UI no replica la regla del reintento manual: el botón existe si `editable` y el servidor dice
 //     `reintentoManualDisponible`;
-//   · solo conteos (sin placas ni ningún identificador de vehículo).
+//   · solo conteos (sin placas ni ningún identificador de vehículo);
+//   · bloque 6 (D4): `proximoIntentoEn` llega `null` si la corrida no es de hoy o el detector está apagado; si llega
+//     en el pasado está vencido (lo lanza el próximo latido del cron), y se dice «en los próximos minutos», nunca
+//     la hora vencida.
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { EstadoDetectorAdquirido, UltimaCorridaDetectorAdquirido } from '@operaciones/shared-types';
@@ -18,7 +22,7 @@ import AvisoProcesando from '../../flit/AvisoProcesando';
 import FlitModal from '../../flit/FlitModal';
 import { Icono } from '../../flit/kit/Icono';
 import { flitBtnPrimary, flitBtnSecondary, flitBtnSecondaryStyle } from '../../flit/flitPageKit';
-import { Reintentar } from './LecturaFlit1';
+import { Reintentar } from '../tramites/LecturaFlit1';
 
 // ── Formato (es-CO, zona de Bogotá) ─────────────────────────────────────────────────────────────
 
@@ -95,19 +99,34 @@ function lineaProxima(d: EstadoDetectorAdquirido, c: UltimaCorridaDetectorAdquir
   return instanteHoraDeHoy(d.hora) > Date.now() ? `La de hoy es ${aLas(d.hora)}` : null;
 }
 
+/** Próximo intento automático: su hora, `'pronto'` si ya venció (D4) o `null` si no hay (o está apagado, H5). */
+type Proximo = { hhmm: string } | 'pronto' | null;
+
+function proximoDe(d: EstadoDetectorAdquirido, c: UltimaCorridaDetectorAdquirido): Proximo {
+  if (!d.encendido || !c.proximoIntentoEn) return null;
+  const t = Date.parse(c.proximoIntentoEn);
+  if (Number.isNaN(t)) return null;
+  if (t <= Date.now()) return 'pronto';
+  const hhmm = hhmmDeIso(c.proximoIntentoEn);
+  return hhmm ? { hhmm } : null;
+}
+
+const nuevoIntento = (p: Exclude<Proximo, null>) =>
+  (p === 'pronto' ? 'Nuevo intento automático en los próximos minutos.' : `Nuevo intento automático ${aLas(p.hhmm)}`);
+
 function avisoDe(d: EstadoDetectorAdquirido, c: UltimaCorridaDetectorAdquirido, editable: boolean): Aviso | null {
-  const proximo = d.encendido && c.proximoIntentoEn ? hhmmDeIso(c.proximoIntentoEn) : null;
+  const proximo = proximoDe(d, c);
   const n = sinRespuestaDe(c);
   if (c.falloInterno) {
     return {
       tono: 'danger', principal: 'La corrida no terminó por un error interno.', boton: false,
       lineas: ['No es una falla del RUNT. Siguiente paso: avisar a soporte de FLITO.',
-        ...(proximo ? [`Nuevo intento automático ${aLas(proximo)}`] : [])],
+        ...(proximo ? [nuevoIntento(proximo)] : [])],
     };
   }
   const hoy = c.dia === hoyBogota();
   if (d.encendido && n > 0 && c.estado !== 'completa') {
-    const siguiente = proximo ? `Nuevo intento automático ${aLas(proximo)}`
+    const siguiente = proximo ? nuevoIntento(proximo)
       : hoy ? 'Ya se hicieron los reintentos automáticos de hoy; se revisan de nuevo en la próxima corrida.'
         : 'Se revisan de nuevo en la próxima corrida.';
     const lectura = !editable && c.reintentoManualDisponible
@@ -193,7 +212,7 @@ function AvisoCorrida({ aviso, pidiendo, onReintentar, botonRef }: {
 }
 
 function DialogoReintento({ n, proximo, onCancelar, onConfirmar, restoreFocusRef }: {
-  n: number; proximo: string | null; onCancelar: () => void; onConfirmar: () => void;
+  n: number; proximo: Proximo; onCancelar: () => void; onConfirmar: () => void;
   restoreFocusRef: React.RefObject<HTMLElement | null>;
 }) {
   const cancelarRef = useRef<HTMLButtonElement>(null);
@@ -207,7 +226,10 @@ function DialogoReintento({ n, proximo, onCancelar, onConfirmar, restoreFocusRef
           Se consultará otra vez el RUNT solo por {quienes} respuesta hoy. Son consultas reales desde este ambiente y queda
           registrado quién lo pidió.
         </p>
-        {proximo && <p>El intento automático {aLas(proximo)} sigue programado.</p>}
+        {proximo && (
+          <p>{proximo === 'pronto' ? 'El intento automático de los próximos minutos sigue programado.'
+            : `El intento automático ${aLas(proximo.hhmm)} sigue programado.`}</p>
+        )}
       </div>
       <div className="mt-5 flex flex-wrap justify-end gap-3">
         <button ref={cancelarRef} type="button" className={`${flitBtnSecondary} w-full sm:w-auto`} style={flitBtnSecondaryStyle}
@@ -277,7 +299,7 @@ export default function DetectorCorrida({
 
   const aviso = ejecutando ? null : avisoDe(dato, c, editable);
   const n = sinRespuestaDe(c);
-  const proximo = dato.encendido && c.proximoIntentoEn ? hhmmDeIso(c.proximoIntentoEn) : null;
+  const proximo = proximoDe(dato, c);
   const textoPastilla = PASTILLA[c.intentoEnEjecucion?.tipo ?? 'corrida'] ?? PASTILLA.corrida;
   const linea = ejecutando ? lineaEjecucion(dato, c) : lineaProxima(dato, c);
 

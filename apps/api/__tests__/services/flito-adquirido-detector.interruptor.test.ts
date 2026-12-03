@@ -203,8 +203,12 @@ describe('última corrida del detector (flito_soat_verificacion_corridas)', () =
       dia: '2026-09-05', ultimoIntento: 1, verificados: 4, corridas: 1,
       estado: 'en_curso', fallidos: 2, iniciadaEn: new Date('2026-09-05T05:10:00Z'), cerradaEn: new Date('2026-09-05T05:12:00Z'),
     });
-    expect(await leerUltimaCorridaDetector(true)).toEqual({
-      dia: '2026-09-05', estado: 'en_curso', verificados: 4, sinVerificar: 2, proximoIntentoEn: '2026-09-05T06:10:00.000Z', ...NUEVOS,
+    // Bloque 6 (D4): el próximo intento solo se anuncia si la corrida es de HOY en Bogotá, así que el reloj
+    // se fija en ese día (00:30 de Bogotá). Siendo de hoy, con pendientes y cerrada, el reintento manual
+    // también queda disponible.
+    expect(await leerUltimaCorridaDetector(true, new Date('2026-09-05T05:30:00Z'))).toEqual({
+      dia: '2026-09-05', estado: 'en_curso', verificados: 4, sinVerificar: 2, proximoIntentoEn: '2026-09-05T06:10:00.000Z',
+      ...NUEVOS, reintentoManualDisponible: true,
     });
   });
 

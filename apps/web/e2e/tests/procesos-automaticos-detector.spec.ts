@@ -1,7 +1,10 @@
-// Épica #14596, bloques 3 y 5 · grupo «Detector RUNT» en la sección «Sincronización» de Gestión Trámites.
-// Specs UX: `docs/ux/interruptor-detector-runt-slim.md` (b3) y `docs/ux/flito-detector-runt-estado-corrida.md` (b5).
+// Épica #14596, bloques 3, 5 y 6 · grupo «Detector RUNT» en Administración › Procesos automáticos.
+// Specs UX: `docs/ux/interruptor-detector-runt-slim.md` (b3), `docs/ux/flito-detector-runt-estado-corrida.md` (b5) y
+// `docs/ux/flito-procesos-automaticos.md` (b6, D7: el panel se mudó TAL CUAL desde Trámites › Sincronización; los
+// asertos de UI del panel son la regresión de esa mudanza).
 // Backend mockeado con `page.route` (sin API real): `GET /api/flito/sync/detector-adquirido`, `PUT …/interruptor`,
-// `PUT …/hora`, `POST …/reintento`, más los mocks mínimos de FLIT 1/2 para que el resto del panel pinte.
+// `PUT …/hora`, `POST …/reintento`, el GET de la vigencia SOAT (la otra tarjeta de la página) y los mocks mínimos de
+// FLIT 1/2 para el caso negativo de Trámites.
 // El refresco en vivo (cada 10 s) se acelera con `page.clock` en vez de esperar tiempo real.
 //
 // Los textos se escriben como literales a propósito: el spec vigila el copy que el usuario ve.
@@ -10,10 +13,17 @@ import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, FUNCIONES_POR_ROL } from '../helpers/auth';
 import { cabeceraSincronizacion, expandirSincronizacion } from '../helpers/sincronizacion';
 
+const PAGINA = '/admin/procesos-automaticos';
+const VER = 'procesos_automaticos.corridas.ver';
+const CONFIGURAR = 'procesos_automaticos.corridas.configurar';
+/** Admin sin la función de configurar los procesos (solo lectura). */
+const SIN_CONFIGURAR = FUNCIONES_POR_ROL.admin.filter((f) => f !== CONFIGURAR);
+
 const RUTA_DETECTOR = /\/api\/flito\/sync\/detector-adquirido$/;
 const RUTA_INTERRUPTOR = /\/api\/flito\/sync\/detector-adquirido\/interruptor$/;
 const RUTA_HORA = /\/api\/flito\/sync\/detector-adquirido\/hora$/;
 const RUTA_REINTENTO = /\/api\/flito\/sync\/detector-adquirido\/reintento$/;
+const RUTA_VIGENCIA = /\/api\/flito\/sync\/vigencia-soat$/;
 /** Texto crudo del API: nunca debe llegar a la pantalla. */
 const CRUDO = 'ERROR-CRUDO-e2e-detector';
 
@@ -52,6 +62,12 @@ const runtSinRespuesta = (extra: Partial<Corrida> = {}) => corrida({
   reintentoManualDisponible: true, ...extra,
 });
 
+/**
+ * Las horas de reintento de los mocks (10:31, 11:31 de hoy) tienen que ser FUTURAS: desde el bloque 6 (D4) una hora
+ * vencida se lee «en los próximos minutos». Se fija el reloj del navegador a las 9:00 de hoy en Bogotá.
+ */
+const antesDeLasDiez = (page: Page) => page.clock.setFixedTime(new Date(aHoy('09:00')));
+
 const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -87,6 +103,9 @@ async function mockear(page: Page, inicial: Detector = detector()) {
   await page.route(/\/api\/flito\/sync\/flit1\/estado-lectura$/, (r) => json(r, 200, {
     ultimaLecturaBuenaEn: hace(1), proximaLecturaPrevistaEn: null, ultimoFallo: null,
   }));
+  await page.route(RUTA_VIGENCIA, (r) => json(r, 200, {
+    encendido: false, hora: '00:10', actualizadoEn: null, actualizadoPor: null, ultimaCorrida: null,
+  }));
   await page.route(RUTA_DETECTOR, (r) => {
     ctl.gets += 1;
     return json(r, ctl.getStatus, ctl.getStatus === 200 ? ctl.det : { error: CRUDO });
@@ -111,24 +130,21 @@ async function mockear(page: Page, inicial: Detector = detector()) {
 }
 
 async function abrir(page: Page) {
-  await page.goto('/flito/tramites');
-  await expandirSincronizacion(page);
+  await page.goto(PAGINA);
+  await expect(page.getByRole('heading', { level: 1, name: 'Procesos automáticos' })).toBeVisible();
 }
 
 const grupo = (page: Page) => page.getByTestId('grupo-detector-runt');
 const sw = (page: Page) => page.getByRole('switch', { name: 'Detector RUNT de adquirido' });
 const dialogo = (page: Page) => page.getByRole('dialog', { name: '¿Encender el detector RUNT?' });
-const campoHora = (page: Page) => page.getByLabel('Hora de la corrida');
-const botonGuardarHora = (page: Page) => page.getByRole('button', { name: 'Guardar hora', exact: true });
+const campoHora = (page: Page) => grupo(page).getByLabel('Hora de la corrida');
+const botonGuardarHora = (page: Page) => grupo(page).getByRole('button', { name: 'Guardar hora', exact: true });
 
-test.describe('Épica #14596 · bloque 3 · Detector RUNT en Sincronización', () => {
+test.describe('Épica #14596 · bloque 3 · Detector RUNT en Procesos automáticos', () => {
   test('admin, apagado: encender pide confirmación; Cancelar no llama al PUT y Encender sí', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     const ctl = await mockear(page);
-    await page.goto('/flito/tramites');
-    await expect(cabeceraSincronizacion(page)).toBeVisible();
-    await expect(page.getByTestId('resumen-detector')).toHaveText('Detector RUNT: Apagado');
-    await expandirSincronizacion(page);
+    await abrir(page);
 
     await expect(sw(page)).toHaveAttribute('aria-checked', 'false');
     await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Aún no ha corrido.');
@@ -150,7 +166,6 @@ test.describe('Épica #14596 · bloque 3 · Detector RUNT en Sincronización', (
     await expect(grupo(page).getByTestId('estado-detector')).toHaveText('Encendido');
     await expect(page.getByText('Detector RUNT encendido. Corre cada día a las 12:10 a. m.', { exact: true })).toBeVisible();
     await expect(grupo(page).getByTestId('quien-cuando-detector')).toContainText('Encendido por Operaciones E2E hoy');
-    await expect(page.getByTestId('resumen-detector')).toHaveText('Detector RUNT: Encendido');
   });
 
   test('apagar no pide confirmación', async ({ page }) => {
@@ -212,19 +227,15 @@ test.describe('Épica #14596 · bloque 3 · Detector RUNT en Sincronización', (
     expect(yCorrida).toBeLessThan(yHora);
   });
 
-  test('error del GET: Reintentar en el grupo, FLIT 1/2 siguen visibles y nunca el texto crudo', async ({ page }) => {
+  test('error del GET: Reintentar en la tarjeta, la vigencia sigue pintando y nunca el texto crudo', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     const ctl = await mockear(page);
     ctl.getStatus = 500;
-    await page.goto('/flito/tramites');
-    await expect(page.getByTestId('resumen-detector')).toHaveText('Detector RUNT: estado no disponible');
-    await expect(page.getByTestId('resumen-flit1')).toHaveText('FLIT 1: Encendida');
-    await expandirSincronizacion(page);
+    await abrir(page);
 
     await expect(grupo(page).getByRole('alert')).toContainText('No se pudo consultar el detector.');
-    await expect(page.getByTestId('grupo-flit1')).toBeVisible();
-    await expect(page.getByTestId('grupo-flit2')).toBeVisible();
-    await expect(page.getByRole('switch', { name: 'Recibir trámites de FLIT 1' })).toBeVisible();
+    await expect(page.getByTestId('grupo-vigencia-soat')).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Verificación de vigencia SOAT' })).toBeVisible();
     await expect(sw(page)).toHaveCount(0);
     await expect(campoHora(page)).toHaveCount(0);
     await expect(page.getByText(CRUDO)).toHaveCount(0);
@@ -235,10 +246,9 @@ test.describe('Épica #14596 · bloque 3 · Detector RUNT en Sincronización', (
     await expect(grupo(page).getByRole('alert')).toHaveCount(0);
   });
 
-  test('solo lectura (ver_estado sin configurar): estado y hora en texto, sin interruptor ni campo', async ({ page }) => {
-    const sinConfigurar = FUNCIONES_POR_ROL.admin.filter((f) => f !== 'tramites.sincronizacion.configurar');
-    expect(sinConfigurar).toContain('sync.sync.ver_estado');
-    await loginAs(page, { ...OPERACIONES_USER, funciones: sinConfigurar });
+  test('solo lectura (ver sin configurar): estado y hora en texto, sin interruptor ni campo', async ({ page }) => {
+    expect(SIN_CONFIGURAR).toContain(VER);
+    await loginAs(page, { ...OPERACIONES_USER, funciones: SIN_CONFIGURAR });
     await mockear(page, detector({ actualizadoEn: hace(30), actualizadoPor: 'Ana Pérez' }));
     await abrir(page);
 
@@ -263,9 +273,7 @@ test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', 
     await page.clock.install();
     await loginAs(page, OPERACIONES_USER);
     const ctl = await mockear(page, detector({ encendido: true, ultimaCorrida: enEjecucion() }));
-    await page.goto('/flito/tramites');
-    await expect(page.getByTestId('resumen-detector')).toHaveText('Detector RUNT: Encendido · corrida en ejecución');
-    await expandirSincronizacion(page);
+    await abrir(page);
 
     await expect(pastilla(page)).toContainText('Corrida de hoy en ejecución…');
     await expect(pastilla(page).getByRole('status')).toContainText('Corrida del detector RUNT en ejecución.');
@@ -283,7 +291,6 @@ test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', 
     await expect(pastilla(page)).toHaveCount(0);
     await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · completa');
     await expect(grupo(page).getByTestId('detector-anuncio-fin')).toHaveText('Terminó la corrida del detector RUNT.');
-    await expect(page.getByTestId('resumen-detector')).toHaveText('Detector RUNT: Encendido');
 
     const lecturas = ctl.gets;
     await page.clock.runFor(30_000);
@@ -298,7 +305,13 @@ test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', 
     await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('420 de 1.325');
 
     ctl.getStatus = 500;
-    for (let k = 0; k < 3; k += 1) await page.clock.runFor(10_000);
+    // Cada tic espera a que su lectura vuelva: una lectura en vuelo hace que el tic siguiente se salte (`enVuelo`).
+    for (let k = 0; k < 3; k += 1) {
+      const antes = ctl.gets;
+      await page.clock.runFor(10_000);
+      await expect.poll(() => ctl.gets).toBe(antes + 1);
+      await page.waitForTimeout(50);
+    }
     await expect(grupo(page).getByTestId('detector-error-refresco')).toContainText('No se pudo actualizar el avance.');
     await expect(pastilla(page)).toContainText('Corrida de hoy en ejecución (avance sin actualizar)');
     await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('420 de 1.325');
@@ -313,6 +326,7 @@ test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', 
   });
 
   test('(f) ámbar + «Reintentar ahora»: Esc no envía; confirmar → 200, toast y pastilla del reintento manual', async ({ page }) => {
+    await antesDeLasDiez(page);
     await loginAs(page, OPERACIONES_USER);
     const ctl = await mockear(page, detector({ encendido: true, ultimaCorrida: runtSinRespuesta() }));
     await abrir(page);
@@ -385,15 +399,14 @@ test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', 
     await expect(botonReintentarAhora(page)).toBeEnabled();
   });
 
-  test('(h) fallo interno: aviso rojo sin botón ni código, y «Requiere atención» en la cabecera', async ({ page }) => {
+  test('(h) fallo interno: aviso rojo sin botón ni código', async ({ page }) => {
+    await antesDeLasDiez(page);
     await loginAs(page, OPERACIONES_USER);
     await mockear(page, detector({
       encendido: true,
       ultimaCorrida: corrida({ estado: 'en_curso', falloInterno: true, proximoIntentoEn: aHoy('11:31'), conteos: conteos(640, 18, 622, 0) }),
     }));
-    await page.goto('/flito/tramites');
-    await expect(page.getByTestId('alerta-resumen-detector')).toHaveText('Requiere atención');
-    await expandirSincronizacion(page);
+    await abrir(page);
     await expect(grupo(page).getByTestId('detector-corrida')).toHaveText('Última corrida: hoy · no terminó');
     const aviso = grupo(page).getByTestId('detector-aviso-danger');
     await expect(aviso).toHaveAttribute('role', 'status');
@@ -417,8 +430,8 @@ test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', 
   });
 
   test('(i) solo lectura en (f): mismo aviso ámbar, sin botón y con «Un administrador puede reintentarlos ahora.»', async ({ page }) => {
-    const sinConfigurar = FUNCIONES_POR_ROL.admin.filter((f) => f !== 'tramites.sincronizacion.configurar');
-    await loginAs(page, { ...OPERACIONES_USER, funciones: sinConfigurar });
+    await antesDeLasDiez(page);
+    await loginAs(page, { ...OPERACIONES_USER, funciones: SIN_CONFIGURAR });
     await mockear(page, detector({ encendido: true, ultimaCorrida: runtSinRespuesta() }));
     await abrir(page);
     const aviso = grupo(page).getByTestId('detector-aviso-warn');
@@ -426,5 +439,88 @@ test.describe('Épica #14596 · bloque 5 · estado de la corrida del detector', 
     await expect(aviso).toContainText('Un administrador puede reintentarlos ahora.');
     await expect(botonReintentarAhora(page)).toHaveCount(0);
     await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('1.325');
+  });
+});
+
+// ── Bloque 6 (D4 y D7) ───────────────────────────────────────────────────────────────────────────
+
+test.describe('Épica #14596 · bloque 6 · el detector en Administración › Procesos automáticos', () => {
+  test('página: miga, título, subtítulo, descripción nueva, h2 por tarjeta y detector arriba de la vigencia', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockear(page, detector({ encendido: true, hora: '02:00', ultimaCorrida: corrida({ conteos: conteos(1325, 37, 1288, 0) }) }));
+    await abrir(page);
+    await expect(page.getByText('Lo que FLITO hace solo cada día en este ambiente: si está encendido, a qué hora corre y cómo terminó la última corrida.', { exact: true })).toBeVisible();
+    await expect(grupo(page).getByTestId('descripcion-detector')).toHaveText(
+      'Una vez al día revisa en el RUNT los SOAT solicitados y los derechos aprobados que aún no tienen comprobante cargado, y marca los que el RUNT ya muestra como adquiridos.');
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Detector RUNT', 'Vigencia SOAT']);
+    await expect(grupo(page)).toHaveAttribute('aria-labelledby', 'detector-titulo');
+    const yDetector = (await grupo(page).boundingBox())?.y ?? 0;
+    const yVigencia = (await page.getByTestId('grupo-vigencia-soat').boundingBox())?.y ?? 0;
+    expect(yDetector).toBeLessThan(yVigencia);
+  });
+
+  test('Trámites › Sincronización ya no muestra el detector: ni grupo ni entrada en el resumen', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const ctl = await mockear(page, detector({ encendido: true }));
+    await page.goto('/flito/tramites');
+    await expect(cabeceraSincronizacion(page)).toBeVisible();
+    await expect(page.getByTestId('resumen-flit1')).toHaveText('FLIT 1: Encendida');
+    await expect(page.getByTestId('resumen-flit2')).toHaveText('FLIT 2: Encendida');
+    await expect(page.getByTestId('resumen-detector')).toHaveCount(0);
+    await expandirSincronizacion(page);
+    await expect(page.getByTestId('grupo-flit1')).toBeVisible();
+    await expect(page.getByTestId('grupo-flit2')).toBeVisible();
+    await expect(page.getByTestId('grupo-detector-runt')).toHaveCount(0);
+    await expect(page.getByTestId('seccion-sincronizacion')).not.toContainText('Detector RUNT');
+    await expect(page.getByTestId('seccion-sincronizacion')).not.toContainText('Vigencia SOAT');
+    expect(ctl.gets).toBe(0);
+  });
+
+  test('sin la función de ver: las dos tarjetas dicen que su rol no puede consultarlas, sin Reintentar ni GET', async ({ page }) => {
+    await loginAs(page, { ...OPERACIONES_USER, funciones: FUNCIONES_POR_ROL.admin.filter((f) => f !== VER && f !== CONFIGURAR) });
+    const ctl = await mockear(page);
+    await abrir(page);
+    const texto = 'Su rol no puede consultar este proceso. Pídale a un administrador el permiso en Roles y permisos.';
+    await expect(grupo(page).getByTestId('error-detector-sin-permiso')).toHaveText(texto);
+    await expect(grupo(page).getByTestId('error-detector-sin-permiso')).toHaveAttribute('role', 'status');
+    await expect(page.getByTestId('grupo-vigencia-soat').getByTestId('error-vigencia-sin-permiso')).toHaveText(texto);
+    await expect(page.getByRole('button', { name: /Reintentar/ })).toHaveCount(0);
+    await expect(sw(page)).toHaveCount(0);
+    expect(ctl.gets).toBe(0);
+  });
+
+  test('GET 403 (permiso revocado en el servidor): estado de tarjeta sin Reintentar; la vigencia pinta normal', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const ctl = await mockear(page);
+    ctl.getStatus = 403;
+    await abrir(page);
+    await expect(grupo(page).getByTestId('error-detector-sin-permiso')).toBeVisible();
+    await expect(grupo(page).getByRole('button', { name: 'Reintentar la consulta del detector RUNT' })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: 'Verificación de vigencia SOAT' })).toBeVisible();
+    await expect(page.getByText(CRUDO)).toHaveCount(0);
+  });
+
+  test('solo lectura: con `tramites.sincronizacion.configurar` pero sin la de configurar procesos no hay controles', async ({ page }) => {
+    expect(SIN_CONFIGURAR).toContain('tramites.sincronizacion.configurar');
+    await loginAs(page, { ...OPERACIONES_USER, funciones: SIN_CONFIGURAR });
+    await mockear(page, detector({ encendido: true, ultimaCorrida: runtSinRespuesta() }));
+    await abrir(page);
+    await expect(grupo(page).getByTestId('estado-detector')).toHaveText('Detector RUNT: Encendido');
+    await expect(sw(page)).toHaveCount(0);
+    await expect(campoHora(page)).toHaveCount(0);
+    await expect(botonReintentarAhora(page)).toHaveCount(0);
+    await expect(page.getByRole('switch')).toHaveCount(0);
+  });
+
+  test('D4: un próximo intento vencido se dice «en los próximos minutos», nunca la hora vencida', async ({ page }) => {
+    await antesDeLasDiez(page);
+    await loginAs(page, OPERACIONES_USER);
+    await mockear(page, detector({ encendido: true, ultimaCorrida: runtSinRespuesta({ proximoIntentoEn: aHoy('08:31') }) }));
+    await abrir(page);
+    const aviso = grupo(page).getByTestId('detector-aviso-warn');
+    await expect(aviso).toContainText('Nuevo intento automático en los próximos minutos.');
+    await expect(aviso).not.toContainText('8:31');
+    await botonReintentarAhora(page).click();
+    await expect(dialogoReintento(page)).toContainText('El intento automático de los próximos minutos sigue programado.');
   });
 });

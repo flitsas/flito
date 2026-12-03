@@ -114,3 +114,26 @@ No cambia la decisión ni los invariantes I1-I5. Lo que cambia es:
 - **Estado visible.** Avance por lote, latido y origen del fallo (interno frente a RUNT sin respuesta), en columnas nuevas de `flito_soat_verificacion_corridas` (migración aditiva). Solo conteos, sin identificadores de vehículo. Un intento abierto sin latido durante 10 min se lee como fallo interno.
 
 Diseño: `docs/diseno/epica-14596-b5-estado-corrida-detector-slim.md`.
+
+## Adenda — Bloque 6: el detector revisa solo lo solicitado y la vigencia vuelve a correr aparte (Propuesta, pendiente de aprobación del Líder Técnico)
+
+No cambia la decisión ni los invariantes I1-I5. Cambia **qué consulta el detector** y separa de nuevo la verificación de vigencia (decisión del humano en la sesión de evidencias en DEV del 2026-12-03: «Como antes, aparte»):
+
+- **Censo del detector.** SOAT `solicitado` sin `adquirido_en` y **sin** comprobante vivo, más los derechos (sin cambio). Ya no entra lo que tiene comprobante: la frase del bloque 2 «lo que ya se verificaba sigue entrando igual» queda sin efecto. El panel del detector solo cuenta ese censo.
+- **Verificación de vigencia de los SOAT con comprobante.** Vuelve a ser el proceso de ADR-0013, como antes de la Épica:
+  - cron propio con **interruptor y hora propios**, que replican el patrón del detector (bloque 3): una fila persistida en `flito_soat_vigencia_interruptor`, sembrada **apagada** a las 00:10 en cada ambiente, con hora acotada a 00:00–19:00;
+  - se cambia desde Trámites › Sincronización (`GET /api/flito/sync/vigencia-soat`, `PUT …/interruptor` y `PUT …/hora`, con `tramites.sincronizacion.configurar` y `audit()`); el cron se programa siempre y lee el interruptor en cada latido;
+  - no se reintroduce `SOAT_VIGENCIA_CRON_ENABLED`, y no depende del interruptor ni de la hora del detector;
+  - no tiene reintento manual;
+  - mismo censo y mismas columnas de `flito_soat`;
+  - **no** escribe `adquirido_*`.
+  Sus corridas van a una tabla propia, `flito_soat_vigencia_corridas`. Esa tabla y la del interruptor van en la misma migración aditiva, aprobada por el humano el 2026-12-03. Así las corridas de los dos procesos no se mezclan. Las pantallas, el filtro, el Excel y la Torre no cambian.
+- **Un solo candado** (`flito-soat-vigencia`) para los dos procesos. Nunca consultan el RUNT a la vez, porque el breaker `runt-vehicle` es compartido con los usuarios. Si el reintento manual del detector encuentra el candado tomado por la vigencia, responde 409 `runt_ocupado`.
+- **Próximo intento** (en los dos procesos). El cron sigue lanzando el reintento automático vencido del mismo día en el siguiente latido. El panel no anuncia el reintento de una corrida de otro día, y una hora ya pasada la muestra como «en los próximos minutos».
+
+- **Dónde se configuran (D7, decisión del humano del 2026-12-03, tercera ronda).**
+  - El interruptor, la hora y el reintento del detector (adendas de los bloques 3 y 5) y los de la vigencia salen de Trámites › Sincronización. Pasan a la página de Administración «Procesos automáticos» (`procesos_automaticos`, `/admin/procesos-automaticos`).
+  - Tienen funciones propias, `procesos_automaticos.corridas.ver` y `procesos_automaticos.corridas.configurar`, sembradas en la 0336 a `admin` y por calco a quien tenía `tramites.sincronizacion.configurar`. Esa función vuelve a guardar solo FLIT 1 y FLIT 2.
+  - Los paths `/api/flito/sync/…` no cambian. Lo anterior de esta adenda que nombre Trámites o `tramites.sincronizacion.configurar` para estos procesos queda sustituido.
+
+Diseño: `docs/diseno/epica-14596-b6-detector-solo-solicitados-slim.md`.
