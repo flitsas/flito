@@ -328,7 +328,7 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "tramites", fichero: "flito-sync/flito-sync-interruptores.routes.ts", metodo: "PUT", ruta: "/interruptores/:fuente", roles: ["admin"], heredada: false },
   // HU #13628: parámetros de la lectura de FLIT 1 (0241, sin siembra). Reutiliza el código del interruptor.
   { modulo: "tramites", fichero: "flito-sync/flito-sync-interruptores.routes.ts", metodo: "PUT", ruta: "/flit1/parametros-lectura", roles: ["admin"], heredada: false },
-  // Épica #14596 (bloque 3): interruptor del detector de adquirido (0331, sin siembra). Reutiliza el código del interruptor.
+  // Épica #14596 (bloque 3): interruptor del detector de adquirido (0332, sin siembra). Reutiliza el código del interruptor.
   { modulo: "tramites", fichero: "flito-sync/flito-sync-interruptores.routes.ts", metodo: "PUT", ruta: "/detector-adquirido/interruptor", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-sync/flito-sync-interruptores.routes.ts", metodo: "PUT", ruta: "/detector-adquirido/hora", roles: ["admin"], heredada: false },
   { modulo: "tramite", fichero: "tramites/tramites.routes.ts", metodo: "GET", ruta: "/tipologias", roles: ["admin","transito"], heredada: true },

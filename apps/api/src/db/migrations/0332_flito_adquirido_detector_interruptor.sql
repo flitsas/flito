@@ -1,4 +1,4 @@
--- 0331_flito_adquirido_detector_interruptor.sql
+-- 0332_flito_adquirido_detector_interruptor.sql
 -- Épica #14596, bloque 3 — interruptor de sistema del detector nocturno de adquirido (RUNT): la tabla
 --   `flito_adquirido_detector_interruptor`, UNA fila (`id = 1`) sembrada APAGADA. Reemplaza la variable
 --   `ADQUIRIDO_DETECTOR_CRON_ENABLED`: el interruptor es propio de cada ambiente y vive en la base.
@@ -35,13 +35,13 @@ INSERT INTO flito_adquirido_detector_interruptor (id, encendido, hora_corrida) V
 ON CONFLICT (id) DO NOTHING;
 
 -- ── Resumen, para el log del CD ──────────────────────────────────────────────────────────────────
-DO $resumen0331$
+DO $resumen0332$
 DECLARE n_filas int; v_encendido boolean; v_hora time;
 BEGIN
   SELECT count(*) INTO n_filas FROM flito_adquirido_detector_interruptor;
   IF n_filas <> 1 THEN
-    RAISE EXCEPTION '0331: interruptor del detector de adquirido inconsistente (filas=%)', n_filas;
+    RAISE EXCEPTION '0332: interruptor del detector de adquirido inconsistente (filas=%)', n_filas;
   END IF;
   SELECT encendido, hora_corrida INTO v_encendido, v_hora FROM flito_adquirido_detector_interruptor WHERE id = 1;
-  RAISE NOTICE '0331: flito_adquirido_detector_interruptor lista (encendido=%, hora=%)', v_encendido, v_hora;
-END $resumen0331$;
+  RAISE NOTICE '0332: flito_adquirido_detector_interruptor lista (encendido=%, hora=%)', v_encendido, v_hora;
+END $resumen0332$;

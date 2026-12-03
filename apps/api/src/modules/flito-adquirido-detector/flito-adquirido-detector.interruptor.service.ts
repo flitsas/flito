@@ -1,6 +1,6 @@
 // FLITO adquirido — interruptor de sistema del detector nocturno de adquirido (Épica #14596, bloque 3).
 // Diseño: `docs/diseno/epica-14596-b3-interruptor-detector-slim.md`; adenda de ADR-0055. Tabla
-// `flito_adquirido_detector_interruptor` (0331). Reemplaza la variable `ADQUIRIDO_DETECTOR_CRON_ENABLED`.
+// `flito_adquirido_detector_interruptor` (0332). Reemplaza la variable `ADQUIRIDO_DETECTOR_CRON_ENABLED`.
 // Calco del interruptor de sincronización (`flito-sync-interruptor.service.ts`, HU #13237), con la regla
 // de la fila ausente invertida.
 //
@@ -16,7 +16,7 @@
 //        PUT a la vez se serializan y cada uno conoce su par anterior/nuevo para la auditoría. Guardar el
 //        mismo valor también escribe (quién y cuándo) y también se audita.
 // RN-I4  La HORA de arranque (`hora_corrida`, `HH:MM` en Bogotá) vive en la misma fila, sembrada 00:10 y
-//        acotada a 00:00–19:00 (CHECK de la 0331): ventana y tres reintentos caen el mismo día, con margen. Se lee
+//        acotada a 00:00–19:00 (CHECK de la 0332): ventana y tres reintentos caen el mismo día, con margen. Se lee
 //        junto con `encendido` en cada latido (`leerConfiguracionDetector`), con la misma regla: fila
 //        ausente = apagado y hora sembrada; error de base = se propaga. Guardarla sigue RN-I3.
 

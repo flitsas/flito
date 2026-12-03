@@ -34,7 +34,7 @@ export function adquiridoSinSoporte(
 // ── Épica #14596, bloque 3: interruptor del detector nocturno de adquirido ──────────────────────
 // `GET /api/flito/sync/detector-adquirido` y `PUT /api/flito/sync/detector-adquirido/interruptor`.
 
-/** El interruptor de sistema del detector y su hora (tabla `flito_adquirido_detector_interruptor`, 0331). */
+/** El interruptor de sistema del detector y su hora (tabla `flito_adquirido_detector_interruptor`, 0332). */
 export interface InterruptorDetectorAdquirido {
   encendido: boolean;
   /** Hora de arranque de la corrida diaria en Bogotá, `HH:MM` (00:00–19:00; sembrada 00:10). */
@@ -68,7 +68,7 @@ export interface EstadoDetectorAdquirido extends InterruptorDetectorAdquirido {
 }
 
 /**
- * Rango admitido de la hora de arranque (CHECK de la 0331). Con la ventana de arranque de 60 min, tres
+ * Rango admitido de la hora de arranque (CHECK de la 0332). Con la ventana de arranque de 60 min, tres
  * reintentos horarios y el latido de 5 min, el tope 19:00 deja el último reintento antes de la medianoche.
  */
 export const HORA_DETECTOR_ADQUIRIDO = { min: '00:00', max: '19:00' } as const;

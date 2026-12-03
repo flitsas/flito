@@ -169,7 +169,7 @@ router.put('/detector-adquirido/interruptor', exigirFuncion('tramites.sincroniza
 const HORA_INVALIDA =
   `La hora debe tener el formato HH:MM de 24 horas y estar entre ${HORA_DETECTOR_ADQUIRIDO.min} y ${HORA_DETECTOR_ADQUIRIDO.max}.`;
 
-/** `HH:MM` de 24 h; el tope 19:00 deja la ventana y los tres reintentos horarios en el mismo día (CHECK de la 0331). */
+/** `HH:MM` de 24 h; el tope 19:00 deja la ventana y los tres reintentos horarios en el mismo día (CHECK de la 0332). */
 const horaSchema = z.object({
   hora: z.string({ error: mensajesDeTipo({ requerido: HORA_INVALIDA, tipo: HORA_INVALIDA }) })
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, HORA_INVALIDA)

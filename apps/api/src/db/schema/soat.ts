@@ -461,7 +461,7 @@ export const flitoSoatVerificacionCorridas = pgTable('flito_soat_verificacion_co
 }));
 
 /**
- * Épica #14596, bloque 3 (migración 0331): interruptor de sistema del detector nocturno de adquirido, el
+ * Épica #14596, bloque 3 (migración 0332): interruptor de sistema del detector nocturno de adquirido, el
  * cron cuyas corridas registra `flito_soat_verificacion_corridas`. UNA fila (`id = 1`) sembrada APAGADA;
  * fila ausente = apagado (al revés que `flito_sync_interruptor`, a propósito). Reemplaza la variable
  * `ADQUIRIDO_DETECTOR_CRON_ENABLED`. `hora_corrida` es la hora de arranque en Bogotá (sembrada 00:10, acotada

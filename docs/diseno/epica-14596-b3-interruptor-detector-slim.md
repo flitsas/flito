@@ -114,9 +114,9 @@ En `flito-adquirido-detector.cron.ts` (cabecera: RN-D6 y RN-D7):
 
 ### 4. Migración
 
-`apps/api/src/db/migrations/0331_flito_adquirido_detector_interruptor.sql`. El número **0331** se fijó al integrar develop (0329 y 0330 son de la Épica #14713): se usa el siguiente `NNNN` libre al integrar. Es calco de la 0217, Pasos 1, 2 y resumen:
+`apps/api/src/db/migrations/0332_flito_adquirido_detector_interruptor.sql`. El número **0332** se fijó al integrar develop (0329, 0330 y 0331 son de la Épica #14713): se usa el siguiente `NNNN` libre al integrar. Es calco de la 0217, Pasos 1, 2 y resumen:
 
-- Sin `BEGIN`/`COMMIT`; el `DO` lleva dollar-quoting etiquetado (`$resumen0331$`).
+- Sin `BEGIN`/`COMMIT`; el `DO` lleva dollar-quoting etiquetado (`$resumen0332$`).
 - `CREATE TABLE IF NOT EXISTS ...` con `encendido boolean NOT NULL DEFAULT false`, `hora_corrida time NOT NULL DEFAULT '00:10'`, `CONSTRAINT ck_flito_adquirido_detector_interruptor_una_fila CHECK (id = 1)` y `CONSTRAINT ck_flito_adquirido_detector_interruptor_hora CHECK (hora_corrida BETWEEN '00:00' AND '19:00')`, más `COMMENT ON TABLE`.
 - `INSERT INTO flito_adquirido_detector_interruptor (id, encendido, hora_corrida) VALUES (1, false, '00:10') ON CONFLICT (id) DO NOTHING`. La segunda pasada no pisa lo que un admin cambió entre una pasada y otra.
 - **No siembra funciones ni reparto**, porque reutiliza los de la 0217.
@@ -143,14 +143,14 @@ En `flito-adquirido-detector.cron.ts` (cabecera: RN-D6 y RN-D7):
 
 | Acción | Archivo |
 |---|---|
-| crear | `apps/api/src/db/migrations/0331_flito_adquirido_detector_interruptor.sql` |
+| crear | `apps/api/src/db/migrations/0332_flito_adquirido_detector_interruptor.sql` |
 | modificar | `apps/api/src/db/schema/soat.ts` (tabla nueva junto a `flitoSoatVerificacionCorridas`; el barril `schema.ts` ya re-exporta `soat.ts`, comprobarlo) |
 | modificar | `packages/shared-types/src/flito-adquirido.ts` (los 3 tipos; `index.ts` ya lo exporta) |
 | modificar | `apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts` (PUT con guarda + Zod → 501 provisional) |
 | modificar | `apps/api/src/modules/flito-sync/flito-sync-interruptores-lectura.routes.ts` (GET con guarda → 501 provisional) |
 | modificar | `apps/api/src/modules/permisos/catalogo-operaciones.ts` (`op(\`${SYI} PUT /detector-adquirido/interruptor\`, 'tramites.sincronizacion.configurar', <textos de la 0217 tal cual>)`) |
 | modificar | `apps/api/src/modules/permisos/inventario.generado.ts` y `apps/api/__tests__/fixtures/permisos-rutas-reconducidas.ts`: una fila en cada uno, **replicando cada aparición de `PUT /flit1/parametros-lectura`** (precedente 0241) |
-| crear | `apps/api/__tests__/db/migracion-0331.test.ts` (calco reducido de `migracion-0217.test.ts`: tabla, siembra apagada, idempotencia, sin reparto nuevo) |
+| crear | `apps/api/__tests__/db/migracion-0332.test.ts` (calco reducido de `migracion-0217.test.ts`: tabla, siembra apagada, idempotencia, sin reparto nuevo) |
 | regenerar | `contracts/openapi/flito-api.v1.yaml` |
 
 ### Bloque B — backend (`backend-agent`)
@@ -167,7 +167,7 @@ En `flito-adquirido-detector.cron.ts` (cabecera: RN-D6 y RN-D7):
 | crear | `apps/api/__tests__/routes/` o donde viva el test de `flito-sync-interruptores.routes` (seguir al vecino): 401, 403 sin la función, 400 con `strict` y tipo, 200 + `audit` llamado también con el mismo valor, GET 200 con la forma del DTO |
 | regenerar | `contracts/openapi/flito-api.v1.yaml` si cambian los esquemas de respuesta |
 
-Comandos P1: `npm test -w apps/api -- <los 3–4 archivos de arriba> __tests__/db/migracion-0331.test.ts`, más `build:api` con `NODE_OPTIONS=--max-old-space-size=8192` y `npm run build -w packages/shared-types`.
+Comandos P1: `npm test -w apps/api -- <los 3–4 archivos de arriba> __tests__/db/migracion-0332.test.ts`, más `build:api` con `NODE_OPTIONS=--max-old-space-size=8192` y `npm run build -w packages/shared-types`.
 
 ### Bloque C — frontend (`frontend-agent`)
 

@@ -222,7 +222,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     // HU #14125: `POST /traslados/buscar` reutiliza `logistica.consola.ver` del GET de la consola (la placa va en el cuerpo).
     // HU #14354 (F5): −2 de `…proveedores.estado` y −2 de `…proveedores.listar` (las lecturas viejas de SOAT y de logística).
     // HU #14664: corregir/reintentar documento de factura reutilizan `impuestos.tramite.certificar` del certificar (sin función nueva ni migración).
-    // Épica #14596 (bloque 3): `PUT /detector-adquirido/interruptor` y `PUT /detector-adquirido/hora` reutilizan `tramites.sincronizacion.configurar` (0331, sin siembra).
+    // Épica #14596 (bloque 3): `PUT /detector-adquirido/interruptor` y `PUT /detector-adquirido/hora` reutilizan `tramites.sincronizacion.configurar` (0332, sin siembra).
     expect(compartidosFlito.sort()).toEqual([
       ['bolsas.bolsa.inactivar', 2], ['bolsas.bolsa.ver', 3], ['bolsas.cierre.crear', 2], ['bolsas.cierres.ver', 2],
       ['bolsas.documentos.cargar', 3], ['bolsas.documentos.ver', 4],

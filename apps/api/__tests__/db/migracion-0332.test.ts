@@ -1,9 +1,9 @@
-// Épica #14596, bloque 3 — Migración 0331: tabla `flito_adquirido_detector_interruptor` (una fila, sembrada
+// Épica #14596, bloque 3 — Migración 0332: tabla `flito_adquirido_detector_interruptor` (una fila, sembrada
 // APAGADA a las 00:10; `hora_corrida` acotada a 00:00–19:00). Reutiliza la función
 // `tramites.sincronizacion.configurar` de la 0217: no siembra funciones ni
 // reparto. Calco reducido de migracion-0217.test.ts.
 //
-// Se afirma «la anterior es 0330_» y NUNCA «la 0331 es la última»: una migración posterior no debe poner
+// Se afirma «la anterior es 0331_» y NUNCA «la 0332 es la última»: una migración posterior no debe poner
 // este test en rojo. El número es PROVISIONAL (se asigna el libre al integrar): si cambia, se renombra el
 // archivo, `ARCHIVO`, la etiqueta del DO y este test.
 
@@ -22,31 +22,31 @@ import { flitoAdquiridoDetectorInterruptor } from '../../src/db/schema.js';
 import { HORA_DETECTOR_ADQUIRIDO } from '@operaciones/shared-types';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ARCHIVO = '0331_flito_adquirido_detector_interruptor.sql';
+const ARCHIVO = '0332_flito_adquirido_detector_interruptor.sql';
 const DIR = path.resolve(__dirname, '../../src/db/migrations');
-const SQL_0331 = readFileSync(path.join(DIR, ARCHIVO), 'utf8');
-const SIN_COMENTARIOS = SQL_0331.replace(/--[^\n]*/g, '');
+const SQL_0332 = readFileSync(path.join(DIR, ARCHIVO), 'utf8');
+const SIN_COMENTARIOS = SQL_0332.replace(/--[^\n]*/g, '');
 const SQLS = readdirSync(DIR).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
 
 const CONFIGURAR = 'tramites.sincronizacion.configurar';
 const LLAVE = 'flito-sync/flito-sync-interruptores.routes.ts PUT /detector-adquirido/interruptor';
 const LLAVE_HORA = 'flito-sync/flito-sync-interruptores.routes.ts PUT /detector-adquirido/hora';
 
-describe('0331 — análisis estático', () => {
+describe('0332 — análisis estático', () => {
   it('sin BEGIN/COMMIT; DO etiquetado; sin `$$` sin etiqueta; número único', () => {
-    expect(scanForTxControl(ARCHIVO, SQL_0331)).toEqual([]);
-    expect(SQL_0331).toMatch(/DO \$resumen0331\$/);
-    expect(SQL_0331).toMatch(/END \$resumen0331\$;/);
+    expect(scanForTxControl(ARCHIVO, SQL_0332)).toEqual([]);
+    expect(SQL_0332).toMatch(/DO \$resumen0332\$/);
+    expect(SQL_0332).toMatch(/END \$resumen0332\$;/);
     expect(SIN_COMENTARIOS).not.toMatch(/\$\$/);
-    expect(SQLS.filter((f) => f.startsWith('0331_'))).toEqual([ARCHIVO]);
+    expect(SQLS.filter((f) => f.startsWith('0332_'))).toEqual([ARCHIVO]);
   });
 
-  it('la anterior es la 0330_ (permiso de impuestos de bajo cilindraje); nunca «es la última»', () => {
-    expect(SQLS[SQLS.indexOf(ARCHIVO) - 1]).toMatch(/^0330_/);
+  it('la anterior es la 0331_ (backfill de vehículo desde FLIT, Épica #14713); nunca «es la última»', () => {
+    expect(SQLS[SQLS.indexOf(ARCHIVO) - 1]).toMatch(/^0331_/);
   });
 
   it('la cabecera cumple la convención del README: archivo, motivo (Épica) y autor', () => {
-    const cabecera = SQL_0331.split('\n').slice(0, 12).join('\n');
+    const cabecera = SQL_0332.split('\n').slice(0, 12).join('\n');
     expect(cabecera.split('\n')[0]).toBe(`-- ${ARCHIVO}`);
     expect(cabecera).toMatch(/^-- Autor: /m);
     expect(cabecera).toMatch(/Épica #14596/);
@@ -89,8 +89,8 @@ describe('0331 — análisis estático', () => {
   });
 
   it('no siembra funciones ni reparto: reutiliza la de la 0217', () => {
-    expect(funcionesDeSql([SQL_0331]).size).toBe(0);
-    expect(repartoDeSql([SQL_0331]).size).toBe(0);
+    expect(funcionesDeSql([SQL_0332]).size).toBe(0);
+    expect(repartoDeSql([SQL_0332]).size).toBe(0);
     expect(SIN_COMENTARIOS).not.toMatch(/permisos_funciones|permisos_rol_funcion/);
   });
 
@@ -118,7 +118,7 @@ describe('0331 — análisis estático', () => {
 
 const URL_BASE = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!URL_BASE)('0331 — aplicar ×2 sobre BD ya migrada (P6)', () => {
+describe.skipIf(!URL_BASE)('0332 — aplicar ×2 sobre BD ya migrada (P6)', () => {
   let sql: postgres.Sql;
   const ROLLBACK = Symbol('rollback');
 
@@ -128,9 +128,9 @@ describe.skipIf(!URL_BASE)('0331 — aplicar ×2 sobre BD ya migrada (P6)', () =
   it('la segunda pasada no duplica ni pisa lo cambiado; los CHECK impiden otra fila y una hora fuera de rango', async () => {
     try {
       await sql.begin(async (tx) => {
-        await tx.unsafe(SQL_0331);
+        await tx.unsafe(SQL_0332);
         await tx`UPDATE flito_adquirido_detector_interruptor SET encendido = true, hora_corrida = '06:00' WHERE id = 1`;
-        await tx.unsafe(SQL_0331);
+        await tx.unsafe(SQL_0332);
         const filas = await tx<{ id: number; encendido: boolean; hora: string }[]>`SELECT id, encendido, hora_corrida::text AS hora FROM flito_adquirido_detector_interruptor`;
         expect(filas).toEqual([{ id: 1, encendido: true, hora: '06:00:00' }]);
         await expect(tx.savepoint((sp) => sp`UPDATE flito_adquirido_detector_interruptor SET hora_corrida = '19:01' WHERE id = 1`))

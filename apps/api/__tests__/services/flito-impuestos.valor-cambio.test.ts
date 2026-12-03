@@ -9,6 +9,10 @@ const hist = vi.hoisted(() => ({ registrarCambio: vi.fn() }));
 vi.mock('../../src/shared/historial/estado-historial.js', () => hist);
 const bolsas = vi.hoisted(() => ({ cobrarPagoImpuesto: vi.fn(), recobrarAlReemplazarImpuesto: vi.fn() }));
 vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento-pago.js', () => bolsas);
+// Sin Redis real: en CI no hay Redis en localhost y el cliente ioredis abierto deja rechazos sin capturar.
+vi.mock('../../src/shared/redis.js', () => ({
+  getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false),
+}));
 
 const { aplicarValorAlReemplazar } = await import('../../src/modules/flito-impuestos/flito-impuestos.valor-cambio.js');
 
