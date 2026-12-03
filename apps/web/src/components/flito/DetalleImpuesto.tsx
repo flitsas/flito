@@ -14,9 +14,9 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import {
   ESTADO_IMPUESTO_LABEL, EstadoImpuesto, TipoSoporte,
-  type DatosDocumentoFacturaImpuesto, type DireccionCompradorImpuesto, type FaseRecibo, type ReprogramacionEnvioComprobante,
+  type DatosDocumentoFacturaImpuesto, type DireccionCompradorImpuesto, type FaseRecibo, type ReprogramacionEnvioComprobante, type AvisoValorCambio as AvisoValor,
 } from '@operaciones/shared-types';
-import { api, errorMessage } from '../../lib/api';
+import { api, errorCambioSoporte, errorMessage } from '../../lib/api';
 import FlitModalHorizontal from '../flit/FlitModalHorizontal';
 import { claseBoton } from '../flit/GradientButton';
 import { Vehiculo, textoServicioVehiculo } from '../flit/Placa';
@@ -34,6 +34,11 @@ import ModalCargaReciboFase, { type ResultadoConEscritura } from './ModalCargaRe
 import ModalReemplazoComprobante from './ModalReemplazoComprobante';
 import { CeldaEnvioComprobante, textoToastReemplazo } from './EnvioComprobante';
 import { toastOk } from '../flit/ToastFlito';
+import { useAuth } from '../../lib/auth';
+import AvisoRetiroReversa, { retiroDelDestino, textoAvisoReversa, useRetiroReversa } from '../flit/soportes/AvisoRetiroReversa';
+import AvisoValorCambio, { toastConValor } from '../flit/soportes/AvisoValorCambio';
+import BloqueIrreversibleFlit from '../flit/soportes/BloqueIrreversibleFlit';
+import { FLIT_REVERSA, errorReversa } from '../flit/soportes/copy-cambio-soporte';
 import { ChipDocumentos, fecha, pesos, type ImpuestoItem } from './ImpuestoCola';
 import ChipEstadoImpuesto from './impuestos/ChipEstadoImpuesto';
 import { SeccionValidacion, useDetalleValidacion, type Carga } from './ValidacionRunt';
@@ -69,6 +74,18 @@ export default function DetalleImpuesto({
   const [accion, setAccion] = useState<Accion>('idle');
   const [motivo, setMotivo] = useState('');
   const [estadoDestino, setEstadoDestino] = useState<EstadoImpuesto>(EstadoImpuesto.PENDIENTE);
+  // Épica #14783: la reversa a Pendiente/Solicitado retira el comprobante vigente a evidencia; si ya salió a FLIT,
+  // bloque irreversible con casilla (sin marcar al abrir y al cambiar de destino) y `confirmarIrreversible: true`.
+  const { tipoEnlace } = useAuth();
+  const retiro = useRetiroReversa('impuesto', imp.id, accion === 'reversar');
+  const filaRetiro = retiroDelDestino(retiro, estadoDestino);
+  const [avisoValor, setAvisoValor] = useState<AvisoValor | null>(null);
+  const [flitForzado, setFlitForzado] = useState(false);
+  const [marcadaFlit, setMarcadaFlit] = useState(false);
+  const conFlit = flitForzado || !!filaRetiro?.comprobanteEnviadoAFlit;
+  const casillaFlitRef = useRef<HTMLInputElement>(null);
+  const idAvisoReversa = useId();
+  const idAvisoFlit = useId();
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   // Visor de los recibos de ESTE impuesto, encima del detalle.
@@ -207,10 +224,12 @@ export default function DetalleImpuesto({
   };
 
   /** 200 `reemplazado`: cierra, un solo toast y dos refrescos sin cerrar el detalle (AC4). */
-  const listoReemplazo = (envio: ReprogramacionEnvioComprobante | undefined) => {
+  const listoReemplazo = (envio: ReprogramacionEnvioComprobante | undefined, avisoValor?: AvisoValor) => {
     setReemplazo(false);
+    // Épica #14783: `diferencia`/`valor_no_leido` quedan como aviso de página; `actualizado` solo amplía el toast.
+    setAvisoValor(avisoValor && avisoValor.tipo !== 'actualizado' ? avisoValor : null);
     const { texto, largo } = textoToastReemplazo(envio);
-    toastOk(texto, largo ? { duracionMs: 8_000 } : {});
+    toastOk(toastConValor(texto, avisoValor), largo ? { duracionMs: 8_000 } : {});
     recargar();
     onTraspaso();
   };
@@ -219,7 +238,29 @@ export default function DetalleImpuesto({
   // Los formularios de motivo se pintan en el sitio del grupo que los abrió (zona 3 o 7) y su error va
   // junto a su «Confirmar»; el resto de errores (p. ej. abrir la factura) va en la zona 2.
   const formAbierto = accion === 'rechazar' || accion === 'reactivar' || accion === 'asumir' || accion === 'devolver' || accion === 'reversar';
-  const cancelar = () => { setAccion('idle'); setMotivo(''); setError(null); };
+  const cancelar = () => { setAccion('idle'); setMotivo(''); setError(null); setFlitForzado(false); setMarcadaFlit(false); };
+  const elegirDestino = (d: EstadoImpuesto) => { setEstadoDestino(d); setFlitForzado(false); setMarcadaFlit(false); };
+  const reversarImpuesto = async () => {
+    if (conFlit && !marcadaFlit) return;
+    const placaImp = imp.placa ?? imp.vin;
+    const destino = ESTADO_IMPUESTO_LABEL[estadoDestino];
+    setEnviando(true); setError(null);
+    try {
+      await api.post(`/flito/impuestos/${imp.id}/reversar`, { estadoDestino, motivo, ...(conFlit ? { confirmarIrreversible: true } : {}) });
+      toastOk(filaRetiro
+        ? `${placaImp} se reversó a ${destino}; el comprobante quedó como evidencia.`
+        : `${placaImp} se reversó a ${destino}.`);
+      onCambio();
+    } catch (e) {
+      const cuerpo = errorCambioSoporte(e);
+      if (cuerpo?.codigo === 'confirmacion_requerida') {
+        // Salió a FLIT entre la carga y el clic: aparece el bloque con la casilla sin marcar y el foco va a ella.
+        setFlitForzado(true); setMarcadaFlit(false);
+        requestAnimationFrame(() => casillaFlitRef.current?.focus());
+      }
+      setError(errorReversa(cuerpo) ?? errorMessage(e));
+    } finally { setEnviando(false); }
+  };
   const hayAccionDelEstado = !soloLectura && ((enGestion && (esOperaciones || esGestor)) || (rechazado && esOperaciones));
   const hayCorreccion = !soloLectura && esOperaciones;
   const formCorreccion = accion === 'asumir' || accion === 'devolver' || accion === 'reversar';
@@ -268,6 +309,7 @@ export default function DetalleImpuesto({
   const lateral = (
     <>
       {/* 2 · aviso contextual: todo lo persistente. */}
+      {avisoValor && <div className="lateral-bloque"><AvisoValorCambio aviso={avisoValor} /></div>}
       {(imp.motivoRechazo || soloLectura) && (
         <div className="lateral-bloque space-y-3">
           {imp.motivoRechazo && (
@@ -419,13 +461,25 @@ export default function DetalleImpuesto({
                 {accion === 'reversar' && (
                   <>
                     <FlitField label="Estado destino">
-                      <select className={flitInp} value={estadoDestino} onChange={(e) => setEstadoDestino(e.target.value as EstadoImpuesto)}>
+                      <select className={flitInp} value={estadoDestino} onChange={(e) => elegirDestino(e.target.value as EstadoImpuesto)}>
                         {ESTADOS_OPERACIONES.map((e) => <option key={e} value={e}>{ESTADO_IMPUESTO_LABEL[e]}</option>)}
                       </select>
                     </FlitField>
-                    <FormMotivo etiqueta="Motivo de la reversa (mín. 5 caracteres)" motivo={motivo} setMotivo={setMotivo}
-                      enviando={enviando} error={error} minLen={5} onCancelar={cancelar}
-                      onConfirmar={() => ejecutar(() => api.post(`/flito/impuestos/${imp.id}/reversar`, { estadoDestino, motivo }))} />
+                    <AvisoRetiroReversa id={idAvisoReversa}
+                      texto={filaRetiro ? textoAvisoReversa('impuesto', ESTADO_IMPUESTO_LABEL[estadoDestino], filaRetiro) : null} />
+                    <div aria-live="polite">
+                      {conFlit && (
+                        <div className="mt-2">
+                          <BloqueIrreversibleFlit copy={FLIT_REVERSA} idAviso={idAvisoFlit} marcada={marcadaFlit} onCambio={setMarcadaFlit}
+                            disabled={enviando} casillaRef={casillaFlitRef} />
+                        </div>
+                      )}
+                    </div>
+                    <FormMotivo etiqueta="Motivo (opcional)" motivo={motivo} setMotivo={setMotivo}
+                      enviando={enviando} error={error} minLen={0} onCancelar={cancelar}
+                      deshabilitado={conFlit && !marcadaFlit} ayuda="No escribas datos personales."
+                      describedBy={[filaRetiro ? idAvisoReversa : null, conFlit ? idAvisoFlit : null].filter(Boolean).join(' ') || undefined}
+                      onConfirmar={() => { void reversarImpuesto(); }} />
                   </>
                 )}
               </div>
@@ -446,7 +500,9 @@ export default function DetalleImpuesto({
         {verSoportes && (
           <VisorSoportes ruta={`/flito/impuestos/${imp.id}/soportes`} titulo={`Impuesto ${imp.placa ?? imp.vin}`}
             vacio="Este impuesto no tiene ningún recibo cargado todavía."
-            onClose={() => setVerSoportes(false)} />
+            onClose={() => setVerSoportes(false)}
+            // Épica #14783: modo gestión sin enlace; tras un cambio se refrescan el detalle y la cola sin cerrarlo.
+            gestion={tipoEnlace !== 'ninguno' ? undefined : { contexto: 'impuesto', id: imp.id, placa: imp.placa, onCambio: refrescarTodo }} />
         )}
 
         {factura && <ModalFacturaVenta url={factura.url} nombre={factura.nombre} onCerrar={cerrarFactura} />}
@@ -484,19 +540,29 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
   );
 }
 
-function FormMotivo({ etiqueta, motivo, setMotivo, enviando, error, minLen = 1, onConfirmar, onCancelar }: {
+function FormMotivo({ etiqueta, motivo, setMotivo, enviando, error, minLen = 1, deshabilitado = false, ayuda, describedBy, onConfirmar, onCancelar }: {
   etiqueta: string; motivo: string; setMotivo: (v: string) => void; enviando: boolean; error: string | null; minLen?: number;
+  /** Épica #14783: la casilla de FLIT sin marcar deja «Confirmar» deshabilitado. */
+  deshabilitado?: boolean;
+  /** Ayuda bajo el campo (p. ej. «No escribas datos personales.»: el motivo va a la auditoría). */
+  ayuda?: string;
+  /** Avisos que el lector debe oír con el campo y con «Confirmar» (advertencia de retiro, bloque de FLIT). */
+  describedBy?: string;
   onConfirmar: () => void; onCancelar: () => void;
 }) {
+  const idAyuda = useId();
+  const describeCampo = [describedBy, ayuda ? idAyuda : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className="mt-2 space-y-2">
       <FlitField label={etiqueta}>
-        <textarea className={`${flitInp} min-h-[64px]`} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        <textarea className={`${flitInp} min-h-[64px]`} value={motivo} maxLength={ayuda ? 500 : undefined} aria-describedby={describeCampo}
+          onChange={(e) => setMotivo(e.target.value)} />
       </FlitField>
+      {ayuda && <p id={idAyuda} className="m-0 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{ayuda}</p>}
       {error && <p role="alert" style={{ color: 'var(--kit-rojo-texto)' }}>{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={flitBtnPrimary} style={flitBtnPrimaryStyle}
-          disabled={enviando || motivo.trim().length < minLen} onClick={onConfirmar}>
+        <button type="button" className={flitBtnPrimary} style={flitBtnPrimaryStyle} aria-describedby={describedBy}
+          disabled={enviando || deshabilitado || motivo.trim().length < minLen} onClick={onConfirmar}>
           {enviando ? 'Enviando…' : 'Confirmar'}
         </button>
         <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onCancelar}>Cancelar</button>

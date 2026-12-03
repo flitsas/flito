@@ -113,8 +113,12 @@ describe('AC8 — reversar un `pagado` con otro abierto del mismo vehículo', ()
     expect(await hayOtroAbiertoAlReabrir(db, SOAT_ID, 'pagado')).toBe(false);
   });
 
+  // Épica #14783: la reversa pasa por `reversarConRetiroEnTx`, que lee el SOAT TRES veces antes del guard (la lectura
+  // de `reversar`, la del contexto del retiro y la del `FOR UPDATE`); la cuarta lectura de `flito_soat` es el guard.
+  const tresLecturas = () => kdb.when.selectOnce('flito_soat', [fila]).selectOnce('flito_soat', [fila]).selectOnce('flito_soat', [fila]);
+
   it('con otro abierto: 409 y CERO UPDATE', async () => {
-    kdb.when.selectOnce('flito_soat', [fila]).select('flito_soat', [{ id: 'otro-abierto' }])
+    tresLecturas().select('flito_soat', [{ id: 'otro-abierto' }])
       .update('flito_soat', [fila]);
     await expect(svc.reversar(SOAT_ID, 'pendiente', 'error de carga', ctxAdmin))
       .rejects.toMatchObject({ status: 409 });
@@ -122,7 +126,7 @@ describe('AC8 — reversar un `pagado` con otro abierto del mismo vehículo', ()
   });
 
   it('sin otro abierto: funciona como hoy (un UPDATE)', async () => {
-    kdb.when.selectOnce('flito_soat', [fila]).select('flito_soat', [])
+    tresLecturas().select('flito_soat', [])
       .update('flito_soat', [{ ...fila, estado: 'pendiente' }]);
     await expect(svc.reversar(SOAT_ID, 'pendiente', 'error de carga', ctxAdmin)).resolves.toBeTruthy();
     expect(espia.updatesEn('flito_soat')).toHaveLength(1);

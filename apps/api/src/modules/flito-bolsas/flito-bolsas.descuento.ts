@@ -334,7 +334,7 @@ export class PeriodoCerradoError extends Error {
  * mismo orden de locks que aplicar (RN-C9), sin cruce entre dos reversiones concurrentes, y el error de
  * D14 nombra siempre la misma bolsa.
  */
-async function salidasVivasDe(tx: Tx, filtro: SQL | undefined) {
+export async function salidasVivasDe(tx: Lector, filtro: SQL | undefined) { // Épica #14783 (R5): también lectura sin tx
   const M = flitoBolsasUnicasMovimientos;
   return tx.select(getTableColumns(M)).from(M)
     .innerJoin(flitoBolsasUnicas, eq(M.bolsaId, flitoBolsasUnicas.id))

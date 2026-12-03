@@ -52,6 +52,7 @@ import { estadoDianVigente } from './siigo.estado-dian.service.js';
 import { motivoLegible } from './siigo.productos.service.js';
 import { ejecutarConResiliencia } from './siigo.resiliencia.js';
 import type { SiigoAmbiente } from './credenciales.service.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 const log = loggerFor('siigo.archivo');
 
@@ -269,7 +270,7 @@ async function soporteExistente(facturaId: string, tipo: string): Promise<string
     .where(and(
       eq(flitoSoportes.siigoFacturaId, facturaId),
       eq(flitoSoportes.tipo, tipo),
-      eq(flitoSoportes.descartado, false),
+      soporteVigente(),
     ))
     .limit(1);
   return fila?.id ?? null;
@@ -288,7 +289,7 @@ async function soportePorContenido(hash: string, tipo: string): Promise<string |
     .where(and(
       eq(flitoSoportes.hash, hash),
       eq(flitoSoportes.tipo, tipo),
-      eq(flitoSoportes.descartado, false),
+      soporteVigente(),
     ))
     .limit(1);
   return fila?.id ?? null;
@@ -460,7 +461,7 @@ async function facturasPendientesDeArchivo(limite: number): Promise<string[]> {
     SELECT 1 FROM ${flitoSoportes}
      WHERE ${flitoSoportes.siigoFacturaId} = ${siigoFacturas.id}
        AND ${flitoSoportes.tipo} = ${TIPO_SOPORTE_FACTURA[documento]}
-       AND ${flitoSoportes.descartado} = false
+       AND ${soporteVigente()}
   )`;
 
   const filas = await db.select({ id: siigoFacturas.id }).from(siigoFacturas)
