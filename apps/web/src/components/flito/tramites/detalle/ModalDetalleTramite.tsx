@@ -20,7 +20,7 @@ import FlitModalHorizontal from '../../../flit/FlitModalHorizontal';
 import InlineAlert from '../../../flit/InlineAlert';
 import StatusChip from '../../../flit/StatusChip';
 import { claseBoton } from '../../../flit/GradientButton';
-import { esAccionable } from '../tiposTramites';
+import { esAccionable, puedeSolicitarSoportes } from '../tiposTramites';
 import type { NavDetalleTramite } from './useDetalleTramite';
 import {
   BloqueVehiculo, Cargando, ChipVigenciaTramite, ContenidoCostos, ContenidoPropietario, ContenidoResumen, ErrorSeccion,
@@ -142,13 +142,15 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
     </Seccion>
   );
 
-  const accionable = esAccionable(fila);
-  const botones = accionable ? ([
-    ['soat', 'Solicitar SOAT', acciones.soat],
-    ['impuestos', 'Solicitar Impuestos', acciones.impuestos],
-    ['ambos', 'Solicitar ambos', acciones.ambos],
-    ['entregar', 'Entregar', acciones.entregar],
-  ] as const).filter(([, , fn]) => !!fn) : [];
+  // Cada acción tiene su compuerta: Solicitar (SOAT/impuestos) por estado que habilita soportes; Entregar por `esAccionable`.
+  const soportesOk = puedeSolicitarSoportes(fila);
+  const entregaOk = esAccionable(fila);
+  const botones = ([
+    ['soat', 'Solicitar SOAT', acciones.soat, soportesOk],
+    ['impuestos', 'Solicitar Impuestos', acciones.impuestos, soportesOk],
+    ['ambos', 'Solicitar ambos', acciones.ambos, soportesOk],
+    ['entregar', 'Entregar', acciones.entregar, entregaOk],
+  ] as const).filter(([, , fn, ok]) => ok && !!fn).map(([k, rotulo, fn]) => [k, rotulo, fn] as const);
   const navBtn = claseBoton('ghost', 'sm');
   const aviso = muerto ? AVISO_MUERTO[vigencia === 'revocado' ? 'revocado' : 'anulado'] : null;
 
