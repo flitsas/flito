@@ -326,13 +326,15 @@ describe('AC1/AC2 — la marca de adquirido se escribe solo con RUNT vigente >30
     const set = espia.updatesEn('flito_soat').find((m) => m.filtros.includes(SOAT_A))!.datos;
     expect(set).toHaveProperty('adquiridoFuente');
     expect(set).toHaveProperty('adquiridoEn');
-    // Son SQL `COALESCE(...)`: la fuente viaja como parámetro y el instante como Date.
+    // Son SQL `COALESCE(...)`: la fuente viaja como parámetro y el instante SERIALIZADO por la columna
+    // (ISO), nunca como Date crudo: postgres-js rechaza un Date suelto dentro de `sql` (Épica #14596, H1).
     const fuente = renderizar(set.adquiridoFuente as SQL);
     expect(fuente.sql.toLowerCase()).toContain('coalesce');
     expect(fuente.params).toContain('runt_vigencia');
     const instante = renderizar(set.adquiridoEn as SQL);
     expect(instante.sql.toLowerCase()).toContain('coalesce');
-    expect(instante.params.some((p) => p instanceof Date)).toBe(true);
+    expect(instante.params.some((p) => p instanceof Date)).toBe(false);
+    expect(instante.params.some((p) => typeof p === 'string' && /^\d{4}-\d\d-\d\dT/.test(p))).toBe(true);
   });
 
   it('RUNT VIGENTE con más de 30 días: el set NO lleva `estado`, `valor_pagado` ni `pagado_en`', async () => {
