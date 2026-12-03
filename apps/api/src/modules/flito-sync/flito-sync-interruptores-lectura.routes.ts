@@ -7,6 +7,9 @@
 //                                   (HU #13628, AC1)
 //   GET /flit1/estado-lectura       `tramites.sincronizacion.configurar` O `sync.sync.ver_estado`
 //                                   → 200 EstadoLecturaFlit1 · 401 · 403 (HU #13628, AC8)
+//   GET /detector-adquirido         `tramites.sincronizacion.configurar` O `sync.sync.ver_estado`
+//                                   → 200 EstadoDetectorAdquirido · 401 · 403 (Épica #14596, bloque 3).
+//                                   Quien solo ve el estado lo ve en solo lectura; el PUT exige configurar.
 //
 // Reutilizan la función del PUT (no hay función «ver» aparte: quien configura es quien consulta).
 // Fichero aparte (como `flit2-probar.routes.ts`) porque el inventario de guardas exige un código por
@@ -22,6 +25,7 @@ import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, funcionesConcedidas } from '../../shared/middleware/exigir-funcion.js';
 import { listarInterruptores } from './flito-sync-interruptor.service.js';
 import { leerEstadoLecturaFlit1, leerParametrosLecturaFlit1 } from './flito-sync-flit1-parametros.service.js';
+import { leerEstadoDetector } from '../flito-adquirido-detector/flito-adquirido-detector.estado.js';
 
 const CONFIGURAR = 'tramites.sincronizacion.configurar';
 const VER_ESTADO = 'sync.sync.ver_estado';
@@ -62,6 +66,15 @@ async function configurarOVerEstado(req: Request, res: Response, next: NextFunct
 router.get('/flit1/estado-lectura', configurarOVerEstado, async (_req: Request, res: Response, next: NextFunction) => {
   try {
     res.json(await leerEstadoLecturaFlit1());
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Épica #14596, bloque 3: el interruptor del detector de adquirido y su última corrida. Solo conteos, sin PII. */
+router.get('/detector-adquirido', configurarOVerEstado, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json(await leerEstadoDetector());
   } catch (e) {
     next(e);
   }
