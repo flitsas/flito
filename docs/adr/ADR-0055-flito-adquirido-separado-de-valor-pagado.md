@@ -104,3 +104,13 @@ No cambia la decisión ni los invariantes I1-I5. Solo cambia **cómo se enciende
   - Si ese día no hubo corrida y la nueva hora ya pasó, solo arranca si el reloj sigue dentro de su ventana de una hora; si no, la primera corrida es al día siguiente.
 
 Diseño: `docs/diseno/epica-14596-b3-interruptor-detector-slim.md`.
+
+## Adenda — Bloque 5: estado visible de la corrida y reintento manual (Propuesta, pendiente de aprobación del Líder Técnico)
+
+No cambia la decisión ni los invariantes I1-I5. Lo que cambia es:
+
+- **Reintento manual de los pendientes del día.** `POST /api/flito/sync/detector-adquirido/reintento` está disponible solo con `tramites.sincronizacion.configurar` (admin), con confirmación en la UI, `audit()` y limitador por usuario. Es un intento más del día, marcado `manual`: usa el mismo candado, el mismo censo (lo no verificado desde el corte, es decir, los pendientes) y el mismo presupuesto. **No consume** los tres reintentos automáticos ni mueve su cadencia. Responde 409 con el detector apagado, con una corrida en ejecución, sin corrida hoy, tras un fallo interno o sin pendientes. Es la primera consulta al RUNT bajo demanda del detector; «Correr ahora» (la corrida completa) sigue descartado.
+- **Apagar a mitad de una corrida** termina el lote en curso y se detiene; lo que falta queda pendiente. Esto reemplaza el «no la interrumpe» del diseño del bloque 3.
+- **Estado visible.** Avance por lote, latido y origen del fallo (interno frente a RUNT sin respuesta), en columnas nuevas de `flito_soat_verificacion_corridas` (migración aditiva). Solo conteos, sin identificadores de vehículo. Un intento abierto sin latido durante 10 min se lee como fallo interno.
+
+Diseño: `docs/diseno/epica-14596-b5-estado-corrida-detector-slim.md`.

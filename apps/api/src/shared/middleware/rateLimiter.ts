@@ -279,6 +279,28 @@ export const drflitCasosLimiter = rateLimit({
 });
 
 /**
+ * Épica #14596, bloque 5 (D7) — reintento manual del detector de adquirido
+ * (`POST /api/flito/sync/detector-adquirido/reintento`). 4 por hora y usuario: cada uno dispara
+ * consultas al RUNT bajo demanda. Calcado de {@link drflitCasosLimiter}: cuenta SOLO los 2xx (un 409
+ * «no disponible» o un 5xx no gastan cupo). Va DESPUÉS de `exigirFuncion`.
+ */
+export const detectorReintentoLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 4,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('detector-reintento:'),
+  handler: frenoConRastro('detector-reintento'),
+  skipFailedRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode < 400,
+  message: {
+    error: 'Ya pidió varios reintentos en la última hora. Espere un rato e intente de nuevo.',
+    codigo: 'demasiados-reintentos',
+  },
+  store: makeStore('rl:detector-reintento:'),
+});
+
+/**
  * HU #13364 (AC10) — carga posterior de documentos adicionales (`POST /api/flito/soat/:id/documentos-adicionales`).
  * 30 envíos / 15 min por usuario + IP. Presupuesto PROPIO: otro público (operación y proveedor) y
  * otra ruta que el canal Cliente. Va DESPUÉS de `exigirFuncion` y ANTES de multer: quien no tiene la

@@ -30,6 +30,7 @@ import { causaDeCaida, consultarRuntCrudo } from '../flito-soat/flito-soat-clien
 import { corteDelDia, type RecorridoVigenciaParams } from '../flito-soat/flito-soat-vigencia.service.js';
 import { derechoAdquiridoPorRunt, FUENTE_ADQUIRIDO_DERECHO } from './flito-adquirido-derechos.regla.js';
 import { instanteLigado } from './flito-adquirido-soat.js';
+import type { AvanceIntento } from './flito-adquirido-detector.avance.js';
 
 const log = loggerFor('flito-adquirido-derechos');
 const CIRCUITO_RUNT = 'runt-vehicle';
@@ -44,9 +45,29 @@ const DIA_MS = 24 * 60 * 60 * 1000;
  */
 export const DIAS_VENTANA_DERECHO = 30;
 
+/** Filas que se verifican cada vez que se consulta el interruptor y se vuelca el avance (bloque 5, D2/D3). */
+const FILAS_POR_TANDA = 20;
+
+/** Lo que el recorrido necesita de cada fila de la cola. El VIN no sale de este archivo. */
+export interface DerechoAVerificar {
+  id: string;
+  fechaAprobacion: Date | null;
+  vin: string | null;
+}
+
+/** Opciones de la corrida del detector (Épica #14596, bloque 5). Sin ellas, el recorrido es el de siempre. */
+export interface OpcionesRecorridoDerechos {
+  /** La cola ya leída por quien orquesta la corrida (universo fijado antes de consultar nada). */
+  filas?: DerechoAVerificar[];
+  avance?: AvanceIntento;
+  /** Interruptor del detector, cada 20 filas: apagado termina la tanda y el resto queda pendiente (`apagado`). */
+  debeSeguir?: () => Promise<boolean>;
+}
+
 export interface RecorridoDerechosParams extends RecorridoVigenciaParams {
   /** Instante (ms) a partir del cual no se consulta más: el presupuesto total de la corrida. */
   finMs: number;
+  opciones?: OpcionesRecorridoDerechos;
 }
 
 export interface ResultadoRecorridoDerechos {
@@ -55,6 +76,8 @@ export interface ResultadoRecorridoDerechos {
   pendientes: number;
   cambiaron: number;
   motivos: Record<string, number>;
+  /** Marcas NUEVAS de adquirido (la cola ya filtra `adquirido_en IS NULL`): la rama `adquirido`. */
+  adquiridos: number;
 }
 
 function sumar(motivos: Record<string, number>, clave: string, n = 1): void {
@@ -62,10 +85,14 @@ function sumar(motivos: Record<string, number>, clave: string, n = 1): void {
   motivos[clave] = (motivos[clave] ?? 0) + n;
 }
 
-export async function recorrerDerechosPorVerificar(params: RecorridoDerechosParams): Promise<ResultadoRecorridoDerechos> {
-  const corte = corteDelDia(params.dia);
+/**
+ * El censo de la cola de derechos del día (tope de la cabecera). Exportado para que la corrida del
+ * detector lo lea ANTES de consultar nada y fije el universo (bloque 5, D2).
+ */
+export async function derechosPorVerificar(dia: string): Promise<DerechoAVerificar[]> {
+  const corte = corteDelDia(dia);
   const desde = new Date(corte.getTime() - DIAS_VENTANA_DERECHO * DIA_MS);
-  const filas = await db
+  return db
     .select({
       id: flitoDerechosPorVerificar.id,
       fechaAprobacion: flitoTramites.fechaAprobacion,
@@ -87,15 +114,37 @@ export async function recorrerDerechosPorVerificar(params: RecorridoDerechosPara
       gte(flitoTramites.fechaAprobacion, desde),
     ))
     .orderBy(sql`${flitoDerechosPorVerificar.verificadoEn} ASC NULLS FIRST`);
+}
+
+export async function recorrerDerechosPorVerificar(params: RecorridoDerechosParams): Promise<ResultadoRecorridoDerechos> {
+  const { avance, debeSeguir } = params.opciones ?? {};
+  const filas = params.opciones?.filas ?? await derechosPorVerificar(params.dia);
 
   const r: ResultadoRecorridoDerechos = {
-    considerados: filas.length, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {},
+    considerados: filas.length, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {}, adquiridos: 0,
+  };
+
+  // Bloque 5, D2: el avance recibe el DELTA desde el último volcado, cada 20 filas.
+  const volcado = { verificados: 0, adquiridos: 0, pendientes: 0 };
+  const volcarAvance = async (): Promise<void> => {
+    if (!avance) return;
+    const delta = {
+      verificados: r.verificados - volcado.verificados,
+      adquiridos: r.adquiridos - volcado.adquiridos,
+      fallidos: r.pendientes - volcado.pendientes,
+    };
+    if (delta.verificados === 0 && delta.adquiridos === 0 && delta.fallidos === 0) return;
+    avance.sumar(delta);
+    volcado.verificados = r.verificados;
+    volcado.adquiridos = r.adquiridos;
+    volcado.pendientes = r.pendientes;
+    await avance.volcar();
   };
 
   for (let i = 0; i < filas.length; i += 1) {
     const f = filas[i]!;
+    const restantes = filas.length - i;
     if (circuitoAbierto(CIRCUITO_RUNT) || Date.now() >= params.finMs) {
-      const restantes = filas.length - i;
       r.pendientes += restantes;
       sumar(r.motivos, circuitoAbierto(CIRCUITO_RUNT) ? 'circuito' : 'presupuesto', restantes);
       log.warn(
@@ -103,6 +152,19 @@ export async function recorrerDerechosPorVerificar(params: RecorridoDerechosPara
         'corrida de derechos: se para y el resto queda pendiente',
       );
       break;
+    }
+    if (i % FILAS_POR_TANDA === 0) {
+      if (i > 0) await volcarAvance();
+      // D3: el interruptor se consulta antes de cada tanda de 20; apagado termina aquí.
+      if (debeSeguir && !(await debeSeguir())) {
+        r.pendientes += restantes;
+        sumar(r.motivos, 'apagado', restantes);
+        log.warn(
+          { dia: params.dia, intento: params.intento, pendientes: restantes },
+          'corrida de derechos: detector apagado a mitad de corrida, el resto queda pendiente',
+        );
+        break;
+      }
     }
 
     // Sin VIN no hay a qué preguntar al RUNT: reintentar mañana tampoco lo arregla. No es pendiente.
@@ -143,6 +205,7 @@ export async function recorrerDerechosPorVerificar(params: RecorridoDerechosPara
         adquiridoEn: sql`COALESCE(${flitoDerechosPorVerificar.adquiridoEn}, ${instanteLigado(ahora, flitoDerechosPorVerificar.adquiridoEn)})`,
       }).where(eq(flitoDerechosPorVerificar.id, f.id));
       r.cambiaron += 1;
+      r.adquiridos += 1;
       continue;
     }
 
@@ -154,5 +217,6 @@ export async function recorrerDerechosPorVerificar(params: RecorridoDerechosPara
     }).where(eq(flitoDerechosPorVerificar.id, f.id));
   }
 
+  await volcarAvance();
   return r;
 }

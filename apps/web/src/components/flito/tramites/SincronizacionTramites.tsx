@@ -17,6 +17,7 @@
 //     regla del aviso de cada grupo. Contraído, el cuerpo no se monta;
 //   · Épica #14596 (bloque 3): tercer grupo «Detector RUNT» a ancho completo bajo los gemelos
 //     (`DetectorAdquirido.tsx`), visible con `configurar` o `sync.sync.ver_estado`, y su entrada en el resumen.
+//     Bloque 5: la entrada gana «· corrida en ejecución» mientras corre y «Requiere atención» con fallo interno.
 
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { Icono } from '../../flit/kit/Icono';
@@ -128,13 +129,18 @@ export default function SincronizacionTramites() {
   const fd = detector.estado;
   const rd: ValorResumen = fd.fase === 'oculto' ? null
     : fd.fase === 'cargando' ? { tipo: 'cargando' }
-      : fd.fase === 'listo' ? { tipo: 'valor', texto: fd.dato.encendido ? 'Encendido' : 'Apagado' } : { tipo: 'error' };
+      : fd.fase === 'listo' ? {
+        tipo: 'valor',
+        texto: `${fd.dato.encendido ? 'Encendido' : 'Apagado'}${fd.dato.ultimaCorrida?.ejecutando ? ' · corrida en ejecución' : ''}`,
+      } : { tipo: 'error' };
+  // Bloque 5: «Requiere atención» solo con fallo interno; el RUNT que no respondió se reintenta solo.
+  const alertaDetector = fd.fase === 'listo' && !!fd.dato.ultimaCorrida?.falloInterno && !fd.dato.ultimaCorrida.ejecutando;
 
   const resumen = (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="resumen-sincronizacion">
       {r1 && <ResumenFuente nombre="FLIT 1" valor={r1} alerta={alerta1} testId="resumen-flit1" />}
       {r2 && <ResumenFuente nombre="FLIT 2" valor={r2} alerta={alerta2} testId="resumen-flit2" />}
-      {rd && <ResumenFuente nombre="Detector RUNT" valor={rd} testId="resumen-detector" />}
+      {rd && <ResumenFuente nombre="Detector RUNT" valor={rd} alerta={alertaDetector} testId="resumen-detector" />}
     </span>
   );
 

@@ -1,7 +1,11 @@
 // FLITO — Gestión Trámites · grupo «Detector RUNT» de la sección «Sincronización» (Épica #14596, bloque 3).
 // Spec UX: `docs/ux/interruptor-detector-runt-slim.md`. Diseño: `docs/diseno/epica-14596-b3-interruptor-detector-slim.md`.
 // Contrato: `GET /api/flito/sync/detector-adquirido` (configurar | sync.sync.ver_estado),
-// `PUT …/detector-adquirido/interruptor` y `PUT …/detector-adquirido/hora` (solo configurar).
+// `PUT …/detector-adquirido/interruptor`, `PUT …/detector-adquirido/hora` y (bloque 5)
+// `POST …/detector-adquirido/reintento` (solo configurar).
+// Bloque 5 (`docs/ux/flito-detector-runt-estado-corrida.md`): el estado de la corrida vive en `DetectorCorrida.tsx`;
+// aquí, el refresco en vivo (cada 10 s solo mientras `ejecutando`, pausa con la pestaña oculta, para al
+// desmontar, al terminar o tras 3 fallos seguidos), el refresco puntual y el POST del reintento manual.
 //
 // Reglas:
 //   · el GET es propio: si falla, solo este grupo lo dice (FLIT 1/2 siguen pintando);
@@ -12,51 +16,29 @@
 //     se avisa bajo el campo (aria-invalid) sin PUT, y el 400 del servidor se pinta igual;
 //   · jamás se pinta el `e.message`, el código ni el status del API: cada caso tiene su frase.
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { HORA_DETECTOR_ADQUIRIDO, type EstadoDetectorAdquirido } from '@operaciones/shared-types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  HORA_DETECTOR_ADQUIRIDO, type EstadoDetectorAdquirido, type RespuestaReintentoDetectorNoDisponible,
+} from '@operaciones/shared-types';
 import { ApiError, api } from '../../../lib/api';
 import FlitModal from '../../flit/FlitModal';
 import FlitSwitch from '../../flit/FlitSwitch';
 import { toastError, toastOk } from '../../flit/ToastFlito';
 import { FlitField, flitBtnPrimary, flitBtnSecondary, flitBtnSecondaryStyle, flitInp } from '../../flit/flitPageKit';
 import { Reintentar } from './LecturaFlit1';
+import DetectorCorrida, { aLas, fmtClaveDia, hhmmDeIso, hora12, instanteHoraDeHoy, textoDia } from './DetectorCorrida';
 
 const RUTA = '/flito/sync/detector-adquirido';
 const ID_TOAST = 'detector-runt';
 const ID_ESTADO = 'detector-estado-texto';
-const ID_AVISO = 'detector-aviso-parcial';
+/** Refresco en vivo mientras hay una corrida en ejecución. */
+const INTERVALO_REFRESCO_MS = 10_000;
+const FALLOS_PARA_PARAR = 3;
+/** Refresco puntual: un minuto después del intento programado (o de la hora de hoy). */
+const MARGEN_PUNTUAL_MS = 60_000;
+const DIA_MS = 24 * 60 * 60_000;
 const ID_HORA = 'detector-hora';
 const ID_AYUDA_HORA = 'detector-hora-ayuda';
-
-// ── Formato (es-CO, zona de Bogotá) ─────────────────────────────────────────────────────────────
-
-const ZONA = 'America/Bogota';
-const fmtDia = new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, day: 'numeric', month: 'short' });
-const fmtClaveDia = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' });
-const fmtHhmm = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const fmtNum = new Intl.NumberFormat('es-CO');
-
-/** `'00:10'` → `'12:10 a. m.'`; `'19:00'` → `'7:00 p. m.'`. */
-export function hora12(hhmm: string): string {
-  const [h, m] = hhmm.split(':').map(Number);
-  if (!Number.isInteger(h) || !Number.isInteger(m)) return hhmm;
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'a. m.' : 'p. m.'}`;
-}
-
-/** «a las 12:10 a. m.» / «a la 1:00 p. m.». */
-const aLas = (hhmm: string) => `${/^(01|13):/.test(hhmm) ? 'a la' : 'a las'} ${hora12(hhmm)}`;
-
-const hhmmDeIso = (iso: string): string | null => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : fmtHhmm.format(d);
-};
-
-/** `'hoy'` si el día es hoy en Bogotá; si no, `'1 dic.'`. */
-function textoDia(dia: string): string {
-  if (dia === fmtClaveDia.format(new Date())) return 'hoy';
-  const d = new Date(`${dia}T12:00:00-05:00`);
-  return Number.isNaN(d.getTime()) ? dia : fmtDia.format(d);
-}
 
 // La hora en 12 h ya termina en «m.»: no se añade otro punto final.
 const RANGO = `Entre ${hora12(HORA_DETECTOR_ADQUIRIDO.min)} y ${hora12(HORA_DETECTOR_ADQUIRIDO.max)}`;
@@ -84,7 +66,22 @@ export interface UsoDetector {
   /** `'rango'` = el servidor rechazó la hora (400); el campo lo pinta. */
   guardarHora: (hora: string) => Promise<'ok' | 'rango' | 'fallo'>;
   reintentar: () => void;
+  /** 3 fallos seguidos del refresco en vivo: el grupo conserva los datos y ofrece reanudar. */
+  refrescoFallido: boolean;
+  reanudarRefresco: () => void;
+  /** POST del reintento manual en vuelo. */
+  pidiendoReintento: boolean;
+  /** `true` si el servidor aceptó el reintento (200). Cada fallo tiene su toast. */
+  reintentarCorrida: () => Promise<boolean>;
 }
+
+const TOAST_409: Record<RespuestaReintentoDetectorNoDisponible['codigo'], string> = {
+  ya_en_ejecucion: 'Ya hay una corrida en ejecución; el panel muestra su avance.',
+  apagado: 'El estado del detector cambió; el panel ya muestra el actual.',
+  sin_corrida_hoy: 'El estado del detector cambió; el panel ya muestra el actual.',
+  fallo_interno: 'El estado del detector cambió; el panel ya muestra el actual.',
+  sin_pendientes: 'El estado del detector cambió; el panel ya muestra el actual.',
+};
 
 function esEstado(r: unknown): r is EstadoDetectorAdquirido {
   const o = r as Partial<EstadoDetectorAdquirido> | null;
@@ -116,6 +113,75 @@ export function useDetectorAdquirido(puede: boolean): UsoDetector {
   }, [puede, cargar]);
 
   const reintentar = useCallback(() => { setEstado({ fase: 'cargando' }); void cargar(); }, [cargar]);
+
+  // ── Refresco silencioso (sin «cargando», sin mover el foco; los datos previos se conservan si falla) ──
+  const [refrescoFallido, setRefrescoFallido] = useState(false);
+  const fallosSeguidos = useRef(0);
+  const enVuelo = useRef(false);
+
+  const leerSilencioso = useCallback(async () => {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    const mia = ++secuencia.current;
+    let r: EstadoDetectorAdquirido | null;
+    try {
+      const x = await api.get<EstadoDetectorAdquirido>(RUTA);
+      r = esEstado(x) ? x : null;
+    } catch {
+      r = null;
+    } finally {
+      enVuelo.current = false;
+    }
+    if (mia !== secuencia.current) return;
+    if (r) {
+      fallosSeguidos.current = 0;
+      setRefrescoFallido(false);
+      setEstado({ fase: 'listo', dato: r });
+    } else {
+      fallosSeguidos.current += 1;
+      if (fallosSeguidos.current >= FALLOS_PARA_PARAR) setRefrescoFallido(true);
+    }
+  }, []);
+
+  const reanudarRefresco = useCallback(() => {
+    fallosSeguidos.current = 0;
+    setRefrescoFallido(false);
+    void leerSilencioso();
+  }, [leerSilencioso]);
+
+  const dato = estado.fase === 'listo' ? estado.dato : null;
+  const ejecutando = !!dato?.ultimaCorrida?.ejecutando;
+
+  // Cada 10 s solo mientras corre; pausa con la pestaña oculta y, al volver, una lectura inmediata.
+  useEffect(() => {
+    if (!puede || !ejecutando || refrescoFallido) return undefined;
+    let t: ReturnType<typeof setInterval> | undefined;
+    const arrancar = () => { clearInterval(t); t = setInterval(() => { void leerSilencioso(); }, INTERVALO_REFRESCO_MS); };
+    const alCambiarVisibilidad = () => {
+      if (document.visibilityState === 'hidden') { clearInterval(t); return; }
+      void leerSilencioso();
+      arrancar();
+    };
+    if (document.visibilityState !== 'hidden') arrancar();
+    document.addEventListener('visibilitychange', alCambiarVisibilidad);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', alCambiarVisibilidad); };
+  }, [puede, ejecutando, refrescoFallido, leerSilencioso]);
+
+  // Refresco puntual (uno, no intervalo): un minuto después del próximo intento o de la hora de hoy, para no
+  // quedarse anunciando «Nuevo intento a las 10:31 a. m.» a las 10:45 sin saber que ya arrancó.
+  const encendido = !!dato?.encendido;
+  const hora = dato?.hora ?? null;
+  const proximo = dato?.ultimaCorrida?.proximoIntentoEn ?? null;
+  useEffect(() => {
+    if (!puede || !encendido || ejecutando || !hora) return undefined;
+    const ahora = Date.now();
+    const objetivos = [proximo ? Date.parse(proximo) : NaN, instanteHoraDeHoy(hora)]
+      .map((x) => x + MARGEN_PUNTUAL_MS)
+      .filter((x) => Number.isFinite(x) && x > ahora && x - ahora < DIA_MS);
+    if (objetivos.length === 0) return undefined;
+    const t = setTimeout(() => { void leerSilencioso(); }, Math.min(...objetivos) - ahora);
+    return () => clearTimeout(t);
+  }, [puede, encendido, ejecutando, hora, proximo, leerSilencioso]);
 
   const aplicar = useCallback((r: EstadoDetectorAdquirido) => {
     secuencia.current += 1; // una lectura en vuelo no pisa la respuesta del PUT
@@ -172,7 +238,44 @@ export function useDetectorAdquirido(puede: boolean): UsoDetector {
     return ir();
   }, [aplicar, fallo]);
 
-  return { estado: puede ? estado : { fase: 'oculto' }, guardando, revocado, cambiar, guardarHora, reintentar };
+  const [pidiendoReintento, setPidiendoReintento] = useState(false);
+  const reintentarCorrida = useCallback(async (): Promise<boolean> => {
+    const previos = dato?.ultimaCorrida?.conteos?.sinRespuesta ?? dato?.ultimaCorrida?.sinVerificar ?? 0;
+    const ir = async (): Promise<boolean> => {
+      setPidiendoReintento(true);
+      try {
+        const r = await api.post<EstadoDetectorAdquirido>(`${RUTA}/reintento`, {});
+        aplicar(r);
+        const n = r.ultimaCorrida?.conteos?.sinRespuesta ?? previos;
+        toastOk(`Reintento en marcha para ${n === 1 ? '1 vehículo' : `${n.toLocaleString('es-CO')} vehículos`}.`, { id: ID_TOAST });
+        return true;
+      } catch (e) {
+        const status = e instanceof ApiError ? e.status : 0;
+        if (status === 409) {
+          const cuerpo = (e as ApiError).rawDetails as Partial<RespuestaReintentoDetectorNoDisponible> | undefined;
+          if (cuerpo?.estado && esEstado(cuerpo.estado)) aplicar(cuerpo.estado); else void leerSilencioso();
+          const texto = cuerpo?.codigo ? TOAST_409[cuerpo.codigo] : undefined;
+          toastError(texto ?? 'El estado del detector cambió; el panel ya muestra el actual.', undefined, { id: ID_TOAST });
+        } else if (status === 429) {
+          toastError('Hay que esperar un momento antes de pedir otro reintento.', undefined, { id: ID_TOAST });
+        } else if (status === 403) {
+          setRevocado(true);
+          toastError('Solo un administrador puede cambiar el detector RUNT.', undefined, { id: ID_TOAST });
+        } else {
+          toastError('No se pudo iniciar el reintento.', () => { void ir(); }, { id: ID_TOAST });
+        }
+        return false;
+      } finally {
+        setPidiendoReintento(false);
+      }
+    };
+    return ir();
+  }, [dato, aplicar, leerSilencioso]);
+
+  return {
+    estado: puede ? estado : { fase: 'oculto' }, guardando, revocado, cambiar, guardarHora, reintentar,
+    refrescoFallido, reanudarRefresco, pidiendoReintento, reintentarCorrida,
+  };
 }
 
 // ── Textos del grupo ────────────────────────────────────────────────────────────────────────────
@@ -186,21 +289,6 @@ function quienCuando(d: EstadoDetectorAdquirido): string | null {
   const cuando = dia === 'hoy' ? `hoy ${aLas(hhmm)}` : `el ${dia} ${aLas(hhmm)}`;
   const quien = d.actualizadoPor ? ` por ${d.actualizadoPor}` : '';
   return `${d.encendido ? 'Encendido' : 'Apagado'}${quien} ${cuando}`;
-}
-
-function lineaCorrida(d: EstadoDetectorAdquirido): string {
-  const c = d.ultimaCorrida;
-  if (!c) return d.encendido ? `Aún no ha corrido. La primera es ${aLas(d.hora)}` : 'Aún no ha corrido.';
-  const dia = textoDia(c.dia);
-  const revisados = `${fmtNum.format(c.verificados)} revisados`;
-  if (c.estado === 'en_curso') {
-    const deDia = dia === 'hoy' ? 'de hoy' : `del ${dia}`;
-    const reintento = c.proximoIntentoEn ? hhmmDeIso(c.proximoIntentoEn) : null;
-    return reintento
-      ? `Corrida ${deDia} en curso · ${revisados} · ${fmtNum.format(c.sinVerificar)} pendientes; nuevo intento ${aLas(reintento)}`
-      : `Corrida ${deDia} en curso · ${revisados} hasta ahora`;
-  }
-  return `Última corrida: ${dia} · ${revisados} · ${fmtNum.format(c.sinVerificar)} pendientes`;
 }
 
 // ── Diálogo de encendido ────────────────────────────────────────────────────────────────────────
@@ -275,8 +363,6 @@ function CampoHora({ uso, guardada }: { uso: UsoDetector; guardada: string }) {
 
 const GRUPO = 'flex min-w-0 flex-col gap-3 rounded-lg border p-4 lg:col-span-2';
 const ESTILO_GRUPO = { borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)' } as const;
-const AVISO = 'kit-alerta flex-col gap-1 break-words text-sm';
-const ESTILO_AVISO = { '--c': 'var(--kit-azul)' } as CSSProperties;
 const LINEA_MUTED = 'break-words text-[11px] leading-tight';
 const TEXTO = 'break-words text-sm';
 
@@ -288,7 +374,6 @@ export default function DetectorAdquirido({ uso, editable }: { uso: UsoDetector;
   const dato = e.fase === 'listo' ? e.dato : null;
   const cargando = e.fase === 'cargando';
   const ocupado = uso.guardando === 'interruptor';
-  const parcial = !!dato && dato.encendido && dato.ultimaCorrida?.estado === 'parcial';
 
   let control: React.ReactNode = null;
   let textoEstado: string | null = null;
@@ -299,7 +384,7 @@ export default function DetectorAdquirido({ uso, editable }: { uso: UsoDetector;
     if (editable) {
       control = (
         <FlitSwitch ref={switchRef} checked={dato.encendido} ocupado={ocupado} etiqueta="Detector RUNT de adquirido"
-          describedBy={[ID_ESTADO, parcial ? ID_AVISO : null].filter(Boolean).join(' ')} testId="switch-detector"
+          describedBy={ID_ESTADO} testId="switch-detector"
           onToggle={(siguiente) => { if (siguiente) setConfirmar(true); else uso.cambiar(false); }} />
       );
     }
@@ -338,23 +423,24 @@ export default function DetectorAdquirido({ uso, editable }: { uso: UsoDetector;
       )}
 
       {cargando && (
-        <>
-          {editable && <span aria-hidden="true" className="kit-esqueleto block h-10 w-44 max-w-full" />}
+        <div className="space-y-3" data-testid="esqueleto-corrida-detector">
           <span aria-hidden="true" className="kit-esqueleto block h-3 w-64 max-w-full" />
-        </>
+          <div aria-hidden="true" className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+            {[0, 1, 2, 3].map((k) => <span key={k} className="kit-esqueleto block h-8" />)}
+          </div>
+          {editable && <span aria-hidden="true" className="kit-esqueleto block h-10 w-44 max-w-full" />}
+        </div>
       )}
 
       {dato && (
         <>
+          {/* Estado arriba, configuración abajo: la corrida es lo que se viene a mirar cada día. */}
+          <DetectorCorrida dato={dato} editable={editable} refrescoFallido={uso.refrescoFallido}
+            reanudarRefresco={uso.reanudarRefresco} pidiendoReintento={uso.pidiendoReintento}
+            reintentarCorrida={uso.reintentarCorrida} />
           {editable
             ? <CampoHora uso={uso} guardada={dato.hora} />
             : <p className={TEXTO} style={secundario} data-testid="detector-hora-texto">Hora de la corrida: {hora12(dato.hora)}</p>}
-          <p className={TEXTO} style={secundario} data-testid="detector-corrida">{lineaCorrida(dato)}</p>
-          {parcial && dato.ultimaCorrida && (
-            <div id={ID_AVISO} role="status" className={AVISO} style={ESTILO_AVISO} data-testid="detector-aviso-parcial">
-              {fmtNum.format(dato.ultimaCorrida.sinVerificar)} quedaron sin respuesta del RUNT; se revisan de nuevo en la próxima corrida.
-            </div>
-          )}
           {!editable && <p className={LINEA_MUTED} style={muted}>Solo un administrador puede cambiarlo.</p>}
         </>
       )}
