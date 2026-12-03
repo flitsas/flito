@@ -339,6 +339,12 @@ test.describe('FLITO — Gestión Trámites: detalle en modal (ADR-0046)', () =>
     await expect(dato('Año modelo')).toHaveText('2025');
     await expect(dato('Número de motor')).toHaveText('G3R9E0123456');
     await expect(dato('Número de serie')).toHaveText('Sin dato');
+    // El orden de la spec UX (tabla B): Clase → … → Número de serie.
+    const dts = (await vehiculo.locator('dt').allInnerTexts()).map((d) => d.trim());
+    const orden = ['Clase', 'Carrocería', 'Cilindraje', 'Capacidad (pasajeros)', 'Año modelo', 'Número de motor', 'Número de serie'];
+    const idx = orden.map((e) => dts.indexOf(e));
+    expect(idx.every((i) => i >= 0)).toBe(true);
+    expect([...idx].sort((a, b) => a - b)).toEqual(idx);
     // Bajo demanda: abrir el detalle NO pide la factura.
     expect(pedidas.factura).toBe(0);
   });
@@ -412,4 +418,22 @@ test.describe('FLITO — Gestión Trámites: detalle en modal (ADR-0046)', () =>
     await expect(fallo.getByRole('button', { name: 'Reintentar' })).toBeVisible();
     await expect(page.getByText('Enlace de descarga inválido o expirado')).toHaveCount(0);
   });
+
+  // Visor a pantalla completa; «Abrir en otra pestaña» solo bajo `lg` (Chrome Android no pinta PDF en iframe).
+  for (const vp of [{ n: 'móvil', w: 390, h: 844, enlace: true }, { n: 'escritorio', w: 1440, h: 900, enlace: false }]) {
+    test(`visor de la factura a pantalla completa en ${vp.n}; «Abrir en otra pestaña» ${vp.enlace ? 'visible' : 'oculto'}`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await montar(page);
+      await abrir(page, 1);
+      const sop = modal(page).getByRole('region', { name: 'Soportes (2)' });
+      await sop.getByRole('button', { name: 'Ver la factura de venta del trámite FLIT-401' }).click();
+      const visor = page.getByRole('dialog', { name: 'Factura de venta · FLIT-401' });
+      await expect(visor.locator('iframe')).toBeAttached();
+      const caja = await visor.boundingBox();
+      expect(caja!.width).toBeGreaterThanOrEqual(vp.w * 0.9);
+      expect(caja!.height).toBeGreaterThanOrEqual(vp.h * 0.85);
+      const enlace = visor.getByRole('link', { name: 'Abrir en otra pestaña' });
+      if (vp.enlace) await expect(enlace).toBeVisible(); else await expect(enlace).toBeHidden();
+    });
+  }
 });
