@@ -135,6 +135,44 @@ test.describe('Épica #14713 — condición del impuesto en Gestión de trámite
     await expect(m.getByText('Ningún trámite tenía impuesto por enviar.')).toHaveCount(0);
   });
 
+  // Regla 11 (corrección de la sesión de evidencias en DEV): las filas «No aplica» / «Verificar» siguen marcables, pero
+  // la barra no las cuenta para Impuestos. SOAT sale para todas, así que «Solicitar SOAT» y «Solicitar ambos» no cambian.
+  // AC3d: la condición solo resta en `pendiente`. RST11F (No aplica, ya `solicitado`) cuenta como en develop.
+  test('la barra resta de Impuestos solo las pendientes excluidas: (2 de 4) con habilitado, no aplica, verificar y no aplica ya solicitado', async ({ page }) => {
+    await montarBandeja(page);
+    for (const placa of ['HAB555', 'ABC12D', 'XYZ98E', 'RST11F']) await page.getByLabel(`Seleccionar ${placa}`).check();
+    const barra = page.getByTestId('barra-tabla');
+    await expect(barra.getByRole('button', { name: 'Solicitar Impuestos (2 de 4)', exact: true })).toBeVisible();
+    await expect(barra.getByRole('button', { name: 'Solicitar SOAT (4)', exact: true })).toBeVisible();
+    await expect(barra.getByRole('button', { name: 'Solicitar ambos (4)', exact: true })).toBeVisible();
+    await expect(barra.getByText('De las 4 filas marcadas, 4 admiten SOAT, 2 admiten impuestos y 4 se pueden entregar.', { exact: false })).toBeVisible();
+    // Solo cambia el conteo: el envío lleva las 4 marcadas (también No aplica y Verificar) y el servidor excluye.
+    const enviados: Array<{ tramiteIds?: string[] }> = [];
+    await page.route(/\/api\/flito\/tramites\/solicitar-impuestos$/, (r) => {
+      enviados.push(r.request().postDataJSON());
+      return r.fulfill(json({
+        enviados: 1, yaEnviados: 1, noEnviables: 0, noAplica: 1, verificar: 1, sinFactura: 0,
+        excluidos: [
+          { id: TRAMITES[0].tramiteId, condicion: 'no_aplica', motivo: 'bajo_cilindraje' },
+          { id: TRAMITES[2].tramiteId, condicion: 'verificar', motivo: 'cilindraje_sin_dato' },
+        ],
+      }));
+    });
+    await barra.getByRole('button', { name: 'Solicitar Impuestos (2 de 4)', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Resultado de solicitar Impuestos' })).toBeVisible();
+    expect(enviados).toHaveLength(1);
+    expect([...(enviados[0].tramiteIds ?? [])].sort())
+      .toEqual([TRAMITES[0].tramiteId, TRAMITES[2].tramiteId, TRAMITES[4].tramiteId, TRAMITES[5].tramiteId].sort());
+  });
+
+  test('con solo filas No aplica / Verificar / Sin factura marcadas, «Solicitar Impuestos» no se pinta y SOAT sigue disponible', async ({ page }) => {
+    await montarBandeja(page);
+    for (const placa of ['ABC12D', 'TUV345', 'XYZ98E', 'LMN678']) await page.getByLabel(`Seleccionar ${placa}`).check();
+    const barra = page.getByTestId('barra-tabla');
+    await expect(barra.getByRole('button', { name: 'Solicitar SOAT (4)', exact: true })).toBeVisible();
+    await expect(barra.getByRole('button', { name: /^Solicitar Impuestos/ })).toHaveCount(0);
+  });
+
   test('si todos los contadores son 0, el resultado dice que no había impuesto por enviar', async ({ page }) => {
     await page.route(/\/api\/flito\/tramites\/solicitar-impuestos$/, (r) => r.fulfill(json({
       enviados: 0, yaEnviados: 0, noEnviables: 0, noAplica: 0, verificar: 0, sinFactura: 0, excluidos: [],

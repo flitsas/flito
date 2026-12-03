@@ -12,6 +12,8 @@ interface Seleccion {
   n: number;
   /** Marcadas que admiten «Solicitar …» (SOAT/impuestos: estado que habilita soportes). */
   nSoportes: number;
+  /** De esas, las que no excluye la condición del impuesto (`impuestoExcluidoPorCondicion`, Épica #14713). */
+  nImpuestos: number;
   /** Marcadas que admiten «Entregar» (compuerta de Entrega, sin cambios). */
   nEntregables: number;
   puedePedirSoat: boolean;
@@ -30,10 +32,12 @@ export default function BarraTablaTramites({ seleccion }: {
   seleccion: Seleccion | null;
 }) {
   if (!seleccion || seleccion.n <= 0) return null;
-  const { n, nSoportes, nEntregables } = seleccion;
+  const { n, nSoportes, nImpuestos, nEntregables } = seleccion;
+  const admiten = (k: number) => (k === 1 ? 'admite' : 'admiten');
   // `(2)` sin desajuste y `(2 de 3)` con él: el número va DENTRO del nombre accesible.
   const cuentaDe = (k: number) => (k < n ? `${k} de ${n}` : `${k}`);
   const cuentaSoportes = cuentaDe(nSoportes);
+  const cuentaImpuestos = cuentaDe(nImpuestos);
   const cuentaEntregables = cuentaDe(nEntregables);
   return (
     <div className="barra-tabla" data-modo="seleccion" data-testid="barra-tabla">
@@ -46,7 +50,7 @@ export default function BarraTablaTramites({ seleccion }: {
           {nSoportes > 0 && (
             <>
               {seleccion.puedePedirSoat && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarSoat}>Solicitar SOAT ({cuentaSoportes})</GradientButton>}
-              <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarImpuestos}>Solicitar Impuestos ({cuentaSoportes})</GradientButton>
+              {nImpuestos > 0 && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarImpuestos}>Solicitar Impuestos ({cuentaImpuestos})</GradientButton>}
               {seleccion.puedePedirSoat && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarAmbos}>Solicitar ambos ({cuentaSoportes})</GradientButton>}
             </>
           )}
@@ -59,10 +63,12 @@ export default function BarraTablaTramites({ seleccion }: {
           <GradientButton type="button" variant="ghost" size="sm" onClick={seleccion.onLimpiar}>Limpiar selección</GradientButton>
         </div>
       </div>
-      {(nSoportes < n || nEntregables < n) && (
+      {(nSoportes < n || nImpuestos < nSoportes || nEntregables < n) && (
         <p className="barra-tabla__desajuste">
-          De las {n} filas marcadas, {nSoportes} admiten solicitar SOAT o impuestos y {nEntregables} se pueden entregar.
-          Descargar soportes usa las {n}.
+          {nImpuestos === nSoportes
+            ? <>De las {n} filas marcadas, {nSoportes} {admiten(nSoportes)} solicitar SOAT o impuestos y {nEntregables} se pueden entregar.</>
+            : <>De las {n} filas marcadas, {nSoportes} {admiten(nSoportes)} SOAT, {nImpuestos} {admiten(nImpuestos)} impuestos y {nEntregables} se pueden entregar.</>}
+          {' '}Descargar soportes usa las {n}.
         </p>
       )}
     </div>
