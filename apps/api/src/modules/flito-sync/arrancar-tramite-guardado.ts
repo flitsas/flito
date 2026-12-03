@@ -12,7 +12,9 @@ import { and, eq } from 'drizzle-orm';
 import type { db } from '../../db/client.js';
 import { flitoCompradores, flitoTramites, vehicles } from '../../db/schema.js';
 import type { CompaniaRow } from '../flito-parametrizacion/flito-parametrizacion.service.js';
-import { arrancarSoatEImpuesto, companiaRetiene, type ContadoresArranque } from './flito-sync.service.js';
+import {
+  AMBOS_CONCEPTOS, arrancarSoatEImpuesto, companiaRetiene, type ConceptosArranque, type ContadoresArranque,
+} from './flito-sync.service.js';
 import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -31,9 +33,13 @@ export interface TramiteGuardado {
   flit2PiiEnmascarada: boolean; retenido: boolean;
 }
 
-/** Arranca el trámite si cumple las condiciones; si no, no hace nada. Un fallo se propaga: revierte la tx de quien llama. */
+/**
+ * Arranca el trámite si cumple las condiciones; si no, no hace nada. Un fallo se propaga: revierte la tx de quien llama.
+ * `conceptos` (Épica #14713): el arranque por lotes de un cambio de modalidad solo toca el concepto que cambió.
+ */
 export async function arrancarTramiteGuardado(
   tx: Tx, t: TramiteGuardado, compania: CompaniaRow, r: ContadoresArranque,
+  conceptos: ConceptosArranque = AMBOS_CONCEPTOS,
 ): Promise<void> {
   if (t.retenido || companiaRetiene(compania)) return;
   if (!habilitaSoportes(t.flitEstado) || !t.organismoCodigo || t.vehiculoId === null) return;
@@ -50,5 +56,6 @@ export async function arrancarTramiteGuardado(
     { vin: vehiculo.vin, idFlit: t.idFlit, valorImpuestoLiquidado: t.valorImpuestoLiquidado === null ? null : Number(t.valorImpuestoLiquidado) },
     { tramiteId: t.id, soatId: t.soatId, vehiculoId: t.vehiculoId, compania, organismoCodigo: t.organismoCodigo },
     r,
+    conceptos,
   );
 }

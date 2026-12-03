@@ -5,6 +5,7 @@
 import type {
   CondicionImpuesto, EstadoImpuesto, EstadoSoat, ImpuestoExcluido, MotivoCondicionImpuesto, VigenciaTramite,
 } from '@operaciones/shared-types';
+import { condicionVisible } from '../impuestos/ChipCondicionImpuesto';
 
 export interface FilaSoat {
   id: string; estado: EstadoSoat; proveedorSoatNombre: string | null; valorPagado: number | null;
@@ -41,6 +42,8 @@ export interface TramiteFila {
   /** Persona que gestiona el trámite (no la compañía). */
   nombreGestor: string | null; correoGestor: string | null;
   compradores: unknown[]; soat: FilaSoat | null; soatAutogestionado: boolean; impuesto: FilaImpuesto | null; impuestosAutogestionado: boolean;
+  /** Épica #14713: el organismo del trámite autogestiona el impuesto (sin vigencia abierta en `requiere_gestion`). */
+  impuestosAutogestionadoOrganismo: boolean;
   soatResuelto: boolean; impuestosResueltos: boolean; listoParaEntregar: boolean;
   valorSoat: number | null; valorImpuesto: number | null; sincronizadoEn: string;
   logistica: { estado: string } | null;
@@ -63,6 +66,13 @@ export const puedeSolicitarSoportes = (f: TramiteFila) =>
 const CONDICIONES_EXCLUIDAS: readonly CondicionImpuesto[] = ['no_aplica', 'verificar', 'sin_factura'];
 export const impuestoExcluidoPorCondicion = (f: TramiteFila) =>
   f.impuesto?.estado === 'pendiente' && CONDICIONES_EXCLUIDAS.includes(f.impuesto.condicion);
+
+// Épica #14713: hay un impuesto que se puede solicitar — `pendiente`, habilitado (sin condición visible) y no
+// autogestionado por la compañía salvo excepción. Lo usan la celda («Solicitar») y el detalle («Solicitar
+// Impuestos» / «Solicitar ambos»). El organismo autogestionado no entra aquí: sin registro ya no hay qué solicitar.
+export const impuestoSolicitable = (f: TramiteFila) =>
+  puedeSolicitarSoportes(f) && f.impuesto?.estado === 'pendiente' && condicionVisible(f.impuesto) === null
+  && !(f.impuestosAutogestionado && !f.excepcionesAutogestion.includes('impuesto'));
 
 // Compuerta de Entrega: sin cambios (exige `asignado` del DTO). Épica #14596: no depende del nuevo conjunto de estados.
 export const esAccionable = (f: TramiteFila) =>

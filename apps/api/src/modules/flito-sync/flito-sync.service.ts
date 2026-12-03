@@ -591,9 +591,28 @@ export interface DestinoArranque {
  */
 export async function arrancarSoatEImpuesto(
   tx: Tx, tf: TramiteArranque, d: DestinoArranque, r: ContadoresArranque,
+  conceptos: ConceptosArranque = AMBOS_CONCEPTOS,
 ): Promise<void> {
-  await resolverSoat(tx, tf, d.tramiteId, d.soatId, d.vehiculoId, d.compania, d.organismoCodigo, r);
-  await resolverImpuesto(tx, tf, d.tramiteId, d.vehiculoId, d.compania, d.organismoCodigo, r);
+  if (conceptos.soat) await resolverSoat(tx, tf, d.tramiteId, d.soatId, d.vehiculoId, d.compania, d.organismoCodigo, r);
+  if (conceptos.impuesto) await resolverImpuesto(tx, tf, d.tramiteId, d.vehiculoId, d.compania, d.organismoCodigo, r);
+}
+
+/**
+ * Épica #14713 — qué conceptos arranca una llamada. El sync y los arranques de un trámite guardado van con los dos
+ * (default); el arranque por lotes de un cambio de modalidad solo toca el concepto que cambió.
+ */
+export interface ConceptosArranque { soat: boolean; impuesto: boolean }
+export const AMBOS_CONCEPTOS: ConceptosArranque = Object.freeze({ soat: true, impuesto: true });
+
+/**
+ * Épica #14713 — candado global del arranque. Todo arranque (sync FLIT 1/2, liberar retenidos, vincular empresa, el
+ * worker de reconciliación) lo toma COMPARTIDO, así que no se bloquean entre sí; el retiro por conjuntos del guardado
+ * (`retirar-pendientes-autogestion.ts`) lo toma EXCLUSIVO. Cierra la carrera «el sync leyó `requiere_gestion` antes del
+ * commit del retiro y su pendiente sobrevive»: el arranque espera al retiro y relee la modalidad ya confirmada.
+ */
+export const CLAVE_CANDADO_ARRANQUE = 'flito-arranque';
+async function candadoArranqueCompartido(tx: Tx): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext(${CLAVE_CANDADO_ARRANQUE}))`);
 }
 
 /** Resuelve el SOAT (RN-01: por VIN, exento si la compañía autogestiona). Igual que el mock. */
@@ -601,6 +620,7 @@ async function resolverSoat(
   tx: Tx, tf: TramiteArranque, tramiteId: string, soatIdActual: string | null,
   vehiculoId: number, compania: CompaniaRow, organismoCodigo: string, r: ContadoresArranque,
 ): Promise<void> {
+  await candadoArranqueCompartido(tx); // Épica #14713
   if (compania.soatAutogestionable) return;
 
   // ADR-0031: el SOAT ACTUAL del VIN (abierto primero; si no, el último). Un `pagado` vencido se
@@ -649,6 +669,7 @@ async function resolverImpuesto(
   tx: Tx, tf: TramiteArranque, tramiteId: string, vehiculoId: number, compania: CompaniaRow, organismoCodigo: string,
   r: ContadoresArranque,
 ): Promise<void> {
+  await candadoArranqueCompartido(tx); // Épica #14713
   const [existente] = await tx.select().from(flitoImpuestos).where(eq(flitoImpuestos.tramiteId, tramiteId)).limit(1);
   // Épica #14707: un impuesto `descartado` del mismo trámite (murió y FLIT lo revivió) también llega aquí y NO se
   // recrea (decisión cerrada 5; la anomalía la audita `escribirTramite` en la transición). Su UPDATE de valor tampoco
@@ -661,7 +682,8 @@ async function resolverImpuesto(
     return;
   }
 
-  const modalidad = await modalidadVigente(organismoCodigo);
+  // Épica #14713: con `tx`. Dentro de la transacción que acaba de abrir la vigencia, el `db` global vería la anterior.
+  const modalidad = await modalidadVigente(organismoCodigo, tx);
   // Autogestionado (compañía o organismo) → exento: no se crea registro (como el SOAT autogestionado).
   if (!flitoGestionaImpuesto(compania.impuestosAutogestionable, modalidad)) return;
 

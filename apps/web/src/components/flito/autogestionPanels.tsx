@@ -3,12 +3,17 @@
 // vive inline en Clientes. Consume /flito/parametrizacion/organismos/*.
 
 import { useEffect, useState } from 'react';
-import { MODALIDAD_ORGANISMO_LABEL, ModalidadOrganismo } from '@operaciones/shared-types';
+import {
+  MODALIDAD_ORGANISMO_LABEL, ModalidadOrganismo, type ResultadoReconciliacion, type RetiroReconciliacion,
+} from '@operaciones/shared-types';
 import { api, errorMessage } from '../../lib/api';
 import FlitModal from '../flit/FlitModal';
+import InlineAlert from '../flit/InlineAlert';
 import StatusChip, { type ChipTone } from '../flit/StatusChip';
 import { FlitField, flitInp } from '../flit/flitPageKit';
 import GradientButton from '../flit/GradientButton';
+import { arranquesVisibles, resumenArranque, resumenRetiro, tonoArranque } from './resumenReconciliacion';
+import { useArranquesReconciliacion, type EstadoArranques } from './useArranquesReconciliacion';
 
 export interface Organismo {
   codigo: string; nombre: string; alias: string | null; activo: boolean;
@@ -26,6 +31,25 @@ function Interruptor({ label, checked, onChange }: { label: string; checked: boo
       <span>{label}</span>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
     </label>
+  );
+}
+
+// Épica #14713: aviso persistente del resultado de la reconciliación (retiro hecho en el guardado y avance del
+// arranque por lotes). Lo comparten el organismo (Tránsito → Organismos) y la compañía (Clientes). Vacío = nada.
+export function AvisoReconciliacion({ retiros = [], arranques }: { retiros?: RetiroReconciliacion[]; arranques: EstadoArranques }) {
+  const visibles = arranques.data ? arranquesVisibles(arranques.data) : [];
+  if (retiros.length === 0 && visibles.length === 0 && !arranques.error && !arranques.cargando) return null;
+  return (
+    <div className="space-y-2" data-testid="aviso-reconciliacion">
+      {retiros.map((r) => <InlineAlert key={`retiro-${r.concepto}`} tono="ok">{resumenRetiro(r)}</InlineAlert>)}
+      {arranques.error ? (
+        <InlineAlert tono="warn" accion={
+          <GradientButton type="button" variant="secondary" size="sm" onClick={arranques.recargar}>Reintentar</GradientButton>
+        }>{arranques.error}</InlineAlert>
+      ) : arranques.cargando ? (
+        <p role="status" className="m-0 text-xs text-[color:var(--color-text-tertiary)]">Consultando el avance del arranque…</p>
+      ) : visibles.map((a) => <InlineAlert key={a.id} tono={tonoArranque(a)}>{resumenArranque(a)}</InlineAlert>)}
+    </div>
   );
 }
 
@@ -56,6 +80,8 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
   const [vigencias, setVigencias] = useState<Vigencia[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [retiros, setRetiros] = useState<RetiroReconciliacion[]>([]);
+  const arranques = useArranquesReconciliacion({ organismo: organismo.codigo });
 
   useEffect(() => {
     api.get<Vigencia[]>(`/flito/parametrizacion/organismos/${organismo.codigo}/vigencias`).then(setVigencias).catch(() => setVigencias([]));
@@ -63,7 +89,15 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
 
   const cambiarModalidad = async () => {
     setGuardando(true); setError(null);
-    try { await api.post(`/flito/parametrizacion/organismos/${organismo.codigo}/modalidad`, { modalidad, motivo }); onCambio(); }
+    try {
+      const r = await api.post<Organismo & { reconciliacion: ResultadoReconciliacion }>(
+        `/flito/parametrizacion/organismos/${organismo.codigo}/modalidad`, { modalidad, motivo });
+      // El modal sigue abierto: el retiro viene en la respuesta y el arranque encolado se sigue con el sondeo.
+      setRetiros(r.reconciliacion?.retiros ?? []);
+      setMotivo('');
+      arranques.recargar();
+      onCambio();
+    }
     catch (e) { setError(errorMessage(e)); }
     finally { setGuardando(false); }
   };
@@ -100,6 +134,7 @@ export function PanelGestionOrganismo({ organismo, editable, onCambio }: {
               Cambiar modalidad
             </GradientButton>
           )}
+          <AvisoReconciliacion retiros={retiros} arranques={arranques} />
         </div>
 
         <div className="space-y-2 border-t pt-3" style={{ borderColor: 'var(--color-border)' }}>

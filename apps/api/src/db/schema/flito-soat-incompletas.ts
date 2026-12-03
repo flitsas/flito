@@ -68,6 +68,8 @@ export const flitoSoatIncompletas = pgTable('flito_soat_incompletas', {
   placaAbiertaUq: uniqueIndex('uq_flito_soat_incompletas_placa_abierta').on(t.placa)
     .where(sql`${t.estado} = 'incompleta' AND ${t.placa} IS NOT NULL`),
   companiaEstadoIdx: index('idx_flito_soat_incompletas_compania_estado').on(t.companiaId, t.estado),
+  // Épica #14713 (0334): FK NO ACTION a flito_soat; sin índice, borrar un SOAT recorría la tabla.
+  soatIdx: index('idx_flito_soat_incompletas_soat').on(t.soatId).where(sql`${t.soatId} IS NOT NULL`),
   retencionPendienteIdx: index('idx_flito_soat_incompletas_retencion_pendiente').on(t.resueltaEn)
     .where(sql`${t.estado} = 'descartada' AND ${t.archivosPurgadosEn} IS NULL`),
   estadoChk: check('flito_soat_incompletas_estado_chk',

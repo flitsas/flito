@@ -25,6 +25,10 @@ import { opcionesConEstado } from '../flit/opcionesConEstado';
 import {
   FlitPillGroup, FlitPillButton,
 } from '../flit/flitPageKit';
+import type { ResultadoReconciliacion } from '@operaciones/shared-types';
+import { AvisoReconciliacion } from '../flito/autogestionPanels';
+import { resumenReconciliacion } from '../flito/resumenReconciliacion';
+import { useArranquesReconciliacion } from '../flito/useArranquesReconciliacion';
 import BloqueConcesion from './BloqueConcesion';
 import FichaFiscal from './FichaFiscal';
 import { useProveedoresSelector, type CatalogoSelector } from './proveedoresDatos';
@@ -160,6 +164,8 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
   const [provSin, setProvSin] = useState(actualSin);
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  // Épica #14713: al abrir, el arranque por lotes en curso (o el último) de la compañía.
+  const arranques = useArranquesReconciliacion({ compania: cliente.id });
 
   const log = useProveedoresSelector('logistica');
   const logCargando = log.data === null && !log.error;
@@ -209,12 +215,16 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
     if (Object.keys(cambios).length === 0) { onClose(); return; }
     setErrorServidor(null); setGuardando(true);
     try {
-      await api.patch(`/flito/parametrizacion/companias/${cliente.id}`, cambios);
+      const r = await api.patch<Partial<Client> & { reconciliacion: ResultadoReconciliacion | null }>(
+        `/flito/parametrizacion/companias/${cliente.id}`, cambios);
       // Un toast por acción, el más específico.
       if ('proveedorSoatSinTramiteId' in cambios) {
         toastOk(provSin ? TOAST_CON_PROVEEDOR : toastSinProveedor(cliente.name), { id: `compania-${cliente.id}` });
       } else if ('proveedorLogisticaId' in cambios) {
         toastOk(`Proveedor asignado a ${cliente.name}.`, { id: `compania-${cliente.id}` });
+      } else if (r?.reconciliacion) {
+        // Épica #14713: el modal se cierra, así que el resultado del retiro / arranque va en el toast (12 s).
+        toastOk(resumenReconciliacion(r.reconciliacion), { id: `compania-${cliente.id}`, duracionMs: 12_000 });
       } else toastOk('Cambios guardados.', { id: `compania-${cliente.id}` });
       onGuardado();
     } catch (err) {
@@ -307,6 +317,8 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
                 </>)}
               </FilaServicio>
             </section>
+
+            <AvisoReconciliacion arranques={arranques} />
 
             {errorServidor && (
               <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--kit-rojo-texto)' }}>{errorServidor}</p>
