@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 import StatusChip, { type ChipTone } from '../../flit/StatusChip';
 import GradientButton from '../../flit/GradientButton';
 import { TONO_CONDICION, condicionVisible, etiquetaCilindraje } from '../impuestos/ChipCondicionImpuesto';
-import { puedeSolicitarSoportes, pesos, type TramiteFila } from './tiposTramites';
+import { impuestoSolicitable, puedeSolicitarSoportes, pesos, type TramiteFila } from './tiposTramites';
 
 // Semáforo de estados (SOAT e impuestos): pendiente naranja, solicitado azul, con novedad rojo,
 // pagado verde. `descartado` (Épica #14707) no se pinta como chip: es «Descartado» en tenue.
@@ -85,7 +85,10 @@ export function CeldaImpuesto({ fila, onSolicitar }: { fila: TramiteFila; onSoli
   const imp = fila.impuesto;
   if (fila.vigenciaTramite !== 'vigente') return celdaMuerta(fila, imp?.estado, imp ? TONO_IMP[imp.estado] : 'neutral', imp ? ESTADO_IMPUESTO_LABEL[imp.estado] : '');
   if (fila.impuestosAutogestionado && !desbloqueado) return <StatusChip tone="neutral">Impuestos autogestionado</StatusChip>;
-  if (!imp) return <span className={`text-xs italic ${tenue}`}>Sin registro</span>;
+  // Épica #14713 (D-2): sin registro y con el organismo autogestionando el impuesto → chip; con registro, su estado.
+  if (!imp) return fila.impuestosAutogestionadoOrganismo
+    ? <StatusChip tone="neutral">Impuestos autogestionado</StatusChip>
+    : <span className={`text-xs italic ${tenue}`}>Sin registro</span>;
   if (imp.estado === EstadoImpuesto.DESCARTADO) return <Descartado />;
   // Épica #14713: `pendiente` no habilitado → chip de condición (sin glifo, como sus vecinos) + motivo, sin «Solicitar».
   const condicion = condicionVisible(imp);
@@ -103,7 +106,7 @@ export function CeldaImpuesto({ fila, onSolicitar }: { fila: TramiteFila; onSoli
       </div>
     );
   }
-  const puede = onSolicitar && puedeSolicitarSoportes(fila) && imp.estado === EstadoImpuesto.PENDIENTE; // `condicion` ≠ habilitado ya salió arriba
+  const puede = onSolicitar && impuestoSolicitable(fila);
   return (
     <CeldaConcepto c={{ ...imp, tono: TONO_IMP[imp.estado], etiqueta: ESTADO_IMPUESTO_LABEL[imp.estado] }}
       solicitar={puede ? (

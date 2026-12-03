@@ -1299,6 +1299,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/transito\/organismos-config$/, () => ({ body: ORGANISMOS_CONFIG_DEMO })],
       [/\/api\/flito\/parametrizacion\/organismos\/[^/]+\/vigencias$/, () => ({ body: ORGANISMO_VIGENCIAS_DEMO })],
       [/\/api\/flito\/parametrizacion\/organismos$/, () => ({ body: ORGANISMOS_MODALIDAD_DEMO })],
+      // Épica #14713: la pestaña Autogestión consulta el arranque por lotes; sin trabajo no pinta aviso.
+      [/\/api\/flito\/parametrizacion\/reconciliaciones$/, () => ({ body: [] })],
     ]);
     await entrarComoAdminDemo(page);
     await page.goto('/transito/organismos');
@@ -1443,6 +1445,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/jerarquia\/companias\/\d+$/, () => ({
         body: { posicion: 'independiente', compania: { clienteId: 0, nombre: '', nit: null, tipoFlit2: null, etiqueta: '' }, etiqueta: '', padre: null, padrePendiente: null, hijos: [] },
       })],
+      // Épica #14713: el cuadro «Editar» consulta el arranque por lotes de la compañía; sin trabajo no pinta aviso.
+      [/\/api\/flito\/parametrizacion\/reconciliaciones$/, () => ({ body: [] })],
     ]);
     // HU #14337: «Nuevo proveedor», «Editar» y ⋮ dependen de las funciones de proveedores.
     await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [...FUNCIONES_POR_ROL.admin,
