@@ -1518,6 +1518,48 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     comprobarCierre(api, dir, ['01-registros.png', '02-detalle.png', '03-sincronizacion.png', '04-configuracion.png']);
   });
 
+  // Épica #14596, bloque 6 (D7): Administración › Procesos automáticos. Detector encendido con la corrida de hoy
+  // completa y la vigencia SOAT apagada (el estado de arranque de un ambiente). Reloj en el 21 oct. (`SYNC_DEMO`).
+  test('procesos_automaticos @capturas', async ({ page }) => {
+    const dir = prepararCarpeta('procesos_automaticos');
+    const api = await interceptarApiDemo(page, [
+      [/\/api\/flito\/sync\/detector-adquirido$/, () => ({ body: {
+        encendido: true, hora: '02:00', actualizadoEn: '2026-10-20T13:00:00Z', actualizadoPor: NOMBRES_DEMO[2],
+        ultimaCorrida: {
+          dia: '2026-10-21', estado: 'completa', verificados: 1325, sinVerificar: 0, proximoIntentoEn: null,
+          ejecutando: false, intentoEnEjecucion: null, universo: null, falloInterno: false, reintentoManualDisponible: false,
+          conteos: { procesados: 1325, adquiridos: 37, sinRegistro: 1288, sinRespuesta: 0 },
+        },
+      } })],
+      [/\/api\/flito\/sync\/vigencia-soat$/, () => ({ body: {
+        encendido: false, hora: '00:10', actualizadoEn: null, actualizadoPor: null, ultimaCorrida: null,
+      } })],
+    ]);
+    await entrarComoAdminDemo(page);
+    await page.goto('/admin/procesos-automaticos');
+    await expect(page.getByTestId('grupo-detector-runt').getByTestId('detector-corrida')).toBeVisible();
+    await expect(page.getByTestId('grupo-vigencia-soat').getByTestId('vigencia-motivo')).toBeVisible();
+
+    // Paso 1 — La página con las dos tarjetas: ventana alta para que quepan enteras (el recorte no pasa del viewport)
+    // y la burbuja de Dr. Flit, fija abajo a la derecha, quede fuera de las tarjetas.
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    const mostrarBarra = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '01-procesos-automaticos', page.getByTestId('pagina-procesos-automaticos'));
+    await mostrarBarra();
+
+    // Paso 2 — Encender la vigencia pide confirmar (no se envía: se cancela).
+    await page.getByRole('switch', { name: 'Verificación de vigencia SOAT' }).click();
+    const dialogo = page.getByRole('dialog', { name: '¿Encender la verificación de vigencia SOAT?' });
+    await expect(dialogo).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '02-encender-vigencia', dialogo);
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toBeHidden();
+
+    comprobarCierre(api, dir, ['01-procesos-automaticos.png', '02-encender-vigencia.png']);
+  });
+
   test('flito_tramites @capturas', async ({ page }) => {
     const dir = prepararCarpeta('flito_tramites');
     const api = await interceptarApiDemo(page, [
@@ -1529,16 +1571,6 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/sync\/estado$/, () => ({ body: SYNC_DEMO.estado1 })],
       [/\/api\/flito\/sync\/flit2\/estado$/, () => ({ body: SYNC_DEMO.estado2 })],
       [/\/api\/flito\/sync\/flit1\/estado-lectura$/, () => ({ body: SYNC_DEMO.lectura1 })],
-      // Épica #14596 (bloque 3): grupo «Detector RUNT» encendido, última corrida de hoy completa (el reloj
-      // de la captura está en el 21 oct.: mismas fechas fijas que `SYNC_DEMO`).
-      [/\/api\/flito\/sync\/detector-adquirido$/, () => ({ body: {
-        encendido: true, hora: '00:10', actualizadoEn: '2026-10-20T13:00:00Z', actualizadoPor: NOMBRES_DEMO[2],
-        ultimaCorrida: {
-          dia: '2026-10-21', estado: 'completa', verificados: 1325, sinVerificar: 0, proximoIntentoEn: null,
-          ejecutando: false, intentoEnEjecucion: null, universo: 1325, falloInterno: false, reintentoManualDisponible: false,
-          conteos: { procesados: 1325, adquiridos: 12, sinRegistro: 1313, sinRespuesta: 0 },
-        },
-      } })],
       [/\/api\/flito\/vistas-columnas\/flito-tramites$/, () => ({ body: VISTAS_COLUMNAS_TRAMITES_DEMO })],
       [/\/api\/flito\/tramites\/tra-demo-1\/detalle$/, () => ({ body: DETALLE_TRAMITE_DEMO })],
       [/\/api\/flito\/tramites\/tra-demo-1\/soportes$/, () => ({ body: SOPORTES_TRAMITE_DEMO })],
@@ -1549,13 +1581,13 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.goto('/flito/tramites');
     await expect(page.getByText('FLIT-DEMO-101')).toBeVisible();
 
-    // Pasos 1 y 2 — La tarjeta Sincronización desplegada, con FLIT 1, FLIT 2 y el Detector RUNT (Épica #14596):
-    // recortada a la tarjeta y sin la barra flotante, que tapaba el grupo del detector.
+    // Pasos 1 y 2 — La tarjeta Sincronización desplegada, solo con FLIT 1 y FLIT 2 (Épica #14596, bloque 6 D7: el
+    // detector se mudó a Administración › Procesos automáticos): recortada a la tarjeta y sin la barra flotante.
     const cabecera = page.getByTestId('cabecera-sincronizacion');
     await cabecera.click();
     await expect(cabecera).toHaveAttribute('aria-expanded', 'true');
     const tarjetaSync = page.getByTestId('seccion-sincronizacion');
-    await expect(tarjetaSync.getByTestId('detector-corrida')).toBeVisible();
+    await expect(tarjetaSync.getByTestId('grupo-flit2')).toBeVisible();
     await tarjetaSync.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await sinFoco(page);
     const mostrarBarraSync = await sinBarraFlotante(page);
