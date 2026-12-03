@@ -251,8 +251,9 @@ async function sincronizarUno(tx: Tx, tf: TramiteFlit, r: ResultadoSync): Promis
 export type VehiculoFlit = Pick<TramiteFlit,
   'vin' | 'placa' | 'marca' | 'linea' | 'cilindraje' | 'carroceria' | 'tipoServicio' | 'numMotor' | 'numSerie' | 'compradores'> & {
   /**
-   * Bug #14491: solo los trae FLIT 2. Opcionales a propósito: el reporte de FLIT 1 no los tiene, y su
-   * `undefined` cae en los spreads condicionales y no pisa lo guardado.
+   * Bug #14491: año-modelo y capacidad solo los trae FLIT 2. Opcionales a propósito: el reporte de FLIT 1 no los
+   * tiene, y su `undefined` cae en los spreads condicionales y no pisa lo guardado. La clase la traen los dos desde
+   * la Épica #14713 (FLIT 1, campo `clase`); sigue opcional para quien arme un `VehiculoFlit` sin ella.
    */
   clase?: string | null;
   modeloAno?: number | null;
@@ -316,6 +317,9 @@ export function setVehiculoDesdeFlit(tf: VehiculoFlit): Partial<typeof vehicles.
     ...(tf.cilindraje ? { cilindraje: tf.cilindraje } : {}),
     ...(tf.carroceria ? { carroceria: tf.carroceria } : {}),
     ...(tf.tipoServicio ? { tipoServicio: tf.tipoServicio } : {}),
+    // Épica #14713 (decisión 4 del humano): FLIT manda en la clase, en FLIT 1 y en FLIT 2. Misma política: con
+    // valor sobrescribe (la regla de motos ≤125 cc del impuesto la lee); sin valor no borra.
+    ...(tf.clase ? { vehicleClass: tf.clase } : {}),
     // Bug #12643: motor y serie, misma política. Un reporte sin ellos tampoco borra lo que ya puso
     // el RUNT (HU #12401) en estas dos columnas; con valor, FLIT es la fuente por defecto.
     ...(tf.numMotor ? { numMotor: tf.numMotor } : {}),
@@ -324,24 +328,27 @@ export function setVehiculoDesdeFlit(tf: VehiculoFlit): Partial<typeof vehicles.
 }
 
 /**
- * Bug #14491 — clase, año-modelo y capacidad (solo los trae FLIT 2), con OTRA política a propósito:
+ * Bug #14491 — año-modelo y capacidad (solo los trae FLIT 2), con OTRA política a propósito:
  * **solo llenan el vacío**. `coalesce(columna, valor)`: si la columna ya tiene dato (RUNT, OCR, otra
  * versión) se conserva; si está en NULL, FLIT 2 la completa. Sin valor, la clave no va al SET. FLIT 1
- * no los trae y aquí devuelve `{}`. Decisión del humano en el Bug: FLIT 2 no pisa estas tres.
+ * no los trae y aquí devuelve `{}`. Decisión del humano en el Bug: FLIT 2 no pisa estas dos.
+ *
+ * La CLASE salió de aquí en la Épica #14713 (decisión 4 del humano: FLIT manda): la escribe
+ * `setVehiculoDesdeFlit`, que sobrescribe con valor, para FLIT 1 y FLIT 2.
  */
-export function rellenoVehiculoDesdeFlit(tf: VehiculoFlit): { vehicleClass?: SQL; year?: SQL; pasajerosSentados?: SQL } {
+export function rellenoVehiculoDesdeFlit(tf: VehiculoFlit): { year?: SQL; pasajerosSentados?: SQL } {
   return {
-    ...(tf.clase ? { vehicleClass: sql`coalesce(${vehicles.vehicleClass}, ${tf.clase})` } : {}),
     ...(tf.modeloAno ? { year: sql`coalesce(${vehicles.year}, ${tf.modeloAno}::integer)` } : {}),
     ...(tf.capacidad ? { pasajerosSentados: sql`coalesce(${vehicles.pasajerosSentados}, ${tf.capacidad})` } : {}),
   };
 }
 
-/** Las 10 columnas que puede escribir `setVehiculoDesdeFlit`: lo que `soloSiCambia` compara. */
-const COLUMNAS_VEHICULO_FLIT = {
+/** Las 11 columnas que puede escribir `setVehiculoDesdeFlit`: lo que `soloSiCambia` compara. */
+export const COLUMNAS_VEHICULO_FLIT = {
   plate: vehicles.plate, brand: vehicles.brand, model: vehicles.model,
   ownerName: vehicles.ownerName, ownerDocument: vehicles.ownerDocument,
   cilindraje: vehicles.cilindraje, carroceria: vehicles.carroceria, tipoServicio: vehicles.tipoServicio,
+  vehicleClass: vehicles.vehicleClass,
   numMotor: vehicles.numMotor, numSerie: vehicles.numSerie,
 };
 
@@ -393,7 +400,7 @@ export async function upsertVehiculo(
       return existente.id;
     }
     // Bug #14491: el relleno (solo-si-vacío) va solo en esta rama, la de FLIT 2; `soloSiCambia` es de
-    // FLIT 1, que no trae esos tres campos.
+    // FLIT 1, que no trae esos dos campos. La clase ya viene en `set` (Épica #14713: sobrescribe).
     await tx.update(vehicles).set({ ...set, ...rellenoVehiculoDesdeFlit(tf), updatedAt: new Date() }).where(eq(vehicles.id, existente.id));
     return existente.id;
   }
@@ -405,7 +412,7 @@ export async function upsertVehiculo(
       // correcta de decir «FLIT no lo trajo» en una fila nueva.
       cilindraje: tf.cilindraje, carroceria: tf.carroceria, tipoServicio: tf.tipoServicio,
       numMotor: tf.numMotor, numSerie: tf.numSerie,
-      // Bug #14491: FLIT 1 no los trae (`undefined` → NULL, lo mismo que antes de existir).
+      // Bug #14491: FLIT 1 no trae año ni capacidad (`undefined` → NULL). La clase sí (Épica #14713).
       vehicleClass: tf.clase ?? null, year: tf.modeloAno ?? null, pasajerosSentados: tf.capacidad ?? null,
     })
     .returning({ id: vehicles.id });
@@ -631,8 +638,10 @@ async function resolverSoat(
 
 /**
  * Resuelve el impuesto. La modalidad decide (RN-01, sin default silencioso). La factura de venta ya
- * NO se carga a mano: viene de FLIT. Si el organismo requiere gestión y el trámite trae factura, el
- * impuesto arranca en 'pendiente' (listo para enviar); sin factura, en 'sin_factura'.
+ * NO se carga a mano: viene de FLIT. Si el organismo requiere gestión, el impuesto arranca SIEMPRE en
+ * 'pendiente' (el viejo estado 'sin_factura' ya no existe). Si se puede enviar —factura de venta, servicio
+ * público, moto ≤125 cc— no se persiste: se calcula en cada lectura y lo guarda `enviarAlGestor`
+ * (Épica #14713, ADR-0055).
  */
 async function resolverImpuesto(
   tx: Tx, tf: TramiteArranque, tramiteId: string, vehiculoId: number, compania: CompaniaRow, organismoCodigo: string,
