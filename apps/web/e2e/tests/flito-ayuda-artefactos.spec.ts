@@ -307,7 +307,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
     // Épica #14713, bloque 6: ficha técnica, descarga individual y visor de factura a pantalla completa (v2.8).
     // Épica #14596, bloque 5: estado de la corrida del detector RUNT, conteos y «Reintentar ahora» (v2.9).
-    flito_tramites: { version: '2.9', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14713 (corrección de evidencias DEV): «Solicitar Impuestos» no cuenta No aplica / Verificar / Sin factura (v3.0; las capturas no cambian).
+    flito_tramites: { version: '3.0', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.

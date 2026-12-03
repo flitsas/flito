@@ -57,6 +57,13 @@ export const habilitaSoportes = (estado: string) => ESTADOS_HABILITAN_SOPORTES.i
 export const puedeSolicitarSoportes = (f: TramiteFila) =>
   f.vigenciaTramite === 'vigente' && habilitaSoportes(f.estado) && f.empresaExiste && f.secretariaEmparejada;
 
+// Épica #14713, regla 11: impuesto `pendiente` que no se solicita por su condición («No aplica», «Verificar»,
+// «Sin factura»). La fila sigue marcable; solo deja de sumar en «Solicitar Impuestos (k de n)». Todo lo demás
+// (sin registro, pagado, solicitado, autogestionado) cuenta como siempre, y lo enviado no cambia: excluye el servidor.
+const CONDICIONES_EXCLUIDAS: readonly CondicionImpuesto[] = ['no_aplica', 'verificar', 'sin_factura'];
+export const impuestoExcluidoPorCondicion = (f: TramiteFila) =>
+  f.impuesto?.estado === 'pendiente' && CONDICIONES_EXCLUIDAS.includes(f.impuesto.condicion);
+
 // Compuerta de Entrega: sin cambios (exige `asignado` del DTO). Épica #14596: no depende del nuevo conjunto de estados.
 export const esAccionable = (f: TramiteFila) =>
   f.vigenciaTramite === 'vigente' && f.asignado && f.empresaExiste && f.secretariaEmparejada;
