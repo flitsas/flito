@@ -131,4 +131,9 @@ No cambia la decisión ni los invariantes I1-I5. Cambia **qué consulta el detec
 - **Un solo candado** (`flito-soat-vigencia`) para los dos procesos. Nunca consultan el RUNT a la vez, porque el breaker `runt-vehicle` es compartido con los usuarios. Si el reintento manual del detector encuentra el candado tomado por la vigencia, responde 409 `runt_ocupado`.
 - **Próximo intento** (en los dos procesos). El cron sigue lanzando el reintento automático vencido del mismo día en el siguiente latido. El panel no anuncia el reintento de una corrida de otro día, y una hora ya pasada la muestra como «en los próximos minutos».
 
+- **Dónde se configuran (D7, decisión del humano del 2026-12-03, tercera ronda).**
+  - El interruptor, la hora y el reintento del detector (adendas de los bloques 3 y 5) y los de la vigencia salen de Trámites › Sincronización. Pasan a la página de Administración «Procesos automáticos» (`procesos_automaticos`, `/admin/procesos-automaticos`).
+  - Tienen funciones propias, `procesos_automaticos.corridas.ver` y `procesos_automaticos.corridas.configurar`, sembradas en la 0335 a `admin` y por calco a quien tenía `tramites.sincronizacion.configurar`. Esa función vuelve a guardar solo FLIT 1 y FLIT 2.
+  - Los paths `/api/flito/sync/…` no cambian. Lo anterior de esta adenda que nombre Trámites o `tramites.sincronizacion.configurar` para estos procesos queda sustituido.
+
 Diseño: `docs/diseno/epica-14596-b6-detector-solo-solicitados-slim.md`.

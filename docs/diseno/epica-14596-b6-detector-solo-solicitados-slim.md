@@ -21,6 +21,7 @@
    - No lleva reintento manual.
 6. **Migración 0334 aprobada:** la tabla de corridas de la vigencia y lo que necesite su interruptor, en un solo archivo.
 7. La hora del detector en DEV se queda en **08:40**.
+8. **Tercera ronda, mismo día:** los dos interruptores salen de Trámites y pasan a una página nueva de Administración, «Procesos automáticos». En Trámites no queda nada del detector. Todo va en un solo PR (D7).
 
 **UX: `slim`, en paralelo.** Lo lleva el `ux-agent` para el grupo nuevo de la vigencia. Este diseño define el contrato, las rutas y el almacenamiento; la UI la fija la spec de UX y el humano aprueba la maqueta antes del bloque F. Los textos del detector (D5) sí quedan fijados aquí.
 
@@ -209,6 +210,8 @@ La comparación se hace en el render, así que con el panel abierto el texto cam
 
 ## Contrato delta
 
+> **D7 lo modifica:** las guardas pasan a `procesos_automaticos.corridas.ver|configurar`, hay una página nueva y una siembra (0335). Los paths no cambian.
+
 ```
 Migración 0334 (provisional): tablas nuevas flito_soat_vigencia_corridas y flito_soat_vigencia_interruptor (aditivas; aprobadas)
 GET  /api/flito/sync/vigencia-soat              (configurar o sync.sync.ver_estado)  → EstadoVigenciaSoatSync
@@ -260,7 +263,188 @@ Sin dependencia nueva y sin cambio de roles ni de permisos sembrados.
 
 **Auditoría:** `audit()` con `resource: 'flito_soat_vigencia_interruptor'` y los detalles «Verificación de vigencia SOAT: apagada → encendida» y «hora 00:10 → 02:00», como los del detector. Sin PII. El resto de rutas SOAT, el Excel y la Torre quedan sin cambio. Si `npm run contrato:generar` produce diff (por el enum del 409), se commitea.
 
+## D7. Los interruptores se mudan a Administración › «Procesos automáticos» (decisión de David, 2026-12-03, tercera ronda)
+
+**Decisión del humano:** los interruptores del **Detector RUNT** y de la **Vigencia SOAT** salen de Trámites › Sincronización y pasan a una página nueva de Administración, «Procesos automáticos». En Trámites **no queda nada** del detector: ni el grupo ni el resumen «Detector RUNT: …» de la cabecera del acordeón. Sincronización vuelve a tener solo FLIT 1 y FLIT 2. Va **en el mismo PR** que D1–D6.
+
+El panel del detector se muda **tal cual** se aprobó en el bloque 5: interruptor, hora, corrida, conteos y «Reintentar ahora» con su diálogo. Solo cambia la descripción, la de D5. El grupo de la vigencia se muda con la spec de UX ya hecha (`docs/ux/flito-vigencia-soat-interruptor.md`).
+
+**Qué deja sin efecto D7:**
+- En D5, D6, el contrato delta y «Archivos por bloque», toda mención a «Trámites › Sincronización» como lugar de los interruptores.
+- El uso de `tramites.sincronizacion.configurar` y `sync.sync.ver_estado` como guardas del detector y de la vigencia.
+- La frase «sin cambio de roles ni de permisos sembrados».
+
+El resto de D1–D6 sigue igual.
+
+### D7.1 Página
+
+| Pieza | Valor | Precedente (copiar la forma) |
+|---|---|---|
+| `PageSlug` | `procesos_automaticos`, etiqueta `'Procesos automáticos'` en `PAGES` (`packages/shared-types/src/permissions.ts`), con comentario de cabecera como los de `admin_rendimiento` y `roles_permisos` | `admin_rendimiento` (L274-278), `ia_consumo` |
+| Grupo | `PAGE_GROUPS` → `'Administración'`, a continuación de `'ia_consumo'` | L348 |
+| `ROLE_DEFAULT_PAGES` | **sin fila**, como `admin_rendimiento`, `roles_permisos` y `siigo_credenciales`: `admin` la obtiene por la siembra y por el catálogo | comentarios de L259-277 |
+| Ruta del SPA | `/admin/procesos-automaticos` | `/admin/rendimiento`, `/admin/consumo-ia` |
+| `App.tsx` | `const ProcesosAutomaticosPage = lazy(() => import('./pages/procesos-automaticos/ProcesosAutomaticosPage'));` y `<Route path="/admin/procesos-automaticos" element={<ProtectedRoute page="procesos_automaticos"><Lazy><ProcesosAutomaticosPage /></Lazy></ProtectedRoute>} />` junto a las L384-385 | `IaConsumoPage` (L99, L385) |
+| Menú | `navEntradas.ts`: `{ page: 'procesos_automaticos', to: '/admin/procesos-automaticos', section: 'administracion', keywords: 'procesos automaticos detector runt vigencia soat interruptor hora corrida reintento cron' }` después de `ia_consumo` (L191) | L190-191 |
+
+**Contenido de la página:**
+- Cabecera de página del kit, con título «Procesos automáticos» y una línea de descripción. El texto lo fija la spec de UX.
+- Dos secciones apiladas: «Detector RUNT» (`DetectorAdquirido`, sin cambios de UI) y «Vigencia SOAT» (`VigenciaSoatSync`).
+- Cada sección se pinta según su función de lectura (D7.2), con sus 4 estados ya diseñados.
+- Si el usuario entra a la página sin ninguna de las dos funciones, ve un aviso de página «No tiene permiso para ver estos procesos», nunca una pantalla vacía.
+- La página no tiene acción primaria propia. Cada sección conserva las suyas.
+
+### D7.2 Permisos
+
+**Opción A — reutilizar `tramites.sincronizacion.configurar` y `sync.sync.ver_estado`.**
+- Solo se siembra la página. Esfuerzo S.
+- Contras:
+  - una función de **Trámites**, cuya descripción dice «FLIT 1 y FLIT 2», gobernaría una página de **Administración**;
+  - quien configure FLIT 1/2 desde Trámites podría encender el detector por API sin tener la página;
+  - en el panel «Roles y permisos» el cuadro sería engañoso.
+- **Descartada.**
+
+**Opción B (recomendada) — dos funciones propias que cuelgan de la página.**
+- Esfuerzo S/M, con una migración de siembra.
+- Separa los dos permisos:
+  - `tramites.sincronizacion.configurar` vuelve a significar solo lo que dice su texto (FLIT 1 y FLIT 2);
+  - el detector y la vigencia pasan a tener un permiso propio.
+
+| Código de operación (guarda del API) | Rutas | Acción del árbol (bajo `pagina.procesos_automaticos`) |
+|---|---|---|
+| `procesos_automaticos.corridas.ver` | `GET /api/flito/sync/detector-adquirido`, `GET /api/flito/sync/vigencia-soat` | `accion.procesos_automaticos.ver`, «Ver los procesos automáticos»: «Consultar el estado, la hora y la última corrida del detector RUNT y de la verificación de vigencia SOAT.» |
+| `procesos_automaticos.corridas.configurar` | `PUT /detector-adquirido/interruptor`, `PUT /detector-adquirido/hora`, `POST /detector-adquirido/reintento`, `PUT /vigencia-soat/interruptor`, `PUT /vigencia-soat/hora` | `accion.procesos_automaticos.configurar`, «Configurar los procesos automáticos»: «Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.» |
+
+**Guarda de lectura.** El `configurarOVerEstado` de las dos GET se reemplaza por `verOConfigurarProcesos`, con la misma forma: pasa con `ver` o con `configurar`, y si no tiene ninguna, el 403 canónico de `exigirFuncion(configurar)`. Las guardas de FLIT 1/2 (`/interruptores`, `/flit1/*`) **no cambian**.
+
+**Reparto por defecto (la siembra de D7.4):**
+1. `admin` recibe `menu.administracion`, `pagina.procesos_automaticos` y las dos acciones u operaciones.
+2. **Calco desde `tramites.sincronizacion.configurar`, sin quitarla.** Cada rol que hoy la tiene, y cada usuario con `conceder` de ella, recibe además la página, `menu.administracion`, `ver` y `configurar`. Los `revocar` de usuario se calcan como `revocar` de la página. Es la forma de la 0240 con `rum.resumen.ver`.
+   - Así nadie que hoy pueda cambiar el detector pierde esa capacidad.
+   - Nadie pierde FLIT 1 ni FLIT 2, porque `tramites.sincronizacion.configurar` sigue sembrada igual y sigue guardando sus rutas.
+3. **`sync.sync.ver_estado` no se calca (default recomendado).** Hoy esa función deja a la operación de Trámites ver el panel del detector en solo lectura. Con D7 la operación deja de verlo, lo que encaja con «en Trámites no queda nada».
+   - **Pendiente humano** (P9, cambia comportamiento): si David quiere que esos usuarios sigan viendo el estado en Administración, la 0335 calca también desde `sync.sync.ver_estado`, pero **solo** página + menú + `ver`.
+
+**A verificar por `backend-agent`, sin rediseño.** En el reconocimiento no se encontró en `migrations/` la siembra de la operación `ia_consumo.registros.ver`, aunque sí la de `accion.ia_consumo.ver` (0321). Antes de escribir la 0335, localizar cómo cuelga la operación de la acción en el precedente `ia_consumo` (catálogo, `inventario.generado.ts` o una siembra posterior) y **replicar exactamente esa forma**. Si el modelo vigente solo admite una de las dos (operación plana como la 0217, o acción bajo página como la 0321), se usa esa con los mismos códigos y se declara en el HANDOFF.
+
+### D7.3 API
+
+- **Los paths no cambian** (`/api/flito/sync/detector-adquirido…` y `/api/flito/sync/vigencia-soat…`), y siguen en `flito-sync-interruptores-lectura.routes.ts` y `flito-sync-interruptores.routes.ts`. Solo cambia la función de la guarda.
+- Motivos:
+  - la web es el único consumidor;
+  - el detector ya está desplegado en DEV con esos paths;
+  - moverlos a un router nuevo (`/api/flito/procesos-automaticos/…`) añade un módulo, un montaje en `app.ts` y cinco filas reconducidas en el inventario y en sus fixtures, a cambio solo de un nombre más bonito.
+  - Queda como deuda de nombre en el comentario de cabecera de los dos archivos de rutas. No es una HU.
+- **`catalogo-operaciones.ts`:**
+  - las cinco `op()` del detector (L468-471) y las dos de la vigencia (L474-475) se reapuntan a `procesos_automaticos.corridas.configurar`, con sus textos nuevos;
+  - las dos GET, que hoy van fuera de la lista, entran con `procesos_automaticos.corridas.ver`, si el precedente `ia_consumo` lista sus GET (sí lo hace: L627, L629);
+  - las `op()` de FLIT 1/2 (L461, L464) **no se tocan**.
+- **`inventario.generado.ts`:**
+  - filas reapuntadas, más las dos GET si entran;
+  - la cabecera: «Épica #14596, bloque 6 (D7): el detector y la vigencia pasan a `procesos_automaticos.corridas.*`, sembradas en la 0335».
+- **OpenAPI** (`contracts/openapi/flito-api.v1.yaml`): se regenera con `npm run contrato:generar`. Los paths son los mismos. Si el generador emite la función de la guarda, cambian las descripciones de esas rutas (siete, o nueve si entran las dos GET). El diff se commitea como esté.
+- **`shared-types`:**
+  - `PAGES` y `PAGE_GROUPS` (D7.1);
+  - en `flito-adquirido.ts`, dos constantes exportadas `FUNCION_PROCESOS_AUTOMATICOS_VER` y `FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR`. Las usan las rutas, por medio del `CONFIGURAR` local del archivo, y la web, en lugar del `FUNCION_CONFIGURAR` de `InterruptorSincronizacion.tsx`.
+  - Los tipos `EstadoVigenciaSoatSync` y demás no cambian.
+  - Grep obligatorio en `apps/web` de `PageSlug` y `PAGE_GROUPS` (regla 7). Los `Record<PageSlug, …>` totales, si existen, fallan en `typecheck` hasta añadir la clave.
+
+### D7.4 Siembra — migración aparte `0335_procesos_automaticos_pagina.sql`
+
+- **No va dentro de la 0334.** Aunque la 0334 aún se puede editar, una tabla nueva y una siembra de permisos son dos cosas que `db-review-agent` revisa con criterios distintos, y la 0334 se llama `flito_soat_vigencia_corridas`.
+- La 0335 usa la forma de la 0321 (`INSERT … ON CONFLICT (codigo) DO UPDATE … WHERE … IS DISTINCT FROM`) y la de la 0240 (calco de rol y de usuario, `ON CONFLICT DO NOTHING`). Es **idempotente**.
+- Contenido:
+  1. `pagina.procesos_automaticos`: `modulo = 'administracion'`, `padre_codigo = 'menu.administracion'`, `nivel = '2'`, `orden = '80'` (después de la 0321, que es `'70'`).
+  2. Las dos acciones, u operaciones según la verificación de D7.2.
+  3. El reparto a `admin` con `VALUES` explícitos y `JOIN permisos_roles`.
+  4. El calco desde `tramites.sincronizacion.configurar`: roles, `conceder` y `revocar` de usuario.
+  5. Un bloque `DO $$ … RAISE EXCEPTION` de consistencia, como el de la 0217: página = 1, funciones = 2, `admin` con las 3.
+- No borra nada. `tramites.sincronizacion.configurar` y `sync.sync.ver_estado` quedan intactas.
+- Numera con el siguiente libre **al integrar**.
+- Test: `apps/api/__tests__/db/migracion-0335.test.ts`, que replica el de la 0240 o el de la 0321:
+  - `admin` recibe todo;
+  - un rol con `configurar` recibe la página y las dos funciones;
+  - un rol con solo `ver_estado` no recibe nada (salvo que el humano decida lo contrario);
+  - una segunda pasada no cambia filas.
+
+### D7.5 Ayuda in-app — ficha nueva `procesos_automaticos` (recomendado)
+
+- **Por qué no N/A:**
+  - el texto del detector ya existe y se escribió en el bloque 5, con los deltas de D5;
+  - si `flito_tramites.md` lo pierde y nadie lo recoge, Dr. Flit deja de saber explicar el aviso ámbar, el reintento y la vigencia;
+  - hay precedente de 6 fichas en el grupo `administracion` del catálogo de ayuda.
+- **`apps/web/src/content/ayuda/procesos_automaticos.md`**, nueva, v1.0. Su contenido:
+  - el párrafo del Detector RUNT de `flito_tramites.md`, **movido**, con los deltas de D5 aplicados;
+  - el párrafo de la vigencia que iba a escribir F (spec de UX);
+  - quién la ve (Administración, `admin` por defecto);
+  - y que Trámites › Sincronización ya no lo muestra.
+- **`catalogo.ts`:** `{ clave: 'procesos_automaticos', grupo: 'administracion', etiqueta: 'Procesos automáticos', to: '/admin/procesos-automaticos', permiso: 'procesos_automaticos' }`, más la clave en la unión de tipos (L25).
+- **`flito_tramites.md`:**
+  - sube a **v3.0**, porque se quita una sección;
+  - pierde el grupo Detector RUNT, su entrada en el resumen y la frase de «Reintentar ahora»;
+  - en su lugar, una línea: «El detector RUNT y la verificación de vigencia SOAT se configuran en **Administración › Procesos automáticos**».
+- **`soat.md` L59:** «… si la verificación de vigencia está encendida en **Administración › Procesos automáticos**;». La L87 queda como la fijó D5.
+- **Capturas:** `npm run capturas:ayuda` para la ficha nueva (página con las dos secciones) y para regenerar `flito_tramites/01-sincronizacion.png`, que ya no tiene la fila del detector.
+- **Dr. Flit:** `npm run ayuda:drflit -w apps/api`.
+- Gate `flit-ayuda-flito`: **aplica**.
+
+### D7.6 Archivos por bloque (ninguno compartido)
+
+**Bloque B2 — `backend-agent`, 2.ª pasada.** Es contract-first para F, porque F necesita el `PageSlug` y las constantes. Se integra antes que F.
+
+| Archivo | Cambio |
+|---|---|
+| `packages/shared-types/src/permissions.ts` | `PAGES.procesos_automaticos` + `PAGE_GROUPS` (D7.1) |
+| `packages/shared-types/src/flito-adquirido.ts` | `FUNCION_PROCESOS_AUTOMATICOS_VER` / `_CONFIGURAR` |
+| **nuevo** `apps/api/src/db/migrations/0335_procesos_automaticos_pagina.sql` | D7.4 |
+| `apps/api/src/modules/flito-sync/flito-sync-interruptores-lectura.routes.ts` | `verOConfigurarProcesos` en las dos GET; cabecera |
+| `apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts` | los cinco PUT/POST con `exigirFuncion(FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR)`; FLIT 1/2 sin tocar |
+| `apps/api/src/modules/permisos/catalogo-operaciones.ts` | D7.3 |
+| `apps/api/src/modules/permisos/inventario.generado.ts` | D7.3 |
+| `apps/api/__tests__/fixtures/permisos-rutas-reconducidas.ts` | solo si lista estas rutas (ya está modificado en el árbol) |
+| `contracts/openapi/flito-api.v1.yaml` | regenerado |
+
+**Tests de B2 (P1):**
+- **`flito-sync.interruptores.test.ts`:**
+  - PUT y POST del detector y de la vigencia con **solo** `tramites.sincronizacion.configurar` → **403** (regresión clave);
+  - los mismos con `procesos_automaticos.corridas.configurar` → 200;
+  - las GET con solo `sync.sync.ver_estado` → 403;
+  - las GET con `…corridas.ver` → 200;
+  - `PUT /interruptores/:fuente` con `tramites.sincronizacion.configurar` → 200 (FLIT 1/2 intacto).
+- **`migracion-0335.test.ts`**, nuevo (D7.4).
+- **`permisos-catalogo.test.ts`** y el test de consistencia catálogo ↔ inventario ↔ rutas: los existentes.
+- `npm run build -w packages/shared-types`.
+
+**Bloque F — `frontend-agent`.** Reemplaza el bloque F de arriba en lo que diga «Sincronización». Arranca después del «ok» humano a la maqueta de la página (Pendiente humano 4).
+
+| Archivo | Cambio |
+|---|---|
+| **nuevo** `apps/web/src/pages/procesos-automaticos/ProcesosAutomaticosPage.tsx` | D7.1: cabecera y dos secciones; los permisos con `hasFuncion(FUNCION_PROCESOS_AUTOMATICOS_*)` |
+| `apps/web/src/App.tsx` | `lazy()` y la ruta guardada (D7.1) |
+| `apps/web/src/components/shell/navEntradas.ts` | la entrada de Administración |
+| `apps/web/src/components/flito/tramites/SincronizacionTramites.tsx` | **sale**: el import de `DetectorAdquirido`/`useDetectorAdquirido`, `detector`, `editableDetector`, `fd`, `alertaDetector`, `rd`, la entrada `resumen-detector` y el bloque «Detector RUNT» (L206-207). No se monta la vigencia. La cabecera del archivo cambia: «Épica #14596 (bloque 6, D7): el detector y la vigencia se mudaron a Administración › Procesos automáticos». Queda en unas 180 líneas |
+| `DetectorAdquirido.tsx`, `DetectorCorrida.tsx`, nuevo `InterruptorHoraCorrida.tsx`, nuevo `VigenciaSoatSync.tsx` | lo que dice el bloque F de arriba. Además: `useDetectorAdquirido(puede)` y `useVigenciaSoat(puede)` reciben `puede` de la página, calculado con las funciones nuevas. **Mover** los cuatro a `apps/web/src/components/flito/procesos-automaticos/` (con `git mv`) **solo si** `grep -rn "DetectorAdquirido\|DetectorCorrida" apps/web/src` muestra a `SincronizacionTramites.tsx` como único importador fuera de ellos. Si no, se quedan en `tramites/` y se declara |
+| `apps/web/src/components/flito/tramites/InterruptorSincronizacion.tsx` | sin cambio (`FUNCION_CONFIGURAR` sigue siendo de FLIT 1/2) |
+| **nuevo** `apps/web/src/content/ayuda/procesos_automaticos.md`; `catalogo.ts`, `flito_tramites.md`, `soat.md` | D7.5 |
+| `apps/api/src/modules/flito-dr-flit/ayuda/fichas-ayuda.generated.ts` | regenerado (solo lo escribe F) |
+| capturas de ayuda | D7.5 |
+
+**E2E:**
+- `apps/web/e2e/tests/flito-tramites-detector-adquirido.spec.ts` se renombra con `git mv` a **`procesos-automaticos-detector.spec.ts`**. Navega a `/admin/procesos-automaticos`, con usuario de prueba con las funciones nuevas en lugar de las de Trámites. Los asertos de UI del panel **no cambian**: son la regresión del «tal cual». Suma estos casos:
+  - en `/flito/tramites`, Sincronización **no** muestra `resumen-detector` ni el grupo;
+  - un usuario con solo `tramites.sincronizacion.configurar` no ve la entrada del menú y ve FLIT 1/2 igual;
+  - un usuario con `…corridas.ver` y sin `configurar` ve la página en solo lectura.
+- **Nuevo `procesos-automaticos-vigencia-soat.spec.ts`:** los casos del spec de vigencia del bloque F de arriba, sobre la página nueva.
+- `flito-soat-vigencia-a11y.spec.ts`: sin cambio, porque cubre la columna y el filtro de SOAT, no el interruptor.
+- **P1 web:** `typecheck -w apps/web` (después de integrar B2) más esos dos specs.
+
+### D7.7 Mutantes para `qa-agent` B
+
+**Sin cambio:** siguen los tres de arriba. La regresión de permisos de D7 (que una guarda vuelva a `tramites.sincronizacion.configurar`) la cubre como **TC nombrado** el 403 de `flito-sync.interruptores.test.ts`. No se gasta un mutante en ella para no pasar de 3. Si QA prefiere mutarla, reemplaza al mutante 2 (el cron ignora su interruptor), cuyo comportamiento también cubre un TC nombrado («apagado no corre»).
+
 ## Archivos por bloque (ninguno compartido → `backend-agent` ∥ `frontend-agent`)
+
+> **D7 lo modifica:** el bloque F ya no monta nada en `SincronizacionTramites.tsx`, sino que le quita el detector, y la vigencia va a la página nueva. Se añade el bloque B2. Ver D7.6.
 
 **Integración:** el hilo integra **B antes que F**. F usa el código `runt_ocupado`, que B añade en `shared-types`, así que el `typecheck -w apps/web` se corre después de integrar los dos.
 
@@ -358,7 +542,9 @@ La regla «día ≠ hoy → `null`» queda cubierta por los tests de los dos `es
 | `db-review-agent` | sí | migración y `src/db/schema/` |
 | `security-agent` | sí, diff-scoped | 3 rutas nuevas (guardas, Zod, `audit()`, catálogo e inventario), cron que consulta un tercero con datos de vehículos y código 409 en una ruta con limitador |
 | `flit-ayuda-flito` | sí | `flito_tramites.md` y `soat.md` |
-| `ux-agent` | slim, ya en curso | grupo nuevo de la vigencia; maqueta con «ok» humano antes de F |
+| `ux-agent` | slim (adenda) | grupo nuevo de la vigencia y, con D7, la página «Procesos automáticos» que lo aloja junto al detector. Hay `PageSlug` nuevo, pero los dos paneles ya están aprobados, así que basta una adenda slim con la maqueta de la página y el «ok» humano antes de F |
+| `security-agent` (D7) | sí, ya incluido | guardas reapuntadas y siembra de permisos |
+| `db-review-agent` (D7) | sí, ya incluido | 0335 |
 
 ## Notas operativas
 
@@ -375,4 +561,6 @@ La regla «día ≠ hoy → `null`» queda cubierta por los tests de los dos `es
 
 1. **«Ok» a la maqueta del grupo de la vigencia** (spec del `ux-agent` slim) antes de lanzar el bloque F. B puede arrancar ya.
 2. **Encender la vigencia** en cada ambiente desde la UI, después del despliegue: un admin, con confirmación. Mientras siga apagada, las fichas de SOAT (L59, L87) ya lo advierten.
+4. **D7: «ok» a la maqueta de la página «Procesos automáticos»** (adenda slim del `ux-agent`) antes de lanzar F. B2 puede arrancar ya.
+5. **D7.2: ¿los usuarios que hoy solo ven el estado (`sync.sync.ver_estado`) reciben la página en solo lectura?** El default recomendado es **no**: solo `admin` y quien hoy tiene `tramites.sincronizacion.configurar`. Si la respuesta es sí, la 0335 calca también desde `ver_estado` (página + menú + `ver`).
 3. Ya cerrado: la migración 0334 (corridas + interruptor) está aprobada, y la hora del detector en DEV se queda en 08:40. No queda nada más por decidir en este bloque.
