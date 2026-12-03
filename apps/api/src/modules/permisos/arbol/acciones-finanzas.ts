@@ -188,6 +188,8 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL: ReadonlySet<string> = new Set([
   'tramites.vistas_columnas.administrar',
   // Épica #14783 (ADR-0052): la absorbe `accion.tramites.cambiar_soportes` (0324 provisional); no se siembra.
   'tramites.soportes.cambiar',
+  // Épica #14713 (ADR-0056): la absorbe `accion.impuestos.editar_clases_bajo_cilindraje` (0330); no se siembra.
+  'impuestos.clases_bajo_cilindraje.editar',
 ]);
 export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   'accion.bolsas.cargar_documentos', 'accion.bolsas.ver_documentos', ...ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION,
@@ -197,6 +199,7 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   'accion.impuestos.certificar_sin_tramite',
   'accion.tramites.administrar_vistas_columnas', // Épica #14560 (0305)
   'accion.tramites.cambiar_soportes', // Épica #14783 (0324 provisional)
+  'accion.impuestos.editar_clases_bajo_cilindraje', // Épica #14713 (0330)
 ]);
 
 /** El área de esta HU sobre `OPERACIONES_DECLARADAS` (AC6 de cobertura), por prefijo del código. */

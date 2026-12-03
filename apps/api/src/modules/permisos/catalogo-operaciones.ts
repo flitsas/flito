@@ -45,6 +45,7 @@ const IMP_DIR = 'flito-impuestos/flito-impuestos.direccion.routes.ts';
 const IMP_REEMP = 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts';
 const IMP_CERT = 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts';
 const IMP_DOCFAC = 'flito-impuestos/flito-impuestos.documento-factura.routes.ts';
+const IMP_CLBC = 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts'; // Épica #14713 (ADR-0056)
 const DER = 'flito-derechos/flito-derechos.routes.ts';
 const REV = 'flito-revisiones/flito-revisiones.routes.ts';
 const COMP = 'flito-compuerta/flito-compuerta.routes.ts';
@@ -177,6 +178,11 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // HU #14665: eliminar, eliminar en lote y el ZIP de certificados; mismo código (la acción ya lo absorbe).
   op(`${IMP_CERT} DELETE /certificacion-directa/:id`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} POST /certificacion-directa/eliminar-lote`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
+  // Épica #14713 (ADR-0056): lista blanca de clases de la regla de cilindraje. La lectura reutiliza la de la cola; la
+  // escritura nace en el árbol, absorbida por `accion.impuestos.editar_clases_bajo_cilindraje` (solo `admin`, 0330).
+  op(`${IMP_CLBC} GET /`, 'impuestos.cola.ver', 'Ver la cola de impuestos', 'Abrir la bandeja de trámites de impuesto vehicular.'),
+  op(`${IMP_CLBC} POST /`, 'impuestos.clases_bajo_cilindraje.editar', 'Editar clases de bajo cilindraje', 'Agregar o quitar las clases de vehículo a las que aplica la regla de cilindraje (≤125 cc no aplica impuesto).'),
+  op(`${IMP_CLBC} DELETE /:id`, 'impuestos.clases_bajo_cilindraje.editar', 'Editar clases de bajo cilindraje', 'Agregar o quitar las clases de vehículo a las que aplica la regla de cilindraje (≤125 cc no aplica impuesto).'),
   op(`${IMP_CERT} POST /certificacion-directa/certificados/zip`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
 
   // ── Derechos de tránsito ──────────────────────────────────────────────────────────────────────
@@ -224,6 +230,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${SCAMB} POST /:id/soportes/:soporteId/reemplazar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   op(`${SCAMB} POST /:id/soportes/:soporteId/eliminar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   op(`${TRA} GET /:id/soportes`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
+  // Épica #14713: la factura de venta de FLIT desde el trámite, con o sin impuesto; es uno más de sus documentos.
+  op(`${TRA} GET /:id/factura-venta`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
   op(`${TRA} POST /soportes/zip`, 'tramites.soportes.descargar', 'Descargar soportes de trámites en ZIP', 'Bajar en un solo archivo los soportes de los trámites seleccionados.'),
   op(`${TRA} POST /crear-empresa`, 'tramites.empresa.crear', 'Crear una empresa cliente', 'Dar de alta la compañía a la que se le van a radicar trámites.'),
   op(`${TRA} POST /demo`, 'tramites.demo.sembrar', 'Sembrar datos de demostración', 'Crear trámites de ejemplo para mostrar el producto.'),

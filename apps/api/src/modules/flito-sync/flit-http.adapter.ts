@@ -57,6 +57,8 @@ export interface ItemFlit {
    * afirma que el valor puede faltar y aun así el mapeo no rompe es `TramiteFlit`, con su `null`.
    */
   cilindraje?: string; carroceria?: string; tipoServicio?: string;
+  /** Clase del vehículo (Épica #14713). FLIT 1 la manda; hasta ahora el adaptador no la leía. */
+  clase?: string;
   /** Número de motor y de serie (Bug #12643). Nombres confirmados con FLIT; se tipan como el resto. */
   numeroMotor?: string; numeroSerie?: string;
   /** Persona que gestiona el trámite (PII). Opcionales: el reporte puede no traerlos aún. */
@@ -70,7 +72,7 @@ const s = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== 
  * Se exporta para que el test de paridad los contraste con `getTableConfig(vehicles)` en vez de
  * dejarlos como números sueltos: un guardián que se separa de su columna no protege de nada.
  */
-export const MAX_DATOS_VEHICULO = { cilindraje: 10, carroceria: 60, tipoServicio: 30 } as const;
+export const MAX_DATOS_VEHICULO = { cilindraje: 10, carroceria: 60, tipoServicio: 30, clase: 50 } as const;
 
 /** Ancho de `flito_tramites.nombre_gestor` / `correo_gestor` (migración 0320); el test de paridad lo contrasta. */
 export const MAX_GESTOR = { nombreGestor: 200, correoGestor: 254 } as const;
@@ -151,6 +153,8 @@ export function aTramite(it: ItemFlit): TramiteFlit {
     cilindraje: acotado(it.cilindraje, 'cilindraje', it.Id),
     carroceria: acotado(it.carroceria, 'carroceria', it.Id),
     tipoServicio: acotado(it.tipoServicio, 'tipoServicio', it.Id),
+    // Épica #14713 (decisión 4): la clase, que la regla de motos ≤125 cc del impuesto necesita. Va a `vehicle_class`.
+    clase: acotado(it.clase, 'clase', it.Id),
     // Bug #12643. Motor y serie NO pasan por `acotado()` (que descarta) sino por la regla del RUNT,
     // que RECORTA a 50: van a la misma columna de `vehicles` y un mismo dato no puede tener dos
     // destinos según quién lo traiga. El porqué de truncar está en `recortado()` del helper.

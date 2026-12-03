@@ -190,6 +190,11 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #14664: corregir o reintentar número/fecha/avalúo — mismo permiso que certificar.
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'PATCH', ruta: '/:id/documento-factura', codigo: 'impuestos.tramite.certificar' },
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'POST', ruta: '/:id/documento-factura/reintentar', codigo: 'impuestos.tramite.certificar' },
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. Lectura con la función de la cola; escritura
+  // nace en el árbol (0330, solo `admin`).
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'GET', ruta: '/', codigo: 'impuestos.cola.ver' },
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'POST', ruta: '/', codigo: 'impuestos.clases_bajo_cilindraje.editar' },
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'DELETE', ruta: '/:id', codigo: 'impuestos.clases_bajo_cilindraje.editar' },
   { fichero: 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts', metodo: 'POST', ruta: '/:id/recibos/reemplazar-pago', codigo: 'impuestos.recibos.reemplazar' },
   // Certificar sin trámite (épica #14163): sub-router propio, una sola operación `gestionar`.
   { fichero: 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts', metodo: 'GET', ruta: '/certificacion-directa/catalogo', codigo: 'impuestos.certificacion_directa.gestionar' },
@@ -220,6 +225,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/facetas', codigo: 'tramites.cola.filtrar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/historial', codigo: 'tramites.tramite.ver_historial' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/soportes', codigo: 'tramites.tramite.ver_soportes' },
+  // Épica #14713: la factura de venta desde el trámite, con la misma función que sus soportes.
+  { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/factura-venta', codigo: 'tramites.tramite.ver_soportes' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/soportes/zip', codigo: 'tramites.soportes.descargar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/crear-empresa', codigo: 'tramites.empresa.crear' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/demo', codigo: 'tramites.demo.sembrar' },

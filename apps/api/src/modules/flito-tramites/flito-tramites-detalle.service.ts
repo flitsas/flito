@@ -44,6 +44,8 @@ function costos(f: TramiteFila): TramiteDetalle['costos'] {
       concepto: 'impuesto', quienCobra: f.organismoNombre, autogestionado: f.impuestosAutogestionado,
       estado: f.impuesto?.estado ?? null, valor: f.impuesto?.valorPagado ?? null,
       valorLiquidado: f.impuesto?.valorLiquidado ?? null,
+      // Épica #14713: la condición viaja con el registro (sin registro no hay impuesto que evaluar).
+      ...(f.impuesto ? { condicion: f.impuesto.condicion, motivoCondicion: f.impuesto.motivoCondicion, cilindraje: f.impuesto.cilindraje } : {}),
     },
     {
       concepto: 'derecho_transito', quienCobra: f.organismoNombre, autogestionado: false,

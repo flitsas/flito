@@ -32182,6 +32182,312 @@ paths:
                     type: string
                 required:
                   - error
+  /api/flito/impuestos/clases-bajo-cilindraje:
+    get:
+      operationId: get-api-flito-impuestos-clases-bajo-cilindraje
+      tags:
+        - flito-impuestos
+      summary: GET /api/flito/impuestos/clases-bajo-cilindraje
+      description: "GET / — la lista blanca (`ClaseBajoCilindraje[]`). Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts. Exige la función: impuestos.cola.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - impuestos.cola.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        clase:
+                          type: string
+                        creadoEn:
+                          type: string
+                      required:
+                        - id
+                        - clase
+                        - creadoEn
+                required:
+                  - items
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      operationId: post-api-flito-impuestos-clases-bajo-cilindraje
+      tags:
+        - flito-impuestos
+      summary: POST /api/flito/impuestos/clases-bajo-cilindraje
+      description: "POST / — alta de una clase. 201; 409 si ya está; 400 si queda vacía al normalizar. `audit()`. Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts. Exige la función: impuestos.clases_bajo_cilindraje.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - impuestos.clases_bajo_cilindraje.editar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clase:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+              required:
+                - clase
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "201":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  clase:
+                    type: string
+                  creadoEn:
+                    type: string
+                required:
+                  - id
+                  - clase
+                  - creadoEn
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/flito/impuestos/clases-bajo-cilindraje/{id}":
+    delete:
+      operationId: delete-api-flito-impuestos-clases-bajo-cilindraje-id
+      tags:
+        - flito-impuestos
+      summary: "DELETE /api/flito/impuestos/clases-bajo-cilindraje/:id"
+      description: "DELETE /:id — baja de una clase. 204 o 404. `audit()`. Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts. Exige la función: impuestos.clases_bajo_cilindraje.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - impuestos.clases_bajo_cilindraje.editar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Respuesta exitosa.
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   /api/flito/impuestos/enviar:
     post:
       operationId: post-api-flito-impuestos-enviar
@@ -32226,9 +32532,34 @@ paths:
                     type: array
                     items:
                       type: string
+                  excluidos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        condicion:
+                          type: string
+                          enum:
+                            - verificar
+                            - no_aplica
+                            - sin_factura
+                        motivo:
+                          type: string
+                          enum:
+                            - sin_factura
+                            - servicio_publico
+                            - bajo_cilindraje
+                            - cilindraje_sin_dato
+                      required:
+                        - id
+                        - condicion
+                        - motivo
                 required:
                   - enviados
                   - yaEnviados
+                  - excluidos
         "400":
           description: Petición inválida.
           content:
@@ -59816,6 +60147,27 @@ paths:
                               type:
                                 - string
                                 - "null"
+                            condicion:
+                              type: string
+                              enum:
+                                - verificar
+                                - no_aplica
+                                - habilitado
+                                - sin_factura
+                            motivoCondicion:
+                              type:
+                                - string
+                                - "null"
+                              enum:
+                                - sin_factura
+                                - servicio_publico
+                                - bajo_cilindraje
+                                - cilindraje_sin_dato
+                                - null
+                            cilindraje:
+                              type:
+                                - string
+                                - "null"
                           required:
                             - id
                             - estado
@@ -59828,6 +60180,9 @@ paths:
                             - pagadoEn
                             - estancado
                             - motivoRechazo
+                            - condicion
+                            - motivoCondicion
+                            - cilindraje
                         impuestosAutogestionado:
                           type: boolean
                         soatResuelto:
@@ -60337,6 +60692,27 @@ paths:
                               type:
                                 - number
                                 - "null"
+                            condicion:
+                              type: string
+                              enum:
+                                - verificar
+                                - no_aplica
+                                - habilitado
+                                - sin_factura
+                            motivoCondicion:
+                              type:
+                                - string
+                                - "null"
+                              enum:
+                                - sin_factura
+                                - servicio_publico
+                                - bajo_cilindraje
+                                - cilindraje_sin_dato
+                                - null
+                            cilindraje:
+                              type:
+                                - string
+                                - "null"
                           required:
                             - concepto
                             - quienCobra
@@ -60424,6 +60800,104 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/flito/tramites/{id}/factura-venta":
+    get:
+      operationId: get-api-flito-tramites-id-factura-venta
+      tags:
+        - flito-tramites
+      summary: "GET /api/flito/tramites/:id/factura-venta"
+      description: "GET /:id/factura-venta — la factura de venta de FLIT del trámite, con o sin impuesto (Épica #14713). Misma función y misma frontera que `GET /:id/soportes`: es uno más de los documentos del trámite. La referencia se lee en cada petición (RN-21) y la descarga es la de la ruta del impuesto (`descargarFacturaVenta`), con el mismo nombre `PLACA.<ext>` y las mismas cabeceras. Desenlaces: sin referencia → 404; FLIT ya no la sirve → 404 con otro texto (la pantalla los distingue); fallo de descarga → 50 Fuente: apps/api/src/modules/flito-tramites/flito-tramites.routes.ts. Exige la función: tramites.tramite.ver_soportes."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tramites.tramite.ver_soportes
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: Falla del servicio externo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
   "/api/flito/tramites/{id}/historial":
     get:
       operationId: get-api-flito-tramites-id-historial
@@ -62109,7 +62583,7 @@ paths:
                   soat:
                     "$ref": "#/components/schemas/Forma-3c6241d7c0"
                   impuestos:
-                    "$ref": "#/components/schemas/Forma-65ea12cbaa"
+                    "$ref": "#/components/schemas/Forma-01d94b47d7"
                 required:
                   - soat
                   - impuestos
@@ -62217,7 +62691,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-65ea12cbaa"
+                "$ref": "#/components/schemas/Forma-01d94b47d7"
         "400":
           description: Petición inválida.
           content:
@@ -129259,6 +129733,57 @@ components:
         - tamanoBytes
         - cargadoPor
         - cargadoEn
+    Forma-01d94b47d7:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        enviados:
+          type: number
+        yaEnviados:
+          type: number
+        noEnviables:
+          type: number
+        noVigentes:
+          type: number
+        noAplica:
+          type: number
+        verificar:
+          type: number
+        sinFactura:
+          type: number
+        excluidos:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              condicion:
+                type: string
+                enum:
+                  - verificar
+                  - no_aplica
+                  - sin_factura
+              motivo:
+                type: string
+                enum:
+                  - sin_factura
+                  - servicio_publico
+                  - bajo_cilindraje
+                  - cilindraje_sin_dato
+            required:
+              - id
+              - condicion
+              - motivo
+      required:
+        - enviados
+        - yaEnviados
+        - noEnviables
+        - noVigentes
+        - noAplica
+        - verificar
+        - sinFactura
+        - excluidos
     Forma-0230f5903b:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134109,23 +134634,6 @@ components:
           type: array
           items:
             type: string
-    Forma-65ea12cbaa:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        enviados:
-          type: number
-        yaEnviados:
-          type: number
-        noEnviables:
-          type: number
-        noVigentes:
-          type: number
-      required:
-        - enviados
-        - yaEnviados
-        - noEnviables
-        - noVigentes
     Forma-68392f3aee:
       description: Forma que comparten varias operaciones.
       type: object

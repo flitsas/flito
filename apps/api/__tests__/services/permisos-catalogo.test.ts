@@ -230,7 +230,10 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['bolsas.transito.inactivar', 2],
       ['derechos.cola.ver', 2],
       ['ia_consumo.registros.ver', 4], // Épica #14548 (ADR-0051): `GET /catalogos`, `POST /buscar`, `GET /:id` y (bloque B) la primera guarda de `POST /registros/exportar`
-      ['impuestos.certificacion_directa.gestionar', 12], ['impuestos.cola.ver', 2],
+      ['impuestos.certificacion_directa.gestionar', 12],
+      // Épica #14713 (ADR-0056): alta y baja de la lista blanca comparten `impuestos.clases_bajo_cilindraje.editar`; su
+      // lectura (`GET /clases-bajo-cilindraje`) es la 3.ª ruta de `impuestos.cola.ver`.
+      ['impuestos.clases_bajo_cilindraje.editar', 2], ['impuestos.cola.ver', 3],
       ['impuestos.tramite.certificar', 3],
       ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros
       ['logistica.consola.ver', 3], // HU #14351: +POST /buscar
@@ -266,7 +269,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // Épica #14560: `GET /:id/detalle` (ADR-0046) reutiliza `tramites.cola.ver`; la administración de vistas de columnas
       // (ADR-0045) la piden la predeterminada general (ruta) y las compartidas (en línea).
       // Épica #14783 (ADR-0052): Reemplazar y Eliminar un soporte comparten `tramites.soportes.cambiar`.
+      // Épica #14713: `GET /:id/factura-venta` de trámites reutiliza `tramites.tramite.ver_soportes` (sin función nueva ni siembra).
       ['tramites.cola.ver', 4], ['tramites.sincronizacion.configurar', 4], ['tramites.soportes.cambiar', 2],
+      ['tramites.tramite.ver_soportes', 2],
       ['tramites.vistas_columnas.administrar', 2],
       ['usuarios.usuario.listar', 2],
     ]);

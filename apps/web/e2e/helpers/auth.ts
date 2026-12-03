@@ -306,6 +306,8 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'impuestos.recibos.cargar_caja',
     // HU #12834: la 0208 siembra la corrección de la dirección del comprador solo a admin.
     'impuestos.tramite.corregir_direccion',
+    // Épica #14713 (0330): el editor de clases de bajo cilindraje, sembrado solo a admin.
+    'impuestos.clases_bajo_cilindraje.editar',
     // Bug #12642: Excel ampliado con pago y trazabilidad (sembrada solo a `admin`; el proveedor y el
     // gestor de impuestos NO la tienen, y ese hueco es lo que prueba el spec del export).
     'soat.excel.exportar_pago', 'impuestos.excel.exportar_pago',
