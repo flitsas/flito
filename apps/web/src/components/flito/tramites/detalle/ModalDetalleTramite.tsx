@@ -21,6 +21,7 @@ import InlineAlert from '../../../flit/InlineAlert';
 import StatusChip from '../../../flit/StatusChip';
 import { claseBoton } from '../../../flit/GradientButton';
 import { esAccionable } from '../tiposTramites';
+import { condicionVisible } from '../../impuestos/ChipCondicionImpuesto';
 import type { NavDetalleTramite } from './useDetalleTramite';
 import {
   BloqueVehiculo, Cargando, ChipVigenciaTramite, ContenidoCostos, ContenidoPropietario, ContenidoResumen, ErrorSeccion,
@@ -143,12 +144,15 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
   );
 
   const accionable = esAccionable(fila);
+  // Épica #14713: con el impuesto `pendiente` no habilitado, «Solicitar Impuestos» y «Solicitar ambos» desaparecen
+  // (ausencia, no deshabilitado: «ambos» solo mandaría el SOAT y el nombre mentiría). «Solicitar SOAT» sigue.
+  const impuestoBloqueado = condicionVisible(fila.impuesto) !== null;
   const botones = accionable ? ([
     ['soat', 'Solicitar SOAT', acciones.soat],
     ['impuestos', 'Solicitar Impuestos', acciones.impuestos],
     ['ambos', 'Solicitar ambos', acciones.ambos],
     ['entregar', 'Entregar', acciones.entregar],
-  ] as const).filter(([, , fn]) => !!fn) : [];
+  ] as const).filter(([clave, , fn]) => !!fn && !(impuestoBloqueado && (clave === 'impuestos' || clave === 'ambos'))) : [];
   const navBtn = claseBoton('ghost', 'sm');
   const aviso = muerto ? AVISO_MUERTO[vigencia === 'revocado' ? 'revocado' : 'anulado'] : null;
 

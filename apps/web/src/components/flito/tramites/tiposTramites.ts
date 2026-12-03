@@ -2,7 +2,9 @@
 // sus subcomponentes (filas, celdas y modales). Se movieron tal cual desde la página al partirla
 // (rediseño UI Kit 2026, Épica #14560): no cambia ningún contrato.
 
-import type { EstadoImpuesto, EstadoSoat, VigenciaTramite } from '@operaciones/shared-types';
+import type {
+  CondicionImpuesto, EstadoImpuesto, EstadoSoat, ImpuestoExcluido, MotivoCondicionImpuesto, VigenciaTramite,
+} from '@operaciones/shared-types';
 
 export interface FilaSoat {
   id: string; estado: EstadoSoat; proveedorSoatNombre: string | null; valorPagado: number | null;
@@ -12,6 +14,11 @@ export interface FilaImpuesto {
   id: string; estado: EstadoImpuesto; tieneFacturaVenta: boolean; coincidenciaFacturaVenta: number | null;
   valorLiquidado: number | null; valorPagado: number | null; marcadoPorDiferencia: boolean;
   enviadoEn: string | null; pagadoEn: string | null; estancado: boolean; motivoRechazo: string | null;
+  /**
+   * Épica #14713: condición de envío, calculada en cada lectura (no es un estado). Solo decide algo con el
+   * impuesto en `pendiente`; `cilindraje` es el texto crudo de FLIT (para «110 cc» y el detalle de «Verificar»).
+   */
+  condicion: CondicionImpuesto; motivoCondicion: MotivoCondicionImpuesto | null; cilindraje: string | null;
 }
 export interface TramiteFila {
   tramiteId: string; idFlit: string; estado: string; asignado: boolean; fuente: string;
@@ -48,7 +55,12 @@ export interface HistorialItem { id: string; campo: string; valorAnterior: strin
 
 // Épica #14707: `noVigentes` = trámites del lote que FLIT anuló o revocó (subconjunto de los no enviados).
 export interface ResSoat { enviados: number; yaEnviados: number; autogestionados: number; sinRegistro: number; noVigentes?: number }
-export interface ResImpuestos { enviados: number; yaEnviados: number; noEnviables: number; noVigentes?: number }
+// Épica #14713: `noAplica` / `verificar` / `sinFactura` salen de `noEnviables` (que ya no los cuenta); `excluidos`
+// los nombra uno a uno (id = trámite).
+export interface ResImpuestos {
+  enviados: number; yaEnviados: number; noEnviables: number; noVigentes?: number;
+  noAplica: number; verificar: number; sinFactura: number; excluidos: ImpuestoExcluido[];
+}
 export interface ResEntrega { entregados: number; noVigentes?: number; noHabilitados: Array<{ tramiteId: string; idFlit: string; placa: string; motivo: string }> }
 export type Resultado =
   | { tipo: 'soat'; soat: ResSoat }
