@@ -15,8 +15,8 @@
 --   - Sin BEGIN/COMMIT: el runner envuelve el archivo. El bloque DO lleva dollar-quoting etiquetado.
 --   - Aditiva e idempotente: IF NOT EXISTS / ON CONFLICT DO NOTHING. La 2a pasada NO apaga lo que un admin
 --     encendió entre pasadas.
---   - Sin PII: solo conteos por día e intento. No siembra funciones ni reparto: las guardas reutilizan
---     `tramites.sincronizacion.configurar` (0217).
+--   - Sin PII: solo conteos por día e intento. No siembra funciones ni reparto: las guardas usan
+--     `procesos_automaticos.corridas.ver|configurar`, que siembra la 0335.
 
 -- ── Paso 1 — Corridas de la vigencia ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS flito_soat_vigencia_corridas (
