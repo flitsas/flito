@@ -1,5 +1,5 @@
 -- 0329_flito_impuesto_clases_bajo_cilindraje.sql
--- Épica #14713 «Impuestos: motos ≤125 cc y servicio público», bloque 1 — ADR-0055 §4 (modelo b1), diseño
+-- Épica #14713 «Impuestos: motos ≤125 cc y servicio público», bloque 1 — ADR-0056 §4 (modelo b1), diseño
 -- docs/diseno/epica-14713-impuestos-motos-servicio-publico.md §2.1. Autor: equipo FLITO.
 --
 -- Lista blanca de clases de vehículo a las que aplica la regla de cilindraje (≤125 cc → «No aplica»; sin cilindraje

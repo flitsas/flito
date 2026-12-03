@@ -1,12 +1,12 @@
 -- 0330_permiso_impuestos_clases_bajo_cilindraje.sql
--- Épica #14713 «Impuestos: motos ≤125 cc y servicio público», bloque 1 — ADR-0055 §5 «Permiso». Autor: equipo FLITO.
+-- Épica #14713 «Impuestos: motos ≤125 cc y servicio público», bloque 1 — ADR-0056 §5 «Permiso». Autor: equipo FLITO.
 --
 -- Permiso de la ESCRITURA de la lista blanca de clases: «Editar clases de bajo cilindraje»
 -- (`accion.impuestos.editar_clases_bajo_cilindraje`, ítem Impuestos, orden 130). Va aparte de la migración de esquema
 -- (0329), como la 0324, para que db-review y permisos no se mezclen. Mismo molde que la 0324 y la 0274: la ACCIÓN nace
 -- después de la siembra del árbol y la operación que piden las guardas (`impuestos.clases_bajo_cilindraje.editar`, en
 -- `POST /clases-bajo-cilindraje` y `DELETE /clases-bajo-cilindraje/:id`) nace absorbida por ella
--- (`OPERACIONES_NACIDAS_EN_EL_ARBOL`): no se siembra como fila `operacion`. Reparto: solo `admin` (ADR-0055); el resto
+-- (`OPERACIONES_NACIDAS_EN_EL_ARBOL`): no se siembra como fila `operacion`. Reparto: solo `admin` (ADR-0056); el resto
 -- de roles la recibe desde el panel de permisos. El auditor NO: no es una acción de lectura. La lectura de la lista
 -- (`GET /clases-bajo-cilindraje`) reutiliza `impuestos.cola.ver` (sin siembra).
 -- INSERT idempotentes (ON CONFLICT DO NOTHING, y un DO UPDATE acotado a su código). Sin BEGIN/COMMIT (lo pone el runner).
