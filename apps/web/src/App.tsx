@@ -97,6 +97,8 @@ const PesvComunicaciones = lazy(() => import('./pages/PesvComunicaciones'));
 const PesvContratistas = lazy(() => import('./pages/PesvContratistas'));
 const PesvLogPii = lazy(() => import('./pages/PesvLogPii'));
 const IaConsumoPage = lazy(() => import('./pages/ia-consumo/IaConsumoPage'));
+// Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT, en Administración.
+const ProcesosAutomaticosPage = lazy(() => import('./pages/procesos-automaticos/ProcesosAutomaticosPage'));
 const PesvRaci = lazy(() => import('./pages/PesvRaci'));
 const PesvNormativa = lazy(() => import('./pages/PesvNormativa'));
 const PesvRetencion = lazy(() => import('./pages/PesvRetencion'));
@@ -383,6 +385,7 @@ function AppRoutes() {
         <Route path="/rndc/admin/credenciales" element={<ProtectedRoute page="rndc_admin"><Lazy><RndcAdminCredenciales /></Lazy></ProtectedRoute>} />
         <Route path="/admin/rendimiento" element={<ProtectedRoute page="admin_rendimiento"><Lazy><RumSummary /></Lazy></ProtectedRoute>} />
         <Route path="/admin/consumo-ia" element={<ProtectedRoute page="ia_consumo"><Lazy><IaConsumoPage /></Lazy></ProtectedRoute>} />
+        <Route path="/admin/procesos-automaticos" element={<ProtectedRoute page="procesos_automaticos"><Lazy><ProcesosAutomaticosPage /></Lazy></ProtectedRoute>} />
         <Route path="/admin/tramites-metricas" element={<Lazy><TramitesMetricas /></Lazy>} />
       </Route>
       <Route path="*" element={<Navigate to="/" />} />

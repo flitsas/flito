@@ -50,7 +50,8 @@ export type ClaveAyuda =
   | 'drive'
   | 'dashboard'
   | 'torre_explorador'
-  | 'transito_organismos';
+  | 'transito_organismos'
+  | 'procesos_automaticos';
 
 export interface EntradaAyuda {
   clave: ClaveAyuda;
@@ -128,4 +129,6 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'drive', grupo: 'administracion', etiqueta: 'Google Drive', to: '/drive', permiso: 'drive' },
   { clave: 'privacy', grupo: 'administracion', etiqueta: 'Privacidad y datos', to: '/privacy', permiso: 'privacy' },
   { clave: 'siigo_credenciales', grupo: 'administracion', etiqueta: 'Integración con Siigo', to: '/siigo/credenciales', permiso: 'siigo_credenciales' },
+  // Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT, mudados desde Trámites › Sincronización.
+  { clave: 'procesos_automaticos', grupo: 'administracion', etiqueta: 'Procesos automáticos', to: '/admin/procesos-automaticos', permiso: 'procesos_automaticos' },
 ];

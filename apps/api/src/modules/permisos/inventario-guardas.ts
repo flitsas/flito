@@ -108,6 +108,9 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #13237: interruptor por fuente (PUT); el GET, que reutiliza el código, vive en
   // `flito-sync-interruptores-lectura.routes.ts`, fuera de la lista (como `flit2-probar.routes.ts`).
   { modulo: 'tramites', fichero: 'flito-sync/flito-sync-interruptores.routes.ts' },
+  // Épica #14596, bloque 6 (D7): los cinco PUT/POST del detector y de la vigencia SOAT, mismos paths bajo
+  // /api/flito/sync, en un fichero hermano con su módulo (el código tiene que empezar por el del fichero).
+  { modulo: 'procesos_automaticos', fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts' },
   // HU #12833: corrección de la dirección del comprador; sub-router propio de impuestos (así el
   // inventario no arrastra `POST /:id/reanalizar`, cuyo código ya es de `POST /:id/certificar`).
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.direccion.routes.ts' },

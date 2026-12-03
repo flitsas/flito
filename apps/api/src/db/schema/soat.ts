@@ -494,6 +494,51 @@ export const flitoAdquiridoDetectorInterruptor = pgTable('flito_adquirido_detect
 }));
 
 /**
+ * Épica #14596, bloque 6 (migración 0335): corridas de la verificación diaria de vigencia RUNT de los SOAT
+ * CON comprobante, que vuelve a ser un proceso aparte del detector (como antes de la Épica). Es la forma de
+ * `flito_soat_verificacion_corridas` en la 0177, sin las columnas del bloque 5 (avance, latido, manual), que
+ * son del detector. Misma llave `(dia, intento)`, mismo vocabulario de `estado`, solo conteos (sin PII).
+ */
+export const flitoSoatVigenciaCorridas = pgTable('flito_soat_vigencia_corridas', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Día de la corrida en Bogotá (`yyyy-mm-dd`). */
+  dia: date('dia').notNull(),
+  /** 1 es la corrida inicial; 2..4 son los reintentos horarios. */
+  intento: smallint('intento').notNull(),
+  iniciadaEn: timestamp('iniciada_en', { withTimezone: true }).notNull().defaultNow(),
+  cerradaEn: timestamp('cerrada_en', { withTimezone: true }),
+  estado: varchar('estado', { length: 10 }).notNull().default('en_curso'),
+  total: integer('total').notNull().default(0),
+  verificados: integer('verificados').notNull().default(0),
+  cambiaron: integer('cambiaron').notNull().default(0),
+  /** Sin verificar por indisponibilidad de la fuente: mayor que cero reprograma el reintento horario. */
+  fallidos: integer('fallidos').notNull().default(0),
+  motivos: jsonb('motivos').$type<ResumenMotivosCorrida>().notNull().default({}),
+}, (t) => ({
+  diaIntentoUq: uniqueIndex('uq_flito_soat_vigencia_corrida_dia_intento').on(t.dia, t.intento),
+  // Declarado aquí y en la 0335, misma lección de la 0157.
+  estadoChk: check('flito_soat_vigencia_corrida_estado_chk',
+    sql`${t.estado} IN ('en_curso', 'completa', 'parcial')`),
+}));
+
+/**
+ * Épica #14596, bloque 6 (migración 0335): interruptor y hora de la verificación de vigencia SOAT. Calco de
+ * {@link flitoAdquiridoDetectorInterruptor}: UNA fila (`id = 1`) sembrada APAGADA a las 00:10; fila ausente =
+ * apagado; hora acotada a 00:00–19:00. Reemplaza a `SOAT_VIGENCIA_CRON_ENABLED`, que no vuelve.
+ */
+export const flitoSoatVigenciaInterruptor = pgTable('flito_soat_vigencia_interruptor', {
+  id: smallint('id').primaryKey().default(1),
+  encendido: boolean('encendido').notNull().default(false),
+  horaCorrida: time('hora_corrida').notNull().default('00:10'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+  updatedBy: integer('updated_by').references(() => users.id),
+}, (t) => ({
+  unaFila: check('ck_flito_soat_vigencia_interruptor_una_fila', sql`${t.id} = 1`),
+  horaRango: check('ck_flito_soat_vigencia_interruptor_hora',
+    sql`${t.horaCorrida} BETWEEN '00:00' AND '19:00'`),
+}));
+
+/**
  * Comprador(es) del vehículo. Múltiple propietario → varias filas (orden 0 = principal).
  *
  * Desde el Feature #11912 la tabla cuelga de DOS padres, uno y solo uno por fila: el trámite (vía

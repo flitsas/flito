@@ -67,6 +67,7 @@ const TPROV = 'flito-parametrizacion/flito-tarifas-proveedor.routes.ts'; // Épi
 const SYN = 'flito-sync/flito-sync.routes.ts';
 const FL2 = 'flito-sync/flit2.routes.ts';
 const SYI = 'flito-sync/flito-sync-interruptores.routes.ts';
+const SYP = 'flito-sync/flito-sync-procesos-automaticos.routes.ts'; // Épica #14596, bloque 6 (D7)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -469,10 +470,17 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // Épica #14596 (bloque 3) — interruptor del detector nocturno de adquirido (0332, sin siembra: reutiliza la
   // función de la 0217 con sus textos byte a byte), y la hora de su corrida. El GET /detector-adquirido va
   // fuera de la lista.
-  op(`${SYI} PUT /detector-adquirido/interruptor`, 'tramites.sincronizacion.configurar', 'Configurar la sincronización con FLIT', 'Encender o apagar, en este ambiente, la entrada de trámites desde FLIT 1 y desde FLIT 2.'),
-  op(`${SYI} PUT /detector-adquirido/hora`, 'tramites.sincronizacion.configurar', 'Configurar la sincronización con FLIT', 'Encender o apagar, en este ambiente, la entrada de trámites desde FLIT 1 y desde FLIT 2.'),
+  op(`${SYP} PUT /detector-adquirido/interruptor`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
+  op(`${SYP} PUT /detector-adquirido/hora`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
   // Épica #14596 (bloque 5) — reintento manual de los pendientes del día del detector; misma función de la 0217.
-  op(`${SYI} POST /detector-adquirido/reintento`, 'tramites.sincronizacion.configurar', 'Configurar la sincronización con FLIT', 'Encender o apagar, en este ambiente, la entrada de trámites desde FLIT 1 y desde FLIT 2.'),
+  op(`${SYP} POST /detector-adquirido/reintento`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
+  // Épica #14596 (bloque 6) — interruptor y hora de la verificación diaria de vigencia SOAT (0335). El GET /vigencia-soat va
+  // fuera de la lista.
+  // Épica #14596 (bloque 6, D7): las cinco del detector y de la vigencia pasan a `procesos_automaticos.corridas.configurar`
+  // (operación que nace en el árbol bajo `accion.procesos_automaticos.configurar`, sembrada en la 0336). Las dos GET
+  // (`procesos_automaticos.corridas.ver`) siguen fuera de la lista: su guarda es un O de dos funciones que el lector no lee.
+  op(`${SYP} PUT /vigencia-soat/interruptor`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
+  op(`${SYP} PUT /vigencia-soat/hora`, 'procesos_automaticos.corridas.configurar', 'Configurar los procesos automáticos', 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.'),
 
   // ── Trámite Digital ───────────────────────────────────────────────────────────────────────────
   op(`${TRD} GET /`, 'tramite.cola.ver', 'Ver la cola de Trámite Digital', 'Abrir la bandeja de trámites de tránsito.'),

@@ -171,12 +171,25 @@ describe('POST /detector-adquirido/reintento — 409 con el código y el estado'
     expect(auditMock).not.toHaveBeenCalled();
   });
 
-  it('el candado lo tiene otro (cron u otro pod) → 409 ya_en_ejecucion, sin liberar el candado ajeno', async () => {
-    lock.acquireLock.mockResolvedValue(false);
+  it('el candado lo tiene el detector (cron u otro pod con un intento de hoy en ejecución) → 409 ya_en_ejecucion, sin liberar el candado ajeno', async () => {
+    // Entre la primera lectura y el candado, otro proceso del detector abrió el intento de hoy.
+    lock.acquireLock.mockImplementation(async () => { diaConPendientes({ cerradaEn: null, latidoEn: new Date() }); return false; });
     const r = await request(await buildApp()).post(RUTA).set('Authorization', await auth()).send({});
 
     expect(r.status).toBe(409);
     expect(r.body.codigo).toBe('ya_en_ejecucion');
+    expect(lock.releaseLock).not.toHaveBeenCalled();
+    expect(entradaManual()).toBeUndefined();
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it('bloque 6 (D3) — el candado lo tiene la verificación de vigencia (el detector no tiene intento en ejecución) → 409 runt_ocupado', async () => {
+    lock.acquireLock.mockResolvedValue(false);
+    const r = await request(await buildApp()).post(RUTA).set('Authorization', await auth()).send({});
+
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ error: 'Reintento no disponible', codigo: 'runt_ocupado' });
+    expect(r.body.estado.ultimaCorrida.ejecutando).toBe(false);
     expect(lock.releaseLock).not.toHaveBeenCalled();
     expect(entradaManual()).toBeUndefined();
     expect(auditMock).not.toHaveBeenCalled();
@@ -220,8 +233,8 @@ describe('POST /detector-adquirido/reintento — errores y guardas', () => {
     expect(lock.acquireLock).not.toHaveBeenCalled();
   });
 
-  it('ver el estado (sync.sync.ver_estado) NO basta para reintentar → 403', async () => {
-    const r = await request(await buildApp()).post(RUTA).set('Authorization', await auth('auditor', ['sync.sync.ver_estado'])).send({});
+  it('ver las corridas (procesos_automaticos.corridas.ver) NO basta para reintentar → 403', async () => {
+    const r = await request(await buildApp()).post(RUTA).set('Authorization', await auth('auditor', ['procesos_automaticos.corridas.ver'])).send({});
     expect(r.status).toBe(403);
     expect(lock.acquireLock).not.toHaveBeenCalled();
     expect(entradaManual()).toBeUndefined();

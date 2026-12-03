@@ -1,6 +1,12 @@
 // FLITO SOAT — verificación de vigencia: la PROGRAMACIÓN de la corrida diaria (Feature #12075,
 // HU #12095).
 //
+// Épica #14596, bloque 6 (D1/D2): este cron vuelve a ser SOLO el DETECTOR de adquirido (interruptor
+// «Detector RUNT»): SOAT `solicitado` sin marca y sin comprobante, más los derechos aprobados. La
+// verificación de vigencia de los SOAT CON comprobante vuelve a su proceso aparte
+// (`flito-soat/flito-soat-vigencia.cron.ts`), con su tabla de corridas y su interruptor. Los dos
+// comparten el candado (D3) y las funciones puras de tiempo de este archivo.
+//
 // Esto es el ANDAMIAJE, no el recorrido. Aquí vive CUÁNDO arranca (la hora del interruptor, 00:10 de
 // Colombia por defecto, RN-D7), QUIÉN la ejecuta cuando hay más de una instancia (el candado), CÓMO
 // se apaga (el interruptor del sistema),
@@ -123,7 +129,8 @@ import { recorrerDetectorAdquirido } from './flito-adquirido-detector.service.js
 import { leerConfiguracionDetector } from './flito-adquirido-detector.interruptor.service.js';
 import { AvanceIntento } from './flito-adquirido-detector.avance.js';
 
-const log = loggerFor('flito-soat-vigencia-cron');
+// Bloque 6 (D2.6): nombre propio, para que sus logs no se confundan con los de la vigencia SOAT restaurada.
+const log = loggerFor('flito-adquirido-detector-cron');
 const HOST_ID = `${os.hostname()}-${process.pid}`;
 
 /**
@@ -171,7 +178,13 @@ const REINTENTO_MS = 60 * 60_000;
  */
 export const MAX_REINTENTOS = 3;
 
-/** Nombre del candado (CF-08). Cabe en los 50 caracteres de `system_locks.lock_name`. */
+/**
+ * Nombre del candado (CF-08). Cabe en los 50 caracteres de `system_locks.lock_name`. Desde el bloque 6 (D3)
+ * lo COMPARTE la verificación de vigencia SOAT (`flito-soat-vigencia.cron.ts`, que lo importa de aquí): el
+ * breaker `runt-vehicle` es de proceso y lo usan también los usuarios, así que dos recorridos en paralelo
+ * doblarían la concurrencia contra la pasarela. Con el mismo candado, el segundo proceso espera al
+ * siguiente latido.
+ */
 export const NOMBRE_LOCK = 'flito-soat-vigencia';
 
 /**

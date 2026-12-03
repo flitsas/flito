@@ -2,8 +2,9 @@
 //
 // Una sola corrida por día (la del cron, con su candado, sus reintentos y su registro de corridas)
 // hace dos recorridos y suma sus conteos:
-//   · SOAT: `recorrerVigenciaSoat` (censo con y sin comprobante; escribe `estado_vigencia` y, con la
-//     regla de los 30 días, `adquirido_*`).
+//   · SOAT: `recorrerVigenciaSoat` con el censo del DETECTOR (bloque 6, D1: solo `solicitado` sin marca y
+//     SIN comprobante; escribe `estado_vigencia` y, con la regla de los 30 días, `adquirido_*`). Los SOAT
+//     con comprobante son de la verificación de vigencia, que corre aparte (`flito-soat-vigencia.cron.ts`).
 //   · Derechos: `recorrerDerechosPorVerificar` (cola de trámites aprobados; `adquirido_*` por RUNT).
 //
 // El presupuesto es TOTAL: el recorrido de derechos recibe el instante en que se acaba el de la corrida
@@ -33,7 +34,7 @@ export async function recorrerDetectorAdquirido(
   const { avance, debeSeguir } = opciones;
 
   // Los dos censos primero: el universo se conoce desde el primer lote.
-  const vehiculos = await leerCensoVigencia(params.dia);
+  const vehiculos = await leerCensoVigencia(params.dia, 'detector');
   const filas = await derechosPorVerificar(params.dia);
   if (avance) {
     avance.fijarTotal(vehiculos.length + filas.length);

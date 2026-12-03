@@ -12,6 +12,9 @@
 //   · `motivoReintentoNoDisponible` es la ÚNICA regla de disponibilidad del reintento manual: la usan el
 //     DTO y el POST, así que la UI no la replica.
 //   · `proximoIntentoEn` es `null` con el detector apagado (H5): no se anuncia un intento que no ocurrirá.
+//
+// Bloque 6 (D4): también es `null` si la última corrida no es de HOY en Bogotá (el cron nunca lanza el
+// reintento de un día anterior). Si es de hoy puede estar en el pasado: «vencido, lo lanza el próximo latido».
 
 import { sql } from 'drizzle-orm';
 import type {
@@ -123,7 +126,8 @@ export async function leerUltimaCorridaDetector(
     estado: estado.estado,
     verificados: estado.verificados,
     sinVerificar: estado.pendientes,
-    proximoIntentoEn: encendido ? estado.proximoIntentoEn : null,
+    // D4: solo se anuncia si el proceso está encendido y la corrida es de hoy en Bogotá.
+    proximoIntentoEn: encendido && estado.dia === ahoraEnBogota(ahora).dia ? estado.proximoIntentoEn : null,
     ...consolidada,
     reintentoManualDisponible: false,
   };

@@ -15,9 +15,8 @@
 //   · acordeón (2.º PR de la HU #13238): contraído en CADA visita (no se recuerda), con un resumen por fuente
 //     en la cabecera que no inventa valores mientras carga, y el distintivo «Requiere atención» con la misma
 //     regla del aviso de cada grupo. Contraído, el cuerpo no se monta;
-//   · Épica #14596 (bloque 3): tercer grupo «Detector RUNT» a ancho completo bajo los gemelos
-//     (`DetectorAdquirido.tsx`), visible con `configurar` o `sync.sync.ver_estado`, y su entrada en el resumen.
-//     Bloque 5: la entrada gana «· corrida en ejecución» mientras corre y «Requiere atención» con fallo interno.
+//   · Épica #14596 (bloque 6, D7): el detector y la vigencia se mudaron a Administración › Procesos automáticos
+//     (`components/flito/procesos-automaticos/`); aquí no queda nada de ellos, ni grupo ni entrada en el resumen.
 
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { Icono } from '../../flit/kit/Icono';
@@ -27,7 +26,6 @@ import { useAuth } from '../../../lib/auth';
 import FlitAcordeon from '../../flit/FlitAcordeon';
 import AccesoFlit2 from './AccesoFlit2';
 import { AvisoEstadoFlit2, LineaEstadoFlit2, alertaFlit2, automaticaActivaFlit2, useEstadoFlit2 } from './EstadoFlit2';
-import DetectorAdquirido, { useDetectorAdquirido } from './DetectorAdquirido';
 import { CabeceraFuente, FUNCION_CONFIGURAR, useInterruptores } from './InterruptorSincronizacion';
 import {
   AvisoFalloFlit1, LineaLecturaFlit1, ParametrosLecturaFlit1, Reintentar, falloVigenteFlit1, useEstadoLecturaFlit1,
@@ -90,8 +88,6 @@ export default function SincronizacionTramites() {
     [cargarFlit1, refrescarFlit2, refrescarLectura1]);
   const inter = useInterruptores(configura, alCambiarInterruptor);
   const editable = configura && !inter.revocado;
-  const detector = useDetectorAdquirido(visible && (configura || verEstado));
-  const editableDetector = configura && !detector.revocado;
 
   // Contraído en cada visita: el estado vive solo en este montaje (decisión 1 del acordeón).
   const [abierto, setAbierto] = useState(false);
@@ -126,27 +122,17 @@ export default function SincronizacionTramites() {
           : { tipo: 'error' };
   const alerta2 = alertaFlit2(estadoFlit2, motivo2 !== null);
   const alerta1 = !apagada1 && falloVigenteFlit1(lectura1);
-  const fd = detector.estado;
-  const rd: ValorResumen = fd.fase === 'oculto' ? null
-    : fd.fase === 'cargando' ? { tipo: 'cargando' }
-      : fd.fase === 'listo' ? {
-        tipo: 'valor',
-        texto: `${fd.dato.encendido ? 'Encendido' : 'Apagado'}${fd.dato.ultimaCorrida?.ejecutando ? ' · corrida en ejecución' : ''}`,
-      } : { tipo: 'error' };
-  // Bloque 5: «Requiere atención» solo con fallo interno; el RUNT que no respondió se reintenta solo.
-  const alertaDetector = fd.fase === 'listo' && !!fd.dato.ultimaCorrida?.falloInterno && !fd.dato.ultimaCorrida.ejecutando;
 
   const resumen = (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="resumen-sincronizacion">
       {r1 && <ResumenFuente nombre="FLIT 1" valor={r1} alerta={alerta1} testId="resumen-flit1" />}
       {r2 && <ResumenFuente nombre="FLIT 2" valor={r2} alerta={alerta2} testId="resumen-flit2" />}
-      {rd && <ResumenFuente nombre="Detector RUNT" valor={rd} alerta={alertaDetector} testId="resumen-detector" />}
     </span>
   );
 
   return (
     <div data-testid="seccion-sincronizacion"
-      aria-busy={inter.estado.fase === 'cargando' || flit1.fase === 'cargando' || fd.fase === 'cargando' ? true : undefined}>
+      aria-busy={inter.estado.fase === 'cargando' || flit1.fase === 'cargando' ? true : undefined}>
       <FlitAcordeon titulo="Sincronización" nivel={2} resumen={resumen} abierto={abierto}
         onToggle={() => setAbierto((v) => !v)} testId="cabecera-sincronizacion">
         <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
@@ -202,9 +188,6 @@ export default function SincronizacionTramites() {
                 claseBoton="w-full justify-center sm:w-auto" />
             </div>
           </div>
-
-          {/* ── Detector RUNT (fila a ancho completo) ── */}
-          <DetectorAdquirido uso={detector} editable={editableDetector} />
         </div>
       </FlitAcordeon>
     </div>
