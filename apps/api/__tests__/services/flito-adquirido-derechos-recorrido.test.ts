@@ -89,6 +89,13 @@ describe('recorrerDerechosPorVerificar — escritura de la cola', () => {
     expect(set).toHaveProperty('adquiridoEn');
     expect(set).toHaveProperty('adquiridoFuente');
     expect(set!.ultimoError).toBeNull();
+
+    // I3 sobre el SQL renderizado, y el instante serializado por la columna: un Date crudo en el `sql`
+    // revienta en postgres-js (`ERR_INVALID_ARG_TYPE`) antes de llegar a la base (regresión DEV 2026-12-03).
+    const en = new PgDialect().sqlToQuery(set!.adquiridoEn as SQL);
+    expect(en.sql).toMatch(/coalesce\("flito_derechos_por_verificar"\."adquirido_en"/i);
+    expect(en.params.some((v) => v instanceof Date)).toBe(false);
+    expect(en.params).toContain((set!.verificadoEn as Date).toISOString());
   });
 
   it('RUNT no confirma → responde pero no marca: verificado_en avanza, adquirido_en no', async () => {

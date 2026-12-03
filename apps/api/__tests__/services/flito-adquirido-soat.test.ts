@@ -76,7 +76,17 @@ describe('payloadAdquiridoSoat — I3: la primera marca gana (COALESCE)', () => 
 
     const en = renderizar(p.adquiridoEn as SQL);
     expect(en.sql).toMatch(/coalesce\("flito_soat"\."adquirido_en"/i);
-    expect(en.params).toContain(ahora);
+    expect(en.params).toContain(ahora.toISOString());
+  });
+
+  it('el instante viaja serializado por la columna, nunca como Date crudo (postgres-js lo rechaza en el cliente)', () => {
+    // Regresión DEV 2026-12-03: `${ahora}` crudo dentro del COALESCE llegaba como Date a postgres-js y la
+    // corrida lanzaba `TypeError [ERR_INVALID_ARG_TYPE]` en cuanto un vehículo cumplía RN-A1.
+    const p = payloadAdquiridoSoat(true, ahora);
+    for (const clave of ['adquiridoEn', 'adquiridoFuente'] as const) {
+      const { params } = renderizar(p[clave] as SQL);
+      expect(params.some((v) => v instanceof Date), `${clave} liga un Date crudo`).toBe(false);
+    }
   });
 
   it('no toca estado, valor_pagado ni pagado_en (I1)', () => {

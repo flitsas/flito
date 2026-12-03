@@ -29,6 +29,7 @@ import { limitadorRunt } from '../flito-impuestos/runt-limitador.js';
 import { causaDeCaida, consultarRuntCrudo } from '../flito-soat/flito-soat-cliente-runt.js';
 import { corteDelDia, type RecorridoVigenciaParams } from '../flito-soat/flito-soat-vigencia.service.js';
 import { derechoAdquiridoPorRunt, FUENTE_ADQUIRIDO_DERECHO } from './flito-adquirido-derechos.regla.js';
+import { instanteLigado } from './flito-adquirido-soat.js';
 
 const log = loggerFor('flito-adquirido-derechos');
 const CIRCUITO_RUNT = 'runt-vehicle';
@@ -138,7 +139,8 @@ export async function recorrerDerechosPorVerificar(params: RecorridoDerechosPara
         ultimoError: null,
         intentos: sql`${flitoDerechosPorVerificar.intentos} + 1`,
         adquiridoFuente: sql`COALESCE(${flitoDerechosPorVerificar.adquiridoFuente}, ${FUENTE_ADQUIRIDO_DERECHO})`,
-        adquiridoEn: sql`COALESCE(${flitoDerechosPorVerificar.adquiridoEn}, ${ahora})`,
+        // `instanteLigado` y no `${ahora}` crudo: un Date suelto en `sql` revienta en postgres-js (ver allí).
+        adquiridoEn: sql`COALESCE(${flitoDerechosPorVerificar.adquiridoEn}, ${instanteLigado(ahora, flitoDerechosPorVerificar.adquiridoEn)})`,
       }).where(eq(flitoDerechosPorVerificar.id, f.id));
       r.cambiaron += 1;
       continue;
