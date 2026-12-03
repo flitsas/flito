@@ -2,8 +2,7 @@
 // Las clases de vehículo a las que aplica la regla de cilindraje (≤125 cc → «No aplica»; sin cilindraje válido →
 // «Verificar»). Tabla `flito_impuesto_clases_bajo_cilindraje` (0328); hoy solo `MOTOCICLETA`.
 //
-// CONTRACT-FIRST (F0): las tres rutas responden 501 hasta que el servicio entre en el paso siguiente; guardas, Zod y
-// montaje ya son los definitivos (el inventario de permisos las mide desde ahora).
+// Servicio: `flito-impuestos.clases-bajo-cilindraje.service.ts` (normaliza en SQL, misma expresión que el EXISTS).
 //
 // Montaje: `router.use('/clases-bajo-cilindraje', …)` en flito-impuestos.routes.ts, ANTES de `GET /:id` (si no,
 // «clases-bajo-cilindraje» se leería como id). Sub-router en archivo APARTE para que el inventario de guardas
@@ -22,32 +21,51 @@ import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
+import { audit } from '../../shared/middleware/audit.js';
+import {
+  ClaseDuplicadaError, ClaseNoEncontradaError, ClaseVaciaError, agregarClase, eliminarClase, listarClases,
+} from './flito-impuestos.clases-bajo-cilindraje.service.js';
 
 /** Body del alta: la clase cruda; el servicio la normaliza en SQL (mayúsculas, sin tildes, espacios colapsados). */
 export const altaClaseSchema = z.object({ clase: z.string().trim().min(1).max(50) });
 const idSchema = z.string().uuid();
 
-const NO_IMPLEMENTADO = { error: 'No implementado' } as const;
+const RECURSO = 'flito_impuesto_clase_bajo_cilindraje';
 
 const router = Router();
 router.use(authMiddleware);
 
 // GET / — la lista blanca (`ClaseBajoCilindraje[]`).
-router.get('/', exigirFuncion('impuestos.cola.ver'), (_req: Request, res: Response) => {
-  res.status(501).json(NO_IMPLEMENTADO);
+router.get('/', exigirFuncion('impuestos.cola.ver'), async (_req: Request, res: Response) => {
+  res.json({ items: await listarClases() });
 });
 
 // POST / — alta de una clase. 201; 409 si ya está; 400 si queda vacía al normalizar. `audit()`.
-router.post('/', soloSinEnlace(), exigirFuncion('impuestos.clases_bajo_cilindraje.editar'), (req: Request, res: Response) => {
+router.post('/', soloSinEnlace(), exigirFuncion('impuestos.clases_bajo_cilindraje.editar'), async (req: Request, res: Response) => {
   const cuerpo = altaClaseSchema.safeParse(req.body);
   if (!cuerpo.success) { res.status(400).json({ error: 'La clase es obligatoria y tiene como máximo 50 caracteres.' }); return; }
-  res.status(501).json(NO_IMPLEMENTADO);
+  try {
+    const creada = await agregarClase(cuerpo.data.clase, req.user?.sub ?? null);
+    await audit(req, { action: 'create', resource: RECURSO, resourceId: creada.id, detail: `Clase añadida a la lista blanca de bajo cilindraje: ${creada.clase}` });
+    res.status(201).json(creada);
+  } catch (e) {
+    if (e instanceof ClaseDuplicadaError) { res.status(409).json({ error: 'La clase ya está en la lista' }); return; }
+    if (e instanceof ClaseVaciaError) { res.status(400).json({ error: 'La clase es obligatoria y tiene como máximo 50 caracteres.' }); return; }
+    throw e;
+  }
 });
 
 // DELETE /:id — baja de una clase. 204 o 404. `audit()`.
-router.delete('/:id', soloSinEnlace(), exigirFuncion('impuestos.clases_bajo_cilindraje.editar'), (req: Request, res: Response) => {
+router.delete('/:id', soloSinEnlace(), exigirFuncion('impuestos.clases_bajo_cilindraje.editar'), async (req: Request, res: Response) => {
   if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Identificador inválido.' }); return; }
-  res.status(501).json(NO_IMPLEMENTADO);
+  try {
+    const borrada = await eliminarClase(req.params.id);
+    await audit(req, { action: 'delete', resource: RECURSO, resourceId: borrada.id, detail: `Clase retirada de la lista blanca de bajo cilindraje: ${borrada.clase}` });
+    res.status(204).end();
+  } catch (e) {
+    if (e instanceof ClaseNoEncontradaError) { res.status(404).json({ error: 'La clase no existe' }); return; }
+    throw e;
+  }
 });
 
 export default router;

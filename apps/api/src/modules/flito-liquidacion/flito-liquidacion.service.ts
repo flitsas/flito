@@ -47,6 +47,7 @@ import {
   registrarConsumoTransito, reversarConsumoTransito,
 } from '../flito-bolsas/flito-bolsas-transito.service.js';
 import { cubiertoPorCorte, redescontarTrasReverso } from '../flito-bolsas/flito-bolsas.descuento.js';
+import { camposCondicionPorVehiculo, impuestoNoAplica, type CamposCondicionFila } from '../flito-impuestos/flito-impuestos.condicion.js';
 import { TZ_COLOMBIA } from '../../shared/utils/fecha-rango.js';
 import { redondear } from '../../shared/utils/redondeo.js';
 // AC5 de la HU #11343: qué se puede hacer con la factura de un trámite que alguien intenta reversar.
@@ -276,7 +277,8 @@ function documentalDe(f: FilaDocumental): Documental | null {
   return { valor, diferencia: { comprobanteId, importe: f.diferencia == null ? valor : Number(f.diferencia), aceptada: f.aceptada === true } };
 }
 
-interface FilaCalculo {
+// Épica #14713: `CamposCondicionFila` para la condición del impuesto (un `pendiente` que «No aplica» no bloquea).
+interface FilaCalculo extends CamposCondicionFila {
   tramiteId: string;
   idFlit: string;
   tipoTramite: string | null;
@@ -391,6 +393,8 @@ function proyeccionCalculo() {
     logisticaExcepcion: sql<boolean>`${flitoExcepcionesAutogestion.id} IS NOT NULL`,
     derechoValor: flitoDerechosTramite.valor,
     ...PROYECCION_DOCUMENTAL,
+    // Épica #14713: por subconsulta desde el vehículo (esta consulta no une `vehicles`); no toca los joins.
+    ...camposCondicionPorVehiculo(flitoTramites.vehiculoId),
   }).from(flitoTramites)
     .leftJoin(clients, eq(flitoTramites.companiaId, clients.id))
     .leftJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
@@ -611,6 +615,8 @@ async function calcularDeFila(
         origen: f.soatId === null ? 'Sin SOAT gestionado' : `SOAT en estado "${f.soatEstado}"`,
       };
 
+  // Épica #14713 (decisión 1): «No aplica» (servicio público, moto ≤125 cc) no se paga y no bloquea.
+  const noAplicaImpuesto = impuestoNoAplica(f.impuestoEstado, f);
   const impuesto: ConceptoLiquidado = !gestionaImpuesto
     ? {
       valor: null, bloquea: false,
@@ -620,7 +626,9 @@ async function calcularDeFila(
     }
     : f.impuestoEstado === EstadoImpuesto.PAGADO && f.impuestoValorPagado !== null
       ? { valor: num(f.impuestoValorPagado), origen: 'Valor pagado del impuesto', bloquea: false }
-      : {
+      : noAplicaImpuesto !== null
+        ? { valor: null, origen: noAplicaImpuesto, bloquea: false }
+        : {
         valor: null, bloquea: true,
         origen: f.impuestoId === null ? 'Sin impuesto gestionado' : `Impuesto en estado "${f.impuestoEstado}"`,
       };

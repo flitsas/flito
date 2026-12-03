@@ -10,6 +10,7 @@
 // motor ni año-modelo porque FLITO no los guarda; `linea` es la línea comercial (`vehicles.model`)
 // y `clase` es el tipo de vehículo (`vehicles.tipo_vehiculo`).
 
+import type { CondicionImpuesto, MotivoCondicionImpuesto } from './impuesto-condicion.js';
 import type { FuenteTramite } from './flito-tramite-fuente.js';
 import type { VigenciaTramite } from './flito-tramite-vigencia.js';
 
@@ -87,6 +88,14 @@ export interface TramiteDetalleConcepto {
   valor: number | null;
   /** Solo impuesto: valor liquidado por el organismo. */
   valorLiquidado: number | null;
+  /**
+   * Solo impuesto con registro (Épica #14713, ADR-0055): condición calculada en lectura, igual que
+   * `TramiteFila.impuesto`. La UI solo la pinta con `estado === 'pendiente'`. Ausente en SOAT y derecho.
+   */
+  condicion?: CondicionImpuesto;
+  motivoCondicion?: MotivoCondicionImpuesto | null;
+  /** Crudo de `vehicles.cilindraje`, para el copy de «Verificar». */
+  cilindraje?: string | null;
 }
 
 export interface TramiteDetalleCostos {

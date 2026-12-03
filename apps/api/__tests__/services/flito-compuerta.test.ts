@@ -96,6 +96,42 @@ describe('decidir — Impuestos resueltos', () => {
   });
 });
 
+// Épica #14713 (ADR-0055, decisión 1 del humano): un `pendiente` que «No aplica» cuenta como RESUELTO;
+// `verificar` y `sin_factura` no. La condición la da la función pura sobre los campos de la fila.
+describe('decidir — condición del impuesto (Épica #14713)', () => {
+  const pendiente = (over: Record<string, unknown>) => ({
+    ...filaOk(), impuestoEstado: EstadoImpuesto.PENDIENTE, impuestoValorPagado: null,
+    tipoServicio: 'Particular', cilindraje: null, claseEnListaBlanca: false, facturaVentaFlitId: 'FV-1', ...over,
+  });
+  it('moto de 125 cc o menos → resuelto, detalle «No aplica: moto de 125 cc o menos»', () => {
+    const v = decidir(pendiente({ claseEnListaBlanca: true, cilindraje: '110' }));
+    expect(v.impuestosResueltos).toBe(true);
+    expect(v.impuestosDetalle).toBe('No aplica: moto de 125 cc o menos');
+    expect(v.habilitado).toBe(true);
+    expect(v.valorImpuesto).toBeNull();
+  });
+  it('servicio público SIN factura → resuelto (la precedencia gana a sin_factura)', () => {
+    const v = decidir(pendiente({ tipoServicio: 'Servicio Público', facturaVentaFlitId: null }));
+    expect(v.impuestosResueltos).toBe(true);
+    expect(v.impuestosDetalle).toBe('No aplica: servicio público');
+  });
+  it('verificar (moto sin cilindraje) NO resuelve', () => {
+    const v = decidir(pendiente({ claseEnListaBlanca: true, cilindraje: '0' }));
+    expect(v.impuestosResueltos).toBe(false);
+    expect(v.impuestosDetalle).toMatch(/pendiente/);
+  });
+  it('sin factura NO resuelve', () => {
+    expect(decidir(pendiente({ facturaVentaFlitId: null })).impuestosResueltos).toBe(false);
+  });
+  it('habilitado (moto de 200 cc con factura) NO resuelve: hay que pagarlo', () => {
+    expect(decidir(pendiente({ claseEnListaBlanca: true, cilindraje: '200' })).impuestosResueltos).toBe(false);
+  });
+  it('solo con `pendiente`: un `solicitado` de servicio público sigue sin resolver (no se reinterpreta)', () => {
+    const v = decidir(pendiente({ impuestoEstado: EstadoImpuesto.SOLICITADO, tipoServicio: 'Público' }));
+    expect(v.impuestosResueltos).toBe(false);
+  });
+});
+
 describe('decidir — habilitado y valores', () => {
   it('resuelto+resuelto+asignado ⇒ habilitado', () => {
     expect(decidir(filaOk()).habilitado).toBe(true);

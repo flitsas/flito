@@ -23,7 +23,7 @@ vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockReso
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
 const enviarSoatMock = vi.fn().mockResolvedValue({ enviados: [], yaEnviados: [] });
-const enviarImpuestosMock = vi.fn().mockResolvedValue({ enviados: [], yaEnviados: [] });
+const enviarImpuestosMock = vi.fn().mockResolvedValue({ enviados: [], yaEnviados: [], excluidos: [] });
 const entregarCompuertaMock = vi.fn().mockResolvedValue({});
 vi.mock('../../src/modules/flito-soat/flito-soat.service.js', () => ({ enviarAlGestor: enviarSoatMock }));
 vi.mock('../../src/modules/flito-impuestos/flito-impuestos.service.js', () => ({ enviarAlGestor: enviarImpuestosMock }));
@@ -94,11 +94,44 @@ describe('solicitarImpuestos — solo los Pendientes van al gestor; el resto se 
       { tramiteId: 't3', idFlit: 'F3', placa: 'CCC333', impuestoId: 'i3', impuestoEstado: EstadoImpuesto.PAGADO },
       { tramiteId: 't4', idFlit: 'F4', placa: 'DDD444', impuestoId: null, impuestoEstado: null }, // exento: sin registro
     ]));
-    enviarImpuestosMock.mockResolvedValueOnce({ enviados: ['i1'], yaEnviados: [] });
+    enviarImpuestosMock.mockResolvedValueOnce({ enviados: ['i1'], yaEnviados: [], excluidos: [] });
     const r = await solicitarImpuestos(['t1', 't2', 't3', 't4'], ctx);
     expect(enviarImpuestosMock.mock.calls[0][0]).toEqual(['i1']);
     expect(r.enviados).toBe(1);
     expect(r.noEnviables).toBe(3);
+  });
+
+  // Épica #14713 (ADR-0055 §5): la condición la decide `enviarAlGestor`; aquí solo se cuentan sus `excluidos` y su
+  // id se traduce al del TRÁMITE. Los tres grupos NO entran en `noEnviables`.
+  it('cuenta noAplica/verificar/sinFactura desde los excluidos de enviarAlGestor y devuelve el id del trámite', async () => {
+    selectMock.mockReturnValueOnce(chain([
+      { tramiteId: 't1', idFlit: 'F1', placa: 'AAA111', impuestoId: 'i1', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { tramiteId: 't2', idFlit: 'F2', placa: 'BBB222', impuestoId: 'i2', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { tramiteId: 't3', idFlit: 'F3', placa: 'CCC333', impuestoId: 'i3', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { tramiteId: 't4', idFlit: 'F4', placa: 'DDD444', impuestoId: 'i4', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { tramiteId: 't5', idFlit: 'F5', placa: 'EEE555', impuestoId: 'i5', impuestoEstado: EstadoImpuesto.PENDIENTE },
+      { tramiteId: 't6', idFlit: 'F6', placa: 'FFF666', impuestoId: 'i6', impuestoEstado: EstadoImpuesto.PAGADO },
+    ]));
+    enviarImpuestosMock.mockResolvedValueOnce({
+      enviados: ['i1'], yaEnviados: [],
+      excluidos: [
+        { id: 'i2', condicion: 'no_aplica', motivo: 'bajo_cilindraje' },
+        { id: 'i3', condicion: 'no_aplica', motivo: 'servicio_publico' },
+        { id: 'i4', condicion: 'verificar', motivo: 'cilindraje_sin_dato' },
+        { id: 'i5', condicion: 'sin_factura', motivo: 'sin_factura' },
+      ],
+    });
+    const r = await solicitarImpuestos(['t1', 't2', 't3', 't4', 't5', 't6'], ctx);
+    expect(enviarImpuestosMock.mock.calls[0][0]).toEqual(['i1', 'i2', 'i3', 'i4', 'i5']);
+    expect(r).toEqual({
+      enviados: 1, yaEnviados: 0, noEnviables: 1, noVigentes: 0, noAplica: 2, verificar: 1, sinFactura: 1,
+      excluidos: [
+        { id: 't2', condicion: 'no_aplica', motivo: 'bajo_cilindraje' },
+        { id: 't3', condicion: 'no_aplica', motivo: 'servicio_publico' },
+        { id: 't4', condicion: 'verificar', motivo: 'cilindraje_sin_dato' },
+        { id: 't5', condicion: 'sin_factura', motivo: 'sin_factura' },
+      ],
+    });
   });
 });
 

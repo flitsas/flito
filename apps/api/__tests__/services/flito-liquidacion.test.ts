@@ -413,6 +413,33 @@ describe('calcular — qué bloquea el sellado', () => {
   });
 });
 
+// Épica #14713 (ADR-0055, decisión 1): un `pendiente` que «No aplica» no se paga y no bloquea; verificar/sin factura sí.
+describe('calcular — condición del impuesto (Épica #14713)', () => {
+  const pendiente = (over: Record<string, unknown>) => filaCompleta({
+    impuestoEstado: 'pendiente', impuestoValorPagado: null,
+    tipoServicio: 'Particular', cilindraje: null, claseEnListaBlanca: false, facturaVentaFlitId: 'FV-1', ...over,
+  });
+  it('moto de 125 cc o menos → valor nulo, no bloquea, origen «No aplica: …»', async () => {
+    selectMock.mockReturnValueOnce(chain([pendiente({ claseEnListaBlanca: true, cilindraje: '124.59' })]));
+    const c = await calcular('t1');
+    expect(c.impuesto).toEqual({ valor: null, bloquea: false, origen: 'No aplica: moto de 125 cc o menos' });
+    expect(c.faltantes.some((f) => /Impuesto/.test(f))).toBe(false);
+  });
+  it('servicio público → no bloquea', async () => {
+    selectMock.mockReturnValueOnce(chain([pendiente({ tipoServicio: 'PUBLICO', facturaVentaFlitId: null })]));
+    const c = await calcular('t1');
+    expect(c.impuesto).toEqual({ valor: null, bloquea: false, origen: 'No aplica: servicio público' });
+  });
+  it('verificar y sin factura siguen bloqueando', async () => {
+    selectMock.mockReturnValueOnce(chain([pendiente({ claseEnListaBlanca: true, cilindraje: 'N/A' })]));
+    expect((await calcular('t1')).impuesto.bloquea).toBe(true);
+    selectMock.mockReturnValueOnce(chain([pendiente({ facturaVentaFlitId: null })]));
+    const c = await calcular('t1');
+    expect(c.impuesto.bloquea).toBe(true);
+    expect(c.faltantes).toContain('Impuesto en estado "pendiente"');
+  });
+});
+
 describe('calcular — redondeo', () => {
   it('el GMF se redondea a dos decimales', async () => {
     selectMock.mockReturnValueOnce(chain([filaCompleta({ soatValorPagado: '333333', impuestoValorPagado: null, impuestoId: null, derechoValor: '1' })]));
