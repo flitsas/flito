@@ -117,8 +117,9 @@ Una **función pura** `condicionImpuesto(datos)` en `packages/shared-types` (ADR
 | 6 | ¿El envío exige factura de venta? | Sí, siempre; no debe cambiar |
 | 7 | Permiso para ver la factura desde el trámite | El de ver soportes |
 | 8 | ¿«No aplica» resuelve el impuesto en la entrega y la liquidación? | Sí |
-| 9 | ¿«Listos para enviar» filtra en el servidor por condición? | Sí: solo los habilitados |
+| 9 | ¿Dónde se ven «No aplica», «Verificar» y «Sin factura»? | Solo en Gestión de trámites. La regla va **antes** de solicitar: la cola de Impuestos nunca los muestra (exclusión siempre en el servidor) |
 | 10 | ¿Quién manda en la clase del vehículo? | FLIT, en FLIT 1 y en FLIT 2 (sobrescribe) |
 | 11 | ¿Backfill de la clase en FLIT 1? | Solo trámites con impuesto `pendiente` (bloque 5) |
+| 12 | ¿Qué servicio no solicita impuesto? | Servicio público |
 
 Las preguntas 2, 5, 6 y 7 del ADR-0055 las resolvió el hilo; están declaradas allí.

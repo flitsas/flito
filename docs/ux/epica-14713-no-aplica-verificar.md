@@ -10,6 +10,21 @@ del impuesto); `no_aplica` y `verificar` y `sin_factura` **bloquean el envío**;
 no cuenta las no habilitadas; el lote mixto envía solo las habilitadas y dice por qué quedaron fuera; en Gestión
 de trámites el «Solicitar» desaparece y se ve el motivo.
 
+> **Ajuste del humano tras ver la maqueta (2026-12-03) — manda sobre el resto de este documento.**
+> La regla va **antes** de solicitar: si el vehículo es moto ≤125 cc o de servicio público, el impuesto **no se
+> solicita**, y el trámite «no llega a impuesto». Por eso:
+> - La **cola de Impuestos nunca muestra** los `pendiente` con condición distinta de `habilitado` (exclusión siempre
+>   en el servidor; ADR-0055 decisión 3). Quedan **retiradas** las superficies 1–5 de la tabla de abajo: no hay chip
+>   de condición en la cola, ni desglose en la barra, ni cambio de «Listos para enviar», ni aviso en el detalle del
+>   impuesto. `puedeEnviarFila` no cambia.
+> - «No aplica», «Verificar» y «Sin factura» se ven **solo en Gestión de trámites** (superficies 6, 7 y 8), sin
+>   «Solicitar».
+> - Única huella en la cola: si `POST /impuestos/enviar` excluye alguno por una carrera (el dato cambió en FLIT entre
+>   la lectura y el envío), toast `toastOk` cerrable: «{n} impuesto(s) no se enviaron: sus datos cambiaron en FLIT.
+>   Míralos en Gestión de trámites.» y la cola se refresca.
+> - Servicio que no solicita impuesto: **servicio público** (confirmado).
+> - Preguntas abiertas 1 y 2 de abajo: **cerradas** (1 la supera este ajuste; 2 queda como recomendó UX).
+
 ---
 
 ## Superficie tocada
