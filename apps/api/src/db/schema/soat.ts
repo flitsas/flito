@@ -465,11 +465,19 @@ export const flitoSoatVerificacionCorridas = pgTable('flito_soat_verificacion_co
   latidoEn: timestamp('latido_en', { withTimezone: true }),
   /** El intento cerró por una excepción de FLITO, no por falta de respuesta del RUNT. */
   falloInterno: boolean('fallo_interno').notNull().default(false),
+  // ── Épica #14596, bloque 6b (migración 0337): desglose del universo del intento ─────────────────
+  /** Vehículos del censo de SOAT solicitados del intento. `NULL` = desconocido (fila anterior a la 0337). */
+  totalSoat: integer('total_soat'),
+  /** Derechos aprobados por verificar del intento. `NULL` = desconocido (fila anterior a la 0337). */
+  totalDerechos: integer('total_derechos'),
 }, (t) => ({
   diaIntentoUq: uniqueIndex('uq_flito_soat_verif_corrida_dia_intento').on(t.dia, t.intento),
   // Declarado aquí y en la 0177, misma lección de la 0157.
   estadoChk: check('flito_soat_verif_corrida_estado_chk',
     sql`${t.estado} IN ('en_curso', 'completa', 'parcial')`),
+  // Declarados aquí y en la 0337.
+  totalSoatChk: check('flito_soat_verif_corrida_total_soat_chk', sql`${t.totalSoat} >= 0`),
+  totalDerechosChk: check('flito_soat_verif_corrida_total_derechos_chk', sql`${t.totalDerechos} >= 0`),
 }));
 
 /**

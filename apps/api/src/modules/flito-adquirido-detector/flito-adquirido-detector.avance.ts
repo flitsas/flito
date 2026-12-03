@@ -3,8 +3,8 @@
 //
 // Es el TERCER escritor de la fila de `flito_soat_verificacion_corridas` (los otros dos son la escritura
 // de entrada y la de cierre de `guardarEstadoDelDia`, en el cron). Escribe por la llave exacta
-// `(dia, intento)` y solo columnas de avance: `total`, `verificados`, `adquiridos`, `fallidos` y
-// `latido_en`. Nunca `estado`, `iniciada_en`, `cerrada_en` ni `motivos`: eso es del cierre.
+// `(dia, intento)` y solo columnas de avance: `total`, `verificados`, `adquiridos`, `fallidos`,
+// `latido_en` y, si se fijó, el desglose del universo `total_soat` / `total_derechos` (bloque 6b, 0337). Nunca `estado`, `iniciada_en`, `cerrada_en` ni `motivos`: eso es del cierre.
 //
 // RN-AV1  El avance es INFORMATIVO. Si un volcado falla, falla ABIERTO: un `log.warn` con el NOMBRE del
 //         error (nunca el mensaje, AC7) y el recorrido sigue. Lo que manda es el cierre.
@@ -38,6 +38,12 @@ export interface InstantaneaAvance {
   fallidos: number;
 }
 
+/** Desglose del universo del intento: cuántos SOAT solicitados y cuántos derechos aprobados (bloque 6b). */
+export interface DesgloseTotal {
+  soat: number;
+  derechos: number;
+}
+
 /** Incremento de una tanda. Lo que falte cuenta como cero. */
 export interface IncrementoAvance {
   verificados?: number;
@@ -55,13 +61,20 @@ export class AvanceIntento {
   private verificados = 0;
   private adquiridos = 0;
   private fallidos = 0;
+  private desglose: DesgloseTotal | null = null;
   private latido: NodeJS.Timeout | null = null;
 
   constructor(readonly dia: string, readonly intento: number) {}
 
-  /** El universo del intento: censo de SOAT más el de derechos, leídos ANTES de consultar nada. */
-  fijarTotal(n: number): void {
+  /**
+   * El universo del intento: censo de SOAT más el de derechos, leídos ANTES de consultar nada. Con
+   * `desglose`, cada volcado escribe también `total_soat` y `total_derechos` (bloque 6b); sin él, no los toca.
+   */
+  fijarTotal(n: number, desglose?: DesgloseTotal): void {
     this.total = Math.max(0, n);
+    if (desglose) {
+      this.desglose = { soat: Math.max(0, desglose.soat), derechos: Math.max(0, desglose.derechos) };
+    }
   }
 
   sumar(inc: IncrementoAvance): void {
@@ -85,7 +98,11 @@ export class AvanceIntento {
   async volcar(): Promise<void> {
     try {
       await db.update(flitoSoatVerificacionCorridas)
-        .set({ ...this.instantanea(), latidoEn: new Date() })
+        .set({
+          ...this.instantanea(),
+          ...(this.desglose ? { totalSoat: this.desglose.soat, totalDerechos: this.desglose.derechos } : {}),
+          latidoEn: new Date(),
+        })
         .where(this.donde());
     } catch (e) {
       log.warn(

@@ -495,7 +495,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     siigo_credenciales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-credencial.svg', capturas: [
       '01-ambientes.png', '02-registrar.png', '03-probar-conexion.png', '04-historial.png'] },
     // Épica #14596, bloque 6 (D7): ficha nueva; recoge el detector RUNT que estaba en Trámites y la vigencia SOAT.
-    procesos_automaticos: { version: '1.0', fecha: '2026-12-03', diagrama: null, capturas: [
+    procesos_automaticos: { version: '1.1', fecha: '2026-12-03', diagrama: null, capturas: [
       '01-procesos-automaticos.png', '02-encender-vigencia.png'] },
   };
 

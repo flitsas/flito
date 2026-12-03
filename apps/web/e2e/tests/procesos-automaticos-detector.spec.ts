@@ -35,6 +35,8 @@ interface Corrida {
   dia: string; estado: 'en_curso' | 'completa' | 'parcial'; verificados: number; sinVerificar: number; proximoIntentoEn: string | null;
   ejecutando: boolean; intentoEnEjecucion: { tipo: 'corrida' | 'reintento_automatico' | 'reintento_manual'; inicio: string } | null;
   conteos: Conteos | null; universo: number | null; falloInterno: boolean; reintentoManualDisponible: boolean;
+  /** Bloque 6b: SOAT solicitados y derechos aprobados del último intento; `null` en corridas anteriores al cambio. */
+  desglose: { soat: number; derechos: number } | null;
 }
 interface Detector { encendido: boolean; hora: string; actualizadoEn: string | null; actualizadoPor: string | null; ultimaCorrida: Corrida | null }
 
@@ -49,7 +51,7 @@ const conteos = (procesados: number, adquiridos: number, sinRegistro: number, si
 const corrida = (extra: Partial<Corrida> = {}): Corrida => ({
   dia: hoyBogota(), estado: 'completa', verificados: 0, sinVerificar: 0, proximoIntentoEn: null,
   ejecutando: false, intentoEnEjecucion: null, conteos: conteos(0, 0, 0, 0), universo: null,
-  falloInterno: false, reintentoManualDisponible: false, ...extra,
+  falloInterno: false, reintentoManualDisponible: false, desglose: null, ...extra,
 });
 /** (d) corrida programada en ejecución: 420 de 1.325. */
 const enEjecucion = (extra: Partial<Corrida> = {}) => corrida({
@@ -59,7 +61,7 @@ const enEjecucion = (extra: Partial<Corrida> = {}) => corrida({
 /** (f) el RUNT no respondió por 125, reintento automático a las 10:31 a. m., reintento manual disponible. */
 const runtSinRespuesta = (extra: Partial<Corrida> = {}) => corrida({
   estado: 'en_curso', proximoIntentoEn: aHoy('10:31'), conteos: conteos(1325, 37, 1163, 125),
-  reintentoManualDisponible: true, ...extra,
+  reintentoManualDisponible: true, desglose: { soat: 94, derechos: 1231 }, ...extra,
 });
 
 /**
@@ -522,5 +524,37 @@ test.describe('Épica #14596 · bloque 6 · el detector en Administración › P
     await expect(aviso).not.toContainText('8:31');
     await botonReintentarAhora(page).click();
     await expect(dialogoReintento(page)).toContainText('El intento automático de los próximos minutos sigue programado.');
+  });
+});
+
+test.describe('Épica #14596 · bloque 6b · desglose del último intento del detector', () => {
+  test('con desglose: la línea va debajo de los conteos, con miles es-CO y en plural', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockear(page, detector({ encendido: true, ultimaCorrida: corrida({
+      conteos: conteos(2426, 37, 2389, 0), desglose: { soat: 94, derechos: 2332 } }) }));
+    await abrir(page);
+    const linea = grupo(page).getByTestId('detector-corrida-desglose');
+    await expect(linea).toHaveText('Último intento: 94 SOAT solicitados y 2.332 derechos aprobados.');
+    const yConteos = (await grupo(page).getByTestId('conteo-procesados').boundingBox())?.y ?? 0;
+    const yLinea = (await linea.boundingBox())?.y ?? 0;
+    expect(yLinea).toBeGreaterThan(yConteos);
+  });
+
+  test('singular: «1 SOAT solicitado» y «1 derecho aprobado»; también mientras el intento está en ejecución', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockear(page, detector({ encendido: true, ultimaCorrida: enEjecucion({ desglose: { soat: 1, derechos: 1 } }) }));
+    await abrir(page);
+    await expect(grupo(page).getByTestId('detector-pastilla')).toBeVisible();
+    await expect(grupo(page).getByTestId('detector-corrida-desglose'))
+      .toHaveText('Último intento: 1 SOAT solicitado y 1 derecho aprobado.');
+  });
+
+  test('sin desglose (`null`, corridas anteriores al cambio): no se pinta la línea', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockear(page, detector({ encendido: true, ultimaCorrida: corrida({ conteos: conteos(1325, 37, 1288, 0) }) }));
+    await abrir(page);
+    await expect(grupo(page).getByTestId('conteo-procesados')).toHaveText('1.325');
+    await expect(grupo(page).getByTestId('detector-corrida-desglose')).toHaveCount(0);
+    await expect(grupo(page).getByText('Último intento:')).toHaveCount(0);
   });
 });

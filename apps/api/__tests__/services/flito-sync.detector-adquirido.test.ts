@@ -64,6 +64,8 @@ const ULTIMA = {
   dia: '2026-09-04', estado: 'completa', verificados: 9, sinVerificar: 0, proximoIntentoEn: null,
   ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false,
   reintentoManualDisponible: false,
+  // Bloque 6b: la fila es anterior a la 0337 (sin `total_soat`/`total_derechos`) → desglose desconocido.
+  desglose: null,
 };
 
 function espiarInsert() {
