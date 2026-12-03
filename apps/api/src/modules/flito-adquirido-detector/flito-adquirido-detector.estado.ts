@@ -29,6 +29,14 @@ export async function leerUltimaCorridaDetector(): Promise<UltimaCorridaDetector
     verificados: estado.verificados,
     sinVerificar: estado.pendientes,
     proximoIntentoEn: estado.proximoIntentoEn,
+    // Épica #14596, bloque 5 — STUB del contrato (bloque 0): valores neutros para que compile con el DTO
+    // nuevo. El bloque 1 los reemplaza por `consolidarCorrida` y `motivoReintentoNoDisponible`.
+    ejecutando: false,
+    intentoEnEjecucion: null,
+    conteos: null,
+    universo: null,
+    falloInterno: false,
+    reintentoManualDisponible: false,
   };
 }
 

@@ -1207,6 +1207,11 @@ export type MotivoCaidaRunt = (typeof MOTIVOS_CAIDA_RUNT)[number];
 export type ResumenMotivosCorrida = Partial<Record<MotivoCaidaRunt, number>> & {
   /** Consultas repetidas por un mismo vehículo dentro de la corrida (tope `MAX_REINTENTOS_VEHICULO`). */
   reintentos?: number;
+  /**
+   * Épica #14596, bloque 5 (D3): vehículos que quedaron sin consultar porque el detector se apagó a mitad
+   * de la corrida (termina el lote en curso y se detiene). Solo conteo.
+   */
+  apagado?: number;
 };
 
 /**
