@@ -1,0 +1,212 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — Condición del impuesto antes de solicitar: «No aplica», «Verificar», «Sin factura» (Épica #14713, bloque 1).
+  Ajuste 2026-12-03: la regla va antes de solicitar; la cola de Impuestos no muestra los no habilitados.
+  Spec: docs/ux/epica-14713-no-aplica-verificar.md · Diseño: docs/diseno/epica-14713-impuestos-motos-servicio-publico.md · ADR-0056.
+  No se importa a apps/web. Clases reales del kit + torre-maqueta.css. Vistas: ?vista=… · Tema: &tema=oscuro.
+  Datos 100 % ficticios.
+-->
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FLITO · Condición del impuesto (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css">
+  <style>
+    /* Solo lo que en la app da Tailwind; sin colores propios. */
+    td, th { vertical-align: top; }
+    .ico { width: 16px; height: 16px; flex: none; color: var(--ct); }
+    .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .cc { font-size: var(--text-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+    .motivo { margin: 4px 0 0; max-width: 16rem; font-size: var(--text-caption); color: var(--color-text-secondary); }
+    .sub { display: block; font-size: var(--text-caption); color: var(--color-text-tertiary); }
+    .barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-10); padding: var(--space-10) 0; }
+    .barra__texto { flex: 1 1 260px; min-width: 0; font-size: 14px; }
+    .barra__texto span { display: block; color: var(--color-text-secondary); font-size: var(--text-caption); margin-top: 2px; }
+    .toast-demo { display: flex; justify-content: flex-end; }
+    .modal-demo { position: relative; padding: var(--space-16) 0; }
+    .modal-demo .kit-modal { position: relative; max-width: 100%; }
+    .datos { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 14px; }
+    .datos dt { color: var(--color-text-secondary); }
+    .datos dd { margin: 0; }
+    .lineas li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; }
+    .punto { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    .lista-clases li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-border); }
+    .campo label { display: block; font-size: var(--text-caption); color: var(--color-text-secondary); margin-bottom: 4px; }
+    .campo input { width: 100%; }
+    .pestanas { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pestanas button[aria-pressed="true"] { font-weight: 700; }
+    .vacio { text-align: center; padding: var(--space-24) var(--space-16); color: var(--color-text-secondary); }
+  </style>
+</head>
+<body class="kit-cuerpo">
+<!-- Glifos reales del kit (iconos-kit.generated.ts). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="g-menos" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="4" rx="2" fill="currentColor"/></symbol>
+  <symbol id="g-exclamacion" viewBox="0 0 24 24"><rect x="10.2" y="3" width="3.6" height="12.4" rx="1.8" fill="currentColor"/><circle cx="12" cy="19.2" r="2.1" fill="currentColor"/></symbol>
+  <symbol id="g-pausa" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="4.5" height="15" rx="1.6" fill="currentColor"/><rect x="14" y="4.5" width="4.5" height="15" rx="1.6" fill="currentColor"/></symbol>
+  <symbol id="g-reloj" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 7.5V12l3.2 2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.6"/></symbol>
+  <symbol id="g-documento" viewBox="112 60 800 926"><path fill="currentColor" fill-rule="evenodd" d="M243 86H600V294Q600 374 680 374H885V855Q885 960 780 960H243Q139 960 139 855V191Q139 86 243 86ZM277 435A27 27 0 0 0 277 489H748A27 27 0 0 0 748 435ZM277 549A27 27 0 0 0 277 603H748A27 27 0 0 0 748 549ZM277 663A27 27 0 0 0 277 717H748A27 27 0 0 0 748 663ZM277 777A27 27 0 0 0 277 831H748A27 27 0 0 0 748 777Z"/><path fill="currentColor" d="M650 110 862 324H680Q650 324 650 294Z"/></symbol>
+</svg>
+
+<main class="kit-main pila">
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Condición del impuesto (ajuste: la regla va antes de solicitar) ·
+    <a href="?vista=tramites">Gestión Trámites</a> · <a href="?vista=detalle-tramite">detalle del trámite</a> · <a href="?vista=resultado">resultado del lote</a> ·
+    <a href="?vista=cola">cola de Impuestos</a> · <a href="?vista=cola-carrera">cola: carrera al enviar</a> · <a href="?vista=clases">clases de bajo cilindraje</a> ·
+    <a href="?vista=tramites&amp;tema=oscuro">oscuro</a>
+  </nav>
+
+  <!-- ═══ Cola de Impuestos: SIN cambio visible. Los no habilitados no llegan aquí. ═══ -->
+  <section data-vista="cola cola-carrera" class="pila">
+    <div class="page-header kit-header--sin-ilus" data-kit="cabecera"><div class="page-header__texto">
+      <h1 tabindex="-1">Impuestos</h1><p>Cola de impuestos vehiculares: de Pendiente a Pagado.</p>
+    </div>
+    <div class="fila"><button class="btn ghost sm">Clases de bajo cilindraje</button></div></div>
+    <div class="card">
+      <div class="tabla-wrap"><table class="kit-tabla-flit">
+        <thead><tr><th><input type="checkbox" aria-label="Seleccionar todos"></th><th>Vehículo</th><th>Estado</th><th>Compañía</th><th>Gestiona</th><th>Solicitado</th><th>Pagado</th><th>Valor</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+        <tbody>
+          <tr>
+            <td><input type="checkbox" aria-label="Seleccionar QWE12A"></td>
+            <td><span class="placa"><span class="placa__num">QWE 12A</span></span><span class="sub tabular">9FB0000000000001</span><span class="sub">Trámite FLIT 400101</span></td>
+            <td><span class="kit-etiqueta kit-etiqueta--icono" data-tono="neutro"><svg class="ico" aria-hidden="true"><use href="#g-pausa"/></svg>Pendiente</span></td>
+            <td>Autos Norte</td><td>Medellín<span class="sub">Gestor del org.</span></td><td>—</td><td>—</td><td>—</td><td><button class="btn ghost sm" aria-label="Más acciones de QWE12A">⋯</button></td>
+          </tr>
+          <tr>
+            <td><input type="checkbox" aria-label="Seleccionar RST11F"></td>
+            <td><span class="placa"><span class="placa__num">RST 11F</span></span><span class="sub tabular">9FB0000000000006</span><span class="sub">Trámite FLIT 400106</span></td>
+            <td><span class="kit-etiqueta kit-etiqueta--icono" data-tono="info"><svg class="ico" aria-hidden="true"><use href="#g-reloj"/></svg>Solicitado</span></td>
+            <td>Motos Andinas</td><td>Medellín<span class="sub">Gestor del org.</span></td><td class="tabular">28 nov</td><td>—</td><td>—</td><td><button class="btn ghost sm" aria-label="Más acciones de RST11F">⋯</button></td>
+          </tr>
+        </tbody>
+      </table></div>
+      <p class="nota" data-solo="cola">La cola se ve como hoy. ABC12D (moto 110 cc), TUV345 (servicio público), XYZ98E (Verificar) y LMN678 (Sin factura) no aparecen: no llegan a impuesto. RST11F es una moto de 110 cc solicitada antes del cambio: se conserva como está. El botón «Clases de bajo cilindraje» solo lo ve admin.</p>
+    </div>
+    <div class="toast-demo" data-solo="cola-carrera">
+      <div role="status" class="kit-aviso" data-tono="ok" data-kit="aviso">
+        <img src="../../../apps/web/public/kit/aviso-ok.svg" alt="" aria-hidden="true" class="kit-aviso__icono">
+        <p class="kit-aviso__texto m-0">1 impuesto no se envió: sus datos cambiaron en FLIT. Míralo en Gestión de trámites.</p>
+        <button type="button" aria-label="Cerrar aviso" title="Cerrar aviso" class="kit-aviso__cerrar">×</button>
+      </div>
+    </div>
+    <p class="nota" data-solo="cola-carrera">Caso raro: entre la carga de la cola y el envío, FLIT cambió el dato y el impuesto dejó de ser solicitable. El servidor lo excluye, sale este aviso y la fila desaparece al refrescar.</p>
+  </section>
+
+  <!-- ═══ Detalle del trámite: fila Impuestos ═══ -->
+  <section data-vista="detalle-tramite" class="modal-demo">
+    <div class="kit-modal" role="dialog" aria-labelledby="titulo-tramite">
+      <div class="kit-modal__cabeza">
+        <div><small class="kit-modal__ante">Gestión Trámites · 2 de 5</small>
+          <div class="fila"><h2 id="titulo-tramite" class="kit-modal__titulo tabular">400102</h2><span class="placa"><span class="placa__num">ABC 12D</span></span></div></div>
+        <div class="fila"><button class="btn secondary sm">Cerrar</button></div>
+      </div>
+      <div class="kit-modal__cuerpo pila">
+        <div class="card"><h3>Estado</h3>
+          <dl class="datos">
+            <dt>SOAT</dt><dd><span class="kit-etiqueta kit-etiqueta--icono" data-tono="neutro"><svg class="ico" aria-hidden="true"><use href="#g-pausa"/></svg>Pendiente</span></dd>
+            <dt>Impuestos</dt><dd><div class="chips"><span class="kit-etiqueta kit-etiqueta--icono" data-tono="neutro"><svg class="ico" aria-hidden="true"><use href="#g-menos"/></svg>No aplica</span><span class="cc">110 cc</span></div>
+              <p class="motivo">No se solicita impuesto: moto de 125 cc o menos (cilindraje en FLIT: 110 cc).</p></dd>
+          </dl>
+        </div>
+        <p class="nota">…resto del detalle sin cambio.</p>
+      </div>
+      <div class="kit-modal__pie fila fila--fin"><button class="btn sm">Solicitar SOAT</button></div>
+    </div>
+    <p class="nota">Sin «Solicitar Impuestos» ni «Solicitar ambos»: desaparecen (no quedan deshabilitados). «Solicitar SOAT» sigue.</p>
+  </section>
+
+  <!-- ═══ Gestión de Trámites: celda Impuestos ═══ -->
+  <section data-vista="tramites" class="pila">
+    <div class="page-header kit-header--sin-ilus" data-kit="cabecera"><div class="page-header__texto">
+      <h1>Gestión Trámites</h1><p>Trámites leídos de FLIT. Solo los Asignados habilitan las gestiones.</p>
+    </div></div>
+    <div class="card">
+      <div class="tabla-wrap"><table class="kit-tabla-flit">
+        <thead><tr><th>Trámite</th><th>Vehículo</th><th>SOAT</th><th>Impuestos</th></tr></thead>
+        <tbody>
+          <tr><td class="tabular">400101</td><td><span class="placa"><span class="placa__num">QWE 12A</span></span></td>
+            <td><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pagado</span></td>
+            <td><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pendiente</span><div style="margin-top:4px"><button class="btn secondary sm" aria-label="Solicitar impuesto de QWE12A">Solicitar</button></div></td></tr>
+          <tr><td class="tabular">400102</td><td><span class="placa"><span class="placa__num">ABC 12D</span></span></td>
+            <td><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pagado</span></td>
+            <td><div class="chips"><span class="kit-etiqueta" data-tono="neutro"><span class="kit-etiqueta__punto" aria-hidden="true"></span>No aplica</span><span class="cc">110 cc</span></div><p class="motivo">Moto ≤125 cc: no se solicita impuesto</p></td></tr>
+          <tr><td class="tabular">400103</td><td><span class="placa"><span class="placa__num">TUV 345</span></span></td>
+            <td><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Solicitado</span></td>
+            <td><span class="kit-etiqueta" data-tono="neutro"><span class="kit-etiqueta__punto" aria-hidden="true"></span>No aplica</span><p class="motivo">Servicio público: no se solicita impuesto</p></td></tr>
+          <tr><td class="tabular">400104</td><td><span class="placa"><span class="placa__num">XYZ 98E</span></span></td>
+            <td><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pagado</span></td>
+            <td><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Verificar</span><p class="motivo">Moto sin cilindraje válido: corregir en FLIT</p></td></tr>
+          <tr><td class="tabular">400105</td><td><span class="placa"><span class="placa__num">LMN 678</span></span></td>
+            <td><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pendiente</span><div style="margin-top:4px"><button class="btn secondary sm" aria-label="Solicitar SOAT de LMN678">Solicitar</button></div></td>
+            <td><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Sin factura</span><p class="motivo">Se envía cuando FLIT tenga la factura de venta</p></td></tr>
+        </tbody>
+      </table></div>
+      <p class="nota">En esta tabla los chips van sin glifo, como sus vecinos. Sin «Solicitar» en las cuatro no habilitadas (no queda deshabilitado: desaparece).</p>
+    </div>
+  </section>
+
+  <!-- ═══ Gestión de Trámites: resultado del lote ═══ -->
+  <section data-vista="resultado" class="modal-demo">
+    <div class="kit-modal" role="dialog" aria-labelledby="titulo-resultado" style="max-width:34rem">
+      <div class="kit-modal__cabeza"><h2 id="titulo-resultado" class="kit-modal__titulo">Solicitud de impuestos</h2></div>
+      <div class="kit-modal__cuerpo">
+        <ul class="lineas">
+          <li><span class="punto" style="background:var(--kit-verde)"></span>3 enviados al gestor.</li>
+          <li><span class="punto" style="background:var(--color-text-tertiary)"></span>2 no aplican (moto ≤125 cc o servicio público): no se solicitan.</li>
+          <li><span class="punto" style="background:var(--kit-naranja)"></span>1 por verificar: falta un cilindraje válido de la moto en FLIT.</li>
+          <li><span class="punto" style="background:var(--kit-naranja)"></span>2 sin factura de venta: se envían cuando FLIT la tenga.</li>
+        </ul>
+      </div>
+      <div class="kit-modal__pie fila fila--fin"><button class="btn sm">Entendido</button></div>
+    </div>
+  </section>
+
+  <!-- ═══ Clases de bajo cilindraje (solo admin) ═══ -->
+  <section data-vista="clases" class="modal-demo">
+    <div class="kit-modal" role="dialog" aria-labelledby="titulo-clases" style="max-width:34rem">
+      <div class="kit-modal__cabeza">
+        <div><h2 id="titulo-clases" class="kit-modal__titulo">Clases de bajo cilindraje</h2>
+        <p class="m-0" style="color:var(--color-text-secondary);font-size:14px">Si la clase del vehículo está en esta lista y su cilindraje es de 125 cc o menos, el impuesto no aplica. Si el cilindraje falta o es 0, queda por verificar.</p></div>
+        <div class="fila"><button class="btn secondary sm">Cerrar</button></div>
+      </div>
+      <div class="kit-modal__cuerpo pila">
+        <ul class="lista-clases">
+          <li><span>MOTOCICLETA</span><button class="btn ghost sm" aria-label="Quitar MOTOCICLETA de la lista">Quitar</button></li>
+        </ul>
+        <form class="fila" onsubmit="return false">
+          <div class="campo"><label for="nueva-clase">Clase como llega de FLIT</label><input id="nueva-clase" class="input" placeholder="Ej.: MOTOCARRO" maxlength="50"></div>
+          <button class="btn sm" style="align-self:flex-end">Agregar</button>
+        </form>
+        <p class="nota">Se guarda en mayúsculas y sin tildes. El cambio aplica en la siguiente lectura de la cola, sin esperar la sincronización.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  const vista = q.get('vista') || 'tramites';
+  if (q.get('tema') === 'oscuro') document.documentElement.dataset.theme = 'dark';
+  document.querySelectorAll('[data-vista]').forEach(el => {
+    if (el.dataset.vista.split(' ').includes(vista)) el.classList.add('activa');
+  });
+  document.querySelectorAll('[data-solo]').forEach(el => {
+    if (!el.dataset.solo.split(' ').includes(vista)) el.style.display = 'none';
+  });
+  document.querySelectorAll('[data-oculta]').forEach(el => {
+    if (el.dataset.oculta.split(' ').includes(vista)) el.style.display = 'none';
+  });
+  document.querySelectorAll('[data-marca]').forEach(el => {
+    if (el.dataset.marca.split(' ').includes(vista)) el.checked = true;
+  });
+  document.querySelectorAll('[data-ap]').forEach(el => {
+    el.setAttribute('aria-pressed', String(el.dataset.ap.split(' ').includes(vista)));
+  });
+</script>
+</body>
+</html>

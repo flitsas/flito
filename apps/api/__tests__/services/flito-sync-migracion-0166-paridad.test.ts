@@ -283,8 +283,15 @@ describe('MAX_DATOS_VEHICULO — el guardián de `flit-http.adapter.ts` y la col
     }
   });
 
-  it('el guardián no tiene topes de más ni de menos: exactamente estas tres claves', () => {
-    expect(Object.keys(MAX_DATOS_VEHICULO).sort()).toEqual(COLUMNAS.map((c) => c.drizzle).sort());
+  // Épica #14713: el guardián cubre además la clase de FLIT 1 (`vehicle_class`, que NO añade la 0166). Las tres de la
+  // 0166 más `clase`, y nada más.
+  it('el guardián no tiene topes de más ni de menos: las tres de la 0166 y la clase', () => {
+    expect(Object.keys(MAX_DATOS_VEHICULO).sort()).toEqual([...COLUMNAS.map((c) => c.drizzle), 'clase'].sort());
+  });
+
+  it('el tope de la clase es el `varchar(n)` de `vehicles.vehicle_class` (Épica #14713)', () => {
+    const col = getTableConfig(vehicles as PgTable).columns.find((c) => c.name === 'vehicle_class')!;
+    expect(col.getSQLType()).toBe(`varchar(${MAX_DATOS_VEHICULO.clase})`);
   });
 });
 

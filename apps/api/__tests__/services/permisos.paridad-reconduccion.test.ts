@@ -176,6 +176,10 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts POST /documentos/:documentoId/retirar',
       // HU #13893 (ADR-0028 §5 E6): el estado del lote reutiliza `bolsas.documentos.ver`, sin reparto de partida.
       'flito-bolsas-documentos/flito-bolsas-documentos.routes.ts POST /estado-lote',
+      // Épica #14713 (ADR-0056): `impuestos.clases_bajo_cilindraje.editar` nace en el árbol (0330;
+      // `accion.impuestos.editar_clases_bajo_cilindraje`, solo `admin`); no se siembra.
+      'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts POST /',
+      'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts DELETE /:id',
       'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts POST /:id/recibos/reemplazar-pago',
       // Épica #14163: `impuestos.certificacion_directa.gestionar` nace en el árbol (0274; `accion.impuestos.certificar_sin_tramite`, solo `admin`); no se siembra.
       'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts GET /certificacion-directa/catalogo',

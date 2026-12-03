@@ -24,8 +24,9 @@ import {
   ANS_OPERATIVO, EstadoImpuesto, ESTADO_IMPUESTO_LABEL, ESTADOS_IMPUESTO_OPERATIVOS, NOMBRE_CERTIFICADOR_AUTOMATICO, SemaforoImpuesto,
   TipoSoporte, esMotivoSemaforoRojo, type AnalisisEstadoImpuesto, type ComparacionFacturaRunt,
   type DatosDocumentoFacturaImpuesto, type DireccionCompradorImpuesto, type DocumentosImpuesto,
-  type EnvioComprobante, type EnvioComprobanteFlit2, type MotivoSemaforoRojo,
+  type EnvioComprobante, type EnvioComprobanteFlit2, type ImpuestoExcluido, type MotivoSemaforoRojo,
 } from '@operaciones/shared-types';
+import { CAMPOS_CONDICION, EXPR_CONDICION_IMPUESTO, condicionDeFila } from './flito-impuestos.condicion.js';
 import { ImpuestoError, esGestorDeOrganismo as esGestor, fueraDelAlcanceImpuestos, type ImpuestoCtx } from './flito-factura-venta.service.js';
 import { condicionAlcanceImpuesto, exigirCompaniaPropia, exigirImpuestosPropios } from './flito-impuestos.alcance.js';
 import { actorVisible } from '../../shared/alcance-filas.js';
@@ -269,6 +270,10 @@ export function condicionesColaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuest
   // Épica #14707 (diseño §7): un impuesto `descartado` o de un trámite muerto no existe en la cola, ni en su conteo,
   // facetas, export o ZIP (todos comparten estas condiciones).
   const conds = [FRONTERA_AUTOGESTION_IMP, sql`${flitoImpuestos.estado} <> 'descartado'`, TRAMITE_VIVO()];
+  // Épica #14713 (ADR-0056, decisión 3): la regla va ANTES de solicitar. Un `pendiente` que no está `habilitado`
+  // (no aplica, verificar, sin factura) no llega a la cola — tampoco a su conteo, facetas, export ni ZIP. Lo ya
+  // enviado o pagado se muestra como siempre. Sin parámetro: no es un filtro, es la frontera de la cola.
+  conds.push(sql`(${flitoImpuestos.estado} <> ${EstadoImpuesto.PENDIENTE} OR ${EXPR_CONDICION_IMPUESTO} = 'habilitado')`);
   // HU #13426: enlace que Impuestos no contempla → nada. Compañía → solo la suya (AC2).
   if (fueraDelAlcanceImpuestos(ctx)) return null;
   if (ctx.alcance.enlace === 'compania') conds.push(condicionAlcanceImpuesto(ctx)!);
@@ -696,24 +701,41 @@ async function auditEnTx(tx: Tx, ctx: ImpuestoCtx, resourceId: string, detail: s
   await tx.insert(auditLogs).values({ userId: ctx.userId, userEmail: ctx.username, action: 'update', resource: 'flito_impuesto', resourceId, detail });
 }
 
-export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[] }
+/** `excluidos` (Épica #14713): `pendiente` bloqueados que la condición dejó fuera; `id` = el del impuesto. */
+export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[]; excluidos: ImpuestoExcluido[] }
 
 /**
  * Envía impuestos al gestor del organismo: Pendiente → En gestión. Solo Operaciones. Atómico
  * (CA-04): con dos usuarios despachando la misma cola, FOR UPDATE OF flito_impuestos SKIP LOCKED
- * evita que ambos manden el mismo registro. Solo cuenta con factura de venta cargada (estado
- * PENDIENTE ya lo garantiza: sin_factura no llega aquí).
+ * evita que ambos manden el mismo registro.
+ *
+ * Épica #14713 (ADR-0056 §1): es el ÚNICO punto por el que pasan la cola, `solicitar-impuestos` y
+ * `solicitar-ambos`, así que aquí vive la guarda de la condición. Solo los `habilitado` pasan al
+ * UPDATE, la auditoría, el historial y el análisis; el resto (no aplica, verificar, SIN FACTURA)
+ * vuelve en `excluidos` con su motivo. El estado `pendiente` NO garantiza la factura: el alta crea
+ * siempre la fila en `pendiente` (el viejo `sin_factura` ya no existe), por eso se comprueba aquí.
+ * `OF flito_impuestos`: los joins con `flito_tramites` y `vehicles` solo leen, no bloquean.
  */
 export async function enviarAlGestor(ids: string[], ctx: ImpuestoCtx, gestionOperaciones = false): Promise<ResultadoEnvio> {
-  if (ids.length === 0) return { enviados: [], yaEnviados: [] };
+  if (ids.length === 0) return { enviados: [], yaEnviados: [], excluidos: [] };
   await exigirImpuestosPropios(ids, ctx); // HU #13426 (AC3): un id ajeno → 403 y no se envía nada
-  const { enviados, porAnalizar } = await db.transaction(async (tx) => {
-    const locked = await tx.select({ id: flitoImpuestos.id, analizadoEn: flitoImpuestos.analizadoEn }).from(flitoImpuestos)
+  const { enviados, excluidos, porAnalizar } = await db.transaction(async (tx) => {
+    const bloqueados = await tx.select({ id: flitoImpuestos.id, analizadoEn: flitoImpuestos.analizadoEn, ...CAMPOS_CONDICION })
+      .from(flitoImpuestos)
       .innerJoin(clients, eq(flitoImpuestos.companiaId, clients.id))
+      .innerJoin(flitoTramites, eq(flitoImpuestos.tramiteId, flitoTramites.id))
+      .leftJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
       .where(and(inArray(flitoImpuestos.id, ids), eq(flitoImpuestos.estado, EstadoImpuesto.PENDIENTE), FRONTERA_AUTOGESTION_IMP))
       .for('update', { of: flitoImpuestos, skipLocked: true });
+    const fuera: ImpuestoExcluido[] = [];
+    const locked: { id: string; analizadoEn: Date | null }[] = [];
+    for (const r of bloqueados) {
+      const { condicion, motivo } = condicionDeFila(r);
+      if (condicion === 'habilitado' || !motivo) locked.push({ id: r.id, analizadoEn: r.analizadoEn });
+      else fuera.push({ id: r.id, condicion, motivo });
+    }
     const idsEnviados = locked.map((r) => r.id);
-    if (idsEnviados.length === 0) return { enviados: [] as string[], porAnalizar: [] as string[] };
+    if (idsEnviados.length === 0) return { enviados: [] as string[], excluidos: fuera, porAnalizar: [] as string[] };
     const ahora = new Date();
     await tx.update(flitoImpuestos).set({
       estado: EstadoImpuesto.SOLICITADO, enviadoPorId: ctx.userId, enviadoEn: ahora, updatedAt: ahora,
@@ -732,10 +754,11 @@ export async function enviarAlGestor(ids: string[], ctx: ImpuestoCtx, gestionOpe
       usuarioId: ctx.userId, usuarioEmail: ctx.username,
     })));
     // HU #12825 (AC1): `en_curso` en la misma transacción; el job se encola tras el commit.
-    return { enviados: idsEnviados, porAnalizar: await marcarEnCursoEnTx(tx, locked, ahora) };
+    return { enviados: idsEnviados, excluidos: fuera, porAnalizar: await marcarEnCursoEnTx(tx, locked, ahora) };
   });
   encolarAnalisis(porAnalizar);
-  return { enviados, yaEnviados: ids.filter((id) => !enviados.includes(id)) };
+  const idsExcluidos = new Set(excluidos.map((e) => e.id));
+  return { enviados, yaEnviados: ids.filter((id) => !enviados.includes(id) && !idsExcluidos.has(id)), excluidos };
 }
 
 // ────────────── Traspaso de gestión: Operaciones ↔ gestor del organismo (HU #11155) ──────────────

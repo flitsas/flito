@@ -51,7 +51,8 @@ describe.skipIf(!URL_BASE)('upsertVehiculo · relleno solo-si-vacío de FLIT 2 (
     });
   });
 
-  it('con valor previo NO se pisan, y las demás columnas siguen la política de siempre (FLIT 2 manda)', async () => {
+  // Épica #14713 (decisión 4): la clase deja el relleno — FLIT 2 la SOBRESCRIBE; año y capacidad siguen sin pisarse.
+  it('con valor previo año y capacidad NO se pisan; la clase y las demás columnas siguen a FLIT 2 (FLIT manda)', async () => {
     const { upsertVehiculo } = await import('../../src/modules/flito-sync/flito-sync.service.js');
     const { vehicles } = await import('../../src/db/schema.js');
     await enTransaccion(async (tx) => {
@@ -60,7 +61,7 @@ describe.skipIf(!URL_BASE)('upsertVehiculo · relleno solo-si-vacío de FLIT 2 (
       const [v] = await tx
         .select({ c: vehicles.vehicleClass, y: vehicles.year, p: vehicles.pasajerosSentados, cil: vehicles.cilindraje })
         .from(vehicles).where(eq(vehicles.id, id));
-      expect(v).toEqual({ c: 'AUTOMOVIL', y: 2020, p: '4', cil: '1600' });
+      expect(v).toEqual({ c: 'CAMIONETA', y: 2020, p: '4', cil: '1600' });
     });
   });
 
