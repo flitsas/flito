@@ -36,7 +36,7 @@ import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistas
 import ModalResultado from '../components/flito/tramites/ModalResultadoTramites';
 import { DialogoProveedor, ModalCrearEmpresa, ModalCrearTramiteDemo, ModalDesbloqueo } from '../components/flito/tramites/ModalesTramite';
 import {
-  esAccionable, puedeSolicitarSoportes, type ResEntrega, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
+  esAccionable, impuestoExcluidoPorCondicion, puedeSolicitarSoportes, type ResEntrega, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
 } from '../components/flito/tramites/tiposTramites';
 import { FlitTable, FlitEmpty } from '../components/flit/flitPageKit';
 import { VacioFuenteTramite } from '../components/flito-tramites/FuenteTramite';
@@ -145,6 +145,9 @@ export default function FlitoTramites() {
   const ids = () => [...seleccion];
   const seleccionSoportes = filas.filter((x) => seleccion.has(x.tramiteId) && puedeSolicitarSoportes(x));
   const idsSoportes = () => seleccionSoportes.map((x) => x.tramiteId);
+  // Épica #14713, regla 11: «Solicitar Impuestos» no cuenta las de impuesto «No aplica» / «Verificar» / «Sin factura»
+  // (siguen marcables). Lo enviado no cambia: van todas las de soportes y el servidor excluye.
+  const nImpuestos = seleccionSoportes.filter((f) => !impuestoExcluidoPorCondicion(f)).length;
   const seleccionEntregable = filas.filter((x) => seleccion.has(x.tramiteId) && esAccionable(x));
   const idsEntregables = () => seleccionEntregable.map((x) => x.tramiteId);
   const limpiar = () => setSeleccion(new Set());
@@ -212,7 +215,7 @@ export default function FlitoTramites() {
       <div>
         <BarraTablaTramites
           seleccion={seleccionModo ? {
-            n: seleccion.size, nSoportes: seleccionSoportes.length, nEntregables: seleccionEntregable.length, puedePedirSoat, enProceso,
+            n: seleccion.size, nSoportes: seleccionSoportes.length, nImpuestos, nEntregables: seleccionEntregable.length, puedePedirSoat, enProceso,
             onSolicitarSoat: () => setDialogo('soat'), onSolicitarAmbos: () => setDialogo('ambos'),
             onSolicitarImpuestos: () => solicitarImpuestosLote(idsSoportes()), onEntregar: () => entregar(idsEntregables()),
             // Ocupa el mismo sitio que el viejo «Descargar facturas (zip)» (HU #11910).
