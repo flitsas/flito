@@ -50,7 +50,8 @@ const auth = async (role: string, funciones?: string[]) => `Bearer ${await testT
 const CON_GESTIONAR = ['accion.impuestos.gestionar_solicitudes'];
 
 /** Igual que en SOAT: el helper `chain` no registra argumentos, así que se envuelve para capturarlos. */
-function montarTx(filasBloqueadas: { id: string }[] = [{ id: IMP_ID }], filaActualizada: unknown = { id: IMP_ID }) {
+// Épica #14713: la fila bloqueada trae la condición; con factura de venta → habilitado (se envía).
+function montarTx(filasBloqueadas: { id: string }[] = [{ id: IMP_ID, facturaVentaFlitId: 'FV-1' } as { id: string }], filaActualizada: unknown = { id: IMP_ID }) {
   const sets: Record<string, unknown>[] = [];
   const inserts: unknown[] = [];
   const txSelect = vi.fn().mockReturnValue(chain(filasBloqueadas));

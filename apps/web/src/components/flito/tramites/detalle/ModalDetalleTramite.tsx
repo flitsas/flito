@@ -21,6 +21,7 @@ import InlineAlert from '../../../flit/InlineAlert';
 import StatusChip from '../../../flit/StatusChip';
 import { claseBoton } from '../../../flit/GradientButton';
 import { esAccionable, puedeSolicitarSoportes } from '../tiposTramites';
+import { condicionVisible } from '../../impuestos/ChipCondicionImpuesto';
 import type { NavDetalleTramite } from './useDetalleTramite';
 import {
   BloqueVehiculo, Cargando, ChipVigenciaTramite, ContenidoCostos, ContenidoPropietario, ContenidoResumen, ErrorSeccion,
@@ -145,12 +146,17 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
   // Cada acción tiene su compuerta: Solicitar (SOAT/impuestos) por estado que habilita soportes; Entregar por `esAccionable`.
   const soportesOk = puedeSolicitarSoportes(fila);
   const entregaOk = esAccionable(fila);
+  // Épica #14713: con el impuesto `pendiente` no habilitado, «Solicitar Impuestos» y «Solicitar ambos» desaparecen
+  // (ausencia, no deshabilitado: «ambos» solo mandaría el SOAT y el nombre mentiría). «Solicitar SOAT» sigue.
+  const impuestoBloqueado = condicionVisible(fila.impuesto) !== null;
   const botones = ([
     ['soat', 'Solicitar SOAT', acciones.soat, soportesOk],
     ['impuestos', 'Solicitar Impuestos', acciones.impuestos, soportesOk],
     ['ambos', 'Solicitar ambos', acciones.ambos, soportesOk],
     ['entregar', 'Entregar', acciones.entregar, entregaOk],
-  ] as const).filter(([, , fn, ok]) => ok && !!fn).map(([k, rotulo, fn]) => [k, rotulo, fn] as const);
+  ] as const)
+    .filter(([clave, , fn, ok]) => ok && !!fn && !(impuestoBloqueado && (clave === 'impuestos' || clave === 'ambos')))
+    .map(([k, rotulo, fn]) => [k, rotulo, fn] as const);
   const navBtn = claseBoton('ghost', 'sm');
   const aviso = muerto ? AVISO_MUERTO[vigencia === 'revocado' ? 'revocado' : 'anulado'] : null;
 

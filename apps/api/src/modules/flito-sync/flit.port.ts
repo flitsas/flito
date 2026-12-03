@@ -58,6 +58,12 @@ export interface TramiteFlit {
   carroceria: string | null;
   tipoServicio: string | null;
   /**
+   * Clase del vehículo (campo `clase` del reporte; Épica #14713, decisión 4 del humano). Mismo contrato que los tres
+   * de arriba: `null` = FLIT no la trajo; lo que no cabe en `vehicles.vehicle_class` (50) se descarta. FLIT manda:
+   * con valor, sobrescribe la clase guardada (la regla de motos ≤125 cc del impuesto la lee).
+   */
+  clase: string | null;
+  /**
    * Número de motor y de serie (Bug #12643). Vienen del reporte de FLIT como `numeroMotor` /
    * `numeroSerie` y aterrizan en `vehicles.num_motor` / `num_serie`, las MISMAS columnas que
    * escribe el RUNT (HU #12401): FLIT es la fuente por defecto y el RUNT completa donde ya escribe.

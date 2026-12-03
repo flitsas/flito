@@ -129,12 +129,14 @@ describe('HU #13629 · AC6 · FLIT 1 con todo idéntico', () => {
     expect(e.inserts).toEqual([]);
   });
 
-  it('el vehículo se compara leyendo las 10 columnas que escribe el sync', async () => {
+  it('el vehículo se compara leyendo las 11 columnas que escribe el sync', async () => {
     const e = espiar();
     await sincronizar(RANGO, puerto([tramiteFlit()]));
     const proyecciones = e.selects.filter((s) => s.tabla === 'vehicles').map((s) => s.dato);
+    // Épica #14713: el adaptador de FLIT 1 trae `clase` → `vehicleClass` (insumo de la condición de impuestos).
     expect(proyecciones).toEqual([['id'], [
-      'plate', 'brand', 'model', 'ownerName', 'ownerDocument', 'cilindraje', 'carroceria', 'tipoServicio', 'numMotor', 'numSerie',
+      'plate', 'brand', 'model', 'ownerName', 'ownerDocument', 'cilindraje', 'carroceria', 'tipoServicio', 'vehicleClass',
+      'numMotor', 'numSerie',
     ]]);
   });
 });
