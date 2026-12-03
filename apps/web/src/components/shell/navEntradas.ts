@@ -189,6 +189,8 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   // HU #13589 (P-35..P-37): «Rendimiento» es un ítem de Administración (antes el resumen RUM era un permiso suelto).
   { page: 'admin_rendimiento', to: '/admin/rendimiento',          section: 'administracion',         keywords: 'rendimiento rum web vitals lcp inp cls velocidad' },
   { page: 'ia_consumo',  to: '/admin/consumo-ia',               section: 'administracion',         keywords: 'consumo ia inteligencia artificial modelo llm tokens costo prompt anthropic openai ocr auditoria llamadas' },
+  // Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT salen de Trámites › Sincronización.
+  { page: 'procesos_automaticos', to: '/admin/procesos-automaticos', section: 'administracion', keywords: 'procesos automaticos detector runt vigencia soat corrida nocturna interruptor hora adquirido comprobante' },
   // Torre de Control (Épica #14590). Van AL FINAL a propósito: `rutaInicio` aterriza en la PRIMERA entrada
   // permitida, y así un rol que ya tenía otras páginas (financiera, admin) conserva su inicio; las gerencias,
   // que solo ven la Torre, entran por su primera página (360° la general, Comercial la comercial). En el menú
