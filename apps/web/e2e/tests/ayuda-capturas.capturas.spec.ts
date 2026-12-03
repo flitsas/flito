@@ -1606,7 +1606,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // Paso 5 — Detalle del trámite (04-detalle) en ventana, con el índice de secciones.
     await page.getByRole('button', { name: 'Ver el detalle del trámite FLIT-DEMO-101' }).click();
     const detalle = page.getByRole('dialog', { name: /FLIT-DEMO-101/ });
-    await expect(detalle.getByText('Soportes (2)').first()).toBeVisible();
+    await expect(detalle.getByText('Soportes (3)').first()).toBeVisible();
     await expect(detalle.getByText('Propietario principal')).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '04-detalle', detalle);

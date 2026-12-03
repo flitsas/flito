@@ -104,8 +104,10 @@ export function ContenidoResumen({ d }: { d: DetalleTramite }) {
  * el detalle cargue o falle (UX §9.3); del detalle solo toma la clase si llegó. El error de una acción va al pie,
  * `role="alert"` en `--flit-danger-ink` (corrige D4: antes quedaba en la página, detrás del modal).
  */
-export function BloqueVehiculo({ id, fila, detalle, acciones, errorAccion }: {
+export function BloqueVehiculo({ id, fila, detalle, acciones, errorAccion, errorDetalle = false, onReintentarDetalle }: {
   id: string; fila: TramiteFila; detalle: DetalleTramite | null; acciones?: ReactNode; errorAccion?: string | null;
+  /** El detalle falló: la ficha técnica muestra su error con el mismo reintento del detalle. */
+  errorDetalle?: boolean; onReintentarDetalle?: () => void;
 }) {
   const v = fila.vehiculo;
   const placa = detalle?.vehiculo.placa ?? v.placa;
@@ -128,8 +130,56 @@ export function BloqueVehiculo({ id, fila, detalle, acciones, errorAccion }: {
       ) : (
         <FlitEmpty>FLIT no trajo datos del vehículo de este trámite.</FlitEmpty>
       )}
+      <div className="mt-4 border-t border-[color:var(--color-border)] pt-3">
+        <p className={`m-0 mb-2 text-xs font-semibold ${secundario}`}>Ficha técnica</p>
+        {errorDetalle ? (
+          <ErrorSeccion texto="No se pudo cargar la ficha técnica del vehículo. Vuelve a intentarlo." rotulo="Reintentar"
+            onReintentar={() => onReintentarDetalle?.()} />
+        ) : detalle === null ? <Cargando que="la ficha técnica" /> : <FichaTecnica v={detalle.vehiculo} />}
+      </div>
       {errorAccion && <p role="alert" className="error-accion">{errorAccion}</p>}
     </Seccion>
+  );
+}
+
+/**
+ * Cilindraje tal como se guardó (texto, p. ej. «124.6»): si es numérico, coma decimal y «cc», SIN redondear ni
+ * recortar («124,6 cc», «0 cc»); si no, el texto crudo. Épica #14713, bloque 6 (la regla de ≤125 cc).
+ */
+function formatoCilindraje(c: string | null | undefined): string | null {
+  const t = c?.trim();
+  if (!t) return null;
+  return /^\d+(?:[.,]\d+)?$/.test(t) ? `${t.replace('.', ',')} cc` : t;
+}
+
+/**
+ * Ficha técnica que manda FLIT (Épica #14713, decisión 12; UX bloque 6 §1). Dos grupos `dl`: los datos cortos en la
+ * rejilla del detalle y los identificadores largos (motor y serie) juntos, partidos con `break-all`. Un campo que
+ * falta dice «Sin dato»; si faltan los siete, un solo vacío que nombra el origen.
+ */
+function FichaTecnica({ v }: { v: DetalleTramite['vehiculo'] }) {
+  const cilindraje = formatoCilindraje(v.cilindraje);
+  const anio = typeof v.anioModelo === 'number' ? String(v.anioModelo) : null; // sin separador de miles
+  const vacia = [v.claseFlit, v.carroceria, cilindraje, v.capacidad, anio, v.numeroMotor, v.numeroSerie]
+    .every((x) => !x || !String(x).trim());
+  if (vacia) {
+    return <FlitEmpty>FLIT no trajo la ficha técnica de este vehículo. Si la necesitas, revísala en FLIT; aquí se verá en la próxima sincronización.</FlitEmpty>;
+  }
+  const largo = (x: string | null | undefined) => (x && x.trim() ? <span className="break-all tabular-nums">{x}</span> : sinDato);
+  return (
+    <div className="flex flex-col gap-3">
+      <dl className={grid}>
+        <Dato etiqueta="Clase">{o(v.claseFlit)}</Dato>
+        <Dato etiqueta="Carrocería">{o(v.carroceria)}</Dato>
+        <Dato etiqueta="Cilindraje">{cilindraje ?? sinDato}</Dato>
+        <Dato etiqueta="Capacidad (pasajeros)">{o(v.capacidad)}</Dato>
+        <Dato etiqueta="Año modelo">{anio ?? sinDato}</Dato>
+      </dl>
+      <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+        <Dato etiqueta="Número de motor">{largo(v.numeroMotor)}</Dato>
+        <Dato etiqueta="Número de serie">{largo(v.numeroSerie)}</Dato>
+      </dl>
+    </div>
   );
 }
 

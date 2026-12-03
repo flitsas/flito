@@ -21,7 +21,7 @@ import InlineAlert from '../components/flit/InlineAlert';
 import { toastError } from '../components/flit/ToastFlito';
 import { useProveedoresSelector } from '../components/clientes/proveedoresDatos';
 import VisorSoportes from '../components/flit/VisorSoportes';
-import ModalFacturaVenta, { esNombrePlacaOrganismo, nombreFacturaVenta } from '../components/flit/ModalFacturaVenta';
+import ModalFacturaVenta from '../components/flit/ModalFacturaVenta';
 import SincronizacionTramites from '../components/flito/tramites/SincronizacionTramites';
 import AvisoNovedadesTramites from '../components/flito/tramites/AvisoNovedadesTramites';
 import { useNovedadesTramites } from '../components/flito/tramites/useNovedadesTramites';
@@ -96,7 +96,7 @@ export default function FlitoTramites() {
   const [crearEmpresa, setCrearEmpresa] = useState<TramiteFila | null>(null);
   const [desbloqueo, setDesbloqueo] = useState<TramiteFila | null>(null);
   const [crearDemo, setCrearDemo] = useState(false); // trámite DEMO (pruebas de Logística)
-  const [factura, setFactura] = useState<{ url: string; nombre: string } | null>(null);
+  const [factura, setFactura] = useState<TramiteFila | null>(null);
   const [soportesDe, setSoportesDe] = useState<{ tramiteId: string; idFlit: string; placa: string | null } | null>(null);
   const det = useDetalleTramite(data, page, total, PAGE_SIZE, setPage); // ADR-0046: detalle en memoria, no en la URL
 
@@ -171,23 +171,10 @@ export default function FlitoTramites() {
   const entregar = (tramiteIds: string[]) => ejecutar('entregar', idFlitDe(tramiteIds),
     async () => ({ tipo: 'entrega', entrega: await api.post<ResEntrega>('/flito/tramites/entregar', { tramiteIds }) }));
 
-  // Factura de venta de FLIT: el nombre lo pone el SERVIDOR (HU #11910, AC5); el cliente valida la forma.
-  // Épica #14713, bloque 2: va por el trámite (con o sin impuesto). Los 404 son definitivos: sin «Reintentar».
-  const verFactura = async (fila: TramiteFila) => {
-    try {
-      const { blob, nombre } = await api.getBlobNamed(`/flito/tramites/${fila.tramiteId}/factura-venta`, nombreFacturaVenta(fila.idFlit), esNombrePlacaOrganismo);
-      setFactura({ url: URL.createObjectURL(blob), nombre });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404) {
-        toastError(/ya no est[aá] disponible/i.test(e.message)
-          ? 'FLIT ya no tiene disponible la factura de venta de este trámite.'
-          : 'Este trámite no tiene factura de venta.');
-      } else {
-        toastError('No se pudo abrir la factura de venta. Intente de nuevo.', () => { void verFactura(fila); });
-      }
-    }
-  };
-  const cerrarFactura = () => { if (factura) URL.revokeObjectURL(factura.url); setFactura(null); };
+  // Factura de venta de FLIT (Épica #14713, bloque 6): el visor abre AL INSTANTE y pide el archivo él mismo; la
+  // carga y los errores (404 incluido) se ven dentro del visor, ya no en un toast detrás.
+  const verFactura = (fila: TramiteFila) => setFactura(fila);
+  const cerrarFactura = () => setFactura(null);
 
   const hayTramitesSistema = facetas.estados.length > 0 || total > 0;
   const sinNada = data !== null && !hayTramitesSistema && !f.hayFiltros && !f.buscar.trim();
@@ -313,7 +300,10 @@ export default function FlitoTramites() {
             entregar: esOperaciones ? (id) => entregar([id]) : undefined }} />
       )}
       {resultado && <ModalResultado resultado={resultado} onCerrar={() => setResultado(null)} />}
-      {factura && <ModalFacturaVenta url={factura.url} nombre={factura.nombre} onCerrar={cerrarFactura} />}
+      {factura && (
+        <ModalFacturaVenta ruta={`/flito/tramites/${factura.tramiteId}/factura-venta`} referencia={factura.idFlit}
+          placa={factura.vehiculo.placa} puedeDescargar={hasFuncion('tramites.soportes.descargar')} onCerrar={cerrarFactura} />
+      )}
       {soportesDe && (
         <VisorSoportes ruta={`/flito/tramites/${soportesDe.tramiteId}/soportes`} titulo={soportesDe.idFlit} onClose={() => setSoportesDe(null)}
           // Épica #14783: modo gestión (franja, evidencia y, con `tramites.soportes.cambiar`, Reemplazar/Eliminar). Solo sin enlace

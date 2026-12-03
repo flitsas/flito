@@ -305,7 +305,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Bug #14532: Liquidación y Pagado en la ventana del ZIP (04-documentos-del-zip regenerada).
     // Épica #14560: columna Propietario, panel Columnas (03-columnas) y detalle en ventana (04-detalle); selección y ZIP pasan a 05 y 06.
     // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
-    flito_tramites: { version: '2.7', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14713, bloque 6: ficha técnica, descarga individual y visor de factura a pantalla completa (v2.8).
+    flito_tramites: { version: '2.8', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.

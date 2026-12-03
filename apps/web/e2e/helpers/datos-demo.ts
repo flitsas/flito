@@ -912,7 +912,11 @@ export const DETALLE_TRAMITE_DEMO = {
     creado: '2026-10-20T15:00:00Z', aprobado: null, ciudad: 'Manizales', pendientes: ['soat', 'impuestos'],
     listoParaEntregar: false, semaforo: 'amarillo', logisticaEstado: null, sincronizadoEn: '2026-10-20T16:00:00Z',
   },
-  vehiculo: { placa: P[0], vin: V[0], marca: 'Chevrolet', linea: 'Onix', clase: 'Automóvil' },
+  vehiculo: {
+    placa: P[0], vin: V[0], marca: 'Chevrolet', linea: 'Onix', clase: 'Automóvil',
+    // Ficha técnica (Épica #14713, bloque 6): datos ficticios; el número de serie falta para mostrar «Sin dato».
+    claseFlit: 'AUTOMOVIL', carroceria: 'SEDAN', cilindraje: '1389.5', capacidad: '5', anioModelo: 2025, numeroMotor: 'LDE0123456', numeroSerie: null,
+  },
   propietarios: [{
     nombreCompleto: NOMBRES_DEMO[0], tipoDocumento: 'CC', numeroDocumento: C[0], correo: DATOS_DEMO.correos[3],
     celular: DATOS_DEMO.telefonos[0], direccion: null, orden: 1, porcentajeParticipacion: null,
