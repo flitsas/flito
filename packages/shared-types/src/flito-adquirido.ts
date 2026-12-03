@@ -83,7 +83,12 @@ export interface UltimaCorridaDetectorAdquirido {
   verificados: number;
   /** Vehículos que quedaron sin verificar en el último intento. Se mantiene; la web deja de usarlo (bloque 5). */
   sinVerificar: number;
-  /** ISO del próximo reintento automático si hay uno programado; `null` si no, y también si el detector está apagado. */
+  /**
+   * ISO del próximo reintento automático si hay uno programado; `null` si no, si el detector está apagado
+   * y si la corrida no es de hoy en Bogotá (bloque 6, D4: el cron nunca lanza el reintento de un día
+   * anterior). Si es de hoy, la hora PUEDE estar en el pasado: significa «vencido, lo lanza el próximo
+   * latido del cron» (≤ 5 min). La web no debe mostrarla como una hora futura.
+   */
   proximoIntentoEn: string | null;
   /** `true` si el último intento sigue abierto y con latido reciente. */
   ejecutando: boolean;
@@ -110,9 +115,13 @@ export interface EstadoDetectorAdquirido extends InterruptorDetectorAdquirido {
  */
 export const HORA_DETECTOR_ADQUIRIDO = { min: '00:00', max: '19:00' } as const;
 
-/** Por qué el reintento manual no está disponible (orden de evaluación de la regla del servidor). */
+/**
+ * Por qué el reintento manual no está disponible (orden de evaluación de la regla del servidor).
+ * `runt_ocupado` (bloque 6, D3) solo lo produce el POST: el candado del RUNT lo tiene la verificación de
+ * vigencia SOAT y el detector no tiene un intento en ejecución. La regla del GET no lo emite.
+ */
 export const CODIGOS_REINTENTO_DETECTOR_NO_DISPONIBLE =
-  ['apagado', 'ya_en_ejecucion', 'sin_corrida_hoy', 'fallo_interno', 'sin_pendientes'] as const;
+  ['apagado', 'ya_en_ejecucion', 'sin_corrida_hoy', 'fallo_interno', 'sin_pendientes', 'runt_ocupado'] as const;
 export type CodigoReintentoDetectorNoDisponible = (typeof CODIGOS_REINTENTO_DETECTOR_NO_DISPONIBLE)[number];
 
 /**
@@ -123,4 +132,36 @@ export interface RespuestaReintentoDetectorNoDisponible {
   error: string;
   codigo: CodigoReintentoDetectorNoDisponible;
   estado: EstadoDetectorAdquirido;
+}
+
+// ── Épica #14596, bloque 6: verificación diaria de vigencia SOAT, proceso aparte con su interruptor ──
+// `GET /api/flito/sync/vigencia-soat` y `PUT …/vigencia-soat/interruptor` y `…/hora`.
+
+/**
+ * La última corrida de la verificación de vigencia RUNT de los SOAT con comprobante
+ * (`flito_soat_vigencia_corridas`, 0334). Solo conteos, sin identificadores de vehículo.
+ */
+export interface UltimaCorridaVigenciaSoat {
+  /** Día de la corrida en Bogotá, `YYYY-MM-DD`. */
+  dia: string;
+  /** Estado del último intento del día (mismo vocabulario de la tabla). */
+  estado: 'en_curso' | 'completa' | 'parcial';
+  /** Suma de verificados de todos los intentos del día. */
+  verificados: number;
+  /** `fallidos` del último intento: los que quedaron pendientes porque el RUNT no respondió. */
+  sinRespuesta: number;
+  /**
+   * ISO del próximo reintento automático; `null` si no hay, si la vigencia está apagada o si la corrida no
+   * es de hoy en Bogotá. Si es de hoy puede estar en el pasado («vencido, lo lanza el próximo latido»).
+   */
+  proximoIntentoEn: string | null;
+}
+
+/**
+ * Respuesta del GET y de los dos PUT de la vigencia: el interruptor (misma forma que el del detector) más
+ * la última corrida (`null` = nunca corrió aquí). No se llama `EstadoVigenciaSoat`: ese nombre ya existe
+ * con otro sentido (`vigente | sin_registro | no_verificado`).
+ */
+export interface EstadoVigenciaSoatSync extends InterruptorDetectorAdquirido {
+  ultimaCorrida: UltimaCorridaVigenciaSoat | null;
 }

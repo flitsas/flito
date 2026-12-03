@@ -158,9 +158,9 @@ describe('leerUltimaCorridaDetector — lo que ven el GET, los PUT y el POST', (
   beforeEach(() => { kdb.reset(); });
 
   /** Las cuatro consultas, en su orden real: día máximo, agregado, fila del último intento, filas del día. */
-  function diaConPendientes(): void {
+  function diaConPendientes(dia: string = HOY): void {
     kdb.when
-      .selectOnce(CORRIDAS, [{ dia: HOY }])
+      .selectOnce(CORRIDAS, [{ dia }])
       .selectOnce(CORRIDAS, [{
         ultimoIntento: 1, verificados: 4, corridas: 1, intentosAutomaticos: 1, anclaAutomatica: '2026-09-04T05:10:00.000Z',
       }])
@@ -184,6 +184,21 @@ describe('leerUltimaCorridaDetector — lo que ven el GET, los PUT y el POST', (
     const c = await leerUltimaCorridaDetector(false, AHORA);
     // MUTANTE — no forzar el null con el detector apagado: la UI anunciaría un intento que no ocurrirá.
     expect(c).toMatchObject({ proximoIntentoEn: null, reintentoManualDisponible: false });
+  });
+
+  it('bloque 6 (D4) — corrida de hoy con la hora ya vencida → `proximoIntentoEn` se devuelve tal cual (en el pasado)', async () => {
+    diaConPendientes();
+    const c = await leerUltimaCorridaDetector(true, AHORA);
+    // 06:10Z son las 01:10 de Bogotá y AHORA son las 10:00: vencido, lo lanza el próximo latido del cron.
+    expect(c!.proximoIntentoEn).toBe('2026-09-04T06:10:00.000Z');
+    expect(Date.parse(c!.proximoIntentoEn!)).toBeLessThan(AHORA.getTime());
+  });
+
+  it('bloque 6 (D4) — corrida en curso de un día ANTERIOR → `proximoIntentoEn` null (el cron nunca la retoma)', async () => {
+    diaConPendientes(HOY);
+    const delDiaSiguiente = new Date('2026-09-05T15:00:00.000Z'); // 10:00 de Bogotá del 5
+    const c = await leerUltimaCorridaDetector(true, delDiaSiguiente);
+    expect(c).toMatchObject({ dia: HOY, estado: 'en_curso', proximoIntentoEn: null, reintentoManualDisponible: false });
   });
 
   it('nunca corrió → null', async () => {

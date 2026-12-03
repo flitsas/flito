@@ -469,6 +469,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${SYI} PUT /detector-adquirido/hora`, 'tramites.sincronizacion.configurar', 'Configurar la sincronización con FLIT', 'Encender o apagar, en este ambiente, la entrada de trámites desde FLIT 1 y desde FLIT 2.'),
   // Épica #14596 (bloque 5) — reintento manual de los pendientes del día del detector; misma función de la 0217.
   op(`${SYI} POST /detector-adquirido/reintento`, 'tramites.sincronizacion.configurar', 'Configurar la sincronización con FLIT', 'Encender o apagar, en este ambiente, la entrada de trámites desde FLIT 1 y desde FLIT 2.'),
+  // Épica #14596 (bloque 6) — interruptor y hora de la verificación diaria de vigencia SOAT (0334, sin siembra:
+  // reutiliza la función de la 0217 con sus textos byte a byte). El GET /vigencia-soat va fuera de la lista.
+  op(`${SYI} PUT /vigencia-soat/interruptor`, 'tramites.sincronizacion.configurar', 'Configurar la sincronización con FLIT', 'Encender o apagar, en este ambiente, la entrada de trámites desde FLIT 1 y desde FLIT 2.'),
+  op(`${SYI} PUT /vigencia-soat/hora`, 'tramites.sincronizacion.configurar', 'Configurar la sincronización con FLIT', 'Encender o apagar, en este ambiente, la entrada de trámites desde FLIT 1 y desde FLIT 2.'),
 
   // ── Trámite Digital ───────────────────────────────────────────────────────────────────────────
   op(`${TRD} GET /`, 'tramite.cola.ver', 'Ver la cola de Trámite Digital', 'Abrir la bandeja de trámites de tránsito.'),

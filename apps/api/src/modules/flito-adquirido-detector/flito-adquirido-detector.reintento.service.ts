@@ -8,7 +8,9 @@
 // RN-R1  La disponibilidad es UNA regla (`motivoReintentoNoDisponible`), la misma del DTO. Se evalúa antes
 //        del candado y OTRA VEZ dentro, por si hubo una carrera. No disponible → `ReintentoDetectorNoDisponibleError`
 //        (la ruta lo traduce a 409 con el código y el estado vigente).
-// RN-R2  Mismo candado que el cron (`NOMBRE_LOCK`). Sin candado → `ya_en_ejecucion`.
+// RN-R2  Mismo candado que el cron (`NOMBRE_LOCK`), que es también el de la verificación de vigencia SOAT
+//        (bloque 6, D3). Sin candado: `ya_en_ejecucion` si el detector tiene un intento en ejecución hoy;
+//        si no, lo tiene la vigencia → `runt_ocupado`.
 // RN-R3  Con el candado: escritura de ENTRADA (fila `manual`, latido), respuesta con el estado ya en
 //        `ejecutando`, y el recorrido en SEGUNDO PLANO. Ese recorrido nunca deja escapar una promesa
 //        rechazada: `catch` con el nombre del error (AC7) y `finally` que libera el candado. Si algo falla
@@ -60,7 +62,10 @@ export async function reintentarPendientesDetector(userId: number | string | nul
   exigirDisponible(await leerEstadoDetector(), reloj.dia);
 
   if (!(await acquireLock(NOMBRE_LOCK, LOCK_TTL_MS))) {
-    throw new ReintentoDetectorNoDisponibleError('ya_en_ejecucion', await leerEstadoDetector());
+    const vigente = await leerEstadoDetector();
+    // D3: el candado es compartido. Si el detector no tiene un intento de hoy corriendo, lo tiene la vigencia.
+    const delDetector = vigente.ultimaCorrida?.ejecutando === true && vigente.ultimaCorrida.dia === reloj.dia;
+    throw new ReintentoDetectorNoDisponibleError(delDetector ? 'ya_en_ejecucion' : 'runt_ocupado', vigente);
   }
 
   let candadoEnSegundoPlano = false;

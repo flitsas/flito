@@ -12,12 +12,17 @@
 //   POST /detector-adquirido/reintento `tramites.sincronizacion.configurar` + `detectorReintentoLimiter` (4/h por
 //                               usuario, solo 2xx) → 200 EstadoDetectorAdquirido · 409 { error, codigo, estado }
 //                               · 400 datos_invalidos (body `{}` estricto) · 401 · 403 · 429   (Épica #14596, bloque 5)
-//   GET /interruptores, GET /flit1/parametros-lectura, GET /flit1/estado-lectura y GET /detector-adquirido:
+//   PUT /vigencia-soat/interruptor `tramites.sincronizacion.configurar` → 200 EstadoVigenciaSoatSync
+//                               · 400 datos_invalidos · 401 · 403   (Épica #14596, bloque 6)
+//   PUT /vigencia-soat/hora     `tramites.sincronizacion.configurar` → 200 EstadoVigenciaSoatSync
+//                               · 400 datos_invalidos (mismo formato y rango que la del detector) · 401 · 403
+//   GET /interruptores, GET /flit1/parametros-lectura, GET /flit1/estado-lectura, GET /detector-adquirido y
+//                               GET /vigencia-soat:
 //                               montados desde
 //                               `flito-sync-interruptores-lectura.routes.ts`
 //
-// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`), con CINCO guardas de la
-// misma función: los cuatro PUT y el POST del reintento. Los GET reutilizan el código en un fichero fuera de la lista (como
+// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`), con SIETE guardas de la
+// misma función: los seis PUT y el POST del reintento. Los GET reutilizan el código en un fichero fuera de la lista (como
 // `flit2-probar.routes.ts`).
 // `flito-sync.routes.ts` conserva sus dos guardas. Nada de credenciales de FLIT 2 en la respuesta.
 // Cada PUT se audita, también al mismo valor, con fuente y par anterior → nuevo, sin PII (AC10).
@@ -27,6 +32,8 @@
 // valor, con el par anterior → nuevo y sin PII. Responde el estado completo (interruptor + última corrida).
 // La hora del detector, igual: audit siempre con «hh:mm → hh:mm».
 // El reintento manual del detector se audita SOLO en 200 (día, intento y cuántos sin respuesta; sin PII).
+// El interruptor y la hora de la verificación de vigencia SOAT (bloque 6) se auditan como los del detector:
+// siempre, también al mismo valor, con el par anterior → nuevo y sin PII.
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -38,7 +45,8 @@ import {
   detalleAuditoriaInterruptor, esFuenteSincronizacion, guardarInterruptor,
 } from './flito-sync-interruptor.service.js';
 import {
-  HORA_DETECTOR_ADQUIRIDO, LIMITES_PARAMETROS_LECTURA_FLIT1, type EstadoDetectorAdquirido, type ParametrosLecturaFlit1Input,
+  HORA_DETECTOR_ADQUIRIDO, LIMITES_PARAMETROS_LECTURA_FLIT1, type EstadoDetectorAdquirido, type EstadoVigenciaSoatSync,
+  type ParametrosLecturaFlit1Input,
 } from '@operaciones/shared-types';
 import {
   detalleAuditoriaParametrosFlit1, guardarParametrosLecturaFlit1, mensajeRango, problemasParametrosFlit1,
@@ -51,6 +59,10 @@ import { leerUltimaCorridaDetector } from '../flito-adquirido-detector/flito-adq
 import {
   ReintentoDetectorNoDisponibleError, reintentarPendientesDetector,
 } from '../flito-adquirido-detector/flito-adquirido-detector.reintento.service.js';
+import {
+  detalleAuditoriaHoraVigencia, detalleAuditoriaVigencia, guardarHoraVigencia, guardarInterruptorVigencia,
+} from '../flito-soat/flito-soat-vigencia.interruptor.service.js';
+import { leerUltimaCorridaVigencia } from '../flito-soat/flito-soat-vigencia.estado.js';
 import { detectorReintentoLimiter } from '../../shared/middleware/rateLimiter.js';
 import lecturaRouter from './flito-sync-interruptores-lectura.routes.js';
 
@@ -239,7 +251,56 @@ router.post('/detector-adquirido/reintento', exigirFuncion('tramites.sincronizac
   }
 });
 
-// GET /interruptores, los GET de FLIT 1 y el del detector — ver la cabecera de `flito-sync-interruptores-lectura.routes.ts`.
+/** Épica #14596, bloque 6: encender o apagar la verificación diaria de vigencia SOAT. Mismo schema que el detector. */
+router.put('/vigencia-soat/interruptor', exigirFuncion('tramites.sincronizacion.configurar'), async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = interruptorSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    datosInvalidos(res, parsed.error.issues.map((i) => (
+      i.code === 'unrecognized_keys' ? `Campo no admitido: ${i.keys.join(', ')}.` : i.message)));
+    return;
+  }
+
+  try {
+    const { anterior, actual } = await guardarInterruptorVigencia(parsed.data.encendido, req.user?.sub ?? null);
+    await audit(req, {
+      action: 'update',
+      resource: 'flito_soat_vigencia_interruptor',
+      resourceId: 'vigencia',
+      detail: detalleAuditoriaVigencia(anterior, parsed.data.encendido),
+    });
+    const estado: EstadoVigenciaSoatSync = { ...actual, ultimaCorrida: await leerUltimaCorridaVigencia(actual.encendido) };
+    res.json(estado);
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Épica #14596, bloque 6: la hora de arranque de la vigencia. Mismo schema y rango que la del detector. */
+router.put('/vigencia-soat/hora', exigirFuncion('tramites.sincronizacion.configurar'), async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = horaSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    datosInvalidos(res, parsed.error.issues.map((i) => (
+      i.code === 'unrecognized_keys' ? `Campo no admitido: ${i.keys.join(', ')}.` : i.message)));
+    return;
+  }
+
+  try {
+    const { anterior, actual } = await guardarHoraVigencia(parsed.data.hora, req.user?.sub ?? null);
+    await audit(req, {
+      action: 'update',
+      resource: 'flito_soat_vigencia_interruptor',
+      resourceId: 'vigencia',
+      detail: detalleAuditoriaHoraVigencia(anterior, parsed.data.hora),
+    });
+    const estado: EstadoVigenciaSoatSync = { ...actual, ultimaCorrida: await leerUltimaCorridaVigencia(actual.encendido) };
+    res.json(estado);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// GET /interruptores, los GET de FLIT 1, el del detector y el de la vigencia — ver la cabecera de
+// `flito-sync-interruptores-lectura.routes.ts`.
 router.use(lecturaRouter);
 
 export default router;

@@ -290,3 +290,84 @@ describe('HU #13237 · AC10 · auditoría de cada PUT, sin PII', () => {
     for (const pii of ['Usuaria Ejemplo', 'ops@flit.io', '@', '1300', '1301', '1302']) expect(detalle).not.toContain(pii);
   });
 });
+
+// ── Épica #14596, bloque 6 (D6): interruptor y hora de la verificación de vigencia SOAT ─────────────
+describe('Épica #14596 bloque 6 · /vigencia-soat', () => {
+  const VIGENCIA = 'flito_soat_vigencia_interruptor';
+  const CORRIDAS_VIGENCIA = 'flito_soat_vigencia_corridas';
+  const FILA_VIGENCIA = { encendido: false, horaCorrida: '00:10:00', updatedAt: null, autorNombre: null };
+
+  beforeEach(() => {
+    kdb.when.select(VIGENCIA, [FILA_VIGENCIA]);
+    kdb.when.select(CORRIDAS_VIGENCIA, [{ dia: null }]);
+  });
+
+  it('GET con solo `sync.sync.ver_estado` → 200 con el contrato exacto (apagada a las 00:10, sin corrida)', async () => {
+    const r = await request(await buildApp()).get(`${BASE}/vigencia-soat`)
+      .set('Authorization', await auth('auditor', ['sync.sync.ver_estado']));
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ encendido: false, hora: '00:10', actualizadoEn: null, actualizadoPor: null, ultimaCorrida: null });
+  });
+
+  it('GET sin token → 401; sin ninguna de las dos funciones → 403', async () => {
+    const app = await buildApp();
+    expect((await request(app).get(`${BASE}/vigencia-soat`)).status).toBe(401);
+    expect((await request(app).get(`${BASE}/vigencia-soat`).set('Authorization', await auth('financiera'))).status).toBe(403);
+  });
+
+  it.each([
+    ['interruptor', { encendido: true }],
+    ['hora', { hora: '02:00' }],
+  ])('PUT /vigencia-soat/%s sin `configurar` (solo ver_estado) → 403, sin escribir ni auditar', async (ruta, body) => {
+    const escrito = espiarInsert();
+    const r = await request(await buildApp()).put(`${BASE}/vigencia-soat/${ruta}`)
+      .set('Authorization', await auth('auditor', ['sync.sync.ver_estado'])).send(body);
+    expect(r.status).toBe(403);
+    expect(escrito).toEqual([]);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ hora: '19:01' }], [{ hora: '7:00' }], [{ hora: '24:00' }], [{}], [{ hora: '02:00', extra: 1 }],
+  ])('PUT /vigencia-soat/hora con %j → 400 datos_invalidos, sin escribir ni auditar', async (body) => {
+    const escrito = espiarInsert();
+    const r = await request(await buildApp()).put(`${BASE}/vigencia-soat/hora`).set('Authorization', await auth()).send(body);
+    expect(r.status).toBe(400);
+    expect(r.body.codigo).toBe('datos_invalidos');
+    expect(escrito).toEqual([]);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it('PUT /vigencia-soat/interruptor con body inválido → 400', async () => {
+    const r = await request(await buildApp()).put(`${BASE}/vigencia-soat/interruptor`).set('Authorization', await auth()).send({ encendido: 'sí' });
+    expect(r.status).toBe(400);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it('PUT /vigencia-soat/interruptor válido → upsert en SU tabla, audit() con el par y el estado completo', async () => {
+    const escrito = espiarInsert();
+    const r = await request(await buildApp()).put(`${BASE}/vigencia-soat/interruptor`).set('Authorization', await auth()).send({ encendido: true });
+    expect(r.status).toBe(200);
+    expect(escrito.map((e) => e.tabla)).toEqual([VIGENCIA]);
+    expect(escrito[0]!.values).toMatchObject({ id: 1, encendido: true });
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock.mock.calls[0]![1]).toEqual({
+      action: 'update', resource: VIGENCIA, resourceId: 'vigencia',
+      detail: 'Verificación de vigencia SOAT: apagada → encendida',
+    });
+    expect(Object.keys(r.body).sort()).toEqual(['actualizadoEn', 'actualizadoPor', 'encendido', 'hora', 'ultimaCorrida']);
+  });
+
+  it('PUT /vigencia-soat/hora válido → upsert de la hora, audit() «hh:mm → hh:mm» y el estado completo', async () => {
+    const escrito = espiarInsert();
+    const r = await request(await buildApp()).put(`${BASE}/vigencia-soat/hora`).set('Authorization', await auth()).send({ hora: '02:00' });
+    expect(r.status).toBe(200);
+    expect(escrito.map((e) => e.tabla)).toEqual([VIGENCIA]);
+    expect(escrito[0]!.values).toMatchObject({ id: 1, horaCorrida: '02:00' });
+    expect(auditMock.mock.calls[0]![1]).toEqual({
+      action: 'update', resource: VIGENCIA, resourceId: 'vigencia',
+      detail: 'Hora de la verificación de vigencia SOAT: 00:10 → 02:00',
+    });
+    expect(r.body).toHaveProperty('ultimaCorrida', null);
+  });
+});

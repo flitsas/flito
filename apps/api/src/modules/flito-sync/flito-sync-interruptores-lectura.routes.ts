@@ -10,6 +10,9 @@
 //   GET /detector-adquirido         `tramites.sincronizacion.configurar` O `sync.sync.ver_estado`
 //                                   → 200 EstadoDetectorAdquirido · 401 · 403 (Épica #14596, bloque 3).
 //                                   Quien solo ve el estado lo ve en solo lectura; el PUT exige configurar.
+//   GET /vigencia-soat              `tramites.sincronizacion.configurar` O `sync.sync.ver_estado`
+//                                   → 200 EstadoVigenciaSoatSync · 401 · 403 (Épica #14596, bloque 6).
+//                                   Misma regla que el detector: solo lectura sin configurar.
 //
 // Reutilizan la función del PUT (no hay función «ver» aparte: quien configura es quien consulta).
 // Fichero aparte (como `flit2-probar.routes.ts`) porque el inventario de guardas exige un código por
@@ -26,6 +29,7 @@ import { exigirFuncion, funcionesConcedidas } from '../../shared/middleware/exig
 import { listarInterruptores } from './flito-sync-interruptor.service.js';
 import { leerEstadoLecturaFlit1, leerParametrosLecturaFlit1 } from './flito-sync-flit1-parametros.service.js';
 import { leerEstadoDetector } from '../flito-adquirido-detector/flito-adquirido-detector.estado.js';
+import { leerEstadoVigenciaSoat } from '../flito-soat/flito-soat-vigencia.estado.js';
 
 const CONFIGURAR = 'tramites.sincronizacion.configurar';
 const VER_ESTADO = 'sync.sync.ver_estado';
@@ -75,6 +79,18 @@ router.get('/flit1/estado-lectura', configurarOVerEstado, async (_req: Request, 
 router.get('/detector-adquirido', configurarOVerEstado, async (_req: Request, res: Response, next: NextFunction) => {
   try {
     res.json(await leerEstadoDetector());
+  } catch (e) {
+    next(e);
+  }
+});
+
+/**
+ * Épica #14596, bloque 6: el interruptor de la verificación diaria de vigencia SOAT y su última corrida.
+ * Solo conteos, sin PII.
+ */
+router.get('/vigencia-soat', configurarOVerEstado, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json(await leerEstadoVigenciaSoat());
   } catch (e) {
     next(e);
   }

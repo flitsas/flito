@@ -36,6 +36,7 @@ import {
 import {
   startAdquiridoDetectorCron, stopAdquiridoDetectorCron,
 } from './modules/flito-adquirido-detector/flito-adquirido-detector.cron.js';
+import { startSoatVigenciaCron, stopSoatVigenciaCron } from './modules/flito-soat/flito-soat-vigencia.cron.js';
 import {
   startSoatRetencionCron, stopSoatRetencionCron,
 } from './modules/flito-soat/flito-soat-retencion.cron.js';
@@ -139,6 +140,10 @@ const server = app.listen(env.PORT, () => {
     // siempre; corre si el interruptor del sistema está encendido. Un solo servidor la ejecuta (candado `flito-soat-vigencia`) y
     // un intento que deja vehículos sin verificar se reprograma cada hora, hasta tres veces.
     startAdquiridoDetectorCron();
+    // FLITO SOAT (Épica #14596, bloque 6): verificación diaria de vigencia RUNT de los SOAT con comprobante,
+    // proceso aparte del detector. Se programa siempre; corre si SU interruptor está encendido (sembrado
+    // apagado, 00:10). Comparte el candado `flito-soat-vigencia` con el detector: nunca corren a la vez.
+    startSoatVigenciaCron();
     // FLITO SOAT: retención (HU #13409, Ley 1581) — borra la factura y los adicionales de las
     // solicitudes por validar descartadas hace 30 días o más (03:00 de Colombia). Noop si
     // SOAT_RETENCION_CRON_ENABLED!=1. Candado `flito-soat-retencion`.
@@ -210,6 +215,7 @@ function shutdown(signal: string) {
   stopSiigoColaCron();
   stopComparendosPurgaCron();
   stopAdquiridoDetectorCron();
+  stopSoatVigenciaCron();
   stopSoatRetencionCron();
   stopLogisticaRetencionCron();
   stopAvisosPurgaCron();

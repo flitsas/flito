@@ -53094,6 +53094,7 @@ paths:
                       - ya_en_ejecucion
                       - sin_corrida_hoy
                       - sin_pendientes
+                      - runt_ocupado
                   estado:
                     "$ref": "#/components/schemas/Forma-69dfecdb51"
                 required:
@@ -54138,6 +54139,247 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Forma-45e9dc9384"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  faltantes:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - error
+                  - codigo
+                  - faltantes
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/sync/vigencia-soat:
+    get:
+      operationId: get-api-flito-sync-vigencia-soat
+      tags:
+        - flito-sync
+      summary: GET /api/flito/sync/vigencia-soat
+      description: "Épica #14596, bloque 6: el interruptor de la verificación diaria de vigencia SOAT y su última corrida. Solo conteos, sin PII. Fuente: apps/api/src/modules/flito-sync/flito-sync-interruptores-lectura.routes.ts."
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d16951e885"
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/sync/vigencia-soat/hora:
+    put:
+      operationId: put-api-flito-sync-vigencia-soat-hora
+      tags:
+        - flito-sync
+      summary: PUT /api/flito/sync/vigencia-soat/hora
+      description: "Épica #14596, bloque 6: la hora de arranque de la vigencia. Mismo schema y rango que la del detector. Fuente: apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts. Exige la función: tramites.sincronizacion.configurar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tramites.sincronizacion.configurar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hora:
+                  type: string
+                  pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+              required:
+                - hora
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d16951e885"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  faltantes:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - error
+                  - codigo
+                  - faltantes
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/sync/vigencia-soat/interruptor:
+    put:
+      operationId: put-api-flito-sync-vigencia-soat-interruptor
+      tags:
+        - flito-sync
+      summary: PUT /api/flito/sync/vigencia-soat/interruptor
+      description: "Épica #14596, bloque 6: encender o apagar la verificación diaria de vigencia SOAT. Mismo schema que el detector. Fuente: apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts. Exige la función: tramites.sincronizacion.configurar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tramites.sincronizacion.configurar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                encendido:
+                  type: boolean
+              required:
+                - encendido
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-d16951e885"
         "400":
           description: Petición inválida.
           content:
@@ -139736,6 +139978,55 @@ components:
         - propuesta
         - confirmadaPor
         - confirmadaEn
+    Forma-d16951e885:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        ultimaCorrida:
+          type:
+            - object
+            - "null"
+          properties:
+            dia:
+              type: string
+            estado:
+              type: string
+              enum:
+                - en_curso
+                - completa
+                - parcial
+            verificados:
+              type: number
+            sinRespuesta:
+              type: number
+            proximoIntentoEn:
+              type:
+                - string
+                - "null"
+          required:
+            - dia
+            - estado
+            - verificados
+            - sinRespuesta
+            - proximoIntentoEn
+        encendido:
+          type: boolean
+        hora:
+          type: string
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+        actualizadoPor:
+          type:
+            - string
+            - "null"
+      required:
+        - ultimaCorrida
+        - encendido
+        - hora
+        - actualizadoEn
+        - actualizadoPor
     Forma-d19b76c86e:
       description: Forma que comparten varias operaciones.
       type: object
