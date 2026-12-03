@@ -240,6 +240,13 @@ function DialogoReintento({ n, proximo, onCancelar, onConfirmar, restoreFocusRef
   );
 }
 
+/** Bloque 6b: desglose del último intento del día (lo fija el arranque, así que vale también en ejecución). */
+export function lineaDesglose(d: { soat: number; derechos: number }): string {
+  const soat = `${fmtNum.format(d.soat)} ${d.soat === 1 ? 'SOAT solicitado' : 'SOAT solicitados'}`;
+  const derechos = `${fmtNum.format(d.derechos)} ${d.derechos === 1 ? 'derecho aprobado' : 'derechos aprobados'}`;
+  return `Último intento: ${soat} y ${derechos}.`;
+}
+
 // ── Bloque ──────────────────────────────────────────────────────────────────────────────────────
 
 export interface PropsCorrida {
@@ -317,6 +324,9 @@ export default function DetectorCorrida({
         <p className="break-words text-sm font-medium" style={primario} data-testid="detector-corrida">{titular(dato, c)}</p>
       )}
       <Conteos c={c} />
+      {c.desglose && (
+        <p className={LINEA_MUTED} style={muted} data-testid="detector-corrida-desglose">{lineaDesglose(c.desglose)}</p>
+      )}
       {linea && <p className={LINEA_MUTED} style={muted} data-testid="detector-corrida-linea">{linea}</p>}
       {ejecutando && refrescoFallido && (
         <p role="alert" className="break-words text-xs" style={{ color: 'var(--kit-rojo-texto)' }} data-testid="detector-error-refresco">

@@ -277,6 +277,7 @@ test.describe('Épica #14596 · bloque 6 · Vigencia SOAT en Procesos automátic
       ultimaCorrida: {
         dia: hoyBogota(), estado: 'parcial', verificados: 0, sinVerificar: 0, proximoIntentoEn: null, ejecutando: false,
         intentoEnEjecucion: null, conteos, universo: null, falloInterno: false, reintentoManualDisponible: true,
+        desglose: { soat: 94, derechos: 1231 },
       },
     });
     const ctl = await mockear(page, vigencia({ encendido: true, ultimaCorrida: corridaVig({ estado: 'en_curso', proximoIntentoEn: aHoy('23:59') }) }), det);
