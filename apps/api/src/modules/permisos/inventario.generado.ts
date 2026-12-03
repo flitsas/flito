@@ -97,6 +97,11 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "DELETE", ruta: "/certificacion-directa/:id", roles: ["admin"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/eliminar-lote", roles: ["admin"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/certificados/zip", roles: ["admin"], heredada: false },
+  // Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje. La lectura, con los roles de la cola; la
+  // escritura nace en el árbol (0329): solo `admin`.
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor","gestor_impuestos"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts", metodo: "POST", ruta: "/", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts", metodo: "DELETE", ruta: "/:id", roles: ["admin"], heredada: false },
   // HU #12083: las dos rutas del `for` con template literal que el lector de la #12081 no vio.
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/:id/asumir-operaciones", roles: ["admin"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/:id/devolver-gestor", roles: ["admin"], heredada: false },

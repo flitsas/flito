@@ -187,6 +187,11 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #14664: corregir o reintentar número/fecha/avalúo — mismo permiso que certificar.
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'PATCH', ruta: '/:id/documento-factura', codigo: 'impuestos.tramite.certificar' },
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'POST', ruta: '/:id/documento-factura/reintentar', codigo: 'impuestos.tramite.certificar' },
+  // Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje. Lectura con la función de la cola; escritura
+  // nace en el árbol (0329, solo `admin`).
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'GET', ruta: '/', codigo: 'impuestos.cola.ver' },
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'POST', ruta: '/', codigo: 'impuestos.clases_bajo_cilindraje.editar' },
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'DELETE', ruta: '/:id', codigo: 'impuestos.clases_bajo_cilindraje.editar' },
   { fichero: 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts', metodo: 'POST', ruta: '/:id/recibos/reemplazar-pago', codigo: 'impuestos.recibos.reemplazar' },
   // Certificar sin trámite (épica #14163): sub-router propio, una sola operación `gestionar`.
   { fichero: 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts', metodo: 'GET', ruta: '/certificacion-directa/catalogo', codigo: 'impuestos.certificacion_directa.gestionar' },

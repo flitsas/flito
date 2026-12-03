@@ -32166,6 +32166,292 @@ paths:
                     type: string
                 required:
                   - error
+  /api/flito/impuestos/clases-bajo-cilindraje:
+    get:
+      operationId: get-api-flito-impuestos-clases-bajo-cilindraje
+      tags:
+        - flito-impuestos
+      summary: GET /api/flito/impuestos/clases-bajo-cilindraje
+      description: "GET / — la lista blanca (`ClaseBajoCilindraje[]`). Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts. Exige la función: impuestos.cola.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - impuestos.cola.ver
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum:
+                      - No implementado
+                required:
+                  - error
+    post:
+      operationId: post-api-flito-impuestos-clases-bajo-cilindraje
+      tags:
+        - flito-impuestos
+      summary: POST /api/flito/impuestos/clases-bajo-cilindraje
+      description: "POST / — alta de una clase. 201; 409 si ya está; 400 si queda vacía al normalizar. `audit()`. Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts. Exige la función: impuestos.clases_bajo_cilindraje.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - impuestos.clases_bajo_cilindraje.editar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clase:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+              required:
+                - clase
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum:
+                      - No implementado
+                required:
+                  - error
+  "/api/flito/impuestos/clases-bajo-cilindraje/{id}":
+    delete:
+      operationId: delete-api-flito-impuestos-clases-bajo-cilindraje-id
+      tags:
+        - flito-impuestos
+      summary: "DELETE /api/flito/impuestos/clases-bajo-cilindraje/:id"
+      description: "DELETE /:id — baja de una clase. 204 o 404. `audit()`. Fuente: apps/api/src/modules/flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts. Exige la función: impuestos.clases_bajo_cilindraje.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - impuestos.clases_bajo_cilindraje.editar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    enum:
+                      - No implementado
+                required:
+                  - error
   /api/flito/impuestos/enviar:
     post:
       operationId: post-api-flito-impuestos-enviar

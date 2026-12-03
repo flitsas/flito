@@ -62,6 +62,7 @@ import certificacionDirectaRouter from './flito-impuestos.certificacion-directa.
 import reciboFaseRouter from './flito-impuestos.recibo-fase.routes.js';
 import reciboReemplazoRouter from './flito-impuestos.recibo-reemplazo.routes.js';
 import soportePdfRouter from './flito-impuestos.soporte-pdf.routes.js';
+import clasesBajoCilindrajeRouter from './flito-impuestos.clases-bajo-cilindraje.routes.js';
 import { contarDireccionesSinConfirmar } from './flito-impuestos.export-pago.js';
 import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 import { conCambioSoportes } from '../flito-soportes-cambio/flito-soportes-cambio.service.js';
@@ -78,6 +79,9 @@ router.use(certificacionDirectaRouter(contextoImpuesto));
 router.use(reciboFaseRouter(contextoImpuesto)); // HU #13208: POST /:id/recibos (carga por fase)
 router.use(reciboReemplazoRouter(contextoImpuesto)); // HU #13269: POST /:id/recibos/reemplazar-pago
 router.use(soportePdfRouter(contextoImpuesto)); // Bug #14532: POST /:id/soportes/pdf (un PDF por tipo)
+// Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje. Antes de `GET /:id` (si no, el segmento se
+// leería como id); hereda el `authMiddleware` de arriba y además lleva el suyo (inventario de guardas).
+router.use('/clases-bajo-cilindraje', clasesBajoCilindrajeRouter);
 
 const ESTADOS = ['pendiente', 'solicitado', 'con_novedad', 'pagado'] as const;
 

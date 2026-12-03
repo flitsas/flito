@@ -229,7 +229,10 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['bolsas.transito.inactivar', 2],
       ['derechos.cola.ver', 2],
       ['ia_consumo.registros.ver', 4], // Épica #14548 (ADR-0051): `GET /catalogos`, `POST /buscar`, `GET /:id` y (bloque B) la primera guarda de `POST /registros/exportar`
-      ['impuestos.certificacion_directa.gestionar', 12], ['impuestos.cola.ver', 2],
+      ['impuestos.certificacion_directa.gestionar', 12],
+      // Épica #14713 (ADR-0055): alta y baja de la lista blanca comparten `impuestos.clases_bajo_cilindraje.editar`; su
+      // lectura (`GET /clases-bajo-cilindraje`) es la 3.ª ruta de `impuestos.cola.ver`.
+      ['impuestos.clases_bajo_cilindraje.editar', 2], ['impuestos.cola.ver', 3],
       ['impuestos.tramite.certificar', 3],
       ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros
       ['logistica.consola.ver', 3], // HU #14351: +POST /buscar

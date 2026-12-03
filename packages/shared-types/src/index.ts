@@ -181,5 +181,7 @@ export * from './flito-torre-equipo.js';
 export * from './flito-tramites-detalle.js';
 // Placa del vehículo por tipo: moto y servicio público (Épica #14707, bloque 4).
 export * from './vehiculo-placa.js';
+// Épica #14713 (ADR-0055): condición del impuesto (motos ≤125 cc y servicio público), calculada en cada lectura.
+export * from './impuesto-condicion.js';
 // Jerarquía de compañías de concesión (Épica #14821, ADR-0054).
 export * from './flito-jerarquia.js';
