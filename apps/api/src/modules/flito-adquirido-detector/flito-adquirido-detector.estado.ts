@@ -15,11 +15,14 @@
 //
 // Bloque 6 (D4): también es `null` si la última corrida no es de HOY en Bogotá (el cron nunca lanza el
 // reintento de un día anterior). Si es de hoy puede estar en el pasado: «vencido, lo lanza el próximo latido».
+//
+// Bloque 6b: `desglose` (SOAT solicitados / derechos aprobados) es el del ÚLTIMO intento del día; `null` si
+// sus dos columnas son NULL (fila anterior a la 0337).
 
 import { sql } from 'drizzle-orm';
 import type {
-  CodigoReintentoDetectorNoDisponible, ConteosCorridaDetector, EstadoDetectorAdquirido, IntentoEnEjecucionDetector,
-  TipoIntentoDetector, UltimaCorridaDetectorAdquirido,
+  CodigoReintentoDetectorNoDisponible, ConteosCorridaDetector, DesgloseCorridaDetector, EstadoDetectorAdquirido,
+  IntentoEnEjecucionDetector, TipoIntentoDetector, UltimaCorridaDetectorAdquirido,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoSoatVerificacionCorridas } from '../../db/schema.js';
@@ -34,10 +37,11 @@ export interface CorridaConsolidada {
   conteos: ConteosCorridaDetector | null;
   universo: number | null;
   falloInterno: boolean;
+  desglose: DesgloseCorridaDetector | null;
 }
 
 const NEUTRA: CorridaConsolidada = {
-  ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false,
+  ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false, desglose: null,
 };
 
 function aMs(v: Date | string | null | undefined): number | null {
@@ -86,7 +90,11 @@ export function consolidarCorrida(filas: FilaCorridaDelDia[], ahora: Date): Corr
   }
 
   const universo = ejecutando && tipo === 'corrida' && n(L.total) > 0 ? n(L.total) : null;
-  return { ejecutando, intentoEnEjecucion, conteos, universo, falloInterno };
+  // Bloque 6b: el desglose es el del último intento; NULL en las dos columnas = desconocido.
+  const desglose = L.totalSoat == null && L.totalDerechos == null
+    ? null
+    : { soat: n(L.totalSoat), derechos: n(L.totalDerechos) };
+  return { ejecutando, intentoEnEjecucion, conteos, universo, falloInterno, desglose };
 }
 
 /**

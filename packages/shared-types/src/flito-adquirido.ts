@@ -112,6 +112,17 @@ export interface UltimaCorridaDetectorAdquirido {
   falloInterno: boolean;
   /** Regla única del servidor: `true` si el POST de reintento manual está disponible ahora. */
   reintentoManualDisponible: boolean;
+  /**
+   * Bloque 6b: cuántos SOAT solicitados y cuántos derechos aprobados revisa el ÚLTIMO intento del día (la
+   * fila de mayor `intento`). `null` = desconocido (intento anterior a la migración 0337).
+   */
+  desglose: DesgloseCorridaDetector | null;
+}
+
+/** Desglose del universo de un intento del detector. Solo conteos. */
+export interface DesgloseCorridaDetector {
+  soat: number;
+  derechos: number;
 }
 
 /** Respuesta del GET y de los dos PUT: el interruptor más la última corrida (`null` = nunca corrió aquí). */

@@ -494,6 +494,9 @@ export interface FilaCorridaDelDia {
   cerradaEn: Date | string | null;
   latidoEn: Date | string | null;
   falloInterno: boolean;
+  /** Bloque 6b (0337): desglose del universo del intento; `null` = desconocido (fila anterior). */
+  totalSoat: number | null;
+  totalDerechos: number | null;
 }
 
 /**
@@ -514,6 +517,8 @@ export async function leerFilasDelDia(dia: string): Promise<FilaCorridaDelDia[]>
       cerradaEn: corridas.cerradaEn,
       latidoEn: corridas.latidoEn,
       falloInterno: corridas.falloInterno,
+      totalSoat: corridas.totalSoat,
+      totalDerechos: corridas.totalDerechos,
     })
     .from(corridas)
     .where(eq(corridas.dia, dia));

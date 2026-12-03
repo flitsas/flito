@@ -180,7 +180,7 @@ describe('última corrida del detector (flito_soat_verificacion_corridas)', () =
    */
   const NUEVOS = {
     ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false,
-    reintentoManualDisponible: false,
+    reintentoManualDisponible: false, desglose: null,
   };
 
   it('nunca corrió (max(dia) nulo) → null', async () => {
