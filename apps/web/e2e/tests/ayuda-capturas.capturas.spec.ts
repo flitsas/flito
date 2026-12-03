@@ -1533,6 +1533,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
           dia: '2026-10-21', estado: 'completa', verificados: 1325, sinVerificar: 0, proximoIntentoEn: null,
           ejecutando: false, intentoEnEjecucion: null, universo: null, falloInterno: false, reintentoManualDisponible: false,
           conteos: { procesados: 1325, adquiridos: 37, sinRegistro: 1288, sinRespuesta: 0 },
+          desglose: { soat: 94, derechos: 1231 },
         },
       } })],
       [/\/api\/flito\/sync\/vigencia-soat$/, () => ({ body: {

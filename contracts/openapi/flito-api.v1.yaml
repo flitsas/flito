@@ -53083,7 +53083,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-69dfecdb51"
+                "$ref": "#/components/schemas/Forma-e3a9be2b7d"
         "401":
           description: No autenticado.
           content:
@@ -53141,7 +53141,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-69dfecdb51"
+                "$ref": "#/components/schemas/Forma-e3a9be2b7d"
         "400":
           description: Petición inválida.
           content:
@@ -53239,7 +53239,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-69dfecdb51"
+                "$ref": "#/components/schemas/Forma-e3a9be2b7d"
         "400":
           description: Petición inválida.
           content:
@@ -53333,7 +53333,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-69dfecdb51"
+                "$ref": "#/components/schemas/Forma-e3a9be2b7d"
         "400":
           description: Petición inválida.
           content:
@@ -53405,7 +53405,7 @@ paths:
                       - sin_pendientes
                       - runt_ocupado
                   estado:
-                    "$ref": "#/components/schemas/Forma-69dfecdb51"
+                    "$ref": "#/components/schemas/Forma-e3a9be2b7d"
                 required:
                   - error
                   - codigo
@@ -135373,105 +135373,6 @@ components:
         - nit
         - tipoFlit2
         - etiqueta
-    Forma-69dfecdb51:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        ultimaCorrida:
-          type:
-            - object
-            - "null"
-          properties:
-            dia:
-              type: string
-            estado:
-              type: string
-              enum:
-                - en_curso
-                - completa
-                - parcial
-            verificados:
-              type: number
-            sinVerificar:
-              type: number
-            proximoIntentoEn:
-              type:
-                - string
-                - "null"
-            ejecutando:
-              type: boolean
-            intentoEnEjecucion:
-              type:
-                - object
-                - "null"
-              properties:
-                tipo:
-                  type: string
-                  enum:
-                    - corrida
-                    - reintento_automatico
-                    - reintento_manual
-                inicio:
-                  type: string
-              required:
-                - tipo
-                - inicio
-            conteos:
-              type:
-                - object
-                - "null"
-              properties:
-                procesados:
-                  type: number
-                adquiridos:
-                  type: number
-                sinRegistro:
-                  type: number
-                sinRespuesta:
-                  type: number
-              required:
-                - procesados
-                - adquiridos
-                - sinRegistro
-                - sinRespuesta
-            universo:
-              type:
-                - number
-                - "null"
-            falloInterno:
-              type: boolean
-            reintentoManualDisponible:
-              type: boolean
-          required:
-            - dia
-            - estado
-            - verificados
-            - sinVerificar
-            - proximoIntentoEn
-            - ejecutando
-            - intentoEnEjecucion
-            - conteos
-            - universo
-            - falloInterno
-            - reintentoManualDisponible
-        encendido:
-          type: boolean
-        hora:
-          type: string
-        actualizadoEn:
-          type:
-            - string
-            - "null"
-        actualizadoPor:
-          type:
-            - string
-            - "null"
-      required:
-        - ultimaCorrida
-        - encendido
-        - hora
-        - actualizadoEn
-        - actualizadoPor
     Forma-6cb54c2c7f:
       description: Forma que comparten varias operaciones.
       type: object
@@ -141460,6 +141361,118 @@ components:
         - id
         - label
         - obligatorio
+    Forma-e3a9be2b7d:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        ultimaCorrida:
+          type:
+            - object
+            - "null"
+          properties:
+            dia:
+              type: string
+            estado:
+              type: string
+              enum:
+                - en_curso
+                - completa
+                - parcial
+            verificados:
+              type: number
+            sinVerificar:
+              type: number
+            proximoIntentoEn:
+              type:
+                - string
+                - "null"
+            ejecutando:
+              type: boolean
+            intentoEnEjecucion:
+              type:
+                - object
+                - "null"
+              properties:
+                tipo:
+                  type: string
+                  enum:
+                    - corrida
+                    - reintento_automatico
+                    - reintento_manual
+                inicio:
+                  type: string
+              required:
+                - tipo
+                - inicio
+            conteos:
+              type:
+                - object
+                - "null"
+              properties:
+                procesados:
+                  type: number
+                adquiridos:
+                  type: number
+                sinRegistro:
+                  type: number
+                sinRespuesta:
+                  type: number
+              required:
+                - procesados
+                - adquiridos
+                - sinRegistro
+                - sinRespuesta
+            universo:
+              type:
+                - number
+                - "null"
+            falloInterno:
+              type: boolean
+            reintentoManualDisponible:
+              type: boolean
+            desglose:
+              type:
+                - object
+                - "null"
+              properties:
+                soat:
+                  type: number
+                derechos:
+                  type: number
+              required:
+                - soat
+                - derechos
+          required:
+            - dia
+            - estado
+            - verificados
+            - sinVerificar
+            - proximoIntentoEn
+            - ejecutando
+            - intentoEnEjecucion
+            - conteos
+            - universo
+            - falloInterno
+            - reintentoManualDisponible
+            - desglose
+        encendido:
+          type: boolean
+        hora:
+          type: string
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+        actualizadoPor:
+          type:
+            - string
+            - "null"
+      required:
+        - ultimaCorrida
+        - encendido
+        - hora
+        - actualizadoEn
+        - actualizadoPor
     Forma-e4d6b8a2e0:
       description: Forma que comparten varias operaciones.
       type: object

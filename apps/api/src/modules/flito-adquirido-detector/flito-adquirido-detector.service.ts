@@ -37,7 +37,8 @@ export async function recorrerDetectorAdquirido(
   const vehiculos = await leerCensoVigencia(params.dia, 'detector');
   const filas = await derechosPorVerificar(params.dia);
   if (avance) {
-    avance.fijarTotal(vehiculos.length + filas.length);
+    // Bloque 6b: el mismo volcado inicial deja el desglose (SOAT solicitados / derechos aprobados).
+    avance.fijarTotal(vehiculos.length + filas.length, { soat: vehiculos.length, derechos: filas.length });
     await avance.volcar();
   }
 

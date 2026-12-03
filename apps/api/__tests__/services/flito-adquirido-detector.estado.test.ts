@@ -34,7 +34,7 @@ function fila(p: Partial<Fila>): Fila {
   return {
     intento: 1, manual: false, estado: 'en_curso', total: 10, verificados: 4, adquiridos: 1, fallidos: 6,
     iniciadaEn: new Date('2026-09-04T05:10:00Z'), cerradaEn: new Date('2026-09-04T05:30:00Z'),
-    latidoEn: new Date('2026-09-04T05:30:00Z'), falloInterno: false,
+    latidoEn: new Date('2026-09-04T05:30:00Z'), falloInterno: false, totalSoat: null, totalDerechos: null,
     ...p,
   };
 }
@@ -45,7 +45,7 @@ function corrida(p: Partial<UltimaCorridaDetectorAdquirido> = {}): UltimaCorrida
     dia: HOY, estado: 'en_curso', verificados: 4, sinVerificar: 6, proximoIntentoEn: null,
     ejecutando: false, intentoEnEjecucion: null,
     conteos: { procesados: 10, adquiridos: 1, sinRegistro: 3, sinRespuesta: 6 },
-    universo: null, falloInterno: false, reintentoManualDisponible: true,
+    universo: null, falloInterno: false, reintentoManualDisponible: true, desglose: null,
     ...p,
   };
 }
@@ -53,7 +53,7 @@ function corrida(p: Partial<UltimaCorridaDetectorAdquirido> = {}): UltimaCorrida
 describe('consolidarCorrida — ejecutando y falla interna (RN-AV3)', () => {
   it('sin filas → valores neutros', () => {
     expect(consolidarCorrida([], AHORA)).toEqual({
-      ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false,
+      ejecutando: false, intentoEnEjecucion: null, conteos: null, universo: null, falloInterno: false, desglose: null,
     });
   });
 
@@ -175,7 +175,7 @@ describe('leerUltimaCorridaDetector — lo que ven el GET, los PUT y el POST', (
       dia: HOY, estado: 'en_curso', verificados: 4, sinVerificar: 6, proximoIntentoEn: '2026-09-04T06:10:00.000Z',
       ejecutando: false, intentoEnEjecucion: null,
       conteos: { procesados: 10, adquiridos: 1, sinRegistro: 3, sinRespuesta: 6 },
-      universo: null, falloInterno: false, reintentoManualDisponible: true,
+      universo: null, falloInterno: false, reintentoManualDisponible: true, desglose: null,
     });
   });
 
@@ -204,5 +204,42 @@ describe('leerUltimaCorridaDetector — lo que ven el GET, los PUT y el POST', (
   it('nunca corrió → null', async () => {
     kdb.when.selectOnce(CORRIDAS, [{ dia: null }]);
     expect(await leerUltimaCorridaDetector(true, AHORA)).toBeNull();
+  });
+});
+
+describe('bloque 6b — desglose del ÚLTIMO intento (0337)', () => {
+  beforeEach(() => { kdb.reset(); });
+
+  it('sale de la fila de mayor `intento`, no de la primera ni de una suma', () => {
+    const filas = [
+      fila({ intento: 2, totalSoat: 90, totalDerechos: 2300 }),
+      fila({ intento: 1, totalSoat: 94, totalDerechos: 2332 }),
+    ];
+    // MUTANTE — tomar la primera fila o sumar los intentos: el desglose no sería el del último intento.
+    expect(consolidarCorrida(filas, AHORA).desglose).toEqual({ soat: 90, derechos: 2300 });
+  });
+
+  it('con las dos columnas NULL (fila anterior a la 0337) → `null`', () => {
+    expect(consolidarCorrida([fila({ intento: 1, totalSoat: 94, totalDerechos: 2332 }), fila({ intento: 2 })], AHORA).desglose)
+      .toBeNull();
+  });
+
+  it('una sola columna NULL → la otra se conserva y la ausente cuenta como cero', () => {
+    expect(consolidarCorrida([fila({ totalSoat: 4, totalDerechos: null })], AHORA).desglose).toEqual({ soat: 4, derechos: 0 });
+  });
+
+  it('`leerUltimaCorridaDetector` entrega el desglose del último intento en el DTO', async () => {
+    kdb.when
+      .selectOnce(CORRIDAS, [{ dia: HOY }])
+      .selectOnce(CORRIDAS, [{
+        ultimoIntento: 2, verificados: 4, corridas: 2, intentosAutomaticos: 2, anclaAutomatica: '2026-09-04T05:10:00.000Z',
+      }])
+      .selectOnce(CORRIDAS, [{ estado: 'en_curso', fallidos: 6, iniciadaEn: new Date('2026-09-04T06:10:00Z'), cerradaEn: new Date('2026-09-04T06:30:00Z') }])
+      .selectOnce(CORRIDAS, [
+        fila({ intento: 1, totalSoat: 94, totalDerechos: 2332 }),
+        fila({ intento: 2, totalSoat: 94, totalDerechos: 2331 }),
+      ]);
+    const c = await leerUltimaCorridaDetector(true, AHORA);
+    expect(c!.desglose).toEqual({ soat: 94, derechos: 2331 });
   });
 });
