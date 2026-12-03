@@ -94,14 +94,13 @@ describe('aTramite — los tres datos técnicos del vehículo (HU #11906)', () =
     expect([t.cilindraje, t.carroceria, t.tipoServicio]).toEqual([null, null, null]);
   });
 
-  it('**clave ausente → null**, no `undefined`: el AC2 vale igual si FLIT deja de mandar el campo', () => {
-    // `undefined` colaría por el spread condicional del sync igual que `null`, pero se le pasaría a
-    // drizzle en el INSERT, donde significa «no escribas esta columna» y no «déjala en NULL».
+  it('**clave ausente → `undefined`** (Épica #14713, decisión 8): distinto del vacío, el sync conserva lo guardado', () => {
+    // `null` = FLIT lo mandó vacío (limpia); `undefined` = no vino (conserva). El INSERT normaliza
+    // `undefined` a NULL (`?? null`) para que en el alta signifique «déjala en NULL».
     const t = aTramite(itemFlit);
-    expect(t.cilindraje).toBeNull();
-    expect(t.carroceria).toBeNull();
-    expect(t.tipoServicio).toBeNull();
-    for (const k of ['cilindraje', 'carroceria', 'tipoServicio']) expect(t).toHaveProperty(k);
+    expect(t.cilindraje).toBeUndefined();
+    expect(t.carroceria).toBeUndefined();
+    expect(t.tipoServicio).toBeUndefined();
   });
 
   it('el AC4 al pie de la letra: no aparecen celular, correo ni cédula fuera de `compradores`/`raw`', () => {
@@ -119,12 +118,12 @@ describe('aTramite — los tres datos técnicos del vehículo (HU #11906)', () =
 });
 
 describe('aTramite — el guardián de longitud descarta, NO trunca', () => {
-  it('un valor más largo que su columna se va a null y deja un warn (no un 22001 en el sync)', () => {
+  it('un valor más largo que su columna se descarta (undefined: no borra el guardado) y deja un warn (no un 22001 en el sync)', () => {
     logMock.warn.mockClear();
     const largo = '9'.repeat(MAX_DATOS_VEHICULO.cilindraje + 1);
     const t = aTramite({ ...itemConDatos, cilindraje: largo });
     // Truncar daría '9999999999', que es OTRO cilindraje con aspecto de dato bueno.
-    expect(t.cilindraje).toBeNull();
+    expect(t.cilindraje).toBeUndefined();
     expect(t.cilindraje).not.toBe(largo.slice(0, MAX_DATOS_VEHICULO.cilindraje));
     expect(logMock.warn).toHaveBeenCalledTimes(1);
     expect(logMock.warn.mock.calls[0][0]).toMatchObject({ campo: 'cilindraje', longitud: largo.length });
@@ -150,7 +149,7 @@ describe('aTramite — el guardián de longitud descarta, NO trunca', () => {
       carroceria: 'B'.repeat(MAX_DATOS_VEHICULO.carroceria + 1),
       tipoServicio: 'S'.repeat(MAX_DATOS_VEHICULO.tipoServicio + 1),
     });
-    expect([t.cilindraje, t.carroceria, t.tipoServicio]).toEqual([null, null, null]);
+    expect([t.cilindraje, t.carroceria, t.tipoServicio]).toEqual([undefined, undefined, undefined]);
   });
 });
 
@@ -166,11 +165,10 @@ describe('aTramite — motor y serie del reporte de FLIT (Bug #12643)', () => {
     expect(logMock.warn).not.toHaveBeenCalled();
   });
 
-  it('sin las claves → null (FLIT no lo trajo), y la clave SÍ existe en el TramiteFlit', () => {
+  it('sin las claves → undefined (FLIT no lo trajo: el sync conserva; Épica #14713)', () => {
     const t = aTramite(itemFlit);
-    expect(t.numMotor).toBeNull();
-    expect(t.numSerie).toBeNull();
-    expect(Object.keys(t)).toEqual(expect.arrayContaining(['numMotor', 'numSerie']));
+    expect(t.numMotor).toBeUndefined();
+    expect(t.numSerie).toBeUndefined();
   });
 
   it('vacío o solo espacios → null, igual que los tres datos técnicos', () => {
@@ -195,20 +193,25 @@ describe('aTramite — motor y serie del reporte de FLIT (Bug #12643)', () => {
 
 // ───────────── Política de escritura del sync sobre `vehicles` (HU #11906) ───────────────────
 
-describe('setVehiculoDesdeFlit — un vacío NO borra lo que ya estaba guardado', () => {
+describe('setVehiculoDesdeFlit — ausente conserva, vacío explícito limpia (Épica #14713, decisión 8)', () => {
+  // Por defecto los campos NO vienen (claves ausentes): es el caso «FLIT no lo trajo».
   const tf = (over: Record<string, unknown> = {}) => ({
-    placa: 'JNH38H', marca: null, linea: null, compradores: [],
-    cilindraje: null, carroceria: null, tipoServicio: null, numMotor: null, numSerie: null, ...over,
+    placa: 'JNH38H', compradores: [], ...over,
   } as never);
 
   it('**los tres ausentes → las tres columnas quedan FUERA del SET**', () => {
     // Este es el test que muere si alguien cambia el spread condicional por asignación directa:
-    // con `cilindraje: tf.cilindraje` la clave aparecería con valor null, y el UPDATE del sync
-    // pasaría a ser `SET cilindraje = NULL` sobre un vehículo que ya lo tenía.
+    // con `cilindraje: tf.cilindraje` la clave aparecería con valor undefined/null, y el UPDATE del
+    // sync pasaría a ser `SET cilindraje = NULL` sobre un vehículo que ya lo tenía.
     const set = setVehiculoDesdeFlit(tf());
     for (const k of ['cilindraje', 'carroceria', 'tipoServicio']) {
       expect(Object.keys(set), `${k} no puede viajar en el SET cuando FLIT no lo trajo`).not.toContain(k);
     }
+  });
+
+  it('**los tres vacíos explícitos (null) → van al SET como NULL**: FLIT corrigió el dato a vacío', () => {
+    const set = setVehiculoDesdeFlit(tf({ cilindraje: null, carroceria: null, tipoServicio: null }));
+    expect(set).toMatchObject({ cilindraje: null, carroceria: null, tipoServicio: null });
   });
 
   it('con valor → sí van al SET, con el valor de FLIT', () => {
@@ -223,14 +226,13 @@ describe('setVehiculoDesdeFlit — un vacío NO borra lo que ya estaba guardado'
     expect(Object.keys(set)).not.toContain('tipoServicio');
   });
 
-  it('la misma política que el propietario, que es de donde se copió (contra-prueba)', () => {
-    // Si alguien «unificara» las dos reglas por el lado equivocado, este par de aserciones cae junto
-    // con el de arriba, y deja claro que eran la misma decisión.
-    const set = setVehiculoDesdeFlit(tf({ compradores: [{ nombreCompleto: '', numeroDocumento: '' }] }));
+  it('EXCEPCIONES: el titular vacío (RN-14) y la placa vacía (Bug #13585 / RN-04) NO borran', () => {
+    const set = setVehiculoDesdeFlit(tf({ placa: null, compradores: [{ nombreCompleto: '', numeroDocumento: '' }] }));
     expect(Object.keys(set)).not.toContain('ownerName');
     expect(Object.keys(set)).not.toContain('ownerDocument');
-    // `plate` SÍ es asignación directa y así seguía: FLIT siempre la trae.
-    expect(Object.keys(set)).toContain('plate');
+    expect(Object.keys(set)).not.toContain('plate');
+    // Con valor, sí: la placa que viene se escribe.
+    expect(setVehiculoDesdeFlit(tf())).toHaveProperty('plate', 'JNH38H');
   });
 
   // Bug #12643: motor y serie con la misma política. Lo que hay que preservar aquí no es solo lo que
@@ -240,10 +242,14 @@ describe('setVehiculoDesdeFlit — un vacío NO borra lo que ya estaba guardado'
     expect(set).toMatchObject({ numMotor: 'G4FC1234567', numSerie: 'KMHDN41BP2U123456' });
   });
 
-  it('**motor y serie a null → las claves NO están en el SET (no borra lo que puso el RUNT)**', () => {
-    const set = setVehiculoDesdeFlit(tf({ numMotor: null, numSerie: null }));
+  it('**motor y serie ausentes → las claves NO están en el SET (conserva lo que puso el RUNT)**', () => {
+    const set = setVehiculoDesdeFlit(tf());
     expect(set).not.toHaveProperty('numMotor');
     expect(set).not.toHaveProperty('numSerie');
+  });
+
+  it('**motor y serie vacíos explícitos (null) → NULL en el SET (Épica #14713: FLIT manda)**', () => {
+    expect(setVehiculoDesdeFlit(tf({ numMotor: null, numSerie: null }))).toMatchObject({ numMotor: null, numSerie: null });
   });
 
   it('campo a campo: el motor viene y la serie no', () => {

@@ -222,6 +222,13 @@ export function parcialDe(e: unknown): Flit2LecturaResultado | null {
 /** Texto que no cabe en su columna se descarta a null (truncar cambia el dato). */
 const acotado = (v: string | null, max: number): string | null => (v && v.length <= max ? v : null);
 
+/**
+ * El gestor, en tres estados (Épica #14713): `undefined` (no vino) y `null` (vino vacío) pasan tal cual; lo que
+ * no cabe en su columna cuenta como ausente (`undefined`): un dato mal formado no borra el guardado.
+ */
+const gestorAcotado = (v: string | null | undefined, max: number): string | null | undefined =>
+  (v === undefined || v === null || v.length <= max ? v : undefined);
+
 /** Placa a escribir en el vehículo: la que llega o, si viene null, la que ya conocíamos (RN-04). */
 async function placaConocida(tx: Tx, vin: string, placa: string | null): Promise<string | null> {
   if (placa) return placa;
@@ -373,8 +380,8 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
     facturaVentaFlitId: facturaAdjuntoId,
     fechaAprobacion: fechaValida(it.fechaAprobacion),
     fechaCreacionFlit: fechaValida(it.fechaCreacion),
-    // Gestor: ausente/vacío no pisa con null lo guardado; enmascarado (RN-19, sin el scope PII) no se escribe. Anchos 200 / 254.
-    ...(modo.conPii ? gestorSiViene(acotado(it.nombreGestor, 200), acotado(it.correoGestor, 254)) : {}),
+    // Gestor (Épica #14713): ausente conserva, vacío explícito limpia; enmascarado (RN-19, sin el scope PII) no se escribe. Anchos 200 / 254.
+    ...(modo.conPii ? gestorSiViene(gestorAcotado(it.nombreGestor, 200), gestorAcotado(it.correoGestor, 254)) : {}),
     flitRaw: it.raw,
     processStatus: porId?.processStatus ?? null,
     plateComplete,
