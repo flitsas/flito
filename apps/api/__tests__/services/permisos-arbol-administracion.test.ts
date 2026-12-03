@@ -40,7 +40,8 @@ Perfil → Perfil: Ver mis datos · Cambiar mi contraseña
 // «Rendimiento» (HU #13588) no es del catálogo aprobado de la #13428: lo cubre `permisos-arbol-sueltos.test.ts`.
 // «Consumo de IA» (Épica #14548, ADR-0051) tampoco: nace en el árbol con su migración (0321) y sus acciones quedan fuera
 // de `ACCIONES_POR_AREA` a propósito (V1); lo cubre `services/ia-consumo/ia-consumo-permisos.test.ts`.
-const FUERA = new Set(['pagina.siigo_credenciales', 'pagina.admin_rendimiento', 'pagina.ia_consumo']);
+// «Procesos automáticos» (Épica #14596, bloque 6/D7), igual: nace en el árbol con la 0335; lo cubre `db/migracion-0335.test.ts`.
+const FUERA = new Set(['pagina.siigo_credenciales', 'pagina.admin_rendimiento', 'pagina.ia_consumo', 'pagina.procesos_automaticos']);
 const ARBOL = [
   ...ARBOL_ADMINISTRACION.filter((n) => !FUERA.has(n.codigo) && !FUERA.has(n.padre ?? '')),
   ...ARBOL_CLIENTES_Y_BITACORA, ...ARBOL_GENERAL, ...ARBOL_PERFIL,

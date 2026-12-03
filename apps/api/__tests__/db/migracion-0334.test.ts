@@ -27,9 +27,11 @@ const SQL_0334 = readFileSync(path.join(DIR, ARCHIVO), 'utf8');
 const SIN_COMENTARIOS = SQL_0334.replace(/--[^\n]*/g, '');
 const SQLS = readdirSync(DIR).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
 
-const CONFIGURAR = 'tramites.sincronizacion.configurar';
-const LLAVE = 'flito-sync/flito-sync-interruptores.routes.ts PUT /vigencia-soat/interruptor';
-const LLAVE_HORA = 'flito-sync/flito-sync-interruptores.routes.ts PUT /vigencia-soat/hora';
+// Épica #14596, bloque 6 (D7): la guarda pasó a la función propia de «Procesos automáticos» (sembrada en la 0335)
+// y la ruta, a su fichero hermano con los mismos paths. Esta migración no cambia: solo la expectativa del catálogo.
+const CONFIGURAR = 'procesos_automaticos.corridas.configurar';
+const LLAVE = 'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/interruptor';
+const LLAVE_HORA = 'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/hora';
 
 describe('0334 — análisis estático', () => {
   it('sin BEGIN/COMMIT; DO etiquetado; sin `$$` sin etiqueta; número único', () => {
@@ -118,12 +120,14 @@ describe('0334 — análisis estático', () => {
     expect(SIN_COMENTARIOS).not.toMatch(/permisos_funciones|permisos_rol_funcion/);
   });
 
-  it.each([LLAVE, LLAVE_HORA])('%s está en el catálogo con la función y los textos de la 0217, y en la foto con solo admin', (llave) => {
+  it.each([LLAVE, LLAVE_HORA])('%s está en el catálogo con la función y los textos de «Procesos automáticos» (D7), y en la foto con solo admin', (llave) => {
     const op = OPERACIONES_DECLARADAS.find((o) => o.llave === llave);
     expect(op).toBeDefined();
     expect(op!.codigo).toBe(CONFIGURAR);
-    const original = OPERACIONES_DECLARADAS.find((o) => o.llave === 'flito-sync/flito-sync-interruptores.routes.ts PUT /interruptores/:fuente')!;
-    expect({ nombre: op!.nombre, descripcion: op!.descripcion }).toEqual({ nombre: original.nombre, descripcion: original.descripcion });
+    expect({ nombre: op!.nombre, descripcion: op!.descripcion }).toEqual({
+      nombre: 'Configurar los procesos automáticos',
+      descripcion: 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.',
+    });
     const g = GUARDAS_MEDIDAS.find((x) => llaveDe(x) === llave);
     expect(g).toBeDefined();
     expect(g!.heredada).toBe(false);

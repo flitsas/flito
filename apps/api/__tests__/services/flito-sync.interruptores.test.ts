@@ -15,6 +15,7 @@ import express from 'express';
 import { getTableName } from 'drizzle-orm';
 import { createKeyedDb } from '../helpers/keyed-db.js';
 import { testToken, type TestRole } from '../helpers/auth.js';
+import { FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR, FUNCION_PROCESOS_AUTOMATICOS_VER } from '@operaciones/shared-types';
 
 const kdb = createKeyedDb();
 vi.mock('../../src/db/client.js', () => ({
@@ -296,15 +297,16 @@ describe('Épica #14596 bloque 6 · /vigencia-soat', () => {
   const VIGENCIA = 'flito_soat_vigencia_interruptor';
   const CORRIDAS_VIGENCIA = 'flito_soat_vigencia_corridas';
   const FILA_VIGENCIA = { encendido: false, horaCorrida: '00:10:00', updatedAt: null, autorNombre: null };
+  const VER = 'procesos_automaticos.corridas.ver';
 
   beforeEach(() => {
     kdb.when.select(VIGENCIA, [FILA_VIGENCIA]);
     kdb.when.select(CORRIDAS_VIGENCIA, [{ dia: null }]);
   });
 
-  it('GET con solo `sync.sync.ver_estado` → 200 con el contrato exacto (apagada a las 00:10, sin corrida)', async () => {
+  it('GET con `procesos_automaticos.corridas.ver` → 200 con el contrato exacto (apagada a las 00:10, sin corrida)', async () => {
     const r = await request(await buildApp()).get(`${BASE}/vigencia-soat`)
-      .set('Authorization', await auth('auditor', ['sync.sync.ver_estado']));
+      .set('Authorization', await auth('auditor', [VER]));
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ encendido: false, hora: '00:10', actualizadoEn: null, actualizadoPor: null, ultimaCorrida: null });
   });
@@ -318,10 +320,10 @@ describe('Épica #14596 bloque 6 · /vigencia-soat', () => {
   it.each([
     ['interruptor', { encendido: true }],
     ['hora', { hora: '02:00' }],
-  ])('PUT /vigencia-soat/%s sin `configurar` (solo ver_estado) → 403, sin escribir ni auditar', async (ruta, body) => {
+  ])('PUT /vigencia-soat/%s sin `configurar` (solo `…corridas.ver`) → 403, sin escribir ni auditar', async (ruta, body) => {
     const escrito = espiarInsert();
     const r = await request(await buildApp()).put(`${BASE}/vigencia-soat/${ruta}`)
-      .set('Authorization', await auth('auditor', ['sync.sync.ver_estado'])).send(body);
+      .set('Authorization', await auth('auditor', [VER])).send(body);
     expect(r.status).toBe(403);
     expect(escrito).toEqual([]);
     expect(auditMock).not.toHaveBeenCalled();
@@ -369,5 +371,74 @@ describe('Épica #14596 bloque 6 · /vigencia-soat', () => {
       detail: 'Hora de la verificación de vigencia SOAT: 00:10 → 02:00',
     });
     expect(r.body).toHaveProperty('ultimaCorrida', null);
+  });
+});
+
+// ── Épica #14596, bloque 6 (D7): las guardas del detector y de la vigencia son las de «Procesos automáticos» ─────
+describe('Épica #14596 bloque 6 (D7) · guardas de los procesos automáticos', () => {
+  const VER = FUNCION_PROCESOS_AUTOMATICOS_VER;
+  const CONFIGURAR = FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR;
+  const SYNC = 'tramites.sincronizacion.configurar';
+
+  beforeEach(() => {
+    kdb.when.select('flito_soat_vigencia_interruptor', [{ encendido: false, horaCorrida: '00:10:00', updatedAt: null, autorNombre: null }]);
+    kdb.when.select('flito_adquirido_detector_interruptor', [{ encendido: false, horaCorrida: '00:10:00', updatedAt: null, autorNombre: null }]);
+    kdb.when.select('flito_soat_vigencia_corridas', [{ dia: null }]);
+    kdb.when.select('flito_soat_verificacion_corridas', [{ dia: null }]);
+  });
+
+  it('las constantes de shared-types son los literales que montan las rutas', () => {
+    expect(VER).toBe('procesos_automaticos.corridas.ver');
+    expect(CONFIGURAR).toBe('procesos_automaticos.corridas.configurar');
+  });
+
+  const MUTACIONES: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
+    ['put', '/detector-adquirido/interruptor', { encendido: true }],
+    ['put', '/detector-adquirido/hora', { hora: '02:00' }],
+    ['post', '/detector-adquirido/reintento', {}],
+    ['put', '/vigencia-soat/interruptor', { encendido: true }],
+    ['put', '/vigencia-soat/hora', { hora: '02:00' }],
+  ];
+
+  it.each(MUTACIONES)('REGRESIÓN — %s %s con SOLO `tramites.sincronizacion.configurar` → 403, sin escribir ni auditar', async (metodo, ruta, body) => {
+    const escrito = espiarInsert();
+    const app = await buildApp();
+    const req = metodo === 'put' ? request(app).put(`${BASE}${ruta}`) : request(app).post(`${BASE}${ruta}`);
+    const r = await req.set('Authorization', await auth('auditor', [SYNC])).send(body);
+    expect(r.status).toBe(403);
+    expect(escrito).toEqual([]);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['/vigencia-soat/interruptor', { encendido: true }],
+    ['/detector-adquirido/hora', { hora: '02:00' }],
+  ])('PUT %s con `procesos_automaticos.corridas.configurar` → 200', async (ruta, body) => {
+    espiarInsert();
+    const r = await request(await buildApp()).put(`${BASE}${ruta}`).set('Authorization', await auth('auditor', [CONFIGURAR])).send(body);
+    expect(r.status).toBe(200);
+  });
+
+  it.each(['/detector-adquirido', '/vigencia-soat'])('GET %s con solo `sync.sync.ver_estado` → 403 (ya no basta)', async (ruta) => {
+    const r = await request(await buildApp()).get(`${BASE}${ruta}`).set('Authorization', await auth('auditor', ['sync.sync.ver_estado']));
+    expect(r.status).toBe(403);
+  });
+
+  it.each(['/detector-adquirido', '/vigencia-soat'])('GET %s con solo `tramites.sincronizacion.configurar` → 403', async (ruta) => {
+    const r = await request(await buildApp()).get(`${BASE}${ruta}`).set('Authorization', await auth('auditor', [SYNC]));
+    expect(r.status).toBe(403);
+  });
+
+  it.each(['/detector-adquirido', '/vigencia-soat'])('GET %s con `…corridas.ver` → 200; con `…corridas.configurar` también', async (ruta) => {
+    const app = await buildApp();
+    expect((await request(app).get(`${BASE}${ruta}`).set('Authorization', await auth('auditor', [VER]))).status).toBe(200);
+    expect((await request(app).get(`${BASE}${ruta}`).set('Authorization', await auth('auditor', [CONFIGURAR]))).status).toBe(200);
+  });
+
+  it('FLIT 1/2 intacto: `PUT /interruptores/:fuente` con `tramites.sincronizacion.configurar` → 200', async () => {
+    kdb.when.select(TABLA, FILAS);
+    espiarInsert();
+    const r = await request(await buildApp()).put(`${BASE}/interruptores/flit2`).set('Authorization', await auth('auditor', [SYNC])).send({ encendido: false });
+    expect(r.status).toBe(200);
   });
 });

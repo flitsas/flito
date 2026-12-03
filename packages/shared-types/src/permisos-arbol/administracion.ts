@@ -41,6 +41,13 @@ export const ITEMS_ADMINISTRACION: readonly ItemDef[] = [
     { clave: 'exportar', nombre: 'Exportar los registros de consumo de IA', descripcion: 'Descargar en CSV los metadatos de los registros de consumo de IA, sin su contenido.' },
     { clave: 'ver_contenido', nombre: 'Ver el contenido de un registro de consumo de IA', descripcion: 'Leer el prompt y la respuesta de un registro, con un motivo, dejando rastro en la auditoría.' },
   ] },
+  // Épica #14596, bloque 6 (D7): «Procesos automáticos», los interruptores del detector RUNT y de la verificación de
+  // vigencia SOAT. Orden 80 (después de Consumo de IA). Las operaciones y la cadena están en
+  // `arbol/acciones-procesos-automaticos.ts`; lo siembra la 0335.
+  { slug: 'procesos_automaticos', clave: 'procesos_automaticos', nombre: 'Procesos automáticos', elemento: 'administracion', orden: 80, acciones: [
+    { clave: 'ver', nombre: 'Ver los procesos automáticos', descripcion: 'Consultar el estado, la hora y la última corrida del detector RUNT y de la verificación de vigencia SOAT.' },
+    { clave: 'configurar', nombre: 'Configurar los procesos automáticos', descripcion: 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.' },
+  ] },
 ];
 
 /** Ítems y acciones del área, padres antes que hijos. */

@@ -26,6 +26,7 @@ import { ACCIONES_LEGADO, ITEMS_LEGADO_OPS, OPERACIONES_INCORPORADAS_13588 } fro
 import { ACCIONES_DR_FLIT } from './acciones-dr-flit.js';
 import { ACCIONES_TORRE } from './acciones-torre.js';
 import { ACCIONES_IA_CONSUMO } from './acciones-ia-consumo.js';
+import { ACCIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
 
 /**
  * HU #12873 AC8 (decisión del PO del 2026-10-13) — el rol que recibe TODAS las acciones del árbol, también
@@ -43,6 +44,7 @@ export const ACCIONES_ARBOL: Readonly<Record<string, AccionArbol>> = {
   ...ACCIONES_GESTION, ...ACCIONES_FINANZAS, ...ACCIONES_ADMINISTRACION, ...ACCIONES_LEGADO, ...ACCIONES_DR_FLIT,
   ...ACCIONES_TORRE, // Épica #14590: la Torre de Control (0303)
   ...ACCIONES_IA_CONSUMO, // Épica #14548 (ADR-0051): el visor de consumo de IA (0321). No está en ACCIONES_POR_AREA.
+  ...ACCIONES_PROCESOS_AUTOMATICOS, // Épica #14596, bloque 6 (D7): procesos automáticos (0335). No está en ACCIONES_POR_AREA.
 };
 export const CONJUNCIONES_ARBOL = [...CONJUNCIONES_GESTION];
 

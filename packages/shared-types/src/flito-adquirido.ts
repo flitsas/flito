@@ -31,6 +31,16 @@ export function adquiridoSinSoporte(
   return adquiridoEn != null && !ESTADOS_FUERA_DE_MARCA_ADQUIRIDO.includes(estado ?? '');
 }
 
+// ── Épica #14596, bloque 6 (D7): permisos de «Administración › Procesos automáticos» ─────────────
+// Las guardas del API de los interruptores del detector y de la vigencia SOAT (`/api/flito/sync/detector-adquirido…`
+// y `/api/flito/sync/vigencia-soat…`), y lo que la web consulta con `hasFuncion`. Las concede el ítem
+// `pagina.procesos_automaticos` por sus acciones `accion.procesos_automaticos.ver` / `.configurar` (0335).
+
+/** Ver el estado, la hora y la última corrida de los dos procesos (las dos GET). */
+export const FUNCION_PROCESOS_AUTOMATICOS_VER = 'procesos_automaticos.corridas.ver';
+/** Encender/apagar, cambiar la hora y relanzar el detector (los PUT y el POST de reintento). */
+export const FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR = 'procesos_automaticos.corridas.configurar';
+
 // ── Épica #14596, bloque 3: interruptor del detector nocturno de adquirido ──────────────────────
 // `GET /api/flito/sync/detector-adquirido` y `PUT /api/flito/sync/detector-adquirido/interruptor`.
 
