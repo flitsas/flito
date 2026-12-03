@@ -33,6 +33,13 @@ export interface SoatItem {
   enviadoPorNombre?: string | null; enviadoEn: string | null; pagadoEn: string | null;
   valorPagado?: number | null; estancado: boolean; motivoRechazo: string | null; creadoEn: string;
   /**
+   * ADR-0055: instante en que el RUNT confirmó la compra del SOAT; `null` si no consta. Opcional a
+   * propósito: si el bundle llega antes que el API (el merge es el deploy), la fila se pinta igual que antes.
+   */
+  adquiridoEn?: string | null;
+  /** ADR-0055: adquirido y sin comprobante cargado. Lo deriva el API; la UI no recalcula la regla. */
+  sinSoporte?: boolean;
+  /**
    * Vigencia frente al RUNT, tal como la dejó la corrida de las 00:10 (Feature 12075).
    *
    * Los DOS huecos significan cosas distintas y ninguno se puede colapsar en el otro:

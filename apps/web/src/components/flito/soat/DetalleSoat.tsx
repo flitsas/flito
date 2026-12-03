@@ -30,7 +30,9 @@ import { claseBoton } from '../../flit/GradientButton';
 import { Vehiculo, textoServicioVehiculo } from '../../flit/Placa';
 import HistorialEstados from '../../flit/HistorialEstados';
 import ChipSinGestion from '../../flit/ChipSinGestion';
+import StatusChip from '../../flit/StatusChip';
 import { Fichas } from '../../flit/Bloques';
+import { ETIQUETA_ADQUIRIDO_SIN_SOPORTE, detalleAdquiridoSinSoporte } from '../adquirido';
 import VisorSoportes from '../../flit/VisorSoportes';
 import { documentoConTipo } from '../../flit/columnasComunes';
 import { toastOk } from '../../flit/ToastFlito';
@@ -340,7 +342,25 @@ export default function DetalleSoat({ soat, puede, soloLectura, esCliente, prove
               }, { etiqueta: 'Enviado por', valor: soat.enviadoPorNombre ?? '—' }] : []),
               { etiqueta: 'Enviado', valor: fecha(soat.enviadoEn) },
               ...(!esCliente ? [
-                { etiqueta: 'Valor pagado', valor: pesos(soat.valorPagado) },
+                // ADR-0055: la marca va bajo el valor. El detalle (fecha de confirmación RUNT, de día) solo si
+                // llega `adquiridoEn`; sin él se pinta solo el chip. `Fichas` acepta nodos, no hace falta fila extra.
+                // La ficha es angosta (4 por fila a 1366) y la etiqueta del kit es `nowrap`: aquí envuelve, igual
+                // que en el modo tarjeta de la tabla (kit-responsive.css), en vez de desbordar la tarjeta.
+                { etiqueta: 'Valor pagado', valor: (
+                  <>
+                    {pesos(soat.valorPagado)}
+                    {soat.sinSoporte === true && (
+                      <div className="mt-1 flex max-w-full flex-col items-start gap-1 [&_.kit-etiqueta]:max-w-full [&_.kit-etiqueta]:whitespace-normal [&_.kit-etiqueta]:text-left">
+                        <StatusChip tono="tinta">{ETIQUETA_ADQUIRIDO_SIN_SOPORTE}</StatusChip>
+                        {soat.adquiridoEn && (
+                          <p className="m-0 break-words text-xs text-[color:var(--color-text-secondary)]">
+                            {detalleAdquiridoSinSoporte(fechaDia(soat.adquiridoEn))}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) },
                 { etiqueta: 'Vigencia', valor: textoVigenciaSoat(soat.vigencia) },
                 { etiqueta: 'Último dato del RUNT', valor: fecha(soat.vigencia?.verificadaEn ?? null) },
               ] : []),

@@ -10,7 +10,10 @@ import GradientButton from '../../flit/GradientButton';
 
 interface Seleccion {
   n: number;
-  nAccionables: number;
+  /** Marcadas que admiten «Solicitar …» (SOAT/impuestos: estado que habilita soportes). */
+  nSoportes: number;
+  /** Marcadas que admiten «Entregar» (compuerta de Entrega, sin cambios). */
+  nEntregables: number;
   puedePedirSoat: boolean;
   enProceso: boolean;
   onSolicitarSoat: () => void;
@@ -27,22 +30,28 @@ export default function BarraTablaTramites({ seleccion }: {
   seleccion: Seleccion | null;
 }) {
   if (!seleccion || seleccion.n <= 0) return null;
-  const { n, nAccionables } = seleccion;
+  const { n, nSoportes, nEntregables } = seleccion;
   // `(2)` sin desajuste y `(2 de 3)` con él: el número va DENTRO del nombre accesible.
-  const cuenta = nAccionables < n ? `${nAccionables} de ${n}` : `${nAccionables}`;
+  const cuentaDe = (k: number) => (k < n ? `${k} de ${n}` : `${k}`);
+  const cuentaSoportes = cuentaDe(nSoportes);
+  const cuentaEntregables = cuentaDe(nEntregables);
   return (
     <div className="barra-tabla" data-modo="seleccion" data-testid="barra-tabla">
       <div className="barra-tabla__fila">
         <span className="barra-tabla__cuenta">{n} {n === 1 ? 'seleccionado' : 'seleccionados'}</span>
-        <div className="barra-tabla__acciones">
-          {/* Si en lo marcado no hay ninguna accionable no se pintan: un botón que no puede actuar es peor que su ausencia. */}
-          {nAccionables > 0 && (
+        {/* En teléfono (<sm) una columna: con «(k de n)» la rejilla de 2 del kit partía el rótulo en 2–3 líneas y la
+            barra quedaba con tres alturas. A una columna cada acción cabe en una línea, todas a la misma altura. */}
+        <div className="barra-tabla__acciones max-sm:grid-cols-1">
+          {/* Si en lo marcado no hay ninguna que admita una acción, no se pinta: un botón que no puede actuar es peor que su ausencia. */}
+          {nSoportes > 0 && (
             <>
-              {seleccion.puedePedirSoat && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarSoat}>Solicitar SOAT ({cuenta})</GradientButton>}
-              <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarImpuestos}>Solicitar Impuestos ({cuenta})</GradientButton>
-              {seleccion.puedePedirSoat && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarAmbos}>Solicitar ambos ({cuenta})</GradientButton>}
-              <GradientButton size="sm" className="barra-tabla__primaria" disabled={seleccion.enProceso} onClick={seleccion.onEntregar}>Entregar ({cuenta})</GradientButton>
+              {seleccion.puedePedirSoat && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarSoat}>Solicitar SOAT ({cuentaSoportes})</GradientButton>}
+              <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarImpuestos}>Solicitar Impuestos ({cuentaSoportes})</GradientButton>
+              {seleccion.puedePedirSoat && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarAmbos}>Solicitar ambos ({cuentaSoportes})</GradientButton>}
             </>
+          )}
+          {nEntregables > 0 && (
+            <GradientButton size="sm" className="barra-tabla__primaria" disabled={seleccion.enProceso} onClick={seleccion.onEntregar}>Entregar ({cuentaEntregables})</GradientButton>
           )}
           {seleccion.descargar}
         </div>
@@ -50,10 +59,10 @@ export default function BarraTablaTramites({ seleccion }: {
           <GradientButton type="button" variant="ghost" size="sm" onClick={seleccion.onLimpiar}>Limpiar selección</GradientButton>
         </div>
       </div>
-      {nAccionables < n && (
+      {(nSoportes < n || nEntregables < n) && (
         <p className="barra-tabla__desajuste">
-          De las {n} filas marcadas, {nAccionables} están Asignadas con empresa y secretaría emparejadas y son las únicas
-          sobre las que actúan Solicitar y Entregar. Descargar soportes usa las {n}.
+          De las {n} filas marcadas, {nSoportes} admiten solicitar SOAT o impuestos y {nEntregables} se pueden entregar.
+          Descargar soportes usa las {n}.
         </p>
       )}
     </div>
