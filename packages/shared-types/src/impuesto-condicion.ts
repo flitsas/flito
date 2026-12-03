@@ -56,6 +56,26 @@ export function parsearCilindraje(texto: string | number | null | undefined): nu
   return null;
 }
 
+/** Unidad al final, más laxa que `SUFIJO_UNIDAD`: «CC», «C.C», «C.C.», «CC.», «CM3», «CM³». */
+const UNIDAD_CILINDRADA = /(C\.?C\.?|CM3|CM³)$/;
+
+/**
+ * Cilindrada de la FACTURA de venta y del RUNT/FLIT para compararlas (Épica #14713, decisión 10: la cilindrada
+ * conserva el punto decimal, «144.8» y «124.59» no se vuelven 1448 y 12459). Es `parsearCilindraje` más una
+ * regla, que va primero:
+ *   0. Dos separadores DISTINTOS (`1.598,5` / `1,598.5`) → el último es decimal y el otro de miles: 1598.5.
+ *   1-4. Las de `parsearCilindraje` (miles con parte entera de 1–2 dígitos y grupos de 3; si no, decimal).
+ * Vacío, sin dígitos o negativo → `null`. No toca `parsearCilindraje`, cuyo espejo SQL
+ * (`flito-impuestos.condicion.ts`) tiene test de paridad.
+ */
+export function parsearCilindrada(texto: string | number | null | undefined): number | null {
+  if (texto == null) return null;
+  const t = String(texto).trim().toUpperCase().replace(/\s+/g, '').replace(UNIDAD_CILINDRADA, '');
+  const dos = /^(\d{1,3})([.,])(\d{3})([.,])(\d+)$/.exec(t);
+  if (dos) return dos[2] === dos[4] ? null : Number(`${dos[1]}${dos[3]}.${dos[5]}`);
+  return parsearCilindraje(t);
+}
+
 export interface DatosCondicionImpuesto {
   /** `vehicles.tipo_servicio` en crudo (texto libre); lo interpreta `normalizarTipoServicio`. */
   tipoServicio: string | null | undefined;
