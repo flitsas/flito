@@ -90,6 +90,7 @@ const {
   PRESUPUESTO_CORRIDA_MS,
   clasificarVigencia,
   condicionCenso,
+  condicionCensoVigencia,
   corteDelDia,
   payloadDeDesenlace,
   recorrerVigenciaSoat,
@@ -176,14 +177,17 @@ describe('AC2 — qué vehículos entran, medido sobre el SQL que Postgres recib
   });
 
   it('**es un EXISTS y no un JOIN**: `factura_soat` puede repetirse por SOAT', () => {
-    const q = renderizar(condicionCenso(corte));
-    // ADR-0055: el censo ahora empieza por la rama «solicitado sin adquirido», y el comprobante sigue
-    // siendo un EXISTS dentro del OR.
-    expect(q.sql).toMatch(/or exists \(select/);
+    // Bloque 6 (D1): el detector lo NIEGA (`not exists`) y la vigencia lo exige (`exists`). En los dos
+    // es una subconsulta y nunca un JOIN.
+    const detector = renderizar(condicionCenso(corte));
+    const vigencia = renderizar(condicionCensoVigencia(corte));
+    expect(detector.sql).toMatch(/not exists \(select/);
+    expect(vigencia.sql).toMatch(/exists \(select/);
     // MUTANTE — cambiarlo por un `innerJoin` a `flito_soportes`: duplicaría la fila del SOAT una vez
     // por comprobante, inflaría `considerados` y consultaría el RUNT dos veces por el mismo VIN. El
     // único índice único parcial por `soat_id` acota `factura_venta`, no este tipo.
-    expect(q.sql).not.toMatch(/\bjoin\b/i);
+    expect(detector.sql).not.toMatch(/\bjoin\b/i);
+    expect(vigencia.sql).not.toMatch(/\bjoin\b/i);
   });
 
   it('la exclusión del AC6 es **una sola cláusula** y liga el corte UNA vez', () => {
@@ -269,16 +273,43 @@ describe('AC2 — qué vehículos entran, medido sobre el SQL que Postgres recib
     expect(q.sql).not.toContain('excepcion_autogestion');
   });
 
-  // ── B1 (AC1/AC2, ADR-0055 Bloque 2): la rama `solicitado` del censo ────────────────────────────
-  it('AC1 — la rama `solicitado` entra SIN comprobante: `estado = solicitado` Y `adquirido_en IS NULL`, como alternativa del EXISTS', () => {
+  // ── Bloque 6 (D1): el censo del DETECTOR es solo `solicitado` sin marca y SIN comprobante ─────────
+  it('detector — `estado = solicitado` Y `adquirido_en IS NULL` Y `NOT EXISTS factura_soat`, sin rama `OR EXISTS`', () => {
     const q = renderizar(condicionCenso(corte));
 
     expect(ligadoA(q, '"flito_soat"."estado"')).toBe('solicitado');
     expect(q.sql).toContain('"flito_soat"."adquirido_en" is null');
-    // Forma del OR: la conjunción `solicitado AND adquirido_en IS NULL` va COMPLETA a la izquierda del
-    // OR, y la subconsulta del comprobante queda a la derecha. Si la rama solicitado se metiera DENTRO
-    // del EXISTS, exigiría comprobante y el AC1 dejaría de cumplirse sin que nada más se moviera.
-    expect(q.sql).toMatch(/\("flito_soat"\."estado" = \$\d+ and "flito_soat"\."adquirido_en" is null\) or exists \(select/);
+    // Conjunción, no alternativa: el comprobante NEGADO va en el mismo AND. MUTANTE — quitar el `not()`
+    // (o volver al `or exists` del bloque 2) mete en el detector los ~2 300 SOAT con comprobante.
+    expect(q.sql).toMatch(/"flito_soat"\."adquirido_en" is null and not exists \(select/);
+    expect(q.sql).not.toMatch(/\bor exists\b/);
+    // La exclusión del día y la fila actual por vehículo siguen ahí.
+    expect(q.sql).toContain('"flito_soat"."verificada_en" is null');
+    expect(q.sql).toContain('DISTINCT ON (vehiculo_id)');
+  });
+
+  it('vigencia — `EXISTS factura_soat` (sin negar), sin acotar por estado ni por adquirido; comparte exclusión y fila actual', () => {
+    const q = renderizar(condicionCensoVigencia(corte));
+
+    expect(q.sql).toMatch(/^\(exists \(select/);
+    expect(q.sql).not.toMatch(/not exists/);
+    expect(ligadoA(q, '"flito_soportes"."tipo"')).toBe('factura_soat');
+    expect(ligadoA(q, '"flito_soportes"."descartado"')).toBe(false);
+    expect(q.sql).not.toContain('"flito_soat"."estado" =');
+    expect(q.sql).not.toContain('"flito_soat"."adquirido_en"');
+    expect(q.sql).toContain('"flito_soat"."verificada_en" is null');
+    expect(vecesLigado(q, '2026-09-04T05:00:00.000Z')).toBe(1);
+    expect(q.sql).toContain('DISTINCT ON (vehiculo_id)');
+  });
+
+  it('`leerCensoVigencia(dia, \'vigencia\')` lleva a la consulta REAL el EXISTS; sin censo, el del detector', async () => {
+    const { leerCensoVigencia } = await import('../../src/modules/flito-soat/flito-soat-vigencia.service.js');
+    censo([]);
+    await leerCensoVigencia('2026-09-04', 'vigencia');
+    await leerCensoVigencia('2026-09-04');
+    const [vig, det] = espia.condicionesLeidas().map((w) => renderizar(w as SQL).sql);
+    expect(vig).toMatch(/^\(exists \(select/);
+    expect(det).toMatch(/not exists \(select/);
   });
 
   it('AC2 — la rama `solicitado` NO lleva comprobante: el EXISTS de `factura_soat` no envuelve el estado', () => {
@@ -291,14 +322,18 @@ describe('AC2 — qué vehículos entran, medido sobre el SQL que Postgres recib
     expect(enSubconsulta).toContain('"flito_soportes"."tipo"');
   });
 
-  it('AC2 — el comprobante SIGUE entrando: un SOAT con factura cargada entra aunque no esté `solicitado`', () => {
-    const q = renderizar(condicionCenso(corte));
-
-    // La rama del comprobante no depende del estado: el EXISTS es la alternativa a la derecha del OR,
-    // sin conjunción con `flito_soat.estado`. Un refactor que atara el EXISTS al estado dejaría fuera
-    // a los SOAT con factura que no están `solicitado`, que el censo debe seguir detectando (AC2 de la HU).
-    expect(q.sql).toMatch(/or exists \(select[\s\S]*"flito_soportes"\."tipo" = \$\d+[\s\S]*\)\)/);
-    expect(q.sql).not.toMatch(/"flito_soat"\."estado" = \$\d+ and exists/);
+  it('disjuntos por construcción: el detector niega exactamente el EXISTS que la vigencia exige', () => {
+    // Bloque 6 (D1): ningún SOAT se consulta dos veces el mismo día. Un `solicitado` con la factura en
+    // revisión OCR es de la vigencia, no del detector.
+    // Los `$n` cambian de número entre las dos consultas; se comparan sin él.
+    const sinNumero = (q: string) => q.replace(/\$\d+/g, '$?');
+    const det = sinNumero(renderizar(condicionCenso(corte)).sql);
+    const vig = sinNumero(renderizar(condicionCensoVigencia(corte)).sql);
+    // La subconsulta del comprobante: desde `exists (select` hasta la primera condición sobre el SOAT de fuera.
+    const existsDe = (q: string) => q.slice(q.search(/exists \(select/), q.indexOf('"flito_soportes"."soat_id" = "flito_soat"."id"'));
+    expect(existsDe(vig).length).toBeGreaterThan(20);
+    expect(existsDe(det)).toBe(existsDe(vig));
+    expect(det).toContain(`not ${existsDe(vig)}`);
   });
 });
 
@@ -326,13 +361,15 @@ describe('AC1/AC2 — la marca de adquirido se escribe solo con RUNT vigente >30
     const set = espia.updatesEn('flito_soat').find((m) => m.filtros.includes(SOAT_A))!.datos;
     expect(set).toHaveProperty('adquiridoFuente');
     expect(set).toHaveProperty('adquiridoEn');
-    // Son SQL `COALESCE(...)`: la fuente viaja como parámetro y el instante como Date.
+    // Son SQL `COALESCE(...)`: la fuente viaja como parámetro y el instante SERIALIZADO por la columna
+    // (ISO), nunca como Date crudo: postgres-js rechaza un Date suelto dentro de `sql` (Épica #14596, H1).
     const fuente = renderizar(set.adquiridoFuente as SQL);
     expect(fuente.sql.toLowerCase()).toContain('coalesce');
     expect(fuente.params).toContain('runt_vigencia');
     const instante = renderizar(set.adquiridoEn as SQL);
     expect(instante.sql.toLowerCase()).toContain('coalesce');
-    expect(instante.params.some((p) => p instanceof Date)).toBe(true);
+    expect(instante.params.some((p) => p instanceof Date)).toBe(false);
+    expect(instante.params.some((p) => typeof p === 'string' && /^\d{4}-\d\d-\d\dT/.test(p))).toBe(true);
   });
 
   it('RUNT VIGENTE con más de 30 días: el set NO lleva `estado`, `valor_pagado` ni `pagado_en`', async () => {
@@ -346,6 +383,19 @@ describe('AC1/AC2 — la marca de adquirido se escribe solo con RUNT vigente >30
     expect(set).not.toHaveProperty('estado');
     expect(set).not.toHaveProperty('valorPagado');
     expect(set).not.toHaveProperty('pagadoEn');
+  });
+
+  it('bloque 6 — con `marcarAdquirido: false` (la vigencia) el set lleva solo el desenlace, sin `adquirido_*`', async () => {
+    censo([{ soatId: SOAT_A, vin: VIN_A, estadoVigencia: 'sin_registro' }]);
+    respuestaPorDefecto = respVigenteReal('2027-03-12'); // con `true` marcaría adquirido
+    const r = await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 }, { marcarAdquirido: false });
+
+    const set = espia.updatesEn('flito_soat').find((m) => m.filtros.includes(SOAT_A))!.datos;
+    expect(set).toMatchObject({ estadoVigencia: 'vigente' });
+    expect(set).not.toHaveProperty('adquiridoFuente');
+    expect(set).not.toHaveProperty('adquiridoEn');
+    expect(Object.keys(set).some((k) => k.startsWith('adquirido'))).toBe(false);
+    expect(r.adquiridos).toBe(0);
   });
 
   it('RUNT `no_verificado` (transporte caído): el set NO lleva ninguna clave de adquirido', async () => {
@@ -877,7 +927,7 @@ describe('AC7 — el recorrido devuelve conteos y nada más', () => {
   it('un censo vacío es una corrida completa, no un fallo', async () => {
     censo([]);
     const r = await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 });
-    expect(r).toEqual({ considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {} });
+    expect(r).toEqual({ considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {}, adquiridos: 0 });
     expect(consultas).toHaveLength(0);
   });
 });
@@ -907,5 +957,71 @@ describe('el fallo de base sale con NOMBRE propio y sin el mensaje del driver', 
     await expect(recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 })).resolves.toMatchObject({
       pendientes: 1,
     });
+  });
+});
+
+// ── Épica #14596, bloque 5 (D2/D3): adquiridos nuevos, avance por tanda y apagado a mitad ─────────
+
+describe('bloque 5 — el recorrido del SOAT con las opciones de la corrida del detector', () => {
+  /** N vehículos sintéticos (VIN de 17 caracteres, ids internos), ya leídos por quien orquesta. */
+  const flota = (n: number, extra: Record<string, unknown> = {}) => Array.from({ length: n }, (_, i) => ({
+    soatId: `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`,
+    vin: `VIN${String(i).padStart(14, '0')}`,
+    vehiculoId: 9000 + i,
+    estadoVigencia: 'vigente',
+    adquiridoEn: null,
+    ...extra,
+  }));
+
+  /** Vigente con más de 30 días por correr y con `estado` (RN-A1 de `flito-adquirido-soat.ts`): cuenta como adquirido. */
+  const respAdquirible = {
+    ok: true,
+    data: {
+      vehiculo: { marca: 'MAZDA', linea: 'CX-30', numChasis: '9BW' },
+      soat: [{ estadoSoat: 'VIGENTE', estado: 'VIGENTE', fechaVencimSoat: '2099-03-12' }],
+    },
+  };
+
+  it('`adquiridos` cuenta solo las marcas NUEVAS: un SOAT ya marcado no suma otra vez', async () => {
+    const [nuevo] = flota(1);
+    const [yaMarcado] = flota(1, { adquiridoEn: new Date('2026-08-01T00:00:00Z') });
+    const vehiculos = [nuevo!, { ...yaMarcado!, soatId: SOAT_B, vin: VIN_B }];
+    respuestaPorDefecto = respAdquirible;
+
+    const r = await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 }, { vehiculos });
+
+    expect(r).toMatchObject({ considerados: 2, verificados: 2, adquiridos: 1 });
+  });
+
+  it('apagado a mitad: termina la tanda de 20 en curso y el resto queda pendiente con motivo `apagado`', async () => {
+    const vehiculos = flota(25);
+    const debeSeguir = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    const r = await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 }, { vehiculos, debeSeguir });
+
+    expect(consultas).toHaveLength(20);
+    expect(debeSeguir).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ considerados: 25, verificados: 20, pendientes: 5 });
+    expect(r.motivos).toMatchObject({ apagado: 5 });
+    expect(registros.some((l) => String(l[1]).includes('proceso apagado a mitad de corrida'))).toBe(true);
+  });
+
+  it('usa el censo ya leído y vuelca el avance por tanda; lo no tomado va al avance como sin respuesta', async () => {
+    censo([]); // si releyera el censo, no consultaría nada
+    const vehiculos = flota(25);
+    const sumas: Array<Record<string, number>> = [];
+    let volcados = 0;
+    const avance = { sumar: (inc: Record<string, number>) => { sumas.push(inc); }, volcar: async () => { volcados += 1; } };
+    respuestaPorDefecto = respAdquirible;
+    respuestasPorVin = { [vehiculos[3]!.vin]: [respTimeout] };
+    const debeSeguir = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    await recorrerVigenciaSoat({ dia: '2026-09-04', intento: 1 }, { vehiculos, avance: avance as never, debeSeguir });
+
+    expect(sumas).toEqual([
+      { verificados: 19, adquiridos: 19, fallidos: 1 },
+      { verificados: 0, adquiridos: 0, fallidos: 5 },
+    ]);
+    expect(volcados).toBe(2);
   });
 });

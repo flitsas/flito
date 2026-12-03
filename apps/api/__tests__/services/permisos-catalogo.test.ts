@@ -47,7 +47,7 @@ const paginas = catalogo.filter((f) => f.tipo === 'pagina');
 const operaciones = catalogo.filter((f) => f.tipo === 'operacion');
 
 describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo era', () => {
-  it('`PAGE_GROUPS` trae 86 entradas para 85 slugs únicos: `transito` está dos veces', () => {
+  it('`PAGE_GROUPS` trae 87 entradas para 86 slugs únicos: `transito` está dos veces', () => {
     // 44 → 45 / 43 → 44 desde la HU #12375: entra `flito_tarifas` en «Finanzas».
     // 45 → 46 / 44 → 45 desde la HU #12085: entra `roles_permisos` en «Administración».
     // 46 → 47 / 45 → 46 desde la HU #12542: entra `flito_servicios_adicionales` en «Finanzas».
@@ -63,9 +63,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // 83 → 84 / 82 → 83 desde la Épica #14590 (B3): entra `torre_productos` en «Torre de Control».
     // 84 → 85 / 83 → 84 desde la Épica #14590 (B4): entra `torre_logistica` en «Torre de Control».
     // 85 → 86 / 84 → 85 desde la Épica #14548 (ADR-0051): entra `ia_consumo` en «Administración».
+    // 86 → 87 / 85 → 86 desde la Épica #14596 (bloque 6/D7): entra `procesos_automaticos` en «Administración».
     const entradas = PAGE_GROUPS.flatMap((g) => g.pages);
-    expect(entradas).toHaveLength(86);
-    expect(new Set(entradas).size).toBe(85);
+    expect(entradas).toHaveLength(87);
+    expect(new Set(entradas).size).toBe(86);
     const repetidos = entradas.filter((s, i) => entradas.indexOf(s) !== i);
     expect(repetidos).toEqual(['transito']);
   });
@@ -91,15 +92,16 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     expect(catalogo.map((f) => f.codigo)).not.toContain('pagina.flito_ayuda');
   });
 
-  it('las funciones de tipo `pagina` del mundo plano son 73: los 86 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre y `ia_consumo` (nacen en el árbol)', () => {
+  it('las funciones de tipo `pagina` del mundo plano son 73: los 87 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo` y `procesos_automaticos` (nacen en el árbol)', () => {
     // HU #13255: +1 (`perfil`). HU #13421: +21 (una por ítem del menú PESV). HU #13422: +3 (Mantenimiento).
     // HU #13588: +1 en PAGES (`admin_rendimiento`), que nace en el árbol (la 0240): no es del mundo plano (≤ 0231).
     // HU #13941: +1 en PAGES (`flito_dr_flit`), que también nace en el árbol (la 0254).
     // Épica #14590: +6 en PAGES (`torre_*`), que nacen en el árbol (la 0303); ADR-0047: +1 (`torre_detalle`, su migración).
     // B3: +1 (`torre_productos`, la 0308). B4: +1 (`torre_logistica`, la 0309). Épica #14548 (ADR-0051): +1 (`ia_consumo`, la 0321).
-    expect(Object.keys(PAGES)).toHaveLength(86);
+    // Épica #14596 (bloque 6/D7): +1 (`procesos_automaticos`, la 0336).
+    expect(Object.keys(PAGES)).toHaveLength(87);
     expect(paginas).toHaveLength(73);
-    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && !s.startsWith('torre_')).sort();
+    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && !s.startsWith('torre_')).sort();
     expect(paginas.map((f) => f.codigo.replace('pagina.', '')).sort()).toEqual(esperados);
   });
 });
@@ -222,6 +224,11 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     // HU #14125: `POST /traslados/buscar` reutiliza `logistica.consola.ver` del GET de la consola (la placa va en el cuerpo).
     // HU #14354 (F5): −2 de `…proveedores.estado` y −2 de `…proveedores.listar` (las lecturas viejas de SOAT y de logística).
     // HU #14664: corregir/reintentar documento de factura reutilizan `impuestos.tramite.certificar` del certificar (sin función nueva ni migración).
+    // Épica #14596 (bloque 3): `PUT /detector-adquirido/interruptor` y `PUT /detector-adquirido/hora` reutilizan `tramites.sincronizacion.configurar` (0332, sin siembra).
+    // Épica #14596 (bloque 5): `POST /detector-adquirido/reintento` reutiliza `tramites.sincronizacion.configurar` (sin siembra).
+    // Épica #14596 (bloque 6): `PUT /vigencia-soat/interruptor` y `PUT /vigencia-soat/hora` reutilizan `tramites.sincronizacion.configurar` (0335, sin siembra).
+    // Épica #14596 (bloque 6/D7): las cinco del detector y de la vigencia pasan a `procesos_automaticos.corridas.configurar`
+    // (0336, nace en el árbol); `tramites.sincronizacion.configurar` vuelve a guardar solo los dos PUT de FLIT 1/2.
     expect(compartidosFlito.sort()).toEqual([
       ['bolsas.bolsa.inactivar', 2], ['bolsas.bolsa.ver', 3], ['bolsas.cierre.crear', 2], ['bolsas.cierres.ver', 2],
       ['bolsas.documentos.cargar', 3], ['bolsas.documentos.ver', 4],
@@ -253,6 +260,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['parametrizacion.tarifas.crear', 2], ['parametrizacion.tarifas.editar', 2], ['parametrizacion.tarifas.historial', 2],
       ['parametrizacion.tarifas.listar', 3],
       ['permisos.catalogo.ver', 2], ['permisos.cuadro.ver', 2],
+      ['procesos_automaticos.corridas.configurar', 5], // Épica #14596 (bloque 6/D7): 4 PUT y el POST del reintento
       ['revisiones.revision.resolver', 3], // Bug #14569 (puntos 8 y 9): POST /:id/candidatos/buscar y /:id/reintentar-lectura solo sirven a resolver (sin función nueva ni siembra)
       ['soat.cola.ver', 2], ['soat.solicitud.crear', 8], // + 3 de la carga masiva (HU #14131)
       // Épica #14590: `GET /opciones` reutiliza `torre.metricas.consultar`; cada `/<tablero>/exportar`, la función de su

@@ -1522,6 +1522,49 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     comprobarCierre(api, dir, ['01-registros.png', '02-detalle.png', '03-sincronizacion.png', '04-configuracion.png']);
   });
 
+  // Épica #14596, bloque 6 (D7): Administración › Procesos automáticos. Detector encendido con la corrida de hoy
+  // completa y la vigencia SOAT apagada (el estado de arranque de un ambiente). Reloj en el 21 oct. (`SYNC_DEMO`).
+  test('procesos_automaticos @capturas', async ({ page }) => {
+    const dir = prepararCarpeta('procesos_automaticos');
+    const api = await interceptarApiDemo(page, [
+      [/\/api\/flito\/sync\/detector-adquirido$/, () => ({ body: {
+        encendido: true, hora: '02:00', actualizadoEn: '2026-10-20T13:00:00Z', actualizadoPor: NOMBRES_DEMO[2],
+        ultimaCorrida: {
+          dia: '2026-10-21', estado: 'completa', verificados: 1325, sinVerificar: 0, proximoIntentoEn: null,
+          ejecutando: false, intentoEnEjecucion: null, universo: null, falloInterno: false, reintentoManualDisponible: false,
+          conteos: { procesados: 1325, adquiridos: 37, sinRegistro: 1288, sinRespuesta: 0 },
+          desglose: { soat: 94, derechos: 1231 },
+        },
+      } })],
+      [/\/api\/flito\/sync\/vigencia-soat$/, () => ({ body: {
+        encendido: false, hora: '00:10', actualizadoEn: null, actualizadoPor: null, ultimaCorrida: null,
+      } })],
+    ]);
+    await entrarComoAdminDemo(page);
+    await page.goto('/admin/procesos-automaticos');
+    await expect(page.getByTestId('grupo-detector-runt').getByTestId('detector-corrida')).toBeVisible();
+    await expect(page.getByTestId('grupo-vigencia-soat').getByTestId('vigencia-motivo')).toBeVisible();
+
+    // Paso 1 — La página con las dos tarjetas: ventana alta para que quepan enteras (el recorte no pasa del viewport)
+    // y la burbuja de Dr. Flit, fija abajo a la derecha, quede fuera de las tarjetas.
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    const mostrarBarra = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '01-procesos-automaticos', page.getByTestId('pagina-procesos-automaticos'));
+    await mostrarBarra();
+
+    // Paso 2 — Encender la vigencia pide confirmar (no se envía: se cancela).
+    await page.getByRole('switch', { name: 'Verificación de vigencia SOAT' }).click();
+    const dialogo = page.getByRole('dialog', { name: '¿Encender la verificación de vigencia SOAT?' });
+    await expect(dialogo).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '02-encender-vigencia', dialogo);
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toBeHidden();
+
+    comprobarCierre(api, dir, ['01-procesos-automaticos.png', '02-encender-vigencia.png']);
+  });
+
   test('flito_tramites @capturas', async ({ page }) => {
     const dir = prepararCarpeta('flito_tramites');
     const api = await interceptarApiDemo(page, [
@@ -1543,12 +1586,19 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.goto('/flito/tramites');
     await expect(page.getByText('FLIT-DEMO-101')).toBeVisible();
 
-    // Pasos 1 y 2 — La tarjeta Sincronización desplegada, con sus dos grupos.
+    // Pasos 1 y 2 — La tarjeta Sincronización desplegada, solo con FLIT 1 y FLIT 2 (Épica #14596, bloque 6 D7: el
+    // detector se mudó a Administración › Procesos automáticos): recortada a la tarjeta y sin la barra flotante.
     const cabecera = page.getByTestId('cabecera-sincronizacion');
     await cabecera.click();
     await expect(cabecera).toHaveAttribute('aria-expanded', 'true');
+    const tarjetaSync = page.getByTestId('seccion-sincronizacion');
+    await expect(tarjetaSync.getByTestId('grupo-flit2')).toBeVisible();
+    await tarjetaSync.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await sinFoco(page);
-    await capturar(page, dir, '01-sincronizacion');
+    const mostrarBarraSync = await sinBarraFlotante(page);
+    await capturar(page, dir, '01-sincronizacion', tarjetaSync);
+    await mostrarBarraSync();
+    await page.evaluate(() => window.scrollTo(0, 0));
     await cabecera.click();
     await sinFoco(page);
 

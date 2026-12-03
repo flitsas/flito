@@ -1,7 +1,7 @@
 // SOAT: `soat_requests` legacy y `flito_soat` con sus satélites, compradores y soportes. Se re-exporta desde `../schema.ts` (HU #13982).
 import {
   pgTable, varchar, text, boolean, timestamp, integer, bigint, date, pgEnum, index, uniqueIndex, jsonb,
-  numeric, bigserial, uuid, smallint, check,
+  numeric, bigserial, uuid, smallint, check, time,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 // FLITO (migración): tipos de extracción OCR persistidos en columnas jsonb.
@@ -453,11 +453,97 @@ export const flitoSoatVerificacionCorridas = pgTable('flito_soat_verificacion_co
   fallidos: integer('fallidos').notNull().default(0),
   /** {@link ResumenMotivosCorrida}: vocabulario cerrado, conteos. Nunca un `err.message` como clave. */
   motivos: jsonb('motivos').$type<ResumenMotivosCorrida>().notNull().default({}),
+  // ── Épica #14596, bloque 5 (migración 0333): avance en vivo, latido y origen del fallo ──────────
+  /** Intento pedido por un admin (`POST …/detector-adquirido/reintento`): no cuenta en los tres reintentos automáticos. */
+  manual: boolean('manual').notNull().default(false),
+  /**
+   * Marcas NUEVAS de adquirido en este intento (SOAT + derechos). Nullable a propósito: `NULL` = fila
+   * anterior a la 0333, sin desglose; las nuevas nacen en 0.
+   */
+  adquiridos: integer('adquiridos').default(0),
+  /** Último signo de vida del proceso que corre el intento (temporizador de 60 s). Con `cerrada_en NULL` y latido caducado, el intento murió. */
+  latidoEn: timestamp('latido_en', { withTimezone: true }),
+  /** El intento cerró por una excepción de FLITO, no por falta de respuesta del RUNT. */
+  falloInterno: boolean('fallo_interno').notNull().default(false),
+  // ── Épica #14596, bloque 6b (migración 0337): desglose del universo del intento ─────────────────
+  /** Vehículos del censo de SOAT solicitados del intento. `NULL` = desconocido (fila anterior a la 0337). */
+  totalSoat: integer('total_soat'),
+  /** Derechos aprobados por verificar del intento. `NULL` = desconocido (fila anterior a la 0337). */
+  totalDerechos: integer('total_derechos'),
 }, (t) => ({
   diaIntentoUq: uniqueIndex('uq_flito_soat_verif_corrida_dia_intento').on(t.dia, t.intento),
   // Declarado aquí y en la 0177, misma lección de la 0157.
   estadoChk: check('flito_soat_verif_corrida_estado_chk',
     sql`${t.estado} IN ('en_curso', 'completa', 'parcial')`),
+  // Declarados aquí y en la 0337.
+  totalSoatChk: check('flito_soat_verif_corrida_total_soat_chk', sql`${t.totalSoat} >= 0`),
+  totalDerechosChk: check('flito_soat_verif_corrida_total_derechos_chk', sql`${t.totalDerechos} >= 0`),
+}));
+
+/**
+ * Épica #14596, bloque 3 (migración 0332): interruptor de sistema del detector nocturno de adquirido, el
+ * cron cuyas corridas registra `flito_soat_verificacion_corridas`. UNA fila (`id = 1`) sembrada APAGADA;
+ * fila ausente = apagado (al revés que `flito_sync_interruptor`, a propósito). Reemplaza la variable
+ * `ADQUIRIDO_DETECTOR_CRON_ENABLED`. `hora_corrida` es la hora de arranque en Bogotá (sembrada 00:10, acotada
+ * a 00:00–19:00 para que la ventana de una hora y los tres reintentos horarios, con el latido de 5 min, caigan
+ * el mismo día). `updated_at`/`updated_by` solo
+ * los mueven los PUT del interruptor y de la hora (null = nadie lo ha cambiado).
+ */
+export const flitoAdquiridoDetectorInterruptor = pgTable('flito_adquirido_detector_interruptor', {
+  id: smallint('id').primaryKey().default(1),
+  encendido: boolean('encendido').notNull().default(false),
+  horaCorrida: time('hora_corrida').notNull().default('00:10'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+  updatedBy: integer('updated_by').references(() => users.id),
+}, (t) => ({
+  unaFila: check('ck_flito_adquirido_detector_interruptor_una_fila', sql`${t.id} = 1`),
+  horaRango: check('ck_flito_adquirido_detector_interruptor_hora',
+    sql`${t.horaCorrida} BETWEEN '00:00' AND '19:00'`),
+}));
+
+/**
+ * Épica #14596, bloque 6 (migración 0335): corridas de la verificación diaria de vigencia RUNT de los SOAT
+ * CON comprobante, que vuelve a ser un proceso aparte del detector (como antes de la Épica). Es la forma de
+ * `flito_soat_verificacion_corridas` en la 0177, sin las columnas del bloque 5 (avance, latido, manual), que
+ * son del detector. Misma llave `(dia, intento)`, mismo vocabulario de `estado`, solo conteos (sin PII).
+ */
+export const flitoSoatVigenciaCorridas = pgTable('flito_soat_vigencia_corridas', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Día de la corrida en Bogotá (`yyyy-mm-dd`). */
+  dia: date('dia').notNull(),
+  /** 1 es la corrida inicial; 2..4 son los reintentos horarios. */
+  intento: smallint('intento').notNull(),
+  iniciadaEn: timestamp('iniciada_en', { withTimezone: true }).notNull().defaultNow(),
+  cerradaEn: timestamp('cerrada_en', { withTimezone: true }),
+  estado: varchar('estado', { length: 10 }).notNull().default('en_curso'),
+  total: integer('total').notNull().default(0),
+  verificados: integer('verificados').notNull().default(0),
+  cambiaron: integer('cambiaron').notNull().default(0),
+  /** Sin verificar por indisponibilidad de la fuente: mayor que cero reprograma el reintento horario. */
+  fallidos: integer('fallidos').notNull().default(0),
+  motivos: jsonb('motivos').$type<ResumenMotivosCorrida>().notNull().default({}),
+}, (t) => ({
+  diaIntentoUq: uniqueIndex('uq_flito_soat_vigencia_corrida_dia_intento').on(t.dia, t.intento),
+  // Declarado aquí y en la 0335, misma lección de la 0157.
+  estadoChk: check('flito_soat_vigencia_corrida_estado_chk',
+    sql`${t.estado} IN ('en_curso', 'completa', 'parcial')`),
+}));
+
+/**
+ * Épica #14596, bloque 6 (migración 0335): interruptor y hora de la verificación de vigencia SOAT. Calco de
+ * {@link flitoAdquiridoDetectorInterruptor}: UNA fila (`id = 1`) sembrada APAGADA a las 00:10; fila ausente =
+ * apagado; hora acotada a 00:00–19:00. Reemplaza a `SOAT_VIGENCIA_CRON_ENABLED`, que no vuelve.
+ */
+export const flitoSoatVigenciaInterruptor = pgTable('flito_soat_vigencia_interruptor', {
+  id: smallint('id').primaryKey().default(1),
+  encendido: boolean('encendido').notNull().default(false),
+  horaCorrida: time('hora_corrida').notNull().default('00:10'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+  updatedBy: integer('updated_by').references(() => users.id),
+}, (t) => ({
+  unaFila: check('ck_flito_soat_vigencia_interruptor_una_fila', sql`${t.id} = 1`),
+  horaRango: check('ck_flito_soat_vigencia_interruptor_hora',
+    sql`${t.horaCorrida} BETWEEN '00:00' AND '19:00'`),
 }));
 
 /**

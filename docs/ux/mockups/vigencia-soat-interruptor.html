@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<!-- MAQUETA DESCARTABLE — Épica #14596, bloque 6. Spec: docs/ux/flito-vigencia-soat-interruptor.md
+     Estilos calcados de los tokens del kit (styles/kit/kit-variables.css, kit-react.css, flitPageKit.tsx).
+     No es código de producto: la implementación va con los componentes del kit (AvisoProcesando, InlineAlert, FlitModal). -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Maqueta — Sincronización · Vigencia SOAT</title>
+<style>
+  @font-face { font-family: 'Poppins'; font-weight: 400; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 500; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 600; src: url('https://dev.operaciones.flitsas.online/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
+  :root {
+    --color-surface: #eef5ff; --color-surface-elevated: #ffffff; --color-border: #dfe5ed;
+    --color-text-primary: #162744; --color-text-secondary: #4a5878; --color-text-tertiary: #5d6b86;
+    --color-action: #3d5fd9; --kit-azul: #557eff; --kit-azul-relleno: #3d5fd9; --kit-tinta-fija: #162744;
+    --kit-verde: #8cc63f; --kit-naranja: #ff4e00; --kit-rojo: #c10000; --kit-rojo-texto: #c10000; --kit-hover: #e1ebfb;
+  }
+  [data-theme="dark"] {
+    --color-surface: #0b182d; --color-surface-elevated: #132544; --color-border: #22375c;
+    --color-text-primary: #f3f6ff; --color-text-secondary: #c3cde6; --color-text-tertiary: #97a6c8;
+    --color-action: #8fb0ff; --kit-hover: #22385e; --kit-rojo-texto: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Poppins', system-ui, sans-serif; background: var(--color-surface); color: var(--color-text-primary); }
+  .pagina { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
+  .cabecera-maqueta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  .nota { font-size: .8rem; color: var(--color-text-tertiary); margin: 4px 0 20px; max-width: 820px; line-height: 1.5; }
+  .estado-titulo { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-action); margin: 28px 0 8px; }
+  .estado-titulo span { color: var(--color-text-tertiary); font-weight: 500; text-transform: none; letter-spacing: 0; }
+
+  /* Resumen de la cabecera del acordeón */
+  .acordeon { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 12px 16px; border-radius: 12px;
+    background: var(--color-surface-elevated); border: 1px solid var(--color-border); font-size: .8rem; color: var(--color-text-secondary); }
+  .acordeon strong { color: var(--color-text-primary); font-size: .9rem; }
+  .atencion { display: inline-flex; align-items: center; gap: 4px; color: var(--kit-rojo-texto); font-weight: 600; }
+
+  /* Grupo del detector (GRUPO de DetectorAdquirido.tsx) */
+  .grupo { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border-radius: 8px;
+    border: 1px solid var(--color-border); background: var(--color-surface-elevated); }
+  .grupo__cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .grupo__cab h3 { margin: 0; font-size: .9rem; font-weight: 600; }
+  .muted { font-size: 11px; line-height: 1.3; color: var(--color-text-tertiary); margin: 0; }
+  .desc { font-size: .875rem; margin: 0; }
+  .interruptor { display: inline-flex; align-items: center; gap: 8px; font-size: .875rem; }
+  .switch { width: 64px; height: 34px; border-radius: 999px; border: 2px solid var(--c, #5e6a7b); position: relative;
+    background: transparent; cursor: pointer; padding: 0; }
+  .switch[aria-checked="true"] { --c: var(--kit-verde); background: var(--kit-verde); }
+  .switch::after { content: ''; position: absolute; top: 2px; width: 26px; height: 26px; border-radius: 50%; background: #5e6a7b; left: 32px; transition: left .15s; }
+  .switch[aria-checked="true"]::after { left: 2px; background: #fff; }
+  .switch:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+
+  .titular { font-size: .875rem; font-weight: 500; margin: 0; }
+  /* AvisoProcesando: pastilla con spinner, role=status */
+  .procesando { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 6px 12px 6px 8px; border-radius: 999px;
+    font-size: .85rem; font-weight: 500; color: var(--color-action); background: color-mix(in srgb, var(--kit-azul) 12%, var(--color-surface-elevated));
+    border: 1px solid color-mix(in srgb, var(--kit-azul) 45%, transparent); }
+  .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--kit-azul) 25%, transparent);
+    border-top-color: var(--kit-azul); animation: girar .8s linear infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+
+  /* Conteos: <dl> 2×2 en móvil, 4 columnas desde sm */
+  .conteos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+  @media (min-width: 640px) { .conteos { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .conteos dt { font-size: .75rem; color: var(--color-text-tertiary); }
+  .conteos dd { margin: 2px 0 0; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .conteos dd small { font-weight: 400; color: var(--color-text-tertiary); }
+
+  /* kit-alerta (aviso en página) */
+  .kit-alerta { --c: var(--kit-azul); display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; border-radius: 9px;
+    border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 10%, var(--color-surface-elevated)); color: var(--color-text-primary); font-size: .875rem; }
+  .kit-alerta[data-tono="warn"] { --c: var(--kit-naranja); }
+  .kit-alerta[data-tono="danger"] { --c: var(--kit-rojo); }
+  [data-theme="dark"] .kit-alerta[data-tono="danger"] { --c: #ff6b6b; }
+  .kit-alerta svg { flex: none; width: 22px; height: 22px; color: var(--c); }
+  .kit-alerta__cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .kit-alerta__cuerpo b { font-weight: 600; }
+  .kit-alerta__acciones { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+  /* Botones (PILDORA del kit) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 18px; border-radius: 999px; border: 0;
+    font: inherit; font-size: .875rem; font-weight: 500; color: #fff; cursor: pointer; transition: filter .12s, box-shadow .12s; }
+  .btn:hover { filter: brightness(1.12); box-shadow: 0 2px 8px rgba(22, 39, 68, .18); }
+  .btn--primaria { background: var(--kit-azul-relleno); }
+  .btn--secundaria { background: var(--kit-tinta-fija); }
+  [data-theme="dark"] .btn--secundaria { box-shadow: inset 0 0 0 1px #3a5582; }
+  @media (max-width: 639px) { .kit-alerta__acciones .btn { width: 100%; } }
+
+  /* Hora */
+  .campo label { display: block; font-size: .8rem; font-weight: 600; margin-bottom: 6px; }
+  .campo input { height: 40px; width: 176px; max-width: 100%; border-radius: 10px; border: 1px solid #b9c8ee; padding: 0 12px; font: inherit;
+    font-size: .875rem; color: var(--color-text-primary); background: var(--color-surface-elevated); }
+
+  .rejilla { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 24px; }
+  @media (min-width: 1024px) { .rejilla--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  /* Modal (FlitModal) */
+  .velo { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; padding: 16px; background: rgba(85, 126, 255, .35); backdrop-filter: blur(5px); }
+  .velo[data-abierto="true"] { display: grid; }
+  .modal { position: relative; width: min(460px, 100%); border: 1px solid var(--color-border); border-radius: 14px; padding: 24px;
+    background: var(--color-surface-elevated); box-shadow: 0 20px 50px rgba(22, 39, 68, .25); }
+  .modal h2 { margin: 0 24px 12px 0; font-size: 1.2rem; color: var(--kit-azul); text-align: center; }
+  .modal p { font-size: .875rem; line-height: 1.5; margin: 0 0 8px; }
+  .modal__cerrar { position: absolute; top: 14px; right: 14px; width: 32px; height: 32px; border-radius: 9px; border: 0; background: transparent;
+    color: var(--color-text-primary); font-size: 1.1rem; cursor: pointer; }
+  .modal__cerrar:hover { background: var(--kit-hover); }
+  .modal__acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  @media (max-width: 639px) { .modal__acciones { flex-direction: column; } .modal__acciones .btn { width: 100%; } }
+  .toast { position: fixed; right: 16px; bottom: 16px; z-index: 70; display: none; align-items: center; gap: 10px; width: min(380px, calc(100vw - 32px));
+    padding: 10px 8px 10px 12px; border-radius: 9px; border: 1px solid var(--kit-verde); font-size: .875rem;
+    background: color-mix(in srgb, var(--kit-verde) 10%, var(--color-surface-elevated)); box-shadow: 0 8px 24px rgba(22, 39, 68, .18); }
+  .toast[data-abierto="true"] { display: flex; }
+  .toast span { flex: 1; }
+  .toast button { width: 32px; height: 32px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; color: inherit; }
+  .tema { height: 36px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface-elevated);
+    color: var(--color-text-primary); font: inherit; font-size: .8rem; padding: 0 14px; cursor: pointer; }
+  .tema:hover { background: var(--kit-hover); }
+  .esqueleto { height: 14px; border-radius: 6px; background: color-mix(in srgb, var(--color-text-tertiary) 18%, transparent); }
+  .linea-error { display:flex; flex-wrap:wrap; align-items:center; gap:10px; font-size:.875rem; color: var(--kit-rojo-texto); }
+  .coincide { font-size: 11px; line-height:1.4; color: var(--color-text-secondary); margin: 6px 0 0; max-width: 520px; }
+</style>
+</head>
+<body>
+<div class="pagina">
+  <div class="cabecera-maqueta"><h1>Maqueta · Sincronización — grupo «Vigencia SOAT»</h1><button type="button" class="tema" id="tema">Ver en tema oscuro</button></div>
+  <p class="nota">Descartable. Épica #14596, bloque 6. Trámites FLITO → Sincronización. La verificación de vigencia de los SOAT con comprobante vuelve a ser un proceso aparte del detector, con su interruptor y su hora. Arranca apagada en cada ambiente. Datos de ejemplo. El interruptor de (a) abre el diálogo de encendido.</p>
+
+  <div class="estado-titulo">Cabecera del acordeón <span>— cerrada</span></div>
+  <div class="acordeon"><strong>Sincronización ▸</strong><span>FLIT 1: Encendida</span><span>FLIT 2: Encendida</span><span>Detector RUNT: Encendido</span><span>Vigencia SOAT: Apagada</span></div>
+
+  <section><div class="estado-titulo">Referencia <span>— detector con su descripción nueva y, debajo, la vigencia encendida con la corrida completa</span></div><div class="grupo"><div class="grupo__cab"><h3>Detector RUNT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="true" aria-label="Detector RUNT de adquirido"></button><span>Encendido</span></span></div><p class="muted">Encendido por Administrador Demo hoy a las 9:02 a. m.</p><p class="desc"><b>Una vez al día revisa en el RUNT los SOAT solicitados y los derechos aprobados que aún no tienen comprobante cargado, y marca los que el RUNT ya muestra como adquiridos.</b> <span class="muted">(descripción nueva)</span></p><p class="titular">Última corrida: hoy · completa</p><dl class="conteos"><div><dt>Procesados</dt><dd>112 <small>de 112</small></dd></div><div><dt>Marcados como adquiridos</dt><dd>9</dd></div><div><dt>Sin registro en el RUNT</dt><dd>103</dd></div><div><dt>El RUNT no respondió</dt><dd>0</dd></div></dl><div class="campo"><label for="hc-1">Hora de la corrida</label><input id="hc-1" type="text" value="08:40 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p></div></div><div style="height:12px"></div><div class="grupo" aria-labelledby="t-ref"><div class="grupo__cab"><h3 id="t-ref">Vigencia SOAT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="true" aria-label="Verificación de vigencia SOAT"></button><span>Encendida</span></span></div><p class="muted">Encendida por Administrador Demo hoy a las 9:05 a. m.</p><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><p class="titular">Última corrida: hoy · completa</p><dl class="conteos" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:520px"><div><dt>Verificados</dt><dd>2.300 <small>de 2.300</small></dd></div><div><dt>El RUNT no respondió</dt><dd>0</dd></div></dl><div class="campo"><label for="hc-2">Hora de la corrida</label><input id="hc-2" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p></div></div></section>
+
+  <div class="rejilla rejilla--2">
+  <section><div class="estado-titulo">(a) Apagada, sin corridas <span>— así arranca cada ambiente</span></div><div class="grupo" aria-labelledby="t-a"><div class="grupo__cab"><h3 id="t-a">Vigencia SOAT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="false" aria-label="Verificación de vigencia SOAT" id="sw-a"></button><span>Apagada</span></span></div><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><p class="titular">Aún no ha corrido.</p><div class="kit-alerta" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8h.01M11 12h1v4h1"/></svg><div class="kit-alerta__cuerpo"><span>La verificación está apagada: la vigencia que muestran la bandeja SOAT, el Excel y la Torre no se actualiza. Enciéndala con el interruptor para que se verifique cada día.</span></div></div><div class="campo"><label for="hc-3">Hora de la corrida</label><input id="hc-3" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p></div></div></section>
+  <section><div class="estado-titulo">(b) Encendida, aún no corre <span>— primer día</span></div><div class="grupo" aria-labelledby="t-b"><div class="grupo__cab"><h3 id="t-b">Vigencia SOAT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="true" aria-label="Verificación de vigencia SOAT"></button><span>Encendida</span></span></div><p class="muted">Encendida por Administrador Demo hoy a las 9:05 a. m.</p><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><p class="titular">Aún no ha corrido. La primera es a las 12:10 a. m.</p><div class="campo"><label for="hc-4">Hora de la corrida</label><input id="hc-4" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p></div></div></section>
+  <section><div class="estado-titulo">(c) Corrida de hoy en curso <span>— sin spinner: el proceso no publica su avance en vivo</span></div><div class="grupo" aria-labelledby="t-c"><div class="grupo__cab"><h3 id="t-c">Vigencia SOAT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="true" aria-label="Verificación de vigencia SOAT"></button><span>Encendida</span></span></div><p class="muted">Encendida por Administrador Demo el 2 dic. a las 9:05 a. m.</p><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><p class="titular">Corrida de hoy · en curso</p><dl class="conteos" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:520px"><div><dt>Verificados</dt><dd>2.175 <small>de 2.300</small></dd></div><div><dt>El RUNT no respondió</dt><dd>125</dd></div></dl><p class="muted">Los SOAT sin respuesta del RUNT se reintentan solos, cada hora.</p><div class="campo"><label for="hc-5">Hora de la corrida</label><input id="hc-5" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p></div></div></section>
+  <section><div class="estado-titulo">(d) Parcial <span>— reintentos agotados: línea gris, sin aviso ni botón</span></div><div class="grupo" aria-labelledby="t-d"><div class="grupo__cab"><h3 id="t-d">Vigencia SOAT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="true" aria-label="Verificación de vigencia SOAT"></button><span>Encendida</span></span></div><p class="muted">Encendida por Administrador Demo el 2 dic. a las 9:05 a. m.</p><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><p class="titular">Última corrida: hoy · parcial</p><dl class="conteos" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:520px"><div><dt>Verificados</dt><dd>2.275 <small>de 2.300</small></dd></div><div><dt>El RUNT no respondió</dt><dd>25</dd></div></dl><p class="muted">Los SOAT sin respuesta del RUNT se revisan de nuevo en la próxima corrida.</p><div class="campo"><label for="hc-6">Hora de la corrida</label><input id="hc-6" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p></div></div></section>
+  <section><div class="estado-titulo">(e) Apagada con el día abierto <span>— aviso azul</span></div><div class="grupo" aria-labelledby="t-e"><div class="grupo__cab"><h3 id="t-e">Vigencia SOAT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="false" aria-label="Verificación de vigencia SOAT"></button><span>Apagada</span></span></div><p class="muted">Apagada por Administrador Demo hoy a las 10:05 a. m.</p><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><p class="titular">Corrida de hoy · sin terminar</p><dl class="conteos" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:520px"><div><dt>Verificados</dt><dd>1.900 <small>de 2.300</small></dd></div><div><dt>El RUNT no respondió</dt><dd>—</dd></div></dl><div class="kit-alerta" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8h.01M11 12h1v4h1"/></svg><div class="kit-alerta__cuerpo"><span>La verificación está apagada: la vigencia que muestran la bandeja SOAT, el Excel y la Torre no se actualiza. Enciéndala con el interruptor para que se verifique cada día.</span></div></div><div class="campo"><label for="hc-7">Hora de la corrida</label><input id="hc-7" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p></div></div></section>
+  <section><div class="estado-titulo">(g) Solo lectura, apagada <span>— sin interruptor ni campo</span></div><div class="grupo"><div class="grupo__cab"><h3>Vigencia SOAT</h3><span class="interruptor">Apagada</span></div><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><p class="titular">Aún no ha corrido.</p><div class="kit-alerta" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8h.01M11 12h1v4h1"/></svg><div class="kit-alerta__cuerpo"><span>La verificación está apagada en este ambiente: la vigencia que muestran la bandeja SOAT, el Excel y la Torre no se actualiza. Pídale a un administrador que la encienda.</span></div></div><p class="desc">Hora de la corrida: 12:10 a. m.</p><p class="muted">Solo un administrador puede cambiarla.</p></div></section>
+  <section><div class="estado-titulo">(h1) Cargando <span>— esqueleto</span></div><div class="grupo"><div class="grupo__cab"><h3>Vigencia SOAT</h3></div><div class="esqueleto" style="width:70%"></div><div class="esqueleto" style="width:45%"></div><div class="esqueleto" style="width:30%"></div></div></section>
+  <section><div class="estado-titulo">(h2) Error de lectura <span>— con reintento</span></div><div class="grupo"><div class="grupo__cab"><h3>Vigencia SOAT</h3></div><div class="linea-error"><span>No se pudo consultar la vigencia SOAT.</span><button type="button" class="btn btn--secundaria" aria-label="Reintentar la consulta de la vigencia SOAT">Reintentar</button></div></div></section>
+  </div>
+
+  <section><div class="estado-titulo">(f) Las dos horas coinciden <span>— la frase sale solo si el otro proceso está encendido y las horas quedan a menos de 60 min</span></div><div class="rejilla rejilla--2"><div class="grupo"><div class="grupo__cab"><h3>Detector RUNT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="true" aria-label="Detector RUNT de adquirido"></button><span>Encendido</span></span></div><div class="campo"><label for="hc-8">Hora de la corrida</label><input id="hc-8" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p><p class="coincide">A esta hora también corre la verificación de vigencia SOAT: nunca consultan el RUNT a la vez, así que una espera a que la otra termine.</p></div></div><div class="grupo" aria-labelledby="t-f"><div class="grupo__cab"><h3 id="t-f">Vigencia SOAT</h3><span class="interruptor"><button type="button" role="switch" class="switch" aria-checked="true" aria-label="Verificación de vigencia SOAT"></button><span>Encendida</span></span></div><p class="desc">Una vez al día confirma en el RUNT que los SOAT con comprobante cargado siguen vigentes. Con eso se actualiza la vigencia que muestran la bandeja SOAT, su filtro, el Excel y la Torre.</p><div class="campo"><label for="hc-9">Hora de la corrida</label><input id="hc-9" type="text" value="12:10 a. m."><p class="muted" style="margin-top:6px">Entre 12:00 a. m. y 7:00 p. m.</p><p class="coincide">A esta hora también corre el detector RUNT: nunca consultan el RUNT a la vez, así que una espera a que la otra termine.</p></div></div></div></section>
+</div>
+
+<div class="velo" id="velo"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-t"><button type="button" class="modal__cerrar" id="cerrar" aria-label="Cerrar">✕</button><h2 id="m-t">¿Encender la verificación de vigencia SOAT?</h2><p>Cada día a las 12:10 a. m. consultará el RUNT por los SOAT con comprobante cargado para confirmar su vigencia. Son consultas reales desde este ambiente.</p><div class="modal__acciones"><button type="button" class="btn btn--secundaria" id="cancelar">Cancelar</button><button type="button" class="btn btn--primaria" id="encender">Encender</button></div></div></div>
+<div class="toast" id="toast" role="status"><span>Vigencia SOAT encendida. Corre cada día a las 12:10 a. m.</span><button type="button" id="cerrar-toast" aria-label="Cerrar aviso">✕</button></div>
+<script>
+  const velo=document.getElementById('velo'), toast=document.getElementById('toast');
+  document.getElementById('sw-a').addEventListener('click',()=>{velo.dataset.abierto='true';document.getElementById('cancelar').focus();});
+  const cerrar=()=>{velo.dataset.abierto='false';document.getElementById('sw-a').focus();};
+  document.getElementById('cancelar').onclick=cerrar; document.getElementById('cerrar').onclick=cerrar;
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')cerrar();});
+  document.getElementById('encender').onclick=()=>{velo.dataset.abierto='false';toast.dataset.abierto='true';};
+  document.getElementById('cerrar-toast').onclick=()=>toast.dataset.abierto='false';
+  document.getElementById('tema').onclick=e=>{const o=document.documentElement.dataset.theme==='dark';document.documentElement.dataset.theme=o?'':'dark';e.target.textContent=o?'Ver en tema oscuro':'Ver en tema claro';};
+</script>
+</body>
+</html>
