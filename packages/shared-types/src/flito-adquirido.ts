@@ -30,3 +30,45 @@ export function adquiridoSinSoporte(
 ): boolean {
   return adquiridoEn != null && !ESTADOS_FUERA_DE_MARCA_ADQUIRIDO.includes(estado ?? '');
 }
+
+// ── Épica #14596, bloque 3: interruptor del detector nocturno de adquirido ──────────────────────
+// `GET /api/flito/sync/detector-adquirido` y `PUT /api/flito/sync/detector-adquirido/interruptor`.
+
+/** El interruptor de sistema del detector y su hora (tabla `flito_adquirido_detector_interruptor`, 0332). */
+export interface InterruptorDetectorAdquirido {
+  encendido: boolean;
+  /** Hora de arranque de la corrida diaria en Bogotá, `HH:MM` (00:00–19:00; sembrada 00:10). */
+  hora: string;
+  /** ISO del último cambio (interruptor u hora); `null` = nadie lo ha cambiado (sembrado apagado a las 00:10). */
+  actualizadoEn: string | null;
+  /** Nombre visible de quien lo cambió (no el correo); `null` si nadie lo ha cambiado. */
+  actualizadoPor: string | null;
+}
+
+/**
+ * La corrida más reciente del detector (`flito_soat_verificacion_corridas`, 0177): solo conteos, sin
+ * ningún identificador de vehículo. Misma semántica que el estado del día que usa el cron.
+ */
+export interface UltimaCorridaDetectorAdquirido {
+  /** Día de la corrida en Bogotá, `YYYY-MM-DD`. */
+  dia: string;
+  /** Estado del último intento del día. */
+  estado: 'en_curso' | 'completa' | 'parcial';
+  /** Suma de verificados de todos los intentos del día. */
+  verificados: number;
+  /** Vehículos que quedaron sin verificar en el último intento. */
+  sinVerificar: number;
+  /** ISO del próximo reintento si hay uno programado; `null` si no. */
+  proximoIntentoEn: string | null;
+}
+
+/** Respuesta del GET y de los dos PUT: el interruptor más la última corrida (`null` = nunca corrió aquí). */
+export interface EstadoDetectorAdquirido extends InterruptorDetectorAdquirido {
+  ultimaCorrida: UltimaCorridaDetectorAdquirido | null;
+}
+
+/**
+ * Rango admitido de la hora de arranque (CHECK de la 0332). Con la ventana de arranque de 60 min, tres
+ * reintentos horarios y el latido de 5 min, el tope 19:00 deja el último reintento antes de la medianoche.
+ */
+export const HORA_DETECTOR_ADQUIRIDO = { min: '00:00', max: '19:00' } as const;

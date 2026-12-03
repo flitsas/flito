@@ -5,16 +5,24 @@
 //                               · 401 sin sesión · 403 sin la función
 //   PUT /flit1/parametros-lectura  `tramites.sincronizacion.configurar` → 200 ParametrosLecturaFlit1
 //                               · 400 datos_invalidos (con `campos`) · 401 · 403   (HU #13628)
-//   GET /interruptores, GET /flit1/parametros-lectura y GET /flit1/estado-lectura: montados desde
+//   PUT /detector-adquirido/interruptor  `tramites.sincronizacion.configurar` → 200 EstadoDetectorAdquirido
+//                               · 400 datos_invalidos · 401 · 403   (Épica #14596, bloque 3)
+//   PUT /detector-adquirido/hora `tramites.sincronizacion.configurar` → 200 EstadoDetectorAdquirido
+//                               · 400 datos_invalidos (formato HH:MM 24 h, rango 00:00–19:00) · 401 · 403
+//   GET /interruptores, GET /flit1/parametros-lectura, GET /flit1/estado-lectura y GET /detector-adquirido:
+//                               montados desde
 //                               `flito-sync-interruptores-lectura.routes.ts`
 //
-// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`), con DOS guardas de la
-// misma función: los dos PUT. Los GET reutilizan el código en un fichero fuera de la lista (como
+// Fichero propio en la lista del inventario de guardas (`inventario-guardas.ts`), con CUATRO guardas de la
+// misma función: los cuatro PUT. Los GET reutilizan el código en un fichero fuera de la lista (como
 // `flit2-probar.routes.ts`).
 // `flito-sync.routes.ts` conserva sus dos guardas. Nada de credenciales de FLIT 2 en la respuesta.
 // Cada PUT se audita, también al mismo valor, con fuente y par anterior → nuevo, sin PII (AC10).
 // Los parámetros de FLIT 1 (HU #13628) se auditan con los cuatro pares anterior → nuevo, sin PII (AC7);
 // un 400 no llama al servicio ni escribe nada (AC3-AC5).
+// El interruptor del detector de adquirido (Épica #14596, bloque 3) se audita siempre, también al mismo
+// valor, con el par anterior → nuevo y sin PII. Responde el estado completo (interruptor + última corrida).
+// La hora del detector, igual: audit siempre con «hh:mm → hh:mm».
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -26,12 +34,16 @@ import {
   detalleAuditoriaInterruptor, esFuenteSincronizacion, guardarInterruptor,
 } from './flito-sync-interruptor.service.js';
 import {
-  LIMITES_PARAMETROS_LECTURA_FLIT1, type ParametrosLecturaFlit1Input,
+  HORA_DETECTOR_ADQUIRIDO, LIMITES_PARAMETROS_LECTURA_FLIT1, type EstadoDetectorAdquirido, type ParametrosLecturaFlit1Input,
 } from '@operaciones/shared-types';
 import {
   detalleAuditoriaParametrosFlit1, guardarParametrosLecturaFlit1, mensajeRango, problemasParametrosFlit1,
 } from './flito-sync-flit1-parametros.service.js';
 import { hoyColombia } from '../../shared/utils/fecha-rango.js';
+import {
+  detalleAuditoriaDetector, detalleAuditoriaHoraDetector, guardarHoraDetector, guardarInterruptorDetector,
+} from '../flito-adquirido-detector/flito-adquirido-detector.interruptor.service.js';
+import { leerUltimaCorridaDetector } from '../flito-adquirido-detector/flito-adquirido-detector.estado.js';
 import lecturaRouter from './flito-sync-interruptores-lectura.routes.js';
 
 const router = Router();
@@ -130,7 +142,65 @@ router.put('/flit1/parametros-lectura', exigirFuncion('tramites.sincronizacion.c
   }
 });
 
-// GET /interruptores y los GET de FLIT 1 — ver la cabecera de `flito-sync-interruptores-lectura.routes.ts`.
+/** Épica #14596, bloque 3: encender o apagar el detector nocturno de adquirido. Mismo schema que el de las fuentes. */
+router.put('/detector-adquirido/interruptor', exigirFuncion('tramites.sincronizacion.configurar'), async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = interruptorSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    datosInvalidos(res, parsed.error.issues.map((i) => (
+      i.code === 'unrecognized_keys' ? `Campo no admitido: ${i.keys.join(', ')}.` : i.message)));
+    return;
+  }
+
+  try {
+    const { anterior, actual } = await guardarInterruptorDetector(parsed.data.encendido, req.user?.sub ?? null);
+    await audit(req, {
+      action: 'update',
+      resource: 'flito_adquirido_detector_interruptor',
+      resourceId: 'detector',
+      detail: detalleAuditoriaDetector(anterior, parsed.data.encendido),
+    });
+    const estado: EstadoDetectorAdquirido = { ...actual, ultimaCorrida: await leerUltimaCorridaDetector() };
+    res.json(estado);
+  } catch (e) {
+    next(e);
+  }
+});
+
+const HORA_INVALIDA =
+  `La hora debe tener el formato HH:MM de 24 horas y estar entre ${HORA_DETECTOR_ADQUIRIDO.min} y ${HORA_DETECTOR_ADQUIRIDO.max}.`;
+
+/** `HH:MM` de 24 h; el tope 19:00 deja la ventana y los tres reintentos horarios en el mismo día (CHECK de la 0332). */
+const horaSchema = z.object({
+  hora: z.string({ error: mensajesDeTipo({ requerido: HORA_INVALIDA, tipo: HORA_INVALIDA }) })
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, HORA_INVALIDA)
+    .refine((h) => h >= HORA_DETECTOR_ADQUIRIDO.min && h <= HORA_DETECTOR_ADQUIRIDO.max, HORA_INVALIDA),
+}).strict();
+
+/** Épica #14596, bloque 3: la hora de arranque de la corrida diaria del detector. Aplica desde el siguiente latido. */
+router.put('/detector-adquirido/hora', exigirFuncion('tramites.sincronizacion.configurar'), async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = horaSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    datosInvalidos(res, parsed.error.issues.map((i) => (
+      i.code === 'unrecognized_keys' ? `Campo no admitido: ${i.keys.join(', ')}.` : i.message)));
+    return;
+  }
+
+  try {
+    const { anterior, actual } = await guardarHoraDetector(parsed.data.hora, req.user?.sub ?? null);
+    await audit(req, {
+      action: 'update',
+      resource: 'flito_adquirido_detector_interruptor',
+      resourceId: 'detector',
+      detail: detalleAuditoriaHoraDetector(anterior, parsed.data.hora),
+    });
+    const estado: EstadoDetectorAdquirido = { ...actual, ultimaCorrida: await leerUltimaCorridaDetector() };
+    res.json(estado);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// GET /interruptores, los GET de FLIT 1 y el del detector — ver la cabecera de `flito-sync-interruptores-lectura.routes.ts`.
 router.use(lecturaRouter);
 
 export default router;
