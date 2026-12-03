@@ -646,7 +646,7 @@ async function resolverSoat(
  * NO se carga a mano: viene de FLIT. Si el organismo requiere gestión, el impuesto arranca SIEMPRE en
  * 'pendiente' (el viejo estado 'sin_factura' ya no existe). Si se puede enviar —factura de venta, servicio
  * público, moto ≤125 cc— no se persiste: se calcula en cada lectura y lo guarda `enviarAlGestor`
- * (Épica #14713, ADR-0055).
+ * (Épica #14713, ADR-0056).
  */
 async function resolverImpuesto(
   tx: Tx, tf: TramiteArranque, tramiteId: string, vehiculoId: number, compania: CompaniaRow, organismoCodigo: string,

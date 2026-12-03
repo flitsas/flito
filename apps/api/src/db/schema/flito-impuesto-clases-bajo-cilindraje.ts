@@ -1,4 +1,4 @@
-// Lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0055 §4; migración 0328).
+// Lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0056 §4; migración 0329).
 // Clases de vehículo a las que aplica la regla de cilindraje del impuesto (≤125 cc → «No aplica»; sin cilindraje
 // válido → «Verificar»). La condición NO se persiste: se calcula en cada lectura con un `EXISTS` sobre esta tabla
 // contra la clase normalizada de `vehicles.vehicle_class` (el índice único de `clase` lo sirve).

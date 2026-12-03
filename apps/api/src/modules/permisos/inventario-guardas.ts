@@ -116,7 +116,7 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #13269: reemplazo del comprobante de pago; sub-router propio de impuestos (solo esta ruta).
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts' },
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts' },
-  // Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje; sub-router propio (lectura con la función de la
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje; sub-router propio (lectura con la función de la
   // cola, escritura con `impuestos.clases_bajo_cilindraje.editar`).
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts' },
   // HU #12997: lectura de las solicitudes SOAT incompletas (RUNT caído); fichero hermano de soat.

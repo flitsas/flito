@@ -1,4 +1,4 @@
-# ADR-0055 — Condición del impuesto calculada en cada lectura (motos ≤125 cc y servicio público), con lista blanca de clases en tabla propia
+# ADR-0056 — Condición del impuesto calculada en cada lectura (motos ≤125 cc y servicio público), con lista blanca de clases en tabla propia
 
 - **Estado:** Propuesto — pendiente de aprobación del Líder Técnico humano.
 - **Fecha:** 2026-12-02
@@ -102,7 +102,7 @@ La tabla es `flito_impuesto_clases_bajo_cilindraje`, en `src/db/schema/flito-imp
 | `creado_por_id` | clave foránea a `users`, `ON DELETE SET NULL` |
 | `created_at` | fecha de creación |
 
-- La migración es SQL escrito a mano, con el siguiente `NNNN` libre **al integrar** (hoy, `0328`).
+- La migración es SQL escrito a mano, con el siguiente `NNNN` libre **al integrar** (hoy, `0329`).
 - Es idempotente y siembra `MOTOCICLETA` con `ON CONFLICT DO NOTHING`.
 - No hay caché.
 - La lista puede quedar vacía. Eso apaga la regla de motos, no la de servicio público (pregunta 7).
@@ -165,7 +165,7 @@ El campo vacío significa «sin acotar». Ver «Coste de R4».
 | `POST /api/flito/impuestos/clases-bajo-cilindraje` | `soloSinEnlace()` + `exigirFuncion('impuestos.clases_bajo_cilindraje.editar')` | Body `{ clase }`, Zod con `trim`, 1–50 caracteres. Responde 201; 409 si está duplicada; 400 si queda vacía al normalizar. `audit()` |
 | `DELETE /api/flito/impuestos/clases-bajo-cilindraje/:id` | `soloSinEnlace()` + la misma función | Responde 204 o 404. `audit()` |
 
-**Permiso.** Sigue el molde exacto de la migración 0324, en una migración propia (`0329`):
+**Permiso.** Sigue el molde exacto de la migración 0324, en una migración propia (`0330`):
 
 - La operación `impuestos.clases_bajo_cilindraje.editar` nace absorbida por la acción `accion.impuestos.editar_clases_bajo_cilindraje`.
 - La acción cuelga de `pagina.flito_impuestos`.

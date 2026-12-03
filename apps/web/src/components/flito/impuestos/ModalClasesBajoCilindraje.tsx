@@ -1,4 +1,4 @@
-// FLITO Impuestos — editor de la lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0055 §4–§5;
+// FLITO Impuestos — editor de la lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0056 §4–§5;
 // maqueta aprobada `docs/ux/mockups/epica-14713-no-aplica-verificar.html`, vista `clases`).
 //
 // Las clases de vehículo (como llegan de FLIT) a las que aplica la regla de cilindraje: ≤125 cc → «No aplica»; sin

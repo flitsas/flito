@@ -98,7 +98,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0316_flito_menu_areas_proximamente.sql', // Épica #14678 PR 4: las 5 áreas sin pantallas, sin marca para ningún rol
   '0321_flito_ia_consumo_permisos.sql', // Épica #14548 (ADR-0051): visor de consumo de IA (ítem y tres acciones; solo admin)
   '0324_permiso_tramites_soportes_cambiar.sql', // Épica #14783 (ADR-0052): reemplazar/eliminar soportes; acción solo a admin (número provisional)
-  '0329_permiso_impuestos_clases_bajo_cilindraje.sql', // Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje; acción solo a admin
+  '0330_permiso_impuestos_clases_bajo_cilindraje.sql', // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje; acción solo a admin
 ] as const;
 
 /**

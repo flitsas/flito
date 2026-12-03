@@ -1,4 +1,4 @@
-// FLITO Impuestos — condición del impuesto en SQL (Épica #14713, bloque 1; ADR-0055 §1–§3, decisiones 1 y 3).
+// FLITO Impuestos — condición del impuesto en SQL (Épica #14713, bloque 1; ADR-0056 §1–§3, decisiones 1 y 3).
 //
 // La regla tiene UN intérprete: `condicionImpuesto()` de `@operaciones/shared-types`. Este archivo solo le acerca los
 // datos y la reproduce en SQL donde hace falta filtrar en el servidor:
@@ -116,7 +116,7 @@ function esPublicoSql(tipoServicio: ExprSql): SQL {
   return sql`(regexp_replace(${plano}, '^servicio[[:space:]]+', '') = 'publico')`;
 }
 
-/** `parsearCilindraje(x)` en SQL (ADR-0055 §3): `numeric` o `NULL`. Dígitos ASCII (`[0-9]`), como `\d` en JS. */
+/** `parsearCilindraje(x)` en SQL (ADR-0056 §3): `numeric` o `NULL`. Dígitos ASCII (`[0-9]`), como `\d` en JS. */
 function cilindrajeSql(cilindraje: ExprSql): SQL {
   const t = sql`regexp_replace(regexp_replace(upper(${cilindraje}), '[[:space:]]+', '', 'g'), '(CC|C\\.C\\.|CM3)$', '')`;
   return sql`(CASE

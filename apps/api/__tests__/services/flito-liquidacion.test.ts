@@ -413,7 +413,7 @@ describe('calcular — qué bloquea el sellado', () => {
   });
 });
 
-// Épica #14713 (ADR-0055, decisión 1): un `pendiente` que «No aplica» no se paga y no bloquea; verificar/sin factura sí.
+// Épica #14713 (ADR-0056, decisión 1): un `pendiente` que «No aplica» no se paga y no bloquea; verificar/sin factura sí.
 describe('calcular — condición del impuesto (Épica #14713)', () => {
   const pendiente = (over: Record<string, unknown>) => filaCompleta({
     impuestoEstado: 'pendiente', impuestoValorPagado: null,

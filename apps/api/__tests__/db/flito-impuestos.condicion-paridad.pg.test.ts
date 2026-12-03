@@ -1,4 +1,4 @@
-// Épica #14713 (ADR-0055, decisión 3) — paridad del espejo SQL de la condición del impuesto contra Postgres REAL.
+// Épica #14713 (ADR-0056, decisión 3) — paridad del espejo SQL de la condición del impuesto contra Postgres REAL.
 //
 // La cola de Impuestos excluye en el servidor los `pendiente` no habilitados con `exprCondicionImpuesto` (CASE SQL),
 // y el resto de lecturas usa la función pura `condicionImpuesto()` de shared-types. Son dos implementaciones de la

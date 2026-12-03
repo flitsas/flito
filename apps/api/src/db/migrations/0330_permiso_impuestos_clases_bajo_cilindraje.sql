@@ -1,9 +1,9 @@
--- 0329_permiso_impuestos_clases_bajo_cilindraje.sql
+-- 0330_permiso_impuestos_clases_bajo_cilindraje.sql
 -- Épica #14713 «Impuestos: motos ≤125 cc y servicio público», bloque 1 — ADR-0055 §5 «Permiso». Autor: equipo FLITO.
 --
 -- Permiso de la ESCRITURA de la lista blanca de clases: «Editar clases de bajo cilindraje»
 -- (`accion.impuestos.editar_clases_bajo_cilindraje`, ítem Impuestos, orden 130). Va aparte de la migración de esquema
--- (0328), como la 0324, para que db-review y permisos no se mezclen. Mismo molde que la 0324 y la 0274: la ACCIÓN nace
+-- (0329), como la 0324, para que db-review y permisos no se mezclen. Mismo molde que la 0324 y la 0274: la ACCIÓN nace
 -- después de la siembra del árbol y la operación que piden las guardas (`impuestos.clases_bajo_cilindraje.editar`, en
 -- `POST /clases-bajo-cilindraje` y `DELETE /clases-bajo-cilindraje/:id`) nace absorbida por ella
 -- (`OPERACIONES_NACIDAS_EN_EL_ARBOL`): no se siembra como fila `operacion`. Reparto: solo `admin` (ADR-0055); el resto
@@ -28,15 +28,15 @@ SELECT v.rol, v.fn FROM (VALUES ('admin', 'accion.impuestos.editar_clases_bajo_c
 JOIN permisos_roles r ON r.codigo = v.rol
 ON CONFLICT (rol_codigo, funcion_codigo) DO NOTHING;
 
-DO $resumen_0329$
+DO $resumen_0330$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM permisos_funciones WHERE codigo = 'accion.impuestos.editar_clases_bajo_cilindraje'
                     AND tipo = 'accion' AND padre_codigo = 'pagina.flito_impuestos') THEN
-    RAISE EXCEPTION '0329: la acción accion.impuestos.editar_clases_bajo_cilindraje no quedó sembrada bajo pagina.flito_impuestos';
+    RAISE EXCEPTION '0330: la acción accion.impuestos.editar_clases_bajo_cilindraje no quedó sembrada bajo pagina.flito_impuestos';
   END IF;
   IF EXISTS (SELECT 1 FROM permisos_roles WHERE codigo = 'admin')
      AND NOT EXISTS (SELECT 1 FROM permisos_rol_funcion WHERE rol_codigo = 'admin'
                         AND funcion_codigo = 'accion.impuestos.editar_clases_bajo_cilindraje') THEN
-    RAISE EXCEPTION '0329: admin no recibió accion.impuestos.editar_clases_bajo_cilindraje';
+    RAISE EXCEPTION '0330: admin no recibió accion.impuestos.editar_clases_bajo_cilindraje';
   END IF;
-END $resumen_0329$;
+END $resumen_0330$;

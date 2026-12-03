@@ -1,5 +1,5 @@
 /**
- * Épica #14713 (ADR-0055 §6, decisión 4 del humano) — la clase del vehículo desde FLIT.
+ * Épica #14713 (ADR-0056 §6, decisión 4 del humano) — la clase del vehículo desde FLIT.
  *
  * FLIT 1 manda la clase en el campo `clase` del reporte y el adaptador no la leía: sin ella la regla de motos ≤125 cc
  * del impuesto no reconoce ninguna moto de FLIT 1. Ahora `aTramite` la lee (con el tope de `vehicle_class`, 50),

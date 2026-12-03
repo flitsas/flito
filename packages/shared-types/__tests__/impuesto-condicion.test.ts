@@ -1,4 +1,4 @@
-// Épica #14713 (ADR-0055 §2 y §3): condición del impuesto y lectura del cilindraje.
+// Épica #14713 (ADR-0056 §2 y §3): condición del impuesto y lectura del cilindraje.
 import { describe, it, expect } from 'vitest';
 import {
   CILINDRAJE_MAXIMO_NO_APLICA,
@@ -14,7 +14,7 @@ import {
 const MOTO: DatosCondicionImpuesto = { tipoServicio: 'Particular', claseEnListaBlanca: true, cilindraje: '110', tieneFacturaVenta: true };
 const CARRO: DatosCondicionImpuesto = { tipoServicio: 'Particular', claseEnListaBlanca: false, cilindraje: '1598', tieneFacturaVenta: true };
 
-describe('condicionImpuesto — desenlaces en orden de precedencia (ADR-0055 §2)', () => {
+describe('condicionImpuesto — desenlaces en orden de precedencia (ADR-0056 §2)', () => {
   it.each<[string, DatosCondicionImpuesto, string, string | null]>([
     ['moto 110 cc con factura → no aplica', MOTO, 'no_aplica', 'bajo_cilindraje'],
     ['moto 110 cc SIN factura → no aplica (gana a sin factura)', { ...MOTO, tieneFacturaVenta: false }, 'no_aplica', 'bajo_cilindraje'],
@@ -40,7 +40,7 @@ describe('condicionImpuesto — desenlaces en orden de precedencia (ADR-0055 §2
   });
 });
 
-describe('parsearCilindraje — lectura del texto libre (ADR-0055 §3)', () => {
+describe('parsearCilindraje — lectura del texto libre (ADR-0056 §3)', () => {
   it.each<[string | number | null | undefined, number | null]>([
     ['110', 110],
     ['  110 ', 110],

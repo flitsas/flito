@@ -55,7 +55,7 @@
 
 ### 2.1 Elegibilidad
 
-Una **función pura** `condicionImpuesto(datos)` en `packages/shared-types` (ADR-0055). La tabla va en
+Una **función pura** `condicionImpuesto(datos)` en `packages/shared-types` (ADR-0056). La tabla va en
 **orden de precedencia** (gana la primera fila que se cumple; UX R5): una moto de 110 cc sin factura es
 «No aplica», no «Sin factura».
 
@@ -122,4 +122,4 @@ Una **función pura** `condicionImpuesto(datos)` en `packages/shared-types` (ADR
 | 11 | ¿Backfill de la clase en FLIT 1? | Solo trámites con impuesto `pendiente` (bloque 5) |
 | 12 | ¿Qué servicio no solicita impuesto? | Servicio público |
 
-Las preguntas 2, 5, 6 y 7 del ADR-0055 las resolvió el hilo; están declaradas allí.
+Las preguntas 2, 5, 6 y 7 del ADR-0056 las resolvió el hilo; están declaradas allí.

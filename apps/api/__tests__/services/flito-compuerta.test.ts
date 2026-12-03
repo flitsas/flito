@@ -96,7 +96,7 @@ describe('decidir — Impuestos resueltos', () => {
   });
 });
 
-// Épica #14713 (ADR-0055, decisión 1 del humano): un `pendiente` que «No aplica» cuenta como RESUELTO;
+// Épica #14713 (ADR-0056, decisión 1 del humano): un `pendiente` que «No aplica» cuenta como RESUELTO;
 // `verificar` y `sin_factura` no. La condición la da la función pura sobre los campos de la fila.
 describe('decidir — condición del impuesto (Épica #14713)', () => {
   const pendiente = (over: Record<string, unknown>) => ({

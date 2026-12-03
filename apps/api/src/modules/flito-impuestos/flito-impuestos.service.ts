@@ -270,7 +270,7 @@ export function condicionesColaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuest
   // Épica #14707 (diseño §7): un impuesto `descartado` o de un trámite muerto no existe en la cola, ni en su conteo,
   // facetas, export o ZIP (todos comparten estas condiciones).
   const conds = [FRONTERA_AUTOGESTION_IMP, sql`${flitoImpuestos.estado} <> 'descartado'`, TRAMITE_VIVO()];
-  // Épica #14713 (ADR-0055, decisión 3): la regla va ANTES de solicitar. Un `pendiente` que no está `habilitado`
+  // Épica #14713 (ADR-0056, decisión 3): la regla va ANTES de solicitar. Un `pendiente` que no está `habilitado`
   // (no aplica, verificar, sin factura) no llega a la cola — tampoco a su conteo, facetas, export ni ZIP. Lo ya
   // enviado o pagado se muestra como siempre. Sin parámetro: no es un filtro, es la frontera de la cola.
   conds.push(sql`(${flitoImpuestos.estado} <> ${EstadoImpuesto.PENDIENTE} OR ${EXPR_CONDICION_IMPUESTO} = 'habilitado')`);
@@ -709,7 +709,7 @@ export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[]; excl
  * (CA-04): con dos usuarios despachando la misma cola, FOR UPDATE OF flito_impuestos SKIP LOCKED
  * evita que ambos manden el mismo registro.
  *
- * Épica #14713 (ADR-0055 §1): es el ÚNICO punto por el que pasan la cola, `solicitar-impuestos` y
+ * Épica #14713 (ADR-0056 §1): es el ÚNICO punto por el que pasan la cola, `solicitar-impuestos` y
  * `solicitar-ambos`, así que aquí vive la guarda de la condición. Solo los `habilitado` pasan al
  * UPDATE, la auditoría, el historial y el análisis; el resto (no aplica, verificar, SIN FACTURA)
  * vuelve en `excluidos` con su motivo. El estado `pendiente` NO garantiza la factura: el alta crea

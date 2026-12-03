@@ -30,7 +30,7 @@ const { filtrarPorFuncion } = await import('../../src/shared/permisos-efectivos.
 const APROBADO: Record<string, string[]> = {
   'pagina.flito_tramites': ['ver_listado', 'solicitar_soat', 'solicitar_impuestos', 'descargar_soportes', 'sincronizar', 'configurar_sincronizacion', 'crear_demo', 'entregar', 'administrar_vistas_columnas', 'cambiar_soportes'], // + Épica #14560 (0305) + Épica #14783 (0324 provisional)
   'pagina.flito_soat': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'cambiar_proveedor', 'solicitar_sin_tramite', 'gestionar_solicitudes', 'ver_por_validar', 'descargar_zip', 'ver_documentos_adicionales', 'cargar_documentos_adicionales', 'eliminar_documentos_adicionales'],
-  'pagina.flito_impuestos': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'descargar_zip', 'gestionar_solicitudes', 'certificar_runt', 'cargar_recibo_caja', 'reemplazar_comprobante', 'corregir_direccion', 'descargar_certificado', 'certificar_sin_tramite', 'editar_clases_bajo_cilindraje'], // + Épica #14713 (0329)
+  'pagina.flito_impuestos': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'descargar_zip', 'gestionar_solicitudes', 'certificar_runt', 'cargar_recibo_caja', 'reemplazar_comprobante', 'corregir_direccion', 'descargar_certificado', 'certificar_sin_tramite', 'editar_clases_bajo_cilindraje'], // + Épica #14713 (0330)
   'pagina.flito_derechos': ['ver_listado', 'cargar', 'procesar_drive', 'ver_soportes'],
   'pagina.flito_revisiones': ['ver', 'revisar_lecturas'],
   'pagina.flito_logistica': ['ver_consola', 'registrar_viajes', 'generar_actas', 'ver_actas', 'despachar_entregar_devolver', 'cerrar_lote', 'reversar_paso'],

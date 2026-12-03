@@ -83,7 +83,7 @@ export interface FilaImpuesto {
   valorLiquidado: number | null; valorPagado: number | null; marcadoPorDiferencia: boolean;
   enviadoEn: string | null; pagadoEn: string | null; estancado: boolean; motivoRechazo: string | null;
   /**
-   * Épica #14713 (ADR-0055): condición calculada en lectura, en TODOS los estados; la UI solo la pinta con
+   * Épica #14713 (ADR-0056): condición calculada en lectura, en TODOS los estados; la UI solo la pinta con
    * `pendiente`. `motivoCondicion` es `null` solo con `habilitado`. `cilindraje` va crudo (`vehicles.cilindraje`)
    * para el copy de «Verificar».
    */

@@ -101,7 +101,7 @@ describe('solicitarImpuestos — solo los Pendientes van al gestor; el resto se 
     expect(r.noEnviables).toBe(3);
   });
 
-  // Épica #14713 (ADR-0055 §5): la condición la decide `enviarAlGestor`; aquí solo se cuentan sus `excluidos` y su
+  // Épica #14713 (ADR-0056 §5): la condición la decide `enviarAlGestor`; aquí solo se cuentan sus `excluidos` y su
   // id se traduce al del TRÁMITE. Los tres grupos NO entran en `noEnviables`.
   it('cuenta noAplica/verificar/sinFactura desde los excluidos de enviarAlGestor y devuelve el id del trámite', async () => {
     selectMock.mockReturnValueOnce(chain([

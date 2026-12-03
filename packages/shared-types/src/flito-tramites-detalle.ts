@@ -89,7 +89,7 @@ export interface TramiteDetalleConcepto {
   /** Solo impuesto: valor liquidado por el organismo. */
   valorLiquidado: number | null;
   /**
-   * Solo impuesto con registro (Épica #14713, ADR-0055): condición calculada en lectura, igual que
+   * Solo impuesto con registro (Épica #14713, ADR-0056): condición calculada en lectura, igual que
    * `TramiteFila.impuesto`. La UI solo la pinta con `estado === 'pendiente'`. Ausente en SOAT y derecho.
    */
   condicion?: CondicionImpuesto;

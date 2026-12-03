@@ -1,4 +1,4 @@
-// Condición del impuesto vehicular (Épica #14713, bloque 1; ADR-0055 §2, §3 y §5; UX
+// Condición del impuesto vehicular (Épica #14713, bloque 1; ADR-0056 §2, §3 y §5; UX
 // `docs/ux/epica-14713-no-aplica-verificar.md`, «Tabla de copys final»).
 //
 // El impuesto no aplica a los vehículos de servicio público ni a las motos de 125 cc o menos. La condición NO se
@@ -40,7 +40,7 @@ const SUFIJO_UNIDAD = /(CC|C\.C\.|CM3)$/;
 /**
  * Lee el cilindraje (texto libre de `vehicles.cilindraje`, o de la factura en el bloque 3) como número de cc, o `null`.
  * Limpieza: recorta, mayúsculas, sin espacios y sin el sufijo de unidad (`CC`, `C.C.`, `CM3`). Luego la PRIMERA regla
- * que coincida (ADR-0055 §3):
+ * que coincida (ADR-0056 §3):
  *   1. `^\d+$` → entero.
  *   2. `^\d{1,2}([.,]\d{3})+$` → separador de miles: «1.598» → 1598, «12.000» → 12000.
  *   3. `^\d+[.,]\d+$` → decimal: «124.59» y «124,59» → 124.59; «125.000» → 125.
@@ -74,7 +74,7 @@ export interface ResultadoCondicionImpuesto {
 }
 
 /**
- * Condición del impuesto, en orden de precedencia (gana la primera que se cumple; UX R5, ADR-0055 §2):
+ * Condición del impuesto, en orden de precedencia (gana la primera que se cumple; UX R5, ADR-0056 §2):
  *   1. Servicio público (cualquier clase)                        → `no_aplica` · `servicio_publico`
  *   2. Clase en la lista blanca y cilindraje entre 1 y 125       → `no_aplica` · `bajo_cilindraje`
  *   3. Clase en la lista blanca y cilindraje ausente, no numérico o < 1 → `verificar` · `cilindraje_sin_dato`

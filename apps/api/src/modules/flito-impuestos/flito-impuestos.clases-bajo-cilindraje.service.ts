@@ -1,4 +1,4 @@
-// FLITO Impuestos — lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0055 §4–§5).
+// FLITO Impuestos — lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0056 §4–§5).
 //
 // Catálogo global, sin PII: las clases de vehículo a las que aplica la regla de cilindraje del impuesto (≤125 cc →
 // «No aplica»; sin cilindraje válido → «Verificar»). Hoy solo `MOTOCICLETA`. Sin caché: el `EXISTS` de la condición

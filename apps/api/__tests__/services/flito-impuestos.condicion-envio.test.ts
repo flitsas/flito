@@ -1,4 +1,4 @@
-// Épica #14713 (ADR-0055 §1, §5; decisión 3) — la condición del impuesto en el envío y en la cola.
+// Épica #14713 (ADR-0056 §1, §5; decisión 3) — la condición del impuesto en el envío y en la cola.
 //
 // `enviarAlGestor` es el ÚNICO punto por el que pasan la cola, `solicitar-impuestos` y `solicitar-ambos`: solo los
 // `habilitado` pasan al UPDATE/auditoría/historial/análisis; «No aplica», «Verificar» y «Sin factura» vuelven en

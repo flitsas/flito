@@ -62,7 +62,7 @@ export const ITEMS_GESTION: readonly ItemDef[] = [
     a('corregir_direccion', 'Corregir dirección', 'Corregir la dirección del trámite.'),
     a('descargar_certificado', 'Descargar certificado', 'Descargar el certificado del trámite.'),
     a('certificar_sin_tramite', 'Certificar sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
-    // Épica #14713 (ADR-0055, 0329): lista blanca de clases de la regla de cilindraje; solo `admin`.
+    // Épica #14713 (ADR-0056, 0330): lista blanca de clases de la regla de cilindraje; solo `admin`.
     a('editar_clases_bajo_cilindraje', 'Editar clases de bajo cilindraje', 'Agregar o quitar las clases de vehículo a las que aplica la regla de cilindraje (≤125 cc no aplica impuesto).'),
   ] },
   { slug: 'flito_derechos', clave: 'derechos', nombre: 'Derechos', elemento: 'operaciones', orden: 40, acciones: [

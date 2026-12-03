@@ -97,8 +97,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "DELETE", ruta: "/certificacion-directa/:id", roles: ["admin"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/eliminar-lote", roles: ["admin"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/certificados/zip", roles: ["admin"], heredada: false },
-  // Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje. La lectura, con los roles de la cola; la
-  // escritura nace en el árbol (0329): solo `admin`.
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. La lectura, con los roles de la cola; la
+  // escritura nace en el árbol (0330): solo `admin`.
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor","gestor_impuestos"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts", metodo: "POST", ruta: "/", roles: ["admin"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts", metodo: "DELETE", ruta: "/:id", roles: ["admin"], heredada: false },

@@ -1,6 +1,6 @@
-// FLITO Impuestos — lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0055 §4–§5).
+// FLITO Impuestos — lista blanca de clases de bajo cilindraje (Épica #14713, bloque 1; ADR-0056 §4–§5).
 // Las clases de vehículo a las que aplica la regla de cilindraje (≤125 cc → «No aplica»; sin cilindraje válido →
-// «Verificar»). Tabla `flito_impuesto_clases_bajo_cilindraje` (0328); hoy solo `MOTOCICLETA`.
+// «Verificar»). Tabla `flito_impuesto_clases_bajo_cilindraje` (0329); hoy solo `MOTOCICLETA`.
 //
 // Servicio: `flito-impuestos.clases-bajo-cilindraje.service.ts` (normaliza en SQL, misma expresión que el EXISTS).
 //
@@ -12,7 +12,7 @@
 // autentica antes de montarlo, así que autentica dos veces (inocuo, igual que direccionRouter).
 //
 // Permisos: la lectura reutiliza la función de la cola (`impuestos.cola.ver`: catálogo sin datos personales); la
-// escritura exige `impuestos.clases_bajo_cilindraje.editar` (nace en el árbol, solo `admin`, 0329) y sin enlace
+// escritura exige `impuestos.clases_bajo_cilindraje.editar` (nace en el árbol, solo `admin`, 0330) y sin enlace
 // (`soloSinEnlace`: un usuario enlazado a cliente/proveedor no edita una regla global). Sin PII: no hay `logPiiAccess`;
 // las mutaciones irán por `audit()`.
 

@@ -14,7 +14,7 @@ de trámites el «Solicitar» desaparece y se ve el motivo.
 > La regla va **antes** de solicitar: si el vehículo es moto ≤125 cc o de servicio público, el impuesto **no se
 > solicita**, y el trámite «no llega a impuesto». Por eso:
 > - La **cola de Impuestos nunca muestra** los `pendiente` con condición distinta de `habilitado` (exclusión siempre
->   en el servidor; ADR-0055 decisión 3). Quedan **retiradas** las superficies 1–5 de la tabla de abajo: no hay chip
+>   en el servidor; ADR-0056 decisión 3). Quedan **retiradas** las superficies 1–5 de la tabla de abajo: no hay chip
 >   de condición en la cola, ni desglose en la barra, ni cambio de «Listos para enviar», ni aviso en el detalle del
 >   impuesto. `puedeEnviarFila` no cambia.
 > - «No aplica», «Verificar» y «Sin factura» se ven **solo en Gestión de trámites** (superficies 6, 7 y 8), sin

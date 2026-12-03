@@ -45,7 +45,7 @@ const IMP_DIR = 'flito-impuestos/flito-impuestos.direccion.routes.ts';
 const IMP_REEMP = 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts';
 const IMP_CERT = 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts';
 const IMP_DOCFAC = 'flito-impuestos/flito-impuestos.documento-factura.routes.ts';
-const IMP_CLBC = 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts'; // Épica #14713 (ADR-0055)
+const IMP_CLBC = 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts'; // Épica #14713 (ADR-0056)
 const DER = 'flito-derechos/flito-derechos.routes.ts';
 const REV = 'flito-revisiones/flito-revisiones.routes.ts';
 const COMP = 'flito-compuerta/flito-compuerta.routes.ts';
@@ -178,8 +178,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // HU #14665: eliminar, eliminar en lote y el ZIP de certificados; mismo código (la acción ya lo absorbe).
   op(`${IMP_CERT} DELETE /certificacion-directa/:id`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
   op(`${IMP_CERT} POST /certificacion-directa/eliminar-lote`, 'impuestos.certificacion_directa.gestionar', 'Certificar un impuesto sin trámite', 'Cargar la factura de venta, consultar el RUNT por VIN y descargar el certificado.'),
-  // Épica #14713 (ADR-0055): lista blanca de clases de la regla de cilindraje. La lectura reutiliza la de la cola; la
-  // escritura nace en el árbol, absorbida por `accion.impuestos.editar_clases_bajo_cilindraje` (solo `admin`, 0329).
+  // Épica #14713 (ADR-0056): lista blanca de clases de la regla de cilindraje. La lectura reutiliza la de la cola; la
+  // escritura nace en el árbol, absorbida por `accion.impuestos.editar_clases_bajo_cilindraje` (solo `admin`, 0330).
   op(`${IMP_CLBC} GET /`, 'impuestos.cola.ver', 'Ver la cola de impuestos', 'Abrir la bandeja de trámites de impuesto vehicular.'),
   op(`${IMP_CLBC} POST /`, 'impuestos.clases_bajo_cilindraje.editar', 'Editar clases de bajo cilindraje', 'Agregar o quitar las clases de vehículo a las que aplica la regla de cilindraje (≤125 cc no aplica impuesto).'),
   op(`${IMP_CLBC} DELETE /:id`, 'impuestos.clases_bajo_cilindraje.editar', 'Editar clases de bajo cilindraje', 'Agregar o quitar las clases de vehículo a las que aplica la regla de cilindraje (≤125 cc no aplica impuesto).'),

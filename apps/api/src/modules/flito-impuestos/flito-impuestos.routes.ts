@@ -79,7 +79,7 @@ router.use(certificacionDirectaRouter(contextoImpuesto));
 router.use(reciboFaseRouter(contextoImpuesto)); // HU #13208: POST /:id/recibos (carga por fase)
 router.use(reciboReemplazoRouter(contextoImpuesto)); // HU #13269: POST /:id/recibos/reemplazar-pago
 router.use(soportePdfRouter(contextoImpuesto)); // Bug #14532: POST /:id/soportes/pdf (un PDF por tipo)
-// Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje. Antes de `GET /:id` (si no, el segmento se
+// Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. Antes de `GET /:id` (si no, el segmento se
 // leería como id); hereda el `authMiddleware` de arriba y además lleva el suyo (inventario de guardas).
 router.use('/clases-bajo-cilindraje', clasesBajoCilindrajeRouter);
 

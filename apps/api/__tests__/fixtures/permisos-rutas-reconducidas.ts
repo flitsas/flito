@@ -187,8 +187,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #14664: corregir o reintentar número/fecha/avalúo — mismo permiso que certificar.
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'PATCH', ruta: '/:id/documento-factura', codigo: 'impuestos.tramite.certificar' },
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'POST', ruta: '/:id/documento-factura/reintentar', codigo: 'impuestos.tramite.certificar' },
-  // Épica #14713 (ADR-0055): lista blanca de clases de bajo cilindraje. Lectura con la función de la cola; escritura
-  // nace en el árbol (0329, solo `admin`).
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. Lectura con la función de la cola; escritura
+  // nace en el árbol (0330, solo `admin`).
   { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'GET', ruta: '/', codigo: 'impuestos.cola.ver' },
   { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'POST', ruta: '/', codigo: 'impuestos.clases_bajo_cilindraje.editar' },
   { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'DELETE', ruta: '/:id', codigo: 'impuestos.clases_bajo_cilindraje.editar' },

@@ -1,4 +1,4 @@
-// Épica #14713 (ADR-0055 §4–§5) — lista blanca de clases de bajo cilindraje: GET/POST/DELETE
+// Épica #14713 (ADR-0056 §4–§5) — lista blanca de clases de bajo cilindraje: GET/POST/DELETE
 // `/api/flito/impuestos/clases-bajo-cilindraje`. La normalización es SQL (la misma del EXISTS), así que aquí se mide
 // que el INSERT la use; el resultado real de la expresión lo mide el test de paridad en `__tests__/db`.
 
