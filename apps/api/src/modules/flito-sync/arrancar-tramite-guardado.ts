@@ -3,7 +3,7 @@
 // (`crearEmpresaDesdeTramite`, Bug #14414). Las condiciones viven aquí para que los dos flujos no se desalineen.
 //
 //   · Estado FLIT «Asignado», organismo emparejado, vehículo con VIN, no `retenido`, compañía no inactiva
-//     (`companiaRetiene`, RN-RET-3).
+//     (`companiaRetiene`, RN-RET-3). El estado es el que habilita soportes (`habilitaSoportes`: Asignado, Entregado, Aprobado).
 //   · FLIT 2 exige además compradores no enmascarados (RN-19) y comprador principal guardado (RN-17).
 //   · Autogestión y bloqueos por VIN/vehículo los resuelve `arrancarSoatEImpuesto`.
 //
@@ -12,7 +12,8 @@ import { and, eq } from 'drizzle-orm';
 import type { db } from '../../db/client.js';
 import { flitoCompradores, flitoTramites, vehicles } from '../../db/schema.js';
 import type { CompaniaRow } from '../flito-parametrizacion/flito-parametrizacion.service.js';
-import { arrancarSoatEImpuesto, companiaRetiene, esAsignado, type ContadoresArranque } from './flito-sync.service.js';
+import { arrancarSoatEImpuesto, companiaRetiene, type ContadoresArranque } from './flito-sync.service.js';
+import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -35,7 +36,7 @@ export async function arrancarTramiteGuardado(
   tx: Tx, t: TramiteGuardado, compania: CompaniaRow, r: ContadoresArranque,
 ): Promise<void> {
   if (t.retenido || companiaRetiene(compania)) return;
-  if (!esAsignado(t.flitEstado ?? '') || !t.organismoCodigo || t.vehiculoId === null) return;
+  if (!habilitaSoportes(t.flitEstado) || !t.organismoCodigo || t.vehiculoId === null) return;
   if (t.fuente === 'flit2') {
     if (t.flit2PiiEnmascarada) return; // RN-19: espera la relectura
     const [principal] = await tx.select({ id: flitoCompradores.id }).from(flitoCompradores)

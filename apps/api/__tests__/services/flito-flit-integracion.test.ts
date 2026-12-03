@@ -5,7 +5,8 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../src/db/client.js', () => ({ db: {}, getPoolStats: vi.fn() }));
 
 const { aTramite } = await import('../../src/modules/flito-sync/flit-http.adapter.js');
-const { estadoEnumDesdeFlit, esAsignado } = await import('../../src/modules/flito-sync/flito-sync.service.js');
+const { estadoEnumDesdeFlit } = await import('../../src/modules/flito-sync/flito-sync.service.js');
+const { habilitaSoportes } = await import('../../src/modules/flito-tramites/flito-tramites.soportes.js');
 
 // ─────────────── Mapeo del payload real (ejemplo del doc de integración) ───────────────
 
@@ -71,11 +72,13 @@ describe('estadoEnumDesdeFlit', () => {
   });
 });
 
-describe('esAsignado — gating de SOAT/impuestos', () => {
-  it('solo Asignado habilita (tolerante a mayúsculas/espacios)', () => {
-    expect(esAsignado('Asignado')).toBe(true);
-    expect(esAsignado('  asignado ')).toBe(true);
-    expect(esAsignado('Borrador')).toBe(false);
-    expect(esAsignado('Aprobado')).toBe(false);
+describe('habilitaSoportes — gating de SOAT/impuestos (Bloque 3, Épica #14596)', () => {
+  it('Asignado, Entregado y Aprobado habilitan (tolerante a mayúsculas/espacios); Borrador no', () => {
+    expect(habilitaSoportes('Asignado')).toBe(true);
+    expect(habilitaSoportes('  asignado ')).toBe(true);
+    expect(habilitaSoportes('Entregado')).toBe(true);
+    expect(habilitaSoportes('Aprobado')).toBe(true);
+    expect(habilitaSoportes('Borrador')).toBe(false);
+    expect(habilitaSoportes('Anulado')).toBe(false);
   });
 });

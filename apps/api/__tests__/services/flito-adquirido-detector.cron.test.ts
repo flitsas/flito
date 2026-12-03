@@ -121,8 +121,10 @@ const recorrerMock = vi.fn(async (p: { dia: string; intento: number }) => {
   if (recorridoLanza) throw recorridoLanza;
   return { considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {}, ...respuesta };
 });
-vi.mock('../../src/modules/flito-soat/flito-soat-vigencia.service.js', () => ({
-  recorrerVigenciaSoat: (p: { dia: string; intento: number }) => recorrerMock(p),
+// La corrida del cron es el DETECTOR (SOAT + cola de derechos). Se mockea el punto de entrada, no sus
+// dos recorridos: el latido, el candado y los reintentos son lo que este archivo mide.
+vi.mock('../../src/modules/flito-adquirido-detector/flito-adquirido-detector.service.js', () => ({
+  recorrerDetectorAdquirido: (p: { dia: string; intento: number }) => recorrerMock(p),
 }));
 
 const registros: unknown[][] = [];
@@ -135,17 +137,16 @@ const loggerFalso = {
 };
 vi.mock('../../src/shared/logger.js', () => ({ logger: loggerFalso, loggerFor: () => loggerFalso }));
 
-const RUTA_CRON = '../../src/modules/flito-soat/flito-soat-vigencia.cron.js';
+const RUTA_CRON = '../../src/modules/flito-adquirido-detector/flito-adquirido-detector.cron.js';
 const {
   MAX_REINTENTOS,
   ahoraEnBogota,
   decidirCorrida,
   latidoVigenciaSoat,
   leerEstadoDelDia,
-  startSoatVigenciaCron,
-  stopSoatVigenciaCron,
+  stopAdquiridoDetectorCron,
 } = await import(RUTA_CRON);
-type EstadoDelDia = Awaited<ReturnType<typeof import('../../src/modules/flito-soat/flito-soat-vigencia.cron.js')['leerEstadoDelDia']>>;
+type EstadoDelDia = Awaited<ReturnType<typeof import('../../src/modules/flito-adquirido-detector/flito-adquirido-detector.cron.js')['leerEstadoDelDia']>>;
 
 const espia = crearEspia(kdb);
 
@@ -695,49 +696,49 @@ describe('decidirCorrida — la decisión, sin base ni candado de por medio', ()
 
 describe('AC3 — la puerta es positiva', () => {
   afterEach(() => {
-    delete process.env.SOAT_VIGENCIA_CRON_ENABLED;
+    delete process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED;
   });
 
-  it('sin SOAT_VIGENCIA_CRON_ENABLED el cron no arranca y lo dice en el log', async () => {
-    delete process.env.SOAT_VIGENCIA_CRON_ENABLED;
+  it('sin ADQUIRIDO_DETECTOR_CRON_ENABLED el cron no arranca y lo dice en el log', async () => {
+    delete process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED;
     vi.resetModules();
     const cron = await import(RUTA_CRON);
 
     const espiaInterval = vi.spyOn(globalThis, 'setInterval');
-    cron.startSoatVigenciaCron();
+    cron.startAdquiridoDetectorCron();
 
     expect(espiaInterval).not.toHaveBeenCalled();
     expect(registros.some((r) => String(r[1]).includes('DESHABILITADA'))).toBe(true);
-    cron.stopSoatVigenciaCron();
+    cron.stopAdquiridoDetectorCron();
     espiaInterval.mockRestore();
   });
 
-  it('SOAT_VIGENCIA_CRON_ENABLED=0 tampoco arranca (solo el 1 explícito)', async () => {
-    process.env.SOAT_VIGENCIA_CRON_ENABLED = '0';
+  it('ADQUIRIDO_DETECTOR_CRON_ENABLED=0 tampoco arranca (solo el 1 explícito)', async () => {
+    process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED = '0';
     vi.resetModules();
     const cron = await import(RUTA_CRON);
 
     const espiaInterval = vi.spyOn(globalThis, 'setInterval');
-    cron.startSoatVigenciaCron();
+    cron.startAdquiridoDetectorCron();
 
     expect(espiaInterval).not.toHaveBeenCalled();
-    cron.stopSoatVigenciaCron();
+    cron.stopAdquiridoDetectorCron();
     espiaInterval.mockRestore();
   });
 
-  it('SOAT_VIGENCIA_CRON_ENABLED=1 arranca el latido, y stop lo detiene', async () => {
-    process.env.SOAT_VIGENCIA_CRON_ENABLED = '1';
+  it('ADQUIRIDO_DETECTOR_CRON_ENABLED=1 arranca el latido, y stop lo detiene', async () => {
+    process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED = '1';
     vi.resetModules();
     const cron = await import(RUTA_CRON);
 
     const espiaInterval = vi.spyOn(globalThis, 'setInterval');
     const espiaClear = vi.spyOn(globalThis, 'clearInterval');
-    cron.startSoatVigenciaCron();
+    cron.startAdquiridoDetectorCron();
 
     expect(espiaInterval).toHaveBeenCalledTimes(1);
     expect(registros.some((r) => String(r[1]).includes('ACTIVA'))).toBe(true);
 
-    cron.stopSoatVigenciaCron();
+    cron.stopAdquiridoDetectorCron();
     expect(espiaClear).toHaveBeenCalledTimes(1);
     espiaInterval.mockRestore();
     espiaClear.mockRestore();
@@ -748,7 +749,7 @@ describe('AC3 — la puerta es positiva', () => {
     enUtc('2026-09-04T05:10:00Z');
     await latidoVigenciaSoat();
 
-    stopSoatVigenciaCron();
+    stopAdquiridoDetectorCron();
 
     const estado = (await persistido())!;
     expect(estado.estado).toBe('en_curso');

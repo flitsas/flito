@@ -1,6 +1,6 @@
 // FLITO SOAT — verificación de vigencia: el RECORRIDO (Feature #12075, HU #12096).
 //
-// La HU #12095 entregó la PROGRAMACIÓN (`flito-soat-vigencia.cron.ts`): cuándo arranca, quién la
+// La HU #12095 entregó la PROGRAMACIÓN (`flito-adquirido-detector.cron.ts`): cuándo arranca, quién la
 // ejecuta, cómo se apaga y cuándo se reintenta. Aquí vive lo otro: QUÉ vehículos se toman, CÓMO se
 // consultan y QUÉ se escribe.
 //
@@ -50,9 +50,10 @@ import { loggerFor } from '../../shared/logger.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT } from './flito-soat-censo.js';
 import {
-  causaDeCaida, consultarRuntCrudo, fechaVencimientoSoatRunt, polizaSoatRunt, soatVigenteSegunRunt,
+  causaDeCaida, consultarRuntCrudo, diaEnBogota, fechaVencimientoSoatRunt, polizaSoatRunt, soatVigenteSegunRunt,
   type RespuestaKyverum,
 } from './flito-soat-cliente-runt.js';
+import { soatAdquiridoPorRunt, payloadAdquiridoSoat } from '../flito-adquirido-detector/flito-adquirido-soat.js';
 import { extraerVehiculoRunt, runtSinRegistro } from '../flito-impuestos/certificacion-runt.js';
 import { motorYSerieParaVehiculo } from '../runt/vehiculo-motor-serie.js';
 
@@ -202,7 +203,12 @@ export function corteDelDia(dia: string): Date {
  */
 export function condicionCenso(corte: Date): SQL {
   return and(
-    EXISTS_COMPROBANTE_SOAT,
+    // ADR-0055 (Bloque 2): lo solicitado SIN comprobante entra al censo, para detectar la compra antes
+    // de que llegue la factura. Lo que ya se verificaba (con comprobante) sigue entrando igual.
+    or(
+      and(eq(flitoSoat.estado, 'solicitado'), isNull(flitoSoat.adquiridoEn)),
+      EXISTS_COMPROBANTE_SOAT,
+    ),
     or(isNull(flitoSoat.verificadaEn), lt(flitoSoat.verificadaEn, corte)),
     // ADR-0031 (AC9): UNA consulta al RUNT por vehículo, sobre su fila ACTUAL (el abierto primero;
     // si no, el más reciente). Sin esto cada póliza histórica del mismo vehículo consultaría el RUNT.
@@ -376,8 +382,14 @@ export async function verificarVehiculo(vin: string): Promise<ConsultaVehiculo> 
  */
 async function escribirDesenlace(
   v: VehiculoAVerificar, d: DesenlaceVigencia, ahora: Date, params: RecorridoVigenciaParams,
+  respuesta: RespuestaKyverum | null,
 ): Promise<boolean> {
-  await db.update(flitoSoat).set(payloadDeDesenlace(d, ahora)).where(eq(flitoSoat.id, v.soatId));
+  // ADR-0055 RN-A1: adquirido solo con respuesta vigente y más de 30 días. I2: sin respuesta, no se marca.
+  const adquirido = respuesta?.ok === true && d.estado === 'vigente'
+    && soatAdquiridoPorRunt(respuesta.data, diaEnBogota(ahora));
+  await db.update(flitoSoat)
+    .set({ ...payloadDeDesenlace(d, ahora), ...payloadAdquiridoSoat(adquirido, ahora) })
+    .where(eq(flitoSoat.id, v.soatId));
 
   if (d.estado === v.estadoVigencia) return false;
 
@@ -522,7 +534,7 @@ export async function recorrerVigenciaSoat(
       }
 
       try {
-        if (await escribirDesenlace(v, desenlace, new Date(), params)) r.cambiaron += 1;
+        if (await escribirDesenlace(v, desenlace, new Date(), params, respuesta)) r.cambiaron += 1;
       } catch {
         throw new RecorridoVigenciaError('no se pudo escribir el desenlace de la verificación');
       }
