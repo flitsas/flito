@@ -24,7 +24,8 @@
 //      ocurre y el día se cierra como `parcial`.
 //   4. **El candado** (AC4): la corrida entera va dentro, y la instancia que no lo obtiene no llama
 //      al recorrido.
-//   5. **La puerta por env** (AC3) y que apagar el cron no deja un día colgado.
+//   5. **El interruptor del sistema** (RN-D6, Épica #14596 bloque 3; reemplazó la puerta por env) y que
+//      apagar el cron no deja un día colgado.
 //   6. **Los logs no llevan PII** (AC7): se afirma sobre las CLAVES de todo lo logueado, no sobre
 //      una línea elegida a mano. Y sobre los VALORES en el único punto por donde puede entrar texto
 //      libre —el error del recorrido, que redactará la HU #12096—: una excepción con una placa en el
@@ -125,6 +126,22 @@ const recorrerMock = vi.fn(async (p: { dia: string; intento: number }) => {
 // dos recorridos: el latido, el candado y los reintentos son lo que este archivo mide.
 vi.mock('../../src/modules/flito-adquirido-detector/flito-adquirido-detector.service.js', () => ({
   recorrerDetectorAdquirido: (p: { dia: string; intento: number }) => recorrerMock(p),
+}));
+
+/**
+ * El interruptor del sistema (RN-D6). Encendido por defecto para que el resto de la suite mida lo que
+ * medía; los casos del interruptor lo apagan o lo hacen fallar. Por variable, no `mockImplementationOnce`
+ * (ver la nota de `retry: 1` arriba).
+ */
+const interruptor = vi.hoisted(() => ({
+  encendido: true as boolean, hora: '00:10', lanza: null as Error | null, lecturas: 0,
+}));
+vi.mock('../../src/modules/flito-adquirido-detector/flito-adquirido-detector.interruptor.service.js', () => ({
+  leerConfiguracionDetector: async () => {
+    interruptor.lecturas++;
+    if (interruptor.lanza) throw interruptor.lanza;
+    return { encendido: interruptor.encendido, hora: interruptor.hora };
+  },
 }));
 
 const registros: unknown[][] = [];
@@ -308,6 +325,10 @@ beforeEach(() => {
   recorridoLanza = null;
   bloqueo = null;
   avisarEntrada = null;
+  interruptor.encendido = true;
+  interruptor.hora = '00:10';
+  interruptor.lanza = null;
+  interruptor.lecturas = 0;
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 
@@ -381,6 +402,82 @@ describe('AC2 — la hora es la de Bogotá, no la del contenedor', () => {
 
     expect(d).toEqual({ accion: 'esperar', motivo: 'dia_cerrado' });
     expect(recorrerMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─────────────────────────── RN-D7 — la hora de arranque es parametrizable ──────────────────────
+
+describe('RN-D7 — la hora de arranque sale del interruptor', () => {
+  it('hora 06:00: a las 05:55 de Bogotá no corre; a las 06:00 sí (intento 1)', async () => {
+    interruptor.hora = '06:00';
+    enUtc('2026-09-04T10:55:00Z'); // 05:55 Bogotá
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'fuera_de_ventana' });
+    enUtc('2026-09-04T11:00:00Z'); // 06:00 Bogotá
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+    expect(llamadas).toHaveLength(1);
+    expect(llamadas[0]).toMatchObject({ dia: '2026-09-04', intento: 1 });
+  });
+
+  it('hora 06:00: las 00:10 ya no arrancan nada', async () => {
+    interruptor.hora = '06:00';
+    enUtc('2026-09-04T05:10:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'fuera_de_ventana' });
+    expect(recorrerMock).not.toHaveBeenCalled();
+  });
+
+  it('hora 06:00 con el RUNT caído: un día de latidos da 06:00, 07:00, 08:00 y 09:00, y ninguna más', async () => {
+    interruptor.hora = '06:00';
+    respuesta = { considerados: 10, verificados: 4, pendientes: 6 };
+    const arranque = Date.parse('2026-09-04T05:00:00Z'); // 00:00 Bogotá
+    for (let i = 0; i <= 14 * 12; i++) {
+      vi.setSystemTime(arranque + i * 5 * 60_000);
+      await latidoVigenciaSoat();
+    }
+    expect(llamadas.map((l) => l.ts)).toEqual([
+      '2026-09-04T11:00:00.000Z', // 06:00 Bogotá — corrida inicial
+      '2026-09-04T12:00:00.000Z', // 07:00 — reintento 1
+      '2026-09-04T13:00:00.000Z', // 08:00 — reintento 2
+      '2026-09-04T14:00:00.000Z', // 09:00 — reintento 3
+    ]);
+    expect(await persistido()).toMatchObject({ dia: '2026-09-04', estado: 'parcial', intentos: 4 });
+  });
+
+  it('la ventana dura una hora desde la hora configurada: 06:59 aún arranca, 07:00 ya no', async () => {
+    interruptor.hora = '06:00';
+    enUtc('2026-09-04T12:00:00Z'); // 07:00 Bogotá
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'fuera_de_ventana' });
+    enUtc('2026-09-04T11:59:00Z'); // 06:59 Bogotá
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+  });
+
+  it('cambiar la hora a una posterior cuando hoy ya corrió NO repite la corrida', async () => {
+    respuesta = { considerados: 2, verificados: 2, pendientes: 0 };
+    enUtc('2026-09-04T05:10:00Z');
+    await latidoVigenciaSoat();
+    interruptor.hora = '06:00';
+    enUtc('2026-09-04T11:00:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'dia_cerrado' });
+    expect(recorrerMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('cambiar la hora a una que ya pasó, sin corrida hoy: arranque tardío solo dentro de su ventana de una hora', async () => {
+    interruptor.hora = '06:00';
+    enUtc('2026-09-04T11:20:00Z'); // 06:20 Bogotá: dentro de [06:00, 07:00)
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+
+    tabla.length = 0; // otro día sin corrida, mismo reloj
+    interruptor.hora = '03:00';
+    enUtc('2026-09-04T11:25:00Z'); // 06:25 Bogotá: la ventana de las 03:00 ya cerró
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'fuera_de_ventana' });
+  });
+
+  it('decidirCorrida es pura y recibe la hora: por defecto la sembrada (00:10)', () => {
+    const r = (hora: number, minuto: number) => ({ dia: '2026-09-04', hora, minuto, ms: 0 });
+    expect(decidirCorrida(null, r(0, 10))).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+    expect(decidirCorrida(null, r(0, 10), '06:00')).toEqual({ accion: 'esperar', motivo: 'fuera_de_ventana' });
+    expect(decidirCorrida(null, r(6, 0), '06:00')).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+    expect(decidirCorrida(null, r(19, 59), '19:00')).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+    expect(decidirCorrida(null, r(20, 0), '19:00')).toEqual({ accion: 'esperar', motivo: 'fuera_de_ventana' });
   });
 });
 
@@ -694,40 +791,8 @@ describe('decidirCorrida — la decisión, sin base ni candado de por medio', ()
 
 // ────────────────────────── AC3 — interruptor y apagado sin corridas colgadas ───────────────────
 
-describe('AC3 — la puerta es positiva', () => {
-  afterEach(() => {
-    delete process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED;
-  });
-
-  it('sin ADQUIRIDO_DETECTOR_CRON_ENABLED el cron no arranca y lo dice en el log', async () => {
-    delete process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED;
-    vi.resetModules();
-    const cron = await import(RUTA_CRON);
-
-    const espiaInterval = vi.spyOn(globalThis, 'setInterval');
-    cron.startAdquiridoDetectorCron();
-
-    expect(espiaInterval).not.toHaveBeenCalled();
-    expect(registros.some((r) => String(r[1]).includes('DESHABILITADA'))).toBe(true);
-    cron.stopAdquiridoDetectorCron();
-    espiaInterval.mockRestore();
-  });
-
-  it('ADQUIRIDO_DETECTOR_CRON_ENABLED=0 tampoco arranca (solo el 1 explícito)', async () => {
-    process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED = '0';
-    vi.resetModules();
-    const cron = await import(RUTA_CRON);
-
-    const espiaInterval = vi.spyOn(globalThis, 'setInterval');
-    cron.startAdquiridoDetectorCron();
-
-    expect(espiaInterval).not.toHaveBeenCalled();
-    cron.stopAdquiridoDetectorCron();
-    espiaInterval.mockRestore();
-  });
-
-  it('ADQUIRIDO_DETECTOR_CRON_ENABLED=1 arranca el latido, y stop lo detiene', async () => {
-    process.env.ADQUIRIDO_DETECTOR_CRON_ENABLED = '1';
+describe('AC3 / RN-D6 — el interruptor del sistema decide en cada disparo', () => {
+  it('start programa SIEMPRE el latido (sin variable de entorno), y stop lo detiene', async () => {
     vi.resetModules();
     const cron = await import(RUTA_CRON);
 
@@ -736,12 +801,82 @@ describe('AC3 — la puerta es positiva', () => {
     cron.startAdquiridoDetectorCron();
 
     expect(espiaInterval).toHaveBeenCalledTimes(1);
-    expect(registros.some((r) => String(r[1]).includes('ACTIVA'))).toBe(true);
+    expect(registros.some((r) => String(r[1]).includes('el interruptor del sistema decide en cada disparo'))).toBe(true);
 
     cron.stopAdquiridoDetectorCron();
     expect(espiaClear).toHaveBeenCalledTimes(1);
     espiaInterval.mockRestore();
     espiaClear.mockRestore();
+  });
+
+  it('apagado → no corre: sin candado, sin escribir corridas, sin recorrido; una sola línea de log en dos latidos', async () => {
+    interruptor.encendido = false;
+    enUtc('2026-09-04T05:10:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'interruptor_apagado' });
+    enUtc('2026-09-04T05:15:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'interruptor_apagado' });
+
+    expect(withLockMock).not.toHaveBeenCalled();
+    expect(recorrerMock).not.toHaveBeenCalled();
+    expect(escrituras()).toHaveLength(0);
+    expect(await persistido()).toBeNull();
+    expect(registros.filter((r) => String(r[1]).includes('APAGADO por el interruptor'))).toHaveLength(1);
+  });
+
+  it('el interruptor (encendido y hora) se lee en CADA latido; apagado fuera de la ventana sigue siendo fuera_de_ventana y no loguea', async () => {
+    interruptor.encendido = false;
+    enUtc('2026-09-04T11:00:00Z'); // 06:00 de Bogotá
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'fuera_de_ventana' });
+    expect(interruptor.lecturas).toBe(1);
+    expect(registros.filter((r) => String(r[1]).includes('APAGADO'))).toHaveLength(0);
+  });
+
+  it('fila ausente (el servicio responde apagado) → mismo resultado que apagado: no corre', async () => {
+    // RN-I1 vive en el servicio (`flito-adquirido-detector.interruptor.test.ts`); aquí, su consecuencia.
+    interruptor.encendido = false;
+    enUtc('2026-09-04T05:10:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'interruptor_apagado' });
+    expect(recorrerMock).not.toHaveBeenCalled();
+  });
+
+  it('error de base al leer el interruptor → falla cerrado también FUERA de la ventana (sin estado del día)', async () => {
+    interruptor.lanza = new Error('x');
+    enUtc('2026-09-04T11:00:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'interruptor_ilegible' });
+    expect(recorrerMock).not.toHaveBeenCalled();
+  });
+
+  it('error de base al leer el interruptor → falla cerrado: no corre y lo deja en log.error sin el mensaje', async () => {
+    interruptor.lanza = Object.assign(new Error('conexión caída placa ABC123'), { name: 'ErrorDeBase' });
+    enUtc('2026-09-04T05:10:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'esperar', motivo: 'interruptor_ilegible' });
+
+    expect(withLockMock).not.toHaveBeenCalled();
+    expect(recorrerMock).not.toHaveBeenCalled();
+    expect(escrituras()).toHaveLength(0);
+    const linea = registros.find((r) => String(r[1]).includes('falla cerrado'));
+    expect(linea).toBeDefined();
+    expect((linea![0] as { err: string }).err).toBe('ErrorDeBase');
+    expect(JSON.stringify(registros)).not.toContain('ABC123');
+  });
+
+  it('encendido → corre como siempre (candado + recorrido + corrida escrita)', async () => {
+    respuesta = { considerados: 2, verificados: 2, pendientes: 0 };
+    enUtc('2026-09-04T05:10:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+    expect(withLockMock).toHaveBeenCalledTimes(1);
+    expect(recorrerMock).toHaveBeenCalledTimes(1);
+    expect((await persistido())!.estado).toBe('completa');
+  });
+
+  it('encenderlo después de un disparo apagado corre en el siguiente latido de la misma ventana', async () => {
+    interruptor.encendido = false;
+    enUtc('2026-09-04T05:10:00Z');
+    await latidoVigenciaSoat();
+    interruptor.encendido = true;
+    enUtc('2026-09-04T05:15:00Z');
+    expect(await latidoVigenciaSoat()).toEqual({ accion: 'correr', intento: 1, motivo: 'corrida_inicial' });
+    expect(recorrerMock).toHaveBeenCalledTimes(1);
   });
 
   it('apagarlo entre corridas no deja ninguna a medio cerrar: el estado persistido es un intento cerrado', async () => {

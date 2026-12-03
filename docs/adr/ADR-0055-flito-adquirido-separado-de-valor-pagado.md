@@ -89,3 +89,18 @@ Hechos verificados en el código:
 
 - PII: los campos nuevos no son datos del titular. La marca no proyecta columnas personales nuevas, así que no añade lecturas a `pii_access_log`. Las rutas que ya devuelven el DTO del titular siguen registrando como hoy.
 - Este ADR no aprueba nada en producción. Los pasos de código van en el handback del architecture-agent.
+
+## Adenda — Bloque 3: encendido y hora del detector (Propuesta, pendiente de aprobación del Líder Técnico)
+
+No cambia la decisión ni los invariantes I1-I5. Solo cambia **cómo se enciende** el detector nocturno (SOAT y derechos) y **a qué hora arranca**:
+
+- **Encendido.** Se retira la variable de entorno `ADQUIRIDO_DETECTOR_CRON_ENABLED`. Queda una sola fuente de control: el interruptor de sistema `flito_adquirido_detector_interruptor`, una tabla de una fila sembrada **apagada**, en la que una fila ausente cuenta como apagado.
+- **Hora parametrizable.** La hora de arranque vive en la misma fila (`hora_corrida`, Bogotá), sembrada a las **00:10**, como hasta ahora, y acotada a **00:00–19:00** por un CHECK. Con la ventana de arranque de una hora, tres reintentos horarios y el latido de 5 min, el último reintento cae antes de la medianoche: el día de la corrida y su corte no la cruzan.
+- **Quién y dónde.** Solo cambia el interruptor o la hora quien tiene `tramites.sincronizacion.configurar` (sembrada solo a `admin`, 0217), con `PUT /api/flito/sync/detector-adquirido/interruptor` y `PUT .../hora`. Cada cambio se audita con `audit()`. El estado se ve con `GET /api/flito/sync/detector-adquirido`, que también admite `sync.sync.ver_estado` (solo lectura), en Trámites › Sincronización. Ahí aparece junto a la última corrida, que sale de `flito_soat_verificacion_corridas`.
+- **Cron.** Queda siempre programado y en cada latido lee el encendido y la hora. Si no puede leerlos, falla cerrado y no corre. Apagado, no corre y lo deja en el log.
+  - La ventana de arranque es estricta: dura una hora desde la hora configurada.
+  - Los reintentos cuentan desde el arranque del intento.
+  - Un cambio de hora aplica desde el siguiente latido y no repite la corrida de un día que ya corrió.
+  - Si ese día no hubo corrida y la nueva hora ya pasó, solo arranca si el reloj sigue dentro de su ventana de una hora; si no, la primera corrida es al día siguiente.
+
+Diseño: `docs/diseno/epica-14596-b3-interruptor-detector-slim.md`.

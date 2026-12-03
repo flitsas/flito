@@ -1,8 +1,9 @@
 // FLITO SOAT — verificación de vigencia: la PROGRAMACIÓN de la corrida diaria (Feature #12075,
 // HU #12095).
 //
-// Esto es el ANDAMIAJE, no el recorrido. Aquí vive CUÁNDO arranca (00:10 de Colombia), QUIÉN la
-// ejecuta cuando hay más de una instancia (el candado), CÓMO se apaga (la puerta positiva por env),
+// Esto es el ANDAMIAJE, no el recorrido. Aquí vive CUÁNDO arranca (la hora del interruptor, 00:10 de
+// Colombia por defecto, RN-D7), QUIÉN la ejecuta cuando hay más de una instancia (el candado), CÓMO
+// se apaga (el interruptor del sistema),
 // por qué NO se repite el mismo día aunque el proceso se reinicie (el estado del día, persistido) y
 // CUÁNDO se reintenta (cada hora, hasta tres veces). Qué hace la corrida —los vehículos, sus
 // columnas de vigencia, el resumen— es de la HU #12096 y entra por `recorrerVigenciaSoat`.
@@ -16,11 +17,34 @@
 //        una diferencia: allí la ventana es una hora en punto y aquí tiene minutos, así que el
 //        latido baja de 10 a 5 minutos para no llegar tarde a una ventana que empieza en :10.
 //
-// RN-D6  Puerta POSITIVA: sin `ADQUIRIDO_DETECTOR_CRON_ENABLED=1` explícito, el cron no arranca y lo
-//        dice en el log. Igual que `PRIVACY_RETENTION_CRON_ENABLED` y `DRIVE_DERECHOS_CRON_ENABLED`,
-//        y por la misma razón: esto acabará consultando una fuente externa por cada vehículo con
-//        comprobante cargado, y un contenedor mal configurado o un script con `NODE_ENV=production`
-//        no debe ser suficiente para desatarlo.
+// RN-D6  Interruptor del SISTEMA (Épica #14596, bloque 3; adenda de ADR-0055), no variable de entorno:
+//        `ADQUIRIDO_DETECTOR_CRON_ENABLED` se retiró. El cron se programa SIEMPRE y en cada DISPARO
+//        —la ventana de arranque (RN-D7) o un reintento vencido, es decir, tras `decidirCorrida` = correr— lee
+//        `flito_adquirido_detector_interruptor` (sembrado apagado; fila ausente = apagado) ANTES del
+//        candado. Apagado: no pide el candado, no escribe corridas y no consulta el RUNT; lo dice en el
+//        log una sola vez por (día, intento) y proceso. Error de base al leerlo: falla CERRADO, con
+//        `log.error`, y el siguiente latido vuelve a intentarlo. La razón de la puerta no cambió: esto
+//        consulta una fuente externa por cada vehículo, y nada debe desatarlo sin que un admin lo pida.
+//        Consecuencias:
+//          · Apagar a mitad de una corrida NO la interrumpe (misma razón del AC3 de
+//            `stopAdquiridoDetectorCron`); el reintento siguiente ya ve el interruptor apagado.
+//          · Encender NO lanza una corrida en ese momento: la próxima es la de la hora configurada,
+//            o el reintento del día si está vencido. La ventana estricta del AC2 no cambia.
+//
+// RN-D7  La HORA de arranque es PARAMETRIZABLE (Épica #14596, bloque 3): columna `hora_corrida` de la
+//        misma fila del interruptor, sembrada a las 00:10 y acotada a 00:00–19:00 (CHECK) para que la ventana, los
+//        tres reintentos horarios caigan el mismo día de Bogotá. Se lee en CADA latido junto con
+//        `encendido`, con la misma regla de fallo cerrado, y `decidirCorrida` la recibe como parámetro.
+//        La ventana de arranque dura UNA hora desde la hora configurada ([H:M, H:M + 60 min)); con la
+//        siembra es 00:10–01:09. Los reintentos cuentan desde el arranque del intento (CF-06), así que
+//        con la hora en 06:00 caen a las 07:00, 08:00 y 09:00.
+//        Cambiar la hora aplica desde el siguiente latido:
+//          · Si hoy ya hay corrida (cerrada o con reintento), la hora no cuenta: no se corre otra vez.
+//          · Si hoy no hay corrida y la nueva hora ya pasó, corre SOLO si el reloj sigue dentro de su
+//            ventana de una hora (arranque tardío acotado). Pasada la ventana, la primera corrida es
+//            mañana a la nueva hora. Decisión del implementador: un arranque tardío sin tope
+//            convertiría cualquier cambio de hora (o un reinicio a media mañana) en una verificación
+//            masiva fuera de lo programado, que es justo lo que la ventana estricta del AC2 impide.
 //
 // CF-08  Un solo servidor hace el trabajo. La corrida ENTERA va dentro de `withLock`; la instancia
 //        que no obtiene el candado lo registra y termina sin consultar nada.
@@ -71,13 +95,13 @@
 
 import os from 'os';
 import { and, eq, sql } from 'drizzle-orm';
-import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import { flitoSoatVerificacionCorridas } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
 import type { ResultadoRecorridoVigencia } from '../flito-soat/flito-soat-vigencia.service.js';
 import { recorrerDetectorAdquirido } from './flito-adquirido-detector.service.js';
+import { leerConfiguracionDetector } from './flito-adquirido-detector.interruptor.service.js';
 
 const log = loggerFor('flito-soat-vigencia-cron');
 const HOST_ID = `${os.hostname()}-${process.pid}`;
@@ -101,9 +125,11 @@ function nombreDeError(e: unknown): string {
 /** Zona del negocio. Se resuelve con Intl y no con la del contenedor, que en Docker es UTC (RN-D4). */
 const ZONA = 'America/Bogota';
 
-/** Hora de Colombia a la que abre la ventana de arranque: 00:10. */
-export const HORA_OBJETIVO = 0;
-export const MINUTO_OBJETIVO = 10;
+/** Hora de arranque sembrada (RN-D7), la que se usa si la fila del interruptor no existe. */
+export const HORA_POR_DEFECTO = '00:10';
+
+/** Duración de la ventana de arranque desde la hora configurada (RN-D7). */
+const VENTANA_ARRANQUE_MIN = 60;
 
 /**
  * Cada cuánto se mira el reloj. No es la frecuencia de la corrida —esa es UNA al día— sino el
@@ -190,7 +216,11 @@ export type MotivoEspera =
   /** Este proceso tiene un intento en curso (reentrada del `setInterval`). */
   | 'en_vuelo'
   /** No se pudo leer el estado del día; sin él no se decide nada. */
-  | 'estado_ilegible';
+  | 'estado_ilegible'
+  /** Tocaba correr, pero el interruptor del sistema está apagado (RN-D6). */
+  | 'interruptor_apagado'
+  /** Tocaba correr, pero el interruptor no se pudo leer: falla cerrado (RN-D6). */
+  | 'interruptor_ilegible';
 
 export type Decision =
   | { accion: 'esperar'; motivo: MotivoEspera }
@@ -213,24 +243,37 @@ export function ahoraEnBogota(ahora: Date = new Date()): RelojBogota {
   };
 }
 
-/** ¿El reloj está dentro de la ventana de arranque del día (de 00:10 en adelante, dentro de la hora)? */
-function enVentanaDeArranque(reloj: RelojBogota): boolean {
-  return reloj.hora === HORA_OBJETIVO && reloj.minuto >= MINUTO_OBJETIVO;
+/** Minutos desde la medianoche de una hora `HH:MM`. Una hora mal formada cae a la de por defecto. */
+function minutosDe(hora: string): number {
+  const m = /^(\d{2}):(\d{2})/.exec(hora) ?? /^(\d{2}):(\d{2})/.exec(HORA_POR_DEFECTO)!;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/** ¿El reloj está dentro de la ventana de arranque del día ([H:M, H:M + 60 min), RN-D7)? */
+function enVentanaDeArranque(reloj: RelojBogota, hora: string): boolean {
+  const inicio = minutosDe(hora);
+  const ahora = reloj.hora * 60 + reloj.minuto;
+  return ahora >= inicio && ahora < inicio + VENTANA_ARRANQUE_MIN;
 }
 
 /**
  * Qué hacer en este latido. Función pura: todo el comportamiento temporal del cron se decide aquí,
  * que es lo que permite probarlo sin esperar a la madrugada.
  *
+ * `hora` es la hora de arranque configurada (`HH:MM`, RN-D7); por defecto, la sembrada.
+ *
  * La ventana de arranque es estricta a propósito (AC2: «a cualquier otra hora el latido no hace
  * nada»). Si el proceso estuvo caído la hora 0 entera, ese día no hay corrida inicial y la siguiente
  * es la de mañana; no se inventa un arranque a las 09:00 porque una verificación masiva a media
  * mañana es una decisión de operación, no un rescate automático.
  */
-export function decidirCorrida(estado: EstadoDelDia | null, reloj: RelojBogota): Decision {
-  // Día sin estado: o es la ventana de arranque, o no hay nada que hacer.
+export function decidirCorrida(
+  estado: EstadoDelDia | null, reloj: RelojBogota, hora: string = HORA_POR_DEFECTO,
+): Decision {
+  // Día sin estado: o es la ventana de arranque, o no hay nada que hacer. La hora solo cuenta aquí:
+  // con corrida hoy, un cambio de hora no la repite (RN-D7).
   if (!estado || estado.dia !== reloj.dia) {
-    return enVentanaDeArranque(reloj)
+    return enVentanaDeArranque(reloj, hora)
       ? { accion: 'correr', intento: 1, motivo: 'corrida_inicial' }
       : { accion: 'esperar', motivo: 'fuera_de_ventana' };
   }
@@ -399,6 +442,9 @@ let timer: NodeJS.Timeout | null = null;
  */
 let enVuelo = false;
 
+/** (día#intento) del último «apagado» registrado por este proceso. Solo silencia el log (RN-D6). */
+let ultimoApagadoAnunciado: string | null = null;
+
 /**
  * Un latido. Exportado para poder ejercer el comportamiento temporal en los tests sin `setInterval`.
  *
@@ -408,6 +454,18 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
   const reloj = ahoraEnBogota(ahora);
 
   if (enVuelo) return { accion: 'esperar', motivo: 'en_vuelo' };
+
+  // RN-D6/RN-D7: encendido y hora, en cada latido (la hora decide la ventana). Ilegible = falla cerrado.
+  let config: { encendido: boolean; hora: string };
+  try {
+    config = await leerConfiguracionDetector();
+  } catch (e) {
+    log.error(
+      { host: HOST_ID, dia: reloj.dia, err: nombreDeError(e) },
+      'no se pudo leer el interruptor del detector de adquirido: no corre (falla cerrado)',
+    );
+    return { accion: 'esperar', motivo: 'interruptor_ilegible' };
+  }
 
   let estado: EstadoDelDia | null;
   try {
@@ -426,8 +484,24 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
     return { accion: 'esperar', motivo: 'estado_ilegible' };
   }
 
-  const decision = decidirCorrida(estado, reloj);
+  const decision = decidirCorrida(estado, reloj, config.hora);
   if (decision.accion === 'esperar') return decision;
+
+  // RN-D6: el apagado solo cuenta en los disparos y ANTES del candado: esta instancia no pide nada, no
+  // escribe nada y no consulta el RUNT.
+  if (!config.encendido) {
+    const clave = `${reloj.dia}#${decision.intento}`;
+    // Solo silencia el log: la ventana de arranque (una hora) y un reintento vencido repetirían la línea cada
+    // latido. La idempotencia de la corrida sigue en la base, no aquí.
+    if (ultimoApagadoAnunciado !== clave) {
+      ultimoApagadoAnunciado = clave;
+      log.info(
+        { host: HOST_ID, dia: reloj.dia, intento: decision.intento },
+        'detector de adquirido APAGADO por el interruptor del sistema: no corre',
+      );
+    }
+    return { accion: 'esperar', motivo: 'interruptor_apagado' };
+  }
 
   enVuelo = true;
   try {
@@ -554,25 +628,17 @@ async function ejecutarIntento(
 
 // ─────────────────────────────────────── El cron ────────────────────────────────────────────────
 
-/** Arranca el cron. Noop —y lo dice en el log— si la puerta de RN-D6 está cerrada. */
+/** Arranca el cron. Se programa siempre: el interruptor del sistema decide en cada disparo (RN-D6). */
 export function startAdquiridoDetectorCron(): void {
   if (timer) return;
-
-  if (!env.ADQUIRIDO_DETECTOR_CRON_ENABLED) {
-    log.info(
-      { host: HOST_ID },
-      'verificación de vigencia del SOAT DESHABILITADA (ADQUIRIDO_DETECTOR_CRON_ENABLED!=1)',
-    );
-    return;
-  }
 
   log.info({
     host: HOST_ID,
     zona: ZONA,
-    hora: `${String(HORA_OBJETIVO).padStart(2, '0')}:${String(MINUTO_OBJETIVO).padStart(2, '0')}`,
+    horaPorDefecto: HORA_POR_DEFECTO,
     latidoMin: LATIDO_MS / 60_000,
     maxReintentos: MAX_REINTENTOS,
-  }, 'verificación de vigencia del SOAT ACTIVA');
+  }, 'detector de adquirido programado; el interruptor del sistema decide en cada disparo');
 
   timer = setInterval(() => {
     void latidoVigenciaSoat().catch((e) => log.error(

@@ -1,7 +1,7 @@
 // SOAT: `soat_requests` legacy y `flito_soat` con sus satélites, compradores y soportes. Se re-exporta desde `../schema.ts` (HU #13982).
 import {
   pgTable, varchar, text, boolean, timestamp, integer, bigint, date, pgEnum, index, uniqueIndex, jsonb,
-  numeric, bigserial, uuid, smallint, check,
+  numeric, bigserial, uuid, smallint, check, time,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 // FLITO (migración): tipos de extracción OCR persistidos en columnas jsonb.
@@ -458,6 +458,27 @@ export const flitoSoatVerificacionCorridas = pgTable('flito_soat_verificacion_co
   // Declarado aquí y en la 0177, misma lección de la 0157.
   estadoChk: check('flito_soat_verif_corrida_estado_chk',
     sql`${t.estado} IN ('en_curso', 'completa', 'parcial')`),
+}));
+
+/**
+ * Épica #14596, bloque 3 (migración 0331): interruptor de sistema del detector nocturno de adquirido, el
+ * cron cuyas corridas registra `flito_soat_verificacion_corridas`. UNA fila (`id = 1`) sembrada APAGADA;
+ * fila ausente = apagado (al revés que `flito_sync_interruptor`, a propósito). Reemplaza la variable
+ * `ADQUIRIDO_DETECTOR_CRON_ENABLED`. `hora_corrida` es la hora de arranque en Bogotá (sembrada 00:10, acotada
+ * a 00:00–19:00 para que la ventana de una hora y los tres reintentos horarios, con el latido de 5 min, caigan
+ * el mismo día). `updated_at`/`updated_by` solo
+ * los mueven los PUT del interruptor y de la hora (null = nadie lo ha cambiado).
+ */
+export const flitoAdquiridoDetectorInterruptor = pgTable('flito_adquirido_detector_interruptor', {
+  id: smallint('id').primaryKey().default(1),
+  encendido: boolean('encendido').notNull().default(false),
+  horaCorrida: time('hora_corrida').notNull().default('00:10'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+  updatedBy: integer('updated_by').references(() => users.id),
+}, (t) => ({
+  unaFila: check('ck_flito_adquirido_detector_interruptor_una_fila', sql`${t.id} = 1`),
+  horaRango: check('ck_flito_adquirido_detector_interruptor_hora',
+    sql`${t.horaCorrida} BETWEEN '00:00' AND '19:00'`),
 }));
 
 /**

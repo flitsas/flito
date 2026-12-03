@@ -52428,6 +52428,247 @@ paths:
                         type: string
                     required:
                       - error
+  /api/flito/sync/detector-adquirido:
+    get:
+      operationId: get-api-flito-sync-detector-adquirido
+      tags:
+        - flito-sync
+      summary: GET /api/flito/sync/detector-adquirido
+      description: "Épica #14596, bloque 3: el interruptor del detector de adquirido y su última corrida. Solo conteos, sin PII. Fuente: apps/api/src/modules/flito-sync/flito-sync-interruptores-lectura.routes.ts."
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-3b5d6bfbb5"
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/sync/detector-adquirido/hora:
+    put:
+      operationId: put-api-flito-sync-detector-adquirido-hora
+      tags:
+        - flito-sync
+      summary: PUT /api/flito/sync/detector-adquirido/hora
+      description: "Épica #14596, bloque 3: la hora de arranque de la corrida diaria del detector. Aplica desde el siguiente latido. Fuente: apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts. Exige la función: tramites.sincronizacion.configurar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tramites.sincronizacion.configurar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hora:
+                  type: string
+                  pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+              required:
+                - hora
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-3b5d6bfbb5"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  faltantes:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - error
+                  - codigo
+                  - faltantes
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/sync/detector-adquirido/interruptor:
+    put:
+      operationId: put-api-flito-sync-detector-adquirido-interruptor
+      tags:
+        - flito-sync
+      summary: PUT /api/flito/sync/detector-adquirido/interruptor
+      description: "Épica #14596, bloque 3: encender o apagar el detector nocturno de adquirido. Mismo schema que el de las fuentes. Fuente: apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts. Exige la función: tramites.sincronizacion.configurar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tramites.sincronizacion.configurar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                encendido:
+                  type: boolean
+              required:
+                - encendido
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-3b5d6bfbb5"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  faltantes:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - error
+                  - codigo
+                  - faltantes
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   /api/flito/sync/estado:
     get:
       operationId: get-api-flito-sync-estado
@@ -131535,6 +131776,55 @@ components:
         - motivoSemaforo
         - adquiridoEn
         - sinSoporte
+    Forma-3b5d6bfbb5:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        ultimaCorrida:
+          type:
+            - object
+            - "null"
+          properties:
+            dia:
+              type: string
+            estado:
+              type: string
+              enum:
+                - en_curso
+                - completa
+                - parcial
+            verificados:
+              type: number
+            sinVerificar:
+              type: number
+            proximoIntentoEn:
+              type:
+                - string
+                - "null"
+          required:
+            - dia
+            - estado
+            - verificados
+            - sinVerificar
+            - proximoIntentoEn
+        encendido:
+          type: boolean
+        hora:
+          type: string
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+        actualizadoPor:
+          type:
+            - string
+            - "null"
+      required:
+        - ultimaCorrida
+        - encendido
+        - hora
+        - actualizadoEn
+        - actualizadoPor
     Forma-3b92eb56db:
       description: Forma que comparten varias operaciones.
       type: object

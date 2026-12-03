@@ -1529,6 +1529,12 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/sync\/estado$/, () => ({ body: SYNC_DEMO.estado1 })],
       [/\/api\/flito\/sync\/flit2\/estado$/, () => ({ body: SYNC_DEMO.estado2 })],
       [/\/api\/flito\/sync\/flit1\/estado-lectura$/, () => ({ body: SYNC_DEMO.lectura1 })],
+      // Épica #14596 (bloque 3): grupo «Detector RUNT» encendido, última corrida de hoy completa (el reloj
+      // de la captura está en el 21 oct.: mismas fechas fijas que `SYNC_DEMO`).
+      [/\/api\/flito\/sync\/detector-adquirido$/, () => ({ body: {
+        encendido: true, hora: '00:10', actualizadoEn: '2026-10-20T13:00:00Z', actualizadoPor: NOMBRES_DEMO[2],
+        ultimaCorrida: { dia: '2026-10-21', estado: 'completa', verificados: 1325, sinVerificar: 0, proximoIntentoEn: null },
+      } })],
       [/\/api\/flito\/vistas-columnas\/flito-tramites$/, () => ({ body: VISTAS_COLUMNAS_TRAMITES_DEMO })],
       [/\/api\/flito\/tramites\/tra-demo-1\/detalle$/, () => ({ body: DETALLE_TRAMITE_DEMO })],
       [/\/api\/flito\/tramites\/tra-demo-1\/soportes$/, () => ({ body: SOPORTES_TRAMITE_DEMO })],
@@ -1539,12 +1545,19 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.goto('/flito/tramites');
     await expect(page.getByText('FLIT-DEMO-101')).toBeVisible();
 
-    // Pasos 1 y 2 — La tarjeta Sincronización desplegada, con sus dos grupos.
+    // Pasos 1 y 2 — La tarjeta Sincronización desplegada, con FLIT 1, FLIT 2 y el Detector RUNT (Épica #14596):
+    // recortada a la tarjeta y sin la barra flotante, que tapaba el grupo del detector.
     const cabecera = page.getByTestId('cabecera-sincronizacion');
     await cabecera.click();
     await expect(cabecera).toHaveAttribute('aria-expanded', 'true');
+    const tarjetaSync = page.getByTestId('seccion-sincronizacion');
+    await expect(tarjetaSync.getByTestId('detector-corrida')).toBeVisible();
+    await tarjetaSync.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await sinFoco(page);
-    await capturar(page, dir, '01-sincronizacion');
+    const mostrarBarraSync = await sinBarraFlotante(page);
+    await capturar(page, dir, '01-sincronizacion', tarjetaSync);
+    await mostrarBarraSync();
+    await page.evaluate(() => window.scrollTo(0, 0));
     await cabecera.click();
     await sinFoco(page);
 
