@@ -233,8 +233,8 @@ describe('POST /detector-adquirido/reintento — errores y guardas', () => {
     expect(lock.acquireLock).not.toHaveBeenCalled();
   });
 
-  it('ver el estado (sync.sync.ver_estado) NO basta para reintentar → 403', async () => {
-    const r = await request(await buildApp()).post(RUTA).set('Authorization', await auth('auditor', ['sync.sync.ver_estado'])).send({});
+  it('ver las corridas (procesos_automaticos.corridas.ver) NO basta para reintentar → 403', async () => {
+    const r = await request(await buildApp()).post(RUTA).set('Authorization', await auth('auditor', ['procesos_automaticos.corridas.ver'])).send({});
     expect(r.status).toBe(403);
     expect(lock.acquireLock).not.toHaveBeenCalled();
     expect(entradaManual()).toBeUndefined();
