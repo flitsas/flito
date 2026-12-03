@@ -251,6 +251,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['logistica.viajes.registrar', 2],
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).
       // HU #14332–#14335: la gestión unificada entra y las escrituras viejas salen; `crear` y `eliminar` quedan con una guarda.
+      // Épica #14713: `GET /organismos/:codigo/reconciliaciones` y `GET /companias/:id/reconciliaciones` reutilizan la lectura de su ámbito.
+      ['parametrizacion.companias.listar', 2],
+      ['parametrizacion.organismos.listar', 2],
       ['parametrizacion.proveedores.editar', 2],
       ['parametrizacion.proveedores.estado', 2], ['parametrizacion.proveedores.listar', 4],
       // Épica #13763 (ADR-0041 D8): los costos de proveedor reutilizan las funciones de las tarifas (lista y vista con `listar`).

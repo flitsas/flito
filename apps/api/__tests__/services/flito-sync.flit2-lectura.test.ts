@@ -230,6 +230,8 @@ function montarDb(): void {
     };
     return c;
   };
+  // Épica #14713: el arranque toma el candado compartido `flito-arranque` (advisory, sin efecto en memoria).
+  memDb.execute = async () => [];
   memDb.transaction = async (cb: (tx: unknown) => Promise<unknown>) => {
     const copia = structuredClone({ tablas: mem.tablas, escrituras: mem.escrituras });
     try {

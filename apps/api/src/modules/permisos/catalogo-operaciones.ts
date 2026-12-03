@@ -422,6 +422,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
+  // Épica #14713: avance del arranque por lotes, una ruta por ámbito con su guarda declarada.
+  // Mismo código, nombre y descripción que la lectura del ámbito («un código, un reparto», `catalogo.ts`).
+  op(`${PAR} GET /organismos/:codigo/reconciliaciones`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
+  op(`${PAR} GET /companias/:id/reconciliaciones`, 'parametrizacion.companias.listar', 'Ver las compañías cliente', 'Consultar las compañías dadas de alta y su configuración.'),
   op(`${PAR} PATCH /organismos/:codigo`, 'parametrizacion.organismos.editar', 'Editar un organismo de tránsito', 'Cambiar la parametrización FLITO del organismo.'),
   op(`${PAR} GET /tarifas`, 'parametrizacion.tarifas.listar', 'Ver las tarifas', 'Consultar lo que se le cobra a cada compañía por cada concepto.'),
   op(`${PAR} POST /tarifas`, 'parametrizacion.tarifas.crear', 'Crear una tarifa', 'Fijar el precio de un concepto para una compañía.'),

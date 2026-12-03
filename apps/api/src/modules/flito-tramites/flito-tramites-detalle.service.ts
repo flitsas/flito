@@ -69,7 +69,9 @@ function costos(f: TramiteFila): TramiteDetalle['costos'] {
       estado: f.soat?.estado ?? null, valor: f.soat?.valorPagado ?? null, valorLiquidado: null,
     },
     {
-      concepto: 'impuesto', quienCobra: f.organismoNombre, autogestionado: f.impuestosAutogestionado,
+      // Épica #14713: sin registro, el organismo que autogestiona también lo hace autogestionado.
+      concepto: 'impuesto', quienCobra: f.organismoNombre,
+      autogestionado: f.impuestosAutogestionado || (f.impuesto === null && f.impuestosAutogestionadoOrganismo),
       estado: f.impuesto?.estado ?? null, valor: f.impuesto?.valorPagado ?? null,
       valorLiquidado: f.impuesto?.valorLiquidado ?? null,
       // Épica #14713: la condición viaja con el registro (sin registro no hay impuesto que evaluar).

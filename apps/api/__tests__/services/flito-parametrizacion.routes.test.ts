@@ -39,7 +39,19 @@ vi.mock('../../src/shared/redis.js', () => ({
   redisHealthy: vi.fn().mockResolvedValue(false),
 }));
 
+// Épica #14713: el retiro y el encolado son de `flito-sync` (con sus propios tests contra PG); aquí se mira la RUTA.
+const retirarMock = vi.fn();
+const encolarMock = vi.fn();
+const leerArranquesMock = vi.fn();
+vi.mock('../../src/modules/flito-sync/retirar-pendientes-autogestion.js', () => ({ retirarPendientes: retirarMock }));
+vi.mock('../../src/modules/flito-sync/reconciliar-por-modalidad.js', () => ({
+  encolarArranque: encolarMock, leerArranques: leerArranquesMock,
+}));
+
 beforeEach(() => {
+  retirarMock.mockReset();
+  encolarMock.mockReset();
+  leerArranquesMock.mockReset();
   selectMock.mockReset();
   insertMock.mockReset();
   updateMock.mockReset();
@@ -128,10 +140,11 @@ describe('parametrización — validaciones', () => {
   // una regla global única que proteger.
 
   it('cambiar a la modalidad ya vigente → 400', async () => {
-    // 1) organismo existe, 2) modalidadVigente → requiere_gestion
+    // 1) organismo existe, 2) modalidadVigente (DENTRO de la tx, Épica #14713) → requiere_gestion
     selectMock
       .mockReturnValueOnce(chain([{ codigo: '11001', alias: 'Bogotá', activo: true }]))
       .mockReturnValueOnce(chain([{ modalidad: 'requiere_gestion' }]));
+    transactionMock.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn({ select: selectMock, execute: vi.fn() }));
     const app = await buildApp();
     const r = await request(app).post('/api/flito/parametrizacion/organismos/11001/modalidad')
       .set('Authorization', await auth('admin')).send({ modalidad: 'requiere_gestion', motivo: 'ya está clasificado así' });
@@ -161,6 +174,12 @@ const compania = (over: Record<string, unknown> = {}) => ({
 function capturarUpdate(devuelve: Record<string, unknown>, previo: Record<string, unknown> = {}) {
   const capturado: { set?: Record<string, unknown> } = {};
   selectMock.mockReturnValueOnce(chain([{ id: 1, proveedorSinTramiteId: null, ...previo }]));
+  // Épica #14713: banderas de autogestión previas, leídas dentro de la tx. Por defecto iguales a las resultantes (sin
+  // transición → `reconciliacion: null`).
+  selectMock.mockReturnValueOnce(chain([{
+    soatAutogestionable: previo.soatAutogestionable ?? devuelve.soatAutogestionable,
+    impuestosAutogestionable: previo.impuestosAutogestionable ?? devuelve.impuestosAutogestionable,
+  }]));
   updateMock.mockReturnValueOnce({
     set: (v: Record<string, unknown>) => {
       capturado.set = v;
@@ -168,7 +187,7 @@ function capturarUpdate(devuelve: Record<string, unknown>, previo: Record<string
     },
   });
   // HU #13959: el UPDATE de la compañía corre dentro de `db.transaction` (RN-PROV-5); el tx delega en los mocks.
-  transactionMock.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn({ select: selectMock, update: updateMock }));
+  transactionMock.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn({ select: selectMock, update: updateMock, execute: vi.fn() }));
   return capturado;
 }
 
@@ -718,5 +737,146 @@ describe('servicios adicionales — acceso por función, no por rol (AC9)', () =
     expect((await post).status).toBe(201);
     expect((await patch).status).toBe(200);
     expect((await baja).status).toBe(200);
+  });
+});
+
+// ───────── Épica #14713: reconciliación al cambiar modalidad o autogestión ─────────
+
+const RETIRO = { concepto: 'impuesto', revisados: 3, borrados: 2, conservados: { conDatos: 1, excepcion: 0, compartido: 0 } };
+const ARRANQUE = {
+  id: 'a0000000-0000-4000-8000-000000000001', concepto: 'impuesto', estado: 'en_curso', revisados: 0, creados: 0,
+  bloqueados: 0, fallidos: 0, reintentando: false, creadoEn: '2026-12-03T10:00:00.000Z', terminadoEn: null,
+};
+
+/** POST de modalidad: organismo existe, vigente `anterior` dentro de la tx, DTO al final. */
+function modalidadDesde(anterior: string, despues: string) {
+  selectMock
+    .mockReturnValueOnce(chain([{ codigo: '25286' }]))
+    .mockReturnValueOnce(chain(anterior === 'autogestionado' ? [] : [{ modalidad: anterior }]))
+    .mockReturnValueOnce(chain([{ codigo: '25286', alias: 'Funza', activo: true, flitoUmbralOcr: null }]))
+    .mockReturnValueOnce(chain([{ modalidad: despues }]));
+  const execute = vi.fn();
+  const tx = { select: selectMock, execute, update: () => chain([]), insert: () => chain([]) };
+  transactionMock.mockImplementationOnce(async (fn: (t: unknown) => unknown) => fn(tx));
+  return { tx, execute };
+}
+
+describe('Épica #14713 — POST /organismos/:codigo/modalidad reconcilia en el guardado', () => {
+  it('a autogestionado → retira en la tx y responde `reconciliacion.retiros`; auditoría con contadores', async () => {
+    const { tx, execute } = modalidadDesde('requiere_gestion', 'autogestionado');
+    retirarMock.mockResolvedValueOnce(RETIRO);
+    const app = await buildApp();
+    const r = await request(app).post('/api/flito/parametrizacion/organismos/25286/modalidad')
+      .set('Authorization', await auth('admin')).send({ modalidad: 'autogestionado', motivo: 'la secretaría lo cobra directo' });
+    expect(r.status).toBe(200);
+    expect(r.body.modalidadVigente).toBe('autogestionado');
+    expect(r.body.reconciliacion).toEqual({ retiros: [RETIRO], arranques: [] });
+    expect(execute).toHaveBeenCalledTimes(1); // candado del organismo
+    expect(retirarMock).toHaveBeenCalledWith(tx, expect.objectContaining({
+      concepto: 'impuesto', ambito: { tipo: 'organismo', organismoCodigo: '25286' },
+    }));
+    expect(encolarMock).not.toHaveBeenCalled();
+    expect(auditMock.mock.calls[0]![1].detail).toContain('retiro impuesto: 2 borrados de 3');
+  });
+
+  it('a requiere_gestion → encola el arranque y responde `reconciliacion.arranques`', async () => {
+    modalidadDesde('autogestionado', 'requiere_gestion');
+    encolarMock.mockResolvedValueOnce(ARRANQUE);
+    const app = await buildApp();
+    const r = await request(app).post('/api/flito/parametrizacion/organismos/25286/modalidad')
+      .set('Authorization', await auth('admin')).send({ modalidad: 'requiere_gestion', motivo: 'FLITO gestiona desde hoy' });
+    expect(r.status).toBe(200);
+    expect(r.body.reconciliacion).toEqual({ retiros: [], arranques: [ARRANQUE] });
+    expect(retirarMock).not.toHaveBeenCalled();
+  });
+
+  it('sin permiso (auditor) → 403 y no reconcilia', async () => {
+    const app = await buildApp();
+    const r = await request(app).post('/api/flito/parametrizacion/organismos/25286/modalidad')
+      .set('Authorization', await auth('auditor')).send({ modalidad: 'autogestionado', motivo: 'la secretaría lo cobra directo' });
+    expect(r.status).toBe(403);
+    expect(retirarMock).not.toHaveBeenCalled();
+    expect(transactionMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Épica #14713 — PATCH /companias/:id reconcilia la autogestión de SOAT e impuestos', () => {
+  it('impuestos false → true retira y SOAT true → false encola; respuesta con `reconciliacion`', async () => {
+    capturarUpdate(
+      compania({ impuestosAutogestionable: true, soatAutogestionable: false }),
+      { impuestosAutogestionable: false, soatAutogestionable: true },
+    );
+    retirarMock.mockResolvedValueOnce(RETIRO);
+    encolarMock.mockResolvedValueOnce({ ...ARRANQUE, concepto: 'soat' });
+    const app = await buildApp();
+    const r = await request(app).patch('/api/flito/parametrizacion/companias/1')
+      .set('Authorization', await auth('admin')).send({ impuestosAutogestionable: true, soatAutogestionable: false });
+    expect(r.status).toBe(200);
+    expect(r.body.reconciliacion).toEqual({ retiros: [RETIRO], arranques: [{ ...ARRANQUE, concepto: 'soat' }] });
+    expect(retirarMock.mock.calls[0]![1]).toMatchObject({ concepto: 'impuesto', ambito: { tipo: 'compania', companiaId: 1 } });
+    expect(encolarMock.mock.calls[0]![1]).toMatchObject({ concepto: 'soat', ambito: { tipo: 'compania', companiaId: 1 } });
+  });
+
+  it('un fallo de la reconciliación revierte el guardado: 500 y sin auditoría', async () => {
+    capturarUpdate(compania({ impuestosAutogestionable: true }), { impuestosAutogestionable: false });
+    retirarMock.mockRejectedValueOnce(new Error('falla'));
+    const app = await buildApp();
+    app.use((_e: unknown, _q: unknown, res: { status: (n: number) => { json: (b: unknown) => void } }, _n: unknown) => res.status(500).json({}));
+    const r = await request(app).patch('/api/flito/parametrizacion/companias/1')
+      .set('Authorization', await auth('admin')).send({ impuestosAutogestionable: true });
+    expect(r.status).toBe(500);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it('PATCH que reenvía el mismo valor → `reconciliacion: null` y no reconcilia', async () => {
+    capturarUpdate(compania({ soatAutogestionable: true }), { soatAutogestionable: true });
+    const app = await buildApp();
+    const r = await request(app).patch('/api/flito/parametrizacion/companias/1')
+      .set('Authorization', await auth('admin')).send({ soatAutogestionable: true });
+    expect(r.status).toBe(200);
+    expect(r.body.reconciliacion).toBeNull();
+    expect(retirarMock).not.toHaveBeenCalled();
+    expect(encolarMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Épica #14713 — avance de la reconciliación, una ruta por ámbito', () => {
+  const ORG = '/api/flito/parametrizacion/organismos';
+  const CIA = '/api/flito/parametrizacion/companias';
+
+  it.each([
+    ['código de organismo con guion', `${ORG}/25-28/reconciliaciones`],
+    ['código de organismo de más de 5', `${ORG}/252860/reconciliaciones`],
+    ['id de compañía no numérico', `${CIA}/abc/reconciliaciones`],
+    ['id de compañía cero', `${CIA}/0/reconciliaciones`],
+    ['id de compañía negativo', `${CIA}/-3/reconciliaciones`],
+    ['id de compañía decimal', `${CIA}/1.5/reconciliaciones`],
+  ])('%s → 400', async (_n, url) => {
+    const app = await buildApp();
+    const r = await request(app).get(url).set('Authorization', await auth('admin'));
+    expect(r.status).toBe(400);
+    expect(leerArranquesMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['organismo', `${ORG}/25286/reconciliaciones`],
+    ['compañía', `${CIA}/7/reconciliaciones`],
+  ])('%s sin la función del ámbito → 403', async (_n, url) => {
+    const app = await buildApp();
+    const r = await request(app).get(url).set('Authorization', await auth('gestor_impuestos'));
+    expect(r.status).toBe(403);
+    expect(leerArranquesMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [`${ORG}/25286/reconciliaciones`, { tipo: 'organismo', organismoCodigo: '25286' }],
+    [`${CIA}/7/reconciliaciones`, { tipo: 'compania', companiaId: 7 }],
+  ])('%s con permiso → 200 con los arranques del ámbito', async (url, ambito) => {
+    leerArranquesMock.mockResolvedValueOnce([ARRANQUE]);
+    const app = await buildApp();
+    const r = await request(app).get(url).set('Authorization', await auth('auditor'));
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual([ARRANQUE]);
+    expect(leerArranquesMock).toHaveBeenCalledWith(ambito);
   });
 });

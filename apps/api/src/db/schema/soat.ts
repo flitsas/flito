@@ -725,6 +725,10 @@ export const flitoSoportes = pgTable('flito_soportes', {
   // impuesto_id = ANY OR derecho_id = ANY` de `vigentesDeRegistros` / `contarAnteriores` cae en Seq Scan.
   derechoTipoIdx: index('idx_flito_soportes_derecho_tipo').on(t.derechoId, t.tipo)
     .where(sql`${t.derechoId} IS NOT NULL AND ${t.descartado} = false`),
+  // Épica #14713 (migración 0334): índices NO parciales por estado para la comprobación de las FK CASCADE al borrar
+  // impuestos y SOAT pendientes en el retiro (los de arriba filtran `descartado = false` y la FK no puede usarlos).
+  impuestoIdx: index('idx_flito_soportes_impuesto').on(t.impuestoId).where(sql`${t.impuestoId} IS NOT NULL`),
+  soatIdx: index('idx_flito_soportes_soat').on(t.soatId).where(sql`${t.soatId} IS NOT NULL`),
   // «Uno y solo uno» para las DOS FK nuevas del patrón. Lo escribió la 0139 para `siigo_factura_id`
   // y lo ensancha la 0157 con `conciliacion_boleta_id`: sin ensancharlo, un soporte podía colgar de
   // una factura Y de una boleta a la vez, contar como comprobante vivo en los dos índices parciales

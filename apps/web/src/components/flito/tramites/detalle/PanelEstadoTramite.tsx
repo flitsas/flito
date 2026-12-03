@@ -49,7 +49,9 @@ function impuesto(f: TramiteFila, muerto: boolean, revocado: boolean) {
     }
   }
   if (f.impuesto) return <ChipEstadoImpuesto estado={f.impuesto.estado} />;
-  return f.impuestosAutogestionado ? <StatusChip tone="neutral">Autogestionado</StatusChip> : <Tenue>Sin solicitar</Tenue>;
+  // Épica #14713: sin registro, «Autogestionado» también cuando lo autogestiona el organismo del trámite.
+  return f.impuestosAutogestionado || f.impuestosAutogestionadoOrganismo
+    ? <StatusChip tone="neutral">Autogestionado</StatusChip> : <Tenue>Sin solicitar</Tenue>;
 }
 
 export default function PanelEstadoTramite({ fila, detalle, errorDetalle }: {

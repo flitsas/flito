@@ -31,10 +31,13 @@ import {
   TARIFA_VALOR_MAX,
   tipoTramiteTarifaDe,
   esConceptoLogistica,
+  type ResultadoReconciliacion,
 } from '@operaciones/shared-types';
 import {
   modalidadVigente,
 } from './flito-parametrizacion.service.js';
+import { reconciliarCompania, reconciliarOrganismo, resumenAudit } from './flito-parametrizacion-reconciliacion.js';
+import { leerArranques } from '../flito-sync/reconciliar-por-modalidad.js';
 import { clienteVigente } from '../clients/cliente-operable.js';
 import {
   ProveedorLogisticaNoUsableError, ProveedorLogisticaRequeridoError, exigirProveedorLogisticaUsable, exigirProveedorSiEncendida, reasignarLicenciasDeCompania,
@@ -244,15 +247,28 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
 
   let updated: FilaCompania | undefined;
   let licenciasReasignadas = 0;
+  let reconciliacion: ResultadoReconciliacion | null = null;
   try {
     // `returning()` PROYECTADO a lo que el DTO publica: ver `COLUMNAS_COMPANIA_DTO`.
     [updated] = await db.transaction(async (tx) => {
+      // Épica #14713: las banderas previas se leen DENTRO de la transacción y con la fila bloqueada, para que dos
+      // guardados simultáneos no calculen la misma transición. `FOR NO KEY UPDATE` (y no `FOR UPDATE`): no choca con el
+      // `FOR KEY SHARE` que toman los INSERT de SOAT/impuesto del worker al validar su FK a `clients` (evita el
+      // interbloqueo con el lote en vuelo que el retiro espera).
+      const [antes] = await tx.select({
+        soatAutogestionable: clients.soatAutogestionable, impuestosAutogestionable: clients.impuestosAutogestionable,
+      }).from(clients).where(and(eq(clients.id, id), clienteVigente())).for('no key update');
       if (cambiaGestor) await exigirProveedorSoatUsable(tx, cambios.proveedorSoatSinTramiteId!);
       if (cambiaProveedorLogistica) await exigirProveedorLogisticaUsable(tx, cambios.proveedorLogisticaId!);
       // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus LT pasan en esta transacción.
       if (destinoLicencias != null) licenciasReasignadas = await reasignarLicenciasDeCompania(tx, id, destinoLicencias);
-      return tx.update(clients).set(set).where(and(eq(clients.id, id), clienteVigente()))
+      const filas = await tx.update(clients).set(set).where(and(eq(clients.id, id), clienteVigente()))
         .returning(COLUMNAS_COMPANIA_DTO);
+      // Épica #14713: después de escribir la configuración nueva (el retiro de SOAT la lee para `compartido`).
+      if (antes && filas[0]) {
+        reconciliacion = await reconciliarCompania(tx, id, antes, filas[0], { usuarioId: req.user!.sub, nombre: req.user!.username });
+      }
+      return filas;
     });
   } catch (e) {
     if (e instanceof ProveedorSoatNoUsableError) {
@@ -295,9 +311,11 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
     resource: 'flito_compania',
     resourceId: String(id),
     detail: `Parametrización compañía ${updated.name}`
-      + (cambiosDelCanal.length ? ` — ${cambiosDelCanal.join('; ')}` : ''),
+      + (cambiosDelCanal.length ? ` — ${cambiosDelCanal.join('; ')}` : '')
+      + resumenAudit(reconciliacion),
   });
-  res.json(companiaDto(updated));
+  // Épica #14713: `reconciliacion` es `null` si ni la autogestión de SOAT ni la de impuestos cambió.
+  res.json({ ...companiaDto(updated), reconciliacion });
 });
 
 // ───────────────────────────────── Proveedores ──────────────────────────────
@@ -375,9 +393,16 @@ const cambiarModalidadSchema = z.object({
 });
 
 /**
- * Cambia la modalidad: cierra la vigencia anterior y abre una nueva (CA-04, nunca sobrescribe). Los
- * impuestos ya sincronizados conservan su estado; los nuevos trámites toman la modalidad vigente en el
- * próximo sync. El motivo es obligatorio para la auditoría.
+ * Cambia la modalidad: cierra la vigencia anterior y abre una nueva (CA-04, nunca sobrescribe). El motivo es
+ * obligatorio para la auditoría.
+ *
+ * Épica #14713 — reconcilia los trámites del año gravable en curso EN EL MISMO GUARDADO:
+ *   · a `autogestionado`: retira (borra) los impuestos `pendiente` del organismo sin nada cargado; los que tienen algo
+ *     cargado se conservan. Respuesta: `reconciliacion.retiros`.
+ *   · a `requiere_gestion`: encola el arranque de impuestos de los trámites del organismo; un worker lo procesa por
+ *     lotes. Respuesta: `reconciliacion.arranques` (avance en `GET /organismos/:codigo/reconciliaciones`).
+ * Los impuestos ya solicitados, con novedad, pagados o descartados no se tocan nunca. Responde
+ * `OrganismoDto & { reconciliacion: ResultadoReconciliacion }`.
  */
 router.post('/organismos/:codigo/modalidad', exigirFuncion('parametrizacion.organismos.fijar_modalidad'), async (req: Request, res: Response) => {
   const codigo = req.params.codigo;
@@ -389,24 +414,53 @@ router.post('/organismos/:codigo/modalidad', exigirFuncion('parametrizacion.orga
   // clasificar cualquier secretaría, no solo las del seed).
   if (!(await asegurarConfigOrganismo(codigo))) { res.status(404).json({ error: 'El organismo no existe' }); return; }
 
-  const anterior = await modalidadVigente(codigo);
-  if (anterior === modalidad) { res.status(400).json({ error: `El organismo ya está en modalidad "${modalidad}"` }); return; }
-
+  // Épica #14713: la transición se calcula DENTRO de la transacción, tras el candado del organismo (dos guardados
+  // simultáneos chocarían en `uq_flito_vig_vigente` y reconciliarían dos veces).
   const ahora = new Date();
-  await db.transaction(async (tx) => {
+  const actor = { usuarioId: req.user!.sub, nombre: req.user!.username };
+  const resultado = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`flito-modalidad:${codigo}`}))`);
+    const anterior = await modalidadVigente(codigo, tx);
+    if (anterior === modalidad) return { anterior, reconciliacion: null };
     await tx.update(flitoOrganismoVigencias).set({ hasta: ahora })
       .where(and(eq(flitoOrganismoVigencias.organismoCodigo, codigo), sql`hasta IS NULL`));
     await tx.insert(flitoOrganismoVigencias).values({
       organismoCodigo: codigo, modalidad, desde: ahora, hasta: null,
       motivo: motivo.trim(), actorId: req.user!.sub, actorNombre: req.user!.username,
     });
+    return { anterior, reconciliacion: await reconciliarOrganismo(tx, codigo, modalidad, motivo.trim(), actor) };
   });
+  if (!resultado.reconciliacion) {
+    res.status(400).json({ error: `El organismo ya está en modalidad "${modalidad}"` });
+    return;
+  }
 
   await audit(req, {
     action: 'update', resource: 'flito_organismo', resourceId: codigo,
-    detail: `Modalidad ${anterior} → ${modalidad}. Motivo: ${motivo.trim()}`,
+    detail: `Modalidad ${resultado.anterior} → ${modalidad}. Motivo: ${motivo.trim()}${resumenAudit(resultado.reconciliacion)}`,
   });
-  res.json(await organismoDto(codigo));
+  res.json({ ...(await organismoDto(codigo)), reconciliacion: resultado.reconciliacion });
+});
+
+/**
+ * Épica #14713 — avance del arranque por lotes de un ámbito. Dos rutas, una por ámbito, cada una con su guarda
+ * declarada: el organismo pide `parametrizacion.organismos.listar` y la compañía `parametrizacion.companias.listar`
+ * (403 sin él). Devuelven `ArranqueReconciliacion[]`: los `en_curso` y el último terminal de cada concepto. El path
+ * solo lleva un código de catálogo público o un id opaco (sin PII).
+ */
+const codigoOrganismoParamSchema = z.string().regex(/^[0-9A-Za-z]{1,5}$/);
+const idCompaniaParamSchema = z.coerce.number().int().positive();
+
+router.get('/organismos/:codigo/reconciliaciones', exigirFuncion('parametrizacion.organismos.listar'), async (req: Request, res: Response) => {
+  const parsed = codigoOrganismoParamSchema.safeParse(req.params.codigo);
+  if (!parsed.success) { res.status(400).json({ error: 'Código de organismo inválido' }); return; }
+  res.json(await leerArranques({ tipo: 'organismo', organismoCodigo: parsed.data }));
+});
+
+router.get('/companias/:id/reconciliaciones', exigirFuncion('parametrizacion.companias.listar'), async (req: Request, res: Response) => {
+  const parsed = idCompaniaParamSchema.safeParse(req.params.id);
+  if (!parsed.success) { res.status(400).json({ error: 'Id de compañía inválido' }); return; }
+  res.json(await leerArranques({ tipo: 'compania', companiaId: parsed.data }));
 });
 
 const actualizarOrganismoSchema = z.object({

@@ -188,6 +188,19 @@ describe('ADR-0046 · GET /:id/detalle — 200', () => {
     expect(h.cap.sqlDeWheres().some((w) => w.sql.includes('"flito_compradores"."tramite_id" = $') && w.params.includes(T1))).toBe(true);
   });
 
+  it('Épica #14713: sin registro de impuesto, el organismo que autogestiona hace el concepto autogestionado; con registro, manda su estado', async () => {
+    h.cap.responder([{ ...fila, impuestosAutogestionadoOrganismo: true }], [comprador]);
+    const sin = await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+    expect(sin.status).toBe(200);
+    expect(sin.body.costos.conceptos[1]).toMatchObject({ concepto: 'impuesto', autogestionado: true, estado: null });
+
+    h.cap.reset();
+    h.cap.responder([{ ...fila, impuestosAutogestionadoOrganismo: true, impuestoId: '00000000-0000-0000-0000-0000000000a1', impuestoEstado: 'pendiente' }], [comprador]);
+    const con = await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
+    expect(con.status).toBe(200);
+    expect(con.body.costos.conceptos[1]).toMatchObject({ concepto: 'impuesto', autogestionado: false, estado: 'pendiente' });
+  });
+
   it('rastro PII `read`: recurso flito_tramite, uuid en el motivo (no cabe en resource_id integer), NOMBRES de campos del titular y ningún valor', async () => {
     h.cap.responder([fila], [comprador]);
     await request(await app()).get(URL_DETALLE).set('Authorization', await admin());
