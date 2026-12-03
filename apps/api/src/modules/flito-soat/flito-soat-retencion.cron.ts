@@ -29,7 +29,7 @@
 //          que la corrida siguiente complete lo que falta. «El objeto no existe» cuenta como borrado.
 //
 // RN-RET2  Hora de COLOMBIA (03:00–03:59, `America/Bogota` vía `Intl`), no la del contenedor (UTC):
-//          mismo mecanismo que `flito-soat-vigencia.cron.ts`. Una vez al día por proceso; un
+//          mismo mecanismo que `flito-adquirido-detector.cron.ts`. Una vez al día por proceso; un
 //          reinicio dentro de la hora puede repetirla, y es inocuo porque la purga es idempotente
 //          (una solicitud marcada no vuelve a leerse).
 //

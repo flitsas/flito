@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 import StatusChip, { type ChipTone } from '../../flit/StatusChip';
 import GradientButton from '../../flit/GradientButton';
 import { TONO_CONDICION, condicionVisible, etiquetaCilindraje } from '../impuestos/ChipCondicionImpuesto';
-import { esAccionable, pesos, type TramiteFila } from './tiposTramites';
+import { puedeSolicitarSoportes, pesos, type TramiteFila } from './tiposTramites';
 
 // Semáforo de estados (SOAT e impuestos): pendiente naranja, solicitado azul, con novedad rojo,
 // pagado verde. `descartado` (Épica #14707) no se pinta como chip: es «Descartado» en tenue.
@@ -69,7 +69,7 @@ export function CeldaSoat({ fila, onSolicitar }: { fila: TramiteFila; onSolicita
   if (fila.soatAutogestionado && !desbloqueado) return <StatusChip tone="neutral">SOAT autogestionado</StatusChip>;
   if (!s) return <span className={`text-xs italic ${tenue}`}>Sin registro</span>;
   if (s.estado === EstadoSoat.DESCARTADO) return <Descartado />;
-  const puede = onSolicitar && esAccionable(fila) && s.estado === EstadoSoat.PENDIENTE;
+  const puede = onSolicitar && puedeSolicitarSoportes(fila) && s.estado === EstadoSoat.PENDIENTE;
   return (
     <CeldaConcepto c={{ ...s, tono: TONO_SOAT[s.estado], etiqueta: ESTADO_SOAT_LABEL[s.estado] }}
       solicitar={puede ? (
@@ -103,7 +103,7 @@ export function CeldaImpuesto({ fila, onSolicitar }: { fila: TramiteFila; onSoli
       </div>
     );
   }
-  const puede = onSolicitar && esAccionable(fila) && imp.estado === EstadoImpuesto.PENDIENTE; // `condicion` ≠ habilitado ya salió arriba
+  const puede = onSolicitar && puedeSolicitarSoportes(fila) && imp.estado === EstadoImpuesto.PENDIENTE; // `condicion` ≠ habilitado ya salió arriba
   return (
     <CeldaConcepto c={{ ...imp, tono: TONO_IMP[imp.estado], etiqueta: ESTADO_IMPUESTO_LABEL[imp.estado] }}
       solicitar={puede ? (

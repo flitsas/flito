@@ -60,7 +60,7 @@
 //        (campo `compradores`, origen 'api'). FLIT 1 no registra compradores en el historial, así que
 //        solo va un resumen: cantidad, orden y porcentaje; nunca documento, nombre ni contacto.
 // RN-17  Arranque: SOAT e impuesto por `arrancarSoatEImpuesto`, la MISMA función de FLIT 1, con sus
-//        mismas condiciones (flit_estado Asignado, compañía y organismo emparejados) más una: el
+//        mismas condiciones (flit_estado que habilita soportes, compañía y organismo emparejados) más una: el
 //        trámite tiene comprador principal. Sin él, espera sin fallar; la entrega que lo traiga arranca.
 //
 // HU #13946  Compañía inactiva (`companiaRetiene`, el mismo predicado de FLIT 1): el trámite NUEVO nace
@@ -142,10 +142,11 @@ import { flitoSyncFlit2Lectura, flitoTramites, vehicles } from '../../db/schema.
 import { loggerFor } from '../../shared/logger.js';
 import { companiaPorNit } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import {
-  arrancarSoatEImpuesto, companiaRetiene, escribirTramite, esAsignado, fechaValida, leerCompradores, reemplazarCompradores, registrarDiferencias,
+  arrancarSoatEImpuesto, companiaRetiene, escribirTramite, fechaValida, leerCompradores, reemplazarCompradores, registrarDiferencias,
   resolverOrganismoDeFlit, upsertVehiculo, type ContadoresArranque, type ValorTramite, type VehiculoFlit,
 } from './flito-sync.service.js';
 import { gestorSiViene } from './solo-si-cambia.js';
+import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 import {
   compradoresDesdeFlit2, ESTADOS_SIN_ESTADO_FLITO, estadoDesdeFlit2, familiaATipoTramite, tipoPropiedadPorConteo,
 } from './flit2-mapeo.js';
@@ -403,7 +404,7 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
   // RN-17: las mismas condiciones y la misma función que FLIT 1, más el comprador principal.
   // RN-19: enmascarado, no arranca (espera la relectura, RN-20).
   // HU #13946 (RN-RET-1/3): un retenido, o cualquiera con la compañía inactiva, no arranca.
-  if (modo.conPii && esAsignado(row.flitEstado ?? '') && compania && organismo && tienePrincipal
+  if (modo.conPii && habilitaSoportes(row.flitEstado) && compania && organismo && tienePrincipal
     && !row.retenido && !companiaRetiene(compania)) {
     vin ??= (await tx.select({ vin: vehicles.vin }).from(vehicles).where(eq(vehicles.id, vehiculoId)).limit(1))[0]?.vin ?? null;
     if (!vin) return; // un vehículo sin VIN no puede llevar SOAT (el SOAT va por VIN, RN-01 de FLIT 1)

@@ -23,6 +23,7 @@ import { CeldaVigenciaSoat } from '../VigenciaSoat';
 import { CasillaSoat } from '../BarraEnvioSoat';
 import { BotonComprobanteFila, type EstadoDescargaComprobante } from '../DescargarComprobanteSoat';
 import { claseBoton } from '../../flit/GradientButton';
+import { ETIQUETA_ADQUIRIDO_SIN_SOPORTE } from '../adquirido';
 import ChipEstadoSoat from './ChipEstadoSoat';
 import FilaIncompletaSoat from './FilaIncompletaSoat';
 import { fecha, pesos, type ColaSoat, type SoatItem } from './tipos';
@@ -124,7 +125,14 @@ export default function TablaColaSoat({
     { key: 'pago', header: 'Pagado', render: (f) => <span className="text-sm tabular-nums">{f.pagadoEn ? fecha(f.pagadoEn) : '—'}</span> },
     ...(!esCliente ? [{
       key: 'valor', header: 'Valor', align: 'right' as const,
-      render: (f: SoatItem) => <span className="whitespace-nowrap text-sm tabular-nums">{pesos(f.valorPagado)}</span>,
+      // La marca va BAJO el monto (ADR-0055, slim): no es columna ni pastilla de Estado. Solo el monto
+      // conserva `whitespace-nowrap`; la etiqueta envuelve dentro de la celda (móvil, modo tarjeta).
+      render: (f: SoatItem) => (
+        <div className="flex max-w-full flex-col items-end gap-1">
+          <span className="whitespace-nowrap text-sm tabular-nums">{pesos(f.valorPagado)}</span>
+          {f.sinSoporte === true && <StatusChip tono="tinta">{ETIQUETA_ADQUIRIDO_SIN_SOPORTE}</StatusChip>}
+        </div>
+      ),
     }] : []),
     {
       key: 'acciones', header: <span className="sr-only">Acciones</span>, acciones: true,

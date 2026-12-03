@@ -39,6 +39,8 @@ import { envioDeImpuesto, programarEnvioComprobante } from './flito-impuestos.en
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { bolsaAlReversarImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
+import { conceptoAdquirido } from '../flito-adquirido.js';
+import type { ConceptoAdquirido } from '@operaciones/shared-types';
 import { textoConMotivo } from '../../shared/soportes/soporte-retiro.js';
 import { reversarConRetiroEnTx, type OpcionesReversa } from './flito-impuestos.reversa-retiro.js';
 
@@ -78,7 +80,7 @@ export function documentosDe(tipos: ReadonlySet<string>): DocumentosImpuesto | n
 const FRONTERA_AUTOGESTION_IMP = sql`(NOT COALESCE(${clients.impuestosAutogestionable}, false)
   OR ${flitoImpuestos.excepcionAutogestion})`;
 
-export interface ImpuestoColaItem {
+export interface ImpuestoColaItem extends ConceptoAdquirido {
   id: string; tramiteId: string; idFlit: string; placa: string | null; vin: string;
   /** Vehículo y datos del trámite, homologados con las demás tablas. */
   marca: string | null; linea: string | null;
@@ -140,6 +142,7 @@ export interface ImpuestoColaItem {
 
 const SELECT_COLA = {
   id: flitoImpuestos.id, tramiteId: flitoImpuestos.tramiteId, idFlit: flitoTramites.idFlit,
+  adquiridoEn: flitoImpuestos.adquiridoEn,
   // Homologación con las demás tablas (tipo, aprobación, creación, vehículo). El impuesto SÍ es por
   // trámite, así que aquí no hay la ambigüedad que tiene el SOAT.
   tipoTramite: flitoTramites.tipoTramite,
@@ -544,6 +547,7 @@ async function ensamblar(rows: FilaCola[], alcance: AlcanceResuelto): Promise<Im
       fechaAprobacion: aIso(r.fechaAprobacion),
       fechaCreacion: aIso(r.fechaCreacion),
       estado: r.estado as EstadoImpuesto,
+      ...conceptoAdquirido(r.estado, r.adquiridoEn),
       compradorNombre: p?.nombreCompleto ?? null, compradorDocumento: p?.numeroDocumento ?? null,
       // El código RESUELTO desde `flit_raw->>'tipo'` (1:1 con el trámite, sin nada que reconciliar),
       // y NO la columna `flito_compradores.tipo_documento`, que sigue a 0 de 7 052 para las filas

@@ -1,6 +1,6 @@
 // FLITO Derechos de tránsito: `flito_derechos_tramite` y los pendientes por reintento. Se re-exporta desde `../schema.ts` (HU #13984).
 import {
-  pgTable, varchar, boolean, timestamp, integer, date, index, jsonb, numeric, uuid,
+  pgTable, varchar, boolean, timestamp, integer, date, index, jsonb, numeric, uuid, check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { ExtraccionDerechoTramite } from '@operaciones/shared-types';
@@ -48,6 +48,31 @@ export const flitoDerechosTramite = pgTable('flito_derechos_tramite', {
   procesamientoIdx: index('idx_flito_derechos_procesamiento').on(t.procesamientoId),
   // Épica #14590 (0303): derechos pagados por periodo (Torre de Control).
   fechaPagoIdx: index('idx_flito_derechos_fecha_pago').on(t.fechaPago).where(sql`${t.fechaPago} IS NOT NULL`),
+}));
+
+// Épica #14596 (ADR-0055): cola de verificación RUNT de derechos. Derechos no tiene fila hasta el recibo
+// (`flito_derechos_tramite`), así que el hecho «adquirido» vive aquí, una fila por trámite. Es la ÚNICA
+// fuente del adquirido de derechos. La marca «sin soporte» se deriva: fila con `adquirido_en` y SIN
+// `flito_derechos_tramite` para ese trámite. No lleva PII; `ultimo_error` es un token, nunca el mensaje crudo.
+export const flitoDerechosPorVerificar = pgTable('flito_derechos_por_verificar', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tramiteId: uuid('tramite_id').notNull().unique().references(() => flitoTramites.id, { onDelete: 'cascade' }),
+  encoladoEn: timestamp('encolado_en', { withTimezone: true }).notNull().defaultNow(),
+  /** Última vez que el RUNT RESPONDIÓ (I2: un silencio no la mueve). */
+  verificadoEn: timestamp('verificado_en', { withTimezone: true }),
+  adquiridoFuente: varchar('adquirido_fuente', { length: 20 }).$type<'runt_derecho'>(),
+  /** Fijado una vez (I3). NULL = el RUNT aún no confirma la compra. */
+  adquiridoEn: timestamp('adquirido_en', { withTimezone: true }),
+  intentos: integer('intentos').notNull().default(0),
+  /** Token de vocabulario cerrado (I4), nunca el mensaje crudo de la pasarela. */
+  ultimoError: varchar('ultimo_error', { length: 40 }),
+}, (t) => ({
+  fuenteChk: check('flito_derechos_por_verificar_fuente_chk', sql`${t.adquiridoFuente} IS NULL OR ${t.adquiridoFuente} IN ('runt_derecho')`),
+  adquiridoParChk: check('flito_derechos_por_verificar_adquirido_par_chk', sql`(${t.adquiridoFuente} IS NULL) = (${t.adquiridoEn} IS NULL)`),
+  intentosChk: check('flito_derechos_por_verificar_intentos_chk', sql`${t.intentos} >= 0`),
+  // Índice parcial del barrido del detector: solo lo que el RUNT aún no confirma.
+  pendientesIdx: index('idx_flito_derechos_por_verificar_pendientes').on(t.verificadoEn, t.encoladoEn)
+    .where(sql`${t.adquiridoEn} IS NULL`),
 }));
 
 // SIN LECTOR. Fue el buffer de recibos cuya placa aún no correspondía a ningún trámite, que un

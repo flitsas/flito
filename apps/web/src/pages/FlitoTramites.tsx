@@ -36,7 +36,7 @@ import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistas
 import ModalResultado from '../components/flito/tramites/ModalResultadoTramites';
 import { DialogoProveedor, ModalCrearEmpresa, ModalCrearTramiteDemo, ModalDesbloqueo } from '../components/flito/tramites/ModalesTramite';
 import {
-  esAccionable, type ResEntrega, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
+  esAccionable, puedeSolicitarSoportes, type ResEntrega, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
 } from '../components/flito/tramites/tiposTramites';
 import { FlitTable, FlitEmpty } from '../components/flit/flitPageKit';
 import { VacioFuenteTramite } from '../components/flito-tramites/FuenteTramite';
@@ -139,11 +139,14 @@ export default function FlitoTramites() {
   const refrescar = () => setRecarga((n) => n + 1);
   /**
    * Lo MARCADO y lo ACCIONABLE no son lo mismo (HU #11910, AC1): `ids()` es lo que se descarga (aplica a
-   * todas) e `idsAccionables()` lo que reciben «Solicitar …» y «Entregar».
+   * todas); «Solicitar …» recibe `idsSoportes()` (estado que habilita soportes, Épica #14596) y «Entregar»,
+   * `idsEntregables()` (compuerta de Entrega, sin cambios).
    */
   const ids = () => [...seleccion];
-  const seleccionAccionable = filas.filter((x) => seleccion.has(x.tramiteId) && esAccionable(x));
-  const idsAccionables = () => seleccionAccionable.map((x) => x.tramiteId);
+  const seleccionSoportes = filas.filter((x) => seleccion.has(x.tramiteId) && puedeSolicitarSoportes(x));
+  const idsSoportes = () => seleccionSoportes.map((x) => x.tramiteId);
+  const seleccionEntregable = filas.filter((x) => seleccion.has(x.tramiteId) && esAccionable(x));
+  const idsEntregables = () => seleccionEntregable.map((x) => x.tramiteId);
   const limpiar = () => setSeleccion(new Set());
   const descargaZip = useDescargaZip(ZIP_TRAMITES); // siempre: regla de los hooks; el render decide si existe
 
@@ -186,7 +189,7 @@ export default function FlitoTramites() {
   return (
     <div className="space-y-4">
       <PageHeaderCard title="Gestión Trámites" icono="flito-tramites" miga={[]}
-        subtitle="Solicita SOAT e impuestos de los trámites Asignados y entrégalos cuando estén listos."
+        subtitle="Solicita SOAT e impuestos de los trámites Asignados, Entregados o Aprobados y entrega los que estén listos."
         actions={esOperaciones && sinEnlace ? (
           <GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística"
             onClick={() => setCrearDemo(true)}>+ Trámite demo</GradientButton>
@@ -215,9 +218,9 @@ export default function FlitoTramites() {
       <div>
         <BarraTablaTramites
           seleccion={seleccionModo ? {
-            n: seleccion.size, nAccionables: seleccionAccionable.length, puedePedirSoat, enProceso,
+            n: seleccion.size, nSoportes: seleccionSoportes.length, nEntregables: seleccionEntregable.length, puedePedirSoat, enProceso,
             onSolicitarSoat: () => setDialogo('soat'), onSolicitarAmbos: () => setDialogo('ambos'),
-            onSolicitarImpuestos: () => solicitarImpuestosLote(idsAccionables()), onEntregar: () => entregar(idsAccionables()),
+            onSolicitarImpuestos: () => solicitarImpuestosLote(idsSoportes()), onEntregar: () => entregar(idsEntregables()),
             // Ocupa el mismo sitio que el viejo «Descargar facturas (zip)» (HU #11910).
             descargar: <DescargarSoportesZip superficie={ZIP_TRAMITES} ids={ids()} ocupado={descargaZip.ocupado} onDescargar={descargaZip.descargar} />,
             onLimpiar: limpiar,
@@ -280,10 +283,10 @@ export default function FlitoTramites() {
       </div>
 
       {dialogo && (
-        <DialogoProveedor tipo={dialogo} n={filaSolicitud ? 1 : seleccionAccionable.length} proveedores={proveedores} enProceso={enProceso}
+        <DialogoProveedor tipo={dialogo} n={filaSolicitud ? 1 : seleccionSoportes.length} proveedores={proveedores} enProceso={enProceso}
           onCancelar={() => { setDialogo(null); setFilaSolicitud(null); }}
           onConfirmar={(proveedorSoatId) => {
-            const tramiteIds = filaSolicitud ? [filaSolicitud.tramiteId] : idsAccionables();
+            const tramiteIds = filaSolicitud ? [filaSolicitud.tramiteId] : idsSoportes();
             const idFlit = filaSolicitud?.idFlit ?? idFlitDe(tramiteIds);
             const tipo = dialogo;
             setDialogo(null); setFilaSolicitud(null);

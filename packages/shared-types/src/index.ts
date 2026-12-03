@@ -57,6 +57,8 @@ export * from './flito-estados.js';
 export * from './flito-tramite-vigencia.js';
 // Épica #14783 (ADR-0052): reemplazar o eliminar un soporte y conservar el anterior como evidencia.
 export * from './flito-soportes-cambio.js';
+// Épica #14596 (ADR-0055): «adquirido» (el RUNT confirma la compra) separado de «valor pagado».
+export * from './flito-adquirido.js';
 export * from './flito-avisos.js';
 // Tarifas como vigencias (HU #12373): catálogo cerrado de tipos y reglas del valor.
 export * from './flito-tarifas.js';

@@ -28,6 +28,7 @@ import { flitoDerechosTramite } from '../../db/schema.js';
 import { clasificacionDeTipoFlit, expresionesFlitRaw } from '../../shared/export/cola-flito-derivados.js';
 import { decidir, entregar as entregarCompuerta } from '../flito-compuerta/flito-compuerta.service.js';
 import { enviarAlGestor as enviarSoat } from '../flito-soat/flito-soat.service.js';
+import { habilitaSoportes } from './flito-tramites.soportes.js';
 import { enviarAlGestor as enviarImpuestos } from '../flito-impuestos/flito-impuestos.service.js';
 import { claseEnListaBlancaSql, condicionDeFila } from '../flito-impuestos/flito-impuestos.condicion.js';
 import type { RegistroZip } from '../../shared/soportes/soportes-zip.js';
@@ -110,8 +111,10 @@ export interface TramiteFila {
    * SOAT/impuesto puede venir `descartado`.
    */
   vigenciaTramite: VigenciaTramite;
-  /** true solo si el estado FLIT es 'Asignado' → habilita SOAT/impuestos. */
+  /** true solo si el estado FLIT es 'Asignado': es la compuerta de Entrega (`esAccionable` en la web). No cambia. */
   asignado: boolean;
+  /** true si el estado FLIT habilita soportes de SOAT/impuestos (Asignado, Entregado, Aprobado). Ver flito-tramites.soportes.ts. */
+  habilitaSoportes: boolean;
   tipoTramite: string | null; ciudad: string | null; fechaAprobacion: string | null;
   /**
    * Fecha en que el trámite nació en FLIT, con `created_at` de FLITO como respaldo cuando el
@@ -464,6 +467,7 @@ export function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'
     estado: f.flitEstado ?? f.estadoTramite ?? '—',
     vigenciaTramite: vigenciaTramite(f.estadoTramite, f.flitEstado),
     asignado,
+    habilitaSoportes: habilitaSoportes(f.flitEstado),
     tipoTramite: f.tipoTramite,
     ciudad: f.ciudad,
     fechaAprobacion: f.fechaAprobacion ? f.fechaAprobacion.toISOString() : null,
