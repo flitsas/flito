@@ -223,8 +223,10 @@ describe('Épica #14713 — GET /tramites/:id/factura-venta: desenlaces', () => 
     expect(obtenerUrlFactura).toHaveBeenCalledWith('FV-1');
     expect(pii.logPiiAccess).toHaveBeenCalledTimes(1);
     expect(pii.logPiiAccess.mock.calls[0]?.[1]).toMatchObject({
-      resourceTipo: 'flito_tramites', accion: 'read', camposAccedidos: ['factura_venta'],
+      resourceTipo: 'flito_tramite', accion: 'read', camposAccedidos: ['factura_venta'],
     });
+    // Habeas Data: la fila dice QUÉ trámite se leyó (convención de `/:id/detalle`).
+    expect(pii.logPiiAccess.mock.calls[0]?.[1]?.motivo).toMatch(/tramite=[0-9a-f-]{36}$/);
   });
 
   it('FLIT 2 → 200 por el puerto de FLIT 2 (no FLIT 1), `PLACA.<ext>` según los bytes', async () => {

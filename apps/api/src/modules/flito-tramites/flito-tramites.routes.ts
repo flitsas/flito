@@ -220,8 +220,8 @@ router.get('/:id/factura-venta', exigirFuncion('tramites.tramite.ver_soportes'),
     return;
   }
   await logPiiAccess(req, {
-    resourceTipo: 'flito_tramites', accion: 'read',
-    camposAccedidos: ['factura_venta'], motivo: 'Factura de venta del trámite',
+    resourceTipo: 'flito_tramite', resourceId: null, accion: 'read',
+    camposAccedidos: ['factura_venta'], motivo: `Factura de venta del trámite — tramite=${id.data}`,
   });
   res.set('Cache-Control', 'no-store');
   res.setHeader('Content-Type', d.contentType);
