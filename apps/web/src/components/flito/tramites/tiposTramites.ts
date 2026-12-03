@@ -40,7 +40,17 @@ export interface TramiteFila {
   /** Conceptos desbloqueados excepcionalmente pese a que la compañía los autogestiona (HU #10980). */
   excepcionesAutogestion: string[];
 }
-// Un trámite habilita SOAT/impuestos solo si está vigente (Épica #14707), Asignado y con empresa + secretaría emparejadas.
+// Estados FLIT en los que se solicitan y cargan SOAT e impuestos (Épica #14596, bloque 3). Única fuente de
+// `puedeSolicitarSoportes`; ningún componente repite la lista. Anulado y Rechazado quedan fuera.
+export const ESTADOS_HABILITAN_SOPORTES: readonly string[] = ['asignado', 'entregado', 'aprobado'];
+const normalizarEstado = (estado: string) => estado.toLowerCase().replace(/\s+/g, '');
+export const habilitaSoportes = (estado: string) => ESTADOS_HABILITAN_SOPORTES.includes(normalizarEstado(estado));
+
+// SOAT e impuestos: vigente (Épica #14707), estado que habilita soportes y con empresa + secretaría emparejadas.
+export const puedeSolicitarSoportes = (f: TramiteFila) =>
+  f.vigenciaTramite === 'vigente' && habilitaSoportes(f.estado) && f.empresaExiste && f.secretariaEmparejada;
+
+// Compuerta de Entrega: sin cambios (exige `asignado` del DTO). Épica #14596: no depende del nuevo conjunto de estados.
 export const esAccionable = (f: TramiteFila) =>
   f.vigenciaTramite === 'vigente' && f.asignado && f.empresaExiste && f.secretariaEmparejada;
 
