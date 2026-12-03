@@ -52774,7 +52774,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3b5d6bfbb5"
+                "$ref": "#/components/schemas/Forma-69dfecdb51"
         "401":
           description: No autenticado.
           content:
@@ -52832,7 +52832,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3b5d6bfbb5"
+                "$ref": "#/components/schemas/Forma-69dfecdb51"
         "400":
           description: Petición inválida.
           content:
@@ -52930,7 +52930,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3b5d6bfbb5"
+                "$ref": "#/components/schemas/Forma-69dfecdb51"
         "400":
           description: Petición inválida.
           content:
@@ -52983,6 +52983,123 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/sync/detector-adquirido/reintento:
+    post:
+      operationId: post-api-flito-sync-detector-adquirido-reintento
+      tags:
+        - flito-sync
+      summary: POST /api/flito/sync/detector-adquirido/reintento
+      description: "Épica #14596, bloque 5 (D7): reintento manual de los pendientes del día del detector. Fuente: apps/api/src/modules/flito-sync/flito-sync-interruptores.routes.ts. Exige la función: tramites.sincronizacion.configurar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - tramites.sincronizacion.configurar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-69dfecdb51"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  faltantes:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - error
+                  - codigo
+                  - faltantes
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - fallo_interno
+                      - apagado
+                      - ya_en_ejecucion
+                      - sin_corrida_hoy
+                      - sin_pendientes
+                  estado:
+                    "$ref": "#/components/schemas/Forma-69dfecdb51"
+                required:
+                  - error
+                  - codigo
+                  - estado
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -132336,55 +132453,6 @@ components:
         - motivoSemaforo
         - adquiridoEn
         - sinSoporte
-    Forma-3b5d6bfbb5:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        ultimaCorrida:
-          type:
-            - object
-            - "null"
-          properties:
-            dia:
-              type: string
-            estado:
-              type: string
-              enum:
-                - en_curso
-                - completa
-                - parcial
-            verificados:
-              type: number
-            sinVerificar:
-              type: number
-            proximoIntentoEn:
-              type:
-                - string
-                - "null"
-          required:
-            - dia
-            - estado
-            - verificados
-            - sinVerificar
-            - proximoIntentoEn
-        encendido:
-          type: boolean
-        hora:
-          type: string
-        actualizadoEn:
-          type:
-            - string
-            - "null"
-        actualizadoPor:
-          type:
-            - string
-            - "null"
-      required:
-        - ultimaCorrida
-        - encendido
-        - hora
-        - actualizadoEn
-        - actualizadoPor
     Forma-3b92eb56db:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134693,6 +134761,105 @@ components:
         - nit
         - tipoFlit2
         - etiqueta
+    Forma-69dfecdb51:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        ultimaCorrida:
+          type:
+            - object
+            - "null"
+          properties:
+            dia:
+              type: string
+            estado:
+              type: string
+              enum:
+                - en_curso
+                - completa
+                - parcial
+            verificados:
+              type: number
+            sinVerificar:
+              type: number
+            proximoIntentoEn:
+              type:
+                - string
+                - "null"
+            ejecutando:
+              type: boolean
+            intentoEnEjecucion:
+              type:
+                - object
+                - "null"
+              properties:
+                tipo:
+                  type: string
+                  enum:
+                    - corrida
+                    - reintento_automatico
+                    - reintento_manual
+                inicio:
+                  type: string
+              required:
+                - tipo
+                - inicio
+            conteos:
+              type:
+                - object
+                - "null"
+              properties:
+                procesados:
+                  type: number
+                adquiridos:
+                  type: number
+                sinRegistro:
+                  type: number
+                sinRespuesta:
+                  type: number
+              required:
+                - procesados
+                - adquiridos
+                - sinRegistro
+                - sinRespuesta
+            universo:
+              type:
+                - number
+                - "null"
+            falloInterno:
+              type: boolean
+            reintentoManualDisponible:
+              type: boolean
+          required:
+            - dia
+            - estado
+            - verificados
+            - sinVerificar
+            - proximoIntentoEn
+            - ejecutando
+            - intentoEnEjecucion
+            - conteos
+            - universo
+            - falloInterno
+            - reintentoManualDisponible
+        encendido:
+          type: boolean
+        hora:
+          type: string
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+        actualizadoPor:
+          type:
+            - string
+            - "null"
+      required:
+        - ultimaCorrida
+        - encendido
+        - hora
+        - actualizadoEn
+        - actualizadoPor
     Forma-6cb54c2c7f:
       description: Forma que comparten varias operaciones.
       type: object
