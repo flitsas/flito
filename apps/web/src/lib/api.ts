@@ -498,6 +498,19 @@ export const api = {
     });
     return { blob, nombre };
   },
+  /**
+   * `getBlobNamed` + entrega al navegador (Épica #14713, bloque 6): la descarga individual de la factura de
+   * venta desde el detalle del trámite. Devuelve el nombre con el que se guardó, para anunciarlo.
+   */
+  downloadNamed: async (
+    path: string,
+    respaldo: string,
+    aceptaNombre?: (nombre: string) => boolean,
+  ): Promise<string> => {
+    const { blob, nombre } = await api.getBlobNamed(path, respaldo, aceptaNombre);
+    entregarArchivo(blob, nombre);
+    return nombre;
+  },
   /** POST que devuelve un PDF/blob (p.ej. generación de documentos legales) y lo descarga. */
   downloadPost: async (path: string, filename: string, body?: unknown) => {
     const blob = await request<Blob>('POST', path, body);

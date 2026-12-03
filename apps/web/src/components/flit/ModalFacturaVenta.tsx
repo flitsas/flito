@@ -14,9 +14,19 @@
 //
 // Se comparte entre Gestión de trámites e Impuestos porque es exactamente el mismo documento visto
 // desde dos pantallas: duplicarlo era garantizar que una de las dos volviera a perder el nombre.
+//
+// Épica #14713, bloque 6 (UX `docs/ux/epica-14713-bloque6-detalle-tramite.md` §3 y tabla D): el visor es
+// `FlitModal full`, se abre AL INSTANTE y pide el archivo él mismo, una vez abierto (bajo demanda, sin caché:
+// cada apertura lo pide de nuevo). Tiene sus 4 estados dentro del modal —cargando, error transitorio con
+// Reintentar, «no disponible en FLIT» (404, definitivo) y lleno— y nunca muestra el error crudo del API. Si se
+// cierra mientras carga, la respuesta se descarta; al cerrar (o reintentar) se revoca la URL `blob:`.
+// «Descargar» solo con `puedeDescargar` (Gestión de trámites: `tramites.soportes.descargar`; Impuestos: true).
 
+import { useEffect, useState, type RefObject } from 'react';
+import { ApiError, api } from '../../lib/api';
 import FlitModal from './FlitModal';
-import { flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitBtnSecondaryStyle } from './flitPageKit';
+import { claseBoton } from './GradientButton';
+import { FlitEmpty } from './flitPageKit';
 
 /**
  * El nombre de RESPALDO, para cuando el servidor no declara ninguno o declara uno que no encaja.
@@ -49,20 +59,109 @@ export function esNombrePlacaOrganismo(nombre: string): boolean {
   return /^[A-Z0-9]+(?:-[A-Z0-9]+)+\.[a-z0-9]{1,8}$/.test(nombre);
 }
 
-export default function ModalFacturaVenta({ url, nombre, onCerrar }: {
-  /** URL del blob ya descargado. Quien la crea es responsable de revocarla al cerrar. */
-  url: string;
-  /** Nombre del archivo al descargarlo, extensión incluida. */
-  nombre: string;
+/** Copy fijo de los fallos de la factura (tuteo; nunca `e.message`, un código HTTP ni la URL). */
+export const COPY_FACTURA = {
+  transitorio: 'No pudimos traer la factura desde FLIT. Puede ser algo pasajero: vuelve a intentarlo.',
+  yaNoDisponible: 'FLIT ya no tiene disponible esta factura. Pídele a FLIT que la vuelva a cargar y ábrela de nuevo.',
+  noTiene: 'Este trámite no tiene factura de venta en FLIT. Cuando FLIT la cargue, la verás aquí después de la próxima sincronización.',
+  sinAccesoVer: 'Tu usuario no tiene acceso a la factura de venta. Si la necesitas, pídele acceso a un administrador.',
+} as const;
+
+export type FalloFactura = 'transitorio' | 'yaNoDisponible' | 'noTiene' | 'sinAcceso';
+
+/** Clasifica el fallo de `GET …/factura-venta`: el 404 es definitivo (sin Reintentar); el resto, transitorio. */
+export function clasificarFalloFactura(e: unknown): FalloFactura {
+  if (e instanceof ApiError) {
+    if (e.status === 404) return /ya no est[aá] disponible/i.test(e.message) ? 'yaNoDisponible' : 'noTiene';
+    if (e.status === 403) return 'sinAcceso';
+  }
+  return 'transitorio';
+}
+
+type Estado =
+  | { fase: 'cargando' }
+  | { fase: 'error'; fallo: FalloFactura }
+  | { fase: 'lleno'; url: string; nombre: string };
+
+export default function ModalFacturaVenta({
+  ruta, referencia, placa = null, puedeDescargar = true, onCerrar, restoreFocusRef,
+}: {
+  /** Ruta del API que sirve la factura (`/flito/tramites/:id/factura-venta` o la de Impuestos). */
+  ruta: string;
+  /** ID visible del trámite (`FLIT-…`): título del visor y nombre de respaldo. */
+  referencia: string;
+  placa?: string | null;
+  /** Gestión de trámites: `tramites.soportes.descargar`. Impuestos no cambia: true. */
+  puedeDescargar?: boolean;
   onCerrar: () => void;
+  restoreFocusRef?: RefObject<HTMLElement | null>;
 }) {
+  const [estado, setEstado] = useState<Estado>({ fase: 'cargando' });
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    let vivo = true;
+    let url: string | null = null;
+    setEstado({ fase: 'cargando' });
+    api.getBlobNamed(ruta, nombreFacturaVenta(referencia), esNombrePlacaOrganismo)
+      .then(({ blob, nombre }) => {
+        if (!vivo) return; // se cerró (o se reintentó) mientras cargaba: la respuesta se descarta
+        url = URL.createObjectURL(blob);
+        setEstado({ fase: 'lleno', url, nombre });
+      })
+      .catch((e) => { if (vivo) setEstado({ fase: 'error', fallo: clasificarFalloFactura(e) }); });
+    return () => { vivo = false; if (url) URL.revokeObjectURL(url); };
+  }, [ruta, referencia, nonce]);
+
+  const titulo = `Factura de venta · ${referencia}`;
+  const etiqueta = `Factura de venta del trámite ${referencia}`;
+  const linea = [placa, estado.fase === 'lleno' ? `Se descarga como ${estado.nombre}` : null].filter(Boolean).join(' · ');
+
   return (
-    <FlitModal title="Factura de venta" onClose={onCerrar}>
-      <div className="space-y-3">
-        <iframe src={url} title="Factura de venta" className="h-[70vh] w-full rounded border" style={{ borderColor: 'var(--flit-border)' }} />
-        <div className="flex gap-2">
-          <a className={flitBtnPrimary} style={flitBtnPrimaryStyle} href={url} download={nombre}>Descargar</a>
-          <button className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onCerrar}>Cerrar</button>
+    <FlitModal title={titulo} onClose={onCerrar} full restoreFocusRef={restoreFocusRef}>
+      <div className="flex h-full min-h-[24rem] flex-col gap-3">
+        {linea && <p className="m-0 break-words text-sm text-[color:var(--color-text-secondary)]">{linea}</p>}
+
+        {estado.fase === 'cargando' && (
+          <div className="flex min-h-0 flex-1 flex-col gap-2" aria-busy="true">
+            <p role="status" className="m-0 text-sm text-[color:var(--color-text-secondary)]">Trayendo la factura desde FLIT…</p>
+            <div aria-hidden="true" className="min-h-[16rem] flex-1 animate-pulse rounded-[9px] bg-[color:var(--flit-bg-hover)]" />
+          </div>
+        )}
+
+        {estado.fase === 'error' && (estado.fallo === 'transitorio' || estado.fallo === 'sinAcceso') && (
+          <div role="alert" className="flex flex-wrap items-center gap-3">
+            <p className="m-0 min-w-0 flex-1 text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
+              {estado.fallo === 'transitorio' ? COPY_FACTURA.transitorio : COPY_FACTURA.sinAccesoVer}
+            </p>
+            {estado.fallo === 'transitorio' && (
+              <button type="button" className={claseBoton('secondary', 'sm')} onClick={() => setNonce((n) => n + 1)}>Reintentar</button>
+            )}
+          </div>
+        )}
+
+        {estado.fase === 'error' && (estado.fallo === 'noTiene' || estado.fallo === 'yaNoDisponible') && (
+          <FlitEmpty>{estado.fallo === 'noTiene' ? COPY_FACTURA.noTiene : COPY_FACTURA.yaNoDisponible}</FlitEmpty>
+        )}
+
+        {estado.fase === 'lleno' && (
+          <>
+            <iframe src={estado.url} title={etiqueta}
+              className="min-h-[16rem] w-full flex-1 rounded-[9px] border" style={{ borderColor: 'var(--flit-border)' }} />
+            {/* Chrome de Android no pinta un PDF dentro de un iframe: salida a otra pestaña, solo bajo `lg`. */}
+            <p className="m-0 text-sm text-[color:var(--color-text-secondary)] lg:hidden">
+              ¿No ves la factura?{' '}
+              <a href={estado.url} target="_blank" rel="noopener" className={claseBoton('ghost', 'sm')}>Abrir en otra pestaña</a>
+            </p>
+          </>
+        )}
+
+        <div className="mt-auto flex flex-wrap items-center gap-2">
+          {estado.fase === 'lleno' && puedeDescargar && (
+            <a className={claseBoton('primary', 'sm')} href={estado.url} download={estado.nombre}
+              aria-label={`Descargar la factura de venta del trámite ${referencia}`}>Descargar</a>
+          )}
+          <button type="button" className={claseBoton('secondary', 'sm')} onClick={onCerrar}>Cerrar</button>
         </div>
       </div>
     </FlitModal>
