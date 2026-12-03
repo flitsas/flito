@@ -8,6 +8,7 @@ import {
   MOTIVO_CONDICION_IMPUESTO_TEXTO,
   condicionImpuesto,
   parsearCilindraje,
+  parsearCilindrada,
   type DatosCondicionImpuesto,
 } from '../src/impuesto-condicion.js';
 
@@ -69,6 +70,45 @@ describe('parsearCilindraje — lectura del texto libre (ADR-0056 §3)', () => {
     [undefined, null],
   ])('%j → %j', (texto, esperado) => {
     expect(parsearCilindraje(texto)).toBe(esperado);
+  });
+});
+
+describe('parsearCilindrada — factura y RUNT conservan el decimal (Épica #14713, decisión 10)', () => {
+  it.each<[string | number | null | undefined, number | null]>([
+    // decimal: un separador con 1–2 dígitos detrás, o 3+ con parte entera de ≥ 3 dígitos
+    ['144.8', 144.8],
+    ['124.59', 124.59],
+    ['124,59', 124.59],
+    ['124.590', 124.59],
+    ['144,8 cc', 144.8],
+    // miles: un separador con exactamente 3 dígitos detrás y parte entera de 1–2 dígitos
+    ['1.598', 1598],
+    ['2,000', 2000],
+    ['1.598 C.C', 1598],
+    // dos separadores distintos: el último es decimal
+    ['1.598,5', 1598.5],
+    ['1,598.5', 1598.5],
+    ['1.598,50 cc', 1598.5],
+    // dos separadores iguales: ambiguo
+    ['1.598.5', null],
+    // unidades
+    ['125 CC', 125],
+    ['125cc.', 125],
+    ['125 CM3', 125],
+    ['125 cm³', 125],
+    [125, 125],
+    ['0', 0],
+    // ausente
+    ['', null],
+    ['   ', null],
+    ['cc', null],
+    ['abc', null],
+    ['-125', null],
+    ['-1.598,5', null],
+    [null, null],
+    [undefined, null],
+  ])('%j → %j', (texto, esperado) => {
+    expect(parsearCilindrada(texto)).toBe(esperado);
   });
 });
 
