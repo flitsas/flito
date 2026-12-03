@@ -99,6 +99,9 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/organismos', codigo: 'parametrizacion.organismos.listar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/organismos/:codigo/vigencias', codigo: 'parametrizacion.organismos.ver_vigencias' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/organismos/:codigo/modalidad', codigo: 'parametrizacion.organismos.fijar_modalidad' },
+  // Épica #14713: avance de la reconciliación; guarda en línea por ámbito.
+  { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/reconciliaciones', condicion: 'organismo', codigo: 'parametrizacion.organismos.listar' },
+  { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/reconciliaciones', condicion: 'compania', codigo: 'parametrizacion.companias.listar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'PATCH', ruta: '/organismos/:codigo', codigo: 'parametrizacion.organismos.editar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/tarifas', codigo: 'parametrizacion.tarifas.listar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/tarifas', codigo: 'parametrizacion.tarifas.crear' },

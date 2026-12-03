@@ -246,6 +246,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['logistica.viajes.registrar', 2],
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).
       // HU #14332–#14335: la gestión unificada entra y las escrituras viejas salen; `crear` y `eliminar` quedan con una guarda.
+      // Épica #14713: `GET /reconciliaciones` reutiliza la lectura de cada ámbito (guarda en línea por condición).
+      ['parametrizacion.companias.listar', 2],
+      ['parametrizacion.organismos.listar', 2],
       ['parametrizacion.proveedores.editar', 2],
       ['parametrizacion.proveedores.estado', 2], ['parametrizacion.proveedores.listar', 4],
       // Épica #13763 (ADR-0041 D8): los costos de proveedor reutilizan las funciones de las tarifas (lista y vista con `listar`).
@@ -341,6 +344,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       'flito-logistica/flito-logistica.routes.ts POST /escanear [dejarPendiente]', // HU #14348
       'flito-logistica/flito-logistica.routes.ts POST /traslados/:id/entregar [entregar]',
       'flito-logistica/flito-logistica.routes.ts POST /traslados/:id/entregar [firmarFlit]',
+      // Épica #14713: el avance de la reconciliación, con la lectura del ámbito pedido.
+      'flito-parametrizacion/flito-parametrizacion.routes.ts GET /reconciliaciones [compania]',
+      'flito-parametrizacion/flito-parametrizacion.routes.ts GET /reconciliaciones [organismo]',
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [autogestion]',
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [general]',
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [sinTramite]',

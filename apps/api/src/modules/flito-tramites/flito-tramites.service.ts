@@ -38,6 +38,7 @@ import type { ImpuestoCtx } from '../flito-impuestos/flito-factura-venta.service
 import { condicionAlcanceTramites } from './flito-tramites.alcance.js';
 import { BORRADOR_ABANDONADO, diasBorradorAbandonado } from './flito-tramites.borrador.js';
 import { vincularTramitesSinEmpresa } from './vincular-empresa.js';
+import { organismoAutogestionaSql } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 export interface TramitesCtx { userId: number; username: string; role: string; alcance: AlcanceResuelto }
@@ -134,7 +135,11 @@ export interface TramiteFila {
     tipoServicio: string | null;
   };
   compradorPrincipal: Comprador | null; compradores: Comprador[];
-  soat: FilaSoat | null; soatAutogestionado: boolean; impuesto: FilaImpuesto | null; impuestosAutogestionado: boolean;
+  soat: FilaSoat | null; soatAutogestionado: boolean; impuesto: FilaImpuesto | null;
+  /** Solo la COMPAÑÍA autogestiona impuestos (la excepción de autogestión depende de él). */
+  impuestosAutogestionado: boolean;
+  /** Épica #14713: el ORGANISMO del trámite autogestiona impuestos (no tiene vigencia `requiere_gestion`). */
+  impuestosAutogestionadoOrganismo: boolean;
   soatResuelto: boolean; impuestosResueltos: boolean; listoParaEntregar: boolean;
   valorSoat: number | null; valorImpuesto: number | null; sincronizadoEn: string;
   /** Tracking logístico de la LT. null si no aplica (no aprobado, sin empresa o empresa autogestiona). */
@@ -328,6 +333,8 @@ export function proyeccion() {
     companiaNombre: clients.name,
     soatAutogestionable: clients.soatAutogestionable,
     impuestosAutogestionable: clients.impuestosAutogestionable,
+    // Épica #14713: el ORGANISMO autogestiona (sin vigencia `requiere_gestion`); independiente de la compañía.
+    impuestosAutogestionadoOrganismo: organismoAutogestionaSql(flitoTramites.organismoCodigo),
     logisticaAutogestionable: clients.logisticaAutogestionable,
     logisticaDocEstado: flitoLogisticaDocumentos.estado,
     soatEstado: flitoSoat.estado,
@@ -507,6 +514,7 @@ export function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'
       ...condicionFila(f),
     } : null,
     impuestosAutogestionado: f.impuestosAutogestionable ?? false,
+    impuestosAutogestionadoOrganismo: f.impuestosAutogestionadoOrganismo ?? false,
     soatResuelto: veredicto.soatResuelto,
     impuestosResueltos: veredicto.impuestosResueltos,
     listoParaEntregar: veredicto.habilitado,
