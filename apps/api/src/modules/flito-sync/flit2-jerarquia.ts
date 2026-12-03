@@ -22,6 +22,9 @@
 //             relectura no la re-arma (evita releer el feed entero cada corrida por un ítem que siempre falla).
 //   RN-JER-12 Cada cambio de padre o de tipo de un tenant ya conocido deja una fila en `cambios` (sin PII). La
 //             primera observación de un valor no es un cambio.
+//   RN-JER-15 Al crear un cliente o cambiar su NIT se resuelve el vínculo sin esperar la lectura
+//             (`resolverVinculoTrasCambioDeCliente`, tras el commit del alta/edición); falla abierta (RN-JER-9);
+//             la lectura sigue resolviéndolo igual.
 //   Logs: nunca NIT ni nombres; solo `tenantId`, contadores y códigos.
 //
 // Estados del vínculo (`estado_vinculo`) por fila, calculados en `resolverVinculos`:
@@ -296,6 +299,20 @@ export async function resolverVinculos(ejecutor: Tx | typeof db = db): Promise<R
     }
     return { filas: filas.length, cambiadas: cambios.length };
   });
+}
+
+/**
+ * RN-JER-15. La llaman las rutas de `clients` DESPUÉS de confirmar el alta o el cambio de NIT de un cliente (nunca
+ * dentro de su transacción): recalcula el vínculo de concesión sin esperar el cierre de la siguiente lectura de FLIT 2.
+ * FALLA ABIERTA (RN-JER-9): NUNCA lanza; si algo falla solo se loguea el nombre del error (sin NIT, nombre ni
+ * documento) y la lectura lo resolverá en su corrida.
+ */
+export async function resolverVinculoTrasCambioDeCliente(ejecutor: Tx | typeof db = db): Promise<void> {
+  try {
+    await resolverVinculos(ejecutor);
+  } catch (e) {
+    log.warn({ error: e instanceof Error ? e.name : 'desconocido' }, 'jerarquía de FLIT 2: no se resolvió el vínculo tras el cambio de un cliente; lo resolverá la lectura');
+  }
 }
 
 // ── Sondeo y relectura (RN-JER-10) ────────────────────────────────────────────────────────────────────────

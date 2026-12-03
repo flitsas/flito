@@ -32,6 +32,7 @@ import {
 } from './clients.service.js';
 import { clienteVigente } from './cliente-operable.js';
 import { vincularTramitesDeCliente } from '../flito-tramites/vincular-empresa.js';
+import { resolverVinculoTrasCambioDeCliente } from '../flito-sync/flit2-jerarquia.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -298,6 +299,8 @@ router.post('/', exigirFuncion('clients.clientes.crear'), async (req: Request, r
     if (esDuplicadoNitSucursal(e)) { responderDuplicado(res, new ClienteDuplicadoError(datos.document!.trim(), sucursalAlta)); return; }
     throw e;
   }
+  // RN-JER-15: ya confirmado el alta, el vínculo de concesión se resuelve sin esperar la lectura de FLIT 2 (falla abierta).
+  if (tieneNit(datos.document)) await resolverVinculoTrasCambioDeCliente();
   await audit(req, {
     action: 'create',
     resource: 'client',
@@ -392,6 +395,8 @@ router.patch('/:id', async (req: Request, res: Response) => {
     throw e;
   }
   if (!updated) { res.status(404).json({ error: 'Cliente no encontrado' }); return; }
+  // RN-JER-15: mismo disparo que el re-enlace de trámites (el NIT cambió de verdad), ya confirmada la edición.
+  if (documentoCambia) await resolverVinculoTrasCambioDeCliente();
 
   // Su gemelo de parametrización sí auditaba; este no. Cambiar los datos de un cliente sin dejar
   // rastro es peor aquí, donde además se editan sus datos de contacto.
