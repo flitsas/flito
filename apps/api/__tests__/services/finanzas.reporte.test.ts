@@ -58,7 +58,7 @@ const celda = (f: Fila, clave: string): unknown => filasExcelDetalle([f])[0]![cl
 describe('filasExcelDetalle — el archivo que abre contabilidad', () => {
   it('abre con las columnas literales del Excel de Financiero: «cliente», «Mes/Trimestre», «FLIT» (HU #12536)', () => {
     // Mutante «cabecera 'Cliente' con mayúscula» o «'Flit'» como en la HU #12432: cae.
-    expect(COLUMNAS_EXPORT_DETALLE.slice(0, 3).map((c) => c.header)).toEqual(['cliente', 'Mes/Trimestre', 'FLIT']);
+    expect(COLUMNAS_EXPORT_DETALLE.slice(0, 4).map((c) => c.header)).toEqual(['cliente', 'Concesión', 'Mes/Trimestre', 'FLIT']);
   });
 
   it('sellada, facturada o estimada exportan sus valores igual: ya no hay columna «Liquidación» (HU #12536)', () => {

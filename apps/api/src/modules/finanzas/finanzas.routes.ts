@@ -18,6 +18,7 @@ import {
   type EtapaReporte, type FiltrosReporte, type PaginaReporteCostos, type TotalesReporteCostos,
 } from './finanzas.service.js';
 import { consolidadoReporte, PERIODOS_CONSOLIDADO, periodoConsolidado } from './finanzas.consolidado.js';
+import { FiltroConcesionInvalidoError, parseFiltroConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { gastosDiarios, resolverRango } from './finanzas.gastos-diarios.js';
 import { desgloseViajesLogistica, TramiteNoEncontradoError } from './finanzas.viajes-logistica.js';
 import {
@@ -105,8 +106,27 @@ function validarFiltroCostoProveedor(req: Request, res: Response, next: NextFunc
 // Antes de cualquier ruta del reporte: los tres GET que leen `filtrosDe` (y el resto, que no lo traen, pasan).
 router.use('/reporte-costos', validarFiltroCostoProveedor);
 
+/**
+ * Épica #14821: el filtro «Concesión» (`concesiones=1,2`, `sinConcesion=1`). Fuera de forma → 400 desde el
+ * middleware de abajo, antes de cualquier ruta del reporte.
+ */
+function concesionDeQuery(q: Request['query']) {
+  return parseFiltroConcesion({
+    concesiones: lista(q.concesiones)?.map(Number),
+    sinConcesion: q.sinConcesion === '1' || q.sinConcesion === 'si',
+  });
+}
+router.use('/reporte-costos', (req: Request, res: Response, next) => {
+  try { concesionDeQuery(req.query); next(); }
+  catch (e) {
+    if (e instanceof FiltroConcesionInvalidoError) { res.status(400).json({ error: e.message }); return; }
+    next(e);
+  }
+});
+
 function filtrosDe(q: Request['query']): FiltrosReporte {
   return {
+    ...concesionDeQuery(q),
     buscar: str(q.buscar), estados: lista(q.estados), empresas: lista(q.empresas), tipos: lista(q.tipos),
     etapa: etapa(q.etapa),
     documentacionCompleta: q.documentacionCompleta === 'si',
@@ -227,6 +247,8 @@ const listaSchema = z.array(z.string().trim().min(1).max(120)).max(200).optional
 const exportDetalleSchema = z.object({
   buscar: z.string().trim().min(1).max(120).optional(),
   estados: listaSchema, empresas: listaSchema, tipos: listaSchema, organismos: listaSchema,
+  // Épica #14821: «Concesión». Mismo predicado que el listado (`filtrosDe`).
+  concesiones: z.array(z.number().int().positive()).max(50).optional(), sinConcesion: z.boolean().optional(),
   etapa: z.enum(ETAPAS).optional(),
   documentacionCompleta: z.boolean().optional(),
   conDiferencias: z.boolean().optional(),
@@ -245,6 +267,7 @@ const exportConsolidadoSchema = exportDetalleSchema.extend({
 function filtrosDeCuerpo(b: z.infer<typeof exportDetalleSchema>): FiltrosReporte {
   const noVacia = (l: string[] | undefined) => (l && l.length > 0 ? l : undefined);
   return {
+    concesiones: b.concesiones, sinConcesion: b.sinConcesion,
     buscar: b.buscar, estados: noVacia(b.estados), empresas: noVacia(b.empresas), tipos: noVacia(b.tipos),
     etapa: b.etapa, documentacionCompleta: b.documentacionCompleta === true,
     conDiferencias: b.conDiferencias === true,

@@ -25,6 +25,8 @@ import ModalFacturaVenta from '../components/flit/ModalFacturaVenta';
 import SincronizacionTramites from '../components/flito/tramites/SincronizacionTramites';
 import AvisoNovedadesTramites from '../components/flito/tramites/AvisoNovedadesTramites';
 import { useNovedadesTramites } from '../components/flito/tramites/useNovedadesTramites';
+import { opcionesConcesion } from '../components/flito/concesionFiltro';
+import { AvisoConcesiones, VacioConcesion } from '../components/flito/concesionAvisos';
 import { useFiltrosTramites, type Orden } from '../components/flito/tramites/useFiltrosTramites';
 import FiltrosTramites, { type FacetasTramites } from '../components/flito/tramites/FiltrosTramites';
 import BarraTablaTramites from '../components/flito/tramites/BarraTablaTramites';
@@ -83,7 +85,9 @@ export default function FlitoTramites() {
   const [page, setPage] = useState(1);
   const [cargando, setCargando] = useState(true);
   const [errorListado, setErrorListado] = useState(false);
-  const [facetas, setFacetas] = useState<FacetasTramites>({ estados: [], ciudades: [], transitos: [] });
+  const [facetas, setFacetas] = useState<FacetasTramites>({ estados: [], ciudades: [], transitos: [], concesiones: [] });
+  const [errorFacetas, setErrorFacetas] = useState(false);
+  const [reintentoFacetas, setReintentoFacetas] = useState(0);
   const [empresasOpc, setEmpresasOpc] = useState<{ nit: string; nombre: string }[]>([]);
   const [dialogo, setDialogo] = useState<null | 'soat' | 'ambos'>(null);
   // Solicitud de SOAT por fila (desde la columna SOAT): apunta a un único trámite en vez de la selección.
@@ -124,8 +128,11 @@ export default function FlitoTramites() {
 
   // Facetas (opciones de los filtros) y, solo sin enlace (HU #13452), las compañías de Empresa gestora.
   useEffect(() => {
-    api.get<FacetasTramites>('/flito/tramites/facetas').then(setFacetas).catch(() => { /* los filtros quedan sin opciones */ });
-  }, [recarga]);
+    // Si falla, los filtros quedan sin opciones (el de Concesión se oculta) y la página avisa con reintento.
+    api.get<FacetasTramites>('/flito/tramites/facetas')
+      .then((f) => { setFacetas(f); setErrorFacetas(false); })
+      .catch(() => { setErrorFacetas(true); });
+  }, [recarga, reintentoFacetas]);
   useEffect(() => {
     if (!sinEnlace) return;
     api.get<{ nit: string; nombre: string }[]>('/flito/parametrizacion/companias')
@@ -197,6 +204,7 @@ export default function FlitoTramites() {
 
       {/* Cambiar Orden recarga como cualquier filtro y por eso limpia la selección; Columnas solo muestra u oculta
           celdas y la conserva. Ninguno se deshabilita con selección: así se comportan los filtros de al lado. */}
+      {errorFacetas && <AvisoConcesiones onReintentar={() => setReintentoFacetas((n) => n + 1)} />}
       <FiltrosTramites f={f} facetas={facetas} empresasOpc={sinEnlace ? empresasOpc : null}
         herramientas={(
           <>
@@ -252,7 +260,9 @@ export default function FlitoTramites() {
               {vacioConEnlace('trámites', tipoEnlace)
                 ?? 'Todavía no hay trámites. FLITO los trae solo de FLIT 1 y FLIT 2; aparecen aquí en cuanto lleguen. Si esperabas trámites, revisa el estado en Sincronización.'}
             </FlitEmpty>
-          ) : filas.length === 0 ? (f.fuenteSel
+          ) : filas.length === 0 ? (f.concesionesSel.length > 0
+            ? <FlitEmpty><VacioConcesion seleccion={f.concesionesSel} opciones={opcionesConcesion(facetas.concesiones)} onLimpiar={f.limpiar} /></FlitEmpty>
+            : f.fuenteSel
             ? <VacioFuenteTramite fuente={f.fuenteSel} onVerTodas={() => f.setFuenteSel('')}
                 otrosFiltros={!!f.buscar.trim() || f.hayFiltrosSinFuente || f.hayFechas} />
             : <FlitEmpty>Ningún trámite coincide con el filtro. Quita algún filtro de arriba o usa «Limpiar filtros».</FlitEmpty>

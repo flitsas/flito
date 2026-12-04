@@ -176,6 +176,12 @@ export default function FilaTramite({
         </td>
       )}
       {/* Tránsito (secretaría emparejada por ciudad→DIVIPOLA). */}
+      {/* Épica 14821: concesión junto a la empresa gestora; «—» con nombre accesible. */}
+      {ver('concesion') && (
+        <td className="px-3 py-2 text-sm align-top" data-etiqueta="Concesión">
+          {f.concesion ? f.concesion : <span aria-label="Sin concesión">—</span>}
+        </td>
+      )}
       {ver('transito') && (
         <td className="px-3 py-2 text-sm align-top">
           <div>{f.organismoNombre ?? '—'}</div>

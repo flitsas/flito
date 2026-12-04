@@ -15,9 +15,10 @@ import { and, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgSelect } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import { clients, flitoTramites } from '../../db/schema.js';
+import { conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { selectCostosProveedorConsolidado, sinJit, type CostosProveedorConsolidado } from './finanzas.costos-proveedor.js';
 import {
-  claveEmpresa, condiciones, conJoins, COSTOS_PROVEEDOR, indiceEmpresas, SELECT_TOTALES,
+  claveEmpresa, condiciones, conJoinsReporte, COSTOS_PROVEEDOR, indiceEmpresas, SELECT_TOTALES,
   type EmpresaMaestro, type FiltrosReporte, type TotalesReporte,
 } from './finanzas.service.js';
 
@@ -42,6 +43,11 @@ export interface FilaConsolidado extends TotalesConsolidado {
   /** La clave de `claveEmpresa`: `c<id>` si hay empresa registrada, `n<raíz del NIT>` si no. */
   clienteClave: string;
   clienteNombre: string;
+  /**
+   * Épica #14821: concesión del cliente (cabeza de red) o null. Es INFORMATIVA: la agrupación sigue por cliente y
+   * no cambia ninguna suma. Va junto a «Cliente» en la pantalla y en el Excel.
+   */
+  concesion: string | null;
   /** `'YYYY-MM'` o `'YYYY-Tn'`; `null` = sin fecha de aprobación (se rotula «Sin aprobar»). */
   periodo: string | null;
   tramites: number;
@@ -106,7 +112,7 @@ export const clavesAgrupacion = (periodo: PeriodoConsolidado): Array<PgColumn | 
  */
 export function ensamblarConsolidado<Q extends PgSelect>(q: Q, f: FiltrosReporte, periodo: PeriodoConsolidado) {
   const conds = condiciones(f);
-  return conJoins(q)
+  return conJoinsReporte(q)
     .where(conds.length ? and(...conds) : undefined)
     .groupBy(...clavesAgrupacion(periodo));
 }
@@ -158,6 +164,8 @@ export const redondear = (v: number): number => Math.round(v * 100) / 100;
 export function plegarConsolidado(
   grupos: GrupoConsolidado[],
   maestro: EmpresaMaestro[],
+  /** Épica #14821: concesión por `clients.id` de la compañía del grupo. Sin ella, todas las filas van en «—». */
+  concesiones: ReadonlyMap<number, string | null> = new Map(),
 ): { items: FilaConsolidado[]; totales: TotalesConsolidado } {
   const indice = indiceEmpresas(maestro);
   const filas = new Map<string, FilaConsolidado>();
@@ -168,8 +176,10 @@ export function plegarConsolidado(
     const periodo = g.periodo ?? null;
     const id = `${clave}|${periodo ?? ''}`;
     const fila = filas.get(id) ?? {
-      clienteClave: clave, clienteNombre: nombre, periodo, tramites: 0, ...totalesEnCero(),
+      clienteClave: clave, clienteNombre: nombre, periodo, tramites: 0, concesion: null, ...totalesEnCero(),
     };
+    // Un cliente puede llegar en varios grupos; la concesión es la del primero que la tenga (es la misma en todos).
+    fila.concesion = fila.concesion ?? (g.companiaId != null ? concesiones.get(g.companiaId) ?? null : null);
     fila.tramites += Number(g.tramites);
     for (const k of NUMERICOS) {
       const v = Number(g[k]);
@@ -194,12 +204,17 @@ export async function consolidadoReporte(
   f: FiltrosReporte = {},
   periodo: PeriodoConsolidado = 'mes',
 ): Promise<ConsolidadoReporte> {
-  const [grupos, maestro] = await Promise.all([
+  const [grupos, maestro, concesionRows] = await Promise.all([
     // Sin JIT: el costo de proveedor por grupo arrastra el mismo plan caro que los totales (ver `sinJit`).
     sinJit((ej) => ensamblarConsolidado(ej.select(selectConsolidado(periodo)).from(flitoTramites).$dynamic(), f, periodo)),
     db.select({ id: clients.id, nombre: clients.name, documento: clients.document }).from(clients),
+    // Épica #14821: una fila por compañía (sin GROUP BY: la concesión no entra en la agrupación ni en su SQL).
+    conJoinsConcesion(db.select({ id: clients.id, concesion: expresionesConcesion().concesionNombre }).from(clients).$dynamic(), clients.id),
   ]);
-  return { periodo, ...plegarConsolidado(grupos as GrupoConsolidado[], maestro) };
+  const concesiones = new Map<number, string | null>(
+    (concesionRows as { id: number; concesion: string | null }[]).map((r) => [r.id, r.concesion ?? null]),
+  );
+  return { periodo, ...plegarConsolidado(grupos as GrupoConsolidado[], maestro, concesiones) };
 }
 
 /** Rótulo del periodo `null` en la hoja: el grupo existe, solo que aún nadie lo aprobó. */

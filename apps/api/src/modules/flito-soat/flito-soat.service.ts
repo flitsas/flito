@@ -65,6 +65,7 @@ import { abrirEnLote, abrirFacturaCifrada, expandir } from './flito-soat-factura
 import type { RegistroZip } from '../../shared/soportes/soportes-zip.js';
 import { resolverPermisos, type PermisosResueltos } from '../../shared/permisos-efectivos.js';
 import { alcanceDeUsuario } from '../../shared/middleware/frontera-enlace.js';
+import { condicionConcesion, conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 
 export interface SoatCtx {
   userId: number;
@@ -174,6 +175,8 @@ const FRONTERA_AUTOGESTION_SOAT = sql`(NOT COALESCE(${clients.soatAutogestionabl
 // ───────────────────────────── Cola (3 fronteras) ───────────────────────────
 
 export interface SoatColaItem extends ConceptoAdquirido {
+  /** Épica #14821: nombre de la concesión (cabeza de red) o null («—»). Solo nombre, nunca NIT (RN-JER-11). */
+  concesion: string | null;
   id: string;
   vin: string;
   placa: string | null;
@@ -327,6 +330,15 @@ export interface FiltrosCola {
   buscar?: string;
   /** Multiselect. Vacío = sin acotar. */
   companias?: number[];
+  /** Épica #14821: ids de concesión (cabezas de red). Solo acota; con alcance compañía no amplía filas. */
+  concesiones?: number[];
+  /** Épica #14821: compañías sin concesión (independientes). */
+  sinConcesion?: boolean;
+  /**
+   * Épica #14821 (R3): ¿la vista muestra la columna «Propietario»? Sin esto la cola no proyecta el titular
+   * (`compradores` vacío) y no se registra lectura PII por ese concepto. La ruta registra `logPiiAccess` cuando es true.
+   */
+  propietario?: boolean;
   organismos?: string[];
   proveedores?: string[];
   /**
@@ -590,6 +602,10 @@ export function condicionesCola(ctx: SoatCtx, filtros: FiltrosCola): SQL[] | nul
 
   if (f.estancado) conds.push(EXPR_ESTANCADO);
 
+  // Épica #14821: «Concesión». Se ANDea con todo lo anterior: no amplía filas en ningún alcance.
+  const filtroConcesion = condicionConcesion({ concesiones: f.concesiones, sinConcesion: f.sinConcesion }, clients.id);
+  if (filtroConcesion) conds.push(filtroConcesion);
+
   // Vigencia frente al RUNT (HU #12097). Las DOS condiciones van juntas y ninguna sobra: el
   // `EXISTS` acota el UNIVERSO al censo del AC2 —las filas con comprobante vivo— y la otra elige el
   // bucket. Sin el `EXISTS`, «sin verificar» arrastraría todos los `pendiente` y `solicitado`, que
@@ -611,7 +627,8 @@ export function condicionesCola(ctx: SoatCtx, filtros: FiltrosCola): SQL[] | nul
  * filas de las que hay.
  */
 export function conJoinsCola<Q extends PgSelect>(q: Q) {
-  return q
+  // Épica #14821: el join de «Concesión» va después del de la compañía (`clients.id`), 1:1, sin filas nuevas.
+  return conJoinsConcesion(q
     .innerJoin(vehicles, eq(flitoSoat.vehiculoId, vehicles.id))
     .innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
     .leftJoin(organismosTransitoConfig, eq(flitoSoat.organismoCodigo, organismosTransitoConfig.codigo))
@@ -620,7 +637,7 @@ export function conJoinsCola<Q extends PgSelect>(q: Q) {
     .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
     .leftJoin(users, eq(flitoSoat.enviadoPorId, users.id))
     // HU #14017: `flito_soat_solicitud` es 1:1 por PK (`soat_id`), así que no multiplica filas.
-    .leftJoin(flitoSoatSolicitud, eq(flitoSoatSolicitud.soatId, flitoSoat.id));
+    .leftJoin(flitoSoatSolicitud, eq(flitoSoatSolicitud.soatId, flitoSoat.id)), clients.id);
 }
 
 /**
@@ -713,6 +730,8 @@ export async function cola(ctx: SoatCtx, f: FiltrosCola = {}): Promise<ColaSoatP
       carroceria: vehicles.carroceria,
       tipoServicio: vehicles.tipoServicio,
       companiaNombre: clients.name,
+      // Épica #14821: nombre de la concesión (cabeza), o null → «—» en la UI. Solo nombre, nunca NIT (RN-JER-11).
+      concesion: expresionesConcesion().concesionNombre,
       organismoNombre: organismosTransitoConfig.alias,
       proveedorSoatNombre: flitoProveedores.nombre, proveedorSlaHoras: flitoProveedoresSoat.slaHoras,
       enviadoPorNombre: users.name,
@@ -741,7 +760,7 @@ export async function cola(ctx: SoatCtx, f: FiltrosCola = {}): Promise<ColaSoatP
     // pero conserva el tipo de la proyección, así que el compilador SÍ compara este `select` contra
     // `ColaRow`. Un `as ColaRow[]` aquí lavaría el tipo y dejaría a la cola sin esa comparación:
     // quitar una columna de la proyección compilaría igual y la API devolvería el campo `undefined`.
-    items: await ensamblarCola(rows, ctx),
+    items: await ensamblarCola(rows, ctx, f.propietario === true),
     total: Number(countRows[0]?.total ?? 0),
     page,
     pageSize,
@@ -749,6 +768,8 @@ export async function cola(ctx: SoatCtx, f: FiltrosCola = {}): Promise<ColaSoatP
 }
 
 export interface FacetasCola {
+  /** Épica #14821: cabezas de concesión (solo padres). Vacío con alcance compañía. */
+  concesiones: { id: number; nombre: string }[];
   companias: { id: number; nombre: string }[];
   organismos: { codigo: string; nombre: string | null }[];
   proveedores: { id: string; nombre: string }[];
@@ -761,7 +782,7 @@ export interface FacetasCola {
  */
 export async function facetasCola(ctx: SoatCtx): Promise<FacetasCola> {
   const conds = condicionesCola(ctx, {});
-  if (conds === null) return { companias: [], organismos: [], proveedores: [] };
+  if (conds === null) return { concesiones: [], companias: [], organismos: [], proveedores: [] };
   const where = and(...conds);
 
   const [companias, organismos, proveedores] = await Promise.all([
@@ -776,7 +797,17 @@ export async function facetasCola(ctx: SoatCtx): Promise<FacetasCola> {
       : conJoinsCola(db.selectDistinct({ id: flitoProveedores.id, nombre: flitoProveedores.nombre }).from(flitoSoat).$dynamic()).where(where),
   ]);
 
+  // Épica #14821 (D4): cabezas de concesión del universo visible. Con alcance compañía no se ofrecen: el filtro
+  // no se pinta y la lista quedaría vacía (la UI pinta el filtro solo si hay opciones).
+  const concesiones = acotadoACompania(ctx)
+    ? []
+    : (await conJoinsCola(db.selectDistinct({ id: expresionesConcesion().concesionId, nombre: expresionesConcesion().concesionNombre })
+        .from(flitoSoat).$dynamic()).where(where) as { id: number | null; nombre: string | null }[])
+      .filter((c): c is { id: number; nombre: string } => c.id != null && !!c.nombre)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+
   return {
+    concesiones,
     companias: (companias as { id: number; nombre: string }[]).sort((a, b) => a.nombre.localeCompare(b.nombre)),
     organismos: (organismos as { codigo: string | null; nombre: string | null }[])
       .filter((o): o is { codigo: string; nombre: string | null } => o.codigo != null)
@@ -831,6 +862,8 @@ type ColaRow = {
   placa: string | null; marca: string | null; linea: string | null;
   cilindraje: string | null; carroceria: string | null; tipoServicio: string | null;
   companiaNombre: string;
+  /** Épica #14821: concesión (cabeza) o null. En la cola viene del join; en el detalle se lee aparte. */
+  concesion: string | null;
   organismoNombre: string | null; proveedorSoatNombre: string | null; proveedorSlaHoras: number | null;
   enviadoPorNombre: string | null;
   /** `null` en filas de trámite (sin solicitud del canal). */
@@ -926,7 +959,7 @@ function enviadoPorNombreVisible(
  * (por fila, dentro del map). Los dos pasan por aquí a propósito — es el único punto por el que van
  * las dos lecturas, la cola y el detalle.
  */
-async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx): Promise<SoatColaItemSalida[]> {
+async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx, conPropietario = true): Promise<SoatColaItemSalida[]> {
   const ids = rows.map((r) => r.id);
   const tramites = ids.length
     ? await db.select({
@@ -943,7 +976,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx): Promise<SoatColaIte
         .from(flitoTramites).where(inArray(flitoTramites.soatId, ids))
     : [];
   const tramiteIds = tramites.map((t) => t.id);
-  const compradores = tramiteIds.length
+  const compradores = conPropietario && tramiteIds.length
     ? await db.select().from(flitoCompradores).where(inArray(flitoCompradores.tramiteId, tramiteIds)).orderBy(asc(flitoCompradores.orden))
     : [];
 
@@ -962,7 +995,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx): Promise<SoatColaIte
    * más. `origen` es fiable para decidirlo porque el ÚNICO escritor de `flito_compradores.soat_id`
    * es el alta del canal, y esa escribe las dos cosas en la misma transacción.
    */
-  const idsCanal = rows.filter((r) => r.origen === ORIGEN_CLIENTE).map((r) => r.id);
+  const idsCanal = conPropietario ? rows.filter((r) => r.origen === ORIGEN_CLIENTE).map((r) => r.id) : [];
   const propietariosCanal = idsCanal.length
     ? await db.select().from(flitoCompradores).where(inArray(flitoCompradores.soatId, idsCanal)).orderBy(asc(flitoCompradores.orden))
     : [];
@@ -1028,6 +1061,7 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx): Promise<SoatColaIte
       tipoPropiedad: esMultiple ? TipoPropiedad.MULTIPLE_PROPIETARIO : TipoPropiedad.UNICO_PROPIETARIO,
       esMultiplePropietario: esMultiple,
       companiaNombre: r.companiaNombre,
+      concesion: r.concesion,
       organismoNombre: r.organismoNombre,
       proveedorSoatId: r.proveedorSoatId,
       proveedorSoatNombre: r.proveedorSoatNombre,
@@ -1036,7 +1070,9 @@ async function ensamblarCola(rows: ColaRow[], ctx: SoatCtx): Promise<SoatColaIte
       // `flito_compradores.tipo_documento`, que sigue a 0 de 7 052 para las filas del sync: solo la
       // escribe el canal Cliente. Publicar la columna daría un dato vacío en el 100 % de las filas
       // que la pantalla enseña, y lleno justo en las que no tienen nada más.
-      compradores: comps.map((c) => ({ nombreCompleto: c.nombreCompleto, numeroDocumento: c.numeroDocumento, tipoDocumento: c.tipoDocumentoFlit, orden: c.orden, porcentajeParticipacion: c.porcentajeParticipacion === null ? null : Number(c.porcentajeParticipacion) })),
+      // Épica #14821 (R3): el propietario es dato personal. Sale solo si la vista lo pidió (`propietario=1`);
+      // si no, la lista va vacía y no se lee ni se proyecta nada del titular.
+      compradores: conPropietario ? comps.map((c) => ({ nombreCompleto: c.nombreCompleto, numeroDocumento: c.numeroDocumento, tipoDocumento: c.tipoDocumentoFlit, orden: c.orden, porcentajeParticipacion: c.porcentajeParticipacion === null ? null : Number(c.porcentajeParticipacion) })) : [],
       tramitesFlit: ts.map((t) => t.idFlit),
       tipoTramite: comun(ts, (t) => t.tipoTramite),
       fechaAprobacion: aIso(comun(ts, (t) => t.fechaAprobacion)),
@@ -1447,7 +1483,11 @@ export async function detalle(id: string, ctx: SoatCtx): Promise<(SoatColaItemSa
     .where(eq(flitoSoat.id, id))
     .limit(1);
 
-  const [item] = await ensamblarCola(rows, ctx);
+  // Épica #14821: el detalle no une la jerarquía en su consulta; la concesión de la compañía se lee aparte (una fila).
+  const [concesionRow] = await conJoinsConcesion(
+    db.select({ concesion: expresionesConcesion().concesionNombre }).from(clients).$dynamic(), clients.id,
+  ).where(eq(clients.id, soat.companiaId));
+  const [item] = await ensamblarCola(rows.map((r) => ({ ...r, concesion: concesionRow?.concesion ?? null })), ctx);
   if (!item) return null;
   const pagadoEn = soat.pagadoEn ? soat.pagadoEn.toISOString() : null;
   // La consulta al satélite se emite SOLO para las filas del canal (Feature #11912): las de trámite

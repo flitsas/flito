@@ -17,6 +17,11 @@ export interface ColumnaVista {
   pii: boolean;
   funcion?: string;
   fija: boolean;
+  /**
+   * Épica #14821: `false` = opt-in, la vista del sistema NO la incluye (p. ej. «Propietario» de SOAT).
+   * Ausente = `true`: las columnas de los catálogos anteriores siguen visibles por defecto.
+   */
+  visiblePorDefecto?: boolean;
 }
 
 export interface TablaVistas {
@@ -24,7 +29,7 @@ export interface TablaVistas {
   /** Permiso para ver la tabla: la guarda de todas sus rutas (`exigirFuncion`). */
   funcionAcceso: string;
   columnas: readonly ColumnaVista[];
-  /** Vista del sistema: todas las columnas, en el orden de la tabla. */
+  /** Vista del sistema: las columnas con `visiblePorDefecto !== false`, en el orden de la tabla. */
   columnasSistema: readonly string[];
 }
 
@@ -41,6 +46,8 @@ const COLUMNAS_TRAMITES: readonly ColumnaVista[] = [
   { clave: 'nombre_gestor', etiqueta: 'Gestor', pii: true, funcion: FUNCION_TRAMITES, fija: false },
   { clave: 'correo_gestor', etiqueta: 'Correo del gestor', pii: true, funcion: FUNCION_TRAMITES, fija: false },
   { clave: 'empresa_gestora', etiqueta: 'Empresa gestora', pii: false, fija: false },
+  // Épica #14821: «Concesión» de la compañía (espejo de la jerarquía). Visible por defecto y ocultable.
+  { clave: 'concesion', etiqueta: 'Concesión', pii: false, fija: false },
   { clave: 'transito', etiqueta: 'Tránsito', pii: false, fija: false },
   { clave: 'ciudad', etiqueta: 'Ciudad', pii: false, fija: false },
   { clave: 'soat', etiqueta: 'SOAT', pii: false, fija: false },
@@ -51,11 +58,31 @@ const COLUMNAS_TRAMITES: readonly ColumnaVista[] = [
 ];
 
 function tabla(tablaId: TablaVistasId, funcionAcceso: string, columnas: readonly ColumnaVista[]): TablaVistas {
-  return { tablaId, funcionAcceso, columnas, columnasSistema: columnas.map((c) => c.clave) };
+  return {
+    tablaId, funcionAcceso, columnas,
+    columnasSistema: columnas.filter((c) => c.visiblePorDefecto !== false).map((c) => c.clave),
+  };
 }
+
+// Épica #14821: SOAT e Impuestos. Catálogo mínimo: la identificadora y «Concesión». Las demás columnas de
+// cada pantalla siguen fijas en el cliente hasta que su catálogo se amplíe (ver HANDOFF, decisiones).
+// «Propietario» es PII (nombre y cédula): opt-in, no visible por defecto. La pantalla lo pide con `propietario=1`
+// y la ruta registra la lectura (Habeas Data, AGENTS.md §16). Sin `funcion` adicional: igual que Trámites.
+const COLUMNAS_SOAT: readonly ColumnaVista[] = [
+  { clave: 'vehiculo', etiqueta: 'Vehículo', pii: false, fija: true },
+  { clave: 'concesion', etiqueta: 'Concesión', pii: false, fija: false },
+  { clave: 'propietario', etiqueta: 'Propietario', pii: true, fija: false, visiblePorDefecto: false },
+];
+
+const COLUMNAS_IMPUESTOS: readonly ColumnaVista[] = [
+  { clave: 'vehiculo', etiqueta: 'Vehículo', pii: false, fija: true },
+  { clave: 'concesion', etiqueta: 'Concesión', pii: false, fija: false },
+];
 
 export const TABLAS_VISTAS: Readonly<Record<TablaVistasId, TablaVistas>> = {
   'flito-tramites': tabla('flito-tramites', 'tramites.cola.ver', COLUMNAS_TRAMITES),
+  'flito-soat': tabla('flito-soat', 'soat.cola.ver', COLUMNAS_SOAT),
+  'flito-impuestos': tabla('flito-impuestos', 'impuestos.cola.ver', COLUMNAS_IMPUESTOS),
 };
 
 /** Búsqueda segura: solo claves propias del catálogo (nada de `__proto__` ni heredadas). */

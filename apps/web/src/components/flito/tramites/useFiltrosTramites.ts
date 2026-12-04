@@ -47,6 +47,7 @@ export function useFiltrosTramites() {
   const [ciudadesSel, setCiudadesSel] = useState<string[]>([]);
   const [transitosSel, setTransitosSel] = useState<string[]>([]);
   const [empresasSel, setEmpresasSel] = useState<string[]>([]); // NITs de clientes FLITO
+  const [concesionesSel, setConcesionesSel] = useState<string[]>([]); // Épica 14821: cabezas + token «Sin concesión»
   const [autogestionSel, setAutogestionSel] = useState<Autogestion>('');
   const [fuenteSel, setFuenteSel] = useState<'' | FuenteTramite>(''); // '' = Todas (HU #13071)
   const [creado, setCreado] = useState<Rango>(SIN_RANGO);
@@ -65,18 +66,18 @@ export function useFiltrosTramites() {
     setSearchParams(next, { replace: true });
   };
 
-  const hayFiltrosSinFuente = soatSel.length > 0 || impSel.length > 0 || empresasSel.length > 0 || estadosSel.length > 0
+  const hayFiltrosSinFuente = soatSel.length > 0 || impSel.length > 0 || empresasSel.length > 0 || concesionesSel.length > 0 || estadosSel.length > 0
     || ciudadesSel.length > 0 || transitosSel.length > 0 || autogestionSel !== '' || alertaSel !== '';
   const hayFechas = !!(creado.desde || creado.hasta || aprobado.desde || aprobado.hasta);
   const hayFiltros = hayFiltrosSinFuente || fuenteSel !== '' || hayFechas;
   /** Filtros activos de la rejilla + la alerta del Tablero. El texto buscado no cuenta (UX §5.4). */
-  const cuenta = [estadosSel.length, soatSel.length, impSel.length, ciudadesSel.length, transitosSel.length, empresasSel.length]
+  const cuenta = [estadosSel.length, soatSel.length, impSel.length, ciudadesSel.length, transitosSel.length, empresasSel.length, concesionesSel.length]
     .filter((n) => n > 0).length
     + [autogestionSel, fuenteSel, alertaSel].filter((v) => v !== '').length
     + [creado, aprobado].filter((r) => r.desde || r.hasta).length;
 
   const limpiar = () => {
-    setSoatSel([]); setImpSel([]); setEmpresasSel([]); setEstadosSel([]); setTransitosSel([]); setCiudadesSel([]);
+    setSoatSel([]); setImpSel([]); setEmpresasSel([]); setConcesionesSel([]); setEstadosSel([]); setTransitosSel([]); setCiudadesSel([]);
     setAutogestionSel(''); setFuenteSel(''); setCreado(SIN_RANGO); setAprobado(SIN_RANGO); setAlertaSel('');
     setOrdenSel('recientes'); setPreset(null);
   };
@@ -91,7 +92,7 @@ export function useFiltrosTramites() {
 
   /** Argumentos de `queryTramites`, sin cambios respecto a la página anterior. */
   const query = (page: number, pageSize: number) => queryTramites({
-    buscar, estados: estadosSel, transitos: transitosSel, ciudades: ciudadesSel, empresas: empresasSel, soat: soatSel,
+    buscar, estados: estadosSel, transitos: transitosSel, ciudades: ciudadesSel, empresas: empresasSel, concesiones: concesionesSel, soat: soatSel,
     impuesto: impSel, autogestion: autogestionSel, fuente: fuenteSel, orden: ordenSel, alerta: alertaSel, creado, aprobado,
   }, page, pageSize);
   /** Clave estable de todos los filtros (sin página) para las dependencias de los efectos. */
@@ -99,7 +100,7 @@ export function useFiltrosTramites() {
 
   return {
     texto, setTexto, buscar, estadosSel, setEstadosSel, soatSel, setSoatSel, impSel, setImpSel, ciudadesSel, setCiudadesSel,
-    transitosSel, setTransitosSel, empresasSel, setEmpresasSel, autogestionSel, setAutogestionSel, fuenteSel, setFuenteSel,
+    transitosSel, setTransitosSel, empresasSel, setEmpresasSel, concesionesSel, setConcesionesSel, autogestionSel, setAutogestionSel, fuenteSel, setFuenteSel,
     creado, setCreado, aprobado, setAprobado, ordenSel, setOrdenSel, preset, alertaSel, setAlertaSel,
     hayFiltros, hayFiltrosSinFuente, hayFechas, cuenta, limpiar, alternarPreset, query, clave,
   };

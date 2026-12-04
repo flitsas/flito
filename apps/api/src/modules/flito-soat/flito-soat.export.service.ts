@@ -496,6 +496,8 @@ type FilaConsulta = Awaited<ReturnType<typeof consultaBase>>[number];
 export interface OpcionesExportSoat {
   /** `true` = añadir las 13 columnas de pago y trazabilidad. La ruta ya comprobó la función. */
   incluirPago?: boolean;
+  /** Épica #14821 (R3): `true` = incluir las columnas del titular. Ausente = no salen ni se leen. */
+  propietario?: boolean;
 }
 
 /**
@@ -512,10 +514,10 @@ export interface OpcionesExportSoat {
  *         construir una sola fila, que es lo que hace imposible entregar un archivo truncado.
  */
 export async function construirFilasExportSoat(
-  ctx: SoatCtx, filtros?: FiltrosExportSoat, opciones?: { incluirPago?: false },
+  ctx: SoatCtx, filtros?: FiltrosExportSoat, opciones?: { incluirPago?: false; propietario?: boolean },
 ): Promise<FilaColaExport[]>;
 export async function construirFilasExportSoat(
-  ctx: SoatCtx, filtros: FiltrosExportSoat, opciones: { incluirPago: true },
+  ctx: SoatCtx, filtros: FiltrosExportSoat, opciones: { incluirPago: true; propietario?: boolean },
 ): Promise<FilaColaExportPagoSoat[]>;
 export async function construirFilasExportSoat(
   ctx: SoatCtx, filtros: FiltrosExportSoat, opciones: OpcionesExportSoat,
@@ -532,17 +534,20 @@ export async function construirFilasExportSoat(
   const conds = condicionesCola(ctx, filtros);
   if (conds === null) return [];
 
+  // Épica #14821 (R3): el titular (nombre, documento, contacto, domicilio) solo sale con `propietario: true`.
+  const conPropietario = opciones.propietario === true;
+
   if (opciones.incluirPago !== true) {
     const filas = await consultaBase(conds, tope);
     if (filas.length > tope) throw new ExportColaDemasiadoGrandeError(tope);
-    return ensamblarFilas(filas);
+    return ensamblarFilas(filas, conPropietario);
   }
 
   const filas = await consultaConPago(conds, tope);
   if (filas.length > tope) throw new ExportColaDemasiadoGrandeError(tope);
   // Las 27 del gestor se construyen con EL MISMO código que el archivo de hoy: la variante ampliada
   // no reescribe ninguna celda, solo le pega trece a la derecha.
-  const base = await ensamblarFilas(filas);
+  const base = await ensamblarFilas(filas, conPropietario);
   const comprobantes = await fechasComprobantePorSoat(filas.map((f) => f.id));
   return filas.map((f, i) => ({ ...base[i]!, ...celdasPagoSoat(f, comprobantes.get(f.id) ?? null) }));
 }
@@ -551,13 +556,13 @@ export async function construirFilasExportSoat(
  * Las 27 celdas del gestor para cada fila de la lectura principal, en el MISMO orden de entrada.
  * Es el cuerpo que `construirFilasExportSoat` tenía antes del Bug #12642, sin un cambio de celda.
  */
-async function ensamblarFilas(filas: FilaConsulta[]): Promise<FilaColaExport[]> {
+async function ensamblarFilas(filas: FilaConsulta[], conPropietario: boolean): Promise<FilaColaExport[]> {
   const tramites = await tramitesDe(filas.map((f) => f.id));
   const datos = datosDeTramitePorSoat(tramites);
-  const propietarios = await propietariosDe(
-    filas.map((f) => ({ id: f.id, origen: f.origen })),
-    tramites,
-  );
+  // Sin `propietario` no se consulta ni un comprador: el titular no entra en memoria para este archivo.
+  const propietarios = conPropietario
+    ? await propietariosDe(filas.map((f) => ({ id: f.id, origen: f.origen })), tramites)
+    : new Map<string, Comprador>();
   const tramitePorId = new Map(tramites.map((t) => [t.id, t]));
 
   return filas.map((f) => {
@@ -581,7 +586,7 @@ async function ensamblarFilas(filas: FilaConsulta[]): Promise<FilaColaExport[]> 
     // El orden de las claves es el de `COLUMNAS_COLA_EXPORT` para que las dos listas se lean juntas,
     // pero NO es lo que ordena el archivo: ExcelJS empareja por `key`, y quien mueva una columna allí
     // sin moverla aquí no rompe nada — solo cambia el sitio en que se lee esta.
-    return {
+    const fila: FilaColaExport = {
       vin: celdaTexto(f.vin),
       placa: celdaTexto(f.placa),
       modelo: d.modelo,
@@ -623,7 +628,20 @@ async function ensamblarFilas(filas: FilaConsulta[]): Promise<FilaColaExport[]> 
       numeroMotor: celdaTexto(f.numMotor),
       numeroSerie: celdaTexto(f.numSerie),
     };
+    return conPropietario ? fila : sinTitular(fila);
   });
+}
+
+/**
+ * Épica #14821 (R3): sin `propietario: true` ninguna celda del titular sale, aunque la lectura
+ * (`ensamblarFilas`) ya no la traiga. La cabecera del archivo se recorta con `columnasColaExport`.
+ */
+function sinTitular(fila: FilaColaExport): FilaColaExport {
+  return {
+    ...fila,
+    claseDeInterlocutor: null, nombrePila: null, apellidos: null, razonSocial: null, claseId: null,
+    numeroId: null, direccion: null, municipio: null, departamento: null, celular: null, correo: null,
+  };
 }
 
 /** `soat_YYYYMMDD-HHmm.xlsx`, con la hora de Colombia y sin nada del filtro dentro. */
