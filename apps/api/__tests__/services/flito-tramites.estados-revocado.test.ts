@@ -16,7 +16,7 @@ let respuestas: unknown[][] = [];
 function espia() {
   const filas = respuestas.shift() ?? [];
   const t: Record<string, unknown> = {};
-  for (const m of ['from', 'leftJoin', 'innerJoin', 'orderBy', 'limit', 'offset', 'groupBy']) t[m] = () => t;
+  for (const m of ['from', '$dynamic', 'leftJoin', 'innerJoin', 'orderBy', 'limit', 'offset', 'groupBy']) t[m] = () => t;
   t.where = (c: SQL | undefined) => { wheres.push(c); return t; };
   t.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(filas).then(res, rej);
   return t;

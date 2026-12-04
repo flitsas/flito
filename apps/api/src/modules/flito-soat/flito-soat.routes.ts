@@ -19,7 +19,8 @@ import {
   RESULTADO_EXPORT_AMPLIADO,
 } from '../../shared/export/cola-flito-excel.js';
 import {
-  CAMPOS_PII_SOAT_DETALLE_CANAL, CAMPOS_PII_SOAT_EXPORT, registrarAccesoSoat,
+  CAMPOS_PII_SOAT, CAMPOS_PII_SOAT_DETALLE_CANAL, CAMPOS_PII_SOAT_EXPORT, CAMPOS_PII_SOAT_EXPORT_SIN_PROPIETARIO,
+  CAMPOS_PII_SOAT_SIN_PROPIETARIO, registrarAccesoSoat,
 } from './flito-soat.pii.js';
 import {
   CAMPOS_PII_ZIP_SOPORTES, comprobarTopeRegistrosZip, emitirZipSoportes, resolverEntradasZip,
@@ -36,6 +37,7 @@ import {
   reactivar, rechazar, registrosZipSoat, reversar, SoatError, type SoatColaItemSalida,
 } from './flito-soat.service.js';
 import { drFlitGestionLimiter, soatPdfContrasenaLimiter, soatPdfNombreClaveLimiter } from '../../shared/middleware/rateLimiter.js';
+import { FiltroConcesionInvalidoError, parseFiltroConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import type { ArchivoConClave } from './flito-soat-factura-cifrada.js';
 import { busquedaGestionSchema, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
@@ -169,19 +171,37 @@ const fecha = (v: unknown): string | undefined => {
  */
 const fechaSchema = z.string().regex(FORMATO_FECHA, 'La fecha debe ser yyyy-mm-dd');
 
+/**
+ * Épica #14821: el filtro «Concesión» de la query (`concesiones=1,2`, `sinConcesion=1`). Los ids van tal cual
+ * (`Number`) para que un valor fuera de forma llegue al parser y responda 400, no se descarte en silencio.
+ */
+function concesionDeQuery(q: Request['query']) {
+  return parseFiltroConcesion({
+    concesiones: lista(q.concesiones)?.map(Number),
+    sinConcesion: q.sinConcesion === '1' || q.sinConcesion === 'si',
+  });
+}
+
 // GET / — cola con las 3 fronteras, filtrada y paginada.
 //
-// Deja rastro en `pii_access_log` (Ley 1581 art. 17, AGENTS.md §16): cada fila trae el nombre y la
-// CÉDULA del propietario, y desde el Feature #11912 quien barre esta lista puede ser una empresa
-// tercera. El registro va DESPUÉS de la consulta y con `await`, como en `clients.routes.ts`:
-// `filas` no se sabe antes, y esperar cuesta una inserción best-effort a cambio de que el rastro
-// esté escrito antes de que la respuesta salga.
+// Épica #14821 (R3): el propietario (nombre y cédula) ya NO sale en cada fila. Solo viaja si la vista lo pide
+// con `propietario=1`; en ese caso la lectura queda en `pii_access_log` (Ley 1581 art. 17, AGENTS.md §16).
+// Sin `propietario` la respuesta no trae datos del titular y no se registra lectura PII. El registro va DESPUÉS
+// de la consulta y con `await`: `filas` no se sabe antes.
 router.get('/', exigirFuncion('soat.cola.ver'), async (req: Request, res: Response) => {
   const ctx = await contextoSoat(req.user!);
   const estados = lista(req.query.estado)
     ?.filter((s): s is EstadoSoat => (ESTADOS as readonly string[]).includes(s));
+  let concesion: ReturnType<typeof concesionDeQuery>;
+  try { concesion = concesionDeQuery(req.query); }
+  catch (e) {
+    if (e instanceof FiltroConcesionInvalidoError) { res.status(400).json({ error: e.message }); return; }
+    throw e;
+  }
+  const propietario = req.query.propietario === '1' || req.query.propietario === 'si';
   const pagina = await cola(ctx, {
     estados, buscar: str(req.query.buscar),
+    ...concesion, propietario,
     companias: numeros(req.query.companias),
     organismos: lista(req.query.organismos),
     proveedores: lista(req.query.proveedores),
@@ -203,7 +223,14 @@ router.get('/', exigirFuncion('soat.cola.ver'), async (req: Request, res: Respon
     page: Number(req.query.page) || 1,
     pageSize: Number(req.query.pageSize) || 50,
   });
-  await registrarAccesoSoat(req, { accion: 'search', filas: pagina.items.length });
+  // Épica #14821 (B1): la cola registra SIEMPRE que devuelve filas (AGENTS §16; fallo abierto). Los campos son los
+  // que salen: con `propietario` los del titular y el vehículo; sin él, solo los de vehículo (placa y VIN).
+  if (pagina.items.length > 0) {
+    await registrarAccesoSoat(req, {
+      accion: 'search', filas: pagina.items.length,
+      campos: propietario ? [...CAMPOS_PII_SOAT] : [...CAMPOS_PII_SOAT_SIN_PROPIETARIO],
+    });
+  }
   res.json(pagina);
 });
 
@@ -272,6 +299,9 @@ const colaFiltrosCampos = z.object({
   estados: z.array(z.enum(ESTADOS)).optional(),
   buscar: z.string().trim().min(1).optional(),
   companias: z.array(z.number().int().positive()).optional(),
+  // Épica #14821: «Concesión». Ids de cabeza y «sin concesión»; el export aplica el mismo predicado que la cola.
+  concesiones: z.array(z.number().int().positive()).max(50).optional(),
+  sinConcesion: z.boolean().optional(),
   organismos: z.array(z.string().trim().min(1)).optional(),
   proveedores: z.array(z.string().guid()).optional(),
   gestion: z.enum(['operaciones', 'proveedor']).optional(),
@@ -307,8 +337,20 @@ const exportSchema = colaFiltrosCampos
      * siempre, byte a byte. Solo booleano: `'sí'` es 400 por el `.strict()` del tipo, no un `true`.
      */
     incluirPago: z.boolean().optional(),
+    /**
+     * Épica #14821 (R3): `true` = el archivo lleva las columnas del titular (nombre, documento, contacto,
+     * domicilio) y la lectura queda en `pii_access_log`. Ausente o `false` = el archivo describe el vehículo
+     * y no se lee ni un comprador. Lo manda la pantalla solo cuando la columna «Propietario» está visible.
+     */
+    propietario: z.boolean().optional(),
   })
   .strict();
+
+/** Épica #14821 (R3): los campos que el export registra según haya titular y/o pago. */
+function camposExportSoat(propietario: boolean, incluirPago: boolean): string[] {
+  const base: readonly string[] = propietario ? CAMPOS_PII_SOAT_EXPORT : CAMPOS_PII_SOAT_EXPORT_SIN_PROPIETARIO;
+  return incluirPago ? [...base, ...CAMPOS_COLA_EXPORT_PAGO_SOAT] : [...base];
+}
 
 /** El texto del 403 cuando se pide el archivo ampliado sin la función. La pantalla lo muestra tal cual. */
 const ERROR_SIN_FUNCION_PAGO = 'Tu usuario no puede exportar datos de pago y trazabilidad';
@@ -358,7 +400,7 @@ router.post('/export', exigirFuncion('soat.excel.exportar'), exportColaLimiter, 
     res.status(400).json({ error: 'Filtro inválido', details: parsed.error.flatten() });
     return;
   }
-  const { incluirPago = false, ...filtros } = parsed.data;
+  const { incluirPago = false, propietario = false, ...filtros } = parsed.data;
   if (incluirPago && !(await tieneFuncion(req, 'soat.excel.exportar_pago'))) {
     res.status(403).json({ error: ERROR_SIN_FUNCION_PAGO });
     return;
@@ -367,7 +409,7 @@ router.post('/export', exigirFuncion('soat.excel.exportar'), exportColaLimiter, 
 
   try {
     // Aquí se decide el 422: si el filtro se pasa del tope, esto lanza y no hay filas que escribir.
-    const filas = await construirFilasExportSoat(ctx, filtros, { incluirPago });
+    const filas = await construirFilasExportSoat(ctx, filtros, { incluirPago, propietario });
 
     // `filas` = las REALMENTE entregadas. No el tope, no lo pedido: el registro tiene que decir qué
     // se llevó alguien, y un número inflado ensucia el dato con el que se recalibra el tope.
@@ -375,13 +417,13 @@ router.post('/export', exigirFuncion('soat.excel.exportar'), exportColaLimiter, 
     // línea, de modo que un lector del registro sepa qué versión salió sin contar campos.
     await registrarAccesoSoat(req, {
       accion: 'export',
-      campos: incluirPago ? [...CAMPOS_PII_SOAT_EXPORT, ...CAMPOS_COLA_EXPORT_PAGO_SOAT] : CAMPOS_PII_SOAT_EXPORT,
+      campos: camposExportSoat(propietario, incluirPago),
       filas: filas.length,
       ...(incluirPago ? { resultado: RESULTADO_EXPORT_AMPLIADO } : {}),
     });
 
     res.set('Cache-Control', 'no-store');
-    await sendExcel(res, nombreArchivoExportSoat(), columnasColaExport('soat', incluirPago), filas);
+    await sendExcel(res, nombreArchivoExportSoat(), columnasColaExport('soat', incluirPago, propietario), filas);
   } catch (e) {
     // Si el fallo llega con la respuesta ya empezada —el archivo se estaba escribiendo—, responder
     // reventaría con ERR_HTTP_HEADERS_SENT y taparía la causa real. Se relanza al manejador global,
@@ -401,7 +443,7 @@ router.post('/export', exigirFuncion('soat.excel.exportar'), exportColaLimiter, 
       // revela cuántos SOAT tiene el filtro.
       await registrarAccesoSoat(req, {
         accion: 'search',
-        campos: CAMPOS_PII_SOAT_EXPORT,
+        campos: camposExportSoat(propietario, false),
         filas: 0,
         resultado: e.codigo,
       });

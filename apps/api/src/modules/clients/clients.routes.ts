@@ -28,9 +28,11 @@ import {
 import {
   ClienteDuplicadoError, ClienteNoEliminableError, ClienteNoEncontradoError, EstadoClienteCambiadoError,
   cambiarEstadoCliente, eliminarCliente, esDuplicadoNitSucursal, exigirNitSucursalLibre, impactoCliente,
-  nombreEnmascarado,
+  nombreEnmascarado, tieneNit,
 } from './clients.service.js';
 import { clienteVigente } from './cliente-operable.js';
+import { vincularTramitesDeCliente } from '../flito-tramites/vincular-empresa.js';
+import { resolverVinculoTrasCambioDeCliente } from '../flito-sync/flit2-jerarquia.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -279,16 +281,26 @@ router.post('/', exigirFuncion('clients.clientes.crear'), async (req: Request, r
   // siquiera es escribible por esta ruta: `createSchema` no la acepta. Se proyecta la MISMA lista que
   // entrega `GET /clients`, que es la unión medida de lo que leen los cinco consumidores, para que
   // las tres respuestas del módulo digan lo mismo y la próxima columna tampoco salga sola.
+  // Bug #14871 (RN-VINC-1…4, `vincular-empresa.ts`): el alta y el re-enlace de los trámites de ese NIT que quedaron
+  // sin empresa van en UNA transacción: si el arranque falla, no queda el cliente a medias (igual que «Crear empresa»).
   let client;
   try {
-    [client] = await db.insert(clients)
-      .values({ ...datos, ...(datos.personType ? { personTypeOrigen: 'manual' as const } : {}) })
-      .returning(COLUMNAS_LISTADO);
+    client = await db.transaction(async (tx) => {
+      const [creado] = await tx.insert(clients)
+        .values({ ...datos, ...(datos.personType ? { personTypeOrigen: 'manual' as const } : {}) })
+        .returning(COLUMNAS_LISTADO);
+      if (tieneNit(datos.document)) {
+        await vincularTramitesDeCliente(tx, { companiaId: creado.id, nit: datos.document, usuarioId: req.user!.sub });
+      }
+      return creado;
+    });
   } catch (e) {
     // AC6: otra alta ganó la carrera entre la validación y el INSERT → el mismo 409, nunca 500.
     if (esDuplicadoNitSucursal(e)) { responderDuplicado(res, new ClienteDuplicadoError(datos.document!.trim(), sucursalAlta)); return; }
     throw e;
   }
+  // RN-JER-15: ya confirmado el alta, el vínculo de concesión se resuelve sin esperar la lectura de FLIT 2 (falla abierta).
+  if (tieneNit(datos.document)) await resolverVinculoTrasCambioDeCliente();
   await audit(req, {
     action: 'create',
     resource: 'client',
@@ -360,11 +372,21 @@ router.patch('/:id', async (req: Request, res: Response) => {
   // campos de `CAMPOS_FISCALES_TRAZABLES` y `CAMPOS_FISCALES_PII` están todos en `COLUMNAS_LISTADO`.
   // El `previo` de arriba sí se lee entero, y eso NO es un descuido: no sale por HTTP y `diffFiscal`
   // recorre listas cerradas, así que una columna nueva no puede colarse en el `audit` por ahí.
+  // Bug #14871: SOLO si el documento cambia de verdad (normalizado) se re-enlazan los trámites de ese NIT sin empresa,
+  // en la misma transacción que la edición. Editar cualquier otra cosa no toca trámites (RN-VINC-1).
+  const documentoCambia = cambios.document !== undefined && tieneNit(cambios.document)
+    && cambios.document.trim().toUpperCase() !== (previo.document ?? '').trim().toUpperCase();
   let updated;
   try {
-    [updated] = await db.update(clients)
-      .set({ ...cambios, ...(cambios.personType ? { personTypeOrigen: 'manual' as const } : {}) })
-      .where(and(eq(clients.id, id), clienteVigente())).returning(COLUMNAS_LISTADO);
+    updated = await db.transaction(async (tx) => {
+      const [fila] = await tx.update(clients)
+        .set({ ...cambios, ...(cambios.personType ? { personTypeOrigen: 'manual' as const } : {}) })
+        .where(and(eq(clients.id, id), clienteVigente())).returning(COLUMNAS_LISTADO);
+      if (fila && documentoCambia) {
+        await vincularTramitesDeCliente(tx, { companiaId: id, nit: cambios.document!, usuarioId: req.user!.sub });
+      }
+      return fila;
+    });
   } catch (e) {
     // AC6: carrera con otra escritura sobre la misma pareja → el mismo 409, nunca 500.
     if (esDuplicadoNitSucursal(e)) {
@@ -373,6 +395,8 @@ router.patch('/:id', async (req: Request, res: Response) => {
     throw e;
   }
   if (!updated) { res.status(404).json({ error: 'Cliente no encontrado' }); return; }
+  // RN-JER-15: mismo disparo que el re-enlace de trámites (el NIT cambió de verdad), ya confirmada la edición.
+  if (documentoCambia) await resolverVinculoTrasCambioDeCliente();
 
   // Su gemelo de parametrización sí auditaba; este no. Cambiar los datos de un cliente sin dejar
   // rastro es peor aquí, donde además se editan sus datos de contacto.

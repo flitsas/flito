@@ -24,6 +24,8 @@ const mem = vi.hoisted(() => ({
   // HU #13627: error propio por radicado (p. ej. con PII en el mensaje) y fallo del insert de la Bitácora.
   errorInsertDe: new Map<string, Error>(),
   fallarAudit: false,
+  // Épica #14821: el insert de esta clave de tenant (`tenant_id`) falla (fallo simulado de BD en el espejo de jerarquía).
+  fallarJerarquiaDe: new Set<string>(),
   escrituras: [] as { op: 'insert' | 'update' | 'delete'; tabla: string }[],
 }));
 
@@ -55,6 +57,12 @@ function filtro(t: PgTable, cond: SQL | undefined): (f: Fila) => boolean {
     }
     const rx = new RegExp(`^${re}$`, 's');
     preds.push((f) => typeof f[k] === 'string' && rx.test(f[k] as string));
+  }
+  // Épica #14821: `inArray(columna, [...])` → `"col" in ($1, $2)`.
+  for (const m of q.matchAll(/"(\w+)" in \(([^)]*)\)/gi)) {
+    const k = porNombre[m[1]]; reconocidos++;
+    const valores = [...m[2].matchAll(/\$(\d+)/g)].map((x) => params[Number(x[1]) - 1]);
+    preds.push((f) => valores.includes(f[k]));
   }
   for (const m of q.matchAll(/"(\w+)" IS NOT DISTINCT FROM \$(\d+)/g)) {
     const k = porNombre[m[1]]; const v = params[Number(m[2]) - 1] ?? null; reconocidos++;
@@ -167,6 +175,7 @@ function montarDb(): void {
           if (n === 'flito_tramites' && mem.fallarInsertDe.has(String(v.idFlit))) throw new Error('fallo simulado de BD');
           if (n === 'flito_tramites' && mem.errorInsertDe.has(String(v.idFlit))) throw mem.errorInsertDe.get(String(v.idFlit));
           if (n === 'audit_logs' && mem.fallarAudit) throw new Error('fallo simulado de la Bitácora');
+          if (n === 'flito_compania_flit2' && mem.fallarJerarquiaDe.has(String(v.tenantId))) throw new Error('fallo simulado del espejo de jerarquía');
           const f = nuevaFila(t, v);
           const todas = filas(t);
           if (ignorarConflicto && 'id' in f && todas.some((o) => o.id === f.id)) continue;
@@ -355,7 +364,9 @@ const historial = () => filas(S.flitoTramiteHistorial);
 const reloj = (d: Date = ARRANQUE) => () => new Date(d);
 
 function sembrarLectura(over: Fila = {}): void {
-  filas(S.flitoSyncFlit2Lectura).push(nuevaFila(S.flitoSyncFlit2Lectura, { id: 1, atrasada: false, ...over }));
+  // Épica #14821: por defecto la jerarquía ya está «observada» (el sondeo del backfill, que pide 1 página extra por
+  // corrida, está apagado) para no alterar el conteo de llamadas de estas pruebas; sus casos viven en `flito-sync.flit2-jerarquia.test.ts`.
+  filas(S.flitoSyncFlit2Lectura).push(nuevaFila(S.flitoSyncFlit2Lectura, { id: 1, atrasada: false, jerarquiaObservadaEn: new Date('2026-09-01T00:00:00Z'), ...over }));
 }
 function sembrarVehiculo(over: Fila = {}): Fila {
   const v = nuevaFila(S.vehicles, { vin: '9FKTEST0000000001', plate: 'ZZZ001', ...over });
@@ -1989,5 +2000,364 @@ describe('HU #13627 · Bitácora de fallos (FLIT 2)', () => {
     await leer([item2(), crudo({ vehiculo: null })]);
     await expect(leerIncremental({ ahora: reloj() }, puerto([new Flit2Error('error_interno', 502, 'feed caído')]).port)).rejects.toThrow();
     expect(bitacora().filter((a) => String(a.detail).includes('falló'))).toEqual([]);
+  });
+});
+
+// ── Épica #14821 (ADR-0054) · jerarquía de compañías de concesión ───────────────────────────────────
+// Registro por ítem (fail-open), sondeo del backfill, relectura de jerarquía y resolución de vínculos, sobre la misma
+// base en memoria. La matriz de estados de la resolución es pura y vive en `flito-sync.flit2-jerarquia.vinculos.test.ts`.
+describe('Épica #14821 · jerarquía de compañías de concesión', () => {
+  const TH = '0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2'; // el tenant gestor (hijo) del fixture
+  const TP = '0189a0b1-c2d3-7e4f-a5b6-0000000000aa'; // su padre
+  const TQ = '0189a0b1-c2d3-7e4f-a5b6-0000000000bb'; // otro padre
+  const NIT_H = '901000000'; const NIT_P = '900500000'; const NIT_Q = '900600000';
+  const gestora = (over: Fila = {}): Fila => ({
+    tenantId: TH, nit: NIT_H, nombre: 'HIJO SAS', tipo: 'CONCESIONARIO', parentTenantId: TP, parentNit: NIT_P, ...over,
+  });
+  const conGestora = (over: Fila = {}, extra: Fila = {}): Fila => crudo({ companiaGestora: gestora(over), ...extra });
+  const espejo = () => filas(S.flitoCompaniaFlit2);
+  const fila = (tenantId: string) => espejo().find((f) => f.tenantId === tenantId);
+  const cambios = () => filas(S.flitoCompaniaFlit2Cambios);
+  const cliente = (id: number, name: string, document: string, over: Fila = {}): Fila => {
+    const c = nuevaFila(S.clients, { id, name, document, personType: 'Company', branchOffice: 0, ...over });
+    filas(S.clients).push(c);
+    return c;
+  };
+  const escribioTramites = () => mem.escrituras.some((e) => e.tabla === 'flito_tramites');
+  const ctx = () => nuevoContextoJerarquia();
+  const item = (c: Fila) => aItemFlit2(c)!;
+
+  let reg: typeof import('../../src/modules/flito-sync/flit2-jerarquia.js');
+  let nuevoContextoJerarquia: typeof reg.nuevoContextoJerarquia;
+  beforeEach(async () => {
+    reg = await import('../../src/modules/flito-sync/flit2-jerarquia.js');
+    nuevoContextoJerarquia = reg.nuevoContextoJerarquia;
+    mem.fallarJerarquiaDe = new Set();
+  });
+
+  describe('registrarJerarquia (RN-JER-3, RN-JER-4, RN-JER-12)', () => {
+    it('v3.4: sin las claves no escribe nada (ni espejo ni cambios) y no marca el contexto', async () => {
+      const c = ctx();
+      await reg.registrarJerarquia(memDb as never, item(crudo()), c, ARRANQUE);
+      expect(espejo()).toEqual([]);
+      expect(cambios()).toEqual([]);
+      expect(c.vioClaves).toBe(false);
+    });
+
+    it('primera observación: guarda el hijo y el «stub» del padre (con su NIT) y NO deja un cambio', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      expect(fila(TH)).toMatchObject({ nit: NIT_H, nombre: 'HIJO SAS', tipo: 'CONCESIONARIO', parentTenantId: TP, parentNit: NIT_P, jerarquiaInformada: true });
+      expect(fila(TP)).toMatchObject({ nit: NIT_P, nombre: null, tipo: null, parentTenantId: null, jerarquiaInformada: false });
+      expect(cambios()).toEqual([]);
+    });
+
+    it('idempotente: el mismo estado dos veces no escribe nada más ni duplica cambios', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      const antes = mem.escrituras.length;
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), new Date('2026-10-01T00:00:00Z'));
+      expect(mem.escrituras.length).toBe(antes);
+      expect(cambios()).toEqual([]);
+    });
+
+    it('el memo de la página evita repetir el mismo tenant (cientos de trámites de una gestora)', async () => {
+      const c = ctx();
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), c, ARRANQUE);
+      const antes = mem.escrituras.length;
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), c, ARRANQUE);
+      expect(mem.escrituras.length).toBe(antes);
+      expect(c.aplicadas).toBe(2); // hijo + stub, una sola vez
+    });
+
+    it('cambio de padre: actualiza, deja UNA fila en cambios (antes/después) y crea el stub del padre nuevo', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ parentTenantId: TQ, parentNit: NIT_Q })), ctx(), ARRANQUE);
+      expect(fila(TH)).toMatchObject({ parentTenantId: TQ, parentNit: NIT_Q });
+      expect(fila(TQ)).toMatchObject({ nit: NIT_Q });
+      expect(cambios()).toHaveLength(1);
+      expect(cambios()[0]).toMatchObject({ tenantId: TH, campo: 'padre', anterior: TP, nuevo: TQ });
+    });
+
+    it('desvincular (`parentTenantId: null`): quita el padre y lo deja en cambios', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ parentTenantId: null, parentNit: null })), ctx(), ARRANQUE);
+      expect(fila(TH)).toMatchObject({ parentTenantId: null, parentNit: null, jerarquiaInformada: true });
+      expect(cambios()[0]).toMatchObject({ campo: 'padre', anterior: TP, nuevo: null });
+    });
+
+    it('cambio de tipo: se guarda crudo y deja su cambio; un tipo null no pisa el guardado', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ tipo: 'RENTING' })), ctx(), ARRANQUE);
+      expect(fila(TH)!.tipo).toBe('RENTING');
+      expect(cambios()).toEqual([expect.objectContaining({ tenantId: TH, campo: 'tipo', anterior: 'CONCESIONARIO', nuevo: 'RENTING' })]);
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ tipo: null })), ctx(), ARRANQUE);
+      expect(fila(TH)!.tipo).toBe('RENTING');
+      expect(cambios()).toHaveLength(1);
+    });
+
+    it('cambio de NIT del padre: el stub (sin trámites propios) actualiza su NIT', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ parentNit: '900999999' })), ctx(), ARRANQUE);
+      expect(fila(TP)!.nit).toBe('900999999');
+      expect(fila(TH)!.parentNit).toBe('900999999');
+    });
+
+    it('un padre ya observado como gestora (con nombre/tipo) no lo pisa el NIT que dice su hijo', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ tenantId: TP, nit: NIT_P, nombre: 'PADRE SA', tipo: 'CONCESION', parentTenantId: null, parentNit: null })), ctx(), ARRANQUE);
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ parentNit: '900999999' })), ctx(), ARRANQUE);
+      expect(fila(TP)).toMatchObject({ nit: NIT_P, nombre: 'PADRE SA', tipo: 'CONCESION' });
+    });
+
+    it('clave AUSENTE después de haber informado (feed v3.4): no desvincula ni toca nada', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      const antes = mem.escrituras.length;
+      await reg.registrarJerarquia(memDb as never, item(crudo({ companiaGestora: { tenantId: TH, nit: NIT_H, nombre: 'HIJO SAS' } })), ctx(), ARRANQUE);
+      expect(mem.escrituras.length).toBe(antes);
+      expect(fila(TH)!.parentTenantId).toBe(TP);
+    });
+
+    it('valor mal formado en `parentTenantId`: no desvincula (el adaptador lo trata como «no informa»)', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ parentTenantId: 'basura' })), ctx(), ARRANQUE);
+      expect(fila(TH)!.parentTenantId).toBe(TP);
+      expect(cambios()).toEqual([]);
+    });
+
+    it('un tenant no puede ser su propio padre (CHECK): se trata como sin padre', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora({ parentTenantId: TH })), ctx(), ARRANQUE);
+      expect(fila(TH)!.parentTenantId).toBeNull();
+      expect(espejo()).toHaveLength(1);
+    });
+
+    it('un tombstone no registra jerarquía', async () => {
+      await reg.registrarJerarquia(memDb as never, item(conGestora({}, { eliminado: true })), ctx(), ARRANQUE);
+      expect(espejo()).toEqual([]);
+    });
+  });
+
+  describe('en la lectura normal (RN-JER-4, RN-JER-9, RN-JER-10)', () => {
+    it('v3.4: no escribe jerarquía, pide UNA página de sondeo desde since_arranque (25) y no mueve el cursor del sondeo', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: null });
+      const { port, llamadas } = puerto([pagina([crudo()], 'c1'), pagina([crudo()], 'zzz')]);
+      await leerIncremental({ ahora: reloj() }, port);
+      expect(espejo()).toEqual([]);
+      expect(llamadas).toHaveLength(2);
+      expect(llamadas[1]).toMatchObject({ since: ARRANQUE.toISOString(), pageSize: 25 });
+      expect(lectura()).toMatchObject({ cursor: 'c1', cursorRelectura: null, jerarquiaObservadaEn: null, jerarquiaPendienteDesde: null });
+    });
+
+    it('la primera página con las claves apaga el sondeo, arma el backfill y la relectura lo recorre en la MISMA corrida', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: null });
+      const { port, llamadas } = puerto([
+        pagina([conGestora()], 'c1'),
+        pagina([conGestora(), conGestora({ tenantId: TQ, nit: NIT_Q, nombre: 'OTRO SAS', parentTenantId: TP, parentNit: NIT_P }, { id: U2, radicado: 'FT1-0000002' })], 'rj-fin'),
+      ]);
+      await leerIncremental({ ahora: reloj() }, port);
+      // 1.ª llamada: la normal; 2.ª: la relectura de jerarquía desde since_arranque (el sondeo ya no hace falta).
+      expect(llamadas.map((l) => l.cursor ?? l.since)).toEqual(['c0', ARRANQUE.toISOString()]);
+      expect(llamadas[1]!.pageSize).toBe(500);
+      expect(lectura()).toMatchObject({ cursor: 'c1', jerarquiaObservadaEn: ARRANQUE, jerarquiaPendienteDesde: null, cursorRelecturaJerarquia: null });
+      expect(espejo().map((f) => f.tenantId).sort()).toEqual([TH, TP, TQ].sort());
+    });
+
+    it('un trámite que resulta `sinCambios` por versión igual igual registra su jerarquía (antes del corte por versión)', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: ARRANQUE });
+      sembrarFlit2();
+      const { port } = puerto([pagina([conGestora()], 'c1')]);
+      const r = await leerIncremental({ ahora: reloj() }, port);
+      expect(r).toMatchObject({ sinCambios: 1, nuevos: 0, actualizados: 0 });
+      expect(fila(TH)).toMatchObject({ parentTenantId: TP });
+    });
+
+    it('RN-JER-9 FAIL-OPEN: si el espejo falla en un ítem, la página igual se guarda (trámite, cursor) y la relectura queda armada', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: null });
+      mem.fallarJerarquiaDe.add(TH);
+      // hasMore + maxPaginas:1 → la corrida no queda «al día»: no se lanza la relectura y se ve la marca.
+      const { port } = puerto([pagina([conGestora()], 'c1', true)]);
+      const r = await leerIncremental({ ahora: reloj(), maxPaginas: 1 }, port);
+      expect(r).toMatchObject({ nuevos: 1, paginas: 1 });
+      expect(tramite(U1)).toBeDefined();
+      expect(lectura()!.cursor).toBe('c1');
+      expect(espejo()).toEqual([]);
+      expect(lectura()!.jerarquiaPendienteDesde).not.toBeNull();
+      expect(lectura()!.jerarquiaObservadaEn).not.toBeNull();
+      const advertencias = JSON.stringify(logMock.warn.mock.calls);
+      expect(advertencias).toContain(TH);
+      expect(advertencias).not.toContain(NIT_H); // los logs llevan tenantId, nunca NIT ni nombres
+      expect(advertencias).not.toContain('HIJO SAS');
+    });
+
+    it('RN-JER-9: un ítem de jerarquía que falla no deshace a los demás ítems de la página', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: ARRANQUE });
+      mem.fallarJerarquiaDe.add(TH);
+      const otro = conGestora({ tenantId: TQ, nit: NIT_Q, nombre: 'OTRO SAS', parentTenantId: null, parentNit: null }, { id: U2, radicado: 'FT1-0000002', vehiculo: { ...(crudo().vehiculo as Fila), vin: '9FKTEST0000000002' } });
+      const { port } = puerto([pagina([conGestora(), otro], 'c1')]);
+      const r = await leerIncremental({ ahora: reloj() }, port);
+      expect(r.nuevos).toBe(2);
+      expect(fila(TQ)).toBeDefined();
+      expect(fila(TH)).toBeUndefined();
+    });
+
+    it('con la lectura normal atrasada (`hasMore`) no hay sondeo ni relectura de jerarquía', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: null });
+      const { port, llamadas } = puerto([pagina([crudo()], 'c1', true)]);
+      await leerIncremental({ ahora: reloj(), maxPaginas: 1 }, port);
+      expect(llamadas).toHaveLength(1);
+    });
+  });
+
+  describe('relectura de jerarquía (RN-JER-10)', () => {
+    it('acepta el MISMO syncVersion, usa su propio cursor y NO escribe trámites ni toca los otros cursores', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c9', cursorRelectura: null, jerarquiaObservadaEn: ARRANQUE, jerarquiaPendienteDesde: ARRANQUE });
+      sembrarFlit2(); // syncVersion 10 guardado
+      mem.escrituras.length = 0;
+      const { port, llamadas } = puerto([
+        pagina([], 'c9'), // la normal, al día
+        pagina([conGestora()], 'rj1', true), // relectura p1: la MISMA versión 10 del trámite
+        pagina([conGestora({ tenantId: TQ, nit: NIT_Q, nombre: 'OTRO SAS', parentTenantId: TP, parentNit: NIT_P }, { id: U2, radicado: 'FT1-0000002' })], 'rj2'),
+      ]);
+      await leerIncremental({ ahora: reloj() }, port);
+      expect(llamadas.map((l) => l.cursor ?? l.since)).toEqual(['c9', ARRANQUE.toISOString(), 'rj1']);
+      expect(fila(TH)).toMatchObject({ parentTenantId: TP });
+      expect(fila(TQ)).toBeDefined();
+      expect(escribioTramites()).toBe(false);
+      expect(tramite(U1)!.syncVersion).toBe(10);
+      expect(tramite(U2)).toBeUndefined();
+      expect(lectura()).toMatchObject({ cursor: 'c9', cursorRelectura: null, cursorRelecturaJerarquia: null, jerarquiaPendienteDesde: null });
+    });
+
+    it('si se corta (tope de páginas) deja su cursor y la corrida siguiente la retoma desde él', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c9', jerarquiaObservadaEn: ARRANQUE, jerarquiaPendienteDesde: ARRANQUE });
+      const a = puerto([pagina([], 'c9'), pagina([conGestora()], 'rj1', true)]);
+      await leerIncremental({ ahora: reloj(), maxPaginas: 1 }, a.port);
+      expect(lectura()).toMatchObject({ cursorRelecturaJerarquia: 'rj1' });
+      expect(lectura()!.jerarquiaPendienteDesde).not.toBeNull();
+      const b = puerto([pagina([], 'c9'), pagina([], 'rj-fin')]);
+      await leerIncremental({ ahora: reloj() }, b.port);
+      expect(b.llamadas.map((l) => l.cursor ?? l.since)).toEqual(['c9', 'rj1']);
+      expect(lectura()).toMatchObject({ cursorRelecturaJerarquia: null, jerarquiaPendienteDesde: null });
+    });
+
+    it('un fallo DENTRO de la relectura no la re-arma ni la deja en bucle: termina y limpia', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c9', jerarquiaObservadaEn: ARRANQUE, jerarquiaPendienteDesde: ARRANQUE });
+      mem.fallarJerarquiaDe.add(TH);
+      const { port } = puerto([pagina([], 'c9'), pagina([conGestora()], 'rj1')]);
+      await leerIncremental({ ahora: reloj() }, port);
+      expect(lectura()).toMatchObject({ cursorRelecturaJerarquia: null, jerarquiaPendienteDesde: null });
+    });
+
+    it('si el feed falla durante la relectura, la lectura normal ya guardada no se tumba', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: ARRANQUE, jerarquiaPendienteDesde: ARRANQUE });
+      const { port } = puerto([pagina([crudo()], 'c1'), new Flit2RespuestaError(500, null)]);
+      const r = await leerIncremental({ ahora: reloj() }, port);
+      expect(r).toMatchObject({ nuevos: 1 });
+      expect(lectura()).toMatchObject({ cursor: 'c1', ultimoErrorCodigo: null });
+      expect(lectura()!.jerarquiaPendienteDesde).not.toBeNull();
+    });
+  });
+
+  describe('sondearJerarquia (RN-JER-10)', () => {
+    const base = () => ({ restanteMs: () => Infinity, inicio: new Date('2026-10-05T12:00:00Z') });
+    const fijas = { sinceArranque: ARRANQUE, cursor: 'c9', cursorRelectura: 'r1', atrasada: true, ultimoErrorCodigo: 'invalid_cursor', ultimaExitosaEn: new Date('2026-10-04T00:00:00Z') };
+
+    it('arma: algún ítem con las claves fija observada + pendiente y NO toca cursor, relectura ni estado de la conexión', async () => {
+      sembrarLectura({ ...fijas, jerarquiaObservadaEn: null });
+      const { port, llamadas } = puerto([pagina([crudo(), conGestora()], 'zzz')]);
+      expect(await reg.sondearJerarquia({ port, ...base() })).toBe(true);
+      expect(llamadas).toHaveLength(1);
+      expect(llamadas[0]).toMatchObject({ since: ARRANQUE.toISOString(), pageSize: 25 });
+      expect(lectura()).toMatchObject({ ...fijas, jerarquiaObservadaEn: base().inicio, jerarquiaPendienteDesde: base().inicio });
+      expect(espejo()).toEqual([]); // no aplica nada
+      expect(escribioTramites()).toBe(false);
+    });
+
+    it.each([
+      ['v3.4 (sin claves)', [crudo()]],
+      ['feed vacío', []],
+      ['solo tombstones con claves', [conGestora({}, { eliminado: true })]],
+    ])('no arma: %s; se reintenta en la corrida siguiente', async (_n, items) => {
+      sembrarLectura({ ...fijas, jerarquiaObservadaEn: null });
+      const { port } = puerto([pagina(items as Fila[], 'zzz')]);
+      expect(await reg.sondearJerarquia({ port, ...base() })).toBe(false);
+      expect(lectura()).toMatchObject({ ...fijas, jerarquiaObservadaEn: null, jerarquiaPendienteDesde: null });
+    });
+
+    it('429 / timeout / error de red: fail-open (no lanza), UN solo GET y sin esperar el Retry-After', async () => {
+      for (const e of [new Flit2RespuestaError(429, null, 30), new Error('timeout'), new Flit2Error('no_responde', 502, 'caído')]) {
+        mem.tablas = new Map(); sembrarLectura({ ...fijas, jerarquiaObservadaEn: null });
+        const { port, llamadas } = puerto([e]);
+        await expect(reg.sondearJerarquia({ port, ...base() })).resolves.toBe(false);
+        expect(llamadas).toHaveLength(1);
+        expect(lectura()).toMatchObject({ ...fijas, jerarquiaObservadaEn: null });
+      }
+    });
+
+    it('ya observada: no pide nada. Sin tiempo restante: no pide nada. Sin since_arranque: no pide nada', async () => {
+      sembrarLectura({ ...fijas, jerarquiaObservadaEn: ARRANQUE });
+      const a = puerto([pagina([conGestora()], 'z')]);
+      expect(await reg.sondearJerarquia({ port: a.port, ...base() })).toBe(false);
+      expect(a.llamadas).toHaveLength(0);
+
+      mem.tablas = new Map(); sembrarLectura({ ...fijas, jerarquiaObservadaEn: null });
+      const b = puerto([pagina([conGestora()], 'z')]);
+      expect(await reg.sondearJerarquia({ port: b.port, ...base(), restanteMs: () => 0 })).toBe(false);
+      expect(b.llamadas).toHaveLength(0);
+
+      mem.tablas = new Map(); sembrarLectura({ ...fijas, sinceArranque: null, jerarquiaObservadaEn: null });
+      const c = puerto([pagina([conGestora()], 'z')]);
+      expect(await reg.sondearJerarquia({ port: c.port, ...base() })).toBe(false);
+      expect(c.llamadas).toHaveLength(0);
+    });
+
+    it('RN-24/RN-25: con el interruptor de FLIT 2 apagado no pide nada', async () => {
+      sembrarLectura({ ...fijas, jerarquiaObservadaEn: null });
+      filas(S.flitoSyncInterruptor).push({ fuente: 'flit2', encendido: false, updatedAt: null, updatedBy: null });
+      const { port, llamadas } = puerto([pagina([conGestora()], 'z')]);
+      expect(await reg.sondearJerarquia({ port, ...base() })).toBe(false);
+      expect(llamadas).toHaveLength(0);
+    });
+  });
+
+  describe('resolución de vínculos en la corrida (RN-JER-5, RN-JER-6)', () => {
+    it('vincula hijo y padre por NIT, y re-vincula solo cuando el padre se elimina y se restaura', async () => {
+      const padre = cliente(50, 'PADRE SA', NIT_P);
+      const hijo = cliente(51, 'HIJO SAS', NIT_H);
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: null });
+      await leerIncremental({ ahora: reloj() }, puerto([pagina([conGestora()], 'c1'), pagina([conGestora()], 'rj')]).port);
+      expect(fila(TH)).toMatchObject({ clienteId: 51, padreClienteId: 50, estadoVinculo: 'vinculado' });
+      expect(fila(TP)).toMatchObject({ clienteId: 50, padreClienteId: null, estadoVinculo: 'sin_informar' });
+
+      padre.deletedAt = new Date('2026-10-02T00:00:00Z'); // RN-JER-6: sale del vínculo en la corrida siguiente
+      await leerIncremental({ ahora: reloj() }, puerto([pagina([], 'c1')]).port);
+      expect(fila(TH)).toMatchObject({ clienteId: 51, padreClienteId: null, estadoVinculo: 'padre_sin_cliente' });
+      expect(fila(TP)).toMatchObject({ clienteId: null, estadoVinculo: 'padre_sin_cliente' });
+
+      padre.deletedAt = null;
+      await leerIncremental({ ahora: reloj() }, puerto([pagina([], 'c1')]).port);
+      expect(fila(TH)).toMatchObject({ padreClienteId: 50, estadoVinculo: 'vinculado' });
+      expect(hijo.id).toBe(51);
+    });
+
+    it('un hijo sin cliente queda `hijo_sin_cliente` y se vincula en la corrida siguiente al crear el cliente', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: ARRANQUE });
+      cliente(50, 'PADRE SA', NIT_P);
+      await leerIncremental({ ahora: reloj() }, puerto([pagina([conGestora()], 'c1')]).port);
+      expect(fila(TH)).toMatchObject({ clienteId: null, estadoVinculo: 'hijo_sin_cliente' });
+      cliente(51, 'HIJO SAS', NIT_H);
+      await leerIncremental({ ahora: reloj() }, puerto([pagina([], 'c1')]).port);
+      expect(fila(TH)).toMatchObject({ clienteId: 51, padreClienteId: 50, estadoVinculo: 'vinculado' });
+    });
+
+    it('un fallo al resolver NO cambia el resultado de la lectura (fail-open)', async () => {
+      sembrarLectura({ sinceArranque: ARRANQUE, cursor: 'c0', jerarquiaObservadaEn: ARRANQUE });
+      await reg.registrarJerarquia(memDb as never, item(conGestora()), ctx(), ARRANQUE);
+      const original = (memDb as { select: unknown }).select;
+      (memDb as { select: unknown }).select = (c?: unknown) => {
+        const q = (original as (c?: unknown) => { from: (t: unknown) => unknown })(c);
+        return { ...q, from: (t: { [k: symbol]: unknown }) => { if (getTableName(t as unknown as PgTable) === 'flito_compania_flit2') throw new Error('BD caída'); return q.from(t); } };
+      };
+      const r = await leerIncremental({ ahora: reloj() }, puerto([pagina([crudo()], 'c1')]).port);
+      expect(r).toMatchObject({ nuevos: 1 });
+      expect(logMock.warn).toHaveBeenCalledWith(expect.objectContaining({ err: 'Error' }), expect.stringContaining('vínculos'));
+    });
   });
 });

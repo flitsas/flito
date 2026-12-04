@@ -161,7 +161,7 @@ function celda(hoja: ExcelJS.Worksheet, cabecera: string, n = 2): ExcelJS.Cell {
  * como VIN», «Tramite con tilde», «Teléfono sin /Celular», «Servicios adicionales al final»: cae aquí.
  */
 const CABECERAS_DETALLE = [
-  'cliente', 'Mes/Trimestre', 'FLIT', 'Placa', 'Tipo', 'CC-NIT', 'Nombres', 'Apellidos', 'Nombre completo',
+  'cliente', 'Concesión', 'Mes/Trimestre', 'FLIT', 'Placa', 'Tipo', 'CC-NIT', 'Nombres', 'Apellidos', 'Nombre completo',
   'Modelo', 'Servicios adicionales', 'Estado', 'Correo', 'OT', 'Tipo Trámite', 'Teléfono/Celular', 'Dirección',
   'SOAT', 'Trámite', 'Impuesto', 'Columna1', 'Columna2', 'GMF', 'Total Reintegro', 'Servicio',
   'Factura', 'Factura Terceros', 'Vin', 'Placa2', 'Tramite', 'fecha_aprobacion', 'Filtromes',
@@ -176,7 +176,7 @@ const CABECERAS_COSTO_PROVEEDOR = [
 ];
 const CABECERAS_DETALLE_TODAS = [...CABECERAS_DETALLE, ...CABECERAS_COSTO_PROVEEDOR];
 const CABECERAS_CONSOLIDADO = [
-  'Cliente', 'Periodo', 'Trámites', 'SOAT', 'Impuesto', 'Trámite', 'GMF', 'Logística',
+  'Cliente', 'Concesión', 'Periodo', 'Trámites', 'SOAT', 'Impuesto', 'Trámite', 'GMF', 'Logística',
   'Total reintegro', 'Trámite digital', 'Servicio', 'Total', 'Incompletos',
   // ADR-0041 §13 — costo de proveedor, grupo aparte y al final.
   'Costo proveedor SOAT', 'Costo proveedor logística', 'Total costo proveedor', 'Trámites con costo sin configurar',
@@ -214,8 +214,8 @@ describe('AC1 — POST /reporte-costos/export entrega el detalle entero en .xlsx
     expect(hoja.name).toBe('Reporte de costos');
     // Mutante «una columna de más» (p. ej. Marca o Liquidación): el `toEqual` es del array entero.
     expect((hoja.getRow(1).values as unknown[]).slice(1)).toEqual(CABECERAS_DETALLE_TODAS);
-    expect(CABECERAS_DETALLE).toHaveLength(32);
-    expect(hoja.getRow(1).cellCount).toBe(39);
+    expect(CABECERAS_DETALLE).toHaveLength(33);
+    expect(hoja.getRow(1).cellCount).toBe(40);
     // HU #12653 (AC7): el valor documental NO añade columna — «Origen valores» queda fuera hasta VoBo del PO.
     expect(CABECERAS_DETALLE).not.toContain('Origen valores');
     expect(hoja.getRow(1).values).not.toContain('Origen valores');
@@ -398,7 +398,7 @@ describe('AC3 — el dinero es número con el formato contable, nunca texto ni f
     expect(Object.values(hoja)).not.toContain(3);
     expect(COLUMNAS_EXPORT_DETALLE.map((c) => c.key)).not.toContain('logisticaViajesCantidad');
     // 32 de Financiero + 7 del costo de proveedor al final (ADR-0041 §13); ninguna es la cantidad de viajes.
-    expect(COLUMNAS_EXPORT_DETALLE).toHaveLength(39);
+    expect(COLUMNAS_EXPORT_DETALLE).toHaveLength(40);
     // Columna1 sigue siendo la logística YA sumada (tarifa + viajes), no la tarifa sola.
     expect(hoja.columna1).toBe(90000);
   });
@@ -490,7 +490,7 @@ describe('AC4 — fechas como Date de día en UTC, periodos como texto, null com
     expect(f.estadoCostoSoat).toBe('Sin proveedor');
     expect(f.columna2).toBeNull();
     expect(f.facturaTerceros).toBeNull();
-    expect(Object.keys(f)).toHaveLength(39);
+    expect(Object.keys(f)).toHaveLength(40);
   });
 });
 
@@ -505,8 +505,8 @@ describe('AC6 — cabecera negrita con relleno, autofiltro y primera fila fija',
     // Mutante «sin opciones»: `autoFilter` undefined y `views` sin frozen.
     const af = hoja.autoFilter as unknown;
     const ref = typeof af === 'string' ? af : JSON.stringify(af);
-    // 39 columnas (32 + 7 del costo de proveedor, ADR-0041 §13): la 39.ª es AM. Mutante «una columna menos»: AL1.
-    expect(ref).toMatch(/A1:AM1|"row":1,"column":39/);
+    // 40 columnas (33 + 7 del costo de proveedor, ADR-0041 §13; la 33.ª es «Concesión», Épica #14821): la 40.ª es AN. Mutante «una columna menos»: AM1.
+    expect(ref).toMatch(/A1:AN1|"row":1,"column":40/);
     expect(hoja.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
   });
 });
@@ -687,8 +687,8 @@ describe('ADR-0041 §13 (C1, Excel) — 7 columnas del costo de proveedor al fin
 
   it('el orden anterior queda intacto: las 32 primeras son las de siempre y las 7 nuevas cierran el libro', () => {
     const cabeceras = COLUMNAS_EXPORT_DETALLE.map((c) => c.header);
-    expect(cabeceras.slice(0, 32)).toEqual(CABECERAS_DETALLE);
-    expect(cabeceras.slice(32)).toEqual(CABECERAS_COSTO_PROVEEDOR);
+    expect(cabeceras.slice(0, 33)).toEqual(CABECERAS_DETALLE);
+    expect(cabeceras.slice(33)).toEqual(CABECERAS_COSTO_PROVEEDOR);
   });
 
   it('valores como número con formato contable; sin valor, celda VACÍA (no 0); estado con texto; ya_contado con el FLIT', async () => {

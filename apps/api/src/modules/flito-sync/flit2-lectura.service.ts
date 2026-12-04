@@ -152,6 +152,7 @@ import {
 import type { CompradorMapeado } from './mapeo-compradores.js';
 import { diferenciasCompradores, registrarBitacoraSync, registrarFalloBitacoraSync, type Diferencia } from './bitacora-sync.js';
 import { getFlit2SyncAdapter } from './flit2-sync.adapter.js';
+import { cerrarJerarquiaDeLaCorrida, marcarJerarquiaObservada, nuevoContextoJerarquia, registrarJerarquia } from './flit2-jerarquia.js';
 import type { Flit2SyncPort, ItemFlit2, PaginaFlit2, PosicionLectura } from './flit2-sync.port.js';
 import { conCandadoLectura } from './flit2-candado.js';
 import { marcarLecturaIniciada, marcarLecturaTerminada } from './flit2-programa.js';
@@ -280,6 +281,8 @@ async function escribirCompradoresFlit2(
 export interface ModoAplicar {
   conPii: boolean;
   relectura?: boolean;
+  /** Épica #14821 (RN-JER-10): solo jerarquía; ni trámites, ni vehículos, ni compradores, ni arranques. */
+  soloJerarquia?: boolean;
 }
 
 const MODO_NORMAL: ModoAplicar = { conPii: true };
@@ -427,14 +430,20 @@ const radicadoDelFallo = new WeakMap<object, string>();
 export async function aplicarPagina(
   tx: Tx, items: ItemFlit2[], r: Contadores, ahora: Date = new Date(), modo: ModoAplicar = MODO_NORMAL,
 ): Promise<void> {
+  const jerarquia = nuevoContextoJerarquia();
   for (const it of items) {
     try {
+      // Épica #14821 (RN-JER-3/4/9): ANTES del corte por versión, fail-open (no lanza) y aunque el trámite resulte `sinCambios`.
+      await registrarJerarquia(tx, it, jerarquia, ahora);
+      if (modo.soloJerarquia) continue;
       await aplicarItem(tx, it, r, ahora, modo);
     } catch (e) {
       if (e !== null && typeof e === 'object' && !radicadoDelFallo.has(e)) radicadoDelFallo.set(e, it.radicado);
       throw e;
     }
   }
+  // RN-JER-10: la primera página que trae las claves apaga el sondeo y arma el backfill (en la tx de la página).
+  if (jerarquia.vioClaves && !modo.soloJerarquia) await marcarJerarquiaObservada(tx, ahora);
 }
 
 /** Entrada «falló» del ítem que lanzó, si fue un ítem (no el cursor ni el feed). Nunca lanza. */
@@ -596,6 +605,10 @@ export async function leerIncremental(
     if (!r.hasMore && !r.detenidaPor && piiAlFinal && restanteMs() > 0) {
       await releerEnmascarados(port, { pageSize, maxPaginas, restanteMs, esperar, inicio, piiDelAcceso });
     }
+    // Épica #14821: sondeo → relectura de jerarquía → vínculos, con las mismas guardas (RN-10/RN-25). No lanza.
+    await cerrarJerarquiaDeLaCorrida({
+      port, pageSize, maxPaginas, restanteMs, inicio, leerPagina: (pos, n) => leerPaginaConEsperas(port, pos, n, restanteMs, esperar),
+    }, !r.hasMore && !r.detenidaPor);
     return r;
   } catch (e) {
     await registrarFalloDelItem(e); // HU #13627: tras el rollback de la página, con `db`

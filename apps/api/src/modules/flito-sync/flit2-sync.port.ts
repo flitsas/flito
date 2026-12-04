@@ -44,6 +44,27 @@ export interface OrganismoFlit2 {
   nombre: string | null;
 }
 
+/**
+ * Épica #14821 (ADR-0054). Jerarquía de la compañía gestora que trae el feed v3.5 dentro de `companiaGestora`.
+ * El ítem solo lleva este bloque si el feed trajo la clave `parentTenantId` o `tipo` (RN-JER-3): con el feed
+ * v3.4 (sin ellas) es `null` y no se escribe nada. Tipo y NIT de compañía no son PII (RN-JER-11).
+ */
+export interface JerarquiaFlit2 {
+  /** uuid del tenant gestor, en minúscula. Sin uuid válido el bloque no existe. */
+  tenantId: string;
+  nit: string | null;
+  nombre: string | null;
+  /** `tenant_type` tal cual llega (RN-JER-14). null = el feed no lo dijo: no pisa el guardado. */
+  tipo: string | null;
+  /**
+   * true = la clave `parentTenantId` llegó (con uuid o con `null` = sin padre → desvincula). false = el feed
+   * no informa el padre (v3.4, o un valor mal formado): no se toca el padre guardado.
+   */
+  padreInformado: boolean;
+  parentTenantId: string | null;
+  parentNit: string | null;
+}
+
 export interface ItemFlit2 {
   idFlit2: string;
   radicado: string;
@@ -58,6 +79,8 @@ export interface ItemFlit2 {
   vehiculo: VehiculoFlit2 | null;
   organismo: OrganismoFlit2 | null;
   companiaNit: string | null;
+  /** Épica #14821: jerarquía de la gestora. null/ausente = el feed no la informa (v3.4). Opcional para no romper constructores existentes. */
+  companiaGestora?: JerarquiaFlit2 | null;
   /** Persona que gestiona el trámite (PII; por confirmar con FLIT 2). null = no vino. Nunca va en `raw`. */
   nombreGestor: string | null;
   correoGestor: string | null;

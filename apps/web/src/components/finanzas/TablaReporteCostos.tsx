@@ -153,7 +153,8 @@ export default function TablaReporteCostos({
                 return (
                   <FlitTh key={c.id} center={c.center} estrecha
                     className={`whitespace-nowrap ${izquierda ? 'lg:sticky lg:z-20' : ''} ${c.id === 'placa' ? LINEA_FIJA : ''} ${inicio(i) && c.grupo !== 'fija' ? 'border-l border-[color:var(--color-border-control)]' : ''} ${c.id === 'tramite' ? 'lg:left-[var(--rc-izq)]' : ''} ${c.id === 'placa' ? 'lg:left-[calc(var(--rc-izq)+7rem)]' : ''}`}>
-                    <span title={c.ayuda}>{c.titulo}</span>
+                    {/* Épica 14821: la columna Concesión lleva franja superior de acción (no solo color). */}
+                    <span title={c.ayuda} className={c.id === 'concesion' ? 'block border-t-2 border-[var(--kit-azul-relleno)] pt-1' : undefined}>{c.titulo}</span>
                   </FlitTh>
                 );
               })}
