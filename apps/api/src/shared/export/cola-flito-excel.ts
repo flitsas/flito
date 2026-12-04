@@ -311,8 +311,10 @@ export function columnasColaExport(
   if (modulo === 'impuestos') {
     return [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_FACTURA_IMPUESTOS_EXPORT, ...(incluirPago ? COLUMNAS_PAGO_IMPUESTOS_EXPORT : [])];
   }
-  const base = conPropietario ? COLUMNAS_COLA_EXPORT : COLUMNAS_COLA_EXPORT.filter((c) => !CLAVES_PROPIETARIO_EXPORT.has(c.key));
-  return incluirPago ? [...base, ...COLUMNAS_PAGO_SOAT_EXPORT] : [...base];
+  // SOAT sin pago y con propietario: la MISMA referencia (contrato previo: `COLUMNAS_COLA_EXPORT` no se copia).
+  if (conPropietario) return incluirPago ? [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_PAGO_SOAT_EXPORT] : COLUMNAS_COLA_EXPORT;
+  const sinTitular = COLUMNAS_COLA_EXPORT.filter((c) => !CLAVES_PROPIETARIO_EXPORT.has(c.key));
+  return incluirPago ? [...sinTitular, ...COLUMNAS_PAGO_SOAT_EXPORT] : sinTitular;
 }
 
 /**
