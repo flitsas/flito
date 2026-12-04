@@ -21,7 +21,10 @@ export interface ImpuestoItem {
    * el `tipo` crudo de FLIT: la tabla de mapeo es del backend y el front no la duplica (HU #11947).
    */
   compradorTipoDocumento: string | null;
-  companiaNombre: string; organismoCodigo: string; organismoNombre: string | null;
+  companiaNombre: string;
+  /** Concesión (Épica 14821): cabeza del grupo, la propia si es cabeza; `null` = «—». */
+  concesion: string | null;
+  organismoCodigo: string; organismoNombre: string | null;
   valorLiquidado: number | null; valorPagado: number | null; marcadoPorDiferencia: boolean;
   tieneFacturaVenta: boolean; enviadoPorNombre: string | null; enviadoEn: string | null; pagadoEn: string | null;
   estancado: boolean; motivoRechazo: string | null; creadoEn: string;

@@ -1,0 +1,606 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — «Concesión» y filtros en listados (Épica #14821, enmienda ADR-0054).
+  Spec: docs/ux/flito-concesion-listados-14821-slim.md. No se importa a apps/web.
+  Patrón de filtros = Gestión de trámites: acordeón «› Filtros (n)» con búsqueda, «Columnas» y «Limpiar» en la cabecera;
+  dentro, una rejilla de campos (rótulo + control 40 px con chevron; los múltiples abren casillas) y los «Aplicados».
+  «Compañía», «Empresa gestora» y «Empresa» listan todas; «Concesión» lista solo compañías padre y filtra las filas.
+  Vistas: ?vista=soat | soat-columnas | soat-acotado | impuestos | impuestos-columnas | tramites | costos-consolidado | costos-detalle · Tema: &tema=oscuro.
+  Solo pinta plantillas: sin lógica de negocio ni red. Datos 100 % ficticios.
+-->
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FLITO · Concesión en listados (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css">
+  <style>
+    /* Solo lo que en la app da Tailwind o el wrapper. Todo color sale de tokens del kit. */
+    [hidden] { display: none !important; }
+    .celda-pila { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+    .celda-pila small { color: var(--color-text-secondary); font-size: var(--text-caption); }
+    .derecha { text-align: right; }
+    .tabular { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .w-10 { width: 2.5rem; }
+    .h-4 { height: 1rem; } .w-4 { width: 1rem; }
+    .gris { color: var(--color-text-tertiary); }
+    .bloque { margin-top: var(--space-12); }
+    .anota { font-size: var(--text-caption); color: var(--color-text-tertiary); border-left: 2px dashed var(--color-border-strong); padding-left: var(--space-8); margin: var(--space-12) 0 0; }
+    .rotulo-vista { font-size: var(--text-caption); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-secondary); margin: 0 0 var(--space-8); }
+    .relativo { position: relative; display: inline-block; }
+    .pills-etapa { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--space-12); }
+    /* Rejilla de campos del acordeón (patrón CampoFiltro). El menú flota sobre la tabla. */
+    .filtros-rejilla { display: grid; gap: var(--space-12); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+    .campo-filtro { position: relative; display: grid; gap: 4px; }
+    .campo-filtro__rotulo { font-size: var(--text-caption); font-weight: 600; color: var(--color-text-secondary); }
+    .campo-filtro .control-filtro { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 40px; text-align: left; cursor: pointer; }
+    .campo-filtro .control-filtro .flecha { font-size: .75rem; color: var(--color-text-tertiary); }
+    .campo-filtro .menu-flotante { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin-top: 4px; max-height: 14rem; overflow: auto; padding: 4px; display: none; }
+    .campo-filtro.abierto > .menu-flotante { display: block; }
+    .menu-flotante .opcion-filtro { display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 8px; font-size: .8125rem; color: var(--color-text-primary); cursor: pointer; }
+    .menu-flotante .opcion-filtro:hover { background: var(--kit-hover); }
+    .menu-flotante .nota-acota { padding: 6px 8px; font-size: .75rem; color: var(--color-text-tertiary); border-top: 1px solid var(--color-divider); margin: 4px 0 0; }
+    .filtros-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--space-12); }
+    .filtros-rotulo { font-size: var(--text-caption); font-weight: 600; color: var(--color-text-secondary); }
+    .acordeon-fila { flex-wrap: wrap; }
+    .acordeon-fila > .filtros__buscar { flex: 1 1 16rem; }
+    /* Panel «Columnas» (ADR-0045): mismo componente que Trámites. */
+    .panel-columnas { position: absolute; right: 0; top: 100%; z-index: 25; margin-top: 4px; width: 22rem; max-width: calc(100vw - 32px); padding: var(--space-12); border: 1px solid var(--color-border-control); border-radius: 10px; background: var(--color-surface-elevated); box-shadow: var(--kit-sombra); display: grid; gap: var(--space-8); }
+    .panel-columnas ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+    .panel-columnas li label { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px; border-radius: 7px; font-size: .875rem; color: var(--color-text-primary); cursor: pointer; }
+    .panel-columnas li label:hover { background: var(--kit-hover); }
+    .panel-columnas .fija { margin-left: auto; font-size: var(--text-caption); color: var(--color-text-tertiary); }
+    .panel-columnas .acciones { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--color-divider); padding-top: var(--space-8); }
+    .panel-columnas .acciones div { display: flex; gap: 8px; }
+    .panel-columnas .nota { margin: 0; font-size: var(--text-caption); color: var(--color-text-tertiary); }
+    .embudo { margin-bottom: 0; }
+    .card + .card { margin-top: var(--space-12); }
+  </style>
+</head>
+<body class="kit-cuerpo">
+<main class="kit-main pila">
+
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Concesión en listados (Épica #14821) ·
+    <a href="?vista=soat">1 SOAT · filtros</a> ·
+    <a href="?vista=soat-columnas">1b SOAT · columnas</a> ·
+    <a href="?vista=soat-acotado">2 SOAT · acotado</a> ·
+    <a href="?vista=impuestos">3 Impuestos · filtros</a> ·
+    <a href="?vista=impuestos-columnas">3b Impuestos · columnas</a> ·
+    <a href="?vista=tramites">4 Trámites</a> ·
+    <a href="?vista=costos-consolidado">5 Costos · consolidado</a> ·
+    <a href="?vista=costos-detalle">6 Costos · detalle y Excel</a> ·
+    <a href="?vista=soat&amp;tema=oscuro">1 oscuro</a>
+  </nav>
+
+  <!-- ============================ 1 y 1b · SOAT ============================ -->
+  <div data-vista="soat soat-columnas">
+    <div class="page-header kit-header--sin-ilus">
+      <div class="page-header__texto"><h1>SOAT</h1><p>Cola de adquisición del SOAT: de Pendiente a Pagado.</p></div>
+      <div class="page-header__acciones">
+        <button class="btn secondary" type="button">Cargar facturas</button>
+        <button class="btn" type="button" data-variante="primario">Exportar a Excel</button>
+      </div>
+    </div>
+
+    <div class="card bloque">
+      <div class="embudo" role="group" aria-label="Estado del SOAT" data-kit="embudo">
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-borrador.svg" alt="" aria-hidden="true"><span>Todos</span><strong>128</strong></button>
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-pendiente.svg" alt="" aria-hidden="true"><span>Pendiente</span><strong>34</strong></button>
+        <button type="button" class="chip" aria-pressed="true"><img class="estado-ico" src="../../../apps/web/public/kit/estado-entregado.svg" alt="" aria-hidden="true"><span>Solicitado</span><strong>41</strong></button>
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-rechazado.svg" alt="" aria-hidden="true"><span>Con novedad</span><strong>6</strong></button>
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-aprobado.svg" alt="" aria-hidden="true"><span>Pagado</span><strong>47</strong></button>
+      </div>
+
+      <section class="acordeon-filtros bloque" aria-label="Búsqueda y filtros">
+        <div class="acordeon-fila">
+          <button type="button" class="acordeon-cabeza--compacta" aria-expanded="true">
+            <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            <strong>Filtros</strong><span class="acordeon__cuenta" aria-label="2 filtros activos">2</span>
+          </button>
+          <div class="control-icono filtros__buscar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="control" type="search" placeholder="Buscar placa, VIN o comprador" aria-label="Buscar SOAT">
+          </div>
+          <div class="relativo">
+            <button class="btn secondary" type="button" aria-expanded="false" aria-controls="panel-col-soat">Columnas</button>
+            <div id="panel-col-soat" class="panel-columnas" role="dialog" aria-label="Columnas visibles" data-vista="soat-columnas">
+              <div>
+                <label class="rotulo-vista" for="vista-soat">Vista</label>
+                <select id="vista-soat" class="control" style="width:100%">
+                  <option>Predeterminada del sistema</option>
+                  <option>Mis vistas · Operación diaria</option>
+                  <option>Para todos · Cierre mensual</option>
+                </select>
+              </div>
+              <ul>
+                <li><label><input type="checkbox" class="h-4 w-4" checked disabled> Vehículo <span class="fija">fija</span></label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Estado</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Compañía</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Concesión</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Gestiona</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Solicitado</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4"> Pagado</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Valor</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4"> Organismo</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4"> Proveedor</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4"> Propietario <span class="fija">dato personal</span></label></li>
+              </ul>
+              <div class="acciones">
+                <button class="btn sm ghost" type="button">Restablecer</button>
+                <div><button class="btn sm secondary" type="button">Guardar como vista</button><button class="btn sm" type="button">Aplicar</button></div>
+              </div>
+              <p class="nota">Tus cambios se guardan en el servidor. «Para todos» lo ven los demás usuarios de la pantalla.</p>
+            </div>
+          </div>
+          <button class="btn ghost" type="button">Limpiar filtros</button>
+        </div>
+
+        <div class="acordeon__cuerpo">
+          <div class="filtros-rejilla">
+            <div class="campo-filtro abierto">
+              <span class="campo-filtro__rotulo">Compañía</span>
+              <button class="control control-filtro" type="button" aria-expanded="true" data-puesto="">Todas <span class="flecha">▾</span></button>
+              <div class="menu-flotante menu-filtro" role="group" aria-label="Compañía">
+                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Autos Norte Cali</label>
+                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Concesionario Norte</label>
+                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Andina Sur S.A.S.</label>
+                <p class="nota-acota">Lista todas las compañías. «Concesión» solo filtra las filas.</p>
+              </div>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Concesión</span>
+              <button class="control control-filtro" type="button" aria-expanded="false" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Organismo</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier organismo <span class="flecha">▾</span></button>
+            </div>
+          </div>
+          <div class="filtros-pie">
+            <span class="filtros-rotulo">Aplicados</span>
+            <div class="filtros__activos" aria-label="Filtros aplicados">
+              <button class="filtro-activo" type="button" aria-label="Quitar filtro Concesión: Concesionario Norte"><span>Concesión: Concesionario Norte</span>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card sin-relleno bloque" aria-label="Cola de SOAT">
+      <div class="tabla-wrap" data-kit="tabla">
+        <table aria-label="Cola de SOAT">
+          <thead><tr>
+            <th scope="col" class="w-10"><input type="checkbox" class="h-4 w-4" aria-label="Seleccionar las filas de esta página"></th>
+            <th scope="col">Vehículo</th><th scope="col">Estado</th><th scope="col">Compañía</th><th scope="col">Concesión</th>
+            <th scope="col">Gestiona</th><th scope="col">Solicitado</th><th scope="col" class="derecha">Valor</th><th scope="col"><span class="sr-only">Acciones</span></th>
+          </tr></thead>
+          <tbody>
+            <tr>
+              <td><input type="checkbox" class="h-4 w-4" aria-label="Seleccionar ABC123"></td>
+              <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">ABC123</strong><small>Chevrolet Onix 2026</small></div></td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pendiente</span></td>
+              <td data-etiqueta="Compañía">Autos Norte Cali</td>
+              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Gestiona">Operaciones</td>
+              <td data-etiqueta="Solicitado" class="tabular">02/12/2026</td>
+              <td data-etiqueta="Valor" class="derecha tabular">$ 485.000</td>
+              <td><button class="btn secondary sm" type="button">Ver ›</button></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" class="h-4 w-4" aria-label="Seleccionar DEF456"></td>
+              <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">DEF456</strong><small>Renault Logan 2024</small></div></td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pagado</span></td>
+              <td data-etiqueta="Compañía">Concesionario Norte</td>
+              <td data-etiqueta="Concesión">Concesionario Norte <small class="gris">(cabeza)</small></td>
+              <td data-etiqueta="Gestiona">Operaciones</td>
+              <td data-etiqueta="Solicitado" class="tabular">28/11/2026</td>
+              <td data-etiqueta="Valor" class="derecha tabular">$ 512.000</td>
+              <td><button class="btn secondary sm" type="button">Ver ›</button></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" class="h-4 w-4" aria-label="Seleccionar JKL012"></td>
+              <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">JKL012</strong><small>Kia Sportage 2025</small></div></td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pendiente</span></td>
+              <td data-etiqueta="Compañía">Andina Sur S.A.S.</td>
+              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Gestiona">Operaciones</td>
+              <td data-etiqueta="Solicitado" class="tabular">01/12/2026</td>
+              <td data-etiqueta="Valor" class="derecha tabular">$ 530.000</td>
+              <td><button class="btn secondary sm" type="button">Ver ›</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <p class="anota">«Compañía» es selección múltiple y lista todas. «Concesión» lista solo las compañías padre y filtra las filas; no acota «Compañía». Columnas: el usuario elige cuáles ver, con la vista guardada que usa Trámites. «Propietario» es dato personal: oculto por defecto, y su lectura queda registrada.</p>
+  </div>
+
+  <!-- ============================ 2 · SOAT usuario acotado ============================ -->
+  <div data-vista="soat-acotado">
+    <div class="page-header kit-header--sin-ilus">
+      <div class="page-header__texto"><h1>SOAT</h1><p>Cola de adquisición del SOAT de tu compañía.</p></div>
+    </div>
+    <section class="card sin-relleno bloque" aria-label="Cola de SOAT (usuario acotado)">
+      <div class="tabla-wrap" data-kit="tabla">
+        <table aria-label="Cola de SOAT, usuario acotado a su compañía">
+          <thead><tr>
+            <th scope="col">Vehículo</th><th scope="col">Estado</th><th scope="col">Compañía</th><th scope="col">Concesión</th><th scope="col">Solicitado</th>
+          </tr></thead>
+          <tbody>
+            <tr>
+              <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">ABC123</strong><small>Chevrolet Onix 2026</small></div></td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pendiente</span></td>
+              <td data-etiqueta="Compañía">Autos Norte Cali</td>
+              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Solicitado" class="tabular">02/12/2026</td>
+            </tr>
+            <tr>
+              <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">MNP345</strong><small>Toyota Corolla 2022</small></div></td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pagado</span></td>
+              <td data-etiqueta="Compañía">Autos Norte Cali</td>
+              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Solicitado" class="tabular">25/11/2026</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <p class="anota">Usuario acotado a su compañía, con cualquier nombre de rol: no ve el acordeón de filtros de Compañía ni de Concesión, porque sus opciones salen vacías en su alcance. Sí ve la columna «Concesión».</p>
+  </div>
+
+  <!-- ============================ 3 y 3b · IMPUESTOS ============================ -->
+  <div data-vista="impuestos impuestos-columnas">
+    <div class="page-header kit-header--sin-ilus">
+      <div class="page-header__texto"><h1>Impuestos</h1><p>Cola de pago de impuestos vehiculares: de Pendiente a Pagado.</p></div>
+      <div class="page-header__acciones">
+        <button class="btn secondary" type="button">Cargar recibos</button>
+        <button class="btn" type="button" data-variante="primario">Exportar a Excel</button>
+      </div>
+    </div>
+
+    <div class="card bloque">
+      <div class="embudo" role="group" aria-label="Estado del impuesto" data-kit="embudo">
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-borrador.svg" alt="" aria-hidden="true"><span>Todos</span><strong>212</strong></button>
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-pendiente.svg" alt="" aria-hidden="true"><span>Pendiente</span><strong>58</strong></button>
+        <button type="button" class="chip" aria-pressed="true"><img class="estado-ico" src="../../../apps/web/public/kit/estado-entregado.svg" alt="" aria-hidden="true"><span>Solicitado</span><strong>77</strong></button>
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-rechazado.svg" alt="" aria-hidden="true"><span>Con novedad</span><strong>9</strong></button>
+        <button type="button" class="chip" aria-pressed="false"><img class="estado-ico" src="../../../apps/web/public/kit/estado-aprobado.svg" alt="" aria-hidden="true"><span>Pagado</span><strong>68</strong></button>
+      </div>
+
+      <section class="acordeon-filtros bloque" aria-label="Búsqueda y filtros">
+        <div class="acordeon-fila">
+          <button type="button" class="acordeon-cabeza--compacta" aria-expanded="true">
+            <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            <strong>Filtros</strong><span class="acordeon__cuenta" aria-label="1 filtro activo">1</span>
+          </button>
+          <div class="control-icono filtros__buscar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="control" type="search" placeholder="Buscar placa o VIN" aria-label="Buscar impuesto">
+          </div>
+          <div class="relativo">
+            <button class="btn secondary" type="button" aria-expanded="false" aria-controls="panel-col-imp">Columnas</button>
+            <div id="panel-col-imp" class="panel-columnas" role="dialog" aria-label="Columnas visibles" data-vista="impuestos-columnas">
+              <div>
+                <label class="rotulo-vista" for="vista-imp">Vista</label>
+                <select id="vista-imp" class="control" style="width:100%">
+                  <option>Predeterminada del sistema</option>
+                  <option>Mis vistas · Certificación</option>
+                  <option>Para todos · Cierre mensual</option>
+                </select>
+              </div>
+              <ul>
+                <li><label><input type="checkbox" class="h-4 w-4" checked disabled> Vehículo <span class="fija">fija</span></label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Estado</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Compañía</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Concesión</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Gestiona</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Solicitado</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Pagado</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4" checked> Valor</label></li>
+                <li><label><input type="checkbox" class="h-4 w-4"> Organismo</label></li>
+              </ul>
+              <div class="acciones">
+                <button class="btn sm ghost" type="button">Restablecer</button>
+                <div><button class="btn sm secondary" type="button">Guardar como vista</button><button class="btn sm" type="button">Aplicar</button></div>
+              </div>
+              <p class="nota">Tus cambios se guardan en el servidor. «Para todos» lo ven los demás usuarios de la pantalla.</p>
+            </div>
+          </div>
+          <button class="btn ghost" type="button">Limpiar filtros</button>
+        </div>
+
+        <div class="acordeon__cuerpo">
+          <div class="filtros-rejilla">
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Compañía</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todas <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro abierto">
+              <span class="campo-filtro__rotulo">Concesión</span>
+              <button class="control control-filtro" type="button" aria-expanded="true" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
+              <div class="menu-flotante menu-filtro" role="group" aria-label="Concesión">
+                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]" checked> Concesionario Norte</label>
+                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Concesionario Sur</label>
+                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Sin concesión (independientes)</label>
+              </div>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Organismo</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier organismo <span class="flecha">▾</span></button>
+            </div>
+          </div>
+          <div class="filtros-pie">
+            <span class="filtros-rotulo">Aplicados</span>
+            <div class="filtros__activos" aria-label="Filtros aplicados">
+              <button class="filtro-activo" type="button" aria-label="Quitar filtro Concesión: Concesionario Norte"><span>Concesión: Concesionario Norte</span>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card sin-relleno bloque" aria-label="Cola de impuestos">
+      <div class="tabla-wrap" data-kit="tabla">
+        <table aria-label="Cola de impuestos">
+          <thead><tr>
+            <th scope="col">Vehículo</th><th scope="col">Estado</th><th scope="col">Compañía</th><th scope="col">Concesión</th>
+            <th scope="col">Gestiona</th><th scope="col">Solicitado</th><th scope="col">Pagado</th><th scope="col" class="derecha">Valor</th><th scope="col"><span class="sr-only">Acciones</span></th>
+          </tr></thead>
+          <tbody>
+            <tr>
+              <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">DEF234</strong><small>Trámite FLIT 104-552</small></div></td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="warn"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pendiente</span></td>
+              <td data-etiqueta="Compañía">Autos Norte Cali</td>
+              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Gestiona">Operaciones</td>
+              <td data-etiqueta="Solicitado" class="tabular">—</td>
+              <td data-etiqueta="Pagado" class="tabular">—</td>
+              <td data-etiqueta="Valor" class="derecha tabular">$ 1.240.000</td>
+              <td><button class="btn sm" type="button">Ver ›</button></td>
+            </tr>
+            <tr>
+              <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">PQR890</strong><small>Trámite FLIT 104-498</small></div></td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Solicitado</span></td>
+              <td data-etiqueta="Compañía">Concesionario Norte</td>
+              <td data-etiqueta="Concesión">Concesionario Norte <small class="gris">(cabeza)</small></td>
+              <td data-etiqueta="Gestiona">Operaciones</td>
+              <td data-etiqueta="Solicitado" class="tabular">10/11/2026</td>
+              <td data-etiqueta="Pagado" class="tabular">—</td>
+              <td data-etiqueta="Valor" class="derecha tabular">$ 1.105.000</td>
+              <td><button class="btn sm" type="button">Ver ›</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <p class="anota">Mismo acordeón de filtros y mismo selector de columnas que SOAT.</p>
+  </div>
+
+  <!-- ============================ 4 · TRÁMITES ============================ -->
+  <div data-vista="tramites">
+    <div class="page-header kit-header--sin-ilus">
+      <div class="page-header__texto"><h1>Gestión de trámites</h1><p>Trámites de los vehículos de tus compañías.</p></div>
+    </div>
+
+    <section class="acordeon-filtros bloque" aria-label="Búsqueda y filtros">
+      <div class="acordeon-fila">
+        <button type="button" class="acordeon-cabeza--compacta" aria-expanded="true">
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          <strong>Filtros</strong><span class="acordeon__cuenta" aria-label="1 filtro activo">1</span>
+        </button>
+        <div class="control-icono filtros__buscar">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="control" type="search" placeholder="Buscar placa o trámite" aria-label="Buscar trámite">
+        </div>
+        <button class="btn secondary" type="button">Columnas</button>
+        <button class="btn ghost" type="button">Limpiar filtros</button>
+      </div>
+
+      <div class="acordeon__cuerpo">
+        <div class="filtros-rejilla">
+          <div class="campo-filtro abierto">
+            <span class="campo-filtro__rotulo">Empresa gestora</span>
+            <button class="control control-filtro" type="button" aria-expanded="true">Todas <span class="flecha">▾</span></button>
+            <div class="menu-flotante menu-filtro" role="group" aria-label="Empresa gestora">
+              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Autos Norte Cali</label>
+              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Concesionario Norte</label>
+              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Andina Sur S.A.S.</label>
+              <p class="nota-acota">Lista todas las empresas. «Concesión» solo filtra las filas.</p>
+            </div>
+          </div>
+          <div class="campo-filtro">
+            <span class="campo-filtro__rotulo">Concesión</span>
+            <button class="control control-filtro" type="button" aria-expanded="false" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
+          </div>
+          <div class="campo-filtro">
+            <span class="campo-filtro__rotulo">Estado</span>
+            <button class="control control-filtro" type="button" aria-expanded="false">Todos <span class="flecha">▾</span></button>
+          </div>
+        </div>
+        <div class="filtros-pie">
+          <span class="filtros-rotulo">Aplicados</span>
+          <div class="filtros__activos" aria-label="Filtros aplicados">
+            <button class="filtro-activo" type="button" aria-label="Quitar filtro Concesión: Concesionario Norte"><span>Concesión: Concesionario Norte</span>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card sin-relleno bloque" aria-label="Trámites">
+      <div class="tabla-wrap" data-kit="tabla">
+        <table aria-label="Trámites con concesión">
+          <thead><tr>
+            <th scope="col">Placa</th><th scope="col">Trámite</th><th scope="col">Empresa gestora</th>
+            <th scope="col">Concesión</th><th scope="col">Estado</th>
+          </tr></thead>
+          <tbody>
+            <tr>
+              <td data-etiqueta="Placa"><strong class="mono">ABC123</strong></td>
+              <td data-etiqueta="Trámite">Traspaso</td>
+              <td data-etiqueta="Empresa gestora"><div class="celda-pila"><span>Autos Norte Cali</span><small>NIT 900.000.002-2</small></div></td>
+              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto" aria-hidden="true"></span>En curso</span></td>
+            </tr>
+            <tr>
+              <td data-etiqueta="Placa"><strong class="mono">PQR678</strong></td>
+              <td data-etiqueta="Trámite">Matrícula</td>
+              <td data-etiqueta="Empresa gestora"><div class="celda-pila"><span>Concesionario Norte</span><small>NIT 900.000.001-1</small></div></td>
+              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Finalizado</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <p class="anota">«Estado» reemplaza al antiguo filtro «Trámite». «Empresa gestora» es selección múltiple y lista todas. «Concesión» solo lista las compañías padre y filtra las filas. Un trámite con solo NIT, sin compañía registrada, sale con «—» y no entra en el filtro.</p>
+  </div>
+
+  <!-- ============================ 5 y 6 · REPORTE DE COSTOS ============================ -->
+  <div data-vista="costos-consolidado costos-detalle">
+    <div class="page-header kit-header--sin-ilus">
+      <div class="page-header__texto"><h1>Reporte de costos</h1><p>Costos por compañía y periodo.</p></div>
+      <div class="page-header__acciones">
+        <button class="btn secondary" type="button">Exportar consolidado</button>
+        <button class="btn" type="button" data-variante="primario">Exportar a Excel</button>
+      </div>
+    </div>
+
+    <div class="pills-etapa" role="group" aria-label="Etapa del trámite">
+      <button class="chip chip--sm" type="button" aria-pressed="true">Todos</button>
+      <button class="chip chip--sm" type="button" aria-pressed="false">Listos para liquidar</button>
+      <button class="chip chip--sm" type="button" aria-pressed="false">Incompletos</button>
+    </div>
+
+    <section class="acordeon-filtros bloque" aria-label="Búsqueda y filtros">
+      <div class="acordeon-fila">
+        <button type="button" class="acordeon-cabeza--compacta" aria-expanded="true">
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          <strong>Filtros</strong><span class="acordeon__cuenta" aria-label="1 filtro activo">1</span>
+        </button>
+        <div class="control-icono filtros__buscar">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="control" type="search" placeholder="Placa, VIN o trámite FLIT" aria-label="Buscar en costos">
+        </div>
+        <button class="btn ghost" type="button">Limpiar filtros</button>
+      </div>
+
+      <div class="acordeon__cuerpo">
+        <div class="filtros-rejilla">
+          <div class="campo-filtro abierto">
+            <span class="campo-filtro__rotulo">Empresa</span>
+            <button class="control control-filtro" type="button" aria-expanded="true">Todas <span class="flecha">▾</span></button>
+            <div class="menu-flotante menu-filtro" role="group" aria-label="Empresa (selección múltiple)">
+              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Autos Norte Cali</label>
+              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Concesionario Norte</label>
+              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Andina Sur S.A.S.</label>
+              <p class="nota-acota">Selección múltiple. Lista todas las empresas.</p>
+            </div>
+          </div>
+          <div class="campo-filtro">
+            <span class="campo-filtro__rotulo">Concesión</span>
+            <button class="control control-filtro" type="button" aria-expanded="false" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
+          </div>
+          <div class="campo-filtro">
+            <span class="campo-filtro__rotulo">Periodo</span>
+            <button class="control control-filtro" type="button" aria-expanded="false">Todos los periodos <span class="flecha">▾</span></button>
+          </div>
+          <div class="campo-filtro">
+            <span class="campo-filtro__rotulo">Estado</span>
+            <button class="control control-filtro" type="button" aria-expanded="false">Cualquiera <span class="flecha">▾</span></button>
+          </div>
+        </div>
+        <div class="filtros-pie">
+          <span class="filtros-rotulo">Aplicados</span>
+          <div class="filtros__activos" aria-label="Filtros aplicados">
+            <button class="filtro-activo" type="button" aria-label="Quitar filtro Concesión: Concesionario Norte"><span>Concesión: Concesionario Norte</span>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p class="anota bloque">Sin valores por defecto: al entrar no hay estado ni periodo elegidos, y «Limpiar filtros» deja la pantalla sin filtros. «Empresa» es selección múltiple.</p>
+  </div>
+
+  <section class="card sin-relleno bloque" data-vista="costos-consolidado" aria-label="Reporte consolidado">
+    <div class="tabla-wrap" data-kit="tabla">
+      <table aria-label="Consolidado de costos">
+        <thead><tr>
+          <th scope="col">Cliente</th><th scope="col">Concesión</th>
+          <th scope="col">Periodo</th><th scope="col" class="derecha">Trámites</th><th scope="col" class="derecha">Costo total</th>
+        </tr></thead>
+        <tbody>
+          <tr><td data-etiqueta="Cliente">Autos Norte Cali</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Periodo" class="tabular">2026-11</td><td data-etiqueta="Trámites" class="derecha tabular">42</td><td data-etiqueta="Costo total" class="derecha tabular">$ 18.350.000</td></tr>
+          <tr><td data-etiqueta="Cliente">Concesionario Norte</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Periodo" class="tabular">2026-11</td><td data-etiqueta="Trámites" class="derecha tabular">19</td><td data-etiqueta="Costo total" class="derecha tabular">$ 9.120.000</td></tr>
+        </tbody>
+        <tfoot><tr><td colspan="3">Total</td><td class="derecha tabular">61</td><td class="derecha tabular">$ 27.470.000</td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+  <p class="anota" data-vista="costos-consolidado">En el Excel consolidado la columna «Concesión» va junto a «Cliente». La agrupación y los totales no cambian.</p>
+
+  <section class="card sin-relleno bloque" data-vista="costos-detalle" aria-label="Reporte detallado">
+    <div class="tabla-wrap" data-kit="tabla">
+      <table aria-label="Detalle de costos">
+        <thead><tr>
+          <th scope="col">Empresa</th><th scope="col">Concesión</th>
+          <th scope="col">Placa</th><th scope="col">Trámite</th><th scope="col" class="derecha">Costo</th>
+        </tr></thead>
+        <tbody>
+          <tr><td data-etiqueta="Empresa">Autos Norte Cali</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Placa" class="mono">ABC123</td><td data-etiqueta="Trámite">Traspaso</td><td data-etiqueta="Costo" class="derecha tabular">$ 485.000</td></tr>
+          <tr><td data-etiqueta="Empresa">Concesionario Norte</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Placa" class="mono">DEF456</td><td data-etiqueta="Trámite">Matrícula</td><td data-etiqueta="Costo" class="derecha tabular">$ 512.000</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div data-vista="costos-detalle" class="bloque">
+    <p class="rotulo-vista">Vista previa del Excel detallado (primeras columnas)</p>
+    <section class="card sin-relleno">
+      <div class="tabla-wrap" data-kit="tabla">
+        <table aria-label="Vista previa del Excel detallado">
+          <thead><tr>
+            <th scope="col">Cliente</th><th scope="col">Concesión</th><th scope="col">Placa</th><th scope="col">Trámite</th><th scope="col">Fecha</th><th scope="col">…</th>
+          </tr></thead>
+          <tbody>
+            <tr><td>Autos Norte Cali</td><td>Concesionario Norte</td><td class="mono">ABC123</td><td>Traspaso</td><td class="tabular">02/12/2026</td><td>…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <p class="anota">Riesgo declarado: las 38 columnas siguientes se desplazan una posición (HU #12536 fijó el orden para las fórmulas de Financiero). Avisar a Financiero antes del despliegue.</p>
+  </div>
+
+</main>
+<script>
+  // Solo pinta la maqueta: muestra las vistas de ?vista=. Sin lógica de negocio ni red.
+  const q = new URLSearchParams(location.search);
+  document.documentElement.dataset.theme = q.get('tema') === 'oscuro' ? 'dark' : 'light';
+  const v = q.get('vista') || 'soat';
+  // torre-maqueta.css oculta [data-vista]:not(.activa): la clase es la que muestra.
+  document.querySelectorAll('[data-vista]').forEach((el) => {
+    el.classList.toggle('activa', el.dataset.vista.split(/\s+/).includes(v));
+  });
+  // Vistas «columnas»: el panel de columnas va abierto y el acordeón de filtros, plegado.
+  const columnas = v.endsWith('-columnas');
+  document.querySelectorAll('.panel-columnas').forEach((p) => p.classList.toggle('activa', columnas && p.dataset.vista.includes(v)));
+  document.querySelectorAll('.acordeon-filtros').forEach((s) => {
+    const cabeza = s.querySelector('.acordeon-cabeza--compacta');
+    const cuerpo = s.querySelector('.acordeon__cuerpo');
+    if (columnas) { cabeza.setAttribute('aria-expanded', 'false'); cuerpo.hidden = true; }
+    if (!columnas && s.closest('[data-vista]') && s.closest('[data-vista]').dataset.vista.includes('soat')) { cabeza.setAttribute('aria-expanded', 'true'); cuerpo.hidden = false; }
+  });
+  // Columnas: el botón «Columnas» de la vista abierta aparece pulsado.
+  document.querySelectorAll('.relativo > .btn').forEach((b) => b.setAttribute('aria-expanded', String(columnas)));
+</script>
+</body>
+</html>

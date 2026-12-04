@@ -12,7 +12,7 @@ export interface FiltroActivo { id: string; etiqueta: string; quitar: () => void
 
 export default function BarraFiltrosCola<V extends VistaRapida>({
   embudo, refEmbudo, texto, setTexto, placeholder, ariaBuscar, panel, cuentaPanel, aplicados = [],
-  vistas, vista, onVista, hayFiltros, limpiarFiltros, pie,
+  vistas, vista, onVista, hayFiltros, limpiarFiltros, pie, herramientas,
 }: {
   /** El `EmbudoEstadoCola` del módulo. */
   embudo: ReactNode;
@@ -33,6 +33,8 @@ export default function BarraFiltrosCola<V extends VistaRapida>({
   hayFiltros: boolean; limpiarFiltros: () => void;
   /** Nota al pie de la tarjeta (p. ej. el tope de filas cargadas). Opcional. */
   pie?: ReactNode;
+  /** Herramientas de la fila (p. ej. «Columnas», ADR-0045), junto al botón «Filtros». Opcional. */
+  herramientas?: ReactNode;
 }) {
   const [abierto, setAbierto] = useState(false);
   const idPanel = useId();
@@ -57,6 +59,7 @@ export default function BarraFiltrosCola<V extends VistaRapida>({
               {!!cuentaPanel && cuentaPanel > 0 && <span className="filtros__cuenta" aria-label={`${cuentaPanel} activos`}>{cuentaPanel}</span>}
             </button>
           )}
+          {herramientas}
           {(hayFiltros || !!texto) && (
             <button type="button" className="btn ghost" onClick={limpiarFiltros}>
               <Icono nombre="cerrar" size={16} />

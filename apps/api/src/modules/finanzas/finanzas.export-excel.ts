@@ -74,6 +74,8 @@ const dinero = (header: string, key: string): ExcelColumn => ({ header, key, wid
  */
 export const COLUMNAS_EXPORT_DETALLE: readonly ExcelColumn[] = [
   { header: 'cliente', key: 'cliente', width: 28 },
+  // Épica #14821: «Concesión» junto a «Cliente» (riesgo declarado: desplaza las columnas posteriores por posición).
+  { header: 'Concesión', key: 'concesion', width: 26 },
   { header: 'Mes/Trimestre', key: 'mesTrimestre', width: 14 },
   { header: 'FLIT', key: 'flit', width: 12 },
   { header: 'Placa', key: 'placa', width: 10 },
@@ -181,7 +183,7 @@ export function nombresApellidosExcel(f: FilaReporte): { nombres: string | null;
 
 export function filasExcelDetalle(filas: FilaReporte[]): Record<string, unknown>[] {
   return filas.map((f) => ({
-    cliente: f.empresa, mesTrimestre: f.trimestre, flit: f.idFlit, placa: f.placa,
+    cliente: f.empresa, concesion: f.concesion ?? null, mesTrimestre: f.trimestre, flit: f.idFlit, placa: f.placa,
     tipo: f.titularTipoDocumento, ccNit: f.titularDocumento,
     ...nombresApellidosExcel(f), nombreCompleto: nombreCompletoTitular(f),
     modelo: f.linea, serviciosAdicionales: f.serviciosAdicionales,
@@ -208,6 +210,8 @@ export function filasExcelDetalle(filas: FilaReporte[]): Record<string, unknown>
  */
 export const COLUMNAS_EXPORT_CONSOLIDADO: readonly ExcelColumn[] = [
   { header: 'Cliente', key: 'cliente', width: 32 },
+  // Épica #14821: informativa, junto a «Cliente». La agrupación y los totales no cambian.
+  { header: 'Concesión', key: 'concesion', width: 26 },
   { header: 'Periodo', key: 'periodo', width: 12 },
   { header: 'Trámites', key: 'tramites', width: 10, numFmt: FORMATO_ENTERO },
   dinero('SOAT', 'soat'),
@@ -230,7 +234,7 @@ export const COLUMNAS_EXPORT_CONSOLIDADO: readonly ExcelColumn[] = [
 /** Las filas del consolidado con las claves de `COLUMNAS_EXPORT_CONSOLIDADO`, en el orden de `items`. */
 export function filasExcelConsolidado(c: ConsolidadoReporte): Record<string, unknown>[] {
   return c.items.map((f) => ({
-    cliente: f.clienteNombre, periodo: f.periodo ?? SIN_APROBAR, tramites: f.tramites,
+    cliente: f.clienteNombre, concesion: f.concesion ?? null, periodo: f.periodo ?? SIN_APROBAR, tramites: f.tramites,
     soat: f.soat, impuesto: f.impuesto, tramite: f.derechoTramite, gmf: f.gmf, logistica: f.logistica,
     totalReintegro: f.totalReintegro, tramiteDigital: f.tramiteDigital, servicio: f.totalServicio, total: f.total,
     incompletos: f.filasIncompletas,

@@ -16,7 +16,7 @@ export interface CabeceraTramitesProps {
 const COLUMNAS: ReadonlyArray<readonly [clave: string, rotulo: string, estrecha?: boolean]> = [
   ['tramite', 'Trámite'], ['fuente', 'Fuente', true], ['creado', 'Creado'], ['aprobado', 'Aprobado'], ['vehiculo', 'Vehículo'],
   ['comprador', 'Propietario'], ['correo', 'Correo'], ['nombre_gestor', 'Gestor'], ['correo_gestor', 'Correo del gestor'],
-  ['empresa_gestora', 'Empresa gestora'], ['transito', 'Tránsito'], ['ciudad', 'Ciudad'], ['soat', 'SOAT'], ['impuestos', 'Impuestos'],
+  ['empresa_gestora', 'Empresa gestora'], ['concesion', 'Concesión'], ['transito', 'Tránsito'], ['ciudad', 'Ciudad'], ['soat', 'SOAT'], ['impuestos', 'Impuestos'],
   ['logistica', 'Logística'], ['derechos_transito', 'Derechos de tránsito'], ['soportes', 'Soportes'],
 ];
 
@@ -31,7 +31,12 @@ export default function CabeceraTramites({ ver, seleccionPagina }: CabeceraTrami
               checked={seleccionPagina.marcada} onChange={(e) => seleccionPagina.onCambio(e.target.checked)} />
           </FlitTh>
         )}
-        {COLUMNAS.map(([clave, rotulo, estrecha]) => (ver(clave) ? <FlitTh key={clave} estrecha={estrecha}>{rotulo}</FlitTh> : null))}
+        {COLUMNAS.map(([clave, rotulo, estrecha]) => (ver(clave) ? (
+          <FlitTh key={clave} estrecha={estrecha}>
+            {/* Épica 14821: la columna nueva se marca con franja superior de acción, no solo con color. */}
+            {clave === 'concesion' ? <span className="block border-t-2 border-[var(--kit-azul-relleno)] pt-1">{rotulo}</span> : rotulo}
+          </FlitTh>
+        ) : null))}
       </FlitTr>
     </thead>
   );

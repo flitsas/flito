@@ -90,6 +90,7 @@ describe('cola y detalle SOAT — `tipoSoat` de la solicitud del canal (HU #1401
     const soat = { soat: { id: SOAT_CANAL, companiaId: 7, estado: 'solicitado', proveedorSoatId: null, gestionOperaciones: false, pagadoEn: null, extraccion: null }, dentroDeFrontera: true };
     selectMock.mockImplementationOnce(() => chain([soat]));
     selectMock.mockImplementationOnce((p: Record<string, unknown>) => chainProyectado(p, [filaCola({ tipoSoat: 'inicial' })]));
+    selectMock.mockImplementationOnce(() => chain([{ concesion: null }])); // concesión de la compañía (Épica #14821)
     selectMock.mockImplementationOnce(() => chain([]));
     selectMock.mockImplementationOnce(() => chain([]));
     selectMock.mockImplementationOnce(() => chain([]));          // revisionDeSolicitud (si aplica)
@@ -100,6 +101,7 @@ describe('cola y detalle SOAT — `tipoSoat` de la solicitud del canal (HU #1401
     selectMock.mockReset();
     selectMock.mockImplementationOnce(() => chain([soat]));
     selectMock.mockImplementationOnce((p: Record<string, unknown>) => chainProyectado(p, [filaCola({ origen: 'tramite', tipoSoat: null })]));
+    selectMock.mockImplementationOnce(() => chain([{ concesion: null }])); // concesión de la compañía (Épica #14821)
     selectMock.mockImplementationOnce(() => chain([]));
     const tramite = await request(await buildApp()).get(`/api/flito/soat/${SOAT_CANAL}`).set('Authorization', await auth('admin'));
     expect(tramite.status).toBe(200);
