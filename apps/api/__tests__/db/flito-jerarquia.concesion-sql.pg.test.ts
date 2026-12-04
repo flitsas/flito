@@ -105,7 +105,8 @@ describe.skipIf(!URL_BASE)('listados · columna, filtro y faceta «Concesión» 
       // Columna «Concesión».
       expect(porId.get(hija1)).toMatchObject({ concesionId: cab, concesionNombre: 'TEST CAB concesion 14821' });
       expect(porId.get(hija2)).toMatchObject({ concesionId: cab, concesionNombre: 'TEST CAB concesion 14821' });
-      expect(porId.get(cab)).toMatchObject({ concesionId: cab, concesionNombre: 'TEST CAB concesion 14821' });
+      // La cabeza no es su propia concesión: columna vacía («—»), aunque entra al filtro de su concesión (abajo).
+      expect(porId.get(cab)).toMatchObject({ concesionId: null, concesionNombre: null });
       expect(porId.get(cab2)).toMatchObject({ concesionId: null, concesionNombre: null });
       expect(porId.get(mb)).toMatchObject({ concesionId: null, concesionNombre: null });
       expect(porId.get(hijaMb)).toMatchObject({ concesionId: null, concesionNombre: null });

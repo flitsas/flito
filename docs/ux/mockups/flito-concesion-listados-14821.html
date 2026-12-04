@@ -49,6 +49,9 @@
     .filtros-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--space-12); }
     .filtros-rotulo { font-size: var(--text-caption); font-weight: 600; color: var(--color-text-secondary); }
     .acordeon-fila { flex-wrap: wrap; }
+    .filtros-casillas { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: var(--space-12); font-size: var(--text-caption); font-weight: 600; color: var(--color-text-secondary); }
+    .filtros-casillas label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+    .filtros-pie__limpiar { margin-left: auto; }
     .acordeon-fila > .filtros__buscar { flex: 1 1 16rem; }
     /* Panel «Columnas» (ADR-0045): mismo componente que Trámites. */
     .panel-columnas { position: absolute; right: 0; top: 100%; z-index: 25; margin-top: 4px; width: 22rem; max-width: calc(100vw - 32px); padding: var(--space-12); border: 1px solid var(--color-border-control); border-radius: 10px; background: var(--color-surface-elevated); box-shadow: var(--kit-sombra); display: grid; gap: var(--space-8); }
@@ -107,6 +110,7 @@
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <input class="control" type="search" placeholder="Buscar placa, VIN o comprador" aria-label="Buscar SOAT">
           </div>
+          <div class="vistas-cabecera" role="group" aria-label="Vistas rápidas"><span class="filtros-rotulo" aria-hidden="true">Vistas rápidas</span><button type="button" class="chip chip--sm" aria-pressed="false">Listos para enviar</button><button type="button" class="chip chip--sm" aria-pressed="false">Sin gestión</button></div>
           <div class="relativo">
             <button class="btn secondary" type="button" aria-expanded="false" aria-controls="panel-col-soat">Columnas</button>
             <div id="panel-col-soat" class="panel-columnas" role="dialog" aria-label="Columnas visibles" data-vista="soat-columnas">
@@ -138,20 +142,13 @@
               <p class="nota">Tus cambios se guardan en el servidor. «Para todos» lo ven los demás usuarios de la pantalla.</p>
             </div>
           </div>
-          <button class="btn ghost" type="button">Limpiar filtros</button>
-        </div>
+                  </div>
 
         <div class="acordeon__cuerpo">
           <div class="filtros-rejilla">
-            <div class="campo-filtro abierto">
+            <div class="campo-filtro">
               <span class="campo-filtro__rotulo">Compañía</span>
-              <button class="control control-filtro" type="button" aria-expanded="true" data-puesto="">Todas <span class="flecha">▾</span></button>
-              <div class="menu-flotante menu-filtro" role="group" aria-label="Compañía">
-                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Autos Norte Cali</label>
-                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Concesionario Norte</label>
-                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Andina Sur S.A.S.</label>
-                <p class="nota-acota">Lista todas las compañías. «Concesión» solo filtra las filas.</p>
-              </div>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todas <span class="flecha">▾</span></button>
             </div>
             <div class="campo-filtro">
               <span class="campo-filtro__rotulo">Concesión</span>
@@ -159,15 +156,41 @@
             </div>
             <div class="campo-filtro">
               <span class="campo-filtro__rotulo">Organismo</span>
-              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier organismo <span class="flecha">▾</span></button>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todos <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Proveedor</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todos <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Gestiona</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquiera <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Vigencia del SOAT</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquiera <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Creado en FLITO</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Solicitado</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Pagado</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
             </div>
           </div>
+          <div class="filtros-casillas"><label><input type="checkbox" class="h-4 w-4"> Solo sin gestión</label></div>
           <div class="filtros-pie">
             <span class="filtros-rotulo">Aplicados</span>
             <div class="filtros__activos" aria-label="Filtros aplicados">
               <button class="filtro-activo" type="button" aria-label="Quitar filtro Concesión: Concesionario Norte"><span>Concesión: Concesionario Norte</span>
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </div>
+            <button class="btn sm ghost filtros-pie__limpiar" type="button">Limpiar filtros</button>
           </div>
         </div>
       </section>
@@ -198,7 +221,7 @@
               <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">DEF456</strong><small>Renault Logan 2024</small></div></td>
               <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Pagado</span></td>
               <td data-etiqueta="Compañía">Concesionario Norte</td>
-              <td data-etiqueta="Concesión">Concesionario Norte <small class="gris">(cabeza)</small></td>
+              <td data-etiqueta="Concesión"><span aria-label="Sin concesión">—</span></td>
               <td data-etiqueta="Gestiona">Operaciones</td>
               <td data-etiqueta="Solicitado" class="tabular">28/11/2026</td>
               <td data-etiqueta="Valor" class="derecha tabular">$ 512.000</td>
@@ -284,6 +307,7 @@
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <input class="control" type="search" placeholder="Buscar placa o VIN" aria-label="Buscar impuesto">
           </div>
+          <div class="vistas-cabecera" role="group" aria-label="Vistas rápidas"><span class="filtros-rotulo" aria-hidden="true">Vistas rápidas</span><button type="button" class="chip chip--sm" aria-pressed="false">Listos para enviar</button><button type="button" class="chip chip--sm" aria-pressed="false">Sin gestión</button><button type="button" class="chip chip--sm" aria-pressed="false">Con alertas</button></div>
           <div class="relativo">
             <button class="btn secondary" type="button" aria-expanded="false" aria-controls="panel-col-imp">Columnas</button>
             <div id="panel-col-imp" class="panel-columnas" role="dialog" aria-label="Columnas visibles" data-vista="impuestos-columnas">
@@ -313,8 +337,7 @@
               <p class="nota">Tus cambios se guardan en el servidor. «Para todos» lo ven los demás usuarios de la pantalla.</p>
             </div>
           </div>
-          <button class="btn ghost" type="button">Limpiar filtros</button>
-        </div>
+                  </div>
 
         <div class="acordeon__cuerpo">
           <div class="filtros-rejilla">
@@ -322,26 +345,39 @@
               <span class="campo-filtro__rotulo">Compañía</span>
               <button class="control control-filtro" type="button" aria-expanded="false">Todas <span class="flecha">▾</span></button>
             </div>
-            <div class="campo-filtro abierto">
+            <div class="campo-filtro">
               <span class="campo-filtro__rotulo">Concesión</span>
-              <button class="control control-filtro" type="button" aria-expanded="true" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
-              <div class="menu-flotante menu-filtro" role="group" aria-label="Concesión">
-                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]" checked> Concesionario Norte</label>
-                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Concesionario Sur</label>
-                <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Sin concesión (independientes)</label>
-              </div>
+              <button class="control control-filtro" type="button" aria-expanded="false" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
             </div>
             <div class="campo-filtro">
               <span class="campo-filtro__rotulo">Organismo</span>
-              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier organismo <span class="flecha">▾</span></button>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todos <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Gestiona</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquiera <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Creado en FLITO</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Solicitado</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Pagado</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
             </div>
           </div>
+          <div class="filtros-casillas"><label><input type="checkbox" class="h-4 w-4"> Solo sin gestión</label><label><input type="checkbox" class="h-4 w-4"> Liquidado, pendiente de pago</label></div>
           <div class="filtros-pie">
             <span class="filtros-rotulo">Aplicados</span>
             <div class="filtros__activos" aria-label="Filtros aplicados">
               <button class="filtro-activo" type="button" aria-label="Quitar filtro Concesión: Concesionario Norte"><span>Concesión: Concesionario Norte</span>
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </div>
+            <button class="btn sm ghost filtros-pie__limpiar" type="button">Limpiar filtros</button>
           </div>
         </div>
       </section>
@@ -370,7 +406,7 @@
               <td data-etiqueta="Vehículo"><div class="celda-pila"><strong class="mono">PQR890</strong><small>Trámite FLIT 104-498</small></div></td>
               <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="info"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Solicitado</span></td>
               <td data-etiqueta="Compañía">Concesionario Norte</td>
-              <td data-etiqueta="Concesión">Concesionario Norte <small class="gris">(cabeza)</small></td>
+              <td data-etiqueta="Concesión"><span aria-label="Sin concesión">—</span></td>
               <td data-etiqueta="Gestiona">Operaciones</td>
               <td data-etiqueta="Solicitado" class="tabular">10/11/2026</td>
               <td data-etiqueta="Pagado" class="tabular">—</td>
@@ -454,7 +490,7 @@
               <td data-etiqueta="Placa"><strong class="mono">PQR678</strong></td>
               <td data-etiqueta="Trámite">Matrícula</td>
               <td data-etiqueta="Empresa gestora"><div class="celda-pila"><span>Concesionario Norte</span><small>NIT 900.000.001-1</small></div></td>
-              <td data-etiqueta="Concesión">Concesionario Norte</td>
+              <td data-etiqueta="Concesión"><span aria-label="Sin concesión">—</span></td>
               <td data-etiqueta="Estado"><span class="kit-etiqueta" data-tono="ok"><span class="kit-etiqueta__punto" aria-hidden="true"></span>Finalizado</span></td>
             </tr>
           </tbody>
@@ -490,40 +526,47 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input class="control" type="search" placeholder="Placa, VIN o trámite FLIT" aria-label="Buscar en costos">
         </div>
-        <button class="btn ghost" type="button">Limpiar filtros</button>
-      </div>
+              </div>
 
       <div class="acordeon__cuerpo">
         <div class="filtros-rejilla">
-          <div class="campo-filtro abierto">
-            <span class="campo-filtro__rotulo">Empresa</span>
-            <button class="control control-filtro" type="button" aria-expanded="true">Todas <span class="flecha">▾</span></button>
-            <div class="menu-flotante menu-filtro" role="group" aria-label="Empresa (selección múltiple)">
-              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Autos Norte Cali</label>
-              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Concesionario Norte</label>
-              <label class="opcion-filtro"><input type="checkbox" class="accent-[var(--kit-azul)]"> Andina Sur S.A.S.</label>
-              <p class="nota-acota">Selección múltiple. Lista todas las empresas.</p>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Empresa</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todas <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Concesión</span>
+              <button class="control control-filtro" type="button" aria-expanded="false" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Periodo</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Estado</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todos <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">OT</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todos <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Tipo de trámite</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Todos <span class="flecha">▾</span></button>
+            </div>
+            <div class="campo-filtro">
+              <span class="campo-filtro__rotulo">Creación</span>
+              <button class="control control-filtro" type="button" aria-expanded="false">Cualquier fecha <span class="flecha">▾</span></button>
             </div>
           </div>
-          <div class="campo-filtro">
-            <span class="campo-filtro__rotulo">Concesión</span>
-            <button class="control control-filtro" type="button" aria-expanded="false" data-puesto="">Concesionario Norte <span class="flecha">▾</span></button>
-          </div>
-          <div class="campo-filtro">
-            <span class="campo-filtro__rotulo">Periodo</span>
-            <button class="control control-filtro" type="button" aria-expanded="false">Todos los periodos <span class="flecha">▾</span></button>
-          </div>
-          <div class="campo-filtro">
-            <span class="campo-filtro__rotulo">Estado</span>
-            <button class="control control-filtro" type="button" aria-expanded="false">Cualquiera <span class="flecha">▾</span></button>
-          </div>
-        </div>
-        <div class="filtros-pie">
+          <div class="filtros-casillas"><label><input type="checkbox" class="h-4 w-4"> Solo con soportes completos</label><label><input type="checkbox" class="h-4 w-4"> Con diferencias</label><label><input type="checkbox" class="h-4 w-4"> Costo de proveedor sin configurar</label></div>
+          <div class="filtros-pie">
           <span class="filtros-rotulo">Aplicados</span>
           <div class="filtros__activos" aria-label="Filtros aplicados">
             <button class="filtro-activo" type="button" aria-label="Quitar filtro Concesión: Concesionario Norte"><span>Concesión: Concesionario Norte</span>
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
           </div>
+            <button class="btn sm ghost filtros-pie__limpiar" type="button">Limpiar filtros</button>
         </div>
       </div>
     </section>
@@ -540,7 +583,7 @@
         </tr></thead>
         <tbody>
           <tr><td data-etiqueta="Cliente">Autos Norte Cali</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Periodo" class="tabular">2026-11</td><td data-etiqueta="Trámites" class="derecha tabular">42</td><td data-etiqueta="Costo total" class="derecha tabular">$ 18.350.000</td></tr>
-          <tr><td data-etiqueta="Cliente">Concesionario Norte</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Periodo" class="tabular">2026-11</td><td data-etiqueta="Trámites" class="derecha tabular">19</td><td data-etiqueta="Costo total" class="derecha tabular">$ 9.120.000</td></tr>
+          <tr><td data-etiqueta="Cliente">Concesionario Norte</td><td data-etiqueta="Concesión"><span aria-label="Sin concesión">—</span></td><td data-etiqueta="Periodo" class="tabular">2026-11</td><td data-etiqueta="Trámites" class="derecha tabular">19</td><td data-etiqueta="Costo total" class="derecha tabular">$ 9.120.000</td></tr>
         </tbody>
         <tfoot><tr><td colspan="3">Total</td><td class="derecha tabular">61</td><td class="derecha tabular">$ 27.470.000</td></tr></tfoot>
       </table>
@@ -557,7 +600,7 @@
         </tr></thead>
         <tbody>
           <tr><td data-etiqueta="Empresa">Autos Norte Cali</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Placa" class="mono">ABC123</td><td data-etiqueta="Trámite">Traspaso</td><td data-etiqueta="Costo" class="derecha tabular">$ 485.000</td></tr>
-          <tr><td data-etiqueta="Empresa">Concesionario Norte</td><td data-etiqueta="Concesión">Concesionario Norte</td><td data-etiqueta="Placa" class="mono">DEF456</td><td data-etiqueta="Trámite">Matrícula</td><td data-etiqueta="Costo" class="derecha tabular">$ 512.000</td></tr>
+          <tr><td data-etiqueta="Empresa">Concesionario Norte</td><td data-etiqueta="Concesión"><span aria-label="Sin concesión">—</span></td><td data-etiqueta="Placa" class="mono">DEF456</td><td data-etiqueta="Trámite">Matrícula</td><td data-etiqueta="Costo" class="derecha tabular">$ 512.000</td></tr>
         </tbody>
       </table>
     </div>

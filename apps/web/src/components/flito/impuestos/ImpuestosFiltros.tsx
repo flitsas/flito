@@ -1,15 +1,13 @@
-// Barra de filtros de la cola de Impuestos (UI Kit 2026, molde `#tramites`, decisión D3).
-// Épica #14560 (ronda 2): el molde es `BarraFiltrosCola`, el MISMO del SOAT —tarjeta con el embudo,
-// buscador + «Filtros» (panel), chips de lo aplicado y «Vistas rápidas» como chips (antes, un
-// selector «Vista»)—. El ESTADO sigue en la página —alimenta la query de la cola y el cuerpo del
-// export— y se filtra en vivo, como antes: el panel solo agrupa los controles. Nada de esto va a la
-// URL (regla 14: el buscador lleva PII).
+// Búsqueda y filtros de la cola de Impuestos.
+// Épica #14821: el MISMO acordeón de Gestión de trámites (`AcordeonFiltros`). Encima, el embudo de fases;
+// debajo, la fila [› Filtros (n)] [buscador] [Vistas rápidas] [Columnas] y, al desplegar, la rejilla de
+// celdas con rótulo encima, las casillas y el pie «Aplicados» con «Limpiar filtros». El ESTADO sigue en
+// la página —alimenta la query de la cola y el cuerpo del export— y se filtra en vivo. Nada de esto va
+// a la URL (regla 14: el buscador lleva PII).
 import type { ReactNode } from 'react';
-import ThFiltroMulti from '../../flit/ThFiltroMulti';
-import RangoFechas from '../../flit/RangoFechas';
 import type { Preset } from '../../flit/FiltrosInteligentes';
-import BarraFiltrosCola, { GrupoFiltros as Grupo, type FiltroActivo } from '../BarraFiltrosCola';
-import { opcionesConcesion, textoConcesion } from '../concesionFiltro';
+import AcordeonFiltros, { type CasillaFiltro, type CeldaFiltro } from '../AcordeonFiltros';
+import { opcionesConcesion } from '../concesionFiltro';
 
 export type GestionImpuesto = '' | 'operaciones' | 'organismo';
 type Rango = { desde: string; hasta: string };
@@ -33,89 +31,50 @@ export interface ImpuestosFiltrosProps<F> {
   soloEstancado: boolean; setSoloEstancado: (v: boolean) => void;
   liquidadoPendiente: boolean; setLiquidadoPendiente: (v: boolean) => void;
   hayFiltros: boolean; limpiarFiltros: () => void;
-  /** «Columnas» (ADR-0045), junto al botón «Filtros». */
+  /** «Columnas» (ADR-0045), al final de la fila de cabecera. */
   herramientas?: ReactNode;
 }
 
-const CASILLA = 'flex cursor-pointer items-center gap-2 text-sm font-semibold text-[color:var(--color-text-primary)]';
-const GESTION: Record<Exclude<GestionImpuesto, ''>, string> = { operaciones: 'Operaciones', organismo: 'El organismo' };
+const GESTION_OPC = [
+  { value: '', label: 'Cualquiera' }, { value: 'operaciones', label: 'Operaciones' }, { value: 'organismo', label: 'El organismo' },
+];
 
 export default function ImpuestosFiltros<F>(p: ImpuestosFiltrosProps<F>) {
-  const sinRango: Rango = { desde: '', hasta: '' };
-  // Los chips de lo aplicado reutilizan los rótulos de cada control; quitar uno es poner su control
-  // en vacío, el mismo setter que usa el panel.
-  const aplicados: FiltroActivo[] = [
-    ...(p.companiasSel.length ? [{ id: 'companias', etiqueta: `Compañía (${p.companiasSel.length})`, quitar: () => p.setCompaniasSel([]) }] : []),
-    ...(p.concesionesSel.length ? [{ id: 'concesion', etiqueta: `Concesión: ${textoConcesion(p.concesionesSel, opcionesConcesion(p.facetas?.concesiones ?? []))}`, quitar: () => p.setConcesionesSel([]) }] : []),
-    ...(p.organismosSel.length ? [{ id: 'organismos', etiqueta: `Organismo (${p.organismosSel.length})`, quitar: () => p.setOrganismosSel([]) }] : []),
-    ...(p.gestionSel ? [{ id: 'gestion', etiqueta: `Gestiona: ${GESTION[p.gestionSel]}`, quitar: () => p.setGestionSel('') }] : []),
-    ...(p.creado.desde || p.creado.hasta ? [{ id: 'creado', etiqueta: 'Creado en FLITO', quitar: () => p.setCreado(sinRango) }] : []),
-    ...(p.solicitado.desde || p.solicitado.hasta ? [{ id: 'solicitado', etiqueta: 'Solicitado', quitar: () => p.setSolicitado(sinRango) }] : []),
-    ...(p.pagado.desde || p.pagado.hasta ? [{ id: 'pagado', etiqueta: 'Pagado', quitar: () => p.setPagado(sinRango) }] : []),
-    ...(p.soloEstancado ? [{ id: 'estancado', etiqueta: 'Solo sin gestión', quitar: () => p.setSoloEstancado(false) }] : []),
-    ...(p.liquidadoPendiente ? [{ id: 'liquidado', etiqueta: 'Liquidado, pendiente de pago', quitar: () => p.setLiquidadoPendiente(false) }] : []),
+  const celdas: CeldaFiltro[] = [
+    {
+      tipo: 'multi', rotulo: 'Compañía', opciones: (p.facetas?.companias ?? []).map((c) => ({ value: String(c.id), label: c.nombre })),
+      seleccion: p.companiasSel, onCambio: p.setCompaniasSel, todos: 'Todas', nombreGrupo: 'Compañías',
+    },
+    // Épica 14821: solo si hay concesiones que ofrecer (el alcance por enlace las recibe vacías).
+    ...((p.facetas?.concesiones.length ?? 0) > 0 ? [{
+      tipo: 'multi', rotulo: 'Concesión', opciones: opcionesConcesion(p.facetas?.concesiones ?? []),
+      seleccion: p.concesionesSel, onCambio: p.setConcesionesSel, todos: 'Todas', nombreGrupo: 'Concesiones',
+    } satisfies CeldaFiltro] : []),
+    // Al gestor no se le ofrecen Organismo ni «Gestiona»: ya está atado a su organismo (elegir otro solo
+    // vaciaría la cola) y dentro de su frontera todo lo gestiona él.
+    ...(!p.esGestor ? [{
+      tipo: 'multi', rotulo: 'Organismo', opciones: (p.facetas?.organismos ?? []).map((o) => ({ value: o.codigo, label: o.nombre ?? o.codigo })),
+      seleccion: p.organismosSel, onCambio: p.setOrganismosSel, todos: 'Todos', nombreGrupo: 'Organismos',
+    } satisfies CeldaFiltro, {
+      tipo: 'unica', rotulo: 'Gestiona', opciones: GESTION_OPC, valor: p.gestionSel,
+      onCambio: (v) => p.setGestionSel(v as GestionImpuesto), ariaLabel: (t) => `Filtrar por quién gestiona: ${t}`,
+    } satisfies CeldaFiltro] : []),
+    // Orden del ciclo: creado → solicitado → pagado.
+    { tipo: 'fechas', rotulo: 'Creado en FLITO', valor: p.creado, onCambio: p.setCreado },
+    { tipo: 'fechas', rotulo: 'Solicitado', valor: p.solicitado, onCambio: p.setSolicitado },
+    { tipo: 'fechas', rotulo: 'Pagado', valor: p.pagado, onCambio: p.setPagado },
+  ];
+  const casillas: CasillaFiltro[] = [
+    { id: 'estancado', rotulo: 'Solo sin gestión', marcada: p.soloEstancado, onCambio: p.setSoloEstancado },
+    { id: 'liquidado', rotulo: 'Liquidado, pendiente de pago', marcada: p.liquidadoPendiente, onCambio: p.setLiquidadoPendiente },
   ];
 
-  // Los tres grupos van directo a la rejilla del panel de `BarraFiltrosCola` (1/2/3 columnas).
-  const campos = (
-    <>
-      <Grupo titulo="Quién">
-        <ThFiltroMulti seleccion={p.companiasSel} onCambio={p.setCompaniasSel} placeholder="Compañía"
-          vacio="Sin compañías en la cola"
-          opciones={(p.facetas?.companias ?? []).map((c) => ({ value: String(c.id), label: c.nombre }))} />
-        {/* Épica 14821: solo si hay concesiones que ofrecer (el alcance por enlace las recibe vacías). */}
-        {(p.facetas?.concesiones.length ?? 0) > 0 && (
-          <ThFiltroMulti seleccion={p.concesionesSel} onCambio={p.setConcesionesSel} placeholder="Concesión"
-            vacio="Sin concesiones en la cola"
-            opciones={opcionesConcesion(p.facetas?.concesiones ?? [])} />
-        )}
-        {/* Al gestor no se le ofrece: ya está atado a su organismo y elegir otro solo vaciaría la cola. */}
-        {!p.esGestor && (
-          <ThFiltroMulti seleccion={p.organismosSel} onCambio={p.setOrganismosSel} placeholder="Organismo"
-            vacio="Sin organismos en la cola"
-            opciones={(p.facetas?.organismos ?? []).map((o) => ({ value: o.codigo, label: o.nombre ?? o.codigo }))} />
-        )}
-        {/* Al gestor tampoco: dentro de su frontera todo lo gestiona él, así que solo tendría
-            una opción con resultados y otra siempre vacía. */}
-        {!p.esGestor && (
-          <label className="flex items-center gap-2 text-xs font-semibold text-[color:var(--color-text-secondary)]">
-            Gestiona
-            <select className="control max-w-[11rem]" value={p.gestionSel}
-              onChange={(e) => p.setGestionSel(e.target.value as GestionImpuesto)}>
-              <option value="">Cualquiera</option>
-              <option value="operaciones">Operaciones</option>
-              <option value="organismo">El organismo</option>
-            </select>
-          </label>
-        )}
-      </Grupo>
-      {/* Orden del ciclo (creado → solicitado → pagado). El rótulo es además su `aria-label`, así
-          que los tres rangos tienen nombres accesibles distintos. */}
-      <Grupo titulo="Cuándo">
-        <RangoFechas etiqueta="Creado en FLITO" valor={p.creado} onCambio={p.setCreado} />
-        <RangoFechas etiqueta="Solicitado" valor={p.solicitado} onCambio={p.setSolicitado} />
-        <RangoFechas etiqueta="Pagado" valor={p.pagado} onCambio={p.setPagado} />
-      </Grupo>
-      <Grupo titulo="Riesgo">
-        <label className={CASILLA}>
-          <input type="checkbox" className="size-4 accent-[var(--kit-azul)]" checked={p.soloEstancado}
-            onChange={(e) => p.setSoloEstancado(e.target.checked)} />
-          Solo sin gestión
-        </label>
-        <label className={CASILLA}>
-          <input type="checkbox" className="size-4 accent-[var(--kit-azul)]" checked={p.liquidadoPendiente}
-            onChange={(e) => p.setLiquidadoPendiente(e.target.checked)} />
-          Liquidado, pendiente de pago
-        </label>
-      </Grupo>
-    </>
-  );
-
   return (
-    <BarraFiltrosCola embudo={p.embudo} texto={p.texto} setTexto={p.setTexto}
-      placeholder="Buscar placa, VIN, trámite, comprador…"
-      panel={campos} cuentaPanel={aplicados.length} aplicados={aplicados}
-      vistas={p.presets} vista={p.preset} onVista={p.onAplicarPreset}
-      hayFiltros={p.hayFiltros} limpiarFiltros={p.limpiarFiltros} herramientas={p.herramientas} />
+    <>
+      <div className="max-w-full overflow-x-auto rounded-[9px]">{p.embudo}</div>
+      <AcordeonFiltros texto={p.texto} setTexto={p.setTexto} placeholder="Buscar placa, VIN, trámite, comprador…"
+        celdas={celdas} casillas={casillas} vistas={p.presets} vista={p.preset} onVista={p.onAplicarPreset}
+        hayFiltros={p.hayFiltros || !!p.texto} limpiarFiltros={p.limpiarFiltros} herramientas={p.herramientas} />
+    </>
   );
 }
