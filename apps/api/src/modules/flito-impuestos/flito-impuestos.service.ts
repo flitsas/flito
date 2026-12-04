@@ -419,12 +419,8 @@ export async function colaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuestos = 
   const where = and(...conds);
 
   const [countRows, rows] = await Promise.all([
-    db.select({ total: sql<number>`count(*)::int` }).from(flitoImpuestos)
-      .innerJoin(flitoTramites, eq(flitoImpuestos.tramiteId, flitoTramites.id))
-      .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
-      .innerJoin(clients, eq(flitoImpuestos.companiaId, clients.id))
-      .innerJoin(organismosTransitoConfig, eq(flitoImpuestos.organismoCodigo, organismosTransitoConfig.codigo))
-      .leftJoin(users, eq(flitoImpuestos.enviadoPorId, users.id))
+    // Épica #14821: mismos joins que la página (`conJoinsColaImpuestos`), incluido el de «Concesión».
+    conJoinsColaImpuestos(db.select({ total: sql<number>`count(*)::int` }).from(flitoImpuestos).$dynamic())
       .where(where),
     // Lo más RECIENTE arriba (HU #11963), igual que la cola de SOAT y por la misma decisión: la cola
     // abre por lo que acaba de entrar. Lo que deja de estar disponible aquí es la lectura por

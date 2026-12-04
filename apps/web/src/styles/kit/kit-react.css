@@ -628,6 +628,12 @@ html { scroll-padding-top: calc(var(--kit-alto-barra) + var(--space-8)); scroll-
 .opcion-filtro:hover { background: var(--kit-hover); }
 .opcion-filtro--vacia { cursor: default; color: var(--color-text-tertiary); }
 .opcion-filtro--vacia:hover { background: transparent; }
+.filtros-casillas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) 20px; font-size: var(--text-caption); font-weight: 600; color: var(--color-text-secondary); }
+.filtros-casillas label { display: inline-flex; align-items: center; gap: var(--space-8); min-height: 24px; cursor: pointer; transition: color var(--motion-fast) var(--ease); }
+.filtros-casillas label:hover { color: var(--color-text-primary); }
+/* Celda libre (`AcordeonFiltros`): el popover apila sus controles (p. ej. selector de periodo + rango a mano), con ancho
+   fijo para que envuelvan en vez de encogerse, y sin recorte: el calendario del rango flota desde dentro. */
+.menu-filtro--libre { width: min(22rem, calc(100vw - 2rem)); max-height: none; overflow: visible; gap: var(--space-12); padding: var(--space-12); }
 .filtros-pie { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--color-divider); }
 .filtros-pie .filtros__activos { display: flex; flex-wrap: wrap; gap: var(--space-8); flex: 1 1 20rem; min-width: 0; }
 .filtros-pie__limpiar { margin-left: auto; }

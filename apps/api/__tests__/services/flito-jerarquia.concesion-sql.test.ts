@@ -30,16 +30,16 @@ describe('expresionesConcesion', () => {
     const { sql: id } = compilar(expresionesConcesion().concesionId);
     const { sql: nombre } = compilar(expresionesConcesion().concesionNombre);
     expect(id).toContain('"jer_fc"."padre_cliente_id"');
-    expect(id).toContain('"jer_fc"."cliente_id"');
     expect(nombre).toContain('"jer_cli_padre"."name"');
-    expect(nombre).toContain('"jer_cli_f"."name"');
     expect(nombre).toContain('"jer_pten"."nombre"');
+    // Una cabeza no es su propia concesión: la columna nunca sale del propio cliente (columna «—»).
+    expect(id).not.toContain('"jer_fc"."cliente_id"');
+    expect(nombre).not.toContain('"jer_cli_f"."name"');
   });
 
   it('solo `CONCESION` cuenta como cabeza: la comparación de tipo va normalizada y parametrizada', () => {
     const { sql: texto, params } = compilar(expresionesConcesion().concesionId);
     expect(texto).toContain('upper(trim("jer_pcli"."tipo")) = $');
-    expect(texto).toContain('upper(trim("jer_fc"."tipo")) = $');
     expect(params).toContain('CONCESION');
     expect(params).toContain('vinculado');
     // El nombre además admite al padre sin cliente (nombre desde el espejo del padre).
