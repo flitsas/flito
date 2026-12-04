@@ -46,10 +46,10 @@ import { ANS_OPERATIVO,
   type VigenciaSoatVista,
 } from '@operaciones/shared-types';
 import { clasificacionDeTipoFlit, expresionesFlitRaw } from '../../shared/export/cola-flito-derivados.js';
-import { extraerFacturaSoat, placaDesdeNombre, type DocumentoAAnalizar } from '../flito-ocr/flito-ocr.service.js';
-import { carpetaDe, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
+import { extraerFacturaSoat, placaDesdeNombre } from '../flito-ocr/flito-ocr.service.js';
+import { umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { exigirProveedorSoatUsable } from '../flito-parametrizacion/flito-proveedores-estado.service.js';
-import { uploadEntityDocument } from '../../services/storage.js';
+import { archivarFactura, datosCargaPorId, docDe, facturaDuplicada, type DatosCarga } from './flito-soat-factura-datos.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT, TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
 import { hayOtroAbiertoAlReabrir } from './flito-soat-actual.js';
@@ -1985,39 +1985,6 @@ export async function marcarPagado(soatId: string, extraccion: ExtraccionSoat, c
   });
 }
 
-// Datos de un SOAT necesarios para leer y archivar su factura: llave, compañía (carpeta S3) y umbral.
-interface DatosCarga {
-  soatId: string; vin: string; placa: string | null; estado: EstadoSoat;
-  // `document` NO se trae (HU #11770): la carpeta se nombra con el id de la compañía, no con su NIT.
-  companiaId: number; carpeta: string | null; umbralOcr: string | null;
-}
-
-async function datosCargaPorId(id: string): Promise<DatosCarga | null> {
-  const [r] = await db.select({
-    soatId: flitoSoat.id, vin: flitoSoat.vin, estado: flitoSoat.estado, placa: vehicles.plate,
-    companiaId: clients.id, carpeta: clients.flitoCarpetaStorage,
-    umbralOcr: flitoProveedoresSoat.umbralOcr,
-  }).from(flitoSoat)
-    .innerJoin(vehicles, eq(flitoSoat.vehiculoId, vehicles.id))
-    .innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
-    .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
-    .where(eq(flitoSoat.id, id)).limit(1);
-  return r ? { ...r, estado: r.estado as EstadoSoat } : null;
-}
-
-/** Duplicado por hash (CA-08): un mismo archivo no se concilia dos veces. */
-async function facturaDuplicada(hash: string): Promise<boolean> {
-  const [dup] = await db.select({ id: flitoSoportes.id }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.hash, hash), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), eq(flitoSoportes.descartado, false))).limit(1);
-  return !!dup;
-}
-
-/** Sube la factura a S3 y devuelve su storage_key. Va ANTES de tocar la BD (CA-11). */
-async function archivarFactura(datos: DatosCarga, archivo: ArchivoSubido): Promise<string> {
-  const carpeta = carpetaDe({ id: datos.companiaId, flitoCarpetaStorage: datos.carpeta }, 'soat/facturas');
-  return uploadEntityDocument(carpeta, datos.soatId, archivo.originalname, archivo.buffer, archivo.mimetype);
-}
-
 // Persiste soporte + (pago | revisión) en una sola tx. `aprobada` decide el desenlace.
 async function persistirCarga(datos: DatosCarga, archivo: ArchivoSubido, hash: string, storageKey: string, extraccion: ExtraccionSoat, veredicto: Veredicto, ctx: SoatCtx): Promise<void> {
   await db.transaction(async (tx) => {
@@ -2079,10 +2046,6 @@ export async function cargarFactura(id: string, archivo: ArchivoSubido, ctx: Soa
 
   return detalle(soat.id, ctx);
 }
-
-const docDe = (archivo: ArchivoSubido, umbral: number): DocumentoAAnalizar => ({
-  nombreArchivo: archivo.originalname, contentType: archivo.mimetype, contenido: archivo.buffer, umbral,
-});
 
 // ─────────────────────────── Carga masiva ────────────────────────────────────
 
