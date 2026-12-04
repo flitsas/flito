@@ -74,7 +74,7 @@ Ninguna bloqueante: el arranque del backfill, la re-versión, el alcance de `syn
 
 ### Reglas que se mantienen
 
-- Columna «Concesión»: hija → nombre de su cabeza; cabeza → su propio nombre; independiente, Marca Blanca (RN-JER-14) o sin vínculo → sin valor (la UI pinta «—»). Solo nombre; nunca NIT (RN-JER-11).
+- Columna «Concesión»: hija → nombre de su cabeza; cabeza → sin valor (una concesión no es su propia concesión; ajuste del 2026-12-03); independiente, Marca Blanca (RN-JER-14) o sin vínculo → sin valor (la UI pinta «—»). Solo nombre; nunca NIT (RN-JER-11).
 - Los filtros «Compañía», «Empresa gestora» y «Empresa» listan todas las compañías y no se acotan por concesión.
 - Filtro «Concesión»: solo cabezas con hijas vinculadas, más «Sin concesión (independientes)». Filtra las filas (cabeza e hijas) y no acota la lista de compañías.
 - Visibilidad: con alcance por enlace `alcance.enlace === 'compania'` el backend devuelve facetas de concesión vacías y la UI no pinta el filtro. La decisión se toma por alcance, nunca por nombre de rol.

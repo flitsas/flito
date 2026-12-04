@@ -6,7 +6,8 @@
 // `expresionesConcesion` para la columna y `condicionConcesion` para el filtro.
 //
 // Reglas (F = espejo `flito_compania_flit2` de la compañía; P = su padre):
-//   RN-JER-8   Solo la concesión propia: una hija vinculada muestra a su cabeza; una cabeza con hijas vinculadas, a sí misma.
+//   RN-JER-8   Solo la concesión ajena: una hija vinculada muestra a su cabeza; una cabeza con hijas vinculadas NO se muestra
+//              a sí misma (columna «—»). Sigue entrando al filtro de su concesión, junto a sus hijas.
 //   RN-JER-11  Solo nombre. Nunca NIT ni `tenant_id` en el SELECT (el espejo se une por `cliente_id` / `tenant_id`, solo como clave).
 //   RN-JER-14  El tipo se compara crudo (`upper(trim(tipo))`): solo `CONCESION` cuenta como cabeza de red; `MARCA_BLANCA` y
 //              cualquier otro tipo quedan como independiente (sin concesión).
@@ -74,14 +75,14 @@ const esPadreSinCliente = (): SQL => sql`(
  * `concesionId` es el id de `clients` de la cabeza (o NULL); `concesionNombre` es su nombre (o NULL → «—» en la UI).
  */
 export function expresionesConcesion(): { concesionId: SQL<number | null>; concesionNombre: SQL<string | null> } {
+  // Una cabeza NO es su propia concesión: su columna queda vacía («—»). Solo las hijas y las que cuelgan de un padre
+  // sin cliente tienen concesión.
   return {
     concesionId: sql<number | null>`case
       when ${esHijaVinculada()} then ${jerFc.padreClienteId}
-      when ${esCabezaConHijas()} then ${jerFc.clienteId}
       else null end`,
     concesionNombre: sql<string | null>`case
       when ${esHijaVinculada()} then ${jerCliPadre.name}
-      when ${esCabezaConHijas()} then ${jerCliF.name}
       when ${esPadreSinCliente()} then ${jerPten.nombre}
       else null end`,
   };
@@ -110,10 +111,12 @@ export function condicionConcesion(f: FiltroConcesion, compania: SQLWrapper): SQ
   const expr = expresionesConcesion();
   const condiciones: SQL[] = [];
   if (f.concesiones && f.concesiones.length > 0) {
-    condiciones.push(inArray(expr.concesionId, f.concesiones));
+    // La concesión elegida trae sus hijas (concesionId) y a la propia cabeza (que no muestra columna, pero es la concesión).
+    condiciones.push(sql`(${inArray(expr.concesionId, f.concesiones)} or (${esCabezaConHijas()} and ${inArray(jerFc.clienteId, f.concesiones)}))`);
   }
   if (f.sinConcesion) {
-    condiciones.push(sql`(${compania} is not null and ${expr.concesionNombre} is null)`);
+    // Sin concesión = independientes, Marca Blanca, sin vínculo… Una cabeza sí tiene concesión (es ella), no entra aquí.
+    condiciones.push(sql`(${compania} is not null and ${expr.concesionNombre} is null and not coalesce(${esCabezaConHijas()}, false))`);
   }
   if (condiciones.length === 0) return null;
   return sql`(${sql.join(condiciones, sql` or `)})`;

@@ -684,7 +684,9 @@ export function construirCondiciones(f: FiltrosListado, diasBorrador?: number): 
 // COUNT del listado (joins 1-0..1 → count(distinct) exacto), compartido con las novedades (HU #13684). `marca`:
 // hora de la BD en UTC con µs. El proveedor lo pide la alerta `soat_sin_gestion` («missing FROM-clause entry»).
 export function conteoBase() {
-  return db.select({
+  // Épica #14821: el filtro «Concesión» referencia el espejo de la jerarquía, así que el conteo lo une
+  // también (1:1, no multiplica filas). Sin esto, cualquier filtro de concesión daba 500.
+  return conJoinsConcesion(db.select({
     total: sql<number>`count(distinct ${flitoTramites.id})::int`,
     marca: sql<string>`to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
   })
@@ -694,7 +696,7 @@ export function conteoBase() {
     .leftJoin(organismosTransitoConfig, eq(flitoTramites.organismoCodigo, organismosTransitoConfig.codigo))
     .leftJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
     .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
-    .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id));
+    .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id)).$dynamic(), flitoTramites.companiaId);
 }
 
 /**

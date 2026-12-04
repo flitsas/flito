@@ -13,7 +13,7 @@ En SOAT, Impuestos, Gestión de trámites y Reporte de costos no se distingue a 
 
 | Tema | Regla |
 |---|---|
-| Columna «Concesión» | Hija → nombre de su cabeza. **Cabeza → su propio nombre.** Independiente, Marca Blanca (RN-JER-14) o sin vínculo → «—». |
+| Columna «Concesión» | Hija → nombre de su cabeza. **Cabeza → «—»** (una concesión no es su propia concesión; decisión del humano, 2026-12-03, tras verlo en DEV). Independiente, Marca Blanca (RN-JER-14) o sin vínculo → «—». Al filtrar por una concesión siguen saliendo la cabeza y sus hijas. |
 | Solo nombre | Nunca se muestra NIT en la columna ni en el filtro (RN-JER-11). |
 | Filtro «Compañía» / «Empresa gestora» / «Empresa» | **Lista todas las compañías**, sin acotar. Es el filtro de empresa de siempre. |
 | Filtro «Concesión» (nuevo) | Multiselección de **concesiones**: solo las compañías **padre** (cabezas con hijas vinculadas), más **«Sin concesión (independientes)»**. Las hijas son clientes de la concesión, no concesiones, y no aparecen en este filtro. Elegir una concesión **filtra las filas** (la cabeza y sus hijas). **No acota** el filtro de «Compañía». |
@@ -51,7 +51,7 @@ Cada listado con la columna nueva conserva sus estados actuales:
 | Cargando | Skeleton de la tabla actual. La columna no tiene estado propio. |
 | Error | Aviso de página con reintento (no toast). El filtro de concesión muestra el mismo aviso si fallan las facetas, y deja la barra usable con las demás opciones. |
 | Vacío | Sin cambios. Si hay filtro activo: «Ninguna fila coincide con «Concesión: …»» con «Limpiar filtros». |
-| Lleno | Columna visible con nombre de cabeza, «—» o nombre propio. |
+| Lleno | Columna visible con el nombre de la cabeza (en las hijas) o «—». |
 
 ## 5. Riesgo declarado (decisión del humano)
 
@@ -127,7 +127,7 @@ Superficie (firmas orientativas; el backend ajusta los tipos de Drizzle):
 
 | Caso | `concesionId` | `concesionNombre` (columna) |
 |---|---|---|
-| F es cabeza: `tipo='CONCESION'`, sin padre, con cliente | `F.cliente_id` | `clients.name` de F |
+| F es cabeza: `tipo='CONCESION'`, sin padre, con cliente | `NULL` (columna «—»; el filtro la incluye por `F.cliente_id`) | `NULL` |
 | F es hija vinculada y el padre (cliente) tiene `tipo='CONCESION'` | `F.padre_cliente_id` | `clients.name` del padre |
 | F es hija y el padre **no es cliente** (`padre_sin_cliente`), con `tipo='CONCESION'` | `NULL` | `jer_pten.nombre` (nombre del padre en el espejo) |
 | F es hija de `MARCA_BLANCA` | `NULL` | `NULL` → «—» |
