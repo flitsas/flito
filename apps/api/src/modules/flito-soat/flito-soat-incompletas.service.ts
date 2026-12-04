@@ -47,6 +47,7 @@ import { createHash, randomUUID } from 'crypto';
 import { and, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { clients, flitoCompradores, flitoSoatIncompletas, users } from '../../db/schema.js';
+import { conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import {
   AUTOR_DESCARTE_FLITO, EstadoSolicitudIncompletaSoat, TipoSoat,
   type ModalidadConsultaRunt, type MotivoDescarteSoat, type MotivoPendienteIncompleta, type PropietarioSolicitudIncompleta, type RespuestaBuscarIncompletas,
@@ -261,6 +262,7 @@ const COLUMNAS_FILA = {
   companiaId: flitoSoatIncompletas.companiaId,
   companiaNombre: clients.name,
   titular: flitoCompradores.nombreCompleto,
+  concesion: expresionesConcesion().concesionNombre,
   solicitadoPorNombre: flitoSoatIncompletas.solicitadoPorNombre,
   solicitadoEn: flitoSoatIncompletas.solicitadoEn,
   intentos: flitoSoatIncompletas.intentos,
@@ -275,7 +277,7 @@ const COLUMNAS_FILA = {
 interface FilaCruda {
   id: string; estado: string; vin: string | null; placa: string | null; tipoSoat: string;
   modalidadConsulta: string; motivoPendiente: string; companiaId: number; companiaNombre: string | null;
-  titular: string | null; solicitadoPorNombre: string; solicitadoEn: Date; intentos: number;
+  titular: string | null; concesion: string | null; solicitadoPorNombre: string; solicitadoEn: Date; intentos: number;
   ultimoIntentoEn: Date; motivoDescarte: string | null; resueltaEn: Date | null;
   resueltaPorId: number | null; resueltaPorNombre: string | null; soatId: string | null;
 }
@@ -322,6 +324,7 @@ function aFila(f: FilaCruda, ctx: SoatCtx, companias: Map<number, number | null>
     motivoPendiente: f.motivoPendiente as MotivoPendienteIncompleta,
     marca: null, linea: null,
     titular: f.titular,
+    concesion: f.concesion ?? null,
     solicitadoPorNombre: f.solicitadoPorNombre,
     solicitadoEn: iso(f.solicitadoEn),
     intentos: f.intentos,
@@ -355,11 +358,12 @@ export async function buscarIncompletas(filtro: FiltroIncompletas, ctx: SoatCtx)
   const total = filtro.estados.reduce((acc, e) => acc + cuenta(e), 0);
   if (total === 0) return { items: [], total, conteos };
 
-  const filas = await db.select(COLUMNAS_FILA)
-    .from(flitoSoatIncompletas)
+  const filas = await conJoinsConcesion(db.select(COLUMNAS_FILA)
+    .from(flitoSoatIncompletas).$dynamic()
     .leftJoin(clients, eq(clients.id, flitoSoatIncompletas.companiaId))
     .leftJoin(flitoCompradores, and(
-      eq(flitoCompradores.soatIncompletaId, flitoSoatIncompletas.id), eq(flitoCompradores.orden, 0)))
+      eq(flitoCompradores.soatIncompletaId, flitoSoatIncompletas.id), eq(flitoCompradores.orden, 0))),
+    flitoSoatIncompletas.companiaId)
     .where(and(base, inArray(flitoSoatIncompletas.estado, filtro.estados)))
     .orderBy(desc(flitoSoatIncompletas.solicitadoEn), desc(flitoSoatIncompletas.id))
     .limit(filtro.porPagina)
@@ -377,17 +381,18 @@ export async function detalleIncompleta(id: string, ctx: SoatCtx): Promise<Solic
   const alcance = condicionAlcance(ctx);
   if (alcance === null) return null;
 
-  const [fila] = await db.select({
+  const [fila] = await conJoinsConcesion(db.select({
     ...COLUMNAS_FILA,
     facturaNombreArchivo: flitoSoatIncompletas.facturaNombreArchivo,
     facturaContentType: flitoSoatIncompletas.facturaContentType,
     facturaTamanoBytes: flitoSoatIncompletas.facturaTamanoBytes,
     archivosPurgadosEn: flitoSoatIncompletas.archivosPurgadosEn,
   })
-    .from(flitoSoatIncompletas)
+    .from(flitoSoatIncompletas).$dynamic()
     .leftJoin(clients, eq(clients.id, flitoSoatIncompletas.companiaId))
     .leftJoin(flitoCompradores, and(
-      eq(flitoCompradores.soatIncompletaId, flitoSoatIncompletas.id), eq(flitoCompradores.orden, 0)))
+      eq(flitoCompradores.soatIncompletaId, flitoSoatIncompletas.id), eq(flitoCompradores.orden, 0))),
+    flitoSoatIncompletas.companiaId)
     .where(and(eq(flitoSoatIncompletas.id, id), alcance))
     .limit(1) as (FilaCruda & { facturaNombreArchivo: string | null; facturaContentType: string | null; facturaTamanoBytes: number | null; archivosPurgadosEn: Date | string | null })[];
   if (!fila) return null;

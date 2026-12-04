@@ -9,6 +9,7 @@ import ThFiltroMulti from '../../flit/ThFiltroMulti';
 import RangoFechas from '../../flit/RangoFechas';
 import type { Preset } from '../../flit/FiltrosInteligentes';
 import BarraFiltrosCola, { GrupoFiltros as Grupo, type FiltroActivo } from '../BarraFiltrosCola';
+import { opcionesConcesion, textoConcesion } from '../concesionFiltro';
 
 export type GestionImpuesto = '' | 'operaciones' | 'organismo';
 type Rango = { desde: string; hasta: string };
@@ -18,8 +19,11 @@ export interface ImpuestosFiltrosProps<F> {
   embudo: ReactNode;
   esGestor: boolean;
   texto: string; setTexto: (t: string) => void;
-  facetas: { companias: { id: number; nombre: string }[]; organismos: { codigo: string; nombre: string | null }[] } | null;
+  facetas: { companias: { id: number; nombre: string }[]; concesiones: { id: number; nombre: string }[];
+    organismos: { codigo: string; nombre: string | null }[] } | null;
   companiasSel: string[]; setCompaniasSel: (v: string[]) => void;
+  /** Épica 14821: concesiones (solo padres) + «Sin concesión». Filtran filas; no acotan Compañía. */
+  concesionesSel: string[]; setConcesionesSel: (v: string[]) => void;
   organismosSel: string[]; setOrganismosSel: (v: string[]) => void;
   gestionSel: GestionImpuesto; setGestionSel: (v: GestionImpuesto) => void;
   presets: Array<Preset<F>>; preset: string | null; onAplicarPreset: (p: Preset<F>) => void;
@@ -29,6 +33,8 @@ export interface ImpuestosFiltrosProps<F> {
   soloEstancado: boolean; setSoloEstancado: (v: boolean) => void;
   liquidadoPendiente: boolean; setLiquidadoPendiente: (v: boolean) => void;
   hayFiltros: boolean; limpiarFiltros: () => void;
+  /** «Columnas» (ADR-0045), junto al botón «Filtros». */
+  herramientas?: ReactNode;
 }
 
 const CASILLA = 'flex cursor-pointer items-center gap-2 text-sm font-semibold text-[color:var(--color-text-primary)]';
@@ -40,6 +46,7 @@ export default function ImpuestosFiltros<F>(p: ImpuestosFiltrosProps<F>) {
   // en vacío, el mismo setter que usa el panel.
   const aplicados: FiltroActivo[] = [
     ...(p.companiasSel.length ? [{ id: 'companias', etiqueta: `Compañía (${p.companiasSel.length})`, quitar: () => p.setCompaniasSel([]) }] : []),
+    ...(p.concesionesSel.length ? [{ id: 'concesion', etiqueta: `Concesión: ${textoConcesion(p.concesionesSel, opcionesConcesion(p.facetas?.concesiones ?? []))}`, quitar: () => p.setConcesionesSel([]) }] : []),
     ...(p.organismosSel.length ? [{ id: 'organismos', etiqueta: `Organismo (${p.organismosSel.length})`, quitar: () => p.setOrganismosSel([]) }] : []),
     ...(p.gestionSel ? [{ id: 'gestion', etiqueta: `Gestiona: ${GESTION[p.gestionSel]}`, quitar: () => p.setGestionSel('') }] : []),
     ...(p.creado.desde || p.creado.hasta ? [{ id: 'creado', etiqueta: 'Creado en FLITO', quitar: () => p.setCreado(sinRango) }] : []),
@@ -56,6 +63,12 @@ export default function ImpuestosFiltros<F>(p: ImpuestosFiltrosProps<F>) {
         <ThFiltroMulti seleccion={p.companiasSel} onCambio={p.setCompaniasSel} placeholder="Compañía"
           vacio="Sin compañías en la cola"
           opciones={(p.facetas?.companias ?? []).map((c) => ({ value: String(c.id), label: c.nombre }))} />
+        {/* Épica 14821: solo si hay concesiones que ofrecer (el alcance por enlace las recibe vacías). */}
+        {(p.facetas?.concesiones.length ?? 0) > 0 && (
+          <ThFiltroMulti seleccion={p.concesionesSel} onCambio={p.setConcesionesSel} placeholder="Concesión"
+            vacio="Sin concesiones en la cola"
+            opciones={opcionesConcesion(p.facetas?.concesiones ?? [])} />
+        )}
         {/* Al gestor no se le ofrece: ya está atado a su organismo y elegir otro solo vaciaría la cola. */}
         {!p.esGestor && (
           <ThFiltroMulti seleccion={p.organismosSel} onCambio={p.setOrganismosSel} placeholder="Organismo"
@@ -103,6 +116,6 @@ export default function ImpuestosFiltros<F>(p: ImpuestosFiltrosProps<F>) {
       placeholder="Buscar placa, VIN, trámite, comprador…"
       panel={campos} cuentaPanel={aplicados.length} aplicados={aplicados}
       vistas={p.presets} vista={p.preset} onVista={p.onAplicarPreset}
-      hayFiltros={p.hayFiltros} limpiarFiltros={p.limpiarFiltros} />
+      hayFiltros={p.hayFiltros} limpiarFiltros={p.limpiarFiltros} herramientas={p.herramientas} />
   );
 }

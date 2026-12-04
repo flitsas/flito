@@ -73,6 +73,8 @@ export default function FilaIncompletaSoat({
         </div>
       </td>
       {conCompania && <td data-etiqueta="Compañía" className="text-sm">{fila.companiaNombre ?? '—'}</td>}
+      {/* Épica 14821: concesión tras compañía, también en la fila incompleta. */}
+      <td data-etiqueta="Concesión" className="text-sm">{fila.concesion ? fila.concesion : <span aria-label="Sin concesión">—</span>}</td>
       {!esCliente && <td data-etiqueta="Gestiona" className="text-sm">—</td>}
       <td data-etiqueta="Solicitado" className="text-sm">—</td>
       <td data-etiqueta="Pagado" className="text-sm">—</td>

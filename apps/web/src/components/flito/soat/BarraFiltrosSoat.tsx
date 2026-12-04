@@ -18,7 +18,7 @@
 // «Limpiar todo») y filtraría al «Aplicar» en vez de en vivo. Los estados van como chips del kit
 // (`FiltroSegmentado`): el `Embudo` pide un conteo por estado que el API de la cola no da.
 
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { ESTADO_SOAT_LABEL, EstadoSoat, type FiltroVigenciaCola } from '@operaciones/shared-types';
 import ThFiltroMulti from '../../flit/ThFiltroMulti';
 import RangoFechas from '../../flit/RangoFechas';
@@ -28,6 +28,7 @@ import EmbudoSoat from './EmbudoSoat';
 import { flitInp } from '../../flit/flitPageKit';
 import BarraFiltrosCola, { GrupoFiltros } from '../BarraFiltrosCola';
 import { PASTILLA_INCOMPLETA_LABEL, type FacetasSoat, type FiltroEstadoSoat } from './tipos';
+import { opcionesConcesion, textoConcesion } from '../concesionFiltro';
 
 export type GestionSel = '' | 'operaciones' | 'proveedor';
 export type PresetSoat = Preset<{ estado: EstadoSoat | 'todos'; estancado: boolean }>;
@@ -42,6 +43,8 @@ export interface BarraFiltrosSoatProps {
   texto: string; setTexto: (t: string) => void;
   facetas: FacetasSoat | null;
   companiasSel: string[]; setCompaniasSel: (v: string[]) => void;
+  /** Épica 14821: multiselección de concesiones (solo padres) + «Sin concesión». No acota «Compañía». */
+  concesionesSel: string[]; setConcesionesSel: (v: string[]) => void;
   organismosSel: string[]; setOrganismosSel: (v: string[]) => void;
   proveedoresSel: string[]; setProveedoresSel: (v: string[]) => void;
   gestionSel: GestionSel; setGestionSel: (v: GestionSel) => void;
@@ -52,6 +55,8 @@ export interface BarraFiltrosSoatProps {
   pagadoDesde: string; pagadoHasta: string; setPagado: (desde: string, hasta: string) => void;
   soloEstancado: boolean; setSoloEstancado: (v: boolean) => void;
   hayFiltros: boolean; limpiarFiltros: () => void;
+  /** «Columnas» (ADR-0045), junto al botón «Filtros». */
+  herramientas?: ReactNode;
 }
 
 const Grupo = GrupoFiltros;
@@ -64,7 +69,7 @@ export default function BarraFiltrosSoat(p: BarraFiltrosSoatProps) {
   const conProveedor = !esGestor && !esCliente;
   // Cuántos filtros del PANEL están puestos: es lo que se ve con el panel plegado.
   const activosPanel = [
-    p.companiasSel.length > 0, p.organismosSel.length > 0, p.proveedoresSel.length > 0, !!p.gestionSel,
+    p.companiasSel.length > 0, p.concesionesSel.length > 0, p.organismosSel.length > 0, p.proveedoresSel.length > 0, !!p.gestionSel,
     !!(p.creadoDesde || p.creadoHasta), !!(p.solicitadoDesde || p.solicitadoHasta),
     !!(p.pagadoDesde || p.pagadoHasta), !!p.vigenciaSel, p.soloEstancado,
   ].filter(Boolean).length;
@@ -85,6 +90,12 @@ export default function BarraFiltrosSoat(p: BarraFiltrosSoatProps) {
               <ThFiltroMulti seleccion={p.companiasSel} onCambio={p.setCompaniasSel} placeholder="Compañía"
                 vacio="Sin compañías en la cola"
                 opciones={(p.facetas?.companias ?? []).map((c) => ({ value: String(c.id), label: c.nombre }))} />
+            )}
+            {/* Concesión (Épica 14821): solo si hay concesiones que ofrecer. Filtra las filas; no acota Compañía. */}
+            {(p.facetas?.concesiones.length ?? 0) > 0 && (
+              <ThFiltroMulti seleccion={p.concesionesSel} onCambio={p.setConcesionesSel} placeholder="Concesión"
+                vacio="Sin concesiones en la cola"
+                opciones={opcionesConcesion(p.facetas?.concesiones ?? [])} />
             )}
             <ThFiltroMulti seleccion={p.organismosSel} onCambio={p.setOrganismosSel} placeholder="Organismo"
               vacio="Sin organismos en la cola"
@@ -139,7 +150,8 @@ export default function BarraFiltrosSoat(p: BarraFiltrosSoatProps) {
       placeholder="Buscar placa, VIN, comprador…" ariaBuscar="Buscar SOAT"
       embudo={<EmbudoSoat ariaLabel="Estado del SOAT" opciones={opcionesEstado} valor={estado} onCambio={setEstado} />}
       panel={panel} cuentaPanel={activosPanel}
+      aplicados={p.concesionesSel.length ? [{ id: 'concesion', etiqueta: `Concesión: ${textoConcesion(p.concesionesSel, opcionesConcesion(p.facetas?.concesiones ?? []))}`, quitar: () => p.setConcesionesSel([]) }] : []}
       vistas={presets} vista={p.preset} onVista={p.onAplicarPreset}
-      hayFiltros={p.hayFiltros} limpiarFiltros={p.limpiarFiltros} />
+      hayFiltros={p.hayFiltros} limpiarFiltros={p.limpiarFiltros} herramientas={p.herramientas} />
   );
 }

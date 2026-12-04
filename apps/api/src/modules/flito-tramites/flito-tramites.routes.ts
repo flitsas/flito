@@ -4,6 +4,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { FiltroConcesionInvalidoError, parseFiltroConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import {
   esAlertaOperativa, esFuenteTramite, TipoSoporteZip,
   type ResultadoGestion, type TarjetaTramiteGestion,
@@ -65,9 +66,27 @@ const lista = (v: unknown): string[] | undefined => {
 const fecha = (v: unknown): string | undefined =>
   typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
 
+/** Épica #14821: el filtro «Concesión» de la query o del body (`concesiones=1,2`, `sinConcesion=1`). */
+function concesionDeQuery(q: Record<string, unknown>) {
+  return parseFiltroConcesion({
+    concesiones: lista(q.concesiones)?.map(Number),
+    sinConcesion: q.sinConcesion === '1' || q.sinConcesion === 'si',
+  });
+}
+
+/** Responde 400 y devuelve false si el filtro «Concesión» viene fuera de forma. Lo usan el GET y `novedades`. */
+function concesionValida(q: Record<string, unknown>, res: Response): boolean {
+  try { concesionDeQuery(q); return true; }
+  catch (e) {
+    if (e instanceof FiltroConcesionInvalidoError) { res.status(400).json({ error: e.message }); return false; }
+    throw e;
+  }
+}
+
 /** Filtros del listado desde la query del GET o desde `filtros` de novedades (HU #13684): un solo parseo. */
 function filtrosDesdeQuery(q: Record<string, unknown>): FiltrosListado {
   return {
+    ...concesionDeQuery(q),
     buscar: str(q.buscar), estados: lista(q.estados), transitos: lista(q.transitos), ciudades: lista(q.ciudades),
     empresas: lista(q.empresas), soat: lista(q.soat), impuesto: lista(q.impuesto),
     autogestion: q.autogestion === 'si' || q.autogestion === 'no' ? q.autogestion : undefined,
@@ -85,6 +104,7 @@ function filtrosDesdeQuery(q: Record<string, unknown>): FiltrosListado {
 }
 
 router.get('/', exigirFuncion('tramites.cola.ver'), async (req: Request, res: Response) => {
+  if (!concesionValida(req.query as Record<string, unknown>, res)) return;
   const resultado = await listar(filtrosDesdeQuery(req.query), await alcanceDe(req));
   // Regla 16: el listado proyecta datos del titular y del gestor. Nombres de campos, nunca valores; falla abierto.
   if (resultado.items.length > 0) {
@@ -109,6 +129,7 @@ router.post('/novedades/buscar', exigirFuncion('tramites.cola.ver'), novedadesTr
   const parsed = novedadesSchema.safeParse(req.body);
   if (!parsed.success) { bad(res); return; }
   const { filtros, marca, visibles } = parsed.data;
+  if (!concesionValida(filtros, res)) return;
   const { nuevos, actualizados } = await novedades(filtrosDesdeQuery(filtros), marca, visibles, await alcanceDe(req));
   res.set('Cache-Control', 'no-store');
   res.json({ nuevos, actualizados });

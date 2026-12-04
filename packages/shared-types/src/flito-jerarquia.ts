@@ -35,6 +35,24 @@ export interface PadrePendienteJerarquiaDto {
   nit: string | null;
 }
 
+/**
+ * Faceta «Concesión» de los listados (enmienda ADR-0054, Épica #14821): cabeza de red con hijas vinculadas y cliente
+ * vigente. Solo id y nombre; nunca NIT (RN-JER-11).
+ */
+export interface FacetaConcesion {
+  id: number;
+  nombre: string;
+}
+
+/**
+ * Filtro «Concesión» de los listados. `concesiones`: ids de cabeza; `sinConcesion`: compañías sin concesión
+ * (independientes). Va en body (`POST …/buscar`) o en query según el listado; los ids no son PII.
+ */
+export interface FiltroConcesion {
+  concesiones?: number[];
+  sinConcesion?: boolean;
+}
+
 /** Respuesta de `GET /api/flito/jerarquia/companias/:id`: solo la concesión propia del cliente (RN-JER-8). */
 export interface FichaConcesionDto {
   posicion: PosicionJerarquia;

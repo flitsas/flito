@@ -28,6 +28,8 @@ export interface TramiteFila {
   /** Valor real del derecho de tránsito; null = aún sin recibo cargado. */
   derechoTramiteValor: number | null;
   companiaNombre: string | null; empresaExiste: boolean; empresaNit: string | null;
+  /** Concesión (Épica 14821): cabeza del grupo, la propia si es cabeza; `null` = «—». */
+  concesion: string | null;
   organismoNombre: string | null; secretariaEmparejada: boolean; transitoNombre: string | null;
   facturaVentaFlitId: string | null;
   /** `tipoServicio`: texto crudo de `vehicles.tipo_servicio` (Épica #14707); lo interpreta `Placa` vía shared-types. */

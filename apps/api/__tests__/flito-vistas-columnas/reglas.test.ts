@@ -14,10 +14,10 @@ const SIN_PII = new Set<string>();
 const CON_PII = new Set<string>(['tramites.cola.ver']);
 
 describe('catálogo flito-tramites', () => {
-  it('lista las 17 columnas en el orden acordado, con tramite como única fija', () => {
+  it('lista las 18 columnas en el orden acordado, con tramite como única fija (Épica #14821: «concesion» tras «empresa_gestora»)', () => {
     expect(tabla.columnas.map((c) => c.clave)).toEqual([
       'tramite', 'fuente', 'creado', 'aprobado', 'vehiculo', 'comprador', 'correo', 'nombre_gestor', 'correo_gestor', 'empresa_gestora',
-      'transito', 'ciudad', 'soat', 'impuestos', 'logistica', 'derechos_transito', 'soportes',
+      'concesion', 'transito', 'ciudad', 'soat', 'impuestos', 'logistica', 'derechos_transito', 'soportes',
     ]);
     expect(tabla.columnas.filter((c) => c.fija).map((c) => c.clave)).toEqual(['tramite']);
   });
@@ -33,6 +33,24 @@ describe('catálogo flito-tramites', () => {
 
   it('la vista del sistema son todas las columnas en el orden de la tabla', () => {
     expect(tabla.columnasSistema).toEqual(tabla.columnas.map((c) => c.clave));
+  });
+
+  // Épica #14821: una vista guardada ANTES de existir «concesion» en SOAT no la recibe: `columnasEfectivas` solo
+  // filtra lo que la vista guardó (fijas primero, luego el orden guardado). No hay completado con el catálogo; si
+  // se quiere, es un cambio de producto (ver HANDOFF).
+  it('vista guardada de SOAT sin «concesion»: no se completa con el catálogo; sale lo guardado más la fija', () => {
+    const soat = TABLAS_VISTAS['flito-soat'];
+    expect(columnasEfectivas(['vehiculo'], soat.columnas, new Set())).toEqual(['vehiculo']);
+  });
+
+  it('vista guardada: las columnas elegidas salen en el orden guardado, con las fijas primero', () => {
+    const soat = TABLAS_VISTAS['flito-soat'];
+    expect(columnasEfectivas(['propietario', 'concesion'], soat.columnas, new Set()))
+      .toEqual(['vehiculo', 'propietario', 'concesion']);
+  });
+
+  it('la vista del sistema de SOAT sí incluye «concesion», en el orden del catálogo', () => {
+    expect(TABLAS_VISTAS['flito-soat'].columnasSistema).toEqual(['vehiculo', 'concesion']);
   });
 
   it('no resuelve claves heredadas del prototipo ni tablas desconocidas', () => {

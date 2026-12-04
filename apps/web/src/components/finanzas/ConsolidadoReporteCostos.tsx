@@ -96,13 +96,15 @@ export default function ConsolidadoReporteCostos({ data, cargando, error, onRein
         <FlitTable matriz label="Consolidado por cliente y periodo">
           <thead>
             <tr>
-              <ThGrupo colSpan={3} />
+              <ThGrupo colSpan={4} />
               <ThGrupo colSpan={COLUMNAS.length} borde>Cobro al cliente</ThGrupo>
               <ThGrupo colSpan={COSTO.length} borde>Costo de proveedor</ThGrupo>
               <ThGrupo borde />
             </tr>
             <FlitTr>
               <FlitTh>Cliente</FlitTh>
+              {/* Épica 14821: junto a Cliente; la franja de acción marca la columna nueva (no solo el color). */}
+              <FlitTh><span className="block border-t-2 border-[var(--kit-azul-relleno)] pt-1">Concesión</span></FlitTh>
               <FlitTh>Periodo</FlitTh>
               <FlitTh center>Trámites</FlitTh>
               {COLUMNAS.map((c, i) => <FlitTh key={c.titulo} center className={`whitespace-nowrap ${i === 0 ? 'border-l border-[color:var(--color-border-control)]' : ''}`}>{c.titulo}</FlitTh>)}
@@ -119,6 +121,7 @@ export default function ConsolidadoReporteCostos({ data, cargando, error, onRein
               <td className="px-4 py-2 text-xs font-semibold whitespace-nowrap" style={{ color: 'var(--color-text-secondary)' }}>
                 Totales del filtro
               </td>
+              <td />
               <td />
               <td />
               {COLUMNAS.map((c, i) => (
@@ -145,6 +148,9 @@ function Fila({ f }: { f: FilaConsolidado }) {
   return (
     <FlitTr>
       <td className="min-w-[12rem] px-4 py-2 font-semibold">{f.clienteNombre}</td>
+      <td className="px-4 py-2 text-sm" data-etiqueta="Concesión">
+        {f.concesion ? f.concesion : <span aria-label="Sin concesión">—</span>}
+      </td>
       <td className="px-4 py-2 tabular-nums whitespace-nowrap">
         {/* Sin fecha de aprobación NO es un dato que falte: el trámite sigue esperando al
             organismo. El mismo texto que la celda de fechas del detalle. */}

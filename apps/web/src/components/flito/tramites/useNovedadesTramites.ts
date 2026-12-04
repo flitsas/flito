@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { api } from '../../../lib/api';
+import { parametrosConcesion } from '../concesionFiltro';
 
 /** Intervalo del sondeo. El AC1 pide el aviso en ≤ 60 s; 50 s deja margen para la latencia. */
 export const INTERVALO_NOVEDADES_MS = 50_000;
@@ -18,6 +19,8 @@ export interface FiltrosTramites {
   buscar: string; estados: string[]; transitos: string[]; ciudades: string[]; empresas: string[];
   soat: string[]; impuesto: string[]; autogestion: string; fuente: string; orden: string; alerta: string;
   creado: { desde: string; hasta: string }; aprobado: { desde: string; hasta: string };
+  /** Épica 14821: ids de concesiones (solo padres) y el token «Sin concesión». */
+  concesiones?: string[];
 }
 
 /**
@@ -31,6 +34,9 @@ export function queryTramites(f: FiltrosTramites, page: number, pageSize: number
   if (f.transitos.length) q.set('transitos', f.transitos.join(','));
   if (f.ciudades.length) q.set('ciudades', f.ciudades.join(','));
   if (f.empresas.length) q.set('empresas', f.empresas.join(','));
+  const concesion = parametrosConcesion(f.concesiones ?? []);
+  if (concesion.concesiones) q.set('concesiones', concesion.concesiones);
+  if (concesion.sinConcesion) q.set('sinConcesion', concesion.sinConcesion);
   if (f.soat.length) q.set('soat', f.soat.join(','));
   if (f.impuesto.length) q.set('impuesto', f.impuesto.join(','));
   if (f.autogestion) q.set('autogestion', f.autogestion);

@@ -1,30 +1,29 @@
-// La tarjeta de filtros del reporte de costos (rediseño, Épica #13763, spec §3.4).
+// La tarjeta de filtros del reporte de costos (rediseño, Épica #13763, spec §3.4; Épica 14821 para
+// Empresa, Concesión y el acordeón).
 //
-// UNA barra, todo a 40 px y con `flex-wrap`: las pastillas de etapa (el filtro principal), el
-// Periodo —un solo control: Mes/Trimestre y el «Rango personalizado», que es el mismo rango de
-// aprobación que antes estaba duplicado a la vista—, la búsqueda y «Más filtros». Debajo, los chips
-// de lo puesto y «Limpiar filtros». Ningún filtro de antes se pierde: Empresa, Tipo, Estado, OT,
-// Creación, «Solo con soportes completos» y «Con diferencias» viven en «Más filtros», junto con el
-// nuevo «Costo de proveedor sin configurar». Sin «Aplicar»: cada cambio filtra al momento.
-//
-// Los paneles de Periodo y Más filtros se posicionan contra la TARJETA (`relative` en ella, el
-// `<details>` estático): ocupan su ancho y nunca desbordan la página a 375 px.
+// Arriba, las pastillas de etapa (el filtro principal) y la búsqueda; a la derecha, «Filtros» con su
+// contador. Al desplegar, el acordeón de Gestión de trámites en rejilla: «Empresa» (multiselección, lista
+// todas), «Concesión» (solo compañías padre + «Sin concesión»; filtra las filas), «Periodo», «Estado»,
+// «OT», «Creación» y las casillas. Debajo, los chips de lo puesto y «Limpiar filtros». Sin «Aplicar»:
+// cada cambio filtra al momento. Ningún valor por defecto: al entrar no hay estado ni periodo elegidos
+// (CF-05).
 
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import RangoFechas from '../flit/RangoFechas';
-import { FlitCard, flitInp, FlitPillGroup, flitPillBtn, flitBtnSecondary, flitBtnSecondaryStyle } from '../flit/flitPageKit';
+import { FlitCard, flitInp, FlitPillGroup, flitPillBtn } from '../flit/flitPageKit';
 import FiltroMulti from './FiltroMulti';
-import SelectorPeriodo, { periodoDe, textoPeriodo } from './SelectorPeriodo';
+import SelectorPeriodo from './SelectorPeriodo';
 import { ALTO_CONTROL, ETAPAS, type Facetas, type FiltrosDetalle, type Resumen } from './tiposReporteCostos';
 import { AYUDA_CON_DIFERENCIAS, ROTULO_CON_DIFERENCIAS } from '../../lib/diferenciaDocumental';
+import { ETIQUETA_SIN_CONCESION, SIN_CONCESION } from '../flito/concesionFiltro';
 
 export const ROTULO_COSTO_SIN_CONFIGURAR = 'Costo de proveedor sin configurar';
 const AYUDA_COSTO_SIN_CONFIGURAR = 'Trámites con al menos un costo de proveedor sin configurar. No impide liquidar.';
 
-const SUMMARY = 'flit-focus inline-flex h-10 w-full cursor-pointer list-none items-center gap-2 rounded-[10px] border bg-flit-card px-3 text-sm transition-colors hover:bg-[var(--kit-hover)] sm:w-auto';
+const SUMMARY = 'flit-focus inline-flex h-10 cursor-pointer list-none items-center gap-2 rounded-[10px] border bg-flit-card px-3 text-sm transition-colors hover:bg-[var(--kit-hover)]';
 const SUMMARY_STYLE = { borderColor: 'var(--color-border-control)', color: 'var(--color-text-primary)' } as const;
-const PANEL = 'absolute inset-x-3 z-30 mt-1 rounded-lg border bg-flit-card p-3';
-const PANEL_STYLE = { borderColor: 'var(--color-border-control)', boxShadow: 'var(--kit-sombra)' } as const;
+const PANEL = 'mt-3 rounded-lg border bg-flit-card p-3';
+const PANEL_STYLE = { borderColor: 'var(--color-border-control)' } as const;
 
 /** «1 oct – 15 oct 2026»; las fechas son `yyyy-mm-dd` y se leen sin zona horaria. */
 function textoRango(desde: string, hasta: string): string {
@@ -36,6 +35,9 @@ function textoRango(desde: string, hasta: string): string {
   if (hasta) return `hasta ${f(hasta, true)}`;
   return 'Sin periodo';
 }
+
+/** Un valor de faceta puede traer varios NIT separados por coma (`'900111,9001112'`). */
+const nitsDe = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
 
 /** Esc cierra el `<details>` y devuelve el foco a su summary, como `FiltrosInteligentes`. */
 function cerrarConEsc(e: KeyboardEvent<HTMLDetailsElement>) {
@@ -58,21 +60,30 @@ export default function FiltrosReporteCostos({ filtros, onCambio, facetas, facet
   hayFiltros: boolean;
   onLimpiar: () => void;
 }) {
-  const masRef = useRef<HTMLDetailsElement>(null);
+  const filtrosRef = useRef<HTMLDetailsElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
   const aprobacion = { desde: filtros.aprobadoDesde, hasta: filtros.aprobadoHasta };
-  const resumenPeriodo = periodoDe(filtros.tipoPeriodo, aprobacion)
-    ? textoPeriodo(filtros.tipoPeriodo, aprobacion)
-    : textoRango(filtros.aprobadoDesde, filtros.aprobadoHasta);
 
-  const nombreEmpresa = facetas?.empresas.find((e) => e.valor === filtros.empresa)?.nombre ?? filtros.empresa;
+  // Empresa: la selección es la lista de valores de faceta cuyos NIT están todos en `filtros.empresa`.
+  const nitsSel = nitsDe(filtros.empresa);
+  const empresasSel = (facetas?.empresas ?? [])
+    .filter((o) => nitsDe(o.valor).every((n) => nitsSel.includes(n)))
+    .map((o) => o.valor);
+  const nombreEmpresa = (v: string) => facetas?.empresas.find((e) => e.valor === v)?.nombre ?? v;
   const nombreOt = (v: string) => facetas?.organismos.find((o) => o.valor === v)?.nombre ?? v;
 
-  // Uno por filtro con valor. La etapa y el periodo no: ya se leen en su control. «Estado: Aprobado»
-  // sí, aunque sea el valor por defecto: un filtro oculto no puede recortar la tabla sin que se note.
+  const opcionesConcesion = [
+    ...(facetas?.concesiones ?? []).map((c) => ({ valor: String(c.id), nombre: c.nombre })),
+    { valor: SIN_CONCESION, nombre: ETIQUETA_SIN_CONCESION },
+  ];
+  const nombreConcesion = (v: string) => opcionesConcesion.find((o) => o.valor === v)?.nombre ?? v;
+
+  // Uno por filtro con valor. La etapa no: ya se lee en sus pastillas. El periodo sí lleva chip.
   const chips: Chip[] = [
+    ...(empresasSel.length ? [{ clave: 'empresa', texto: `Empresa: ${empresasSel.map(nombreEmpresa).join(', ')}`, quitar: { empresa: '' } }] : []),
+    ...(filtros.concesiones.length ? [{ clave: 'concesion', texto: `Concesión: ${filtros.concesiones.map(nombreConcesion).join(', ')}`, quitar: { concesiones: [] } }] : []),
+    ...(filtros.aprobadoDesde || filtros.aprobadoHasta ? [{ clave: 'periodo', texto: `Periodo: ${textoRango(filtros.aprobadoDesde, filtros.aprobadoHasta)}`, quitar: { aprobadoDesde: '', aprobadoHasta: '' } }] : []),
     ...(filtros.estados.length ? [{ clave: 'estado', texto: `Estado: ${filtros.estados.join(', ')}`, quitar: { estados: [] } }] : []),
-    ...(filtros.empresa ? [{ clave: 'empresa', texto: `Empresa: ${nombreEmpresa}`, quitar: { empresa: '' } }] : []),
     ...(filtros.tipo ? [{ clave: 'tipo', texto: `Tipo: ${filtros.tipo}`, quitar: { tipo: '' } }] : []),
     ...(filtros.organismos.length ? [{ clave: 'ot', texto: `OT: ${filtros.organismos.map(nombreOt).join(', ')}`, quitar: { organismos: [] } }] : []),
     ...(filtros.desde || filtros.hasta ? [{ clave: 'creacion', texto: `Creación: ${textoRango(filtros.desde, filtros.hasta)}`, quitar: { desde: '', hasta: '' } }] : []),
@@ -93,9 +104,9 @@ export default function FiltrosReporteCostos({ filtros, onCambio, facetas, facet
   };
 
   return (
-    <FlitCard className="relative !p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <FlitPillGroup label="Etapa del cobro" desplazable>
+    <>
+      {/* Épica 14821: las pastillas de etapa van encima de la tarjeta de filtros. */}
+      <FlitPillGroup label="Etapa del cobro" desplazable>
           {ETAPAS.map((e) => (
             <button key={e.v} type="button" title={e.ayuda} onClick={() => onCambio({ etapa: e.v })}
               aria-pressed={filtros.etapa === e.v}
@@ -111,41 +122,36 @@ export default function FiltrosReporteCostos({ filtros, onCambio, facetas, facet
             </button>
           ))}
         </FlitPillGroup>
-
-        <details className="w-full sm:w-auto" onKeyDown={cerrarConEsc}>
-          <summary className={SUMMARY} style={SUMMARY_STYLE} aria-label={`Periodo: ${resumenPeriodo}`}>
-            <span className="text-xs font-semibold" style={{ color: 'var(--color-text-tertiary)' }}>Periodo</span>
-            <span>{resumenPeriodo}</span>
-          </summary>
-          <div className={`${PANEL} sm:right-auto sm:w-[26rem]`} style={PANEL_STYLE}>
-            <SelectorPeriodo tipo={filtros.tipoPeriodo} onTipo={(tipoPeriodo) => onCambio({ tipoPeriodo })}
-              valor={aprobacion} onCambio={(r) => onCambio({ aprobadoDesde: r.desde, aprobadoHasta: r.hasta })} />
-            <div className="mt-3">
-              <RangoFechas etiqueta="Rango personalizado" valor={aprobacion}
-                onCambio={(r) => onCambio({ aprobadoDesde: r.desde, aprobadoHasta: r.hasta })} />
-            </div>
-          </div>
-        </details>
-
-        <input className={`${flitInp} sm:!w-72`} style={ALTO_CONTROL} placeholder="Placa, VIN o trámite FLIT…"
+      <FlitCard className="relative !p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input className={`${flitInp} w-full sm:!w-72 sm:ml-auto`} style={ALTO_CONTROL} placeholder="Placa, VIN o trámite FLIT…"
           aria-label="Buscar" value={filtros.buscar} onChange={(e) => onCambio({ buscar: e.target.value })} />
 
-        <details ref={masRef} className="w-full sm:w-auto" onKeyDown={cerrarConEsc}>
+        <details ref={filtrosRef} className="w-full sm:w-auto" onKeyDown={cerrarConEsc}>
           <summary className={SUMMARY} style={SUMMARY_STYLE}>
-            {dentro ? `Más filtros · ${dentro}` : 'Más filtros'}
+            {dentro ? `Filtros · ${dentro}` : 'Filtros'}
           </summary>
           <div className={PANEL} style={PANEL_STYLE}>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              <select className={flitInp} style={ALTO_CONTROL} aria-label="Empresa" value={filtros.empresa}
-                onChange={(e) => onCambio({ empresa: e.target.value })}>
-                <option value="">Todas las empresas</option>
-                {facetas?.empresas.map((e) => <option key={e.valor} value={e.valor}>{e.nombre}</option>)}
-              </select>
-              <select className={flitInp} style={ALTO_CONTROL} aria-label="Tipo de trámite" value={filtros.tipo}
-                onChange={(e) => onCambio({ tipo: e.target.value })}>
-                <option value="">Todos los tipos</option>
-                {facetas?.tipos.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
+              <FiltroMulti rotulo="Empresa" ariaLabel="Empresa"
+                opciones={facetas?.empresas ?? []}
+                seleccion={empresasSel} onCambio={(valores) => onCambio({ empresa: valores.join(',') })}
+                cargando={facetasCargando} plural="empresas"
+                textoVacio="Sin empresas que ofrecer" textoCualquiera="Todas las empresas" />
+              {(facetas?.concesiones.length ?? 0) > 0 && (
+                <FiltroMulti rotulo="Concesión" ariaLabel="Concesión"
+                  opciones={opcionesConcesion}
+                  seleccion={filtros.concesiones} onCambio={(concesiones) => onCambio({ concesiones })}
+                  cargando={facetasCargando} plural="concesiones"
+                  textoVacio="Sin concesiones que ofrecer" textoCualquiera="Todas las concesiones" />
+              )}
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>Periodo</span>
+                <SelectorPeriodo tipo={filtros.tipoPeriodo} onTipo={(tipoPeriodo) => onCambio({ tipoPeriodo })}
+                  valor={aprobacion} onCambio={(r) => onCambio({ aprobadoDesde: r.desde, aprobadoHasta: r.hasta })} />
+                <RangoFechas etiqueta="Rango personalizado" valor={aprobacion}
+                  onCambio={(r) => onCambio({ aprobadoDesde: r.desde, aprobadoHasta: r.hasta })} />
+              </div>
               <FiltroMulti rotulo="Estado" ariaLabel="Estado del trámite"
                 opciones={(facetas?.estados ?? []).map((e) => ({ valor: e, nombre: e }))}
                 seleccion={filtros.estados} onCambio={(estados) => onCambio({ estados })}
@@ -155,6 +161,11 @@ export default function FiltrosReporteCostos({ filtros, onCambio, facetas, facet
                 seleccion={filtros.organismos} onCambio={(organismos) => onCambio({ organismos })}
                 cargando={facetasCargando} plural="organismos"
                 textoVacio="Sin organismos que ofrecer" textoCualquiera="Cualquier organismo" />
+              <select className={flitInp} style={ALTO_CONTROL} aria-label="Tipo de trámite" value={filtros.tipo}
+                onChange={(e) => onCambio({ tipo: e.target.value })}>
+                <option value="">Todos los tipos</option>
+                {facetas?.tipos.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
               <RangoFechas etiqueta="Creación" valor={{ desde: filtros.desde, hasta: filtros.hasta }}
                 onCambio={(r) => onCambio({ desde: r.desde, hasta: r.hasta })} />
             </div>
@@ -165,10 +176,6 @@ export default function FiltrosReporteCostos({ filtros, onCambio, facetas, facet
                 onChange={(v) => onCambio({ conDiferencias: v })}>{ROTULO_CON_DIFERENCIAS}</Casilla>
               <Casilla title={AYUDA_COSTO_SIN_CONFIGURAR} checked={filtros.costoProveedorSinConfigurar}
                 onChange={(v) => onCambio({ costoProveedorSinConfigurar: v })}>{ROTULO_COSTO_SIN_CONFIGURAR}</Casilla>
-              <button type="button" className={`${flitBtnSecondary} ml-auto`} style={flitBtnSecondaryStyle}
-                onClick={() => { if (masRef.current) masRef.current.open = false; masRef.current?.querySelector('summary')?.focus(); }}>
-                Cerrar
-              </button>
             </div>
           </div>
         </details>
@@ -194,7 +201,8 @@ export default function FiltrosReporteCostos({ filtros, onCambio, facetas, facet
           )}
         </div>
       )}
-    </FlitCard>
+      </FlitCard>
+    </>
   );
 }
 
