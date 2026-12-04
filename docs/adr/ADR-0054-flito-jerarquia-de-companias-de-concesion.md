@@ -57,3 +57,34 @@ Restricciones del repo que condicionan: `clients` es la tabla más ancha y compa
 ## Preguntas abiertas
 
 Ninguna bloqueante: el arranque del backfill, la re-versión, el alcance de `syncVersion`, «padre vigente», el tipo en la ficha y la visibilidad del aviso están cerrados (humano y FLIT 2). Queda solo una **verificación** al implementar: contrastar los nombres exactos de las claves y el `null` explícito contra el PR #1139 de FLIT 2 cuando esté a la vista (cambiaría solo el esquema zod del adaptador).
+
+---
+
+## Enmienda (Épica 14821)
+
+- **Fecha:** 2026-12-03
+- **Estado de la enmienda:** Propuesta. Pendiente de aprobación del Líder Técnico humano. El estado del ADR (Aceptado el 2026-12-02) no cambia por esta sección.
+- **Motivo:** el humano decidió llevar la jerarquía a cuatro listados de trabajo diario (SOAT, Impuestos, Gestión de trámites y Reporte de costos). Spec UX aprobada: `docs/ux/flito-concesion-listados-14821-slim.md`. Diseño técnico: sección «Diseño técnico» de ese mismo documento.
+
+### Qué cambia respecto al cuerpo del ADR
+
+1. **Alcance.** Lo que el cuerpo marca como «fuera de alcance» (la etiqueta «padre / hijo» en Trámites y Reporte de costos, y el «consolidado/filtro/agrupación por concesión en finanzas») pasa a dentro, en esta forma: columna «Concesión» y filtro «Concesión» en SOAT, Impuestos, Gestión de trámites y Reporte de costos (detalle y consolidado). **No** hay agrupación por concesión: el consolidado sigue agrupando por cliente.
+2. **Decisión 7.** La proyección «padre / hijo» deja de limitarse a la ficha del cliente. Se sigue calculando en el backend, con una única función compartida en `flito-jerarquia`, y se entrega también en esos listados.
+3. **Consecuencias.** «Las demás pantallas siguen mostrando el cliente plano» queda cerrado solo para estos cuatro listados. Tarifas, Gastos diarios, Bolsas, colas y selectores siguen fuera.
+
+### Reglas que se mantienen
+
+- Columna «Concesión»: hija → nombre de su cabeza; cabeza → sin valor (una concesión no es su propia concesión; ajuste del 2026-12-03); independiente, Marca Blanca (RN-JER-14) o sin vínculo → sin valor (la UI pinta «—»). Solo nombre; nunca NIT (RN-JER-11).
+- Los filtros «Compañía», «Empresa gestora» y «Empresa» listan todas las compañías y no se acotan por concesión.
+- Filtro «Concesión»: solo cabezas con hijas vinculadas, más «Sin concesión (independientes)». Filtra las filas (cabeza e hijas) y no acota la lista de compañías.
+- Visibilidad: con alcance por enlace `alcance.enlace === 'compania'` el backend devuelve facetas de concesión vacías y la UI no pinta el filtro. La decisión se toma por alcance, nunca por nombre de rol.
+- La concesión es un dato **derivado en lectura**: no se sella ni se guarda en trámites ni en costos. Un cambio de padre cambia el listado, igual que en la decisión 8.
+- Sin cambios en `clients`, en el espejo `flito_compania_flit2` ni en el esquema: no hay migración.
+
+### Riesgo declarado
+
+El Excel detallado de costos pasa de tener esas columnas a tener una más (38 columnas desplazadas al insertar «Concesión» junto a «Cliente»). Financiero debe confirmarlo antes del despliegue (spec §5).
+
+### Nota de proceso
+
+AGENTS.md, regla 8, exige un ADR nuevo con `Supersedes` cuando se contradice un ADR aceptado. Esta enmienda se redacta dentro del ADR-0054, como pidió el encargo, y cambia su alcance. Si el Líder Técnico considera que eso es una contradicción, la forma correcta es un ADR nuevo, con el siguiente número libre de `docs/adr/`, que declare `Supersedes: ADR-0054 (solo §Alcance y decisión 7)`. Esa elección queda como decisión humana.

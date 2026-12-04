@@ -28,11 +28,13 @@ export interface ContextoColumnas {
   accionCertificacion: (f: ImpuestoItem) => ReactNode;
   /** Última columna: descarga de soportes y «Ver». */
   acciones: (f: ImpuestoItem) => ReactNode;
+  /** Vista de columnas (ADR-0045): decide si se pinta una columna opcional. Por defecto, todas. */
+  ver?: (clave: string) => boolean;
 }
 
 const num = (c: ReactNode) => <span className="tabular-nums">{c}</span>;
 
-export function columnasImpuestos({ seleccion, accionCertificacion, acciones }: ContextoColumnas): ColumnaTabla<ImpuestoItem>[] {
+export function columnasImpuestos({ seleccion, accionCertificacion, acciones, ver = () => true }: ContextoColumnas): ColumnaTabla<ImpuestoItem>[] {
   return [
     ...(seleccion ? [{
       key: 'sel', etiqueta: 'Seleccionar', className: 'w-10',
@@ -78,6 +80,13 @@ export function columnasImpuestos({ seleccion, accionCertificacion, acciones }: 
       ),
     },
     { key: 'compania', header: 'Compañía', render: (f) => <span className="text-sm">{f.companiaNombre}</span> },
+    // Épica 14821: concesión tras compañía; franja de acción en la cabecera (no solo color).
+    ...(ver('concesion') ? [{
+      key: 'concesion', header: <span className="block border-t-2 border-[var(--kit-azul-relleno)] pt-1">Concesión</span>, etiqueta: 'Concesión',
+      render: (f: ImpuestoItem) => f.concesion
+        ? <span className="text-sm">{f.concesion}</span>
+        : <span className="text-sm" aria-label="Sin concesión">—</span>,
+    }] : []),
     {
       // Mismo dato y mismo lugar que el «Gestiona» del SOAT. El organismo se sigue viendo en los dos
       // casos, porque el impuesto se paga ante él igual; el distintivo lleva texto y no solo color.

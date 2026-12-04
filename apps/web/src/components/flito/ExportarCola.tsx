@@ -45,6 +45,8 @@ export interface FiltrosExportCola {
   buscar?: string;
   /** Identificadores numéricos: el esquema del endpoint es `z.array(z.number())` y es `.strict()`. */
   companias?: number[];
+  /** Épica 14821 (opt-in, Ley 1581): viaja solo con la columna Propietario visible en la vista. */
+  propietario?: boolean;
   organismos?: string[];
   /** Solo SOAT. Impuestos no tiene proveedores. */
   proveedores?: string[];
