@@ -49,6 +49,11 @@ import {
   type EnvioAnalisis,
 } from '../components/flito/ValidacionRunt';
 import type { ImpuestoItem } from '../components/flito/ImpuestoCola';
+import { opcionesConcesion, parametrosConcesion, parametrosConcesionCuerpo, textoConcesion } from '../components/flito/concesionFiltro';
+import { AvisoConcesiones } from '../components/flito/concesionAvisos';
+import { useVistasColumnas } from '../components/flito/vistas-columnas/useVistasColumnas';
+import PanelColumnas from '../components/flito/vistas-columnas/PanelColumnas';
+import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistasColumnas';
 import useDebounce from '../lib/useDebounce';
 import type { ImpuestoExcluido } from '@operaciones/shared-types';
 
@@ -60,6 +65,8 @@ const copyExcluidosEnvio = (n: number) => (n === 1
 interface ColaImpuestos { items: ImpuestoItem[]; total: number; page: number; pageSize: number }
 interface FacetasImpuestos {
   companias: { id: number; nombre: string }[];
+  /** Épica 14821: solo compañías padre; vacío si el alcance no ve concesiones. */
+  concesiones: { id: number; nombre: string }[];
   organismos: { codigo: string; nombre: string | null }[];
 }
 
@@ -115,7 +122,13 @@ export default function FlitoImpuestos() {
   const [recarga, setRecarga] = useState(0);
 
   const [facetas, setFacetas] = useState<FacetasImpuestos | null>(null);
+  const [errorFacetas, setErrorFacetas] = useState(false);
+  const [reintentoFacetas, setReintentoFacetas] = useState(0);
+  // Columnas de la cola (ADR-0045). Impuestos no tiene columna Propietario: solo se gobierna «Concesión».
+  const vc = useVistasColumnas('flito-impuestos');
   const [companiasSel, setCompaniasSel] = useState<string[]>([]);
+  // Épica 14821: concesiones (cabezas de grupo) + token «Sin concesión». Filtran filas; no acotan Compañía.
+  const [concesionesSel, setConcesionesSel] = useState<string[]>([]);
   const [organismosSel, setOrganismosSel] = useState<string[]>([]);
   const [solicitadoDesde, setSolicitadoDesde] = useState('');
   const [solicitadoHasta, setSolicitadoHasta] = useState('');
@@ -139,17 +152,17 @@ export default function FlitoImpuestos() {
   const [envioAnalisis, setEnvioAnalisis] = useState<EnvioAnalisis | null>(null);
   const [page, setPage] = useState(1);
 
-  const compKey = companiasSel.join(','); const orgKey = organismosSel.join(',');
+  const compKey = companiasSel.join(','); const conKey = concesionesSel.join(','); const orgKey = organismosSel.join(',');
 
   // El filtro nuevo entra aquí, y no es un detalle: `hayFiltros` es lo que decide si el vacío dice
   // «Ningún impuesto coincide con los filtros» o el texto sin filtros, y también si aparece
   // «Limpiar filtros», que es la única salida de ese vacío.
-  const hayFiltros = companiasSel.length > 0 || organismosSel.length > 0
+  const hayFiltros = companiasSel.length > 0 || concesionesSel.length > 0 || organismosSel.length > 0
     || !!solicitadoDesde || !!solicitadoHasta || !!pagadoDesde || !!pagadoHasta
     || !!creadoDesde || !!creadoHasta || soloEstancado || liquidadoPendiente || !!gestionSel || soloAlertas;
 
   const limpiarFiltros = () => {
-    setCompaniasSel([]); setOrganismosSel([]);
+    setCompaniasSel([]); setConcesionesSel([]); setOrganismosSel([]);
     setSolicitadoDesde(''); setSolicitadoHasta(''); setPagadoDesde(''); setPagadoHasta('');
     setCreadoDesde(''); setCreadoHasta('');
     setSoloEstancado(false); setLiquidadoPendiente(false); setGestionSel(''); setTexto(''); setPreset(null); setSoloAlertas(false);
@@ -187,7 +200,7 @@ export default function FlitoImpuestos() {
   };
 
   // Cualquier cambio de filtro vuelve a la página 1: si no, se queda en una página que ya no existe.
-  useEffect(() => { setPage(1); }, [estado, buscar, compKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas]);
+  useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas]);
 
   useEffect(() => {
     setError(null); setSeleccion(new Set());
@@ -195,6 +208,9 @@ export default function FlitoImpuestos() {
     if (estado !== 'todos') q.set('estado', estado);
     if (buscar.trim()) q.set('buscar', buscar.trim());
     if (companiasSel.length) q.set('companias', companiasSel.join(','));
+    const concesion = parametrosConcesion(concesionesSel);
+    if (concesion.concesiones) q.set('concesiones', concesion.concesiones);
+    if (concesion.sinConcesion) q.set('sinConcesion', concesion.sinConcesion);
     if (organismosSel.length) q.set('organismos', organismosSel.join(','));
     if (solicitadoDesde) q.set('solicitadoDesde', solicitadoDesde);
     if (solicitadoHasta) q.set('solicitadoHasta', solicitadoHasta);
@@ -210,14 +226,16 @@ export default function FlitoImpuestos() {
     urlCola.current = `/flito/impuestos?${q}`;
     api.get<ColaImpuestos>(urlCola.current).then(setData).catch((e) => setError(errorMessage(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [estado, buscar, compKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas, page, recarga]);
+  }, [estado, buscar, compKey, conKey, orgKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, liquidadoPendiente, gestionSel, soloAlertas, page, recarga]);
 
   // HU #12827: las filas «Analizando» se actualizan solas al terminar el análisis (sin recargar la cola).
   useSondeoAnalisis(data, setData, () => api.get<ColaImpuestos>(urlCola.current));
 
   useEffect(() => {
-    api.get<FacetasImpuestos>('/flito/impuestos/facetas').then(setFacetas).catch(() => setFacetas(null));
-  }, []);
+    api.get<FacetasImpuestos>('/flito/impuestos/facetas')
+      .then((f) => { setFacetas(f); setErrorFacetas(false); })
+      .catch(() => { setFacetas(null); setErrorFacetas(true); });
+  }, [reintentoFacetas]);
 
   /**
    * Si una recarga deja fuera el impuesto que se estaba viendo —un traspaso que lo saca de la vista
@@ -260,6 +278,8 @@ export default function FlitoImpuestos() {
     ...(estado !== 'todos' ? { estados: [estado] } : {}),
     ...(buscar.trim() ? { buscar: buscar.trim() } : {}),
     ...(companiasSel.length ? { companias: companiasSel.map(Number) } : {}),
+    // Épica 14821: mismos filtros de concesión que la cola, en el cuerpo del POST (ids y booleano).
+    ...parametrosConcesionCuerpo(concesionesSel),
     ...(organismosSel.length ? { organismos: organismosSel } : {}),
     ...(gestionSel ? { gestion: gestionSel } : {}),
     ...(solicitadoDesde ? { solicitadoDesde } : {}),
@@ -373,6 +393,7 @@ export default function FlitoImpuestos() {
   };
 
   const columnas = columnasImpuestos({
+    ver: vc.ver,
     // Cuelga del PERMISO, no de «hay filas accionables» (AC7).
     seleccion: puedeSeleccionar ? {
       todas: seleccion.size > 0 && seleccion.size === filas.length,
@@ -466,6 +487,8 @@ export default function FlitoImpuestos() {
         />
       )}
 
+      {errorFacetas && <AvisoConcesiones onReintentar={() => setReintentoFacetas((n) => n + 1)} />}
+      <AvisoVistasColumnas vc={vc} />
       <ImpuestosFiltros<FiltrosPreset>
         embudo={(
           <EmbudoEstadoCola modulo="impuesto" ariaLabel="Fases del impuesto" valor={estado} onCambio={setEstado}
@@ -478,6 +501,8 @@ export default function FlitoImpuestos() {
         texto={texto} setTexto={setTexto}
         facetas={facetas}
         companiasSel={companiasSel} setCompaniasSel={setCompaniasSel}
+        concesionesSel={concesionesSel} setConcesionesSel={setConcesionesSel}
+        herramientas={<PanelColumnas vc={vc} esAdmin={hasFuncion('impuestos.vistas_columnas.administrar')} />}
         organismosSel={organismosSel} setOrganismosSel={setOrganismosSel}
         gestionSel={gestionSel} setGestionSel={setGestionSel}
         presets={PRESETS} preset={preset} onAplicarPreset={aplicarPreset}
@@ -572,7 +597,12 @@ export default function FlitoImpuestos() {
         status={data ? 'ready' : error ? 'error' : 'loading'}
         errorMessage={error ?? undefined}
         onRetry={refrescar}
-        emptyMessage={vacio}
+        emptyMessage={concesionesSel.length > 0
+          ? `Ninguna fila coincide con «Concesión: ${textoConcesion(concesionesSel, opcionesConcesion(facetas?.concesiones ?? []))}»`
+          : vacio}
+        emptyCta={concesionesSel.length > 0 ? (
+          <button type="button" className={claseBoton('secondary', 'sm')} onClick={limpiarFiltros}>Limpiar filtros</button>
+        ) : undefined}
         paginacion={data ? {
           total: data.total, page: data.page, totalPaginas, sustantivo: 'impuestos',
           onPrev: () => setPage((p) => Math.max(1, p - 1)), onNext: () => setPage((p) => p + 1),

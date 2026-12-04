@@ -13,6 +13,11 @@ import { api, errorMessage, esTramiteNoVigente } from '../lib/api';
 import { puedeSolicitarSoat, useAuth } from '../lib/auth';
 import { TarjetaCanalDeshabilitado } from '../components/flito/soat-cliente/TarjetaCanal';
 import PageContentSkeleton from '../components/flit/PageContentSkeleton';
+import { opcionesConcesion, parametrosConcesion, parametrosConcesionCuerpo } from '../components/flito/concesionFiltro';
+import { AvisoConcesiones, VacioConcesion } from '../components/flito/concesionAvisos';
+import { useVistasColumnas } from '../components/flito/vistas-columnas/useVistasColumnas';
+import PanelColumnas from '../components/flito/vistas-columnas/PanelColumnas';
+import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistasColumnas';
 import BarraEnvioSoat from '../components/flito/BarraEnvioSoat';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import { useProveedoresSelector } from '../components/clientes/proveedoresDatos';
@@ -112,7 +117,15 @@ export default function FlitoSoat() {
   const [detalleIncompleta, setDetalleIncompleta] = useState<SolicitudIncompletaFila | null>(null);
 
   const [facetas, setFacetas] = useState<FacetasSoat | null>(null);
+  const [errorFacetas, setErrorFacetas] = useState(false);
+  const [reintentoFacetas, setReintentoFacetas] = useState(0);
+  // Columnas de la cola (ADR-0045). Antes de cargar, `ver` deja todas; la bandera de Propietario solo
+  // cuenta con la vista cargada (si no, la primera consulta llevaría `propietario=1` sin verla).
+  const vc = useVistasColumnas('flito-soat');
+  const propietarioVisible = vc.datos !== null && vc.ver('propietario');
   const [companiasSel, setCompaniasSel] = useState<string[]>([]);
+  // Épica 14821: concesiones (cabezas de grupo) + token «Sin concesión». Filtran filas; no acotan Compañía.
+  const [concesionesSel, setConcesionesSel] = useState<string[]>([]);
   const [organismosSel, setOrganismosSel] = useState<string[]>([]);
   const [proveedoresSel, setProveedoresSel] = useState<string[]>([]);
   const [solicitadoDesde, setSolicitadoDesde] = useState('');
@@ -145,12 +158,13 @@ export default function FlitoSoat() {
 
   // Los multiselect se serializan a una clave para las dependencias de los efectos.
   const compKey = companiasSel.join(','); const orgKey = organismosSel.join(','); const provKey = proveedoresSel.join(',');
+  const conKey = concesionesSel.join(',');
 
   // El filtro nuevo entra aquí, y no es un detalle: `hayFiltros` es lo que decide si el vacío dice
   // «Ningún SOAT coincide con los filtros» o «No hay SOAT en esta vista. Sincroniza desde el
   // Tablero…» —una afirmación falsa cuando lo que pasa es que el rango deja fuera todo— y también si
   // aparece «Limpiar filtros», que es la única salida de ese vacío.
-  const hayFiltros = companiasSel.length > 0 || organismosSel.length > 0 || proveedoresSel.length > 0
+  const hayFiltros = companiasSel.length > 0 || concesionesSel.length > 0 || organismosSel.length > 0 || proveedoresSel.length > 0
     || !!solicitadoDesde || !!solicitadoHasta || !!pagadoDesde || !!pagadoHasta
     || !!creadoDesde || !!creadoHasta || soloEstancado || !!gestionSel || !!vigenciaSel;
 
@@ -170,7 +184,7 @@ export default function FlitoSoat() {
   const incFilas = incompletas.resp?.items ?? [];
 
   const limpiarFiltros = () => {
-    setCompaniasSel([]); setOrganismosSel([]); setProveedoresSel([]);
+    setCompaniasSel([]); setConcesionesSel([]); setOrganismosSel([]); setProveedoresSel([]);
     setSolicitadoDesde(''); setSolicitadoHasta(''); setPagadoDesde(''); setPagadoHasta('');
     setCreadoDesde(''); setCreadoHasta('');
     setSoloEstancado(false); setGestionSel(''); setVigenciaSel(''); setTexto(''); setPreset(null);
@@ -216,7 +230,7 @@ export default function FlitoSoat() {
     && pr.filtros.estado === estado && pr.filtros.estancado === soloEstancado) ? preset : null;
 
   // Cualquier cambio de filtro vuelve a la página 1: si no, se queda en una página que ya no existe.
-  useEffect(() => { setPage(1); }, [estado, buscar, compKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel]);
+  useEffect(() => { setPage(1); }, [estado, buscar, compKey, conKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel]);
 
   useEffect(() => {
     setError(null); setSeleccion(new Set());
@@ -226,6 +240,12 @@ export default function FlitoSoat() {
     if (estado !== 'todos') q.set('estado', estado);
     if (buscar.trim()) q.set('buscar', buscar.trim());
     if (companiasSel.length) q.set('companias', companiasSel.join(','));
+    const concesion = parametrosConcesion(concesionesSel);
+    if (concesion.concesiones) q.set('concesiones', concesion.concesiones);
+    if (concesion.sinConcesion) q.set('sinConcesion', concesion.sinConcesion);
+    // Propietario (Ley 1581): la cola solo registra la lectura PII si la query lleva `propietario=1`.
+    // La UI lo manda SOLO con la columna Propietario visible en la vista (opt-in).
+    if (propietarioVisible) q.set('propietario', '1');
     if (organismosSel.length) q.set('organismos', organismosSel.join(','));
     if (proveedoresSel.length) q.set('proveedores', proveedoresSel.join(','));
     if (solicitadoDesde) q.set('solicitadoDesde', solicitadoDesde);
@@ -243,15 +263,17 @@ export default function FlitoSoat() {
     q.set('page', String(page));
     api.get<ColaSoat>(`/flito/soat?${q}`).then(setData).catch((e) => setError(errorMessage(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [estado, buscar, compKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel, page, recarga]);
+  }, [estado, buscar, compKey, conKey, orgKey, provKey, solicitadoDesde, solicitadoHasta, pagadoDesde, pagadoHasta, creadoDesde, creadoHasta, soloEstancado, gestionSel, vigenciaSel, page, recarga, propietarioVisible]);
 
   useEffect(() => {
     if (vistaIncompletas && funciones !== null && !conIncompletas) setEstado('todos');
   }, [vistaIncompletas, funciones, conIncompletas]);
 
   useEffect(() => {
-    api.get<FacetasSoat>('/flito/soat/facetas').then(setFacetas).catch(() => setFacetas(null));
-  }, []);
+    api.get<FacetasSoat>('/flito/soat/facetas')
+      .then((f) => { setFacetas(f); setErrorFacetas(false); })
+      .catch(() => { setFacetas(null); setErrorFacetas(true); });
+  }, [reintentoFacetas]);
 
   // Llegada desde el modal del AC4 con «Ver la solicitud» (HU 11914). El uuid viaja en el ESTADO de
   // navegación y NO en la URL: el detalle de esta cola es un modal y no tiene dirección propia, y
@@ -291,6 +313,10 @@ export default function FlitoSoat() {
     ...(estado !== 'todos' && !vistaIncompletas ? { estados: [estado] } : {}),
     ...(buscar.trim() ? { buscar: buscar.trim() } : {}),
     ...(companiasSel.length ? { companias: companiasSel.map(Number) } : {}),
+    // Épica 14821: mismos filtros de concesión que la cola, en el cuerpo del POST (ids y booleano).
+    ...parametrosConcesionCuerpo(concesionesSel),
+    // Propietario (opt-in, Ley 1581): viaja en el cuerpo solo con la columna visible en la vista.
+    ...(propietarioVisible ? { propietario: true } : {}),
     ...(organismosSel.length ? { organismos: organismosSel } : {}),
     ...(proveedoresSel.length ? { proveedores: proveedoresSel } : {}),
     ...(gestionSel ? { gestion: gestionSel } : {}),
@@ -474,10 +500,14 @@ export default function FlitoSoat() {
           sigue funcionando igual. */}
       {esCliente && !puedeSolicitar && <TarjetaCanalDeshabilitado />}
 
+      {errorFacetas && <AvisoConcesiones onReintentar={() => setReintentoFacetas((n) => n + 1)} />}
+      <AvisoVistasColumnas vc={vc} />
       <BarraFiltrosSoat refPills={refPills} esGestor={esGestor} esCliente={esCliente}
+        herramientas={<PanelColumnas vc={vc} esAdmin={hasFuncion('soat.vistas_columnas.administrar')} />}
         estadosDisponibles={estadosDisponibles} estado={estado} setEstado={elegirPastilla} conIncompletas={conIncompletas}
         texto={texto} setTexto={setTexto} facetas={facetas}
         companiasSel={companiasSel} setCompaniasSel={setCompaniasSel}
+        concesionesSel={concesionesSel} setConcesionesSel={setConcesionesSel}
         organismosSel={organismosSel} setOrganismosSel={setOrganismosSel}
         proveedoresSel={proveedoresSel} setProveedoresSel={setProveedoresSel}
         gestionSel={gestionSel} setGestionSel={setGestionSel}
@@ -558,7 +588,9 @@ export default function FlitoSoat() {
 
       {lista && !errorVista && !hayFilas && (
           <FlitEmpty>
-            {hayFiltros || texto.trim()
+            {concesionesSel.length > 0
+              ? <VacioConcesion seleccion={concesionesSel} opciones={opcionesConcesion(facetas?.concesiones ?? [])} onLimpiar={limpiarFiltros} />
+              : hayFiltros || texto.trim()
               ? 'Ningún SOAT coincide con los filtros.'
               : vistaIncompletas ? VACIO_INCOMPLETAS[estado]
               // El vacío sin filtros se ramifica por rol (HU 11914). El texto de Operaciones manda
@@ -602,6 +634,7 @@ export default function FlitoSoat() {
           conCasillas={conCasillas && !vistaIncompletas} seleccion={seleccion} setSeleccion={setSeleccion}
           seleccionables={seleccionables} toggle={toggle} esCliente={esCliente}
           conCompania={!esCliente || (facetas?.companias.length ?? 0) > 1}
+          ver={vc.ver}
           puedeDescargar={puedeDescargar} descargaComprobante={descargaComprobante} onVer={setDetalleId}
           sustantivo={vistaIncompletas ? 'solicitudes' : 'SOAT'} sustantivoSingular={vistaIncompletas ? 'solicitud' : 'SOAT'}
           incompletas={incFilas} puedeVerIncompleta={puedeVerIncompleta} onVerIncompleta={setDetalleIncompleta}

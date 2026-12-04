@@ -35,6 +35,8 @@ const selectDistinct = vi.fn(() => {
   t.from = (tbl: unknown) => { reg.from = tbl; return t; };
   t.leftJoin = (tbl: unknown, on: unknown) => { reg.leftJoin.push({ tbl, on }); return t; };
   t.where = (w: unknown) => { reg.where = w; return t; };
+  // Épica #14821: la faceta de «Concesión» va por `conJoinsConcesion`, que pide `$dynamic()` antes de unir.
+  t.$dynamic = () => t;
   t.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
     Promise.resolve(distinct.respuestas[idx] ?? []).then(res, rej);
   return t;
@@ -758,15 +760,15 @@ describe('HU #12546 — `serviciosAdicionales` en el SQL del reporte (AC5, AC6)'
 describe('AC10 — el archivo con las 32 columnas literales del Excel de Financiero (HU #12536; .xlsx desde la HU #12531; «Servicios adicionales» desde la #12546)', () => {
   // Las 32 cabeceras tal cual las tiene Financiero: «cliente» en minúscula, «Tramite» sin tilde, «Vin».
   // «Servicios adicionales» va inmediatamente después de «Modelo» (CF-10 de la HU #12546).
-  const CABECERA = 'cliente;Mes/Trimestre;FLIT;Placa;Tipo;CC-NIT;Nombres;Apellidos;Nombre completo;Modelo;Servicios adicionales;Estado;Correo;OT;Tipo Trámite;Teléfono/Celular;Dirección;SOAT;Trámite;Impuesto;Columna1;Columna2;GMF;Total Reintegro;Servicio;Factura;Factura Terceros;Vin;Placa2;Tramite;fecha_aprobacion;Filtromes';
+  const CABECERA = 'cliente;Concesión;Mes/Trimestre;FLIT;Placa;Tipo;CC-NIT;Nombres;Apellidos;Nombre completo;Modelo;Servicios adicionales;Estado;Correo;OT;Tipo Trámite;Teléfono/Celular;Dirección;SOAT;Trámite;Impuesto;Columna1;Columna2;GMF;Total Reintegro;Servicio;Factura;Factura Terceros;Vin;Placa2;Tramite;fecha_aprobacion;Filtromes';
 
   it('las 32 cabeceras son exactamente las literales y en ese orden (como un solo array, no «contiene»)', () => {
     // Mutante «cabecera 'Cliente' con mayúscula», «Vin como VIN», «Tramite con tilde»: el `toEqual` cae.
     // Las 32 de Financiero primero y en su orden; ADR-0041 §13 añade 7 del costo de proveedor SOLO al final.
-    expect(COLUMNAS_EXPORT_DETALLE.slice(0, 32).map((c) => c.header)).toEqual(CABECERA.split(';'));
-    expect(COLUMNAS_EXPORT_DETALLE).toHaveLength(39);
+    expect(COLUMNAS_EXPORT_DETALLE.slice(0, 33).map((c) => c.header)).toEqual(CABECERA.split(';'));
+    expect(COLUMNAS_EXPORT_DETALLE).toHaveLength(40);
     // Cada clave es única: dos columnas con la misma clave se pisarían en `addRow` (Placa/Placa2, Tipo Trámite/Tramite).
-    expect(new Set(COLUMNAS_EXPORT_DETALLE.map((c) => c.key)).size).toBe(39);
+    expect(new Set(COLUMNAS_EXPORT_DETALLE.map((c) => c.key)).size).toBe(40);
     // Y va PEGADA a «Modelo», no al final: el archivo se pega sobre el de Financiero (CF-10).
     const cabeceras = COLUMNAS_EXPORT_DETALLE.map((c) => c.header);
     expect(cabeceras[cabeceras.indexOf('Modelo') + 1]).toBe('Servicios adicionales');
@@ -781,7 +783,7 @@ describe('AC10 — el archivo con las 32 columnas literales del Excel de Financi
     // Mutante «Modelo ← marca» (CHEVROLET), «Placa2 ← vin» (VIN1), «Tramite ← tipo de documento» (CC),
     // «Columna1 ← tramiteDigital» (200000), «Filtromes con el trimestre» (2026-T3): el `toEqual` cae.
     expect(fila).toEqual({
-      cliente: 'ACME', mesTrimestre: '2026-T3', flit: 'FLIT-1', placa: 'ABC123', tipo: 'CC', ccNit: '1020304050',
+      cliente: 'ACME', concesion: null, mesTrimestre: '2026-T3', flit: 'FLIT-1', placa: 'ABC123', tipo: 'CC', ccNit: '1020304050',
       nombres: 'ANA MARÍA', apellidos: 'PÉREZ', nombreCompleto: 'ANA MARÍA PÉREZ', modelo: 'ONIX',
       // Sin servicios la celda va VACÍA (`null`), no en cero: un 0 diría «se le cobraron $0».
       serviciosAdicionales: null,

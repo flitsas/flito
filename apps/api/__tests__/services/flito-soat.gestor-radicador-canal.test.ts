@@ -206,6 +206,7 @@ describe('detalle del gestor — la otra lectura que pasa por `ensamblarCola`', 
     contextoGestor();
     selectMock.mockImplementationOnce(() => acceso());                                                  // buscarConAcceso
     selectMock.mockImplementationOnce((p: Record<string, unknown>) => chainProyectado(p, [filaCola()])); // fila del detalle
+    selectMock.mockImplementationOnce(() => chain([{ concesion: null }]));                              // concesión (Épica #14821)
     selectMock.mockImplementationOnce(() => chain([]));                                                 // trámites
     selectMock.mockImplementationOnce(() => chain([propietarioCanal()]));                               // propietario del canal
 
@@ -220,6 +221,7 @@ describe('detalle del gestor — la otra lectura que pasa por `ensamblarCola`', 
     contextoGestor();
     selectMock.mockImplementationOnce(() => acceso({ id: SOAT_TRAMITE, origen: 'tramite' }));
     selectMock.mockImplementationOnce((p: Record<string, unknown>) => chainProyectado(p, [filaTramite()]));
+    selectMock.mockImplementationOnce(() => chain([{ concesion: null }])); // concesión (Épica #14821)
     selectMock.mockImplementationOnce(() => chain([])); // trámites
 
     const r = await request(await buildApp()).get(`/api/flito/soat/${SOAT_TRAMITE}`).set('Authorization', await auth('proveedor'));

@@ -45,7 +45,7 @@ const {
 } = consolidado;
 const { COLUMNAS_EXPORT_CONSOLIDADO, filasExcelConsolidado } = await import('../../src/modules/finanzas/finanzas.export-excel.js');
 const servicio = await import('../../src/modules/finanzas/finanzas.service.js');
-const { agruparEmpresas, claveEmpresa, condiciones, conJoins, indiceEmpresas, SELECT_FILA, SELECT_TOTALES } = servicio;
+const { agruparEmpresas, claveEmpresa, condiciones, conJoinsReporte, indiceEmpresas, SELECT_FILA, SELECT_TOTALES } = servicio;
 type FiltrosReporte = Parameters<typeof condiciones>[0];
 const { flitoTramites } = await import('../../src/db/schema.js');
 const { and } = await import('drizzle-orm');
@@ -76,7 +76,7 @@ const abrir = (campos: Record<string, unknown>): PgSelect =>
 const SQL_CONSOLIDADO = (periodo: PeriodoConsolidado, f: FiltrosReporte = {}) =>
   ensamblarConsolidado(abrir(selectConsolidado(periodo)), f, periodo).toSQL();
 /** Los joins del detalle, sin más: contra esto se compara la lista de JOIN del consolidado. */
-const SQL_JOINS = () => conJoins(abrir({ id: flitoTramites.id })).toSQL();
+const SQL_JOINS = () => conJoinsReporte(abrir({ id: flitoTramites.id })).toSQL();
 
 /** Trozos de la consulta renderizada, por sus cláusulas de primer nivel. */
 function trozos(sql: string) {
@@ -408,7 +408,7 @@ describe('AC5 — identidad del cliente por NIT (RN-06)', () => {
 describe('AC6 — exportación del consolidado (CF-14; .xlsx desde la HU #12531)', () => {
   it('cabecera exacta como array; cada fila serializada es una fila del consolidado en el mismo orden, con números', () => {
     expect(COLUMNAS_EXPORT_CONSOLIDADO.map((c) => c.header)).toEqual([
-      'Cliente', 'Periodo', 'Trámites', 'SOAT', 'Impuesto', 'Trámite', 'GMF', 'Logística',
+      'Cliente', 'Concesión', 'Periodo', 'Trámites', 'SOAT', 'Impuesto', 'Trámite', 'GMF', 'Logística',
       'Total reintegro', 'Trámite digital', 'Servicio', 'Total', 'Incompletos',
       // ADR-0041 §13 — el costo de proveedor, SIEMPRE al final.
       'Costo proveedor SOAT', 'Costo proveedor logística', 'Total costo proveedor', 'Trámites con costo sin configurar',
@@ -421,7 +421,7 @@ describe('AC6 — exportación del consolidado (CF-14; .xlsx desde la HU #12531)
     expect(filas).toHaveLength(items.length);
     // Mutante «servicio = logística» o «tramite = tramiteDigital»: cambiaría el valor de la clave.
     expect(filas[0]).toEqual({
-      cliente: 'ACME', periodo: '2026-09', tramites: 2, soat: 900000, impuesto: 240000, tramite: 160000,
+      cliente: 'ACME', concesion: null, periodo: '2026-09', tramites: 2, soat: 900000, impuesto: 240000, tramite: 160000,
       gmf: 6920, logistica: 30000, totalReintegro: 1336920, tramiteDigital: 400000, servicio: 400000,
       total: 1736920, incompletos: 0,
       costoProveedorSoat: 0, costoProveedorLogistica: 0, totalCostoProveedor: 0, tramitesCostoSinConfigurar: 0,

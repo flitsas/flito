@@ -358,7 +358,8 @@ describe('lo que esta HU NO voltea', () => {
     tramites = [TRAMITE];
     compradores = COMPRADORES;
 
-    const r = await cola(CTX_SOAT as never, {});
+    // Épica #14821 (R3): los compradores solo salen si la vista pide el propietario (`propietario: true`).
+    const r = await cola(CTX_SOAT as never, { propietario: true });
 
     // Primero: la consulta EXISTE y sus filas llegaron al DTO. Sin esto, lo de abajo sería un aserto
     // sobre una consulta que el servicio nunca emitió — que es justo como este test pasaba antes.
@@ -383,7 +384,8 @@ describe('lo que esta HU NO voltea', () => {
     filas = TRES.map(filaImpuesto);
     compradores = COMPRADORES.map((c) => ({ ...c, tramiteId: `tr-${ID_NUEVA}` }));
 
-    const r = await colaImpuestos(CTX_IMPUESTOS as never, {});
+    // Épica #14821 (R3): los compradores solo se leen con `propietario` (la pantalla lo pide con la columna visible).
+    const r = await colaImpuestos(CTX_IMPUESTOS as never, { propietario: true });
     expect(r.items).toHaveLength(3);
 
     const orden = ordenDeLaTabla('flito_compradores');

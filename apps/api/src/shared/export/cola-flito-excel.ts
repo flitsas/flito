@@ -306,12 +306,25 @@ export const COLUMNAS_PAGO_IMPUESTOS_EXPORT: { header: string; key: string; widt
 export function columnasColaExport(
   modulo: 'soat' | 'impuestos',
   incluirPago: boolean,
+  conPropietario = true,
 ): { header: string; key: string; width: number }[] {
   if (modulo === 'impuestos') {
     return [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_FACTURA_IMPUESTOS_EXPORT, ...(incluirPago ? COLUMNAS_PAGO_IMPUESTOS_EXPORT : [])];
   }
-  return incluirPago ? [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_PAGO_SOAT_EXPORT] : COLUMNAS_COLA_EXPORT;
+  // SOAT sin pago y con propietario: la MISMA referencia (contrato previo: `COLUMNAS_COLA_EXPORT` no se copia).
+  if (conPropietario) return incluirPago ? [...COLUMNAS_COLA_EXPORT, ...COLUMNAS_PAGO_SOAT_EXPORT] : COLUMNAS_COLA_EXPORT;
+  const sinTitular = COLUMNAS_COLA_EXPORT.filter((c) => !CLAVES_PROPIETARIO_EXPORT.has(c.key));
+  return incluirPago ? [...sinTitular, ...COLUMNAS_PAGO_SOAT_EXPORT] : sinTitular;
 }
+
+/**
+ * Épica #14821 (R3): las columnas del titular en el archivo de SOAT. Sin `propietario: true` en el body no salen
+ * (ni cabecera ni celda), y la fila no las lleva. El resto del archivo describe el vehículo.
+ */
+export const CLAVES_PROPIETARIO_EXPORT: ReadonlySet<string> = new Set([
+  'nombrePila', 'apellidos', 'razonSocial', 'claseDeInterlocutor', 'claseId', 'numeroId',
+  'direccion', 'municipio', 'departamento', 'celular', 'correo',
+]);
 
 /**
  * Las celdas de la factura de venta de Impuestos (HU #14294). `avaluoComercial` es NÚMERO, con sus

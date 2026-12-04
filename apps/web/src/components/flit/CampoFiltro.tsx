@@ -51,7 +51,7 @@ export const campoPuesto = (p: CampoFiltroProps) =>
   p.tipo === 'fechas' ? !!(p.valor.desde || p.valor.hasta) : p.tipo === 'unica' ? p.valor !== '' : p.seleccion.length > 0;
 
 /** Apertura del menú: Escape devuelve el foco al control; un clic fuera de la celda cierra. */
-function useMenu() {
+export function useMenu() {
   const [abierto, setAbierto] = useState(false);
   const celda = useRef<HTMLDivElement>(null);
   const control = useRef<HTMLButtonElement>(null);

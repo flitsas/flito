@@ -91,7 +91,8 @@ describe('cola SOAT — el propietario de una solicitud del canal Cliente sale e
     selectMock.mockImplementationOnce(() => chain([]));                                    // trámites: ninguno
     selectMock.mockImplementationOnce(() => chain([propietarioCanal()]));                  // propietario por soat_id
 
-    const r = await request(await buildApp()).get('/api/flito/soat').set('Authorization', await auth('admin'));
+    // Épica #14821 (R3): el propietario viaja solo con `propietario=1` (la columna visible en la pantalla).
+    const r = await request(await buildApp()).get('/api/flito/soat?propietario=1').set('Authorization', await auth('admin'));
     expect(r.status).toBe(200);
     // Con el VALOR, no solo la longitud: un `[{}]` pasaría un `toHaveLength(1)`.
     //
@@ -115,7 +116,7 @@ describe('cola SOAT — el propietario de una solicitud del canal Cliente sale e
     selectMock.mockImplementationOnce(() => chain([]));                                     // trámites
     selectMock.mockImplementationOnce(() => chain([propietarioCanal()]));                   // propietario
 
-    const r = await request(await buildApp()).get('/api/flito/soat').set('Authorization', await auth('cliente'));
+    const r = await request(await buildApp()).get('/api/flito/soat?propietario=1').set('Authorization', await auth('cliente'));
     expect(r.status).toBe(200);
     expect(r.body.items[0].compradores[0]).toMatchObject({ nombreCompleto: 'JUANA PEREZ', numeroDocumento: '1020304050' });
     // Y la proyección por rol sigue quitándole lo interno: esto AÑADE un dato suyo, no abre el DTO.
@@ -132,7 +133,7 @@ describe('cola SOAT — el propietario de una solicitud del canal Cliente sale e
     selectMock.mockImplementationOnce(() => chain([{ id: 'p2', tramiteId: 'tr1', soatId: null, nombreCompleto: 'PEDRO GOMEZ', numeroDocumento: '999', orden: 0, porcentajeParticipacion: null }]));
     selectMock.mockImplementationOnce(() => chain([propietarioCanal()]));                              // propietario del canal
 
-    const r = await request(await buildApp()).get('/api/flito/soat').set('Authorization', await auth('admin'));
+    const r = await request(await buildApp()).get('/api/flito/soat?propietario=1').set('Authorization', await auth('admin'));
     expect(r.status).toBe(200);
 
     const canal = r.body.items.find((i: { id: string }) => i.id === SOAT_CANAL);
@@ -159,6 +160,7 @@ describe('cola SOAT — el propietario de una solicitud del canal Cliente sale e
   it('el detalle de una solicitud del canal también trae al propietario', async () => {
     selectMock.mockImplementationOnce(() => chain([{ soat: { id: SOAT_CANAL, companiaId: 7, estado: 'solicitado', proveedorSoatId: null, gestionOperaciones: false, pagadoEn: null, extraccion: null }, dentroDeFrontera: true }])); // buscarConAcceso
     selectMock.mockImplementationOnce((p: Record<string, unknown>) => chainProyectado(p, [filaCola()])); // la fila del detalle
+    selectMock.mockImplementationOnce(() => chain([{ concesion: null }]));                // concesión de la compañía (Épica #14821)
     selectMock.mockImplementationOnce(() => chain([]));                                    // trámites
     selectMock.mockImplementationOnce(() => chain([propietarioCanal()]));                  // propietario
 
@@ -190,7 +192,7 @@ describe('cola SOAT — el propietario de una solicitud del canal Cliente sale e
     selectMock.mockImplementationOnce(() => chain([{ id: 'p2', tramiteId: 'tr1', soatId: null, nombreCompleto: 'TRANSPORTES ABC SAS', numeroDocumento: '9001234561', tipoDocumento: null, orden: 0, porcentajeParticipacion: null }]));
     selectMock.mockImplementationOnce(() => chain([propietarioCanal()]));
 
-    const r = await request(await buildApp()).get('/api/flito/soat').set('Authorization', await auth('admin'));
+    const r = await request(await buildApp()).get('/api/flito/soat?propietario=1').set('Authorization', await auth('admin'));
     expect(r.status).toBe(200);
 
     const canal = r.body.items.find((i: { id: string }) => i.id === SOAT_CANAL);
@@ -202,6 +204,18 @@ describe('cola SOAT — el propietario de una solicitud del canal Cliente sale e
     expect(JSON.stringify(r.body)).not.toContain('"n"');
     // Y el del canal sigue vacío en la MISMA respuesta: los dos casos no se cruzan.
     expect(canal.compradores[0].tipoDocumento).toBeNull();
+  });
+
+  it('sin `propietario=1` la cola NO lee el propietario ni lo entrega (contrato Épica #14821, R3)', async () => {
+    selectMock.mockImplementationOnce(() => chain([{ total: 1 }]));
+    selectMock.mockImplementationOnce((p: Record<string, unknown>) => chainProyectado(p, [filaCola()]));
+    selectMock.mockImplementationOnce(() => chain([])); // trámites: ninguno
+
+    const r = await request(await buildApp()).get('/api/flito/soat').set('Authorization', await auth('admin'));
+    expect(r.status).toBe(200);
+    // Tres consultas: conteo, página y trámites. La del propietario por `soat_id` no corre sin el flag.
+    expect(selectMock).toHaveBeenCalledTimes(3);
+    expect(r.body.items[0].compradores).toEqual([]);
   });
 
   it('`origen` es de uso interno: decide por qué padre leer, y NO viaja al DTO', async () => {

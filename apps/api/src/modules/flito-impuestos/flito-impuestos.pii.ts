@@ -66,6 +66,9 @@ export const RECURSO_IMPUESTO = 'flito_impuesto';
  */
 export const CAMPOS_PII_IMPUESTO = ['nombre_completo', 'numero_documento', 'tipo_documento', 'placa', 'vin'] as const;
 
+/** Épica #14821 (B1): lo que la cola de Impuestos entrega SIN `propietario`: el vehículo (placa y VIN), no el titular. */
+export const CAMPOS_PII_IMPUESTO_SIN_PROPIETARIO = ['placa', 'vin'] as const;
+
 /**
  * Columnas personales que entrega el EXPORT a Excel (HU #11909, HU #11934).
  *

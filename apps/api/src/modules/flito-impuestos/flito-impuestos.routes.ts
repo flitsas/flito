@@ -18,7 +18,8 @@ import {
   RESULTADO_EXPORT_AMPLIADO,
 } from '../../shared/export/cola-flito-excel.js';
 import {
-  CAMPOS_PII_CERTIFICADO, CAMPOS_PII_IMPUESTO_EXPORT, registrarAccesoImpuesto,
+  CAMPOS_PII_CERTIFICADO, CAMPOS_PII_IMPUESTO, CAMPOS_PII_IMPUESTO_EXPORT, CAMPOS_PII_IMPUESTO_SIN_PROPIETARIO,
+  registrarAccesoImpuesto,
 } from './flito-impuestos.pii.js';
 import {
   CAMPOS_PII_ZIP_SOPORTES, comprobarTopeRegistrosZip, nombrePorPlaca,
@@ -46,6 +47,7 @@ import {
   facturaVentaFlitConAcceso, reactivar, rechazar, registrosZipImpuestos, reversar, type ImpuestoColaItem,
 } from './flito-impuestos.service.js';
 import { drFlitGestionLimiter } from '../../shared/middleware/rateLimiter.js';
+import { FiltroConcesionInvalidoError, parseFiltroConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { busquedaGestionSchema, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
 import type { ResultadoGestion, TarjetaImpuestoGestion } from '@operaciones/shared-types';
@@ -329,6 +331,14 @@ const semaforosSchema = z.array(z.enum(SEMAFOROS_IMPUESTO)).min(1);
 // logPiiAccess` sobre sus ocho archivos daba 0—. Se cierra aquí y no solo en el export para no dejar
 // la ruta interactiva sin rastro mientras la de al lado lo escribe todo. Va DESPUÉS de la consulta y
 // con `await`, como en SOAT: `filas` no se sabe antes.
+/** Épica #14821: el filtro «Concesión» de la query (`concesiones=1,2`, `sinConcesion=1`). Fuera de forma → 400. */
+function concesionDeQuery(q: Request['query']) {
+  return parseFiltroConcesion({
+    concesiones: lista(q.concesiones)?.map(Number),
+    sinConcesion: q.sinConcesion === '1' || q.sinConcesion === 'si',
+  });
+}
+
 router.get('/', exigirFuncion('impuestos.cola.ver'), async (req: Request, res: Response) => {
   const semaforoRaw = lista(req.query.semaforo);
   const semaforo = semaforoRaw ? semaforosSchema.safeParse(semaforoRaw) : undefined;
@@ -342,8 +352,18 @@ router.get('/', exigirFuncion('impuestos.cola.ver'), async (req: Request, res: R
     ? estadoRaw.split(',').map((s) => s.trim()).filter((s): s is EstadoImpuesto => (ESTADOS as readonly string[]).includes(s))
     : undefined;
   const buscar = typeof req.query.buscar === 'string' ? req.query.buscar : undefined;
+  let concesion: ReturnType<typeof concesionDeQuery>;
+  try { concesion = concesionDeQuery(req.query); }
+  catch (e) {
+    if (e instanceof FiltroConcesionInvalidoError) { res.status(400).json({ error: e.message }); return; }
+    throw e;
+  }
+  // Épica #14821 (R3): los compradores (propietario) solo viajan si la vista los pide con `propietario=1`.
+  const propietario = req.query.propietario === '1' || req.query.propietario === 'si';
   const pagina = await colaImpuestos(ctx, {
     estados, buscar,
+    ...concesion,
+    propietario,
     companias: numeros(req.query.companias),
     organismos: lista(req.query.organismos),
     // Un valor desconocido se ignora, como el resto de filtros: uno roto no tumba la pantalla.
@@ -361,7 +381,14 @@ router.get('/', exigirFuncion('impuestos.cola.ver'), async (req: Request, res: R
     page: Number(req.query.page) || 1,
     pageSize: Number(req.query.pageSize) || 50,
   });
-  await registrarAccesoImpuesto(req, { accion: 'search', filas: pagina.items.length });
+  // Épica #14821 (B1): la cola registra SIEMPRE que devuelve filas (AGENTS §16; fallo abierto). Los campos son los
+  // que salen: con `propietario` los del titular y el vehículo; sin él, solo placa y VIN.
+  if (pagina.items.length > 0) {
+    await registrarAccesoImpuesto(req, {
+      accion: 'search', filas: pagina.items.length,
+      campos: propietario ? [...CAMPOS_PII_IMPUESTO] : [...CAMPOS_PII_IMPUESTO_SIN_PROPIETARIO],
+    });
+  }
   res.json(pagina);
 });
 
@@ -426,6 +453,9 @@ const colaFiltrosCampos = z.object({
   estados: z.array(z.enum(ESTADOS)).optional(),
   buscar: z.string().trim().min(1).optional(),
   companias: z.array(z.number().int().positive()).optional(),
+  // Épica #14821: «Concesión». El export aplica el mismo predicado que la cola.
+  concesiones: z.array(z.number().int().positive()).max(50).optional(),
+  sinConcesion: z.boolean().optional(),
   organismos: z.array(z.string().trim().min(1)).optional(),
   gestion: z.enum(['operaciones', 'organismo']).optional(),
   solicitadoDesde: fechaSchema.optional(), solicitadoHasta: fechaSchema.optional(),

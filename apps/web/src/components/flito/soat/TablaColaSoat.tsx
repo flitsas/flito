@@ -55,6 +55,8 @@ export interface TablaColaSoatProps {
   /** Compañía se pinta al Cliente solo si su cola tiene más de una (§3). */
   conCompania: boolean;
   onVer: (id: string) => void;
+  /** Vista de columnas (ADR-0045): decide si se pinta una columna opcional. Por defecto, todas. */
+  ver?: (clave: string) => boolean;
 }
 
 export default function TablaColaSoat({
@@ -62,6 +64,7 @@ export default function TablaColaSoat({
   esCliente, puedeDescargar, descargaComprobante, conCompania, onVer,
   incompletas = [], puedeVerIncompleta = false, onVerIncompleta = () => {}, sustantivo = 'SOAT', sustantivoSingular,
   puedeReintentarIncompleta = false, puedeCompletarIncompleta = false, incompletasEnVuelo = {}, onReintentarIncompleta,
+  ver = () => true,
 }: TablaColaSoatProps) {
   const paginacion = { total: data.total, page: data.page, totalPaginas, sustantivo, singular: sustantivoSingular, onPrev, onNext };
 
@@ -108,6 +111,13 @@ export default function TablaColaSoat({
       ),
     },
     ...(conCompania ? [{ key: 'compania', header: 'Compañía', render: (f: SoatItem) => <span className="text-sm">{f.companiaNombre}</span> }] : []),
+    // Épica 14821: la concesión va tras la compañía; «—» con nombre accesible para el lector de pantalla.
+    ...(ver('concesion') ? [{
+      key: 'concesion', header: <span className="block border-t-2 border-[var(--kit-azul-relleno)] pt-1">Concesión</span>, etiqueta: 'Concesión',
+      render: (f: SoatItem) => f.concesion
+        ? <span className="text-sm">{f.concesion}</span>
+        : <span className="text-sm" aria-label="Sin concesión">—</span>,
+    }] : []),
     ...(!esCliente ? [{ key: 'gestiona', header: 'Gestiona', render: (f: SoatItem) => <CeldaGestion soat={f} /> }] : []),
     {
       key: 'solicitado', header: 'Solicitado',

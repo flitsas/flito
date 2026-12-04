@@ -43,6 +43,7 @@ import { conceptoAdquirido } from '../flito-adquirido.js';
 import type { ConceptoAdquirido } from '@operaciones/shared-types';
 import { textoConMotivo } from '../../shared/soportes/soporte-retiro.js';
 import { reversarConRetiroEnTx, type OpcionesReversa } from './flito-impuestos.reversa-retiro.js';
+import { condicionConcesion, conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -81,6 +82,8 @@ const FRONTERA_AUTOGESTION_IMP = sql`(NOT COALESCE(${clients.impuestosAutogestio
   OR ${flitoImpuestos.excepcionAutogestion})`;
 
 export interface ImpuestoColaItem extends ConceptoAdquirido {
+  /** Épica #14821: nombre de la concesión (cabeza de red) o null («—»). Solo nombre (RN-JER-11). */
+  concesion: string | null;
   id: string; tramiteId: string; idFlit: string; placa: string | null; vin: string;
   /** Vehículo y datos del trámite, homologados con las demás tablas. */
   marca: string | null; linea: string | null;
@@ -157,6 +160,8 @@ const SELECT_COLA = {
   enviadoEn: flitoImpuestos.enviadoEn, pagadoEn: flitoImpuestos.pagadoEn, liquidadoEn: flitoImpuestos.liquidadoEn,
   motivoRechazo: flitoImpuestos.motivoRechazo, createdAt: flitoImpuestos.createdAt,
   placa: vehicles.plate, vin: vehicles.vin, companiaNombre: clients.name,
+  // Épica #14821: nombre de la concesión (cabeza) o null («—»). Solo nombre (RN-JER-11).
+  concesion: expresionesConcesion().concesionNombre,
   organismoNombre: organismosTransitoConfig.alias, organismoSla: organismosTransitoConfig.flitoSlaHoras,
   enviadoPorNombre: users.name,
   // HU #11947: el tipo de documento del titular, que FLIT manda dentro de `flit_raw` y que ninguna
@@ -185,12 +190,13 @@ const SELECT_COLA = {
  * que necesitaría cualquier condición futura que alguien añada al predicado compartido.
  */
 export function conJoinsColaImpuestos<Q extends PgSelect>(q: Q) {
-  return q
+  // Épica #14821: «Concesión» por la compañía (`clients.id`); LEFT 1:1, no multiplica filas.
+  return conJoinsConcesion(q
     .innerJoin(flitoTramites, eq(flitoImpuestos.tramiteId, flitoTramites.id))
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .innerJoin(clients, eq(flitoImpuestos.companiaId, clients.id))
     .innerJoin(organismosTransitoConfig, eq(flitoImpuestos.organismoCodigo, organismosTransitoConfig.codigo))
-    .leftJoin(users, eq(flitoImpuestos.enviadoPorId, users.id));
+    .leftJoin(users, eq(flitoImpuestos.enviadoPorId, users.id)), clients.id);
 }
 
 function fromCola() {
@@ -200,6 +206,15 @@ function fromCola() {
 type FilaCola = Awaited<ReturnType<ReturnType<typeof fromCola>['where']>>[number];
 
 export interface FiltrosColaImpuestos {
+  /** Épica #14821: ids de concesión (cabezas). Solo acota. */
+  concesiones?: number[];
+  /** Épica #14821: compañías sin concesión (independientes). */
+  sinConcesion?: boolean;
+  /**
+   * Épica #14821 (R3): `true` = proyectar `compradores` (nombre y documento del propietario). Sin él la fila
+   * va sin datos del titular. La ruta registra la lectura PII solo cuando viene `true`.
+   */
+  propietario?: boolean;
   estados?: EstadoImpuesto[];
   buscar?: string;
   /** Multiselect. Vacío = sin acotar. En impuestos el equivalente al proveedor es el organismo. */
@@ -313,6 +328,9 @@ export function condicionesColaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuest
 
   if (f.companias?.length) conds.push(inArray(flitoImpuestos.companiaId, f.companias));
   if (f.organismos?.length) conds.push(inArray(flitoImpuestos.organismoCodigo, f.organismos));
+  // Épica #14821: «Concesión». Se ANDea: no amplía filas en ningún alcance.
+  const filtroConcesion = condicionConcesion({ concesiones: f.concesiones, sinConcesion: f.sinConcesion }, clients.id);
+  if (filtroConcesion) conds.push(filtroConcesion);
   if (f.gestion === 'operaciones') conds.push(eq(flitoImpuestos.gestionOperaciones, true));
   else if (f.gestion === 'organismo') conds.push(eq(flitoImpuestos.gestionOperaciones, false));
 
@@ -401,12 +419,8 @@ export async function colaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuestos = 
   const where = and(...conds);
 
   const [countRows, rows] = await Promise.all([
-    db.select({ total: sql<number>`count(*)::int` }).from(flitoImpuestos)
-      .innerJoin(flitoTramites, eq(flitoImpuestos.tramiteId, flitoTramites.id))
-      .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
-      .innerJoin(clients, eq(flitoImpuestos.companiaId, clients.id))
-      .innerJoin(organismosTransitoConfig, eq(flitoImpuestos.organismoCodigo, organismosTransitoConfig.codigo))
-      .leftJoin(users, eq(flitoImpuestos.enviadoPorId, users.id))
+    // Épica #14821: mismos joins que la página (`conJoinsColaImpuestos`), incluido el de «Concesión».
+    conJoinsColaImpuestos(db.select({ total: sql<number>`count(*)::int` }).from(flitoImpuestos).$dynamic())
       .where(where),
     // Lo más RECIENTE arriba (HU #11963), igual que la cola de SOAT y por la misma decisión: la cola
     // abre por lo que acaba de entrar. Lo que deja de estar disponible aquí es la lectura por
@@ -419,7 +433,7 @@ export async function colaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuestos = 
   ]);
 
   return {
-    items: await ensamblar(rows, ctx.alcance),
+    items: await ensamblar(rows, ctx.alcance, f.propietario === true),
     total: Number(countRows[0]?.total ?? 0),
     page,
     pageSize,
@@ -427,6 +441,8 @@ export async function colaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuestos = 
 }
 
 export interface FacetasColaImpuestos {
+  /** Épica #14821: cabezas de concesión (solo padres). Vacío con alcance compañía. */
+  concesiones: { id: number; nombre: string }[];
   companias: { id: number; nombre: string }[];
   organismos: { codigo: string; nombre: string | null }[];
 }
@@ -437,7 +453,7 @@ export interface FacetasColaImpuestos {
  */
 export async function facetasColaImpuestos(ctx: ImpuestoCtx): Promise<FacetasColaImpuestos> {
   const conds = condicionesColaImpuestos(ctx, {});
-  if (conds === null) return { companias: [], organismos: [] };
+  if (conds === null) return { concesiones: [], companias: [], organismos: [] };
   const where = and(...conds);
 
   // Los mismos joins que la cola: las facetas tienen que ofrecer exactamente los valores que
@@ -458,7 +474,16 @@ export async function facetasColaImpuestos(ctx: ImpuestoCtx): Promise<FacetasCol
       .where(where),
   ]);
 
+  // Épica #14821 (D4): cabezas de concesión del universo visible. Con alcance compañía no se ofrecen.
+  const concesiones = ctx.alcance.enlace === 'compania'
+    ? []
+    : (await conJoinsColaImpuestos(db.selectDistinct({ id: expresionesConcesion().concesionId, nombre: expresionesConcesion().concesionNombre })
+        .from(flitoImpuestos).$dynamic()).where(where) as { id: number | null; nombre: string | null }[])
+      .filter((c): c is { id: number; nombre: string } => c.id != null && !!c.nombre)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+
   return {
+    concesiones,
     companias: companias.sort((a, b) => a.nombre.localeCompare(b.nombre)),
     organismos: organismos.sort((a, b) => (a.nombre ?? '').localeCompare(b.nombre ?? '')),
   };
@@ -468,9 +493,12 @@ export async function facetasColaImpuestos(ctx: ImpuestoCtx): Promise<FacetasCol
  * `alcance` decide la proyección (HU #13426, Habeas Data): la compañía no recibe el nombre de quien
  * envió ni de quien certificó (`actorVisible` → `null`). `organismos_transito` sigue como estaba.
  */
-async function ensamblar(rows: FilaCola[], alcance: AlcanceResuelto): Promise<ImpuestoColaItem[]> {
+async function ensamblar(
+  rows: FilaCola[], alcance: AlcanceResuelto, conPropietario = true,
+): Promise<ImpuestoColaItem[]> {
   const tramiteIds = [...new Set(rows.map((r) => r.tramiteId))];
-  const compradores = tramiteIds.length
+  // Épica #14821 (R3): sin `propietario` no se lee ni un comprador. La fila sale con las celdas del titular en null.
+  const compradores = conPropietario && tramiteIds.length
     ? await db.select().from(flitoCompradores).where(inArray(flitoCompradores.tramiteId, tramiteIds)).orderBy(asc(flitoCompradores.orden))
     : [];
   const principalPorTramite = new Map<string, typeof compradores[number]>();
@@ -553,7 +581,7 @@ async function ensamblar(rows: FilaCola[], alcance: AlcanceResuelto): Promise<Im
       // y NO la columna `flito_compradores.tipo_documento`, que sigue a 0 de 7 052 para las filas
       // del sync. Sin comprador va `null`, igual que las dos celdas de arriba.
       compradorTipoDocumento: p ? clasificacionDeTipoFlit(r.tipoTitularFlit)?.claseId ?? null : null,
-      companiaNombre: r.companiaNombre, organismoCodigo: r.organismoCodigo, organismoNombre: r.organismoNombre,
+      companiaNombre: r.companiaNombre, concesion: r.concesion, organismoCodigo: r.organismoCodigo, organismoNombre: r.organismoNombre,
       valorLiquidado: r.valorLiquidado === null ? null : Number(r.valorLiquidado),
       valorPagado: r.valorPagado === null ? null : Number(r.valorPagado),
       marcadoPorDiferencia: r.marcadoPorDiferencia, tieneFacturaVenta: r.facturaVentaFlitId !== null,
