@@ -14,6 +14,7 @@
 
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
@@ -48,7 +49,7 @@ export const reciboFaseLimiter: RequestHandler = rateLimit({
 const MIME_POR_CLASE = { pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png' } as const;
 const MIMES: readonly string[] = Object.values(MIME_POR_CLASE);
 
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: CARGA_MASIVA_MAX_BYTES_ARCHIVO, files: 1, fields: 2 },
   fileFilter: (_req, file, cb) => {

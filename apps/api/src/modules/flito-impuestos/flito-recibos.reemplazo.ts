@@ -70,10 +70,14 @@ async function reprogramacionDe(impuestoId: string, envio: EnvioComprobante | nu
 }
 
 /** Rechazos del documento del núcleo → la respuesta 200 de siempre (mismos textos). */
-const RECHAZO: Readonly<Partial<Record<string, 'duplicado' | 'fase_no_coincide' | 'placa_no_coincide'>>> = {
+type RechazoReemplazo = Extract<RespuestaReemplazoComprobante, { detalle: string }>['resultado'];
+const RECHAZO: Readonly<Partial<Record<string, RechazoReemplazo>>> = {
   [CodigoErrorCambioSoporte.DUPLICADO]: 'duplicado',
   [CodigoErrorCambioSoporte.TIPO_DISTINTO]: 'fase_no_coincide',
   [CodigoErrorCambioSoporte.PLACA_NO_COINCIDE]: 'placa_no_coincide',
+  // Bug #14908: el pago nuevo no cuadra con la liquidación (o no se leyó su valor). Nada escrito.
+  [CodigoErrorCambioSoporte.VALOR_NO_COINCIDE]: 'valor_no_coincide',
+  [CodigoErrorCambioSoporte.VALOR_NO_LEGIBLE]: 'valor_no_legible',
 };
 
 /**
@@ -84,6 +88,7 @@ const RECHAZO: Readonly<Partial<Record<string, 'duplicado' | 'fase_no_coincide' 
  *   409 sin_comprobante_vigente → no hay comprobante de pago vigente (AC4)
  *   422 motivo_requerido → trámite Aprobado/Entregado sin `motivo` (2-dic-2026; lo lanza el núcleo, la ruta lo traduce)
  *   duplicado / placa_no_coincide / fase_no_coincide / 503 → `preparar` del adaptador del pago (AC3)
+ *   valor_no_coincide / valor_no_legible → el pago nuevo no cuadra con `valor_liquidado` (Bug #14908), sin escribir
  *   reemplazado → RN-R3 (AC1, AC5, AC6)
  */
 export async function reemplazarComprobantePago(

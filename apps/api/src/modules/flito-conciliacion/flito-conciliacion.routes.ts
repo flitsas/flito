@@ -22,6 +22,7 @@
 import { createHash } from 'crypto';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import {
   type BoletaDetalleDto, CodigoErrorConciliacion, COMPROBANTE_MAX_BYTES, COMPROBANTE_MIMES,
@@ -56,7 +57,7 @@ const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 /** El rechazo del `fileFilter`, con su propio tipo para no tener que mirarle el texto al error. */
 class TipoNoPermitidoError extends Error {}
 
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   // `fileSize` acota el archivo; el resto acota el FORMULARIO. Sin `fields`/`parts`, un multipart
   // con decenas de miles de campos de texto lo parsea busboy ENTERO —y lo guarda en `req.body`—
@@ -452,7 +453,7 @@ router.post('/boletas/:id/descartar', exigirFuncion('conciliacion.boleta.descart
 /** El comprobante del banco: un PDF o la foto/escaneo del pago. Misma lista que los hermanos. */
 const MIMES_COMPROBANTE: readonly string[] = COMPROBANTE_MIMES;
 
-const subidaComprobante = multer({
+const subidaComprobante = multerUtf8({
   storage: multer.memoryStorage(),
   // Un solo archivo y un formulario mínimo: esta petición no lleva campos de texto. Acotar `fields`
   // y `parts` evita que busboy parsee un multipart con miles de campos antes de que nadie lo mire.

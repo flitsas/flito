@@ -45,6 +45,10 @@ export const CodigoErrorCambioSoporte = {
   TIPO_NO_CAMBIABLE: 'tipo_no_cambiable',
   ARCHIVO_INVALIDO: 'archivo_invalido',
   PLACA_NO_COINCIDE: 'placa_no_coincide',
+  /** Bug #14908: 422 al Reemplazar el PAGO con un valor distinto del liquidado (más que la tolerancia de la compañía). */
+  VALOR_NO_COINCIDE: 'valor_no_coincide',
+  /** Bug #14908: 422 al Reemplazar el PAGO cuyo valor no se leyó con confianza habiendo valor liquidado. */
+  VALOR_NO_LEGIBLE: 'valor_no_legible',
   TIPO_DISTINTO: 'tipo_distinto',
   DUPLICADO: 'duplicado',
   ILEGIBLE: 'ilegible',

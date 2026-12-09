@@ -49,6 +49,8 @@ const RECOBRA_AL_REEMPLAZAR: ReadonlySet<string> = new Set([TipoSoporte.RECIBO_I
 /** Los rechazos de `validarComprobantePorId` en el vocabulario del núcleo. */
 const CODIGO_RECHAZO: Readonly<Record<string, CodigoRechazoSoporte>> = {
   placa_no_coincide: 'placa_no_coincide', fase_no_coincide: 'tipo_distinto', duplicado: 'duplicado',
+  // Bug #14908: el pago nuevo no cuadra con la liquidación (o no se leyó su valor) → 422 del núcleo, sin escribir.
+  valor_no_coincide: 'valor_no_coincide', valor_no_legible: 'valor_no_legible',
 };
 
 interface DatosPreparados { archivo: ArchivoSubido; guardado: Guardado; extraccion: ExtraccionImpuesto }

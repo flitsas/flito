@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import ExcelJS from 'exceljs';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -20,7 +21,7 @@ const router = Router();
 const MAX_PDF_MB = 100;
 const MAX_PAGES = 100;
 const PAGE_CONCURRENCY = 3;
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PDF_MB * 1024 * 1024 } });
+const upload = multerUtf8({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PDF_MB * 1024 * 1024 } });
 
 const handleUploadError = (req: Request, res: Response, next: NextFunction) => {
   upload.single('file')(req, res, (err: any) => {

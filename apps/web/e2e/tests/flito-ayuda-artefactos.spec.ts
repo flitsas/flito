@@ -312,7 +312,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14713 (arranque por modalidad): chip «Impuestos autogestionado» del organismo y «Solicitar Impuestos» solo con impuesto solicitable (v3.1).
     // Épica #14596, bloque 6 (D7): sale el detector RUNT, mudado a Procesos automáticos (01-sincronizacion regenerada); v3.2 = merge con la Épica #14713.
     // Épica #14782 (ADR-0057): «Entregar trámites» pasa a ser el lote para FLIT 2; filtros Asignado/Antigüedad/Lote (v3.5).
-    flito_tramites: { version: '3.5', fecha: '2026-12-09', diagrama: 'camino-a-entregar.svg', capturas: [
+    flito_tramites: { version: '3.6', fecha: '2026-12-09', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.

@@ -13,6 +13,7 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -39,7 +40,7 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
  * el `Content-Type` lo declara el cliente y no vale: la verificación REAL por bytes (firma PK, partes
  * OOXML, tope descomprimido) la hace `parsearXlsxRenovacion` antes de tocar exceljs.
  */
-const subida = multer({
+const subida = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_BYTES, files: 1, fields: 5, fieldSize: 256, parts: 8 },
   fileFilter: (_req, file, cb) => {

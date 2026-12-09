@@ -22,6 +22,25 @@ const DIR = path.resolve(__dirname, '../../src/db/migrations');
 const SQL = readFileSync(path.join(DIR, ARCHIVO), 'utf8');
 const SIN_COMENTARIOS = SQL.replace(/--[^\n]*/g, '');
 
+// La 0232 está aplicada y congelada: el generador de HOY emite una acción menos. Las diferencias admitidas
+// entre el archivo y el generador son SOLO las de esta lista.
+const ACCIONES_RETIRADAS_DESPUES = [
+  // Épica #14782: la 0341 retiró «Entregar trámites» y la compuerta (ADR-0057); el código ya no declara la acción.
+  `  ('accion.tramites.entregar', 'tramites', 'Entregar trámites', 'Marcar trámites como entregados y usar la compuerta de entrega.', 'accion', 'pagina.flito_tramites', '3', '80'),`,
+];
+function generadoDeHoy(bloque: string): string {
+  const lineas = bloque.split('\n');
+  for (const accion of ACCIONES_RETIRADAS_DESPUES) {
+    const i = lineas.indexOf(accion);
+    if (i < 0) throw new Error(`acción retirada ausente del bloque congelado: ${accion}`);
+    lineas.splice(i, 1);
+  }
+  const m = /^-- (\d+) acciones /.exec(lineas[0]!);
+  if (!m) throw new Error('cabecera del bloque generado sin recuento de acciones');
+  lineas[0] = lineas[0]!.replace(m[1]!, String(Number(m[1]) - ACCIONES_RETIRADAS_DESPUES.length));
+  return lineas.join('\n');
+}
+
 describe('0232 — análisis estático', () => {
   it('sin BEGIN/COMMIT propio; número único; la anterior es la 0231 (no «es la última»)', () => {
     expect(scanForTxControl(ARCHIVO, SQL)).toEqual([]);
@@ -37,8 +56,9 @@ describe('0232 — análisis estático', () => {
     expect(cabecera).toMatch(/^-- Autor: /m);
   });
 
-  it('el bloque entre marcas es EXACTAMENTE la salida del generador (`--arbol gestion`)', () => {
-    expect(bloqueGenerado(SQL)).toBe(sqlSiembraArbol('gestion'));
+  it('el bloque entre marcas es EXACTAMENTE la salida del generador (`--arbol gestion`), salvo lo retirado después (Épica #14782)', () => {
+    for (const l of ACCIONES_RETIRADAS_DESPUES) expect(bloqueGenerado(SQL)).toContain(l);
+    expect(generadoDeHoy(bloqueGenerado(SQL))).toBe(sqlSiembraArbol('gestion'));
   });
 
   it('DDL idempotente: columnas IF NOT EXISTS, FK guardada por nombre, índice IF NOT EXISTS, CHECK DROP/ADD', () => {

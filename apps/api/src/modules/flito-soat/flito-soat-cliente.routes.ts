@@ -50,6 +50,7 @@
 import { createHash } from 'crypto';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
@@ -103,7 +104,7 @@ router.use(authMiddleware);
  * de verdad es `verificarPdfReal()` en el servicio, que olfatea los bytes. Este de aquí solo evita
  * cargar en memoria 15 MB de algo que ya se sabe que no se va a aceptar.
  */
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
