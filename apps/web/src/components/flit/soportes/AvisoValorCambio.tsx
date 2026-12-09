@@ -8,6 +8,13 @@ const contraparteTexto = (c: AvisoValor['contraparte']) => (c === 'liquidacion' 
 
 /** Texto del aviso persistente; null cuando el valor quedó actualizado (solo toast). */
 export function textoAvisoValor(a: AvisoValor): string | null {
+  // Bug #14908: reemplazar la liquidación con otro valor se permite, pero el pago ya no la respalda.
+  if (a.tipo === 'diferencia' && a.documento === 'liquidacion') {
+    return `El valor de la nueva liquidación (${pesos(a.valorNuevo)}) no coincide con el del pago (${pesos(a.valorContraparte)}). Reemplaza también el pago por uno del valor liquidado.`;
+  }
+  if (a.tipo === 'valor_no_leido' && a.documento === 'liquidacion') {
+    return 'No pudimos leer el valor de la nueva liquidación; revisa que coincida con el pago y, si no, reemplaza también el pago.';
+  }
   if (a.tipo === 'diferencia') {
     return `El valor del documento nuevo (${pesos(a.valorNuevo)}) no coincide con ${contraparteTexto(a.contraparte)} (${pesos(a.valorContraparte)}). Revisa cuál es el correcto.`;
   }

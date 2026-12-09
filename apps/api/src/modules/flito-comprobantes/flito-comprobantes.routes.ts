@@ -12,6 +12,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import {
   ASOCIACIONES_COMPROBANTE, CARGA_MASIVA_ARCHIVOS_POR_PETICION, CARGA_MASIVA_MAX_BYTES_ARCHIVO, CodigoErrorComprobante,
@@ -50,7 +51,7 @@ function exigirIdUuid(req: Request, res: Response, next: () => void): void {
 // Sin `fileFilter` por MIME: el tipo que decide es la CABECERA real, que lee `cargarLote` archivo a
 // archivo (un `.pdf` que no empieza por %PDF va a `fallidos`, no tumba el envío entero). Multer solo
 // pone los topes de cantidad y peso, que sí son del envío y sí son 400.
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: CARGA_MASIVA_MAX_BYTES_ARCHIVO, files: CARGA_MASIVA_ARCHIVOS_POR_PETICION },
 });

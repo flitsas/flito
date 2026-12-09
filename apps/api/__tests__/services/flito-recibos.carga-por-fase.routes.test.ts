@@ -283,6 +283,25 @@ describe('resultados sin escritura (200 + resultado) y OCR caído (503)', () => 
     expect(res.status).toBe(200);
     expect(capturados[0]).toMatchObject({ tipo: TipoSoporte.RECIBO_IMPUESTO_SIN_MARCA_AGUA, contentType: 'application/pdf' });
   });
+
+  it('Bug #14908: el nombre con tildes llega en UTF-8 (multerUtf8) al soporte y al storage, sin mojibake', async () => {
+    const app = await buildApp();
+    armarCarga();
+    const capturados: Record<string, unknown>[] = [];
+    kdb.when.insert(T_SOPORTES, (() => [{ id: 'sop-1' }]) as never);
+    const orig = kdb.insert.getMockImplementation();
+    kdb.insert.mockImplementation((tbl: unknown) => {
+      const c = orig!(tbl) as Record<string, unknown>;
+      if (getTableName(tbl as never) === T_SOPORTES) c.values = (v: Record<string, unknown>) => { capturados.push(v); return c; };
+      return c;
+    });
+    const nombre = 'Liquidación - Vehículos (Prueba).pdf';
+    const res = await post(app, await auth('admin')).field('fase', 'liquidacion').attach('archivo', PDF, nombre);
+    expect(res.status).toBe(200);
+    expect(capturados[0]!.nombreArchivo).toBe(nombre);
+    expect(String(capturados[0]!.nombreArchivo)).not.toMatch(/[ÃÂ]/);
+    expect(uploadMock.mock.calls[0]![2]).toBe(nombre);
+  });
 });
 
 // ═════════════════ Limitador (AGENTS §18) ═══════════════════════════════════════════════════════

@@ -56,6 +56,7 @@
 import { isIP } from 'node:net';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import {
   AREAS_SOPORTE, FINALIDADES_DRFLIT, FRECUENCIAS_SOPORTE, LIMITES_CASO_SOPORTE,
@@ -268,7 +269,7 @@ class ParteNoPermitidaError extends Error {
 /** Posición del archivo en curso dentro del multipart: la fija `fileFilter`, la leen los errores. */
 const archivosVistos = new WeakMap<object, number>();
 
-const subidaAdjuntos = multer({
+const subidaAdjuntos = multerUtf8({
   storage: multer.memoryStorage(),
   limits: {
     files: ADJUNTOS_DRFLIT.maxArchivos,

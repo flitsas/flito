@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import ExcelJS from 'exceljs';
 import rateLimit from 'express-rate-limit';
 import { eq } from 'drizzle-orm';
@@ -57,7 +58,7 @@ const LIMITES_BATCH = limitesXlsx(BATCH_MAX_DESCOMPRIMIDO);
  * es el mismo que ya usa `flito-conciliacion.routes.ts`; el olfateo real de los bytes va después, con
  * `medirXlsx`, porque multer no puede hacerlo sin el buffer completo (AGENTS.md 17).
  */
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 4, parts: 6 },
   fileFilter: (_req, file, cb) => {

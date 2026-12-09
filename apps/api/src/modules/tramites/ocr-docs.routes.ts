@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { PDFDocument } from 'pdf-lib';
 import { mkdir, writeFile, readFile } from 'fs/promises';
 import path from 'path';
@@ -18,7 +19,7 @@ const log = loggerFor('tramites-ocr-docs');
 import rateLimit from 'express-rate-limit';
 
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const upload = multerUtf8({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 // F5: Rate limit propio para OCR (costoso en API)
 const ocrLimiter = rateLimit({ windowMs: 60000, max: 10, message: { ok: false, message: 'Máximo 10 análisis por minuto' } });
 

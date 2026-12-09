@@ -227,7 +227,7 @@ export function PanelReemplazar({ soporte, contexto, registroId, estado, onCance
       } else if (esSoat && codigo === 'contrasena_incorrecta') {
         setProtegido(true); setAyudaClave(COPY_CONTRASENA_INCORRECTA); setIntento((n) => n + 1);
       } else {
-        const rechazo = rechazoArchivo(codigo, soporte.tipo, esSoat);
+        const rechazo = rechazoArchivo(codigo, soporte.tipo, esSoat, cuerpo?.error);
         if (rechazo) {
           setArchivo(null); setProtegido(false); setAyudaClave(null); setErrorCampo(rechazo);
         } else {
