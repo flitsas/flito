@@ -2,7 +2,7 @@
 // Las vistas guardan CLAVES de columna, nunca valores de datos del titular.
 
 /** Tablas que admiten vistas de columnas. Cada una tiene su catálogo en `apps/api` (código). */
-export const TABLAS_VISTAS_IDS = ['flito-tramites', 'flito-soat', 'flito-impuestos'] as const;
+export const TABLAS_VISTAS_IDS = ['flito-tramites', 'flito-soat', 'flito-impuestos', 'flito-lotes', 'flito-lotes-pendientes'] as const;
 export type TablaVistasId = (typeof TABLAS_VISTAS_IDS)[number];
 
 export type AlcanceVista = 'personal' | 'compartida';

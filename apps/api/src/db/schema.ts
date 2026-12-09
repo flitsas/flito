@@ -40,3 +40,4 @@ export * from './schema/flito-companias-jerarquia.js'; // Épica #14821 (ADR-005
 export * from './schema/flito-soportes-evidencia.js'; // Épica #14783 (ADR-0052): evidencia del retiro de soportes
 export * from './schema/flito-impuesto-clases-bajo-cilindraje.js'; // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje
 export * from './schema/flito-reconciliaciones.js'; // Épica #14713: cola del arranque por lotes al cambiar modalidad o autogestión
+export * from './schema/flito-lotes-cambio-estado.js'; // Épica #14782 (ADR-0057): lote «entregado» que FLITO arma y FLIT 2 aplica
