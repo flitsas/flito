@@ -175,6 +175,14 @@ function sinGestion(tipo: 'soat' | 'impuesto'): ConjuntoSql {
   };
 }
 
+/**
+ * Épica #14682 B2, paso contract-first: el catálogo (`shared-types`) ya declara estos conjuntos, pero su SQL lo escribe
+ * el bloque backend de B2. Hasta entonces, contarlos o listarlos falla con un error explícito.
+ */
+const pendienteB2 = (id: ConjuntoTorreId): ConjuntoSql['propia'] => () => {
+  throw new Error(`Conjunto de la Torre «${id}»: no implementado (Épica #14682 B2, bloque backend)`);
+};
+
 export const CONJUNTOS_SQL: Record<ConjuntoTorreId, ConjuntoSql> = {
   soat_sin_gestion: sinGestion('soat'),
   impuesto_sin_gestion: sinGestion('impuesto'),
@@ -185,9 +193,15 @@ export const CONJUNTOS_SQL: Record<ConjuntoTorreId, ConjuntoSql> = {
     critico: (u) => ESTANCADO_OT(u.dias_respuesta_ot * 2),
   }),
   en_curso: tramites('tramite_foto', FOTO_TRAMITES, () => [EN_CURSO]),
+  // Épica #14682 B2 (stub del contract-first; lo implementa el bloque backend).
+  retenidos: tramites('tramite_foto', FOTO_TRAMITES, pendienteB2('retenidos')),
   // B2 (RN-TOR-D9): el mismo universo que `en_curso`; la matriz lo corta por `flit_estado` × `tramo_antiguedad`.
   inventario_estado: tramites('tramite_foto', FOTO_TRAMITES, () => [EN_CURSO], { campoFecha: 'último cambio de estado' }),
   tramites_creados: tramites('tramite_creacion', POR_CREACION, () => [], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),
+  // Épica #14682 B2 (stub del contract-first; lo implementa el bloque backend).
+  aprobados_periodo: tramites('tramite_aprobacion', POR_APROBACION, pendienteB2('aprobados_periodo'), {
+    fecha: FECHA_APROBACION, campoFecha: 'fecha_aprobacion',
+  }),
   radicados_cohorte: tramites('tramite_creacion', POR_CREACION, () => [RADICADO], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),
   aprobados_cohorte: tramites('tramite_creacion', POR_CREACION, () => [APROBADO], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),
   facturados_cohorte: tramites('tramite_creacion', POR_CREACION, () => [FACTURADO], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),

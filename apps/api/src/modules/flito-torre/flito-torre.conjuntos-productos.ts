@@ -33,7 +33,17 @@ const D = flitoDerechosTramite;
 export type ConjuntoProductoId =
   | 'soat_por_estado' | 'soat_por_vencer' | 'soat_vigencia_no_verificada' | 'soat_pagados_periodo' | 'soat_incompletas_abiertas'
   | 'impuestos_por_estado' | 'impuestos_rechazados_periodo' | 'impuestos_con_diferencia' | 'impuestos_direccion_pendiente'
-  | 'impuestos_pagados_periodo' | 'derechos_pagados_periodo' | 'derechos_sin_soporte' | 'derechos_pendientes_sin_resolver';
+  | 'impuestos_pagados_periodo' | 'derechos_pagados_periodo' | 'derechos_sin_soporte' | 'derechos_pendientes_sin_resolver'
+  // Épica #14682 B2 (torre del cliente)
+  | 'soat_vigencia_runt' | 'derechos_con_soporte' | 'derechos_sin_soporte_periodo';
+
+/**
+ * Épica #14682 B2, paso contract-first: el catálogo (`shared-types`) ya declara estos conjuntos, pero su SQL lo escribe
+ * el bloque backend de B2. Hasta entonces, contarlos o listarlos falla con un error explícito.
+ */
+const pendienteB2 = (id: ConjuntoProductoId): ConjuntoSql['propia'] => () => {
+  throw new Error(`Conjunto de la Torre «${id}»: no implementado (Épica #14682 B2, bloque backend)`);
+};
 
 /** RN-TOR-P5: base con las dimensiones del producto, sin los filtros que el conjunto declara ignorados. */
 const baseDe = (id: ConjuntoTorreId, dims: DimensionesBase, fecha?: FechaBase) =>
@@ -72,6 +82,9 @@ function conjunto(
 
 const ESTADO_SOAT = { estado: sql`${S.estado}::text` };
 const ESTADO_IMPUESTO = { estado: sql`${I.estado}::text` };
+
+/** Épica #14682 B2: la pieza de derechos con la columna pública `con_soporte` (Sí/No). */
+const DERECHO_CON_COLUMNA_SOPORTE: Pieza = { ...DERECHO, cols: { ...DERECHO.cols, con_soporte: sql`(NOT ${DERECHO_SIN_SOPORTE})` } };
 
 export const CONJUNTOS_PRODUCTOS_SQL: Record<ConjuntoProductoId, ConjuntoSql> = {
   // ── SOAT ──
@@ -117,6 +130,15 @@ export const CONJUNTOS_PRODUCTOS_SQL: Record<ConjuntoProductoId, ConjuntoSql> = 
   }),
   derechos_sin_soporte: conjunto('derechos_sin_soporte', DERECHO, 'derecho_foto', () => [DERECHO_SIN_SOPORTE], {
     campoFecha: 'estado actual',
+  }),
+  // Épica #14682 B2 (stubs del contract-first; los implementa el bloque backend). La columna `con_soporte` ya es la
+  // negación de la misma condición de `derechos_sin_soporte`, para que el catálogo de columnas quede completo.
+  soat_vigencia_runt: conjunto('soat_vigencia_runt', SOAT, 'soat_foto', pendienteB2('soat_vigencia_runt'), { campoFecha: 'estado actual' }),
+  derechos_con_soporte: conjunto('derechos_con_soporte', DERECHO_CON_COLUMNA_SOPORTE, 'derecho_pago', pendienteB2('derechos_con_soporte'), {
+    fecha: FECHA_DERECHO_PAGO, campoFecha: 'fecha_pago',
+  }),
+  derechos_sin_soporte_periodo: conjunto('derechos_sin_soporte_periodo', DERECHO_CON_COLUMNA_SOPORTE, 'derecho_pago', pendienteB2('derechos_sin_soporte_periodo'), {
+    fecha: FECHA_DERECHO_PAGO, campoFecha: 'fecha_pago',
   }),
   derechos_pendientes_sin_resolver: conjunto('derechos_pendientes_sin_resolver', {
     grupo: '', entidad: 'derecho_pendiente', tabla: 'flito_derechos_pendientes', desde: DESDE_DERECHOS_PENDIENTES,
