@@ -76,8 +76,10 @@ export function textoLote(numero: number, items: readonly { idFlit2: string; rad
 async function condicionUniverso(u: UniversoLote, alcance: AlcanceResuelto): Promise<SQL> {
   const porAlcance = condicionAlcanceTramites(alcance);
   if (u.tipo === 'ids') {
-    const ids = [...new Set(u.tramiteIds)];
-    return porAlcance ? and(inArray(T.id, ids), porAlcance)! : inArray(T.id, ids);
+    // UN solo parámetro array (forma de `retirar-pendientes-autogestion.ts`): `inArray` emite un `$n` por id y pasado
+    // de 65 535 revienta el límite de binds de Postgres (la selección no tiene tope).
+    const ids = sql`${T.id} = ANY(${sql.param([...new Set(u.tramiteIds)])}::uuid[])`;
+    return porAlcance ? and(ids, porAlcance)! : ids;
   }
   const conds = construirCondiciones(u.filtros, await umbralBorradorDe(u.filtros.alerta));
   if (porAlcance) conds.push(porAlcance);

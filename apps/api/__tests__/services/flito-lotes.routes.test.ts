@@ -217,3 +217,29 @@ describe('Épica #14782 (R2) — anular lote', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 });
+
+// QA C7 (Épica #14782, ADR-0057): la compuerta se retiró entera con «Entregar». Sobre la app REAL (`createApp()`), con
+// token de admin (que antes las tenía todas), sus tres rutas ya no existen: 404, no 403 ni 500.
+describe('Épica #14782 — lo retirado de la compuerta responde 404 en la app real', () => {
+  it.each([
+    ['GET', '/api/flito/compuerta'],
+    ['GET', `/api/flito/compuerta/${T1}`],
+    ['POST', `/api/flito/compuerta/${T1}/entregar`],
+  ])('%s %s → 404', async (metodo, ruta) => {
+    const { createApp } = await import('../../src/app.js');
+    const real = createApp();
+    const token = { Authorization: `Bearer ${await testToken({ sub: 1, role: 'admin' })}` };
+    const r = metodo === 'GET'
+      ? await request(real).get(ruta).set(token)
+      : await request(real).post(ruta).set(token).send({});
+    expect(r.status).toBe(404);
+  }, 30_000);
+
+  it('control: con el mismo token, la ruta viva que la reemplaza (`GET /api/flito/lotes`) NO es 404', async () => {
+    servicio.listarLotes.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 });
+    const { createApp } = await import('../../src/app.js');
+    const r = await request(createApp()).get('/api/flito/lotes').set({ Authorization: `Bearer ${await testToken({ sub: 1, role: 'admin' })}` });
+    expect(r.status).toBe(200);
+    expect(servicio.listarLotes).toHaveBeenCalled();
+  }, 30_000);
+});

@@ -3,6 +3,7 @@
 //   · Postgres real (TEST_DATABASE_URL; transacción que se revierte): generación por ids y por filtro (k de n, descartes,
 //     texto en orden, LT-NNNN correlativo, nCompanias), lo que está en un lote abierto no entra y lo vencido sí vuelve,
 //     422 si está vacío, listado/detalle/ítems y «Anular lote» (R2: libera pendientes, conserva lo aplicado, 409, 404).
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
 import { abrirBase, enTx, sembrarAdminActivo, URL_BASE } from '../helpers/base-en-tx.js';
 import {
@@ -84,6 +85,25 @@ describe.skipIf(!URL_BASE)('generarLote() — Postgres real', () => {
       expect(l2.numero).toBe(l1.numero + 1);
     });
   });
+
+  it('por ids, más de 65 535 (límite de binds de Postgres): un solo parámetro array, responde k de n sin 500', async () => {
+    await conBase(async (tx, userId) => {
+      const org = await organismo(tx);
+      const cia = await compania(tx);
+      const a = await tramiteListo(tx, cia, org);
+      const b = await tramiteListo(tx, cia, org);
+      const pend = await tramite(tx, { companiaId: cia, organismo: org }); await soat(tx, pend, 'pendiente');
+      // 70 000 ids que no existen (y un repetido) + los 3 reales: `inArray` emitiría 70 004 `$n` y Postgres lo rechaza.
+      const fantasmas = Array.from({ length: 70_000 }, () => randomUUID());
+      const ids = [...fantasmas, a.id, b.id, pend.id, a.id];
+      expect(ids.length).toBeGreaterThan(65_535);
+      expect(await previsualizarLote({ tipo: 'ids', tramiteIds: ids }, ctx(userId))).toEqual({
+        n: 3, k: 2, nCompanias: 1, descartes: { soat_pendiente: 1 },
+      });
+      const l = await generarLote({ tipo: 'ids', tramiteIds: ids }, ctx(userId));
+      expect(l).toMatchObject({ nSeleccionados: 3, nItems: 2, nCompanias: 1, estado: 'generado' });
+    });
+  }, 60_000);
 
   it('lo de un lote VENCIDO vuelve a entrar (la generación concilia antes y expira el viejo)', async () => {
     await conBase(async (tx, userId) => {
