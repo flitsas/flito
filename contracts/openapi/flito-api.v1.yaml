@@ -55646,7 +55646,11 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-07252f8852"
         "400":
           description: Petición inválida.
           content:
@@ -55691,6 +55695,28 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -55708,17 +55734,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
     put:
       operationId: put-api-flito-torre-cliente-companias-clienteId-enlace
       tags:
@@ -55749,7 +55764,11 @@ paths:
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-07252f8852"
         "400":
           description: Petición inválida.
           content:
@@ -55794,6 +55813,28 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -55811,17 +55852,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/torre-cliente/companias/{clienteId}/enlace/regenerar":
     post:
       operationId: post-api-flito-torre-cliente-companias-clienteId-enlace-regenerar
@@ -55849,7 +55879,11 @@ paths:
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-07252f8852"
         "400":
           description: Petición inválida.
           content:
@@ -55894,6 +55928,28 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -55911,17 +55967,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
   /api/flito/torre/detalle/consultar:
     post:
       operationId: post-api-flito-torre-detalle-consultar
@@ -131774,6 +131819,51 @@ components:
         - tokensCacheLectura
         - tokensCacheEscritura
         - costoUsdEstimado
+    Forma-07252f8852:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        clienteId:
+          type: number
+        existe:
+          type: boolean
+        activa:
+          type: boolean
+        url:
+          type:
+            - string
+            - "null"
+        creadoEn:
+          type:
+            - string
+            - "null"
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+        regeneradoEn:
+          type:
+            - string
+            - "null"
+        alcance:
+          type: object
+          properties:
+            esCabeza:
+              type: boolean
+            companias:
+              type: number
+          required:
+            - esCabeza
+            - companias
+      required:
+        - clienteId
+        - existe
+        - activa
+        - url
+        - creadoEn
+        - actualizadoEn
+        - regeneradoEn
+        - alcance
     Forma-08e08aea66:
       description: Forma que comparten varias operaciones.
       type: object
