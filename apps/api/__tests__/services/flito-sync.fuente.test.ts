@@ -47,7 +47,7 @@ const tramiteFlit = () => ({
   cilindraje: '1598', carroceria: 'SEDAN', tipoServicio: 'Particular',
 });
 const puertoConUno = (tf: Record<string, unknown>) => ({
-  obtenerTramites: async () => [tf], obtenerUrlFactura: async () => null, marcarEntregado: async () => undefined,
+  obtenerTramites: async () => [tf], obtenerUrlFactura: async () => null,
 } as never);
 
 function espiar(metodo: 'insert' | 'update', clave: 'values' | 'set') {

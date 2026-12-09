@@ -75,7 +75,6 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.routes.ts' },
   { modulo: 'derechos', fichero: 'flito-derechos/flito-derechos.routes.ts' },
   { modulo: 'revisiones', fichero: 'flito-revisiones/flito-revisiones.routes.ts' },
-  { modulo: 'compuerta', fichero: 'flito-compuerta/flito-compuerta.routes.ts' },
   { modulo: 'tramites', fichero: 'flito-tramites/flito-tramites.routes.ts' },
   { modulo: 'tablero', fichero: 'flito-tablero/flito-tablero.routes.ts' },
   { modulo: 'bitacora', fichero: 'flito-bitacora/flito-bitacora.routes.ts' },
@@ -148,6 +147,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // Épica #14783 (ADR-0052): reemplazar/eliminar soportes (router factory montado en trámites, SOAT e impuestos). Solo
   // la escritura es literal (`tramites.soportes.cambiar`); la lectura es la «Ver soportes» del contexto del montaje.
   { modulo: 'tramites', fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts' },
+  // Épica #14782 (ADR-0057): lotes «entregado» para FLIT 2 (reemplaza `flito-compuerta`, retirado).
+  { modulo: 'tramites', fichero: 'flito-lotes/flito-lotes.routes.ts' },
 ];
 
 /**

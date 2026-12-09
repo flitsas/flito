@@ -8,8 +8,8 @@
 // concede al rol/usuario que tenía TODAS. `apoyo` se expande pero no es predecesor (no exige tenerla
 // para recibir la acción). `lectura` (PO, 2026-10-13): la acción solo consulta y se recibe con ALGUNA
 // de sus operaciones. `opcionales` (P-9 revisada): ni predecesor ni expansión; siguen concediéndose
-// directo (`logistica.actas.operar_ajenas`: entregar actas AJENAS sigue siendo aparte). Las claves de página (`pagina.flito_compuerta`) son códigos que la acción
-// también expande: la compuerta deja de ser ítem y su pantalla la abre «Entregar trámites» (P-10).
+// directo (`logistica.actas.operar_ajenas`: entregar actas AJENAS sigue siendo aparte). Las claves de página son códigos que la acción
+// también expande (la compuerta, `pagina.flito_compuerta`, se retiró en la Épica #14782 con «Entregar trámites»).
 //
 // Lo que NO está aquí, y por qué (P-9, decisiones del 2026-10-09): `soat.solicitud.subsanar`,
 // `soat.revision.validar/rechazar` y `soat.causales.ver` no existen como operación en el código (no
@@ -86,8 +86,19 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     predecesores: [],
     apoyo: ['tramites.soportes.cambiar'],
   },
-  'accion.tramites.entregar': {
-    operaciones: ['tramites.tramite.entregar', 'compuerta.cola.ver', 'compuerta.tramite.ver', 'compuerta.tramite.entregar', 'pagina.flito_compuerta'],
+  // Épica #14782 (ADR-0057, 0340): «Entregar trámites» se retira (FLITO arma el lote, FLIT 2 lo aplica). Nacen después de
+  // la siembra, molde de `cambiar_soportes`: operaciones nacidas absorbidas, por `apoyo`, sin predecesores. El reparto
+  // (admin, calco desde quien tenía «Entregar trámites», y el auditor solo «Ver») lo hace la 0340.
+  'accion.tramites.generar_lote_entrega': {
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['tramites.lotes.generar'],
+  },
+  'accion.tramites.ver_lotes_entrega': {
+    lectura: true,
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['tramites.lotes.ver'],
   },
   // ── SOAT ──
   'accion.soat.ver_listado': { lectura: true, operaciones: ['soat.cola.ver', 'soat.cola.filtrar', 'soat.solicitud.ver', 'soat.solicitud.ver_historial'] },

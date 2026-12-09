@@ -38,9 +38,13 @@ describe('AC1 / TC-02 y TC-03 — los ítems antiguos en el nivel 2', () => {
   });
 
   it('TC-02: toda página concedible es un ítem que cuelga de un `menu.*`; ningún `menu.*` cuelga de otro nodo', () => {
-    // Menos las que absorbe una acción (la compuerta, P-10; el Tablero FLITO, P-11): esas las abre su acción.
+    // Menos las que absorbe una acción (el Tablero FLITO, P-11): esas las abre su acción.
+    // Épica #14782: la 0341 retiró `pagina.flito_compuerta` (ADR-0057); su clave en PAGES sigue viva hasta el PR2 (la
+    // pantalla web aún existe), pero ya no es concedible ni está en el catálogo.
+    const RETIRADAS = ['flito_compuerta'];
+    for (const s of RETIRADAS) expect(catalogoCompleto().map((f) => f.codigo), s).not.toContain(`pagina.${s}`);
     const concedibles = Object.keys(PAGES)
-      .filter((s) => !(PAGINAS_NO_CONCEDIBLES as readonly string[]).includes(s) && !CODIGOS_ABSORBIDOS.has(`pagina.${s}`));
+      .filter((s) => !(PAGINAS_NO_CONCEDIBLES as readonly string[]).includes(s) && !CODIGOS_ABSORBIDOS.has(`pagina.${s}`) && !RETIRADAS.includes(s));
     for (const slug of concedibles) {
       const padre = PADRE.get(`pagina.${slug}`);
       expect(padre, slug).toMatch(/^menu\./);

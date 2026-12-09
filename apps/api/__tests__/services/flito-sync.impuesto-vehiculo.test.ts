@@ -59,7 +59,6 @@ const tramiteFlit = {
 const flitPort = {
   obtenerTramites: async () => [tramiteFlit],
   obtenerUrlFactura: async () => null,
-  marcarEntregado: async () => undefined,
 } as never;
 
 /**

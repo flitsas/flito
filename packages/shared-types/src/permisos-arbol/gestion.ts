@@ -2,8 +2,8 @@
 // nombres del catálogo aprobado (decisiones del PO del 2026-10-09, Discussion de #13416).
 //
 // Decisiones que se leen en esta lista:
-//   · Gestión Trámites sin «Ver la factura» (P-6) y sin ítem «Compuerta»: su pantalla la abre
-//     «Entregar trámites» (P-10). Autogestión y empresa van a Clientes (#13428).
+//   · Gestión Trámites sin «Ver la factura» (P-6) y sin ítem «Compuerta». Épica #14782: «Entregar trámites» y la
+//     compuerta se retiran; los reemplazan «Generar lotes para FLIT 2» y «Ver lotes para FLIT 2». Autogestión y empresa van a Clientes (#13428).
 //   · «Solicitar SOAT e impuestos a la vez» no es acción: exige las dos de solicitar (el API lo resuelve).
 //   · Impuestos NO repite las acciones de SOAT sin operación propia (P-5).
 //   · Revisiones OCR: «Ver» + una sola «Revisar lecturas» (P-7). Mi ruta: ver, escanear, novedad (P-8).
@@ -26,10 +26,13 @@ export const ITEMS_GESTION: readonly ItemDef[] = [
     a('sincronizar', 'Sincronizar trámites', 'Traer los trámites nuevos de las fuentes y ver el estado de la sincronización.'),
     a('configurar_sincronizacion', 'Configurar la sincronización', 'Encender o apagar fuentes y gestionar el acceso a FLIT 2.'),
     a('crear_demo', 'Crear trámites de demostración', 'Sembrar trámites de prueba en el ambiente.'),
-    a('entregar', 'Entregar trámites', 'Marcar trámites como entregados y usar la compuerta de entrega.'),
+    // Épica #14782 (ADR-0057, 0340): reemplaza «Entregar trámites» en su lugar (orden 80); «Ver lotes» va al final (110)
+    // para no mover el orden de las acciones ya sembradas.
+    a('generar_lote_entrega', 'Generar lotes para FLIT 2', 'Armar el lote de trámites listos que FLIT 2 pasa a Entregado, y anularlo.'),
     a('administrar_vistas_columnas', 'Administrar vistas de columnas', 'Crear vistas de columnas para todos y fijar la predeterminada general.'),
     // Épica #14783 (ADR-0052, 0324 provisional): solo `admin`.
     a('cambiar_soportes', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
+    a('ver_lotes_entrega', 'Ver lotes para FLIT 2', 'Consultar los lotes enviados a FLIT 2, su texto y el avance de cada trámite.'),
   ] },
   { slug: 'flito_soat', clave: 'soat', nombre: 'SOAT', elemento: 'operaciones', orden: 20, acciones: [
     a('ver_listado', 'Ver el listado', 'Consultar la cola de SOAT, filtrarla y ver el detalle y el historial de cada solicitud.'),

@@ -201,8 +201,8 @@ describe('paridad de catálogos y roles (anti-drift USR-7)', () => {
     expect(pages).toEqual([
       'dashboard', 'laft_audit_plan', 'laft_dashboard', 'laft_manual', 'laft_oficial',
       // #11912: `flito_soat` se SUMA a `soat`, no la sustituye. El auditor lee exactamente las
-      // mismas pantallas que antes de la HU #11913.
-      'flito_tramites', 'soat', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'flito_compuerta', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica',
+      // mismas pantallas que antes de la HU #11913. Épica #14782: sin `flito_compuerta` (retirada; los lotes van en Trámites).
+      'flito_tramites', 'soat', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica',
       // HU #10967: el reporte consolida datos que el auditor ya ve uno a uno.
       'finanzas_reporte_costos',
       // HU #11287: ver la parametrización que respalda una factura emitida es parte de auditar.
