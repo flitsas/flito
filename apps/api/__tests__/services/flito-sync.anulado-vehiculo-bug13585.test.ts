@@ -76,7 +76,6 @@ const anulado = (over: Record<string, unknown> = {}) => tramiteFlit({
 const puerto = (lista: Record<string, unknown>[]) => ({
   obtenerTramites: async () => lista,
   obtenerUrlFactura: async () => null,
-  marcarEntregado: async () => undefined,
 } as never);
 
 function espiarInserts() {

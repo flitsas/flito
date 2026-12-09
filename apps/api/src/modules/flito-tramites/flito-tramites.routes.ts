@@ -4,9 +4,8 @@
 
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { FiltroConcesionInvalidoError, parseFiltroConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import {
-  esAlertaOperativa, esFuenteTramite, TipoSoporteZip,
+  TipoSoporteZip,
   type ResultadoGestion, type TarjetaTramiteGestion,
 } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -28,10 +27,11 @@ import {
 import { ClienteNoOperableError } from '../clients/cliente-operable.js';
 import { ProveedorSoatNoUsableError } from '../flito-parametrizacion/flito-proveedores-estado.service.js';
 import {
-  crearEmpresaDesdeTramite, crearTramiteDemo, entregar, esOrdenListado, facetas, historial, listar,
+  crearEmpresaDesdeTramite, crearTramiteDemo, facetas, historial, listar,
   registrosZipTramites, solicitarAmbos, solicitarImpuestos, solicitarSoat,
-  type FiltrosListado, type TramiteFila, type TramitesCtx,
+  type TramiteFila, type TramitesCtx,
 } from './flito-tramites.service.js';
+import { concesionValida, filtrosDesdeQuery } from './flito-tramites.filtros.js';
 import { MAX_VISIBLES_NOVEDADES, novedades } from './flito-tramites-novedades.service.js';
 import { CAMPOS_PII_DETALLE_TRAMITE, detalleTramite, nombreZipDeTramite } from './flito-tramites-detalle.service.js';
 import { drFlitGestionLimiter, novedadesTramitesLimiter } from '../../shared/middleware/rateLimiter.js';
@@ -55,54 +55,8 @@ const soatSchema = loteSchema.extend({ proveedorSoatId: z.string().guid() });
 
 function bad(res: Response): void { res.status(400).json({ error: 'Datos inválidos' }); }
 
-// GET / — tabla unificada, PAGINADA y filtrada en servidor.
-// Query: buscar, estado, tipoTramite, transito, ciudad, compania, soat=a,b, impuesto=c,d, page, pageSize.
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
-const lista = (v: unknown): string[] | undefined => {
-  const s = str(v);
-  return s ? s.split(',').map((x) => x.trim()).filter(Boolean) : undefined;
-};
-/** Fecha de calendario, o nada. Un texto suelto en un `::date` es un 500 que se puede evitar. */
-const fecha = (v: unknown): string | undefined =>
-  typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
-
-/** Épica #14821: el filtro «Concesión» de la query o del body (`concesiones=1,2`, `sinConcesion=1`). */
-function concesionDeQuery(q: Record<string, unknown>) {
-  return parseFiltroConcesion({
-    concesiones: lista(q.concesiones)?.map(Number),
-    sinConcesion: q.sinConcesion === '1' || q.sinConcesion === 'si',
-  });
-}
-
-/** Responde 400 y devuelve false si el filtro «Concesión» viene fuera de forma. Lo usan el GET y `novedades`. */
-function concesionValida(q: Record<string, unknown>, res: Response): boolean {
-  try { concesionDeQuery(q); return true; }
-  catch (e) {
-    if (e instanceof FiltroConcesionInvalidoError) { res.status(400).json({ error: e.message }); return false; }
-    throw e;
-  }
-}
-
-/** Filtros del listado desde la query del GET o desde `filtros` de novedades (HU #13684): un solo parseo. */
-function filtrosDesdeQuery(q: Record<string, unknown>): FiltrosListado {
-  return {
-    ...concesionDeQuery(q),
-    buscar: str(q.buscar), estados: lista(q.estados), transitos: lista(q.transitos), ciudades: lista(q.ciudades),
-    empresas: lista(q.empresas), soat: lista(q.soat), impuesto: lista(q.impuesto),
-    autogestion: q.autogestion === 'si' || q.autogestion === 'no' ? q.autogestion : undefined,
-    // HU #13070: igual que autogestión, una fuente desconocida se ignora (no filtra, no falla).
-    fuente: esFuenteTramite(q.fuente) ? q.fuente : undefined,
-    // Un orden desconocido no es motivo para fallar: se ignora y manda el default.
-    orden: esOrdenListado(q.orden) ? q.orden : undefined,
-    // Igual que el orden: una alerta desconocida se ignora en vez de tumbar la petición.
-    alerta: esAlertaOperativa(q.alerta) ? q.alerta : undefined,
-    // Solo se aceptan como 'yyyy-mm-dd': lo demás se ignora en vez de llegar a un cast de Postgres.
-    creadoDesde: fecha(q.creadoDesde), creadoHasta: fecha(q.creadoHasta),
-    aprobadoDesde: fecha(q.aprobadoDesde), aprobadoHasta: fecha(q.aprobadoHasta),
-    page: Number(q.page) || 1, pageSize: Number(q.pageSize) || 50,
-  };
-}
-
+// GET / — tabla unificada, PAGINADA y filtrada en servidor. El parseo de la query vive en `flito-tramites.filtros.ts`
+// (Épica #14782: lo comparte la selección «todo el filtro» del lote para FLIT 2).
 router.get('/', exigirFuncion('tramites.cola.ver'), async (req: Request, res: Response) => {
   if (!concesionValida(req.query as Record<string, unknown>, res)) return;
   const resultado = await listar(filtrosDesdeQuery(req.query), await alcanceDe(req));
@@ -413,16 +367,8 @@ router.post('/solicitar-ambos', exigirFuncion('tramites.solicitud.pedir_ambos'),
   }
 });
 
-// POST /entregar — entrega en lote (delega en compuerta, que revalida cada uno). Solo Operaciones.
-router.post('/entregar', exigirFuncion('tramites.tramite.entregar'), async (req: Request, res: Response) => {
-  const parsed = loteSchema.safeParse(req.body);
-  if (!parsed.success) { bad(res); return; }
-  const ctx = await ctxDe(req);
-  await exigirTramitesPropios(parsed.data.tramiteIds, ctx.alcance);
-  const r = await entregar(parsed.data.tramiteIds, ctx);
-  await audit(req, { action: 'update', resource: 'flito_tramite', detail: `Entrega en lote: ${r.entregados} entregados, ${r.noHabilitados.length} no habilitados` });
-  res.json(r);
-});
+// Épica #14782 (ADR-0057): el «Entregar» de FLITO se retiró. FLITO arma el lote y FLIT 2 lo aplica
+// (`/api/flito/lotes`).
 
 // ─────────────────── Desbloqueo excepcional de autogestión ──────────────────
 //

@@ -372,6 +372,9 @@ const REPARTO_POSTERIOR_AL_ARBOL: ReadonlyArray<readonly [string, readonly strin
   ]],
   // Épica #14590 (0303): la Torre de Control a financiera, auditor y las dos gerencias (`acciones-torre.ts`).
   ...REPARTO_TORRE,
+  // Épica #14782 (0340, R7): «Ver lotes para FLIT 2» es de lectura y la recibe el auditor; «Generar», solo quien
+  // podía «Entregar» (en el código, `admin`, que ya las tiene todas).
+  ['auditor', ['accion.tramites.ver_lotes_entrega']],
 ];
 
 /**
