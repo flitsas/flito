@@ -1,4 +1,4 @@
-# ADR-0057 — Torre de control por cliente: enlace público sin login, alcance por concesión y detalle de cada cifra
+# ADR-0058 — Torre de control por cliente: enlace público sin login, alcance por concesión y detalle de cada cifra
 
 - **Estado:** Propuesto. Pendiente de aprobación del Líder Técnico humano.
 - **Fecha:** 2026-12-09

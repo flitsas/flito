@@ -1,7 +1,7 @@
 # UX — Torre de control por cliente, vista pública y bloque de administración (Épica #14682)
 
 - **Modo:** full. **Autor:** ux-agent. **Fecha:** 2026-12-09.
-- **Diseño técnico:** `docs/diseno/epica-14682-torre-cliente-enlace.md` (contrato §5.2, lista blanca de orígenes §5.3) · `docs/adr/ADR-0057-flito-torre-cliente-enlace-publico.md`.
+- **Diseño técnico:** `docs/diseno/epica-14682-torre-cliente-enlace.md` (contrato §5.2, lista blanca de orígenes §5.3) · `docs/adr/ADR-0058-flito-torre-cliente-enlace-publico.md`.
 - **Referencias obligatorias (de aquí sale cada pieza):** `flito-torre-control.md`, `flito-torre-detalle-universal.md`, `flito-torre-vistas-flexibles.md`; maquetas `torre-360-para-hoy.html`, `torre-kpi-explicable.html`, `torre-operativa-inventario.html`, `torre-detalle.html`, `torre-explorador-ver-registros.html`, `torre-ficha-placa.html`, `torre-360.html` y `torre-maqueta.css`.
 - **Mockup:** `docs/ux/mockups/torre-cliente-publica.html`. Lo arma el hilo con la §14 y se aprueba antes de lanzar `frontend-agent`.
 - **Módulos:** `flito-torre-cliente` (FLITO, nuevo). En web: página pública nueva y una pestaña en `ModalCliente` (módulo legacy «Clientes y proveedores», sin unificar nada).
@@ -36,7 +36,7 @@
 
 ### 1.3 Decisión sobre el canal Cliente (excepción acotada)
 
-`flito-torre-control.md:22` dice que la Torre «**no es el canal Cliente**». Eso sigue siendo cierto para la Torre interna. Esta vista es una **excepción acotada**, que el ADR-0057 D1 ya fija en lo técnico. En lo de UX, la regla queda así:
+`flito-torre-control.md:22` dice que la Torre «**no es el canal Cliente**». Eso sigue siendo cierto para la Torre interna. Esta vista es una **excepción acotada**, que el ADR-0058 D1 ya fija en lo técnico. En lo de UX, la regla queda así:
 
 | Regla del canal Cliente | Cómo se cumple aquí |
 |---|---|

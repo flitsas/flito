@@ -1,7 +1,7 @@
 # Diseño — Torre de control por cliente con enlace sin login
 
 - **Épica:** #14682 «[Clientes] Torre de control por cliente con enlace sin login». Sin Features ni HUs: se trabaja sobre la Épica en **3 bloques de PR en serie** (ramas `EPICA/14682-davidchica-<desc>`, títulos `EPICA 14682: …`). B1 sale de `EPICA/14682-davidchica-torre-cliente-enlace`.
-- **Modo:** full. **ADR:** `docs/adr/ADR-0057-flito-torre-cliente-enlace-publico.md` (Propuesto).
+- **Modo:** full. **ADR:** `docs/adr/ADR-0058-flito-torre-cliente-enlace-publico.md` (Propuesto).
 - **Fecha:** 2026-12-09. Autor: architecture-agent. No incluye código de producción.
 - **Paso 0:** directo a DEV (decidido por David).
 - **Módulos con los que habla:** módulo **nuevo `flito-torre-cliente`** (FLITO). **Reusa** el motor de la Torre interna `flito-torre` (Épica #14590, ADR-0043/0044/0047) y `flito-jerarquia` (ADR-0054), ambos FLITO. **Lee** la tabla legacy `clients` sin modificarla. En web toca el módulo legacy «Clientes y proveedores» (`pages/Clients.tsx`, `components/clientes/ServiciosCliente.tsx`), sin unificar nada con él.
@@ -55,7 +55,7 @@ Cada cliente (= compañía, fila de `clients`) tiene una torre de control **púb
 | Hay una lista centinela de prefijos públicos sin frontera | `__tests__/services/frontera-enlace.centinela.test.ts:55` |
 | El cliente HTTP web `lib/api.ts` mete Bearer y hace `endSession` en 401. Las páginas públicas actuales hacen `fetch` suelto: es deuda, no se copia | `apps/web/src/pages/PublicTramitePortal.tsx:50` |
 | El tema se guarda en `localStorage['flit-tema']` y se aplica con `data-theme` en `<html>` | `apps/web/src/lib/theme.tsx:7,52` |
-| `docs/ux/flito-torre-control.md:22` dice «No es el canal Cliente». La Torre interna lo sigue siendo; la excepción la acota el ADR-0057 | — |
+| `docs/ux/flito-torre-control.md:22` dice «No es el canal Cliente». La Torre interna lo sigue siendo; la excepción la acota el ADR-0058 | — |
 
 ---
 
@@ -509,7 +509,7 @@ CREATE TABLE IF NOT EXISTS flito_torre_cliente_enlaces (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_torre_cliente_enlaces_cliente ON flito_torre_cliente_enlaces (cliente_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_torre_cliente_enlaces_hash ON flito_torre_cliente_enlaces (token_hash);
-COMMENT ON TABLE flito_torre_cliente_enlaces IS 'Épica #14682 (ADR-0057): enlace público de la torre por cliente. Token cifrado (encryptSecret) + hash SHA-256 para el lookup. Nunca se loguea.';
+COMMENT ON TABLE flito_torre_cliente_enlaces IS 'Épica #14682 (ADR-0058): enlace público de la torre por cliente. Token cifrado (encryptSecret) + hash SHA-256 para el lookup. Nunca se loguea.';
 -- + siembra del permiso: molde de la 0261 (acción `accion.clientes.torre_cliente`, ítem «Clientes y proveedores»,
 --   operación `clients.torre_cliente.gestionar` absorbida, `exclusiva_admin = true`, rol `admin`; ON CONFLICT DO NOTHING).
 ```
