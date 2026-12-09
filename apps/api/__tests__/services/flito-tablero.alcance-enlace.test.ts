@@ -10,14 +10,13 @@ import { testToken } from '../helpers/auth.js';
 import { conAlcance } from '../helpers/frontera.js';
 import type { crearCaptura } from '../helpers/alcance-captura.js';
 
-const h = vi.hoisted(() => ({ cap: null as unknown as ReturnType<typeof crearCaptura>, compuerta: vi.fn() }));
+const h = vi.hoisted(() => ({ cap: null as unknown as ReturnType<typeof crearCaptura> }));
 vi.mock('../../src/db/client.js', async () => {
   const { crearCaptura: crear } = await import('../helpers/alcance-captura.js');
   h.cap = crear();
   return { db: h.cap.db, getPoolStats: vi.fn() };
 });
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
-vi.mock('../../src/modules/flito-compuerta/flito-compuerta.service.js', () => ({ listar: h.compuerta, decidir: vi.fn(), entregar: vi.fn() }));
 // RN-TRA-B2: el umbral de borrador sale de `flito_torre_umbrales`; sin mock, el SELECT del umbral
 // aparece como un where extra y rompe el conteo 2 + ALERTAS_OPERATIVAS (Épica #14590).
 vi.mock('../../src/modules/flito-tramites/flito-tramites.borrador.js', async (orig) => ({
@@ -41,7 +40,7 @@ const como = async (tipoEnlace: string, role = 'xyz_renombrado', funciones = VE_
   `Bearer ${await testToken({ sub: ++sub, role: role as never, tipoEnlace, funciones })}`;
 const wheres = () => h.cap.sqlDeWheres().filter((w) => !w.sql.includes('"users"'));
 
-beforeEach(() => { h.cap.reset(); h.compuerta.mockReset().mockResolvedValue([{}, {}]); });
+beforeEach(() => { h.cap.reset(); });
 
 describe('AC4 / P-5 — la compañía ve solo los bloques de SU compañía', () => {
   it('SOAT, Impuestos y cada alerta de Trámites llevan `compania_id = C`; los globales no se consultan', async () => {
@@ -55,20 +54,19 @@ describe('AC4 / P-5 — la compañía ve solo los bloques de SU compañía', () 
     expect(w[1]!.sql).toContain('"flito_impuestos"."compania_id" = $');
     for (const x of w.slice(2)) expect(x.sql).toContain('"flito_tramites"."compania_id" = $');
     for (const x of w) expect(x.params).toContain(C);
-    expect(h.compuerta).not.toHaveBeenCalled();
     expect(r.body).toMatchObject({
       revisionesPendientes: { soat: 0, impuestos: 0 }, estancados: { soat: 0, impuestos: 0 },
-      diferenciasDeValor: 0, compuertaHabilitados: 0,
+      diferenciasDeValor: 0,
     });
+    expect(r.body).not.toHaveProperty('compuertaHabilitados'); // Épica #14782: KPI retirado con «Entregar»
   });
 
-  it('AC1 — sin enlace: el tablero global de siempre (sin condición de compañía; consulta la compuerta)', async () => {
+  it('AC1 — sin enlace: el tablero global de siempre (sin condición de compañía)', async () => {
     h.cap.responder(...Array.from({ length: 20 }, () => [{ n: 0 }])); // los conteos globales leen `[r].n`
     const r = await request(await app()).get('/api/flito/tablero').set('Authorization', await como('ninguno', 'mensajero'));
     expect(r.status).toBe(200);
     for (const x of wheres()) expect(x.sql).not.toContain('compania_id" = $');
-    expect(h.compuerta).toHaveBeenCalledTimes(1);
-    expect(r.body.compuertaHabilitados).toBe(2);
+    expect(r.body).not.toHaveProperty('compuertaHabilitados');
   });
 
   it('organismos y proveedor: Tablero cerrado (403 de la frontera)', async () => {
@@ -101,7 +99,7 @@ describe('HU #13428 AC4 — tablero por bloques: el de cada módulo solo con su 
     expect(r.body).not.toHaveProperty('impuestos');
     expect(r.body.revisionesPendientes).toEqual({});
     expect(r.body.estancados).toEqual({});
-    expect(r.body.compuertaHabilitados).toBe(2);
+    expect(r.body).not.toHaveProperty('compuertaHabilitados');
   });
 
   it('con «Ver el tablero» por la ACCIÓN y los listados por sus acciones: salen los dos bloques (expansión)', async () => {

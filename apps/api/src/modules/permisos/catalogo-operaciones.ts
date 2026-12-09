@@ -48,7 +48,7 @@ const IMP_DOCFAC = 'flito-impuestos/flito-impuestos.documento-factura.routes.ts'
 const IMP_CLBC = 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts'; // Épica #14713 (ADR-0056)
 const DER = 'flito-derechos/flito-derechos.routes.ts';
 const REV = 'flito-revisiones/flito-revisiones.routes.ts';
-const COMP = 'flito-compuerta/flito-compuerta.routes.ts';
+const LOT = 'flito-lotes/flito-lotes.routes.ts'; // Épica #14782 (ADR-0057): reemplaza la compuerta retirada
 const TRA = 'flito-tramites/flito-tramites.routes.ts';
 const SCAMB = 'flito-soportes-cambio/flito-soportes-cambio.routes.ts'; // Épica #14783 (ADR-0052)
 const TAB = 'flito-tablero/flito-tablero.routes.ts';
@@ -209,10 +209,15 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${REV} POST /:id/reintentar-lectura`, 'revisiones.revision.resolver', 'Resolver una revisión OCR', 'Confirmar o corregir el valor leído y darlo por bueno.'),
   op(`${REV} POST /:id/descartar`, 'revisiones.revision.descartar', 'Descartar una revisión OCR', 'Cerrar la revisión sin cambiar el dato.'),
 
-  // ── Compuerta de entrega ──────────────────────────────────────────────────────────────────────
-  op(`${COMP} GET /`, 'compuerta.cola.ver', 'Ver la compuerta de entrega', 'Abrir el listado de trámites listos para entregar.'),
-  op(`${COMP} GET /:tramiteId`, 'compuerta.tramite.ver', 'Ver un trámite en la compuerta', 'Consultar qué le falta a un trámite para poder entregarse.'),
-  op(`${COMP} POST /:tramiteId/entregar`, 'compuerta.tramite.entregar', 'Entregar un trámite', 'Dar por entregado el trámite al cliente y cerrar la compuerta.'),
+  // ── Lotes «entregado» para FLIT 2 (Épica #14782, ADR-0057) ─────────────────────────────────────
+  // Reemplazan la compuerta y el «Entregar» retirados. Nacen en el árbol (no se siembran como `operacion`), absorbidas
+  // por `accion.tramites.generar_lote_entrega` / `accion.tramites.ver_lotes_entrega` (0340). Montaje cerrado a enlaces.
+  op(`${LOT} POST /previsualizar`, 'tramites.lotes.generar', 'Generar lotes para FLIT 2', 'Armar el lote de trámites listos que FLIT 2 pasa a Entregado, y anularlo.'),
+  op(`${LOT} POST /`, 'tramites.lotes.generar', 'Generar lotes para FLIT 2', 'Armar el lote de trámites listos que FLIT 2 pasa a Entregado, y anularlo.'),
+  op(`${LOT} POST /:loteId/anular`, 'tramites.lotes.generar', 'Generar lotes para FLIT 2', 'Armar el lote de trámites listos que FLIT 2 pasa a Entregado, y anularlo.'),
+  op(`${LOT} GET /`, 'tramites.lotes.ver', 'Ver lotes para FLIT 2', 'Consultar los lotes enviados a FLIT 2, su texto y el avance de cada trámite.'),
+  op(`${LOT} GET /:loteId`, 'tramites.lotes.ver', 'Ver lotes para FLIT 2', 'Consultar los lotes enviados a FLIT 2, su texto y el avance de cada trámite.'),
+  op(`${LOT} POST /:loteId/items/buscar`, 'tramites.lotes.ver', 'Ver lotes para FLIT 2', 'Consultar los lotes enviados a FLIT 2, su texto y el avance de cada trámite.'),
 
   // ── Trámites FLITO ────────────────────────────────────────────────────────────────────────────
   op(`${TRA} GET /`, 'tramites.cola.ver', 'Ver la cola de trámites FLITO', 'Abrir la bandeja de trámites de SOAT e impuestos.'),
@@ -242,7 +247,6 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${TRA} POST /novedades/buscar`, 'tramites.cola.ver', 'Ver la cola de trámites FLITO', 'Abrir la bandeja de trámites de SOAT e impuestos.'),
   // HU #13836: consulta de gestión de Dr. Flit (valor en el body); misma lectura que el listado.
   op(`${TRA} POST /buscar`, 'tramites.cola.ver', 'Ver la cola de trámites FLITO', 'Abrir la bandeja de trámites de SOAT e impuestos.'),
-  op(`${TRA} POST /entregar`, 'tramites.tramite.entregar', 'Entregar trámites FLITO', 'Marcar como entregados los trámites seleccionados.'),
   op(`${TRA} POST /:id/desbloquear-autogestion`, 'tramites.autogestion.desbloquear', 'Desbloquear la autogestión del cliente', 'Permitir que el cliente vuelva a radicar por su cuenta.'),
   op(`${TRA} POST /:id/revocar-autogestion`, 'tramites.autogestion.revocar', 'Revocar la autogestión del cliente', 'Quitarle al cliente la posibilidad de radicar por su cuenta.'),
 

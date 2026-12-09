@@ -47,7 +47,7 @@ export const LECTURAS_DEL_AUDITOR = {
   impuestos: ['impuestos.cola.ver', 'impuestos.cola.filtrar', 'impuestos.tramite.ver', 'impuestos.tramite.ver_historial', 'impuestos.tramite.ver_soportes'],
   derechos: ['derechos.cola.ver', 'derechos.cola.filtrar', 'derechos.drive.listar', 'derechos.drive.ver_registro', 'derechos.candidatos.ver', 'derechos.soporte.descargar'],
   revisiones: ['revisiones.cola.ver', 'revisiones.campos.ver', 'revisiones.soporte.descargar'],
-  compuerta: ['compuerta.cola.ver', 'compuerta.tramite.ver'],
+  // Épica #14782 (0341): la compuerta se retiró con sus rutas (`compuerta.cola.ver`, `compuerta.tramite.ver`).
   tramites: ['tramites.cola.ver', 'tramites.cola.filtrar', 'tramites.tramite.ver_historial', 'tramites.tramite.ver_soportes'],
   tablero: ['tablero.tablero.ver'],
   bitacora: ['bitacora.bitacora.ver', 'bitacora.bitacora.ver_recurso'],
@@ -137,8 +137,8 @@ describe('AC6 — el auditor conserva todas las lecturas y ninguna ejecución', 
   const porPost = new Set<string>(LECTURAS_POR_POST);
   const exportan = new Set<string>([...EXPORTACIONES_POR_POST, ...LECTURAS_13423_NO_GET]);
 
-  it('la lista fijada son 51 códigos (46 + 4 de la HU #13423 + historial de proveedores, HU #14335), todos de rutas GET de la foto con `auditor`', () => {
-    expect(esperadas).toHaveLength(51);
+  it('la lista fijada son 49 códigos (46 + 4 de la HU #13423 + historial de proveedores, HU #14335 − 2 de la compuerta, Épica #14782), todos de rutas GET de la foto con `auditor`', () => {
+    expect(esperadas).toHaveLength(49);
     const enFoto = new Set(GUARDAS_MEDIDAS.filter((g) => g.metodo === 'GET' && g.roles.includes('auditor')).map(codigoDe).filter((c) => !c.startsWith('pagina.')));
     expect([...enFoto].sort()).toEqual(esperadas);
   });

@@ -42,7 +42,7 @@ const tramiteFlit = (idFlit: string) => ({
   marca: 'M', linea: 'L', cilindraje: '1598', carroceria: 'SEDAN', tipoServicio: 'Particular', numMotor: 'M', numSerie: 'S',
 });
 const puerto = (lista: Record<string, unknown>[]) => ({
-  obtenerTramites: async () => lista, obtenerUrlFactura: async () => null, marcarEntregado: async () => undefined,
+  obtenerTramites: async () => lista, obtenerUrlFactura: async () => null,
 } as never);
 
 const errorConPii = (code: string | undefined = '23505') =>

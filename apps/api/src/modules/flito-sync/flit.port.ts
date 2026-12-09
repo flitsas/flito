@@ -126,11 +126,8 @@ export interface FlitPort {
   obtenerTramites(rango: RangoSync): Promise<TramiteFlit[]>;
   /** URL prefirmada para ver/descargar la factura de venta (S3), o null si el id no es válido. */
   obtenerUrlFactura(facturaId: string): Promise<string | null>;
-  /**
-   * Paso a Entregado. Integración de SOLO LECTURA: no hay endpoint de escritura en FLIT, así que
-   * es un no-op (la entrega se registra localmente). Se conserva por la compuerta.
-   */
-  marcarEntregado(idFlit: string): Promise<void>;
+  // Épica #14782 (ADR-0057): se retiró `marcarEntregado` (era un no-op). FLITO no escribe estado en FLIT: arma un
+  // lote que FLIT 2 aplica (`flito-lotes`).
 }
 
 /** Resultado de una corrida de sincronización (para la respuesta del trigger manual y logs). */

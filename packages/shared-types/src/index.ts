@@ -189,3 +189,5 @@ export * from './impuesto-condicion.js';
 export * from './flito-jerarquia.js';
 // Épica #14713: resumen de la reconciliación de SOAT e impuesto al cambiar modalidad o autogestión.
 export * from './flito-reconciliacion-modalidad.js';
+// Épica #14782 (ADR-0057): lote «entregado» que FLITO arma y FLIT 2 aplica.
+export * from './flito-lotes.js';

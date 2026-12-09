@@ -155,7 +155,6 @@ const tramiteFlit = (over: Record<string, unknown> = {}) => ({
 const puertoConUno = (tf: Record<string, unknown>) => ({
   obtenerTramites: async () => [tf],
   obtenerUrlFactura: async () => null,
-  marcarEntregado: async () => undefined,
 } as never);
 
 function espiarInserts() {

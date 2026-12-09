@@ -2,30 +2,22 @@
 //
 // Dos precisiones del FEATURE_IMPUESTOS §10 que definen el diseño:
 //   1. "Resuelto" no es "pagado": un trámite exento por configuración está resuelto sin pagar (CA-12).
-//   2. La compuerta HABILITA, no ejecuta: `evaluar`/`listar` nunca escriben; el paso a Entregado es un
-//      acto explícito de Operaciones que además REVALIDA (entre pintar la pantalla y hacer clic, un
-//      SOAT pudo reversarse). RETENIDO no resuelve (CA-13, "el peor de los dos errores", §6.1).
+//   2. La compuerta HABILITA, no ejecuta. RETENIDO no resuelve (CA-13, "el peor de los dos errores", §6.1).
+//
+// Épica #14782 (ADR-0057): se retira el «Entregar» de FLITO (ruta, `entregar`, `evaluar`, `listar`). La regla se
+// conserva: `decidir()` la usa la bandeja (`listoParaEntregar`) y `elegibleParaLote()` la generación del lote para
+// FLIT 2. Su espejo SQL vive en `flito-lotes/flito-lotes.elegibilidad.ts` (`MOTIVO_LOTE`): si cambias una rama aquí,
+// cámbiala allá; la paridad la cubre `__tests__/services/flito-lotes.elegibilidad.test.ts`.
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import {
-  CampoImpuesto, CampoSoat, EstadoImpuesto, EstadoSoat, EstadoTramiteFlito,
+  CampoImpuesto, CampoSoat, EstadoImpuesto, EstadoSoat, EstadoTramiteFlito, type MotivoLote,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
   auditLogs, clients, flitoImpuestos, flitoSoat, flitoTramites, vehicles,
 } from '../../db/schema.js';
-import { getFlitAdapter } from '../flito-sync/flit.adapter.js';
 import { CAMPOS_CONDICION, impuestoNoAplica, type CamposCondicionFila } from '../flito-impuestos/flito-impuestos.condicion.js';
-import type { FlitPort } from '../flito-sync/flit.port.js';
-
-export interface CompuertaCtx { userId: number; username: string; role: string }
-
-export class CompuertaError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-    this.name = 'CompuertaError';
-  }
-}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -45,27 +37,19 @@ export interface Veredicto {
   habilitado: boolean;
 }
 
-export interface CompuertaDto extends Veredicto {
-  tramiteId: string;
-  idFlit: string;
-  placa: string | null;
-  companiaNombre: string;
-  estadoTramite: string | null;
-}
-
 // Fila cruda del trámite con todo lo que la regla del §10 necesita, ya cargado por join.
 // Épica #14713: `CamposCondicionFila` (tipo de servicio, cilindraje, clase en la lista blanca, factura) para la
 // condición del impuesto. Opcionales: quien no los proyecta queda como antes (un `pendiente` no resuelve).
-interface FilaCompuerta extends CamposCondicionFila {
+export interface FilaCompuerta extends CamposCondicionFila {
   tramiteId: string;
   idFlit: string;
   estadoTramite: string | null;
   placa: string | null;
-  companiaNombre: string;
-  soatAutogestionable: boolean;
+  companiaNombre: string | null;
+  soatAutogestionable: boolean | null;
   /** El desbloqueo excepcional creó un SOAT que sí hay que resolver, pese a la autogestión. */
   soatExcepcion?: boolean | null;
-  impuestosAutogestionable: boolean;
+  impuestosAutogestionable: boolean | null;
   soatEstado: string | null;
   soatValorPagado: string | null;
   soatExtraccion: unknown;
@@ -73,10 +57,24 @@ interface FilaCompuerta extends CamposCondicionFila {
   impuestoValorPagado: string | null;
   impuestoMarcadoPorDiferencia: boolean | null;
   impuestoExtraccion: unknown;
+  // Épica #14782: lo que la regla de entrada al lote suma a `decidir()`. Opcionales: `decidir()` no los lee.
+  soatRegistroId?: string | null;
+  impuestoRegistroId?: string | null;
+  idFlit2?: string | null;
+  flitEstado?: string | null;
+  retenido?: boolean | null;
+  companiaId?: number | null;
+  /** Solo lo proyecta la generación del lote (`EN_LOTE_ABIERTO`). */
+  enLoteAbierto?: boolean | null;
 }
 
-function proyeccion() {
-  return db.select({
+/**
+ * Proyección de la regla: el trámite con su compañía, vehículo, SOAT e impuesto. `clients` con LEFT JOIN: un trámite
+ * sin compañía no es de FLITO (motivo `sin_concepto_flito`) y así lo ve también la generación del lote. Sin
+ * `DISTINCT` ni agregados (la generación la usa con `FOR SHARE OF flito_tramites`).
+ */
+export function proyeccionCompuerta(exec: Tx | typeof db = db) {
+  return exec.select({
     tramiteId: flitoTramites.id,
     idFlit: flitoTramites.idFlit,
     estadoTramite: flitoTramites.estado,
@@ -93,9 +91,15 @@ function proyeccion() {
     impuestoValorPagado: flitoImpuestos.valorPagado,
     impuestoMarcadoPorDiferencia: flitoImpuestos.marcadoPorDiferencia,
     impuestoExtraccion: flitoImpuestos.extraccion,
+    soatRegistroId: flitoSoat.id,
+    impuestoRegistroId: flitoImpuestos.id,
+    idFlit2: flitoTramites.idFlit2,
+    flitEstado: flitoTramites.flitEstado,
+    retenido: flitoTramites.retenido,
+    companiaId: flitoTramites.companiaId,
     ...CAMPOS_CONDICION, // Épica #14713: `vehicles` ya está unido; el EXISTS es subconsulta en el SELECT
   }).from(flitoTramites)
-    .innerJoin(clients, eq(flitoTramites.companiaId, clients.id))
+    .leftJoin(clients, eq(flitoTramites.companiaId, clients.id))
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .leftJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
     .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id));
@@ -173,73 +177,53 @@ export function decidir(f: FilaCompuerta): Veredicto {
   };
 }
 
-function aDto(f: FilaCompuerta): CompuertaDto {
-  return {
-    tramiteId: f.tramiteId,
-    idFlit: f.idFlit,
-    placa: f.placa,
-    companiaNombre: f.companiaNombre,
-    estadoTramite: f.estadoTramite,
-    ...decidir(f),
-  };
+/**
+ * Épica #14782 §1: el trámite tiene al menos un concepto que FLITO gestiona. SOAT: hay registro y la compañía no
+ * autogestiona, o el registro nació por desbloqueo excepcional (HU #11021). Impuesto: existe la fila (el sync solo la
+ * crea si FLITO gestiona, o por excepción, HU #10980). Espejo de `TIENE_CONCEPTO_FLITO`.
+ */
+export function tieneConceptoFlito(f: Pick<FilaCompuerta, 'soatRegistroId' | 'soatAutogestionable' | 'soatExcepcion' | 'impuestoRegistroId'>): boolean {
+  const soat = !!f.soatRegistroId && (!f.soatAutogestionable || !!f.soatExcepcion);
+  return soat || !!f.impuestoRegistroId;
 }
 
-/** Evalúa un trámite. Nunca escribe. 404 si no existe. */
-export async function evaluar(tramiteId: string): Promise<CompuertaDto> {
-  const [f] = await proyeccion().where(eq(flitoTramites.id, tramiteId)).limit(1);
-  if (!f) throw new CompuertaError(404, 'El trámite no existe');
-  return aDto(f);
-}
-
-/** Trámites en Asignado con su veredicto, para el tablero de Operaciones. */
-export async function listar(soloHabilitados = false): Promise<CompuertaDto[]> {
-  const rows = await proyeccion()
-    .where(eq(flitoTramites.estado, EstadoTramiteFlito.ASIGNADO))
-    .orderBy(flitoTramites.createdAt);
-  const evaluados = rows.map(aDto);
-  return soloHabilitados ? evaluados.filter((e) => e.habilitado) : evaluados;
-}
+const esFlitEstadoAsignado = (flitEstado: string | null | undefined): boolean =>
+  (flitEstado ?? '').trim().toLowerCase() === 'asignado';
 
 /**
- * Ejecuta el paso a Entregado. Solo Operaciones, y solo si la compuerta lo habilita. Se REVALIDA aquí
- * en vez de confiar en el tablero. La marca en FLIT va antes de persistir localmente (como el original).
+ * Épica #14782 §1 (+ R1): motivo único de entrada al lote, con la precedencia de `MOTIVO_LOTE` (SQL). `elegible` =
+ * entra. Desbloquear solo la logística no cuenta: hace falta al menos un concepto FLITO y todos resueltos.
  */
-export async function entregar(tramiteId: string, ctx: CompuertaCtx, flit: FlitPort = getFlitAdapter()): Promise<CompuertaDto> {
-  const [f] = await proyeccion().where(eq(flitoTramites.id, tramiteId)).limit(1);
-  if (!f) throw new CompuertaError(404, 'El trámite no existe');
-  const veredicto = decidir(f);
-  if (!veredicto.habilitado) {
-    throw new CompuertaError(400,
-      `El trámite no está habilitado para entrega. SOAT: ${veredicto.soatDetalle}. Impuestos: ${veredicto.impuestosDetalle}.`);
-  }
+export function motivoLote(f: FilaCompuerta): MotivoLote {
+  if (!f.idFlit2) return 'no_flit2';
+  if (f.estadoTramite !== EstadoTramiteFlito.ASIGNADO || f.retenido) return 'no_asignado';
+  if (!esFlitEstadoAsignado(f.flitEstado)) return 'flit2_no_asignado';
+  if (f.enLoteAbierto) return 'en_lote_abierto';
+  if (f.companiaId == null || !tieneConceptoFlito(f)) return 'sin_concepto_flito';
+  const v = decidir(f);
+  if (!v.soatResuelto) return 'soat_pendiente';
+  if (!v.impuestosResueltos) return 'impuesto_pendiente';
+  return 'elegible';
+}
 
-  await flit.marcarEntregado(f.idFlit);
-
-  await db.transaction(async (tx) => {
-    await tx.update(flitoTramites)
-      .set({ estado: EstadoTramiteFlito.ENTREGADO, updatedAt: new Date() })
-      .where(eq(flitoTramites.id, tramiteId));
-    await tx.insert(auditLogs).values({
-      userId: ctx.userId, userEmail: ctx.username, action: 'update', resource: 'flito_tramite', resourceId: tramiteId,
-      detail: `Entrega confirmada (asignado→entregado). FLIT ${f.idFlit}. SOAT: ${veredicto.soatDetalle}. Impuestos: ${veredicto.impuestosDetalle}.`,
-    });
-  });
-
-  return evaluar(tramiteId);
+/** Épica #14782: el trámite entra al lote «entregado» para FLIT 2. Revalidación en TS de `ELEGIBLE_LOTE`. */
+export function elegibleParaLote(f: FilaCompuerta): boolean {
+  return motivoLote(f) === 'elegible' && decidir(f).habilitado;
 }
 
 /**
  * Reemplazo de los `@OnEvent('soat.pagado'|'impuestos.pagado'|'impuestos.no_aplica')` por llamada
  * directa (§4.4): SOAT/Impuestos invocan esto tras resolver una condición. No entrega nada — solo deja
- * constancia (actor sistema) de que la compuerta quedó habilitada. La entrega la confirma Operaciones.
- * Idempotente y sin efecto funcional sobre la entrega (que revalida igual).
+ * constancia (actor sistema) de que la compuerta quedó habilitada. Épica #14782: el trámite entra al lote para
+ * FLIT 2, que es quien aplica el cambio a Entregado. Sin efecto funcional (la generación del lote revalida igual).
  */
 export async function registrarHabilitaciones(carga: { soatId?: string; tramiteId?: string }, exec: Tx | typeof db = db): Promise<void> {
   if (!carga.tramiteId && !carga.soatId) return;
   const cond = carga.tramiteId
     ? eq(flitoTramites.id, carga.tramiteId)
     : eq(flitoTramites.soatId, carga.soatId!);
-  const rows = await proyeccion().where(and(eq(flitoTramites.estado, EstadoTramiteFlito.ASIGNADO), cond));
+  const rows = await proyeccionCompuerta()
+    .where(and(eq(flitoTramites.estado, EstadoTramiteFlito.ASIGNADO), isNotNull(flitoTramites.companiaId), cond));
 
   for (const f of rows) {
     const veredicto = decidir(f);
@@ -247,7 +231,7 @@ export async function registrarHabilitaciones(carga: { soatId?: string; tramiteI
     await exec.insert(auditLogs).values({
       userId: null, userEmail: 'sistema', action: 'update', resource: 'flito_tramite', resourceId: f.tramiteId,
       detail: `Compuerta habilitada. FLIT ${f.idFlit}. SOAT: ${veredicto.soatDetalle}. Impuestos: ${veredicto.impuestosDetalle}. ` +
-        'La compuerta habilita; la entrega la confirma Operaciones.',
+        'Entra al lote para FLIT 2.',
     });
   }
 }

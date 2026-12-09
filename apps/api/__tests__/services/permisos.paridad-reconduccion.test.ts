@@ -183,6 +183,14 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-sync/flito-sync-procesos-automaticos.routes.ts POST /detector-adquirido/reintento',
       'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/interruptor',
       'flito-sync/flito-sync-procesos-automaticos.routes.ts PUT /vigencia-soat/hora',
+      // Épica #14782: la 0341 retiró la compuerta y su «Entregar» (ADR-0057); el lote entregado que la reemplaza
+      // nace en el árbol (0340; `tramites.lotes.generar` y `tramites.lotes.ver`, con sus acciones); no se siembra.
+      'flito-lotes/flito-lotes.routes.ts POST /previsualizar',
+      'flito-lotes/flito-lotes.routes.ts POST /',
+      'flito-lotes/flito-lotes.routes.ts POST /:loteId/anular',
+      'flito-lotes/flito-lotes.routes.ts GET /',
+      'flito-lotes/flito-lotes.routes.ts GET /:loteId',
+      'flito-lotes/flito-lotes.routes.ts POST /:loteId/items/buscar',
       // Épica #14713 (ADR-0056): `impuestos.clases_bajo_cilindraje.editar` nace en el árbol (0330;
       // `accion.impuestos.editar_clases_bajo_cilindraje`, solo `admin`); no se siembra.
       'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts POST /',

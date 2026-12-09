@@ -53,7 +53,7 @@ MUESTRA.forEach(({ op }, i) => app.get(`/m/${i}`, exigirFuncion(op), (_req: Requ
 describe('AC6 — muestreo 200/403 por acción (guarda real, resolutor real)', () => {
   beforeAll(() => {
     expect(MUESTRA.filter((m) => !m.op).map((m) => m.accion)).toEqual([]);
-    expect(MUESTRA.length).toBe(59); // +1: accion.impuestos.editar_clases_bajo_cilindraje (Épica #14713) · +1: accion.tramites.cambiar_soportes (Épica #14783) · +1: accion.impuestos.certificar_sin_tramite · +1: accion.tramites.administrar_vistas_columnas (Épica #14560)
+    expect(MUESTRA.length).toBe(60); // Épica #14782: la 0341 retiró accion.tramites.entregar (ADR-0057) y la 0340 sembró las dos de lotes (neto +1) · +1: accion.impuestos.editar_clases_bajo_cilindraje (Épica #14713) · +1: accion.tramites.cambiar_soportes (Épica #14783) · +1: accion.impuestos.certificar_sin_tramite · +1: accion.tramites.administrar_vistas_columnas (Épica #14560)
   });
 
   it.each(MUESTRA.map((m, i) => [m.accion, m.op, i] as const))('%s → %s', async (accion, op, i) => {

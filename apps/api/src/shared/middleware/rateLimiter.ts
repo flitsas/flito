@@ -749,3 +749,19 @@ export const torrePlacaSugerirLimiter = rateLimit({
   message: { error: 'Demasiadas búsquedas seguidas. Espera un minuto.' },
   store: makeStore('rl:flito-torre-placa-sugerir:'),
 });
+
+/**
+ * Épica #14782 (ADR-0057) — previsualizar y generar lotes «entregado» para FLIT 2 (`POST /api/flito/lotes/previsualizar`
+ * y `POST /api/flito/lotes`): 20 / min por usuario, una bolsa para ambas. La generación toma un candado global y puede
+ * recorrer todo el filtro de la bandeja. Va DETRÁS de `exigirFuncion`. Cota revisable y sin telemetría.
+ */
+export const lotesEntregaLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-lotes-entrega:'),
+  handler: frenoConRastro('flito-lotes-entrega'),
+  message: { error: 'Demasiadas solicitudes de lotes seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-lotes-entrega:'),
+});

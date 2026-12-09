@@ -22,6 +22,9 @@ const leerConCandadoMock = vi.fn();
 vi.mock('../../src/modules/flito-sync/flit2-lectura.service.js', () => ({
   leerConCandado: leerConCandadoMock,
 }));
+// Épica #14782 (ADR-0057 §4): el tick concilia los lotes para FLIT 2 al final, pase lo que pase con la lectura.
+const conciliarMock = vi.hoisted(() => vi.fn());
+vi.mock('../../src/modules/flito-lotes/flito-lotes.conciliacion.js', () => ({ conciliarLotesSeguro: conciliarMock }));
 const logMock = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }));
 vi.mock('../../src/shared/logger.js', () => ({ logger: logMock, loggerFor: () => logMock }));
 
@@ -45,6 +48,7 @@ beforeEach(() => {
   entorno.respaldo = undefined;
   reiniciarProgramaParaTest();
   leerConCandadoMock.mockReset().mockResolvedValue(RESULTADO);
+  conciliarMock.mockReset().mockResolvedValue(null);
   for (const m of Object.values(logMock)) m.mockClear();
 });
 afterEach(() => {
@@ -214,6 +218,17 @@ describe('HU #13237 · AC6 · con FLIT 2 apagada el tick no lee ni ensucia el lo
     expect(logMock.debug).toHaveBeenCalledTimes(1);
     expect(logMock.warn).not.toHaveBeenCalled();
     expect(logMock.error).not.toHaveBeenCalled();
+  });
+
+  it('Épica #14782: el tick concilia los lotes para FLIT 2 tras la lectura, también con la fuente apagada o si la lectura falla', async () => {
+    await correrLecturaFlit2Programada();
+    expect(conciliarMock).toHaveBeenCalledTimes(1);
+    expect(conciliarMock.mock.invocationCallOrder[0]).toBeGreaterThan(leerConCandadoMock.mock.invocationCallOrder[0]!);
+    leerConCandadoMock.mockRejectedValueOnce(new FuenteApagadaError('flit2'));
+    await correrLecturaFlit2Programada();
+    leerConCandadoMock.mockRejectedValueOnce(new Error('boom'));
+    await correrLecturaFlit2Programada();
+    expect(conciliarMock).toHaveBeenCalledTimes(3);
   });
 
   it('el timer sigue vivo: apagada no desarma el programa; al encender, el tick siguiente lee', async () => {

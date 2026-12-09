@@ -100,16 +100,19 @@ export const MIGRACIONES_CON_REPARTO = [
   '0324_permiso_tramites_soportes_cambiar.sql', // Épica #14783 (ADR-0052): reemplazar/eliminar soportes; acción solo a admin (número provisional)
   '0330_permiso_impuestos_clases_bajo_cilindraje.sql', // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje; acción solo a admin
   '0336_procesos_automaticos_pagina.sql', // Épica #14596 (bloque 6/D7): ítem «Procesos automáticos» + ver/configurar a admin (el calco desde `tramites.sincronizacion.configurar` lo hace la BD)
+  '0340_permisos_lotes_entrega.sql', // Épica #14782 (ADR-0057): «Generar/Ver lotes para FLIT 2» (admin; auditor «Ver»; calco desde «Entregar»)
+  '0341_permisos_retiro_entregar_compuerta.sql', // Épica #14782: retiro de «Entregar trámites» y de la compuerta (forma de la 0243)
 ] as const;
 
 /**
  * HU #13631 — Retiros POSTERIORES al árbol de operaciones que desaparecen del todo (su ruta ya no existe):
+ * (Épica #14782: la 0341, retiro de «Entregar trámites» y de la compuerta, con sus rutas.)
  * salen también del catálogo plano (`catalogoPlano()`, la foto `inventario.generado.ts`), así que el
  * pliegue del mundo plano tiene que verlos para seguir cuadrando con el generador de hoy.
  */
 // HU #14110: la 0281 también entra aquí, pero por ALTA: `logistica.actas.ver_documento_firmante` es una operación con guarda en la
 // foto (`inventario.generado.ts`), así que el catálogo plano la trae y el pliegue plano tiene que sembrarla para cuadrar.
-const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0297_flito_logistica_permiso_dejar_pendiente.sql', '0294_flito_proveedores_permiso_historial.sql', '0243_permisos_retirar_sync_lanzar.sql', '0281_flito_logistica_permiso_ver_documento_firmante.sql', '0282_flito_logistica_permiso_resolver_tramite.sql', '0283_flito_logistica_permiso_traslado_registrar.sql', '0284_flito_logistica_permiso_traslado_anular.sql', '0285_flito_logistica_motivos_permiso.sql', '0286_flito_logistica_permiso_firmar_flit.sql']);
+const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0297_flito_logistica_permiso_dejar_pendiente.sql', '0294_flito_proveedores_permiso_historial.sql', '0243_permisos_retirar_sync_lanzar.sql', '0341_permisos_retiro_entregar_compuerta.sql', '0281_flito_logistica_permiso_ver_documento_firmante.sql', '0282_flito_logistica_permiso_resolver_tramite.sql', '0283_flito_logistica_permiso_traslado_registrar.sql', '0284_flito_logistica_permiso_traslado_anular.sql', '0285_flito_logistica_motivos_permiso.sql', '0286_flito_logistica_permiso_firmar_flit.sql']);
 
 /**
  * HU #12873 — Las migraciones del mundo PLANO (antes del árbol, ≤ 0231, más `RETIROS_DEL_MUNDO_PLANO`). Los tests de cada migración

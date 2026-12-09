@@ -156,7 +156,12 @@ describe('0179 — el archivo dice lo mismo que schema.ts (análisis estático)'
       if (retiros.reparto.has(par) || retiros.funciones.has(par.slice(par.indexOf(' ') + 1))) continue;
       expect(aPares(repartoGenerado), par).toContain(par);
     }
-    expect(retiros.funciones).toEqual(new Set(['parametrizacion.tarifas.borrar', 'sync.sync.lanzar'])); // 0182 y 0243 (HU #13631)
+    expect(retiros.funciones).toEqual(new Set([
+      'parametrizacion.tarifas.borrar', 'sync.sync.lanzar', // 0182 y 0243 (HU #13631)
+      // Épica #14782: la 0341 retiró «Entregar trámites» y la compuerta, con sus rutas (ADR-0057).
+      'accion.tramites.entregar', 'tramites.tramite.entregar',
+      'compuerta.cola.ver', 'compuerta.tramite.ver', 'compuerta.tramite.entregar', 'pagina.flito_compuerta',
+    ]));
   }, 60_000);
 });
 
