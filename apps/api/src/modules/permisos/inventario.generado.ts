@@ -294,6 +294,10 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "PATCH", ruta: "/:id/estado", roles: ["admin"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "DELETE", ruta: "/:id", roles: ["admin"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "GET", ruta: "/:id/historial", roles: ["admin","auditor"], heredada: false },
+  // Épica #14682 (ADR-0058): enlace sin login de la torre por cliente, exclusiva del Administrador (nace en el árbol; su acción la siembra la 0342).
+  { modulo: "clients", fichero: "flito-torre-cliente/flito-torre-cliente.routes.ts", metodo: "GET", ruta: "/companias/:clienteId/enlace", roles: ["admin"], heredada: false },
+  { modulo: "clients", fichero: "flito-torre-cliente/flito-torre-cliente.routes.ts", metodo: "PUT", ruta: "/companias/:clienteId/enlace", roles: ["admin"], heredada: false },
+  { modulo: "clients", fichero: "flito-torre-cliente/flito-torre-cliente.routes.ts", metodo: "POST", ruta: "/companias/:clienteId/enlace/regenerar", roles: ["admin"], heredada: false },
   // HU #13960: «Eliminar proveedores», exclusiva del Administrador (nace en el árbol; su acción la siembra la 0263).
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/organismos", roles: ["admin","auditor"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/organismos/:codigo/vigencias", roles: ["admin","auditor"], heredada: false },

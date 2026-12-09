@@ -149,6 +149,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'tramites', fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts' },
   // Épica #14782 (ADR-0057): lotes «entregado» para FLIT 2 (reemplaza `flito-compuerta`, retirado).
   { modulo: 'tramites', fichero: 'flito-lotes/flito-lotes.routes.ts' },
+  // Épica #14682 (ADR-0058): administración del enlace sin login de la torre por cliente (exclusiva del Administrador).
+  { modulo: 'clients', fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts' },
 ];
 
 /**

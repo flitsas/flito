@@ -191,3 +191,5 @@ export * from './flito-jerarquia.js';
 export * from './flito-reconciliacion-modalidad.js';
 // Épica #14782 (ADR-0057): lote «entregado» que FLITO arma y FLIT 2 aplica.
 export * from './flito-lotes.js';
+// Épica #14682 (ADR-0058): torre de control por cliente con enlace sin login.
+export * from './flito-torre-cliente.js';

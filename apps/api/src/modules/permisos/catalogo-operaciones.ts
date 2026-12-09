@@ -68,6 +68,7 @@ const SYN = 'flito-sync/flito-sync.routes.ts';
 const FL2 = 'flito-sync/flit2.routes.ts';
 const SYI = 'flito-sync/flito-sync-interruptores.routes.ts';
 const SYP = 'flito-sync/flito-sync-procesos-automaticos.routes.ts'; // Épica #14596, bloque 6 (D7)
+const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #14682 (ADR-0058)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -423,6 +424,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${PROV} PATCH /:id/estado`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
   op(`${PROV} DELETE /:id`, 'parametrizacion.proveedores.eliminar', 'Eliminar proveedores', 'Eliminar (baja lógica) un proveedor SOAT inactivo, sin SOAT en curso ni compañías asignadas.'),
   op(`${PROV} GET /:id/historial`, 'parametrizacion.proveedores.historial', 'Ver el historial de un proveedor', 'Consultar quién cambió un proveedor, cuándo y qué valor tenía, con los datos personales enmascarados.'),
+  // Épica #14682 (ADR-0058): enlace sin login de la torre por cliente; nace absorbida por `accion.clientes.torre_cliente` (0342).
+  op(`${TCLI} GET /companias/:clienteId/enlace`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  op(`${TCLI} PUT /companias/:clienteId/enlace`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  op(`${TCLI} POST /companias/:clienteId/enlace/regenerar`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
@@ -710,4 +715,7 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   'accion.clientes.activar_desactivar_proveedores',
   // HU #13960: «Eliminar proveedores» (baja lógica); la operación `parametrizacion.proveedores.eliminar` nace absorbida (0263).
   'accion.clientes.eliminar_proveedores',
+  // Épica #14682 (ADR-0058): enlace de la torre de control del cliente; la operación `clients.torre_cliente.gestionar`
+  // nace absorbida (0342).
+  'accion.clientes.torre_cliente',
 ];

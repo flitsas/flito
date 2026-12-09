@@ -79,6 +79,8 @@ tags:
     description: Módulo flito-tablero de apps/api.
   - name: flito-torre
     description: Módulo flito-torre de apps/api.
+  - name: flito-torre-cliente
+    description: Módulo flito-torre-cliente de apps/api.
   - name: flito-tramites
     description: Módulo flito-tramites de apps/api.
   - name: flito-vistas-columnas
@@ -28909,6 +28911,8 @@ paths:
                           - duplicado
                           - fase_no_coincide
                           - placa_no_coincide
+                          - valor_no_coincide
+                          - valor_no_legible
                       detalle:
                         type: string
                     required:
@@ -29166,6 +29170,8 @@ paths:
                           - duplicado
                           - fase_no_coincide
                           - placa_no_coincide
+                          - valor_no_coincide
+                          - valor_no_legible
                       detalle:
                         type: string
                     required:
@@ -29286,7 +29292,7 @@ paths:
                         type: string
                     required:
                       - error
-                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                  - "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/reversar":
     post:
       operationId: post-api-flito-impuestos-id-reversar
@@ -29446,7 +29452,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                  - "$ref": "#/components/schemas/Forma-9e64190f03"
                   - type: object
                     properties:
                       error:
@@ -29683,7 +29689,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-impuestos-id-soportes-soporteId-reemplazar
@@ -29830,7 +29836,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-impuestos-id-soportes-cambio
@@ -49231,7 +49237,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/soat/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-soat-id-soportes-soporteId-reemplazar
@@ -49378,7 +49384,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/soat/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-soat-id-soportes-cambio
@@ -55614,6 +55620,308 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/api/flito/torre-cliente/companias/{clienteId}/enlace":
+    get:
+      operationId: get-api-flito-torre-cliente-companias-clienteId-enlace
+      tags:
+        - flito-torre-cliente
+      summary: "GET /api/flito/torre-cliente/companias/:clienteId/enlace"
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.routes.ts. Exige la función: clients.torre_cliente.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.torre_cliente.gestionar
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+    put:
+      operationId: put-api-flito-torre-cliente-companias-clienteId-enlace
+      tags:
+        - flito-torre-cliente
+      summary: "PUT /api/flito/torre-cliente/companias/:clienteId/enlace"
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.routes.ts. Exige la función: clients.torre_cliente.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.torre_cliente.gestionar
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                activa:
+                  type: boolean
+              required:
+                - activa
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/torre-cliente/companias/{clienteId}/enlace/regenerar":
+    post:
+      operationId: post-api-flito-torre-cliente-companias-clienteId-enlace-regenerar
+      tags:
+        - flito-torre-cliente
+      summary: "POST /api/flito/torre-cliente/companias/:clienteId/enlace/regenerar"
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.routes.ts. Exige la función: clients.torre_cliente.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.torre_cliente.gestionar
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
   /api/flito/torre/detalle/consultar:
     post:
       operationId: post-api-flito-torre-detalle-consultar
@@ -62843,7 +63151,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/tramites/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-tramites-id-soportes-soporteId-reemplazar
@@ -62990,7 +63298,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/tramites/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-tramites-id-soportes-cambio
@@ -133663,51 +133971,6 @@ components:
         - lng
         - telefonoContacto
         - observaciones
-    Forma-3a63c6cdaf:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        motivo:
-          type: string
-          enum:
-            - logistica
-            - siigo
-            - conciliacion
-            - en_revision
-            - tipo_no_admitido
-        advertencias:
-          type: array
-          items:
-            type: string
-            enum:
-              - ya_enviado_a_flit
-              - queda_otro_vigente
-        error:
-          type: string
-        codigo:
-          type: string
-          enum:
-            - derecho_registrado
-            - ocr_no_disponible
-            - archivo_invalido
-            - no_encontrado
-            - periodo_cerrado
-            - duplicado
-            - placa_no_coincide
-            - TRAMITE_NO_VIVO
-            - motivo_requerido
-            - soporte_ya_cambiado
-            - envio_en_curso
-            - confirmacion_requerida
-            - soat_otro_abierto
-            - tipo_no_cambiable
-            - tipo_distinto
-            - ilegible
-            - archivo_protegido
-            - contrasena_incorrecta
-      required:
-        - error
-        - codigo
     Forma-3a8db84021:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138337,6 +138600,53 @@ components:
         - organismoCodigo
         - fechaAprobacion
         - tipoTramite
+    Forma-9e64190f03:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          type: string
+          enum:
+            - logistica
+            - siigo
+            - conciliacion
+            - en_revision
+            - tipo_no_admitido
+        advertencias:
+          type: array
+          items:
+            type: string
+            enum:
+              - ya_enviado_a_flit
+              - queda_otro_vigente
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - derecho_registrado
+            - ocr_no_disponible
+            - archivo_invalido
+            - no_encontrado
+            - periodo_cerrado
+            - duplicado
+            - placa_no_coincide
+            - valor_no_coincide
+            - valor_no_legible
+            - TRAMITE_NO_VIVO
+            - motivo_requerido
+            - soporte_ya_cambiado
+            - envio_en_curso
+            - confirmacion_requerida
+            - soat_otro_abierto
+            - tipo_no_cambiable
+            - tipo_distinto
+            - ilegible
+            - archivo_protegido
+            - contrasena_incorrecta
+      required:
+        - error
+        - codigo
     Forma-9e9eca7824:
       description: Forma que comparten varias operaciones.
       type: object
