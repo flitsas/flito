@@ -32,7 +32,7 @@ const TRAMITES = [
 async function montarBandeja(page: Page, opts: { impuesto409?: boolean } = {}) {
   const gets: string[] = [];
   await page.route(/\/api\/flito\/tramites\/facetas/, (route) => route.fulfill({ status: 200, contentType: 'application/json',
-    body: JSON.stringify({ estados: ['Asignado', 'Anulado'], tramites: ['Traspaso'], ciudades: ['Pereira'], transitos: ['STT Pereira'] }) }));
+    body: JSON.stringify({ estados: ['Asignado', 'Anulado'], tramites: ['Traspaso'], ciudades: ['Pereira'], transitos: ['STT Pereira'], concesiones: [] }) }));
   await page.route(/\/api\/flito\/tramites\?/, (route) => {
     gets.push(route.request().url());
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: TRAMITES, total: TRAMITES.length, page: 1, pageSize: 50, marca: 'm1' }) });
@@ -90,7 +90,9 @@ test.describe('Épica #14707 — trámite muerto en Gestión Trámites (layout d
     await montarBandeja(page);
     await page.getByLabel('Seleccionar las filas de esta página').check();
     await expect(page.getByText('1 seleccionado', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Entregar (1)', exact: true })).toBeVisible();
+    // Épica #14782: «Entregar» se retiró; la primaria de la barra es el lote para FLIT 2.
+    await expect(page.getByRole('button', { name: /^Generar lote para FLIT 2 \(/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Entregar/ })).toHaveCount(0);
     // Ajustes 14707: la barra de lote solo existe con selección; Columnas y Orden siguen en la cabecera de Filtros,
     // fuera de ella.
     const barra = page.getByTestId('barra-tabla');
@@ -132,7 +134,7 @@ test.describe('Épica #14707 — aviso de retiros en la cola SOAT', () => {
   async function montarCola(page: Page, avisos: 'ok' | 'error', visto: 'ok' | 'error' = 'ok', lista: unknown[] = AVISOS) {
     const vistos: unknown[] = [];
     await page.route(/\/api\/flito\/soat\/facetas/, (route) => route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ companias: [], organismos: [], proveedores: [] }) }));
+      body: JSON.stringify({ companias: [], organismos: [], proveedores: [], concesiones: [] }) }));
     await page.route(/\/api\/flito\/soat\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 50 }) }));
     await page.route(/\/api\/flito\/avisos$/, (route) => (avisos === 'ok'
@@ -246,7 +248,7 @@ async function montarColaSoat(page: Page, opts: { avisos?: unknown[]; enviar409?
   const gets: string[] = [];
   const vistos: unknown[] = [];
   await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat$/, (r) => r.fulfill(json([])));
-  await page.route(/\/api\/flito\/soat\/facetas/, (r) => r.fulfill(json({ companias: [], organismos: [], proveedores: [] })));
+  await page.route(/\/api\/flito\/soat\/facetas/, (r) => r.fulfill(json({ companias: [], organismos: [], proveedores: [], concesiones: [] })));
   await page.route(/\/api\/flito\/soat\?/, (r) => { gets.push(r.request().url()); return r.fulfill(json({ items: [SOAT_PENDIENTE], total: 1, page: 1, pageSize: 50 })); });
   await page.route(/\/api\/flito\/avisos$/, (r) => r.fulfill(json({ avisos: opts.avisos ?? [], noVistos: (opts.avisos ?? []).length })));
   await page.route(/\/api\/flito\/avisos\/visto$/, (r) => { vistos.push(r.request().postDataJSON()); return r.fulfill(json({ marcados: 1 })); });
@@ -257,7 +259,7 @@ async function montarColaSoat(page: Page, opts: { avisos?: unknown[]; enviar409?
 async function montarColaImpuestos(page: Page, opts: { avisos?: unknown[]; enviar409?: boolean } = {}) {
   const gets: string[] = [];
   const vistos: unknown[] = [];
-  await page.route(/\/api\/flito\/impuestos\/facetas/, (r) => r.fulfill(json({ companias: [], organismos: [] })));
+  await page.route(/\/api\/flito\/impuestos\/facetas/, (r) => r.fulfill(json({ companias: [], organismos: [], concesiones: [] })));
   await page.route(/\/api\/flito\/impuestos\?/, (r) => { gets.push(r.request().url()); return r.fulfill(json({ items: [IMPUESTO_PENDIENTE], total: 1, page: 1, pageSize: 50 })); });
   await page.route(/\/api\/flito\/avisos$/, (r) => r.fulfill(json({ avisos: opts.avisos ?? [], noVistos: (opts.avisos ?? []).length })));
   await page.route(/\/api\/flito\/avisos\/visto$/, (r) => { vistos.push(r.request().postDataJSON()); return r.fulfill(json({ marcados: 1 })); });
@@ -340,7 +342,7 @@ const TRAMITES_LOTE = [
 
 async function montarLote(page: Page) {
   const gets: string[] = [];
-  await page.route(/\/api\/flito\/tramites\/facetas/, (r) => r.fulfill(json({ estados: ['Asignado', 'Anulado'], tramites: ['Traspaso'], ciudades: ['Pereira'], transitos: ['STT Pereira'] })));
+  await page.route(/\/api\/flito\/tramites\/facetas/, (r) => r.fulfill(json({ estados: ['Asignado', 'Anulado'], tramites: ['Traspaso'], ciudades: ['Pereira'], transitos: ['STT Pereira'], concesiones: [] })));
   await page.route(/\/api\/flito\/tramites\?/, (r) => { gets.push(r.request().url()); return r.fulfill(json({ items: TRAMITES_LOTE, total: TRAMITES_LOTE.length, page: 1, pageSize: 50, marca: 'm1' })); });
   await loginAs(page, OPERACIONES_USER);
   await page.goto('/flito/tramites');
@@ -360,30 +362,22 @@ test.describe('Épica #14707 — lote de la bandeja con trámites muertos (§6, 
     await expect(dialogo.getByText('1 no se enviaron porque su trámite se anuló o se revocó en FLIT.')).toBeVisible();
   });
 
-  test('entrega en lote parcial: «no se entregaron» con el conteo de los no vigentes', async ({ page }) => {
-    await page.route(/\/api\/flito\/tramites\/entregar$/, (r) => r.fulfill(json({ entregados: 1, noVigentes: 1, noHabilitados: [] })));
-    await montarLote(page);
-    await page.getByRole('button', { name: 'Entregar (2)', exact: true }).click();
-    const dialogo = page.getByRole('dialog');
-    await expect(dialogo.getByRole('heading', { name: /Resultado de la entrega/i })).toBeVisible();
-    await expect(dialogo.getByText(/1 trámite\(s\) entregado/)).toBeVisible();
-    await expect(dialogo.getByText('1 no se entregaron porque su trámite se anuló o se revocó en FLIT.')).toBeVisible();
-  });
-
+  // Épica #14782: «Entregar» se retiró (FLIT 2 aplica el lote); sus dos casos de resultado se fueron con él. El de
+  // «sin no vigentes» se conserva sobre «Solicitar Impuestos».
   test('lote sin no vigentes: el resultado no menciona FLIT', async ({ page }) => {
-    await page.route(/\/api\/flito\/tramites\/entregar$/, (r) => r.fulfill(json({ entregados: 2, noVigentes: 0, noHabilitados: [] })));
+    await page.route(/\/api\/flito\/tramites\/solicitar-impuestos$/, (r) => r.fulfill(json({ enviados: 2, yaEnviados: 0, noEnviables: 0, noVigentes: 0 })));
     await montarLote(page);
-    await page.getByRole('button', { name: 'Entregar (2)', exact: true }).click();
+    await page.getByRole('button', { name: 'Solicitar Impuestos (2)', exact: true }).click();
     const dialogo = page.getByRole('dialog');
-    await expect(dialogo.getByText(/2 trámite\(s\) entregado/)).toBeVisible();
+    await expect(dialogo).toBeVisible();
     await expect(dialogo.getByText(/se anuló o se revocó en FLIT/)).toHaveCount(0);
   });
 
   test('rechazo total del lote (409): «No se envió nada: …», sin el crudo, y la tabla se refresca', async ({ page }) => {
-    await page.route(/\/api\/flito\/tramites\/entregar$/, (r) => r.fulfill(NO_VIGENTE_409));
+    await page.route(/\/api\/flito\/tramites\/solicitar-impuestos$/, (r) => r.fulfill(NO_VIGENTE_409));
     const { gets } = await montarLote(page);
     const antes = gets.length;
-    await page.getByRole('button', { name: 'Entregar (2)', exact: true }).click();
+    await page.getByRole('button', { name: 'Solicitar Impuestos (2)', exact: true }).click();
     await expect(page.getByText('No se envió nada: los trámites seleccionados se anularon o se revocaron en FLIT. La tabla ya se actualizó.')).toBeVisible();
     await expect(page.getByText(/ya no admite acciones/)).toHaveCount(0);
     await expect(page.getByText('TRAMITE_NO_VIGENTE')).toHaveCount(0);

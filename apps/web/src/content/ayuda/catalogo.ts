@@ -11,9 +11,10 @@ import type { PageSlug } from '../../lib/permissions';
 //     el **Tablero** de General (`/`). Cuelga de `flito_tablero` porque «Ver el tablero» lo expande
 //     junto con la función que pinta ese contenido; `dashboard` lo tiene también quien ve el inicio
 //     genérico.
-//   · La antigua «Compuerta de entrega» no es un ítem del menú: «Entregar trámites» es una acción de
-//     Gestión Trámites y se explica en su ficha. `/flito/ayuda/flito_compuerta` cae en «Esta ficha no
-//     existe», como cualquier clave fuera del catálogo.
+//   · La antigua «Compuerta de entrega» se retiró (Épica #14782, ADR-0057; su `PageSlug` también): «Entregar
+//     trámites» es ahora el lote para FLIT 2, que se arma en Gestión Trámites y se explica en su ficha (la página
+//     de lotes es una sub-ruta de esa pantalla, sin ficha propia). `/flito/ayuda/flito_compuerta` cae en «Esta
+//     ficha no existe», como cualquier clave fuera del catálogo.
 //
 // `siigo_credenciales` cuelga de su propio PageSlug (HU #12872; antes, del nombre del rol).
 // Prohibido aliasarla a `siigo_parametrizacion`: Financiera tiene parametrización y no debe ver el

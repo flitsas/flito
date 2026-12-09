@@ -10,8 +10,14 @@
 // selección). Un fallo del listado es un aviso en página con Reintentar; el de una acción de la bandeja, un
 // toast cerrable con copy pulido (nunca el error crudo); el de una acción del detalle, `role="alert"` dentro
 // de la modal. Trámite muerto (14707): sin casilla accionable, «Seleccionar todos» lo salta, 409 → refresco.
+//
+// Épica #14782 (ADR-0057): «Entregar» se retiró. FLITO arma un LOTE para FLIT 2 (que es quien pasa a Entregado): la
+// primaria de la barra es «Generar lote para FLIT 2 (k de n)» y, en la cabecera, «Generar lote con el filtro» (modo
+// filtro) y el acceso a «Lotes enviados». Ambas confirman en `ModalGenerarLote` y, al generar, se navega al lote.
 
 import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import type { ListadoLotes, SeleccionLote } from '@operaciones/shared-types';
 import { api, ApiError, esTramiteNoVigente } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { vacioConEnlace } from '../lib/copyEnlace';
@@ -38,24 +44,24 @@ import AvisoVistasColumnas from '../components/flito/vistas-columnas/AvisoVistas
 import ModalResultado from '../components/flito/tramites/ModalResultadoTramites';
 import { DialogoProveedor, ModalCrearEmpresa, ModalCrearTramiteDemo, ModalDesbloqueo } from '../components/flito/tramites/ModalesTramite';
 import {
-  esAccionable, impuestoExcluidoPorCondicion, puedeSolicitarSoportes, type ResEntrega, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
+  impuestoExcluidoPorCondicion, puedeSolicitarSoportes, type ResImpuestos, type ResSoat, type Resultado, type TramiteFila,
 } from '../components/flito/tramites/tiposTramites';
 import { FlitTable, FlitEmpty } from '../components/flit/flitPageKit';
 import { VacioFuenteTramite } from '../components/flito-tramites/FuenteTramite';
 import { AvisoSoportesZip, DescargarSoportesZip, ZIP_TRAMITES, useDescargaZip } from '../components/flito/DescargarSoportesZip';
 import ModalDetalleTramite from '../components/flito/tramites/detalle/ModalDetalleTramite';
+import ModalGenerarLote from '../components/flito/lotes/ModalGenerarLote';
 import { useDetalleTramite } from '../components/flito/tramites/detalle/useDetalleTramite';
 
 // Listado paginado en servidor: se piden PAGE_SIZE filas por página con los filtros aplicados en SQL.
 const PAGE_SIZE = 50;
 interface Paginado { items: TramiteFila[]; total: number; page: number; pageSize: number; marca: string }
 
-type AccionBandeja = 'soat' | 'impuestos' | 'ambos' | 'entregar';
+type AccionBandeja = 'soat' | 'impuestos' | 'ambos';
 const QUE_ACCION: Record<AccionBandeja, { modal: string; toast: string; muerto: string }> = {
   soat: { modal: 'solicitar el SOAT', toast: 'No se pudo solicitar el SOAT. Intenta de nuevo.', muerto: 'No se pudo solicitar el SOAT' },
   impuestos: { modal: 'solicitar los impuestos', toast: 'No se pudo solicitar el impuesto. Intenta de nuevo.', muerto: 'No se pudo solicitar el impuesto' },
   ambos: { modal: 'solicitar el SOAT y los impuestos', toast: 'No se pudo solicitar el SOAT ni el impuesto. Intenta de nuevo.', muerto: 'No se pudo solicitar el SOAT ni el impuesto' },
-  entregar: { modal: 'entregar el trámite', toast: 'No se pudo entregar. Intenta de nuevo.', muerto: 'No se pudo entregar' },
 };
 
 /** Copy del fallo de una acción de la bandeja (UX §5.7 y 14707 §6): nunca el error crudo. */
@@ -77,6 +83,12 @@ export default function FlitoTramites() {
   // HU #13452: las listas de parametrización están cerradas a todo enlace; `null` = «aún no se sabe».
   const sinEnlace = tipoEnlace === 'ninguno';
   const puedePedirSoat = esOperaciones && sinEnlace;
+  // Épica #14782: el montaje de lotes está cerrado a todo enlace (R8). Generar/anular y ver, por función.
+  const puedeGenerarLote = hasFuncion('tramites.lotes.generar') && sinEnlace;
+  const puedeVerLotes = hasFuncion('tramites.lotes.ver') && sinEnlace;
+  const navigate = useNavigate();
+  const [generarLote, setGenerarLote] = useState<SeleccionLote | null>(null);
+  const [lotesOpc, setLotesOpc] = useState<{ id: string; codigo: string }[]>([]);
 
   const f = useFiltrosTramites();
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
@@ -105,7 +117,7 @@ export default function FlitoTramites() {
   const det = useDetalleTramite(data, page, total, PAGE_SIZE, setPage); // ADR-0046: detalle en memoria, no en la URL
 
   // HU #13684: el sondeo se pausa con cualquier diálogo propio abierto o una acción en curso.
-  const nov = useNovedadesTramites(!!(dialogo || resultado || factura || soportesDe || desbloqueo || crearEmpresa || crearDemo || det.actual) || enProceso, tablaRef);
+  const nov = useNovedadesTramites(!!(dialogo || resultado || factura || soportesDe || desbloqueo || crearEmpresa || crearDemo || det.actual || generarLote) || enProceso, tablaRef);
   // Cualquier cambio de filtro/búsqueda vuelve a la página 1 (evita quedar en una página vacía).
   useEffect(() => { setPage(1); }, [f.clave]);
 
@@ -125,6 +137,14 @@ export default function FlitoTramites() {
       .catch(() => { nov.falloCarga(); setErrorListado(true); setCargando(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [f.clave, page, recarga]);
+
+  // Épica #14782: lotes recientes para el filtro «Lote» (si falla, el filtro queda con Sin lote / En lote abierto).
+  useEffect(() => {
+    if (!puedeVerLotes) return;
+    api.get<ListadoLotes>('/flito/lotes?pageSize=50')
+      .then((r) => setLotesOpc(r.items.map((l) => ({ id: l.id, codigo: l.codigo }))))
+      .catch(() => setLotesOpc([]));
+  }, [puedeVerLotes, recarga]);
 
   // Facetas (opciones de los filtros) y, solo sin enlace (HU #13452), las compañías de Empresa gestora.
   useEffect(() => {
@@ -146,8 +166,8 @@ export default function FlitoTramites() {
   const refrescar = () => setRecarga((n) => n + 1);
   /**
    * Lo MARCADO y lo ACCIONABLE no son lo mismo (HU #11910, AC1): `ids()` es lo que se descarga (aplica a
-   * todas); «Solicitar …» recibe `idsSoportes()` (estado que habilita soportes, Épica #14596) y «Entregar»,
-   * `idsEntregables()` (compuerta de Entrega, sin cambios).
+   * todas); «Solicitar …» recibe `idsSoportes()` (estado que habilita soportes, Épica #14596). «Generar lote» manda
+   * TODAS las marcadas: el servidor decide cuáles entran (k de n) y la confirmación muestra el desglose.
    */
   const ids = () => [...seleccion];
   const seleccionSoportes = filas.filter((x) => seleccion.has(x.tramiteId) && puedeSolicitarSoportes(x));
@@ -155,8 +175,7 @@ export default function FlitoTramites() {
   // Épica #14713, regla 11: «Solicitar Impuestos» no cuenta las de impuesto «No aplica» / «Verificar» / «Sin factura»
   // (siguen marcables). Lo enviado no cambia: van todas las de soportes y el servidor excluye.
   const nImpuestos = seleccionSoportes.filter((f) => !impuestoExcluidoPorCondicion(f)).length;
-  const seleccionEntregable = filas.filter((x) => seleccion.has(x.tramiteId) && esAccionable(x));
-  const idsEntregables = () => seleccionEntregable.map((x) => x.tramiteId);
+  const nLote = filas.filter((x) => seleccion.has(x.tramiteId) && x.lote?.elegible).length;
   const limpiar = () => setSeleccion(new Set());
   const descargaZip = useDescargaZip(ZIP_TRAMITES); // siempre: regla de los hooks; el render decide si existe
 
@@ -178,8 +197,6 @@ export default function FlitoTramites() {
   const idFlitDe = (tramiteIds: string[]) => (tramiteIds.length === 1 ? filas.find((x) => x.tramiteId === tramiteIds[0])?.idFlit ?? null : null);
   const solicitarImpuestosLote = (tramiteIds: string[]) => ejecutar('impuestos', idFlitDe(tramiteIds),
     async () => ({ tipo: 'impuestos', impuestos: await api.post<ResImpuestos>('/flito/tramites/solicitar-impuestos', { tramiteIds }) }));
-  const entregar = (tramiteIds: string[]) => ejecutar('entregar', idFlitDe(tramiteIds),
-    async () => ({ tipo: 'entrega', entrega: await api.post<ResEntrega>('/flito/tramites/entregar', { tramiteIds }) }));
 
   // Factura de venta de FLIT (Épica #14713, bloque 6): el visor abre AL INSTANTE y pide el archivo él mismo; la
   // carga y los errores (404 incluido) se ven dentro del visor, ya no en un toast detrás.
@@ -193,10 +210,19 @@ export default function FlitoTramites() {
   return (
     <div className="space-y-4">
       <PageHeaderCard title="Gestión Trámites" icono="flito-tramites" miga={[]}
-        subtitle="Solicita SOAT e impuestos de los trámites Asignados, Entregados o Aprobados y entrega los que estén listos."
-        actions={esOperaciones && sinEnlace ? (
-          <GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística"
-            onClick={() => setCrearDemo(true)}>+ Trámite demo</GradientButton>
+        subtitle="Solicita SOAT e impuestos de los trámites Asignados, Entregados o Aprobados y arma el lote de los listos para entregarlos en FLIT 2."
+        actions={(puedeVerLotes || puedeGenerarLote || (esOperaciones && sinEnlace)) ? (
+          <>
+            {puedeVerLotes && <Link to="/flito/tramites/lotes" className={claseBoton('secondary')}>Lotes enviados</Link>}
+            {puedeGenerarLote && (
+              <GradientButton variant="secondary" title="Arma el lote con todos los trámites que coinciden con los filtros, no solo los de esta página"
+                onClick={() => setGenerarLote({ tipo: 'filtro', filtros: f.filtrosLote() })}>Generar lote con el filtro</GradientButton>
+            )}
+            {esOperaciones && sinEnlace && (
+              <GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística"
+                onClick={() => setCrearDemo(true)}>+ Trámite demo</GradientButton>
+            )}
+          </>
         ) : undefined} />
 
       {/* HU #13452: sincronizar con FLIT 1/FLIT 2 es operación interna: con enlace el bloque no se pinta. */}
@@ -205,7 +231,7 @@ export default function FlitoTramites() {
       {/* Cambiar Orden recarga como cualquier filtro y por eso limpia la selección; Columnas solo muestra u oculta
           celdas y la conserva. Ninguno se deshabilita con selección: así se comportan los filtros de al lado. */}
       {errorFacetas && <AvisoConcesiones onReintentar={() => setReintentoFacetas((n) => n + 1)} />}
-      <FiltrosTramites f={f} facetas={facetas} empresasOpc={sinEnlace ? empresasOpc : null}
+      <FiltrosTramites f={f} facetas={facetas} empresasOpc={sinEnlace ? empresasOpc : null} lotesOpc={puedeVerLotes ? lotesOpc : []}
         herramientas={(
           <>
             <PanelColumnas vc={vc} esAdmin={hasFuncion('tramites.vistas_columnas.administrar')} />
@@ -223,9 +249,10 @@ export default function FlitoTramites() {
       <div>
         <BarraTablaTramites
           seleccion={seleccionModo ? {
-            n: seleccion.size, nSoportes: seleccionSoportes.length, nImpuestos, nEntregables: seleccionEntregable.length, puedePedirSoat, enProceso,
+            n: seleccion.size, nSoportes: seleccionSoportes.length, nImpuestos, nLote, puedeGenerarLote, puedePedirSoat, enProceso,
             onSolicitarSoat: () => setDialogo('soat'), onSolicitarAmbos: () => setDialogo('ambos'),
-            onSolicitarImpuestos: () => solicitarImpuestosLote(idsSoportes()), onEntregar: () => entregar(idsEntregables()),
+            onSolicitarImpuestos: () => solicitarImpuestosLote(idsSoportes()),
+            onGenerarLote: () => setGenerarLote({ tipo: 'ids', tramiteIds: ids() }),
             // Ocupa el mismo sitio que el viejo «Descargar facturas (zip)» (HU #11910).
             descargar: <DescargarSoportesZip superficie={ZIP_TRAMITES} ids={ids()} ocupado={descargaZip.ocupado} onDescargar={descargaZip.descargar} />,
             onLimpiar: limpiar,
@@ -278,7 +305,8 @@ export default function FlitoTramites() {
                     onHistorial={(fila) => det.abrir(fila, 'historial')} onFactura={verFactura} onDesbloqueo={setDesbloqueo} onCrearEmpresa={setCrearEmpresa}
                     onSolicitarSoat={puedePedirSoat ? () => { setFilaSolicitud(x); setDialogo('soat'); } : undefined}
                     onSolicitarImpuesto={esOperaciones ? () => solicitarImpuestosLote([x.tramiteId]) : undefined}
-                    onSoportes={() => setSoportesDe({ tramiteId: x.tramiteId, idFlit: x.idFlit, placa: x.vehiculo.placa })} onVer={() => det.abrir(x)} ver={vc.ver} />
+                    onSoportes={() => setSoportesDe({ tramiteId: x.tramiteId, idFlit: x.idFlit, placa: x.vehiculo.placa })} onVer={() => det.abrir(x)} ver={vc.ver}
+                    enlazarLote={puedeVerLotes} notaLote={puedeGenerarLote} />
                 ))}
               </tbody>
             </FlitTable>
@@ -309,10 +337,13 @@ export default function FlitoTramites() {
         <ModalDetalleTramite nav={det} recarga={recarga} suspendido={!!dialogo || !!resultado} enProceso={enProceso} errorAccion={errorAccion}
           acciones={{ soat: puedePedirSoat ? (id) => { setFilaSolicitud(filas.find((x) => x.tramiteId === id) ?? det.actual); setDialogo('soat'); } : undefined,
             ambos: puedePedirSoat ? (id) => { setFilaSolicitud(filas.find((x) => x.tramiteId === id) ?? det.actual); setDialogo('ambos'); } : undefined,
-            impuestos: esOperaciones ? (id) => solicitarImpuestosLote([id]) : undefined,
-            entregar: esOperaciones ? (id) => entregar([id]) : undefined }} />
+            impuestos: esOperaciones ? (id) => solicitarImpuestosLote([id]) : undefined }} />
       )}
       {resultado && <ModalResultado resultado={resultado} onCerrar={() => setResultado(null)} />}
+      {generarLote && (
+        <ModalGenerarLote seleccion={generarLote} onCerrar={() => setGenerarLote(null)}
+          onGenerado={(lote) => { setGenerarLote(null); navigate(`/flito/tramites/lotes/${lote.id}`); }} />
+      )}
       {factura && (
         <ModalFacturaVenta ruta={`/flito/tramites/${factura.tramiteId}/factura-venta`} referencia={factura.idFlit}
           placa={factura.vehiculo.placa} puedeDescargar={hasFuncion('tramites.soportes.descargar')} onCerrar={cerrarFactura} />

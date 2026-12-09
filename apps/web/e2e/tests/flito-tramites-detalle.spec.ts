@@ -76,7 +76,7 @@ async function montar(page: Page, opts: {
     return json(route, 500, { error: CRUDO });
   });
   await page.route(/\/api\/flito\/tramites\/facetas/, (route) => json(route, 200,
-    { estados: ['Asignado'], tramites: ['Matricula'], ciudades: ['Manizales'], transitos: ['STT Manizales'] }));
+    { estados: ['Asignado'], tramites: ['Matricula'], ciudades: ['Manizales'], transitos: ['STT Manizales'], concesiones: [] }));
   await page.route(/\/api\/flito\/vistas-columnas\//, (route) => json(route, 500, { error: 'sin vistas' }));
   await page.route(/\/api\/flito\/tramites\?/, (route) => {
     const p = Number(new URL(route.request().url()).searchParams.get('page') ?? '1');
@@ -173,7 +173,8 @@ test.describe('FLITO — Gestión Trámites: detalle en modal (ADR-0046)', () =>
     // Acciones en el encabezado del bloque Vehículo: trámite accionable y usuario con las funciones.
     const vehiculo = m.getByRole('region', { name: 'Vehículo', exact: true });
     await expect(vehiculo.getByRole('button', { name: 'Solicitar SOAT', exact: true })).toBeVisible();
-    await expect(vehiculo.getByRole('button', { name: 'Entregar', exact: true })).toBeVisible();
+    // Épica #14782: «Entregar» se retiró del detalle (FLITO arma el lote, FLIT 2 entrega).
+    await expect(vehiculo.getByRole('button', { name: 'Entregar', exact: true })).toHaveCount(0);
     await expect(m.getByRole('alert')).toHaveCount(0);
     // El trámite abierto no viaja en la URL.
     expect(page.url()).not.toContain(ID(1));
@@ -189,7 +190,7 @@ test.describe('FLITO — Gestión Trámites: detalle en modal (ADR-0046)', () =>
     const m = modal(page);
     await expect(m.locator('.kit-modal__cabeza').getByText('Anulado', { exact: true })).toBeVisible();
     const aviso = m.getByRole('alert').filter({ hasText: 'Trámite anulado en FLIT' });
-    await expect(aviso).toContainText('ya no tiene acciones: no se puede solicitar SOAT ni impuestos, ni entregar');
+    await expect(aviso).toContainText('ya no tiene acciones: no se puede solicitar SOAT ni impuestos, ni incluir en un lote para FLIT 2');
     for (const b of ['Solicitar SOAT', 'Solicitar Impuestos', 'Solicitar ambos', 'Entregar']) {
       await expect(m.getByRole('button', { name: b, exact: true })).toHaveCount(0);
     }

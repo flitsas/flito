@@ -4,7 +4,7 @@
 //
 // Rediseño apaisado (Épica #14707, bloque 4; UX `docs/ux/flito-tramites-rediseno.md` §9): Vehículo abre el
 // contenido con la fila de acciones; Resumen pierde estado y fuente (van en la cabecera) y lo de la gestión
-// (semáforo, para entregar, logística), que va al lateral. Un trámite revocado marca sus cobros «Revocado».
+// (semáforo, lote FLIT 2, logística), que va al lateral. Un trámite revocado marca sus cobros «Revocado».
 
 import { useEffect, useState, type ReactNode } from 'react';
 import {

@@ -196,8 +196,8 @@ export function ModalDesbloqueo({ fila, onCerrar, onHecho }: {
             )}
             {concepto === 'impuesto' && (
               <p className={`text-xs ${secundario}`}>
-                Se creará el impuesto en Pendiente, así que el trámite dejará de estar listo para
-                entregar hasta que se pague.
+                Se creará el impuesto en Pendiente, así que el trámite no entrará a un lote para FLIT 2
+                hasta que se pague.
               </p>
             )}
           </>

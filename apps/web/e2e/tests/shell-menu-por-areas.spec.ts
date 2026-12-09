@@ -28,7 +28,7 @@ import { COPY_PROXIMAMENTE, COPY_PROXIMAMENTE_TEXTO, COPY_PROXIMAMENTE_TITULO } 
 const TABLERO_VACIO = {
   soat: {}, impuestos: {}, revisionesPendientes: { soat: 0, impuestos: 0 },
   organismosSinClasificar: 0, tramitesRetenidos: 0, estancados: { soat: 0, impuestos: 0 },
-  diferenciasDeValor: 0, compuertaHabilitados: 0,
+  diferenciasDeValor: 0,
 };
 
 /** Catch-all `[]` sin tapar la sesión ni los permisos (los mockea `loginAs`). */

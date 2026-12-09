@@ -16,7 +16,7 @@ const Soat = lazy(() => import('./pages/Soat'));
 const FlitoTramites = lazy(() => import('./pages/FlitoTramites'));
 const FlitoTablero = lazy(() => import('./pages/FlitoTablero'));
 const FlitoBitacora = lazy(() => import('./pages/FlitoBitacora'));
-const FlitoCompuerta = lazy(() => import('./pages/FlitoCompuerta'));
+const FlitoLotesEntrega = lazy(() => import('./pages/FlitoLotesEntrega'));
 const FlitoLogistica = lazy(() => import('./pages/FlitoLogistica'));
 const FlitoRuta = lazy(() => import('./pages/FlitoRuta'));
 const FlitoBolsas = lazy(() => import('./pages/FlitoBolsas'));
@@ -243,6 +243,10 @@ function AppRoutes() {
         <Route path="/tramite/traspaso" element={<ProtectedRoute><Lazy><TramiteTraspasoGate /></Lazy></ProtectedRoute>} />
         <Route path="/tax-reader" element={<ProtectedRoute page="tax_reader"><Lazy><TaxReader /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tramites" element={<ProtectedRoute page="flito_tramites"><Lazy><FlitoTramites /></Lazy></ProtectedRoute>} />
+        {/* Épica #14782 (ADR-0057): lotes «entregado» para FLIT 2. Sub-ruta de Gestión Trámites (mismo slug, sin entrada de
+            menú) que exige además `tramites.lotes.ver`. `:loteId` es un uuid opaco (sin PII). La Compuerta se retiró. */}
+        <Route path="/flito/tramites/lotes" element={<ProtectedRoute page="flito_tramites"><FuncionGate funcion="tramites.lotes.ver" page="flito_tramites"><Lazy><FlitoLotesEntrega /></Lazy></FuncionGate></ProtectedRoute>} />
+        <Route path="/flito/tramites/lotes/:loteId" element={<ProtectedRoute page="flito_tramites"><FuncionGate funcion="tramites.lotes.ver" page="flito_tramites"><Lazy><FlitoLotesEntrega /></Lazy></FuncionGate></ProtectedRoute>} />
         <Route path="/flito/tablero" element={<ProtectedRoute page="flito_tablero"><Lazy><FlitoTablero /></Lazy></ProtectedRoute>} />
         {/* Slug PROPIO `flito_soat` desde el Feature #11912, y ya no la `soat` prestada del módulo
             legacy de la línea de arriba. Dos pantallas distintas dejaron de tener la misma respuesta
@@ -273,7 +277,6 @@ function AppRoutes() {
         <Route path="/flito/comprobantes" element={<ProtectedRoute page="flito_comprobantes"><Lazy><FlitoComprobantes /></Lazy></ProtectedRoute>} />
         <Route path="/flito/derechos" element={<ProtectedRoute page="flito_derechos"><Lazy><FlitoDerechos /></Lazy></ProtectedRoute>} />
         <Route path="/flito/revisiones" element={<ProtectedRoute page="flito_revisiones"><Lazy><FlitoRevisiones /></Lazy></ProtectedRoute>} />
-        <Route path="/flito/compuerta" element={<ProtectedRoute page="flito_compuerta"><Lazy><FlitoCompuerta /></Lazy></ProtectedRoute>} />
         <Route path="/flito/bitacora" element={<ProtectedRoute page="flito_bitacora"><Lazy><FlitoBitacora /></Lazy></ProtectedRoute>} />
         <Route path="/flito/logistica" element={<ProtectedRoute page="flito_logistica"><Lazy><FlitoLogistica /></Lazy></ProtectedRoute>} />
         <Route path="/flito/ruta" element={<ProtectedRoute page="flito_logistica_ruta"><Lazy><FlitoRuta /></Lazy></ProtectedRoute>} />

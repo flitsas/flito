@@ -8,14 +8,19 @@
 // kit—, y debajo «Marca Línea · tipo», el VIN y el servicio en texto. El documento del propietario va al
 // detalle; la factura de venta, a Soportes. Fila muerta (14707 §3): chip Anulado/Revocado, casilla deshabilitada con el motivo,
 // sin «Listo para entregar», Solicitar, Desbloquear ni Crear empresa. Sin atenuar la fila.
+// Épica #14782 (ADR-0057): «Listo para entregar» = entra al lote para FLIT 2 (`lote.elegible`); chip «En LT-NNNN» si el
+// trámite está pendiente en un lote abierto (enlace al lote si se pueden ver), y en las filas marcadas que no entran,
+// una nota con el motivo.
 
+import { Link } from 'react-router-dom';
+import { MOTIVO_LOTE_LABEL } from '@operaciones/shared-types';
 import StatusChip from '../../flit/StatusChip';
 import AntiguedadPill from '../../flit/AntiguedadPill';
 import Placa, { PlacaVacia, textoServicioVehiculo } from '../../flit/Placa';
 import { FlitTr } from '../../flit/flitPageKit';
 import { CeldaFuenteTramite } from '../../flito-tramites/FuenteTramite';
 import { CeldaFacturaVenta, CeldaImpuesto, CeldaSoat, TrackingLogistica } from './CeldasTramite';
-import { fecha, pesos, type TramiteFila } from './tiposTramites';
+import { fecha, motivoFueraDeLote, pesos, type TramiteFila } from './tiposTramites';
 import { atributoVer } from './detalle/useDetalleTramite';
 import { ChipVigenciaTramite } from './detalle/SeccionesDetalle';
 
@@ -39,13 +44,17 @@ export interface FilaTramiteProps {
   onVer: () => void;
   /** Vista de columnas activa (ADR-0045): `false` oculta la celda de esa clave. Sin prop, todas. */
   ver?: (clave: string) => boolean;
+  /** Épica #14782: el chip «En LT-NNNN» enlaza al lote (`tramites.lotes.ver`). */
+  enlazarLote?: boolean;
+  /** Épica #14782: nota del motivo en la fila marcada que no entra al lote (`tramites.lotes.generar`). */
+  notaLote?: boolean;
 }
 
 const todas = () => true;
 
 export default function FilaTramite({
   f, esOperaciones, seleccionada, onAlternar, onHistorial, onFactura, onDesbloqueo, onCrearEmpresa,
-  onSolicitarSoat, onSolicitarImpuesto, onSoportes, onVer, ver = todas,
+  onSolicitarSoat, onSolicitarImpuesto, onSoportes, onVer, ver = todas, enlazarLote = false, notaLote = false,
 }: FilaTramiteProps) {
   const vigencia = f.vigenciaTramite;
   const muerto = vigencia !== 'vigente';
@@ -57,6 +66,7 @@ export default function FilaTramite({
   // Sin placa el nombre accesible usa el ID del trámite: nunca «Seleccionar null».
   const quien = v.placa ?? `el trámite ${f.idFlit}`;
   const noSeleccionable = `No se puede seleccionar ${quien}: el trámite está ${motivoMuerto} en FLIT`;
+  const enLote = f.lote?.abierto ?? null;
   return (
     <FlitTr marcada={seleccionada}>
       {esOperaciones && (
@@ -82,7 +92,18 @@ export default function FilaTramite({
             className="flit-focus mt-1 block cursor-pointer rounded transition-opacity hover:opacity-80">
             {muerto ? <ChipVigenciaTramite vigencia={vigencia} /> : <StatusChip tone={f.asignado ? 'active' : 'neutral'}>{f.estado}</StatusChip>}
           </button>
-          {!muerto && f.listoParaEntregar && <div className="mt-1"><StatusChip tone="success">Listo para entregar</StatusChip></div>}
+          {!muerto && f.lote?.elegible && <div className="mt-1"><StatusChip tone="success">Listo para entregar</StatusChip></div>}
+          {!muerto && enLote && (
+            <div className="mt-1">
+              {enlazarLote
+                ? <Link to={`/flito/tramites/lotes/${enLote.id}`} title={`Ver el lote ${enLote.codigo}`}
+                    className="flit-focus inline-block rounded transition-opacity hover:opacity-80">
+                    <StatusChip tone="active">En {enLote.codigo}</StatusChip>
+                  </Link>
+                : <StatusChip tone="active">En {enLote.codigo}</StatusChip>}
+            </div>
+          )}
+          {notaLote && seleccionada && !muerto && <NotaLote f={f} />}
         </td>
       )}
       {ver('fuente') && <CeldaFuenteTramite fuente={f.fuente} />}
@@ -225,4 +246,11 @@ export default function FilaTramite({
       )}
     </FlitTr>
   );
+}
+
+/** Épica #14782: por qué la fila marcada no entra al lote (motivo aproximado desde la fila; el exacto, en la confirmación). */
+function NotaLote({ f }: { f: TramiteFila }) {
+  const motivo = motivoFueraDeLote(f);
+  if (!motivo) return null;
+  return <p className="m-0 mt-1 max-w-[16rem] whitespace-normal text-xs text-[color:var(--color-text-secondary)]">No entra al lote: {MOTIVO_LOTE_LABEL[motivo]}.</p>;
 }

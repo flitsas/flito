@@ -600,6 +600,17 @@ html { scroll-padding-top: calc(var(--kit-alto-barra) + var(--space-8)); scroll-
   .acordeon-fila { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .filtros__herramientas { grid-column: auto; flex-wrap: nowrap; }
 }
+/* Fila con dos vistas rápidas (Gestión Trámites, Épica #14782): con la rejilla de arriba los dos chips dejaban el
+   buscador en ~110 px. ≥ 1024 px la fila envuelve: el buscador nunca baja de 14 rem y, si no cabe todo,
+   Columnas · Orden (y, si hace falta, las vistas) bajan a su propia línea, alineadas a la derecha. Solo esta modificación:
+   SOAT, impuestos y el resto de barras siguen con la rejilla. */
+@media (min-width: 1024px) {
+  .acordeon-fila--vistas-dobles { display: flex; flex-wrap: wrap; }
+  .acordeon-fila--vistas-dobles > .acordeon-cabeza--compacta { flex: none; }
+  .acordeon-fila--vistas-dobles > .filtros__buscar { flex: 1 1 16rem; min-width: 14rem; }
+  .acordeon-fila--vistas-dobles > .vistas-cabecera { flex: none; }
+  .acordeon-fila--vistas-dobles > .filtros__herramientas { flex: none; margin-left: auto; flex-wrap: nowrap; }
+}
 .vistas-cabecera .chip--sm { height: 40px; min-height: 0; white-space: nowrap; }
 .filtros-rotulo { font-size: var(--text-micro); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-text-secondary); white-space: nowrap; }
 .acordeon-filtros .acordeon__cuerpo { display: grid; gap: var(--space-16); padding: var(--space-16); border-top: 1px solid var(--color-divider); }

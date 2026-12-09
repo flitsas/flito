@@ -191,7 +191,6 @@ export const PAGES = {
   // Derechos de tránsito: lo que el organismo cobra por radicar (HU #10950/#10951).
   flito_derechos: 'FLITO — Derechos de tránsito',
   flito_revisiones: 'FLITO — Revisión OCR',
-  flito_compuerta: 'FLITO — Compuerta de entrega',
   flito_tablero: 'FLITO — Tablero',
   flito_bitacora: 'FLITO — Bitácora',
   // FLITO Logística: consola de Operaciones (trazabilidad por documento, actas, despacho).

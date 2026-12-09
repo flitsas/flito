@@ -1,4 +1,5 @@
-// FLITO — Trámites: resultado de las acciones en lote (solicitar SOAT/impuestos/ambos y entregar).
+// FLITO — Trámites: resultado de las acciones en lote (solicitar SOAT/impuestos/ambos). Épica #14782: «Entregar» se
+// retiró (FLITO arma el lote para FLIT 2, que es quien entrega), y con él la rama `entrega`.
 // Movido desde `pages/FlitoTramites.tsx` al partirla (rediseño UI Kit 2026, Épica #14560).
 
 import type { ReactNode } from 'react';
@@ -65,7 +66,7 @@ function DetalleImpuestos({ r }: { r: ResImpuestos }) {
 
 const TITULO: Record<Resultado['tipo'], string> = {
   soat: 'Resultado de solicitar SOAT', impuestos: 'Resultado de solicitar Impuestos',
-  ambos: 'Resultado de solicitar SOAT e Impuestos', entrega: 'Resultado de la entrega',
+  ambos: 'Resultado de solicitar SOAT e Impuestos',
 };
 
 const antetitulo = 'mb-1 text-xs font-semibold uppercase tracking-[.03em] text-[color:var(--color-text-tertiary)]';
@@ -81,25 +82,6 @@ export default function ModalResultado({ resultado, onCerrar }: { resultado: Res
             <div><p className={antetitulo}>SOAT</p><DetalleSoat r={resultado.soat} /></div>
             <div><p className={antetitulo}>Impuestos</p><DetalleImpuestos r={resultado.impuestos} /></div>
           </>
-        )}
-        {resultado.tipo === 'entrega' && (
-          <div className="space-y-1.5">
-            {resultado.entrega.entregados > 0 && <Linea tono="success">{resultado.entrega.entregados} trámite(s) entregado(s).</Linea>}
-            <NoVigentes n={resultado.entrega.noVigentes} verbo="no se entregaron" />
-            {resultado.entrega.noHabilitados.length > 0 && (
-              <div>
-                <Linea tono="warning">{resultado.entrega.noHabilitados.length} no estaban habilitados:</Linea>
-                <ul className="mt-1 space-y-1">
-                  {resultado.entrega.noHabilitados.map((t) => (
-                    <li key={t.tramiteId} className="rounded-[9px] border border-[color:var(--color-border)] p-2 text-xs">
-                      <span className="font-medium">{t.placa}</span> <span className="text-[color:var(--color-text-tertiary)]">— {t.motivo}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {!resultado.entrega.entregados && !resultado.entrega.noHabilitados.length && <Linea tono="neutral">No había trámites por entregar.</Linea>}
-          </div>
         )}
         <GradientButton onClick={onCerrar}>Entendido</GradientButton>
       </div>

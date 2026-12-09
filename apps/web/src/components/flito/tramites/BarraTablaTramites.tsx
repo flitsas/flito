@@ -3,9 +3,11 @@
 // Solo existe con selección (decisión de David, ajustes 14707): sin selección no se pinta nada sobre la tabla
 // —el conteo va junto a la paginación y «Columnas»/«Orden» en la cabecera de Filtros—. Con selección es sticky y
 // opaca: «n seleccionados», las acciones de lote con su conteo accionable (HU #11910) y «Limpiar selección».
-// «Entregar (n)» es la única primaria de la pantalla. Sin `aria-label` en las acciones: el nombre accesible es el
-// texto visible (UX §5.2, WCAG 2.5.3).
-import type { ReactNode } from 'react';
+// Épica #14782 (ADR-0057): «Entregar» se retiró. La única primaria es «Generar lote para FLIT 2 (k de n)», con k = las
+// marcadas que entran al lote (`lote.elegible` de la fila); solo la ve quien tiene `tramites.lotes.generar`. Con k = 0
+// queda deshabilitada y el texto de desajuste dice por qué. Sin `aria-label` en las acciones: el nombre accesible es
+// el texto visible (UX §5.2, WCAG 2.5.3).
+import { useId, type ReactNode } from 'react';
 import GradientButton from '../../flit/GradientButton';
 
 interface Seleccion {
@@ -14,14 +16,16 @@ interface Seleccion {
   nSoportes: number;
   /** De esas, las que no excluye la condición del impuesto (`impuestoExcluidoPorCondicion`, Épica #14713). */
   nImpuestos: number;
-  /** Marcadas que admiten «Entregar» (compuerta de Entrega, sin cambios). */
-  nEntregables: number;
+  /** Marcadas que entran al lote para FLIT 2 (`lote.elegible`). */
+  nLote: number;
+  /** Tiene `tramites.lotes.generar`: sin ella no hay botón ni frase del lote. */
+  puedeGenerarLote: boolean;
   puedePedirSoat: boolean;
   enProceso: boolean;
   onSolicitarSoat: () => void;
   onSolicitarImpuestos: () => void;
   onSolicitarAmbos: () => void;
-  onEntregar: () => void;
+  onGenerarLote: () => void;
   /** «Descargar soportes (n)»: el componente del ZIP, que sí aplica a todas las marcadas. */
   descargar: ReactNode;
   onLimpiar: () => void;
@@ -31,14 +35,17 @@ export default function BarraTablaTramites({ seleccion }: {
   /** Sin selección (`null` o `n = 0`) la barra no existe. */
   seleccion: Seleccion | null;
 }) {
+  const idDesajuste = useId();
   if (!seleccion || seleccion.n <= 0) return null;
-  const { n, nSoportes, nImpuestos, nEntregables } = seleccion;
+  const { n, nSoportes, nImpuestos, nLote, puedeGenerarLote } = seleccion;
   const admiten = (k: number) => (k === 1 ? 'admite' : 'admiten');
   // `(2)` sin desajuste y `(2 de 3)` con él: el número va DENTRO del nombre accesible.
   const cuentaDe = (k: number) => (k < n ? `${k} de ${n}` : `${k}`);
   const cuentaSoportes = cuentaDe(nSoportes);
   const cuentaImpuestos = cuentaDe(nImpuestos);
-  const cuentaEntregables = cuentaDe(nEntregables);
+  const cuentaLote = cuentaDe(nLote);
+  const desajusteSoportes = nSoportes < n || nImpuestos < nSoportes;
+  const desajusteLote = puedeGenerarLote && nLote < n;
   return (
     <div className="barra-tabla" data-modo="seleccion" data-testid="barra-tabla">
       <div className="barra-tabla__fila">
@@ -54,8 +61,11 @@ export default function BarraTablaTramites({ seleccion }: {
               {seleccion.puedePedirSoat && <GradientButton variant="secondary" size="sm" disabled={seleccion.enProceso} onClick={seleccion.onSolicitarAmbos}>Solicitar ambos ({cuentaSoportes})</GradientButton>}
             </>
           )}
-          {nEntregables > 0 && (
-            <GradientButton size="sm" className="barra-tabla__primaria" disabled={seleccion.enProceso} onClick={seleccion.onEntregar}>Entregar ({cuentaEntregables})</GradientButton>
+          {puedeGenerarLote && (
+            <GradientButton size="sm" className="barra-tabla__primaria" disabled={seleccion.enProceso || nLote === 0}
+              aria-describedby={desajusteLote ? idDesajuste : undefined} onClick={seleccion.onGenerarLote}>
+              Generar lote para FLIT 2 ({cuentaLote})
+            </GradientButton>
           )}
           {seleccion.descargar}
         </div>
@@ -63,11 +73,18 @@ export default function BarraTablaTramites({ seleccion }: {
           <GradientButton type="button" variant="ghost" size="sm" onClick={seleccion.onLimpiar}>Limpiar selección</GradientButton>
         </div>
       </div>
-      {(nSoportes < n || nImpuestos < nSoportes || nEntregables < n) && (
-        <p className="barra-tabla__desajuste">
-          {nImpuestos === nSoportes
-            ? <>De las {n} filas marcadas, {nSoportes} {admiten(nSoportes)} solicitar SOAT o impuestos y {nEntregables} se pueden entregar.</>
-            : <>De las {n} filas marcadas, {nSoportes} {admiten(nSoportes)} SOAT, {nImpuestos} {admiten(nImpuestos)} impuestos y {nEntregables} se pueden entregar.</>}
+      {(desajusteSoportes || desajusteLote) && (
+        <p className="barra-tabla__desajuste" id={idDesajuste}>
+          {desajusteSoportes && (nImpuestos === nSoportes
+            ? <>De las {n} filas marcadas, {nSoportes} {admiten(nSoportes)} solicitar SOAT o impuestos.</>
+            : <>De las {n} filas marcadas, {nSoportes} {admiten(nSoportes)} SOAT y {nImpuestos} {admiten(nImpuestos)} impuestos.</>)}
+          {desajusteSoportes && desajusteLote && ' '}
+          {desajusteLote && (
+            <>
+              De las {n} filas marcadas, {nLote} {nLote === 1 ? 'entra' : 'entran'} al lote. Solo entran trámites de FLIT 2 en
+              Asignado con al menos un concepto de FLITO (SOAT o impuestos) ya resuelto.
+            </>
+          )}
           {' '}Descargar soportes usa las {n}.
         </p>
       )}
