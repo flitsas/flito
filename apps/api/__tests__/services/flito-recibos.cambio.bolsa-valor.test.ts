@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CampoImpuesto, TipoSoporte } from '@operaciones/shared-types';
 
 vi.mock('../../src/db/client.js', () => ({ db: {}, getPoolStats: vi.fn() }));
-const registrados = vi.hoisted(() => [] as Array<{ tipos: string[]; aplicar: (tx: unknown, e: unknown) => Promise<unknown> }>);
+const registrados = vi.hoisted(() => [] as Array<{ tipos: string[]; aplicar: (tx: unknown, e: unknown) => Promise<unknown>; preparar: (e: unknown) => Promise<unknown> }>);
 vi.mock('../../src/modules/flito-soportes-cambio/flito-soportes-cambio.adaptadores.js', () => ({
   registrarAdaptador: (a: never) => { registrados.push(a); },
   CambioSoporteError: class CambioSoporteError extends Error {},
@@ -30,6 +30,7 @@ vi.mock('../../src/modules/flito-impuestos/flito-recibos.service.js', () => ({
 }));
 
 await import('../../src/modules/flito-impuestos/flito-recibos.cambio.js');
+const recibos = await import('../../src/modules/flito-impuestos/flito-recibos.service.js');
 const aplicarDe = (tipo: string) => registrados.find((a) => a.tipos.includes(tipo))!.aplicar;
 
 const ext = (v: string | null, confiable: boolean) => ({ [CampoImpuesto.VALOR_TOTAL]: { valor: v, confiable, confianza: 0.9 } });
@@ -70,5 +71,21 @@ describe('(A5) liquidación y recibo de caja no mueven la bolsa', () => {
     await aplicarDe(tipo)(TX, evento(ext('120000', true)));
     expect(bolsas.recobrarAlReemplazarImpuesto).not.toHaveBeenCalled();
     expect(valor.aplicarValorAlReemplazar).toHaveBeenCalled();
+  });
+});
+
+describe('Bug #14908 — reemplazar el PAGO con un valor que no cuadra con la liquidación', () => {
+  const DETALLE = 'El valor del pago ($1.250.000) no coincide con el de la liquidación ($1.300.000). Carga un pago por el valor liquidado o reemplaza primero la liquidación.';
+  const entrada = { registro: { id: 'imp-1' }, actor: { userId: 7, username: 'op@flitsas.io', role: 'admin' },
+    archivo: { originalname: 'pago.pdf', mimetype: 'application/pdf', buffer: Buffer.from('%PDF-pago'), size: 9 } };
+
+  it.each(['valor_no_coincide', 'valor_no_legible'] as const)('%s de la validación → rechazo del núcleo con el mismo código y detalle; nada archivado', async (codigo) => {
+    vi.mocked(recibos.hashReciboYaCargado).mockResolvedValue(false);
+    vi.mocked(recibos.candidatoPorImpuestoId).mockResolvedValue({ impuestoId: 'imp-1' } as never);
+    vi.mocked(recibos.validarComprobantePorId).mockResolvedValue({ rechazo: { resultado: codigo, detalle: DETALLE } } as never);
+    const r = await registrados.find((a) => a.tipos.includes(TipoSoporte.RECIBO_IMPUESTO))!.preparar(entrada);
+    expect(r).toEqual({ ok: false, codigo, detalle: DETALLE });
+    expect(recibos.archivar).not.toHaveBeenCalled();
+    expect(vi.mocked(recibos.validarComprobantePorId).mock.calls[0]![1]).toBe('pago');
   });
 });

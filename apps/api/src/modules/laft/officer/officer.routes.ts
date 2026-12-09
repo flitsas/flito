@@ -11,6 +11,7 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
+import { multerUtf8 } from '../../../shared/archivos/multer-utf8.js';
 import rateLimit from 'express-rate-limit';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../../../db/client.js';
@@ -27,7 +28,7 @@ const slog = loggerFor('laft-officer');
 const router = Router();
 
 const ALLOWED_MIMES = ['application/pdf', 'image/jpeg', 'image/png'];
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 2 },
   fileFilter: (_req, file, cb) => {

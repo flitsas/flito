@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { eq, ilike, or, sql, and, desc, type SQL } from 'drizzle-orm';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { db } from '../../db/client.js';
 import { vehicles, soatRequests } from '../../db/schema.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -60,7 +61,7 @@ const LIMITES_CARGA = limitesXlsx(VEHICULOS_CARGA_MAX_DESCOMPRIMIDO);
  * es el mismo que ya usa `flito-conciliacion.routes.ts`; el olfateo real de los bytes va después, con
  * `medirXlsx`, porque multer no puede hacerlo sin el buffer completo (AGENTS.md 17).
  */
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 4, parts: 6 },
   fileFilter: (_req, file, cb) => {

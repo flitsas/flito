@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer, { MulterError } from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
@@ -48,7 +49,7 @@ const LOGO_MIME = new Map<string, string>([
 ]);
 const LOGO_PREFIX = 'transito/organismos';
 
-const uploadLogo = multer({
+const uploadLogo = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: LOGO_MAX_BYTES, files: 1 },
 }).single('file');

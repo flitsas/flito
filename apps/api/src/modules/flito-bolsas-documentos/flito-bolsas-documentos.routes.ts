@@ -10,6 +10,7 @@
 // nunca llevan el nombre del archivo ni su contenido.
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import {
   MIMES_DOCUMENTO_BOLSA, MOTIVO_RETIRO_DOCUMENTO_BOLSA_MAX, TAMANO_MAX_DOCUMENTO_BOLSA, TIPOS_DOCUMENTO_BOLSA, TOPE_ESTADO_LOTE_BOLSAS,
@@ -42,7 +43,7 @@ const ES_MIME = (m: string): m is MimeDocumentoBolsa => (MIMES_DOCUMENTO_BOLSA a
 
 // Mismo patrón que el comprobante de una recarga de bolsa (memoria, 15 MB, filtro por MIME declarado y
 // después el MIME REAL por magic bytes), replicado aquí y no importado: es otro módulo y otra sesión.
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: TAMANO_MAX_DOCUMENTO_BOLSA, files: 1 },
   fileFilter: (_req, file, cb) => {

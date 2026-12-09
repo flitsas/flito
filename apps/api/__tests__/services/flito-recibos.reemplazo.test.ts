@@ -101,6 +101,13 @@ describe('delega en el núcleo y conserva la respuesta de siempre', () => {
     expect(await reemplazarComprobantePago(ID, PDF, CTX)).toMatchObject({ resultado: 'reemplazado', avisoValor: aviso });
   });
 
+  it.each(['valor_no_coincide', 'valor_no_legible'] as const)('Bug #14908: 422 %s del núcleo → 200 con el mismo resultado y detalle (nada escrito)', async (codigo) => {
+    armar();
+    const detalle = 'El valor del pago ($1.250.000) no coincide con el de la liquidación ($1.300.000). Carga un pago por el valor liquidado o reemplaza primero la liquidación.';
+    nucleo.cambiarSoporte.mockRejectedValue(new CambioSoporteError(422, codigo, detalle));
+    expect(await reemplazarComprobantePago(ID, PDF, CTX)).toEqual({ resultado: codigo, detalle });
+  });
+
   it('(B1) sin aviso del núcleo la respuesta no trae la clave avisoValor', async () => {
     armar();
     nucleo.cambiarSoporte.mockResolvedValue(respuestaNucleo(envioFila('flit2', 'pendiente')));

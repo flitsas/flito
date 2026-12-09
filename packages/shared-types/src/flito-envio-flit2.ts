@@ -77,4 +77,5 @@ export type RespuestaReemplazoComprobante =
     /** Épica #14783 (2-dic-2026): el valor del comprobante nuevo y la diferencia con la liquidación (mismo tipo que el núcleo). */
     avisoValor?: AvisoValorCambio;
   }
-  | { resultado: 'duplicado' | 'fase_no_coincide' | 'placa_no_coincide'; detalle: string };
+  /** Bug #14908: `valor_no_coincide` / `valor_no_legible` = el pago no cuadra con la liquidación (nada escrito). */
+  | { resultado: 'duplicado' | 'fase_no_coincide' | 'placa_no_coincide' | 'valor_no_coincide' | 'valor_no_legible'; detalle: string };
