@@ -212,6 +212,26 @@ test.describe('Épica #14682 · Ficha del cliente — pestaña «Torre de contro
     await expect(dialogo(page).getByTestId('torre-url')).toHaveValue(URL_1);
   });
 
+  test('cargando: esqueleto con aria-busy y sin interruptor hasta que llega el enlace', async ({ page }) => {
+    await montar(page, {});
+    // Retiene el GET (la ruta registrada después tiene prioridad sobre la de `montar`).
+    let soltar!: () => void;
+    const retenido = new Promise<void>((r) => { soltar = r; });
+    await page.route(RE_ENLACE, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await retenido;
+      return json(route, 200, ACTIVA);
+    });
+    await abrirPestana(page);
+    const cargando = dialogo(page).getByTestId('torre-cargando');
+    await expect(cargando).toHaveAttribute('aria-busy', 'true');
+    await expect(cargando).toContainText('Cargando la torre de control del cliente');
+    await expect(interruptor(page)).toHaveCount(0);
+    soltar();
+    await expect(dialogo(page).getByTestId('torre-url')).toHaveValue(URL_1);
+    await expect(cargando).toHaveCount(0);
+  });
+
   test('error de carga con reintento: sin interruptor hasta que carga', async ({ page }) => {
     // Todas las lecturas fallan hasta «Reintentar» (en dev, StrictMode monta el efecto dos veces).
     let falla = true;
