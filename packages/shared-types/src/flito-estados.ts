@@ -521,14 +521,19 @@ export type CodigoErrorCargaPorFase = (typeof CodigoErrorCargaPorFase)[keyof typ
 
 /**
  * HU #13208 — Respuesta 200 de la carga por fase. Los cuatro primeros escribieron (soporte guardado);
- * `duplicado`, `fase_no_coincide` y `placa_no_coincide` no escribieron nada y traen el `detalle`.
+ * `duplicado`, `fase_no_coincide`, `placa_no_coincide`, `valor_no_coincide` y `valor_no_legible` no escribieron
+ * nada y traen el `detalle`.
+ *
+ * Bug #14908: `valor_no_coincide` = el valor del PAGO difiere del liquidado más que la tolerancia de la compañía;
+ * `valor_no_legible` = el impuesto tiene valor liquidado y el del pago no se leyó con confianza (no se puede comparar).
  */
+export type RechazoValorComprobante = 'valor_no_coincide' | 'valor_no_legible';
 export type RespuestaCargaPorFase =
   | { resultado: 'liquidado'; soporteId: string; valorLiquidado: string | null }
   | { resultado: 'pagado'; soporteId: string; valorPagado: string | null; marcadoPorDiferencia: boolean }
   | { resultado: 'en_revision'; soporteId: string; revisionId: string }
   | { resultado: 'complemento'; soporteId: string }
-  | { resultado: 'duplicado' | 'fase_no_coincide' | 'placa_no_coincide'; detalle: string };
+  | { resultado: 'duplicado' | 'fase_no_coincide' | 'placa_no_coincide' | RechazoValorComprobante; detalle: string };
 
 /**
  * Qué documentos de la hacienda tiene un impuesto, derivado de los tipos de soporte presentes

@@ -58,7 +58,7 @@ export interface Preparado {
 
 /** Rechazos del documento (422): la ruta los registra en `audit` sin contenido, nombres ni contraseña. */
 export type CodigoRechazoSoporte = 'placa_no_coincide' | 'tipo_distinto' | 'duplicado' | 'ilegible' | 'archivo_protegido'
-  | 'contrasena_incorrecta';
+  | 'contrasena_incorrecta' | 'valor_no_coincide' | 'valor_no_legible'; // Bug #14908: pago ↔ liquidación
 
 export type ResultadoPreparar = { ok: true; preparado: Preparado } | { ok: false; codigo: CodigoRechazoSoporte; detalle?: string };
 

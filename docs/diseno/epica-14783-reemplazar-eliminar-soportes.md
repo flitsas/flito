@@ -182,6 +182,36 @@ Regla de negocio (David, 2-dic-2026): la liquidación y el pago/recibo de caja d
 - Eliminar no cambia: `pierde_liquidacion` anula `valor_liquidado` y, sin pago, no hay marca; retirar el pago limpia `marcado_por_diferencia` (`limpiarPagoEnTx`).
 - Código: `flito-impuestos.valor-cambio.ts` (`aplicarValorAlReemplazar`), llamado desde `aplicar` de los adaptadores de liquidación, pago y caja en `flito-recibos.cambio.ts`.
 
+## Delta 9-dic (Bug #14908): el pago tiene que cuadrar con la liquidación
+
+Regla de negocio (David, 9-dic-2026), tras el trámite de QA `FLIT-0136` (liquidación y pago reemplazados con valores
+distintos y aceptados). **Sustituye el «No bloquea» del Delta 2-dic para el PAGO**; para la liquidación lo matiza.
+
+| Acción | Resultado |
+|---|---|
+| Cargar por fase (impuesto `solicitado` o `pagado`) o reemplazar el **pago**, \|pago − `valor_liquidado`\| > tolerancia | **Rechazo sin escribir** (ni soporte, ni storage, ni bolsa): `valor_no_coincide`, detalle con ambos valores en pesos |
+| Ídem con `valor_liquidado` y el valor del pago **no leído con confianza** | **Rechazo**: `valor_no_legible` («carga una copia legible») |
+| Pago sin `valor_liquidado` (null) | Se acepta como antes |
+| Pago dentro de la tolerancia | Se acepta; `marcado_por_diferencia` = false |
+| Reemplazar la **liquidación** con un valor distinto del pago | **Se permite**; `marcado_por_diferencia` = true y `avisoValor.tipo = 'diferencia'` (hay que reemplazar también el pago) |
+| Reemplazar la liquidación con un valor igual (± tolerancia) | Se permite; limpia la marca |
+
+- Tolerancia: `clients.flito_tolerancia_valor_impuesto` (0 = exacto). El flag `flitoDiferenciaValorActiva` del organismo
+  **ya no** interviene para liquidación ni pago; sigue gobernando la marca blanda de la carga masiva por placa
+  (`conciliar`) y del recibo de caja (fuera del alcance del Bug).
+- Punto único: `validarComprobantePorId` (`flito-recibos.service.ts`), compartido por la carga por fase y el `preparar`
+  del adaptador del pago; corre después de placa y sello y ANTES de archivar o abrir la tx; el rechazo se audita
+  (`audit_logs`, sin PII). Función pura en `flito-impuestos.valor-comparacion.ts` (`difiereMasQueTolerancia`,
+  `rechazoPorValorDelPago`); `evaluarDiferencia` usa la misma aritmética con su gate de flag.
+- Lo que ve el cliente: carga por fase → 200 `{ resultado: 'valor_no_coincide' | 'valor_no_legible', detalle }`
+  (como `placa_no_coincide`); núcleo `POST …/soportes/:soporteId/reemplazar` → 422 `{ error, codigo }` con esos códigos
+  (`CodigoErrorCambioSoporte`); ruta heredada `reemplazar-pago` → 200 `{ resultado, detalle }`.
+- Secuencia del bug tras el arreglo: liquidación B (se permite, aviso) → pago A rechazado → pago B aceptado y marca limpia.
+- Los impuestos que ya quedaron `pagado` con valores distintos no se corrigen retroactivamente.
+- Nombres de archivo: multer leía el `filename` como latin1; todas las instancias pasan por
+  `shared/archivos/multer-utf8.ts` (`defParamCharset: 'utf8'`) y la migración `0338_corregir_nombres_archivo_utf8.sql`
+  repara el mojibake guardado (`flito_soportes.nombre_archivo`, historial `soporte:%`, `flito_soat_incompletas.factura_nombre_archivo`).
+
 ## Diagrama de secuencia — Reemplazar
 
 ```mermaid

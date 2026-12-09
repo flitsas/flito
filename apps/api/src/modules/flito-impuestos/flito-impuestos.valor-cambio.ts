@@ -1,8 +1,11 @@
 // Épica #14783 (ADR-0052) — decisión del 2-dic-2026 (sustituye RN-R4 generalizada en lo de valores): la liquidación y el
 // pago/recibo de caja de un impuesto deben coincidir, así que al REEMPLAZAR uno de ellos el valor del documento nuevo
 // actualiza `valor_liquidado` (liquidación) o `valor_pagado` (pago, recibo de caja) SI el OCR lo leyó con confianza, y se
-// re-evalúa `marcado_por_diferencia` con la misma regla de la carga normal (`evaluarDiferencia`: flag por organismo +
-// tolerancia de la compañía), en ambos sentidos. NO bloquea: la alerta viaja en la respuesta (`avisoValor`).
+// re-evalúa `marcado_por_diferencia`. Aquí NO se bloquea: la alerta viaja en la respuesta (`avisoValor`).
+// Bug #14908 (9-dic-2026): para la LIQUIDACIÓN y el PAGO la diferencia se evalúa SIEMPRE con la tolerancia de la compañía,
+// sin el flag del organismo: reemplazar la liquidación con un valor distinto del pago se permite pero deja la marca y el
+// aviso `diferencia` (hay que reemplazar también el pago); igual → limpia la marca. El pago distinto ya no llega aquí: lo
+// rechaza antes `validarComprobantePorId` (`valor_no_coincide`). El recibo de caja conserva el flag (fuera del alcance).
 // Este archivo no toca la bolsa: el ajuste por la diferencia del PAGO (D8, 2-dic) lo hace `recobrarAlReemplazarImpuesto` desde
 // el adaptador del pago ANTES de llamar aquí (liquidación y recibo de caja no mueven la bolsa, P-32). Sin PII en la auditoría.
 import { eq } from 'drizzle-orm';
@@ -60,7 +63,9 @@ export async function aplicarValorAlReemplazar(
 
   const liquidado = esLiquidacion ? nuevo : f.valorLiquidado;
   const pagado = esLiquidacion ? f.valorPagado : nuevo;
-  const marcado = evaluarDiferencia({ diferenciaActiva: f.diferenciaActiva, valorLiquidado: liquidado, tolerancia: f.tolerancia }, pagado);
+  // Bug #14908: liquidación y pago comparan siempre (sin el flag del organismo); el recibo de caja sigue con el flag.
+  const diferenciaActiva = documento === 'recibo_caja' ? f.diferenciaActiva : true;
+  const marcado = evaluarDiferencia({ diferenciaActiva, valorLiquidado: liquidado, tolerancia: f.tolerancia }, pagado);
   const anterior = esLiquidacion ? f.valorLiquidado : f.valorPagado;
 
   await tx.update(flitoImpuestos).set({

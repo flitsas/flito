@@ -162,9 +162,18 @@ export const COPY_CONTRASENA_VACIA = 'Escribe la contraseña del PDF.';
 export const COPY_CONTRASENA_INCORRECTA = 'La contraseña no abre este PDF.';
 const NO_CAMBIO = 'El documento vigente no cambió.';
 
-/** Rechazo del ARCHIVO nuevo (Reemplazar): el panel sigue abierto y el archivo elegido se limpia. */
-export function rechazoArchivo(codigo: string | undefined, tipo: string, esSoat: boolean): string | null {
+/**
+ * Rechazo del ARCHIVO nuevo (Reemplazar): el panel sigue abierto y el archivo elegido se limpia.
+ * `detalle` = `error` del cuerpo; solo se usa en los rechazos por valor (Bug #14908), cuyo texto lo redacta el
+ * servidor con los dos valores en pesos. Sin él, copy propio equivalente.
+ */
+export function rechazoArchivo(codigo: string | undefined, tipo: string, esSoat: boolean, detalle?: string): string | null {
+  const conValores = typeof detalle === 'string' && detalle.trim() !== '' ? detalle.trim() : null;
   switch (codigo) {
+    case C.VALOR_NO_COINCIDE:
+      return `${conValores ?? 'El valor del pago no coincide con el de la liquidación. Carga un pago por el valor liquidado o reemplaza primero la liquidación.'} ${NO_CAMBIO}`;
+    case C.VALOR_NO_LEGIBLE:
+      return `${conValores ?? 'No se pudo leer el valor del pago para compararlo con la liquidación; carga una copia legible.'} ${NO_CAMBIO}`;
     case C.PLACA_NO_COINCIDE: return `El archivo no corresponde a la placa. ${NO_CAMBIO}`;
     case C.DUPLICADO: return `Ese archivo ya está cargado. ${NO_CAMBIO}`;
     case C.ILEGIBLE: return `No pudimos leer el documento. Prueba con el original del portal o una copia más nítida. ${NO_CAMBIO}`;
