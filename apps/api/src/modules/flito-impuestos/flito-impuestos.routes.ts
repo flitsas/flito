@@ -7,6 +7,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
@@ -87,7 +88,7 @@ router.use('/clases-bajo-cilindraje', clasesBajoCilindrajeRouter);
 const ESTADOS = ['pendiente', 'solicitado', 'con_novedad', 'pagado'] as const;
 
 const MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'application/zip', 'application/x-zip-compressed'];
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: CARGA_MASIVA_MAX_BYTES_ARCHIVO, files: CARGA_MASIVA_ARCHIVOS_POR_PETICION },
   fileFilter: (_req, file, cb) => {
@@ -101,7 +102,7 @@ const aArchivo = (f: Express.Multer.File): ArchivoSubido => ({ originalname: f.o
 // ── Recibo de caja (HU #12591): un archivo, PDF o imagen, sin ZIP ────────────────────────────────
 // Multer propio y no `upload`: el compartido acepta ZIP (la masiva lo expande) y aquí un ZIP es 400.
 const MIMES_RECIBO_CAJA: readonly string[] = ['application/pdf', 'image/jpeg', 'image/png'];
-const uploadReciboCaja = multer({
+const uploadReciboCaja = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: CARGA_MASIVA_MAX_BYTES_ARCHIVO, files: 1 },
   // Sin este filtro, el content-type que declara el cliente viaja hasta `flito_soportes` y quien

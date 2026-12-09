@@ -15,6 +15,7 @@
 
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import crypto from 'crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
@@ -50,7 +51,7 @@ const ALLOWED_MIMES = [
 ] as const;
 type AllowedMime = typeof ALLOWED_MIMES[number];
 
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 },  // 20 MB
   fileFilter: (_req, file, cb) => {

@@ -56,6 +56,9 @@ const SIN_ESCRITURA: Record<SinEscritura['resultado'], string> = {
   duplicado: 'Este archivo ya estaba cargado en FLITO.',
   fase_no_coincide: 'El documento no es un comprobante de pago. Elige el recibo con el sello PAGADO.',
   placa_no_coincide: 'El comprobante es de otro vehículo: la placa del documento no es la de este impuesto. Verifica que elegiste el archivo correcto.',
+  // Bug #14908: el pago debe valer lo liquidado (± tolerancia). El `detalle` trae ambos valores y qué hacer.
+  valor_no_coincide: 'No se reemplazó el pago: su valor no coincide con el de la liquidación.',
+  valor_no_legible: 'No se reemplazó el pago: no pudimos confirmar que su valor coincida con el de la liquidación.',
 };
 
 const CODIGOS = new Set<string>(Object.values(CodigoErrorReemplazoComprobante));

@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { eq, and, sql } from 'drizzle-orm';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { mkdir, writeFile, access } from 'fs/promises';
 import path from 'path';
 import { db } from '../../db/client.js';
@@ -46,7 +47,7 @@ import { registrarLecturaArchivo, registrarLecturaCola, registrarLecturaTramite 
 // `tramites.service.ts`. Aquí solo: auth, parseo Zod, llamada al servicio y
 // respuesta HTTP. La subida de documentos (multer + FS) se mantiene en la ruta.
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+const upload = multerUtf8({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 // Solo `authMiddleware` a nivel de router: la guarda de función va en cada ruta (`exigirFuncion`,
 // HU #12083). De partida, `admin` y `transito` tienen todas las `tramite.*` salvo las que eran
