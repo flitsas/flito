@@ -71,6 +71,11 @@ const SIN_ESCRITURA: Record<SinEscritura['resultado'], { texto: string; salida: 
     texto: 'El comprobante es de otro vehículo: la placa del documento no es la de este impuesto. Verifica que elegiste el archivo correcto.',
     salida: 'elegir_otro',
   },
+  // Bug #14908: el pago debe valer lo liquidado (± tolerancia). El `detalle` trae ambos valores y qué hacer.
+  valor_no_coincide: { texto: 'No se guardó el pago: su valor no coincide con el de la liquidación.', salida: 'elegir_otro' },
+  valor_no_legible: {
+    texto: 'No se guardó el pago: no pudimos confirmar que su valor coincida con el de la liquidación.', salida: 'elegir_otro',
+  },
 };
 
 const CODIGOS = new Set<string>(Object.values(CodigoErrorCargaPorFase));

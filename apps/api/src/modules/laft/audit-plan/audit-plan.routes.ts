@@ -10,6 +10,7 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
+import { multerUtf8 } from '../../../shared/archivos/multer-utf8.js';
 import rateLimit from 'express-rate-limit';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db/client.js';
@@ -27,7 +28,7 @@ const router = Router();
 router.use(authMiddleware, requirePage('laft_audit_plan'));
 
 const ALLOWED_MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'application/zip'];
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {

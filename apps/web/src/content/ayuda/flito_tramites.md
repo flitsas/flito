@@ -10,8 +10,8 @@ consultas:
   - cómo despacho un trámite
   - dónde entrego los trámites
   - por qué no veo un trámite
-version: 2.4
-fecha: 2026-12-02
+version: 2.5
+fecha: 2026-12-10
 ---
 ## Qué es
 

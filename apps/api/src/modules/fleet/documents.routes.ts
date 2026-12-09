@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { eq, and, desc, isNotNull, lte, asc, ne, inArray } from 'drizzle-orm';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
+import { contentDispositionArchivo } from '../../shared/utils/content-disposition.js';
 import { db } from '../../db/client.js';
 import { vehicles, vehicleDocuments, documentTypes, alertsSent } from '../../db/schema.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -14,7 +16,7 @@ const router = Router();
 router.use(authMiddleware, requirePage('fleet'));
 
 const ALLOWED_MIMES = ['application/pdf', 'image/jpeg', 'image/png'];
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
@@ -193,7 +195,7 @@ router.get('/:id/download', async (req: Request, res: Response) => {
   if (!doc || !doc.archivoStorageKey) { res.status(404).json({ error: 'Archivo no encontrado' }); return; }
   const stream = await getFleetDocumentStream(doc.archivoStorageKey);
   res.setHeader('Content-Type', doc.archivoMime ?? 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${doc.archivoFilename ?? 'documento'}"`);
+  res.setHeader('Content-Disposition', contentDispositionArchivo(doc.archivoFilename));
   stream.pipe(res);
 });
 
