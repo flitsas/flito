@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { eq, desc } from 'drizzle-orm';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { db } from '../../db/client.js';
 import { laftCounterparties, laftListChecks, laftRestrictiveLists, laftListEntries } from '../../db/schema.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -17,7 +18,7 @@ import { loggerFor } from '../../shared/logger.js';
 
 const log = loggerFor('laft-lists');
 
-const csvUpload = multer({
+const csvUpload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 }, // 25MB CSV
   fileFilter: (_req, file, cb) => {

@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { eq, and, or, sql } from 'drizzle-orm';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { mkdir, writeFile, rename, unlink } from 'fs/promises';
 import path from 'path';
 import { db } from '../../db/client.js';
@@ -22,7 +23,7 @@ const POLICY_PLACEHOLDERS = new Set(['Pendiente', 'Pendiente verificación RUNT'
 const isPolicyPlaceholder = (p: string | null | undefined) => !p || POLICY_PLACEHOLDERS.has(p);
 
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const upload = multerUtf8({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 /**
  * Techo de lo que el libro puede ocupar DESCOMPRIMIDO (Bug #11682).
@@ -68,7 +69,7 @@ const LIMITES_COMPRAS = limitesXlsx(SOAT_COMPRAS_MAX_DESCOMPRIMIDO);
  * es el mismo que ya usa `flito-conciliacion.routes.ts`; el olfateo real de los bytes va después, en
  * `parseExcel`, porque multer no puede hacerlo sin el buffer completo (AGENTS.md 17).
  */
-const uploadXlsx = multer({
+const uploadXlsx = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 4, parts: 6 },
   fileFilter: (_req, file, cb) => {

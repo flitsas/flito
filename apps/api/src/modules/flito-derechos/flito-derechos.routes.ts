@@ -5,6 +5,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
@@ -37,7 +38,7 @@ router.use(authMiddleware);
 const procesando = new Set<string>();
 
 const MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'application/zip', 'application/x-zip-compressed'];
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024, files: 50 },
   fileFilter: (_req, file, cb) => {

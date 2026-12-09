@@ -8,6 +8,7 @@
 import { createHash } from 'crypto';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { mensajesDeTipo } from '../../shared/utils/zod-mensajes.js';
@@ -43,7 +44,7 @@ router.use(authMiddleware);
  */
 const MIMES_SOPORTE = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024, files: 1 },
   // Sin este filtro, el content-type que declara el cliente viaja intacto hasta el almacenamiento y

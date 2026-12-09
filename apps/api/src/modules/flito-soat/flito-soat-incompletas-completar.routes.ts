@@ -10,6 +10,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
@@ -36,7 +37,7 @@ const idSchema = z.string().guid();
 const NO_EXISTE = { error: 'La solicitud no existe' };
 
 /** Un archivo, 15 MB; el `fileFilter` es solo un freno barato: el MIME REAL se olfatea en el servicio (AC8). */
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {

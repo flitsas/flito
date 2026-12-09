@@ -5,6 +5,7 @@
 
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { mkdir, writeFile } from 'fs/promises';
 import path from 'path';
 import { db } from '../../db/client.js';
@@ -14,7 +15,7 @@ import { getPortalView, aceptarDeclaracion, authorizeUpload, finalizarParticipac
 import { emitEvento, sha256 } from './eventos.js';
 
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+const upload = multerUtf8({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 const VALID_DOC_TYPES = ['factura', 'aduana', 'impronta', 'soat', 'certificado_ambiental', 'compraventa', 'acta_remate', 'oficio_judicial', 'declaracion_aduana', 'otro'];
 const ALLOWED_MIME = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
