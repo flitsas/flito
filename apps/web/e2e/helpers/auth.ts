@@ -318,7 +318,9 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     // HU #12635: «Ver soportes» desde el detalle de un comprobante. La 0179 la siembra para admin y
     // auditor; financiera NO la tiene (la reparte el admin desde el panel): el spec la añade por usuario.
     'tramites.tramite.ver_soportes',
-    'tramite.tramite.forzar_continuar', 'compuerta.tramite.entregar', 'logistica.lote.cerrar',
+    'tramite.tramite.forzar_continuar', 'logistica.lote.cerrar',
+    // Épica #14782 (0341, ADR-0057): «Entregar» se retiró; admin genera, anula y ve los lotes para FLIT 2.
+    'tramites.lotes.generar', 'tramites.lotes.ver',
     // HU #14116: pestaña Viajes (migración 0283: admin y mensajero).
     'logistica.traslado.registrar',
     // HU #14125: pestaña Entregas. La función ya está sembrada para admin y auditor.
@@ -405,6 +407,8 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'logistica.actas.ver', 'logistica.actas.descargar',
     // HU #13423 (0230): lecturas de Siigo, el tablero LAFT y la consulta de vehículos (copia de pagina.soat).
     ...SIIGO_LEER_13423, 'laft.tablero.ver', 'vehicles.vehiculos.consultar',
+    // Épica #14782 (R7): el auditor ve los lotes para FLIT 2, pero no los genera ni los anula.
+    'tramites.lotes.ver',
   ],
 
   financiera: [
@@ -473,6 +477,19 @@ export interface UsuarioFixture {
 export function funcionesDe(user: UsuarioFixture): string[] {
   return [...(user.funciones ?? FUNCIONES_POR_ROL[user.role] ?? [])];
 }
+
+/**
+ * Épica #14782: Operaciones con Gestión Trámites (`flito_tramites`) pero SIN `tramites.lotes.ver` — control
+ * negativo de la guarda `FuncionGate` de `/flito/tramites/lotes(/:loteId)` y del link «Lotes enviados».
+ * Conserva `tramites.lotes.generar` a propósito: así la prueba ata la guarda a `ver` y no a cualquier lote.
+ */
+export const OPERACIONES_SIN_LOTES_USER = {
+  ...OPERACIONES_USER,
+  id: 73,
+  username: 'e2e_operaciones_sin_lotes',
+  name: 'Operaciones sin lotes E2E',
+  funciones: funcionesDe(OPERACIONES_USER).filter((f) => f !== 'tramites.lotes.ver'),
+};
 
 /** Cuerpo de `GET /api/permisos/mios` como lo arma el servidor (HU #12170). */
 export function sobreDeMios(user: UsuarioFixture, funciones = funcionesDe(user)) {

@@ -20,7 +20,7 @@ import FlitModalHorizontal from '../../../flit/FlitModalHorizontal';
 import InlineAlert from '../../../flit/InlineAlert';
 import StatusChip from '../../../flit/StatusChip';
 import { claseBoton } from '../../../flit/GradientButton';
-import { esAccionable, impuestoSolicitable, puedeSolicitarSoportes } from '../tiposTramites';
+import { impuestoSolicitable, puedeSolicitarSoportes } from '../tiposTramites';
 import type { NavDetalleTramite } from './useDetalleTramite';
 import {
   BloqueVehiculo, Cargando, ChipVigenciaTramite, ContenidoCostos, ContenidoPropietario, ContenidoResumen, ErrorSeccion,
@@ -34,7 +34,6 @@ export interface AccionesDetalle {
   soat?: (tramiteId: string) => void;
   impuestos?: (tramiteId: string) => void;
   ambos?: (tramiteId: string) => void;
-  entregar?: (tramiteId: string) => void;
 }
 
 const SECCIONES = [
@@ -47,7 +46,7 @@ type ClaveSeccion = typeof SECCIONES[number][0];
 const AVISO_MUERTO = {
   anulado: {
     titulo: 'Trámite anulado en FLIT',
-    texto: 'Este trámite se anuló en FLIT, por eso en FLITO ya no tiene acciones: no se puede solicitar SOAT ni impuestos, ni entregar. Si tenía un SOAT o un impuesto en curso, se descartó y salió de su cola.',
+    texto: 'Este trámite se anuló en FLIT, por eso en FLITO ya no tiene acciones: no se puede solicitar SOAT ni impuestos, ni incluir en un lote para FLIT 2. Si tenía un SOAT o un impuesto en curso, se descartó y salió de su cola.',
   },
   revocado: {
     titulo: 'Trámite revocado en FLIT',
@@ -142,9 +141,8 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
     </Seccion>
   );
 
-  // Cada acción tiene su compuerta: Solicitar (SOAT/impuestos) por estado que habilita soportes; Entregar por `esAccionable`.
+  // Solicitar (SOAT/impuestos) por estado que habilita soportes. Épica #14782: «Entregar» se retiró (lote para FLIT 2).
   const soportesOk = puedeSolicitarSoportes(fila);
-  const entregaOk = esAccionable(fila);
   // Épica #14713: sin impuesto solicitable (sin registro, autogestionado, no habilitado o ya en curso), «Solicitar
   // Impuestos» y «Solicitar ambos» desaparecen (ausencia, no deshabilitado: «ambos» solo mandaría el SOAT y el
   // nombre mentiría). «Solicitar SOAT» sigue.
@@ -153,7 +151,6 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
     ['soat', 'Solicitar SOAT', acciones.soat, soportesOk],
     ['impuestos', 'Solicitar Impuestos', acciones.impuestos, soportesOk],
     ['ambos', 'Solicitar ambos', acciones.ambos, soportesOk],
-    ['entregar', 'Entregar', acciones.entregar, entregaOk],
   ] as const)
     .filter(([clave, , fn, ok]) => ok && !!fn && !(impuestoBloqueado && (clave === 'impuestos' || clave === 'ambos')))
     .map(([k, rotulo, fn]) => [k, rotulo, fn] as const);
@@ -211,7 +208,7 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
           <div className="acciones-fila">
             {botones.map(([k, rotulo, fn]) => (
               <button key={k} type="button" disabled={enProceso} onClick={() => fn!(fila.tramiteId)}
-                className={claseBoton(k === 'entregar' ? 'primary' : 'secondary', 'sm')}>{rotulo}</button>
+                className={claseBoton('secondary', 'sm')}>{rotulo}</button>
             ))}
           </div>
         ) : undefined} />

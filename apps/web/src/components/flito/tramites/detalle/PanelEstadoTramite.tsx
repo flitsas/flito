@@ -3,22 +3,24 @@
 // semáforo viene del detalle. SIN botones: las acciones viven en el bloque Vehículo. En un trámite muerto (14707)
 // cada dato dice por qué ya no aplica, en tenue.
 
-import { EstadoImpuesto, EstadoSoat, type TramiteDetalle as DetalleTramite } from '@operaciones/shared-types';
+import { EstadoImpuesto, EstadoSoat, MOTIVO_LOTE_LABEL, type TramiteDetalle as DetalleTramite } from '@operaciones/shared-types';
 import StatusChip from '../../../flit/StatusChip';
 import ChipEstadoSoat from '../../soat/ChipEstadoSoat';
 import ChipEstadoImpuesto from '../../impuestos/ChipEstadoImpuesto';
 import ChipCondicionImpuesto, { condicionVisible, etiquetaCilindraje, fraseDetalleCondicion } from '../../impuestos/ChipCondicionImpuesto';
-import type { TramiteFila } from '../tiposTramites';
+import { motivoFueraDeLote, type TramiteFila } from '../tiposTramites';
 import { ChipSemaforo } from './SeccionesDetalle';
 
 const Tenue = ({ children }: { children: string }) => (
   <span className="text-xs font-normal italic text-[color:var(--color-text-tertiary)]">{children}</span>
 );
 
-function paraEntregar(f: TramiteFila) {
-  if (f.listoParaEntregar) return <StatusChip tone="success">Listo para entregar</StatusChip>;
-  const falta = [!f.soatResuelto && 'SOAT', !f.impuestosResueltos && 'Impuestos'].filter(Boolean).join(' y ');
-  return falta ? `Falta: ${falta}` : <Tenue>Sin dato</Tenue>;
+// Épica #14782: «Lote FLIT 2» = en qué lote abierto está, si entra a uno nuevo o por qué no (motivo aproximado de la fila).
+function loteFlit2(f: TramiteFila) {
+  if (f.lote?.abierto) return <StatusChip tone="active">En {f.lote.abierto.codigo}</StatusChip>;
+  if (f.lote?.elegible) return <StatusChip tone="success">Listo para entregar</StatusChip>;
+  const motivo = motivoFueraDeLote(f);
+  return motivo ? MOTIVO_LOTE_LABEL[motivo] : <Tenue>Sin dato</Tenue>;
 }
 
 function soat(f: TramiteFila, muerto: boolean, revocado: boolean) {
@@ -66,7 +68,7 @@ export default function PanelEstadoTramite({ fila, detalle, errorDetalle }: {
     <div className="lateral-bloque">
       <h3 className="lateral-titulo">Estado de la gestión</h3>
       <dl className="dl-lateral">
-        <dt>Para entregar</dt><dd>{muerto ? <Tenue>No aplica</Tenue> : paraEntregar(fila)}</dd>
+        <dt>Lote FLIT 2</dt><dd>{muerto ? <Tenue>No aplica</Tenue> : loteFlit2(fila)}</dd>
         <dt>Semáforo</dt><dd>{semaforo}</dd>
         <dt>SOAT</dt><dd>{soat(fila, muerto, revocado)}</dd>
         <dt>Impuestos</dt><dd>{impuesto(fila, muerto, revocado)}</dd>

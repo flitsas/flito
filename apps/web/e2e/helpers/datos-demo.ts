@@ -731,7 +731,6 @@ export const TABLERO_DEMO = {
   revisionesPendientes: { soat: 2, impuestos: 1 },
   estancados: { soat: 1, impuestos: 0 },
   diferenciasDeValor: 1,
-  compuertaHabilitados: 3,
   alertas: { borrador_5d: 2, sin_aprobar_ans: 0, soat_sin_gestion: 1, impuesto_sin_gestion: 0 },
 };
 
@@ -860,7 +859,9 @@ function tramite(i: number, p: Record<string, unknown>) {
     soat: { id: `soat-demo-${i}`, estado: 'pendiente', proveedorSoatNombre: null, valorPagado: null },
     excepcionesAutogestion: [], soatAutogestionado: false,
     impuesto: { id: `imp-demo-${i}`, estado: 'pendiente', tieneFacturaVenta: false, valorPagado: null },
-    vigenciaTramite: 'vigente', listoParaEntregar: false, ...p,
+    vigenciaTramite: 'vigente', listoParaEntregar: false,
+    // Épica #14782: campos de lote de la fila (sin lote abierto y sin entrar, salvo que el trámite lo diga).
+    lote: { elegible: false, abierto: null }, asignadoDesde: null, ...p,
   };
 }
 export const TRAMITES_DEMO = {
@@ -871,13 +872,14 @@ export const TRAMITES_DEMO = {
       vehiculo: { vin: V[1], placa: P[1], marca: 'Renault', linea: 'Duster' },
       soat: { id: 'soat-demo-2', estado: 'pagado', proveedorSoatNombre: ASEGURADORAS_DEMO[0], valorPagado: 740800 },
       impuesto: { id: 'imp-demo-2', estado: 'pagado', tieneFacturaVenta: true, valorPagado: 120000 }, vigenciaTramite: 'vigente', listoParaEntregar: true,
+      lote: { elegible: true, abierto: null }, asignadoDesde: '2026-10-20T15:00:00Z',
     }),
     tramite(3, {
       fechaCreacion: '2026-10-19T15:00:00Z', vehiculo: { vin: V[2], placa: P[2], marca: 'Mazda', linea: 'CX-30' },
       soat: { id: 'soat-demo-3', estado: 'solicitado', proveedorSoatNombre: ASEGURADORAS_DEMO[1], valorPagado: null },
       impuesto: { id: 'imp-demo-3', estado: 'solicitado', tieneFacturaVenta: true, valorPagado: null },
     }),
-    // Secretaría sin emparejar: se puede marcar (para descargar), pero Solicitar y Entregar no la cuentan.
+    // Secretaría sin emparejar: se puede marcar (para descargar), pero Solicitar no la cuenta.
     tramite(4, {
       fechaCreacion: '2026-10-18T15:00:00Z', secretariaEmparejada: false, transitoNombre: 'STT Villamaría', organismoNombre: null,
       vehiculo: { vin: V[3], placa: P[3], marca: 'Kia', linea: 'Picanto' },
@@ -887,6 +889,8 @@ export const TRAMITES_DEMO = {
 };
 export const TRAMITES_FACETAS_DEMO = {
   estados: ['Asignado'], tramites: ['Matricula', 'Traspaso'], ciudades: ['Manizales', 'Pereira'], transitos: [...ORGANISMOS_REALES],
+  // Épica 14821: el API siempre manda `concesiones` (vacío = sin celda «Concesión»); sin él el panel de filtros cae.
+  concesiones: [] as string[],
 };
 // ADR-0045: catálogo de columnas de Gestión Trámites y una vista propia guardada (sin valores, solo claves).
 const COLUMNAS_TRAMITES_DEMO = [

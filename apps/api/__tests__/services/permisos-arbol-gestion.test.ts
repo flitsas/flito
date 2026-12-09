@@ -158,7 +158,7 @@ describe('AC3 — lotes para FLIT 2 en Gestión Trámites (Épica #14782: «Entr
     expect(nodo.get('accion.tramites.ver_lotes_entrega')!.padre).toBe('pagina.flito_tramites');
     // Épica #14782: la 0341 retiró `pagina.flito_compuerta` (ADR-0057) y, como el `sync.sync.lanzar` de la HU #13631, sale
     // también del mundo plano (`RETIROS_DEL_MUNDO_PLANO`; `PAGE_GROUPS` ya no la lista). La clave `PAGES.flito_compuerta`
-    // sigue viva hasta el PR2 (la pantalla web aún existe), pero no genera función.
+    // se borró en el PR2 con la pantalla web.
     expect(catalogoPlano().map((f) => f.codigo)).not.toContain('pagina.flito_compuerta');
     const hoy = catalogoCompleto().map((f) => f.codigo);
     expect(hoy).not.toContain('pagina.flito_compuerta');

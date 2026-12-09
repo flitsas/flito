@@ -3,7 +3,8 @@
 // (rediseño UI Kit 2026, Épica #14560): no cambia ningún contrato.
 
 import type {
-  CondicionImpuesto, EstadoImpuesto, EstadoSoat, ImpuestoExcluido, MotivoCondicionImpuesto, VigenciaTramite,
+  CondicionImpuesto, EstadoImpuesto, EstadoLoteDeFila, EstadoSoat, ImpuestoExcluido, MotivoCondicionImpuesto, MotivoDescarteLote,
+  VigenciaTramite,
 } from '@operaciones/shared-types';
 import { condicionVisible } from '../impuestos/ChipCondicionImpuesto';
 
@@ -51,6 +52,14 @@ export interface TramiteFila {
   logistica: { estado: string } | null;
   /** Conceptos desbloqueados excepcionalmente pese a que la compañía los autogestiona (HU #10980). */
   excepcionesAutogestion: string[];
+  /**
+   * Épica #14782 (ADR-0057): entra al lote para FLIT 2 y, si está pendiente en uno vigente, cuál. Opcional en la web
+   * a propósito: en el despliegue la web puede llegar antes que el API y una fila sin el campo no debe tumbar la tabla
+   * (sin campo = no entra y sin lote).
+   */
+  lote?: EstadoLoteDeFila;
+  /** Entrada a «Asignado» en FLIT 2 (ISO); null si hoy no está en Asignado. */
+  asignadoDesde?: string | null;
 }
 // Estados FLIT en los que se solicitan y cargan SOAT e impuestos (Épica #14596, bloque 3). Única fuente de
 // `puedeSolicitarSoportes`; ningún componente repite la lista. Anulado y Rechazado quedan fuera.
@@ -76,9 +85,21 @@ export const impuestoSolicitable = (f: TramiteFila) =>
   puedeSolicitarSoportes(f) && f.impuesto?.estado === 'pendiente' && condicionVisible(f.impuesto) === null
   && !(f.impuestosAutogestionado && !f.excepcionesAutogestion.includes('impuesto'));
 
-// Compuerta de Entrega: sin cambios (exige `asignado` del DTO). Épica #14596: no depende del nuevo conjunto de estados.
-export const esAccionable = (f: TramiteFila) =>
-  f.vigenciaTramite === 'vigente' && f.asignado && f.empresaExiste && f.secretariaEmparejada;
+/**
+ * Épica #14782: por qué una fila marcada NO entra al lote para FLIT 2. La regla vive en el servidor (`MOTIVO_LOTE`);
+ * la fila solo trae `lote.elegible`, así que aquí se aproxima el motivo con los campos de la fila, con la misma
+ * precedencia, para la nota de la fila. El desglose exacto lo da `/flito/lotes/previsualizar` en la confirmación.
+ */
+export function motivoFueraDeLote(f: TramiteFila): MotivoDescarteLote | null {
+  if (!f.lote || f.lote.elegible) return null;
+  if (f.fuente !== 'flit2') return 'no_flit2';
+  if (f.vigenciaTramite !== 'vigente' || !f.asignado) return 'no_asignado';
+  if (!f.asignadoDesde) return 'flit2_no_asignado';
+  if (f.lote.abierto) return 'en_lote_abierto';
+  if (!f.soatResuelto) return 'soat_pendiente';
+  if (!f.impuestosResueltos) return 'impuesto_pendiente';
+  return 'sin_concepto_flito';
+}
 
 export interface HistorialItem { id: string; campo: string; valorAnterior: string | null; valorNuevo: string | null; origen: string; usuarioNombre: string | null; creadoEn: string }
 
@@ -90,12 +111,10 @@ export interface ResImpuestos {
   enviados: number; yaEnviados: number; noEnviables: number; noVigentes?: number;
   noAplica: number; verificar: number; sinFactura: number; excluidos: ImpuestoExcluido[];
 }
-export interface ResEntrega { entregados: number; noVigentes?: number; noHabilitados: Array<{ tramiteId: string; idFlit: string; placa: string; motivo: string }> }
 export type Resultado =
   | { tipo: 'soat'; soat: ResSoat }
   | { tipo: 'impuestos'; impuestos: ResImpuestos }
-  | { tipo: 'ambos'; soat: ResSoat; impuestos: ResImpuestos }
-  | { tipo: 'entrega'; entrega: ResEntrega };
+  | { tipo: 'ambos'; soat: ResSoat; impuestos: ResImpuestos };
 
 export const pesos = (v: number | null) => v === null ? null
   : new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(v);
