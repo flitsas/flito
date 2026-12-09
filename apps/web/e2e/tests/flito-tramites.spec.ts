@@ -3,7 +3,7 @@ import { loginAs, funcionesDe, sobreDeMios, OPERACIONES_USER, AUDITOR_USER } fro
 import { abrirFiltros, alternarMulti, botonFiltros, controlMulti, panelFiltros } from '../helpers/filtrosTramites';
 
 // FLITO — Trámites unificado (Fase 6). Vista de despacho: una fila por trámite,
-// solicitud de SOAT/impuestos/ambos y entrega en lote. Operaciones muta; Auditoría
+// solicitud de SOAT/impuestos/ambos y el lote para FLIT 2 (Épica #14782). Operaciones muta; Auditoría
 // observa. El backend está mockeado: aquí verificamos el cableado de la UI.
 
 const PROVEEDORES = [
@@ -44,7 +44,7 @@ const TRAMITES = [
     excepcionesAutogestion: [],
     soatAutogestionado: false,
     impuesto: { id: 'i2', estado: 'pagado', tieneFacturaVenta: true, valorPagado: 120000 },
-    vigenciaTramite: 'vigente', listoParaEntregar: true,
+    vigenciaTramite: 'vigente', listoParaEntregar: true, lote: { elegible: true, abierto: null },
   },
   {
     fechaCreacion: null, // trámite del que no se conoce la fecha (AC5)
@@ -72,7 +72,7 @@ async function mockLista(page: import('@playwright/test').Page) {
   await page.route(/\/api\/flito\/tramites\/facetas/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       estados: ['Asignado'], tramites: ['Matricula', 'Traspaso'], ciudades: ['Manizales', 'Pereira', 'Armenia'],
-      transitos: ['STT Manizales', 'STT Pereira', 'STT Armenia'],
+      transitos: ['STT Manizales', 'STT Pereira', 'STT Armenia'], concesiones: [],
     }) }));
   // Listado paginado: { items, total, page, pageSize }.
   await page.route(/\/api\/flito\/tramites\?/, (route) =>
@@ -174,7 +174,7 @@ test.describe('FLITO — Trámites unificado', () => {
     await page.goto('/flito/tramites');
     await page.getByLabel('Seleccionar las filas de esta página').check();
     await expect(page.getByText('3 seleccionados', { exact: true })).toBeVisible();
-    await expect(page.getByText(/De las 3 filas marcadas, 2 están Asignadas/)).toBeVisible();
+    await expect(page.getByText(/De las 3 filas marcadas, 2 admiten solicitar SOAT o impuestos./)).toBeVisible();
 
     // ── El camino del diálogo (lo comparte «Solicitar ambos») ─────────────────────────────────
     await page.getByRole('button', { name: 'Solicitar SOAT (2 de 3)', exact: true }).click();
@@ -197,22 +197,20 @@ test.describe('FLITO — Trámites unificado', () => {
     expect(impuestos[0]).toEqual({ tramiteIds: ACCIONABLES });
   });
 
-  test('entregar en lote reporta habilitados y no habilitados', async ({ page }) => {
+  test('Épica #14782: «Entregar» se retiró; la primaria de la barra es «Generar lote para FLIT 2 (k de n)»', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockLista(page);
-    await page.route(/\/api\/flito\/tramites\/entregar$/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-        entregados: 1,
-        noHabilitados: [{ tramiteId: 'x', idFlit: 'FLIT-1001', placa: 'ABC123', motivo: 'SOAT sin resolver' }],
-      }) }));
+    const entregas: unknown[] = [];
+    await page.route(/\/api\/flito\/tramites\/entregar$/, (route) => { entregas.push(route.request().postData()); return route.fulfill({ status: 404, body: '{}' }); });
 
     await page.goto('/flito/tramites');
     await page.getByLabel('Seleccionar las filas de esta página').check();
-    // Tres filas marcadas, dos accionables (FLIT-1003 no tiene empresa): el rótulo lo dice.
-    await page.getByRole('button', { name: 'Entregar (2 de 3)', exact: true }).click();
-    await expect(page.getByRole('heading', { name: /Resultado de la entrega/i })).toBeVisible();
-    await expect(page.getByText(/1 trámite\(s\) entregado/i)).toBeVisible();
-    await expect(page.getByText('SOAT sin resolver')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Entregar/ })).toHaveCount(0);
+    // Solo FLIT-1002 trae `lote.elegible`: la primaria cuenta 1 de 3 y la frase de desajuste dice por qué.
+    const generar = page.getByRole('button', { name: 'Generar lote para FLIT 2 (1 de 3)', exact: true });
+    await expect(generar).toBeEnabled();
+    await expect(page.getByText(/De las 3 filas marcadas, 1 entra al lote\. Solo entran trámites de FLIT 2 en\s+Asignado/)).toBeVisible();
+    expect(entregas).toHaveLength(0);
   });
 
   test('operaciones crea la empresa de un trámite con empresa inexistente (NIT precargado)', async ({ page }) => {

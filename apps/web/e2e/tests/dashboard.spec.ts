@@ -9,7 +9,6 @@ const RESUMEN_TABLERO = {
   revisionesPendientes: { soat: 1, impuestos: 2 },
   estancados: { soat: 1, impuestos: 0 },
   diferenciasDeValor: 3,
-  compuertaHabilitados: 6,
 };
 
 async function mockTablero(page: import('@playwright/test').Page) {
@@ -37,7 +36,8 @@ test.describe('Dashboard', () => {
     await expect(page.getByRole('button', { name: /Sincronizar desde FLIT/i })).toHaveCount(0);
     // KPIs del resumen.
     await expect(page.getByText('Revisiones pendientes')).toBeVisible();
-    await expect(page.getByText('Habilitados para entrega')).toBeVisible();
+    // Épica #14782: el KPI «Habilitados para entrega» se retiró con la Compuerta (FLIT 2 aplica el lote).
+    await expect(page.getByText('Habilitados para entrega')).toHaveCount(0);
   });
 
   test('admin ve los conteos por estado (SOAT / Impuestos) del Tablero FLITO', async ({ page }) => {

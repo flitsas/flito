@@ -311,7 +311,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14713 (corrección de evidencias DEV): «Solicitar Impuestos» no cuenta No aplica / Verificar / Sin factura (v3.0; las capturas no cambian).
     // Épica #14713 (arranque por modalidad): chip «Impuestos autogestionado» del organismo y «Solicitar Impuestos» solo con impuesto solicitable (v3.1).
     // Épica #14596, bloque 6 (D7): sale el detector RUNT, mudado a Procesos automáticos (01-sincronizacion regenerada); v3.2 = merge con la Épica #14713.
-    flito_tramites: { version: '3.2', fecha: '2026-12-03', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14782 (ADR-0057): «Entregar trámites» pasa a ser el lote para FLIT 2; filtros Asignado/Antigüedad/Lote (v3.5).
+    flito_tramites: { version: '3.5', fecha: '2026-12-09', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
@@ -330,7 +331,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14713 (arranque por modalidad): resumen del retiro/arranque al guardar y avance al reabrir (v3.9).
     clients: { version: '3.9', fecha: '2026-12-03', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
-    flito_tablero: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
+    // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
+    flito_tablero: { version: '1.8', fecha: '2026-12-09', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(SOAT_13771)) {

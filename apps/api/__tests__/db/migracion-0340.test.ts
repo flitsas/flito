@@ -80,8 +80,9 @@ describe('0340 — el código que la acompaña', () => {
     expect(ACCIONES_ARBOL['accion.tramites.entregar']).toBeUndefined();
   });
 
-  it('la compuerta sale del menú y de las páginas del auditor, pero `PAGES.flito_compuerta` se conserva', () => {
-    expect(PAGES.flito_compuerta).toBeDefined();
+  // Épica #14782, PR2: la clave `PAGES.flito_compuerta` se borró con la pantalla web (en el PR1 se conservaba).
+  it('la compuerta sale del menú, de las páginas del auditor y de `PAGES`', () => {
+    expect(Object.keys(PAGES)).not.toContain('flito_compuerta');
     expect(PAGE_GROUPS.some((g) => (g.pages as readonly string[]).includes('flito_compuerta'))).toBe(false);
     expect(Object.values(ROLE_DEFAULT_PAGES).some((ps) => (ps as readonly string[]).includes('flito_compuerta'))).toBe(false);
   });

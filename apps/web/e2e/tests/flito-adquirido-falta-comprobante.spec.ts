@@ -50,7 +50,7 @@ async function montarCola(page: Page, filas: ReturnType<typeof filaSoat>[]) {
   await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (route) =>
     json(route, [{ id: 'p1', nombre: 'Seguros Alfa', activo: true }]));
   await page.route(/\/api\/flito\/soat\/facetas/, (route) =>
-    json(route, { companias: [{ id: 2, nombre: EMPRESAS_DEMO[0] }], organismos: [], proveedores: [{ id: 'p1', nombre: 'Seguros Alfa' }] }));
+    json(route, { companias: [{ id: 2, nombre: EMPRESAS_DEMO[0] }], organismos: [], concesiones: [], proveedores: [{ id: 'p1', nombre: 'Seguros Alfa' }] }));
   await page.route(/\/api\/flito\/soat\?/, (route) =>
     json(route, { items: filas, total: filas.length, page: 1, pageSize: 50 }));
   await page.goto('/flito/soat');
@@ -164,7 +164,7 @@ async function montarTramites(page: Page, filas: ReturnType<typeof tramite>[]) {
     return fila ? json(route, detalleDeTramite(fila)) : route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
   });
   await page.route(/\/api\/flito\/tramites\/facetas/, (route) =>
-    json(route, { estados: [...new Set(filas.map((f) => f.estado))], tramites: ['Traspaso'], ciudades: ['Manizales'], transitos: ['STT Manizales'] }));
+    json(route, { estados: [...new Set(filas.map((f) => f.estado))], tramites: ['Traspaso'], ciudades: ['Manizales'], transitos: ['STT Manizales'], concesiones: [] }));
   await page.route(/\/api\/flito\/tramites\?/, (route) =>
     json(route, { items: filas, total: filas.length, page: 1, pageSize: 50 }));
   await page.goto('/flito/tramites');
@@ -198,15 +198,16 @@ test.describe('Épica #14596 · (B) soportes de Trámites según el estado', () 
     await expect(page.getByRole('button', { name: `Solicitar SOAT de ${DATOS_DEMO.placas[3]}` })).toHaveCount(0);
   });
 
-  test('«Entregar» solo en Asignado; Entregado sigue ofreciendo Solicitar SOAT en la ficha', async ({ page }) => {
+  // Épica #14782: «Entregar» se retiró de la ficha también en Asignado (FLITO arma el lote, FLIT 2 entrega).
+  test('la ficha ya no ofrece «Entregar»; Entregado sigue ofreciendo Solicitar SOAT', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await montarTramites(page, [
       tramite(1, DATOS_DEMO.placas[0], 'Asignado', true),
       tramite(2, DATOS_DEMO.placas[1], 'Entregado', false),
     ]);
-    // Asignado: la ficha ofrece Entregar.
     await page.getByRole('button', { name: 'Ver el detalle del trámite FLIT-DEMO-1' }).click();
-    await expect(page.getByRole('button', { name: 'Entregar', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Solicitar SOAT', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Entregar', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     // Entregado: la ficha ofrece Solicitar SOAT, pero no Entregar.
     await page.getByRole('button', { name: 'Ver el detalle del trámite FLIT-DEMO-2' }).click();

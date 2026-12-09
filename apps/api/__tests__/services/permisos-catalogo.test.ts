@@ -93,16 +93,17 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     expect(catalogo.map((f) => f.codigo)).not.toContain('pagina.flito_ayuda');
   });
 
-  it('las funciones de tipo `pagina` del mundo plano son 72: los 87 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo` y `procesos_automaticos` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
+  it('las funciones de tipo `pagina` del mundo plano son 72: los 86 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo` y `procesos_automaticos` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
     // HU #13255: +1 (`perfil`). HU #13421: +21 (una por ítem del menú PESV). HU #13422: +3 (Mantenimiento).
     // HU #13588: +1 en PAGES (`admin_rendimiento`), que nace en el árbol (la 0240): no es del mundo plano (≤ 0231).
     // HU #13941: +1 en PAGES (`flito_dr_flit`), que también nace en el árbol (la 0254).
     // Épica #14590: +6 en PAGES (`torre_*`), que nacen en el árbol (la 0303); ADR-0047: +1 (`torre_detalle`, su migración).
     // B3: +1 (`torre_productos`, la 0308). B4: +1 (`torre_logistica`, la 0309). Épica #14548 (ADR-0051): +1 (`ia_consumo`, la 0321).
     // Épica #14596 (bloque 6/D7): +1 (`procesos_automaticos`, la 0336).
-    // Épica #14782: −1, la 0341 retiró `pagina.flito_compuerta` (ADR-0057). La clave `PAGES.flito_compuerta` sigue viva
-    // hasta el PR2 (la pantalla web aún existe), por eso PAGES sigue en 87 y la página se descuenta aquí por nombre.
-    expect(Object.keys(PAGES)).toHaveLength(87);
+    // Épica #14782: −1, la 0341 retiró `pagina.flito_compuerta` (ADR-0057). En el PR1 la clave `PAGES.flito_compuerta`
+    // siguió viva (la pantalla web aún existía); el PR2 la borró con la pantalla: PAGES baja de 87 a 86. El filtro por
+    // nombre de abajo queda como no-op documental.
+    expect(Object.keys(PAGES)).toHaveLength(86);
     expect(paginas).toHaveLength(72);
     const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
     expect(paginas.map((f) => f.codigo.replace('pagina.', '')).sort()).toEqual(esperados);
