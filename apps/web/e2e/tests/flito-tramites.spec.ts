@@ -453,7 +453,7 @@ test.describe('FLITO — Trámites: listas de apoyo por enlace (HU #13452)', () 
     await page.route(/\/api\/flito\/parametrizacion\//, (route) => { pedidas.push(route.request().url()); return route.abort(); });
 
     await page.goto('/flito/tramites');
-    await expect(page.getByText('FLIT-1001')).toBeVisible();
+    await expect(page.getByText('FLIT-1001')).toBeVisible({ timeout: 15_000 });
     // La secretaría sigue saliendo de las facetas del módulo.
     await expect(page.getByRole('columnheader', { name: 'Empresa gestora', exact: true })).toBeVisible();
     // Con enlace la celda Empresa gestora no se pinta en el panel; las demás conservan su orden (9 celdas).
@@ -466,6 +466,12 @@ test.describe('FLITO — Trámites: listas de apoyo por enlace (HU #13452)', () 
     await expect(page.getByRole('button', { name: /^Solicitar Impuestos/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Solicitar SOAT/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Solicitar ambos/ })).toHaveCount(0);
+    // Épica #14782 (R8): el montaje de lotes está cerrado a todo enlace, aunque tenga `tramites.lotes.*`
+    // (CON_ENLACE hereda las funciones de Operaciones). Mutante: quitar `sinEnlace` de FlitoTramites.
+    expect(funcionesDe(CON_ENLACE)).toEqual(expect.arrayContaining(['tramites.lotes.generar', 'tramites.lotes.ver']));
+    await expect(page.getByRole('link', { name: 'Lotes enviados' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Generar lote con el filtro' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
     // Ningún error por permisos en pantalla.
     await expect(page.getByText(/permis|403/i)).toHaveCount(0);
     expect(pedidas).toEqual([]);

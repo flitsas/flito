@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
-import { loginAs, OPERACIONES_USER, AUDITOR_USER } from '../helpers/auth';
-import { abrirFiltros, panelFiltros } from '../helpers/filtrosTramites';
+import { loginAs, OPERACIONES_USER, AUDITOR_USER, OPERACIONES_SIN_LOTES_USER } from '../helpers/auth';
+import { abrirFiltros, controlMulti, panelFiltros } from '../helpers/filtrosTramites';
 
 // FLITO — Lote «entregado» para FLIT 2 (Épica #14782, ADR-0057). FLITO arma el lote y muestra el texto copiable;
 // FLIT 2 lo aplica. Aquí: generar desde la selección (k de n y desglose), navegar al lote, copiar, KPIs y aviso de
@@ -137,7 +137,8 @@ test.describe('Épica #14782 — lote «entregado» para FLIT 2', () => {
     const b = await mockBandeja(page);
     await mockLotes(page);
     await page.goto('/flito/tramites');
-    await expect(page.getByText('FLIT-5001')).toBeVisible();
+    // En frío (primer test del archivo) la bandeja tarda más que el timeout por defecto en pintar la primera fila.
+    await expect(page.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('link', { name: 'Lotes enviados' })).toBeVisible();
     await expect(page.getByText('En LT-0007')).toBeVisible();
 
@@ -165,7 +166,7 @@ test.describe('Épica #14782 — lote «entregado» para FLIT 2', () => {
     const b = await mockBandeja(page);
     await mockLotes(page);
     await page.goto('/flito/tramites');
-    await expect(page.getByText('FLIT-5001')).toBeVisible();
+    await expect(page.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 }); // arranque en frío del dev server
     await page.getByRole('button', { name: 'Listos para entregar' }).click();
     await expect.poll(() => b.urls.some((u) => u.includes('listosLote=1'))).toBe(true);
     await page.getByRole('button', { name: 'Generar lote con el filtro' }).click();
@@ -179,7 +180,7 @@ test.describe('Épica #14782 — lote «entregado» para FLIT 2', () => {
     const b = await mockBandeja(page);
     await mockLotes(page);
     await page.goto('/flito/tramites');
-    await expect(page.getByText('FLIT-5001')).toBeVisible();
+    await expect(page.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 }); // arranque en frío del dev server
 
     const vista = page.getByRole('button', { name: 'Listos para entregar' });
     await vista.click();
@@ -200,6 +201,38 @@ test.describe('Épica #14782 — lote «entregado» para FLIT 2', () => {
     await panelFiltros(page).getByRole('button', { name: /^Filtrar por antigüedad en Asignado/ }).click();
     await panelFiltros(page).getByRole('radio', { name: 'De 3 a 7 días', exact: true }).click();
     await expect.poll(() => b.urls.at(-1) ?? '').toMatch(/asignadoDiasMin=3&asignadoDiasMax=7/);
+  });
+
+  test('filtros «Asignado» (fecha) y «Antigüedad en Asignado» viajan como asignadoDesde/Hasta y asignadoDiasMin/Max', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const b = await mockBandeja(page);
+    await mockLotes(page);
+    await page.goto('/flito/tramites');
+    await expect(page.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 });
+    expect(b.urls.at(-1) ?? '').not.toMatch(/asignadoDesde|asignadoHasta|asignadoDiasMin|asignadoDiasMax/);
+
+    await abrirFiltros(page);
+    // «Asignado» es el rango de fechas (botón «Asignado Cualquier fecha»); el atajo «7 días» pone hoy-6 → hoy.
+    await controlMulti(page, 'Asignado').click();
+    await page.getByRole('dialog', { name: 'Rango de fechas: Asignado' }).getByRole('button', { name: '7 días', exact: true }).click();
+    await expect.poll(() => b.urls.at(-1) ?? '').toMatch(/asignadoDesde=\d{4}-\d{2}-\d{2}&asignadoHasta=\d{4}-\d{2}-\d{2}/);
+    const q = new URL(b.urls.at(-1)!).searchParams;
+    const dias = (Date.parse(q.get('asignadoHasta')!) - Date.parse(q.get('asignadoDesde')!)) / DIA;
+    expect(dias).toBe(6);
+    await page.keyboard.press('Escape');
+
+    // «Antigüedad en Asignado»: «8-15» → los dos extremos; se suman al rango de fechas, no lo reemplazan.
+    await panelFiltros(page).getByRole('button', { name: /^Filtrar por antigüedad en Asignado/ }).click();
+    await panelFiltros(page).getByRole('radio', { name: 'De 8 a 15 días', exact: true }).click();
+    await expect.poll(() => b.urls.at(-1) ?? '').toContain('asignadoDiasMin=8&asignadoDiasMax=15');
+    const final = new URL(b.urls.at(-1)!).searchParams;
+    expect(final.get('asignadoDesde')).toBe(q.get('asignadoDesde'));
+    expect(final.get('asignadoHasta')).toBe(q.get('asignadoHasta'));
+    // «Más de 15 días» es abierto por arriba: solo viaja el mínimo.
+    await panelFiltros(page).getByRole('button', { name: /^Filtrar por antigüedad en Asignado/ }).click();
+    await panelFiltros(page).getByRole('radio', { name: 'Más de 15 días', exact: true }).click();
+    await expect.poll(() => b.urls.at(-1) ?? '').toContain('asignadoDiasMin=16');
+    expect(b.urls.at(-1)).not.toContain('asignadoDiasMax');
   });
 
   test('detalle del lote: KPIs, aviso de mezcla, copiar con toast y tablas con sus columnas por defecto', async ({ page, context }) => {
@@ -308,12 +341,55 @@ test.describe('Épica #14782 — lote «entregado» para FLIT 2', () => {
     await expect(page.getByText('Anulado', { exact: true }).first()).toBeVisible();
   });
 
-  test('auditor: ve los lotes, pero sin «Anular lote» ni «Generar lote con el filtro»', async ({ page }) => {
+  test('auditor en el detalle del lote: lo ve y puede copiarlo, pero sin «Anular lote»', async ({ page }) => {
     await loginAs(page, { ...AUDITOR_USER, allowedPages: ['flito_tramites'] });
     await mockLotes(page);
     await page.goto(`/flito/tramites/lotes/${LOTE_ID}`);
     await expect(page.getByRole('heading', { name: 'Lote LT-0007 listo para FLIT 2', level: 1 })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Anular lote' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Copiar para FLIT 2/ })).toBeVisible();
+  });
+
+  /** R7. Mutante M1: `puedeGenerarLote` con `tramites.lotes.ver` en vez de `tramites.lotes.generar` (FlitoTramites). */
+  test('auditor en la bandeja (R7): ve «Lotes enviados», pero sin «Generar lote con el filtro» ni «Generar lote para FLIT 2»', async ({ page }) => {
+    await loginAs(page, { ...AUDITOR_USER, allowedPages: ['flito_tramites'] });
+    await mockBandeja(page);
+    await mockLotes(page);
+    await page.goto('/flito/tramites');
+    await expect(page.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('link', { name: 'Lotes enviados' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Generar lote con el filtro' })).toHaveCount(0);
+    // FILAS trae dos elegibles para lote; el auditor es de solo lectura y no tiene casillas que marcar.
+    await expect(page.getByLabel('Seleccionar ABC121')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Generar lote para FLIT 2/ })).toHaveCount(0);
+    // Con la vista rápida «Listos para entregar» puesta tampoco aparece la acción por filtro.
+    await page.getByRole('button', { name: 'Listos para entregar' }).click();
+    await expect(page.getByRole('button', { name: 'Listos para entregar' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Generar lote con el filtro' })).toHaveCount(0);
+  });
+});
+
+// Guarda `tramites.lotes.ver` (Épica #14782): con la página Gestión Trámites pero sin la función, las rutas de
+// lotes muestran «sin acceso» (`FuncionGate` → `NoAccess`) y la bandeja no enlaza «Lotes enviados».
+test.describe('Épica #14782 — guarda «tramites.lotes.ver»', () => {
+  for (const ruta of ['/flito/tramites/lotes', `/flito/tramites/lotes/${LOTE_ID}`]) {
+    test(`sin la función, ${ruta.replace(LOTE_ID, ':loteId')} muestra «sin acceso» y no pinta el lote`, async ({ page }) => {
+      await loginAs(page, OPERACIONES_SIN_LOTES_USER);
+      await mockLotes(page);
+      await page.goto(ruta);
+      await expect(page.getByRole('heading', { name: /^No tienes acceso a /, level: 1 })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText('Tu usuario no tiene el permiso para ver esta sección.')).toBeVisible();
+      await expect(page.getByTestId('tabla-lotes-enviados')).toHaveCount(0);
+      await expect(page.getByText('LT-0007')).toHaveCount(0);
+    });
+  }
+
+  test('sin la función, la bandeja no enlaza «Lotes enviados»', async ({ page }) => {
+    await loginAs(page, OPERACIONES_SIN_LOTES_USER);
+    await mockBandeja(page);
+    await mockLotes(page);
+    await page.goto('/flito/tramites');
+    await expect(page.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('link', { name: 'Lotes enviados' })).toHaveCount(0);
   });
 });

@@ -103,7 +103,7 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas,
 
   return (
     <section className="acordeon-filtros" aria-label="Búsqueda y filtros">
-      <div className="acordeon-fila">
+      <div className="acordeon-fila acordeon-fila--vistas-dobles">
         <button type="button" className="acordeon-cabeza--compacta" aria-expanded={abierto} aria-controls={abierto ? idCuerpo : undefined}
           onClick={() => setAbierto((v) => !v)}>
           <svg className="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

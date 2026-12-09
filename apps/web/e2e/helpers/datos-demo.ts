@@ -889,6 +889,8 @@ export const TRAMITES_DEMO = {
 };
 export const TRAMITES_FACETAS_DEMO = {
   estados: ['Asignado'], tramites: ['Matricula', 'Traspaso'], ciudades: ['Manizales', 'Pereira'], transitos: [...ORGANISMOS_REALES],
+  // Épica 14821: el API siempre manda `concesiones` (vacío = sin celda «Concesión»); sin él el panel de filtros cae.
+  concesiones: [] as string[],
 };
 // ADR-0045: catálogo de columnas de Gestión Trámites y una vista propia guardada (sin valores, solo claves).
 const COLUMNAS_TRAMITES_DEMO = [

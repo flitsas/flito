@@ -478,6 +478,19 @@ export function funcionesDe(user: UsuarioFixture): string[] {
   return [...(user.funciones ?? FUNCIONES_POR_ROL[user.role] ?? [])];
 }
 
+/**
+ * Épica #14782: Operaciones con Gestión Trámites (`flito_tramites`) pero SIN `tramites.lotes.ver` — control
+ * negativo de la guarda `FuncionGate` de `/flito/tramites/lotes(/:loteId)` y del link «Lotes enviados».
+ * Conserva `tramites.lotes.generar` a propósito: así la prueba ata la guarda a `ver` y no a cualquier lote.
+ */
+export const OPERACIONES_SIN_LOTES_USER = {
+  ...OPERACIONES_USER,
+  id: 73,
+  username: 'e2e_operaciones_sin_lotes',
+  name: 'Operaciones sin lotes E2E',
+  funciones: funcionesDe(OPERACIONES_USER).filter((f) => f !== 'tramites.lotes.ver'),
+};
+
 /** Cuerpo de `GET /api/permisos/mios` como lo arma el servidor (HU #12170). */
 export function sobreDeMios(user: UsuarioFixture, funciones = funcionesDe(user)) {
   // HU #12875: `/mios` devuelve el ENLACE del rol (el tipo interno/externo se retiró). Como la base:

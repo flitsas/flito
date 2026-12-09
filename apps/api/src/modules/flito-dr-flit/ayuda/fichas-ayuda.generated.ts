@@ -1391,8 +1391,8 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "users",
     "etiqueta": "Usuarios",
     "resumen": "Alta, edición, bloqueo y baja de las personas que entran a FLITO, con el historial de cambios.",
-    "version": "1.8",
-    "fecha": "2026-11-17",
+    "version": "1.9",
+    "fecha": "2026-12-09",
     "palabrasClave": [
       "usuarios",
       "gestión de usuarios",
@@ -1446,8 +1446,8 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "roles_permisos",
     "etiqueta": "Roles y permisos",
     "resumen": "Qué puede hacer cada rol dentro de FLITO.",
-    "version": "1.5",
-    "fecha": "2026-11-25",
+    "version": "1.6",
+    "fecha": "2026-12-09",
     "palabrasClave": [
       "roles",
       "permisos",
