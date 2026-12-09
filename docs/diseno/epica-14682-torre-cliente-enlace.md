@@ -648,7 +648,7 @@ Gates: `security-agent` (exportación pública de placas) ∥ `flit-code-review`
 1. **Paso «entregado» del embudo.** En el motor, «Entregado» es un `flit_estado` de **radicación**: `radicados_cohorte` ya cuenta «Entregado» o «Enviado a OT». Por eso el cuarto paso no puede ser ese estado. Propuesta por defecto: «entregado al cliente» = trámite de la cohorte con entrega de logística registrada (`entregado_en` de logística). Alternativa: quitar el paso o usar «facturado» como la Torre interna. Bloquea solo `entregados_de_creados` (B2).
 
 **Supuestos por defecto (no bloquean; el PO puede cambiarlos):**
-2. Un cliente desactivado (`clients.active=false`) se ve como torre `inactiva`, y uno borrado da 404.
+2. Un cliente desactivado (`clients.active=false`) se ve como torre `inactiva`, y uno borrado da 404. **Confirmado por David (2026-12-09).**
 3. La vista `inactiva` muestra el nombre del cliente.
 4. `sin_datos` significa que el cliente no tiene ningún trámite ni producto en ningún momento; un rango vacío muestra los bloques en cero o vacíos.
 

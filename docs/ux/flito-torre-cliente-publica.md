@@ -13,7 +13,7 @@
 > 3. Cada tarjeta lleva una **frase que destaca algo** del dato (p. ej. «Bello tiene la respuesta más lenta (9 días)»), calculada en la web a partir de las filas que manda el API.
 > 4. **Atajos del periodo** separados (`gap-2` / 8–12 px, no el `gap-1` de `FiltroSegmentado`); en ≥ 768 px en una sola fila.
 > 5. Colores de serie solo de la paleta del kit (`--kit-azul`, `--kit-turquesa`, `--kit-verde`, `--kit-amarillo`, `--kit-naranja`, `--kit-rojo`, `--kit-gris`). Las clases `tc-*` de `torre-maqueta.css` son de la maqueta: en React se componen con utilidades Tailwind y piezas de `components/flit/`, sin HEX sueltos.
-> Pendientes del PO: D3 (definición de «trámite retenido») y los supuestos de inactivación/borrado del cliente (diseño técnico).
+> Cerrado por David (2026-12-09): D3 = «Trámites en curso que están detenidos y no avanzan hasta que se resuelva su novedad». Supuestos aceptados: cliente desactivado → torre «inactiva»; cliente borrado → enlace «no válido» (404).
 
 > **Por qué existe este documento.** David rechazó una maqueta anterior con estilo propio porque «no es similar al diseño actual de FLITO». Esta spec no crea estética nueva: **cada pieza sale de una clase o un componente que ya existe en la Torre interna**. La §6 es el contrato, y quien implemente o maquete no debe salirse de él.
 
@@ -694,7 +694,7 @@ El diseño técnico §5.2 deja el copy del catálogo a UX. Va con **usted**, sin
 | `alerta_soat_sin_gestion` | SOAT sin soporte | «{n} SOAT llevan más de {u} horas sin soporte.» | Solicitudes de SOAT que llevan más de {u} horas sin el soporte de compra. Situación de hoy. |
 | `alerta_impuesto_sin_gestion` | Impuestos sin soporte | «{n} impuestos vehiculares llevan más de {u} horas sin soporte.» | Solicitudes de pago de impuesto vehicular que llevan más de {u} horas sin el soporte de pago. Situación de hoy. |
 | `alerta_aprobado_sin_soporte` | Aprobados sin soporte de pago | «{n} trámites aprobados no tienen todos sus soportes de pago.» | Trámites aprobados a los que les falta el soporte de pago del SOAT, del impuesto o del derecho de tránsito. Situación de hoy. |
-| `alerta_retenido` | Trámites retenidos | «{n} trámites están retenidos.» | **Pendiente del PO (D3):** propuesta: «Trámites en curso que están detenidos y no avanzan hasta que se resuelva su novedad.» |
+| `alerta_retenido` | Trámites retenidos | «{n} trámites están retenidos.» | **D3 decidido por David (2026-12-09):** «Trámites en curso que están detenidos y no avanzan hasta que se resuelva su novedad.» |
 | `creados` | Trámites creados | «{n} trámites creados del {desde} al {hasta}.» | Trámites creados en el periodo elegido. |
 | `aprobados` | Trámites aprobados | «{n} trámites aprobados en el periodo, sin importar cuándo se crearon.» | Trámites cuya aprobación cae en el periodo elegido, sin importar cuándo se crearon. |
 | `aprobados_de_creados` | Creados en el periodo que ya están aprobados | (en la Tasa) | De los trámites creados en el periodo, los que ya están aprobados. |
@@ -784,7 +784,7 @@ El diseño técnico §5.2 deja el copy del catálogo a UX. Va con **usted**, sin
 **Decide el producto (pocas):**
 - **D1.** Pestañas (B, recomendada) frente a página única (A). §2.2.
 - **D2.** Embudo: integrarlo en la KPI «Tasa de aprobación» (recomendada) frente al bloque aparte «Avance de los trámites creados en el periodo». §2.3.
-- **D3.** Definición de «trámite retenido» para el copy (§10). Sin ella se usa la propuesta.
+- **D3.** Definición de «trámite retenido» para el copy (§10). **Decidido (David, 2026-12-09):** se usa la propuesta.
 
 **Decisiones de UX (tomadas, con su porqué):**
 1. **Alertas encima de las pestañas, con el patrón «Para hoy» de la Torre.** Son lo único que pide acción, y se ven desde cualquier pestaña. Solo aparecen las que están por encima de cero, ordenadas por gravedad; las que están en cero se resumen en «Al día: …». Así el cliente sabe que se vigilan, sin 7 filas de ceros.
