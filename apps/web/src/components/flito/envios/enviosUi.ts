@@ -1,0 +1,191 @@
+// Épica #14712 — envío de soportes por correo: copy y formato compartidos por la bandeja (`pages/FlitoEnvios`), la
+// configuración (`pages/FlitoEnviosConfig`), la sección «Envíos» del detalle del trámite y la ficha del cliente.
+// Copy de `docs/ux/epica-14712-envio-soportes-correo.md` (§2.3, §3.4, §5). Nunca se muestra el error crudo del API:
+// cada código conocido tiene su frase y lo demás cae al copy genérico de quien llama.
+import {
+  ETIQUETA_TIPO_SOPORTE_ENVIO, LIMITES_ENVIO_SOPORTES,
+  type CampoConfigEnvioSoportes, type EstadoConfigEnvioSoportes, type EstadoSoporteBandeja, type TipoSoporteEnvio,
+} from '@operaciones/shared-types';
+import type { ChipTone } from '../../flit/StatusChip';
+import { ApiError } from '../../../lib/api';
+
+/** Funciones de permiso del módulo (las mismas literales que exige cada ruta del API). */
+export const FN_ENVIOS = {
+  bandeja: 'envio_soportes.bandeja.ver',
+  enviar: 'envio_soportes.envios.enviar',
+  reenviar: 'envio_soportes.envios.reenviar',
+  probar: 'envio_soportes.config.probar',
+  registro: 'envio_soportes.registro.ver',
+  avisos: 'envio_soportes.avisos.ver',
+  reconocer: 'envio_soportes.avisos.reconocer',
+  configVer: 'envio_soportes.config.ver',
+  configEditar: 'envio_soportes.config.editar',
+  configHistorial: 'envio_soportes.config.historial',
+  correosEditar: 'envio_soportes.compania.editar_correos',
+} as const;
+
+export const ESTADO_CONFIG: Record<EstadoConfigEnvioSoportes, { texto: string; tone: ChipTone }> = {
+  activa: { texto: 'Activa', tone: 'success' },
+  en_prueba: { texto: 'En prueba', tone: 'active' },
+  pausada: { texto: 'Pausada', tone: 'neutral' },
+};
+
+export const etiquetaTipo = (t: TipoSoporteEnvio) => ETIQUETA_TIPO_SOPORTE_ENVIO[t];
+const minuscula = (s: string) => (s === 'SOAT' ? s : s.charAt(0).toLowerCase() + s.slice(1));
+
+/** Chip de un soporte en la bandeja: el texto dice el estado, nunca solo el color. */
+export function chipSoporte(tipo: TipoSoporteEnvio, estado: EstadoSoporteBandeja): { texto: string; tone: ChipTone } {
+  const e = etiquetaTipo(tipo);
+  if (estado === 'tiene') return { texto: e, tone: 'success' };
+  if (estado === 'falta') return { texto: `Falta ${minuscula(e)}`, tone: 'warning' };
+  return { texto: `${e}: formato no admitido`, tone: 'warning' };
+}
+
+/** «Falta el SOAT y el impuesto vehicular» — motivo de la casilla deshabilitada. */
+export function textoFaltan(soportes: Array<{ tipo: TipoSoporteEnvio; estado: EstadoSoporteBandeja }>): string | null {
+  const faltan = soportes.filter((s) => s.estado !== 'tiene').map((s) => minuscula(etiquetaTipo(s.tipo)));
+  if (faltan.length === 0) return null;
+  return `Falta ${listaY(faltan)}`;
+}
+
+export function listaY(xs: string[]): string {
+  return xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
+// ── Horas y fechas (siempre hora de Colombia) ─────────────────────────────────────────────────────────────
+
+/** «8 a. m.», como `hora12` de los procesos automáticos. */
+export const hora12 = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+export const horaLarga = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`;
+export const listaHoras = (horas: number[]) => listaY(horas.map(horaLarga));
+
+const ZONA = 'America/Bogota';
+const fmtCorta = new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const fmtLarga = new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const fmtHora = new Intl.DateTimeFormat('es-CO', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' });
+const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+const valida = (iso: string | null | undefined): Date | null => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+export const fechaCorta = (iso: string | null | undefined) => { const d = valida(iso); return d ? fmtCorta.format(d) : '—'; };
+export const fechaLarga = (iso: string | null | undefined) => { const d = valida(iso); return d ? fmtLarga.format(d) : '—'; };
+export const soloHora = (iso: string | null | undefined) => { const d = valida(iso); return d ? fmtHora.format(d) : '—'; };
+
+/** «hoy, 2:00 p. m.» / «mañana, 8:00 a. m.» / «12 dic, 8:00 a. m.». */
+export function cuandoRelativo(iso: string | null | undefined): string {
+  const d = valida(iso);
+  if (!d) return '—';
+  const hoy = fmtDia.format(new Date());
+  const manana = fmtDia.format(new Date(Date.now() + 86_400_000));
+  const dia = fmtDia.format(d);
+  if (dia === hoy) return `hoy, ${fmtHora.format(d)}`;
+  if (dia === manana) return `mañana, ${fmtHora.format(d)}`;
+  return fmtCorta.format(d);
+}
+
+/** Inicio del día de Colombia hace `dias` días, en ISO con offset (filtro «Último envío» de la bandeja). */
+export function inicioDiaBogota(dias: number): string {
+  const ymd = fmtDia.format(new Date(Date.now() - dias * 86_400_000));
+  return `${ymd}T00:00:00-05:00`;
+}
+
+// ── Resultados y motivos de un envío ──────────────────────────────────────────────────────────────────
+
+export const ORIGEN_ENVIO: Record<'automatico' | 'manual' | 'probar' | 'reenvio', string> = {
+  automatico: 'Automático', manual: 'Manual', probar: 'Prueba', reenvio: 'Reenvío',
+};
+
+const MB = Math.round(LIMITES_ENVIO_SOPORTES.maxBytesAdjuntos / (1024 * 1024));
+
+/** Motivo corto (celda de la bandeja) y largo (detalle) por código de resultado del motor. */
+const MOTIVOS: Record<string, [string, string]> = {
+  smtp_error: ['El servidor lo rechazó', `El servidor de correo rechazó el envío después de ${LIMITES_ENVIO_SOPORTES.maxIntentos} intentos.`],
+  s3_error: ['No se pudo leer un soporte', 'No se pudo leer uno de los soportes del almacenamiento.'],
+  smtp_rechazo_tamano: [`Adjuntos de más de ${MB} MB`, `Los soportes juntos pasan de ${MB} MB; no caben en un correo.`],
+  excede_tope: [`Adjuntos de más de ${MB} MB`, `Los soportes juntos pasan de ${MB} MB; no caben en un correo.`],
+  formato_invalido: ['Un soporte no es PDF ni imagen', 'Uno de los soportes no es PDF, JPG ni PNG. Reemplázalo.'],
+  sin_destinatarios: ['Sin destinatarios', 'No había a quién enviarlo: revisa el correo del trámite y la configuración.'],
+  soportes_incompletos: ['Faltan soportes', 'Al momento de enviar faltaba un soporte que pide la configuración.'],
+  config_inexistente: ['Sin configuración', 'La compañía se quedó sin configuración antes de que saliera.'],
+  config_pausada: ['Configuración pausada', 'La configuración se pausó antes de que saliera; no se envió.'],
+  sin_usuario_prueba: ['Sin usuario de prueba', 'La configuración está en prueba y no tiene usuario de prueba.'],
+  sin_from: ['Correo sin configurar', 'Falta configurar el remitente del servidor de correo.'],
+  smtp_off: ['Correo sin configurar', 'Falta configurar el servidor de correo.'],
+  ya_enviado: ['Ya se había enviado', 'El trámite ya se había enviado con estos mismos soportes.'],
+};
+
+export const motivoCorto = (codigo: string | null) => (codigo && MOTIVOS[codigo]?.[0]) || 'No se envió';
+export const motivoLargo = (codigo: string | null) => (codigo && MOTIVOS[codigo]?.[1]) || 'No se pudo enviar el correo.';
+
+export function chipResultado(resultado: 'enviado' | 'error' | 'omitido', modo: 'real' | 'prueba'): { texto: string; tone: ChipTone } {
+  if (resultado === 'error') return { texto: 'Falló', tone: 'danger' };
+  if (resultado === 'omitido') return { texto: 'Omitido', tone: 'warning' };
+  return modo === 'prueba' ? { texto: 'A prueba', tone: 'neutral' } : { texto: 'Enviado', tone: 'success' };
+}
+
+export const ETIQUETA_CAMPO_CONFIG: Record<CampoConfigEnvioSoportes, string> = {
+  estado: 'Estado', tiposSoporte: 'Soportes', horas: 'Horas', para: 'Para', cc: 'CC', asuntoPlantilla: 'Asunto',
+  usuarioPrueba: 'Usuario de prueba',
+};
+
+// ── Errores del API → copy pulido ──────────────────────────────────────────────────────────────────────
+
+const codigoDe = (e: ApiError) => (e.rawDetails as { code?: unknown } | null | undefined)?.code;
+
+const COPY_CODIGO: Record<string, string> = {
+  config_pausada: 'La configuración de la compañía está pausada: no sale ningún correo.',
+  config_nueva_en_prueba: 'Una configuración nueva arranca en prueba. Guárdala en prueba y actívala después.',
+  sin_usuario_prueba: 'La compañía no tiene usuario de prueba. Elígelo en la configuración de envíos.',
+  usuario_prueba_invalido: 'Ese usuario de prueba ya no está disponible. Elige otro.',
+  compania_sin_correos: 'La compañía no tiene correos para el envío de soportes. Escríbelos en su ficha de cliente o cambia el origen.',
+  soportes_incompletos: 'Al trámite le faltan soportes: sale cuando los tenga todos.',
+  excede_tope: `Los soportes pasan de ${MB} MB: no caben en un correo.`,
+  ya_en_cola: 'Ese trámite ya está en cola.',
+  smtp_off: 'El servidor de correo no está configurado: no está saliendo ningún correo. Avísale a Tecnología.',
+  sin_from: 'Falta el remitente del servidor de correo: no está saliendo ningún correo. Avísale a Tecnología.',
+};
+
+/**
+ * Copy de un error del módulo. `generico` es la frase de la operación («No se pudo guardar la configuración.»);
+ * los códigos conocidos la sustituyen. Nunca `e.message`.
+ */
+export function copyErrorEnvios(e: unknown, generico: string): string {
+  if (!(e instanceof ApiError)) return `${generico} Revisa tu conexión y vuelve a intentarlo.`;
+  const codigo = codigoDe(e);
+  if (typeof codigo === 'string' && COPY_CODIGO[codigo]) return COPY_CODIGO[codigo];
+  if (e.status === 403) return 'Tu usuario no tiene permiso para esta acción. Pídeselo a un administrador.';
+  if (e.status === 429) return 'Llegaste al límite de envíos por minuto. Espera un momento y vuelve a intentarlo.';
+  if (e.status === 0 || e.status >= 500) return `${generico} Intenta de nuevo en unos minutos.`;
+  return `${generico} Intenta de nuevo.`;
+}
+
+export const esConflicto = (e: unknown) => e instanceof ApiError && e.status === 409 && codigoDe(e) !== 'ya_en_cola';
+export const esNoEncontrado = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+/**
+ * Errores de validación (400 `DATOS_INVALIDOS`): el API los manda como «Datos inválidos: campo.i: mensaje; …» con el
+ * copy de Zod listo para mostrarse. Se devuelven por campo raíz (`ccLibres`), con el índice si lo hay.
+ */
+export function erroresDeCampo(e: unknown): Array<{ campo: string; indice: number | null; mensaje: string }> | null {
+  if (!(e instanceof ApiError) || e.status !== 400) return null;
+  const texto = (e.rawDetails as { error?: unknown } | null | undefined)?.error;
+  if (typeof texto !== 'string') return null;
+  const cuerpo = texto.replace(/^Datos inválidos:\s*/, '');
+  return cuerpo.split('; ').map((parte) => {
+    const i = parte.indexOf(': ');
+    const ruta = i >= 0 ? parte.slice(0, i) : 'body';
+    const [campo, idx] = ruta.split('.');
+    return { campo, indice: idx !== undefined && /^\d+$/.test(idx) ? Number(idx) : null, mensaje: i >= 0 ? parte.slice(i + 2) : parte };
+  });
+}
+
+/** «a@x.co, b@y.co» o uno por línea → lista limpia (minúsculas, sin vacíos ni repetidos). */
+export function partirCorreos(texto: string): string[] {
+  return [...new Set(texto.split(/[\n,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+}
+
+const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const correoValido = (c: string) => RE_CORREO.test(c) && c.length <= 254;

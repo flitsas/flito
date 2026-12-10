@@ -21,6 +21,8 @@ const FlitoLogistica = lazy(() => import('./pages/FlitoLogistica'));
 const FlitoRuta = lazy(() => import('./pages/FlitoRuta'));
 const FlitoBolsas = lazy(() => import('./pages/FlitoBolsas'));
 const FlitoTarifas = lazy(() => import('./pages/FlitoTarifas'));
+const FlitoEnvios = lazy(() => import('./pages/FlitoEnvios'));
+const FlitoEnviosConfig = lazy(() => import('./pages/FlitoEnviosConfig'));
 const FlitoServiciosAdicionales = lazy(() => import('./pages/FlitoServiciosAdicionales'));
 const FlitoConciliacion = lazy(() => import('./pages/FlitoConciliacion'));
 const FlitoConciliacionBoleta = lazy(() => import('./pages/FlitoConciliacionBoleta'));
@@ -301,6 +303,10 @@ function AppRoutes() {
             persona; partirlo obligaría a conceder dos permisos para una sola tarea. El detalle va en
             ruta propia —con el uuid opaco en el path— porque el reporte de costos tiene que poder
             enlazar a una boleta, y un modal no es enlazable. */}
+        {/* Épica #14712 — envío de soportes por correo: bandeja y configuración (id numérico de empresa, sin PII). */}
+        <Route path="/flito/envios" element={<ProtectedRoute page="flito_envios"><Lazy><FlitoEnvios /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/envios/config" element={<ProtectedRoute page="flito_envios_config"><Lazy><FlitoEnviosConfig /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/envios/config/:companiaId" element={<ProtectedRoute page="flito_envios_config"><Lazy><FlitoEnviosConfig /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas/:companiaId" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas/proveedores" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />

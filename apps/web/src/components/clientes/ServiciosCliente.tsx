@@ -32,6 +32,9 @@ import { useArranquesReconciliacion } from '../flito/useArranquesReconciliacion'
 import BloqueConcesion from './BloqueConcesion';
 import FichaFiscal from './FichaFiscal';
 import TorreClienteEnlace from './TorreClienteEnlace';
+import CorreosEnvioSoportes from './CorreosEnvioSoportes';
+import { useAuth } from '../../lib/auth';
+import { FN_ENVIOS } from '../flito/envios/enviosUi';
 import { useProveedoresSelector, type CatalogoSelector } from './proveedoresDatos';
 
 export interface Client {
@@ -128,7 +131,7 @@ export function ChipsServicios({ c, nombreProveedorLogistica, editaSinTramite, p
 
 // ───────────────────────────── Modal de edición ─────────────────────────────
 
-type Pestana = 'servicios' | 'fiscales' | 'tarifas' | 'torre';
+type Pestana = 'servicios' | 'fiscales' | 'tarifas' | 'torre' | 'envios';
 
 function FilaServicio({ titulo, etiqueta, checked, onToggle, disabled, children }: {
   titulo: string; etiqueta: string; checked: boolean; onToggle: (v: boolean) => void; disabled: boolean; children?: ReactNode;
@@ -158,6 +161,9 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
 }) {
   const idAviso = useId();
   const [pestana, setPestana] = useState<Pestana>('servicios');
+  // Épica #14712: correos de la compañía para el envío de soportes (ver con `config.ver`, editar con `editar_correos`).
+  const { hasFuncion } = useAuth();
+  const veCorreosEnvio = hasFuncion(FN_ENVIOS.configVer);
   const [soat, setSoat] = useState(!cliente.soatAutogestionable);
   const [impuestos, setImpuestos] = useState(!cliente.impuestosAutogestionable);
   const [logistica, setLogistica] = useState(!cliente.logisticaAutogestionable);
@@ -253,6 +259,7 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
           <FlitPillButton active={pestana === 'fiscales'} pressed={pestana === 'fiscales'} onClick={() => setPestana('fiscales')}><span style={{ textTransform: 'none' }}>Datos fiscales</span></FlitPillButton>
           {veTarifas && <FlitPillButton active={pestana === 'tarifas'} pressed={pestana === 'tarifas'} onClick={() => setPestana('tarifas')}><span style={{ textTransform: 'none' }}>Tarifas</span></FlitPillButton>}
           {gestionaTorre && <FlitPillButton active={pestana === 'torre'} pressed={pestana === 'torre'} onClick={() => setPestana('torre')}><span style={{ textTransform: 'none' }}>Torre de control</span></FlitPillButton>}
+          {veCorreosEnvio && <FlitPillButton active={pestana === 'envios'} pressed={pestana === 'envios'} onClick={() => setPestana('envios')}><span style={{ textTransform: 'none' }}>Envío de soportes</span></FlitPillButton>}
         </FlitPillGroup>
 
         {pestana === 'fiscales' && (
@@ -269,6 +276,10 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
 
         {pestana === 'torre' && gestionaTorre && (
           <TorreClienteEnlace clienteId={cliente.id} clienteNombre={cliente.name} clienteActivo={cliente.active} />
+        )}
+
+        {pestana === 'envios' && veCorreosEnvio && (
+          <CorreosEnvioSoportes clienteId={cliente.id} clienteNombre={cliente.name} editable={hasFuncion(FN_ENVIOS.correosEditar)} />
         )}
 
         {pestana === 'servicios' && (
