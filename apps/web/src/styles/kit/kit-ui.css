@@ -295,6 +295,8 @@ dialog.modal::backdrop { background: #557eff80; backdrop-filter: blur(5px); }
 .girador { border-color: var(--kit-hover); border-top-color: var(--kit-azul); }
 .girador--claro { border-color: #ffffff59; border-top-color: #fff; }
 .btn[aria-busy="true"]::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #ffffff73; border-top-color: #fff; animation: kit-girar 0.8s linear infinite; }
+/* En los botones sobre superficie (secundario, fantasma) el girador blanco no se ve en claro: los tokens de `.girador` (Épica #14682, §7.7.5). */
+.btn.secondary[aria-busy="true"]::before, .btn.ghost[aria-busy="true"]::before { border-color: var(--kit-hover); border-top-color: var(--kit-azul); }
 .btn[aria-busy="true"][disabled] { background: var(--b); }
 
 /* ---------- Ingreso: el degradado de identidad como fondo ---------- */

@@ -14,7 +14,11 @@ function aFecha(s: string): Date {
   return new Date(Date.UTC(a, m - 1, d));
 }
 
-function atajos(hoy: string): { t: string; r: RangoFechasTorreCliente }[] {
+/**
+ * Atajos del periodo, alineados a mes y hasta `hoy`. La vista pública usa 4; el Excel del admin (UX §7.7.3, D-E2)
+ * suma «Últimos 12 meses» (el mes en curso y los 11 anteriores), que en diciembre coincide con «Este año».
+ */
+export function atajosTorre(hoy: string, conDoceMeses = false): { t: string; r: RangoFechasTorreCliente }[] {
   const h = aFecha(hoy);
   const a = h.getUTCFullYear();
   const m = h.getUTCMonth();
@@ -22,20 +26,36 @@ function atajos(hoy: string): { t: string; r: RangoFechasTorreCliente }[] {
     { t: 'Este mes', r: { desde: iso(new Date(Date.UTC(a, m, 1))), hasta: hoy } },
     { t: 'Mes anterior', r: { desde: iso(new Date(Date.UTC(a, m - 1, 1))), hasta: iso(new Date(Date.UTC(a, m, 0))) } },
     { t: 'Últimos 6 meses', r: { desde: iso(new Date(Date.UTC(a, m - 5, 1))), hasta: hoy } },
+    ...(conDoceMeses ? [{ t: 'Últimos 12 meses', r: { desde: iso(new Date(Date.UTC(a, m - 11, 1))), hasta: hoy } }] : []),
     { t: 'Este año', r: { desde: `${a}-01-01`, hasta: hoy } },
   ];
+}
+
+/** `true` si `hasta` pasa de 24 meses desde `desde` (la regla de `exigirTopesRango` del API). */
+export function superaTopeTorre(desde: string, hasta: string): boolean {
+  const d = aFecha(desde);
+  const tope = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + MESES_TOPE, d.getUTCDate()));
+  return aFecha(hasta) > tope;
 }
 
 export function validarRango(desde: string, hasta: string): string | null {
   if (!desde || !hasta) return null;
   if (desde > hasta) return ERROR_ORDEN;
-  const d = aFecha(desde);
-  const tope = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + MESES_TOPE, d.getUTCDate()));
-  return aFecha(hasta) > tope ? ERROR_TOPE : null;
+  return superaTopeTorre(desde, hasta) ? ERROR_TOPE : null;
 }
 
-const CLASE_CAMPO = 'flex min-w-0 flex-col gap-1.5';
-const CLASE_ROTULO = 'text-xs font-semibold text-[color:var(--color-text-secondary)]';
+/** Hoy en Bogotá, `YYYY-MM-DD` (el `max` de las fechas y la base de los atajos). */
+export function hoyBogota(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+export const CLASE_CAMPO_PERIODO = 'flex min-w-0 flex-col gap-1.5';
+export const CLASE_ROTULO_PERIODO = 'text-xs font-semibold text-[color:var(--color-text-secondary)]';
+export const CLASE_ATAJO =
+  'chip chip--sm h-10 flex-none cursor-pointer whitespace-nowrap px-3.5 transition-colors hover:bg-[var(--kit-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-action)]';
+
+const CLASE_CAMPO = CLASE_CAMPO_PERIODO;
+const CLASE_ROTULO = CLASE_ROTULO_PERIODO;
 
 export function PeriodoTorreCliente({ rango, hoy, periodoAnterior, errorRango, setErrorRango, alCambiar }: {
   rango: RangoFechasTorreCliente; hoy: string; periodoAnterior: RangoFechasTorreCliente | null;
@@ -54,7 +74,7 @@ export function PeriodoTorreCliente({ rango, hoy, periodoAnterior, errorRango, s
     if (!error && (d !== rango.desde || h !== rango.hasta)) alCambiar({ desde: d, hasta: h });
   };
 
-  const opciones = atajos(hoy);
+  const opciones = atajosTorre(hoy);
   const describe = errorRango ? 'torre-periodo-error' : undefined;
   return (
     <section className="card m-0! flex flex-col gap-3" aria-label="Periodo">
@@ -76,7 +96,7 @@ export function PeriodoTorreCliente({ rango, hoy, periodoAnterior, errorRango, s
           <div className="flex flex-wrap gap-x-3 gap-y-2 md:flex-nowrap" role="group" aria-labelledby="torre-atajos">
             {opciones.map((o) => (
               <button key={o.t} type="button" aria-pressed={o.r.desde === rango.desde && o.r.hasta === rango.hasta}
-                className="chip chip--sm h-10 flex-none cursor-pointer whitespace-nowrap px-3.5 transition-colors hover:bg-[var(--kit-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-action)]"
+                className={CLASE_ATAJO}
                 onClick={() => aplicar(o.r.desde, o.r.hasta)}>
                 {o.t}
               </button>
