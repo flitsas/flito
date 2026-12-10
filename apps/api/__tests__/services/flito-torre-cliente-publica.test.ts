@@ -224,6 +224,15 @@ describe('validación del body (Zod .strict()) y rango', () => {
     expect(r.status).toBe(200);
     expect(r.body.rango.hasta).toBe(r.body.hoy);
   });
+
+  it('sin `desde` ni `hasta` el rango es el mes en curso de Bogotá (del día 1 a hoy)', async () => {
+    const r = await consultar({ token: T_SOLO });
+    expect(r.status).toBe(200);
+    const desde = `${r.body.hoy.slice(0, 7)}-01`;
+    expect(r.body.rango).toEqual({ desde, hasta: r.body.hoy });
+    expect(entornos.length).toBeGreaterThan(0);
+    expect(entornos.every((e) => e.ctx.filtro.rango?.desde === desde)).toBe(true);
+  });
 });
 
 describe('RN-11 — cada bloque en su sobre', () => {
