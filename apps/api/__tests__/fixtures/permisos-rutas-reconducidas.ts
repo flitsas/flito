@@ -902,4 +902,10 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva de `admin`, absorbida por `accion.procesos_automaticos.descarte_masivo`, 0343).
   { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'descarte.masivo.ejecutar' },
   { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/ejecutar', codigo: 'descarte.masivo.ejecutar' },
+  // Épica #14712: envío automático de soportes por correo; las cuatro nacen en el árbol (0346, `accion.envios.*` y
+  // `accion.envios_config.configurar`, a `admin`).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/probar', codigo: 'envio_soportes.config.probar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/enviar', codigo: 'envio_soportes.envios.enviar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/avisos', codigo: 'envio_soportes.avisos.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/avisos/:id/reconocer', codigo: 'envio_soportes.avisos.reconocer' },
 ];

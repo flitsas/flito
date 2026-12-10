@@ -1,0 +1,105 @@
+// Épica #14712 (ADR-0060 + delta D1/D7) — outbox: encolar (una pendiente viva por trámite+compañía) y tomar con
+// FOR UPDATE SKIP LOCKED + arrendamiento. Solo referencias: la config, los soportes y los correos se re-resuelven
+// al enviar. La toma exige la config ABIERTA de la compañía en `activa | en_prueba` (pausada no se toma).
+import { sql } from 'drizzle-orm';
+import { db } from '../../db/client.js';
+import { ARRENDAMIENTO_ENVIO_SOPORTES_MIN, LOTE_ENVIO_SOPORTES } from './flito-envio-soportes.tipos.js';
+import { filasDe } from './flito-envio-soportes.elegibilidad.js';
+
+export type OrigenColaEnvio = 'automatico' | 'manual' | 'reenvio';
+
+export interface FilaOutboxTomada {
+  id: string;
+  tramiteId: string;
+  companiaId: number;
+  origenCola: OrigenColaEnvio;
+  firmaSoportes: string;
+  intentos: number;
+  version: number;
+  solicitadoPorId: number | null;
+}
+
+export interface EntradaEncolar {
+  tramiteId: string;
+  companiaId: number;
+  firmaSoportes: string;
+  origenCola: OrigenColaEnvio;
+  solicitadoPorId?: number | null;
+  ahora?: Date;
+}
+
+/** Sentencia de encolado: el índice parcial `uq_flito_envio_soportes_outbox_pendiente` hace el no-op. */
+export function sentenciaEncolar(e: EntradaEncolar) {
+  const ahora = (e.ahora ?? new Date()).toISOString();
+  return sql`
+    INSERT INTO flito_envio_soportes_outbox (
+      tramite_id, compania_id, estado, origen_cola, firma_soportes, proximo_intento_en, solicitado_por_id,
+      created_at, updated_at
+    ) VALUES (
+      ${e.tramiteId}::uuid, ${e.companiaId}, 'pendiente', ${e.origenCola}, ${e.firmaSoportes},
+      ${ahora}::timestamptz, ${e.solicitadoPorId ?? null}, ${ahora}::timestamptz, ${ahora}::timestamptz
+    )
+    ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' DO NOTHING
+    RETURNING id`;
+}
+
+export async function encolarEnvioSoportes(e: EntradaEncolar): Promise<{ insertado: boolean; id: string | null }> {
+  const filas = filasDe(await db.execute(sentenciaEncolar(e)));
+  return filas.length === 0 ? { insertado: false, id: null } : { insertado: true, id: String(filas[0].id) };
+}
+
+/** Toma: CTE FOR UPDATE SKIP LOCKED + arrendamiento; `version` sube para invalidar a un tomador vencido. */
+export function sentenciaTomaEnvioSoportes(entrada: { limite: number; tomadoPor: string; ahora: Date }) {
+  const ahora = entrada.ahora.toISOString();
+  const corte = new Date(entrada.ahora.getTime() - ARRENDAMIENTO_ENVIO_SOPORTES_MIN * 60_000).toISOString();
+  return sql`
+    WITH candidatas AS (
+      SELECT o.id
+        FROM flito_envio_soportes_outbox o
+        JOIN flito_envio_soportes_config c
+          ON c.compania_id = o.compania_id AND c.vigente_hasta IS NULL AND c.estado IN ('activa','en_prueba')
+       WHERE o.estado = 'pendiente'
+         AND o.proximo_intento_en <= ${ahora}::timestamptz
+         AND (o.tomado_en IS NULL OR o.tomado_en < ${corte}::timestamptz)
+       ORDER BY o.proximo_intento_en, o.created_at
+       LIMIT ${entrada.limite}
+       FOR UPDATE OF o SKIP LOCKED
+    )
+    UPDATE flito_envio_soportes_outbox x
+       SET tomado_por = ${entrada.tomadoPor},
+           tomado_en = ${ahora}::timestamptz,
+           version = x.version + 1,
+           updated_at = ${ahora}::timestamptz
+      FROM candidatas k
+     WHERE x.id = k.id
+    RETURNING x.id, x.tramite_id, x.compania_id, x.origen_cola, x.firma_soportes, x.intentos, x.version,
+              x.solicitado_por_id`;
+}
+
+export async function tomarLoteEnvioSoportes(entrada: {
+  tomadoPor: string; limite?: number; ahora?: Date;
+}): Promise<FilaOutboxTomada[]> {
+  const limite = entrada.limite ?? LOTE_ENVIO_SOPORTES;
+  if (limite <= 0) return [];
+  const r = await db.execute(sentenciaTomaEnvioSoportes({
+    limite, tomadoPor: entrada.tomadoPor, ahora: entrada.ahora ?? new Date(),
+  }));
+  return filasDe(r).map((f) => ({
+    id: String(f.id),
+    tramiteId: String(f.tramite_id),
+    companiaId: Number(f.compania_id),
+    origenCola: String(f.origen_cola) as OrigenColaEnvio,
+    firmaSoportes: String(f.firma_soportes),
+    intentos: Number(f.intentos) || 0,
+    version: Number(f.version) || 1,
+    solicitadoPorId: f.solicitado_por_id == null ? null : Number(f.solicitado_por_id),
+  }));
+}
+
+/** Suelta el arrendamiento sin tocar el estado (falla inesperada: la fila vuelve a la cola en el próximo drenaje). */
+export async function liberarEnvioSoportes(fila: Pick<FilaOutboxTomada, 'id' | 'version'>): Promise<void> {
+  await db.execute(sql`
+    UPDATE flito_envio_soportes_outbox
+       SET tomado_por = NULL, tomado_en = NULL
+     WHERE id = ${fila.id}::uuid AND version = ${fila.version}`);
+}

@@ -193,6 +193,11 @@ export const PAGES = {
   flito_revisiones: 'FLITO — Revisión OCR',
   flito_tablero: 'FLITO — Tablero',
   flito_bitacora: 'FLITO — Bitácora',
+  // Épica #14712 (ADR-0060, adiris UX): bandeja de envío de soportes por correo. Clave PROPIA.
+  // **NO** entra en `ROLE_DEFAULT_PAGES`: `admin` la obtiene por `Object.keys(PAGES)`.
+  flito_envios: 'FLITO — Envío de soportes',
+  // Épica #14712: config de envíos por compañía (entrada desde Clientes, como Tarifas). Sin fila en defaults.
+  flito_envios_config: 'FLITO — Configuración de envíos',
   // FLITO Logística: consola de Operaciones (trazabilidad por documento, actas, despacho).
   flito_logistica: 'FLITO — Logística',
   // FLITO Logística — ruta del mensajero (PWA de campo, Fase 2): recogidas y entregas asignadas.
@@ -346,7 +351,7 @@ export const PAGE_GROUPS: { label: string; pages: PageSlug[] }[] = [
   // El portal FLITO lista `flito_soat` y NO `soat`: aquella clave es la del módulo legacy, que ya
   // aparece arriba en «Operaciones». Hasta el Feature #11912 la misma clave salía en los dos
   // grupos —una rareza que nadie sabía explicar— porque el portal la tenía prestada.
-  { label: 'FLITO (SOAT e Impuestos)', pages: ['flito_tramites', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica', 'flito_logistica_ruta', 'flito_bolsas', 'flito_comparendos', 'flito_conciliacion'] },
+  { label: 'FLITO (SOAT e Impuestos)', pages: ['flito_tramites', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_envios', 'flito_envios_config', 'flito_logistica', 'flito_logistica_ruta', 'flito_bolsas', 'flito_comparendos', 'flito_conciliacion'] },
   { label: 'Finanzas', pages: ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'siigo_parametrizacion', 'siigo_operacion', 'flito_tarifas', 'flito_servicios_adicionales', 'flito_comprobantes'] },
   { label: 'Torre de Control', pages: ['torre_360', 'torre_comercial', 'torre_operativa', 'torre_financiera', 'torre_explorador', 'torre_detalle', 'torre_productos', 'torre_logistica'] },
   { label: 'Administración', pages: ['users', 'privacy', 'siigo_credenciales', 'roles_permisos', 'admin_rendimiento', 'torre_umbrales', 'ia_consumo', 'procesos_automaticos'] },

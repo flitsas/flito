@@ -299,6 +299,12 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // exclusiva de `admin`); no se siembra.
       'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
       'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
+      // Épica #14712: las cuatro del envío de soportes nacen en el árbol (0346, `accion.envios.*` y
+      // `accion.envios_config.configurar`, a `admin`); no se siembran.
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /probar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /enviar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /avisos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /avisos/:id/reconocer',
     ]);
   });
 });

@@ -30,7 +30,9 @@ const pagina = (slug: string) => `pagina.${slug}`;
 /** El mapa aprobado (ADR-0048, «Decisiones del humano»), por página. Las páginas sin entrada de menú, marcadas. */
 const MAPA: Record<string, readonly string[]> = {
   'menu.operaciones': ['vehicles', 'clients', 'flito_tramites', 'flito_derechos', 'flito_revisiones', 'flito_bitacora', 'flito_comparendos',
-    'flito_logistica', 'flito_logistica_ruta', 'flito_soat', 'flito_impuestos'],
+    'flito_logistica', 'flito_logistica_ruta', 'flito_soat', 'flito_impuestos',
+    'flito_envios', 'flito_envios_config', // Épica #14712 (0346): nacen en el árbol después de la 0315
+  ],
   'menu.financiera': ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'flito_bolsas', 'flito_tarifas', 'flito_servicios_adicionales',
     'flito_comprobantes', 'flito_conciliacion', 'siigo_parametrizacion', 'siigo_operacion', 'siigo_credenciales'],
   'menu.gerencial': ['dashboard', 'torre_360', 'torre_comercial', 'torre_operativa', 'torre_productos', 'torre_logistica', 'torre_financiera',
@@ -49,6 +51,13 @@ const MAPA: Record<string, readonly string[]> = {
   'menu.general': ['flito_dr_flit'],
   'menu.perfil': ['perfil'],
 };
+
+/**
+ * Páginas nacidas en el árbol DESPUÉS de la 0315 bajo una de sus opciones nuevas (Épica #14712, la 0346). La 0315 no
+ * las movió (no existían), así que no están en su mapa ni en el árbol de antes; sus acciones y operaciones tampoco.
+ */
+const NACIDAS_TRAS_0315 = ['pagina.flito_envios', 'pagina.flito_envios_config'];
+const nacidoTras0315 = (c: string) => NACIDAS_TRAS_0315.includes(c) || c.startsWith('accion.envios.') || c.startsWith('accion.envios_config.') || c.startsWith('envio_soportes.');
 
 const hijosDe = (elemento: string) => ARBOL_PERMISOS.filter((n) => n.padre === elemento).map((n) => n.codigo).sort();
 
@@ -122,7 +131,7 @@ describe('la migración 0315', () => {
     expect(mapa.map(([p, v, n, o]) => ({ pagina: p, viejo: v, nuevo: n, orden: Number(o) })))
       .toEqual(MENU_POR_AREAS.map(({ pagina: p, viejo, nuevo, orden }) => ({ pagina: p, viejo, nuevo, orden })));
     const destino = new Set(ELEMENTOS_NUEVOS_14678);
-    const esperado = ARBOL_PERMISOS.filter((n) => n.tipo === 'item' && destino.has(n.padre!)).map((n) => n.codigo);
+    const esperado = ARBOL_PERMISOS.filter((n) => n.tipo === 'item' && destino.has(n.padre!) && !nacidoTras0315(n.codigo)).map((n) => n.codigo);
     expect(mapa.map(([p]) => p).sort()).toEqual([...esperado, 'pagina.transito_organismos'].sort());
     for (const [p, v] of mapa) expect(ELEMENTO_ANTERIOR.get(p), p).toBe(v);
     expect(mapa).toHaveLength(75);
@@ -148,7 +157,8 @@ describe('la migración 0315', () => {
 describe('pérdidas = 0 y ganancias = 0 por rol (pliegue de todas las migraciones)', () => {
   const ANTES = leerRepartoSembrado(MIGRACIONES_CON_REPARTO.filter((m) => m !== MIGRACION));
   const DESPUES = leerRepartoSembrado();
-  const acceso = (s: Set<string>) => [...s].filter((c) => !c.startsWith('menu.')).sort();
+  // Lo nacido tras la 0315 bajo sus opciones nuevas no existía antes: no es ganancia de la 0315 (Épica #14712).
+  const acceso = (s: Set<string>) => [...s].filter((c) => !c.startsWith('menu.') && !nacidoTras0315(c)).sort();
 
   it.each([...ANTES.keys()].sort())('%s: ve exactamente lo mismo con el árbol nuevo', (rol) => {
     const antes = acceso(expandir(ANTES.get(rol)!, [], PADRE_ANTES_DE_AREAS));

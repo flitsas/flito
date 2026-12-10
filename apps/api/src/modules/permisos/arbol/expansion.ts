@@ -27,6 +27,7 @@ import { ACCIONES_DR_FLIT } from './acciones-dr-flit.js';
 import { ACCIONES_TORRE } from './acciones-torre.js';
 import { ACCIONES_IA_CONSUMO } from './acciones-ia-consumo.js';
 import { ACCIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
+import { ACCIONES_ENVIO_SOPORTES } from './acciones-envio-soportes.js';
 
 /**
  * HU #12873 AC8 (decisión del PO del 2026-10-13) — el rol que recibe TODAS las acciones del árbol, también
@@ -45,6 +46,7 @@ export const ACCIONES_ARBOL: Readonly<Record<string, AccionArbol>> = {
   ...ACCIONES_TORRE, // Épica #14590: la Torre de Control (0303)
   ...ACCIONES_IA_CONSUMO, // Épica #14548 (ADR-0051): el visor de consumo de IA (0321). No está en ACCIONES_POR_AREA.
   ...ACCIONES_PROCESOS_AUTOMATICOS, // Épica #14596, bloque 6 (D7): procesos automáticos (0336). No está en ACCIONES_POR_AREA.
+  ...ACCIONES_ENVIO_SOPORTES, // Épica #14712 (ADR-0060): envío de soportes por correo (0346). No está en ACCIONES_POR_AREA.
 };
 export const CONJUNCIONES_ARBOL = [...CONJUNCIONES_GESTION];
 
