@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useState, useEffect, useRef, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { RespuestaDesafio } from '@operaciones/shared-types';
 import { useAuth } from '../lib/auth';
 import { consumeSessionEndReason, consumeRedirectPath, type SessionEndReason } from '../lib/api';
 import toast from 'react-hot-toast';
@@ -11,6 +12,12 @@ const SESSION_END_MESSAGE: Record<SessionEndReason, string> = {
   invalidated: 'Tu acceso fue actualizado por un administrador. Inicia sesión de nuevo para continuar.',
   expired: 'Tu sesión expiró por seguridad. Inicia sesión para continuar.',
 };
+
+// Épica #14706: los pasos tras la contraseña (código, vincular, respaldos, correo, bloqueo) solo los
+// descarga quien tiene un desafío pendiente: van en `lazy()` para no pesar en el chunk de /login.
+const DesafioIngreso = lazy(() => import('./login/DesafioIngreso'));
+
+const AVISO_VENCIDO = 'Pasó demasiado tiempo. Vuelve a ingresar tu usuario y contraseña.';
 
 // Ingreso del UI Kit 2026, versión «sobria» (bloque final de ui-kit-2026.css; Ingreso de flit develop):
 // a la izquierda el panel de tinta (en los dos temas) con el avance real de una operación en un panel blanco;
@@ -26,17 +33,31 @@ export default function Login() {
   const bannerRef = useRef<HTMLDivElement>(null);
   const { login } = useAuth();
   const navigate = useNavigate();
+  // Épica #14706: el desafío vive SOLO aquí, en memoria (ni almacenamiento, ni URL, ni consola).
+  const [desafio, setDesafio] = useState<RespuestaDesafio | null>(null);
+  const [avisoVencido, setAvisoVencido] = useState(false);
+  const vencidoRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (sessionEndReason) bannerRef.current?.focus();
   }, [sessionEndReason]);
+  useEffect(() => { if (avisoVencido) vencidoRef.current?.focus(); }, [avisoVencido]);
+
+  /** Descarta el desafío y vuelve a usuario y contraseña (L1). Estable: `DesafioIngreso` la usa en un efecto. */
+  const volverAlInicio = useCallback((porVencimiento = false): void => {
+    setDesafio(null);
+    setPassword('');
+    setAvisoVencido(porVencimiento);
+  }, []);
 
   const handleSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
     setLoading(true);
+    setAvisoVencido(false);
     try {
-      await login(username, password);
-      navigate(consumeRedirectPath());
+      const res = await login(username, password);
+      if (res.estado === 'desafio') setDesafio(res);
+      else navigate(consumeRedirectPath());
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Error al iniciar sesión';
       toast.error(message);
@@ -85,10 +106,24 @@ export default function Login() {
         <div className="ingreso__tarjeta">
           <img className="ingreso__logo-form logo--claro" src="/kit/logo-claro.svg" alt="" aria-hidden="true" />
           <img className="ingreso__logo-form logo--oscuro" src="/kit/logo-oscuro.svg" alt="" aria-hidden="true" />
+          {desafio && (
+            <Suspense fallback={<div role="status" className="kit-esqueleto mx-auto h-[176px] w-[176px] rounded-[9px]"><span className="sr-only">Cargando…</span></div>}>
+              <DesafioIngreso desafio={desafio} onDesafio={setDesafio} onVolver={volverAlInicio} />
+            </Suspense>
+          )}
+
+          {!desafio && (<>
           <div>
             <h2>Iniciar sesión</h2>
             <p className="nota">Accede a {FLIT_PRODUCT_NAME}</p>
           </div>
+
+          {avisoVencido && (
+            <div ref={vencidoRef} tabIndex={-1} role="status" aria-live="polite" className="kit-alerta outline-none" data-tono="info">
+              <img src="/kit/aviso-info.svg" alt="" aria-hidden="true" className="kit-alerta__icono" />
+              <p className="m-0 text-sm">{AVISO_VENCIDO}</p>
+            </div>
+          )}
 
           {/* Fin de sesión: aviso informativo (no es error), con el foco para que se anuncie. */}
           {sessionEndReason && (
@@ -127,6 +162,7 @@ export default function Login() {
               {loading ? <span>Verificando…</span> : <span>Ingresar</span>}
             </button>
           </form>
+          </>)}
 
           <p className="ingreso__ayuda">Conexión cifrada · {FLIT_LEGAL_NAME} · {year}</p>
         </div>

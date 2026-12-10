@@ -4,7 +4,7 @@
 // HU #12088: el `<select>` de rol se alimenta de `permisosApi.roles()`; `ROLES` queda como
 // fallback de etiqueta/tono mientras carga el catálogo.
 
-import type { FuncionDeUsuario, TipoEnlace } from '@operaciones/shared-types';
+import type { FuncionDeUsuario, MfaResumenUsuario, TipoEnlace } from '@operaciones/shared-types';
 import type { ChipTone } from '../../components/flit/StatusChip';
 import { ROLE_LABELS, USER_ROLES, type UserRole } from '../../lib/permissions';
 
@@ -45,6 +45,11 @@ export interface User {
    * Chip «Dado de baja» cuando viene ISO; acciones Baja/Reactivar según este campo.
    */
   deletedAt: string | null;
+  /**
+   * Verificación en dos pasos (Épica #14706): `GET /users` la añade a cada fila. Opcional: un API
+   * anterior no la trae, y el modal lo dice en vez de suponer «Inactiva».
+   */
+  mfa?: MfaResumenUsuario;
 }
 
 /** Vista del listado respecto a bajas (HU #12089). Dispara `incluirBajas` / `soloBajas` en la query. */
