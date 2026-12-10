@@ -287,4 +287,50 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en
     await expect(page.getByRole('alert').filter({ hasText: 'Escriba un correo válido, por ejemplo nombre@empresa.com.' })).toBeVisible();
     await expect(page.getByText('Ingresa uno para guardar')).toHaveCount(0);
   });
+  test('«Cancelar activación» (exigida y sin vincular) → PUT exigencia false y la fila vuelve a «Inactiva»', async ({ page }) => {
+    let fila = filaUsuario({ mfa: { estado: 'pendiente', exigido: true } });
+    const llamadas: { ruta: string; metodo: string; cuerpo: unknown }[] = [];
+    await page.route('**/api/users', (route) => route.fulfill(json([filaUsuario({ id: 1, username: 'admin', name: 'Admin', role: 'admin' }), fila])));
+    await page.route(/\/api\/users\/2\/mfa\/(desactivar|restablecer|exigencia)$/, async (route) => {
+      const req = route.request();
+      llamadas.push({ ruta: new URL(req.url()).pathname, metodo: req.method(), cuerpo: req.postDataJSON() });
+      fila = filaUsuario({ mfa: { estado: 'inactivo', exigido: false } });
+      return route.fulfill(json({ ok: true, exigido: false }));
+    });
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+
+    const filaJuan = page.getByRole('table').getByRole('row', { name: /jperez/ });
+    await expect(filaJuan.getByText('Por vincular', { exact: true })).toBeVisible();
+    await filaJuan.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await expect(modal.getByText('Juan Pérez vinculará su app en su próximo ingreso.')).toBeVisible();
+    await modal.getByRole('button', { name: 'Cancelar activación' }).click();
+
+    await expect(page.getByText('Activación cancelada.')).toBeVisible();
+    expect(llamadas).toEqual([{ ruta: '/api/users/2/mfa/exigencia', metodo: 'PUT', cuerpo: { exigido: false } }]);
+    await expect(filaJuan.getByText('Inactiva', { exact: true })).toBeVisible();
+  });
+
+  test('editar con un correo ya usado (409) → error en línea en «Email», sin toast con el texto del API', async ({ page }) => {
+    let patches = 0;
+    await page.route('**/api/users', (route) => route.fulfill(json([filaUsuario({})])));
+    await page.route('**/api/users/2', (route) => {
+      patches += 1;
+      return route.fulfill(json({ error: 'Email ya registrado por otro usuario (uq_users_email_lower)' }, 409));
+    });
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+
+    await page.getByRole('table').getByRole('row', { name: /jperez/ }).getByRole('button', { name: /^editar$/i }).click();
+    const email = page.getByLabel('Email');
+    await email.fill('otra.persona@flito.test');
+    await page.getByRole('button', { name: /guardar cambios/i }).click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Ese correo ya está registrado en otro usuario.' })).toBeVisible();
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(patches).toBe(1);
+    await expect(page.getByText(/Email ya registrado|uq_users_email_lower/)).toHaveCount(0);
+    await expect(email).toHaveValue('otra.persona@flito.test');
+  });
 });

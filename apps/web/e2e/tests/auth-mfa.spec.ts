@@ -62,6 +62,8 @@ test.describe('Ingreso con verificación en dos pasos (L2-L5, V1-V2)', () => {
     await expect(campo).toHaveValue('123456');
     await verificar.click();
     await expect(page.getByRole('alert').filter({ hasText: 'El código no es válido o ya venció.' })).toBeVisible();
+    // El 401 del desafío no es fin de sesión: sin motivo guardado, el próximo Login no dice «Tu sesión expiró».
+    expect(await page.evaluate(() => sessionStorage.getItem('auth:end-reason'))).toBeNull();
     await expect(campo).toHaveValue('');
     await expect(campo).toBeFocused();
     expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
@@ -250,7 +252,46 @@ test.describe('Mi perfil — tarjeta «Verificación en dos pasos» (P-card, P0-
     await modal.getByLabel('Código de 6 dígitos').fill('123456');
     await modal.getByRole('button', { name: 'Desactivar' }).click();
     await expect(modal.getByRole('alert').filter({ hasText: 'La contraseña no es correcta.' })).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('auth:end-reason'))).toBeNull();
     await expect(page).toHaveURL(/\/perfil$/);
     expect(await page.evaluate(() => localStorage.getItem('token'))).not.toBeNull();
+  });
+
+  test('«Volver a vincular» (rotar): contraseña + código → QR → código → 10 códigos nuevos con «Los guardé» obligatorio', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const cuerpos: Record<string, Record<string, string>> = {};
+    await page.route(/\/api\/auth\/mfa$/, (route) => route.fulfill(json({
+      estado: 'activo', exigido: false, activadoEn: '2026-12-03T15:00:00.000Z', codigosRespaldoRestantes: 7,
+    })));
+    await page.route('**/api/auth/mfa/rotar', (route) => {
+      cuerpos.rotar = route.request().postDataJSON();
+      return route.fulfill(json({ otpauthUri: 'otpauth://totp/FLITO:e2e?secret=X', qrDataUrl: QR, clave: CLAVE }));
+    });
+    await page.route('**/api/auth/mfa/vincular/confirmar', (route) => {
+      cuerpos.confirmar = route.request().postDataJSON();
+      return route.fulfill(json({ codigosRespaldo: CODIGOS }));
+    });
+    await page.goto('/perfil');
+
+    await tarjeta(page).getByRole('button', { name: 'Volver a vincular' }).click();
+    const modal = page.getByRole('dialog');
+    await expect(modal.getByText('Confirme que es usted: escriba su contraseña y el código que muestra su app ahora.')).toBeVisible();
+    await modal.getByLabel('Contraseña').fill('Test2026!');
+    await modal.getByLabel('Código de 6 dígitos').fill('111 222');
+    await modal.getByRole('button', { name: 'Continuar' }).click();
+    await expect(modal.getByRole('heading', { name: 'Vincule su app de autenticación' })).toBeVisible();
+    expect(cuerpos.rotar).toEqual({ password: 'Test2026!', codigo: '111222' });
+
+    await modal.getByLabel('Código de 6 dígitos').fill('333444');
+    await modal.getByRole('button', { name: 'Confirmar' }).click();
+    await expect(modal.getByRole('heading', { name: 'Guarde sus códigos de respaldo' })).toBeVisible();
+    expect(cuerpos.confirmar).toEqual({ codigo: '333444' });
+    for (const codigo of CODIGOS) await expect(modal.getByText(codigo, { exact: true })).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Terminar' })).toBeDisabled();
+    await modal.getByLabel('Guardé mis códigos de respaldo en un lugar seguro.').check();
+    await modal.getByRole('button', { name: 'Terminar' }).click();
+
+    await expect(page.getByText('Su app quedó vinculada de nuevo. Los códigos de respaldo anteriores ya no sirven.')).toBeVisible();
+    await expect(modal).toHaveCount(0);
   });
 });

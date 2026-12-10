@@ -79,7 +79,7 @@ function mockPermisos(page: Page, usuario?: UsuarioMock, cuadros: Record<string,
 test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
   test('tres etiquetas visibles; desmarcar del rol manda revocar; marcar fuera manda conceder', async ({ page }) => {
     const compliance = {
-      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: null, role: 'compliance', active: true,
+      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: 'cumplimiento@flito.test', role: 'compliance', active: true,
       allowedPages: [], funciones: [] as { codigo: string; efecto: string }[],
       flitoProveedorSoatId: null, organismosCodigos: [] as string[], createdAt: new Date().toISOString(),
     };
@@ -134,7 +134,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
 
   test('admin sin cartel Acceso total; casillas del cuadro marcadas', async ({ page }) => {
     const admin = {
-      id: 1, username: 'admin', name: 'Admin', email: null, role: 'admin', active: true,
+      id: 1, username: 'admin', name: 'Admin', email: 'admin@flito.test', role: 'admin', active: true,
       allowedPages: [], funciones: [], flitoProveedorSoatId: null, organismosCodigos: [],
       createdAt: new Date().toISOString(),
     };
@@ -151,7 +151,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
 
   test('cambio de rol con excepciones abre modal y PATCH lleva las conservadas', async ({ page }) => {
     const compliance = {
-      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: null, role: 'compliance', active: true,
+      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: 'cumplimiento@flito.test', role: 'compliance', active: true,
       allowedPages: [],
       funciones: [
         { codigo: 'pagina.users', efecto: 'revocar' },
@@ -197,7 +197,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
 
   test('toast de re-login al quitar acceso (revocar)', async ({ page }) => {
     const compliance = {
-      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: null, role: 'compliance', active: true,
+      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: 'cumplimiento@flito.test', role: 'compliance', active: true,
       allowedPages: [], funciones: [] as { codigo: string; efecto: string }[],
       flitoProveedorSoatId: null, organismosCodigos: [] as string[], createdAt: new Date().toISOString(),
     };
