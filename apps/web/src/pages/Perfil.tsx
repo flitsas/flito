@@ -10,6 +10,7 @@ import { toastOk } from '../components/flit/ToastFlito';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ROLE_LABELS } from '../lib/permissions';
+import SeguridadMfa from './perfil/SeguridadMfa';
 
 // Mi perfil (HU #13256, spec `docs/ux/perfil.md`).
 //
@@ -121,6 +122,8 @@ export default function Perfil() {
         {carga.estado === 'cargando' && <Cargando />}
         {carga.estado === 'error' && <ErrorCarga onReintentar={() => setIntento((n) => n + 1)} />}
         {carga.estado === 'listo' && <SuCuenta yo={carga.yo} />}
+        {/* Épica #14706: debajo de «Su cuenta», con sus propios 4 estados (no depende de esa carga). */}
+        <SeguridadMfa puedeGestionar={puedeCambiar} />
       </div>
       {conFormulario && (abierto || pedidoPorUrl) && (
         <FlitModal title="Cambiar contraseña" icono="candado" onClose={cerrarModal}>
