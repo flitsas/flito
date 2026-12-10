@@ -97,6 +97,11 @@ describe('idempotencia (D1)', () => {
     expect(params.filter((p) => p === true)).toHaveLength(1);
     expect(params.filter((p) => p === false)).toHaveLength(2);
   });
+  it('la misma lectura trae los datos del asunto: placa, ID FLIT, tipo de trámite y nombre de la compañía (sin N+1)', () => {
+    const q = plano(texto(sentenciaSoportesDeTramite('11111111-1111-4111-8111-111111111111', ['soat'])).sql);
+    expect(q).toContain('SELECT t.id AS tramite_id, t.compania_id, t.plate_complete, t.id_flit, t.tipo_tramite, '
+      + '(SELECT cl.name FROM clients cl WHERE cl.id = t.compania_id) AS compania_nombre,');
+  });
 });
 
 describe('Q2 — disparo al asociar: pasada incremental', () => {

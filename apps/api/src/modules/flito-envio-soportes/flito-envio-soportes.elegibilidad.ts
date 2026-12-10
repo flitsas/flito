@@ -98,28 +98,70 @@ const COLUMNAS_SOPORTE = sql.raw('sp.id, sp.hash, sp.content_type, sp.tamano_byt
  * un tipo que la config no pide ni se consulta. `t` es `flito_tramites`.
  */
 function fromSoportesPorTipo(tipos: readonly TipoSoporteEnvio[]): SQL {
-  const laterales = MAPEO_TIPOS_SOPORTE_ENVIO.map((m) => sql`
+  const laterales = MAPEO_TIPOS_SOPORTE_ENVIO.map((m) => lateralSoporte(m, sql`${tipos.includes(m.tipo)}::boolean`));
+  return sql`
+    FROM flito_tramites t${sql.join(laterales, sql``)}`;
+}
+
+/** El LATERAL de un tipo (un soporte: el vigente más reciente alcanzado por su padre), con su interruptor booleano. */
+function lateralSoporte(m: MapeoTipoSoporteEnvio, interruptor: SQL): SQL {
+  return sql`
     LEFT JOIN LATERAL (
       SELECT ${COLUMNAS_SOPORTE}
         FROM ${sql.raw(m.padre)}
-       WHERE ${tipos.includes(m.tipo)}::boolean
+       WHERE ${interruptor}
          AND ${sql.raw(condicionesDe(m))}
          AND ${soporteVigenteEn('sp')}
        ORDER BY sp.subido_en DESC, sp.id
        LIMIT 1
-    ) ${sql.raw(m.alias)} ON true`);
-  return sql`
-    FROM flito_tramites t${sql.join(laterales, sql``)}`;
+    ) ${sql.raw(m.alias)} ON true`;
 }
 
 /** MIME canónico en SQL (sin parámetros, minúsculas): misma normalización que `formatoAdjunto` (tipos.ts). */
 const formatosSql = CONTENT_TYPES_ADJUNTO.map((c) => `'${c}'`).join(', ');
 
+/** ¿El soporte elegido de `alias` tiene un formato adjuntable (PDF/JPEG/PNG)? */
+const formatoAdmitido = (a: string): string => `lower(btrim(split_part(${a}.content_type, ';', 1))) IN (${formatosSql})`;
+
 /** «Listo» en SQL: cada tipo pedido tiene soporte adjuntable (Q3). Misma regla que `evaluarSoportes` (tipos.ts). */
 function listoSql(tipos: readonly TipoSoporteEnvio[]): SQL {
   const partes = MAPEO_TIPOS_SOPORTE_ENVIO.filter((m) => tipos.includes(m.tipo)).map(({ alias: a }) => sql.raw(
-    `(${a}.id IS NOT NULL AND lower(btrim(split_part(${a}.content_type, ';', 1))) IN (${formatosSql}))`));
+    `(${a}.id IS NOT NULL AND ${formatoAdmitido(a)})`));
   return partes.length === 0 ? sql`false` : sql.join(partes, sql` AND `);
+}
+
+// ── Variante «según la config de cada fila» (bandeja, bloque 4): MISMAS reglas, pero los tipos pedidos salen de la
+// columna `text[]` de la config unida a cada trámite (`columnaTipos`, SQL del código: nunca dato de usuario), porque la
+// bandeja mezcla compañías con configs distintas. `pedido(m)` = `'<tipo>' = ANY(<columnaTipos>)`.
+const pedido = (m: MapeoTipoSoporteEnvio, columnaTipos: string): string => `'${m.tipo}' = ANY(${columnaTipos})`;
+
+/** Los LATERAL de los tres tipos, encendidos según la config de la fila (`columnaTipos`, p. ej. `c.tipos_soporte`). */
+export function lateralesSoportesSegunConfig(columnaTipos: string): SQL {
+  return sql.join(MAPEO_TIPOS_SOPORTE_ENVIO.map((m) => lateralSoporte(m, sql.raw(pedido(m, columnaTipos)))), sql``);
+}
+
+/** Estado de cada tipo para la fila: `NULL` si la config no lo pide; si no, tiene | falta | formato_no_admitido. */
+export function estadosSoporteSegunConfigSql(columnaTipos: string): Array<{ tipo: TipoSoporteEnvio; sql: SQL }> {
+  return MAPEO_TIPOS_SOPORTE_ENVIO.map((m) => ({
+    tipo: m.tipo,
+    sql: sql.raw(`CASE WHEN NOT (${pedido(m, columnaTipos)}) THEN NULL WHEN ${m.alias}.id IS NULL THEN 'falta' `
+      + `WHEN ${formatoAdmitido(m.alias)} THEN 'tiene' ELSE 'formato_no_admitido' END`),
+  }));
+}
+
+/** «Listo» según la config de la fila: misma regla que `listoSql` (cada tipo pedido con soporte adjuntable). */
+export function listoSegunConfigSql(columnaTipos: string): SQL {
+  const partes = MAPEO_TIPOS_SOPORTE_ENVIO.map((m) => `(NOT (${pedido(m, columnaTipos)}) `
+    + `OR (${m.alias}.id IS NOT NULL AND ${formatoAdmitido(m.alias)}))`);
+  return sql.raw(`(cardinality(${columnaTipos}) > 0 AND ${partes.join(' AND ')})`);
+}
+
+/** Firma según la config de la fila: misma fórmula que `firmaSql` (los tipos no pedidos son NULL y `concat_ws` los
+ * salta, igual que un soporte ausente). */
+export function firmaSegunConfigSql(columnaTipos: string): SQL {
+  const partes = [...MAPEO_TIPOS_SOPORTE_ENVIO].sort((a, b) => a.tipo.localeCompare(b.tipo))
+    .map((m) => `CASE WHEN ${pedido(m, columnaTipos)} THEN '${m.tipo}:' || ${m.alias}.hash END`);
+  return sql.raw(`encode(sha256(convert_to(concat_ws('|', ${partes.join(', ')}), 'UTF8')), 'hex')`);
 }
 
 /**
@@ -227,6 +269,10 @@ export interface TramiteParaEnviar {
   tramiteId: string;
   companiaId: number | null;
   placa: string | null;
+  /** Datos del asunto (`{tramite}`, `{compania}`, `{tipoTramite}`), en la misma lectura: sin N+1. */
+  idFlit: string | null;
+  tipoTramite: string | null;
+  compania: string | null;
   porTipo: Map<TipoSoporteEnvio, SoporteParaEnviar>;
 }
 
@@ -236,12 +282,29 @@ export function sentenciaSoportesDeTramite(tramiteId: string, tipos: readonly Ti
     + `${a}.content_type AS ${a}_ct, ${a}.tamano_bytes AS ${a}_tam, ${a}.storage_key AS ${a}_key, `
     + `${a}.nombre_archivo AS ${a}_nom`).join(',\n           ');
   return sql`
-    SELECT t.id AS tramite_id, t.compania_id, t.plate_complete,
+    SELECT t.id AS tramite_id, t.compania_id, t.plate_complete, t.id_flit, t.tipo_tramite,
+           (SELECT cl.name FROM clients cl WHERE cl.id = t.compania_id) AS compania_nombre,
            ${sql.raw(columnas)}
     ${fromSoportesPorTipo(tipos)}
      WHERE t.id = ${tramiteId}::uuid
      LIMIT 1`;
 }
+
+/**
+ * «Soporte reemplazado» (decisión de David) del acta con alias `r`: intento AUTOMÁTICO y REAL cuyos soportes tienen
+ * otra firma que un envío REAL previo (enviado) del mismo trámite y compañía. Se deriva del acta al leer, sin columna:
+ * el acta es WORM, así que el valor de cada fila no cambia nunca. EXISTS sobre `idx_flito_envio_soportes_reg_tramite`.
+ */
+export function reemplazoSoportesSql(r: string): SQL {
+  const a = sql.raw(r);
+  return sql`(${a}.origen = 'automatico' AND ${a}.modo = 'real' AND ${a}.firma_soportes IS NOT NULL AND EXISTS (
+      SELECT 1 FROM flito_envio_soportes_registro pr
+       WHERE pr.tramite_id = ${a}.tramite_id AND pr.compania_id = ${a}.compania_id
+         AND pr.resultado = 'enviado' AND pr.modo = 'real' AND pr.created_at < ${a}.created_at
+         AND pr.firma_soportes <> ${a}.firma_soportes))`;
+}
+
+const textoONulo = (v: unknown): string | null => (v == null ? null : String(v));
 
 /** Soportes vigentes del trámite por tipo, re-resueltos al enviar (`storageKey`, vigencia y padre al día). */
 export async function soportesDeTramite(
@@ -266,7 +329,10 @@ export async function soportesDeTramite(
   return {
     tramiteId: String(f.tramite_id),
     companiaId: f.compania_id == null ? null : Number(f.compania_id),
-    placa: f.plate_complete == null ? null : String(f.plate_complete),
+    placa: textoONulo(f.plate_complete),
+    idFlit: textoONulo(f.id_flit),
+    tipoTramite: textoONulo(f.tipo_tramite),
+    compania: textoONulo(f.compania_nombre),
     porTipo,
   };
 }

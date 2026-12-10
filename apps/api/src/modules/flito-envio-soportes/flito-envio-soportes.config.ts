@@ -88,6 +88,11 @@ export async function fijarConfigEnvioSoportes(entrada: {
   datos: DatosConfigEnvioSoportes;
   userId: number;
   ahora?: Date;
+  /**
+   * Bloque 3 — concurrencia optimista: id de la versión abierta sobre la que se editó (`null` = no había). Si la
+   * abierta ya es otra, 409 `conflicto` («Alguien guardó otra versión mientras editabas»). Omitido = no se compara.
+   */
+  versionBaseId?: string | null;
 }): Promise<ConfigEnvioSoportes> {
   const ahora = entrada.ahora ?? new Date();
   try {
@@ -100,6 +105,10 @@ export async function fijarConfigEnvioSoportes(entrada: {
         .where(and(eq(flitoEnvioSoportesConfig.companiaId, entrada.companiaId),
           isNull(flitoEnvioSoportesConfig.vigenteHasta)))
         .for('update');
+      if (entrada.versionBaseId !== undefined && (abierta?.id ?? null) !== entrada.versionBaseId) {
+        throw new FlitoEnvioSoportesError('Alguien guardó otra versión de esta configuración mientras editabas',
+          'conflicto', 409);
+      }
       // P-2: con la abierta pausada, ¿la última versión en marcha fue la prueba? (reanudar sería la 1.ª activación).
       let ultimoEstadoNoPausado: ConfigEnvioSoportes['estado'] | null = null;
       if (abierta?.estado === 'pausada') {

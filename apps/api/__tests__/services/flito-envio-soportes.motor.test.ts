@@ -78,10 +78,10 @@ const TRAMITE = '11111111-1111-4111-8111-111111111111';
 const config = (over: Record<string, unknown> = {}) => ({
   id: 'cfg-1', companiaId: 7, estado: 'activa', tiposSoporte: ['soat'], horas: [8, 14],
   paraOrigenes: ['comprador'], ccOrigenes: [], paraLibres: [], ccLibres: [], usuarioPruebaId: 9,
-  asuntoPlantilla: 'Soportes {{placa}}', elegibleDesde: new Date('2026-12-01T00:00:00Z'), ...over,
+  asuntoPlantilla: 'Soportes {placa}', elegibleDesde: new Date('2026-12-01T00:00:00Z'), ...over,
 });
 const tramite = (tamanoBytes = 1000) => ({
-  tramiteId: TRAMITE, companiaId: 7, placa: 'ABC123',
+  tramiteId: TRAMITE, companiaId: 7, placa: 'ABC123', idFlit: 'FL2-0042', tipoTramite: 'Traspaso', compania: 'Demo S.A.S.',
   porTipo: new Map([['soat', {
     soporteId: 's1', tipo: 'soat', hash: 'h1', contentType: 'application/pdf', tamanoBytes, storageKey: 'k', nombreArchivo: 'soat.pdf',
   }]]),
@@ -144,6 +144,13 @@ describe('envío real', () => {
     expect(historialMock).toHaveBeenCalledTimes(1);
     expect(cerrarMock).toHaveBeenCalled();
   });
+  it('asunto: el motor pasa placa, ID FLIT, compañía y tipo de trámite del trámite que envía (misma lectura, sin N+1)', async () => {
+    configAbiertaMock.mockResolvedValue(config({ asuntoPlantilla: '{compania} | {tipoTramite} {tramite} | {placa}' }));
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
+    expect(sendEmailMock.mock.calls[0][0].subject).toBe('Demo S.A.S. | Traspaso FL2-0042 | ABC123 - 10/12/2026');
+    expect(soportesDeTramiteMock).toHaveBeenCalledTimes(1);
+  });
   it('D1: ya hay un envío real con la misma firma → omitido reconocido, sin correo ni acta', async () => {
     executeMock.mockResolvedValue([{ si: 1 }]);
     const r = await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
@@ -176,6 +183,29 @@ describe('envío real', () => {
     expect((await motor.procesarFilaEnvioSoportes(fila({ intentos: 2 }), 'soportes@flit.co', AHORA)).codigo).toBe('config_pausada');
     expect(sets.at(-1)).not.toHaveProperty('estado');
     expect(sets.at(-1)).not.toHaveProperty('intentos');
+  });
+});
+
+describe('bloque 5 — reenvío manual: Para/CC ACTUALES y mismo camino de registro', () => {
+  it('fila de reenvío: no la frena la idempotencia por firma y sale a los destinatarios de la config abierta AL ENVIAR', async () => {
+    executeMock.mockResolvedValue([{ si: 1 }]); // ya hubo un envío real con esta misma firma
+    // La config cambió después del primer envío: ahora Para = otro correo libre y CC = correos de la compañía.
+    configAbiertaMock.mockResolvedValue(config({
+      paraOrigenes: ['libre'], paraLibres: ['nuevo@x.co'], ccOrigenes: ['compania'],
+    }));
+    selectQueue.push([{ correos: ['ops@x.co'] }]);
+    const r = await motor.procesarFilaEnvioSoportes(fila({ origenCola: 'reenvio', solicitadoPorId: 9 }), 'soportes@flit.co', AHORA);
+    expect(r.codigo).toBe('enviado');
+    const envio = sendEmailMock.mock.calls[0][0];
+    expect(envio.to).toEqual(['nuevo@x.co']);
+    expect(envio.cc).toEqual(['ops@x.co']);
+    expect(registroMock.mock.calls[0][1]).toMatchObject({
+      origen: 'reenvio', modo: 'real', resultado: 'enviado', solicitadoPor: 9,
+      destinatarios: [
+        { correo: 'nuevo@x.co', origen: 'libre', rol: 'para' }, { correo: 'ops@x.co', origen: 'compania', rol: 'cc' },
+      ],
+    });
+    expect(historialMock).toHaveBeenCalledTimes(1);
   });
 });
 

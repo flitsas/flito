@@ -143,9 +143,14 @@ export const ITEMS_ENVIO_SOPORTES: readonly ItemDef[] = [
   { slug: 'flito_envios', clave: 'envios', nombre: 'Envío de soportes', elemento: 'operaciones', orden: 110, acciones: [
     a('ver_bandeja', 'Ver la bandeja de envíos', 'Consultar los envíos de soportes por correo y sus avisos de fallo, sin los correos de destino.'),
     a('enviar', 'Enviar soportes por correo', 'Enviar a mano los soportes de los trámites listos y dar por vistos los avisos de fallo.'),
+    // Bloques 3–5 (0348): acciones añadidas tras la 0346 (ya aplicada), al final para no mover su orden.
+    a('ver_registro', 'Ver el registro de envíos', 'Consultar los envíos de soportes de un trámite con sus destinatarios (correos: queda registrado el acceso).'),
+    a('reenviar', 'Reenviar soportes por correo', 'Volver a enviar los soportes de un trámite a los destinatarios actuales de la configuración.'),
   ] },
   { slug: 'flito_envios_config', clave: 'envios_config', nombre: 'Configuración de envíos', elemento: 'operaciones', orden: 120, acciones: [
     a('configurar', 'Configurar el envío de soportes', 'Definir por compañía qué soportes se envían, a quién y a qué horas, y probar el envío con el usuario de prueba.'),
+    // Bloques 3–5 (0348): después de `configurar` para no mover el orden que sembró la 0346 (ya aplicada).
+    a('ver', 'Ver la configuración de envíos', 'Consultar por compañía la configuración vigente, su historial y los correos de la compañía.'),
   ] },
 ];
 

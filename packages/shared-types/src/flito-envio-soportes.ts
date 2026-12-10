@@ -7,13 +7,41 @@
 //                                 no cuenta como enviado al cliente (registro `modo='prueba'`).
 //   GET  /avisos?companiaId&limite≤100 → 200 `AvisosEnvioSoportesRespuesta`
 //   POST /avisos/:id/reconocer  → 204 (idempotente)
-// Errores: `{ error, code }` con 400 DATOS_INVALIDOS, 404 no_encontrado, 422 (config_pausada, sin_usuario_prueba,
-// soportes_incompletos, excede_tope), 503 (smtp_off, sin_from). Sin correos en las respuestas (PII).
+//   — Bloque 3 (configuración) —
+//   GET  /config/companias       → 200 `CompaniasConfigEnvioSoportesRespuesta` (selector; ≤ 500, sin PII)
+//   GET  /config/usuarios-prueba → 200 `UsuariosPruebaEnvioSoportesRespuesta` (combobox del editor)
+//   GET  /config/:companiaId     → 200 `ConfigCompaniaEnvioSoportesRespuesta` (vigente + correos de la compañía; PII → log)
+//   PUT  /config/:companiaId     `GuardarConfigEnvioSoportesBody` → 200 `ConfigCompaniaEnvioSoportesRespuesta`
+//   POST /config/:companiaId/estado `CambiarEstadoConfigEnvioSoportesBody` → 200 `ConfigCompaniaEnvioSoportesRespuesta`
+//   GET  /config/:companiaId/historial?limite≤100 → 200 `HistorialConfigEnvioSoportesRespuesta` (PII → log)
+//   GET  /companias/:companiaId/correos → 200 `CorreosCompaniaEnvioSoportesRespuesta` (ficha del cliente; PII → log)
+//   PUT  /companias/:companiaId/correos `GuardarCorreosCompaniaEnvioSoportesBody` → 200 idem (historial del cliente)
+//   — Bloque 4 (bandeja) —
+//   POST /bandeja/buscar         `BuscarBandejaEnvioSoportesBody` → 200 `BandejaEnvioSoportesRespuesta` (filtros en body)
+//   — Bloque 5 (detalle y reenvío) —
+//   GET  /tramites/:tramiteId/envios → 200 `EnviosTramiteEnvioSoportesRespuesta` (destinatarios = PII → log)
+//   POST /reenviar               `ReenviarSoportesBody` → 202 `ReenviarSoportesRespuesta` (Para/CC ACTUALES de la config)
+// Errores: `{ error, code }` con 400 DATOS_INVALIDOS, 404 no_encontrado, 409 (conflicto, ya_en_cola), 422
+// (config_pausada, config_nueva_en_prueba, sin_usuario_prueba, usuario_prueba_invalido, compania_sin_correos,
+// soportes_incompletos, excede_tope), 503 (smtp_off, sin_from). Los correos solo salen en config, historial, correos
+// de la compañía y envíos del trámite (lecturas registradas en `pii_access_log`); nunca en la bandeja ni en avisos.
 
 export const FUNCION_ENVIO_SOPORTES_CONFIG_PROBAR = 'envio_soportes.config.probar';
 export const FUNCION_ENVIO_SOPORTES_ENVIAR = 'envio_soportes.envios.enviar';
 export const FUNCION_ENVIO_SOPORTES_AVISOS_VER = 'envio_soportes.avisos.ver';
 export const FUNCION_ENVIO_SOPORTES_AVISOS_RECONOCER = 'envio_soportes.avisos.reconocer';
+/** Bandeja (bloque 4): lista sin correos. */
+export const FUNCION_ENVIO_SOPORTES_BANDEJA_VER = 'envio_soportes.bandeja.ver';
+/** Registro de envíos de un trámite (bloque 5): devuelve correos → acción propia (`ver_registro`) y `logPiiAccess`. */
+export const FUNCION_ENVIO_SOPORTES_REGISTRO_VER = 'envio_soportes.registro.ver';
+/** Reenvío manual (bloque 5) a los destinatarios ACTUALES de la config. */
+export const FUNCION_ENVIO_SOPORTES_REENVIAR = 'envio_soportes.envios.reenviar';
+/** Configuración (bloque 3): lectura (incluye correos), historial y edición (versión nueva, estado, correos). */
+export const FUNCION_ENVIO_SOPORTES_CONFIG_VER = 'envio_soportes.config.ver';
+export const FUNCION_ENVIO_SOPORTES_CONFIG_HISTORIAL = 'envio_soportes.config.historial';
+export const FUNCION_ENVIO_SOPORTES_CONFIG_EDITAR = 'envio_soportes.config.editar';
+/** Correos de la compañía (`clients.correos_envio_soportes`), editados desde la ficha del cliente. */
+export const FUNCION_ENVIO_SOPORTES_CORREOS_COMPANIA_EDITAR = 'envio_soportes.compania.editar_correos';
 
 /** Tipos del envío. `derecho_transito` es el derecho de TRÁNSITO (no «de trámite»): ver el mapeo a BD abajo. */
 export const TIPOS_SOPORTE_ENVIO = ['soat', 'impuesto', 'derecho_transito'] as const;
@@ -112,4 +140,239 @@ export interface AvisoGlobalEnvioSoportes {
 export interface AvisosEnvioSoportesRespuesta {
   avisos: AvisoEnvioSoportes[];
   globales: AvisoGlobalEnvioSoportes[];
+}
+
+// ─────────────────────────────────────────── Bloque 3 — configuración ───────────────────────────────────────────
+
+/**
+ * Variables de la plantilla del asunto, con sintaxis de UNA llave (`{placa}`), que reemplaza el motor (`renderAsunto`)
+ * con los datos del trámite que se envía: `placa`, `tramite` (ID FLIT), `compania` (nombre de la compañía) y
+ * `tipoTramite`. Cualquier otra `{…}` es 400 al guardar (el motor la enviaría literal); también la forma antigua
+ * `{{placa}}`, que el motor solo sigue entendiendo por compatibilidad con plantillas ya guardadas.
+ */
+export const VARIABLES_ASUNTO_ENVIO_SOPORTES = ['placa', 'tramite', 'compania', 'tipoTramite'] as const;
+export type VariableAsuntoEnvioSoportes = (typeof VARIABLES_ASUNTO_ENVIO_SOPORTES)[number];
+export const MAX_LONGITUD_ASUNTO_ENVIO_SOPORTES = 200;
+
+export interface PersonaRefEnvioSoportes {
+  id: number;
+  nombre: string;
+}
+
+/** Usuario de prueba: lleva el correo porque la UI lo muestra («solo a Admin Demo (admin.demo@…)»). */
+export interface UsuarioPruebaEnvioSoportes extends PersonaRefEnvioSoportes {
+  correo: string;
+}
+
+/** Una versión de la configuración (vigente o del historial). Fechas ISO-8601. */
+export interface ConfigEnvioSoportesDto {
+  id: string;
+  companiaId: number;
+  estado: EstadoConfigEnvioSoportes;
+  tiposSoporte: TipoSoporteEnvio[];
+  /** Horas de Bogotá (0–23), ascendentes. */
+  horas: number[];
+  paraOrigenes: OrigenDestinatarioEnvio[];
+  ccOrigenes: OrigenDestinatarioEnvio[];
+  paraLibres: string[];
+  ccLibres: string[];
+  asuntoPlantilla: string;
+  usuarioPrueba: UsuarioPruebaEnvioSoportes | null;
+  elegibleDesde: string;
+  vigenteDesde: string;
+  vigenteHasta: string | null;
+  fijadoPor: PersonaRefEnvioSoportes | null;
+  cerradoPor: PersonaRefEnvioSoportes | null;
+}
+
+export interface ConfigCompaniaEnvioSoportesRespuesta {
+  compania: { id: number; nombre: string };
+  /** `clients.correos_envio_soportes` (≤ 10): se editan en la ficha del cliente. */
+  correosCompania: string[];
+  /** La versión abierta, o `null` si la compañía nunca se configuró (o se quedó sin config). */
+  vigente: ConfigEnvioSoportesDto | null;
+  /** Próximo slot automático (activa | en_prueba), ISO; `null` si pausada o sin config. */
+  proximoEnvio: string | null;
+}
+
+/** Body de `PUT /config/:companiaId`: guarda una versión NUEVA (la anterior pasa al historial). */
+export interface GuardarConfigEnvioSoportesBody {
+  /** Id de la versión vigente sobre la que se editó (`null` si no había): otra distinta = 409 `conflicto`. */
+  versionBaseId: string | null;
+  tiposSoporte: TipoSoporteEnvio[];
+  horas: number[];
+  paraOrigenes: OrigenDestinatarioEnvio[];
+  ccOrigenes: OrigenDestinatarioEnvio[];
+  paraLibres: string[];
+  ccLibres: string[];
+  asuntoPlantilla: string;
+  usuarioPruebaId: number | null;
+  /** Omitido: conserva el de la vigente (nueva = `en_prueba`). Una config nueva no puede nacer `activa`/`pausada` (422). */
+  estado?: EstadoConfigEnvioSoportes;
+}
+
+/** Body de `POST /config/:companiaId/estado`: pausar, poner en prueba o activar (versión nueva con el resto igual). */
+export interface CambiarEstadoConfigEnvioSoportesBody {
+  versionBaseId: string;
+  estado: EstadoConfigEnvioSoportes;
+}
+
+export type CampoConfigEnvioSoportes =
+  | 'estado' | 'tiposSoporte' | 'horas' | 'para' | 'cc' | 'asuntoPlantilla' | 'usuarioPrueba';
+
+export interface VersionHistorialConfigEnvioSoportes {
+  version: ConfigEnvioSoportesDto;
+  /** Campos que cambiaron frente a la versión anterior; vacío si no cambió nada. `creada` = primera versión. */
+  creada: boolean;
+  cambios: CampoConfigEnvioSoportes[];
+}
+
+export interface HistorialConfigEnvioSoportesRespuesta {
+  versiones: VersionHistorialConfigEnvioSoportes[];
+}
+
+export interface CompaniaConfigEnvioSoportes {
+  id: number;
+  nombre: string;
+  /** Estado de la config abierta; `null` = sin configurar. */
+  estado: EstadoConfigEnvioSoportes | null;
+}
+
+export interface CompaniasConfigEnvioSoportesRespuesta {
+  companias: CompaniaConfigEnvioSoportes[];
+  conteos: { todas: number; configuradas: number; sinConfigurar: number };
+}
+
+export interface UsuariosPruebaEnvioSoportesRespuesta {
+  usuarios: UsuarioPruebaEnvioSoportes[];
+}
+
+export interface CorreosCompaniaEnvioSoportesRespuesta {
+  companiaId: number;
+  correos: string[];
+}
+
+export interface GuardarCorreosCompaniaEnvioSoportesBody {
+  correos: string[];
+}
+
+// ─────────────────────────────────────────── Bloque 4 — bandeja ───────────────────────────────────────────
+
+/** Segmento de la bandeja (UX §2.3). Mutuamente excluyentes, en este orden de precedencia: en_cola > con_problema >
+ * enviado > faltan > por_enviar. `enviado` = hay un envío REAL con los soportes vigentes (una prueba no cuenta). */
+export const SEGMENTOS_BANDEJA_ENVIO_SOPORTES = ['por_enviar', 'faltan', 'en_cola', 'enviado', 'con_problema'] as const;
+export type SegmentoBandejaEnvioSoportes = (typeof SEGMENTOS_BANDEJA_ENVIO_SOPORTES)[number];
+export const LIMITES_BANDEJA_ENVIO_SOPORTES = { tamanoDefecto: 25, tamanoMax: 100, maxTexto: 40 } as const;
+
+export interface BuscarBandejaEnvioSoportesBody {
+  companiaId?: number;
+  /** Omitido = todos los segmentos. */
+  segmento?: SegmentoBandejaEnvioSoportes;
+  /** Solo trámites a los que les falta (o no es PDF/imagen) este tipo. */
+  tipoFalta?: TipoSoporteEnvio;
+  /** Placa o ID FLIT (contiene, sin distinguir mayúsculas). */
+  texto?: string;
+  /** Último envío en o después de este instante (ISO). */
+  ultimoEnvioDesde?: string;
+  pagina?: number;
+  tamano?: number;
+}
+
+export type EstadoSoporteBandeja = 'tiene' | 'falta' | 'formato_no_admitido';
+
+export interface UltimoEnvioBandeja {
+  fecha: string;
+  resultado: 'enviado' | 'error' | 'omitido';
+  origen: 'automatico' | 'manual' | 'probar' | 'reenvio';
+  modo: 'real' | 'prueba';
+  codigo: string | null;
+  /**
+   * «Soporte reemplazado»: envío automático real que salió porque los soportes cambiaron (otra firma) respecto de un
+   * envío real previo del mismo trámite. Siempre `false` en manual, reenvío y prueba.
+   */
+  reemplazoSoportes: boolean;
+  solicitadoPor: PersonaRefEnvioSoportes | null;
+}
+
+export interface FilaBandejaEnvioSoportes {
+  tramiteId: string;
+  idFlit: string | null;
+  tipoTramite: string | null;
+  placa: string | null;
+  companiaId: number;
+  companiaNombre: string;
+  estadoConfig: EstadoConfigEnvioSoportes;
+  /** Un elemento por tipo que pide la config de la compañía (los demás no se pintan). */
+  soportes: Array<{ tipo: TipoSoporteEnvio; estado: EstadoSoporteBandeja }>;
+  /** La config manda al correo del comprador y el trámite no lo tiene (booleano: la bandeja no muestra correos). */
+  sinCorreoComprador: boolean;
+  segmento: SegmentoBandejaEnvioSoportes;
+  /** Pendiente en cola: cuándo sale. */
+  enColaDesde: string | null;
+  proximoIntentoEn: string | null;
+  ultimoEnvio: UltimoEnvioBandeja | null;
+}
+
+export interface BandejaEnvioSoportesRespuesta {
+  filas: FilaBandejaEnvioSoportes[];
+  /** Total de filas con TODOS los filtros (incluido el segmento): paginación. */
+  total: number;
+  pagina: number;
+  tamano: number;
+  /** Conteo por segmento con los demás filtros (sin el de segmento): contadores del `FiltroSegmentado`. */
+  conteos: Record<SegmentoBandejaEnvioSoportes, number> & { todos: number };
+  /** ¿Alguna compañía tiene config abierta? `false` = vacío «Todavía ninguna compañía…». */
+  hayConfiguradas: boolean;
+}
+
+// ─────────────────────────────────────────── Bloque 5 — detalle y reenvío ───────────────────────────────────────────
+
+export interface DestinatarioEnvioSoportesDto {
+  correo: string;
+  origen: OrigenDestinatarioEnvio | 'usuario_prueba';
+  rol: 'para' | 'cc';
+}
+
+export interface EnvioTramiteEnvioSoportes {
+  id: string;
+  fecha: string;
+  resultado: 'enviado' | 'error' | 'omitido';
+  origen: 'automatico' | 'manual' | 'probar' | 'reenvio';
+  modo: 'real' | 'prueba';
+  codigo: string | null;
+  motivo: string | null;
+  /** Vacío si se purgaron (`destinatariosPurgados`). */
+  destinatarios: DestinatarioEnvioSoportesDto[];
+  destinatariosPurgados: boolean;
+  tiposSoporte: string[];
+  /** «Soporte reemplazado» (misma regla que `UltimoEnvioBandeja.reemplazoSoportes`). */
+  reemplazoSoportes: boolean;
+  /** `null` = automático (FLITO). */
+  solicitadoPor: PersonaRefEnvioSoportes | null;
+}
+
+export interface EnviosTramiteEnvioSoportesRespuesta {
+  tramiteId: string;
+  placa: string | null;
+  compania: { id: number; nombre: string } | null;
+  /** Config abierta de la compañía del trámite (sin ella no se puede reenviar). */
+  config: Pick<ConfigEnvioSoportesDto, 'id' | 'estado' | 'tiposSoporte' | 'paraOrigenes' | 'ccOrigenes'> | null;
+  soportes: Array<{ tipo: TipoSoporteEnvio; estado: EstadoSoporteBandeja }>;
+  listo: boolean;
+  enCola: boolean;
+  /** A quién saldría un reenvío AHORA (Para/CC actuales; `en_prueba` = solo el usuario de prueba). */
+  destinatariosActuales: { para: string[]; cc: string[]; soloPrueba: boolean } | null;
+  envios: EnvioTramiteEnvioSoportes[];
+  /** Hay más envíos que los devueltos (máx. 100, los más recientes). */
+  hayMas: boolean;
+}
+
+export interface ReenviarSoportesBody {
+  tramiteId: string;
+}
+
+export interface ReenviarSoportesRespuesta {
+  encolado: true;
+  outboxId: string;
+  companiaId: number;
 }

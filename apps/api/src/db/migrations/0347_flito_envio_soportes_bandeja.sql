@@ -1,0 +1,12 @@
+-- Épica #14712 (bloques 3–5) — índices del envío de soportes por correo. Idempotente (IF NOT EXISTS).
+--
+-- · `idx_flito_tramites_compania_creado` (pedido por albert en el bloque 2, movido aquí): la bandeja parte de los
+--   trámites de las compañías con config abierta y los ordena por `created_at DESC` (UX §2.3); la elegibilidad
+--   filtra por `compania_id`. Ningún otro índice de `flito_tramites` empieza por `compania_id`.
+-- · La bandeja no necesita más: el último resultado sale de `idx_flito_envio_soportes_reg_tramite (tramite_id,
+--   created_at)`, la pendiente de `uq_flito_envio_soportes_outbox_pendiente (tramite_id, compania_id)` y el «ya enviado
+--   con estos soportes» de `idx_flito_envio_soportes_reg_idempotencia` (0345). La marca «soporte reemplazado» se
+--   deriva del acta al leer (EXISTS sobre `idx_flito_envio_soportes_reg_tramite`), sin columna nueva en la tabla WORM.
+--
+-- Sin CONCURRENTLY: el runner aplica cada fichero en una transacción (`migrations/README.md`).
+CREATE INDEX IF NOT EXISTS idx_flito_tramites_compania_creado ON flito_tramites (compania_id, created_at);

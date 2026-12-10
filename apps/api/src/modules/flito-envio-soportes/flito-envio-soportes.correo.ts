@@ -3,7 +3,7 @@
 // JPEG o PNG; el MIME real, no solo la columna). Un contador por adjunto corta el stream si el total real pasa el tope
 // (el tamaño de BD es la primera barrera; este, la segunda). Deja dicho si el fallo fue de formato, tope o S3.
 import { Transform, type Readable, type TransformCallback } from 'node:stream';
-import { ETIQUETA_TIPO_SOPORTE_ENVIO } from '@operaciones/shared-types';
+import { ETIQUETA_TIPO_SOPORTE_ENVIO, type VariableAsuntoEnvioSoportes } from '@operaciones/shared-types';
 import { escapeHtml, type SendAttachment } from '../../services/email.js';
 import { getEntityDocumentStream } from '../../services/storage.js';
 import { relojBogota } from '../../shared/utils/reloj-bogota.js';
@@ -19,12 +19,26 @@ export function fechaAsuntoBogota(ahora: Date): string {
   return `${d}/${m}/${a}`;
 }
 
+/** Datos del trámite que se envía, uno por variable del asunto (`VARIABLES_ASUNTO_ENVIO_SOPORTES`). */
+export type DatosAsunto = Record<VariableAsuntoEnvioSoportes, string | null>;
+
 /**
- * Asunto: plantilla de la fila (`{{placa}}`) + « - DD/MM/AAAA» (fecha Bogotá del envío); sin saltos de línea
- * (cabecera), ≤ 200; en prueba con «[PRUEBA] » delante. Lo único configurable del correo es esta plantilla.
+ * `{placa}`, `{tramite}`, `{compania}`, `{tipoTramite}` y la forma antigua `{{placa}}` (compatibilidad con plantillas
+ * guardadas antes de las cuatro variables; el PUT ya no la acepta). Una sola pasada: un valor que contenga `{placa}`
+ * (p. ej. el nombre de la compañía) no se vuelve a sustituir.
  */
-export function renderAsunto(plantilla: string, placa: string | null, prueba: boolean, ahora: Date = new Date()): string {
-  const base = plantilla.replaceAll('{{placa}}', placa ?? '').replace(/[\r\n]+/g, ' ').trim();
+const VARIABLE_ASUNTO = /\{\{(placa)\}\}|\{(placa|tramite|compania|tipoTramite)\}/g;
+
+/**
+ * Asunto: plantilla de la fila con sus variables + « - DD/MM/AAAA» (fecha Bogotá del envío); sin saltos de línea
+ * (cabecera), ≤ 200; en prueba con «[PRUEBA] » delante. Lo único configurable del correo es esta plantilla. Un dato
+ * ausente (trámite sin placa, sin compañía) se deja vacío, no literal.
+ */
+export function renderAsunto(plantilla: string, datos: DatosAsunto, prueba: boolean, ahora: Date = new Date()): string {
+  const base = plantilla
+    .replace(VARIABLE_ASUNTO, (_m, antigua: string | undefined, nueva: string | undefined) =>
+      datos[(antigua ?? nueva) as VariableAsuntoEnvioSoportes] ?? '')
+    .replace(/[\r\n]+/g, ' ').trim();
   const fecha = ` - ${fechaAsuntoBogota(ahora)}`;
   return `${prueba ? PREFIJO_ASUNTO_PRUEBA : ''}${base}`.slice(0, 200 - fecha.length) + fecha;
 }
