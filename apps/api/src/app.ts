@@ -39,6 +39,7 @@ import flitoLotesRoutes from './modules/flito-lotes/flito-lotes.routes.js'; // �
 import flitoTramitesRoutes from './modules/flito-tramites/flito-tramites.routes.js';
 import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vistas-columnas.routes.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
+import flitoDescarteRoutes from './modules/flito-descarte/flito-descarte.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
@@ -311,6 +312,8 @@ export function createApp() {
   // ADR-0045: vistas de columnas persistidas. Sin `conAlcance`: no son filas de enlace, son configuración por usuario.
   app.use('/api/flito/vistas-columnas', flitoVistasColumnasRoutes);
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
+  // Bug #14921: descarte masivo de SOAT/impuestos viejos. SIN conAlcance (admin global): la ruta exige requireRole('admin').
+  app.use('/api/flito/descarte', flitoDescarteRoutes);
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
   app.use('/api/flito/avisos', flitoAvisosRoutes);
