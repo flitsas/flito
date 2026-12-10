@@ -23,3 +23,20 @@ export function cambiarEstadoTorre(clienteId: number, activa: boolean): Promise<
 export function regenerarEnlaceTorre(clienteId: number): Promise<EnlaceTorreClienteDto> {
   return api.post<EnlaceTorreClienteDto>(`${ruta(clienteId)}/regenerar`, {});
 }
+
+/**
+ * Excel de la torre del cliente desde el admin (B3, UX §7.7.6): el mismo libro que el del cliente, con el periodo
+ * en el BODY (nunca en la URL). Funciona con la torre activa, inactiva o nunca activada. El nombre del archivo lo
+ * pone el servidor (`Content-Disposition`, con la razón social): aquí no se fabrica. Devuelve ese nombre.
+ */
+export function exportarExcelTorre(clienteId: number, rango: { desde: string; hasta: string }): Promise<string> {
+  return api.downloadPostNamed(`/flito/torre-cliente/companias/${clienteId}/exportar`, 'torre-cliente.xlsx', rango,
+    (nombre) => /\.xlsx$/i.test(nombre), undefined, TOPE_EXCEL_MS);
+}
+
+/**
+ * Tope explícito de la descarga. `api.ts` da el mismo `ApiError(0)` al cortar por tiempo y al quedarse sin red; con
+ * el tope conocido, la pantalla distingue los dos casos por el tiempo transcurrido (§7.7.4: copy distinto y sin
+ * «Reintentar» en el tiempo agotado), sin añadir exportaciones al chunk de entrada.
+ */
+export const TOPE_EXCEL_MS = 90_000;

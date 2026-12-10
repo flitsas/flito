@@ -3,7 +3,7 @@
 - **Modo:** full. **Autor:** ux-agent. **Fecha:** 2026-12-09.
 - **Diseño técnico:** `docs/diseno/epica-14682-torre-cliente-enlace.md` (contrato §5.2, lista blanca de orígenes §5.3) · `docs/adr/ADR-0058-flito-torre-cliente-enlace-publico.md`.
 - **Referencias obligatorias (de aquí sale cada pieza):** `flito-torre-control.md`, `flito-torre-detalle-universal.md`, `flito-torre-vistas-flexibles.md`; maquetas `torre-360-para-hoy.html`, `torre-kpi-explicable.html`, `torre-operativa-inventario.html`, `torre-detalle.html`, `torre-explorador-ver-registros.html`, `torre-ficha-placa.html`, `torre-360.html` y `torre-maqueta.css`.
-- **Mockup:** `docs/ux/mockups/torre-cliente-publica.html`. Lo arma el hilo con la §14 y se aprueba antes de lanzar `frontend-agent`.
+- **Mockup:** `docs/ux/mockups/torre-cliente-publica.html`. Lo arma el hilo con la §14 y se aprueba antes de lanzar `frontend-agent`. Excel del admin (§7.7): `docs/ux/mockups/torre-cliente-admin-excel.html`.
 - **Módulos:** `flito-torre-cliente` (FLITO, nuevo). En web: página pública nueva y una pestaña en `ModalCliente` (módulo legacy «Clientes y proveedores», sin unificar nada).
 
 > **DECISIÓN APROBADA POR DAVID (2026-12-09) — manda sobre §4.1–4.4 y §6 donde choquen.**
@@ -139,9 +139,9 @@ flowchart TD
   A[Clientes y proveedores → Editar cliente] --> B[Pestaña «Torre de control»]
   B --> C[GET …/enlace]
   C -->|error| C1[Aviso + Reintentar]
-  C -->|existe=false| D[Interruptor apagado · «Al activarla se crea el enlace»]
+  C -->|existe=false| D[Interruptor apagado · «Al activarla se crea el enlace» · Excel]
   C -->|existe, activa| E[Interruptor encendido · enlace · Copiar · Abrir · Regenerar · Excel]
-  C -->|existe, inactiva| F[Interruptor apagado · enlace conservado · Copiar · Regenerar]
+  C -->|existe, inactiva| F[Interruptor apagado · enlace conservado · Copiar · Regenerar · Excel]
   D -->|Activa| E
   E -->|Inactiva| F
   F -->|Activa| E
@@ -150,6 +150,7 @@ flowchart TD
   F -->|Regenerar enlace| G
   G -->|Cancelar| E
   G -->|Regenerar| H[Enlace nuevo · foco en Copiar · toast]
+  B -->|Excel: periodo + Descargar| XL[POST …/companias/:id/exportar → toast]
 ```
 
 ---
@@ -565,14 +566,15 @@ De esos componentes se calca **el marcado y las clases**, y la acción se cambia
 │ Abrir la torre ↗   ·   Regenerar enlace                                                       │ ← enlace-btn · btn ghost
 │ (i) Es cabeza de concesión: el enlace incluye sus 4 compañías.          (kit-alerta info)     │
 │ ───────────────────────────────────────────────────────────────────────────────────────────── │
-│ Excel del mes en curso                                         [⤓ Descargar Excel] (secund.)  │
 │ Enlace creado el 2 dic 2026 · regenerado el 5 dic 2026.                        (.nota)        │
+│ ───────────────────────────────────────────────────────────────────────────────────────────── │
+│ Excel de la torre: periodo con atajos y [⤓ Descargar Excel] (secundaria). Ver §7.7.           │
 └───────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 7.2 Teléfono (< lg)
 
-El modal ocupa el ancho completo. Las pills tienen scroll horizontal, como ya hacen. La URL pasa a ancho completo con «Copiar enlace» **debajo**, también a ancho completo. «Abrir la torre» y «Regenerar enlace» envuelven en una línea, y «Descargar Excel» va a ancho completo al final.
+El modal ocupa el ancho completo. Las pills tienen scroll horizontal, como ya hacen. La URL pasa a ancho completo con «Copiar enlace» **debajo**, también a ancho completo. «Abrir la torre» y «Regenerar enlace» envuelven en una línea. El bloque del Excel se describe en §7.7.2.
 
 ### 7.3 Estados
 
@@ -580,9 +582,9 @@ El modal ocupa el ancho completo. Las pills tienen scroll horizontal, como ya ha
 |---|---|---|
 | **Cargando** | La fila del interruptor y la del enlace con `kit-esqueleto` (dos filas de 40 px), con `aria-busy` | Lector: «Cargando la torre de control del cliente» |
 | **Error** (GET falló) | `InlineAlert` peligro con **Reintentar**. Sin interruptor: no se sabe el estado | «No pudimos cargar la torre de control de este cliente. Intente de nuevo.» · [Reintentar] |
-| **Nunca activada** (`existe=false`) | Interruptor apagado. En lugar del enlace, un texto de ayuda. Sin Copiar, Regenerar ni Excel | «Al activarla se crea el enlace. Lo podrá copiar aquí y enviarlo al cliente.» |
+| **Nunca activada** (`existe=false`) | Interruptor apagado. En lugar del enlace, un texto de ayuda y «Activar torre» (primaria). Sin Copiar ni Regenerar. El bloque del Excel **sí** está (§7.7, D-E1) | «Al activarla se crea el enlace. Lo podrá copiar aquí y enviarlo al cliente.» |
 | **Activa** | §7.1 | — |
-| **Inactiva con enlace** | Interruptor apagado. La URL se ve (readonly) y «Copiar enlace» y «Regenerar enlace» siguen. Sin «Abrir la torre» ni Excel. Aviso informativo | Aviso: «El enlace se conserva. Mientras la torre esté inactiva, quien lo abra verá que está inactiva y no verá cifras.» |
+| **Inactiva con enlace** | Interruptor apagado. La URL se ve (readonly) y «Copiar enlace» y «Regenerar enlace» siguen. Sin «Abrir la torre». El bloque del Excel sigue (§7.7). Aviso informativo | Aviso: «El enlace se conserva. Mientras la torre esté inactiva, quien lo abra verá que está inactiva y no verá cifras.» |
 | **Cliente desactivado** (`clients.active = false`) con la torre activa | Lo mismo que «Activa», más un `kit-alerta warn` | «Este cliente está inactivo: quien abra el enlace verá la torre como inactiva.» |
 | **Cambiando** (PUT o POST en curso) | `FlitSwitch ocupado` (`aria-busy`). Los botones afectados quedan deshabilitados con «Activando…», «Regenerando…» | — |
 
@@ -594,7 +596,7 @@ El modal ocupa el ancho completo. Las pills tienen scroll horizontal, como ya ha
 | Torre activa (interruptor) | `FlitSwitch` en una fila con la forma de `FilaServicio` | **Se aplica al instante** con `PUT {activa}`. La pestaña no tiene «Guardar»: es como «Tarifas», fuera del formulario de «Datos y servicios». Toasts en §9. Si el PUT falla, el interruptor **vuelve** a su valor y va un toast de error. |
 | Abrir la torre ↗ | `.enlace-btn` (`target="_blank" rel="noopener noreferrer"`) | Para que el admin vea lo que ve el cliente. `aria-label="Abrir la torre de control del cliente (se abre en otra pestaña)"`. |
 | Regenerar enlace | **Secundaria** (`claseBoton('ghost','sm')`, texto en `--flit-danger-ink`) | Abre la confirmación §7.5. |
-| Descargar Excel | Secundaria (`claseBoton('secondary')`) | El libro completo del **mes en curso** (RN-9). Solo con la torre activa. Toasts en §9. Ver el requerimiento R4. |
+| Descargar Excel | Secundaria (`claseBoton('secondary')`, `h-10`) | El libro completo del **periodo elegido** (Desde/Hasta y atajos, con tope de 24 meses), con la torre activa, inactiva o nunca activada. La spec completa está en §7.7. |
 
 ### 7.5 Confirmación de «Regenerar enlace»
 
@@ -619,6 +621,213 @@ El modal ocupa el ancho completo. Las pills tienen scroll horizontal, como ya ha
 - La pestaña solo aparece con `hasFuncion('clients.torre_cliente.gestionar')`, que llega como prop desde `Clients.tsx` (igual que `editaAutogestion`). La función se siembra a `admin` y la decisión técnica 6 (exclusiva o delegable) es de architecture o security.
 - Sin la función, la pestaña no se pinta. No hay pantalla de «sin permiso».
 - No hay roles nuevos: solo `USER_ROLES`. «Operaciones» es `admin`; el rol `operaciones` no existe.
+
+
+### 7.7 Descargar Excel (B3 · decisión de David, 2026-12-09)
+
+**Qué vino a hacer.** A veces el admin necesita bajar el mismo libro que ve el cliente, con el periodo que él elija. Por ejemplo, el mes anterior para enviárselo, o los últimos 12 meses para preparar una reunión. **El trabajo principal de la pestaña no cambia:** encender la torre y copiar el enlace.
+
+**Dónde va y por qué no compite.**
+- Es un bloque propio al **final** de la pestaña, debajo del enlace y de la nota «Enlace creado el…», y lo separa un `border-t` (el mismo borde de la fila del interruptor).
+- Lo primero sigue siendo el interruptor y el enlace.
+- El bloque **no tiene primaria**: su botón es **secundario**. La primaria de la pestaña sigue siendo la que era: «Copiar enlace», o «Activar torre» en «nunca activada».
+- **Funciona con la torre activa, inactiva o nunca activada.** El Excel es del cliente, no del enlace.
+
+#### 7.7.1 Wireframe de escritorio (≥ lg), con la torre activa
+
+```
+┌ Pestaña «Torre de control» · parte baja (≥ lg) ───────────────────────────────────────────────┐
+│ …(interruptor, enlace con «Copiar enlace» = primaria, «Abrir la torre», «Regenerar enlace»)…  │
+│ Enlace creado el 2 dic 2026 · regenerado el 5 dic 2026.                        (.nota)        │
+│ ───────────────────────────────────────────────────────────────────────────────────────────── │
+│ Excel de la torre                                                     (h4 · text-sm semibold) │
+│ El mismo libro que descarga el cliente: todas las hojas y el detalle de trámites con placa.   │
+│                                                                                               │
+│ Desde            Hasta                                                                        │
+│ [01/12/2026]  →  [09/12/2026]          ← flitInp h-10 · max = hoy (Bogotá)                    │
+│ Atajos                                                                                        │
+│ (● Este mes) (Mes anterior) (Últimos 6 meses) (Últimos 12 meses) (Este año)   ← chips h-10    │
+│                                                                                               │
+│ Del 1 al 9 de diciembre de 2026 · hasta 24 meses.            [⤓ Descargar Excel] (secundaria) │
+└───────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Orden del DOM:** título → frase → fechas → atajos → (error) → resumen y botón. Es el mismo en escritorio y en el teléfono.
+- **Fechas y atajos:** van en la misma fila con `flex-wrap`, como en `PeriodoTorreCliente`. En el ancho del cuadro (`FlitModal wide`), los 5 atajos caen bajo las fechas.
+- **Resumen del rango:** `p` en `--color-text-tertiary` (`.nota`). Se arma con `fraseRango(desde, hasta)` más «· hasta 24 meses.». Avisa del tope **antes** de que haga falta el error.
+- **En «nunca activada» e «inactiva»**, la frase suma: «Puede descargarlo aunque la torre no esté activa.». Si es cabeza de concesión en «nunca activada» (donde no se pinta el aviso de alcance), la frase suma también «Incluye sus {n} compañías.».
+
+**Rango inválido (Desde posterior a Hasta):**
+
+```
+Desde            Hasta
+[20/11/2026]  →  [10/11/2026]      ← los dos con aria-invalid; borde --flit-danger-ink
+⚠ La fecha «Desde» es posterior a «Hasta». Corrija una de las dos.      ← p aria-live="polite"
+Atajos (Este mes) (Mes anterior) (Últimos 6 meses) (Últimos 12 meses) (Este año)   ← ninguno marcado
+Hasta 24 meses por archivo.                          [⤓ Descargar Excel] (deshabilitado)
+```
+
+**Preparando:**
+
+```
+Desde / Hasta / Atajos                              ← fieldset disabled (no se cambian a mitad)
+Del 1 al 9 de diciembre de 2026 · hasta 24 meses.   [◌ Preparando Excel…] (aria-busy, deshabilitado)
+```
+
+#### 7.7.2 Teléfono (< lg)
+
+```
+┌ 375 px ─────────────────────────────┐
+│ Excel de la torre                   │
+│ El mismo libro que descarga el      │
+│ cliente: todas las hojas y el       │
+│ detalle de trámites con placa.      │
+│ Desde             Hasta             │ ← grid-cols-2 (como RangoTorre)
+│ [01/12/2026]      [09/12/2026]      │
+│ Atajos                              │
+│ (● Este mes) (Mes anterior)         │ ← envuelven, gap-2 (decisión 4 aprobada)
+│ (Últimos 6 meses)                   │
+│ (Últimos 12 meses) (Este año)       │
+│ Del 1 al 9 de diciembre de 2026 ·   │
+│ hasta 24 meses.                     │
+│ [⤓ Descargar Excel]  (ancho total)  │ ← w-full sm:w-auto
+└─────────────────────────────────────┘
+```
+
+En una línea: el cuadro ocupa el ancho completo (§7.2). Desde y Hasta van en 2 columnas, los atajos envuelven con `gap-2`, el error ocupa la línea completa y «Descargar Excel» queda al final, a ancho completo. Ningún control lleva `min-w`.
+
+#### 7.7.3 Controles y validaciones
+
+| Control | Componente del kit | Comportamiento |
+|---|---|---|
+| Desde / Hasta | El patrón de periodo de la vista pública, `PeriodoTorreCliente` (§4.7 y §6.1 «Barra de periodo»): los `campos` de `useRangoTorre` con `flitInp` **+ `h-10`**, `type="date"` y `<label>` visible | Por defecto, **Este mes** (el 1 del mes en curso de Bogotá hasta hoy). `max` = hoy. Editar a mano desmarca el atajo. Nada va a la URL ni a `localStorage`. Al volver a la pestaña se reinicia en «Este mes» |
+| Atajos | `FiltroSegmentado` con rótulo «Atajos» (chip `h-10`, `aria-pressed`, `gap-2`) | **Este mes · Mes anterior · Últimos 6 meses · Últimos 12 meses · Este año.** Llenan Desde y Hasta con `rangoDePeriodo`. «Últimos 12 meses» es **nuevo** y sigue la regla de «Últimos 6 meses»: va alineado a mes (el mes en curso y los 11 anteriores, hasta hoy). En diciembre coincide con «Este año» (D-E2) |
+| Resumen del rango | `p.nota` con `aria-live="polite"` | «Del 1 al 9 de diciembre de 2026 · hasta 24 meses.». Con el rango inválido: «Hasta 24 meses por archivo.» |
+| **Descargar Excel** | `GradientButton variant="secondary"` con `ocupado` (o `claseBoton('secondary','md','h-10 min-h-0 w-full sm:w-auto')`) y el ícono de descarga de la cabecera pública | Descarga el libro del rango (§7.7.6). **Secundario**: no compite con «Copiar enlace» ni con «Activar torre» |
+
+**Requisitos para `frontend-agent` derivados de reutilizar el patrón (no hay estética nueva):**
+- `PeriodoTorreCliente` recibe la lista de atajos por prop. El default son los 4 de la vista pública; el admin pasa los 5.
+- `ultimos_12m` se suma a `formatoTorre` solo en la web, porque el contrato manda `desde`/`hasta`, no el preset.
+- El validador es el mismo que el de la vista pública (`errorRangoTorre` más el tope de 24 meses).
+
+**Validaciones (error de campo, nunca toast):**
+
+| Caso | Copy (en `p` con `aria-live="polite"`, con ⚠ además del color) | Botón |
+|---|---|---|
+| Fecha incompleta | Escriba la fecha completa en «Desde» y en «Hasta». | Deshabilitado |
+| Desde posterior a Hasta | La fecha «Desde» es posterior a «Hasta». Corrija una de las dos. | Deshabilitado |
+| Fecha futura (`max` impide elegirla en el selector; aplica si se escribe a mano) | Las fechas llegan hasta hoy. Corrija «Hasta». | Deshabilitado |
+| Más de 24 meses (la misma regla que `exigirTopesRango` del API) | El periodo puede tener hasta 24 meses. Acorte «Desde» o «Hasta». | Deshabilitado |
+
+- Las dos fechas llevan `aria-invalid` y `aria-describedby` hacia el error, con el borde en `--flit-danger-ink` (igual que `RangoTorre`).
+- **Diferencia con la vista pública:** aquí **no** va el aviso «Las cifras corresponden al último periodo válido», porque no hay ningún resultado en pantalla que conservar.
+- Si el servidor responde `400 RANGO_EXCEDIDO` pese a la validación (por ejemplo, porque cambió el día), se muestra el mismo copy de «más de 24 meses» como error de campo, no como toast.
+
+#### 7.7.4 Estados
+
+**El bloque, según el estado de la pestaña (§7.3):**
+
+| Estado de la pestaña | ¿Se ve el bloque del Excel? |
+|---|---|
+| Cargando | **No.** Los dos esqueletos actuales no cambian, y el bloque aparece con el resto |
+| Error (falló el GET) | **No.** Queda un solo aviso con un solo «Reintentar» |
+| Nunca activada | **Sí** (propuesta D-E1), con la frase «Puede descargarlo aunque la torre no esté activa.» |
+| Activa | Sí |
+| Inactiva con enlace | Sí, con la misma frase añadida |
+| Cliente desactivado | Sí |
+| Cambiando (PUT o regenerar en curso) | Sí, y se puede usar: el bloque no depende del interruptor |
+
+**La acción (el bloque no carga datos al abrir; sus estados son los de la descarga):**
+
+| Estado | Qué se ve | Copy |
+|---|---|---|
+| **Reposo (lleno)** | Las fechas en «Este mes», el resumen y el botón habilitado | §7.7.1 |
+| **Rango inválido** | El error de campo y el botón deshabilitado | §7.7.3 |
+| **Preparando (cargando)** | `GradientButton ocupado` muestra el girador del kit y el texto «Preparando Excel…», con `aria-busy` y el botón deshabilitado. Fechas y atajos quedan en un `fieldset disabled`, para que nadie cambie el rango a mitad. El resto de la pestaña sigue usable. Hay un solo pedido a la vez | Texto para lector (`role="status"`, oculto): «Preparando el Excel del 1 al 9 de diciembre de 2026.» |
+| **Listo** | **Toast breve** de éxito (4 s, cerrable), y el botón vuelve a reposo. El rango se conserva y **el foco vuelve al botón**: al deshabilitarse lo había perdido | «Listo: se descargó el Excel del 1 al 9 de diciembre de 2026.» |
+| **Error** | **Toast de error** (`toastError`: 10 s, cerrable, `role="alert"`). El rango se conserva y el foco vuelve al botón | Ver la tabla siguiente |
+| **Vacío** (el periodo no tiene registros) | **No se inventa un estado.** El libro se descarga igual que el del cliente, con sus hojas vacías y la nota de que no hay registros en ese periodo (lo confirma R11) | — |
+| **Cierra el cuadro mientras se prepara** | La descarga **no se cancela**: el archivo baja y el toast sale igual | — |
+
+**Copy de los errores.** Nunca va el mensaje crudo del API. `lib/torreCliente.ts` traduce cada respuesta. Toast con id `torre-cliente-excel-<clienteId>`, uno por acción.
+
+| Respuesta | Toast | «Reintentar» |
+|---|---|---|
+| 503, red o desconocido | No pudimos generar el Excel. Intente de nuevo en un momento. | **Sí** (otro intento puede salir distinto) |
+| Tiempo agotado (90 s, `api.ts`) | El Excel tardó demasiado. Acorte el periodo e intente de nuevo. | No |
+| 422 (el detalle de trámites pasa de 10.000 filas) | El detalle de trámites de ese periodo pasa de 10.000 filas y no cabe en un Excel. Acorte el periodo e intente de nuevo. | No |
+| 429 (limitador de exportación) | Ya descargó varios Excel seguidos. Espere unos minutos e intente de nuevo. | No |
+| 403 (perdió la función a mitad de sesión) | Su usuario ya no tiene permiso para gestionar la torre de este cliente. | No |
+
+#### 7.7.5 Feedback de cada control (hover sutil y foco visible)
+
+| Control | Hover | Foco | Seleccionado o deshabilitado |
+|---|---|---|---|
+| Chips de atajos (`FiltroSegmentado`) | Velo `--kit-hover`. Si está marcado, `brightness .95` | El del kit | `aria-pressed="true"`: relleno azul del kit, la misma forma que la vista pública |
+| Desde / Hasta (`flitInp`) | Borde `--kit-azul` | Borde azul y sombra del kit | Inválido: borde `--flit-danger-ink` y ⚠. Deshabilitado (preparando): `--kit-hover` y `cursor: not-allowed` |
+| «Descargar Excel» (`.btn.secondary`) | `--color-accent-soft` | `flit-focus` | Deshabilitado: el del kit. Ocupado: girador y `cursor: progress` |
+
+- **Hay que verificarlo en la maqueta:** el girador por defecto del kit (`.btn[aria-busy="true"]::before`, `kit-ui.css:297`) es **blanco**. En `.btn.secondary`, cuyo fondo es la superficie, puede no verse en el tema claro.
+- Si no se ve, la corrección es una regla del kit con los tokens de `.girador` (`--kit-hover` / `--kit-azul`), **sin HEX**. La decide `frontend-agent`.
+- Sin animaciones, sombras ni gradientes nuevos.
+
+#### 7.7.6 Permiso y datos
+
+- **Permiso:** la misma función `clients.torre_cliente.gestionar` de §7.6. Sin ella, la pestaña no existe y, con ella, el bloque.
+- **Endpoint (resuelve R4 con la opción b):** `POST /api/flito/torre-cliente/companias/:clienteId/exportar`.
+  - Body `{ desde, hasta }`. Nada va en la query.
+  - `authMiddleware` + `requireRole('admin')` + la función.
+  - Limitador de exportación (regla 18).
+  - El mismo libro que `/exportar` público: `escribirLibro`, las mismas hojas y el mismo alcance (una cabeza incluye su concesión; una hija, solo ella).
+  - **No** exige enlace ni torre activa.
+  - Se llama desde `lib/torreCliente.ts`, con descarga por blob.
+- **Nombre del archivo:** ver D-E3.
+- **Datos personales:** el libro lleva placas y nombres de gestor. El registro en `pii_access_log` (regla 16) lo decide `security-agent` (R10).
+
+#### 7.7.7 Mapa al kit
+
+| Pieza | Componente o clase | Maqueta HTML |
+|---|---|---|
+| Bloque | `section` con `aria-labelledby`, `space-y-3 border-t pt-3` (el borde con `--color-border`) | `section.pila` con `border-top` |
+| Título | `h4` `text-sm font-semibold` (`--color-text-primary`) | `h4.area-titulo` |
+| Frase | `p` `text-sm` (`--color-text-secondary`) | `p.nota` |
+| Fechas y atajos | `PeriodoTorreCliente` (los `campos` de `useRangoTorre` y `FiltroSegmentado`) | `div.campo > label + input.control[type=date]` ×2 · `div.kit-segmentado.tc-atajos > button.chip.chip--sm[aria-pressed]` ×5 |
+| Error de rango | `p` con `aria-live="polite"` y `--flit-danger-ink` (la de `RangoTorre`) | `p.pie-gris` con ⚠ |
+| Botón | `GradientButton variant="secondary" ocupado` | `button.btn.secondary[data-variante=secundario]` |
+| Toasts | `toastOk` / `toastError` (`ToastFlito.tsx`) | `div.kit-aviso[data-tono=ok\|danger]` |
+
+**Sugerencia para quien implemente:** un componente `components/clientes/TorreClienteExcel.tsx` que `TorreClienteEnlace` monta al final del estado «listo». Así la pestaña no crece. El comentario de cabecera de `TorreClienteEnlace.tsx`, línea 9 («Fuera de este bloque: «Descargar Excel» del mes en curso…»), queda desactualizado.
+
+#### 7.7.8 Notas para QA
+
+1. El bloque aparece en «activa», «inactiva», «nunca activada» y «cliente desactivado». No aparece en «cargando» ni en «error».
+2. Al abrir: «Este mes» marcado, del 1 del mes hasta hoy (Bogotá). Cada atajo llena sus fechas reales; editar a mano lo desmarca.
+3. «Últimos 12 meses» va del 1 del mes de hace 11 meses hasta hoy. En diciembre coincide con «Este año».
+4. Desde posterior a Hasta, más de 24 meses, Hasta posterior a hoy y la fecha incompleta muestran el error **en línea** (sin toast), con el botón deshabilitado.
+5. Mientras se prepara: el girador es **visible en claro y en oscuro**, el texto dice «Preparando Excel…», fechas y atajos no se pueden cambiar, y el interruptor y «Copiar enlace» siguen usables. Al terminar, el foco vuelve al botón.
+6. El libro es el mismo que el del cliente para el mismo rango: mismas hojas, mismo alcance de concesión y el detalle de trámites con placa. Se descarga **con la torre inactiva y sin enlace**.
+7. Errores 503, tiempo agotado, 422, 429 y 403: un toast cerrable con el copy de §7.7.4, sin mensaje crudo ni código. «Reintentar» solo aparece en el genérico.
+8. Ni las fechas ni el rango aparecen en la URL. El pedido es `POST` con body.
+9. Si se cierra el cuadro durante la descarga, el archivo baja igual y sale el toast.
+10. A 375 px: las fechas en 2 columnas, los atajos envueltos y el botón a ancho completo. Nada desborda.
+
+#### 7.7.9 Decisiones (David, 2026-12-09: las cinco recomendadas)
+
+| # | Decisión | Decidido | Alternativa descartada |
+|---|---|---|---|
+| D-E1 | ¿Se descarga en «nunca activada»? | **Sí.** El Excel es del cliente, no del enlace. Exigir la activación obligaría a crear un enlace público solo para bajar un archivo, que es justo lo que no se quiere | Ocultar el bloque hasta activar la torre |
+| D-E2 | Atajos | **5:** Este mes · Mes anterior · Últimos 6 meses · Últimos 12 meses · Este año. «Mes anterior» es el caso típico del informe mensual al cliente | Quitar «Este año», que en diciembre repite «Últimos 12 meses» |
+| D-E3 | Nombre del archivo | **Con la razón social:** `torre-cliente-<razon-social-en-kebab>-<desde>_<hasta>.xlsx`. El admin baja libros de varios clientes, y el archivo vive en su equipo, no en una URL. `security-agent` confirma que no aplica a un cliente que sea persona natural (R10) | El mismo nombre que el público: `torre-cliente-<desde>_<hasta>.xlsx` |
+| D-E4 | Éxito | **Toast breve** (4 s, cerrable): es coherente con §9.2, y dentro del cuadro el indicador de descarga del navegador se pierde fácil | Sin toast |
+| D-E5 | ¿El bloque se ve siempre? | **Sí, visible**, con un botón secundario. Plegarlo le suma un clic al caso mensual | Acordeón «Descargar Excel ▾» |
+
+**Descartes:**
+- **Excel como primaria:** competiría con «Copiar enlace», que es el trabajo de la visita.
+- **El selector «Mes» de `RangoTorre`:** los atajos y las fechas ya cubren el caso, y un tercer control es densidad.
+- **Un modal aparte para elegir el periodo:** un clic y una capa más para algo que cabe en la pestaña.
+- **El aviso de «último periodo válido»:** aquí no hay resultado que conservar.
+
+**Densidad:** sube de forma acotada. Es un bloque propio bajo el enlace, por decisión de David, y no cambia lo que se ve primero ni la primaria.
 
 ---
 
@@ -677,6 +886,9 @@ Sin escalas, sombras nuevas ni transiciones de página. Las únicas transiciones
 | Admin: no se pudo copiar | Toast de error | «No pudimos copiar. El enlace quedó seleccionado: cópielo con Ctrl+C.» |
 | Admin: enlace regenerado | Toast ok | «Enlace regenerado. Copie el nuevo y envíelo al cliente.» |
 | Admin: no se pudo regenerar | `role="alert"` **en el modal** de confirmación (error de modal, no toast) | §7.5 |
+| Admin: Excel descargado | Toast ok (4 s, cerrable) | «Listo: se descargó el Excel del 1 al 9 de diciembre de 2026.» |
+| Admin: el Excel falló (red, tiempo, tope de filas, 429, 403) | Toast de error (10 s, cerrable; «Reintentar» solo en el genérico) | §7.7.4 |
+| Admin: rango del Excel inválido | Error **en línea** bajo las fechas y el botón deshabilitado, sin toast | §7.7.3 |
 
 **Nunca** se muestra el mensaje crudo del API, un código HTTP, el token ni un «motivo» técnico. `lib/torreClientePublica.ts` traduce 404, 429, 422 y 503 al copy de arriba.
 
@@ -770,7 +982,9 @@ El diseño técnico §5.2 deja el copy del catálogo a UX. Va con **usted**, sin
 | R1 | **Fuera el paso «entregado»:** se quitan `'entregado'` del bloque `embudo`, el origen `entregados_de_creados` y el conjunto nuevo `entregados_cohorte`. Si D2 = integrar en la Tasa, el bloque `embudo` puede seguir con 3 pasos (es el desglose de la KPI) o fundirse en `indicadores.tasaAprobacion` con `radicados: CifraTorreCliente`. La forma la elige architecture | Decisión de David y §2.3. Resuelve el §12.1 del diseño técnico |
 | R2 | **Orden fijo por origen** en `/detalle` y `/detalle/exportar`, con la columna clave de la §5.2. El body no lleva `orden` | Sin orden, la lista llegaría arbitraria; el Excel debe salir en el mismo orden |
 | R3 | **Derechos de tránsito:** «con soporte» y «sin soporte» deben **partir** a «pagados en el periodo» (mismo rango). Hoy `derechos_sin_soporte` figura como «foto» y `derechos_con_soporte` como «rango» | La tarjeta dice «Con soporte + sin soporte = pagados en el periodo»; si no suman, la torre se contradice |
-| R4 | **Excel desde el admin:** confirmar la vía. Opción a: el web del admin llama al `/exportar` público con el token de su URL (solo funciona con la torre activa; así está especificado). Opción b: `POST /api/flito/torre-cliente/companias/:clienteId/exportar` con auth | El contrato §5.1 no trae exportación de admin |
+| R4 | **Excel desde el admin, resuelto (David, 2026-12-09): opción b.** `POST /api/flito/torre-cliente/companias/:clienteId/exportar` con `authMiddleware` + `requireRole('admin')` + la función `clients.torre_cliente.gestionar`. Body `{ desde, hasta }`, con la validación y el tope de 24 meses de `/exportar`. Limitador de exportación. El mismo libro (`escribirLibro`, mismas hojas y alcance). No exige enlace ni torre activa (§7.7.6) | La opción a (el `/exportar` público con el token) falla con la torre inactiva o nunca activada, y obligaría a crear un enlace público solo para descargar |
+| R10 | Excel del admin: el registro en `pii_access_log` (igual que la exportación pública) y el nombre del archivo según D-E3. Lo decide `security-agent` | El libro trae placas y nombres de gestor (regla 16) |
+| R11 | Periodo sin registros: confirmar que `/exportar` (público y admin) entrega el libro con las hojas vacías y una línea «Sin registros en este periodo.», y no un error | La §7.7.4 no inventa un estado vacío para la descarga |
 | R5 | `porVencerPorSemana[].semana`: la API entrega la **etiqueta legible** («14 – 20 dic») o la fecha del lunes y la web la formatea. Elegir una | Copy de la tarjeta SOAT |
 | R6 | «Días de respuesta» por organismo: confirmar **desde qué fecha** se cuenta (radicación → aprobación, o creación → aprobación) | El copy de «¿Cómo se calcula?» depende de eso |
 | R7 | `IndicadorTorreCliente.serieMensual` **no se pinta** (no hay sparklines: la tendencia ya está en su bloque). Se puede quitar del contrato o dejarlo sin uso | Menos payload, menos ruido |
@@ -832,6 +1046,7 @@ El diseño técnico §5.2 deja el copy del catálogo a UX. Va con **usted**, sin
   - `detalle` · `detallecargando` · `detallevaciobusqueda` · `detalleerror` · `toast`
   - `admin` · `adminnueva` · `admininactiva` · `adminconfirmar` · `adminerror`
   - (opcional) `avancebloque`: la alternativa B del embudo
+- **Excel del admin (§7.7):** es una maqueta aparte, `docs/ux/mockups/torre-cliente-admin-excel.html`, con el mismo `<head>` y la misma estructura del cuadro de admin. Vistas: `activa` · `nueva` · `inactiva` · `invalido` · `excedido` · `preparando` · `listo` · `error` · `cargando` · `errorcarga`.
 
 ### 14.2 Lo único que se añade a `torre-maqueta.css` (sección nueva al final, comentada «Torre del cliente · #14682»)
 
@@ -895,6 +1110,7 @@ Si alguna clase ya resuelve las rutas al revisar `kit-*.css`, se omite esa líne
 
 - **1366×768 y 375×812**, en **oscuro**: `lleno`, `desglose`, `servicios`, `detalle`, `inactiva`, `sindatos`, `error`, `admin` y `adminconfirmar`.
 - **Claro** (solo 1366): `lleno` y `detalle`.
+- **Excel del admin:** `torre-cliente-admin-excel.html` en `activa`, `nueva`, `invalido`, `preparando` y `error` (1366 y 375, oscuro), más `activa` y `preparando` en claro (1366), para verificar que el girador del botón secundario se ve en claro. Nombre: `torre-cliente-admin-excel-<vista>-<ancho>[-claro].png`.
 - Nombre de archivo: `torre-cliente-publica-<vista>-<ancho>[-claro].png`.
 - **Qué NO mostrar en la maqueta:** dinero, correos, cédulas, propietarios, «Abrir trámite», ficha de placa, miga, menú lateral, filtros de compañía u organismo, «Foto de hoy» (se escribe «Hoy») y la palabra «embudo».
 
@@ -924,6 +1140,7 @@ Si alguna clase ya resuelve las rutas al revisar `kit-*.css`, se omite esa líne
    - un fallo del interruptor lo devuelve a su valor;
    - ningún toast muestra el error crudo.
 10. A11y: recorrido completo con teclado (pestañas, cifras, panel, tema), lector de pantalla en 2 cifras, y contraste en **oscuro y claro** (gate `check:contraste`).
+11. **Excel del admin:** las notas de §7.7.8.
 
 ---
 
@@ -931,7 +1148,7 @@ Si alguna clase ya resuelve las rutas al revisar `kit-*.css`, se omite esa líne
 
 | Pregunta | Respuesta |
 |---|---|
-| ¿Qué vino a hacer? | Cliente: ver qué está atascado hoy y cómo va el periodo, y poder ver cuáles registros. Admin: encender la torre y copiar el enlace. |
+| ¿Qué vino a hacer? | Cliente: ver qué está atascado hoy y cómo va el periodo, y poder ver cuáles registros. Admin: encender la torre y copiar el enlace; a veces, bajar el Excel de un periodo (§7.7). |
 | ¿Qué se ve primero? | La compañía, el periodo y las alertas de hoy. Después, el Resumen. El desglose y los servicios van en pestañas, y los registros en el panel. |
 | ¿Primaria única? | Página: «Descargar Excel». Panel: «Descargar Excel» (otra superficie). Admin: «Copiar enlace». |
 | ¿Vacío y error con siguiente paso? | Sí: §4.5, §4.6, §5.4 y §7.3. |

@@ -1,7 +1,7 @@
 // Panel de detalle de una cifra (UX §5, patrón `flito-torre-detalle-universal.md`): `FlitModal` full con el total,
 // la definición, búsqueda por placa (va en el BODY, nunca en la URL), tamaño de página 25/50/100 y paginación.
 // Reenvía el `PedidoDetalleTorreCliente` de la cifra tal cual (el `total` sale del mismo fragmento que la cifra).
-// «Descargar Excel» del corte es B3: no se pinta aquí.
+// «Descargar Excel» del corte (B3, UX §5.4): primaria del panel; mismo origen, corte, `hoy`, rango y placa que la lista.
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   CATALOGO_ORIGENES_TORRE_CLIENTE,
@@ -17,10 +17,13 @@ import FlitModal from '../flit/FlitModal';
 import Paginacion from '../flit/Paginacion';
 import InlineAlert from '../flit/InlineAlert';
 import { claseBoton } from '../flit/GradientButton';
-import { detalleTorreCliente, mensajeErrorTorreCliente } from '../../lib/torreClientePublica';
+import { detalleTorreCliente, exportarDetalleTorreCliente, mensajeErrorTorreCliente } from '../../lib/torreClientePublica';
 import { fechaCorta, fmt, rangoCorto, type AperturaDetalle } from './piezas';
+import { BotonExcelTorre, useDescargaExcelTorre } from './ExcelTorreCliente';
 
 const PLACA_RE = /^[A-Z0-9]{3,7}$/;
+/** «Trámites creados» → «trámites creados»; una sigla al inicio («SOAT por vencer») se deja como está. */
+const enFrase = (t: string) => (/^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
 const SUSTANTIVO = { tramite: 'trámites', soat: 'SOAT', impuesto: 'impuestos', derecho: 'derechos de tránsito' } as const;
 
 function celda(v: ValorCeldaTorreCliente | undefined, tipo: TipoColumnaDetalle): string {
@@ -47,6 +50,7 @@ export default function PanelDetalle({ token, rango, apertura, onClose }: {
   const [avisoPlaca, setAvisoPlaca] = useState<string | null>(null);
   const [intento, setIntento] = useState(0);
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
+  const excel = useDescargaExcelTorre('torre-cliente-excel-detalle');
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -79,6 +83,14 @@ export default function PanelDetalle({ token, rango, apertura, onClose }: {
   const total = r?.total ?? apertura.valor;
   const periodo = r ? (r.rango ? rangoCorto(r.rango) : 'Situación de hoy') : null;
   const totalPaginas = Math.max(1, Math.ceil(total / tamano));
+  const sinFilas = r !== null && r.filas.length === 0;
+  const descargarExcel = () => {
+    const etiqueta = enFrase(r?.etiqueta ?? def.etiqueta);
+    const exito = placa
+      ? `Listo: se descargó el Excel de ${etiqueta} con las placas que empiezan por «${placa}».`
+      : `Listo: se descargó el Excel con ${total === 1 ? '1 registro de' : `los ${fmt(total)}`} ${etiqueta}.`;
+    void excel.descargar(() => exportarDetalleTorreCliente({ token, ...rango, ...apertura.pedido, ...(placa ? { placa } : {}) }), exito);
+  };
 
   return (
     <FlitModal title={r?.etiqueta ?? def.etiqueta} antetitulo="Detalle" full onClose={onClose}>
@@ -111,6 +123,9 @@ export default function PanelDetalle({ token, rango, apertura, onClose }: {
               {TAMANOS_PAGINA_TORRE_CLIENTE.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
+          <BotonExcelTorre testId="detalle-excel" preparando={excel.preparando} className="w-full sm:ml-auto sm:w-auto"
+            disabled={r === null || sinFilas} onClick={descargarExcel}
+            title={sinFilas ? (placa ? 'No hay placas que descargar con esta búsqueda.' : 'No hay registros que descargar en esta lista.') : undefined} />
         </form>
         {avisoPlaca && <p id="detalle-placa-aviso" className="m-0 text-xs text-[color:var(--flit-danger-ink)]">{avisoPlaca}</p>}
 

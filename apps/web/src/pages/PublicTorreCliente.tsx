@@ -17,7 +17,7 @@ import {
 import LayoutPublico from '../components/flit/LayoutPublico';
 import InlineAlert from '../components/flit/InlineAlert';
 import { claseBoton } from '../components/flit/GradientButton';
-import { consultarTorreCliente, mensajeErrorTorreCliente } from '../lib/torreClientePublica';
+import { consultarTorreCliente, exportarTorreCliente, mensajeErrorTorreCliente } from '../lib/torreClientePublica';
 import { BotonTemaTorreCliente, useTemaTorreCliente } from '../components/torre-cliente/TemaTorreCliente';
 import { AbrirDetalleContexto, TituloSeccion, horaBogota, rangoCorto, rangoLargo, fmt, type AperturaDetalle } from '../components/torre-cliente/piezas';
 import BloqueAlertas from '../components/torre-cliente/BloqueAlertas';
@@ -27,6 +27,7 @@ import { BloquePorCompania, BloquePorEstado, BloquePorGestor, BloquePorOrganismo
 import BloqueServicios from '../components/torre-cliente/BloqueServicios';
 import PanelDetalle from '../components/torre-cliente/PanelDetalle';
 import { PeriodoTorreCliente } from '../components/torre-cliente/PeriodoTorreCliente';
+import { BotonExcelTorre, useDescargaExcelTorre } from '../components/torre-cliente/ExcelTorreCliente';
 
 type ClaveBloque = keyof BloquesTorreCliente;
 type EstadoPagina =
@@ -63,13 +64,14 @@ function useMetaPublica() {
   }, []);
 }
 
-function Cabecera({ titulo, children }: { titulo: ReactNode; children?: ReactNode }) {
+function Cabecera({ titulo, children, acciones }: { titulo: ReactNode; children?: ReactNode; acciones?: ReactNode }) {
   return (
     <div className="page-header kit-header--sin-ilus">
       <div className="page-header__texto min-w-0">
         <h1>{titulo}</h1>
         {children}
       </div>
+      {acciones && <div className="page-header__acciones">{acciones}</div>}
     </div>
   );
 }
@@ -119,6 +121,7 @@ export default function PublicTorreCliente() {
   const [concesionAbierta, setConcesionAbierta] = useState(false);
   const ultimoRango = useRef<RangoTorreClienteBody>({});
   const ctrlRef = useRef<AbortController | null>(null);
+  const excel = useDescargaExcelTorre('torre-cliente-excel');
 
   const consultar = useCallback((rango: RangoTorreClienteBody, conDatos: boolean) => {
     if (!token) return;
@@ -223,9 +226,19 @@ export default function PublicTorreCliente() {
     const cliente = resp.cliente;
     const ind = activa?.bloques.indicadores.estado === 'ok' ? activa.bloques.indicadores.datos : null;
     const otras = cliente.companias.filter((c) => c !== cliente.nombre);
+    // Excel (UX §4.7): solo con la torre activa y con datos; el MISMO rango que la consulta vigente.
+    const botonExcel = activa && (
+      <BotonExcelTorre testId="torre-excel" preparando={excel.preparando} className="w-full lg:w-auto"
+        onClick={() => {
+          if (!token) return;
+          const { desde, hasta } = activa.rango;
+          void excel.descargar(() => exportarTorreCliente({ token, desde, hasta }),
+            `Listo: se descargó el Excel ${rangoLargo(activa.rango).replace(/^D/, 'd').replace(/^E/, 'e')}.`);
+        }} />
+    );
     contenido = (
       <>
-        <Cabecera titulo={cliente.nombre}>
+        <Cabecera titulo={cliente.nombre} acciones={botonExcel}>
           {activa && (
             <p className="m-0">
               {ind ? (

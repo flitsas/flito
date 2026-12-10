@@ -4,6 +4,9 @@
 //
 // El portapapeles se sustituye por un doble (`window.__copiado`) para comprobar qué se copió sin pedir permisos
 // al navegador, y para poder forzar el fallo de la copia.
+//
+// B3 (UX §7.7): bloque «Excel de la torre» (`POST …/companias/:id/exportar`, rango en el body), con el reloj fijo
+// (`page.clock`) para comprobar los 5 atajos en hora de Bogotá; se ve también con la torre nunca activada.
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, ADMIN_USER, funcionesDe } from '../helpers/auth';
@@ -12,6 +15,9 @@ const FUNCION = 'clients.torre_cliente.gestionar';
 const RE_CLIENTES = /\/api\/clients(\?|$)/;
 const RE_ENLACE = /\/api\/flito\/torre-cliente\/companias\/(\d+)\/enlace$/;
 const RE_REGENERAR = /\/api\/flito\/torre-cliente\/companias\/(\d+)\/enlace\/regenerar$/;
+const RE_EXPORTAR = /\/api\/flito\/torre-cliente\/companias\/(\d+)\/exportar$/;
+const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const NOMBRE_LIBRO = 'torre-cliente-transportes-demo-s-a-s-2026-03-01_2026-03-15.xlsx';
 const URL_1 = 'https://flito.example.test/torre-cliente#tokenUno111';
 const URL_2 = 'https://flito.example.test/torre-cliente#tokenDos222';
 
@@ -45,6 +51,8 @@ interface Mocks {
   get?: (intento: number) => Respuesta;
   put?: (activa: boolean) => Respuesta;
   regenerar?: () => Respuesta;
+  /** Sin respuesta = el libro (`NOMBRE_LIBRO`). */
+  exportar?: () => Respuesta | undefined | Promise<Respuesta | undefined>;
 }
 
 async function montar(page: Page, mocks: Mocks, conFuncion = true) {
@@ -61,7 +69,7 @@ async function montar(page: Page, mocks: Mocks, conFuncion = true) {
       },
     });
   });
-  const llamadas = { get: 0, put: [] as boolean[], regenerar: 0 };
+  const llamadas = { get: 0, put: [] as boolean[], regenerar: 0, exportar: [] as { url: string; body: unknown }[] };
   await page.route(RE_CLIENTES, (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     return json(route, 200, [cliente(7, 'Transportes Demo S.A.S.')]);
@@ -73,6 +81,12 @@ async function montar(page: Page, mocks: Mocks, conFuncion = true) {
     etiqueta: 'Transportes Demo S.A.S.', padre: null, padrePendiente: null, hijos: [],
   }));
   const responder = (route: Route, r: Respuesta) => (r === 'abort' ? route.abort('failed') : json(route, r.status, r.body));
+  await page.route(RE_EXPORTAR, async (route) => {
+    llamadas.exportar.push({ url: route.request().url(), body: route.request().postDataJSON() });
+    const r = await mocks.exportar?.();
+    if (r) return responder(route, r);
+    return route.fulfill({ status: 200, contentType: MIME_XLSX, headers: { 'Content-Disposition': `attachment; filename="${NOMBRE_LIBRO}"` }, body: Buffer.from('PK-libro') });
+  });
   await page.route(RE_REGENERAR, (route) => {
     llamadas.regenerar += 1;
     return responder(route, mocks.regenerar?.() ?? { status: 500, body: {} });
@@ -248,5 +262,158 @@ test.describe('Épica #14682 · Ficha del cliente — pestaña «Torre de contro
     await error.getByRole('button', { name: 'Reintentar' }).click();
     await expect(dialogo(page).getByTestId('torre-url')).toHaveValue(URL_1);
     expect(ll.get).toBeGreaterThan(antes);
+  });
+
+  test.describe('Excel de la torre (B3)', () => {
+    // 15 de marzo de 2026, 10:00 en Bogotá: «Últimos 12 meses» y «Este año» dan rangos distintos.
+    test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-03-15T15:00:00.000Z')); });
+    const excel = (page: Page) => dialogo(page).getByTestId('torre-excel');
+    const boton = (page: Page) => excel(page).getByTestId('torre-excel-descargar');
+    const fechas = async (page: Page) => [await excel(page).getByLabel('Desde').inputValue(), await excel(page).getByLabel('Hasta').inputValue()];
+
+    test('los 5 atajos ponen sus fechas; «Este mes» por defecto; editar a mano lo desmarca', async ({ page }) => {
+      await montar(page, { get: () => ({ status: 200, body: ACTIVA }) });
+      await abrirPestana(page);
+      const atajos = excel(page).getByRole('group', { name: 'Atajos' }).getByRole('button');
+      await expect(atajos).toHaveText(['Este mes', 'Mes anterior', 'Últimos 6 meses', 'Últimos 12 meses', 'Este año']);
+      expect(await fechas(page)).toEqual(['2026-03-01', '2026-03-15']);
+      await expect(atajos.nth(0)).toHaveAttribute('aria-pressed', 'true');
+      await expect(excel(page).getByTestId('torre-excel-resumen')).toHaveText('Del 1 al 15 de marzo de 2026 · hasta 24 meses.');
+      const esperado: [string, string, string][] = [
+        ['Mes anterior', '2026-02-01', '2026-02-28'],
+        ['Últimos 6 meses', '2025-10-01', '2026-03-15'],
+        ['Últimos 12 meses', '2025-04-01', '2026-03-15'],
+        ['Este año', '2026-01-01', '2026-03-15'],
+        ['Este mes', '2026-03-01', '2026-03-15'],
+      ];
+      for (const [nombre, desde, hasta] of esperado) {
+        await excel(page).getByRole('button', { name: nombre, exact: true }).click();
+        expect(await fechas(page)).toEqual([desde, hasta]);
+        await expect(excel(page).getByRole('button', { name: nombre, exact: true })).toHaveAttribute('aria-pressed', 'true');
+      }
+      await excel(page).getByLabel('Desde').fill('2026-03-02');
+      await expect(excel(page).locator('[aria-pressed="true"]')).toHaveCount(0);
+    });
+
+    test('rango inválido: error en línea y botón deshabilitado, sin toast ni pedido', async ({ page }) => {
+      const ll = await montar(page, { get: () => ({ status: 200, body: ACTIVA }) });
+      await abrirPestana(page);
+      await excel(page).getByLabel('Desde').fill('2026-03-10');
+      await excel(page).getByLabel('Hasta').fill('2026-03-02');
+      await expect(excel(page).getByTestId('torre-excel-error')).toHaveText('⚠ La fecha «Desde» es posterior a «Hasta». Corrija una de las dos.');
+      await expect(excel(page).getByLabel('Hasta')).toHaveAttribute('aria-invalid', 'true');
+      await expect(excel(page).getByTestId('torre-excel-resumen')).toHaveText('Hasta 24 meses por archivo.');
+      await expect(boton(page)).toBeDisabled();
+      await excel(page).getByLabel('Desde').fill('2023-01-01');
+      await excel(page).getByLabel('Hasta').fill('2026-03-15');
+      await expect(excel(page).getByTestId('torre-excel-error')).toContainText('El periodo puede tener hasta 24 meses.');
+      await expect(boton(page)).toBeDisabled();
+      await expect(page.locator('.kit-aviso')).toHaveCount(0);
+      expect(ll.exportar).toHaveLength(0);
+    });
+
+    test('descarga con el nombre del servidor; rango en el body, nunca en la URL; «Preparando Excel…» y foco de vuelta', async ({ page }) => {
+      let soltar!: () => void;
+      const retenido = new Promise<void>((r) => { soltar = r; });
+      const ll = await montar(page, {
+        get: () => ({ status: 200, body: ACTIVA }),
+        exportar: async () => { await retenido; return undefined; },
+      });
+      await abrirPestana(page);
+      const descarga = page.waitForEvent('download');
+      await boton(page).click();
+      await expect(boton(page)).toHaveText('Preparando Excel…');
+      await expect(boton(page)).toHaveAttribute('aria-busy', 'true');
+      await expect(excel(page).getByLabel('Desde')).toBeDisabled();
+      await expect(dialogo(page).getByRole('button', { name: 'Copiar enlace' })).toBeEnabled();
+      soltar();
+      expect((await descarga).suggestedFilename()).toBe(NOMBRE_LIBRO);
+      await expect(page.getByText('Listo: se descargó el Excel del 1 al 15 de marzo de 2026.')).toBeVisible();
+      await expect(boton(page)).toBeFocused();
+      expect(ll.exportar).toHaveLength(1);
+      expect(ll.exportar[0].body).toEqual({ desde: '2026-03-01', hasta: '2026-03-15' });
+      expect(ll.exportar[0].url).not.toMatch(/2026|desde|hasta|\?/);
+      expect(ll.exportar[0].url).toMatch(/\/companias\/7\/exportar$/);
+    });
+
+    test('torre nunca activada (existe=false): el bloque está y descarga', async ({ page }) => {
+      const ll = await montar(page, {});
+      await abrirPestana(page);
+      await expect(dialogo(page).getByTestId('torre-vacio')).toBeVisible();
+      await expect(excel(page).getByTestId('torre-excel-frase')).toContainText('Puede descargarlo aunque la torre no esté activa.');
+      const descarga = page.waitForEvent('download');
+      await boton(page).click();
+      expect((await descarga).suggestedFilename()).toBe(NOMBRE_LIBRO);
+      expect(ll.exportar).toHaveLength(1);
+    });
+
+    test('429 → toast con copy propio, sin el error crudo ni «Reintentar»; 503 → genérico con «Reintentar»', async ({ page }) => {
+      let estado = 429;
+      await montar(page, {
+        get: () => ({ status: 200, body: ACTIVA }),
+        exportar: () => ({ status: estado, body: { error: 'CRUDO-LIMITE', motivo: 'RATE' } }),
+      });
+      await abrirPestana(page);
+      await boton(page).click();
+      const aviso = page.locator('.kit-aviso', { hasText: 'Ya descargó varios Excel seguidos. Espere unos minutos e intente de nuevo.' });
+      await expect(aviso).toBeVisible();
+      await expect(aviso.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
+      await expect(page.getByText(/CRUDO-LIMITE|RATE/)).toHaveCount(0);
+      estado = 503;
+      await boton(page).click();
+      const generico = page.locator('.kit-aviso', { hasText: 'No pudimos generar el Excel. Intente de nuevo en un momento.' });
+      await expect(generico).toBeVisible();
+      await expect(generico.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+    });
+
+    // Capturas de la verificación visual (paso 8): solo con TORRE_CAPTURAS_DIR definido.
+    test('capturas (opt-in)', async ({ page }) => {
+      const dir = process.env.TORRE_CAPTURAS_DIR;
+      test.skip(!dir, 'Solo con TORRE_CAPTURAS_DIR');
+      let soltar: () => void = () => undefined;
+      let retenido = Promise.resolve();
+      const retener = () => { retenido = new Promise<void>((r) => { soltar = r; }); };
+      await page.addInitScript(() => { if (sessionStorage.getItem('tema-captura')) localStorage.setItem('aura-theme', sessionStorage.getItem('tema-captura')!); });
+      await montar(page, {
+        get: () => ({ status: 200, body: ACTIVA }),
+        exportar: async () => { await retenido; return undefined; },
+      });
+      const tomar = async (nombre: string, ancho: number, alto: number) => {
+        await page.setViewportSize({ width: ancho, height: alto });
+        await abrirPestana(page);
+        await excel(page).scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `${dir}/admin-excel-${nombre}.png` });
+      };
+      await tomar('1366-claro', 1366, 768);
+      await tomar('375-claro', 375, 812);
+      const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(desborde).toBeLessThanOrEqual(0);
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await excel(page).getByLabel('Desde').fill('2026-03-10');
+      await excel(page).getByLabel('Hasta').fill('2026-03-02');
+      await expect(excel(page).locator('[aria-pressed="true"]')).toHaveCount(0);
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(300); // la transición del chip que se desmarca
+      await page.screenshot({ path: `${dir}/admin-excel-invalido-1366-claro.png` });
+      await excel(page).getByRole('button', { name: 'Este mes', exact: true }).click();
+      retener();
+      await boton(page).click();
+      await expect(boton(page)).toHaveText('Preparando Excel…');
+      await page.screenshot({ path: `${dir}/admin-excel-preparando-1366-claro.png` });
+      soltar();
+      await expect(page.getByText('Listo: se descargó el Excel del 1 al 15 de marzo de 2026.')).toBeVisible();
+      await page.screenshot({ path: `${dir}/admin-excel-listo-1366-claro.png` });
+      // Oscuro: el tema del SPA vive en `aura-theme`.
+      await page.evaluate(() => { localStorage.setItem('aura-theme', 'dark'); sessionStorage.setItem('tema-captura', 'dark'); });
+      await page.reload();
+      await page.getByRole('button', { name: 'Editar Transportes Demo S.A.S.', exact: true }).click();
+      await tomar('1366-oscuro', 1366, 768);
+      retener();
+      await boton(page).click();
+      await expect(boton(page)).toHaveText('Preparando Excel…');
+      await page.screenshot({ path: `${dir}/admin-excel-preparando-1366-oscuro.png` });
+      soltar();
+    });
   });
 });

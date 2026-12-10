@@ -9,6 +9,10 @@
 // un bloque con error no tumba los demás y su reintento funciona, cargando con `aria-busy`, clic en cifra → panel
 // con el mismo total, cifra 0 no clicable, tema propio (oscuro por defecto, no toca `flit-tema`) y 375 px sin
 // desborde horizontal.
+//
+// B3 (Excel, UX §4.7, §5.4 y §9.2): «Descargar Excel» de la página (libro del rango vigente) y del panel (el corte,
+// con la placa), con el nombre del `Content-Disposition`, el token solo en el body, los errores 422/429/503 con copy
+// pulido, sin botón en «inactiva» ni «sin datos» y el del panel deshabilitado con el conjunto vacío.
 import type { Page, Request } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { EMPRESAS_DEMO, NOMBRES_DEMO } from '../helpers/datos-demo';
@@ -18,6 +22,12 @@ const CLIENTE = EMPRESAS_DEMO[0];
 const HIJAS = [EMPRESAS_DEMO[1], EMPRESAS_DEMO[2]];
 const RUTA_CONSULTAR = '**/api/public/torre-cliente/consultar';
 const RUTA_DETALLE = '**/api/public/torre-cliente/detalle';
+const RUTA_EXPORTAR = '**/api/public/torre-cliente/exportar';
+const RUTA_EXPORTAR_DETALLE = '**/api/public/torre-cliente/detalle/exportar';
+const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const libro = (nombre: string) => ({
+  status: 200, contentType: MIME_XLSX, headers: { 'Content-Disposition': `attachment; filename="${nombre}"` }, body: Buffer.from('PK-libro-de-prueba'),
+});
 
 type Json = Record<string, unknown>;
 const c = (valor: number, origen: string, corte?: { dimension: string; valor: string | null }, hoy?: boolean): Json => ({
@@ -208,12 +218,14 @@ test.describe('Torre de control del cliente por enlace (/torre-cliente)', () => 
     await expect(page.getByText('Torre inactiva')).toBeVisible();
     await expect(page.getByText('Trámites creados')).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Periodo' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Descargar Excel' })).toHaveCount(0);
   });
 
   test('sin datos: aviso de página', async ({ page }) => {
     await abrir(page, { estado: 'sin_datos', cliente: CLIENTE_DTO, rango: RANGO, hoy: '2026-12-09' });
     await expect(page.getByText('Sin datos para este cliente.')).toBeVisible();
     await expect(page.getByText('Alertas de hoy')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Descargar Excel' })).toHaveCount(0);
   });
 
   test('lleno: alertas, KPI, gráficas, tablas y servicios; token solo en el body', async ({ page }) => {
@@ -354,6 +366,100 @@ test.describe('Torre de control del cliente por enlace (/torre-cliente)', () => 
     await expect(page.getByRole('heading', { name: 'Derechos de tránsito', exact: true })).toBeVisible();
     const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(desborde).toBeLessThanOrEqual(0);
+  });
+
+  test.describe('Excel (B3)', () => {
+    test('página: libro del rango vigente, nombre del servidor, token solo en el body, «Preparando Excel…»', async ({ page }) => {
+      const pedidos: Request[] = [];
+      let soltar: () => void = () => undefined;
+      const espera = new Promise<void>((r) => { soltar = r; });
+      await page.route(RUTA_EXPORTAR, async (route) => {
+        pedidos.push(route.request());
+        await espera;
+        await route.fulfill(libro('torre-cliente-2026-12-01_2026-12-09.xlsx'));
+      });
+      await abrir(page, activa());
+      const boton = page.getByTestId('torre-excel');
+      await expect(boton).toHaveText('Descargar Excel');
+      const descarga = page.waitForEvent('download');
+      await boton.click();
+      await expect(boton).toHaveText('Preparando Excel…');
+      await expect(boton).toHaveAttribute('aria-busy', 'true');
+      await expect(boton).toBeDisabled();
+      soltar();
+      expect((await descarga).suggestedFilename()).toBe('torre-cliente-2026-12-01_2026-12-09.xlsx');
+      await expect(page.getByText('Listo: se descargó el Excel del 1 al 9 de diciembre de 2026.')).toBeVisible();
+      await expect(boton).toBeEnabled();
+      expect(pedidos).toHaveLength(1);
+      expect(pedidos[0].method()).toBe('POST');
+      expect(pedidos[0].url()).not.toContain(TOKEN);
+      expect(pedidos[0].postDataJSON()).toEqual({ token: TOKEN, ...RANGO });
+      expect(pedidos[0].headers()['authorization']).toBeUndefined();
+    });
+
+    test('página: 503 y 429 con copy pulido, sin el error crudo', async ({ page }) => {
+      let estado = 503;
+      await page.route(RUTA_EXPORTAR, (route) => route.fulfill(json({ error: 'CRUDO-EXCEL', motivo: 'BLOQUE_CAIDO' }, estado)));
+      await abrir(page, activa());
+      await page.getByTestId('torre-excel').click();
+      await expect(page.getByText('No pudimos generar el Excel. Intente de nuevo en un momento.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+      estado = 429;
+      await page.getByRole('button', { name: 'Cerrar aviso' }).first().click();
+      await page.getByTestId('torre-excel').click();
+      await expect(page.getByText('Ya descargó varios Excel seguidos. Espere unos minutos e intente de nuevo.')).toBeVisible();
+      await expect(page.getByText(/CRUDO-EXCEL|BLOQUE_CAIDO/)).toHaveCount(0);
+    });
+
+    test('panel: corte, origen y placa en el body (sin paginar); nombre del servidor', async ({ page }) => {
+      const pedidos: Request[] = [];
+      await page.route(RUTA_DETALLE, (route) => route.fulfill(json(detalle(route.request().postDataJSON() as Json))));
+      await page.route(RUTA_EXPORTAR_DETALLE, async (route) => {
+        pedidos.push(route.request());
+        await route.fulfill(libro('torre-cliente-detalle-creados.xlsx'));
+      });
+      await abrir(page, activa());
+      await page.getByRole('button', { name: 'Ver los 210 trámites de Creados · Medellín' }).click();
+      const panel = page.getByRole('dialog', { name: 'Trámites creados' });
+      await expect(panel.getByRole('cell', { name: 'ZZA100' })).toBeVisible();
+      await panel.getByLabel('Placa').fill('zzb');
+      await panel.getByRole('button', { name: 'Buscar' }).click();
+      await expect(panel.getByRole('cell', { name: /^ZZB/ }).first()).toBeVisible();
+      const descarga = page.waitForEvent('download');
+      await panel.getByTestId('detalle-excel').click();
+      expect((await descarga).suggestedFilename()).toBe('torre-cliente-detalle-creados.xlsx');
+      const body = pedidos[0].postDataJSON() as Json;
+      expect(body).toEqual({ token: TOKEN, origen: 'creados', corte: { dimension: 'organismo', valor: '05001' }, placa: 'ZZB', ...RANGO });
+      expect(pedidos[0].url()).not.toContain(TOKEN);
+      await expect(page.getByText('Listo: se descargó el Excel de trámites creados con las placas que empiezan por «ZZB».')).toBeVisible();
+    });
+
+    test('panel: 422 (más de 10.000 filas) → toast con su copy; la lista sigue', async ({ page }) => {
+      await page.route(RUTA_DETALLE, (route) => route.fulfill(json(detalle(route.request().postDataJSON() as Json))));
+      await page.route(RUTA_EXPORTAR_DETALLE, (route) => route.fulfill(json({ error: 'Demasiadas filas', motivo: 'FILAS_EXCEDIDAS' }, 422)));
+      await abrir(page, activa());
+      await page.getByRole('button', { name: 'Ver los 210 trámites de Creados · Medellín' }).click();
+      const panel = page.getByRole('dialog', { name: 'Trámites creados' });
+      await expect(panel.getByRole('cell', { name: 'ZZA100' })).toBeVisible();
+      await panel.getByTestId('detalle-excel').click();
+      await expect(page.getByText('Esta lista tiene más de 10.000 filas y no cabe en un Excel. Acorte el periodo e intente de nuevo.')).toBeVisible();
+      await expect(page.getByText(/FILAS_EXCEDIDAS|Demasiadas filas/)).toHaveCount(0);
+      await expect(panel.getByRole('cell', { name: 'ZZA100' })).toBeVisible();
+    });
+
+    test('panel: con el conjunto vacío el Excel está deshabilitado y explica por qué', async ({ page }) => {
+      let exportes = 0;
+      await page.route(RUTA_DETALLE, (route) => route.fulfill(json({ ...detalle(route.request().postDataJSON() as Json), total: 0, filas: [] })));
+      await page.route(RUTA_EXPORTAR_DETALLE, (route) => { exportes += 1; return route.fulfill(libro('x.xlsx')); });
+      await abrir(page, activa());
+      await page.getByRole('button', { name: 'Ver los 210 trámites de Creados · Medellín' }).click();
+      const panel = page.getByRole('dialog', { name: 'Trámites creados' });
+      await expect(panel.getByText('No hay registros en esta lista.')).toBeVisible();
+      const excel = panel.getByTestId('detalle-excel');
+      await expect(excel).toBeDisabled();
+      await expect(excel).toHaveAttribute('title', 'No hay registros que descargar en esta lista.');
+      expect(exportes).toBe(0);
+    });
   });
 
   // Capturas de la verificación visual (paso 8): solo con TORRE_CAPTURAS_DIR definido.

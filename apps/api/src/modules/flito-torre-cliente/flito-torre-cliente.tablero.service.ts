@@ -21,7 +21,7 @@ import { flitoDerechosTramite, flitoImpuestos, flitoSoat, flitoTramites } from '
 import { condicionPorCompania } from '../../shared/alcance-filas.js';
 import { loggerFor } from '../../shared/logger.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
-import { periodoAnterior, type RangoResuelto } from '../flito-torre/flito-torre.filtro.js';
+import { exigirTopesRango, periodoAnterior, type RangoResuelto } from '../flito-torre/flito-torre.filtro.js';
 import { claveCache, enTorre, guardarCache, leerCache, type Ejecutor } from '../flito-torre/flito-torre.metricas.service.js';
 import type { ContextoTablero } from '../flito-torre/flito-torre.tablero-comun.js';
 import { valoresUmbrales } from '../flito-torre/flito-torre.umbrales.service.js';
@@ -44,6 +44,28 @@ export class TorreClienteNoDisponibleError extends Error {
 }
 
 class BloqueTiempoAgotadoError extends Error {}
+
+/** 400: `desde` posterior a `hasta`. */
+export class RangoClienteInvalidoError extends Error {
+  readonly status = 400;
+  constructor() {
+    super('La fecha inicial no puede ser posterior a la final.');
+    this.name = 'RangoClienteInvalidoError';
+  }
+}
+
+/**
+ * Rango de la torre del cliente (vista pública, Excel y descarga del Administrador): mes en curso de Bogotá por
+ * defecto; `hasta` se recorta a hoy; `desde ≤ hasta`; tope de 24 meses (`RangoTorreExcedidoError`, RN-TOR-F3).
+ */
+export function resolverRangoCliente(b: { desde?: string; hasta?: string }, hoy: string): RangoResuelto {
+  const desde = b.desde ?? `${hoy.slice(0, 7)}-01`;
+  const hasta = b.hasta && b.hasta < hoy ? b.hasta : hoy;
+  if (desde > hasta) throw new RangoClienteInvalidoError();
+  const r = { desde, hasta };
+  exigirTopesRango(r);
+  return r;
+}
 
 /** El alcance del motor para la vista pública. Solo este módulo construye `publico_companias` (ADR-0058 C1). */
 export const alcancePublico = (alc: AlcancePublico): AlcanceResuelto =>

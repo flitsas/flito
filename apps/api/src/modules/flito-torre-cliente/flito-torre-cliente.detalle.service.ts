@@ -12,6 +12,9 @@
 //             origen (`ORIGENES_INTERNOS`); el body no trae `orden`.
 //   RN-TC-D5  El servicio devuelve también el registro de `pii_access_log` (placa y gestor): la ruta lo escribe con
 //             `logPiiAccessOrThrow` ANTES de responder y, si falla, no entrega las filas (falla cerrado, §7).
+//   RN-TC-D6  Exportación (B3, `/detalle/exportar` y la hoja «Detalle de trámites» del libro): el mismo fragmento y las
+//             mismas columnas, sin paginar; con más de `FILAS_DETALLE_EXPORTAR_MAX` filas → 422 (acorte el periodo), nunca
+//             un archivo recortado en silencio. El registro de `pii_access_log` va con `accion: 'export'`.
 //   Logs      Ninguno aquí; nunca el token ni la placa buscada.
 import {
   CATALOGO_ORIGENES_TORRE_CLIENTE, COLUMNAS_META_TORRE_CLIENTE, COLUMNAS_PUBLICAS_TORRE_CLIENTE, TOPES_TORRE,
@@ -52,6 +55,26 @@ export interface PedidoDetalleCliente {
   hoyDia: string;
 }
 
+/** 422 (RN-TC-D6): el corte tiene más filas de las que se exportan. Mensaje fijo, sin valores del body. */
+export class DetalleClienteExcedeTopeError extends Error {
+  readonly status = 422;
+  constructor() {
+    super(`Hay más de ${TOPES_TORRE.FILAS_DETALLE_EXPORTAR_MAX.toLocaleString('es-CO')} registros. Acorte el periodo para descargar el Excel.`);
+    this.name = 'DetalleClienteExcedeTopeError';
+  }
+}
+
+/** Pedido de exportación: el del detalle sin paginar. */
+export type PedidoExportacionCliente = Omit<PedidoDetalleCliente, 'pagina' | 'tamano'>;
+
+export interface ExportacionClienteResuelta {
+  resultado: Omit<ResultadoDetalleTorreCliente, 'pagina' | 'tamano'>;
+  /** Origen interno de la Torre (para la hoja «Definición» del Excel del corte). */
+  conjunto: (typeof ORIGENES_INTERNOS)[OrigenTorreCliente]['conjunto'];
+  /** RN-TC-D6: `accion: 'export'`; la ruta lo escribe con `logPiiAccessOrThrow` ANTES de escribir el archivo. */
+  registroPii: PiiAuditOpts;
+}
+
 export interface DetalleClienteResuelto {
   resultado: ResultadoDetalleTorreCliente;
   /** RN-TC-D5: lo que la ruta registra en `pii_access_log` antes de responder. */
@@ -59,11 +82,14 @@ export interface DetalleClienteResuelto {
 }
 
 /** RN-TC-D1. */
-function exigirListaBlanca(p: PedidoDetalleCliente, alc: AlcancePublico): void {
+function exigirListaBlanca(p: PedidoExportacionCliente, alc: AlcancePublico): void {
   const def = CATALOGO_ORIGENES_TORRE_CLIENTE[p.origen];
   if (p.corte && !def.cortes.includes(p.corte.dimension)) throw new DetalleClienteInvalidoError('ese corte no aplica a esta cifra');
   if (p.corte?.dimension === 'compania' && !alc.esCabeza) throw new DetalleClienteInvalidoError('ese corte no aplica a esta cifra');
   if (p.hoy && !def.admiteHoy) throw new DetalleClienteInvalidoError('«hoy» no aplica a esta cifra');
+}
+
+function exigirPagina(p: PedidoDetalleCliente): void {
   if (p.pagina * p.tamano > TOPES_TORRE.FILAS_DETALLE_PAGINABLE_MAX) {
     throw new DetalleClienteInvalidoError(`solo se pueden paginar los primeros ${TOPES_TORRE.FILAS_DETALLE_PAGINABLE_MAX.toLocaleString('es-CO')} registros`);
   }
@@ -101,8 +127,8 @@ async function aFilasPublicas(q: Ejecutor, crudas: Record<string, unknown>[], co
   });
 }
 
-/** `POST /detalle` ya con el enlace resuelto y activo (la ruta da antes el 404). */
-export async function consultarDetalleCliente(alc: AlcancePublico, p: PedidoDetalleCliente): Promise<DetalleClienteResuelto> {
+/** Lista blanca + fragmento recortado a las columnas públicas (común al detalle y a la exportación). */
+async function preparar(alc: AlcancePublico, p: PedidoExportacionCliente) {
   exigirListaBlanca(p, alc);
   const def = CATALOGO_ORIGENES_TORRE_CLIENTE[p.origen];
   const interno = ORIGENES_INTERNOS[p.origen];
@@ -113,25 +139,46 @@ export async function consultarDetalleCliente(alc: AlcancePublico, p: PedidoDeta
   const columnas = COLUMNAS_PUBLICAS_TORRE_CLIENTE[def.entidad]
     .filter((c) => (c !== 'compania' || alc.esCabeza) && completo.cols[c] != null);
   const f = recortar(completo, columnas, interno.orden.columna);
+  const rangoDto: RangoFechasTorreCliente | null = def.modo === 'foto' ? null : { desde: rango.desde, hasta: rango.hasta };
+  const base = {
+    origen: p.origen, corte: p.corte ?? null, hoy: !!p.hoy, etiqueta: def.etiqueta, definicion: definicionDe(p.origen, u),
+    columnas: columnas.map((id) => ({ id, ...COLUMNAS_META_TORRE_CLIENTE[id] })), rango: rangoDto,
+  };
+  const registro = (accion: 'read' | 'export', filas: number, total: number): PiiAuditOpts => ({
+    resourceTipo: f.tabla, resourceId: alc.clienteId, accion, camposAccedidos: [...columnas],
+    motivo: `Enlace público torre cliente · ${p.origen}${p.corte ? ` · ${p.corte.dimension}` : ''} · filas=${filas}/${total}`,
+  });
+  return { interno, columnas, f, base, registro };
+}
 
+/** `POST /detalle` ya con el enlace resuelto y activo (la ruta da antes el 404). */
+export async function consultarDetalleCliente(alc: AlcancePublico, p: PedidoDetalleCliente): Promise<DetalleClienteResuelto> {
+  exigirPagina(p);
+  const { interno, columnas, f, base, registro } = await preparar(alc, p);
   return enTorre(async (q) => {
     const { total } = await totalFragmento(q, f);
     const crudas = await listarFragmento(q, f, columnas, interno.orden, p.tamano, (p.pagina - 1) * p.tamano);
     const filas = await aFilasPublicas(q, crudas, columnas);
-    const rangoDto: RangoFechasTorreCliente | null = def.modo === 'foto' ? null : { desde: rango.desde, hasta: rango.hasta };
     const resultado: ResultadoDetalleTorreCliente = {
-      origen: p.origen, corte: p.corte ?? null, hoy: !!p.hoy, etiqueta: def.etiqueta, definicion: definicionDe(p.origen, u), total,
-      columnas: columnas.map((id) => ({ id, ...COLUMNAS_META_TORRE_CLIENTE[id] })), filas,
-      pagina: p.pagina, tamano: p.tamano, truncado: total > TOPES_TORRE.FILAS_DETALLE_PAGINABLE_MAX,
-      rango: rangoDto, generadoEn: new Date().toISOString(),
+      ...base, total, filas, pagina: p.pagina, tamano: p.tamano, truncado: total > TOPES_TORRE.FILAS_DETALLE_PAGINABLE_MAX,
+      generadoEn: new Date().toISOString(),
     };
-    const corte = p.corte ? ` · ${p.corte.dimension}` : '';
+    return { resultado, registroPii: registro('read', filas.length, total) };
+  });
+}
+
+/** RN-TC-D6: todas las filas del corte (≤ `FILAS_DETALLE_EXPORTAR_MAX`, si no 422), para el Excel. */
+export async function exportacionDetalleCliente(alc: AlcancePublico, p: PedidoExportacionCliente): Promise<ExportacionClienteResuelta> {
+  const { interno, columnas, f, base, registro } = await preparar(alc, p);
+  return enTorre(async (q) => {
+    const { total } = await totalFragmento(q, f);
+    if (total > TOPES_TORRE.FILAS_DETALLE_EXPORTAR_MAX) throw new DetalleClienteExcedeTopeError();
+    const crudas = await listarFragmento(q, f, columnas, interno.orden, TOPES_TORRE.FILAS_DETALLE_EXPORTAR_MAX, 0);
+    const filas = await aFilasPublicas(q, crudas, columnas);
     return {
-      resultado,
-      registroPii: {
-        resourceTipo: f.tabla, resourceId: alc.clienteId, accion: 'read', camposAccedidos: [...columnas],
-        motivo: `Enlace público torre cliente · ${p.origen}${corte} · filas=${filas.length}/${total}`,
-      },
+      resultado: { ...base, total, filas, truncado: false, generadoEn: new Date().toISOString() },
+      conjunto: interno.conjunto,
+      registroPii: registro('export', filas.length, total),
     };
   });
 }
