@@ -226,7 +226,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -464,7 +463,6 @@ paths:
                         - rndc_admin
                         - pesv_retencion
                         - flito_derechos
-                        - flito_compuerta
                         - flito_tablero
                         - flito_bitacora
                         - flito_logistica
@@ -55656,12 +55654,22 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -55717,6 +55725,20 @@ paths:
                     type: string
                 required:
                   - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -55734,6 +55756,20 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
     put:
       operationId: put-api-flito-torre-cliente-companias-clienteId-enlace
       tags:
@@ -55774,12 +55810,22 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -55835,6 +55881,20 @@ paths:
                     type: string
                 required:
                   - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -55852,6 +55912,20 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
   "/api/flito/torre-cliente/companias/{clienteId}/enlace/regenerar":
     post:
       operationId: post-api-flito-torre-cliente-companias-clienteId-enlace-regenerar
@@ -55889,12 +55963,22 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -55950,6 +56034,20 @@ paths:
                     type: string
                 required:
                   - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -55967,6 +56065,173 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/torre-cliente/companias/{clienteId}/exportar":
+    post:
+      operationId: post-api-flito-torre-cliente-companias-clienteId-exportar
+      tags:
+        - flito-torre-cliente
+      summary: "POST /api/flito/torre-cliente/companias/:clienteId/exportar"
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.routes.ts. Exige la función: clients.torre_cliente.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.torre_cliente.gestionar
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desde:
+                  type: string
+                hasta:
+                  type: string
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
   /api/flito/torre/detalle/consultar:
     post:
       operationId: post-api-flito-torre-detalle-consultar
@@ -85382,7 +85647,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -86429,7 +86693,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -97736,6 +97999,20 @@ paths:
             schema:
               type: object
               properties:
+                pagina:
+                  type: integer
+                  minimum: 1
+                tamano:
+                  anyOf:
+                    - type: number
+                      enum:
+                        - 25
+                    - type: number
+                      enum:
+                        - 50
+                    - type: number
+                      enum:
+                        - 100
                 origen:
                   type: string
                   enum:
@@ -97789,23 +98066,8 @@ paths:
                     - valor
                 hoy:
                   type: boolean
-                pagina:
-                  type: integer
-                  minimum: 1
-                tamano:
-                  anyOf:
-                    - type: number
-                      enum:
-                        - 25
-                    - type: number
-                      enum:
-                        - 50
-                    - type: number
-                      enum:
-                        - 100
                 placa:
                   type: string
-                  pattern: "^[A-Z0-9]{3,7}$"
                 token:
                   type: string
                 desde:
@@ -97813,9 +98075,9 @@ paths:
                 hasta:
                   type: string
               required:
-                - origen
                 - pagina
                 - tamano
+                - origen
                 - token
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
@@ -98053,6 +98315,182 @@ paths:
                   - truncado
                   - rango
                   - generadoEn
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - no_disponible
+                      - RANGO_EXCEDIDO
+                      - FILAS_EXCEDIDAS
+                required:
+                  - error
+  /api/public/torre-cliente/detalle/exportar:
+    post:
+      operationId: post-api-public-torre-cliente-detalle-exportar
+      tags:
+        - flito-torre-cliente
+      summary: POST /api/public/torre-cliente/detalle/exportar
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.public.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                origen:
+                  type: string
+                  enum:
+                    - en_curso
+                    - creados
+                    - soat_por_vencer
+                    - impuestos_por_estado
+                    - impuestos_con_diferencia
+                    - impuestos_direccion_pendiente
+                    - derechos_sin_soporte
+                    - derechos_con_soporte
+                    - derechos_pagados
+                    - aprobados
+                    - alerta_borrador_abandonado
+                    - alerta_sin_respuesta_organismo
+                    - alerta_soat_por_vencer
+                    - alerta_soat_sin_gestion
+                    - alerta_impuesto_sin_gestion
+                    - alerta_aprobado_sin_soporte
+                    - alerta_retenido
+                    - aprobados_de_creados
+                    - rechazados_de_creados
+                    - radicados_de_creados
+                    - soat_pagados
+                    - soat_vigencia
+                corte:
+                  type: object
+                  properties:
+                    dimension:
+                      type: string
+                      enum:
+                        - motivo
+                        - estado
+                        - flit_estado
+                        - tipo_tramite
+                        - organismo
+                        - severidad
+                        - mes
+                        - dia
+                        - compania
+                        - vigencia
+                        - semana
+                        - tramo_antiguedad
+                        - gestor
+                    valor:
+                      type:
+                        - string
+                        - "null"
+                  required:
+                    - dimension
+                    - valor
+                hoy:
+                  type: boolean
+                placa:
+                  type: string
+                token:
+                  type: string
+                desde:
+                  type: string
+                hasta:
+                  type: string
+              required:
+                - origen
+                - token
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - no_disponible
+                      - RANGO_EXCEDIDO
+                      - FILAS_EXCEDIDAS
+                required:
+                  - error
+  /api/public/torre-cliente/exportar:
+    post:
+      operationId: post-api-public-torre-cliente-exportar
+      tags:
+        - flito-torre-cliente
+      summary: POST /api/public/torre-cliente/exportar
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.public.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                desde:
+                  type: string
+                hasta:
+                  type: string
+              required:
+                - token
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -127799,7 +128237,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica

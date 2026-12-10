@@ -372,8 +372,11 @@ export async function libroTablero(
 export const nombreArchivoTablero = (tablero: TableroExportable, r: { desde: string; hasta: string }): string =>
   `torre-${tablero}-${r.desde}_${r.hasta}.xlsx`;
 
-export async function exportarTablero(res: Response, tablero: TableroExportable, ctx: ContextoTablero): Promise<void> {
-  const { rango, hojas } = await libroTablero(tablero, ctx);
+/**
+ * Escribe un libro con una hoja por `HojaTablero` (cabecera oscura, fila 1 congelada) y lo envía como adjunto `no-store`.
+ * Lo comparten el Excel de los tableros y el libro de la torre del cliente (Épica #14682, §5.4).
+ */
+export async function escribirLibro(res: Response, nombreArchivo: string, hojas: readonly HojaTablero[]): Promise<void> {
   const libro = new ExcelJS.Workbook();
   for (const h of hojas) {
     const hoja = libro.addWorksheet(h.nombre.slice(0, 31));
@@ -385,8 +388,13 @@ export async function exportarTablero(res: Response, tablero: TableroExportable,
     h.filas.forEach((f) => hoja.addRow(f));
   }
   res.setHeader('Content-Type', MIME_XLSX);
-  res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivoTablero(tablero, rango)}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo}"`);
   res.setHeader('Cache-Control', 'no-store');
   await libro.xlsx.write(res);
   res.end();
+}
+
+export async function exportarTablero(res: Response, tablero: TableroExportable, ctx: ContextoTablero): Promise<void> {
+  const { rango, hojas } = await libroTablero(tablero, ctx);
+  await escribirLibro(res, nombreArchivoTablero(tablero, rango), hojas);
 }
