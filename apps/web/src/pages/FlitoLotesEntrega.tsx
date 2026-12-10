@@ -1,16 +1,18 @@
-// FLITO — Lotes «entregado» para FLIT 2 (Épica #14782, ADR-0057; maqueta aprobada «Lote generado y seguimiento»).
+// FLITO — Módulo «Entregas a FLIT 2» (Épica #14782, ADR-0057; PR3 UX `docs/ux/epica-14782-modulo-entregas-flit2.md`).
 //
 // FLITO arma el lote y muestra un texto copiable; el operador lo pega en FLIT 2 › Trámites › Cambio masivo a entregado
 // y FLIT 2 aplica `asignado → entregado`. La lectura incremental de FLIT 2 trae el estado de vuelta y FLITO concilia.
 // FLITO no escribe estado en FLIT 2.
 //
-// Rutas (App.tsx, `flito_tramites` + `tramites.lotes.ver`): `/flito/tramites/lotes` (solo «Lotes enviados») y
+// Rutas (App.tsx, `flito_tramites` + `tramites.lotes.ver`, con entrada propia en el menú): `/flito/tramites/lotes` (el
+// módulo: «Listos para entregar» con la única primaria «Generar lote» y, debajo, «Lotes enviados») y
 // `/flito/tramites/lotes/:loteId` (el lote: cabecera, KPIs, texto copiable, «Anular lote» y sus pendientes). `loteId`
-// es un uuid opaco: sin PII en la URL. Cada bloque tiene sus cuatro estados. «Anular lote» (R2) confirma DENTRO de la
+// es un uuid opaco: sin PII en la URL. La raíz es de Operaciones: con enlace (`tipoEnlace !== 'ninguno'`, o aún sin
+// saberse) falla cerrado con un aviso, sin listos ni lotes (R8). Generar navega al lote, sin toast: su cabecera ya lo dice. Cada bloque tiene sus cuatro estados. «Anular lote» (R2) confirma DENTRO de la
 // pantalla (nunca `confirm()`) y solo existe con el lote abierto y `tramites.lotes.generar`.
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { VIGENCIA_LOTE_DIAS, type LoteDetalle } from '@operaciones/shared-types';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { VIGENCIA_LOTE_DIAS, type LoteDetalle, type SeleccionLote } from '@operaciones/shared-types';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
@@ -23,9 +25,11 @@ import { toastOk } from '../components/flit/ToastFlito';
 import TextoLote from '../components/flito/lotes/TextoLote';
 import TablaLotesEnviados from '../components/flito/lotes/TablaLotesEnviados';
 import TablaPendientesLote from '../components/flito/lotes/TablaPendientesLote';
+import TablaListosLote from '../components/flito/lotes/TablaListosLote';
+import ModalGenerarLote from '../components/flito/lotes/ModalGenerarLote';
 import { chipEstadoLote, fechaHoraCorta, textoVence } from '../components/flito/lotes/formatoLote';
 
-const MIGA = [{ etiqueta: 'Gestión Trámites', to: '/flito/tramites' }];
+const MIGA = [{ etiqueta: 'Entregas a FLIT 2', to: '/flito/tramites/lotes' }];
 const FRASE_FLIT2 = 'Cópialo y pégalo en FLIT 2 › Trámites › Cambio masivo a entregado. FLITO no cambia el estado: lo hace FLIT 2.';
 
 /** Copy del fallo de «Anular lote»: nunca el error crudo. 409 = el lote ya se cerró (aplicado, vencido o anulado). */
@@ -37,24 +41,43 @@ function copyFalloAnular(e: unknown): string {
 
 export default function FlitoLotesEntrega() {
   const { loteId } = useParams<{ loteId?: string }>();
-  const { hasFuncion } = useAuth();
+  const { hasFuncion, tipoEnlace } = useAuth();
   const puedeGenerar = hasFuncion('tramites.lotes.generar');
   const [recarga, setRecarga] = useState(0);
   const lote = useLote(loteId, recarga);
 
+  if (!loteId) return <RaizEntregas puedeGenerar={puedeGenerar} sinEnlace={tipoEnlace === 'ninguno'} />;
   return (
     <div className="space-y-6">
-      {loteId
-        ? <DetalleLote lote={lote} puedeAnular={puedeGenerar} onCambio={() => setRecarga((n) => n + 1)} />
-        : (
-          <PageHeaderCard title="Lotes para FLIT 2" icono="flito-tramites" miga={MIGA}
-            subtitle="Los lotes «entregado» que FLITO armó para pegar en FLIT 2 y cuánto ha aplicado FLIT 2 de cada uno."
-            actions={<Link to="/flito/tramites" className={claseBoton('secondary')}>Volver a Gestión Trámites</Link>} />
-        )}
-      <TablaLotesEnviados loteActivoId={loteId ?? null} recarga={recarga} />
+      <DetalleLote lote={lote} puedeAnular={puedeGenerar} onCambio={() => setRecarga((n) => n + 1)} />
+      <TablaLotesEnviados loteActivoId={loteId} recarga={recarga} />
       {/* Los pendientes necesitan el código y si el lote está abierto: salen del mismo detalle (cargando/error ya los pinta arriba). */}
-      {loteId && lote.data && (
+      {lote.data && (
         <TablaPendientesLote loteId={loteId} codigo={lote.data.codigo} abierto={lote.data.abierto} recarga={recarga} />
+      )}
+    </div>
+  );
+}
+
+/** Raíz del módulo: cabecera sin botones ni KPIs, «Listos para entregar» y «Lotes enviados». */
+function RaizEntregas({ puedeGenerar, sinEnlace }: { puedeGenerar: boolean; sinEnlace: boolean }) {
+  const navigate = useNavigate();
+  const [generar, setGenerar] = useState<SeleccionLote | null>(null);
+  return (
+    <div className="space-y-6">
+      <PageHeaderCard title="Entregas a FLIT 2" icono="flito-tramites" miga={[]}
+        subtitle="Arma el lote con los trámites listos, pégalo en FLIT 2 y sigue cuánto ha aplicado." />
+      {sinEnlace ? (
+        <>
+          <TablaListosLote puedeGenerar={puedeGenerar} onGenerar={setGenerar} />
+          <TablaLotesEnviados loteActivoId={null} recarga={0} />
+        </>
+      ) : (
+        <InlineAlert tono="info" titulo="Esta sección es de Operaciones: no está disponible para tu cuenta." />
+      )}
+      {generar && puedeGenerar && sinEnlace && (
+        <ModalGenerarLote seleccion={generar} onCerrar={() => setGenerar(null)}
+          onGenerado={(l) => { setGenerar(null); navigate(`/flito/tramites/lotes/${l.id}`); }} />
       )}
     </div>
   );
@@ -84,7 +107,7 @@ function DetalleLote({ lote: estado, puedeAnular, onCambio }: {
   lote: EstadoLote; puedeAnular: boolean; onCambio: () => void;
 }) {
   const { data: lote, error, reintentar } = estado;
-  const volver = <Link to="/flito/tramites" className={claseBoton('secondary')}>Volver a Gestión Trámites</Link>;
+  const volver = <Link to="/flito/tramites/lotes" className={claseBoton('secondary')}>Volver a Entregas a FLIT 2</Link>;
 
   if (error === 'no_existe') {
     return (

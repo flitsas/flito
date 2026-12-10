@@ -9,7 +9,7 @@ consultas:
   - qué muestra el tablero
   - dónde veo los trámites retenidos
   - por qué un trámite está estancado
-version: 1.8
+version: 1.9
 fecha: 2026-12-09
 ---
 ## Qué es
@@ -28,7 +28,7 @@ Es lo primero que ve al iniciar sesión. Para volver a él, en la barra de naveg
 
 ## Pasos
 
-1. Lea los tres indicadores: **Revisiones pendientes** y **Fuera de ANS** (cada uno dice debajo cuántos son de SOAT y cuántos de Impuestos) y **Diferencias de valor** (pagados cuyo recibo no cuadra con lo liquidado). Un indicador con valor en riesgo muestra el chip **atención**. El indicador **Habilitados para entrega** se retiró: los trámites listos se ven en **Gestión Trámites** con la vista rápida **Listos para entregar**, y la entrega la hace FLIT 2 con un lote.
+1. Lea los tres indicadores: **Revisiones pendientes** y **Fuera de ANS** (cada uno dice debajo cuántos son de SOAT y cuántos de Impuestos) y **Diferencias de valor** (pagados cuyo recibo no cuadra con lo liquidado). Un indicador con valor en riesgo muestra el chip **atención**. El indicador **Habilitados para entrega** se retiró: los trámites listos se ven en **Entregas a FLIT 2** (en **Operaciones**), y la entrega la hace FLIT 2 con un lote.
 2. En la segunda fila están las alertas operativas: **Más de 5 días en borrador**, **Más de 2 días sin aprobar (ANS)**, **SOAT solicitado sin gestión** e **Impuesto solicitado sin gestión**. El chip **Requiere atención** marca las que tienen trámites. Pulse una tarjeta para abrir **Gestión Trámites** filtrado por esa alerta. ![Tablero con los indicadores arriba y las cuatro alertas operativas debajo, dos de ellas con el chip Requiere atención](./flito_tablero/01-indicadores-y-alertas.png)
 3. Más abajo, revise **SOAT por estado** e **Impuestos por estado** (**Pendiente**, **Solicitado**, **Con novedad**, **Pagado**), con el total de cada bloque. Cada bloque aparece solo si su rol puede ver esa cola; si no, el tablero lo omite y los indicadores que se parten por módulo cuentan solo el que usted ve. ![Bloques SOAT por estado e Impuestos por estado con el recuento de Pendiente, Solicitado, Con novedad y Pagado y el total de cada uno](./flito_tablero/02-por-estado.png)
 

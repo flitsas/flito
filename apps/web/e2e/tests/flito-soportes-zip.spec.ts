@@ -303,18 +303,12 @@ test.describe('HU #11910 — AC1: el marcado se abre, el alcance de las acciones
   /**
    * La misma corrección en Trámites, donde nadie la había escrito porque el `disabled` la tapaba.
    *
-   * Épica #14782: «Entregar» se retiró; la primaria es «Generar lote para FLIT 2 (k de n)» con k = las marcadas que
-   * entran al lote. La confirmación manda TODAS las marcadas a `/previsualizar` (el servidor decide k de n), y el ZIP
-   * sigue usando las tres.
+   * Épica #14782: «Entregar» se retiró y, desde el PR3, el lote para FLIT 2 se genera en el módulo «Entregas a FLIT 2»:
+   * la barra de la bandeja ya no tiene acción de lote, y el ZIP sigue usando las tres marcadas.
    */
-  test('/flito/tramites — una Entregada se puede marcar; «Generar lote» cuenta 2 de 3 y el ZIP usa las 3', async ({ page }) => {
+  test('/flito/tramites — una Entregada se puede marcar y el ZIP usa las 3 (sin acción de lote en la barra)', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await montarTramites(page);
-    const cuerpos: unknown[] = [];
-    await page.route(/\/api\/flito\/lotes\/previsualizar$/, (route) => {
-      cuerpos.push(route.request().postDataJSON());
-      return json(route, { n: 3, k: 2, nCompanias: 1, descartes: { no_asignado: 1 } });
-    });
 
     await page.goto('/flito/tramites');
     // Lo que mata el `disabled` heredado: si volviera, este `check()` fallaría por elemento inerte.
@@ -322,14 +316,9 @@ test.describe('HU #11910 — AC1: el marcado se abre, el alcance de las acciones
     await casillaCabecera(page).check();
     await expect(page.getByText('3 seleccionados')).toBeVisible();
 
-    await expect(page.getByRole('button', { name: 'Generar lote para FLIT 2 (2 de 3)' })).toBeVisible();
-    await expect(page.getByText(/De las 3 filas marcadas, 2 entran al lote\./)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
+    await expect(page.getByText(/entran? al lote/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Descargar soportes (3)' })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Generar lote para FLIT 2 (2 de 3)' }).click();
-    // StrictMode (dev) monta el efecto dos veces: lo que importa es que TODA previsualización lleve las 3 ids.
-    await expect.poll(() => cuerpos.length).toBeGreaterThan(0);
-    for (const c of cuerpos) expect(c).toEqual({ seleccion: { tipo: 'ids', tramiteIds: TRAMITES.map((t) => t.tramiteId) } });
   });
 
   test('/flito/tramites — el viejo «Descargar facturas (zip)» ya no existe', async ({ page }) => {

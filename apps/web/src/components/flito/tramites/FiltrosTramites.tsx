@@ -7,7 +7,8 @@
 // Se aplican en vivo. El acordeón se pliega en cada visita (estado local) y sigue abierto mientras se esté en
 // la página. Sin `empresasOpc` (usuario con enlace, HU #13452) la celda Empresa gestora no se pinta.
 // Épica #14782 (ADR-0057): «Asignado» (entrada a Asignado en FLIT 2), «Antigüedad en Asignado» y «Lote» (sin lote
-// abierto / en lote abierto / un LT concreto), y la vista rápida «Listos para entregar» junto a «Recién llegados».
+// abierto / en lote abierto / un LT concreto). La vista rápida «Listos para entregar» salió en el PR3: los listos viven
+// en el módulo «Entregas a FLIT 2», que reutiliza `DIAS_ASIGNADO_OPC`.
 import { useId, useState, type ReactNode } from 'react';
 import {
   ALERTA_OPERATIVA_LABEL, ESTADO_IMPUESTO_LABEL, ESTADO_SOAT_LABEL, ESTADOS_IMPUESTO_OPERATIVOS, ESTADOS_SOAT_OPERATIVOS,
@@ -16,7 +17,7 @@ import {
 import CampoFiltro, { campoPuesto, textoCampo, type CampoFiltroProps, type OpcionFiltro } from '../../flit/CampoFiltro';
 import { claseBoton } from '../../flit/GradientButton';
 import { OPCIONES_FUENTE } from '../../flito-tramites/FuenteTramite';
-import { PRESET_LISTOS_ENTREGAR, PRESET_RECIEN_LLEGADOS, type Autogestion, type EstadoFiltrosTramites } from './useFiltrosTramites';
+import { PRESET_RECIEN_LLEGADOS, type Autogestion, type EstadoFiltrosTramites } from './useFiltrosTramites';
 import { opcionesConcesion } from '../concesionFiltro';
 
 const aOpc = (vs: string[]): OpcionFiltro[] => vs.map((v) => ({ value: v, label: v }));
@@ -28,7 +29,7 @@ const AUTOG_OPC: OpcionFiltro[] = [
   { value: '', label: 'Todas' }, { value: 'si', label: 'Autogestionadas' }, { value: 'no', label: 'No autogestionadas' },
 ];
 // Épica #14782: antigüedad en Asignado en días cumplidos, «min-max» (sin max = «o más»).
-const DIAS_ASIGNADO_OPC: OpcionFiltro[] = [
+export const DIAS_ASIGNADO_OPC: OpcionFiltro[] = [
   { value: '', label: 'Todas' }, { value: '0-2', label: 'Hasta 2 días' }, { value: '3-7', label: 'De 3 a 7 días' },
   { value: '8-15', label: 'De 8 a 15 días' }, { value: '16-', label: 'Más de 15 días' },
 ];
@@ -99,7 +100,6 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas,
   ];
   const aplicados = campos.filter(campoPuesto);
   const presetPuesto = f.preset === PRESET_RECIEN_LLEGADOS.nombre;
-  const listosPuesto = f.preset === PRESET_LISTOS_ENTREGAR.nombre;
 
   return (
     <section className="acordeon-filtros" aria-label="Búsqueda y filtros">
@@ -123,8 +123,6 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas,
           <span className="filtros-rotulo" aria-hidden="true">Vistas rápidas</span>
           <button type="button" className="chip chip--sm" aria-pressed={presetPuesto} title={PRESET_RECIEN_LLEGADOS.descripcion}
             onClick={f.alternarPreset}>{PRESET_RECIEN_LLEGADOS.nombre}</button>
-          <button type="button" className="chip chip--sm" aria-pressed={listosPuesto} title={PRESET_LISTOS_ENTREGAR.descripcion}
-            onClick={f.alternarListos}>{PRESET_LISTOS_ENTREGAR.nombre}</button>
         </div>
         {herramientas && <div className="filtros__herramientas" data-testid="herramientas-tabla">{herramientas}</div>}
       </div>
@@ -134,7 +132,7 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas,
           <div className="filtros-rejilla">
             {campos.map((c) => <CampoFiltro key={c.rotulo} {...c} />)}
           </div>
-          {(aplicados.length > 0 || f.alertaSel || f.listosLote) && (
+          {(aplicados.length > 0 || f.alertaSel) && (
             <div className="filtros-pie">
               <span className="filtros-rotulo">Aplicados</span>
               <div className="filtros__activos" role="group" aria-label="Filtros aplicados">
@@ -146,12 +144,6 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas,
                     </button>
                   );
                 })}
-                {f.listosLote && (
-                  <button type="button" className="filtro-activo flit-focus" aria-label={`Quitar la vista ${PRESET_LISTOS_ENTREGAR.nombre}`}
-                    onClick={f.quitarListos}>
-                    <span>Vista: {PRESET_LISTOS_ENTREGAR.nombre}</span>{iconoCerrar}
-                  </button>
-                )}
                 {f.alertaSel && (
                   <button type="button" className="filtro-activo flit-focus" aria-label={`Quitar la alerta ${ALERTA_OPERATIVA_LABEL[f.alertaSel]}`}
                     onClick={() => f.setAlertaSel('')}>
