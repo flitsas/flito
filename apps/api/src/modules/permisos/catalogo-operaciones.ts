@@ -94,6 +94,7 @@ const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #146
 const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
 const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911 (ADR-0061)
 const INF = 'flito-informes/flito-informes.routes.ts'; // Épica #14911 (ADR-0061, PR b)
+const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -560,6 +561,9 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${INF} POST /programaciones`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} PUT /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} DELETE /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos; nace absorbida por `accion.procesos_automaticos.descarte_masivo` (0343).
+  op(`${DSC} POST /previsualizar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
+  op(`${DSC} POST /ejecutar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
@@ -867,4 +871,6 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   'accion.clientes.torre_cliente',
   // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
   'accion.envios_config.ajustes',
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos; la operación `descarte.masivo.ejecutar` nace absorbida (0343).
+  'accion.procesos_automaticos.descarte_masivo',
 ];

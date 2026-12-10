@@ -47,6 +47,8 @@ export const ITEMS_ADMINISTRACION: readonly ItemDef[] = [
   { slug: 'procesos_automaticos', clave: 'procesos_automaticos', nombre: 'Procesos automáticos', elemento: 'administracion', orden: 80, acciones: [
     { clave: 'ver', nombre: 'Ver los procesos automáticos', descripcion: 'Consultar el estado, la hora y la última corrida del detector RUNT y de la verificación de vigencia SOAT.' },
     { clave: 'configurar', nombre: 'Configurar los procesos automáticos', descripcion: 'Encender o apagar, en este ambiente, el detector RUNT y la verificación de vigencia SOAT, cambiar su hora y relanzar el detector.' },
+    // Bug #14921: exclusiva del Administrador. Nace tras la siembra (0343). Cuelga de este ítem (ya sembrado) para no crear menú.
+    { clave: 'descarte_masivo', nombre: 'Descartar en masa SOAT e impuestos viejos', descripcion: 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.' },
   ] },
 ];
 

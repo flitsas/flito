@@ -1011,4 +1011,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones', codigo: 'informes.programaciones.gestionar' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva de `admin`, absorbida por `accion.procesos_automaticos.descarte_masivo`, 0343).
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'descarte.masivo.ejecutar' },
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/ejecutar', codigo: 'descarte.masivo.ejecutar' },
 ];

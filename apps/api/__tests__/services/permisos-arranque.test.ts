@@ -200,6 +200,7 @@ describe('HU #13944 — el arranque compara también las funciones exclusivas de
       'accion.clientes.eliminar_proveedores', // HU #13960 (0263)
       'accion.clientes.torre_cliente', // Épica #14682 (0342)
       'accion.envios_config.ajustes', // Épica #14712 (0372)
+      'accion.procesos_automaticos.descarte_masivo', // Bug #14921 (0343)
     ]);
     selectMock.mockReturnValueOnce(chain(CODIGOS.map((codigo) => ({ codigo, modulo: MODULO_DE.get(codigo), exclusivaAdmin: EXCLUSIVAS.has(codigo) }))));
     await expect(verificarCatalogoAlArrancar()).resolves.toBeUndefined();

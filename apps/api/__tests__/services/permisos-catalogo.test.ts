@@ -248,6 +248,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['clients.clientes_360.ver', 3], // Épica #14911 (ADR-0061, 0351): GET /clientes y POST /clientes/:clienteId/ficha; + GET …/rutina (PR b)
       ['clients.torre_cliente.gestionar', 4], // Épica #14682 (ADR-0058): GET, PUT y POST /regenerar del enlace de la torre por cliente; + POST /exportar (B3)
       ['derechos.cola.ver', 2],
+      ['descarte.masivo.ejecutar', 2], // Bug #14921 (0343): POST /previsualizar y POST /ejecutar del descarte masivo
       // Épica #14712 (bloques 3–5, 0346): la lectura de la config la piden GET /config/companias, GET /config/:companiaId y
       // GET /companias/:companiaId/correos; la edición, GET /config/usuarios-prueba, PUT /config/:companiaId y POST …/estado.
       ['envio_soportes.ajustes.gestionar', 2], ['envio_soportes.config.editar', 3], ['envio_soportes.config.ver', 3],
