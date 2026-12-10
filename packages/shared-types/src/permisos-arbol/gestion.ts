@@ -126,6 +126,8 @@ export const ITEMS_CLIENTES_Y_BITACORA: readonly ItemDef[] = [
     a('activar_desactivar_proveedores', 'Activar o desactivar proveedores', 'Desactivar un proveedor SOAT (sus usuarios pierden el acceso) o volver a activarlo, viendo antes el impacto.'),
     // HU #13960: exclusiva del Administrador. Nace tras la siembra (0263).
     a('eliminar_proveedores', 'Eliminar proveedores', 'Eliminar un proveedor SOAT inactivo, sin SOAT en curso ni compañías asignadas. Sus usuarios quedan inactivos.'),
+    // Épica #14682 (ADR-0058): exclusiva del Administrador. Nace tras la siembra (0342).
+    a('torre_cliente', 'Enlace de la torre de control del cliente', 'Activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
   ] },
   { slug: 'flito_bitacora', clave: 'bitacora', nombre: 'Bitácora', elemento: 'operaciones', orden: 100, acciones: [
     a('ver', 'Ver la bitácora', 'Consultar la bitácora de cambios y la de cada registro.'),

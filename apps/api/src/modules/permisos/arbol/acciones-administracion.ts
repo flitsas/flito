@@ -87,6 +87,11 @@ export const ACCIONES_ADMINISTRACION: Readonly<Record<string, AccionArbol>> = {
   'accion.clientes.eliminar_proveedores': {
     operaciones: ['parametrizacion.proveedores.eliminar'], predecesores: [], apoyo: ['parametrizacion.proveedores.listar'],
   },
+  // Épica #14682 (ADR-0058) — exclusiva del Administrador, mismo patrón (0342): ver, activar, inactivar y regenerar el
+  // enlace sin login de la torre de control de un cliente. Apoyo: la lectura del padrón.
+  'accion.clientes.torre_cliente': {
+    operaciones: ['clients.torre_cliente.gestionar'], predecesores: [], apoyo: ['clients.clientes.ver'],
+  },
   // ── General · Tablero (P-11: absorbe la página del Tablero FLITO, patrón compuerta) ──
   'accion.dashboard.ver': { lectura: true, operaciones: ['tablero.tablero.ver', 'pagina.flito_tablero'] },
   // ── Perfil (P-22: a todos los roles) ──
@@ -133,6 +138,7 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL_ADMINISTRACION: readonly string[] =
   'parametrizacion.proveedores.estado', // HU #13958 (0261)
   'parametrizacion.proveedores.eliminar', // HU #13960 (0263)
   'perfil.mfa.gestionar', // Épica #14706 (0350): nace absorbida; la concede «Gestionar mi MFA»
+  'clients.torre_cliente.gestionar', // Épica #14682 (0342)
 ];
 export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION: readonly string[] = [
   'accion.clientes.activar_desactivar',
@@ -140,6 +146,7 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION: readonly string[] 
   'accion.clientes.activar_desactivar_proveedores', // HU #13958 (0261)
   'accion.clientes.eliminar_proveedores', // HU #13960 (0263)
   'accion.perfil.gestionar_mfa', // Épica #14706 (0350)
+  'accion.clientes.torre_cliente', // Épica #14682 (0342)
 ];
 
 /** El área de esta HU sobre `OPERACIONES_DECLARADAS` (AC6 de cobertura), por prefijo del código. */

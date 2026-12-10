@@ -44,6 +44,8 @@ export * from './schema/flito-lotes-cambio-estado.js'; // Épica #14782 (ADR-005
 
 // Épica #14706 (ADR-0059): doble factor TOTP por usuario y sus códigos de respaldo.
 export * from './schema/auth-mfa.js';
+// Épica #14682 (ADR-0058): enlace público de la torre por cliente.
+export * from './schema/flito-torre-cliente.js';
 // Épica #15021 (ADR-0062, bloque 1): la recogida del día (envíos, OT, ítems, exclusiones, parámetros, festivos, cierres).
 export * from './schema/flito-logistica-recogida.js';
 // Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía (0365).

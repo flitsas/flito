@@ -52,6 +52,7 @@ describe('0236 — análisis estático', () => {
     // HU #13954: `accion.clientes.eliminar` también (0258). HU #13958: la de proveedores (0261).
     // HU #13960: «Eliminar proveedores» (0263).
     // Épica #14706: «Gestionar mi MFA» (0350).
+    // Épica #14682: «Enlace de la torre de control del cliente» (0342).
     expect([...sembradas.keys()].sort()).toEqual(accionesSembradasDe('administracion'));
     expect(ACCIONES_POR_AREA.administracion.length - accionesSembradasDe('administracion').length).toBe(5);
     expect(sembradas.size).toBe(24);
