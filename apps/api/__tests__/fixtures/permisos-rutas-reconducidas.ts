@@ -893,4 +893,6 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'GET', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
   { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'PUT', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
   { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/enlace/regenerar', codigo: 'clients.torre_cliente.gestionar' },
+  // B3 (decisión de David 2026-12-09): el Administrador descarga el Excel de la torre del cliente desde la ficha.
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/exportar', codigo: 'clients.torre_cliente.gestionar' },
 ];

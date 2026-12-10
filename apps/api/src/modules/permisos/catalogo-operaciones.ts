@@ -428,6 +428,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${TCLI} GET /companias/:clienteId/enlace`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
   op(`${TCLI} PUT /companias/:clienteId/enlace`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
   op(`${TCLI} POST /companias/:clienteId/enlace/regenerar`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  // B3 (decisión de David 2026-12-09): el Excel de la torre del cliente desde la ficha; misma función (sin siembra).
+  op(`${TCLI} POST /companias/:clienteId/exportar`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),

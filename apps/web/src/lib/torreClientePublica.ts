@@ -11,9 +11,13 @@ import {
   type ConsultaTorreClienteBody,
   type DetalleTorreClienteBody,
   type ErrorTorreClienteDto,
+  type ExportarDetalleTorreClienteBody,
+  type ExportarTorreClienteBody,
   type RespuestaTorreCliente,
   type ResultadoDetalleTorreCliente,
 } from '@operaciones/shared-types';
+// Solo el ayudante PURO que lee el nombre del `Content-Disposition` (ya exportado): ni Bearer ni `endSession` entran.
+import { nombreDeContentDisposition } from './api';
 
 const BASE = '/api';
 const TIMEOUT_MS = 90_000;
@@ -69,7 +73,8 @@ async function tipoPorEstado(res: Response): Promise<TipoErrorTorreCliente> {
   return 'desconocido';
 }
 
-async function post<T>(ruta: string, body: unknown, signal?: AbortSignal): Promise<T> {
+/** El `fetch` público, con el tope de tiempo y el error traducido; `Accept` es lo único que cambia entre JSON y libro. */
+async function pedir<T>(ruta: string, body: unknown, accept: string, leer: (res: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
   const ctrl = new AbortController();
   let porTiempo = false;
   const reloj = setTimeout(() => { porTiempo = true; ctrl.abort(); }, TIMEOUT_MS);
@@ -80,7 +85,7 @@ async function post<T>(ruta: string, body: unknown, signal?: AbortSignal): Promi
     try {
       res = await fetch(`${BASE}${ruta}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: accept },
         body: JSON.stringify(body),
         credentials: 'omit',
         cache: 'no-store',
@@ -93,14 +98,63 @@ async function post<T>(ruta: string, body: unknown, signal?: AbortSignal): Promi
     }
     if (!res.ok) throw new ErrorTorreClientePublica(await tipoPorEstado(res));
     try {
-      return (await res.json()) as T;
-    } catch {
-      throw new ErrorTorreClientePublica('desconocido');
+      return await leer(res);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new ErrorTorreClientePublica(porTiempo ? 'tiempo_agotado' : 'desconocido');
     }
   } finally {
     clearTimeout(reloj);
     signal?.removeEventListener('abort', alAbortarFuera);
   }
+}
+
+function post<T>(ruta: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return pedir<T>(ruta, body, 'application/json', async (res) => (await res.json()) as T, signal);
+}
+
+const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * El patrón de `entregarArchivo` de `api.ts`, replicado aquí para no crecer el chunk de entrada (`/login`): ancla
+ * adjunta al documento, clic, y la URL del blob se libera DESPUÉS de ceder el turno, no en la misma vuelta del clic.
+ */
+function entregarArchivo(blob: Blob, nombre: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * Descarga el libro: el nombre lo pone el SERVIDOR (`Content-Disposition`) y la URL del blob se libera DESPUÉS de la
+ * descarga (`entregarArchivo`). Un cuerpo que no es libro (un error vestido de 200) no se entrega: se lanza.
+ */
+async function descargar(ruta: string, body: unknown, respaldo: string): Promise<string> {
+  const { blob, nombre } = await pedir(ruta, body, MIME_XLSX, async (res) => {
+    const tipo = res.headers.get('content-type') ?? '';
+    if (!tipo.includes('spreadsheet') && !tipo.includes('octet-stream')) throw new Error('no es un libro');
+    const declarado = nombreDeContentDisposition(res.headers.get('content-disposition'));
+    return { blob: await res.blob(), nombre: declarado && /\.xlsx$/i.test(declarado) ? declarado : respaldo };
+  });
+  entregarArchivo(blob, nombre);
+  return nombre;
+}
+
+/** `POST /api/public/torre-cliente/exportar`: el libro completo del rango vigente. Devuelve el nombre del archivo. */
+export function exportarTorreCliente(body: ExportarTorreClienteBody): Promise<string> {
+  return descargar('/public/torre-cliente/exportar', body, 'torre-cliente.xlsx');
+}
+
+/** `POST /api/public/torre-cliente/detalle/exportar`: el corte del panel (origen, corte, `hoy`, rango y placa). */
+export function exportarDetalleTorreCliente(body: ExportarDetalleTorreClienteBody): Promise<string> {
+  return descargar('/public/torre-cliente/detalle/exportar', body, 'torre-cliente-detalle.xlsx');
 }
 
 /** `POST /api/public/torre-cliente/consultar`. Sin `desde`/`hasta` el API usa el mes en curso de Bogotá. */
@@ -118,4 +172,21 @@ export function mensajeErrorTorreCliente(e: unknown): { tipo: TipoErrorTorreClie
   if (e instanceof ErrorTorreClientePublica) return { tipo: e.tipo, mensaje: e.message };
   if (e instanceof DOMException && e.name === 'AbortError') return null;
   return { tipo: 'desconocido', mensaje: MENSAJES.desconocido };
+}
+
+/** Copy de los errores del Excel (UX §5.4 y §9.2): otro tono que el de la consulta, nunca el cuerpo crudo. */
+const MENSAJES_EXCEL: Partial<Record<TipoErrorTorreCliente, string>> = {
+  demasiadas_consultas: 'Ya descargó varios Excel seguidos. Espere unos minutos e intente de nuevo.',
+  filas_excedidas: 'Esta lista tiene más de 10.000 filas y no cabe en un Excel. Acorte el periodo e intente de nuevo.',
+  tiempo_agotado: 'El Excel tardó demasiado. Acorte el periodo e intente de nuevo.',
+  enlace_no_valido: 'Este enlace ya no está disponible. Recargue la página para ver el estado de la torre.',
+  rango_excedido: MENSAJES.rango_excedido,
+};
+const EXCEL_GENERICO = 'No pudimos generar el Excel. Intente de nuevo en un momento.';
+
+/** Error de una descarga pasado a copy pulido. `reintentable` = otro intento puede salir distinto (red, 503). */
+export function mensajeErrorExcelTorreCliente(e: unknown): { mensaje: string; reintentable: boolean } {
+  const tipo = e instanceof ErrorTorreClientePublica ? e.tipo : 'desconocido';
+  const mensaje = MENSAJES_EXCEL[tipo];
+  return mensaje ? { mensaje, reintentable: false } : { mensaje: EXCEL_GENERICO, reintentable: true };
 }

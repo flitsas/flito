@@ -293,6 +293,8 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-torre-cliente/flito-torre-cliente.routes.ts GET /companias/:clienteId/enlace',
       'flito-torre-cliente/flito-torre-cliente.routes.ts PUT /companias/:clienteId/enlace',
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
+      // B3: el Excel de la torre del cliente desde la ficha (misma función).
+      'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/exportar',
     ]);
   });
 });

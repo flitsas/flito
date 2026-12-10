@@ -1,0 +1,204 @@
+<!doctype html>
+<!--
+  Maqueta DESCARTABLE — Excel de la torre desde la pestaña de admin (Épica #14682, B3).
+  Spec: docs/ux/flito-torre-cliente-publica.md §7.7 (delta: docs/ux/flito-torre-cliente-publica.delta-7-7-excel-admin.md).
+  Misma base y misma estructura que las vistas admin* de torre-cliente-publica.html.
+  No se importa a apps/web. Clases reales del kit + torre-maqueta.css. Vistas: ?vista=… · Tema: oscuro por defecto, &tema=claro.
+  Datos 100 % ficticios. Los style="height:40px" representan el h-10 de la spec (una sola altura de control).
+-->
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Excel de la torre · admin · FLITO (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <link rel="stylesheet" href="torre-maqueta.css?v=7">
+  <style>
+    /* Solo esta maqueta: disposición del bloque §7.7 (sin colores propios). En React = utilidades Tailwind. */
+    .xl-fechas { display: flex; gap: var(--space-8); align-items: end; }
+    .xl-fechas .campo { width: 11rem; }
+    .xl-acciones { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; justify-content: space-between; }
+    .xl-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    #xl-campos { border: 0; padding: 0; margin: 0; min-width: 0; }
+    /* < lg (spec §7.7.2): fechas en 2 columnas, botón a ancho completo. */
+    @media (max-width: 1023px) {
+      .xl-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-12); width: 100%; }
+      .xl-fechas .campo { width: auto; }
+    }
+    @media (max-width: 639px) {
+      .xl-acciones { flex-direction: column; align-items: stretch; }
+      .xl-acciones .btn { width: 100%; justify-content: center; }
+    }
+  </style>
+</head>
+<body class="kit-cuerpo">
+
+<main id="contenido" class="kit-main pila">
+  <nav class="maqueta-nav" aria-label="Vistas de la maqueta">Maqueta · Excel de la torre (admin) ·
+    <a href="?vista=activa">activa</a> · <a href="?vista=nueva">nunca activada</a> · <a href="?vista=inactiva">inactiva</a> ·
+    <a href="?vista=invalido">Desde posterior a Hasta</a> · <a href="?vista=excedido">más de 24 meses</a> ·
+    <a href="?vista=preparando">preparando</a> · <a href="?vista=listo">descargado (toast)</a> · <a href="?vista=error">falló (toast)</a> ·
+    <a href="?vista=cargando">pestaña cargando</a> · <a href="?vista=errorcarga">pestaña con error</a> ·
+    <a href="?vista=activa&amp;tema=claro">claro</a> · <a href="torre-cliente-publica.html?vista=admin">maqueta principal (admin)</a>
+  </nav>
+  <p class="nota">Dentro de FLITO (con sesión): Clientes → Editar cliente → pestaña «Torre de control». Solo admin.</p>
+
+  <!-- ============ ADMIN: pestaña «Torre de control» en ModalCliente ============ -->
+  <div class="detalle-demo detalle-demo--admin">
+    <div class="kit-velo">
+      <div class="kit-modal" role="dialog" aria-modal="true" aria-labelledby="adm-titulo">
+        <div class="kit-modal__cabeza">
+          <div><span class="kit-modal__ante">Editar</span><h2 class="kit-modal__titulo" id="adm-titulo">Transportes Demo S.A.S.</h2></div>
+          <button class="kit-modal__cerrar" type="button" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="kit-modal__cuerpo pila">
+          <div class="kit-segmentado" role="tablist" aria-label="Secciones del cliente">
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="false" aria-pressed="false">Datos y servicios</button>
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="false" aria-pressed="false">Datos fiscales</button>
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="false" aria-pressed="false">Tarifas</button>
+            <button class="chip chip--sm" type="button" role="tab" aria-selected="true" aria-pressed="true">Torre de control</button>
+          </div>
+          <div>
+            <h3 class="area-titulo">Torre de control</h3>
+            <p class="nota">Un enlace sin usuario ni contraseña para que el cliente vea sus trámites y cifras en FLITO.</p>
+          </div>
+
+          <!-- Pestaña cargando: los dos esqueletos de siempre; el bloque del Excel aparece con el resto -->
+          <div class="pila" data-vista="cargando" role="status" aria-busy="true" aria-label="Cargando la torre de control del cliente">
+            <div class="kit-esqueleto" style="height:40px"></div>
+            <div class="kit-esqueleto" style="height:40px"></div>
+          </div>
+
+          <!-- Pestaña con error: un solo aviso, un solo Reintentar; sin bloque del Excel -->
+          <div class="kit-alerta" data-tono="danger" role="alert" data-vista="errorcarga">
+            <span style="flex:1">No pudimos cargar la torre de control de este cliente. Intente de nuevo.</span>
+            <button class="btn secondary sm" type="button">Reintentar</button>
+          </div>
+
+          <!-- Interruptor -->
+          <ul class="lista-fila" data-vista="activa nueva inactiva invalido excedido preparando listo error">
+            <li><span class="lista-fila__texto"><strong id="lbl-activa">Torre activa</strong><small data-vista="activa invalido excedido preparando listo error">Quien tenga el enlace ve las cifras del cliente.</small><small data-vista="nueva inactiva">Apagada: el enlace no muestra cifras.</small></span>
+              <button class="kit-interruptor" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-activa" data-vista="activa invalido excedido preparando listo error"></button>
+              <button class="kit-interruptor" type="button" role="switch" aria-checked="false" aria-labelledby="lbl-activa" data-vista="nueva inactiva"></button></li>
+          </ul>
+
+          <!-- Nunca activada: la primaria es «Activar torre» -->
+          <div class="pila" data-vista="nueva">
+            <p class="det-def">Al activarla se crea el enlace. Lo podrá copiar aquí y enviarlo al cliente.</p>
+            <div><button class="btn" type="button" data-variante="primario">Activar torre</button></div>
+          </div>
+
+          <!-- Enlace: la primaria es «Copiar enlace» -->
+          <div class="pila" data-vista="activa inactiva invalido excedido preparando listo error">
+            <div class="kit-alerta" data-tono="info" role="status" data-vista="inactiva"><span>El enlace se conserva. Mientras la torre esté inactiva, quien lo abra verá que está inactiva y no verá cifras.</span></div>
+            <div class="url-enlace">
+              <div class="campo"><label for="adm-url">Enlace</label><input id="adm-url" class="control" type="text" readonly value="https://flito.example/torre-cliente#AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd"></div>
+              <button class="btn" type="button" data-variante="primario">Copiar enlace</button>
+            </div>
+            <div class="fila">
+              <a class="enlace-btn" href="torre-cliente-publica.html?vista=lleno" target="_blank" rel="noopener noreferrer" aria-label="Abrir la torre de control del cliente (se abre en otra pestaña)" data-vista="activa invalido excedido preparando listo error">Abrir la torre ↗</a>
+              <a class="btn ghost sm" href="torre-cliente-publica.html?vista=adminconfirmar" style="color:var(--flit-danger-ink, inherit)">Regenerar enlace</a>
+            </div>
+            <div class="kit-alerta" data-tono="info" role="status" data-vista="activa invalido excedido preparando listo error"><span>Es cabeza de concesión: el enlace incluye sus 4 compañías.</span></div>
+            <p class="nota">Enlace creado el 2 dic 2026 · regenerado el 5 dic 2026.</p>
+          </div>
+
+          <!-- ============ §7.7 · EXCEL DE LA TORRE (bloque propio, botón secundario) ============ -->
+          <section class="pila" aria-labelledby="xl-titulo" style="border-top:1px solid var(--color-border);padding-top:var(--space-12)" data-vista="activa nueva inactiva invalido excedido preparando listo error">
+            <div>
+              <h4 class="area-titulo" id="xl-titulo">Excel de la torre</h4>
+              <p class="nota">El mismo libro que descarga el cliente: todas las hojas y el detalle de trámites con placa.<span data-vista="nueva inactiva"> Puede descargarlo aunque la torre no esté activa.</span><span data-vista="nueva"> Incluye sus 4 compañías.</span></p>
+            </div>
+
+            <fieldset id="xl-campos">
+              <legend class="xl-oculto">Periodo del Excel</legend>
+              <div class="fila">
+                <!-- Fechas: reposo (Este mes) -->
+                <div class="xl-fechas" data-vista="activa nueva inactiva preparando listo error">
+                  <div class="campo"><label for="xl-desde">Desde</label><input id="xl-desde" class="control" type="date" value="2026-12-01" max="2026-12-09" style="height:40px"></div>
+                  <div class="campo"><label for="xl-hasta">Hasta</label><input id="xl-hasta" class="control" type="date" value="2026-12-09" max="2026-12-09" style="height:40px"></div>
+                </div>
+                <!-- Fechas: Desde posterior a Hasta -->
+                <div class="xl-fechas" data-vista="invalido">
+                  <div class="campo"><label for="xl-desde-i">Desde</label><input id="xl-desde-i" class="control" type="date" value="2026-11-20" max="2026-12-09" aria-invalid="true" aria-describedby="xl-error-i" style="height:40px;border-color:var(--flit-danger-ink)"></div>
+                  <div class="campo"><label for="xl-hasta-i">Hasta</label><input id="xl-hasta-i" class="control" type="date" value="2026-11-10" max="2026-12-09" aria-invalid="true" aria-describedby="xl-error-i" style="height:40px;border-color:var(--flit-danger-ink)"></div>
+                </div>
+                <!-- Fechas: más de 24 meses -->
+                <div class="xl-fechas" data-vista="excedido">
+                  <div class="campo"><label for="xl-desde-x">Desde</label><input id="xl-desde-x" class="control" type="date" value="2024-06-01" max="2026-12-09" aria-invalid="true" aria-describedby="xl-error-x" style="height:40px;border-color:var(--flit-danger-ink)"></div>
+                  <div class="campo"><label for="xl-hasta-x">Hasta</label><input id="xl-hasta-x" class="control" type="date" value="2026-12-09" max="2026-12-09" aria-invalid="true" aria-describedby="xl-error-x" style="height:40px;border-color:var(--flit-danger-ink)"></div>
+                </div>
+
+                <div class="campo tc-campo-atajos"><span id="xl-lbl-atajos" style="font-size:var(--text-caption);color:var(--color-text-secondary)">Atajos</span>
+                  <div class="kit-segmentado tc-atajos" role="group" aria-labelledby="xl-lbl-atajos">
+                    <button class="chip chip--sm" type="button" aria-pressed="true" style="height:40px" data-vista="activa nueva inactiva preparando listo error">Este mes</button>
+                    <button class="chip chip--sm" type="button" aria-pressed="false" style="height:40px" data-vista="invalido excedido">Este mes</button>
+                    <button class="chip chip--sm" type="button" aria-pressed="false" style="height:40px">Mes anterior</button>
+                    <button class="chip chip--sm" type="button" aria-pressed="false" style="height:40px">Últimos 6 meses</button>
+                    <button class="chip chip--sm" type="button" aria-pressed="false" style="height:40px">Últimos 12 meses</button>
+                    <button class="chip chip--sm" type="button" aria-pressed="false" style="height:40px">Este año</button>
+                  </div>
+                </div>
+              </div>
+            </fieldset>
+
+            <!-- Errores de campo (nunca toast) -->
+            <p id="xl-error-i" class="pie-gris" aria-live="polite" data-vista="invalido" style="color:var(--flit-danger-ink, var(--color-text-primary))"><span aria-hidden="true">⚠ </span>La fecha «Desde» es posterior a «Hasta». Corrija una de las dos.</p>
+            <p id="xl-error-x" class="pie-gris" aria-live="polite" data-vista="excedido" style="color:var(--flit-danger-ink, var(--color-text-primary))"><span aria-hidden="true">⚠ </span>El periodo puede tener hasta 24 meses. Acorte «Desde» o «Hasta».</p>
+
+            <div class="xl-acciones">
+              <span class="nota" aria-live="polite" data-vista="activa nueva inactiva preparando listo error">Del 1 al 9 de diciembre de 2026 · hasta 24 meses.</span>
+              <span class="nota" data-vista="invalido excedido">Hasta 24 meses por archivo.</span>
+              <!-- Reposo -->
+              <button class="btn secondary" type="button" data-variante="secundario" style="height:40px;min-height:0" data-vista="activa nueva inactiva listo error"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg> Descargar Excel</button>
+              <!-- Rango inválido -->
+              <button class="btn secondary" type="button" data-variante="secundario" disabled style="height:40px;min-height:0" data-vista="invalido excedido"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg> Descargar Excel</button>
+              <!-- Preparando: girador del kit (.btn[aria-busy]::before). Verificar que se ve en claro (spec §7.7.5). -->
+              <button class="btn secondary" type="button" data-variante="secundario" disabled aria-busy="true" style="height:40px;min-height:0" data-vista="preparando">Preparando Excel…</button>
+            </div>
+            <span class="xl-oculto" role="status" data-vista="preparando">Preparando el Excel del 1 al 9 de diciembre de 2026.</span>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ TOASTS (cerrables, una frase) ============ -->
+  <div data-vista="listo" style="position:fixed;right:16px;bottom:16px;z-index:70">
+    <div class="kit-aviso" data-tono="ok" role="status" data-kit="aviso">
+      <img src="../../../apps/web/public/kit/aviso-ok.svg" alt="" aria-hidden="true" class="kit-aviso__icono">
+      <p class="kit-aviso__texto" style="margin:0">Listo: se descargó el Excel del 1 al 9 de diciembre de 2026.</p>
+      <button class="kit-aviso__cerrar" type="button" aria-label="Cerrar aviso" title="Cerrar aviso">✕</button>
+    </div>
+  </div>
+  <div data-vista="error" style="position:fixed;right:16px;bottom:16px;z-index:70">
+    <div class="kit-aviso" data-tono="danger" role="alert" data-kit="aviso">
+      <img src="../../../apps/web/public/kit/aviso-error.svg" alt="" aria-hidden="true" class="kit-aviso__icono">
+      <p class="kit-aviso__texto" style="margin:0">No pudimos generar el Excel. Intente de nuevo en un momento.</p>
+      <button class="btn ghost sm" type="button">Reintentar</button>
+      <button class="kit-aviso__cerrar" type="button" aria-label="Cerrar aviso" title="Cerrar aviso">✕</button>
+    </div>
+  </div>
+</main>
+
+<script>
+  // Solo demostración: conmutador de vistas y tema. No es lógica de negocio.
+  const q = new URLSearchParams(location.search);
+  const raiz = document.documentElement;
+  raiz.dataset.theme = q.get('tema') === 'claro' ? 'light' : 'dark';
+  const v = q.get('vista') || 'activa';
+  document.querySelectorAll('[data-vista]').forEach((s) => s.classList.toggle('activa', s.dataset.vista.split(' ').includes(v)));
+  // Preparando: fechas y atajos no se cambian a mitad (spec §7.7.4).
+  document.getElementById('xl-campos').disabled = v === 'preparando';
+  const tema = raiz.dataset.theme === 'light' ? '&tema=claro' : '';
+  document.querySelectorAll('a[href^="?vista="]').forEach((a) => { if (tema && !a.href.includes('tema=')) a.href += tema; });
+</script>
+</body>
+</html>

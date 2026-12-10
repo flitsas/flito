@@ -6,7 +6,8 @@
 // vuelve a su valor. La URL lleva el token secreto del enlace: no se imprime en consola ni sale de este
 // componente salvo al portapapeles, a pedido del admin.
 //
-// Fuera de este bloque: «Descargar Excel» del mes en curso (§7.4, requerimiento R4), que llega con su API.
+// «Excel de la torre» (B3, §7.7): bloque propio al final del estado «listo» (`TorreClienteExcel`), visible con la
+// torre activa, inactiva o nunca activada. No aparece en «cargando» ni en «error».
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { EnlaceTorreClienteDto } from '@operaciones/shared-types';
@@ -17,6 +18,7 @@ import InlineAlert from '../flit/InlineAlert';
 import GradientButton, { claseBoton } from '../flit/GradientButton';
 import { flitInp } from '../flit/flitPageKit';
 import { toastError, toastOk } from '../flit/ToastFlito';
+import TorreClienteExcel from './TorreClienteExcel';
 
 // ─────────── Copy (§7.3, §7.5, §9.2) ───────────
 const DESCRIPCION = 'Un enlace sin usuario ni contraseña para que el cliente vea sus trámites y cifras en FLITO.';
@@ -275,6 +277,9 @@ export default function TorreClienteEnlace({ clienteId, clienteNombre, clienteAc
           {fechas && <p className="text-xs" style={secundario} data-testid="torre-fechas">{fechas}</p>}
         </div>
       )}
+
+      <TorreClienteExcel clienteId={clienteId} sinTorreActiva={!dto.existe || !dto.activa}
+        companiasCabeza={!url && dto.alcance.esCabeza ? dto.alcance.companias : null} />
 
       {confirmando && (
         <ConfirmarRegenerar regenerando={regenerando} error={errorRegenerar}
