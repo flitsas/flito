@@ -54,6 +54,12 @@ export type AlcanceResuelto =
   | { enlace: 'compania'; companiaId: number | null }
   | { enlace: 'proveedor'; proveedorId: string | null }
   | { enlace: 'organismos_transito'; organismos: string[] }
+  /**
+   * Épica #14682 (ADR-0058): la torre PÚBLICA de un cliente (cabeza de concesión + hijas, o una compañía sola). SOLO
+   * la construye `flito-torre-cliente` a partir del enlace resuelto en el servidor; `alcanceDe(req)` y
+   * `guardiaFrontera` NUNCA la devuelven (lo prueba `frontera-enlace.centinela.test.ts`). Lista vacía → cero filas.
+   */
+  | { enlace: 'publico_companias'; companiaIds: readonly number[] }
   | { enlace: null };
 
 declare module 'express-serve-static-core' {

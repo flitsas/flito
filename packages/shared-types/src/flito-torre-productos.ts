@@ -49,6 +49,16 @@ export const CONJUNTOS_PRODUCTOS_TORRE = [
     frase: '{n} {SOAT pagado no tiene|SOAT pagados no tienen} su vigencia verificada en el RUNT', fraseVacio: 'Todos los SOAT pagados tienen su vigencia verificada en el RUNT.',
     requiereDinero: false, funcionesOrigen: [PRODUCTOS],
   },
+  // Épica #14682 B2 (torre del cliente): los SOAT pagados por su vigencia en el RUNT, cortables por `vigencia`
+  // (`VALORES_VIGENCIA_SOAT_RUNT`). Aditivo: ningún tablero interno lo usa todavía.
+  {
+    id: 'soat_vigencia_runt', entidad: 'gestion_soat', etiqueta: 'SOAT pagados por vigencia en el RUNT',
+    definicion: 'SOAT pagados según lo que respondió el RUNT sobre su póliza: vigente, sin registro en el RUNT o todavía sin verificar. Es la foto de hoy: no depende del periodo.',
+    fechaBase: null, filtrosIgnorados: FOTO, columnas: [...COLS_SOAT, 'vence_el', 'estado_vigencia'],
+    ordenDefecto: { columna: 'vence_el', dir: 'asc' }, segmentosAdmitidos: ['vigencia', 'compania', 'organismo'],
+    frase: '{n} {SOAT pagado|SOAT pagados} con su vigencia en el RUNT', fraseVacio: 'No hay SOAT pagados.',
+    requiereDinero: false, funcionesOrigen: [PRODUCTOS],
+  },
   {
     id: 'soat_pagados_periodo', entidad: 'gestion_soat', etiqueta: 'SOAT pagados',
     definicion: 'Gestiones de SOAT cuya fecha de pago cae en el periodo elegido, con los filtros de arriba. El valor es lo pagado por la póliza.',
@@ -121,6 +131,26 @@ export const CONJUNTOS_PRODUCTOS_TORRE = [
     fechaBase: null, filtrosIgnorados: FOTO, columnas: [...COLS_DERECHO],
     ordenDefecto: { columna: 'creado_en', dir: 'asc' }, segmentosAdmitidos: ['compania', 'organismo'],
     frase: '{n} {derecho de tránsito no tiene|derechos de tránsito no tienen} soporte', fraseVacio: 'Todos los derechos de tránsito tienen soporte.',
+    requiereDinero: false, funcionesOrigen: [PRODUCTOS],
+  },
+  // Épica #14682 B2 (torre del cliente): complemento exacto de `derechos_sin_soporte` dentro de
+  // `derechos_pagados_periodo`. Aditivo.
+  {
+    id: 'derechos_con_soporte', entidad: 'derecho', etiqueta: 'Derechos con soporte',
+    definicion: 'Derechos de tránsito cuya fecha de pago cae en el periodo elegido y que tienen un recibo vigente cargado como soporte, con los filtros de arriba.',
+    fechaBase: 'pago', filtrosIgnorados: [], columnas: [...COLS_DERECHO, 'con_soporte'],
+    ordenDefecto: { columna: 'fecha_pago', dir: 'desc' }, segmentosAdmitidos: ['compania', 'organismo'],
+    frase: '{n} {derecho de tránsito pagado en el periodo tiene|derechos de tránsito pagados en el periodo tienen} soporte', fraseVacio: 'Ningún derecho de tránsito pagado en el periodo tiene soporte.',
+    requiereDinero: false, funcionesOrigen: [PRODUCTOS],
+  },
+  // Épica #14682 B2 (UX R3): los pagados del periodo SIN soporte, para que con + sin = pagados del periodo. El
+  // `derechos_sin_soporte` de arriba es otra cifra (foto de todos los registrados) y no cambia. Aditivo.
+  {
+    id: 'derechos_sin_soporte_periodo', entidad: 'derecho', etiqueta: 'Derechos pagados sin soporte',
+    definicion: 'Derechos de tránsito cuya fecha de pago cae en el periodo elegido y que no tienen un recibo vigente cargado como soporte, con los filtros de arriba.',
+    fechaBase: 'pago', filtrosIgnorados: [], columnas: [...COLS_DERECHO, 'con_soporte'],
+    ordenDefecto: { columna: 'fecha_pago', dir: 'desc' }, segmentosAdmitidos: ['compania', 'organismo'],
+    frase: '{n} {derecho de tránsito pagado en el periodo no tiene|derechos de tránsito pagados en el periodo no tienen} soporte', fraseVacio: 'Todos los derechos de tránsito pagados en el periodo tienen soporte.',
     requiereDinero: false, funcionesOrigen: [PRODUCTOS],
   },
   {
