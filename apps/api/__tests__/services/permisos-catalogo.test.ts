@@ -291,6 +291,10 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['tramites.sincronizacion.configurar', 2], ['tramites.soportes.cambiar', 2],
       ['tramites.tramite.ver_soportes', 2],
       ['tramites.vistas_columnas.administrar', 2],
+      // Épica #14706 (ADR-0059 D7): restablecer el doble factor reutiliza `usuarios.sesiones.invalidar`; exigirlo y
+      // desactivarlo reutilizan `usuarios.usuario.editar` (sin función nueva ni siembra).
+      ['usuarios.sesiones.invalidar', 2],
+      ['usuarios.usuario.editar', 3],
       ['usuarios.usuario.listar', 2],
     ]);
     // HU #13427: las de HOY (con las operaciones nuevas que parten una guarda vieja), no las del mundo plano.

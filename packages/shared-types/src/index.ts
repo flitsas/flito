@@ -191,3 +191,5 @@ export * from './flito-jerarquia.js';
 export * from './flito-reconciliacion-modalidad.js';
 // Épica #14782 (ADR-0057): lote «entregado» que FLITO arma y FLIT 2 aplica.
 export * from './flito-lotes.js';
+// Épica #14706 (ADR-0059): doble factor TOTP, desafío de login y correo obligatorio.
+export * from './auth-mfa.js';

@@ -447,6 +447,10 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #12171 — el historial de cambios: dos rutas nuevas con codigo propio (admin y auditor).
   { fichero: 'users/users.routes.ts', metodo: 'GET', ruta: '/auditoria', codigo: 'usuarios.auditoria.ver' },
   { fichero: 'users/users.routes.ts', metodo: 'GET', ruta: '/auditoria/titulares', codigo: 'usuarios.auditoria.filtrar' },
+  // Épica #14706 (ADR-0059 D7): administración del doble factor de otro usuario; reutilizan códigos existentes (sin siembra).
+  { fichero: 'users/users.routes.ts', metodo: 'POST', ruta: '/:id/mfa/restablecer', codigo: 'usuarios.sesiones.invalidar' },
+  { fichero: 'users/users.routes.ts', metodo: 'PUT', ruta: '/:id/mfa/exigencia', codigo: 'usuarios.usuario.editar' },
+  { fichero: 'users/users.routes.ts', metodo: 'POST', ruta: '/:id/mfa/desactivar', codigo: 'usuarios.usuario.editar' },
 
   // ── Oleada 6 — permisos/ (HU #12084: `GET /funciones` reconducida + 6 rutas nuevas de roles) ──
   // permisos/permisos.routes.ts
