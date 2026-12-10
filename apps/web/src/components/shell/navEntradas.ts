@@ -92,6 +92,8 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   { page: 'flito_tramites', to: '/flito/tramites/lotes', section: 'operaciones', funcion: 'tramites.lotes.ver',
     etiqueta: 'Entregas a FLIT 2',
     keywords: 'entregas entregar entregado lote lotes listos flit 2 cambio masivo asignado pegar texto conciliacion avance' },
+  { page: 'flito_envios', to: '/flito/envios',                   section: 'operaciones',       keywords: 'flito envio soportes correo email soat impuesto derecho transito compania bandeja reenviar' },
+  { page: 'flito_envios_config', to: '/flito/envios/config',     section: 'operaciones',       keywords: 'flito configuracion envio soportes correo destinatarios horas asunto prueba pausar compania' },
   { page: 'flito_derechos', to: '/flito/derechos',               section: 'operaciones',       keywords: 'flito derecho tramite cuenta cobro organismo recibo valor radicado carga masiva zip consolidado pendientes' },
   { page: 'flito_revisiones', to: '/flito/revisiones',           section: 'operaciones',       keywords: 'flito revision ocr cola confirmar campos umbral' },
   { page: 'flito_bitacora', to: '/flito/bitacora',               section: 'operaciones',       keywords: 'flito auditoria rastro movimientos audit log' },
