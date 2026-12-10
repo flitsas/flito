@@ -67,7 +67,7 @@ export const flitoEnvioSoportesConfig = pgTable('flito_envio_soportes_config', {
   origenesCk: check('ck_flito_envio_soportes_config_origenes', sql`cardinality(${t.paraOrigenes}) >= 1
     AND ${t.paraOrigenes} <@ ARRAY['comprador','compania','libre']::text[]
     AND ${t.ccOrigenes} <@ ARRAY['comprador','compania','libre']::text[]
-    AND NOT (${t.paraOrigenes} && ${t.ccOrigenes})`),
+    AND NOT (array_remove(${t.paraOrigenes}, 'libre') && ${t.ccOrigenes})`), // 0349: `libre` puede ir en Para y en CC
   libresCk: check('ck_flito_envio_soportes_config_libres', sql`cardinality(${t.paraLibres}) <= 10
     AND cardinality(${t.ccLibres}) <= 10
     AND NOT (${t.paraLibres} && ${t.ccLibres})

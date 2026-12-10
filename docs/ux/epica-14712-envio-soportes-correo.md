@@ -383,6 +383,8 @@ El `FlitCard` del panel cambia a formulario; la lista sigue visible; el historia
 
 Componentes por bloque:
 
+> **Enmienda 2026-12-10 (decisión de David, migración 0349):** «Otros correos» (origen `libre`) puede ir en Para y en CC a la vez; el correo del trámite y los de la compañía siguen yendo en Para o en CC, y un mismo correo sigue sin poder estar en los dos.
+
 | Bloque | Componentes del kit | Notas |
 |---|---|---|
 | Soportes | `fieldset` + `legend` + 3 `<input type="checkbox">` con `<label>`; nota `p.text-sm` secundario | ≥ 1 obligatorio. |

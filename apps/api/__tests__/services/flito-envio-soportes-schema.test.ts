@@ -32,6 +32,17 @@ describe('config con historial (D2)', () => {
     expect(plano).toContain('NOT (para_origenes && cc_origenes)');
     expect(plano).toContain("(('libre' = ANY(para_origenes)) = (cardinality(para_libres) > 0))");
   });
+  it('0349: «otros correos» (libre) puede ir en Para y en CC; comprador y compañía siguen disjuntos', () => {
+    const sql0349 = readFileSync(fileURLToPath(new URL(
+      '../../src/db/migrations/0349_flito_envio_soportes_libres_para_cc.sql', import.meta.url)), 'utf8')
+      .replace(/--.*$/gm, '').replace(/\s+/g, ' '); // solo el SQL ejecutable, sin la cabecera de comentarios
+    expect(sql0349).toContain('DROP CONSTRAINT IF EXISTS ck_flito_envio_soportes_config_origenes');
+    expect(sql0349).toContain("NOT (array_remove(para_origenes, 'libre') && cc_origenes)");
+    expect(sql0349).not.toMatch(/\bBEGIN\b|\bCOMMIT\b/);
+    // El mismo correo en Para y en CC sigue prohibido: la 0349 no toca `ck_..._libres`.
+    expect(sql0349).not.toContain('CONSTRAINT ck_flito_envio_soportes_config_libres');
+    expect(plano).toContain('NOT (para_libres && cc_libres)');
+  });
   it('sin columnas viejas (usar_*/rol_*/correos_libres jsonb/ultimo_slot_*)', () => {
     const cols = cfg.columns.map((c) => c.name);
     for (const viejo of ['usar_correo_comprador', 'rol_correos_compania', 'correos_libres', 'ultimo_slot_dia']) {

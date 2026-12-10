@@ -54,9 +54,14 @@ export const bodyGuardarConfig = z.object({
   usuarioPruebaId: z.number().int().positive().nullable(),
   estado: z.enum(ESTADOS_CONFIG_ENVIO_SOPORTES).optional(),
 }).strict().superRefine((b, ctx) => {
-  const enAmbos = b.paraOrigenes.filter((o) => b.ccOrigenes.includes(o));
+  // CHECK `ck_..._origenes` (0349, decisión de David): el correo del trámite y los de la compañía van en Para o en CC;
+  // «otros correos» (`libre`) puede ir en los dos, siempre que un mismo correo no se repita (regla siguiente).
+  const enAmbos = b.paraOrigenes.filter((o) => o !== 'libre' && b.ccOrigenes.includes(o));
   if (enAmbos.length > 0) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ccOrigenes'], message: 'Un origen va en Para o en CC, no en los dos.' });
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom, path: ['ccOrigenes'],
+      message: 'El correo del trámite y los correos de la compañía van en Para o en CC, no en los dos.',
+    });
   }
   for (const c of new Set(b.paraLibres.filter((x) => b.ccLibres.includes(x)))) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ccLibres'], message: `«${c}» está en Para y en CC. Déjalo solo en uno.` });
