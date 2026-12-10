@@ -4,8 +4,8 @@
 // ninguna llamada llega a un backend real. Datos ficticios: placas serie `ZZ`, compañías y gestores de
 // `helpers/datos-demo.ts`.
 //
-// Lo que se cubre (diseño §8, UX aprobada): token SOLO en el fragmento y en el body (la URL de la página queda sin
-// hash), 404 / hash mal formado = «enlace no válido» sin request, inactiva sin cifras, sin datos, tablero lleno,
+// Lo que se cubre (diseño §8, UX aprobada): token SOLO en el fragmento y en el body (el fragmento se queda en la
+// barra para que recargar funcione; nunca va en la URL de un request), 404 / hash mal formado = «enlace no válido» sin request, inactiva sin cifras, sin datos, tablero lleno,
 // un bloque con error no tumba los demás y su reintento funciona, cargando con `aria-busy`, clic en cifra → panel
 // con el mismo total, cifra 0 no clicable, tema propio (oscuro por defecto, no toca `flit-tema`) y 375 px sin
 // desborde horizontal.
@@ -223,14 +223,24 @@ test.describe('Torre de control del cliente por enlace (/torre-cliente)', () => 
     await expect(page.getByRole('heading', { name: 'Por compañía de la concesión' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'SOAT', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Derechos de tránsito', exact: true })).toBeVisible();
-    // Token: en el body, nunca en la URL (la página limpia el fragmento).
-    expect(new URL(page.url()).hash).toBe('');
-    expect(page.url()).not.toContain(TOKEN);
+    // Token: en el body; en la página solo como fragmento (no se envía al servidor), que se queda para poder recargar.
+    expect(new URL(page.url()).hash).toBe(`#${TOKEN}`);
     expect(pedidos[0].method()).toBe('POST');
     expect(pedidos[0].postDataJSON()).toEqual({ token: TOKEN });
     expect(pedidos[0].url()).not.toContain(TOKEN);
     expect(await page.evaluate(() => JSON.stringify(window.localStorage) + JSON.stringify(window.sessionStorage))).not.toContain(TOKEN);
     await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+  });
+
+  test('recargar (F5) conserva la torre: el fragmento sigue en la barra y se vuelve a consultar', async ({ page }) => {
+    const pedidos = await abrir(page, activa());
+    await expect(page.getByRole('heading', { level: 1, name: CLIENTE })).toBeVisible();
+    const antes = pedidos.length;
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: CLIENTE })).toBeVisible();
+    expect(new URL(page.url()).hash).toBe(`#${TOKEN}`);
+    expect(pedidos.length).toBeGreaterThan(antes);
+    expect(pedidos.at(-1)?.postDataJSON()).toEqual({ token: TOKEN });
   });
 
   test('un bloque con error no tumba los demás y su reintento funciona', async ({ page }) => {
@@ -278,7 +288,8 @@ test.describe('Torre de control del cliente por enlace (/torre-cliente)', () => 
     await panel.getByLabel('Placa').fill('zzb');
     await panel.getByRole('button', { name: 'Buscar' }).click();
     await expect.poll(() => detalles.at(-1)?.placa).toBe('ZZB');
-    expect(page.url()).not.toMatch(/ZZB|placa|#/i);
+    expect(page.url()).not.toMatch(/ZZB|placa/i);
+    expect(new URL(page.url()).hash).toBe(`#${TOKEN}`);
     // Tamaño de página
     await panel.getByLabel('Filas por página').selectOption('50');
     await expect.poll(() => detalles.at(-1)?.tamano).toBe(50);

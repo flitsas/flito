@@ -2,9 +2,10 @@
 // Ruta pública `/torre-cliente#<token>`: fuera de ProtectedRoute, sin sesión.
 //
 // Ley 1581 / AGENTS §14: el token se lee SOLO del fragmento, se valida con la forma de 43 caracteres base64url,
-// vive en el estado de la página y viaja en el BODY. Tras leerlo se limpia el fragmento con `replaceState` (sin
-// navigate, sin query, sin path, sin storage). Hash ausente o mal formado = la misma pantalla que un 404, sin
-// llamar al API. Nada se escribe en consola.
+// vive en el estado de la página y viaja en el BODY (sin navigate, sin query, sin path, sin storage). El fragmento se
+// QUEDA en la barra (decisión de David, 2026-12-09) para que recargar y los favoritos funcionen: el navegador nunca lo
+// envía al servidor ni en el Referer. Hash ausente o mal formado = la misma pantalla que un 404, sin llamar al API.
+// Nada se escribe en consola.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   TOKEN_TORRE_CLIENTE_RE,
@@ -102,9 +103,7 @@ export default function PublicTorreCliente() {
   const [tema, alternarTema] = useTemaTorreCliente();
   useMetaPublica();
 
-  // El fragmento ya está en memoria: se borra de la barra de direcciones y del historial.
   useEffect(() => {
-    if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     // Pegar otro enlace en la misma pestaña solo cambia el fragmento (no recarga): se recarga para leer el token nuevo.
     const alCambiarFragmento = () => { if (leerToken()) window.location.reload(); };
     window.addEventListener('hashchange', alCambiarFragmento);
