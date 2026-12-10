@@ -193,3 +193,5 @@ export * from './flito-reconciliacion-modalidad.js';
 export * from './flito-lotes.js';
 // Épica #14682 (ADR-0058): torre de control por cliente con enlace sin login.
 export * from './flito-torre-cliente.js';
+// Épica #14706 (ADR-0059): doble factor TOTP, desafío de login y correo obligatorio.
+export * from './auth-mfa.js';

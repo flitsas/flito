@@ -44,3 +44,6 @@ export * from './schema/flito-lotes-cambio-estado.js'; // Épica #14782 (ADR-005
 
 // Épica #14682 (ADR-0058): enlace público de la torre por cliente.
 export * from './schema/flito-torre-cliente.js';
+
+// Épica #14706 (ADR-0059): doble factor TOTP por usuario y sus códigos de respaldo.
+export * from './schema/auth-mfa.js';
