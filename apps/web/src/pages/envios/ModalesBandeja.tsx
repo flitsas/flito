@@ -34,13 +34,13 @@ function useConfigs(ids: number[], puede: boolean): Configs | null {
   return configs;
 }
 
-function destinos(cfg: ConfigCompaniaEnvioSoportesRespuesta, rol: 'para' | 'cc'): string {
+function destinos(cfg: ConfigCompaniaEnvioSoportesRespuesta, tipo: 'para' | 'cc'): string {
   const v = cfg.vigente!;
-  const origenes: OrigenDestinatarioEnvio[] = rol === 'para' ? v.paraOrigenes : v.ccOrigenes;
+  const origenes: OrigenDestinatarioEnvio[] = tipo === 'para' ? v.paraOrigenes : v.ccOrigenes;
   const partes: string[] = [];
   if (origenes.includes('comprador')) partes.push('correo del trámite');
   if (origenes.includes('compania')) partes.push(...cfg.correosCompania);
-  if (origenes.includes('libre')) partes.push(...(rol === 'para' ? v.paraLibres : v.ccLibres));
+  if (origenes.includes('libre')) partes.push(...(tipo === 'para' ? v.paraLibres : v.ccLibres));
   return partes.join(', ');
 }
 

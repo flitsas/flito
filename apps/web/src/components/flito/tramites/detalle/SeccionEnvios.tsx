@@ -118,8 +118,9 @@ export default function SeccionEnvios({ id, tramiteId, idFlit, puedeVer, puedeRe
             <tbody>
               {datos.envios.map((e) => {
                 const chip = chipResultado(e.resultado, e.modo);
-                const para = e.destinatarios.filter((d) => d.rol === 'para').map((d) => d.correo);
-                const cc = e.destinatarios.filter((d) => d.rol === 'cc').map((d) => d.correo);
+                // `rol` aquí es el tipo de destinatario (Para/CC), no el rol del usuario: se renombra al desestructurar.
+                const para = e.destinatarios.filter(({ rol: tipo }) => tipo === 'para').map((d) => d.correo);
+                const cc = e.destinatarios.filter(({ rol: tipo }) => tipo === 'cc').map((d) => d.correo);
                 return (
                   <FlitTr key={e.id}>
                     <td className={`whitespace-nowrap px-3 py-2 text-xs ${tenue}`}>{fechaCorta(e.fecha)}</td>

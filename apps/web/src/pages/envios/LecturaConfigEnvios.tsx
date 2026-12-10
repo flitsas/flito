@@ -18,12 +18,12 @@ import {
 const secundario = 'text-[color:var(--color-text-secondary)]';
 const rojo = 'text-[color:var(--kit-rojo-texto)]';
 
-function textoOrigen(v: ConfigEnvioSoportesDto, correosCompania: string[], rol: 'para' | 'cc'): string {
-  const origenes: OrigenDestinatarioEnvio[] = rol === 'para' ? v.paraOrigenes : v.ccOrigenes;
+function textoOrigen(v: ConfigEnvioSoportesDto, correosCompania: string[], tipo: 'para' | 'cc'): string {
+  const origenes: OrigenDestinatarioEnvio[] = tipo === 'para' ? v.paraOrigenes : v.ccOrigenes;
   const partes: string[] = [];
   if (origenes.includes('comprador')) partes.push('Correo del trámite');
   if (origenes.includes('compania')) partes.push(`Correos de la compañía (${correosCompania.length})`);
-  if (origenes.includes('libre')) partes.push(...(rol === 'para' ? v.paraLibres : v.ccLibres));
+  if (origenes.includes('libre')) partes.push(...(tipo === 'para' ? v.paraLibres : v.ccLibres));
   return partes.length ? partes.join(' · ') : 'Nadie';
 }
 
