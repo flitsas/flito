@@ -765,3 +765,46 @@ export const lotesEntregaLimiter = rateLimit({
   message: { error: 'Demasiadas solicitudes de lotes seguidas. Espera un minuto.' },
   store: makeStore('rl:flito-lotes-entrega:'),
 });
+
+/**
+ * Épica #14682 (ADR-0058, diseño §5.2 y §7) — torre de control PÚBLICA del cliente (`/api/public/torre-cliente`), sin
+ * login: la llave es la IP normalizada (IPv6 /64), no hay usuario. Store Redis compartido entre instancias y rastro de
+ * cada 429 (`frenoConRastro`, sin el body: el token viaja ahí). Límites del diseño: consultar 30/min, detalle 20/min
+ * (más estricto: proyecta placas) y exportar 5 / 15 min (B3). Cota revisable con `security-agent`.
+ */
+const llavePublica = (prefijo: string) => (req: Request): string => `${prefijo}${ipKeyGenerator(req.ip ?? '')}`;
+const MENSAJE_TORRE_CLIENTE = { error: 'Hizo muchas consultas seguidas. Espere un minuto e intente de nuevo.' };
+
+export const torreClienteConsultaLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-consulta:'),
+  handler: frenoConRastro('torre-cliente-consulta'),
+  message: MENSAJE_TORRE_CLIENTE,
+  store: makeStore('rl:torre-cliente-consulta:'),
+});
+
+export const torreClienteDetalleLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-detalle:'),
+  handler: frenoConRastro('torre-cliente-detalle'),
+  message: MENSAJE_TORRE_CLIENTE,
+  store: makeStore('rl:torre-cliente-detalle:'),
+});
+
+/** B3: lo montan `/exportar` y `/detalle/exportar` (aún no montadas). */
+export const torreClienteExportLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-export:'),
+  handler: frenoConRastro('torre-cliente-export'),
+  message: { error: 'Hizo muchas descargas seguidas. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:torre-cliente-export:'),
+});

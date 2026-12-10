@@ -42,7 +42,8 @@ vi.mock('../../src/shared/redis.js', () => ({
 }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 
-const { conAlcance } = await import('../../src/shared/middleware/frontera-enlace.js');
+const { conAlcance, alcanceDe, alcanceDeUsuario } = await import('../../src/shared/middleware/frontera-enlace.js');
+const { TIPOS_ENLACE } = await import('@operaciones/shared-types');
 const { authMiddleware } = await import('../../src/shared/middleware/auth.js');
 const { catalogoCompleto } = await import('../../src/modules/permisos/catalogo.js');
 
@@ -55,6 +56,8 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 const PUBLICOS = [
   '/api/rum', '/api/files', '/api/webhooks/firma', '/api/validacion-identidad/completar', '/api/tramite-portal',
   '/api/public/tramite-verificar', '/api/public/drive', '/api/rndc/public/manifiestos', '/api/auth/login',
+  // Épica #14682 (ADR-0058): torre del cliente sin login; la autenticación es el token del enlace (en el body).
+  '/api/public/torre-cliente',
 ];
 
 type Capa = {
@@ -201,6 +204,33 @@ describe('§6.3 — `conAlcance` restaura la marca: dos montajes sobre el mismo 
 
   it('un módulo que no es de la frontera no se puede declarar (error al arrancar, no en runtime)', () => {
     expect(() => conAlcance('inventado' as never, Router())).toThrow(/módulo de frontera desconocido/);
+  });
+});
+
+describe('Épica #14682 (ADR-0058 C1) — `publico_companias` solo lo construye la torre del cliente', () => {
+  const archivosTs = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+    const p = path.join(dir, n);
+    return statSync(p).isDirectory() ? archivosTs(p) : p.endsWith('.ts') ? [p] : [];
+  });
+
+  it('`alcanceDe(req)` y `alcanceDeUsuario` nunca devuelven `publico_companias` (ningún enlace de usuario, ni sin sesión)', async () => {
+    for (const enlace of [...TIPOS_ENLACE, null]) {
+      const a = await alcanceDeUsuario(77001, enlace);
+      expect(a.enlace, String(enlace)).not.toBe('publico_companias');
+    }
+    expect((await alcanceDe({ headers: {} } as never)).enlace).toBeNull();
+    const conSesion = await alcanceDe({ headers: {}, user: { sub: 77001, role: 'cliente' } } as never);
+    expect(conSesion.enlace).not.toBe('publico_companias');
+  });
+
+  it('en `apps/api/src`, la variante solo se escribe en su tipo, en la condición y en `flito-torre-cliente`', () => {
+    const raiz = path.resolve(aqui, '../../src');
+    const PERMITIDOS = new Set(['shared/middleware/frontera-enlace.ts', 'shared/alcance-filas.ts']);
+    const conVariante = archivosTs(raiz)
+      .map((p) => path.relative(raiz, p).split(path.sep).join('/'))
+      .filter((rel) => readFileSync(path.join(raiz, rel), 'utf8').includes("'publico_companias'"))
+      .filter((rel) => !PERMITIDOS.has(rel) && !rel.startsWith('modules/flito-torre-cliente/'));
+    expect(conVariante).toEqual([]);
   });
 });
 
