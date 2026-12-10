@@ -20,6 +20,8 @@ const NINGUNA_FILA: SQL = sql`false`;
 export function condicionPorCompania(col: AnyColumn, a: AlcanceResuelto): SQL | undefined {
   if (a.enlace === 'ninguno') return undefined;
   if (a.enlace === 'compania' && a.companiaId != null) return eq(col, a.companiaId);
+  // Épica #14682 (ADR-0058): la torre pública de un cliente (cabeza + hijas). Lista vacía → cero filas.
+  if (a.enlace === 'publico_companias' && a.companiaIds.length > 0) return inArray(col, [...a.companiaIds]);
   return NINGUNA_FILA;
 }
 
@@ -85,7 +87,7 @@ export function companiaDeAlcance(a: AlcanceResuelto): number | null | undefined
  * `usuarioNombre` se emiten `null`, sin cambiar la forma del DTO.
  */
 export function esProyeccionCliente(a: AlcanceResuelto): boolean {
-  return a.enlace === 'compania' || a.enlace === null;
+  return a.enlace === 'compania' || a.enlace === 'publico_companias' || a.enlace === null;
 }
 
 /** El nombre del actor tal cual, o `null` si el lector es la compañía (`esProyeccionCliente`). */

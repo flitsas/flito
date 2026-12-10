@@ -42,6 +42,7 @@ import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js'
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
+import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
 import flitoProveedoresRoutes from './modules/flito-parametrizacion/flito-proveedores.routes.js';
@@ -390,6 +391,7 @@ export function createApp() {
   app.use('/api/public/tramite-verificar', tramiteVerifyPublicRoutes); // Público — verificación QR sin auth
   app.use('/api/tramite-portal', tramitePortalPublicRoutes); // Público — portal participantes (magic link)
   app.use('/api/public/drive', procesadorPublicRoutes); // Público — descarga archivos (hyperlinks Excel)
+  app.use('/api/public/torre-cliente', torreClientePublicRoutes); // Público — torre del cliente sin login (Épica #14682, token en el body)
   app.use('/api/drive', driveRoutes);
   app.use('/api/drive', procesadorRoutes);
   app.use('/api/laft/counterparties', laftCounterpartiesRoutes);

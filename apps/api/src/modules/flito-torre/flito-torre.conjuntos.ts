@@ -17,11 +17,16 @@
 //   `inventario_estado` = `en_curso` cortado por estado × tramo; `soportes_faltantes` = `soportes_aprobados` con < 3.
 // RN-TOR-D8: SOAT e impuesto sin gestión usan los predicados exportados de `flito-tablero` (`condSoatSinGestion`,
 //   `condImpuestoSinGestion`), los mismos de `contarSinGestion` con que cuenta el radar.
+// Épica #14682 B2 (torre del cliente, ADR-0058): `retenidos` = en curso y `retenido = true` (D3 de David: detenido hasta
+//   que se resuelva su novedad); `aprobados_periodo` = aprobados con la aprobación en el rango. Segmento `gestor` = el
+//   NOMBRE (`nombre_gestor`, nunca el correo); `vigencia` = `estado_vigencia` del SOAT; los cortes temporales de una foto
+//   usan su `fechaCorte` (p. ej. `vence_el`). `exprSegmento` es la ÚNICA expresión de un segmento agrupable: la usan
+//   `condSegmento` (detalle) y `contarPorDimension` (filas de tabla), para que la fila y su detalle cuadren (ADR-0047).
 import { inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import {
-  AGRUPACIONES_TORRE, VALORES_FALTANTE_SOPORTE, VALORES_NIVEL_ENTREGAS, VALORES_NIVEL_SOPORTES, conjuntoTorre,
-  type AgrupacionTorre, type ClaveUmbralTorre, type ColumnaDetalleId, type ConjuntoTorreId, type EntidadTorre,
-  type FiltrosDetalleTorre, type SegmentoDetalle,
+  AGRUPACIONES_TORRE, VALORES_FALTANTE_SOPORTE, VALORES_NIVEL_ENTREGAS, VALORES_NIVEL_SOPORTES, VALORES_VIGENCIA_SOAT_RUNT,
+  conjuntoTorre, type AgrupacionTorre, type ClaveUmbralTorre, type ColumnaDetalleId, type ConjuntoTorreId,
+  type DimensionSegmentoTorre, type EntidadTorre, type FiltrosDetalleTorre, type SegmentoDetalle,
 } from '@operaciones/shared-types';
 import {
   clients, flitoDerechosTramite, flitoImpuestos, flitoLiquidaciones, flitoSoat, flitoTramites, siigoFacturaTramites,
@@ -79,6 +84,10 @@ export interface FragmentoDetalle {
 // ── Columnas ───────────────────────────────────────────────────────────────────────────────────────────
 
 const CREADO = sql`COALESCE(${T.fechaCreacionFlit}, ${T.createdAt})`;
+/** Días (con decimales) de la creación a la aprobación: la base de la mediana y el p90 del tiempo de aprobación. */
+export const DIAS_CREACION_A_APROBACION = sql`(EXTRACT(EPOCH FROM (${T.fechaAprobacion} - ${CREADO})) / 86400.0)`;
+/** Épica #14682 B2 (RN-7): el gestor es SOLO su nombre (`nombre_gestor`); vacío o nulo = «Sin gestor». Nunca el correo. */
+export const GESTOR_TRAMITE = sql`NULLIF(btrim(${T.nombreGestor}), '')`;
 const diasDesde = (e: SQL): SQL => sql`floor(EXTRACT(EPOCH FROM (now() - ${e})) / 86400)::int`;
 const FACTURADO_EN = sql`(SELECT min(${SF.createdAt}) FROM ${SF} WHERE ${SF.tramiteId} = ${T.id} AND ${SF.activo} = true)`;
 const FALTAN = sql`array_remove(ARRAY[CASE WHEN NOT ${SOPORTE_SOAT} THEN 'SOAT' END,
@@ -94,7 +103,7 @@ export function colsTramite(dims: DimensionesBase = DIMS_TRAMITE): ColsSql {
     organismo: sql`${dims.organismo}`, tipo_tramite: sql`${T.tipoTramite}`, estado: sql`${T.flitEstado}`,
     creado_en: CREADO, aprobado_en: sql`${T.fechaAprobacion}`, facturado_en: FACTURADO_EN,
     dias_antiguedad: diasDesde(CREADO), dias_en_estado: DIAS_EN_ESTADO, faltan_soportes: FALTAN,
-    horas_ciclo: HORAS_CICLO, viajes_adicionales: VIAJES_ADICIONALES,
+    horas_ciclo: HORAS_CICLO, viajes_adicionales: VIAJES_ADICIONALES, gestor: GESTOR_TRAMITE,
   };
 }
 
@@ -123,7 +132,12 @@ export interface ConjuntoSql {
    * B3: dimensiones propias del producto (`estado` del SOAT/impuesto, `motivo`); `null` en `motivo` = sin motivo. B4:
    * `bolsa`. B5: `funcionario` (= `users.id`).
    */
-  dimensiones?: Partial<Record<'estado' | 'motivo' | 'bolsa' | 'funcionario', SQL>>;
+  dimensiones?: Partial<Record<'estado' | 'motivo' | 'bolsa' | 'funcionario' | 'vigencia', SQL>>;
+  /**
+   * Épica #14682 B2: fecha de los cortes temporales (`dia`/`semana`/`mes`) de una FOTO (sin `fecha` de rango), p. ej.
+   * `vence_el` en `soat_por_vencer`. No acota nada: solo da la clave del corte.
+   */
+  fechaCorte?: FechaBase;
   /** B4: un `FROM` que depende del contexto (la ventana de consumo de las bolsas termina en «hoy»). Manda sobre `desde`. */
   desdeCtx?: (ctx: ContextoTablero) => SQL;
   /** B4: columnas que dependen de los umbrales vigentes (el semáforo de la bolsa). Se suman a `cols`. */
@@ -185,9 +199,15 @@ export const CONJUNTOS_SQL: Record<ConjuntoTorreId, ConjuntoSql> = {
     critico: (u) => ESTANCADO_OT(u.dias_respuesta_ot * 2),
   }),
   en_curso: tramites('tramite_foto', FOTO_TRAMITES, () => [EN_CURSO]),
+  // Épica #14682 B2 (D3): en curso y retenido (detenido hasta que se resuelva su novedad).
+  retenidos: tramites('tramite_foto', FOTO_TRAMITES, () => [EN_CURSO, sql`${T.retenido} = true`]),
   // B2 (RN-TOR-D9): el mismo universo que `en_curso`; la matriz lo corta por `flit_estado` × `tramo_antiguedad`.
   inventario_estado: tramites('tramite_foto', FOTO_TRAMITES, () => [EN_CURSO], { campoFecha: 'último cambio de estado' }),
   tramites_creados: tramites('tramite_creacion', POR_CREACION, () => [], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),
+  // Épica #14682 B2: la base ya es «aprobado con la aprobación en el rango» (`POR_APROBACION`); no añade condición.
+  aprobados_periodo: tramites('tramite_aprobacion', POR_APROBACION, () => [], {
+    fecha: FECHA_APROBACION, campoFecha: 'fecha_aprobacion',
+  }),
   radicados_cohorte: tramites('tramite_creacion', POR_CREACION, () => [RADICADO], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),
   aprobados_cohorte: tramites('tramite_creacion', POR_CREACION, () => [APROBADO], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),
   facturados_cohorte: tramites('tramite_creacion', POR_CREACION, () => [FACTURADO], { fecha: FECHA_CREACION, campoFecha: 'fecha_creacion_flit' }),
@@ -243,20 +263,41 @@ const SOPORTE_POR_FALTANTE: Record<(typeof VALORES_FALTANTE_SOPORTE)[number], SQ
   soat: SOPORTE_SOAT, impuesto: SOPORTE_IMPUESTO, derecho: SOPORTE_DERECHO,
 };
 
+const TEMPORALES_SEGMENTO: ReadonlySet<string> = new Set(['dia', 'semana', 'mes', 'trimestre']);
+
+/**
+ * Épica #14682 B2 (ADR-0047): la expresión ÚNICA de un segmento agrupable. La usan `condSegmento` (el detalle filtra
+ * `expr IN (…)`) y `contarPorDimension` (el tablero agrupa `GROUP BY expr`): una fila de tabla y su detalle cuadran.
+ * `null` = la dimensión no se agrupa en ese conjunto (severidad, nivel, faltante, bolsa y funcionario van aparte).
+ */
+function exprSegmento(c: ConjuntoSql | null, dims: DimensionesBase, fecha: FechaBase | undefined, d: DimensionSegmentoTorre): SQL | null {
+  if (esAgrupacion(d)) {
+    const fechaSeg = fecha ?? c?.fechaCorte;
+    if (!fechaSeg && TEMPORALES_SEGMENTO.has(d)) invalido('un corte de tiempo no aplica a una foto del momento');
+    return claveAgrupacion(d, dims, fechaSeg);
+  }
+  if ((d === 'estado' || d === 'motivo' || d === 'vigencia') && c?.dimensiones?.[d]) return c.dimensiones[d]!;
+  if (d === 'gestor' && c?.cols.gestor) return c.cols.gestor;
+  return null;
+}
+
 /** Condición de un segmento sobre un conjunto (RN-TOR-D2..D4). Valor fuera de lo admitido → 400. */
 function condSegmento(c: ConjuntoSql | null, dims: DimensionesBase, fecha: FechaBase | undefined, u: Umbrales | null, s: SegmentoDetalle): SQL {
-  if (esAgrupacion(s.dimension)) {
-    if (!fecha && (s.dimension === 'dia' || s.dimension === 'semana' || s.dimension === 'mes' || s.dimension === 'trimestre')) {
-      invalido('un corte de tiempo no aplica a una foto del momento');
-    }
-    return enClave(claveAgrupacion(s.dimension, dims, fecha), s.valores);
-  }
+  const expr = exprSegmento(c, dims, fecha, s.dimension);
+  if (expr && esAgrupacion(s.dimension)) return enClave(expr, s.valores);
   // B3: estado del producto y motivo (el motivo admite «Sin motivo»; el estado, no).
-  if ((s.dimension === 'estado' || s.dimension === 'motivo') && c?.dimensiones?.[s.dimension]) {
+  if (expr && (s.dimension === 'estado' || s.dimension === 'motivo')) {
     if (s.dimension === 'estado' && s.valores.includes(null)) invalido('ese segmento no admite «Sin valor»');
     // RN-TOR-P4: el motivo es la clave opaca (16 hex), nunca el texto.
     if (s.dimension === 'motivo' && s.valores.some((v) => v != null && !/^[0-9a-f]{16}$/.test(v))) invalido('el motivo va como clave opaca');
-    return enClave(c.dimensiones[s.dimension]!, s.valores);
+    return enClave(expr, s.valores);
+  }
+  // Épica #14682 B2: `gestor` = el NOMBRE (`nombre_gestor`); `null` = «Sin gestor».
+  if (expr && s.dimension === 'gestor') return enClave(expr, s.valores);
+  // Épica #14682 B2: `vigencia` del SOAT en el RUNT (`VALORES_VIGENCIA_SOAT_RUNT`); no admite «Sin valor».
+  if (expr && s.dimension === 'vigencia') {
+    if (s.valores.some((v) => v == null || !(VALORES_VIGENCIA_SOAT_RUNT as readonly string[]).includes(v))) invalido('vigencia desconocida');
+    return enClave(expr, s.valores);
   }
   // B4: `bolsa` = el uuid de la bolsa (opaco); no admite «Sin valor».
   if (s.dimension === 'bolsa' && c?.dimensiones?.bolsa) {
@@ -298,15 +339,28 @@ function condFiltrosDetalle(cols: ColsSql, dims: DimensionesBase, fd?: FiltrosDe
   return conds;
 }
 
+/**
+ * Épica #14682 B2 (torre del cliente). Solo las pasa `flito-torre-cliente`, cuya lista blanca pública (los `cortes` de
+ * cada origen) manda sobre `segmentosAdmitidos` del catálogo interno; los VALORES se siguen validando en `condSegmento`.
+ */
+export interface OpcionesFragmento {
+  /** Dimensiones que se admiten en vez de `segmentosAdmitidos` del catálogo. */
+  segmentosPermitidos?: readonly DimensionSegmentoTorre[];
+  /** Foto: el conjunto se cuenta sin rango aunque el catálogo lo ancle a una fecha (p. ej. aprobados sin soporte de hoy). */
+  ignorarRango?: boolean;
+}
+
 /** El fragmento de un conjunto con su rango (foto = `null`), segmentos y filtros del detalle. */
 export function fragmentoConjunto(
   id: ConjuntoTorreId, ctx: ContextoTablero, u: Umbrales, segmentos: readonly SegmentoDetalle[] = [], fd?: FiltrosDetalleTorre,
+  opciones: OpcionesFragmento = {},
 ): FragmentoDetalle {
   const c = CONJUNTOS_SQL[id];
   const def = conjuntoTorre(id);
-  const rango = def.fechaBase ? rangoTablero(ctx) : null;
+  const rango = def.fechaBase && !opciones.ignorarRango ? rangoTablero(ctx) : null;
+  const admitidos = opciones.segmentosPermitidos ?? def.segmentosAdmitidos;
   for (const s of segmentos) {
-    if (!def.segmentosAdmitidos.includes(s.dimension)) invalido('esa dimensión no aplica a este conjunto');
+    if (!admitidos.includes(s.dimension)) invalido('esa dimensión no aplica a este conjunto');
   }
   const cols = c.colsU ? { ...c.cols, ...c.colsU(u) } : c.cols;
   return {
@@ -356,11 +410,11 @@ export interface PedidoConteo { clave: string; conjunto: ConjuntoTorreId; segmen
  * Si no comparten base, una consulta por grupo.
  */
 export async function contarConjuntos(
-  q: Ejecutor, ctx: ContextoTablero, u: Umbrales, pedidos: readonly PedidoConteo[],
+  q: Ejecutor, ctx: ContextoTablero, u: Umbrales, pedidos: readonly PedidoConteo[], opciones: OpcionesFragmento = {},
 ): Promise<Record<string, number>> {
   const grupos = new Map<string, { f: FragmentoDetalle; pedidos: { clave: string; propia: SQL[] }[] }>();
   for (const p of pedidos) {
-    const f = fragmentoConjunto(p.conjunto, ctx, u, p.segmentos);
+    const f = fragmentoConjunto(p.conjunto, ctx, u, p.segmentos, undefined, opciones);
     const g = CONJUNTOS_SQL[p.conjunto].grupo;
     const actual = grupos.get(g) ?? { f, pedidos: [] };
     actual.pedidos.push({ clave: p.clave, propia: f.propia });
@@ -377,6 +431,48 @@ export async function contarConjuntos(
 
 /** Condición completa del fragmento. */
 export const dondeFragmento = (f: FragmentoDetalle): SQL => donde([...f.base, ...f.propia]);
+
+/** La expresión agrupable de `dimension` en `conjunto` (la misma de `condSegmento`); 400 si no se agrupa ahí. */
+function exprAgrupable(conjunto: ConjuntoTorreId, dimension: DimensionSegmentoTorre, opciones: OpcionesFragmento): SQL {
+  const c = CONJUNTOS_SQL[conjunto];
+  const admitidos = opciones.segmentosPermitidos ?? conjuntoTorre(conjunto).segmentosAdmitidos;
+  if (!admitidos.includes(dimension)) invalido('esa dimensión no aplica a este conjunto');
+  return exprSegmento(c, c.dims, c.fecha, dimension) ?? invalido('esa dimensión no se puede agrupar');
+}
+
+/**
+ * Épica #14682 B2 (ADR-0047): cuántos registros del conjunto hay por cada valor de `dimension`, sobre el MISMO fragmento
+ * y agrupando por la MISMA expresión que `condSegmento` compara. `null` = «Sin …».
+ */
+export async function contarPorDimension(
+  q: Ejecutor, ctx: ContextoTablero, u: Umbrales, conjunto: ConjuntoTorreId, dimension: DimensionSegmentoTorre,
+  opciones: OpcionesFragmento = {},
+): Promise<Map<string | null, number>> {
+  const expr = exprAgrupable(conjunto, dimension, opciones);
+  const f = fragmentoConjunto(conjunto, ctx, u, [], undefined, opciones);
+  const filas = await q<{ k: unknown; n: number }>(sql`SELECT ${expr} AS k, count(*)::int AS n
+    FROM ${f.desde} WHERE ${dondeFragmento(f)} GROUP BY 1`);
+  return new Map(filas.map((r) => [r.k == null ? null : String(r.k), Number(r.n)]));
+}
+
+export interface Percentiles { p50: number | null; p90: number | null }
+
+/**
+ * Épica #14682 B2: mediana y p90 (`percentile_cont`) de `valor` sobre el MISMO fragmento del conjunto (sin agrupar, la
+ * clave es `null`; con `dimension`, una entrada por valor). Las filas con `valor` nulo no cuentan.
+ */
+export async function percentilesPorDimension(
+  q: Ejecutor, ctx: ContextoTablero, u: Umbrales, conjunto: ConjuntoTorreId, valor: SQL, dimension: DimensionSegmentoTorre | null,
+  opciones: OpcionesFragmento = {},
+): Promise<Map<string | null, Percentiles>> {
+  const clave = dimension ? exprAgrupable(conjunto, dimension, opciones) : sql`NULL::text`;
+  const f = fragmentoConjunto(conjunto, ctx, u, [], undefined, opciones);
+  const filas = await q<{ k: unknown; p50: unknown; p90: unknown }>(sql`SELECT ${clave} AS k,
+    percentile_cont(0.5) WITHIN GROUP (ORDER BY ${valor}) AS p50, percentile_cont(0.9) WITHIN GROUP (ORDER BY ${valor}) AS p90
+    FROM ${f.desde} WHERE ${dondeFragmento(f)} AND ${valor} IS NOT NULL GROUP BY 1`);
+  const aNum = (v: unknown): number | null => (v == null ? null : Number(v));
+  return new Map(filas.map((r) => [r.k == null ? null : String(r.k), { p50: aNum(r.p50), p90: aNum(r.p90) }]));
+}
 
 export interface TotalFragmento { total: number; valorTotal: number | null; criticos?: number }
 
