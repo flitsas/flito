@@ -102,12 +102,26 @@ const COLUMNAS_LOTES_PENDIENTES: readonly ColumnaVista[] = [
   { clave: 'detectado', etiqueta: 'Detectado', pii: false, fija: false, visiblePorDefecto: false },
 ];
 
+// Épica #14782 PR3: «Listos para entregar» del módulo Entregas a FLIT 2. Mismo acceso que los lotes. «Vehículo»
+// proyecta la placa (cuasi-PII) y aquí va visible por defecto: la lectura la registra la ruta de la tabla.
+const COLUMNAS_ENTREGAS_LISTOS: readonly ColumnaVista[] = [
+  { clave: 'tramite', etiqueta: 'Trámite', pii: false, fija: true },
+  { clave: 'vehiculo', etiqueta: 'Vehículo', pii: true, fija: false },
+  { clave: 'empresa_gestora', etiqueta: 'Empresa gestora', pii: false, fija: false },
+  { clave: 'en_asignado', etiqueta: 'En Asignado', pii: false, fija: false },
+  { clave: 'resuelto', etiqueta: 'Resuelto en FLITO', pii: false, fija: false },
+  { clave: 'concesion', etiqueta: 'Concesión', pii: false, fija: false, visiblePorDefecto: false },
+  { clave: 'transito', etiqueta: 'Tránsito', pii: false, fija: false, visiblePorDefecto: false },
+  { clave: 'asignado_desde', etiqueta: 'Asignado desde', pii: false, fija: false, visiblePorDefecto: false },
+];
+
 export const TABLAS_VISTAS: Readonly<Record<TablaVistasId, TablaVistas>> = {
   'flito-tramites': tabla('flito-tramites', 'tramites.cola.ver', COLUMNAS_TRAMITES),
   'flito-soat': tabla('flito-soat', 'soat.cola.ver', COLUMNAS_SOAT),
   'flito-impuestos': tabla('flito-impuestos', 'impuestos.cola.ver', COLUMNAS_IMPUESTOS),
   'flito-lotes': tabla('flito-lotes', FUNCION_LOTES, COLUMNAS_LOTES),
   'flito-lotes-pendientes': tabla('flito-lotes-pendientes', FUNCION_LOTES, COLUMNAS_LOTES_PENDIENTES),
+  'flito-entregas-listos': tabla('flito-entregas-listos', FUNCION_LOTES, COLUMNAS_ENTREGAS_LISTOS),
 };
 
 /** Búsqueda segura: solo claves propias del catálogo (nada de `__proto__` ni heredadas). */

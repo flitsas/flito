@@ -33,15 +33,6 @@ export const PRESET_RECIEN_LLEGADOS = {
   filtros: { estados: ['Asignado'], soat: [EstadoSoat.PENDIENTE], imp: [EstadoImpuesto.PENDIENTE] },
 };
 
-/**
- * Épica #14782 (ADR-0057): lo que hoy entra a un lote para FLIT 2 (la regla del servidor, `listosLote=1`): de FLIT 2,
- * en Asignado, sin otro lote abierto y con su SOAT o impuesto de FLITO resuelto. Lo más antiguo primero.
- */
-export const PRESET_LISTOS_ENTREGAR = {
-  nombre: 'Listos para entregar',
-  descripcion: 'Trámites de FLIT 2 en Asignado, sin lote abierto y con su SOAT o impuesto de FLITO resuelto, los más antiguos primero.',
-};
-
 export function useFiltrosTramites() {
   // Semilla desde la URL, solo al montar: un enlace de otra pantalla llega con la búsqueda aplicada.
   // `?buscar=` manda si vienen los dos. A partir de ahí manda el usuario.
@@ -61,11 +52,11 @@ export function useFiltrosTramites() {
   const [fuenteSel, setFuenteSel] = useState<'' | FuenteTramite>(''); // '' = Todas (HU #13071)
   const [creado, setCreado] = useState<Rango>(SIN_RANGO);
   const [aprobado, setAprobado] = useState<Rango>(SIN_RANGO); // HU #11026
-  // Épica #14782: entrada a Asignado, antigüedad en Asignado («min-max» en días), lote y la vista «Listos para entregar».
+  // Épica #14782: entrada a Asignado, antigüedad en Asignado («min-max» en días) y lote. Los «listos para entregar»
+  // (`listosLote` de `queryTramites`) ya no son vista de la bandeja: los lista el módulo «Entregas a FLIT 2» (PR3).
   const [asignado, setAsignado] = useState<Rango>(SIN_RANGO);
   const [asignadoDias, setAsignadoDias] = useState('');
   const [loteSel, setLoteSel] = useState('');
-  const [listosLote, setListosLote] = useState(false);
   const [ordenSel, setOrdenSel] = useState<Orden>('recientes');
   const [preset, setPreset] = useState<string | null>(null);
 
@@ -82,7 +73,7 @@ export function useFiltrosTramites() {
 
   const hayFiltrosSinFuente = soatSel.length > 0 || impSel.length > 0 || empresasSel.length > 0 || concesionesSel.length > 0 || estadosSel.length > 0
     || ciudadesSel.length > 0 || transitosSel.length > 0 || autogestionSel !== '' || alertaSel !== ''
-    || asignadoDias !== '' || loteSel !== '' || listosLote;
+    || asignadoDias !== '' || loteSel !== '';
   const hayFechas = !!(creado.desde || creado.hasta || aprobado.desde || aprobado.hasta || asignado.desde || asignado.hasta);
   const hayFiltros = hayFiltrosSinFuente || fuenteSel !== '' || hayFechas;
   /** Filtros activos de la rejilla + la alerta del Tablero. El texto buscado no cuenta (UX §5.4). */
@@ -94,7 +85,7 @@ export function useFiltrosTramites() {
   const limpiar = () => {
     setSoatSel([]); setImpSel([]); setEmpresasSel([]); setConcesionesSel([]); setEstadosSel([]); setTransitosSel([]); setCiudadesSel([]);
     setAutogestionSel(''); setFuenteSel(''); setCreado(SIN_RANGO); setAprobado(SIN_RANGO); setAlertaSel('');
-    setAsignado(SIN_RANGO); setAsignadoDias(''); setLoteSel(''); setListosLote(false);
+    setAsignado(SIN_RANGO); setAsignadoDias(''); setLoteSel('');
     setOrdenSel('recientes'); setPreset(null);
   };
   /** Se aplica SOBRE el estado limpio; pulsarlo con el preset puesto lo quita. */
@@ -105,35 +96,22 @@ export function useFiltrosTramites() {
     setEstadosSel(p.filtros.estados); setSoatSel(p.filtros.soat); setImpSel(p.filtros.imp);
     setOrdenSel('antiguos'); setPreset(p.nombre);
   };
-  /** Épica #14782: «Listos para entregar», con la misma mecánica (sobre el estado limpio; pulsarlo puesto lo quita). */
-  const alternarListos = () => {
-    if (preset === PRESET_LISTOS_ENTREGAR.nombre) { limpiar(); return; }
-    limpiar();
-    setListosLote(true); setOrdenSel('antiguos'); setPreset(PRESET_LISTOS_ENTREGAR.nombre);
-  };
-  /** Quitar la vista «Listos para entregar» desde el pie de aplicados, sin tocar lo demás. */
-  const quitarListos = () => { setListosLote(false); if (preset === PRESET_LISTOS_ENTREGAR.nombre) setPreset(null); };
 
   /** Argumentos de `queryTramites`, sin cambios respecto a la página anterior. */
   const query = (page: number, pageSize: number) => queryTramites({
     buscar, estados: estadosSel, transitos: transitosSel, ciudades: ciudadesSel, empresas: empresasSel, concesiones: concesionesSel, soat: soatSel,
     impuesto: impSel, autogestion: autogestionSel, fuente: fuenteSel, orden: ordenSel, alerta: alertaSel, creado, aprobado,
-    asignado, asignadoDias, lote: loteSel, listosLote,
+    asignado, asignadoDias, lote: loteSel,
   }, page, pageSize);
   /** Clave estable de todos los filtros (sin página) para las dependencias de los efectos. */
   const clave = query(1, 1).toString();
-  /** Épica #14782: los filtros vigentes como objeto, para generar el lote «con todo el filtro» (body, nunca URL). */
-  const filtrosLote = (): Record<string, string> => {
-    const q = query(1, 1); q.delete('page'); q.delete('pageSize');
-    return Object.fromEntries(q.entries());
-  };
 
   return {
     texto, setTexto, buscar, estadosSel, setEstadosSel, soatSel, setSoatSel, impSel, setImpSel, ciudadesSel, setCiudadesSel,
     transitosSel, setTransitosSel, empresasSel, setEmpresasSel, concesionesSel, setConcesionesSel, autogestionSel, setAutogestionSel, fuenteSel, setFuenteSel,
     creado, setCreado, aprobado, setAprobado, ordenSel, setOrdenSel, preset, alertaSel, setAlertaSel,
-    asignado, setAsignado, asignadoDias, setAsignadoDias, loteSel, setLoteSel, listosLote, alternarListos, quitarListos,
-    hayFiltros, hayFiltrosSinFuente, hayFechas, cuenta, limpiar, alternarPreset, query, clave, filtrosLote,
+    asignado, setAsignado, asignadoDias, setAsignadoDias, loteSel, setLoteSel,
+    hayFiltros, hayFiltrosSinFuente, hayFechas, cuenta, limpiar, alternarPreset, query, clave,
   };
 }
 

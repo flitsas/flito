@@ -1,0 +1,330 @@
+// MAQUETA DESCARTABLE — Épica #14782, PR3: módulo «Entregas a FLIT 2» (spec `docs/ux/epica-14782-modulo-entregas-flit2.md`).
+//
+// NO es la implementación. Compone los componentes reales del kit con datos ficticios (reglas de
+// `e2e/helpers/datos-demo.ts`) para capturar las vistas con Playwright. `?vista=` elige qué pintar:
+// lleno · seleccion · cargando · error · vacio · vacio-filtro · modal-filtro · modal-ids · bandeja.
+// «Lotes enviados» es el componente real (`TablaLotesEnviados`), alimentado por el fixture del spec de capturas.
+import { useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { MOTIVO_LOTE_LABEL, VIGENCIA_LOTE_DIAS, type MotivoDescarteLote } from '@operaciones/shared-types';
+import PageHeaderCard from '../components/flit/PageHeaderCard';
+import GradientButton, { claseBoton } from '../components/flit/GradientButton';
+import InlineAlert from '../components/flit/InlineAlert';
+import StatusChip from '../components/flit/StatusChip';
+import Placa from '../components/flit/Placa';
+import AntiguedadPill from '../components/flit/AntiguedadPill';
+import CampoFiltro, { type OpcionFiltro } from '../components/flit/CampoFiltro';
+import FlitModal from '../components/flit/FlitModal';
+import { FlitEmpty, FlitTable, FlitTh, FlitTr } from '../components/flit/flitPageKit';
+import TablaLotesEnviados from '../components/flito/lotes/TablaLotesEnviados';
+import { useVistasColumnas } from '../components/flito/vistas-columnas/useVistasColumnas';
+import PanelColumnas from '../components/flito/vistas-columnas/PanelColumnas';
+
+type Vista = 'lleno' | 'seleccion' | 'cargando' | 'error' | 'vacio' | 'vacio-filtro' | 'modal-filtro' | 'modal-ids' | 'bandeja';
+
+const secundario = 'text-[color:var(--color-text-secondary)]';
+const DIA = 86_400_000;
+const haceDias = (d: number) => new Date(Date.now() - d * DIA - 3 * 3_600_000).toISOString();
+
+interface Listo {
+  idFlit: string; tipo: string; placa: string; empresa: string; concesion: string | null; transito: string;
+  dias: number; soat: 'ok' | 'pendiente' | 'no_aplica'; imp: 'ok' | 'pendiente' | 'no_aplica';
+}
+
+const EMPRESAS = ['Transportes Ejemplo S.A.S.', 'Logística Demo Ltda.', 'Carga Prueba S.A.'];
+const TIPOS = ['Traspaso', 'Traspaso', 'Matrícula inicial', 'Traspaso', 'Levantamiento de prenda'];
+const CONCESIONES = ['Concesión Norte', 'Concesión Sur', null];
+const RESUELTO: Array<[Listo['soat'], Listo['imp']]> = [['ok', 'ok'], ['ok', 'pendiente'], ['no_aplica', 'ok'], ['ok', 'ok'], ['pendiente', 'ok']];
+
+/** 37 listos, lo más antiguo primero (orden fijo del módulo). */
+const LISTOS: Listo[] = Array.from({ length: 37 }, (_, i) => ({
+  idFlit: `FL2-${48211 + i * 7}`,
+  tipo: TIPOS[i % TIPOS.length],
+  placa: `ZZ${String.fromCharCode(65 + (i % 8))}${String(101 + i * 3).padStart(3, '0')}`,
+  empresa: EMPRESAS[i % 3],
+  concesion: CONCESIONES[i % 3],
+  transito: 'Tránsito Ejemplo',
+  dias: Math.max(0, 18 - Math.floor(i / 2)),
+  soat: RESUELTO[i % 5][0],
+  imp: RESUELTO[i % 5][1],
+}));
+
+const EMPRESAS_OPC: OpcionFiltro[] = EMPRESAS.map((e) => ({ value: e, label: e }));
+const CONCESION_OPC: OpcionFiltro[] = ['Concesión Norte', 'Concesión Sur', 'Sin concesión'].map((c) => ({ value: c, label: c }));
+const TRANSITO_OPC: OpcionFiltro[] = [{ value: 'Tránsito Ejemplo', label: 'Tránsito Ejemplo' }];
+const DIAS_ASIGNADO_OPC: OpcionFiltro[] = [
+  { value: '', label: 'Todas' }, { value: '0-2', label: 'Hasta 2 días' }, { value: '3-7', label: 'De 3 a 7 días' },
+  { value: '8-15', label: 'De 8 a 15 días' }, { value: '16-', label: 'Más de 15 días' },
+];
+
+function chipConcepto(nombre: string, e: Listo['soat']): ReactNode {
+  if (e === 'ok') return <StatusChip tone="success">{nombre}</StatusChip>;
+  return <StatusChip tone="neutral">{nombre} {e === 'pendiente' ? 'pendiente' : 'no aplica'}</StatusChip>;
+}
+
+export default function MaquetaEntregasFlit2() {
+  const [params] = useSearchParams();
+  const vista = (params.get('vista') ?? 'lleno') as Vista;
+  if (vista === 'bandeja') return <Bandeja />;
+  return (
+    <div className="space-y-6">
+      <PageHeaderCard title="Entregas a FLIT 2" icono="flito-tramites" miga={[]}
+        subtitle="Arma el lote con los trámites listos, pégalo en FLIT 2 y sigue cuánto ha aplicado." />
+      <SeccionListos vista={vista} />
+      <TablaLotesEnviados loteActivoId={null} recarga={0} />
+      {vista === 'modal-filtro' && <ModalMaqueta modo="filtro" />}
+      {vista === 'modal-ids' && <ModalMaqueta modo="ids" />}
+    </div>
+  );
+}
+
+function SeccionListos({ vista }: { vista: Vista }) {
+  const vc = useVistasColumnas('flito-tramites');
+  const marcadosIniciales = vista === 'seleccion' ? 3 : vista === 'modal-ids' ? 12 : 0;
+  const [marcados, setMarcados] = useState<Set<string>>(() => new Set(LISTOS.slice(0, marcadosIniciales).map((l) => l.idFlit)));
+  const conFiltro = vista === 'vacio-filtro';
+  const [empresas, setEmpresas] = useState<string[]>(conFiltro ? ['Carga Prueba S.A.'] : []);
+  const [concesiones, setConcesiones] = useState<string[]>([]);
+  const [transitos, setTransitos] = useState<string[]>([]);
+  const [dias, setDias] = useState(conFiltro ? '16-' : '');
+
+  const cargando = vista === 'cargando';
+  const error = vista === 'error';
+  const vacio = vista === 'vacio' || vista === 'vacio-filtro';
+  const filas = cargando || error || vacio ? [] : LISTOS;
+  const n = filas.length;
+  const k = marcados.size;
+  const hayFiltro = empresas.length + concesiones.length + transitos.length > 0 || dias !== '';
+  const conPrimaria = !error && !vacio;
+  const rotulo = cargando ? 'Generar lote'
+    : k === 0 ? `Generar lote con los ${n} listos`
+      : k === 1 ? 'Generar lote con el marcado' : `Generar lote con los ${k} marcados`;
+  const todosPagina = n > 0 && filas.every((l) => marcados.has(l.idFlit));
+  const alternar = (id: string) => setMarcados((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
+
+  return (
+    <section aria-labelledby="titulo-listos" className="space-y-3">
+      {/* Barra de la sección: con selección queda fija (mismo tratamiento `.barra-tabla` que la bandeja). */}
+      <div className={k > 0 ? 'barra-tabla' : undefined} data-modo={k > 0 ? 'seleccion' : undefined}>
+        {k > 0 ? (
+          // Con selección: «k marcados» + «Quitar selección» en una línea y la primaria (en móvil, debajo a ancho completo).
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 id="titulo-listos" className="m-0 mr-auto text-lg font-semibold text-[color:var(--color-text-primary)]">
+              <span className="max-sm:sr-only">Listos para entregar ({n}) · </span>
+              <span aria-live="polite">{k} {k === 1 ? 'marcado' : 'marcados'}</span>
+            </h2>
+            <GradientButton variant="secondary" onClick={() => setMarcados(new Set())}>Quitar selección</GradientButton>
+            <GradientButton className="w-full sm:w-auto">{rotulo}</GradientButton>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 id="titulo-listos" className="m-0 text-lg font-semibold text-[color:var(--color-text-primary)]">
+                Listos para entregar{n > 0 && <> ({n})</>}
+              </h2>
+              <p className={`m-0 mt-1 text-sm ${secundario}`}>
+                De FLIT 2, en Asignado aquí y allá, con SOAT o impuestos resueltos y sin otro lote abierto.
+              </p>
+            </div>
+            {conPrimaria && <GradientButton disabled={cargando} className="w-full sm:w-auto">{rotulo}</GradientButton>}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filtros de los trámites listos">
+        <div className="w-full sm:w-auto sm:min-w-[200px]">
+          <CampoFiltro tipo="multi" rotulo="Empresa gestora" opciones={EMPRESAS_OPC} seleccion={empresas} onCambio={setEmpresas} todos="Todas" nombreGrupo="Empresas gestoras" />
+        </div>
+        <div className="w-full sm:w-auto sm:min-w-[180px]">
+          <CampoFiltro tipo="multi" rotulo="Concesión" opciones={CONCESION_OPC} seleccion={concesiones} onCambio={setConcesiones} todos="Todas" nombreGrupo="Concesiones" />
+        </div>
+        <div className="w-full sm:w-auto sm:min-w-[180px]">
+          <CampoFiltro tipo="multi" rotulo="Tránsito" opciones={TRANSITO_OPC} seleccion={transitos} onCambio={setTransitos} todos="Todos" nombreGrupo="Tránsitos" />
+        </div>
+        <div className="w-full sm:w-auto sm:min-w-[200px]">
+          <CampoFiltro tipo="unica" rotulo="Antigüedad en Asignado" opciones={DIAS_ASIGNADO_OPC} valor={dias} onCambio={setDias}
+            ariaLabel={(t) => `Filtrar por antigüedad en Asignado: ${t}`} />
+        </div>
+        <div className="flex w-full items-center justify-between gap-3 sm:ml-auto sm:w-auto">
+          {hayFiltro && (
+            <button type="button" className={claseBoton('ghost', 'sm')}
+              onClick={() => { setEmpresas([]); setConcesiones([]); setTransitos([]); setDias(''); }}>Limpiar</button>
+          )}
+          <span className="ml-auto"><PanelColumnas vc={vc} esAdmin={false} /></span>
+        </div>
+      </div>
+
+      {cargando ? (
+        <div role="status" aria-label="Cargando los trámites listos" data-kit="esqueleto" className="space-y-2">
+          {[0, 1, 2, 3, 4].map((i) => <div key={i} className="kit-esqueleto h-12 w-full" />)}
+        </div>
+      ) : error ? (
+        <InlineAlert tono="danger" titulo="No pudimos cargar los trámites listos."
+          accion={<button type="button" className={claseBoton('secondary', 'sm')}>Reintentar</button>}>
+          <p className="m-0">Revisa tu conexión y vuelve a intentarlo.</p>
+        </InlineAlert>
+      ) : vista === 'vacio' ? (
+        <FlitEmpty>
+          <p className="m-0">
+            No hay trámites listos para entregar. Un trámite queda listo cuando está en Asignado en FLITO y en FLIT 2 y tiene
+            su SOAT o sus impuestos resueltos: resuélvelos en Gestión Trámites. Los que ya van en un lote abierto están
+            abajo, en Lotes enviados.
+          </p>
+          <Link to="/flito/tramites"
+            className="flit-focus mt-2 inline-block rounded font-semibold text-[color:var(--color-action)] transition-colors hover:underline hover:underline-offset-2">
+            Ir a Gestión Trámites
+          </Link>
+        </FlitEmpty>
+      ) : vista === 'vacio-filtro' ? (
+        <FlitEmpty>Ningún trámite listo coincide con el filtro. Quita algún filtro o usa «Limpiar».</FlitEmpty>
+      ) : (
+        <>
+          <FlitTable label="Trámites listos para entregar">
+            <thead>
+              <FlitTr>
+                <FlitTh estrecha>
+                  <input type="checkbox" aria-label="Marcar todos los de esta página" checked={todosPagina}
+                    onChange={(e) => setMarcados(e.target.checked ? new Set(filas.map((l) => l.idFlit)) : new Set())} />
+                </FlitTh>
+                <FlitTh>Trámite</FlitTh>
+                <FlitTh>Vehículo</FlitTh>
+                <FlitTh>Empresa gestora</FlitTh>
+                <FlitTh>En Asignado</FlitTh>
+                <FlitTh>Resuelto en FLITO</FlitTh>
+              </FlitTr>
+            </thead>
+            <tbody>
+              {filas.map((l, i) => (
+                <FlitTr key={l.idFlit} marcada={marcados.has(l.idFlit)}>
+                  <td className="px-3 py-2 align-top">
+                    <input type="checkbox" aria-label={`Marcar el trámite ${l.idFlit}`} checked={marcados.has(l.idFlit)} onChange={() => alternar(l.idFlit)} />
+                  </td>
+                  <td className="px-3 py-2 align-top">
+                    <div className="text-sm font-semibold tabular-nums text-[color:var(--color-text-primary)]">{l.idFlit}</div>
+                    <div className={`text-xs ${secundario}`}>{l.tipo}</div>
+                  </td>
+                  <td className="px-3 py-2 align-top"><Placa placa={l.placa} formatear={false} size="md" /></td>
+                  <td className="px-3 py-2 align-top text-sm">{l.empresa}</td>
+                  <td className="px-3 py-2 align-top"><AntiguedadPill desde={haceDias(l.dias + (i % 2))} /></td>
+                  <td className="px-3 py-2 align-top">
+                    <span className="flex flex-wrap gap-1.5">{chipConcepto('SOAT', l.soat)}{chipConcepto('Impuestos', l.imp)}</span>
+                  </td>
+                </FlitTr>
+              ))}
+            </tbody>
+          </FlitTable>
+          <div className="paginacion-tramites" data-testid="pie-listos">
+            <span className="paginacion-tramites__cuenta" role="status">{n} trámites</span>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** El modal real (`ModalGenerarLote`) con la frase «k de n» ya concordada según la spec; previsualización estática. */
+function ModalMaqueta({ modo }: { modo: 'filtro' | 'ids' }) {
+  const [abierto, setAbierto] = useState(true);
+  if (!abierto) return null;
+  const porFiltro = modo === 'filtro';
+  const n = porFiltro ? 37 : 12;
+  const k = porFiltro ? 37 : 9;
+  const nCompanias = porFiltro ? 3 : 2;
+  const descartes: Array<[MotivoDescarteLote, number]> = porFiltro ? [] : [['soat_pendiente', 2], ['en_lote_abierto', 1]];
+  return (
+    <FlitModal title="Generar lote para FLIT 2" onClose={() => setAbierto(false)}>
+      <div className="space-y-4">
+        <p className="m-0 text-base" data-testid="lote-k-de-n">
+          {porFiltro
+            ? <><strong className="tabular-nums">Los {n} trámites listos</strong> entran al lote ({nCompanias} compañías).</>
+            : <><strong className="tabular-nums">{k} de los {n} trámites marcados</strong> entran al lote ({nCompanias} compañías).</>}
+        </p>
+        <p className={`m-0 text-sm ${secundario}`}>
+          FLITO arma el texto y tú lo pegas en FLIT 2, que es quien pasa los trámites a Entregado. El lote vence a los {VIGENCIA_LOTE_DIAS} días.
+        </p>
+        {descartes.length > 0 && (
+          <div>
+            <p className="m-0 mb-1 text-sm font-semibold">Quedan fuera {n - k}:</p>
+            <ul className="m-0 list-none space-y-1 p-0" aria-label="Trámites que no entran, por motivo">
+              {descartes.map(([m, c]) => (
+                <li key={m} className="flex items-baseline justify-between gap-3 rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-sm">
+                  <span>{MOTIVO_LOTE_LABEL[m]}</span>
+                  <span className="tabular-nums font-semibold">{c}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className={`m-0 text-sm ${secundario}`}>Mezcla {nCompanias} compañías: en FLIT 2 debe pegarlo un SuperAdmin.</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <GradientButton variant="secondary" onClick={() => setAbierto(false)}>Cancelar</GradientButton>
+          <GradientButton>Generar lote ({k})</GradientButton>
+        </div>
+      </div>
+    </FlitModal>
+  );
+}
+
+/** Gestión Trámites tras el cambio: subtítulo nuevo, solo «+ Trámite demo»; chips de lote en la fila. */
+function Bandeja() {
+  const filas = [
+    { id: 'FL2-48211', tipo: 'Traspaso', placa: 'ZZA101', empresa: 'Transportes Ejemplo S.A.S.', dias: 12, chip: 'listo' as const },
+    { id: 'FL2-48190', tipo: 'Traspaso', placa: 'ZZB202', empresa: 'Logística Demo Ltda.', dias: 15, chip: 'lote' as const },
+  ];
+  return (
+    <div className="space-y-4">
+      <PageHeaderCard title="Gestión Trámites" icono="flito-tramites" miga={[]}
+        subtitle="Solicita SOAT e impuestos de los trámites Asignados, Entregados o Aprobados; los que quedan listos se entregan en Entregas a FLIT 2."
+        actions={<GradientButton variant="secondary" title="Crea un trámite aprobado de prueba para Logística">+ Trámite demo</GradientButton>} />
+      <FlitTable>
+        <thead>
+          <FlitTr>
+            <FlitTh><input type="checkbox" aria-label="Seleccionar las filas de esta página" /></FlitTh>
+            <FlitTh>Trámite</FlitTh>
+            <FlitTh>Creado</FlitTh>
+            <FlitTh>Vehículo</FlitTh>
+            <FlitTh>Empresa gestora</FlitTh>
+            <FlitTh>SOAT</FlitTh>
+            <FlitTh>Impuestos</FlitTh>
+          </FlitTr>
+        </thead>
+        <tbody>
+          {filas.map((f) => (
+            <FlitTr key={f.id}>
+              <td className="px-3 py-2"><input type="checkbox" aria-label={`Seleccionar ${f.placa}`} /></td>
+              <td className="px-3 py-2 align-top">
+                <button type="button" aria-label={`Ver el detalle del trámite ${f.id}`}
+                  className="flit-focus rounded text-sm font-semibold tabular-nums text-[color:var(--color-action)] transition-colors hover:underline hover:underline-offset-2">
+                  {f.id}
+                </button>
+                <div className={`text-xs ${secundario}`}>{f.tipo}</div>
+                <span className="mt-1 block"><StatusChip tone="active">Asignado</StatusChip></span>
+                <div className="mt-1">
+                  {f.chip === 'listo' ? (
+                    <Link to="/flito/maqueta-entregas" title="Ver los listos en Entregas a FLIT 2"
+                      className="flit-focus inline-block rounded transition-opacity hover:opacity-80">
+                      <StatusChip tone="success">Listo para entregar</StatusChip>
+                    </Link>
+                  ) : (
+                    <Link to="/flito/maqueta-entregas" title="Ver el lote LT-0007"
+                      className="flit-focus inline-block rounded transition-opacity hover:opacity-80">
+                      <StatusChip tone="active">En LT-0007</StatusChip>
+                    </Link>
+                  )}
+                </div>
+              </td>
+              <td className="px-3 py-2 align-top">
+                <div className="text-sm tabular-nums">{new Date(haceDias(f.dias)).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+                <div className="mt-1"><AntiguedadPill desde={haceDias(f.dias)} /></div>
+              </td>
+              <td className="px-3 py-2 align-top"><Placa placa={f.placa} formatear={false} /></td>
+              <td className="px-3 py-2 align-top text-sm">{f.empresa}</td>
+              <td className="px-3 py-2 align-top"><StatusChip tone="success">Pagado</StatusChip></td>
+              <td className="px-3 py-2 align-top"><StatusChip tone="success">{f.chip === 'listo' ? 'Pagado' : 'No aplica'}</StatusChip></td>
+            </FlitTr>
+          ))}
+        </tbody>
+      </FlitTable>
+    </div>
+  );
+}

@@ -17,14 +17,14 @@ export function fechaHoraCorta(iso: string | null, ahora = new Date()): string {
   return `${dia}, ${hora(d)}`;
 }
 
-/** Vencimiento de un lote abierto: «Hoy» · «Mañana» · «En 7 días»; cerrado por vencer, «Vencido 9 dic»; si no, «—». */
+/** Vencimiento de un lote abierto: «Hoy» · «Mañana» · «En 7 días»; expirado, «Expirado 9 dic»; si no, «—». */
 export function textoVence(l: Pick<LoteResumen, 'abierto' | 'venceEn' | 'estado'>, ahora = new Date()): string {
   const v = new Date(l.venceEn);
   if (l.abierto) {
     const dias = Math.round((inicioDia(v) - inicioDia(ahora)) / DIA_MS);
     return dias <= 0 ? 'Hoy' : dias === 1 ? 'Mañana' : `En ${dias} días`;
   }
-  return l.estado === 'expirado' ? `Vencido ${diaMes(v)}` : '—';
+  return l.estado === 'expirado' ? `Expirado ${diaMes(v)}` : '—';
 }
 
 /** Chip del estado: Generado (info) · Parcial · N pendientes (warn) · Aplicado (ok) · Expirado · N sin aplicar · Anulado (neutros). */

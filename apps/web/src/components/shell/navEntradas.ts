@@ -86,7 +86,12 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
   // Las colas de SOAT e Impuestos las ve quien tenga la página Y la función de ver la cola
   // (HU #12872): el gestor, Operaciones en contingencia (Feature #11150) o cualquier rol al que el
   // cuadro se la dé. Antes era una lista fija de roles.
-  { page: 'flito_tramites', to: '/flito/tramites',               section: 'operaciones',       keywords: 'flito tramites gestion unificado solicitar soat impuestos lote entregado flit 2 despacho cola factura venta' },
+  { page: 'flito_tramites', to: '/flito/tramites',               section: 'operaciones',       keywords: 'flito tramites gestion unificado solicitar soat impuestos flit 2 despacho cola factura venta' },
+  // Épica #14782 (PR3): módulo «Entregas a FLIT 2» (lotes para pegar en FLIT 2). Mismo slug que Gestión Trámites +
+  // `tramites.lotes.ver`; `sectionMeta` pone `end` en `/flito/tramites` y solo esta entrada se ilumina en sus rutas.
+  { page: 'flito_tramites', to: '/flito/tramites/lotes', section: 'operaciones', funcion: 'tramites.lotes.ver',
+    etiqueta: 'Entregas a FLIT 2',
+    keywords: 'entregas entregar entregado lote lotes listos flit 2 cambio masivo asignado pegar texto conciliacion avance' },
   { page: 'flito_derechos', to: '/flito/derechos',               section: 'operaciones',       keywords: 'flito derecho tramite cuenta cobro organismo recibo valor radicado carga masiva zip consolidado pendientes' },
   { page: 'flito_revisiones', to: '/flito/revisiones',           section: 'operaciones',       keywords: 'flito revision ocr cola confirmar campos umbral' },
   { page: 'flito_bitacora', to: '/flito/bitacora',               section: 'operaciones',       keywords: 'flito auditoria rastro movimientos audit log' },

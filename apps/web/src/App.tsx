@@ -246,8 +246,9 @@ function AppRoutes() {
         <Route path="/tramite/traspaso" element={<ProtectedRoute><Lazy><TramiteTraspasoGate /></Lazy></ProtectedRoute>} />
         <Route path="/tax-reader" element={<ProtectedRoute page="tax_reader"><Lazy><TaxReader /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tramites" element={<ProtectedRoute page="flito_tramites"><Lazy><FlitoTramites /></Lazy></ProtectedRoute>} />
-        {/* Épica #14782 (ADR-0057): lotes «entregado» para FLIT 2. Sub-ruta de Gestión Trámites (mismo slug, sin entrada de
-            menú) que exige además `tramites.lotes.ver`. `:loteId` es un uuid opaco (sin PII). La Compuerta se retiró. */}
+        {/* Épica #14782 (ADR-0057): módulo «Entregas a FLIT 2» (lotes «entregado» para FLIT 2). Mismo slug que Gestión
+            Trámites y, desde el PR3, entrada propia en el menú; exige además `tramites.lotes.ver`. `:loteId` es un uuid opaco
+            (sin PII). La Compuerta se retiró. */}
         <Route path="/flito/tramites/lotes" element={<ProtectedRoute page="flito_tramites"><FuncionGate funcion="tramites.lotes.ver" page="flito_tramites"><Lazy><FlitoLotesEntrega /></Lazy></FuncionGate></ProtectedRoute>} />
         <Route path="/flito/tramites/lotes/:loteId" element={<ProtectedRoute page="flito_tramites"><FuncionGate funcion="tramites.lotes.ver" page="flito_tramites"><Lazy><FlitoLotesEntrega /></Lazy></FuncionGate></ProtectedRoute>} />
         <Route path="/flito/tablero" element={<ProtectedRoute page="flito_tablero"><Lazy><FlitoTablero /></Lazy></ProtectedRoute>} />

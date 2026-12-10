@@ -226,7 +226,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -464,7 +463,6 @@ paths:
                         - rndc_admin
                         - pesv_retencion
                         - flito_derechos
-                        - flito_compuerta
                         - flito_tablero
                         - flito_bitacora
                         - flito_logistica
@@ -64799,6 +64797,7 @@ paths:
                       - flito-impuestos
                       - flito-lotes
                       - flito-lotes-pendientes
+                      - flito-entregas-listos
                   columnasDisponibles:
                     type: array
                     items:
@@ -85382,7 +85381,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -86429,7 +86427,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -127799,7 +127796,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
