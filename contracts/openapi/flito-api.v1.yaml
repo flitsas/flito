@@ -57,6 +57,8 @@ tags:
     description: Módulo flito-descarte de apps/api.
   - name: flito-dr-flit
     description: Módulo flito-dr-flit de apps/api.
+  - name: flito-envio-soportes
+    description: Módulo flito-envio-soportes de apps/api.
   - name: flito-impuestos
     description: Módulo flito-impuestos de apps/api.
   - name: flito-jerarquia
@@ -735,6 +737,8 @@ paths:
                         - flito_derechos
                         - flito_tablero
                         - flito_bitacora
+                        - flito_envios
+                        - flito_envios_config
                         - flito_logistica
                         - flito_logistica_ruta
                         - flito_comparendos
@@ -27773,6 +27777,565 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/flito/envio-soportes/avisos:
+    get:
+      operationId: get-api-flito-envio-soportes-avisos
+      tags:
+        - flito-envio-soportes
+      summary: GET /api/flito/envio-soportes/avisos
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.avisos.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.avisos.ver
+      parameters:
+        - name: companiaId
+          in: query
+          required: false
+          schema:
+            type: integer
+            exclusiveMinimum: 0
+          description: "Parámetro companiaId, validado con el esquema de Zod de la ruta."
+        - name: limite
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: "Parámetro limite, validado con el esquema de Zod de la ruta."
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  avisos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        tramiteId:
+                          type: string
+                        companiaId:
+                          type: number
+                        estado:
+                          type: string
+                          enum:
+                            - error
+                            - omitido
+                        codigo:
+                          type:
+                            - string
+                            - "null"
+                        intentos:
+                          type: number
+                        fecha:
+                          type: string
+                      required:
+                        - id
+                        - tramiteId
+                        - companiaId
+                        - estado
+                        - codigo
+                        - intentos
+                        - fecha
+                  globales:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        codigo:
+                          type: string
+                          enum:
+                            - sin_remitente
+                            - smtp_sin_configurar
+                            - compania_sin_correos
+                        companiaId:
+                          type: number
+                      required:
+                        - codigo
+                required:
+                  - avisos
+                  - globales
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  "/api/flito/envio-soportes/avisos/{id}/reconocer":
+    post:
+      operationId: post-api-flito-envio-soportes-avisos-id-reconocer
+      tags:
+        - flito-envio-soportes
+      summary: "POST /api/flito/envio-soportes/avisos/:id/reconocer"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.avisos.reconocer."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.avisos.reconocer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Respuesta exitosa.
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  /api/flito/envio-soportes/enviar:
+    post:
+      operationId: post-api-flito-envio-soportes-enviar
+      tags:
+        - flito-envio-soportes
+      summary: POST /api/flito/envio-soportes/enviar
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.envios.enviar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.envios.enviar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                companiaId:
+                  type: number
+                tramiteIds:
+                  type: array
+                  items:
+                    type: string
+                  minItems: 1
+                  maxItems: 100
+              required:
+                - companiaId
+                - tramiteIds
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "202":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  encolados:
+                    type: number
+                  omitidos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        tramiteId:
+                          type: string
+                        motivo:
+                          type: string
+                      required:
+                        - tramiteId
+                        - motivo
+                required:
+                  - encolados
+                  - omitidos
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  /api/flito/envio-soportes/probar:
+    post:
+      operationId: post-api-flito-envio-soportes-probar
+      tags:
+        - flito-envio-soportes
+      summary: POST /api/flito/envio-soportes/probar
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.probar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.probar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                companiaId:
+                  type: number
+                tramiteId:
+                  type: string
+              required:
+                - companiaId
+                - tramiteId
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      ok:
+                        type: boolean
+                      codigo:
+                        type: string
+                        enum:
+                          - enviado
+                          - ya_enviado
+                          - smtp_error
+                          - s3_error
+                          - smtp_rechazo_tamano
+                          - formato_invalido
+                          - excede_tope
+                          - sin_destinatarios
+                          - soportes_incompletos
+                          - config_inexistente
+                          - config_pausada
+                          - sin_usuario_prueba
+                          - sin_from
+                          - smtp_off
+                      messageId:
+                        type: string
+                    required:
+                      - ok
+                      - codigo
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
   /api/flito/impuestos:
     get:
       operationId: get-api-flito-impuestos
@@ -53239,8 +53802,8 @@ paths:
                       codigo:
                         type: string
                         enum:
-                          - archivo_requerido
                           - formato_invalido
+                          - archivo_requerido
                           - encabezados_invalidos
                           - archivo_vacio
                           - archivo_muy_grande
@@ -53604,8 +54167,8 @@ paths:
                   codigo:
                     type: string
                     enum:
-                      - archivo_requerido
                       - formato_invalido
+                      - archivo_requerido
                       - encabezados_invalidos
                       - archivo_vacio
                       - archivo_muy_grande
@@ -53707,8 +54270,8 @@ paths:
                   codigo:
                     type: string
                     enum:
-                      - archivo_requerido
                       - formato_invalido
+                      - archivo_requerido
                       - encabezados_invalidos
                       - archivo_vacio
                       - archivo_muy_grande
@@ -86779,6 +87342,8 @@ paths:
                             - flito_derechos
                             - flito_tablero
                             - flito_bitacora
+                            - flito_envios
+                            - flito_envios_config
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -87825,6 +88390,8 @@ paths:
                             - flito_derechos
                             - flito_tablero
                             - flito_bitacora
+                            - flito_envios
+                            - flito_envios_config
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -109875,8 +110442,8 @@ paths:
                       - fallido_definitivo
                       - no_aplica
                       - encolado
-                      - ya_en_cola
                       - ya_enviado
+                      - ya_en_cola
                       - reactivado
                       - descartado_datos
                   descarteAnterior:
@@ -110369,8 +110936,8 @@ paths:
                             - fallido_definitivo
                             - no_aplica
                             - encolado
-                            - ya_en_cola
                             - ya_enviado
+                            - ya_en_cola
                             - reactivado
                             - descartado_datos
                         motivo:
@@ -110466,9 +111033,9 @@ paths:
                             type: number
                           encolado:
                             type: number
-                          ya_en_cola:
-                            type: number
                           ya_enviado:
+                            type: number
+                          ya_en_cola:
                             type: number
                           reactivado:
                             type: number
@@ -110479,8 +111046,8 @@ paths:
                           - fallido_definitivo
                           - no_aplica
                           - encolado
-                          - ya_en_cola
                           - ya_enviado
+                          - ya_en_cola
                           - reactivado
                           - descartado_datos
                     required:
@@ -114471,9 +115038,9 @@ paths:
                             - error
                             - fallido_definitivo
                             - encolado
+                            - ya_enviado
                             - no_elegible
                             - ya_en_cola
-                            - ya_enviado
                             - reactivado
                         motivos:
                           type: array
@@ -114548,11 +115115,11 @@ paths:
                             type: number
                           encolado:
                             type: number
+                          ya_enviado:
+                            type: number
                           no_elegible:
                             type: number
                           ya_en_cola:
-                            type: number
-                          ya_enviado:
                             type: number
                           reactivado:
                             type: number
@@ -114560,9 +115127,9 @@ paths:
                           - error
                           - fallido_definitivo
                           - encolado
+                          - ya_enviado
                           - no_elegible
                           - ya_en_cola
-                          - ya_enviado
                           - reactivado
                     required:
                       - total
@@ -129383,6 +129950,8 @@ paths:
                             - flito_derechos
                             - flito_tablero
                             - flito_bitacora
+                            - flito_envios
+                            - flito_envios_config
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos

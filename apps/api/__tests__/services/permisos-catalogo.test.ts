@@ -65,9 +65,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // 85 → 86 / 84 → 85 desde la Épica #14548 (ADR-0051): entra `ia_consumo` en «Administración».
     // 86 → 87 / 85 → 86 desde la Épica #14596 (bloque 6/D7): entra `procesos_automaticos` en «Administración».
     // 87 → 86 / 86 → 85 desde la Épica #14782: la 0341 retiró `pagina.flito_compuerta` (ADR-0057) y sale de «FLITO».
+    // 86 → 88 / 85 → 87 desde la Épica #14712: entran `flito_envios` y `flito_envios_config` en «FLITO».
     const entradas = PAGE_GROUPS.flatMap((g) => g.pages);
-    expect(entradas).toHaveLength(86);
-    expect(new Set(entradas).size).toBe(85);
+    expect(entradas).toHaveLength(88);
+    expect(new Set(entradas).size).toBe(87);
     const repetidos = entradas.filter((s, i) => entradas.indexOf(s) !== i);
     expect(repetidos).toEqual(['transito']);
   });
@@ -93,7 +94,7 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     expect(catalogo.map((f) => f.codigo)).not.toContain('pagina.flito_ayuda');
   });
 
-  it('las funciones de tipo `pagina` del mundo plano son 72: los 86 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo` y `procesos_automaticos` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
+  it('las funciones de tipo `pagina` del mundo plano son 72: los 88 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo`, `procesos_automaticos`, `flito_envios` y `flito_envios_config` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
     // HU #13255: +1 (`perfil`). HU #13421: +21 (una por ítem del menú PESV). HU #13422: +3 (Mantenimiento).
     // HU #13588: +1 en PAGES (`admin_rendimiento`), que nace en el árbol (la 0240): no es del mundo plano (≤ 0231).
     // HU #13941: +1 en PAGES (`flito_dr_flit`), que también nace en el árbol (la 0254).
@@ -103,9 +104,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // Épica #14782: −1, la 0341 retiró `pagina.flito_compuerta` (ADR-0057). En el PR1 la clave `PAGES.flito_compuerta`
     // siguió viva (la pantalla web aún existía); el PR2 la borró con la pantalla: PAGES baja de 87 a 86. El filtro por
     // nombre de abajo queda como no-op documental.
-    expect(Object.keys(PAGES)).toHaveLength(86);
+    // Épica #14712: +2 en PAGES (`flito_envios`, `flito_envios_config`), que nacen en el árbol (la 0346).
+    expect(Object.keys(PAGES)).toHaveLength(88);
     expect(paginas).toHaveLength(72);
-    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
+    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_envios' && s !== 'flito_envios_config' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
     expect(paginas.map((f) => f.codigo.replace('pagina.', '')).sort()).toEqual(esperados);
   });
 });

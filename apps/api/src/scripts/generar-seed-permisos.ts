@@ -4,7 +4,7 @@
 //   npm run permisos:seed -w apps/api        → escupe el bloque SQL por stdout
 //   npm run permisos:seed -w apps/api -- --reagrupar
 //       → solo el UPDATE de `modulo` de la HU #12716 (lo pegado en 0205_permisos_reagrupar_modulos.sql)
-//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos [--reparto]
+//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos|envio-soportes [--reparto]
 //       → Épica #14548 (ADR-0051): `ia-consumo` (0321) siembra su ítem y reparte solo a `admin` (sin SQL de la Torre).
 //       → HU #12873 (ADR-0025): la siembra del árbol (0232) o su reparto «todos» (0233); `legado` (HU #13429):
 //         elementos, cadena e ítems antiguos (0238) y su reparto con el retiro de transitorios (0239)
@@ -29,6 +29,7 @@ import { sqlRepartoLegado, sqlSiembraLegado } from '../modules/permisos/arbol/sq
 import { sqlRepartoDrFlit, sqlSiembraDrFlit } from '../modules/permisos/arbol/sql-dr-flit.js';
 import { sqlRepartoTorre, sqlSiembraTorre } from '../modules/permisos/arbol/sql-torre.js';
 import { sqlRepartoIaConsumo, sqlSiembraIaConsumo } from '../modules/permisos/arbol/sql-ia-consumo.js';
+import { sqlRepartoEnvioSoportes, sqlSiembraEnvioSoportes } from '../modules/permisos/arbol/sql-envio-soportes.js';
 import {
   sqlRepartoProcesosAutomaticos, sqlSiembraProcesosAutomaticos,
 } from '../modules/permisos/arbol/sql-procesos-automaticos.js';
@@ -113,8 +114,10 @@ function arbol(): string {
   if (area === 'procesos-automaticos') {
     return process.argv.includes('--reparto') ? sqlRepartoProcesosAutomaticos() : sqlSiembraProcesosAutomaticos();
   }
+  // Épica #14712 (ADR-0060): `envio-soportes` (0346) estrena sus dos ítems; reparte solo a `admin` (delta D7).
+  if (area === 'envio-soportes') return process.argv.includes('--reparto') ? sqlRepartoEnvioSoportes() : sqlSiembraEnvioSoportes();
   if (area !== 'gestion' && area !== 'finanzas' && area !== 'administracion') {
-    throw new Error(`--arbol: área no soportada «${area}» (soportadas: gestion, finanzas, administracion, legado, dr-flit, torre, ia-consumo, procesos-automaticos).`);
+    throw new Error(`--arbol: área no soportada «${area}» (soportadas: gestion, finanzas, administracion, legado, dr-flit, torre, ia-consumo, procesos-automaticos, envio-soportes).`);
   }
   return process.argv.includes('--reparto') ? sqlRepartoArbol(area) : sqlSiembraArbol(area);
 }

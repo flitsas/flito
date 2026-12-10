@@ -882,4 +882,9 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // Épica #14548 (bloque B): exportación a CSV y contenido de un registro. Nacen en el árbol (0321), sin rol de partida.
   { modulo: "ia_consumo", fichero: "ia-consumo/ia-consumo.routes.ts", metodo: "POST", ruta: "/registros/exportar", roles: [], heredada: false },
   { modulo: "ia_consumo", fichero: "ia-consumo/ia-consumo.routes.ts", metodo: "POST", ruta: "/registros/:id/contenido", roles: [], heredada: false },
+  // Épica #14712 (ADR-0060): envío de soportes por correo. Nacen en el árbol (0346), sin rol de partida (solo `admin`).
+  { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/probar", roles: [], heredada: false },
+  { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/enviar", roles: [], heredada: false },
+  { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "GET", ruta: "/avisos", roles: [], heredada: false },
+  { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/avisos/:id/reconocer", roles: [], heredada: false },
 ];

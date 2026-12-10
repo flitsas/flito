@@ -70,6 +70,7 @@ const SYI = 'flito-sync/flito-sync-interruptores.routes.ts';
 const SYP = 'flito-sync/flito-sync-procesos-automaticos.routes.ts'; // Épica #14596, bloque 6 (D7)
 const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #14682 (ADR-0058)
 const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
+const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -434,6 +435,12 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // Bug #14921: descarte masivo de SOAT e impuestos viejos; nace absorbida por `accion.procesos_automaticos.descarte_masivo` (0343).
   op(`${DSC} POST /previsualizar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
   op(`${DSC} POST /ejecutar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
+  // Épica #14712 (ADR-0060): envío de soportes por correo; nacen absorbidas por las acciones de `pagina.flito_envios` /
+  // `pagina.flito_envios_config` (0346).
+  op(`${ENV} POST /probar`, 'envio_soportes.config.probar', 'Probar el envío de soportes', 'Enviar los soportes de un trámite al usuario de prueba de la configuración, con «[PRUEBA]» en el asunto.'),
+  op(`${ENV} POST /enviar`, 'envio_soportes.envios.enviar', 'Enviar soportes por correo', 'Enviar a mano los soportes de los trámites listos de una compañía.'),
+  op(`${ENV} GET /avisos`, 'envio_soportes.avisos.ver', 'Ver los avisos de envío de soportes', 'Consultar los envíos que fallaron o se omitieron, sin los correos de destino.'),
+  op(`${ENV} POST /avisos/:id/reconocer`, 'envio_soportes.avisos.reconocer', 'Dar por visto un aviso de envío', 'Marcar como visto un envío de soportes que falló o se omitió.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),

@@ -153,6 +153,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'clients', fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts' },
   // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva del Administrador).
   { modulo: 'descarte', fichero: 'flito-descarte/flito-descarte.routes.ts' },
+  // Épica #14712 (ADR-0060): envío de soportes por correo (`exigirFuncion` por ruta, prefijo `envio_soportes.`).
+  { modulo: 'envio_soportes', fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts' },
 ];
 
 /**

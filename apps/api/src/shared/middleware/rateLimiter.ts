@@ -619,6 +619,21 @@ export const viajesMasivoLimiter = rateLimit({
 });
 
 /**
+ * Épica #14712: `POST /api/flito/envio-soportes/probar` y `/enviar` (correo saliente con adjuntos de hasta 25 MB y
+ * drenaje de la cola). Comparten presupuesto: 10 / min / usuario (va detrás de `authMiddleware`; llave = `sub`).
+ */
+export const envioSoportesLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('envio-soportes:'),
+  handler: frenoConRastro('envio-soportes'),
+  message: { error: 'Demasiados envíos de soportes seguidos. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:envio-soportes:'),
+});
+
+/**
  * `PATCH /api/users/:id/password`: 10 / 15 min / usuario autenticado (HU #13255, Feature #13254).
  *
  * La HU abre la ruta al canal externo (pantalla Perfil), y la regla 18 de AGENTS.md pide freno para
