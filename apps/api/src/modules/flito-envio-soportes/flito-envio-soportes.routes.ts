@@ -21,6 +21,7 @@
 //   PUT  /companias/:companiaId/correos envio_soportes.compania.editar_correos → historial del cliente (`audit_logs`)
 //
 // El drenaje lo hace el cron (no hay ruta); /enviar y /reenviar lo disparan sin bloquear la respuesta.
+import { isIP } from 'node:net';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -94,10 +95,12 @@ const leerConfigPii = (req: Request, companiaId: number, motivo: string) => logP
   camposAccedidos: ['correos_envio_soportes', 'para_libres', 'cc_libres', 'usuario_prueba.email'], motivo,
 });
 
+// IP del historial: `req.ip` (con `trust proxy` es la que puso nginx), nunca `X-Forwarded-For[0]`, que el cliente
+// falsifica. Misma regla que `shared/pii-audit.ts`; se valida porque Express lo deriva del XFF sin comprobar que sea IP.
 const actor = (req: Request) => ({
   userId: req.user?.sub ?? null,
   userEmail: req.user?.username ?? null,
-  ip: (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() || req.ip || null,
+  ip: req.ip && isIP(req.ip) !== 0 ? req.ip : null,
 });
 
 router.post('/probar', exigirFuncion('envio_soportes.config.probar'), envioSoportesLimiter, async (req: Request, res: Response) => {

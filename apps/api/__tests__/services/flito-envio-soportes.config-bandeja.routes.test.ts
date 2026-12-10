@@ -209,6 +209,15 @@ describe('correos de la compañía (ficha del cliente)', () => {
       companiaId: 7, correos: ['ops@example.com'], actor: expect.objectContaining({ userId: 9 }),
     }));
   });
+  it('PUT — la IP del historial es `req.ip`, no el `X-Forwarded-For` que manda el cliente', async () => {
+    m.fijarCorreos.mockResolvedValue({ correos: ['ops@example.com'], cambio: true });
+    const res = await request(app).put(`${BASE}/companias/7/correos`).set('Authorization', await auth())
+      .set('X-Forwarded-For', '8.8.8.8, 203.0.113.7').send({ correos: ['ops@example.com'] });
+    expect(res.status).toBe(200);
+    const { actor } = m.fijarCorreos.mock.calls[0][0] as { actor: { ip: string | null } };
+    expect(actor.ip).not.toBe('8.8.8.8');
+    expect(actor.ip).toMatch(/127\.0\.0\.1|::1/); // la del socket de supertest (la app de test no confía en proxies)
+  });
   it('PUT — 400 con más de 10 correos o uno inválido', async () => {
     const once = Array.from({ length: 11 }, (_, i) => `c${i}@example.com`);
     for (const correos of [once, ['no-es-correo']]) {

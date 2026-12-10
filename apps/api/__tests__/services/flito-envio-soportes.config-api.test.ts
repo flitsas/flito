@@ -76,6 +76,9 @@ const body = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // `clearAllMocks` no vacía las colas `mockResolvedValueOnce`: un test que lanza antes de consumirlas (p. ej. el 422
+  // de `transicion`) se las dejaría al siguiente. Estos dobles no tienen implementación por defecto: `mockReset` es seguro.
+  for (const m of [configAbiertaMock, soportesDeTramiteMock, encolarMock, executeMock]) m.mockReset();
   selectQueue.length = 0;
   txSelectQueue.length = 0;
   inserts.length = 0;
@@ -391,5 +394,30 @@ describe('sección Envíos del detalle (bloque 5)', () => {
     expect(texto).toContain("(flito_envio_soportes_registro.origen = 'automatico' AND flito_envio_soportes_registro.modo = 'real'");
     expect(texto).toContain('pr.created_at < flito_envio_soportes_registro.created_at');
     expect(texto).toContain('pr.firma_soportes <> flito_envio_soportes_registro.firma_soportes');
+  });
+
+  // Cola del detalle: trámite, compañía, envíos y, después, lo que lee `destinatariosPara` (motor real, sin doble).
+  const detalleCon = (config: ReturnType<typeof version>, ...lecturasDestinatarios: unknown[][]) => {
+    selectQueue.push([{ id: TRAMITE, placa: 'ZZA101', companiaId: 7 }], [{ id: 7, nombre: 'Demo' }], [], ...lecturasDestinatarios);
+    configAbiertaMock.mockResolvedValue(config);
+    soportesDeTramiteMock.mockResolvedValue(null);
+    executeMock.mockResolvedValue([]);
+    return detalle.enviosDelTramite(TRAMITE);
+  };
+  it('config activa: los destinatarios actuales son los de la config (Para/CC por origen), no la prueba', async () => {
+    const r = await detalleCon(
+      version({ estado: 'activa', paraLibres: [], ccOrigenes: ['compania', 'libre'], ccLibres: ['otro@example.com'] }),
+      [{ correo: 'comprador@example.com' }], // comprador principal (origen de Para)
+      [{ correos: ['ops@example.com'] }], // correos de la compañía (origen de CC)
+    );
+    expect(r.destinatariosActuales).toEqual({
+      para: ['comprador@example.com'], cc: ['ops@example.com', 'otro@example.com'], soloPrueba: false,
+    });
+    expect(selectQueue).toHaveLength(0); // consumió comprador y compañía: no leyó el usuario de prueba
+  });
+  it('config en_prueba: solo el correo del usuario de prueba, marcado soloPrueba', async () => {
+    const r = await detalleCon(version({ estado: 'en_prueba', usuarioPruebaId: 5 }), [{ email: 'prueba@example.com' }]);
+    expect(r.destinatariosActuales).toEqual({ para: ['prueba@example.com'], cc: [], soloPrueba: true });
+    expect(selectQueue).toHaveLength(0);
   });
 });
