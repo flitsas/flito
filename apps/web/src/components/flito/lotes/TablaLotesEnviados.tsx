@@ -73,7 +73,7 @@ export default function TablaLotesEnviados({ loteActivoId, recarga }: {
         </div>
       ) : data.items.length === 0 ? (
         <FlitEmpty>
-          Todavía no hay lotes. Se generan en Gestión Trámites: marca los trámites listos y usa «Generar lote para FLIT 2».
+          Todavía no hay lotes. Genera el primero con los trámites listos de arriba.
         </FlitEmpty>
       ) : (
         <>

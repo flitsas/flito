@@ -2,10 +2,11 @@
 //
 // Siempre pide `POST /flito/lotes/previsualizar` (no escribe) para mostrar «k de n» y el desglose de descartes por
 // motivo con la regla real del servidor: en modo `ids` el universo son las filas marcadas; en modo `filtro`, todo lo
-// que coincide con los filtros de la bandeja (viajan en el BODY, nunca en la URL). Cuatro estados: cargando, error con
+// que coincide con los filtros del módulo «Entregas a FLIT 2» (viajan en el BODY, nunca en la URL). PR3: la frase
+// «k de n» concuerda por casos (sustantivo con n, verbo con k; «k de n» solo si no entran todos) y con k = 0 se calla. Cuatro estados: cargando, error con
 // reintento, vacío (k = 0: nada que generar) y lleno. Al generar (`POST /flito/lotes`, 201) entrega el detalle y la
 // página navega al lote. Los errores de esta modal se quedan DENTRO (`role="alert"`), nunca el error crudo del API.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   MOTIVO_LOTE_LABEL, MOTIVOS_LOTE, VIGENCIA_LOTE_DIAS,
   type LoteDetalle, type MotivoDescarteLote, type PrevisualizacionLote, type SeleccionLote,
@@ -23,6 +24,24 @@ function copyFalloGenerar(e: unknown): string {
   if (e instanceof ApiError && e.status === 422) return 'Ya no entra ningún trámite: alguno cambió mientras confirmabas. Revisa el desglose.';
   if (e instanceof ApiError && e.status === 429) return 'Se generaron demasiados lotes seguidos. Espera un momento y vuelve a intentarlo.';
   return 'No se pudo generar el lote. Intenta de nuevo.';
+}
+
+/**
+ * Frase del resumen (UX PR3, tabla de concordancia). `null` con k = 0: ahí solo habla el aviso «Ningún trámite entra».
+ * n = 1 → «El trámite marcado/listo entra…»; k = n → «Los 12 trámites marcados entran…»; k < n → «9 de los 12 … entran…».
+ */
+export function fraseKdeN(k: number, n: number, nCompanias: number, porFiltro: boolean): ReactNode | null {
+  if (k <= 0) return null;
+  const adjetivo = porFiltro ? 'listo' : 'marcado';
+  const verbo = k === 1 ? 'entra' : 'entran';
+  const sujeto = n === 1 ? `El trámite ${adjetivo}`
+    : k === n ? `Los ${n} trámites ${adjetivo}s`
+      : `${k} de los ${n} trámites ${adjetivo}s`;
+  return (
+    <>
+      <strong className="tabular-nums">{sujeto}</strong> {verbo} al lote ({nCompanias} {nCompanias === 1 ? 'compañía' : 'compañías'}).
+    </>
+  );
 }
 
 export default function ModalGenerarLote({ seleccion, onCerrar, onGenerado }: {
@@ -58,10 +77,11 @@ export default function ModalGenerarLote({ seleccion, onCerrar, onGenerado }: {
 
   const porFiltro = seleccion.tipo === 'filtro';
   const descartes = previa ? MOTIVOS_DESCARTE.filter((m) => (previa.descartes[m] ?? 0) > 0) : [];
+  const frase = previa ? fraseKdeN(previa.k, previa.n, previa.nCompanias, porFiltro) : null;
 
   return (
     <FlitModal title="Generar lote para FLIT 2" onClose={onCerrar} cierreBloqueado={generando}>
-      <div className="space-y-4" aria-busy={previa === null && !errorPrevia ? true : undefined}>
+      <div className="flex flex-col gap-4" aria-busy={previa === null && !errorPrevia ? true : undefined}>
         {previa === null && !errorPrevia && (
           <div role="status" aria-label="Calculando qué trámites entran al lote" data-kit="esqueleto" className="space-y-2">
             <div className="kit-esqueleto h-6 w-2/3" />
@@ -76,12 +96,7 @@ export default function ModalGenerarLote({ seleccion, onCerrar, onGenerado }: {
         )}
         {previa && (
           <>
-            <p className="m-0 text-base" data-testid="lote-k-de-n">
-              <strong className="tabular-nums">{previa.k} de {previa.n}</strong>{' '}
-              {porFiltro ? 'trámites del filtro actual' : (previa.n === 1 ? 'trámite marcado' : 'trámites marcados')}{' '}
-              {previa.k === 1 ? 'entra' : 'entran'} al lote
-              {previa.k > 0 && <> ({previa.nCompanias} {previa.nCompanias === 1 ? 'compañía' : 'compañías'})</>}.
-            </p>
+            {frase && <p className="m-0 text-base" data-testid="lote-k-de-n">{frase}</p>}
             {previa.k === 0 ? (
               <InlineAlert tono="info" titulo="Ningún trámite entra al lote.">
                 <p className="m-0">Solo entran trámites de FLIT 2 en Asignado, sin otro lote abierto y con al menos un concepto de FLITO (SOAT o impuestos) ya resuelto.</p>

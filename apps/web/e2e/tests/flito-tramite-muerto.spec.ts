@@ -90,8 +90,8 @@ test.describe('Épica #14707 — trámite muerto en Gestión Trámites (layout d
     await montarBandeja(page);
     await page.getByLabel('Seleccionar las filas de esta página').check();
     await expect(page.getByText('1 seleccionado', { exact: true })).toBeVisible();
-    // Épica #14782: «Entregar» se retiró; la primaria de la barra es el lote para FLIT 2.
-    await expect(page.getByRole('button', { name: /^Generar lote para FLIT 2 \(/ })).toBeVisible();
+    // Épica #14782: «Entregar» se retiró y, desde el PR3, el lote se genera en «Entregas a FLIT 2», no en la barra.
+    await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Entregar/ })).toHaveCount(0);
     // Ajustes 14707: la barra de lote solo existe con selección; Columnas y Orden siguen en la cabecera de Filtros,
     // fuera de ella.

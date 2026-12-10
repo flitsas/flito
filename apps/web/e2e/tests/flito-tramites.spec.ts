@@ -197,7 +197,7 @@ test.describe('FLITO — Trámites unificado', () => {
     expect(impuestos[0]).toEqual({ tramiteIds: ACCIONABLES });
   });
 
-  test('Épica #14782: «Entregar» se retiró; la primaria de la barra es «Generar lote para FLIT 2 (k de n)»', async ({ page }) => {
+  test('Épica #14782: «Entregar» se retiró y la barra no genera lotes (PR3: se generan en «Entregas a FLIT 2»)', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockLista(page);
     const entregas: unknown[] = [];
@@ -206,10 +206,9 @@ test.describe('FLITO — Trámites unificado', () => {
     await page.goto('/flito/tramites');
     await page.getByLabel('Seleccionar las filas de esta página').check();
     await expect(page.getByRole('button', { name: /^Entregar/ })).toHaveCount(0);
-    // Solo FLIT-1002 trae `lote.elegible`: la primaria cuenta 1 de 3 y la frase de desajuste dice por qué.
-    const generar = page.getByRole('button', { name: 'Generar lote para FLIT 2 (1 de 3)', exact: true });
-    await expect(generar).toBeEnabled();
-    await expect(page.getByText(/De las 3 filas marcadas, 1 entra al lote\. Solo entran trámites de FLIT 2 en\s+Asignado/)).toBeVisible();
+    await expect(page.getByTestId('barra-tabla')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
+    await expect(page.getByText(/entran? al lote/)).toHaveCount(0);
     expect(entregas).toHaveLength(0);
   });
 
