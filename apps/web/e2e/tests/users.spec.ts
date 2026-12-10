@@ -57,6 +57,7 @@ test.describe('Usuarios — gestión y permisos', () => {
     await page.getByRole('button', { name: /nuevo usuario/i }).click();
     await page.getByLabel('Username (login)').fill('auditor_e2e');
     await page.getByLabel('Nombre completo').fill('Auditor E2E');
+    await page.getByLabel('Email').fill('auditor.e2e@flito.test');
     await page.getByLabel('Contraseña').fill('Aa1!aaaa');
     await page.getByLabel('Rol base').selectOption('auditor');
     await page.getByRole('button', { name: /crear usuario/i }).click();
@@ -79,7 +80,7 @@ test.describe('Usuarios — gestión y permisos', () => {
 
   test('editar usuario conserva/añade funciones (HU #12087)', async ({ page }) => {
     const compliance = {
-      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: null, role: 'compliance', active: true,
+      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: 'cumplimiento@flito.test', role: 'compliance', active: true,
       allowedPages: [] as string[], funciones: [] as { codigo: string; efecto: string }[],
       flitoProveedorSoatId: null, organismosCodigos: [] as string[], createdAt: new Date().toISOString(),
     };
@@ -127,5 +128,163 @@ test.describe('Usuarios — gestión y permisos', () => {
 
     await page.goto('/soat'); // permitido (default del rol proveedor)
     await expect(page.getByRole('heading', { name: /no tienes acceso/i })).toHaveCount(0);
+  });
+});
+
+// ── Épica #14706: correo obligatorio y verificación en dos pasos desde Usuarios ─────────────────────
+
+const filaUsuario = (over: Record<string, unknown>) => ({
+  id: 2, username: 'jperez', name: 'Juan Pérez', email: 'j@flito.test', role: 'compliance', active: true,
+  allowedPages: [], funciones: [], flitoProveedorSoatId: null, organismosCodigos: [], createdAt: '2026-01-01T00:00:00.000Z',
+  deletedAt: null, mfa: { estado: 'inactivo', exigido: false }, ...over,
+});
+
+test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en dos pasos)', () => {
+  test('alta: sin correo o con formato inválido → error en línea y NO sale el POST; 409 de correo → error en línea', async ({ page }) => {
+    const posts: unknown[] = [];
+    await page.route('**/api/users', async (route) => {
+      if (route.request().method() === 'POST') {
+        posts.push(route.request().postDataJSON());
+        return route.fulfill(json({ error: 'Email ya registrado. Si corresponde a un usuario dado de baja, use reactivar.' }, 409));
+      }
+      return route.fulfill(json([filaUsuario({ id: 1, username: 'admin', name: 'Admin', role: 'admin' })]));
+    });
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+    await page.getByRole('button', { name: /nuevo usuario/i }).click();
+    await page.getByLabel('Username (login)').fill('nuevo_e2e');
+    await page.getByLabel('Nombre completo').fill('Nuevo E2E');
+    await page.getByLabel('Contraseña').fill('Aa1!aaaa');
+    const email = page.getByLabel('Email');
+
+    await page.getByRole('button', { name: /crear usuario/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Escriba el correo del usuario.' })).toBeVisible();
+    await expect(email).toBeFocused();
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+
+    await email.fill('sin-arroba');
+    await page.getByRole('button', { name: /crear usuario/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Escriba un correo válido, por ejemplo nombre@empresa.com.' })).toBeVisible();
+    expect(posts).toHaveLength(0);
+
+    await email.fill('ya.existe@flito.test');
+    await page.getByRole('button', { name: /crear usuario/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Ese correo ya está registrado en otro usuario.' })).toBeVisible();
+    await expect(page.getByText('use reactivar')).toHaveCount(0);
+    expect(posts).toHaveLength(1);
+    expect((posts[0] as { email: string }).email).toBe('ya.existe@flito.test');
+  });
+
+  test('editar un usuario sin correo no se guarda hasta ponerle uno', async ({ page }) => {
+    const sinCorreo = filaUsuario({ email: null });
+    let patch: Record<string, unknown> | null = null;
+    await page.route('**/api/users', (route) => route.fulfill(json([sinCorreo])));
+    await page.route('**/api/users/2', async (route) => {
+      patch = route.request().postDataJSON() as Record<string, unknown>;
+      return route.fulfill(json({ ...sinCorreo, ...patch }));
+    });
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await expect(page.getByText('Este usuario no tiene correo. Es obligatorio para guardar.')).toBeVisible();
+    await page.getByRole('button', { name: /guardar cambios/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Escriba el correo del usuario.' })).toBeVisible();
+    expect(patch).toBeNull();
+
+    await page.getByLabel('Email').fill('juan.perez@flito.test');
+    await page.getByRole('button', { name: /guardar cambios/i }).click();
+    await expect.poll(() => patch, { timeout: 5000 }).not.toBeNull();
+    expect(patch).toEqual({ email: 'juan.perez@flito.test' });
+  });
+
+  test('columna «Dos pasos» y «Resetear» con confirmación (A1 → A2) → POST restablecer y la fila se actualiza', async ({ page }) => {
+    let fila = filaUsuario({ mfa: { estado: 'activo', exigido: false } });
+    let reseteos = 0;
+    await page.route('**/api/users', (route) => route.fulfill(json([filaUsuario({ id: 1, username: 'admin', name: 'Admin', role: 'admin' }), fila])));
+    await page.route('**/api/users/2/mfa/restablecer', async (route) => {
+      reseteos += 1;
+      fila = filaUsuario({ mfa: { estado: 'inactivo', exigido: false } });
+      return route.fulfill(json({ ok: true }));
+    });
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+
+    const tabla = page.getByRole('table');
+    await expect(tabla.getByRole('columnheader', { name: 'Dos pasos' })).toBeVisible();
+    const filaJuan = tabla.getByRole('row', { name: /jperez/ });
+    await expect(filaJuan.getByText('Activa', { exact: true })).toBeVisible();
+
+    await filaJuan.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await modal.getByRole('button', { name: 'Resetear…' }).click();
+    await expect(modal.getByText('Se cierran todas sus sesiones abiertas.')).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Volver' })).toBeFocused();
+    expect(reseteos).toBe(0);
+    await modal.getByRole('button', { name: 'Resetear verificación' }).click();
+
+    await expect(page.getByText('Verificación en dos pasos reseteada.')).toBeVisible();
+    await expect(modal).toHaveCount(0);
+    expect(reseteos).toBe(1);
+    await expect(filaJuan.getByText('Inactiva', { exact: true })).toBeVisible();
+  });
+
+  test('«Activar» exige vincular (PUT exigencia true); la fila propia tiene las acciones deshabilitadas con motivo', async ({ page }) => {
+    let exigencia: unknown = null;
+    await page.route('**/api/users', (route) => route.fulfill(json([
+      filaUsuario({ id: 1, username: 'admin', name: 'Admin', role: 'admin', mfa: { estado: 'activo', exigido: false } }),
+      filaUsuario({}),
+    ])));
+    await page.route('**/api/users/2/mfa/exigencia', async (route) => {
+      exigencia = route.request().postDataJSON();
+      return route.fulfill(json({ ok: true, exigido: true }));
+    });
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+
+    const tabla = page.getByRole('table');
+    await tabla.getByRole('button', { name: 'Verificación en dos pasos de Admin' }).click();
+    const propio = page.getByRole('dialog', { name: 'Verificación en dos pasos de Admin' });
+    await expect(propio.getByText('Gestione su propia verificación desde Mi perfil.')).toBeVisible();
+    await expect(propio.getByRole('button', { name: 'Resetear…' })).toBeDisabled();
+    await propio.getByRole('button', { name: 'Cerrar', exact: true }).last().click();
+
+    await tabla.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await expect(modal.getByText('Usted no verá su código QR.')).toBeVisible();
+    await modal.getByRole('button', { name: 'Activar', exact: true }).click();
+    await expect.poll(() => exigencia).toEqual({ exigido: true });
+    await expect(page.getByText('Verificación en dos pasos activada. Juan Pérez la vinculará en su próximo ingreso.')).toBeVisible();
+  });
+
+  test('«Desactivar» (A1 → A2) → POST desactivar, sin cerrar sesiones; 400 de correo al editar → error en línea', async ({ page }) => {
+    let fila = filaUsuario({ mfa: { estado: 'activo', exigido: true } });
+    const llamadas: string[] = [];
+    await page.route('**/api/users', (route) => route.fulfill(json([filaUsuario({ id: 1, username: 'admin', name: 'Admin', role: 'admin' }), fila])));
+    await page.route(/\/api\/users\/2\/mfa\/(desactivar|restablecer|exigencia)$/, async (route) => {
+      llamadas.push(new URL(route.request().url()).pathname);
+      fila = filaUsuario({ mfa: { estado: 'inactivo', exigido: false } });
+      return route.fulfill(json({ ok: true }));
+    });
+    await page.route('**/api/users/2', (route) =>
+      route.fulfill(json({ error: 'El usuario no tiene un correo válido. Ingresa uno para guardar los cambios.' }, 400)));
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+
+    const filaJuan = page.getByRole('table').getByRole('row', { name: /jperez/ });
+    await filaJuan.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await modal.getByRole('button', { name: 'Desactivar…' }).click();
+    await expect(modal.getByText('Entrará solo con usuario y contraseña.')).toBeVisible();
+    await expect(modal.getByText('Se cierran todas sus sesiones abiertas.')).toHaveCount(0);
+    await modal.getByRole('button', { name: 'Desactivar verificación' }).click();
+    await expect(page.getByText('Verificación en dos pasos desactivada.')).toBeVisible();
+    expect(llamadas).toEqual(['/api/users/2/mfa/desactivar']);
+    await expect(filaJuan.getByText('Inactiva', { exact: true })).toBeVisible();
+
+    await filaJuan.getByRole('button', { name: /^editar$/i }).click();
+    await page.getByLabel('Nombre completo').fill('Juan P.');
+    await page.getByRole('button', { name: /guardar cambios/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Escriba un correo válido, por ejemplo nombre@empresa.com.' })).toBeVisible();
+    await expect(page.getByText('Ingresa uno para guardar')).toHaveCount(0);
   });
 });

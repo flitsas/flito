@@ -9,7 +9,7 @@ import { api, cuerpoAntiBloqueo } from '../../lib/api';
 import { flitBtnSecondarySm, flitBtnSecondaryStyle } from '../../components/flit/flitPageKit';
 import FlitModal from '../../components/flit/FlitModal';
 import { proveedorDeUsuario, tipoEnlaceDe, type RolOpcion, type User } from './types';
-import { Field, Footer, formatErrors, inputCls } from './UserFormShared';
+import { CampoEmail, errorCorreoDelApi, EMAIL_COPY, errorEmail, Field, Footer, formatErrors, inputCls } from './UserFormShared';
 import { COMPANIA_REQUERIDA, COMPANIA_RELOGIN, type CatalogoCompanias } from './CompaniaField';
 import { AmbitoCampos } from './Ambito';
 import PermissionsPicker, { type CatalogoFuncionesEstado } from './PermissionsPicker';
@@ -70,6 +70,9 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
   const [indiceArbol, setIndiceArbol] = useState<Indice | null>(null);
   const [foco, setFoco] = useState<FocoArbol | null>(null);
   const avisoRef = useRef<HTMLParagraphElement>(null);
+  // Épica #14706 (ADR-0059 D8, decisión de David): sin correo válido no se guarda ningún cambio.
+  const [errorCorreo, setErrorCorreo] = useState<string | null>(null);
+  const correoRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (avisoBloqueo) avisoRef.current?.focus(); }, [avisoBloqueo]);
 
   const enlace = tipoEnlaceDe(f.role, rolesCatalogo);
@@ -102,7 +105,7 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
     try {
       const body: Record<string, unknown> = {};
       if (f.name.trim() !== user.name) body.name = f.name.trim();
-      if ((f.email.trim() || null) !== user.email) body.email = f.email.trim() || null;
+      if (f.email.trim() !== (user.email ?? '')) body.email = f.email.trim();
       if (f.role !== user.role) body.role = f.role;
 
       const prevFunc = user.funciones ?? [];
@@ -145,6 +148,8 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
       onClose();
     } catch (err) {
       const cuerpo = cuerpoAntiBloqueo(err);
+      const correo = errorCorreoDelApi(err);
+      if (correo) { setErrorCorreo(correo); correoRef.current?.focus(); return; }
       // HU #13970 (AC3): el 409 `FuncionExclusivaAdmin` lleva su copy según el rol elegido; el formulario se conserva.
       if (cuerpo) setAvisoBloqueo(aviso409(cuerpo, indiceArbol ?? indexar([]), 'usuario', tratoExclusivasDe(f.role)));
       else toast.error(formatErrors(err));
@@ -155,6 +160,8 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    const fallaCorreo = errorEmail(f.email);
+    if (fallaCorreo) { setErrorCorreo(fallaCorreo); correoRef.current?.focus(); return; }
     if (enlace === 'compania' && !f.companiaId) { setErrorCompania(COMPANIA_REQUERIDA); return; }
     if (enlace === 'proveedor' && !f.flitoProveedorId) { setErrorProveedor(PROVEEDOR_REQUERIDO); return; }
     if (enlace === 'organismos_transito' && f.organismosCodigos.length === 0) { setErrorOrganismos(ORGANISMOS_REQUERIDO); return; }
@@ -175,9 +182,9 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
           <Field label="Nombre completo">
             <input required minLength={1} maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inputCls} />
           </Field>
-          <Field label="Email">
-            <input type="email" maxLength={150} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className={inputCls} />
-          </Field>
+          <CampoEmail id="editar-usuario-email" valor={f.email} onCambio={(email) => setF({ ...f, email })}
+            error={errorCorreo} onError={setErrorCorreo} inputRef={correoRef}
+            ayuda={user.email ? undefined : EMAIL_COPY.sinCorreo} />
           <Field label="Rol base">
             <select
               value={f.role}

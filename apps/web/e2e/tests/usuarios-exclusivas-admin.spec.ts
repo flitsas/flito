@@ -44,7 +44,7 @@ const ROLES = [rolCatalogo('admin', 'Administrador'), rolCatalogo('coordinador',
 
 type Funcion = { codigo: string; efecto: 'conceder' | 'revocar' };
 const usuario = (role: string, funciones: Funcion[] = []) => ({
-  id: 7, username: 'operador7', name: 'Operador Siete', email: null, role, active: true, allowedPages: [], funciones,
+  id: 7, username: 'operador7', name: 'Operador Siete', email: 'operador7@flito.test', role, active: true, allowedPages: [], funciones,
   flitoProveedorSoatId: null, organismosCodigos: [] as string[], createdAt: '2026-01-01T00:00:00.000Z',
 });
 

@@ -30,6 +30,7 @@ import UsersToolbar from './UsersToolbar';
 import CreateForm from './CreateUserForm';
 import EditForm from './EditUserForm';
 import PasswordForm from './PasswordForm';
+import ModalMfaAdmin from './ModalMfaAdmin';
 import HistorialPermisos from './HistorialPermisos';
 
 type Seccion = 'usuarios' | 'historial';
@@ -63,6 +64,7 @@ export default function UsersGestion({ puedeExportar, verRoles }: {
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [pwdTarget, setPwdTarget] = useState<User | null>(null);
+  const [mfaTarget, setMfaTarget] = useState<User | null>(null);
 
   /**
    * La pestaña activa vive en estado, NO en la URL (AC3 de la #12171): la dirección se queda en
@@ -298,6 +300,7 @@ export default function UsersGestion({ puedeExportar, verRoles }: {
               organismos={organismos}
               onEditar={setEditing}
               onContrasena={setPwdTarget}
+              onDosPasos={setMfaTarget}
               onAlternar={handleToggle}
               onDarDeBaja={handleDarDeBaja}
               onReactivar={handleReactivar}
@@ -332,6 +335,8 @@ export default function UsersGestion({ puedeExportar, verRoles }: {
       )}
       {/* La contraseña no cambia rol ni estado: recarga la lista y NO el resumen. */}
       {pwdTarget && <PasswordForm user={pwdTarget} isSelf={pwdTarget.id === me?.id} onClose={() => setPwdTarget(null)} onSaved={load} />}
+      {/* Épica #14706: la verificación no cambia rol ni estado: recarga la lista (el chip) y NO el resumen. */}
+      {mfaTarget && <ModalMfaAdmin user={mfaTarget} esPropio={mfaTarget.id === me?.id} onClose={() => setMfaTarget(null)} onCambio={load} />}
     </div>
   );
 }

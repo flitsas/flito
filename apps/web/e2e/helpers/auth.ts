@@ -542,6 +542,12 @@ export async function loginAs(page: Page, user: UsuarioFixture = ADMIN_USER, opc
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ name: me.name ?? null, username: me.username ?? null, email: me.email ?? null, rolNombre: me.rolNombre ?? null }),
   }));
+  // Épica #14706: la tarjeta «Verificación en dos pasos» de `/perfil` lee `GET /auth/mfa`. Por defecto,
+  // inactiva (el estado de casi todos); el spec que la prueba registra su propio mock DESPUÉS y gana.
+  await page.route(/\/api\/auth\/mfa$/, async (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ estado: 'inactivo', exigido: false, activadoEn: null, codigosRespaldoRestantes: 0 }),
+  }));
   // HU #12170: `AuthProvider` pide `/permisos/mios` al cuajar la sesión y las pantallas FLITO
   // preguntan `hasFuncion` sobre esa respuesta. Sin esto, el catch-all responde `[]` y la cola se
   // queda en «no tiene ninguna función habilitada». `funciones: null` deja que el spec lo mockee.

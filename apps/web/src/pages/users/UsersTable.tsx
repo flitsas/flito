@@ -13,11 +13,12 @@ import DataTable, { type ColumnaTabla } from '../../components/flit/DataTable';
 import GradientButton from '../../components/flit/GradientButton';
 import { EstadoVista } from '../../components/flit/Cargador';
 import { Icono } from '../../components/flit/kit/Icono';
+import { CHIP_MFA, vistaMfa } from '../../lib/mfaApi';
 import { etiquetaRol, ROLE_TONE, tipoEnlaceDe, type RolOpcion, type User } from './types';
 import { AmbitoCelda } from './Ambito';
 import type { CatalogoOrganismos } from './AtaduraFields';
 
-export default function UsersTable({ users, loading, error, onReintentar, vacioMensaje, meId, rolesCatalogo, nombreCompania, organismos, onEditar, onContrasena, onAlternar, onDarDeBaja, onReactivar }: {
+export default function UsersTable({ users, loading, error, onReintentar, vacioMensaje, meId, rolesCatalogo, nombreCompania, organismos, onEditar, onContrasena, onDosPasos, onAlternar, onDarDeBaja, onReactivar }: {
   users: User[];
   loading: boolean;
   /** Mensaje del fallo de carga, o `null`. Es el CUARTO estado (HU #12172): ver `EstadoError`. */
@@ -31,6 +32,8 @@ export default function UsersTable({ users, loading, error, onReintentar, vacioM
   organismos: CatalogoOrganismos;
   onEditar: (u: User) => void;
   onContrasena: (u: User) => void;
+  /** Épica #14706: abre el modal «Verificación en dos pasos» de la fila. */
+  onDosPasos: (u: User) => void;
   /** Toggle `active` (suspensión). No es baja lógica. */
   onAlternar: (u: User) => void;
   onDarDeBaja: (u: User) => void;
@@ -101,6 +104,13 @@ export default function UsersTable({ users, loading, error, onReintentar, vacioM
         ? <StatusChip tone="danger">Dado de baja</StatusChip>
         : <StatusChip tone={u.active ? 'success' : 'danger'}>{u.active ? 'Activo' : 'Inactivo'}</StatusChip>),
     },
+    // Épica #14706 (D2): a la derecha de «Estado», porque se leen en pareja (cuenta / acceso). Solo el chip.
+    {
+      key: 'dosPasos', header: 'Dos pasos',
+      render: (u) => (u.mfa
+        ? <StatusChip tone={CHIP_MFA[vistaMfa(u.mfa)].tone}>{CHIP_MFA[vistaMfa(u.mfa)].texto}</StatusChip>
+        : <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>—</span>),
+    },
     {
       key: 'acciones', header: 'Acciones', align: 'right', acciones: true,
       render: (u) => {
@@ -108,13 +118,17 @@ export default function UsersTable({ users, loading, error, onReintentar, vacioM
         // Por función (kit): editar/contraseña navegan (ghost), activar/reactivar confirman (verde),
         // desactivar y dar de baja son destructivos (naranja).
         return (
-          <div className="flex flex-wrap justify-end gap-1.5 lg:min-w-[18rem]">
+          <div className="flex flex-wrap justify-end gap-1.5 lg:min-w-[22rem]">
             {u.deletedAt != null ? (
               <GradientButton type="button" size="sm" variant="success" onClick={() => onReactivar(u)}>Reactivar</GradientButton>
             ) : (
               <>
                 <GradientButton type="button" size="sm" variant="ghost" onClick={() => onEditar(u)}>Editar</GradientButton>
                 <GradientButton type="button" size="sm" variant="ghost" onClick={() => onContrasena(u)}>Contraseña</GradientButton>
+                <GradientButton type="button" size="sm" variant="ghost" onClick={() => onDosPasos(u)}
+                  aria-label={`Verificación en dos pasos de ${u.name || u.username}`}>
+                  Dos pasos
+                </GradientButton>
                 <GradientButton type="button" size="sm" variant={u.active ? 'alerta' : 'success'} onClick={() => onAlternar(u)} disabled={isMe}>
                   {u.active ? 'Desactivar' : 'Activar'}
                 </GradientButton>
