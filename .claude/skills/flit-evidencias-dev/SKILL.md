@@ -18,7 +18,7 @@ humano: Daniel Amado se etiqueta **solo** al promover a `staging` (`flit-gestion
 `Custom.Evidences` + adjuntos (capturas). **No** en Discussion. **No** en cada HU como
 destino principal (se puede enlazar desde la HU hacia el Feature).
 
-**Contrato ADO:** `flit-azure-devops` (MCP `ado`). Identidad QA canónica (solo para
+**Contrato ADO:** `flit-azure-devops` (MCP `azure-devops`). Identidad QA canónica (solo para
 referencia; **no** se menciona en esta skill): Daniel Amado · `daniel.amado@flitsas.com`.
 
 ## CUÁNDO INVOCAR — HARD-STOP

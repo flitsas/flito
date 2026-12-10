@@ -456,7 +456,7 @@ Luego **`Skill flit-integration-ado` Modo A**: registrar el PR en `Custom.Commit
 y comentario breve en Discussion. Discussion **sola no basta**. Si el campo `Custom.Commits` es
 muy largo, resumir historial previo y concatenar — **no** abandonar el campo «por tokens».
 **Limitación conocida (hyperlink formal):** preferir `wit_work_item_link_write` con
-`action: "link_to_pull_request"` o `add_artifact_link` (servidor MCP **`ado`**, cookbook en
+`action: "link_to_pull_request"` o `add_artifact_link` (servidor MCP **`azure-devops`**, cookbook en
 `flit-azure-devops`). Si el schema/sesión no permite la relación, dejar el enlace dentro de
 `Custom.Commits` y Discussion — **no** abandonar Commits. Los `updates[].value` de
 `wit_work_item_write` van como string (HTML incluido).

@@ -25,7 +25,7 @@ reactivación del QA (Paso 5).
 `Resolved` (= «listo para que QA lo valide») se pone **cuando el WI llega a `staging`**, y no al
 mergear a `develop`.
 
-**Integración ADO:** `flit-azure-devops` (MCP servidor **`ado`** primero; estados vía `wit_work_item_write` `action=update`; comentarios vía `wit_work_item_comment_write` `action=add` con `format: "Html"`; hijos vía `wit_query` WIQL o `wit_work_item` con relaciones).
+**Integración ADO:** `flit-azure-devops` (MCP servidor **`azure-devops`** primero; estados vía `wit_work_item_write` `action=update`; comentarios vía `wit_work_item_comment_write` `action=add` con `format: "Html"`; hijos vía `wit_query` WIQL o `wit_work_item` con relaciones).
 
 ## CUÁNDO INVOCAR — HARD-STOP (hilo principal / modo auto)
 

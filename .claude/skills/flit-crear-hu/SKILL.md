@@ -10,7 +10,7 @@ Al **crear** una HU solo se rellenan los campos del momento de refinamiento/plan
 Para **Bugs**, ir a la sección «Crear un Bug» al final: mismo contrato de conexión, encoding e
 idempotencia, con `Microsoft.VSTS.TCM.ReproSteps` + `Severity` en lugar de Description + AC.
 
-**Integración ADO:** `flit-azure-devops` (MCP servidor **`ado`** primero, REST como fallback). Proyecto: `FLIT - FLITO`.
+**Integración ADO:** `flit-azure-devops` (MCP servidor **`azure-devops`** primero, REST como fallback). Proyecto: `FLIT - FLITO`.
 
 ## Mapeo — qué se rellena al crear la HU
 

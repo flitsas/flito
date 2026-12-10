@@ -14,13 +14,13 @@ Para GitHub y Azure DevOps usar **MCP** como vía canónica:
 | Servicio | Servidor MCP (id exacto) | Operaciones típicas |
 |----------|--------------------------|---------------------|
 | GitHub | `github` | PR, checks, merge, Actions (`create_pull_request`, `pull_request_read`, `merge_pull_request`, `actions_*`) |
-| Azure DevOps | **`ado`** | work items, queries, comments (`wit_work_item`, `wit_work_item_write`, `wit_work_item_comment_write`, `wit_query`, …) |
+| Azure DevOps | **`azure-devops`** | work items, queries, comments (`wit_work_item`, `wit_work_item_write`, `wit_work_item_comment_write`, `wit_query`, …) |
 
 Antes de invocar una herramienta MCP, leer su schema (`GetMcpTools` con `server` = id de la tabla).
 
 ### Azure DevOps — ids canónicos (hard-stop)
 
-- Servidor: **`ado`** en Cursor. En **Claude Code** el mismo servidor se llama **`azure-devops`** (tools `mcp__azure-devops__*`); mismas herramientas y argumentos. Usar el que exista en el runtime (ver `flit-azure-devops`).
+- Servidor: **`azure-devops`** en todos los clientes (lo registra la biblioteca flitAi vía agentbus; en Claude Code las tools son `mcp__azure-devops__*`). El antiguo id `ado` (duplicado configurado a mano, sin pin de versión) se retiró el 2026-12-10: no usarlo.
 - Tools son **action-based** (`wit_work_item` + `action: get|update…`), no `wit_get_work_item` / `wit_create_work_item`.
 - Cookbook completo: skill `flit-azure-devops`. Skills hijas (`flit-crear-hu`, `flit-gestion-hu`, `flit-integration-ado`) **deben** usar esos nombres.
 - Si una skill o prompt menciona `wit_update_work_item` suelto → traducir al cookbook (`wit_work_item_write`…) antes de llamar. `mcp__azure-devops__*` es válido solo en Claude Code; no inventar el id del servidor.

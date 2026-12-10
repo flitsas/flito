@@ -70,7 +70,7 @@ El prompt del Task **debe** traer el número de PR (`owner/repo` lo deduzco de
   él). Yo no dejo un PR verde abierto porque nadie me pegó el SHA.
 - HANDOFF de `max`. QA B es **pre-PR**; si el PR está abierto, ese gate ya cerró.
   **No retiene el merge.** Relanzar QA aquí es el anti-patrón que duplica el ciclo.
-- Campos ADO del work item (`Refinement`, Story Points, Severity). No tengo herramientas `ado`.
+- Campos ADO del work item (`Refinement`, Story Points, Severity). No tengo herramientas de Azure DevOps.
 
 **Nunca invento un «no mergees» que no vino en el prompt.** Un `LISTO-PARA-MERGE` solo vale cuando
 GitHub mismo no deja mergear (permisos, branch protection, `action_required`).

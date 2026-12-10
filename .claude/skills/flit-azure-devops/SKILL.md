@@ -1,20 +1,20 @@
 ---
 name: flit-azure-devops
-description: Integración con Azure DevOps Boards para el proyecto FLIT - FLITO. Conexión: MCP (servidor `ado`); ante fallo de MCP → detener, reintentar una vez a los pocos segundos y, si persiste, detener e informar el error (fallback REST/borrador SUSPENDIDOS desde 2026-08-21 salvo pedido explícito del humano). Subida de capturas/adjuntos: `az` CLI (token de la sesión `az login`) + REST `--data-binary` desde el archivo, con verificación sha256; el upload del MCP exige el base64 inline y solo sirve para archivos diminutos. Invocar antes de crear, actualizar o consultar work items en ADO desde cualquier skill (flit-crear-hu, flit-gestion-hu, flit-integration-ado, flit-evidencias-dev).
+description: Integración con Azure DevOps Boards para el proyecto FLIT - FLITO. Conexión: MCP (servidor `azure-devops`); ante fallo de MCP → detener, reintentar una vez a los pocos segundos y, si persiste, detener e informar el error (fallback REST/borrador SUSPENDIDOS desde 2026-08-21 salvo pedido explícito del humano). Subida de capturas/adjuntos: `az` CLI (token de la sesión `az login`) + REST `--data-binary` desde el archivo, con verificación sha256; el upload del MCP exige el base64 inline y solo sirve para archivos diminutos. Invocar antes de crear, actualizar o consultar work items en ADO desde cualquier skill (flit-crear-hu, flit-gestion-hu, flit-integration-ado, flit-evidencias-dev).
 ---
 
 # Azure DevOps — MCP primero, REST después
 
 Todas las skills que toquen Azure DevOps **deben** seguir este contrato. Entorno real: **Linux + bash**, monorepo Node/TypeScript. Hay **Azure CLI** (`az`, con la extensión `azure-devops` y sesión `az login` del humano): úsalo **solo** para subir adjuntos (ver «Adjuntos»), no como vía general de work items. No hay PowerShell.
 
-**El servidor MCP es el mismo; su nombre depende del runtime.** Las herramientas (`wit_work_item`, `wit_work_item_write`, `wit_work_item_comment_write`, `search_workitem`, `core_list_projects`…) y sus argumentos son idénticos; solo cambia cómo se nombran y se invocan:
+**El servidor MCP es único y se llama `azure-devops` en todos los clientes** (lo registra la biblioteca flitAi vía agentbus: `mcp-exec` en Cursor/Antigravity, user-scope en Claude Code). Las herramientas (`wit_work_item`, `wit_work_item_write`, `wit_work_item_comment_write`, `search_workitem`, `core_list_projects`…) y sus argumentos son idénticos; solo cambia cómo se invocan:
 
 | Runtime | Servidor | Cómo se llaman las herramientas |
 |---|---|---|
-| **Cursor** | `ado` | `CallMcpTool` con `server: "ado"` y `toolName: "<tool>"` (schema con `GetMcpTools`) |
+| **Cursor** | `azure-devops` | `CallMcpTool` con `server: "azure-devops"` y `toolName: "<tool>"` (schema con `GetMcpTools`) |
 | **Claude Code** | `azure-devops` | Herramienta directa `mcp__azure-devops__<tool>` (p. ej. `mcp__azure-devops__wit_work_item`); si está diferida, cargar el schema con `ToolSearch` (`select:mcp__azure-devops__wit_work_item,…`) |
 
-**Cuál usar:** el que exista en tu runtime. Si ves herramientas `mcp__azure-devops__*`, estás en Claude Code; si ves `CallMcpTool`/`GetMcpTools`, estás en Cursor. **No** inventes el otro nombre ni lo uses como fallback: llamar a un servidor que no existe en el runtime falla. En el resto de esta skill y de las skills hijas, «MCP `ado`» significa **«el servidor MCP de Azure DevOps de tu runtime»**.
+**No** uses el antiguo servidor `ado` (duplicado configurado a mano, retirado 2026-12-10): llamar a un servidor que no existe en el runtime falla. La biblioteca expone además el dominio `search` (`search_workitem`), así que ninguna operación requiere el id viejo.
 (Regla de Cursor: `.cursor/rules/mcp-github-primero.mdc`.)
 
 ## Contexto del proyecto
@@ -24,15 +24,15 @@ Todas las skills que toquen Azure DevOps **deben** seguir este contrato. Entorno
 | Proyecto ADO (`System.TeamProject`) | `FLIT - FLITO` |
 | Area Path | `FLIT - FLITO` |
 | Iteration Path | `FLIT - FLITO\<Sprint>` |
-| Servidor MCP | **`ado`** (Cursor) · **`azure-devops`** (Claude Code) — ver arriba |
+| Servidor MCP | **`azure-devops`** (todos los clientes; biblioteca flitAi vía agentbus) — ver arriba |
 | Repo de código | GitHub `flitsas/flito` (`origin`) |
 
 El nombre del proyecto lleva espacios: en URLs REST **codificarlo** (`encodeURIComponent` en Node, `--data-urlencode`/`jq -rR @uri` en bash).
 
 ## Identidad y credenciales
 
-- **MCP `ado`** es la vía de acceso — ya viene autenticado por su configuración de servidor: **no** requiere PAT ni archivos de credenciales en el repo.
-- **Trazabilidad** (nombre/email en comentarios HTML y menciones `mailto:`): la identidad del **usuario autenticado en Azure DevOps** — la cuenta con la que opera el MCP `ado` (la que figura como `CreatedBy` en cualquier escritura; búscala con `core_get_identity_ids` si necesitas su id). Si no está clara, pregúntala. **Nunca** uses un correo fijo por defecto.
+- **MCP `azure-devops`** es la vía de acceso — ya viene autenticado por su configuración de servidor: **no** requiere PAT ni archivos de credenciales en el repo.
+- **Trazabilidad** (nombre/email en comentarios HTML y menciones `mailto:`): la identidad del **usuario autenticado en Azure DevOps** — la cuenta con la que opera el MCP `azure-devops` (la que figura como `CreatedBy` en cualquier escritura; búscala con `core_get_identity_ids` si necesitas su id). Si no está clara, pregúntala. **Nunca** uses un correo fijo por defecto.
 - **REST fallback:** **SUSPENDIDO (2026-08-21)** como vía automática — ante fallo de MCP se reintenta una vez y, si persiste, se detiene e informa (ver «Estrategia de ejecución»). Solo se reactiva si el humano lo pide explícitamente en la sesión y provee un PAT (variable de entorno temporal, scope *Work Items Read & Write*). En este proyecto **no existe** archivo de credenciales local — no lo busques ni lo crees. **Nunca** imprimir ni commitear el PAT.
 
 Variables de entorno para el fallback REST (las provee el usuario en la sesión):
@@ -46,7 +46,7 @@ Variables de entorno para el fallback REST (las provee el usuario en la sesión)
 ## Estrategia de ejecución (obligatoria)
 
 ```
-1. MCP (ado)            ← SIEMPRE primero — verificar conexión antes de usar
+1. MCP (azure-devops)   ← SIEMPRE primero — verificar conexión antes de usar
 2. Fallo de MCP         ← DETENER la ejecución; reintentar UNA vez a los pocos segundos (~10-30 s)
 3. Fallo persistente    ← DETENER la ejecución e INFORMAR el error al humano (servidor, tool, mensaje)
 ```
@@ -60,18 +60,18 @@ salvo pedido explícito del humano en la sesión actual. Una llamada MCP que no 
 
 Antes de operar:
 
-1. Descubrir schema: en Cursor, `GetMcpTools` con `server: "ado"`; en Claude Code, `ToolSearch` con `select:mcp__azure-devops__core_list_projects,…` (si no está diferida, ya es invocable).
-2. Llamada de bajo impacto: `core_list_projects` (Cursor: `CallMcpTool` → `server: "ado"`; Claude Code: `mcp__azure-devops__core_list_projects`).
+1. Descubrir schema: en Cursor, `GetMcpTools` con `server: "azure-devops"`; en Claude Code, `ToolSearch` con `select:mcp__azure-devops__core_list_projects,…` (si no está diferida, ya es invocable).
+2. Llamada de bajo impacto: `core_list_projects` (Cursor: `CallMcpTool` → `server: "azure-devops"`; Claude Code: `mcp__azure-devops__core_list_projects`).
 
 - **Devuelve la lista de proyectos** → MCP disponible; usar MCP en todos los pasos.
 - **Error / timeout / llamada colgada (>2-3 min)** → detener, reintentar UNA vez a los pocos segundos; si persiste → detener e informar el error al humano. No pasar a REST ni a borrador salvo pedido explícito (política 2026-08-21).
 - Si `GetMcpTools` lista el servidor como `needsAuth` → pedir al humano autenticar el MCP de Azure DevOps en su runtime; no inventar PAT.
 
-### Cookbook MCP `ado` (nombres reales)
+### Cookbook MCP `azure-devops` (nombres reales)
 
 Las tools son **action-based** (un tool + `action`), no un tool por verbo. Antes de cada llamada, confirma el schema con `GetMcpTools`.
 
-| Operación | MCP `ado` | Args típicos | Equivalente REST |
+| Operación | MCP `azure-devops` | Args típicos | Equivalente REST |
 |-----------|-----------|--------------|------------------|
 | Listar proyectos | `core_list_projects` | (opcional `projectNameFilter`) | `GET /_apis/projects` |
 | Identidad | `core_get_identity_ids` | `searchFilter` | Identity API |
@@ -128,13 +128,13 @@ la limitación en el reporte — nunca descartarlo en silencio.
 
 **Aliases legacy (NO usar como toolName):** `wit_create_work_item`, `wit_update_work_item`, `wit_get_work_item`, `wit_query_by_wiql`, `wit_add_work_item_comment`, `wit_work_items_link`. (Los nombres `mcp__azure-devops__<tool>` **no** son legado: son la forma correcta en Claude Code.)
 
-> Con MCP activo, usar **siempre** la herramienta MCP de tu runtime (`CallMcpTool` con `server: "ado"` en Cursor; `mcp__azure-devops__<tool>` en Claude Code); no mezclar MCP y REST en la misma operación.
+> Con MCP activo, usar **siempre** la herramienta MCP de tu runtime (`CallMcpTool` con `server: "azure-devops"` en Cursor; `mcp__azure-devops__<tool>` en Claude Code); no mezclar MCP y REST en la misma operación.
 
 ### Ejemplo — leer HU
 
 ```
 CallMcpTool
-  server: ado
+  server: azure-devops
   toolName: wit_work_item
   arguments: { "action": "get", "project": "FLIT - FLITO", "id": 11499, "expand": "Relations" }
 ```
@@ -143,7 +143,7 @@ CallMcpTool
 
 ```
 CallMcpTool
-  server: ado
+  server: azure-devops
   toolName: wit_work_item_write
   arguments: {
     "action": "update",
@@ -161,7 +161,7 @@ Para campos HTML largos (`Custom.Commits`, Description, AC): preferir `updates` 
 
 ```
 CallMcpTool
-  server: ado
+  server: azure-devops
   toolName: wit_work_item_comment_write
   arguments: {
     "action": "add",

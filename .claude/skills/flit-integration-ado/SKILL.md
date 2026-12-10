@@ -9,7 +9,7 @@ description: |
 
 # flit-integration-ado — GitHub (código) + Azure DevOps (gestión)
 
-**Contrato ADO:** `flit-azure-devops` (MCP servidor **`ado`**; ante fallo de MCP: detener, reintentar una vez a los pocos segundos y, si persiste, detener e informar — el fallback REST/`az` está **suspendido** desde 2026-08-21 salvo pedido explícito del humano).
+**Contrato ADO:** `flit-azure-devops` (MCP servidor **`azure-devops`**; ante fallo de MCP: detener, reintentar una vez a los pocos segundos y, si persiste, detener e informar — el fallback REST/`az` está **suspendido** desde 2026-08-21 salvo pedido explícito del humano).
 
 **Repositorio de código:** GitHub `flitsas/flito` (`origin`). **Work items:** Azure DevOps Boards (proyecto `FLIT - FLITO`).
 
@@ -214,7 +214,7 @@ Menciones con `<a href="mailto:{email}">@{nombre}</a>`.
 
 (usar `Custom.DeployQA` o `Custom.DeployPDN` según tabla de ramas).
 
-Con MCP: `wit_work_item_write` (servidor **`ado`**). Con REST: `json.dumps(patch, ensure_ascii=False)` en Python o `JSON.stringify(patch)` + `charset=utf-8` en Node.
+Con MCP: `wit_work_item_write` (servidor **`azure-devops`**). Con REST: `json.dumps(patch, ensure_ascii=False)` en Python o `JSON.stringify(patch)` + `charset=utf-8` en Node.
 
 **Hyperlink PR:**
 
