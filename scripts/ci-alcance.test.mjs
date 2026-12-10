@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { calcularAlcance, esDocumentacion } from './ci-alcance.mjs';
 
 test('un PR que solo trae ADR y AGENTS.md no es código', () => {
-  const r = calcularAlcance(['docs/adr/ADR-0042-x.md', 'AGENTS.md', '.claude/skills/a/SKILL.md']);
+  const r = calcularAlcance(['docs/adr/ADR-0042-x.md', 'AGENTS.md', '.flitai/skills/a/SKILL.md']);
   assert.equal(r.codigo, false);
 });
 

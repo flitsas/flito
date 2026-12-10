@@ -1,8 +1,8 @@
 // Gate de veredictos pre-PR declarados en el cuerpo del PR — FLITO.
-// Fuente normativa: .cursor/rules/pre-pr-gates.mdc y AGENTS.md (matriz de invocación).
+// Fuente normativa: .flitai/rules/pre-pr-gates.md y AGENTS.md (matriz de invocación).
 //
-// Los gates pre-PR (skill flit-code-review, qa-agent modo B, security-agent,
-// db-review-agent) son disciplina del hilo: ningún otro check de CI puede saber si
+// Los gates pre-PR (skill flit-code-review, max modo B, william,
+// albert) son disciplina del hilo: ningún otro check de CI puede saber si
 // corrieron de verdad. Este check es el enforcement parcial: un PR de producto
 // (HU/BUG/FEATURE) debe declarar los cuatro veredictos en su cuerpo, en verde o N/A con
 // motivo. CHORE/DOCS/RELEASE quedan exentos (no son producto).
@@ -14,9 +14,9 @@
 //
 // Formatos aceptados en el cuerpo (línea por gate, «:» o «=»):
 //   code-review: OK
-//   qa-agent B: PASS            (o SIN-ENTORNO declarado)
-//   security-agent: N/A — copia/CSS sin superficie sensible
-//   db-review-agent: SANO       (o N/A — no toca schema.ts, schema/ ni migrations/)
+//   qa B: PASS                  (max, modo B; o SIN-ENTORNO declarado)
+//   security: N/A — copia/CSS sin superficie sensible   (william)
+//   db: SANO                    (albert; o N/A — no toca schema.ts, schema/ ni migrations/)
 //
 // Un veredicto *-CON-OBSERVACIONES no es verde (AGENTS.md): solo pasa con waiver
 // humano explícito en la misma línea («waiver: <cita>»).
@@ -37,21 +37,21 @@ const GATES = [
     esperado: 'OK (único veredicto que abre el PR; skill flit-code-review)',
   },
   {
-    nombre: 'qa-agent B',
+    nombre: 'qa B (max)',
     linea: /qa(-agent)?(\s*B)?\s*[:=]/i,
     verde: /qa(-agent)?(\s*B)?\s*[:=]\s*(HANDOFF\s*)?(PASS|SIN-ENTORNO)\b/i,
     observado: /qa(-agent)?(\s*B)?\s*[:=]\s*(HANDOFF\s*)?PASS-CON-OBSERVACIONES/i,
-    esperado: 'PASS o SIN-ENTORNO (qa-agent modo B, pre-PR)',
+    esperado: 'PASS o SIN-ENTORNO (max modo B, pre-PR)',
   },
   {
-    nombre: 'security-agent',
+    nombre: 'security (william)',
     linea: /security(-agent)?\s*[:=]/i,
     verde: /security(-agent)?\s*[:=]\s*(PASS|N\/A)\b/i,
     observado: /security(-agent)?\s*[:=]\s*PASS-CON-OBSERVACIONES/i,
     esperado: 'PASS, o N/A declarado (sin auth/PII/multer/rutas nuevas/package*.json/laft/privacy)',
   },
   {
-    nombre: 'db-review-agent',
+    nombre: 'db (albert)',
     linea: /db(-review)?(-agent)?\s*[:=]/i,
     verde: /db(-review)?(-agent)?\s*[:=]\s*(SANO|N\/A)\b/i,
     observado: /db(-review)?(-agent)?\s*[:=]\s*SANO-CON-OBSERVACIONES/i,
@@ -64,9 +64,9 @@ const WAIVER = /waiver\s*[:=]\s*\S/i;
 const EJEMPLO = `
   ## Gates pre-PR
   code-review: OK
-  qa-agent B: PASS
-  security-agent: N/A — copy/CSS, sin superficie sensible
-  db-review-agent: N/A — no toca schema.ts, schema/ ni migrations/`;
+  qa B: PASS
+  security: N/A — copy/CSS, sin superficie sensible
+  db: N/A — no toca schema.ts, schema/ ni migrations/`;
 
 const title = process.env.PR_TITLE ?? '';
 const body = process.env.PR_BODY ?? '';
