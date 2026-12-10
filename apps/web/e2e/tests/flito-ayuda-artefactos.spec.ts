@@ -329,7 +329,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // HU #14336/#14337: proveedores con varios servicios (ficha 3.0 y 03-proveedores regenerada).
     // Épica #14821: bloque «Concesión» de la ficha del cliente (3.8; capturas sin cambio, el demo es independiente).
     // Épica #14713 (arranque por modalidad): resumen del retiro/arranque al guardar y avance al reabrir (v3.9).
-    clients: { version: '3.9', fecha: '2026-12-03', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #14682: pestaña «Torre de control» (B1, v3.10) y su «Excel de la torre» (B3, v3.11).
+    clients: { version: '3.11', fecha: '2026-12-09', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
     flito_tablero: { version: '1.8', fecha: '2026-12-09', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
