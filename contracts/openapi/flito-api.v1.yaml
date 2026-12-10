@@ -28055,6 +28055,1498 @@ paths:
                 required:
                   - error
                   - code
+  /api/flito/envio-soportes/bandeja/buscar:
+    post:
+      operationId: post-api-flito-envio-soportes-bandeja-buscar
+      tags:
+        - flito-envio-soportes
+      summary: POST /api/flito/envio-soportes/bandeja/buscar
+      description: "─────────────────────────────── Bloque 4 — bandeja ─────────────────────────────── Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.bandeja.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.bandeja.ver
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                companiaId:
+                  type: integer
+                  exclusiveMinimum: 0
+                segmento:
+                  type: string
+                  enum:
+                    - enviado
+                    - en_cola
+                    - por_enviar
+                    - faltan
+                    - con_problema
+                tipoFalta:
+                  type: string
+                  enum:
+                    - soat
+                    - impuesto
+                    - derecho_transito
+                texto:
+                  type: string
+                ultimoEnvioDesde:
+                  type: string
+                  format: date-time
+                pagina:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                tamano:
+                  type: integer
+                  minimum: 1
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  filas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        tramiteId:
+                          type: string
+                        idFlit:
+                          type:
+                            - string
+                            - "null"
+                        tipoTramite:
+                          type:
+                            - string
+                            - "null"
+                        placa:
+                          type:
+                            - string
+                            - "null"
+                        companiaId:
+                          type: number
+                        companiaNombre:
+                          type: string
+                        estadoConfig:
+                          type: string
+                          enum:
+                            - activa
+                            - en_prueba
+                            - pausada
+                        soportes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              tipo:
+                                type: string
+                                enum:
+                                  - soat
+                                  - impuesto
+                                  - derecho_transito
+                              estado:
+                                type: string
+                                enum:
+                                  - tiene
+                                  - falta
+                                  - formato_no_admitido
+                            required:
+                              - tipo
+                              - estado
+                        sinCorreoComprador:
+                          type: boolean
+                        segmento:
+                          type: string
+                          enum:
+                            - enviado
+                            - en_cola
+                            - por_enviar
+                            - faltan
+                            - con_problema
+                        enColaDesde:
+                          type:
+                            - string
+                            - "null"
+                        proximoIntentoEn:
+                          type:
+                            - string
+                            - "null"
+                        ultimoEnvio:
+                          type:
+                            - object
+                            - "null"
+                          properties:
+                            fecha:
+                              type: string
+                            resultado:
+                              type: string
+                              enum:
+                                - error
+                                - enviado
+                                - omitido
+                            origen:
+                              type: string
+                              enum:
+                                - manual
+                                - automatico
+                                - reenvio
+                                - probar
+                            modo:
+                              type: string
+                              enum:
+                                - real
+                                - prueba
+                            codigo:
+                              type:
+                                - string
+                                - "null"
+                            reemplazoSoportes:
+                              type: boolean
+                            solicitadoPor:
+                              type:
+                                - object
+                                - "null"
+                              properties:
+                                id:
+                                  type: number
+                                nombre:
+                                  type: string
+                              required:
+                                - id
+                                - nombre
+                          required:
+                            - fecha
+                            - resultado
+                            - origen
+                            - modo
+                            - codigo
+                            - reemplazoSoportes
+                            - solicitadoPor
+                      required:
+                        - tramiteId
+                        - idFlit
+                        - tipoTramite
+                        - placa
+                        - companiaId
+                        - companiaNombre
+                        - estadoConfig
+                        - soportes
+                        - sinCorreoComprador
+                        - segmento
+                        - enColaDesde
+                        - proximoIntentoEn
+                        - ultimoEnvio
+                  total:
+                    type: number
+                  pagina:
+                    type: number
+                  tamano:
+                    type: number
+                  conteos:
+                    allOf:
+                      - type: object
+                        properties:
+                          enviado:
+                            type: number
+                          en_cola:
+                            type: number
+                          por_enviar:
+                            type: number
+                          faltan:
+                            type: number
+                          con_problema:
+                            type: number
+                        required:
+                          - enviado
+                          - en_cola
+                          - por_enviar
+                          - faltan
+                          - con_problema
+                      - type: object
+                        properties:
+                          todos:
+                            type: number
+                        required:
+                          - todos
+                  hayConfiguradas:
+                    type: boolean
+                required:
+                  - filas
+                  - total
+                  - pagina
+                  - tamano
+                  - conteos
+                  - hayConfiguradas
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  "/api/flito/envio-soportes/companias/{companiaId}/correos":
+    get:
+      operationId: get-api-flito-envio-soportes-companias-companiaId-correos
+      tags:
+        - flito-envio-soportes
+      summary: "GET /api/flito/envio-soportes/companias/:companiaId/correos"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.ver
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  companiaId:
+                    type: number
+                  correos:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - companiaId
+                  - correos
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+    put:
+      operationId: put-api-flito-envio-soportes-companias-companiaId-correos
+      tags:
+        - flito-envio-soportes
+      summary: "PUT /api/flito/envio-soportes/companias/:companiaId/correos"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.compania.editar_correos."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.compania.editar_correos
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                correos:
+                  type: array
+                  items:
+                    type: string
+              required:
+                - correos
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  companiaId:
+                    type: number
+                  correos:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - companiaId
+                  - correos
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  "/api/flito/envio-soportes/config/{companiaId}":
+    get:
+      operationId: get-api-flito-envio-soportes-config-companiaId
+      tags:
+        - flito-envio-soportes
+      summary: "GET /api/flito/envio-soportes/config/:companiaId"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.ver
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-74c92f89fe"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+    put:
+      operationId: put-api-flito-envio-soportes-config-companiaId
+      tags:
+        - flito-envio-soportes
+      summary: "PUT /api/flito/envio-soportes/config/:companiaId"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.editar
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                versionBaseId:
+                  type:
+                    - string
+                    - "null"
+                tiposSoporte:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - soat
+                      - impuesto
+                      - derecho_transito
+                  minItems: 1
+                horas:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 0
+                    maximum: 23
+                  minItems: 1
+                  maxItems: 24
+                paraOrigenes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - comprador
+                      - compania
+                      - libre
+                  minItems: 1
+                ccOrigenes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - comprador
+                      - compania
+                      - libre
+                paraLibres:
+                  type: array
+                  items:
+                    type: string
+                ccLibres:
+                  type: array
+                  items:
+                    type: string
+                asuntoPlantilla:
+                  type: string
+                  minLength: 1
+                usuarioPruebaId:
+                  type:
+                    - integer
+                    - "null"
+                  exclusiveMinimum: 0
+                estado:
+                  type: string
+                  enum:
+                    - activa
+                    - en_prueba
+                    - pausada
+              required:
+                - versionBaseId
+                - tiposSoporte
+                - horas
+                - paraOrigenes
+                - ccOrigenes
+                - paraLibres
+                - ccLibres
+                - asuntoPlantilla
+                - usuarioPruebaId
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-74c92f89fe"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  "/api/flito/envio-soportes/config/{companiaId}/estado":
+    post:
+      operationId: post-api-flito-envio-soportes-config-companiaId-estado
+      tags:
+        - flito-envio-soportes
+      summary: "POST /api/flito/envio-soportes/config/:companiaId/estado"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.editar
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                versionBaseId:
+                  type: string
+                estado:
+                  type: string
+                  enum:
+                    - activa
+                    - en_prueba
+                    - pausada
+              required:
+                - versionBaseId
+                - estado
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-74c92f89fe"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  "/api/flito/envio-soportes/config/{companiaId}/historial":
+    get:
+      operationId: get-api-flito-envio-soportes-config-companiaId-historial
+      tags:
+        - flito-envio-soportes
+      summary: "GET /api/flito/envio-soportes/config/:companiaId/historial"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.historial."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.historial
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+        - name: limite
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: "Parámetro limite, validado con el esquema de Zod de la ruta."
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versiones:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        version:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            companiaId:
+                              type: number
+                            estado:
+                              type: string
+                              enum:
+                                - activa
+                                - en_prueba
+                                - pausada
+                            tiposSoporte:
+                              type: array
+                              items:
+                                type: string
+                                enum:
+                                  - soat
+                                  - impuesto
+                                  - derecho_transito
+                            horas:
+                              type: array
+                              items:
+                                type: number
+                            paraOrigenes:
+                              type: array
+                              items:
+                                type: string
+                                enum:
+                                  - comprador
+                                  - compania
+                                  - libre
+                            ccOrigenes:
+                              type: array
+                              items:
+                                type: string
+                                enum:
+                                  - comprador
+                                  - compania
+                                  - libre
+                            paraLibres:
+                              type: array
+                              items:
+                                type: string
+                            ccLibres:
+                              type: array
+                              items:
+                                type: string
+                            asuntoPlantilla:
+                              type: string
+                            usuarioPrueba:
+                              type:
+                                - object
+                                - "null"
+                              properties:
+                                correo:
+                                  type: string
+                                id:
+                                  type: number
+                                nombre:
+                                  type: string
+                              required:
+                                - correo
+                                - id
+                                - nombre
+                            elegibleDesde:
+                              type: string
+                            vigenteDesde:
+                              type: string
+                            vigenteHasta:
+                              type:
+                                - string
+                                - "null"
+                            fijadoPor:
+                              type:
+                                - object
+                                - "null"
+                              properties:
+                                id:
+                                  type: number
+                                nombre:
+                                  type: string
+                              required:
+                                - id
+                                - nombre
+                            cerradoPor:
+                              type:
+                                - object
+                                - "null"
+                              properties:
+                                id:
+                                  type: number
+                                nombre:
+                                  type: string
+                              required:
+                                - id
+                                - nombre
+                          required:
+                            - id
+                            - companiaId
+                            - estado
+                            - tiposSoporte
+                            - horas
+                            - paraOrigenes
+                            - ccOrigenes
+                            - paraLibres
+                            - ccLibres
+                            - asuntoPlantilla
+                            - usuarioPrueba
+                            - elegibleDesde
+                            - vigenteDesde
+                            - vigenteHasta
+                            - fijadoPor
+                            - cerradoPor
+                        creada:
+                          type: boolean
+                        cambios:
+                          type: array
+                          items:
+                            type: string
+                            enum:
+                              - horas
+                              - estado
+                              - tiposSoporte
+                              - asuntoPlantilla
+                              - para
+                              - cc
+                              - usuarioPrueba
+                      required:
+                        - version
+                        - creada
+                        - cambios
+                required:
+                  - versiones
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  /api/flito/envio-soportes/config/companias:
+    get:
+      operationId: get-api-flito-envio-soportes-config-companias
+      tags:
+        - flito-envio-soportes
+      summary: GET /api/flito/envio-soportes/config/companias
+      description: "─────────────────────────────── Bloque 3 — configuración ─────────────────────────────── Las rutas fijas (/config/companias, /config/usuarios-prueba) van antes de /config/:companiaId. Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  companias:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: number
+                        nombre:
+                          type: string
+                        estado:
+                          type:
+                            - string
+                            - "null"
+                          enum:
+                            - activa
+                            - en_prueba
+                            - pausada
+                            - null
+                      required:
+                        - id
+                        - nombre
+                        - estado
+                  conteos:
+                    type: object
+                    properties:
+                      todas:
+                        type: number
+                      configuradas:
+                        type: number
+                      sinConfigurar:
+                        type: number
+                    required:
+                      - todas
+                      - configuradas
+                      - sinConfigurar
+                required:
+                  - companias
+                  - conteos
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  /api/flito/envio-soportes/config/usuarios-prueba:
+    get:
+      operationId: get-api-flito-envio-soportes-config-usuarios-prueba
+      tags:
+        - flito-envio-soportes
+      summary: GET /api/flito/envio-soportes/config/usuarios-prueba
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.config.editar
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  usuarios:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        correo:
+                          type: string
+                        id:
+                          type: number
+                        nombre:
+                          type: string
+                      required:
+                        - correo
+                        - id
+                        - nombre
+                required:
+                  - usuarios
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
   /api/flito/envio-soportes/enviar:
     post:
       operationId: post-api-flito-envio-soportes-enviar
@@ -28336,6 +29828,452 @@ paths:
                     required:
                       - error
                       - code
+  /api/flito/envio-soportes/reenviar:
+    post:
+      operationId: post-api-flito-envio-soportes-reenviar
+      tags:
+        - flito-envio-soportes
+      summary: POST /api/flito/envio-soportes/reenviar
+      description: "─────────────────────────────── Bloque 5 — reenvío y registro del trámite ─────────────────────────────── Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.envios.reenviar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.envios.reenviar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tramiteId:
+                  type: string
+              required:
+                - tramiteId
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "202":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  encolado:
+                    type: boolean
+                  outboxId:
+                    type: string
+                  companiaId:
+                    type: number
+                required:
+                  - encolado
+                  - outboxId
+                  - companiaId
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+  "/api/flito/envio-soportes/tramites/{tramiteId}/envios":
+    get:
+      operationId: get-api-flito-envio-soportes-tramites-tramiteId-envios
+      tags:
+        - flito-envio-soportes
+      summary: "GET /api/flito/envio-soportes/tramites/:tramiteId/envios"
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.registro.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.registro.ver
+      parameters:
+        - name: tramiteId
+          in: path
+          required: true
+          description: Parámetro tramiteId de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tramiteId:
+                    type: string
+                  placa:
+                    type:
+                      - string
+                      - "null"
+                  compania:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      id:
+                        type: number
+                      nombre:
+                        type: string
+                    required:
+                      - id
+                      - nombre
+                  config:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      id:
+                        type: string
+                      estado:
+                        type: string
+                        enum:
+                          - activa
+                          - en_prueba
+                          - pausada
+                      tiposSoporte:
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                            - soat
+                            - impuesto
+                            - derecho_transito
+                      paraOrigenes:
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                            - comprador
+                            - compania
+                            - libre
+                      ccOrigenes:
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                            - comprador
+                            - compania
+                            - libre
+                    required:
+                      - id
+                      - estado
+                      - tiposSoporte
+                      - paraOrigenes
+                      - ccOrigenes
+                  soportes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        tipo:
+                          type: string
+                          enum:
+                            - soat
+                            - impuesto
+                            - derecho_transito
+                        estado:
+                          type: string
+                          enum:
+                            - tiene
+                            - falta
+                            - formato_no_admitido
+                      required:
+                        - tipo
+                        - estado
+                  listo:
+                    type: boolean
+                  enCola:
+                    type: boolean
+                  destinatariosActuales:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      para:
+                        type: array
+                        items:
+                          type: string
+                      cc:
+                        type: array
+                        items:
+                          type: string
+                      soloPrueba:
+                        type: boolean
+                    required:
+                      - para
+                      - cc
+                      - soloPrueba
+                  envios:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        fecha:
+                          type: string
+                        resultado:
+                          type: string
+                          enum:
+                            - error
+                            - enviado
+                            - omitido
+                        origen:
+                          type: string
+                          enum:
+                            - manual
+                            - automatico
+                            - reenvio
+                            - probar
+                        modo:
+                          type: string
+                          enum:
+                            - real
+                            - prueba
+                        codigo:
+                          type:
+                            - string
+                            - "null"
+                        motivo:
+                          type:
+                            - string
+                            - "null"
+                        destinatarios:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              correo:
+                                type: string
+                              origen:
+                                type: string
+                                enum:
+                                  - comprador
+                                  - compania
+                                  - libre
+                                  - usuario_prueba
+                              rol:
+                                type: string
+                                enum:
+                                  - para
+                                  - cc
+                            required:
+                              - correo
+                              - origen
+                              - rol
+                        destinatariosPurgados:
+                          type: boolean
+                        tiposSoporte:
+                          type: array
+                          items:
+                            type: string
+                        reemplazoSoportes:
+                          type: boolean
+                        solicitadoPor:
+                          type:
+                            - object
+                            - "null"
+                          properties:
+                            id:
+                              type: number
+                            nombre:
+                              type: string
+                          required:
+                            - id
+                            - nombre
+                      required:
+                        - id
+                        - fecha
+                        - resultado
+                        - origen
+                        - modo
+                        - codigo
+                        - motivo
+                        - destinatarios
+                        - destinatariosPurgados
+                        - tiposSoporte
+                        - reemplazoSoportes
+                        - solicitadoPor
+                  hayMas:
+                    type: boolean
+                required:
+                  - tramiteId
+                  - placa
+                  - compania
+                  - config
+                  - soportes
+                  - listo
+                  - enCola
+                  - destinatariosActuales
+                  - envios
+                  - hayMas
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
   /api/flito/impuestos:
     get:
       operationId: get-api-flito-impuestos
@@ -140578,6 +142516,150 @@ components:
         - garantia
         - metodoPago
         - costoTotalCalculado
+    Forma-74c92f89fe:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        compania:
+          type: object
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        correosCompania:
+          type: array
+          items:
+            type: string
+        vigente:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            companiaId:
+              type: number
+            estado:
+              type: string
+              enum:
+                - activa
+                - en_prueba
+                - pausada
+            tiposSoporte:
+              type: array
+              items:
+                type: string
+                enum:
+                  - soat
+                  - impuesto
+                  - derecho_transito
+            horas:
+              type: array
+              items:
+                type: number
+            paraOrigenes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - comprador
+                  - compania
+                  - libre
+            ccOrigenes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - comprador
+                  - compania
+                  - libre
+            paraLibres:
+              type: array
+              items:
+                type: string
+            ccLibres:
+              type: array
+              items:
+                type: string
+            asuntoPlantilla:
+              type: string
+            usuarioPrueba:
+              type:
+                - object
+                - "null"
+              properties:
+                correo:
+                  type: string
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - correo
+                - id
+                - nombre
+            elegibleDesde:
+              type: string
+            vigenteDesde:
+              type: string
+            vigenteHasta:
+              type:
+                - string
+                - "null"
+            fijadoPor:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - id
+                - nombre
+            cerradoPor:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: number
+                nombre:
+                  type: string
+              required:
+                - id
+                - nombre
+          required:
+            - id
+            - companiaId
+            - estado
+            - tiposSoporte
+            - horas
+            - paraOrigenes
+            - ccOrigenes
+            - paraLibres
+            - ccLibres
+            - asuntoPlantilla
+            - usuarioPrueba
+            - elegibleDesde
+            - vigenteDesde
+            - vigenteHasta
+            - fijadoPor
+            - cerradoPor
+        proximoEnvio:
+          type:
+            - string
+            - "null"
+      required:
+        - compania
+        - correosCompania
+        - vigente
+        - proximoEnvio
     Forma-750df98b0a:
       description: Forma que comparten varias operaciones.
       type: object

@@ -4,7 +4,7 @@
 //   npm run permisos:seed -w apps/api        → escupe el bloque SQL por stdout
 //   npm run permisos:seed -w apps/api -- --reagrupar
 //       → solo el UPDATE de `modulo` de la HU #12716 (lo pegado en 0205_permisos_reagrupar_modulos.sql)
-//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos|envio-soportes [--reparto]
+//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos|envio-soportes [--tramo registro] [--reparto]
 //       → Épica #14548 (ADR-0051): `ia-consumo` (0321) siembra su ítem y reparte solo a `admin` (sin SQL de la Torre).
 //       → HU #12873 (ADR-0025): la siembra del árbol (0232) o su reparto «todos» (0233); `legado` (HU #13429):
 //         elementos, cadena e ítems antiguos (0238) y su reparto con el retiro de transitorios (0239)
@@ -115,7 +115,12 @@ function arbol(): string {
     return process.argv.includes('--reparto') ? sqlRepartoProcesosAutomaticos() : sqlSiembraProcesosAutomaticos();
   }
   // Épica #14712 (ADR-0060): `envio-soportes` (0346) estrena sus dos ítems; reparte solo a `admin` (delta D7).
-  if (area === 'envio-soportes') return process.argv.includes('--reparto') ? sqlRepartoEnvioSoportes() : sqlSiembraEnvioSoportes();
+  // Bloques 3–5: `--tramo registro` (0348) emite solo las acciones añadidas tras la 0346 (que queda congelada).
+  if (area === 'envio-soportes') {
+    const tramo = process.argv.includes('--tramo') ? process.argv[process.argv.indexOf('--tramo') + 1] : 'base';
+    if (tramo !== 'base' && tramo !== 'registro') throw new Error(`--tramo: «${tramo}» (soportados: base, registro).`);
+    return process.argv.includes('--reparto') ? sqlRepartoEnvioSoportes(tramo) : sqlSiembraEnvioSoportes(undefined, tramo);
+  }
   if (area !== 'gestion' && area !== 'finanzas' && area !== 'administracion') {
     throw new Error(`--arbol: área no soportada «${area}» (soportadas: gestion, finanzas, administracion, legado, dr-flit, torre, ia-consumo, procesos-automaticos, envio-soportes).`);
   }

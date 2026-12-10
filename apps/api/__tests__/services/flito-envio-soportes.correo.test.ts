@@ -88,12 +88,28 @@ describe('abrirAdjuntos', () => {
 });
 
 describe('D3 — cuerpo fijo de FLITO y asunto con fecha Bogotá', () => {
+  const DATOS = { placa: 'ABC123', tramite: 'FL2-0042', compania: 'Demo S.A.S.', tipoTramite: 'Traspaso' };
+  const SIN_DATOS = { placa: null, tramite: null, compania: null, tipoTramite: null };
   it('asunto: plantilla de la fila con la placa + fecha Bogotá (DD/MM/AAAA); 03:00 UTC del 11 = 10 en Bogotá', () => {
-    expect(renderAsunto('Soportes {{placa}}', 'ABC123', false, new Date('2026-12-11T03:00:00Z'))).toBe('Soportes ABC123 - 10/12/2026');
-    expect(renderAsunto('Soportes\r\n{{placa}}', 'ABC123', true, new Date('2026-12-11T15:00:00Z'))).toBe('[PRUEBA] Soportes ABC123 - 11/12/2026');
+    expect(renderAsunto('Soportes {placa}', DATOS, false, new Date('2026-12-11T03:00:00Z'))).toBe('Soportes ABC123 - 10/12/2026');
+  });
+  it('asunto: las cuatro variables de la maqueta con los datos del trámite que se envía', () => {
+    expect(renderAsunto('{compania}: {tipoTramite} {tramite} ({placa})', DATOS, false, new Date('2026-12-11T15:00:00Z')))
+      .toBe('Demo S.A.S.: Traspaso FL2-0042 (ABC123) - 11/12/2026');
+  });
+  it('asunto en prueba: «[PRUEBA] » delante, también con las variables y sin saltos de línea', () => {
+    expect(renderAsunto('Soportes\r\n{placa} {tramite}', DATOS, true, new Date('2026-12-11T15:00:00Z')))
+      .toBe('[PRUEBA] Soportes ABC123 FL2-0042 - 11/12/2026');
+  });
+  it('asunto: dato ausente queda vacío; un valor con llaves no se vuelve a sustituir; `{{placa}}` antiguo aún se entiende', () => {
+    expect(renderAsunto('{tipoTramite} {placa}', SIN_DATOS, false, new Date('2026-12-11T15:00:00Z'))).toBe(' - 11/12/2026');
+    expect(renderAsunto('{compania} {placa}', { ...DATOS, compania: 'Cia {placa}' }, false, new Date('2026-12-11T15:00:00Z')))
+      .toBe('Cia {placa} ABC123 - 11/12/2026');
+    expect(renderAsunto('Soportes {{placa}}', DATOS, false, new Date('2026-12-11T15:00:00Z'))).toBe('Soportes ABC123 - 11/12/2026');
+    expect(renderAsunto('Soportes {cliente}', DATOS, false, new Date('2026-12-11T15:00:00Z'))).toBe('Soportes {cliente} - 11/12/2026');
   });
   it('asunto: nunca pasa de 200 y la fecha no se corta', () => {
-    const a = renderAsunto('x'.repeat(300), null, false, new Date('2026-12-11T15:00:00Z'));
+    const a = renderAsunto('x'.repeat(300), SIN_DATOS, false, new Date('2026-12-11T15:00:00Z'));
     expect(a).toHaveLength(200);
     expect(a.endsWith(' - 11/12/2026')).toBe(true);
   });

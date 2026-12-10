@@ -305,6 +305,17 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /enviar',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /avisos',
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /avisos/:id/reconocer',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/companias',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/usuarios-prueba',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /config/:companiaId',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /config/:companiaId/estado',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId/historial',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /companias/:companiaId/correos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /companias/:companiaId/correos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /bandeja/buscar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /tramites/:tramiteId/envios',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /reenviar',
     ]);
   });
 });
