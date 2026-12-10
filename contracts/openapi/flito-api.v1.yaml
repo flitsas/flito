@@ -128,13 +128,411 @@ tags:
   - name: vehicles
     description: Módulo vehicles de apps/api.
 paths:
+  /api/auth/desafio/correo:
+    post:
+      operationId: post-api-auth-desafio-correo
+      tags:
+        - auth
+      summary: POST /api/auth/desafio/correo
+      description: "POST /api/auth/desafio/correo — completar el correo obligatorio (D8). Único sin distinguir mayúsculas, incluidas las bajas (misma regla del alta), sin contar al propio usuario. Fuente: apps/api/src/modules/auth/auth-desafio.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desafio:
+                  type: string
+                email:
+                  type: string
+                  maxLength: 150
+                  format: email
+              required:
+                - desafio
+                - email
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-ced1ef10bb"
+                  - "$ref": "#/components/schemas/Forma-71af4d19f6"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/auth/desafio/verificar:
+    post:
+      operationId: post-api-auth-desafio-verificar
+      tags:
+        - auth
+      summary: POST /api/auth/desafio/verificar
+      description: "POST /api/auth/desafio/verificar — código TOTP o de respaldo del factor vigente. Fuente: apps/api/src/modules/auth/auth-desafio.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desafio:
+                  type: string
+                codigo:
+                  type: string
+              required:
+                - desafio
+                - codigo
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-ced1ef10bb"
+                  - "$ref": "#/components/schemas/Forma-71af4d19f6"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/auth/desafio/vincular:
+    post:
+      operationId: post-api-auth-desafio-vincular
+      tags:
+        - auth
+      summary: POST /api/auth/desafio/vincular
+      description: "POST /api/auth/desafio/vincular — el admin exige el doble factor y el usuario aún no lo tiene: datos para vincular. No consume el desafío (lo necesita `vincular/confirmar`); llamarlo otra vez reemplaza el secreto pendiente. Fuente: apps/api/src/modules/auth/auth-desafio.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desafio:
+                  type: string
+              required:
+                - desafio
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  otpauthUri:
+                    type: string
+                  qrDataUrl:
+                    type: string
+                  clave:
+                    type: string
+                required:
+                  - otpauthUri
+                  - qrDataUrl
+                  - clave
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/auth/desafio/vincular/confirmar:
+    post:
+      operationId: post-api-auth-desafio-vincular-confirmar
+      tags:
+        - auth
+      summary: POST /api/auth/desafio/vincular/confirmar
+      description: "POST /api/auth/desafio/vincular/confirmar — primer código de la app recién vinculada: activa y emite los respaldos. Fuente: apps/api/src/modules/auth/auth-desafio.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desafio:
+                  type: string
+                codigo:
+                  type: string
+              required:
+                - desafio
+                - codigo
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-ced1ef10bb"
+                  - "$ref": "#/components/schemas/Forma-71af4d19f6"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
   /api/auth/login:
     post:
       operationId: post-api-auth-login
       tags:
         - auth
       summary: POST /api/auth/login
-      description: "Fuente: apps/api/src/modules/auth/auth.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      description: "Épica #14706 (ADR-0059): el login responde ramificado. Sin MFA y con correo válido → `estado: 'sesion'` (lo de siempre, más el discriminante). Con MFA activo o exigido, o sin correo válido → `estado: 'desafio'` SIN token de sesión; los pasos van por `/api/auth/desafio/*`. Con MFA activo o exigido la contraseña correcta NO limpia el lockout (D4): se limpia solo al emitir la sesión. Fuente: apps/api/src/modules/auth/auth.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
       security: []
       requestBody:
         content:
@@ -158,139 +556,9 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  token:
-                    type: string
-                  user:
-                    type: object
-                    properties:
-                      allowedPages:
-                        type: array
-                        items:
-                          type: string
-                          enum:
-                            - soat
-                            - transito
-                            - users
-                            - flito_comprobantes
-                            - flito_soat
-                            - tramite
-                            - vehicles
-                            - clients
-                            - flito_impuestos
-                            - flito_tramites
-                            - pesv_comite
-                            - pesv_auditorias
-                            - pesv_comunicaciones
-                            - pesv_contratistas
-                            - pesv_raci
-                            - pesv_normativa
-                            - laft_trainings
-                            - siigo_credenciales
-                            - flito_revisiones
-                            - dashboard
-                            - perfil
-                            - tax_reader
-                            - drive
-                            - laft
-                            - laft_unusual
-                            - laft_manual
-                            - laft_oficial
-                            - laft_audit_plan
-                            - laft_dashboard
-                            - transito_organismos
-                            - privacy
-                            - fleet
-                            - maintenance
-                            - maintenance_inicio
-                            - maintenance_ordenes
-                            - maintenance_indicadores
-                            - pesv
-                            - pesv_conductores
-                            - pesv_capacitaciones
-                            - pesv_incidentes
-                            - pesv_siniestralidad
-                            - pesv_checklists
-                            - pesv_alcoholimetria
-                            - pesv_emergencias
-                            - pesv_indicadores_operacion
-                            - pesv_politica
-                            - pesv_plan
-                            - pesv_diagnostico
-                            - pesv_tablero_ejecutivo
-                            - pesv_reportar_incidente
-                            - pesv_jornadas
-                            - pesv_mi_jornada
-                            - pesv_rutas
-                            - pesv_pernocta
-                            - rndc
-                            - rndc_admin
-                            - pesv_retencion
-                            - flito_derechos
-                            - flito_tablero
-                            - flito_bitacora
-                            - flito_logistica
-                            - flito_logistica_ruta
-                            - flito_comparendos
-                            - flito_bolsas
-                            - flito_conciliacion
-                            - finanzas_reporte_costos
-                            - finanzas_gastos_diarios
-                            - siigo_parametrizacion
-                            - siigo_operacion
-                            - flito_tarifas
-                            - flito_servicios_adicionales
-                            - roles_permisos
-                            - admin_rendimiento
-                            - flito_dr_flit
-                            - torre_360
-                            - torre_comercial
-                            - torre_operativa
-                            - torre_financiera
-                            - torre_explorador
-                            - torre_umbrales
-                            - torre_detalle
-                            - torre_productos
-                            - torre_logistica
-                            - flito_ayuda
-                            - ia_consumo
-                            - procesos_automaticos
-                      funciones:
-                        type: array
-                        items:
-                          type: string
-                      puedeSolicitarSoat:
-                        type: boolean
-                      id:
-                        type: number
-                      name:
-                        type: string
-                      username:
-                        type: string
-                      role:
-                        type: string
-                      rolNombre:
-                        type:
-                          - string
-                          - "null"
-                      transitoCodigo:
-                        type:
-                          - string
-                          - "null"
-                    required:
-                      - allowedPages
-                      - funciones
-                      - puedeSolicitarSoat
-                      - id
-                      - name
-                      - username
-                      - role
-                      - rolNombre
-                      - transitoCodigo
-                required:
-                  - token
-                  - user
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-ced1ef10bb"
+                  - "$ref": "#/components/schemas/Forma-71af4d19f6"
         "400":
           description: Petición inválida.
           content:
@@ -559,6 +827,607 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/auth/mfa:
+    get:
+      operationId: get-api-auth-mfa
+      tags:
+        - auth
+      summary: GET /api/auth/mfa
+      description: "GET /api/auth/mfa — estado del propio doble factor (sin secreto ni códigos). Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.datos.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - perfil.datos.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  estado:
+                    type: string
+                    enum:
+                      - activo
+                      - pendiente
+                      - inactivo
+                  exigido:
+                    type: boolean
+                  activadoEn:
+                    type:
+                      - string
+                      - "null"
+                  codigosRespaldoRestantes:
+                    type: number
+                required:
+                  - estado
+                  - exigido
+                  - activadoEn
+                  - codigosRespaldoRestantes
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/auth/mfa/desactivar:
+    post:
+      operationId: post-api-auth-mfa-desactivar
+      tags:
+        - auth
+      summary: POST /api/auth/mfa/desactivar
+      description: "POST /api/auth/mfa/desactivar — { password, codigo } → 204. Con `exigido` por el admin → 409. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - perfil.contrasena.cambiar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                codigo:
+                  type: string
+              required:
+                - password
+                - codigo
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "204":
+          description: Respuesta exitosa.
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/auth/mfa/rotar:
+    post:
+      operationId: post-api-auth-mfa-rotar
+      tags:
+        - auth
+      summary: POST /api/auth/mfa/rotar
+      description: "POST /api/auth/mfa/rotar — { password, codigo } → datos del secreto NUEVO (pendiente). El vigente sigue hasta confirmar con `vincular/confirmar`. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - perfil.contrasena.cambiar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                codigo:
+                  type: string
+              required:
+                - password
+                - codigo
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  otpauthUri:
+                    type: string
+                  qrDataUrl:
+                    type: string
+                  clave:
+                    type: string
+                required:
+                  - otpauthUri
+                  - qrDataUrl
+                  - clave
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/auth/mfa/vincular:
+    post:
+      operationId: post-api-auth-mfa-vincular
+      tags:
+        - auth
+      summary: POST /api/auth/mfa/vincular
+      description: "POST /api/auth/mfa/vincular — { password } → datos para vincular (QR, clave). Con MFA ya activo → 409 (usar rotar). Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - perfil.contrasena.cambiar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+              required:
+                - password
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  otpauthUri:
+                    type: string
+                  qrDataUrl:
+                    type: string
+                  clave:
+                    type: string
+                required:
+                  - otpauthUri
+                  - qrDataUrl
+                  - clave
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/auth/mfa/vincular/confirmar:
+    post:
+      operationId: post-api-auth-mfa-vincular-confirmar
+      tags:
+        - auth
+      summary: POST /api/auth/mfa/vincular/confirmar
+      description: "POST /api/auth/mfa/vincular/confirmar — { codigo } del secreto pendiente → activa (o cambia de dispositivo) y devuelve los 10 códigos de respaldo, una sola vez. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - perfil.contrasena.cambiar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                codigo:
+                  type: string
+                  pattern: "^\\d{6}$"
+              required:
+                - codigo
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  codigosRespaldo:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - codigosRespaldo
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
   /api/auth/perfil:
     get:
       operationId: get-api-auth-perfil
@@ -691,14 +1560,14 @@ paths:
                   allOf:
                     - type: object
                       properties:
-                        name:
-                          type: string
-                        id:
-                          type: number
                         email:
                           type:
                             - string
                             - "null"
+                        id:
+                          type: number
+                        name:
+                          type: string
                         active:
                           type: boolean
                         document:
@@ -794,9 +1663,9 @@ paths:
                         soatSinTramite:
                           type: boolean
                       required:
-                        - name
-                        - id
                         - email
+                        - id
+                        - name
                         - active
                         - document
                         - documentType
@@ -3508,6 +4377,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
@@ -3518,8 +4389,6 @@ paths:
                           - aleatoria
                           - post_incidente
                           - periodica
-                      id:
-                        type: number
                       resultado:
                         type: string
                         enum:
@@ -3558,9 +4427,9 @@ paths:
                           - string
                           - "null"
                     required:
+                      - id
                       - createdAt
                       - tipo
-                      - id
                       - resultado
                       - conductorId
                       - incidentId
@@ -4236,11 +5105,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       vehicleId:
                         type: number
                       conductorId:
@@ -4292,8 +5161,8 @@ paths:
                           - string
                           - "null"
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - vehicleId
                       - conductorId
                       - lat
@@ -5099,14 +5968,14 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       userId:
                         type: number
                       estado:
@@ -5159,9 +6028,9 @@ paths:
                           - number
                           - "null"
                     required:
+                      - id
                       - createdAt
                       - updatedAt
-                      - id
                       - userId
                       - estado
                       - vigenciaDesde
@@ -5914,6 +6783,12 @@ paths:
                   data:
                     type: object
                     properties:
+                      email:
+                        type:
+                          - string
+                          - "null"
+                      id:
+                        type: number
                       nombre:
                         type: string
                       activo:
@@ -5924,6 +6799,12 @@ paths:
                       updatedAt:
                         type: string
                         format: date-time
+                      telefono:
+                        type: string
+                      direccion:
+                        type:
+                          - string
+                          - "null"
                       tipo:
                         type: string
                         enum:
@@ -5934,18 +6815,6 @@ paths:
                           - bombero
                           - policia
                           - taller_grua
-                      id:
-                        type: number
-                      email:
-                        type:
-                          - string
-                          - "null"
-                      telefono:
-                        type: string
-                      direccion:
-                        type:
-                          - string
-                          - "null"
                       observaciones:
                         type:
                           - string
@@ -5959,15 +6828,15 @@ paths:
                       prioridad:
                         type: number
                     required:
+                      - email
+                      - id
                       - nombre
                       - activo
                       - createdAt
                       - updatedAt
-                      - tipo
-                      - id
-                      - email
                       - telefono
                       - direccion
+                      - tipo
                       - observaciones
                       - zona
                       - telefonoAlternativo
@@ -6548,11 +7417,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       fecha:
                         type: string
                       observaciones:
@@ -6582,8 +7451,8 @@ paths:
                           - string
                           - "null"
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - fecha
                       - observaciones
                       - responsableId
@@ -6836,15 +7705,15 @@ paths:
                   data:
                     type: object
                     properties:
-                      vigente:
-                        type: boolean
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       version:
                         type: number
+                      vigente:
+                        type: boolean
                       createdBy:
                         type:
                           - number
@@ -6869,10 +7738,10 @@ paths:
                           - string
                           - "null"
                     required:
-                      - vigente
-                      - createdAt
                       - id
+                      - createdAt
                       - version
+                      - vigente
                       - createdBy
                       - titulo
                       - categoria
@@ -7212,7 +8081,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-b10a344d17"
+                    "$ref": "#/components/schemas/Forma-3347fd3a13"
                 required:
                   - data
         "400":
@@ -7740,13 +8609,13 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       descripcion:
                         type: string
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       estado:
                         type: string
                         enum:
@@ -7773,9 +8642,9 @@ paths:
                           - string
                           - "null"
                     required:
+                      - id
                       - descripcion
                       - createdAt
-                      - id
                       - estado
                       - incidentId
                       - responsableId
@@ -8218,7 +9087,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-b10a344d17"
+                    "$ref": "#/components/schemas/Forma-3347fd3a13"
                   fotoKey:
                     type:
                       - string
@@ -8829,6 +9698,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       descripcion:
                         type:
                           - string
@@ -8836,8 +9707,6 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       horas:
                         type: string
                       fecha:
@@ -8867,9 +9736,9 @@ paths:
                           - number
                           - "null"
                     required:
+                      - id
                       - descripcion
                       - createdAt
-                      - id
                       - horas
                       - fecha
                       - titulo
@@ -12269,14 +13138,14 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       estado:
                         type: string
                         enum:
@@ -12329,9 +13198,9 @@ paths:
                           - number
                           - "null"
                     required:
+                      - id
                       - createdAt
                       - updatedAt
-                      - id
                       - estado
                       - vigenciaDesde
                       - vigenciaHasta
@@ -13033,6 +13902,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       codigo:
                         type: string
                       nombre:
@@ -13043,8 +13914,6 @@ paths:
                         type: string
                         format: date-time
                       orden:
-                        type: number
-                      id:
                         type: number
                       requiereVigencia:
                         type: boolean
@@ -13057,12 +13926,12 @@ paths:
                         items:
                           type: string
                     required:
+                      - id
                       - codigo
                       - nombre
                       - activo
                       - createdAt
                       - orden
-                      - id
                       - requiereVigencia
                       - diasAlerta
                       - destinatariosDefault
@@ -13409,11 +14278,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       creadoPor:
                         type:
                           - number
@@ -13437,8 +14306,8 @@ paths:
                           - string
                           - "null"
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - creadoPor
                       - vehiculoPrincipalId
                       - vehiculoVinculadoId
@@ -13768,11 +14637,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       fuente:
                         type: string
                         enum:
@@ -13804,8 +14673,8 @@ paths:
                       excedioPromedio:
                         type: boolean
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - fuente
                       - usuarioId
                       - vehicleId
@@ -14226,7 +15095,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-c531b68f89"
+                    "$ref": "#/components/schemas/Forma-291f50d31e"
                 required:
                   - data
         "400":
@@ -36791,13 +37660,13 @@ paths:
                       allOf:
                         - type: object
                           properties:
-                            nombre:
-                              type: string
                             id:
                               type: number
+                            nombre:
+                              type: string
                           required:
-                            - nombre
                             - id
+                            - nombre
                         - type: object
                           properties:
                             proveedorId:
@@ -57950,7 +58819,7 @@ paths:
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/Forma-1bb6b21fd9"
+              "$ref": "#/components/schemas/Forma-3418cc4902"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -58367,7 +59236,7 @@ paths:
               type: object
               properties:
                 consulta:
-                  "$ref": "#/components/schemas/Forma-1bb6b21fd9"
+                  "$ref": "#/components/schemas/Forma-3418cc4902"
                 formato:
                   type: string
                   enum:
@@ -67889,11 +68758,11 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   motivo:
                     type: string
                     enum:
@@ -67917,8 +68786,8 @@ paths:
                       - number
                       - "null"
                 required:
-                  - createdAt
                   - id
+                  - createdAt
                   - motivo
                   - inicioAt
                   - finAt
@@ -68224,7 +69093,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - "$ref": "#/components/schemas/Forma-2c6cd6992b"
+                  - "$ref": "#/components/schemas/Forma-d2acef240c"
                   - "$ref": "#/components/schemas/Forma-fab5722a6d"
         "201":
           description: Respuesta exitosa.
@@ -68232,7 +69101,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - "$ref": "#/components/schemas/Forma-2c6cd6992b"
+                  - "$ref": "#/components/schemas/Forma-d2acef240c"
                   - "$ref": "#/components/schemas/Forma-fab5722a6d"
         "400":
           description: Petición inválida.
@@ -69031,10 +69900,10 @@ paths:
                       - detalle
                   idempotent:
                     type: boolean
-                  tipo:
-                    type: string
                   id:
                     type: number
+                  tipo:
+                    type: string
                   storageKey:
                     type:
                       - string
@@ -69078,8 +69947,8 @@ paths:
                 required:
                   - resumen
                   - idempotent
-                  - tipo
                   - id
+                  - tipo
                   - storageKey
                   - sha256
                   - generadoAt
@@ -69394,6 +70263,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
@@ -69402,8 +70273,6 @@ paths:
                     format: date-time
                   tipo:
                     type: string
-                  id:
-                    type: number
                   estado:
                     type: string
                   anio:
@@ -69445,10 +70314,10 @@ paths:
                       - string
                       - "null"
                 required:
+                  - id
                   - createdAt
                   - updatedAt
                   - tipo
-                  - id
                   - estado
                   - anio
                   - createdBy
@@ -70353,12 +71222,12 @@ paths:
                           - "null"
                       idempotent:
                         type: boolean
+                      id:
+                        type: number
                       descripcion:
                         type:
                           - string
                           - "null"
-                      id:
-                        type: number
                       numeroRecibo:
                         type:
                           - string
@@ -70391,8 +71260,8 @@ paths:
                       - breachAcumulado
                       - unusualOperationId
                       - idempotent
-                      - descripcion
                       - id
+                      - descripcion
                       - numeroRecibo
                       - fecha
                       - registradoAt
@@ -70862,18 +71731,18 @@ paths:
                     type: array
                     items:
                       "$ref": "#/components/schemas/Forma-bcc34b8628"
+                  email:
+                    type:
+                      - string
+                      - "null"
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
-                  email:
-                    type:
-                      - string
-                      - "null"
                   version:
                     type: number
                   phone:
@@ -70987,10 +71856,10 @@ paths:
                   - riskScore
                   - listDecision
                   - listMatches
+                  - email
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
-                  - email
                   - version
                   - phone
                   - address
@@ -72742,14 +73611,14 @@ paths:
                     type: array
                     items:
                       "$ref": "#/components/schemas/Forma-bcc34b8628"
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   version:
                     type: number
                   userId:
@@ -72800,9 +73669,9 @@ paths:
                 required:
                   - listDecision
                   - listMatches
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - version
                   - userId
                   - createdBy
@@ -73917,11 +74786,11 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   version:
                     type: number
                   sha256:
@@ -73961,8 +74830,8 @@ paths:
                       - string
                       - "null"
                 required:
-                  - createdAt
                   - id
+                  - createdAt
                   - version
                   - sha256
                   - createdBy
@@ -74580,11 +75449,11 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   userId:
                     type: number
                   rol:
@@ -74621,8 +75490,8 @@ paths:
                       - number
                       - "null"
                 required:
-                  - createdAt
                   - id
+                  - createdAt
                   - userId
                   - rol
                   - validFrom
@@ -76571,10 +77440,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  tipo:
-                    type: string
                   id:
                     type: number
+                  tipo:
+                    type: string
                   storageKey:
                     type:
                       - string
@@ -76616,8 +77485,8 @@ paths:
                       - string
                       - "null"
                 required:
-                  - tipo
                   - id
+                  - tipo
                   - storageKey
                   - sha256
                   - generadoAt
@@ -77318,11 +78187,11 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   createdBy:
                     type:
                       - number
@@ -77357,8 +78226,8 @@ paths:
                       - number
                       - "null"
                 required:
-                  - createdAt
                   - id
+                  - createdAt
                   - createdBy
                   - description
                   - title
@@ -78009,14 +78878,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   version:
                     type: number
                   decision:
@@ -78070,9 +78939,9 @@ paths:
                       - string
                       - "null"
                 required:
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - version
                   - decision
                   - counterpartyId
@@ -79226,6 +80095,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       codigo:
                         type: string
                       nombre:
@@ -79239,8 +80110,6 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       systemId:
                         type:
                           - number
@@ -79254,12 +80123,12 @@ paths:
                           - string
                           - "null"
                     required:
+                      - id
                       - codigo
                       - nombre
                       - descripcion
                       - activo
                       - createdAt
-                      - id
                       - systemId
                       - subsystemId
                       - tiempoEstimadoHoras
@@ -79862,14 +80731,14 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       estado:
                         type: string
                         enum:
@@ -79896,9 +80765,9 @@ paths:
                           - number
                           - "null"
                     required:
+                      - id
                       - createdAt
                       - updatedAt
-                      - id
                       - estado
                       - creadoPor
                       - numero
@@ -80242,7 +81111,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-1f9c9a05d6"
+                    "$ref": "#/components/schemas/Forma-74afb1a101"
                 required:
                   - data
         "400":
@@ -80685,34 +81554,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    type: object
-                    properties:
-                      codigo:
-                        type: string
-                      nombre:
-                        type: string
-                      descripcion:
-                        type:
-                          - string
-                          - "null"
-                      activo:
-                        type: boolean
-                      createdAt:
-                        type: string
-                        format: date-time
-                      updatedAt:
-                        type: string
-                        format: date-time
-                      id:
-                        type: number
-                    required:
-                      - codigo
-                      - nombre
-                      - descripcion
-                      - activo
-                      - createdAt
-                      - updatedAt
-                      - id
+                    "$ref": "#/components/schemas/Forma-60412a5d0f"
                 required:
                   - data
         "400":
@@ -81689,11 +82531,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       tipoVehiculo:
                         type:
                           - string
@@ -81743,8 +82585,8 @@ paths:
                           - number
                           - "null"
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - tipoVehiculo
                       - combustible
                       - routineId
@@ -82155,6 +82997,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
@@ -82166,8 +83010,6 @@ paths:
                         enum:
                           - manual
                           - automatica
-                      id:
-                        type: number
                       estado:
                         type: string
                         enum:
@@ -82206,10 +83048,10 @@ paths:
                       secuencial:
                         type: boolean
                     required:
+                      - id
                       - createdAt
                       - updatedAt
                       - tipo
-                      - id
                       - estado
                       - creadoPor
                       - notas
@@ -82699,6 +83541,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       codigo:
                         type: string
                       nombre:
@@ -82708,16 +83552,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       systemId:
                         type: number
                     required:
+                      - id
                       - codigo
                       - nombre
                       - activo
                       - createdAt
-                      - id
                       - systemId
                 required:
                   - data
@@ -82919,6 +83761,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       codigo:
                         type: string
                       nombre:
@@ -82930,15 +83774,13 @@ paths:
                         format: date-time
                       orden:
                         type: number
-                      id:
-                        type: number
                     required:
+                      - id
                       - codigo
                       - nombre
                       - activo
                       - createdAt
                       - orden
-                      - id
                 required:
                   - data
         "400":
@@ -83196,7 +84038,7 @@ paths:
                 type: object
                 properties:
                   data:
-                    "$ref": "#/components/schemas/Forma-1f9c9a05d6"
+                    "$ref": "#/components/schemas/Forma-74afb1a101"
                 required:
                   - data
         "400":
@@ -83882,11 +84724,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       notas:
                         type:
                           - string
@@ -83906,8 +84748,8 @@ paths:
                       costoManoObra:
                         type: string
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - notas
                       - woId
                       - jobId
@@ -84064,11 +84906,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       concepto:
                         type: string
                       woId:
@@ -84076,8 +84918,8 @@ paths:
                       monto:
                         type: string
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - concepto
                       - woId
                       - monto
@@ -84231,11 +85073,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       partId:
                         type: number
                       cantidad:
@@ -84255,8 +85097,8 @@ paths:
                       aplicadoStock:
                         type: boolean
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - partId
                       - cantidad
                       - valorUnit
@@ -84410,11 +85252,11 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       woId:
                         type: number
                       texto:
@@ -84428,8 +85270,8 @@ paths:
                           - number
                           - "null"
                     required:
-                      - createdAt
                       - id
+                      - createdAt
                       - woId
                       - texto
                       - archivos
@@ -84766,6 +85608,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       codigo:
                         type: string
                       nombre:
@@ -84778,8 +85622,6 @@ paths:
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       systemId:
                         type:
                           - number
@@ -84801,12 +85643,12 @@ paths:
                           - string
                           - "null"
                     required:
+                      - id
                       - codigo
                       - nombre
                       - activo
                       - createdAt
                       - updatedAt
-                      - id
                       - systemId
                       - unidadMedida
                       - inventariable
@@ -85308,6 +86150,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       codigo:
                         type: string
                       nombre:
@@ -85317,18 +86161,16 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       bodega:
                         type:
                           - string
                           - "null"
                     required:
+                      - id
                       - codigo
                       - nombre
                       - activo
                       - createdAt
-                      - id
                       - bodega
                 required:
                   - data
@@ -85637,6 +86479,8 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
@@ -85648,8 +86492,6 @@ paths:
                           - traslado
                           - ajuste
                           - reverso_ot
-                      id:
-                        type: number
                       factura:
                         type:
                           - string
@@ -85689,9 +86531,9 @@ paths:
                           - number
                           - "null"
                     required:
+                      - id
                       - createdAt
                       - tipo
-                      - id
                       - factura
                       - usuarioId
                       - fecha
@@ -87651,6 +88493,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
@@ -87664,8 +88508,6 @@ paths:
                       - externa
                       - supert
                       - onac
-                  id:
-                    type: number
                   estado:
                     type: string
                     enum:
@@ -87707,10 +88549,10 @@ paths:
                       - string
                       - "null"
                 required:
+                  - id
                   - createdAt
                   - updatedAt
                   - tipo
-                  - id
                   - estado
                   - anio
                   - createdBy
@@ -88093,6 +88935,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   descripcion:
                     type: string
                   createdAt:
@@ -88101,8 +88945,6 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   estado:
                     type: string
                     enum:
@@ -88153,10 +88995,10 @@ paths:
                       - number
                       - "null"
                 required:
+                  - id
                   - descripcion
                   - createdAt
                   - updatedAt
-                  - id
                   - estado
                   - responsableId
                   - fechaLimite
@@ -88343,6 +89185,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   nombre:
                     type: string
                   activo:
@@ -88353,8 +89197,6 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   createdBy:
                     type: number
                   periodicidad:
@@ -88365,11 +89207,11 @@ paths:
                       - trimestral
                       - semestral
                 required:
+                  - id
                   - nombre
                   - activo
                   - createdAt
                   - updatedAt
-                  - id
                   - createdBy
                   - periodicidad
         "400":
@@ -88687,14 +89529,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   estado:
                     type: string
                     enum:
@@ -88755,9 +89597,9 @@ paths:
                     items:
                       type: number
                 required:
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - estado
                   - numero
                   - createdBy
@@ -89450,6 +90292,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
@@ -89461,8 +90305,6 @@ paths:
                       - lecciones_aprendidas
                       - capacitacion
                       - recordatorio
-                  id:
-                    type: number
                   asunto:
                     type: string
                   pdfStorageKey:
@@ -89491,9 +90333,9 @@ paths:
                   acusesCount:
                     type: number
                 required:
+                  - id
                   - createdAt
                   - tipo
-                  - id
                   - asunto
                   - pdfStorageKey
                   - cuerpoMd
@@ -89947,14 +90789,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   nit:
                     type: string
                   estado:
@@ -90006,9 +90848,9 @@ paths:
                       - string
                       - "null"
                 required:
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - nit
                   - estado
                   - razonSocial
@@ -90355,14 +91197,14 @@ paths:
                 properties:
                   count:
                     type: number
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   estado:
                     type: string
                     enum:
@@ -90401,9 +91243,9 @@ paths:
                       - "null"
                 required:
                   - count
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - estado
                   - anio
                   - createdBy
@@ -92548,8 +93390,8 @@ paths:
               schema:
                 type: object
                 properties:
-                  vigente:
-                    type: boolean
+                  id:
+                    type: number
                   codigo:
                     type: string
                   createdAt:
@@ -92558,6 +93400,8 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
+                  vigente:
+                    type: boolean
                   tipo:
                     type: string
                     enum:
@@ -92567,8 +93411,6 @@ paths:
                       - resolucion
                       - circular
                       - norma_tecnica
-                  id:
-                    type: number
                   emisor:
                     type: string
                   createdBy:
@@ -92608,12 +93450,12 @@ paths:
                       - string
                       - "null"
                 required:
-                  - vigente
+                  - id
                   - codigo
                   - createdAt
                   - updatedAt
+                  - vigente
                   - tipo
-                  - id
                   - emisor
                   - createdBy
                   - titulo
@@ -93314,14 +94156,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   estado:
                     type: string
                     enum:
@@ -93348,9 +94190,9 @@ paths:
                       - "null"
                     format: date-time
                 required:
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - estado
                   - anio
                   - createdBy
@@ -93721,12 +94563,12 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   codigo:
                     type: string
                   descripcion:
                     type: string
-                  id:
-                    type: number
                   responsableId:
                     type:
                       - number
@@ -93744,9 +94586,9 @@ paths:
                   metaPct:
                     type: string
                 required:
+                  - id
                   - codigo
                   - descripcion
-                  - id
                   - responsableId
                   - fechaLimite
                   - unidad
@@ -94193,6 +95035,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   descripcion:
                     type: string
                   createdAt:
@@ -94201,8 +95045,6 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   estado:
                     type: string
                     enum:
@@ -94233,10 +95075,10 @@ paths:
                     items:
                       type: string
                 required:
+                  - id
                   - descripcion
                   - createdAt
                   - updatedAt
-                  - id
                   - estado
                   - responsableId
                   - presupuestoCop
@@ -94408,14 +95250,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   version:
                     type: number
                   estado:
@@ -94474,9 +95316,9 @@ paths:
                   optimisticV:
                     type: number
                 required:
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - version
                   - estado
                   - vigenciaDesde
@@ -95235,6 +96077,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   descripcion:
                     type:
                       - string
@@ -95252,8 +96096,6 @@ paths:
                       - A
                       - C
                       - I
-                  id:
-                    type: number
                   rol:
                     type: string
                   createdBy:
@@ -95265,11 +96107,11 @@ paths:
                   procesoNombre:
                     type: string
                 required:
+                  - id
                   - descripcion
                   - createdAt
                   - updatedAt
                   - tipo
-                  - id
                   - rol
                   - createdBy
                   - optimisticV
@@ -95984,14 +96826,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   accion:
                     type: string
                     enum:
@@ -96015,9 +96857,9 @@ paths:
                   habilitado:
                     type: boolean
                 required:
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - accion
                   - tipoDocumento
                   - createdBy
@@ -98570,9 +99412,9 @@ paths:
                   tamano:
                     type: number
                     enum:
-                      - 25
-                      - 100
                       - 50
+                      - 100
+                      - 25
                   truncado:
                     type: boolean
                   rango:
@@ -99786,6 +100628,12 @@ paths:
                   data:
                     type: object
                     properties:
+                      email:
+                        type:
+                          - string
+                          - "null"
+                      id:
+                        type: number
                       nombre:
                         type: string
                       activo:
@@ -99796,12 +100644,6 @@ paths:
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
-                      email:
-                        type:
-                          - string
-                          - "null"
                       telefono:
                         type:
                           - string
@@ -99834,12 +100676,12 @@ paths:
                           - string
                           - "null"
                     required:
+                      - email
+                      - id
                       - nombre
                       - activo
                       - createdAt
                       - updatedAt
-                      - id
-                      - email
                       - telefono
                       - direccion
                       - createdBy
@@ -100700,14 +101542,14 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       deletedAt:
                         type:
                           - string
@@ -100875,9 +101717,9 @@ paths:
                           - "null"
                         format: date-time
                     required:
+                      - id
                       - createdAt
                       - updatedAt
-                      - id
                       - deletedAt
                       - deletedBy
                       - estado
@@ -102462,6 +103304,12 @@ paths:
                   data:
                     type: object
                     properties:
+                      email:
+                        type:
+                          - string
+                          - "null"
+                      id:
+                        type: number
                       nombre:
                         type: string
                       activo:
@@ -102472,12 +103320,6 @@ paths:
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
-                      email:
-                        type:
-                          - string
-                          - "null"
                       telefono:
                         type:
                           - string
@@ -102514,12 +103356,12 @@ paths:
                           - string
                           - "null"
                     required:
+                      - email
+                      - id
                       - nombre
                       - activo
                       - createdAt
                       - updatedAt
-                      - id
-                      - email
                       - telefono
                       - direccion
                       - clientId
@@ -103295,14 +104137,14 @@ paths:
                   data:
                     type: object
                     properties:
+                      id:
+                        type: number
                       createdAt:
                         type: string
                         format: date-time
                       updatedAt:
                         type: string
                         format: date-time
-                      id:
-                        type: number
                       deletedAt:
                         type:
                           - string
@@ -103457,9 +104299,9 @@ paths:
                       rowVersion:
                         type: number
                     required:
+                      - id
                       - createdAt
                       - updatedAt
-                      - id
                       - deletedAt
                       - deletedBy
                       - clientId
@@ -104499,6 +105341,12 @@ paths:
                   data:
                     type: object
                     properties:
+                      email:
+                        type:
+                          - string
+                          - "null"
+                      id:
+                        type: number
                       nombre:
                         type: string
                       activo:
@@ -104509,18 +105357,6 @@ paths:
                       updatedAt:
                         type: string
                         format: date-time
-                      tipo:
-                        type: string
-                        enum:
-                          - propietario
-                          - poseedor
-                          - tenedor
-                      id:
-                        type: number
-                      email:
-                        type:
-                          - string
-                          - "null"
                       telefono:
                         type:
                           - string
@@ -104529,6 +105365,12 @@ paths:
                         type:
                           - string
                           - "null"
+                      tipo:
+                        type: string
+                        enum:
+                          - propietario
+                          - poseedor
+                          - tenedor
                       createdBy:
                         type:
                           - number
@@ -104557,15 +105399,15 @@ paths:
                           - number
                           - "null"
                     required:
+                      - email
+                      - id
                       - nombre
                       - activo
                       - createdAt
                       - updatedAt
-                      - tipo
-                      - id
-                      - email
                       - telefono
                       - direccion
+                      - tipo
                       - createdBy
                       - notas
                       - tipoDoc
@@ -105542,6 +106384,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   codigo:
                     type: string
                   nombre:
@@ -105554,8 +106398,6 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   origen:
                     type: string
                   destino:
@@ -105592,12 +106434,12 @@ paths:
                       - string
                       - "null"
                 required:
+                  - id
                   - codigo
                   - nombre
                   - activo
                   - createdAt
                   - updatedAt
-                  - id
                   - origen
                   - destino
                   - createdBy
@@ -106071,6 +106913,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   nombre:
                     type: string
                   descripcion:
@@ -106092,8 +106936,6 @@ paths:
                       - descargue
                   orden:
                     type: number
-                  id:
-                    type: number
                   observaciones:
                     type:
                       - string
@@ -106113,11 +106955,11 @@ paths:
                       - string
                       - "null"
                 required:
+                  - id
                   - nombre
                   - descripcion
                   - tipo
                   - orden
-                  - id
                   - observaciones
                   - lat
                   - lng
@@ -106742,8 +107584,8 @@ paths:
               schema:
                 type: object
                 properties:
-                  vigente:
-                    type: boolean
+                  id:
+                    type: number
                   nombre:
                     type: string
                   createdAt:
@@ -106752,8 +107594,6 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   telefono:
                     type:
                       - string
@@ -106762,6 +107602,8 @@ paths:
                     type:
                       - string
                       - "null"
+                  vigente:
+                    type: boolean
                   createdBy:
                     type:
                       - number
@@ -106791,13 +107633,13 @@ paths:
                     items:
                       type: string
                 required:
-                  - vigente
+                  - id
                   - nombre
                   - createdAt
                   - updatedAt
-                  - id
                   - telefono
                   - contacto
+                  - vigente
                   - createdBy
                   - lat
                   - lng
@@ -107286,14 +108128,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
                   updatedAt:
                     type: string
                     format: date-time
-                  id:
-                    type: number
                   estado:
                     type: string
                     enum:
@@ -107323,9 +108165,9 @@ paths:
                   evaluadorId:
                     type: number
                 required:
+                  - id
                   - createdAt
                   - updatedAt
-                  - id
                   - estado
                   - fecha
                   - aprobadoPor
@@ -117559,14 +118401,14 @@ paths:
                     items:
                       type: object
                       properties:
+                        id:
+                          type: number
                         createdAt:
                           type: string
                           format: date-time
                         updatedAt:
                           type: string
                           format: date-time
-                        id:
-                          type: number
                         notes:
                           type:
                             - string
@@ -117619,9 +118461,9 @@ paths:
                             - string
                             - "null"
                       required:
+                        - id
                         - createdAt
                         - updatedAt
-                        - id
                         - notes
                         - tramiteId
                         - vehicleId
@@ -119208,7 +120050,7 @@ paths:
                   items:
                     type: array
                     items:
-                      "$ref": "#/components/schemas/Forma-43d7094a47"
+                      "$ref": "#/components/schemas/Forma-d4eac48012"
                   total:
                     type: number
                   limit:
@@ -119307,7 +120149,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-43d7094a47"
+                "$ref": "#/components/schemas/Forma-d4eac48012"
         "400":
           description: Petición inválida.
           content:
@@ -119463,7 +120305,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - "$ref": "#/components/schemas/Forma-43d7094a47"
+                  - "$ref": "#/components/schemas/Forma-d4eac48012"
                   - type: object
                     properties:
                       archivos:
@@ -119652,7 +120494,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-43d7094a47"
+                "$ref": "#/components/schemas/Forma-d4eac48012"
         "400":
           description: Petición inválida.
           content:
@@ -120315,17 +121157,17 @@ paths:
               schema:
                 type: object
                 properties:
+                  id:
+                    type: number
                   createdAt:
                     type: string
                     format: date-time
-                  tipo:
-                    type: string
-                  id:
-                    type: number
                   size:
                     type:
                       - number
                       - "null"
+                  tipo:
+                    type: string
                   tramiteId:
                     type: number
                   filename:
@@ -120339,10 +121181,10 @@ paths:
                       - string
                       - "null"
                 required:
-                  - createdAt
-                  - tipo
                   - id
+                  - createdAt
                   - size
+                  - tipo
                   - tramiteId
                   - filename
                   - originalName
@@ -122071,7 +122913,7 @@ paths:
                   ok:
                     type: boolean
                   tramite:
-                    "$ref": "#/components/schemas/Forma-43d7094a47"
+                    "$ref": "#/components/schemas/Forma-d4eac48012"
                   checklistSugeridos:
                     type: array
                     items:
@@ -127655,21 +128497,35 @@ paths:
                       type:
                         - string
                         - "null"
-                    username:
-                      type: string
-                    role:
-                      type: string
-                    name:
-                      type: string
-                    createdAt:
-                      type: string
-                      format: date-time
-                    id:
-                      type: number
+                    mfa:
+                      type: object
+                      properties:
+                        estado:
+                          type: string
+                          enum:
+                            - activo
+                            - pendiente
+                            - inactivo
+                        exigido:
+                          type: boolean
+                      required:
+                        - estado
+                        - exigido
                     email:
                       type:
                         - string
                         - "null"
+                    id:
+                      type: number
+                    username:
+                      type: string
+                    name:
+                      type: string
+                    role:
+                      type: string
+                    createdAt:
+                      type: string
+                      format: date-time
                     active:
                       type: boolean
                     allowedPages:
@@ -127705,12 +128561,13 @@ paths:
                     - organismosCodigos
                     - funciones
                     - proveedorNombre
-                    - username
-                    - role
-                    - name
-                    - createdAt
-                    - id
+                    - mfa
                     - email
+                    - id
+                    - username
+                    - name
+                    - role
+                    - createdAt
                     - active
                     - allowedPages
                     - transitoCodigo
@@ -127819,11 +128676,9 @@ paths:
                   minLength: 1
                   maxLength: 100
                 email:
-                  anyOf:
-                    - type: string
-                    - type: string
-                      enum:
-                        - ""
+                  type: string
+                  maxLength: 150
+                  format: email
                 password:
                   type: string
                   minLength: 8
@@ -127905,15 +128760,15 @@ paths:
                                 type: array
                                 items:
                                   type: string
+                              email:
+                                type: array
+                                items:
+                                  type: string
                               password:
                                 type: array
                                 items:
                                   type: string
                               role:
-                                type: array
-                                items:
-                                  type: string
-                              email:
                                 type: array
                                 items:
                                   type: string
@@ -128170,12 +129025,9 @@ paths:
                   minLength: 1
                   maxLength: 100
                 email:
-                  anyOf:
-                    - type: string
-                    - type: string
-                      enum:
-                        - ""
-                    - type: "null"
+                  type: string
+                  maxLength: 150
+                  format: email
                 role:
                   type: string
                 funciones:
@@ -128212,8 +129064,6 @@ paths:
                   items:
                     type: string
                     pattern: "^\\d{5}$"
-              required:
-                - email
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -128347,6 +129197,12 @@ paths:
             application/json:
               schema:
                 anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
                   - type: object
                     properties:
                       error:
@@ -128688,6 +129544,332 @@ paths:
                 required:
                   - ok
                   - user
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/users/{id}/mfa/desactivar":
+    post:
+      operationId: post-api-users-id-mfa-desactivar
+      tags:
+        - users
+      summary: "POST /api/users/:id/mfa/desactivar"
+      description: "Fuente: apps/api/src/modules/users/users.routes.ts. Exige la función: usuarios.usuario.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - usuarios.usuario.editar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  estado:
+                    type: string
+                  exigido:
+                    type: boolean
+                required:
+                  - ok
+                  - estado
+                  - exigido
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/users/{id}/mfa/exigencia":
+    put:
+      operationId: put-api-users-id-mfa-exigencia
+      tags:
+        - users
+      summary: "PUT /api/users/:id/mfa/exigencia"
+      description: "Fuente: apps/api/src/modules/users/users.routes.ts. Exige la función: usuarios.usuario.editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - usuarios.usuario.editar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                exigido:
+                  type: boolean
+              required:
+                - exigido
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  exigido:
+                    type: boolean
+                required:
+                  - ok
+                  - exigido
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/users/{id}/mfa/restablecer":
+    post:
+      operationId: post-api-users-id-mfa-restablecer
+      tags:
+        - users
+      summary: "POST /api/users/:id/mfa/restablecer"
+      description: "Épica #14706 (ADR-0059 D7): doble factor de otro usuario. Handlers en users-mfa.ts. Fuente: apps/api/src/modules/users/users.routes.ts. Exige la función: usuarios.sesiones.invalidar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - usuarios.sesiones.invalidar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                required:
+                  - ok
         "400":
           description: Petición inválida.
           content:
@@ -129230,7 +130412,6 @@ paths:
                             - string
                             - "null"
                           enum:
-                            - password
                             - role
                             - nombre
                             - descripcion
@@ -129243,6 +130424,7 @@ paths:
                             - flito_proveedor_id
                             - deleted_at
                             - compania_id
+                            - password
                             - funciones
                             - organismos_codigos
                             - flito_proveedor_soat_id
@@ -131422,7 +132604,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-c531b68f89"
+                "$ref": "#/components/schemas/Forma-291f50d31e"
         "400":
           description: Petición inválida.
           content:
@@ -134395,79 +135577,6 @@ components:
         - revocadoMotivo
         - revocadoPor
         - createdAt
-    Forma-1bb6b21fd9:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        metrica:
-          type: string
-          enum:
-            - tramites
-            - tramites_creados
-            - sin_facturar
-            - tramites_aprobados
-            - tiempo_creacion_aprobacion
-            - costo_logistica
-            - impuestos_pagados
-            - derechos_pagados
-            - ingreso_liquidado
-            - wip_activo
-            - dias_en_estado
-            - tasa_aprobacion
-            - soat_gestionados
-            - soat_pagados_valor
-            - impuestos_gestionados
-            - derechos_registrados
-        agrupacion:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        agrupacionColumnas:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        fechaBase:
-          type: string
-          enum:
-            - pago
-            - creacion
-            - aprobacion
-            - facturacion
-        filtro:
-          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
-        limite:
-          type: integer
-          exclusiveMinimum: 0
-        top:
-          type: number
-          enum:
-            - 20
-            - 5
-            - 10
-            - 50
-        comparar:
-          type: boolean
-      required:
-        - metrica
-        - filtro
     Forma-1bb7523cd2:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134621,120 +135730,6 @@ components:
         - contactEmail
         - phoneIndicative
         - phoneNumber
-    Forma-1f9c9a05d6:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        id:
-          type: number
-        tipoTrabajo:
-          type: string
-          enum:
-            - preventivo
-            - correctivo
-            - predictivo
-        estado:
-          type: string
-          enum:
-            - abierta
-            - cerrada_tecnica
-            - cerrada_final
-            - anulada
-        creadoPor:
-          type:
-            - number
-            - "null"
-        numero:
-          type: string
-        vehicleId:
-          type: number
-        observaciones:
-          type:
-            - string
-            - "null"
-        routineId:
-          type:
-            - number
-            - "null"
-        preOrderId:
-          type:
-            - number
-            - "null"
-        fechaIngresoTaller:
-          type: string
-          format: date-time
-        fechaOrden:
-          type: string
-        posibleCierre:
-          type:
-            - string
-            - "null"
-        medicionIngreso:
-          type:
-            - number
-            - "null"
-        proveedorId:
-          type:
-            - number
-            - "null"
-        falla:
-          type:
-            - string
-            - "null"
-        conductorId:
-          type:
-            - number
-            - "null"
-        fechaCierreTecnica:
-          type:
-            - string
-            - "null"
-          format: date-time
-        fechaCierreFinal:
-          type:
-            - string
-            - "null"
-          format: date-time
-        garantia:
-          type: boolean
-        metodoPago:
-          type:
-            - string
-            - "null"
-        costoTotalCalculado:
-          type:
-            - string
-            - "null"
-      required:
-        - createdAt
-        - updatedAt
-        - id
-        - tipoTrabajo
-        - estado
-        - creadoPor
-        - numero
-        - vehicleId
-        - observaciones
-        - routineId
-        - preOrderId
-        - fechaIngresoTaller
-        - fechaOrden
-        - posibleCierre
-        - medicionIngreso
-        - proveedorId
-        - falla
-        - conductorId
-        - fechaCierreTecnica
-        - fechaCierreFinal
-        - garantia
-        - metodoPago
-        - costoTotalCalculado
     Forma-1fdc9fa5ac:
       description: Forma que comparten varias operaciones.
       type: object
@@ -135495,6 +136490,285 @@ components:
         - valor
         - confianza
         - confiable
+    Forma-291f50d31e:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: number
+        brand:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        vin:
+          type:
+            - string
+            - "null"
+        plate:
+          type:
+            - string
+            - "null"
+        ownerName:
+          type:
+            - string
+            - "null"
+        ownerDocument:
+          type:
+            - string
+            - "null"
+        model:
+          type:
+            - string
+            - "null"
+        year:
+          type:
+            - number
+            - "null"
+        vehicleClass:
+          type:
+            - string
+            - "null"
+        notes:
+          type:
+            - string
+            - "null"
+        clientId:
+          type:
+            - number
+            - "null"
+        stage:
+          type: string
+          enum:
+            - ingreso
+            - impuesto
+            - soat_pendiente
+            - soat_comprado
+            - soat_verificado
+            - listo
+        taxPaid:
+          type: boolean
+        taxAmount:
+          type:
+            - number
+            - "null"
+        taxDate:
+          type:
+            - string
+            - "null"
+        avaluoComercial:
+          type:
+            - number
+            - "null"
+        impuestoTotalPagar:
+          type:
+            - number
+            - "null"
+        formularioNo:
+          type:
+            - string
+            - "null"
+        taxSource:
+          type:
+            - string
+            - "null"
+        multasEstado:
+          type: string
+          enum:
+            - no_consultado
+            - sin_multas
+            - con_multas
+            - acuerdo_pago
+        multasTotal:
+          type:
+            - string
+            - "null"
+        multasCount:
+          type:
+            - number
+            - "null"
+        multasConsultadoAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        multasNotas:
+          type:
+            - string
+            - "null"
+        esFlotaPropia:
+          type: boolean
+        alias:
+          type:
+            - string
+            - "null"
+        tipoVehiculo:
+          type:
+            - string
+            - "null"
+          enum:
+            - tractomula
+            - camion
+            - buseta
+            - camioneta
+            - automovil
+            - motocicleta
+            - otro
+            - null
+        tipoMedicion:
+          type:
+            - string
+            - "null"
+          enum:
+            - km
+            - horas
+            - ambos
+            - null
+        medicionPrincipal:
+          type:
+            - string
+            - "null"
+        tipoTrabajo:
+          type:
+            - string
+            - "null"
+          enum:
+            - bajo
+            - normal
+            - severo
+            - null
+        combustiblePrincipal:
+          type:
+            - string
+            - "null"
+          enum:
+            - acpm
+            - gasolina
+            - gas
+            - electrico
+            - hibrido
+            - null
+        combustibleSecundario:
+          type:
+            - string
+            - "null"
+          enum:
+            - acpm
+            - gasolina
+            - gas
+            - electrico
+            - hibrido
+            - null
+        numMotor:
+          type:
+            - string
+            - "null"
+        numSerie:
+          type:
+            - string
+            - "null"
+        fechaCompra:
+          type:
+            - string
+            - "null"
+        precioCompra:
+          type:
+            - string
+            - "null"
+        distMax24h:
+          type:
+            - number
+            - "null"
+        distPromedioDia:
+          type:
+            - number
+            - "null"
+        horasOpMes:
+          type:
+            - number
+            - "null"
+        rendimientoIdeal:
+          type:
+            - string
+            - "null"
+        color:
+          type:
+            - string
+            - "null"
+        cilindraje:
+          type:
+            - string
+            - "null"
+        carroceria:
+          type:
+            - string
+            - "null"
+        tipoServicio:
+          type:
+            - string
+            - "null"
+        pasajerosSentados:
+          type:
+            - string
+            - "null"
+        puertas:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - brand
+        - createdAt
+        - updatedAt
+        - vin
+        - plate
+        - ownerName
+        - ownerDocument
+        - model
+        - year
+        - vehicleClass
+        - notes
+        - clientId
+        - stage
+        - taxPaid
+        - taxAmount
+        - taxDate
+        - avaluoComercial
+        - impuestoTotalPagar
+        - formularioNo
+        - taxSource
+        - multasEstado
+        - multasTotal
+        - multasCount
+        - multasConsultadoAt
+        - multasNotas
+        - esFlotaPropia
+        - alias
+        - tipoVehiculo
+        - tipoMedicion
+        - medicionPrincipal
+        - tipoTrabajo
+        - combustiblePrincipal
+        - combustibleSecundario
+        - numMotor
+        - numSerie
+        - fechaCompra
+        - precioCompra
+        - distMax24h
+        - distPromedioDia
+        - horasOpMes
+        - rendimientoIdeal
+        - color
+        - cilindraje
+        - carroceria
+        - tipoServicio
+        - pasajerosSentados
+        - puertas
     Forma-29ba632939:
       description: Forma que comparten varias operaciones.
       type: object
@@ -135697,74 +136971,6 @@ components:
         - cerradoPor
         - createdAt
         - updatedAt
-    Forma-2c6cd6992b:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        id:
-          type: number
-        vehicleId:
-          type:
-            - number
-            - "null"
-        observaciones:
-          type:
-            - string
-            - "null"
-        conductorId:
-          type: number
-        checklistId:
-          type:
-            - number
-            - "null"
-        cerrada:
-          type: boolean
-        optimisticV:
-          type: number
-        inicioAt:
-          type: string
-          format: date-time
-        finAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        horasConduccion:
-          type:
-            - string
-            - "null"
-        horasDescansoPre:
-          type:
-            - string
-            - "null"
-        cerradaAutomatica:
-          type: boolean
-        cerradaPor:
-          type:
-            - number
-            - "null"
-      required:
-        - createdAt
-        - updatedAt
-        - id
-        - vehicleId
-        - observaciones
-        - conductorId
-        - checklistId
-        - cerrada
-        - optimisticV
-        - inicioAt
-        - finAt
-        - horasConduccion
-        - horasDescansoPre
-        - cerradaAutomatica
-        - cerradaPor
     Forma-2ea8aaa64a:
       description: Forma que comparten varias operaciones.
       type: object
@@ -136061,6 +137267,211 @@ components:
         - descripcion
         - activo
         - createdAt
+    Forma-3347fd3a13:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: number
+        descripcion:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        tipo:
+          type: string
+          enum:
+            - accidente
+            - casi_accidente
+            - comparendo
+        estado:
+          type: string
+          enum:
+            - abierto
+            - investigacion
+            - cerrado
+        vehicleId:
+          type:
+            - number
+            - "null"
+        fecha:
+          type: string
+        conductorId:
+          type:
+            - number
+            - "null"
+        hora:
+          type:
+            - string
+            - "null"
+        lugarTexto:
+          type:
+            - string
+            - "null"
+        lat:
+          type:
+            - string
+            - "null"
+        lng:
+          type:
+            - string
+            - "null"
+        gravedad:
+          type: string
+          enum:
+            - sin
+            - leve
+            - grave
+            - fatal
+        costos:
+          type: string
+        victimasCount:
+          type: number
+        diasPerdidos:
+          type: number
+        comparendoNumero:
+          type:
+            - string
+            - "null"
+        valorMulta:
+          type:
+            - string
+            - "null"
+        fotosKeys:
+          type: array
+          items:
+            type: string
+        reportadoPor:
+          type:
+            - number
+            - "null"
+        causaRaizMetodo:
+          type:
+            - string
+            - "null"
+          enum:
+            - otro
+            - "5_porques"
+            - ishikawa
+            - arbol_causas
+            - null
+        causaRaizJsonb:
+          description: "[por verificar] el código la tipa como `unknown`."
+        investigacionResponsableId:
+          type:
+            - number
+            - "null"
+        investigacionCerradaAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        closedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - id
+        - descripcion
+        - createdAt
+        - tipo
+        - estado
+        - vehicleId
+        - fecha
+        - conductorId
+        - hora
+        - lugarTexto
+        - lat
+        - lng
+        - gravedad
+        - costos
+        - victimasCount
+        - diasPerdidos
+        - comparendoNumero
+        - valorMulta
+        - fotosKeys
+        - reportadoPor
+        - causaRaizMetodo
+        - causaRaizJsonb
+        - investigacionResponsableId
+        - investigacionCerradaAt
+        - closedAt
+    Forma-3418cc4902:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        metrica:
+          type: string
+          enum:
+            - tramites
+            - tramites_creados
+            - sin_facturar
+            - tramites_aprobados
+            - tiempo_creacion_aprobacion
+            - costo_logistica
+            - impuestos_pagados
+            - derechos_pagados
+            - ingreso_liquidado
+            - wip_activo
+            - dias_en_estado
+            - tasa_aprobacion
+            - soat_gestionados
+            - soat_pagados_valor
+            - impuestos_gestionados
+            - derechos_registrados
+        agrupacion:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        agrupacionColumnas:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        fechaBase:
+          type: string
+          enum:
+            - pago
+            - creacion
+            - aprobacion
+            - facturacion
+        filtro:
+          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
+        limite:
+          type: integer
+          exclusiveMinimum: 0
+        top:
+          type: number
+          enum:
+            - 20
+            - 50
+            - 10
+            - 5
+        comparar:
+          type: boolean
+      required:
+        - metrica
+        - filtro
     Forma-3558cf9488:
       description: Forma que comparten varias operaciones.
       type: object
@@ -136411,151 +137822,6 @@ components:
         - otra_compania
         - ya_conciliada
         - cobrado_otro_cliente
-    Forma-43d7094a47:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        tipo:
-          type: string
-        id:
-          type: number
-        vin:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-          enum:
-            - soat_comprado
-            - soat_verificado
-            - anulado
-            - entregado
-            - aprobado
-            - rechazado
-            - completado
-            - radicado
-            - borrador
-            - en_validacion
-            - documentos
-            - identidad
-            - enviado_transito
-            - recibido_transito
-            - placa_preasignada
-            - solicitud_soat
-            - subsanacion
-            - en_tramite
-        organismoCodigo:
-          type:
-            - string
-            - "null"
-        placa:
-          type:
-            - string
-            - "null"
-        numeroRadicado:
-          type:
-            - string
-            - "null"
-        creadoPor:
-          type: number
-        notas:
-          type:
-            - string
-            - "null"
-        documentos:
-          description: "[por verificar] el código la tipa como `unknown`."
-        paso:
-          type: number
-        modalidadEntrada:
-          type: string
-        workflow:
-          description: "[por verificar] el código la tipa como `unknown`."
-        tipologiaCodigo:
-          type:
-            - string
-            - "null"
-        checklistEstado:
-          description: "[por verificar] el código la tipa como `unknown`."
-        verifyToken:
-          type:
-            - string
-            - "null"
-        verifyTokenExpires:
-          type:
-            - string
-            - "null"
-          format: date-time
-        vehiculo:
-          description: "[por verificar] el código la tipa como `unknown`."
-        comprador:
-          description: "[por verificar] el código la tipa como `unknown`."
-        validacionIdentidad:
-          description: "[por verificar] el código la tipa como `unknown`."
-        furGenerado:
-          type: boolean
-        furError:
-          type:
-            - string
-            - "null"
-        furErrorAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        motivoRechazoCodigo:
-          type:
-            - string
-            - "null"
-        recibidoPor:
-          type:
-            - number
-            - "null"
-        recibidoAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        placaAsignadaAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-      required:
-        - createdAt
-        - updatedAt
-        - tipo
-        - id
-        - vin
-        - estado
-        - organismoCodigo
-        - placa
-        - numeroRadicado
-        - creadoPor
-        - notas
-        - documentos
-        - paso
-        - modalidadEntrada
-        - workflow
-        - tipologiaCodigo
-        - checklistEstado
-        - verifyToken
-        - verifyTokenExpires
-        - vehiculo
-        - comprador
-        - validacionIdentidad
-        - furGenerado
-        - furError
-        - furErrorAt
-        - motivoRechazoCodigo
-        - recibidoPor
-        - recibidoAt
-        - placaAsignadaAt
     Forma-45e9dc9384:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138657,6 +139923,29 @@ components:
           type: array
           items:
             type: string
+    Forma-71af4d19f6:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        estado:
+          type: string
+          enum:
+            - sesion
+        token:
+          type: string
+        user:
+          description: "[por verificar] el código la tipa como `unknown`."
+        avisoMfa:
+          type: object
+          properties:
+            codigosRespaldoRestantes:
+              type: number
+          required:
+            - codigosRespaldoRestantes
+      required:
+        - estado
+        - token
+        - user
     Forma-71dc4f01b6:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138704,6 +139993,120 @@ components:
         - anio
         - color
         - cilindrada
+    Forma-74afb1a101:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        tipoTrabajo:
+          type: string
+          enum:
+            - preventivo
+            - correctivo
+            - predictivo
+        estado:
+          type: string
+          enum:
+            - abierta
+            - cerrada_tecnica
+            - cerrada_final
+            - anulada
+        creadoPor:
+          type:
+            - number
+            - "null"
+        numero:
+          type: string
+        vehicleId:
+          type: number
+        observaciones:
+          type:
+            - string
+            - "null"
+        routineId:
+          type:
+            - number
+            - "null"
+        preOrderId:
+          type:
+            - number
+            - "null"
+        fechaIngresoTaller:
+          type: string
+          format: date-time
+        fechaOrden:
+          type: string
+        posibleCierre:
+          type:
+            - string
+            - "null"
+        medicionIngreso:
+          type:
+            - number
+            - "null"
+        proveedorId:
+          type:
+            - number
+            - "null"
+        falla:
+          type:
+            - string
+            - "null"
+        conductorId:
+          type:
+            - number
+            - "null"
+        fechaCierreTecnica:
+          type:
+            - string
+            - "null"
+          format: date-time
+        fechaCierreFinal:
+          type:
+            - string
+            - "null"
+          format: date-time
+        garantia:
+          type: boolean
+        metodoPago:
+          type:
+            - string
+            - "null"
+        costoTotalCalculado:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - createdAt
+        - updatedAt
+        - tipoTrabajo
+        - estado
+        - creadoPor
+        - numero
+        - vehicleId
+        - observaciones
+        - routineId
+        - preOrderId
+        - fechaIngresoTaller
+        - fechaOrden
+        - posibleCierre
+        - medicionIngreso
+        - proveedorId
+        - falla
+        - conductorId
+        - fechaCierreTecnica
+        - fechaCierreFinal
+        - garantia
+        - metodoPago
+        - costoTotalCalculado
     Forma-750df98b0a:
       description: Forma que comparten varias operaciones.
       type: object
@@ -141391,138 +142794,6 @@ components:
         - tipo
         - subidoPorNombre
         - subidoEn
-    Forma-b10a344d17:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        descripcion:
-          type:
-            - string
-            - "null"
-        createdAt:
-          type: string
-          format: date-time
-        tipo:
-          type: string
-          enum:
-            - accidente
-            - casi_accidente
-            - comparendo
-        id:
-          type: number
-        estado:
-          type: string
-          enum:
-            - abierto
-            - investigacion
-            - cerrado
-        vehicleId:
-          type:
-            - number
-            - "null"
-        fecha:
-          type: string
-        conductorId:
-          type:
-            - number
-            - "null"
-        hora:
-          type:
-            - string
-            - "null"
-        lugarTexto:
-          type:
-            - string
-            - "null"
-        lat:
-          type:
-            - string
-            - "null"
-        lng:
-          type:
-            - string
-            - "null"
-        gravedad:
-          type: string
-          enum:
-            - sin
-            - leve
-            - grave
-            - fatal
-        costos:
-          type: string
-        victimasCount:
-          type: number
-        diasPerdidos:
-          type: number
-        comparendoNumero:
-          type:
-            - string
-            - "null"
-        valorMulta:
-          type:
-            - string
-            - "null"
-        fotosKeys:
-          type: array
-          items:
-            type: string
-        reportadoPor:
-          type:
-            - number
-            - "null"
-        causaRaizMetodo:
-          type:
-            - string
-            - "null"
-          enum:
-            - otro
-            - "5_porques"
-            - ishikawa
-            - arbol_causas
-            - null
-        causaRaizJsonb:
-          description: "[por verificar] el código la tipa como `unknown`."
-        investigacionResponsableId:
-          type:
-            - number
-            - "null"
-        investigacionCerradaAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        closedAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-      required:
-        - descripcion
-        - createdAt
-        - tipo
-        - id
-        - estado
-        - vehicleId
-        - fecha
-        - conductorId
-        - hora
-        - lugarTexto
-        - lat
-        - lng
-        - gravedad
-        - costos
-        - victimasCount
-        - diasPerdidos
-        - comparendoNumero
-        - valorMulta
-        - fotosKeys
-        - reportadoPor
-        - causaRaizMetodo
-        - causaRaizJsonb
-        - investigacionResponsableId
-        - investigacionCerradaAt
-        - closedAt
     Forma-b1ab266d26:
       description: Forma que comparten varias operaciones.
       type: object
@@ -142679,285 +143950,6 @@ components:
         - createdBy
         - createdAt
         - updatedAt
-    Forma-c531b68f89:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        brand:
-          type:
-            - string
-            - "null"
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        id:
-          type: number
-        vin:
-          type:
-            - string
-            - "null"
-        plate:
-          type:
-            - string
-            - "null"
-        ownerName:
-          type:
-            - string
-            - "null"
-        ownerDocument:
-          type:
-            - string
-            - "null"
-        model:
-          type:
-            - string
-            - "null"
-        year:
-          type:
-            - number
-            - "null"
-        vehicleClass:
-          type:
-            - string
-            - "null"
-        notes:
-          type:
-            - string
-            - "null"
-        clientId:
-          type:
-            - number
-            - "null"
-        stage:
-          type: string
-          enum:
-            - ingreso
-            - impuesto
-            - soat_pendiente
-            - soat_comprado
-            - soat_verificado
-            - listo
-        taxPaid:
-          type: boolean
-        taxAmount:
-          type:
-            - number
-            - "null"
-        taxDate:
-          type:
-            - string
-            - "null"
-        avaluoComercial:
-          type:
-            - number
-            - "null"
-        impuestoTotalPagar:
-          type:
-            - number
-            - "null"
-        formularioNo:
-          type:
-            - string
-            - "null"
-        taxSource:
-          type:
-            - string
-            - "null"
-        multasEstado:
-          type: string
-          enum:
-            - no_consultado
-            - sin_multas
-            - con_multas
-            - acuerdo_pago
-        multasTotal:
-          type:
-            - string
-            - "null"
-        multasCount:
-          type:
-            - number
-            - "null"
-        multasConsultadoAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        multasNotas:
-          type:
-            - string
-            - "null"
-        esFlotaPropia:
-          type: boolean
-        alias:
-          type:
-            - string
-            - "null"
-        tipoVehiculo:
-          type:
-            - string
-            - "null"
-          enum:
-            - tractomula
-            - camion
-            - buseta
-            - camioneta
-            - automovil
-            - motocicleta
-            - otro
-            - null
-        tipoMedicion:
-          type:
-            - string
-            - "null"
-          enum:
-            - km
-            - horas
-            - ambos
-            - null
-        medicionPrincipal:
-          type:
-            - string
-            - "null"
-        tipoTrabajo:
-          type:
-            - string
-            - "null"
-          enum:
-            - bajo
-            - normal
-            - severo
-            - null
-        combustiblePrincipal:
-          type:
-            - string
-            - "null"
-          enum:
-            - acpm
-            - gasolina
-            - gas
-            - electrico
-            - hibrido
-            - null
-        combustibleSecundario:
-          type:
-            - string
-            - "null"
-          enum:
-            - acpm
-            - gasolina
-            - gas
-            - electrico
-            - hibrido
-            - null
-        numMotor:
-          type:
-            - string
-            - "null"
-        numSerie:
-          type:
-            - string
-            - "null"
-        fechaCompra:
-          type:
-            - string
-            - "null"
-        precioCompra:
-          type:
-            - string
-            - "null"
-        distMax24h:
-          type:
-            - number
-            - "null"
-        distPromedioDia:
-          type:
-            - number
-            - "null"
-        horasOpMes:
-          type:
-            - number
-            - "null"
-        rendimientoIdeal:
-          type:
-            - string
-            - "null"
-        color:
-          type:
-            - string
-            - "null"
-        cilindraje:
-          type:
-            - string
-            - "null"
-        carroceria:
-          type:
-            - string
-            - "null"
-        tipoServicio:
-          type:
-            - string
-            - "null"
-        pasajerosSentados:
-          type:
-            - string
-            - "null"
-        puertas:
-          type:
-            - string
-            - "null"
-      required:
-        - brand
-        - createdAt
-        - updatedAt
-        - id
-        - vin
-        - plate
-        - ownerName
-        - ownerDocument
-        - model
-        - year
-        - vehicleClass
-        - notes
-        - clientId
-        - stage
-        - taxPaid
-        - taxAmount
-        - taxDate
-        - avaluoComercial
-        - impuestoTotalPagar
-        - formularioNo
-        - taxSource
-        - multasEstado
-        - multasTotal
-        - multasCount
-        - multasConsultadoAt
-        - multasNotas
-        - esFlotaPropia
-        - alias
-        - tipoVehiculo
-        - tipoMedicion
-        - medicionPrincipal
-        - tipoTrabajo
-        - combustiblePrincipal
-        - combustibleSecundario
-        - numMotor
-        - numSerie
-        - fechaCompra
-        - precioCompra
-        - distMax24h
-        - distPromedioDia
-        - horasOpMes
-        - rendimientoIdeal
-        - color
-        - cilindraje
-        - carroceria
-        - tipoServicio
-        - pasajerosSentados
-        - puertas
     Forma-c79228b577:
       description: Forma que comparten varias operaciones.
       type: object
@@ -143601,6 +144593,29 @@ components:
         - propuesta
         - confirmadaPor
         - confirmadaEn
+    Forma-ced1ef10bb:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        desafio:
+          type: string
+        pendiente:
+          type: array
+          items:
+            type: string
+            enum:
+              - correo
+              - mfa
+              - mfa_vincular
+        expiraEn:
+          type: string
+        estado:
+          type: string
+      required:
+        - desafio
+        - pendiente
+        - expiraEn
+        - estado
     Forma-cf9db211dd:
       description: Forma que comparten varias operaciones.
       type: object
@@ -143714,6 +144729,74 @@ components:
         - tipo
         - nombreArchivo
         - subidoEn
+    Forma-d2acef240c:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        vehicleId:
+          type:
+            - number
+            - "null"
+        observaciones:
+          type:
+            - string
+            - "null"
+        conductorId:
+          type: number
+        checklistId:
+          type:
+            - number
+            - "null"
+        cerrada:
+          type: boolean
+        optimisticV:
+          type: number
+        inicioAt:
+          type: string
+          format: date-time
+        finAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        horasConduccion:
+          type:
+            - string
+            - "null"
+        horasDescansoPre:
+          type:
+            - string
+            - "null"
+        cerradaAutomatica:
+          type: boolean
+        cerradaPor:
+          type:
+            - number
+            - "null"
+      required:
+        - id
+        - createdAt
+        - updatedAt
+        - vehicleId
+        - observaciones
+        - conductorId
+        - checklistId
+        - cerrada
+        - optimisticV
+        - inicioAt
+        - finAt
+        - horasConduccion
+        - horasDescansoPre
+        - cerradaAutomatica
+        - cerradaPor
     Forma-d2cd0fb5d4:
       description: Forma que comparten varias operaciones.
       type: object
@@ -143755,6 +144838,151 @@ components:
       required:
         - error
         - codigo
+    Forma-d4eac48012:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        tipo:
+          type: string
+        vin:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+          enum:
+            - soat_comprado
+            - soat_verificado
+            - anulado
+            - entregado
+            - aprobado
+            - rechazado
+            - completado
+            - radicado
+            - borrador
+            - en_validacion
+            - documentos
+            - identidad
+            - enviado_transito
+            - recibido_transito
+            - placa_preasignada
+            - solicitud_soat
+            - subsanacion
+            - en_tramite
+        organismoCodigo:
+          type:
+            - string
+            - "null"
+        placa:
+          type:
+            - string
+            - "null"
+        numeroRadicado:
+          type:
+            - string
+            - "null"
+        creadoPor:
+          type: number
+        notas:
+          type:
+            - string
+            - "null"
+        documentos:
+          description: "[por verificar] el código la tipa como `unknown`."
+        paso:
+          type: number
+        modalidadEntrada:
+          type: string
+        workflow:
+          description: "[por verificar] el código la tipa como `unknown`."
+        tipologiaCodigo:
+          type:
+            - string
+            - "null"
+        checklistEstado:
+          description: "[por verificar] el código la tipa como `unknown`."
+        verifyToken:
+          type:
+            - string
+            - "null"
+        verifyTokenExpires:
+          type:
+            - string
+            - "null"
+          format: date-time
+        vehiculo:
+          description: "[por verificar] el código la tipa como `unknown`."
+        comprador:
+          description: "[por verificar] el código la tipa como `unknown`."
+        validacionIdentidad:
+          description: "[por verificar] el código la tipa como `unknown`."
+        furGenerado:
+          type: boolean
+        furError:
+          type:
+            - string
+            - "null"
+        furErrorAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        motivoRechazoCodigo:
+          type:
+            - string
+            - "null"
+        recibidoPor:
+          type:
+            - number
+            - "null"
+        recibidoAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        placaAsignadaAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - id
+        - createdAt
+        - updatedAt
+        - tipo
+        - vin
+        - estado
+        - organismoCodigo
+        - placa
+        - numeroRadicado
+        - creadoPor
+        - notas
+        - documentos
+        - paso
+        - modalidadEntrada
+        - workflow
+        - tipologiaCodigo
+        - checklistEstado
+        - verifyToken
+        - verifyTokenExpires
+        - vehiculo
+        - comprador
+        - validacionIdentidad
+        - furGenerado
+        - furError
+        - furErrorAt
+        - motivoRechazoCodigo
+        - recibidoPor
+        - recibidoAt
+        - placaAsignadaAt
     Forma-d5200acfba:
       description: Forma que comparten varias operaciones.
       type: object

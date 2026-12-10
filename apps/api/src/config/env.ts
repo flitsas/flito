@@ -171,6 +171,14 @@ const envSchema = z.object({
     vacioComoAusente,
     z.string().regex(/^[0-9a-fA-F]{64}$/, 'FLIT2_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),
   ),
+  // ── Doble factor TOTP (Épica #14706, ADR-0059 D2) ─────────────────────────────────────────────
+  // Llave maestra dedicada (AES-256-GCM) de los secretos TOTP de `user_mfa`; de ella se derivan por HKDF
+  // las del HMAC de los códigos de respaldo. No se reutiliza ninguna otra (RNDC/FLIT2/PII). Opcional para
+  // que el boot no la exija: sin ella el login sin MFA sigue igual y las operaciones MFA responden 503.
+  MFA_ENC_KEY: z.preprocess(
+    vacioComoAusente,
+    z.string().regex(/^[0-9a-fA-F]{64}$/, 'MFA_ENC_KEY debe ser 64 hex chars (32 bytes)').optional(),
+  ),
   // Origen de la API de FLIT 2. Solo por env: el repo es público y el host no va en él. Lo usa el
   // pase (HU #13063); ausente → «FLIT 2 no está configurado en este ambiente».
   FLIT2_BASE_URL: z.preprocess(vacioComoAusente, z.string().url().optional()),
