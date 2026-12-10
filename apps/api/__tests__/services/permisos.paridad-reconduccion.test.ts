@@ -288,6 +288,11 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // Bloque B: la exportación y el contenido, también sin reparto de partida.
       'ia-consumo/ia-consumo.routes.ts POST /registros/exportar',
       'ia-consumo/ia-consumo.routes.ts POST /registros/:id/contenido',
+      // Épica #14682 (ADR-0058, B1): `clients.torre_cliente.gestionar` nace en el árbol (0342;
+      // `accion.clientes.torre_cliente`, exclusiva de `admin`); no se siembra.
+      'flito-torre-cliente/flito-torre-cliente.routes.ts GET /companias/:clienteId/enlace',
+      'flito-torre-cliente/flito-torre-cliente.routes.ts PUT /companias/:clienteId/enlace',
+      'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
     ]);
   });
 });

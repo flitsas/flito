@@ -889,4 +889,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Bloque B: la exportación (primera guarda `ia_consumo.registros.ver`, después `ia_consumo.registros.exportar`) y el contenido.
   { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/exportar', codigo: 'ia_consumo.registros.ver' },
   { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/:id/contenido', codigo: 'ia_consumo.contenido.ver' },
+  // Épica #14682 (ADR-0058, B1): el enlace de la torre de control por cliente (exclusiva de `admin`, absorbida por `accion.clientes.torre_cliente`).
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'GET', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'PUT', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/enlace/regenerar', codigo: 'clients.torre_cliente.gestionar' },
 ];
