@@ -188,6 +188,19 @@ test.describe('Torre de control del cliente por enlace (/torre-cliente)', () => 
     expect(pedidos.length).toBe(antes + 1);
   });
 
+  test('503: copy pulido y Reintentar (nunca el error crudo)', async ({ page }) => {
+    let caido = true;
+    const pedidos = await abrir(page, () => (caido ? { status: 503, body: { error: 'CRUDO-503', motivo: 'no_disponible' } } : { body: activa() }));
+    await expect(page.getByText('No pudimos cargar la torre de control.')).toBeVisible();
+    await expect(page.getByText('La torre no está disponible en este momento. Intente más tarde.')).toBeVisible();
+    await expect(page.getByText('CRUDO-503')).toHaveCount(0);
+    const antes = pedidos.length;
+    caido = false;
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: CLIENTE })).toBeVisible();
+    expect(pedidos.length).toBe(antes + 1);
+  });
+
   test('inactiva: aviso sin cifras', async ({ page }) => {
     await abrir(page, { estado: 'inactiva', cliente: { nombre: CLIENTE } });
     await expect(page.getByRole('heading', { level: 1, name: CLIENTE })).toBeVisible();
