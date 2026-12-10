@@ -146,7 +146,7 @@ const CAT_LISTOS = [
   ['resuelto', 'Resuelto en FLITO'], ['concesion', 'Concesión'], ['transito', 'Tránsito'], ['asignado_desde', 'Asignado desde'],
 ] as const;
 const VISTA_LISTOS = ['tramite', 'vehiculo', 'empresa_gestora', 'en_asignado', 'resuelto'];
-interface OpcionesListos { estado?: 'ok' | 'vacio' | 'error'; previa?: Previa; retraso?: number; columnas?: string[] }
+interface OpcionesListos { estado?: 'ok' | 'vacio' | 'error'; previa?: Previa; retraso?: number; columnas?: string[]; total?: number }
 
 /** `GET /flito/tramites` del módulo (con `listosLote=1`), facetas, compañías, previsualizar y generar. */
 async function mockListos(page: Page, op: OpcionesListos = {}) {
@@ -167,7 +167,8 @@ async function mockListos(page: Page, op: OpcionesListos = {}) {
     if (op.retraso) await new Promise((res) => setTimeout(res, op.retraso));
     if (estado === 'error') return json(r, { error: 'detalle interno' }, 500);
     const items = estado === 'vacio' || url.includes('asignadoDiasMin=16') ? [] : LISTOS;
-    return json(r, { items, total: items.length, page: 1, pageSize: 50, marca: 'm1' });
+    const total = items.length && op.total ? op.total : items.length;
+    return json(r, { items, total, page: Number(new URL(url).searchParams.get('page') ?? 1), pageSize: 50, marca: 'm1' });
   });
   await page.route(/\/api\/flito\/lotes\/previsualizar$/, (r) => { previas.push(r.request().postDataJSON()); return json(r, previa); });
   await page.route(/\/api\/flito\/lotes$/, (r) => {
@@ -341,17 +342,97 @@ test.describe('Épica #14782 (PR3) — módulo «Entregas a FLIT 2»', () => {
     await expect(listos.getByRole('columnheader', { name: 'Tránsito', exact: true })).toBeVisible();
   });
 
+  /** Comprueba que la selección quedó vacía: rótulo de modo filtro, ninguna casilla marcada y sin barra fija. */
+  async function seleccionLimpia(page: Page, n: number) {
+    const listos = page.getByTestId('seccion-listos');
+    await expect(listos.getByRole('button', { name: `Generar lote con los ${n} listos`, exact: true })).toBeVisible();
+    await expect(listos.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await expect(listos.locator('[data-modo="seleccion"]')).toHaveCount(0);
+  }
+
+  test('cambiar un filtro limpia la selección (C2d)', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockListos(page);
+    await mockLotes(page);
+    await page.goto('/flito/tramites/lotes');
+    const listos = page.getByTestId('seccion-listos');
+    await expect(listos.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 });
+    await listos.getByLabel('Marcar el trámite FLIT-5001').check();
+    await listos.getByLabel('Marcar el trámite FLIT-5002').check();
+    await expect(listos.getByRole('button', { name: 'Generar lote con los 2 marcados', exact: true })).toBeVisible();
+    await expect(listos.locator('[data-modo="seleccion"]')).toBeVisible();
+
+    await listos.getByRole('button', { name: /^Filtrar por antigüedad en Asignado/ }).click();
+    await page.getByRole('radio', { name: 'De 3 a 7 días', exact: true }).click();
+    await expect(listos.getByText('FLIT-5001')).toBeVisible();
+    await seleccionLimpia(page, 3);
+  });
+
+  test('cambiar de página limpia la selección (C2d)', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const m = await mockListos(page, { total: 120 });
+    await mockLotes(page);
+    await page.goto('/flito/tramites/lotes');
+    const listos = page.getByTestId('seccion-listos');
+    await expect(listos.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 });
+    await expect(listos.getByTestId('pie-listos')).toContainText('Página 1 de 3');
+    await listos.getByLabel('Marcar todos los de esta página').check();
+    await expect(listos.getByRole('button', { name: 'Generar lote con los 3 marcados', exact: true })).toBeVisible();
+
+    await listos.getByRole('button', { name: 'Siguiente ›' }).click();
+    await expect(listos.getByTestId('pie-listos')).toContainText('Página 2 de 3');
+    await expect.poll(() => new URL(m.urls.at(-1)!).searchParams.get('page')).toBe('2');
+    await expect(listos.getByText('FLIT-5001')).toBeVisible();
+    await seleccionLimpia(page, 120);
+  });
+
+  test('Empresa gestora, Concesión y Tránsito viajan en la query y en `seleccion.filtros` del modo filtro (C2c)', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    const m = await mockListos(page);
+    await mockLotes(page);
+    await page.goto('/flito/tramites/lotes');
+    const listos = page.getByTestId('seccion-listos');
+    await expect(listos.getByText('FLIT-5001')).toBeVisible({ timeout: 15_000 });
+    for (const [rotulo, opcion] of [['Empresa gestora', 'Autos Sabana'], ['Concesión', 'Concesión Norte'], ['Tránsito', 'STT Pereira']]) {
+      await listos.getByRole('button', { name: new RegExp(`^${rotulo} `) }).click();
+      await page.getByRole('checkbox', { name: opcion, exact: true }).click();
+      await page.keyboard.press('Escape');
+    }
+    await expect.poll(() => {
+      const q = new URL(m.urls.at(-1)!).searchParams;
+      return [q.get('empresas'), q.get('concesiones'), q.get('transitos'), q.get('listosLote')];
+    }).toEqual(['900333', '1', 'STT Pereira', '1']);
+
+    await listos.getByRole('button', { name: 'Generar lote con los 3 listos', exact: true }).click();
+    const dialogo = page.getByRole('dialog', { name: 'Generar lote para FLIT 2' });
+    await expect(dialogo.getByTestId('lote-k-de-n')).toBeVisible();
+    const esperado = { seleccion: { tipo: 'filtro', filtros: {
+      empresas: '900333', concesiones: '1', transitos: 'STT Pereira', orden: 'antiguos', listosLote: '1',
+    } } };
+    expect(m.previas.length).toBeGreaterThan(0);
+    for (const c of m.previas) expect(c).toEqual(esperado);
+    await dialogo.getByRole('button', { name: 'Generar lote (3)' }).click();
+    await expect(page).toHaveURL(new RegExp(`/flito/tramites/lotes/${LOTE_ID}$`));
+    expect(m.generados).toEqual([esperado]);
+    // Los filtros nunca van en la URL de la página.
+    expect(page.url()).not.toMatch(/empresas|concesiones|transitos/);
+  });
+
   test('usuario con enlace: falla cerrado con el aviso, sin listos ni lotes', async ({ page }) => {
     // Rol con enlace que hereda las funciones de Operaciones (incluidas `tramites.lotes.*`).
     await loginAs(page, { ...OPERACIONES_USER, id: 71, username: 'e2e_enlace', role: 'cliente', funciones: funcionesDe(OPERACIONES_USER) });
     const m = await mockListos(page);
     await mockLotes(page);
+    const aLotes: string[] = [];
+    page.on('request', (r) => { if (/\/api\/flito\/lotes(\/previsualizar)?(\?|$)/.test(r.url())) aLotes.push(r.url()); });
     await page.goto('/flito/tramites/lotes');
     await expect(page.getByText('Esta sección es de Operaciones: no está disponible para tu cuenta.')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('seccion-listos')).toHaveCount(0);
     await expect(page.getByTestId('tabla-lotes-enviados')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
     expect(m.urls).toEqual([]);
+    // Ni el listado de lotes ni la previsualización: no se pide nada de lotes.
+    expect(aLotes).toEqual([]);
   });
 });
 
@@ -515,7 +596,7 @@ test.describe('Épica #14782 — lote «entregado» para FLIT 2', () => {
     m.setListado('vacio'); m.setItems('vacio');
     await page.getByTestId('tabla-lotes-enviados').getByRole('button', { name: 'Reintentar' }).click();
     await page.getByTestId('tabla-pendientes-lote').getByRole('button', { name: 'Reintentar' }).click();
-    await expect(page.getByText(/Todavía no hay lotes\./)).toBeVisible();
+    await expect(page.getByText('Todavía no hay lotes. Genera el primero con los trámites listos de arriba.', { exact: true })).toBeVisible();
     await expect(page.getByText(/No quedan pendientes/)).toBeVisible();
 
     // Cargando: la respuesta tarda y el bloque anuncia que carga.
