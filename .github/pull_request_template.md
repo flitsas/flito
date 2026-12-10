@@ -3,7 +3,7 @@
     HU <ID>: <descripción>     ·  BUG <ID>: <descripción>  ·  FEATURE <ID>: <descripción> (Modo Feature)
     CHORE: / DOCS: <descripción>  (solo sin work item y sin tocar apps/ ni packages/)
   Máx. 100 caracteres, descriptivo, sin punto final, mismo ID que la rama HU/<ID>-<dev>-<desc>.
-  Detalle: .cursor/rules/convenciones-rama-pr.mdc
+  Detalle: .flitai/rules/convenciones-rama-pr.md
 -->
 
 ## HU y contexto
@@ -26,7 +26,7 @@ AB#_____ <!-- ID de Azure DevOps — obligatorio: todo desarrollo va ligado a un
 
 ## Seguridad
 
-- [ ] Este PR **no** toca auth, PII, pagos ni crons — o si toca, pasó por `security-agent` y pegué su veredicto
+- [ ] Este PR **no** toca auth, PII, pagos ni crons — o si toca, pasó por `william` y pegué su veredicto
 
 ## Rollback
 
