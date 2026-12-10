@@ -157,6 +157,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'tramites', fichero: 'flito-lotes/flito-lotes.routes.ts' },
   // Épica #14682 (ADR-0058): administración del enlace sin login de la torre por cliente (exclusiva del Administrador).
   { modulo: 'clients', fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts' },
+  // Épica #14712 (ADR-0060): envío de soportes por correo (`exigirFuncion` por ruta, prefijo `envio_soportes.`).
+  { modulo: 'envio_soportes', fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts' },
 ];
 
 /**

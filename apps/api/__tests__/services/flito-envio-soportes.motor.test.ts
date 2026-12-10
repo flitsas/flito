@@ -1,0 +1,335 @@
+// Épica #14712 (delta D1/D2/D5/D7) — motor con BD y SMTP dobles: sin From no toma nada; en_prueba solo al usuario
+// de prueba con «[PRUEBA]»; 5.º fallo ⇒ error; transitorio ⇒ próximo slot; tope ⇒ omitido sin enviar; idempotencia
+// al enviar; «Probar envío» va al usuario de prueba de la config (anti-relé).
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const selectQueue: unknown[][] = [];
+const sets: Array<Record<string, unknown>> = [];
+const executeMock = vi.fn();
+function updateChain() {
+  return {
+    set: (v: Record<string, unknown>) => {
+      sets.push(v);
+      return {
+        where: () => {
+          const p = Promise.resolve(undefined) as Promise<undefined> & { returning: () => Promise<Array<{ id: string }>> };
+          p.returning = () => Promise.resolve([{ id: 'o1' }]);
+          return p;
+        },
+      };
+    },
+  };
+}
+function selectChain() {
+  const limit = () => Promise.resolve(selectQueue.shift() ?? []);
+  const where = () => ({ limit, orderBy: () => ({ limit }) });
+  return { from: () => ({ where }) };
+}
+vi.mock('../../src/db/client.js', () => ({
+  db: {
+    select: vi.fn(() => selectChain()),
+    update: vi.fn(() => updateChain()),
+    execute: (...a: unknown[]) => executeMock(...a),
+    transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({ update: () => updateChain() })),
+  },
+  getPoolStats: vi.fn(),
+}));
+const configAbiertaMock = vi.fn();
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js')>()),
+  configAbierta: (...a: unknown[]) => configAbiertaMock(...a),
+}));
+const soportesDeTramiteMock = vi.fn();
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.elegibilidad.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/flito-envio-soportes/flito-envio-soportes.elegibilidad.js')>()),
+  soportesDeTramite: (...a: unknown[]) => soportesDeTramiteMock(...a),
+}));
+const tomarMock = vi.fn();
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cola.js')>()),
+  tomarLoteEnvioSoportes: (...a: unknown[]) => tomarMock(...a),
+  liberarEnvioSoportes: vi.fn().mockResolvedValue(undefined),
+}));
+const cerrarMock = vi.fn();
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.correo.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/flito-envio-soportes/flito-envio-soportes.correo.js')>()),
+  abrirAdjuntos: vi.fn(async () => ({ adjuntos: [], estado: { excedeTope: false, errorS3: false }, cerrar: cerrarMock })),
+}));
+const sendEmailMock = vi.fn();
+const fromMock = vi.fn();
+const smtpMock = vi.fn();
+vi.mock('../../src/services/email.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/services/email.js')>()),
+  sendEmail: (...a: unknown[]) => sendEmailMock(...a),
+  fromEnvioSoportes: () => fromMock(),
+  isSmtpConfigured: () => smtpMock(),
+}));
+const registroMock = vi.fn();
+const historialMock = vi.fn();
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.registro.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/flito-envio-soportes/flito-envio-soportes.registro.js')>()),
+  escribirRegistro: (...a: unknown[]) => registroMock(...a),
+  escribirHistorialTramite: (...a: unknown[]) => historialMock(...a),
+}));
+
+const motor = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.motor.js');
+
+const TRAMITE = '11111111-1111-4111-8111-111111111111';
+const config = (over: Record<string, unknown> = {}) => ({
+  id: 'cfg-1', companiaId: 7, estado: 'activa', tiposSoporte: ['soat'], horas: [8, 14],
+  paraOrigenes: ['comprador'], ccOrigenes: [], paraLibres: [], ccLibres: [], usuarioPruebaId: 9,
+  asuntoPlantilla: 'Soportes {{placa}}', elegibleDesde: new Date('2026-12-01T00:00:00Z'), ...over,
+});
+const tramite = (tamanoBytes = 1000) => ({
+  tramiteId: TRAMITE, companiaId: 7, placa: 'ABC123',
+  porTipo: new Map([['soat', {
+    soporteId: 's1', tipo: 'soat', hash: 'h1', contentType: 'application/pdf', tamanoBytes, storageKey: 'k', nombreArchivo: 'soat.pdf',
+  }]]),
+});
+const fila = (over: Record<string, unknown> = {}) => ({
+  id: 'o1', tramiteId: TRAMITE, companiaId: 7, origenCola: 'automatico' as const, firmaSoportes: 'f', intentos: 0, version: 2,
+  solicitadoPorId: null, ...over,
+});
+const AHORA = new Date('2026-12-10T13:30:00Z'); // 08:30 Bogotá
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  selectQueue.length = 0;
+  sets.length = 0;
+  motor.reiniciarEstadoMotorEnvioSoportes();
+  executeMock.mockResolvedValue([]);
+  fromMock.mockReturnValue('soportes@flit.co');
+  smtpMock.mockReturnValue(true);
+  configAbiertaMock.mockResolvedValue(config());
+  soportesDeTramiteMock.mockResolvedValue(tramite());
+  sendEmailMock.mockResolvedValue({ ok: true, messageId: 'm-1' });
+});
+
+describe('D5 — sin remitente propio el motor falla cerrado', () => {
+  it('sin SMTP_FROM no toma filas (no gasta intentos)', async () => {
+    fromMock.mockReturnValue(null);
+    const r = await motor.drenarColaEnvioSoportes({ tomadoPor: 'h', ahora: AHORA });
+    expect(r.bloqueado).toBe('sin_from');
+    expect(tomarMock).not.toHaveBeenCalled();
+  });
+  it('sin SMTP configurado tampoco', async () => {
+    smtpMock.mockReturnValue(false);
+    expect((await motor.drenarColaEnvioSoportes({ tomadoPor: 'h', ahora: AHORA })).bloqueado).toBe('smtp_off');
+    expect(tomarMock).not.toHaveBeenCalled();
+  });
+  it('el envío usa el From del módulo, no SMTP_USER', async () => {
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
+    expect(sendEmailMock.mock.calls[0][0].from).toBe('soportes@flit.co');
+  });
+});
+
+describe('envío real', () => {
+  it('camino feliz: comprador principal en Para; outbox enviado + registro real + historial en una transacción', async () => {
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    const r = await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
+    expect(r.codigo).toBe('enviado');
+    const envio = sendEmailMock.mock.calls[0][0];
+    expect(envio.to).toEqual(['comprador@x.co']);
+    expect(envio.subject).toMatch(/^Soportes ABC123 - \d{2}\/\d{2}\/\d{4}$/);
+    // D3: cuerpo fijo de FLITO, con la placa y la lista de adjuntos; sin plantilla de la compañía.
+    expect(envio.html).toContain('Adjuntamos los soportes del trámite del vehículo de placa <strong>ABC123</strong>');
+    expect(envio.html).toContain('<li>SOAT: ABC123-soat.pdf</li>');
+    expect(envio.html).not.toContain('Envío de prueba');
+    expect(sets.at(-1)).toMatchObject({ estado: 'enviado', intentos: 1, tomadoPor: null });
+    const reg = registroMock.mock.calls[0][1];
+    expect(reg).toMatchObject({ resultado: 'enviado', modo: 'real', origen: 'automatico', messageId: 'm-1', configId: 'cfg-1' });
+    expect(reg.firmaSoportes).toMatch(/^[0-9a-f]{64}$/);
+    expect(reg.soportes).toEqual([{ soporteId: 's1', tipo: 'soat', hash: 'h1', tamanoBytes: 1000 }]);
+    expect(historialMock).toHaveBeenCalledTimes(1);
+    expect(cerrarMock).toHaveBeenCalled();
+  });
+  it('D1: ya hay un envío real con la misma firma → omitido reconocido, sin correo ni acta', async () => {
+    executeMock.mockResolvedValue([{ si: 1 }]);
+    const r = await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
+    expect(r.codigo).toBe('ya_enviado');
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(registroMock).not.toHaveBeenCalled();
+    expect(sets.at(-1)).toMatchObject({ estado: 'omitido', reconocidoEn: AHORA });
+  });
+  it('sin destinatarios Para → omitido con acta, sin enviar', async () => {
+    selectQueue.push([]); // sin comprador
+    const r = await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
+    expect(r.codigo).toBe('sin_destinatarios');
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(registroMock.mock.calls[0][1]).toMatchObject({ resultado: 'omitido', codigo: 'sin_destinatarios' });
+  });
+  it('Q4: más de 25 MB → omitido excede_tope, sin abrir S3 ni enviar', async () => {
+    soportesDeTramiteMock.mockResolvedValue(tramite(25 * 1024 * 1024 + 1));
+    const r = await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
+    expect(r.codigo).toBe('excede_tope');
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(sets.at(-1)).toMatchObject({ estado: 'omitido', intentos: 0 });
+  });
+  it('soporte retirado entre el encolado y el envío → omitido soportes_incompletos', async () => {
+    soportesDeTramiteMock.mockResolvedValue({ ...tramite(), porTipo: new Map() });
+    expect((await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA)).codigo).toBe('soportes_incompletos');
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+  it('config pausada entre la toma y el envío → la fila queda pendiente sin gastar intento', async () => {
+    configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
+    expect((await motor.procesarFilaEnvioSoportes(fila({ intentos: 2 }), 'soportes@flit.co', AHORA)).codigo).toBe('config_pausada');
+    expect(sets.at(-1)).not.toHaveProperty('estado');
+    expect(sets.at(-1)).not.toHaveProperty('intentos');
+  });
+});
+
+describe('reintentos (D7)', () => {
+  it('fallo SMTP transitorio → +1 intento y próximo slot de la config (14:00 Bogotá), sin acta', async () => {
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    sendEmailMock.mockResolvedValue({ ok: false, error: 'timeout', code: 'error_smtp' });
+    expect((await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA)).codigo).toBe('smtp_error');
+    expect(sets.at(-1)).toMatchObject({ intentos: 1, proximoIntentoEn: new Date('2026-12-10T19:00:00Z') });
+    expect(sets.at(-1)).not.toHaveProperty('estado');
+    expect(registroMock).not.toHaveBeenCalled();
+  });
+  it('el 5.º fallo pasa a error con acta (aviso derivado)', async () => {
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    sendEmailMock.mockResolvedValue({ ok: false, error: 'x', code: 'error_smtp' });
+    await motor.procesarFilaEnvioSoportes(fila({ intentos: 4 }), 'soportes@flit.co', AHORA);
+    expect(sets.at(-1)).toMatchObject({ estado: 'error', intentos: 5 });
+    expect(registroMock.mock.calls[0][1]).toMatchObject({ resultado: 'error', codigo: 'smtp_error', motivo: 'error_smtp' });
+  });
+  it('rechazo de tamaño del servidor es terminal sin gastar intento', async () => {
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    sendEmailMock.mockResolvedValue({ ok: false, error: '552', code: 'smtp_rechazo_tamano' });
+    await motor.procesarFilaEnvioSoportes(fila({ intentos: 1 }), 'soportes@flit.co', AHORA);
+    expect(sets.at(-1)).toMatchObject({ estado: 'error', intentos: 1 });
+  });
+});
+
+describe('D2 — en_prueba', () => {
+  it('solo al usuario de prueba, asunto «[PRUEBA]», acta modo prueba; no consulta comprador ni compañía', async () => {
+    configAbiertaMock.mockResolvedValue(config({ estado: 'en_prueba', paraOrigenes: ['comprador'], ccOrigenes: ['compania'] }));
+    selectQueue.push([{ email: 'prueba@flit.co' }]);
+    expect((await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA)).codigo).toBe('enviado');
+    const envio = sendEmailMock.mock.calls[0][0];
+    expect(envio.to).toEqual(['prueba@flit.co']);
+    expect(envio.cc).toBeUndefined();
+    expect(envio.subject).toMatch(/^\[PRUEBA\] Soportes ABC123 - \d{2}\/\d{2}\/\d{4}$/);
+    expect(envio.html).toContain('Envío de prueba');
+    expect(registroMock.mock.calls[0][1]).toMatchObject({ modo: 'prueba', resultado: 'enviado' });
+    expect(selectQueue).toHaveLength(0); // una sola lectura (el usuario de prueba)
+  });
+});
+
+describe('D2 — «Probar envío» (anti-relé)', () => {
+  it('va al usuario de prueba guardado en la config, no al de la sesión', async () => {
+    selectQueue.push([{ email: 'prueba@flit.co' }]);
+    const r = await motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 });
+    expect(r).toMatchObject({ ok: true, codigo: 'enviado' });
+    expect(sendEmailMock.mock.calls[0][0].to).toEqual(['prueba@flit.co']);
+    expect(sendEmailMock.mock.calls[0][0].subject.startsWith('[PRUEBA] ')).toBe(true);
+    expect(registroMock.mock.calls[0][1]).toMatchObject({ origen: 'probar', modo: 'prueba', solicitadoPor: 77, outboxId: null });
+  });
+  it('B2-6: con la config PAUSADA también se puede probar (decisión de David) → envío al usuario de prueba guardado', async () => {
+    configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
+    selectQueue.push([{ email: 'prueba@flit.co' }]);
+    const r = await motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 });
+    expect(r).toMatchObject({ ok: true, codigo: 'enviado' });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock.mock.calls[0][0].to).toEqual(['prueba@flit.co']);
+    expect(sendEmailMock.mock.calls[0][0].subject.startsWith('[PRUEBA] ')).toBe(true);
+    expect(registroMock.mock.calls[0][1]).toMatchObject({ origen: 'probar', modo: 'prueba', solicitadoPor: 77, outboxId: null });
+  });
+  it('sin usuario de prueba en la config → 422 sin enviar', async () => {
+    configAbiertaMock.mockResolvedValue(config({ usuarioPruebaId: null }));
+    await expect(motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 }))
+      .rejects.toMatchObject({ status: 422, code: 'sin_usuario_prueba' });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+  it('trámite de otra compañía → 404', async () => {
+    selectQueue.push([{ email: 'prueba@flit.co' }]);
+    soportesDeTramiteMock.mockResolvedValue({ ...tramite(), companiaId: 99 });
+    await expect(motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 }))
+      .rejects.toMatchObject({ status: 404 });
+  });
+  it('sin SMTP_FROM → 503', async () => {
+    fromMock.mockReturnValue(null);
+    await expect(motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 }))
+      .rejects.toMatchObject({ status: 503, code: 'sin_from' });
+  });
+});
+
+describe('encolado manual', () => {
+  it('config pausada → 422', async () => {
+    configAbiertaMock.mockResolvedValue(config({ estado: 'pausada' }));
+    await expect(motor.encolarManual({ companiaId: 7, tramiteIds: [TRAMITE], userId: 1 }))
+      .rejects.toMatchObject({ status: 422, code: 'config_pausada' });
+  });
+});
+
+describe('Q6 — en_prueba también gobierna el envío MANUAL', () => {
+  it('fila manual con la config en_prueba → solo al usuario de prueba, «[PRUEBA]», acta modo prueba (no cuenta como enviado al cliente)', async () => {
+    configAbiertaMock.mockResolvedValue(config({ estado: 'en_prueba', paraOrigenes: ['comprador'], ccOrigenes: ['compania'] }));
+    selectQueue.push([{ email: 'prueba@flit.co' }]);
+    const r = await motor.procesarFilaEnvioSoportes(fila({ origenCola: 'manual', solicitadoPorId: 77 }), 'soportes@flit.co', AHORA);
+    expect(r.codigo).toBe('enviado');
+    const envio = sendEmailMock.mock.calls[0][0];
+    expect(envio.to).toEqual(['prueba@flit.co']);
+    expect(envio.cc).toBeUndefined();
+    expect(envio.subject).toMatch(/^\[PRUEBA\] Soportes ABC123 - \d{2}\/\d{2}\/\d{4}$/);
+    expect(envio.html).toContain('Envío de prueba');
+    expect(registroMock.mock.calls[0][1]).toMatchObject({ origen: 'manual', modo: 'prueba', resultado: 'enviado' });
+    expect(executeMock).not.toHaveBeenCalled(); // ni siquiera mira «ya enviado real»
+  });
+});
+
+describe('Q3 — adjuntos', () => {
+  it('abre los adjuntos con la placa del trámite (nombre `<placa>-<tipo>.<ext>`)', async () => {
+    const correo = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.correo.js');
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA);
+    expect(vi.mocked(correo.abrirAdjuntos)).toHaveBeenCalledWith(expect.any(Array), 'ABC123');
+  });
+  it('objeto cuyo formato real no coincide → error terminal formato_invalido, sin gastar intento ni enviar', async () => {
+    const correo = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.correo.js');
+    vi.mocked(correo.abrirAdjuntos).mockRejectedValueOnce(new correo.FormatoAdjuntoInvalidoError());
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    const r = await motor.procesarFilaEnvioSoportes(fila({ intentos: 1 }), 'soportes@flit.co', AHORA);
+    expect(r.codigo).toBe('formato_invalido');
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(sets.at(-1)).toMatchObject({ estado: 'error', intentos: 1 });
+    expect(registroMock.mock.calls[0][1]).toMatchObject({ resultado: 'error', codigo: 'formato_invalido' });
+  });
+  it('codigoDeFalloEnvio: el formato inválido detectado en el stream manda sobre el código SMTP', () => {
+    expect(motor.codigoDeFalloEnvio({ code: 'smtp_error' }, { excedeTope: false, errorS3: true, formatoInvalido: true }))
+      .toBe('formato_invalido');
+  });
+  it('un soporte JPEG cuenta como presente y se envía', async () => {
+    const t = tramite();
+    t.porTipo.get('soat')!.contentType = 'image/jpeg';
+    soportesDeTramiteMock.mockResolvedValue(t);
+    selectQueue.push([{ correo: 'comprador@x.co' }]);
+    expect((await motor.procesarFilaEnvioSoportes(fila(), 'soportes@flit.co', AHORA)).codigo).toBe('enviado');
+  });
+});
+
+describe('Q2 — encolado incremental (disparo al asociar)', () => {
+  it('encola para ya los candidatos tocados desde `desde`, como automáticos', async () => {
+    const desde = new Date('2026-12-10T13:24:00Z');
+    executeMock
+      .mockResolvedValueOnce([{ tramite_id: TRAMITE, firma: 'f-nueva' }])
+      .mockResolvedValueOnce([{ id: 'o9' }]);
+    const r = await motor.encolarIncremental(config() as never, desde, AHORA);
+    expect(r).toEqual({ encolados: 1, completo: true });
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const d = new PgDialect();
+    const consulta = d.sqlToQuery(executeMock.mock.calls[0][0]);
+    expect(consulta.sql).toContain('vinculo_cambiado_en');
+    expect(consulta.params).toContain(desde.toISOString());
+    const insert = d.sqlToQuery(executeMock.mock.calls[1][0]);
+    expect(insert.params).toEqual(expect.arrayContaining([TRAMITE, 'automatico', 'f-nueva', AHORA.toISOString()]));
+  });
+  it('lote lleno → completo=false (el cron no avanza su marca)', async () => {
+    const lleno = Array.from({ length: 500 }, (_, i) => ({ tramite_id: `t-${i}`, firma: 'f' }));
+    executeMock.mockResolvedValueOnce(lleno);
+    const r = await motor.encolarIncremental(config() as never, new Date(AHORA.getTime() - 60_000), AHORA);
+    expect(r.completo).toBe(false);
+  });
+});

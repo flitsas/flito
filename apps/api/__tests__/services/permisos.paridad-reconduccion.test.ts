@@ -301,6 +301,13 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
       // B3: el Excel de la torre del cliente desde la ficha (misma función).
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/exportar',
+      // exclusiva de `admin`); no se siembra.
+      // Épica #14712: las cuatro del envío de soportes nacen en el árbol (0346, `accion.envios.*` y
+      // `accion.envios_config.configurar`, a `admin`); no se siembran.
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /probar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /enviar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /avisos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /avisos/:id/reconocer',
     ]);
   });
 });

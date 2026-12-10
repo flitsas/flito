@@ -134,6 +134,22 @@ export const ITEMS_CLIENTES_Y_BITACORA: readonly ItemDef[] = [
   ] },
 ];
 
+/**
+ * Épica #14712 (ADR-0060): envío automático de soportes por correo, bajo «Operaciones». Nacen tras la siembra (0346);
+ * solo `admin` las recibe por defecto. Lista aparte (no en `ITEMS_CLIENTES_Y_BITACORA`, que es el catálogo aprobado de
+ * la HU #13428). Operaciones y cadena en `apps/api/src/modules/permisos/arbol/acciones-envio-soportes.ts`.
+ */
+export const ITEMS_ENVIO_SOPORTES: readonly ItemDef[] = [
+  { slug: 'flito_envios', clave: 'envios', nombre: 'Envío de soportes', elemento: 'operaciones', orden: 110, acciones: [
+    a('ver_bandeja', 'Ver la bandeja de envíos', 'Consultar los envíos de soportes por correo y sus avisos de fallo, sin los correos de destino.'),
+    a('enviar', 'Enviar soportes por correo', 'Enviar a mano los soportes de los trámites listos y dar por vistos los avisos de fallo.'),
+  ] },
+  { slug: 'flito_envios_config', clave: 'envios_config', nombre: 'Configuración de envíos', elemento: 'operaciones', orden: 120, acciones: [
+    a('configurar', 'Configurar el envío de soportes', 'Definir por compañía qué soportes se envían, a quién y a qué horas, y probar el envío con el usuario de prueba.'),
+  ] },
+];
+
 /** Ítems y acciones del área, padres antes que hijos. */
 export const ARBOL_GESTION: readonly NodoArbolDef[] = itemsANodos(ITEMS_GESTION);
 export const ARBOL_CLIENTES_Y_BITACORA: readonly NodoArbolDef[] = itemsANodos(ITEMS_CLIENTES_Y_BITACORA);
+export const ARBOL_ENVIO_SOPORTES: readonly NodoArbolDef[] = itemsANodos(ITEMS_ENVIO_SOPORTES);

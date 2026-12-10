@@ -42,6 +42,7 @@ import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
 import flitoAvisosPushRoutes from './modules/flito-avisos/flito-avisos-push.routes.js';
+import flitoEnvioSoportesRoutes from './modules/flito-envio-soportes/flito-envio-soportes.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
 import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
@@ -329,6 +330,9 @@ export function createApp() {
   // también para `/push/*`. Mismas reglas: personal, sin `conAlcance`, rutas en `RUTAS_TRANSVERSALES`.
   app.use('/api/flito/avisos/push', flitoAvisosPushRoutes);
   app.use('/api/flito/avisos', flitoAvisosRoutes);
+  // Épica #14712 (ADR-0060): envío de soportes por correo. SIN `conAlcance`: es administración global de compañías;
+  // cada ruta exige su función `envio_soportes.*` (árbol `pagina.flito_envios`, 0346).
+  app.use('/api/flito/envio-soportes', flitoEnvioSoportesRoutes);
   // Épica #14821 (ADR-0054): jerarquía de compañías de concesión, SOLO LECTURA. SIN `conAlcance`: cerrada a todo enlace
   // (`guardiaFrontera`); cada ruta exige `clients.clientes.ver`.
   app.use('/api/flito/jerarquia', flitoJerarquiaRoutes);
