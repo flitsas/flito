@@ -31,6 +31,17 @@ describe('resolverDestinatarios (Épica #14712)', () => {
     expect(r.para).toEqual(['ops@cia.co']);
     expect(r.cc).toEqual(['otro@cia.co']);
   });
+  it('0349: «otros correos» en Para y en CC a la vez, con correos distintos', () => {
+    const r = resolverDestinatarios({
+      paraOrigenes: ['comprador', 'libre'], ccOrigenes: ['compania', 'libre'],
+      paraLibres: ['jefe@x.co'], ccLibres: ['Archivo@X.co', 'auditoria@x.co'],
+    }, { correoComprador: 'c@x.co', correosCompania: ['ops@cia.co'] });
+    expect(r.para).toEqual(['c@x.co', 'jefe@x.co']);
+    expect(r.cc).toEqual(['ops@cia.co', 'archivo@x.co', 'auditoria@x.co']);
+    expect(r.destinatarios.filter((d) => d.origen === 'libre').map((d) => [d.correo, d.rol])).toEqual([
+      ['jefe@x.co', 'para'], ['archivo@x.co', 'cc'], ['auditoria@x.co', 'cc'],
+    ]);
+  });
   it('compañía sin correos y comprador sin correo → Para vacío (el motor lo omite con sin_destinatarios)', () => {
     const r = resolverDestinatarios({ ...base, paraOrigenes: ['comprador', 'compania'] }, { correoComprador: null, correosCompania: [] });
     expect(r.para).toEqual([]);

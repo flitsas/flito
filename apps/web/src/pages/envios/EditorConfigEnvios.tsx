@@ -47,12 +47,9 @@ function validar(f: {
     if (malo) e[campo] = `«${malo}» no es un correo válido.`;
     else if (lista.length > LIMITES_ENVIO_SOPORTES.maxCorreosLibresPorRol) e[campo] = `Máximo ${LIMITES_ENVIO_SOPORTES.maxCorreosLibresPorRol} correos.`;
   }
-  if (!e.ccLibres && f.paraLibres.length > 0 && f.ccLibres.length > 0) {
-    const repetido = f.paraLibres.find((c) => f.ccLibres.includes(c));
-    e.ccLibres = repetido
-      ? `«${repetido}» está en Para y en CC. Déjalo solo en uno.`
-      : 'Los otros correos van en Para o en CC, no en los dos: deja uno de los dos campos vacío.';
-  }
+  // Otros correos pueden ir en Para y en CC a la vez; lo que no puede es el mismo correo en los dos.
+  const repetido = e.ccLibres ? undefined : f.paraLibres.find((c) => f.ccLibres.includes(c));
+  if (repetido) e.ccLibres = `«${repetido}» está en Para y en CC. Déjalo solo en uno.`;
   const desconocidas = [...f.asunto.matchAll(/\{+([^{}]*)\}+/g)].map((m) => m[0]).filter((v) => !LISTA_VARS.includes(v));
   if (f.asunto.trim() === '') e.asunto = 'Escribe el asunto.';
   else if (desconocidas.length) e.asunto = `${desconocidas[0]} no es una variable válida. Usa {placa}, {tramite}, {compania} o {tipoTramite}.`;
@@ -279,7 +276,7 @@ export default function EditorConfigEnvios({ datos, usuarioSesionId, enfocarEsta
             </div>
           </div>
           <p id="ayuda-libres" className={`m-0 text-xs ${secundario}`}>
-            Uno por línea o separados por coma. Máximo {LIMITES_ENVIO_SOPORTES.maxCorreosLibresPorRol}. Van en Para o en CC, no en los dos.
+            Uno por línea o separados por coma. Máximo {LIMITES_ENVIO_SOPORTES.maxCorreosLibresPorRol}. Un mismo correo no puede ir en Para y en CC.
           </p>
         </fieldset>
 

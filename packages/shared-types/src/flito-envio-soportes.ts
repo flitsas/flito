@@ -89,7 +89,7 @@ export const ESTADO_INICIAL_CONFIG_ENVIO_SOPORTES: EstadoConfigEnvioSoportes = '
 // reinicia también si la compañía se queda sin config abierta. «Quedó listo» = el más reciente, entre los soportes elegidos, de `vinculo_cambiado_en` (o
 // `subido_en` si es histórico sin ese dato). El envío manual no mira la referencia.
 
-/** Orígenes de destinatario, combinables: cada uno va a Para o a CC. */
+/** Orígenes de destinatario, combinables: `comprador` y `compania` van a Para o a CC; `libre` puede ir a los dos (0349). */
 export const ORIGENES_DESTINATARIO_ENVIO = ['comprador', 'compania', 'libre'] as const;
 export type OrigenDestinatarioEnvio = (typeof ORIGENES_DESTINATARIO_ENVIO)[number];
 

@@ -100,11 +100,29 @@ describe('validación de la configuración (Zod, UX §3.4)', () => {
     expect(errores(body({ tiposSoporte: [] }))).toContain('Elige al menos un soporte.');
     expect(errores(body({ horas: [] }))).toContain('Elige al menos una hora.');
   });
-  it('un origen va en Para o en CC, no en los dos; un correo libre tampoco', () => {
-    expect(errores(body({ ccOrigenes: ['comprador'] }))).toContain('Un origen va en Para o en CC, no en los dos.');
-    expect(errores(body({ paraOrigenes: ['libre'], paraLibres: ['a@x.co'], ccOrigenes: ['libre'], ccLibres: ['a@x.co'] })))
-      .toContain('Un origen va en Para o en CC, no en los dos.');
+  const DISJUNTOS = 'El correo del trámite y los correos de la compañía van en Para o en CC, no en los dos.';
+  it('el correo del trámite y los de la compañía van en Para o en CC, no en los dos', () => {
+    expect(errores(body({ ccOrigenes: ['comprador'] }))).toEqual([DISJUNTOS]);
+    expect(errores(body({ paraOrigenes: ['compania'], ccOrigenes: ['compania'] }))).toEqual([DISJUNTOS]);
     expect(errores(body({ paraOrigenes: ['comprador', 'libre'], paraLibres: ['a@x.co'], ccOrigenes: [], ccLibres: [] }))).toEqual([]);
+  });
+  it('0349: «otros correos» (libre) en Para y en CC con correos distintos es válido', () => {
+    const r = bodyGuardarConfig.safeParse(body({
+      paraOrigenes: ['comprador', 'libre'], paraLibres: ['a@x.co'], ccOrigenes: ['libre'], ccLibres: [' B@X.co '],
+    }));
+    expect(r.success).toBe(true);
+    expect(r.success && [r.data.paraLibres, r.data.ccLibres]).toEqual([['a@x.co'], ['b@x.co']]);
+  });
+  it('0349: el mismo correo libre en Para y en CC sigue siendo inválido (también si solo difiere en mayúsculas)', () => {
+    expect(errores(body({ paraOrigenes: ['libre'], paraLibres: ['a@x.co'], ccOrigenes: ['libre'], ccLibres: ['a@x.co'] })))
+      .toEqual(['«a@x.co» está en Para y en CC. Déjalo solo en uno.']);
+    expect(errores(body({ paraOrigenes: ['libre'], paraLibres: ['A@x.co'], ccOrigenes: ['libre'], ccLibres: ['a@X.co'] })))
+      .toEqual(['«a@x.co» está en Para y en CC. Déjalo solo en uno.']);
+  });
+  it('0349: comprador en Para y en CC sigue inválido aunque libre vaya en los dos', () => {
+    expect(errores(body({
+      paraOrigenes: ['comprador', 'libre'], paraLibres: ['a@x.co'], ccOrigenes: ['comprador', 'libre'], ccLibres: ['b@x.co'],
+    }))).toEqual([DISJUNTOS]);
   });
   it('«otros correos» exige el origen libre y al revés (CHECK de la 0345)', () => {
     expect(errores(body({ paraLibres: ['a@x.co'] }))[0]).toMatch(/otros correos en Para/);
