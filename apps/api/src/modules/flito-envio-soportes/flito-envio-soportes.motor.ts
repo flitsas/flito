@@ -71,8 +71,11 @@ async function correoUsuario(userId: number | null): Promise<string | null> {
   return u?.email ?? null;
 }
 
-/** Destinatarios según el modo: prueba → solo el usuario de prueba guardado en la config; real → orígenes. */
-async function destinatariosPara(
+/**
+ * Destinatarios según el modo: prueba → solo el usuario de prueba guardado en la config; real → orígenes. Exportada
+ * para el detalle del trámite (bloque 5: a quién saldría un reenvío AHORA), sin duplicar la resolución.
+ */
+export async function destinatariosPara(
   config: ConfigEnvioSoportes,
   tramiteId: string,
   prueba: boolean,
@@ -189,7 +192,10 @@ async function mandar(entrada: {
       from: entrada.from,
       to: entrada.dest.para,
       cc: entrada.dest.cc.length > 0 ? entrada.dest.cc : undefined,
-      subject: renderAsunto(entrada.config.asuntoPlantilla, entrada.tramite.placa, entrada.prueba),
+      subject: renderAsunto(entrada.config.asuntoPlantilla, {
+        placa: entrada.tramite.placa, tramite: entrada.tramite.idFlit,
+        compania: entrada.tramite.compania, tipoTramite: entrada.tramite.tipoTramite,
+      }, entrada.prueba),
       // Cuerpo fijo de FLITO (D3): placa + lista de lo que va adjunto, en el mismo orden que los adjuntos.
       // `abrirAdjuntos` ya validó el formato de cada soporte, así que `formatoAdjunto` no es null aquí.
       html: renderCuerpo(entrada.tramite.placa, entrada.soportes.map((s) => ({

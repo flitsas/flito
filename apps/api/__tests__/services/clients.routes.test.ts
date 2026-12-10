@@ -357,6 +357,42 @@ describe('identificación y sucursal (AC5)', () => {
   });
 });
 
+// ── Épica #14712 (delta D7): el PATCH legacy no puede pisar los correos del envío de soportes ──────
+// `clients.correos_envio_soportes` solo se cambia por `PUT /api/flito/envio-soportes/companias/:id/correos`, que deja el
+// historial (`audit_logs`, resource='client'). El esquema del PATCH no declara el campo: Zod lo descarta y no llega
+// al UPDATE, aunque venga solo o junto con campos válidos.
+describe('PATCH /:id — correos del envío de soportes (Épica #14712)', () => {
+  function capturarSet(): { valores: Array<Record<string, unknown>> } {
+    const captura = { valores: [] as Array<Record<string, unknown>> };
+    selectMock.mockReturnValueOnce(chain([previo()]));
+    updateMock.mockReturnValueOnce({
+      set: (v: Record<string, unknown>) => {
+        captura.valores.push(v);
+        return { where: () => ({ returning: () => Promise.resolve([previo({ name: 'Otro nombre' })]) }) };
+      },
+    });
+    return captura;
+  }
+
+  it('junto con un campo válido: el UPDATE lleva el campo válido y NO los correos', async () => {
+    const captura = capturarSet();
+    const r = await request(await buildApp()).patch('/api/clients/1').set('Authorization', `Bearer ${await adminToken()}`)
+      .send({ name: 'Otro nombre', correosEnvioSoportes: ['intruso@example.com'], correos_envio_soportes: ['x@example.com'] });
+    expect(r.status).toBe(200);
+    expect(captura.valores).toHaveLength(1);
+    expect(captura.valores[0]).toMatchObject({ name: 'Otro nombre' });
+    expect(captura.valores[0]).not.toHaveProperty('correosEnvioSoportes');
+    expect(captura.valores[0]).not.toHaveProperty('correos_envio_soportes');
+  });
+
+  it('solo los correos: el UPDATE no recibe ninguna clave de correos', async () => {
+    const captura = capturarSet();
+    await request(await buildApp()).patch('/api/clients/1').set('Authorization', `Bearer ${await adminToken()}`)
+      .send({ correosEnvioSoportes: ['intruso@example.com'] });
+    for (const v of captura.valores) expect(v).not.toHaveProperty('correosEnvioSoportes');
+  });
+});
+
 // ── Coherencia entre los tres campos de identidad fiscal ───────────────────
 //
 // Los CHECK son por columna: cada campo puede ser válido por separado y el conjunto ser mentira.

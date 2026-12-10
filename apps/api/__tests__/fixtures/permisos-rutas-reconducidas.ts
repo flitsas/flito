@@ -908,4 +908,16 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/enviar', codigo: 'envio_soportes.envios.enviar' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/avisos', codigo: 'envio_soportes.avisos.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/avisos/:id/reconocer', codigo: 'envio_soportes.avisos.reconocer' },
+  // Bloques 3–5: configuración, bandeja, registro y reenvío (nacen en el árbol, 0346).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/companias', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/usuarios-prueba', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/estado', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId/historial', codigo: 'envio_soportes.config.historial' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.compania.editar_correos' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/bandeja/buscar', codigo: 'envio_soportes.bandeja.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/tramites/:tramiteId/envios', codigo: 'envio_soportes.registro.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/reenviar', codigo: 'envio_soportes.envios.reenviar' },
 ];
