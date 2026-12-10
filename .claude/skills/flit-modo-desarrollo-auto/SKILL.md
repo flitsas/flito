@@ -3,7 +3,7 @@ name: flit-modo-desarrollo-auto
 description: |
   Modo auto por Feature (FLIT - FLITO). DESDE 2026-11-03 el defecto es el MODO FEATURE: activación de ADO en lote, implementación del Feature entero sin interrupciones, gates una vez, UN PR `FEATURE/<ID>` con todas las HUs, ADO de cierre en lote (ver `AGENTS.md`). El ciclo por HU de abajo queda para Bugs/HUs sueltas. Cadena apilada. Cargar ESTA Skill al arrancar el Feature — no improvisar el ciclo.
   Paso 0 (al arrancar el Feature/lote, antes de la primera rama): Skill flit-flujo-local — decidir con el humano flujo local (merge retenido) vs directo a DEV.
-  Por CADA HU **o Bug** (mismo ciclo — paridad de AGENTS.md): Skill flit-gestion-hu (Active; Épica y Feature padres Active primero) → architecture/ux slim|full si aplica → Agent backend/frontend (prompt denso; NUNCA codear la HU/Bug en el hilo) → verificación P1 (archivos de este WI, no glob del módulo; impl no muta) → Agent qa-agent B + Skill flit-code-review + Skill flit-ayuda-flito (si aplica) ANTES del PR (+ security diff-scoped ∥ db-review si disparan) → PR → Skill flit-integration-ado Modo A → Agent pr-monitor-agent en background **y la siguiente HU arranca YA** → al MERGED: Modo B (DeployDEV; el WI sigue Active) → devops M1 una vez al tip.
+  Por CADA HU **o Bug** (mismo ciclo — paridad de AGENTS.md): Skill flit-gestion-hu (Active; Épica y Feature padres Active primero) → architecture/ux slim|full si aplica → Agent backend/frontend (prompt denso; NUNCA codear la HU/Bug en el hilo) → verificación P1 (archivos de este WI, no glob del módulo; impl no muta) → Agent max B + Skill flit-code-review + Skill flit-ayuda-flito (si aplica) ANTES del PR (+ security diff-scoped ∥ db-review si disparan) → PR → Skill flit-integration-ado Modo A → Agent pr-monitor-agent en background **y la siguiente HU arranca YA** → al MERGED: Modo B (DeployDEV; el WI sigue Active) → devops M1 una vez al tip.
   `Resolved` NO se pone al mergear a develop: llega con la promoción a staging (flit-release → flit-gestion-hu Paso 3 + cascada Feature/Épica). Tras DeployDEV + M1: Skill flit-evidencias-dev (sesión conjunta; capturas en el Feature). Sin Feature COMPLETO no hay flit-release. Si un check del PR anterior cae (CI-ROJO CODIGO): pausa momentánea de la HU en curso, corregir el eslabón anterior, relanzar monitor, rebasar y seguir.
   Ledger obligatorio por work item. PROHIBIDO imitar skills con comentarios ADO branded / wit_* sueltos, PROHIBIDO quedarse esperando el CI sin arrancar la siguiente HU, y PROHIBIDO dejar un Bug promovido a staging sin Resolved. Triggers — modo auto, feature completo, sin interrupción, sigue con la siguiente historia, corrige los bugs, flit-modo-desarrollo-auto.
 ---
@@ -16,13 +16,13 @@ description: |
 > `AGENTS.md` «Modo Feature». Resumen operativo:
 >
 > 1. **Activación en lote** (`flit-gestion-hu` «Modo lote», un solo «sí»): Épica → Feature → todas las HUs `Active`. Luego ADO en silencio.
-> 2. **Diseño previo una vez por Feature** (`architecture-agent` / `ux-agent`, slim|full según la matriz, cubriendo todas las HUs). UI nueva → maqueta con el kit `flit` + captura Playwright (ver `ux-agent`).
-> 3. **Una rama** `FEATURE/<ID>-<dev>-<desc>` desde `develop`. **Implementación del Feature entero** vía `backend-agent` y/o `frontend-agent` con prompt denso: **todas** las HUs con sus AC, orden libre (lo que una HU necesite de otra se construye ahí mismo), P1 = tests del Feature, sin mutantes. Se puede lanzar backend y frontend en paralelo cuando el contrato (shared-types) ya está fijado. No se baja del tren a cada HU a comprobar gates ni a escribir en ADO.
-> 4. **Gates pre-PR una sola vez** sobre `git diff origin/develop...HEAD` (paso 4b): `qa-agent` B con matriz AC→TC de todas las HUs, `flit-code-review`, `flit-ayuda-flito`, y security / db-review si el diff dispara. Si el Feature es muy grande se parte en 2 PRs máx. (ver `AGENTS.md`).
+> 2. **Diseño previo una vez por Feature** (`architecture-agent` / `adiris`, slim|full según la matriz, cubriendo todas las HUs). UI nueva → maqueta con el kit `flit` + captura Playwright (ver `adiris`).
+> 3. **Una rama** `FEATURE/<ID>-<dev>-<desc>` desde `develop`. **Implementación del Feature entero** vía `danny` y/o `jiwoon` con prompt denso: **todas** las HUs con sus AC, orden libre (lo que una HU necesite de otra se construye ahí mismo), P1 = tests del Feature, sin mutantes. Se puede lanzar backend y frontend en paralelo cuando el contrato (shared-types) ya está fijado. No se baja del tren a cada HU a comprobar gates ni a escribir en ADO.
+> 4. **Gates pre-PR una sola vez** sobre `git diff origin/develop...HEAD` (paso 4b): `max` B con matriz AC→TC de todas las HUs, `flit-code-review`, `flit-ayuda-flito`, y security / db-review si el diff dispara. Si el Feature es muy grande se parte en 2 PRs máx. (ver `AGENTS.md`).
 > 5. **Un PR** `FEATURE <ID>: …` (cuerpo: HUs `AB#…` y AC cubiertos por cada una) → `Skill flit-integration-ado` Modo A en lote → `pr-monitor-agent` en background → **el siguiente Feature arranca YA**.
 > 6. `MERGED` → Modo B en lote (`DeployDEV` en todas las HUs) → **una** M1 → `flit-evidencias-dev` del Feature entero con **Playwright MCP** (ventana visible, asistencia del humano) → correcciones en la rama del Feature si algo falla → promoción humana.
 > 7. **Fin de Feature = sin preguntas:** ledger y siguiente Feature de la Épica. La autorización (ADO en lote + merge a `develop` + avanzar) se pide **una vez al arrancar la Épica**, no por Feature (`AGENTS.md` «Modo Feature» 9). La sesión `flit-evidencias-dev` es **una sola, con la Épica completa en DEV** (nunca por Feature); las correcciones que salgan van a ramas `FEATURE/` del Feature afectado y se repite solo el flujo tocado.
-> 8. **Paralelo** (`AGENTS.md` «Modo Feature» 10): contract-first serial (esquema + shared-types) → `backend-agent` ∥ `frontend-agent` ∥ bloques de HUs sin archivos compartidos, cada uno en su worktree (`isolation: "worktree"`), integrados por el hilo en orden. **Topes de memoria (techo duro, `AGENTS.md` «Modo Feature» 10):** máx. 2 agentes de código simultáneos por sesión (defecto 1), máx. 2 sesiones de Claude en la máquina, un solo proceso pesado a la vez (`build:api`, E2E, Vitest API, `npm install`), `free -g` ≥ 4 GB disponibles antes de lanzar. Features en paralelo: no por defecto; solo con pedido explícito del humano, `orchestrator-agent` `DUEÑOS` y sin archivos compartidos.
+> 8. **Paralelo** (`AGENTS.md` «Modo Feature» 10): contract-first serial (esquema + shared-types) → `danny` ∥ `jiwoon` ∥ bloques de HUs sin archivos compartidos, cada uno en su worktree (`isolation: "worktree"`), integrados por el hilo en orden. **Topes de memoria (techo duro, `AGENTS.md` «Modo Feature» 10):** máx. 2 agentes de código simultáneos por sesión (defecto 1), máx. 2 sesiones de Claude en la máquina, un solo proceso pesado a la vez (`build:api`, E2E, Vitest API, `npm install`), `free -g` ≥ 4 GB disponibles antes de lanzar. Features en paralelo: no por defecto; solo con pedido explícito del humano, `michael` `DUEÑOS` y sin archivos compartidos.
 > 9. **Ledger:** una línea por Feature + `HU #id AC=…` por cada HU.
 >
 > Lo que sigue en este archivo describe el ciclo por WI. **Se aplica tal cual a Bugs sueltos y HUs sueltas**; para un Feature, las secciones «Modo continuo (cadena apilada)», «2. Rama nueva» y «7. Siguiente HU» se leen con «HU» = «Feature» y «eslabón» = «Feature de la Épica». «Pausa por CI rojo» aplica por Feature. La cadena apilada por HU solo se usa si el humano la pide.
@@ -45,15 +45,15 @@ Esta skill **orquesta**; no duplica la lógica de las otras. La **matriz de invo
 
 - `flit-azure-devops` — conexión MCP/REST, encoding, idempotencia
 - `flit-gestion-hu` — estado `Active` (Épica → Feature → HU) y comentarios (**Skill en cada HU y en cada Bug**); el `Resolved` es de la promoción, no de esta ráfaga
-- `architecture-agent` / `ux-agent` — diseño previo cuando aplica (paso 2c)
-- `backend-agent` / `frontend-agent` — implementación (paso 3); el hilo principal no «codea de paso» una HU completa
+- `architecture-agent` / `adiris` — diseño previo cuando aplica (paso 2c)
+- `danny` / `jiwoon` — implementación (paso 3); el hilo principal no «codea de paso» una HU completa
 - `flit-code-review` — revisión del diff antes del PR (paso 4b) (**Skill en cada HU**)
 - `flit-ayuda-flito` — delta de ficha in-app o N/A declarado (paso 4b); gate duro si el módulo ya tiene ficha
-- `security-agent` / `db-review-agent` — gates pre-PR cuando el diff lo dispara (paso 4b)
-- `qa-agent` — TCs (A, en `Active`) + gate B **pre-PR** (**Agent en cada HU que aplique**); **prohibido** modo C por FAIL del gate; **prohibido** relanzarlo tras el PR
+- `william` / `albert` — gates pre-PR cuando el diff lo dispara (paso 4b)
+- `max` — TCs (A, en `Active`) + gate B **pre-PR** (**Agent en cada HU que aplique**); **prohibido** modo C por FAIL del gate; **prohibido** relanzarlo tras el PR
 - `flit-integration-ado` — Modo A al abrir PR y Modo B post-merge (**Skill; `Custom.Commits` obligatorio**)
 - `pr-monitor-agent` — monitoreo del PR y merge a `develop` tras Modo A (**Agent en cada PR**, en background; paso 2b)
-- `devops-agent` — M1 post-Deploy (paso 2b / fin de ráfaga) (**Agent; curl del hilo no cuenta**)
+- `tarhos` — M1 post-Deploy (paso 2b / fin de ráfaga) (**Agent; curl del hilo no cuenta**)
 - `flit-evidencias-dev` — sesión conjunta en DEV + capturas en el Feature (tras M1 al tip; hard-stop de `flit-release`)
 
 ## Contrato de invocación (rompe el ciclo si se viola)
@@ -65,7 +65,7 @@ cargar **esta** skill (`Skill flit-modo-desarrollo-auto`) **en ese turno**. Una 
 o de otra HU **no cuenta**. No improvisar el ciclo «de memoria».
 
 Si al retomar hay **otro Feature Active** en paralelo (otra sesión), **antes** invocar
-`orchestrator-agent` (bloque `DUEÑOS`) y solo entonces esta skill sobre **el** Feature de esta sesión.
+`michael` (bloque `DUEÑOS`) y solo entonces esta skill sobre **el** Feature de esta sesión.
 
 ### Prohibido imitar skills (hard-stop)
 
@@ -76,14 +76,14 @@ cargado la Skill en el turno **es imitación**, no cumplimiento. Igual: `wit_*` 
 | Anti-patrón | Ejecutor que se saltó |
 |---|---|
 | Improvisar el Feature sin cargar esta skill **también al retomar** («continúa» no vale) | `flit-modo-desarrollo-auto` |
-| `Edit`/`Write` de la HU entera en el hilo (incluida «solo migración/esquema») | `backend-agent` / `frontend-agent` |
+| `Edit`/`Write` de la HU entera en el hilo (incluida «solo migración/esquema») | `danny` / `jiwoon` |
 | Tabla «mi code-review» / review después del PR | `flit-code-review` |
-| Solo `security-agent` y abrir PR | `flit-code-review` (complementa, no sustituye) |
+| Solo `william` y abrir PR | `flit-code-review` (complementa, no sustituye) |
 | `wit_*` + comentario branded sin `Skill flit-gestion-hu` | `flit-gestion-hu` |
 | Discussion «PR registrado» sin `Custom.Commits` vía Skill | `flit-integration-ado` |
-| Comentario «listo para QA» / seguir a la siguiente HU sin `Agent qa-agent` | `qa-agent` |
-| Radicar Bug / modo C porque falló el gate B del Feature | `qa-agent` (FAIL = re-trabajo, no Bug) |
-| `curl /api/health` del hilo presentado como M1 | `devops-agent` |
+| Comentario «listo para QA» / seguir a la siguiente HU sin `Agent max` | `max` |
+| Radicar Bug / modo C porque falló el gate B del Feature | `max` (FAIL = re-trabajo, no Bug) |
+| `curl /api/health` del hilo presentado como M1 | `tarhos` |
 | Polling de check-runs a mano, o cerrar el turno con «avísame cuando el CI pase» | `pr-monitor-agent` |
 | Bug promovido a `staging` que queda en `Active`, o «¿lo paso a Resolved?» como si no hubiera proceso | `flit-gestion-hu` Paso 3 (mismo cierre que una HU) |
 | `Resolved` al mergear a `develop`, o mención al QA humano con el código solo en DEV | `flit-gestion-hu` Paso 3 es de la promoción a `staging` (QA prueba allí) |
@@ -115,7 +115,7 @@ memoria»). Ver `.cursor/rules/skill-no-imitation.mdc`.
 
 **Sin `qa=HANDOFF✅` (`PASS`) o `qa=SIN-ENTORNO` → no abrir el PR** ni presentar la HU como
 verificada. `qa=FAIL-retrabajo` = gate B rojo **o** `PASS-CON-OBSERVACIONES` sin waiver: corregir
-hasta **PASS**, **sin** Bug/modo C y **sin** abrir el PR. En ráfaga, la invocación de `qa-agent`
+hasta **PASS**, **sin** Bug/modo C y **sin** abrir el PR. En ráfaga, la invocación de `max`
 es el gate pre-PR; `SIN-ENTORNO` (QA pendiente de entorno) no finge PASS, pero el Agent **debe**
 haberse lanzado. Tras el PR el ledger de QA ya no se toca: sigue el `pr-monitor-agent`.
 
@@ -150,9 +150,9 @@ HU2 → rama desde rama-HU1 (en paralelo mientras corre CI #1)   │
         CI #1 verde + auth → merge #1 → rebase pila → CI #2 → merge #2 …
 ```
 
-**Qué no cambia:** una rama por HU; gates por HU (tests, `qa-agent` B, `flit-code-review`, `security-agent` /
-`db-review-agent` si aplica — **todos pre-PR**); HU **`Active` + `DeployDEV`** tras el merge (el
-`Resolved` es de la promoción a `staging`); post-Deploy `devops-agent` M1; merge a
+**Qué no cambia:** una rama por HU; gates por HU (tests, `max` B, `flit-code-review`, `william` /
+`albert` si aplica — **todos pre-PR**); HU **`Active` + `DeployDEV`** tras el merge (el
+`Resolved` es de la promoción a `staging`); post-Deploy `tarhos` M1; merge a
 `staging`/`release` siempre humano (`flit-release`).
 
 ### Anti-estancamiento post-PR (obligatorio — rompe la agilidad si se viola)
@@ -162,7 +162,7 @@ Abrir el PR **no** es un gate humano de “espera a que te digan sigue”. Tras 
 
 | Pista | Qué hace | No hace |
 |---|---|---|
-| **A — CI → merge** | **Delegada al `Agent pr-monitor-agent`** (en background) con el **número del PR**: él monitorea los checks, hace triage del log rojo, detecta conflictos y **mergea a `develop`** cuando CI está verde. Éxito = `MERGED`. | No termina el turno con «PR abierto, avísame cuando CI pase»; no vigila los checks a mano con `pull_request_read` suelto; no relanza `qa-agent` B (ese gate ya es pre-PR); no retiene el merge por falta de SHA/QA/«sí» en el prompt |
+| **A — CI → merge** | **Delegada al `Agent pr-monitor-agent`** (en background) con el **número del PR**: él monitorea los checks, hace triage del log rojo, detecta conflictos y **mergea a `develop`** cuando CI está verde. Éxito = `MERGED`. | No termina el turno con «PR abierto, avísame cuando CI pase»; no vigila los checks a mano con `pull_request_read` suelto; no relanza `max` B (ese gate ya es pre-PR); no retiene el merge por falta de SHA/QA/«sí» en el prompt |
 | **B — Siguiente HU** | En cadena apilada, **arranca la siguiente HU en el mismo turno** en que se lanzó el monitor (Active → diseño si aplica → impl) desde la rama previa **mientras** corre el CI de la actual. La condición ya se cumple por construcción: el PR solo se abrió con `qa=✅`/`SIN-ENTORNO` | No se queda idle solo porque el merge aún no ocurrió; no espera el `MERGED` para empezar |
 | **C — HANDOFF del monitor en mitad de la HU siguiente** | El `pr-monitor-agent` termina **mientras** la pista B está en curso. Su notificación se atiende **de inmediato**, no «al terminar la HU»: `MERGED` → cola post-merge (Modo B + rebase de la pila) y se sigue; `CI-ROJO`/`CONFLICTO` → **Pausa por CI rojo** (abajo) | No deja el HANDOFF sin leer hasta el siguiente PR; no mezcla la corrección del eslabón previo con el diff de la HU en curso |
 
@@ -172,8 +172,8 @@ Abrir el PR **no** es un gate humano de “espera a que te digan sigue”. Tras 
 2. Bloquear toda la ráfaga esperando CI en un bucle vacío sin avanzar la pista B (siguiente HU apilada).
 3. Re-preguntar si se puede mergear a `develop` un PR cuyo CI ya está verde (salvo opt-out «no mergees»).
 4. Tratar “PR creado” como fin del trabajo de la HU cuando aún faltan monitor CI, merge a `develop` o la siguiente HU del Feature.
-5. Quedar idle tras un merge con la **cola post-merge pendiente** (Modo B, `devops-agent` M1, QA retro de la ráfaga): esa cola se ejecuta **en el mismo ciclo**, no es trabajo diferible.
-6. Mantener subagentes vivos con mensajes de «espera» (p. ej. qa-agent modo A retenido esperando la implementación): cada modo es una invocación acotada que cierra con HANDOFF.
+5. Quedar idle tras un merge con la **cola post-merge pendiente** (Modo B, `tarhos` M1, QA retro de la ráfaga): esa cola se ejecuta **en el mismo ciclo**, no es trabajo diferible.
+6. Mantener subagentes vivos con mensajes de «espera» (p. ej. max modo A retenido esperando la implementación): cada modo es una invocación acotada que cierra con HANDOFF.
 7. Preguntar al humano «qué debo hacer», «qué te queda», «qué sigue» cuando el siguiente paso está en la matriz de `AGENTS.md` (22 ago: varias sesiones lo devolvieron a David). El siguiente ejecutor se invoca; no se consulta.
 8. Codear un WI de **otro** Feature porque ADO lo muestra como siguiente. Dueño = esta sesión + bloque orchestrator si hay paralelo.
 
@@ -201,7 +201,7 @@ desde la rama de HU1. A mitad de HU2 llega `CI-ROJO` (causa `CODIGO`) del PR #1.
    sobre el diff — ver `AGENTS.md` «Nunca `git add -A`»). Si hay un subagente de código en vuelo
    sobre HU2, esperar su HANDOFF antes de congelar; no se lanza otro sobre la misma rama.
 2. **Corregir HU1 en su rama** (`git checkout HU/<id1>-…`): delegar al agente dueño que nombró el
-   monitor (`backend-agent` / `frontend-agent`) con el job/step y la línea del log; verificación
+   monitor (`danny` / `jiwoon`) con el job/step y la línea del log; verificación
    P1 del fix; `flit-code-review` sobre el diff nuevo (el veredicto anterior quedó vencido);
    commit + push a la rama de HU1. Comentario en Discussion de HU1 con la causa.
 3. **Relanzar `Agent pr-monitor-agent`** sobre el PR #1 (nuevo HEAD), en background.
@@ -329,13 +329,13 @@ Consultar la matriz de `AGENTS.md`. Umbrales proporcionales:
    - **full:** módulo nuevo, modelo nuevo, contrato nuevo, o tradeoff real (PII/auth/integración).
    - **slim:** extiende módulo existente sin tabla/contrato nuevos; patrón = vecino nombrado (default cuando aplique).
    - **omitir:** cambio mecánico sobre patrón asentado → declarar en el PR: `architecture: no aplica — …`.
-2. **`ux-agent`**
+2. **`adiris`**
    - **full:** nueva ruta/`PageSlug`, wizard/bandeja nueva, o HU FRONTEND sin `docs/ux/`.
    - **slim:** extensión de pantalla existente (filtros/columnas/botón) reusando `flit`/`shell`.
    - **omitir:** copy/a11y menor o extensión trivial → `ux: no aplica — extensión de <Page>`; BACKEND-only siempre omit.
    - Oficio: `docs/ux/_principios-flito.md` (FLITO, claridad, una primaria, sin efectos). El prompt nombra el **público** (operador vs Cliente) y una análoga del mismo público.
 
-El prompt del Task debe ser **denso** (AC pegados, paths, modo slim|full, público). No empezar el paso 3 sin entregables cuando el disparador exige full/slim. Un UX HANDOFF sin oficio (jerarquía / primaria / vacío útil) no desbloquea al `frontend-agent`.
+El prompt del Task debe ser **denso** (AC pegados, paths, modo slim|full, público). No empezar el paso 3 sin entregables cuando el disparador exige full/slim. Un UX HANDOFF sin oficio (jerarquía / primaria / vacío útil) no desbloquea al `jiwoon`.
 
 ### 2b. Merge a `develop` (tras CI verde)
 
@@ -349,7 +349,7 @@ verde y no hay conflictos. No hay un segundo «sí». Opt-out: el humano dijo «
 2. Del HANDOFF del subagente se toma el **SHA del merge commit** para el Modo B.
 3. **`Skill flit-integration-ado` Modo B** (Deploy DEV + Commits integrado en `Custom.Commits`).
    El WI **sigue `Active`**: está en DEV, no en QA. No se llama a `flit-gestion-hu` Paso 3 aquí.
-4. Tras Modo B (o al cerrar una ráfaga de merges de la pila): invocar **`Agent devops-agent` M1** una vez
+4. Tras Modo B (o al cerrar una ráfaga de merges de la pila): invocar **`Agent tarhos` M1** una vez
    sobre el tip/ambiente DEV — no por cada PR intermedio, **tampoco cero**. El prompt lleva el **SHA
    esperado** (tip). Un `curl` del hilo no sustituye el Agent. Correlación: SSH **o** CD de GitHub
    Actions (`cd.yml`); **prohibido** decir que DEV «está roto» si `/api/health` está 200 (eso es
@@ -366,7 +366,7 @@ verde y no hay conflictos. No hay un segundo «sí». Opt-out: el humano dijo «
 
 ### 3. Desarrollo
 
-Invocar **`backend-agent`** y/o **`frontend-agent`** (`Agent`/`Task`) según el tipo de HU.
+Invocar **`danny`** y/o **`jiwoon`** (`Agent`/`Task`) según el tipo de HU.
 **Prohibido** implementar una HU completa «de paso» en el hilo principal — también la primera HU
 del Feature y las de «solo esquema/migración/seeds». Excepción única: fix ≤~20 líneas en un
 archivo tras HANDOFF, o pedido explícito del humano. Cumplir los AC uno a uno (`AGENTS.md`).
@@ -418,11 +418,11 @@ en paralelo avanzar la siguiente HU si el ledger lo permite; al verde él mergea
 Con el diff (`git diff origin/develop...HEAD`), **antes** de abrir PR (**cada HU**).
 **El PR significa desarrollo completo y verificado.** Tras abrirlo solo corre el `pr-monitor-agent`.
 
-1. **`Agent qa-agent` modo B** (re-run P1; mutantes condicionales: 0 por defecto, ≤3 solo con lógica condicional — P2). `FAIL` → corregir; **no** abrir PR; **no** Bug.
+1. **`Agent max` modo B** (re-run P1; mutantes condicionales: 0 por defecto, ≤3 solo con lógica condicional — P2). `FAIL` → corregir; **no** abrir PR; **no** Bug.
 2. **`Skill flit-code-review`** (veredicto canónico). `BLOQUEADO` → corregir; no abrir PR.
 3. **`Skill flit-ayuda-flito`** si HU FRONTEND o Bug cambia el comportamiento visible de un módulo **con ficha**. Sin delta de ayuda → **no** abrir PR. N/A (declarar): BACKEND-only, copy/a11y, CHORE/DOCS, Bug que no cambia lo que se ve/hace, módulos sin ficha aún.
-4. **`security-agent` (diff-scoped)** si superficie sensible (P5: no en copy/CSS/tests-only). `FAIL` → corregir **en el mismo hilo**.
-5. **`db-review-agent`** si toca `schema.ts` o migraciones. Críticos → corregir vía backend. No re-auditar por una Nota.
+4. **`william` (diff-scoped)** si superficie sensible (P5: no en copy/CSS/tests-only). `FAIL` → corregir **en el mismo hilo**.
+5. **`albert`** si toca `schema.ts` o migraciones. Críticos → corregir vía backend. No re-auditar por una Nota.
 6. 1+2+3 y, si aplican, 4+5: lanzar en el mismo turno lo que sea independiente (QA ∥ code-review; security ∥ db-review).
 7. Si un gate no aplica → declararlo en el cuerpo del PR.
 8. Hallazgo de **este** diff → se corrige aquí (veredicto limpio). Deuda preexistente → Nota (P4/P9), nunca Bug.
@@ -472,7 +472,7 @@ El cierre a **`Resolved`** ocurre fuera de esta ráfaga, cuando el humano promue
 por cada WI promovido (comentario de entrega al QA humano; la plantilla de Bug añade causa,
 corrección y repro verificado) → **Paso 4** cascada (Feature `Resolved` si todos sus hijos lo
 están; Épica igual). **Un Bug no se salta ese paso**: promovido y sin `Resolved` es huérfano.
-**Prohibido** lanzar `qa-agent` B en el Paso 3. No cerrar con `wit_*` sueltos sin la skill.
+**Prohibido** lanzar `max` B en el Paso 3. No cerrar con `wit_*` sueltos sin la skill.
 
 Si en esta misma sesión el humano pide la promoción, se encadena `flit-release` y este cierre
 aquí mismo; si no, el ledger cierra con `estado=Active-en-DEV✅` y se declara en el reporte
@@ -480,15 +480,15 @@ aquí mismo; si no, el ledger cierra con `estado=Active-en-DEV✅` y se declara 
 
 ### 6b. QA (obligatorio — **pre-PR**, no post-Resolved)
 
-El gate `qa-agent` modo B vive en el **paso 4b**, no aquí. Esta sección solo recuerda:
+El gate `max` modo B vive en el **paso 4b**, no aquí. Esta sección solo recuerda:
 
-**Temprano (recomendado):** con la HU en `Active` y AC Gherkin listos, lanzar `qa-agent` **modo A**
+**Temprano (recomendado):** con la HU en `Active` y AC Gherkin listos, lanzar `max` **modo A**
 en paralelo al paso 3 (TCs / Tasks hijas). El modo A **cierra con HANDOFF al entregar los TCs**.
 
 **Antes del PR (no negociable):** paso 4b. FAIL = retrabajo, **sin** abrir el PR, **sin** Bug/modo C.
 
 **Prohibido:** comentario HTML de entrega como sustituto del gate; relanzar modo B tras
-`create_pull_request`; copiar stdout del impl; glob del módulo; segundo qa-agent para una Nota (P4);
+`create_pull_request`; copiar stdout del impl; glob del módulo; segundo max para una Nota (P4);
 inventar HUs/Bugs por hallazgos (P9).
 
 ### 7. Siguiente HU (sin esperar merge humano ni “continúa”)
@@ -521,8 +521,8 @@ hasta que el humano promueva; el `Resolved` y el aviso al QA llegan con `flit-re
    `Resolved` es el Paso 3 de `flit-gestion-hu` **cuando el WI llega a `staging`** (promoción
    humana). CI remoto `pending` no bloquea la siguiente HU en cadena; sí obliga a seguir el
    `pr-monitor` hasta `MERGED` o rojo.
-4. **Nunca abrir el PR sin el paso 4b en verde** — `qa-agent` B, `flit-code-review`, `flit-ayuda-flito`
-   (si aplica) y, cuando aplique, `security-agent` y/o `db-review-agent`. Un «crea el PR» del humano **no** salta el 4b.
+4. **Nunca abrir el PR sin el paso 4b en verde** — `max` B, `flit-code-review`, `flit-ayuda-flito`
+   (si aplica) y, cuando aplique, `william` y/o `albert`. Un «crea el PR» del humano **no** salta el 4b.
 5. **Nunca commitear secretos** ni `.env`.
 6. **Una rama por HU, siempre ligada a un work item.** Sin HU o Bug en ADO no hay rama ni PR.
    Nombre `HU/<ID>-<desarrollador>-<desc>` y título `HU <ID>: <descripción>` — formato estricto de
@@ -542,9 +542,9 @@ hasta que el humano promueva; el `Resolved` y el aviso al QA llegan con `flit-re
    el eslabón N en su rama, se relanza el monitor y se rebasea N+1 sobre la corrección. Lo que
    no se hace es abrir el PR de N+1 ni mergear N mientras N siga rojo.
 10. **Nunca saltar la matriz de `AGENTS.md`** en un Feature «modo auto»: architecture/ux cuando
-    apliquen; **`backend-agent`/`frontend-agent` para implementar (toda HU)**; **`Skill
+    apliquen; **`danny`/`jiwoon` para implementar (toda HU)**; **`Skill
     flit-code-review` + `Skill flit-gestion-hu` + `Skill flit-integration-ado` en cada eslabón**;
-    **`qa-agent` B pre-PR (no tras el PR ni en paralelo al monitor)**; **`devops-agent` M1 al tip tras Modo B / ráfaga**.
+    **`max` B pre-PR (no tras el PR ni en paralelo al monitor)**; **`tarhos` M1 al tip tras Modo B / ráfaga**.
     Sustituir cualquiera por prosa, curl o PATCH ADO suelto = fallo de proceso (ver Contrato de
     invocación).
 11. **Nunca pasar el WI a `Resolved` ni mencionar al QA humano en esta ráfaga.** El QA prueba en
@@ -574,25 +574,25 @@ Estas preguntas **sí** (P9). Distinto de «qué sigue» / «puedo mergear» (pr
 - [ ] Rama `HU/<ID>-<desarrollador>-<desc>` o `BUG/<ID>-…` creada (desde `develop` o desde la rama previa, según el modo)
 - [ ] Título del PR `HU <ID>: <descripción>` o `BUG <ID>: <descripción>` (≤ 100 car., mismo ID que la rama) — `check-naming.mjs` en verde
 - [ ] En cadena: dependencia y eslabón declarados en el cuerpo del PR
-- [ ] Diseño previo: `architecture-agent` / `ux-agent` en slim|full **o** «no aplica» declarado en PR
-- [ ] Implementación vía **Agent** `backend-agent` / `frontend-agent` con prompt denso (no código de HU completa en el hilo)
-- [ ] (Recomendado) **Agent** `qa-agent` modo A en paralelo con AC listos
+- [ ] Diseño previo: `architecture-agent` / `adiris` en slim|full **o** «no aplica» declarado en PR
+- [ ] Implementación vía **Agent** `danny` / `jiwoon` con prompt denso (no código de HU completa en el hilo)
+- [ ] (Recomendado) **Agent** `max` modo A en paralelo con AC listos
 - [ ] Todos los AC cubiertos
 - [ ] Mínimo local P1 en verde (archivos de este WI, no glob del módulo); CI = gate de suite completa
-- [ ] **Agent** `qa-agent` modo B **antes del PR** con HANDOFF (`PASS` / `FAIL` / `SIN-ENTORNO`). `FAIL` → retrabajo, **no** abrir PR, **sin** modo C
+- [ ] **Agent** `max` modo B **antes del PR** con HANDOFF (`PASS` / `FAIL` / `SIN-ENTORNO`). `FAIL` → retrabajo, **no** abrir PR, **sin** modo C
 - [ ] **Skill** `flit-code-review` con veredicto **OK** **antes** del PR (único éxito; `OK-CON-OBSERVACIONES` = retrabajo o waiver, no abre el PR), cargada **en este turno** (no reusada de HUs previas) y amarrada al `SHA revisado`
 - [ ] **Skill** `flit-ayuda-flito` si el diff cambia UI de un módulo con ficha (delta o N/A declarado). Gate duro: sin delta no se abre el PR
-- [ ] `security-agent` (diff-scoped) si superficie sensible (o "no aplica"); ∥ `db-review` si ambos aplican
-- [ ] `db-review-agent` si esquema/migraciones (o "no aplica")
+- [ ] `william` (diff-scoped) si superficie sensible (o "no aplica"); ∥ `db-review` si ambos aplican
+- [ ] `albert` si esquema/migraciones (o "no aplica")
 - [ ] Commit sin archivos colados (`git status --short` limpio)
 - [ ] PR abierto contra `develop` **después** de qa B + code-review en verde
 - [ ] **Skill** `flit-integration-ado` Modo A → `Custom.Commits` (no solo Discussion / no imitación)
-- [ ] **Agent** `pr-monitor-agent` invocado tras el PR, en background (éxito = `MERGED`; `CI-EN-CURSO` → relanzar ya). **No** relanzar qa-agent
+- [ ] **Agent** `pr-monitor-agent` invocado tras el PR, en background (éxito = `MERGED`; `CI-EN-CURSO` → relanzar ya). **No** relanzar max
 - [ ] **Skill** `flit-integration-ado` Modo B tras `MERGED` (`DeployDEV`); **sin** `Resolved` ni mención al QA humano (eso es de la promoción a `staging`)
 - [ ] Ledger de la HU pegado en el reporte del hilo, con hora de carga de cada Skill (`FAIL-retrabajo` si aplica; `estado=Active-en-DEV✅` es el cierre normal)
 - [ ] Pista A activa: merge al verde **sin** re-preguntar; **Skill** Modo B tras `MERGED`
 - [ ] Pista B: siguiente HU arrancada **en el mismo turno** en que se lanzó el monitor (no idle «esperando continúa», no «espero el MERGED»)
 - [ ] Si llegó `CI-ROJO` de código del eslabón previo: pausa momentánea aplicada (WIP commiteado, fix en la rama previa, monitor relanzado, rebase, continuar) — sin mezclar diffs ni consultar «¿sigo?»
-- [ ] Tras Modo B / fin de ráfaga: **Agent** `devops-agent` M1 (o HANDOFF `SIN-ACCESO`)
+- [ ] Tras Modo B / fin de ráfaga: **Agent** `tarhos` M1 (o HANDOFF `SIN-ACCESO`)
 - [ ] **Skill** `flit-evidencias-dev` al tip (sesión conjunta; capturas en el Feature). Sin `COMPLETO` no hay `flit-release`
 - [ ] Reporte final: WIs «pendientes de promoción a staging» listados (allí llegan tag `QA`, aviso a Daniel Amado, `Resolved` y cascada Feature/Épica)

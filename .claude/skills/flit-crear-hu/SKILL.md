@@ -145,15 +145,15 @@ Tras obtener el `id` del `POST`, enviar `PATCH` con:
 ## Crear un **Bug** (mismo contrato, otros campos)
 
 Un Bug es un work item de desarrollo de pleno derecho: se crea aquí y **se trabaja con el mismo
-ciclo que una HU** (`flit-gestion-hu` Active → impl → qa-agent B pre-PR → PR → merge a `develop` (sigue Active) → promoción a `staging` → Resolved + cascada; regla «Paridad HU ↔ Bug»
-de `AGENTS.md`). Vía habitual de radicación desde QA: `qa-agent` **modo C**, con pedido explícito.
+ciclo que una HU** (`flit-gestion-hu` Active → impl → max B pre-PR → PR → merge a `develop` (sigue Active) → promoción a `staging` → Resolved + cascada; regla «Paridad HU ↔ Bug»
+de `AGENTS.md`). Vía habitual de radicación desde QA: el hilo con esta skill + `flit-gestion-hu` Paso 5 (`max` aporta repro y regresión; no tiene herramientas ADO), con pedido explícito.
 
 `POST $Bug` con JSON Patch. Mapeo verificado contra el proyecto real (2026-08-22):
 
 | Módulo en ADO | Campo API | ¿Al crear Bug? | Contenido |
 |---|---|---|---|
 | **Repro Steps** | `Microsoft.VSTS.TCM.ReproSteps` | **Sí** | HTML: qué pasa · medición/evidencia · **cómo reproducirlo** (numerado) · origen · corrección esperada |
-| **Severity** | `Microsoft.VSTS.Common.Severity` | **Sí** | `1 - Critical` \| `2 - High` \| `3 - Medium` \| `4 - Low` (tabla de severidad del `qa-agent`) |
+| **Severity** | `Microsoft.VSTS.Common.Severity` | **Sí** | `1 - Critical` \| `2 - High` \| `3 - Medium` \| `4 - Low` (tabla de severidad del `max`) |
 | **Priority** | `Microsoft.VSTS.Common.Priority` | Sí | 1-4, coherente con la severidad |
 | **Assigned To** | `System.AssignedTo` | **Sí — obligatorio** | Nunca vacío ni placeholder (`AGENTS.md`); productivo → siempre vía Líder Técnico |
 | **System Info** | `Microsoft.VSTS.TCM.SystemInfo` | Opcional | Ambiente, build, navegador cuando aporte |

@@ -19,7 +19,7 @@ Lee siempre [`docs/dominio.md`](../../../docs/dominio.md). Si el tema toca una i
 | Feature/HU ya en ADO con Description + AC Gherkin | **No** → recargar `flit-modo-desarrollo-auto` (si retoma) o `tech-lead` modo C |
 | Bug concreto con repro e ID | **No** → `flit-gestion-hu` + agente de código |
 | “Implementa el Feature #N” ya refinado | **No** → `flit-modo-desarrollo-auto` **en este turno** |
-| ≥2 Features Active y el pedido no dice cuál es de esta sesión | **No** (aún) → primero `orchestrator-agent` (bloque `DUEÑOS`) |
+| ≥2 Features Active y el pedido no dice cuál es de esta sesión | **No** (aún) → primero `michael` (bloque `DUEÑOS`) |
 
 Si el orchestrator ve un requerimiento nuevo sin ID de ADO, **el primer paso es esta skill** (luego tech-lead A/B).
 

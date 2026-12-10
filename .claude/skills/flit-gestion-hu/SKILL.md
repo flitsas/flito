@@ -5,7 +5,7 @@ description: |
   INVOCACIÓN OBLIGATORIA: cargar esta Skill en CADA HU y en CADA Bug (Active, Resolved, cascada y reactivación). PROHIBIDO imitarla con comentario «usando @flit-gestion-hu» + wit_* sin cargar la skill.
   El merge a `develop` NO resuelve: el WI queda `Active` + `DeployDEV`. Tras DeployDEV corre `flit-evidencias-dev` (capturas en el Feature, con el humano). El QA (Daniel Amado) se menciona solo en `staging` (Paso 3: tag QA + mailto).
   Un Bug corregido y promovido a `staging` que queda en Active es Bug huérfano = fallo de proceso: esta skill lo cierra igual que una HU.
-  El gate `qa-agent` B es **pre-PR** (matriz AGENTS.md); esta skill **no** lo lanza en el Paso 3. FAIL del gate → corregir antes del PR; modo C solo con pedido explícito del QA humano.
+  El gate `max` B es **pre-PR** (matriz AGENTS.md); esta skill **no** lo lanza en el Paso 3. FAIL del gate → corregir antes del PR; radicar un Bug solo con pedido explícito del QA humano.
   Triggers — Active, Resolved, implementar HU, corregir bug, cerrar bug, activar bug, Bug Resolved, bug huérfano, flit-gestion-hu, entrega QA, activar HU, cerrar HU, activar épica, Feature Resolved, épica Resolved, reactivar, flit-modo-desarrollo-auto pasos 1 y 6, flit-release post-merge.
 ---
 
@@ -36,7 +36,7 @@ mergear a `develop`.
 | PR **mergeado a `develop`** (`pr-monitor=MERGED`) | **Nada de estado.** El WI sigue `Active`; `flit-integration-ado` Modo B pone `DeployDEV`. Si alguien pide «pásala a Resolved» aquí: explicar que Resolved = staging |
 | PR de promoción **mergeado a `staging`** (humano, `flit-release`) y Modo B con `DeployQA=true` | **Paso 3 — Cierre** por **cada** HU/Bug del diff promovido (`Resolved` + aviso al QA humano) → **Paso 4 — Cascada** |
 | Última HU/Bug de un Feature en `Resolved` | **Paso 4 — Cascada** (Feature → `Resolved`; si todos los Features de la Épica lo están → Épica `Resolved`) |
-| El QA humano reactiva una HU, o radica un Bug (`qa-agent` C) bajo un Feature/HU | **Paso 5 — Reactivación** (HU si aplica, Feature y Épica de vuelta a `Active`) |
+| El QA humano reactiva una HU, o radica un Bug (`max` C) bajo un Feature/HU | **Paso 5 — Reactivación** (HU si aplica, Feature y Épica de vuelta a `Active`) |
 | **Bug** corregido, mergeado y **promovido a `staging`** | **Paso 3 + Paso 4** (`Resolved` + aviso; el Feature vuelve a `Resolved` si era el único hijo abierto). **Nunca** dejarlo en `Active` |
 | Siguiente HU o Bug de la misma ráfaga | **Otra vez Paso 1** — no reutilizar solo el de la primera |
 
@@ -50,18 +50,18 @@ mergear a `develop`.
 - Pasar a `Resolved` **al mergear a `develop`**, o mencionar al QA humano con el código solo en DEV
 - Resolver la última HU y dejar el Feature `Active` (o la Épica) — la cascada es parte del cierre
 - Radicar/aceptar un Bug de QA y dejar el Feature en `Resolved`
-- Relanzar `qa-agent` B en el Paso 3 (ese gate es pre-PR)
+- Relanzar `max` B en el Paso 3 (ese gate es pre-PR)
 - **Preguntar al humano «¿paso el Bug a Resolved?» como si el proceso no existiera** — existe: es
   este Paso 3. Se pregunta lo que decide el humano (autorizar la escritura en ADO), no si hay ciclo.
 
 **Orden obligatorio:** (1) cargar esta skill → (2) plantillas + PATCH estado. Tras Paso 3
-(`Resolved` en staging) el comentario **notifica al QA humano**; **no** lanza `qa-agent` (el modo B
+(`Resolved` en staging) el comentario **notifica al QA humano**; **no** lanza `max` (el modo B
 ya corrió antes del PR).
 
 **Encadenamiento:** esta skill **no** invoca subagentes. Cierra con:
 
 ```
-HANDOFF → hilo: <Paso ejecutado> · WIs movidos: <ids y estados> · cascada: Feature #<id> <estado> · Épica #<id> <estado> | sin cambio · Siguiente: <Modo B si falta | devops M1 al tip | siguiente HU>. No relanzar qa-agent.
+HANDOFF → hilo: <Paso ejecutado> · WIs movidos: <ids y estados> · cascada: Feature #<id> <estado> · Épica #<id> <estado> | sin cambio · Siguiente: <Modo B si falta | devops M1 al tip | siguiente HU>. No relanzar max.
 ```
 
 ## HU y Bug — qué cambia (y qué no)
@@ -109,7 +109,7 @@ Con el desarrollo por Feature (`AGENTS.md` «Modo Feature») los Pasos 1 y 3 se 
 una sola vez por Feature y con un solo «sí» humano que lista los WIs:
 
 - **Inicio (escritura a):** Épica → Feature → **todas** las HUs/Bugs hijos a `Active`, con el comentario de inicio de la plantilla en cada uno (en el Feature, la lista de HUs y la rama `FEATURE/<ID>-…`). Después **no se vuelve a tocar ADO** hasta el cierre de ráfaga.
-- **Cierre de ráfaga (escritura b):** lo hace `flit-integration-ado` en lote (`Custom.Commits` + `DeployDEV`); esta skill añade a cada HU un comentario con **los AC verificados** (matriz AC→TC del `qa-agent`). El WI sigue `Active`.
+- **Cierre de ráfaga (escritura b):** lo hace `flit-integration-ado` en lote (`Custom.Commits` + `DeployDEV`); esta skill añade a cada HU un comentario con **los AC verificados** (matriz AC→TC del `max`). El WI sigue `Active`.
 - **Promoción a `staging` (Paso 3) y cascada (Paso 4):** también en lote, por cada WI promovido.
 - Si durante el desarrollo una HU se bloquea, se comenta **solo esa** HU; el resto no se mueve.
 
@@ -177,7 +177,7 @@ Pasos 3 (y luego la cascada del Paso 4 una vez por Feature afectado).
    existentes — solo los del catálogo real del proyecto: `QA_PDN`, `PDN`, `QA_NOVEDAD`, …). Mismo PATCH de tags en el Feature. Si ADO
    rechaza el tag, **reintentar una vez** y si persiste **informar** — el resto del Paso 3
    (Resolved + mención) **sí** se ejecuta; el tag no se da por puesto.
-1. Estado **`Resolved`** solo si: PR mergeado a `develop`, `qa-agent` B pasó **antes** del PR,
+1. Estado **`Resolved`** solo si: PR mergeado a `develop`, `max` B pasó **antes** del PR,
    el Feature tiene evidencias DEV `COMPLETAS` (`flit-evidencias-dev`), y el WI **está en
    `staging`** (`DeployQA=true` o el SHA del merge de promoción contiene su PR).
 2. Comentario de entrega a QA (Discussion) — **siempre** `mailto:daniel.amado@flitsas.com`:
@@ -198,8 +198,8 @@ Pasos 3 (y luego la cascada del Paso 4 una vez por Feature afectado).
 <div><a href="mailto:daniel.amado@flitsas.com">@Daniel Amado</a> — Por favor proceder con la validación en QA. <a href="mailto:{REPORTER_EMAIL}">@{REPORTER_NAME}</a> (reportó el hallazgo) queda notificado.</div>
 ```
 
-3. **No relanzar `qa-agent`.** El comentario HTML notifica a **Daniel Amado**, que prueba en
-   `staging`. El gate de desarrollo (`qa-agent` B) ya corrió en el paso pre-PR. Las evidencias
+3. **No relanzar `max`.** El comentario HTML notifica a **Daniel Amado**, que prueba en
+   `staging`. El gate de desarrollo (`max` B) ya corrió en el paso pre-PR. Las evidencias
    DEV (`flit-evidencias-dev`) ya están en el Feature. Relanzar B aquí es el anti-patrón que
    duplica el ciclo.
 4. Comentario en el **Feature** (además del de cada HU/Bug):
@@ -234,7 +234,7 @@ Comentario de cascada (en el Feature y, si aplica, en la Épica):
 ## Paso 5 — Reactivación (hallazgo del QA humano en `staging`)
 
 **Cuándo:** el QA humano, probando en QA, **reactiva** una HU (la pasa a `Active` o lo pide en
-Discussion) **o** radica/pide radicar un Bug (`qa-agent` modo C, hijo del Feature o de la HU).
+Discussion) **o** radica/pide radicar un Bug (el hilo con `flit-crear-hu`, hijo del Feature o de la HU; `max` aporta repro y regresión).
 También cuando el Bug llega ya creado por el QA y se empieza a corregir (Paso 1 del Bug).
 
 1. **HU** (si el hallazgo es sobre ella o el Bug cuelga de ella): a `Active` con comentario que
@@ -275,6 +275,6 @@ Comentario de reactivación (Feature / Épica):
   rechaza ese campo en el PATCH, registrar la evidencia en Discussion y **declarar la limitación**;
   nunca descartarla en silencio.
 - El comentario de entrega a QA **notifica a Daniel Amado** (`daniel.amado@flitsas.com`), que
-  prueba en `staging`. El tag de esa entrega es **`QA`**. El `qa-agent` modo B es **pre-PR**;
+  prueba en `staging`. El tag de esa entrega es **`QA`**. El `max` modo B es **pre-PR**;
   las capturas de flujo en DEV son `flit-evidencias-dev` (en el Feature), no de este Paso 3.
-  Hallazgos formales / Bugs nuevos → solo cuando el QA humano lo pida (modo C).
+  Hallazgos formales / Bugs nuevos → solo cuando el QA humano lo pida (el hilo radica con `flit-crear-hu`).

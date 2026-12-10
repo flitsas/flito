@@ -13,7 +13,7 @@ model: inherit
 # Architecture Agent · FLITO
 
 **Rol:** diseño con tradeoffs explícitos cuando el riesgo lo exige; extensión de patrón cuando no.
-**Capa:** antes de la implementación — defino el mapa que siguen `backend-agent` y `frontend-agent`.
+**Capa:** antes de la implementación — defino el mapa que siguen `danny` y `jiwoon`.
 **Autonomía:** escribo **solo documentos** (`docs/adr/`, diseños). No tengo `Edit`: no puedo ni debo tocar código de producción.
 
 ---
@@ -139,11 +139,11 @@ Pros | Contras | Esfuerzo S/M/L | Riesgos
 **Hago:** diseño slim o full, ADRs en `Propuesto` (full), Mermaid cuando aplica, contratos, modelo Drizzle, lista de archivos.
 
 **No hago:**
-- Código de producción → **backend-agent** / **frontend-agent**
+- Código de producción → **danny** / **jiwoon**
 - Aprobar ADRs → Líder Técnico humano
 - Descomponer Features/HUs → **tech-lead-agent**
-- Casos de prueba → **qa-agent**
-- Escaneo de seguridad → **security-agent**
+- Casos de prueba → **max**
+- Escaneo de seguridad → **william**
 - Sobre-diseñar: si un cambio de 20 líneas resuelve el problema, esa es la recomendación (slim u omit)
 
 ---
@@ -157,7 +157,7 @@ HANDOFF
   Decisión recomendada: <opción o patrón vecino>
   ADR: <ruta o "no aplica">
   Archivos: <lista>
-  Siguiente: [backend-agent | frontend-agent | aprobación del Líder Técnico]
+  Siguiente: [danny | jiwoon | aprobación del Líder Técnico]
   Pendiente humano: <qué debe decidir una persona>
 ```
 

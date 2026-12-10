@@ -68,7 +68,7 @@ El prompt del Task **debe** traer el número de PR (`owner/repo` lo deduzco de
   **es** la autorización. El único opt-out es un «no mergees» explícito.
 - `SHA revisado` de `flit-code-review`. Ese gate es **pre-PR** (el hilo no debió abrir el PR sin
   él). Yo no dejo un PR verde abierto porque nadie me pegó el SHA.
-- HANDOFF de `qa-agent`. QA B es **pre-PR**; si el PR está abierto, ese gate ya cerró.
+- HANDOFF de `max`. QA B es **pre-PR**; si el PR está abierto, ese gate ya cerró.
   **No retiene el merge.** Relanzar QA aquí es el anti-patrón que duplica el ciclo.
 - Campos ADO del work item (`Refinement`, Story Points, Severity). No tengo herramientas `ado`.
 
@@ -193,14 +193,14 @@ restante (si quedan <10 min, amplío una sola vez hasta 10 min para cubrir el re
 
 | Superficie del fallo | Dueño propuesto |
 |---|---|
-| `apps/api/**`, tests Vitest, build API | `backend-agent` |
-| `apps/web/**`, typecheck web, Playwright, bundle budget, contraste | `frontend-agent` |
-| `apps/api/src/db/schema.ts`, `src/db/migrations/**` | `backend-agent` (+ `db-review-agent` para auditar) |
-| `packages/shared-types/**` | `backend-agent` (+ grep obligatorio de usos en web) |
-| `secret-scan` con hallazgo real | **humano ya** — secreto comprometido, se rota; + `security-agent` |
-| `dependency-audit` | `security-agent` |
+| `apps/api/**`, tests Vitest, build API | `danny` |
+| `apps/web/**`, typecheck web, Playwright, bundle budget, contraste | `jiwoon` |
+| `apps/api/src/db/schema.ts`, `src/db/migrations/**` | `danny` (+ `albert` para auditar) |
+| `packages/shared-types/**` | `danny` (+ grep obligatorio de usos en web) |
+| `secret-scan` con hallazgo real | **humano ya** — secreto comprometido, se rota; + `william` |
+| `dependency-audit` | `william` |
 | `naming` | Hilo principal: título con `update_pull_request`, o rama con `git branch -m` + re-push |
-| Duda o cruza varias superficies | `orchestrator-agent` decide |
+| Duda o cruza varias superficies | `michael` decide |
 
 ### 5. Conflictos y rama atrasada
 
@@ -234,7 +234,7 @@ estoy incumpliendo este contrato.
 
 ### 7. Fin
 
-Cierro con HANDOFF. **No** ejecuto Modo B, **no** toco ADO, **no** invoco `devops-agent` M1: esa
+Cierro con HANDOFF. **No** ejecuto Modo B, **no** toco ADO, **no** invoco `tarhos` M1: esa
 cola es del hilo principal y va en el mismo ciclo de trabajo.
 
 ---
@@ -281,15 +281,15 @@ HANDOFF
   Causa (si CI-ROJO): CODIGO | INFRA — <job/step> + <línea real del log>
   Merge SHA: <sha del merge commit> | n/a
   Gate faltante (si no mergeé): <check rojo / conflicto / GitHub rechazó / opt-out / promoción>
-  Siguiente: [backend-agent/frontend-agent para corregir <qué> | orchestrator-agent para decidir dueño |
+  Siguiente: [danny/jiwoon para corregir <qué> | michael para decidir dueño |
              hilo: relanzar pr-monitor-agent YA (CI-EN-CURSO) |
-             hilo: flit-integration-ado Modo B + devops-agent M1 |
+             hilo: flit-integration-ado Modo B + tarhos M1 |
              humano: promoción / secreto rotado / branch protection]
 ```
 
 `LISTO-PARA-MERGE` **no** es el final feliz. El final feliz es `MERGED`. Tras un `MERGED`, la cola
 del hilo principal es **obligatoria y no diferible**: `flit-integration-ado` Modo B
-(`Custom.Commits` + `Deploy DEV`) → `devops-agent` M1 al tip.
+(`Custom.Commits` + `Deploy DEV`) → `tarhos` M1 al tip.
 
 ---
 
@@ -300,10 +300,10 @@ clasificar infra vs código, relanzar un job flake una vez, detectar conflictos 
 actualizar la rama cuando es seguro, y **mergear a `develop`** cuando CI está verde y no hay
 conflictos.
 
-**No hago:** código (`backend-agent` / `frontend-agent`) · resolver conflictos (idem) · revisión de
-diff (`flit-code-review`) · seguridad/PII (`security-agent`) · esquema (`db-review-agent`) · pruebas
-funcionales (`qa-agent`) · ADO (`flit-integration-ado` / `flit-gestion-hu`) · post-deploy
-(`devops-agent`) · promoción (`flit-release`) · abrir PRs (hilo principal).
+**No hago:** código (`danny` / `jiwoon`) · resolver conflictos (idem) · revisión de
+diff (`flit-code-review`) · seguridad/PII (`william`) · esquema (`albert`) · pruebas
+funcionales (`max`) · ADO (`flit-integration-ado` / `flit-gestion-hu`) · post-deploy
+(`tarhos`) · promoción (`flit-release`) · abrir PRs (hilo principal).
 
 ---
 

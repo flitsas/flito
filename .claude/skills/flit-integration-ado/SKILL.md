@@ -3,7 +3,7 @@ name: flit-integration-ado
 description: |
   Registra PRs de GitHub (flitsas/flito) en Azure DevOps: Custom.Commits (HTML canónico), Discussion, hyperlinks; post-merge Deploy DEV/QA/PDN según rama. Aplica igual a HU y a Bug (paridad de AGENTS.md).
   INVOCACIÓN OBLIGATORIA: cargar esta Skill Modo A en CADA PR con work item (HU o Bug); Modo B en CADA merge (o tip de ráfaga). Discussion / comentario branded NO sustituyen Custom.Commits (anti-imitación).
-  Tras Modo B con Deploy*=true → Agent devops-agent M1 (una vez por tip). En develop: el WI sigue Active y el hilo encadena flit-evidencias-dev (sesión conjunta; capturas en el Feature). En staging: flit-gestion-hu Paso 3 (tag QA + @Daniel Amado + Resolved) y Paso 4 (cascada Feature → Épica).
+  Tras Modo B con Deploy*=true → Agent tarhos M1 (una vez por tip). En develop: el WI sigue Active y el hilo encadena flit-evidencias-dev (sesión conjunta; capturas en el Feature). En staging: flit-gestion-hu Paso 3 (tag QA + @Daniel Amado + Resolved) y Paso 4 (cascada Feature → Épica).
   Triggers — PR GitHub, Custom.Commits, Deploy DEV, Deploy QA, Deploy PDN, post-merge, Modo A, Modo B, flit-integration-ado, flit-modo-desarrollo-auto pasos 5 y 2b.
 ---
 
@@ -23,7 +23,7 @@ description: |
 | PR de **HU o Bug** **MERGED** a `develop` / `staging` / `release` | **Modo B** | Añadir «Integrado» en `Custom.Commits` **sin borrar** lo previo + `Deploy*` según rama |
 | **PR de Épica:** PR `EPICA/<ID>` (sin Features ni HUs sueltas) | **Modo A en la Épica** | El tipo `Epic` **no tiene** `Custom.Commits` ni `DeployDEV/QA/PDN` ni `Evidences` (verificado con `get_type`, 2026-11-24). La trazabilidad va en `System.History` (Discussion) con el PR, sus AC verificados y su bloque de la Épica; el campo `Custom.*` no se intenta. Modo B: mismo comentario de cierre, sin `Deploy*`. Requiere «sí» humano |
 | **Modo Feature:** PR `FEATURE/<ID>` (un PR, N HUs) | **Modo A / B en lote** | Mismo HTML canónico de `Custom.Commits` escrito en **cada** HU/Bug que el PR cubre (una escritura por WI, un solo PR de referencia); `DeployDEV=true` en todas al MERGED. Es la escritura (b) de «Modo Feature» en `AGENTS.md`; requiere «sí» humano |
-| Ráfaga de merges | Modo B por PR (o consolidado al tip con evidencia de cada SHA) + **una** `devops-agent` M1 al tip | No omitir Commits «por presupuesto de tokens» |
+| Ráfaga de merges | Modo B por PR (o consolidado al tip con evidencia de cada SHA) + **una** `tarhos` M1 al tip | No omitir Commits «por presupuesto de tokens» |
 
 **Cómo contar:** herramienta `Skill` con `skill: flit-integration-ado` y args `Modo A|B` + IDs de
 PR/HU, **o** `Read` de este `SKILL.md` en el mismo turno + seguir plantillas HTML. El campo
@@ -34,11 +34,11 @@ PR/HU, **o** `Read` de este `SKILL.md` en el mismo turno + seguir plantillas HTM
 - Solo un comentario «PR registrado» / «integrado» **sin** actualizar `Custom.Commits`
 - Omitir Modo A/B «porque el campo ya pesa muchos KB» — si hay límite, **resumir** el HTML previo y concatenar; no abandonar el campo
 - PATCH ADO / `wit_*` sueltos sin cargar esta skill ni las plantillas
-- Dar por cerrado el post-merge sin invocar `devops-agent` M1 tras `Deploy*=true`
+- Dar por cerrado el post-merge sin invocar `tarhos` M1 tras `Deploy*=true`
 - Modo B solo en Discussion cuando `Custom.Commits` quedó vacío (caso #11500 — no repetir)
 - Saltarse Modo A/B «porque es solo un Bug» — el Bug tiene los mismos campos y el mismo trato
 
-**Hard-gate antes de crear el PR:** aunque el humano diga «crea / abre el PR», el hilo principal **debe** evaluar y ejecutar los gates Pre-PR de `AGENTS.md` (`flit-code-review` siempre; `security-agent` / `db-review-agent` si el diff lo dispara) **antes** de `create_pull_request`. «Crea el PR» autoriza el paso final, no salta la matriz. Ver `.cursor/rules/pre-pr-gates.mdc`. Sin veredicto **OK** / **PASS** / **SANO** (éxito limpio; `*-CON-OBSERVACIONES` sin waiver no cuenta) → no abrir el PR.
+**Hard-gate antes de crear el PR:** aunque el humano diga «crea / abre el PR», el hilo principal **debe** evaluar y ejecutar los gates Pre-PR de `AGENTS.md` (`flit-code-review` siempre; `william` / `albert` si el diff lo dispara) **antes** de `create_pull_request`. «Crea el PR» autoriza el paso final, no salta la matriz. Ver `.cursor/rules/pre-pr-gates.mdc`. Sin veredicto **OK** / **PASS** / **SANO** (éxito limpio; `*-CON-OBSERVACIONES` sin waiver no cuenta) → no abrir el PR.
 
 ---
 
@@ -70,7 +70,7 @@ mismo anti-patrón que una HU registrada solo en Discussion.
 
 **Cuándo:** Tras crear el PR en GitHub (MCP `create_pull_request`, target `develop` por defecto). Aplica a todo PR con work item en ADO — **HU o Bug**, sin diferencia de trato.
 
-**Quién:** el hilo principal con esta skill (no frontend/backend-agent). **No existe un agente
+**Quién:** el hilo principal con esta skill (no frontend/danny). **No existe un agente
 `integration-agent` separado** — el rol integración lo asume el hilo principal.
 
 **ADO (sin confirmación extra si va encadenado tras crear PR):**
@@ -111,7 +111,7 @@ mismo anti-patrón que una HU registrada solo en Discussion.
 | `release` | `Custom.DeployPDN` = `true` |
 
 6. **ADO:** `System.History` — mensaje para desarrollador: PR integrada, rama destino, Deploy * activado, enlace PR.
-7. **Post-Deploy (obligatorio tras Modo B exitoso):** invocar **`devops-agent` M1** sobre el ambiente
+7. **Post-Deploy (obligatorio tras Modo B exitoso):** invocar **`tarhos` M1** sobre el ambiente
    correspondiente (`develop`→DEV, `staging`→QA, `release`→PDN). En ráfaga de merges, **una sola**
    M1 al tip tras el último Modo B — no una por PR. Si no hay acceso SSH/URL, reportar
    «devops M1 pendiente — sin acceso» y no inventar VERDE. Smoke/synthetic de PDN siguen
@@ -282,7 +282,7 @@ HU **o de un Bug** → Modo B (Deploy DEV). Docs/chore: merge listo; no tocar AD
 |---|-----------|-------|------|
 | 8 | Work item en ADO | hilo + `flit-gestion-hu` / `flit-crear-hu` | **HU:** `Custom.Refinement` + Story Points. **Bug:** Severity + Repro. Omitir en `CHORE/`/`DOCS/` |
 | 10 | Veredicto `flit-code-review` vigente | hilo, **pre-PR** | No se abre el PR sin `OK`. Commits post-veredicto: re-review **antes del push**, no un PR verde en espera |
-| 11 | Gate QA (`qa-agent` B) | hilo, **pre-PR** | FAIL = retrabajo **antes** de abrir el PR. El monitor **no** espera QA: si el PR existe, QA ya debió pasar |
+| 11 | Gate QA (`max` B) | hilo, **pre-PR** | FAIL = retrabajo **antes** de abrir el PR. El monitor **no** espera QA: si el PR existe, QA ya debió pasar |
 
 ---
 
@@ -290,18 +290,18 @@ HU **o de un Bug** → Modo B (Deploy DEV). Docs/chore: merge listo; no tocar AD
 
 | Paso | Responsable por defecto |
 |------|-------------------------|
-| Implementar código | frontend-agent / backend-agent / humano |
+| Implementar código | jiwoon / danny / humano |
 | Crear PR en GitHub | **hilo principal** (rol integración) |
 | Registrar PR en ADO (Modo A) | **hilo principal** (rol integración) |
 | Monitorear checks del PR y triage del CI rojo | **`pr-monitor-agent`** (el hilo principal lo invoca tras abrir el PR) |
 | Ejecutar merge → `develop` | **`pr-monitor-agent`** cuando CI verde y sin conflictos; el hilo solo si el subagente no pudo (permisos / `CI-EN-CURSO` que hay que relanzar) |
 | Ejecutar merge → `staging` / `release` | **Siempre humano** (`flit-release`) |
 | Verificar merge + Deploy * + Commits integrado (Modo B) | **hilo principal** o **Líder Técnico** |
-| Smoke post-Deploy (M1) | **`devops-agent`** (hilo principal lo invoca tras Modo B) |
+| Smoke post-Deploy (M1) | **`tarhos`** (hilo principal lo invoca tras Modo B) |
 | Evidencias de flujo en DEV (`Custom.Evidences` del **Feature**) | **Skill `flit-evidencias-dev`** (sesión conjunta; capturas) |
 | Estado `Resolved` en HU **o Bug** + tag `QA` + @Daniel Amado | **Skill `flit-gestion-hu`** Paso 3, **tras el merge de promoción a `staging`** (no tras el merge a `develop`: ahí el WI sigue `Active` y corre `flit-evidencias-dev`). El hilo lo encadena en el mismo ciclo del Modo B de staging; no lo deja pendiente |
 | Feature / Épica a `Resolved` (o de vuelta a `Active`) | **Skill `flit-gestion-hu`** Paso 4 (cascada) / Paso 5 (reactivación por hallazgo del QA) |
-| TCs y certificación funcional | **`qa-agent` B pre-PR** (matriz `AGENTS.md`) — también en Bugs |
+| TCs y certificación funcional | **`max` B pre-PR** (matriz `AGENTS.md`) — también en Bugs |
 
 ---
 

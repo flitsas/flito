@@ -40,7 +40,7 @@ pre-PR → PR → `pr-monitor-agent` con merge al verde → Modo B → M1 → ev
 ## Opción B — Flujo local
 
 **Lo que NO cambia:** activación ADO, rama, implementación por agentes, y **todos** los gates
-pre-PR (qa-agent B, flit-code-review, security/db si aplican). El flujo local **no** es una vía
+pre-PR (max B, flit-code-review, security/db si aplican). El flujo local **no** es una vía
 para validar a mano lo que los gates deben certificar.
 
 **Lo que cambia:** el merge se retiene hasta que el humano valide en local.
@@ -63,7 +63,7 @@ para validar a mano lo que los gates deben certificar.
    - Hallazgos — **solo si los hay** — cada uno con severidad y propuesta.
    - Mejoras sugeridas o decisiones que falten por tomar.
 5. **Hallazgos del propio cambio** → se corrigen en el mismo hilo, en este WI (P9): fix → gates
-   del diff nuevo (el veredicto de `flit-code-review` queda vencido; qa-agent B re-ejecuta P1) →
+   del diff nuevo (el veredicto de `flit-code-review` queda vencido; max B re-ejecuta P1) →
    push → CI de nuevo → se repite la validación local si el humano lo pide. **No** se radican
    Bugs ni HUs nuevas por hallazgos del propio desarrollo.
 6. **OK humano explícito** → relanzar `pr-monitor-agent` sobre el PR **sin** el opt-out
@@ -91,7 +91,7 @@ local **no la sustituye** (son ambientes y momentos distintos).
   verde» no es el OK. El opt-out solo se levanta con la autorización, no por antigüedad.
 - **Arrancar a codear sin la decisión del Paso 0.** Si el humano no ha respondido, no hay rama.
 - **Subir evidencias o comentarios de la validación local a Azure** (regla explícita del humano).
-- **Saltar los gates pre-PR** «porque ya se probará en local»: qa-agent B y `flit-code-review`
+- **Saltar los gates pre-PR** «porque ya se probará en local»: max B y `flit-code-review`
   siguen siendo pre-PR, siempre.
 - **Radicar Bugs/HUs por hallazgos de la propia sesión local** (P9): se corrigen en el mismo hilo.
   Un hallazgo de deuda preexistente o ajeno al cambio → Nota en el PR, nunca Bug.

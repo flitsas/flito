@@ -15,7 +15,7 @@ Plantilla: `_plantilla.md`. El índice las publica por permiso (`puedeVerAyudaFl
 
 ## Cuándo dispara (gate duro)
 
-Invocar **antes de `create_pull_request`**, junto a `qa-agent` B y `flit-code-review` (paso 4b).
+Invocar **antes de `create_pull_request`**, junto a `max` B y `flit-code-review` (paso 4b).
 
 | Disparador | ¿Invocar? |
 |---|---|

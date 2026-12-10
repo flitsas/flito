@@ -26,7 +26,7 @@ AB#_____ <!-- ID de Azure DevOps — obligatorio: todo desarrollo va ligado a un
 
 ## Seguridad
 
-- [ ] Este PR **no** toca auth, PII, pagos ni crons — o si toca, pasó por `security-agent` y pegué su veredicto
+- [ ] Este PR **no** toca auth, PII, pagos ni crons — o si toca, pasó por `william` y pegué su veredicto
 
 ## Rollback
 

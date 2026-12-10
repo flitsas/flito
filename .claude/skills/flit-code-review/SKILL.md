@@ -1,8 +1,8 @@
 ---
 name: flit-code-review
 description: |
-  Revisión estructurada del diff ANTES de abrir el PR en el monorepo FLITO. Checklist AGENTS.md; escala a security-agent y db-review-agent. Veredicto canónico OK (único éxito que abre el PR) / OK-CON-OBSERVACIONES (no es éxito; retrabajo o waiver) / BLOQUEADO.
-  INVOCACIÓN OBLIGATORIA antes de create_pull_request en CADA PR. Orden fijo: review → luego PR (nunca al revés). security-agent NO sustituye esta skill.
+  Revisión estructurada del diff ANTES de abrir el PR en el monorepo FLITO. Checklist AGENTS.md; escala a william y albert. Veredicto canónico OK (único éxito que abre el PR) / OK-CON-OBSERVACIONES (no es éxito; retrabajo o waiver) / BLOQUEADO.
+  INVOCACIÓN OBLIGATORIA antes de create_pull_request en CADA PR. Orden fijo: review → luego PR (nunca al revés). william NO sustituye esta skill.
   PROHIBIDO: imitar con tabla «mi revisión», «gates cerrados» sin bloque Veredicto, o revisar después de abrir el PR.
   Triggers — code review, revisa el diff, revisión antes del PR, pre-PR, create_pull_request, flit-code-review, flit-modo-desarrollo-auto paso 4b.
 ---
@@ -30,13 +30,13 @@ abren el PR. Review **después** del PR = fallo de proceso (aunque el veredicto 
 
 **NO cuenta — imitación (anti-patrones graves):**
 - Tabla improvisada «Mi revisión» / «gates cerrados» sin cargar esta skill ni el veredicto canónico
-- Haber corrido solo `security-agent` / `db-review-agent` y dar por cerrado el pre-PR
+- Haber corrido solo `william` / `albert` y dar por cerrado el pre-PR
 - Reusar el veredicto de la HU o del Bug anterior en la cadena apilada
 - Abrir el PR y «revisar después» (aunque sea retrospectivo «documental», no desbloquea el PR ya abierto como si el gate se hubiera cumplido)
 
-**Relación con otros gates:** esta skill es el **checklist de proceso+código**. Escala a `security-agent` / `db-review-agent` cuando aplique; esos agentes **complementan**, no reemplazan.
+**Relación con otros gates:** esta skill es el **checklist de proceso+código**. Escala a `william` / `albert` cuando aplique; esos agentes **complementan**, no reemplazan.
 
-**Autonomía:** read-only sobre el código. No corrijo nada: reporto hallazgos y veredicto; las correcciones las hace `backend-agent` / `frontend-agent` o el humano.
+**Autonomía:** read-only sobre el código. No corrijo nada: reporto hallazgos y veredicto; las correcciones las hace `danny` / `jiwoon` o el humano.
 
 ## Entrada
 
@@ -82,7 +82,7 @@ abren el PR. Review **después** del PR = fallo de proceso (aunque el veredicto 
 
 ### 4. Escalado a seguridad (bloqueante)
 
-Invocar `security-agent` (**diff-scoped** por defecto) sobre el diff cuando toque **cualquiera** de:
+Invocar `william` (**diff-scoped** por defecto) sobre el diff cuando toque **cualquiera** de:
 
 - `shared/middleware/auth.ts`, `permissions.ts`, `pii-audit.ts`, módulos `laft/` o `privacy/`
 - Subida de archivos (`multer`) o validación de MIME
@@ -91,18 +91,18 @@ Invocar `security-agent` (**diff-scoped** por defecto) sobre el diff cuando toqu
 - Manejo de campos PII (cédula, teléfono, dirección, biométricos, NIT/placa en listados/búsqueda)
 - `requireRole` con roles fuera de `USER_ROLES` o reintroducción de `operaciones`
 
-Si el diff no toca nada de eso, declararlo explícitamente ("superficie sensible: no aplica") — nunca omitir el paso en silencio. Copy, alias de mensaje, CSS de layout y tests-only **sin** esas superficies **no** invocan `security-agent` (P5).
+Si el diff no toca nada de eso, declararlo explícitamente ("superficie sensible: no aplica") — nunca omitir el paso en silencio. Copy, alias de mensaje, CSS de layout y tests-only **sin** esas superficies **no** invocan `william` (P5).
 
 ### 5. Escalado a esquema BD (bloqueante)
 
-Invocar `db-review-agent` cuando el diff toque **cualquiera** de:
+Invocar `albert` cuando el diff toque **cualquiera** de:
 
 - `apps/api/src/db/schema.ts`
 - `apps/api/src/db/schema/*.ts`
 - `apps/api/src/db/migrations/*.sql` (alta o cambio de migración)
 
 Si no toca esquema ni migraciones, declarar "db-review: no aplica". Hallazgos críticos del
-`db-review-agent` → veredicto **BLOQUEADO** hasta corrección vía `backend-agent`.
+`albert` → veredicto **BLOQUEADO** hasta corrección vía `danny`.
 
 ### 5b. Paralelismo (obligatorio cuando ambos aplican)
 
@@ -132,8 +132,8 @@ Bloqueantes
 Notas (no afectan veredicto)
 - <límite del repo / fuera de alcance por decisión humana / deuda preexistente que este diff no empeora>
 
-Seguridad: [escalado a security-agent: veredicto | no aplica — por qué]
-Esquema: [escalado a db-review-agent: veredicto | no aplica — por qué]
+Seguridad: [escalado a william: veredicto | no aplica — por qué]
+Esquema: [escalado a albert: veredicto | no aplica — por qué]
 
 Veredicto: OK | OK-CON-OBSERVACIONES | BLOQUEADO
 ```
@@ -153,4 +153,4 @@ ausentes que ya eran baseline.
 3. Un hallazgo accionable **en este diff** es bloqueante. Una Nota no lo es. Cita la regla de `AGENTS.md` que sustenta cada bloqueante.
 4. NUNCA revises más allá del diff: deuda preexistente que este PR **no empeora** va a **Notas**, no a BLOQUEADO ni a CON-OBSERVACIONES. Si este PR la empeora, es BLOQUEADO.
 5. El veredicto **amarra el SHA revisado** (línea `SHA revisado:` del bloque). Si la rama recibe commits nuevos tras el veredicto (fixes post-review, retrabajo de QA, huecos cerrados), el gate queda **vencido**: re-ejecutar esta skill sobre el nuevo HEAD **antes de abrir el PR** (o antes del push si el PR ya existía). El `pr-monitor-agent` **no** retiene un PR verde esperando que le peguen el SHA: ese control es de este gate, pre-PR.
-6. Los hallazgos se **reportan**; NUNCA crear work items por ellos por iniciativa propia. Toda alta en ADO (Bug/HU/Task) exige «sí» explícito del humano, y un Bug además solo nace vía `qa-agent` modo C con pedido explícito del QA. Si el hallazgo es deuda fuera de alcance, va a **Notas** — no a CON-OBSERVACIONES y no se radica.
+6. Los hallazgos se **reportan**; NUNCA crear work items por ellos por iniciativa propia. Toda alta en ADO (Bug/HU/Task) exige «sí» explícito del humano, y un Bug además solo se radica (el hilo con `flit-crear-hu`) con pedido explícito del QA. Si el hallazgo es deuda fuera de alcance, va a **Notas** — no a CON-OBSERVACIONES y no se radica.

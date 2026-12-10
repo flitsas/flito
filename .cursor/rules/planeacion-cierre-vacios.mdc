@@ -14,7 +14,7 @@ Esta regla obliga a preguntar lo que **cambia el producto** antes de implementar
 
 ## Antes de crear HUs o de codear
 
-El hilo **no** avanza a `flit-crear-hu` ni a `backend-agent` / `frontend-agent` mientras quede
+El hilo **no** avanza a `flit-crear-hu` ni a `danny` / `jiwoon` mientras quede
 un vacío que cambie comportamiento, persistencia, copy (error vs vacío), o alcance.
 
 1. **Contrastar el pedido con el código y la spec** (`Read`/`Grep`). Si la spec o una RN ya
@@ -37,7 +37,7 @@ un vacío que cambie comportamiento, persistencia, copy (error vs vacío), o alc
 ## Durante la implementación
 
 - Hueco de AC o contradicción con el código → HANDOFF `bloqueado` + preguntas. No inventar.
-- Defecto de **este** cambio que `security-agent` / `qa-agent` / `flit-code-review` encuentre →
+- Defecto de **este** cambio que `william` / `max` / `flit-code-review` encuentre →
   se corrige **en el mismo hilo**, en este WI, y el veredicto queda limpio. No queda como
   «observación» abierta ni como Bug.
 - Deuda preexistente, mejora no pedida, test ajeno → **Nota** (P4). Prohibido Bug, prohibido

@@ -23,12 +23,12 @@ La promoción siempre es un PR de la rama inferior a la superior: `develop → s
 
 ### Pre-condiciones (todas, verificadas con salida real)
 
-0. **Evidencias DEV del Feature — irrompible.** Cada Feature cuyos hijos viajan en el diff (en Modo Feature, evidenciados en **una sola sesión con la Épica completa**) tiene veredicto **`COMPLETO`** de `flit-evidencias-dev`: sesión conjunta en DEV (Playwright MCP, navegador visible) y capturas en `Custom.Evidences` **del Feature**. Si falta o es `PARCIAL`/`BLOQUEADO` → **NO-GO**. No se crea el PR de promoción. Invocar la skill y sentarse con el humano; Vitest / `qa-agent` B / M1 **no** sustituyen. Detalle: `.cursor/rules/evidencias-dev-qa.mdc`.
+0. **Evidencias DEV del Feature — irrompible.** Cada Feature cuyos hijos viajan en el diff (en Modo Feature, evidenciados en **una sola sesión con la Épica completa**) tiene veredicto **`COMPLETO`** de `flit-evidencias-dev`: sesión conjunta en DEV (Playwright MCP, navegador visible) y capturas en `Custom.Evidences` **del Feature**. Si falta o es `PARCIAL`/`BLOQUEADO` → **NO-GO**. No se crea el PR de promoción. Invocar la skill y sentarse con el humano; Vitest / `max` B / M1 **no** sustituyen. Detalle: `.cursor/rules/evidencias-dev-qa.mdc`.
 1. CI en verde sobre el último commit de `develop`: checks `build + test`, `dependency-audit` y `secret-scan` en `success` (MCP `github` → `pull_request_read` / check-runs del commit). El check `naming` solo corre en PRs: en el PR de promoción exige el título `RELEASE: …`.
-2. Todos los work items incluidos en el diff `staging...develop` —**HUs y Bugs por igual**— están en **`Active` con `Custom.DeployDEV=true`** (mergeados a `develop` vía `pr-monitor` + Modo B) y **con certificación QA del gate B registrada en Discussion** (matriz AC→TC, o repro+regresión en Bug, con salida real del `qa-agent`). **No se exige `Resolved`**: ese estado lo pone esta misma promoción (post-merge, abajo). Un WI mergeado **sin** `DeployDEV` ni Modo B es un eslabón sin integrar → cerrarlo antes con `flit-integration-ado` Modo B. Si alguna tiene `QA_NOVEDAD` abierta o bugs Crítico/Alto sin resolver → **no-go**.
+2. Todos los work items incluidos en el diff `staging...develop` —**HUs y Bugs por igual**— están en **`Active` con `Custom.DeployDEV=true`** (mergeados a `develop` vía `pr-monitor` + Modo B) y **con certificación QA del gate B registrada en Discussion** (matriz AC→TC, o repro+regresión en Bug, con salida real del `max`). **No se exige `Resolved`**: ese estado lo pone esta misma promoción (post-merge, abajo). Un WI mergeado **sin** `DeployDEV` ni Modo B es un eslabón sin integrar → cerrarlo antes con `flit-integration-ado` Modo B. Si alguna tiene `QA_NOVEDAD` abierta o bugs Crítico/Alto sin resolver → **no-go**.
    - **Si se promueve «una Épica» o «un Feature» — árbol COMPLETO o NO-GO (hard-stop, decisión 2026-10-26):** verificar el **árbol entero** antes (WIQL de Features hijos de la Épica y de HUs/Bugs hijos de cada Feature) y cruzarlo con los PRs del diff. **Todo** hijo del árbol debe estar: (a) en el diff, (b) `Active` + `DeployDEV=true`, (c) con certificación del gate B en Discussion y (d) cubierto por las evidencias DEV `COMPLETAS` de su Feature. **Si falta uno → NO-GO** con la lista exacta de lo que falta: una Épica o un Feature **nunca** se promueven a medias («ya casi todos» es NO-GO). Lo que está en el diff y no cuelga del árbol se declara («además viaja: …»).
    - **Vía parcial (única excepción):** el humano puede pedir promover un **subconjunto nombrado explícitamente** («promueve el Feature #13886», «promueve las HUs #13906–#13910»). Entonces: la promoción se anuncia por esos ítems (**nunca** como «la Épica» ni «el Feature completo»), el estado de la Épica/Feature padre **no se toca** en el Paso 4 (queda `Active` aunque esos hijos pasen a `Resolved`), y el PR de promoción lista los hijos del árbol que **quedan fuera** y por qué. Sin esa declaración explícita del humano, rige el hard-stop.
-3. Regresión ejecutada: `qa-agent` modo D sobre los módulos afectados (mínimo `npm run test:e2e:smoke -w apps/web` con entorno levantado). Veredicto **go** requerido.
+3. Regresión ejecutada: `max` modo D sobre los módulos afectados (mínimo `npm run test:e2e:smoke -w apps/web` con entorno levantado). Veredicto **go** requerido.
 
 ### Ejecución
 
@@ -39,7 +39,7 @@ La promoción siempre es un PR de la rama inferior a la superior: `develop → s
    1. `flit-integration-ado` **Modo B** → `Custom.DeployQA = true` + «Integrado» en `Custom.Commits`.
    2. **`Skill flit-gestion-hu` Paso 3** → tag `QA` (petición aparte) + `System.State = Resolved` + comentario de entrega a **Daniel Amado** (`mailto:daniel.amado@flitsas.com`) en cada WI **y** en el Feature. Es **aquí** donde el QA se entera.
    3. **`Skill flit-gestion-hu` Paso 4** (una vez por Feature afectado) → si todos los hijos del Feature están `Resolved`/`Closed`, Feature a `Resolved`; si todos los Features de la Épica lo están, Épica a `Resolved`. Declarar en el reporte los Features/Épicas que **no** cascadan y por qué hijo.
-   4. `devops-agent` M1 sobre QA (una vez al tip).
+   4. `tarhos` M1 sobre QA (una vez al tip).
    Un WI que quede `Active` en `staging` tras este paso es fallo de esta skill, no un pendiente del QA.
 
 ## Modo B — Promover a PDN (`staging → release`)
@@ -48,7 +48,7 @@ Todo lo del Modo A, **más**:
 
 1. Las HUs llevan en `staging` el tiempo de maduración acordado por el equipo, sin bugs productivos abiertos contra los módulos del release.
 2. Autorización explícita del Líder Técnico para ejecutar contra producción — sin ella no se corre nada de lo siguiente.
-3. Post-merge: verificación **M1 del `devops-agent`** — health público + `npm run smoke:prod` y `npm run synthetic:check` (raíz) con salida real pegada. Si fallan → rollback con **M3 del `devops-agent`**. Radicar Bug Crítico vía `qa-agent` modo C **solo** si el QA o el Líder Técnico lo piden **explícitamente** tras el fallo (no encadenar modo C automáticamente).
+3. Post-merge: verificación **M1 del `tarhos`** — health público + `npm run smoke:prod` y `npm run synthetic:check` (raíz) con salida real pegada. Si fallan → rollback con **M3 del `tarhos`**. Radicar Bug Crítico vía `max` modo C **solo** si el QA o el Líder Técnico lo piden **explícitamente** tras el fallo (no encadenar modo C automáticamente).
 4. Comunicación: comentario en Discussion del Feature padre con versión desplegada, hora y resultado del smoke.
 
 ## Checklist de rollback (va en el cuerpo del PR de promoción)
@@ -57,8 +57,8 @@ Todo lo del Modo A, **más**:
 ## Rollback
 - [ ] Revert del merge commit: `git revert -m 1 <merge_sha>` sobre la rama de ambiente
 - [ ] BD: ¿este release aplica migraciones? Listarlas y confirmar que son aditivas (no destructivas). Una migración destructiva exige plan de rollback de datos aparte, aprobado por el Líder Técnico
-- [ ] Despliegue (GitOps, los tres ambientes): revert del commit de despliegue en `flit-gitops` (Argo CD vuelve al digest anterior; PDN usa tags `sha-<commit>` inmutables) — lo ejecuta M3 del `devops-agent` con autorización. Las migraciones las aplica el initContainer `db-apply`: revertir el código **no** revierte el esquema (`pg_dump` previo)
-- [ ] Verificación post-rollback: M1 del `devops-agent` sobre el ambiente afectado
+- [ ] Despliegue (GitOps, los tres ambientes): revert del commit de despliegue en `flit-gitops` (Argo CD vuelve al digest anterior; PDN usa tags `sha-<commit>` inmutables) — lo ejecuta M3 del `tarhos` con autorización. Las migraciones las aplica el initContainer `db-apply`: revertir el código **no** revierte el esquema (`pg_dump` previo)
+- [ ] Verificación post-rollback: M1 del `tarhos` sobre el ambiente afectado
 ```
 
 ## Reglas innegociables
@@ -78,7 +78,7 @@ PROMOCIÓN — <develop → staging | staging → release>
 
 Contenido: <n> work items — <lista ID + tipo (HU|Bug) + título + estado QA>
 CI rama origen: <checks + resultado real>
-Regresión (qa-agent D): <comando + veredicto go/no-go>
+Regresión (max D): <comando + veredicto go/no-go>
 Pre-condiciones: PASS/FAIL por ítem (ítem 0 = evidencias DEV del Feature)
 Árbol (si se promueve Épica/Feature): COMPLETO | INCOMPLETO → NO-GO (faltan: #ids, con qué le falta a cada uno) | VÍA-PARCIAL declarada por el humano (fuera: #ids + motivo; padre queda Active)
 

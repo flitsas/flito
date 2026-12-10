@@ -11,7 +11,7 @@ description: |
 
 # flit-evidencias-dev — pruebas conjuntas en DEV y evidencias en el Feature
 
-**No sustituye** al `qa-agent` B (ese es pre-PR, tests automáticos). **No menciona** al QA
+**No sustituye** al `max` B (ese es pre-PR, tests automáticos). **No menciona** al QA
 humano: Daniel Amado se etiqueta **solo** al promover a `staging` (`flit-gestion-hu` Paso 3).
 
 **Dónde se guarda:** el **Feature** (donde se evalúan las historias), campo
@@ -25,7 +25,7 @@ referencia; **no** se menciona en esta skill): Daniel Amado · `daniel.amado@fli
 
 | Disparador | Acción |
 |---|---|
-| Tras `flit-integration-ado` Modo B (`DeployDEV=true`) + `devops-agent` M1 **al tip** de la ráfaga del Feature | **Invocar esta skill** — sesión conjunta de las HUs/Bugs que acaban de quedar en DEV |
+| Tras `flit-integration-ado` Modo B (`DeployDEV=true`) + `tarhos` M1 **al tip** de la ráfaga del Feature | **Invocar esta skill** — sesión conjunta de las HUs/Bugs que acaban de quedar en DEV |
 | Tras el DeployDEV de una HU suelta (no hay más eslabones) | **Invocar** para esa HU y appendear al Feature |
 | Humano pide promover a QA / `flit-release` Modo A | **Verificar** evidencias del Feature. Si faltan → **esta skill primero**. Sin `COMPLETO` → **NO-GO** de promoción |
 | Feature BACKEND-only (sin UI) | Invocar igual: evidencia = captura del contrato/respuesta en DEV o del consumidor, no un «N/A» silencioso |
@@ -35,7 +35,7 @@ capturas + PATCH a `Custom.Evidences` del Feature. Un comentario «probamos en D
 capturas en el Feature **no cuenta**.
 
 **NO cuenta — imitación:**
-- Pegar el stdout de Vitest / `qa-agent` B como «evidencia DEV»
+- Pegar el stdout de Vitest / `max` B como «evidencia DEV»
 - Un `curl /api/health` o el HANDOFF M1 presentados como prueba de flujo
 - Evidencia solo en la HU y el Feature vacío
 - Promover a QA «y las capturas las subimos después»
@@ -94,7 +94,7 @@ Para **cada** HU/Bug pendiente, en DEV:
 3. **Captura obligatoria** de: estado inicial → acción → resultado (mínimo 1 por AC
    visible; en BACKEND-only, 1 captura de la respuesta/contrato en DEV).
 4. El humano declara **pass / fail** de ese flujo. Fail → no se marca la HU como
-   evidenciada; se corrige en su rama (`backend-agent` / `frontend-agent`) **antes**
+   evidenciada; se corrige en su rama (`danny` / `jiwoon`) **antes**
    de seguir a QA. No se radica Bug (P9) salvo que el QA humano lo pida después.
 5. Nombrar cada archivo: `feature-<FID>-hu-<ID>-<paso>-<YYYYMMDD>.png`.
 

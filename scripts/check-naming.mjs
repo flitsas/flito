@@ -36,7 +36,7 @@ const RUTAS_DE_PRODUCTO = ['apps/', 'packages/'];
 // producto (no cambian comportamiento visible ni lógica) y AGENTS.md los cuenta
 // como «tooling»: un CHORE puede tocarlos. Rutas exactas, sin globs — añadir una
 // entrada exige justificarla en el PR. package.json queda FUERA a propósito:
-// las dependencias son superficie de security-agent y no son un ajuste neutro.
+// las dependencias son superficie de william y no son un ajuste neutro.
 const TOOLING_DE_APP = new Set([
   'apps/api/Dockerfile',
   'apps/api/tsconfig.json',
