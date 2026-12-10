@@ -31,6 +31,7 @@ import { resumenReconciliacion } from '../flito/resumenReconciliacion';
 import { useArranquesReconciliacion } from '../flito/useArranquesReconciliacion';
 import BloqueConcesion from './BloqueConcesion';
 import FichaFiscal from './FichaFiscal';
+import TorreClienteEnlace from './TorreClienteEnlace';
 import { useProveedoresSelector, type CatalogoSelector } from './proveedoresDatos';
 
 export interface Client {
@@ -127,7 +128,7 @@ export function ChipsServicios({ c, nombreProveedorLogistica, editaSinTramite, p
 
 // ───────────────────────────── Modal de edición ─────────────────────────────
 
-type Pestana = 'servicios' | 'fiscales' | 'tarifas';
+type Pestana = 'servicios' | 'fiscales' | 'tarifas' | 'torre';
 
 function FilaServicio({ titulo, etiqueta, checked, onToggle, disabled, children }: {
   titulo: string; etiqueta: string; checked: boolean; onToggle: (v: boolean) => void; disabled: boolean; children?: ReactNode;
@@ -149,8 +150,10 @@ function FilaServicio({ titulo, etiqueta, checked, onToggle, disabled, children 
   );
 }
 
-export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puedeCrearProveedor, veTarifas, editable, proveedoresSoat, onClose, onGuardado, onFiscalGuardado }: {
+export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puedeCrearProveedor, veTarifas, gestionaTorre = false, editable, proveedoresSoat, onClose, onGuardado, onFiscalGuardado }: {
   cliente: Client; editaAutogestion: boolean; editaSinTramite: boolean; puedeCrearProveedor: boolean; veTarifas: boolean;
+  /** Épica #14682: función `clients.torre_cliente.gestionar`. Sin ella la pestaña «Torre de control» no se pinta. */
+  gestionaTorre?: boolean;
   editable: boolean; proveedoresSoat: CatalogoSelector; onClose: () => void; onGuardado: () => void; onFiscalGuardado: () => void;
 }) {
   const idAviso = useId();
@@ -249,6 +252,7 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
           <FlitPillButton active={pestana === 'servicios'} pressed={pestana === 'servicios'} onClick={() => setPestana('servicios')}><span style={{ textTransform: 'none' }}>Datos y servicios</span></FlitPillButton>
           <FlitPillButton active={pestana === 'fiscales'} pressed={pestana === 'fiscales'} onClick={() => setPestana('fiscales')}><span style={{ textTransform: 'none' }}>Datos fiscales</span></FlitPillButton>
           {veTarifas && <FlitPillButton active={pestana === 'tarifas'} pressed={pestana === 'tarifas'} onClick={() => setPestana('tarifas')}><span style={{ textTransform: 'none' }}>Tarifas</span></FlitPillButton>}
+          {gestionaTorre && <FlitPillButton active={pestana === 'torre'} pressed={pestana === 'torre'} onClick={() => setPestana('torre')}><span style={{ textTransform: 'none' }}>Torre de control</span></FlitPillButton>}
         </FlitPillGroup>
 
         {pestana === 'fiscales' && (
@@ -261,6 +265,10 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
             <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>Los valores negociados de {cliente.name} se administran en el configurador de tarifas.</p>
             <Link to={`/flito/tarifas/${cliente.id}`} className={claseBoton('secondary')} data-variante="secundario">Abrir tarifas</Link>
           </div>
+        )}
+
+        {pestana === 'torre' && gestionaTorre && (
+          <TorreClienteEnlace clienteId={cliente.id} clienteNombre={cliente.name} clienteActivo={cliente.active} />
         )}
 
         {pestana === 'servicios' && (

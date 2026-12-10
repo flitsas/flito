@@ -238,6 +238,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['bolsas.documentos.cargar', 3], ['bolsas.documentos.ver', 4],
       ['bolsas.movimientos.ver', 2], ['bolsas.recarga.registrar', 2],
       ['bolsas.transito.inactivar', 2],
+      ['clients.torre_cliente.gestionar', 3], // Épica #14682 (ADR-0058): GET, PUT y POST /regenerar del enlace de la torre por cliente
       ['derechos.cola.ver', 2],
       ['ia_consumo.registros.ver', 4], // Épica #14548 (ADR-0051): `GET /catalogos`, `POST /buscar`, `GET /:id` y (bloque B) la primera guarda de `POST /registros/exportar`
       ['impuestos.certificacion_directa.gestionar', 12],

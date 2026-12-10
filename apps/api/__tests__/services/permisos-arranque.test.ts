@@ -198,6 +198,7 @@ describe('HU #13944 — el arranque compara también las funciones exclusivas de
     expect([...EXCLUSIVAS].sort()).toEqual([
       'accion.clientes.activar_desactivar', 'accion.clientes.activar_desactivar_proveedores', 'accion.clientes.eliminar',
       'accion.clientes.eliminar_proveedores', // HU #13960 (0263)
+      'accion.clientes.torre_cliente', // Épica #14682 (0342)
     ]);
     selectMock.mockReturnValueOnce(chain(CODIGOS.map((codigo) => ({ codigo, modulo: MODULO_DE.get(codigo), exclusivaAdmin: EXCLUSIVAS.has(codigo) }))));
     await expect(verificarCatalogoAlArrancar()).resolves.toBeUndefined();
