@@ -1,7 +1,7 @@
 // Núcleo: usuarios, compañías, bitácoras (auditoría, PII, RUM), locks/KV, outbox de correo, cuentas de cobro y atadura gestor-organismo. Se re-exporta desde `../schema.ts` (HU #13984).
 import {
   pgTable, serial, varchar, text, boolean, timestamp, integer, pgEnum, index, uniqueIndex, jsonb, numeric,
-  bigserial, uuid, smallint, doublePrecision, primaryKey,
+  bigserial, uuid, smallint, doublePrecision, primaryKey, check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { flitoProveedoresLogistica } from './flito-logistica.js';
@@ -117,6 +117,9 @@ export const clients = pgTable('clients', {
   documentType: varchar('document_type', { length: 5 }).default('NIT'),
   phone: varchar('phone', { length: 20 }),
   email: varchar('email', { length: 150 }),
+  // Épica #14712 (ADR-0060, mig 0345): multi-email de compañía para envío de soportes.
+  // Vacío = deshabilita el origen «compañía» en UI/motor; no se reutiliza `email` (Siigo/ficha).
+  correosEnvioSoportes: text('correos_envio_soportes').array().notNull().default(sql`'{}'::text[]`),
   address: varchar('address', { length: 300 }),
   city: varchar('city', { length: 100 }),
   notes: text('notes'),
@@ -206,6 +209,7 @@ export const clients = pgTable('clients', {
   // Misma línea: techo de max-lines del archivo.
   documentBranchIdx: index('idx_clients_document_branch').on(t.document, t.branchOffice), documentBranchVivoUq: uniqueIndex('uq_clients_document_branch_vivo').on(sql`upper(btrim(${t.document}))`, t.branchOffice).where(sql`deleted_at IS NULL AND document IS NOT NULL AND btrim(document) <> ''`),
   proveedorSoatSinTramiteIdx: index('idx_clients_flito_proveedor_soat_sin_tramite').on(t.flitoProveedorSoatSinTramiteId), proveedorLogisticaIdx: index('idx_clients_flito_proveedor_logistica').on(t.flitoProveedorLogisticaId), // HU #13971 (0264) / #14104 (0275)
+  correosEnvioSoportesCk: check('ck_clients_correos_envio_soportes', sql`cardinality(${t.correosEnvioSoportes}) <= 10`), // Épica #14712 (0345)
 }));
 
 export const systemLocks = pgTable('system_locks', {

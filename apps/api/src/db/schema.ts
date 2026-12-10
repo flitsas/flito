@@ -47,3 +47,5 @@ export * from './schema/flito-torre-cliente.js';
 
 // Épica #14706 (ADR-0059): doble factor TOTP por usuario y sus códigos de respaldo.
 export * from './schema/auth-mfa.js';
+// Épica #14712 (ADR-0060): envío de soportes por correo (config + outbox refs + registro).
+export * from './schema/flito-envio-soportes.js';

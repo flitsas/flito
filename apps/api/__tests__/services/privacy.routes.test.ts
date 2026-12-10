@@ -140,7 +140,9 @@ function buildTxMock(opts: {
  */
 function buildTxPorTabla(opts: {
   /** Lo que `SELECT email, contact_email FROM clients WHERE <doc del titular>` devuelve. */
-  fichaDelTitular?: Array<{ email: string | null; contactEmail: string | null }>;
+  fichaDelTitular?: Array<{
+    email: string | null; contactEmail: string | null; correosEnvioSoportes?: string[];
+  }>;
   /**
    * Correos del titular en las OTRAS tablas que este flujo anonimiza, por nombre de tabla
    * (`laft_counterparties`, `tramites_validaciones`, `tenedores`, `propietarios_carga`,
@@ -538,6 +540,18 @@ describe('POST /forget — el olvido alcanza las direcciones del módulo Siigo (
 
     expect(correosPasadosAActas).toEqual([['Contabilidad@Empresa.com', 'cartera@empresa.com']]);
     expect(correosPasadosALotes).toEqual([['Contabilidad@Empresa.com', 'cartera@empresa.com']]);
+  });
+
+  it('Épica #14712: los correos de envío de soportes de la ficha también llegan a las dos purgas', async () => {
+    // Son direcciones del titular (pueden ser buzones personales) y son justo a las que se mandan
+    // soportes: si el olvido no las usara para buscar, sus actas sobrevivirían al borrado.
+    await olvidar(buildTxPorTabla({
+      fichaDelTitular: [{ ...FICHA[0], correosEnvioSoportes: ['soportes@empresa.com', ' '] }],
+    }));
+
+    const esperado = ['Contabilidad@Empresa.com', 'cartera@empresa.com', 'soportes@empresa.com'];
+    expect(correosPasadosAActas).toEqual([esperado]);
+    expect(correosPasadosALotes).toEqual([esperado]);
   });
 
   it('las direcciones se capturan ANTES de anonimizar la ficha, o no se capturan nunca', async () => {

@@ -11,6 +11,7 @@
 import os from 'os';
 import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
+import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import { DIAS_PURGA_NO_VISTOS, DIAS_PURGA_VISTOS, purgarAvisos } from './flito-avisos.service.js';
 
 const log = loggerFor('flito-avisos-purga-cron');
@@ -21,16 +22,8 @@ export const LATIDO_PURGA_AVISOS_MS = 10 * 60_000;
 export const NOMBRE_LOCK_PURGA_AVISOS = 'flito-avisos-purga';
 export const LOCK_TTL_PURGA_AVISOS_MS = 30 * 60_000;
 
-const ZONA = 'America/Bogota';
-
-/** Día y hora en Bogotá, sin depender de la zona del proceso (mismo cálculo que la retención del SOAT). */
-export function relojBogota(ahora: Date): { dia: string; hora: number } {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
-  }).formatToParts(ahora);
-  const v = (t: string) => partes.find((p) => p.type === t)?.value ?? '';
-  return { dia: `${v('year')}-${v('month')}-${v('day')}`, hora: Number(v('hour')) % 24 };
-}
+// Épica #14712 (D7): el reloj vive en `shared/utils/reloj-bogota.ts`; se re-exporta para sus importadores.
+export { relojBogota };
 
 const nombreDeError = (e: unknown): string => (e instanceof Error && e.name ? e.name : 'error');
 
