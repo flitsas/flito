@@ -1,0 +1,1323 @@
+// MAQUETA DESCARTABLE — Épica #14712 «Envío automático de soportes por correo». Archivo de los 5 fuentes temporales
+// (apps/web/src/pages/maqueta-envios/) + la ruta temporal de App.tsx. Spec: docs/ux/epica-14712-envio-soportes-correo.md §7.
+// Ruta temporal en App.tsx (revertida):
+//   const MaquetaEnvios = lazy(() => import('./pages/maqueta-envios/MaquetaEnvios'));
+//   <Route path="/flito/maqueta-envios" element={<ProtectedRoute page="flito_tramites"><Lazy><MaquetaEnvios /></Lazy></ProtectedRoute>} />
+
+// ═══════════════════════════════════════════════════════════════ MaquetaEnvios.tsx
+// MAQUETA DESCARTABLE — Épica #14712 «Envío automático de soportes por correo» (spec
+// `docs/ux/epica-14712-envio-soportes-correo.md` §7). NO es la implementación: compone el kit real con datos
+// ficticios para capturarlo dentro del shell. `?pantalla=bandeja|config|detalle&vista=…` (default bandeja + lleno).
+import { useSearchParams } from 'react-router-dom';
+import BandejaMaqueta, { type VistaBandeja } from './BandejaMaqueta';
+import ConfigMaqueta, { type VistaConfig } from './ConfigMaqueta';
+import DetalleEnviosMaqueta, { type VistaDetalle } from './DetalleEnviosMaqueta';
+
+export default function MaquetaEnvios() {
+  const [params] = useSearchParams();
+  const pantalla = params.get('pantalla') ?? 'bandeja';
+  const vista = params.get('vista');
+  const companiaParam = params.get('compania');
+  const clave = `${pantalla}|${vista ?? ''}|${companiaParam ?? ''}`;
+
+  if (pantalla === 'config') {
+    return <ConfigMaqueta key={clave} vista={(vista ?? 'sin-eleccion') as VistaConfig} companiaParam={companiaParam ? Number(companiaParam) : null} />;
+  }
+  if (pantalla === 'detalle') {
+    return (
+      <>
+        <BandejaMaqueta key={`${clave}-fondo`} vista="lleno" />
+        <DetalleEnviosMaqueta key={clave} vista={(vista ?? 'lleno') as VistaDetalle} />
+      </>
+    );
+  }
+  return <BandejaMaqueta key={clave} vista={(vista ?? 'lleno') as VistaBandeja} />;
+}
+
+// ═══════════════════════════════════════════════════════════════ datos.ts
+// MAQUETA DESCARTABLE — Épica #14712 · datos ficticios (reglas de `e2e/helpers/datos-demo.ts`: placas ZZ…,
+// dominios example.com / .example, nada real). No es contrato: la forma la fija el bloque 1 de `danny`.
+import type { ChipTone } from '../../components/flit/StatusChip';
+
+export type EstadoConfig = 'activa' | 'en_prueba' | 'pausada';
+export type Origen = 'para' | 'cc' | 'no';
+
+export const ESTADO_CONFIG: Record<EstadoConfig, { texto: string; tone: ChipTone }> = {
+  activa: { texto: 'Activa', tone: 'success' },
+  en_prueba: { texto: 'En prueba', tone: 'active' },
+  pausada: { texto: 'Pausada', tone: 'neutral' },
+};
+
+export interface ConfigEnvio {
+  soportes: Array<'SOAT' | 'Impuestos' | 'Derechos'>;
+  comprador: Origen;
+  compania: Origen;
+  correosCompania: string[];
+  paraLibres: string[];
+  ccLibres: string[];
+  asunto: string;
+  horas: number[];
+  usuarioPrueba: { nombre: string; correo: string } | null;
+  vigenteDesde: string;
+  vigentePor: string;
+  pausadaDesde?: string;
+  proximo?: string;
+}
+
+export interface Compania {
+  id: number;
+  nombre: string;
+  estado: EstadoConfig | null;
+  inactiva?: boolean;
+  config?: ConfigEnvio;
+}
+
+const ADMIN_DEMO = { nombre: 'Admin Demo', correo: 'admin.demo@example.com' };
+
+const base = (c: Partial<ConfigEnvio>): ConfigEnvio => ({
+  soportes: ['SOAT', 'Impuestos'], comprador: 'para', compania: 'cc', correosCompania: [], paraLibres: [], ccLibres: [],
+  asunto: 'Soportes {placa} · {compania}', horas: [8], usuarioPrueba: ADMIN_DEMO,
+  vigenteDesde: '25 nov 2026, 9:00 a. m.', vigentePor: 'Ana Pérez', proximo: 'hoy, 2:00 p. m.', ...c,
+});
+
+const CONFIGURADAS: Compania[] = [
+  {
+    id: 101, nombre: 'Transportes Ejemplo S.A.S.', estado: 'activa',
+    config: base({
+      correosCompania: ['ops@ejemplo.example', 'gerencia@ejemplo.example'], ccLibres: ['otro@example.com'], horas: [8, 14],
+      vigenteDesde: '2 dic 2026, 10:14 a. m.',
+    }),
+  },
+  {
+    id: 102, nombre: 'Logística Demo Ltda.', estado: 'en_prueba',
+    config: base({ soportes: ['SOAT', 'Derechos'], horas: [8, 14], vigenteDesde: '4 dic 2026, 3:40 p. m.' }),
+  },
+  {
+    id: 103, nombre: 'Carga Prueba S.A.', estado: 'pausada',
+    config: base({
+      correosCompania: ['facturas@carga.example'], horas: [9], pausadaDesde: '5 dic 2026', vigenteDesde: '5 dic 2026, 11:20 a. m.',
+      proximo: undefined,
+    }),
+  },
+  { id: 104, nombre: 'Flota Demo S.A.S.', estado: 'activa', config: base({ correosCompania: ['flota@demo.example'], usuarioPrueba: null }) },
+  { id: 105, nombre: 'Rutas Ejemplo Ltda.', estado: 'activa', config: base({ correosCompania: ['rutas@ejemplo.example'] }) },
+  { id: 106, nombre: 'Andes Prueba S.A.', estado: 'activa', config: base({ correosCompania: ['andes@prueba.example'] }) },
+];
+
+export const COMPANIAS: Compania[] = [
+  ...CONFIGURADAS,
+  ...Array.from({ length: 18 }, (_, i) => ({
+    id: 201 + i, nombre: `Compañía Demo ${String(i + 1).padStart(2, '0')}`, estado: null, inactiva: i === 17,
+  })),
+];
+
+export const compania = (id: number): Compania => COMPANIAS.find((c) => c.id === id) ?? COMPANIAS[0];
+export const TRANSPORTES = compania(101);
+
+// ── Bandeja ────────────────────────────────────────────────────────────────────────────────────────
+
+export type Segmento = 'por_enviar' | 'faltan' | 'en_cola' | 'enviados' | 'problema' | 'todos';
+
+export const CONTEOS: Record<Segmento, number> = {
+  por_enviar: 37, faltan: 112, en_cola: 4, enviados: 1204, problema: 5, todos: 1362,
+};
+
+export interface Soporte { texto: string; tone: ChipTone }
+
+export interface UltimoEnvio {
+  /** null = «Sin enviar» (texto, sin chip). */
+  chip: { texto: string; tone: ChipTone } | null;
+  lineas: string[];
+}
+
+export interface FilaEnvio {
+  id: string;
+  tipo: string;
+  placa: string;
+  companiaId: number;
+  soportes: Soporte[];
+  envio: UltimoEnvio;
+  /** Motivo por el que la casilla queda deshabilitada (falta soporte, pausada, ya en cola). */
+  bloqueo?: string;
+  /** Falta algo para armar el correo: «Probar envío» deshabilitado. */
+  falta?: boolean;
+  enviadoAntes?: boolean;
+}
+
+const TIPOS = ['Traspaso', 'Matrícula inicial', 'Traspaso', 'Levantamiento de prenda'];
+const placa = (i: number) => `ZZ${String.fromCharCode(65 + (i % 8))}${String(101 + i * 3).padStart(3, '0')}`;
+const idFlit = (i: number) => `FL2-${48211 + i * 7}`;
+
+const chipsOk = (c: Compania): Soporte[] =>
+  (c.config?.soportes ?? []).map((s) => ({ texto: s, tone: 'success' as const }));
+
+const SIN_ENVIAR: UltimoEnvio = { chip: null, lineas: ['Sin enviar'] };
+
+/** Rotación de compañías de los «Por enviar» generados (deja 3 de Transportes y 2 de Logística en la selección). */
+const ROTA = [101, 102, 101, 104, 105, 106, 103];
+
+function porEnviar(i: number): FilaEnvio {
+  if (i === 1) {
+    const c = compania(102);
+    return {
+      id: idFlit(i), tipo: 'Traspaso', placa: placa(i), companiaId: c.id, soportes: chipsOk(c), enviadoAntes: true,
+      envio: { chip: { texto: 'Enviado', tone: 'success' }, lineas: ['9 dic, 8:02 a. m.', 'Soporte reemplazado', 'A prueba'] },
+    };
+  }
+  const cid = i === 0 ? 101 : i === 2 ? 103 : ROTA[(i - 3) % ROTA.length];
+  const c = compania(cid);
+  return {
+    id: idFlit(i), tipo: i === 2 ? 'Matrícula inicial' : TIPOS[i % TIPOS.length], placa: placa(i), companiaId: cid,
+    soportes: chipsOk(c), envio: SIN_ENVIAR,
+    bloqueo: c.estado === 'pausada' ? `La configuración de ${c.nombre} está pausada` : undefined,
+  };
+}
+
+export const POR_ENVIAR: FilaEnvio[] = Array.from({ length: 37 }, (_, i) => porEnviar(i));
+
+const T = compania(101);
+const L = compania(102);
+const F = compania(104);
+const R = compania(105);
+
+/** Segmento «Todos»: una fila por variante de «Último envío» y de falta. */
+export const TODOS: FilaEnvio[] = [
+  POR_ENVIAR[0],
+  {
+    id: idFlit(40), tipo: 'Traspaso', placa: placa(40), companiaId: 101, soportes: chipsOk(T), bloqueo: 'Ya está en cola',
+    envio: { chip: { texto: 'En cola', tone: 'active' }, lineas: ['Sale a las 2:00 p. m.'] },
+  },
+  {
+    id: idFlit(41), tipo: 'Matrícula inicial', placa: placa(41), companiaId: 105, soportes: chipsOk(R), enviadoAntes: true,
+    envio: { chip: { texto: 'Enviado', tone: 'success' }, lineas: ['9 dic, 8:02 a. m.'] },
+  },
+  {
+    id: idFlit(42), tipo: 'Traspaso', placa: placa(42), companiaId: 101, soportes: chipsOk(T), enviadoAntes: true,
+    envio: { chip: { texto: 'Enviado', tone: 'success' }, lineas: ['8 dic, 4:15 p. m.', 'Manual · Ana Pérez'] },
+  },
+  POR_ENVIAR[1],
+  {
+    id: idFlit(43), tipo: 'Traspaso', placa: placa(43), companiaId: 102, soportes: chipsOk(L), enviadoAntes: true,
+    envio: { chip: { texto: 'Enviado', tone: 'success' }, lineas: ['7 dic, 8:00 a. m.', 'A prueba'] },
+  },
+  {
+    id: idFlit(44), tipo: 'Levantamiento de prenda', placa: placa(44), companiaId: 101, soportes: chipsOk(T), enviadoAntes: true,
+    envio: { chip: { texto: 'Falló', tone: 'danger' }, lineas: ['El servidor lo rechazó'] },
+  },
+  {
+    id: idFlit(45), tipo: 'Traspaso', placa: placa(45), companiaId: 104, soportes: chipsOk(F), enviadoAntes: true,
+    envio: { chip: { texto: 'Omitido', tone: 'warning' }, lineas: ['Adjuntos de más de 50 MB'] },
+  },
+  {
+    id: idFlit(46), tipo: 'Matrícula inicial', placa: placa(46), companiaId: 105, enviadoAntes: true,
+    soportes: [...chipsOk(R), { texto: 'Sin correo del comprador', tone: 'warning' }],
+    envio: { chip: { texto: 'Omitido', tone: 'warning' }, lineas: ['Sin destinatarios'] },
+  },
+  {
+    id: idFlit(47), tipo: 'Traspaso', placa: placa(47), companiaId: 101, falta: true, bloqueo: 'Falta el impuesto',
+    soportes: [{ texto: 'SOAT', tone: 'success' }, { texto: 'Falta impuesto', tone: 'warning' }], envio: SIN_ENVIAR,
+  },
+  {
+    id: idFlit(48), tipo: 'Traspaso', placa: placa(48), companiaId: 102, falta: true, bloqueo: 'Faltan los derechos de tránsito',
+    soportes: [{ texto: 'SOAT', tone: 'success' }, { texto: 'Faltan derechos', tone: 'warning' }], envio: SIN_ENVIAR,
+  },
+  {
+    id: idFlit(49), tipo: 'Matrícula inicial', placa: placa(49), companiaId: 106, falta: true, bloqueo: 'El impuesto no es PDF',
+    soportes: [{ texto: 'SOAT', tone: 'success' }, { texto: 'Impuesto no es PDF', tone: 'warning' }], envio: SIN_ENVIAR,
+  },
+  POR_ENVIAR[2],
+];
+
+export const FALTAN: FilaEnvio[] = TODOS.filter((f) => f.falta);
+
+/** Selección de la vista `seleccion`: 5 marcadas, 2 de Logística (en prueba), 1 ya enviada. */
+export const SELECCION_DEMO = [0, 1, 3, 4, 5].map((i) => POR_ENVIAR[i].id);
+
+// ── Detalle · registro de envíos de FL2-48211 ────────────────────────────────────────────────────────
+
+export interface RegistroEnvio {
+  fecha: string;
+  resultado: { texto: string; tone: ChipTone };
+  motivo?: string;
+  origen: string;
+  para: string;
+  cc?: string;
+  por: string;
+}
+
+export const REGISTRO: RegistroEnvio[] = [
+  {
+    fecha: 'Hoy, 9:41 a. m.', resultado: { texto: 'En cola', tone: 'active' }, origen: 'Reenvío', por: 'Ana Pérez',
+    para: 'comprador@example.com', cc: 'ops@ejemplo.example, gerencia@ejemplo.example, otro@example.com',
+  },
+  {
+    fecha: '9 dic, 8:02 a. m.', resultado: { texto: 'Enviado', tone: 'success' }, origen: 'Automático', por: 'FLITO',
+    para: 'comprador@example.com', cc: 'ops@ejemplo.example, gerencia@ejemplo.example, otro@example.com',
+  },
+  {
+    fecha: '8 dic, 2:01 p. m.', resultado: { texto: 'Falló', tone: 'danger' }, origen: 'Manual', por: 'Ana Pérez',
+    motivo: 'El servidor de correo rechazó el envío después de 5 intentos.', para: 'comprador@example.com',
+  },
+  {
+    fecha: '7 dic, 8:00 a. m.', resultado: { texto: 'A prueba', tone: 'neutral' }, origen: 'Automático', por: 'FLITO',
+    para: 'admin.demo@example.com',
+  },
+];
+
+// ── Config · historial de Transportes Ejemplo ───────────────────────────────────────────────────────
+
+export const HISTORIAL = [
+  { desde: '2 dic, 10:14 a. m.', hasta: null, estado: 'activa' as const, cambio: 'Estado: En prueba → Activa', por: 'Ana Pérez' },
+  { desde: '28 nov, 4:30 p. m.', hasta: '2 dic, 10:14 a. m.', estado: 'en_prueba' as const, cambio: 'Horas: + 2 p. m. · CC: + otro@example.com', por: 'Ana Pérez' },
+  { desde: '27 nov, 9:00 a. m.', hasta: '28 nov, 4:30 p. m.', estado: 'en_prueba' as const, cambio: 'Creada', por: 'Luis Gómez' },
+];
+
+/** «8 a. m.» como `hora12` de DetectorCorrida. */
+export const hora12 = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+export const horaLarga = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`;
+
+/** «8:00 a. m. y 2:00 p. m.» */
+export function listaHoras(horas: number[]): string {
+  const t = horas.map(horaLarga);
+  return t.length <= 1 ? (t[0] ?? '') : `${t.slice(0, -1).join(', ')} y ${t[t.length - 1]}`;
+}
+
+export const USUARIOS_INTERNOS = [
+  { id: 'u1', principal: 'Admin Demo', detalle: 'admin.demo@example.com' },
+  { id: 'u2', principal: 'Ana Pérez', detalle: 'ana.perez@example.com' },
+  { id: 'u3', principal: 'Luis Gómez', detalle: 'luis.gomez@example.com' },
+];
+
+// ═══════════════════════════════════════════════════════════════ BandejaMaqueta.tsx
+// MAQUETA DESCARTABLE — Épica #14712 · Bandeja de envíos (spec `docs/ux/epica-14712-envio-soportes-correo.md` §2).
+// Solo compone el kit real (`components/flit/`) con datos ficticios. Cero CSS propio, cero HEX.
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import PageHeaderCard from '../../components/flit/PageHeaderCard';
+import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
+import InlineAlert from '../../components/flit/InlineAlert';
+import StatusChip from '../../components/flit/StatusChip';
+import Placa from '../../components/flit/Placa';
+import CampoFiltro, { type OpcionFiltro } from '../../components/flit/CampoFiltro';
+import FiltroSegmentado from '../../components/flit/FiltroSegmentado';
+import FlitModal from '../../components/flit/FlitModal';
+import { MenuFila } from '../../components/flit/MenuFila';
+import Paginacion from '../../components/flit/Paginacion';
+import { FlitEmpty, FlitTable, FlitTh, FlitTr, flitInp } from '../../components/flit/flitPageKit';
+import { toastOk } from '../../components/flit/ToastFlito';
+import {
+  COMPANIAS, CONTEOS, FALTAN, POR_ENVIAR, SELECCION_DEMO, TODOS, compania,
+  type FilaEnvio, type Segmento,
+} from './datos';
+
+export type VistaBandeja =
+  | 'lleno' | 'todos' | 'seleccion' | 'modal-enviar' | 'modal-probar' | 'modal-probar-sin-usuario' | 'menu'
+  | 'sin-remitente' | 'cargando' | 'error' | 'vacio' | 'vacio-por-enviar' | 'vacio-filtro';
+
+const secundario = 'text-[color:var(--color-text-secondary)]';
+const n = (x: number) => x.toLocaleString('es-CO');
+
+const ETIQUETA_SEGMENTO: Record<Segmento, string> = {
+  por_enviar: 'Por enviar', faltan: 'Faltan soportes', en_cola: 'En cola', enviados: 'Enviados', problema: 'Con problema', todos: 'Todos',
+};
+const ORDEN_SEGMENTOS: Segmento[] = ['por_enviar', 'faltan', 'en_cola', 'enviados', 'problema', 'todos'];
+
+const COMPANIAS_OPC: OpcionFiltro[] = COMPANIAS.filter((c) => c.estado).map((c) => ({ value: String(c.id), label: c.nombre }));
+const FALTA_OPC: OpcionFiltro[] = ['SOAT', 'Impuestos', 'Derechos de tránsito', 'Correo del comprador'].map((s) => ({ value: s, label: s }));
+
+type Aviso = 'sin_remitente' | 'fallidos' | 'omitidos' | 'sin_correos';
+
+export default function BandejaMaqueta({ vista }: { vista: VistaBandeja }) {
+  const navigate = useNavigate();
+  const segmentoInicial: Segmento = vista === 'todos' ? 'todos' : vista === 'menu' ? 'faltan' : 'por_enviar';
+  const [segmento, setSegmento] = useState<Segmento>(segmentoInicial);
+  const conSeleccion = vista === 'seleccion' || vista === 'modal-enviar';
+  const [marcados, setMarcados] = useState<Set<string>>(() => new Set(conSeleccion ? SELECCION_DEMO : []));
+  const [companias, setCompanias] = useState<string[]>(vista === 'vacio-filtro' ? ['106'] : []);
+  const [faltas, setFaltas] = useState<string[]>([]);
+  const [rango, setRango] = useState({ desde: '', hasta: '' });
+  const [busqueda, setBusqueda] = useState('');
+  const [avisos, setAvisos] = useState<Aviso[]>(
+    vista === 'sin-remitente' ? ['sin_remitente', 'fallidos', 'omitidos'] : ['fallidos', 'omitidos', 'sin_correos'],
+  );
+  const [modal, setModal] = useState<null | 'enviar' | { probar: FilaEnvio }>(
+    vista === 'modal-enviar' ? 'enviar'
+      : vista === 'modal-probar' ? { probar: POR_ENVIAR[0] }
+        : vista === 'modal-probar-sin-usuario' ? { probar: POR_ENVIAR[6] } : null,
+  );
+
+  const cargando = vista === 'cargando';
+  const error = vista === 'error';
+  const sinConfig = vista === 'vacio';
+  const vacioPorEnviar = vista === 'vacio-por-enviar' && segmento === 'por_enviar';
+  const hayFiltro = companias.length + faltas.length > 0 || !!rango.desde || !!rango.hasta || busqueda.trim() !== '';
+  const vacioFiltro = vista === 'vacio-filtro' && hayFiltro;
+
+  const filas: FilaEnvio[] = cargando || error || sinConfig || vacioPorEnviar || vacioFiltro ? []
+    : segmento === 'por_enviar' ? POR_ENVIAR : segmento === 'faltan' ? FALTAN : TODOS;
+  const conteos: Record<Segmento, number> = vista === 'vacio-por-enviar' ? { ...CONTEOS, por_enviar: 0 } : CONTEOS;
+  const total = conteos[segmento];
+  const habilitadas = filas.filter((f) => !f.bloqueo);
+  const k = marcados.size;
+  const marcadas = POR_ENVIAR.concat(TODOS).filter((f, i, a) => marcados.has(f.id) && a.findIndex((x) => x.id === f.id) === i);
+  const todasPagina = habilitadas.length > 0 && habilitadas.every((f) => marcados.has(f.id));
+  const alternar = (id: string) => setMarcados((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
+  const verDetalle = () => navigate('/flito/maqueta-envios?pantalla=detalle&vista=lleno');
+
+  // Línea de desajuste: compañías en prueba y trámites ya enviados dentro de lo marcado.
+  const enPrueba = marcadas.filter((f) => compania(f.companiaId).estado === 'en_prueba');
+  const yaEnviados = marcadas.filter((f) => f.enviadoAntes).length;
+  const desajuste = [
+    enPrueba.length > 0 && `De los ${k} marcados, ${enPrueba.length} ${enPrueba.length === 1 ? 'es' : 'son'} de ${compania(enPrueba[0].companiaId).nombre}, que está en prueba: esos van solo a su usuario de prueba.`,
+    yaEnviados > 0 && `${yaEnviados} ya se había enviado: sale otra vez.`,
+  ].filter(Boolean).join(' ');
+
+  return (
+    <div className="mx-auto flex max-w-[1600px] flex-col gap-5 lg:gap-6">
+      <PageHeaderCard title="Envío de soportes" icono="flito-tramites" miga={[]}
+        subtitle="Los soportes de cada trámite salen por correo según la configuración de su compañía. Aquí ves qué falta, qué salió y envías a mano."
+        actions={<Link to="/flito/maqueta-envios?pantalla=config&vista=sin-eleccion" className={claseBoton('secondary')}>Configuración de envíos</Link>} />
+
+      <div className="space-y-2 empty:hidden">
+        {!cargando && !error && !sinConfig && avisos.slice(0, 3).map((a) => (
+          <AvisoModulo key={a} aviso={a}
+            onVer={(s) => { setSegmento(s); setMarcados(new Set()); }}
+            onEntendido={() => setAvisos((xs) => xs.filter((x) => x !== a))} />
+        ))}
+      </div>
+
+      {sinConfig ? (
+        <FlitEmpty>
+          <p className="m-0">
+            Todavía ninguna compañía tiene envío de soportes configurado. Cuando configures una, sus trámites aparecen aquí.
+          </p>
+          <Link to="/flito/maqueta-envios?pantalla=config&vista=sin-eleccion" className={claseBoton('secondary', 'md', 'mt-3')}>Configurar envíos</Link>
+        </FlitEmpty>
+      ) : (
+        <section aria-labelledby="titulo-envios" className="space-y-3">
+          <div className={k > 0 ? 'barra-tabla' : undefined} data-modo={k > 0 ? 'seleccion' : undefined}>
+            {k > 0 ? (
+              <>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <h2 id="titulo-envios" className="m-0 mr-auto text-lg font-semibold text-[color:var(--color-text-primary)]">
+                    <span className="max-sm:sr-only">Trámites ({n(total)}) · </span>
+                    <span aria-live="polite">{k} {k === 1 ? 'marcado' : 'marcados'}</span>
+                  </h2>
+                  <GradientButton variant="secondary" onClick={() => setMarcados(new Set())}>Quitar selección</GradientButton>
+                  <GradientButton className="w-full sm:w-auto" onClick={() => setModal('enviar')}>Enviar soportes ({k})</GradientButton>
+                </div>
+                {desajuste && <p className="barra-tabla__desajuste">{desajuste}</p>}
+              </>
+            ) : (
+              <h2 id="titulo-envios" className="m-0 text-lg font-semibold text-[color:var(--color-text-primary)]">
+                Trámites{!cargando && !error && <> ({n(total)})</>}
+              </h2>
+            )}
+          </div>
+
+          <FiltroSegmentado<Segmento> ariaLabel="Filtrar por estado de envío" valor={segmento}
+            onCambio={(s) => { setSegmento(s); setMarcados(new Set()); }}
+            opciones={ORDEN_SEGMENTOS.map((s) => ({ valor: s, etiqueta: cargando || error ? ETIQUETA_SEGMENTO[s] : `${ETIQUETA_SEGMENTO[s]} ${n(conteos[s])}` }))} />
+
+          <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filtros de la bandeja de envíos">
+            <div className="w-full sm:w-auto sm:min-w-[200px]">
+              <CampoFiltro tipo="multi" rotulo="Compañía" opciones={COMPANIAS_OPC} seleccion={companias} onCambio={setCompanias} todos="Todas" nombreGrupo="Compañías" />
+            </div>
+            <div className="w-full sm:w-auto sm:min-w-[200px]">
+              <CampoFiltro tipo="multi" rotulo="Soporte que falta" opciones={FALTA_OPC} seleccion={faltas} onCambio={setFaltas} todos="Todos" nombreGrupo="Soportes que faltan" />
+            </div>
+            <div className="w-full sm:w-auto sm:min-w-[200px]">
+              <CampoFiltro tipo="fechas" rotulo="Último envío" valor={rango} onCambio={setRango} />
+            </div>
+            <div className="w-full sm:w-auto sm:min-w-[200px]">
+              <input type="search" className={flitInp} aria-label="Buscar por placa o ID FLIT" placeholder="Placa o ID FLIT"
+                value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+            </div>
+            {hayFiltro && (
+              <GradientButton variant="ghost" size="sm"
+                onClick={() => { setCompanias([]); setFaltas([]); setRango({ desde: '', hasta: '' }); setBusqueda(''); }}>Limpiar</GradientButton>
+            )}
+          </div>
+
+          {cargando ? (
+            <div role="status" aria-label="Cargando la bandeja de envíos" data-kit="esqueleto" className="space-y-2">
+              {[0, 1, 2, 3, 4].map((i) => <div key={i} className="kit-esqueleto h-12 w-full" />)}
+            </div>
+          ) : error ? (
+            <InlineAlert tono="danger" titulo="No pudimos cargar la bandeja de envíos."
+              accion={<button type="button" className={claseBoton('secondary', 'sm')}>Reintentar</button>}>
+              <p className="m-0">Revisa tu conexión y vuelve a intentarlo.</p>
+            </InlineAlert>
+          ) : vacioFiltro ? (
+            <FlitEmpty>Ningún trámite coincide con el filtro. Quita algún filtro o usa «Limpiar».</FlitEmpty>
+          ) : vacioPorEnviar ? (
+            <FlitEmpty>
+              <p className="m-0">
+                No hay trámites por enviar. Un trámite queda listo cuando tiene todos los soportes que pide la configuración de su
+                compañía; los que esperan un soporte están en «Faltan soportes».
+              </p>
+              <button type="button" className={claseBoton('secondary', 'md', 'mt-3')} onClick={() => setSegmento('faltan')}>Ver los que faltan</button>
+            </FlitEmpty>
+          ) : (
+            <>
+              <FlitTable label="Trámites para envío de soportes">
+                <thead>
+                  <FlitTr>
+                    <FlitTh estrecha>
+                      <input type="checkbox" aria-label="Marcar todos los de esta página" checked={todasPagina}
+                        onChange={(e) => setMarcados(e.target.checked ? new Set(habilitadas.map((f) => f.id)) : new Set())} />
+                    </FlitTh>
+                    <FlitTh>Trámite</FlitTh>
+                    <FlitTh>Vehículo</FlitTh>
+                    <FlitTh>Compañía</FlitTh>
+                    <FlitTh>Soportes</FlitTh>
+                    <FlitTh>Último envío</FlitTh>
+                    <FlitTh estrecha><span className="sr-only">Acciones</span></FlitTh>
+                  </FlitTr>
+                </thead>
+                <tbody>
+                  {filas.map((f) => {
+                    const c = compania(f.companiaId);
+                    const idMotivo = `motivo-${f.id}`;
+                    return (
+                      <FlitTr key={f.id} marcada={marcados.has(f.id)}>
+                        <td className="px-3 py-2 align-top">
+                          <input type="checkbox" aria-label={`Marcar el trámite ${f.id}`} checked={marcados.has(f.id)}
+                            disabled={!!f.bloqueo} title={f.bloqueo} aria-describedby={f.bloqueo ? idMotivo : undefined}
+                            onChange={() => alternar(f.id)} />
+                          {f.bloqueo && <span id={idMotivo} className="sr-only">{f.bloqueo}</span>}
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <button type="button" aria-label={`Ver el detalle del trámite ${f.id}`} onClick={verDetalle}
+                            className="flit-focus rounded text-sm font-semibold tabular-nums text-[color:var(--color-action)] transition-colors hover:underline hover:underline-offset-2">
+                            {f.id}
+                          </button>
+                          <div className={`text-xs ${secundario}`}>{f.tipo}</div>
+                        </td>
+                        <td className="px-3 py-2 align-top"><Placa placa={f.placa} formatear={false} size="md" /></td>
+                        <td className="px-3 py-2 align-top text-sm">
+                          <div>{c.nombre}</div>
+                          {c.estado && c.estado !== 'activa' && (
+                            <span className="mt-1 block">
+                              <StatusChip tone={c.estado === 'en_prueba' ? 'active' : 'neutral'}>{c.estado === 'en_prueba' ? 'En prueba' : 'Pausada'}</StatusChip>
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <span className="flex flex-wrap gap-1.5">
+                            {f.soportes.map((s) => <StatusChip key={s.texto} tone={s.tone}>{s.texto}</StatusChip>)}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          {f.envio.chip ? (
+                            <>
+                              <StatusChip tone={f.envio.chip.tone}>{f.envio.chip.texto}</StatusChip>
+                              {f.envio.lineas.map((l) => <div key={l} className={`mt-0.5 text-xs ${secundario}`}>{l}</div>)}
+                            </>
+                          ) : <span className={`text-sm ${secundario}`}>Sin enviar</span>}
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <MenuFila etiqueta={`Acciones del trámite ${f.id}`} opciones={[
+                            { id: 'ver', texto: 'Ver envíos', onElegir: verDetalle },
+                            {
+                              id: 'probar', texto: 'Probar envío', onElegir: () => setModal({ probar: f }),
+                              deshabilitada: f.falta, motivo: f.falta ? 'Faltan soportes para armar el correo' : undefined,
+                            },
+                          ]} />
+                        </td>
+                      </FlitTr>
+                    );
+                  })}
+                </tbody>
+              </FlitTable>
+              <Paginacion total={total} page={1} totalPaginas={segmento === 'por_enviar' ? 1 : Math.ceil(total / 20)}
+                sustantivo="trámites" singular="trámite" onPrev={() => undefined} onNext={() => undefined} />
+            </>
+          )}
+        </section>
+      )}
+
+      {modal === 'enviar' && (
+        <ModalEnviar marcadas={marcadas} yaEnviados={yaEnviados} onClose={() => setModal(null)}
+          onEnviar={() => { setModal(null); setMarcados(new Set()); toastOk(`${marcadas.length} envíos en cola. Salen en los próximos minutos.`); }} />
+      )}
+      {modal && typeof modal === 'object' && <ModalProbar fila={modal.probar} onClose={() => setModal(null)} />}
+    </div>
+  );
+}
+
+function AvisoModulo({ aviso, onVer, onEntendido }: { aviso: Aviso; onVer: (s: Segmento) => void; onEntendido: () => void }) {
+  if (aviso === 'sin_remitente') {
+    return (
+      <InlineAlert tono="danger" titulo="No está saliendo ningún correo.">
+        <p className="m-0">Falta configurar el remitente del servidor de correo. Los envíos esperan en cola sin gastar intentos. Avísale a Tecnología.</p>
+      </InlineAlert>
+    );
+  }
+  if (aviso === 'sin_correos') {
+    return (
+      <InlineAlert tono="warn" titulo="Logística Demo Ltda. no tiene correos de compañía, y su configuración los usa en CC.">
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Link to="/flito/maqueta-envios?pantalla=config&vista=lectura-prueba" className={claseBoton('secondary', 'sm')}>Revisar la configuración</Link>
+        </div>
+      </InlineAlert>
+    );
+  }
+  const fallidos = aviso === 'fallidos';
+  return (
+    <InlineAlert tono={fallidos ? 'danger' : 'warn'} titulo={fallidos ? '3 envíos fallaron tras 5 intentos.' : '2 envíos se omitieron.'}>
+      <p className="m-0">
+        {fallidos
+          ? 'El servidor de correo los rechazó. Revísalos y vuelve a enviarlos.'
+          : 'No tenían a quién enviarse o sus soportes no cabían en un correo. Revisa la configuración o los soportes.'}
+      </p>
+      {/* `.kit-alerta` no envuelve: con dos botones en la ranura `accion`, a 375 px el texto quedaba en 80 px. */}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <GradientButton variant="secondary" size="sm" onClick={() => onVer('problema')}>{fallidos ? 'Ver los fallidos' : 'Ver los omitidos'}</GradientButton>
+        <GradientButton variant="ghost" size="sm" onClick={onEntendido}>Entendido</GradientButton>
+      </div>
+    </InlineAlert>
+  );
+}
+
+function ModalEnviar({ marcadas, yaEnviados, onClose, onEnviar }: {
+  marcadas: FilaEnvio[]; yaEnviados: number; onClose: () => void; onEnviar: () => void;
+}) {
+  const grupos = new Map<number, number>();
+  marcadas.forEach((f) => grupos.set(f.companiaId, (grupos.get(f.companiaId) ?? 0) + 1));
+  return (
+    <FlitModal title="Enviar soportes" icono="correo" onClose={onClose}>
+      <div className="space-y-4">
+        <p className="m-0 text-base">
+          Salen <strong className="tabular-nums">{marcadas.length} correos</strong>, uno por trámite, con sus soportes adjuntos.
+        </p>
+        <ul className="m-0 list-none space-y-2 p-0" aria-label="Destinatarios por compañía">
+          {[...grupos.entries()].map(([id, cuantos]) => {
+            const c = compania(id);
+            const cfg = c.config;
+            const prueba = c.estado === 'en_prueba';
+            const cc = [...(cfg?.compania === 'cc' ? cfg.correosCompania : []), ...(cfg?.ccLibres ?? [])];
+            return (
+              <li key={id} className="rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-sm">
+                <p className="m-0 font-semibold">
+                  {c.nombre} · {cuantos} {cuantos === 1 ? 'trámite' : 'trámites'}
+                  {prueba && ' · En prueba'}
+                </p>
+                {prueba && cfg?.usuarioPrueba ? (
+                  <p className={`m-0 mt-1 ${secundario}`}>
+                    Solo a {cfg.usuarioPrueba.nombre} ({cfg.usuarioPrueba.correo}), con «[PRUEBA]» en el asunto.
+                  </p>
+                ) : (
+                  <>
+                    <p className={`m-0 mt-1 ${secundario}`}>Para: correo del trámite</p>
+                    {cc.length > 0 && <p className={`m-0 ${secundario}`}>CC: {cc.join(', ')}</p>}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {yaEnviados > 0 && (
+          <p className={`m-0 text-sm ${secundario}`}>
+            {yaEnviados === 1 ? '1 de ellos ya se había enviado: se envía otra vez.' : `${yaEnviados} de ellos ya se habían enviado: se envían otra vez.`}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <GradientButton variant="secondary" onClick={onClose}>Cancelar</GradientButton>
+          <GradientButton onClick={onEnviar}>Enviar ({marcadas.length})</GradientButton>
+        </div>
+      </div>
+    </FlitModal>
+  );
+}
+
+function ModalProbar({ fila, onClose }: { fila: FilaEnvio; onClose: () => void }) {
+  const c = compania(fila.companiaId);
+  const u = c.config?.usuarioPrueba ?? null;
+  return (
+    <FlitModal title="Probar envío" icono="correo" onClose={onClose}>
+      <div className="space-y-4">
+        {u ? (
+          <>
+            <p className="m-0 text-base">
+              Se arma el correo real de <strong className="tabular-nums">{fila.id}</strong> ({fila.placa}) con sus soportes, pero sale
+              solo a {u.nombre} ({u.correo}), el usuario de prueba de {c.nombre}, con «[PRUEBA]» en el asunto.
+            </p>
+            <p className={`m-0 text-sm ${secundario}`}>No le llega a nadie más y no cuenta como enviado.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <GradientButton variant="secondary" onClick={onClose}>Cancelar</GradientButton>
+              <GradientButton onClick={() => { onClose(); toastOk(`Correo de prueba en cola para ${u.nombre}.`); }}>Enviar prueba</GradientButton>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="m-0 text-base">{c.nombre} no tiene usuario de prueba. Elígelo en la configuración de envíos.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <GradientButton variant="secondary" onClick={onClose}>Cancelar</GradientButton>
+              <Link to={`/flito/maqueta-envios?pantalla=config&vista=edicion&compania=${c.id}`} className={claseBoton('secondary')}>Ir a la configuración</Link>
+            </div>
+          </>
+        )}
+      </div>
+    </FlitModal>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════ ConfigMaqueta.tsx
+// MAQUETA DESCARTABLE — Épica #14712 · Configuración de envíos (spec §3). Calco de Tarifas (lista + panel,
+// edición en sitio, historial en acordeón) compuesto solo con el kit real. Cero CSS propio, cero HEX.
+import { useState, type ReactNode } from 'react';
+import PageHeaderCard from '../../components/flit/PageHeaderCard';
+import GradientButton from '../../components/flit/GradientButton';
+import InlineAlert from '../../components/flit/InlineAlert';
+import StatusChip from '../../components/flit/StatusChip';
+import FlitModal from '../../components/flit/FlitModal';
+import FlitAcordeon from '../../components/flit/FlitAcordeon';
+import FlitSelect from '../../components/flit/FlitSelect';
+import FlitComboboxBuscable from '../../components/flit/FlitComboboxBuscable';
+import { opcionesConEstado, NOTA_INACTIVO } from '../../components/flit/opcionesConEstado';
+import { Fichas } from '../../components/flit/Bloques';
+import {
+  FlitCard, FlitEmpty, FlitField, FlitPillButton, FlitPillGroup, FlitTable, FlitTh, FlitTr, flitBtnSecondary, flitInp,
+} from '../../components/flit/flitPageKit';
+import { toastOk } from '../../components/flit/ToastFlito';
+import {
+  COMPANIAS, ESTADO_CONFIG, HISTORIAL, USUARIOS_INTERNOS, compania, hora12, horaLarga, listaHoras,
+  type Compania, type ConfigEnvio, type EstadoConfig, type Origen,
+} from './datos';
+
+export type VistaConfig =
+  | 'sin-eleccion' | 'lectura-activa' | 'lectura-prueba' | 'lectura-pausada' | 'sin-config' | 'edicion'
+  | 'edicion-errores' | 'historial' | 'modal-pausar' | 'cargando' | 'error';
+
+const secundario = 'text-[color:var(--color-text-secondary)]';
+const rojo = 'text-[color:var(--kit-rojo-texto)]';
+const SOPORTES: Array<[ConfigEnvio['soportes'][number], string]> = [['SOAT', 'SOAT'], ['Impuestos', 'Impuestos'], ['Derechos', 'Derechos de tránsito']];
+
+const COMPANIA_DE_VISTA: Partial<Record<VistaConfig, number>> = {
+  'lectura-activa': 101, edicion: 101, 'edicion-errores': 101, historial: 101, 'modal-pausar': 101,
+  'lectura-prueba': 102, 'lectura-pausada': 103, 'sin-config': 201,
+};
+
+const barra = (ancho: string, i: number) => <div key={i} className={`kit-esqueleto h-5 ${ancho}`} />;
+
+export default function ConfigMaqueta({ vista, companiaParam }: { vista: VistaConfig; companiaParam: number | null }) {
+  const [companiaId, setCompaniaId] = useState<number | null>(companiaParam ?? COMPANIA_DE_VISTA[vista] ?? null);
+  const [busqueda, setBusqueda] = useState('');
+  const [filtro, setFiltro] = useState<'todas' | 'configuradas' | 'sin'>('todas');
+  const [editando, setEditando] = useState(vista === 'edicion' || vista === 'edicion-errores' || companiaParam !== null);
+  const [historialAbierto, setHistorialAbierto] = useState(vista === 'historial');
+  const [pausar, setPausar] = useState(vista === 'modal-pausar');
+
+  const configuradas = COMPANIAS.filter((c) => c.estado).length;
+  const pausadas = COMPANIAS.filter((c) => c.estado === 'pausada').length;
+  const visibles = COMPANIAS.filter((c) =>
+    (filtro === 'todas' || (filtro === 'configuradas') === !!c.estado)
+    && c.nombre.toLowerCase().includes(busqueda.trim().toLowerCase()));
+  const elegida = companiaId === null ? null : compania(companiaId);
+  const elegir = (id: number) => { setCompaniaId(id); setEditando(false); setHistorialAbierto(false); };
+
+  const cabecera = (
+    <PageHeaderCard title="Configuración de envíos" icono="flito-tramites"
+      miga={[{ etiqueta: 'Envío de soportes', to: '/flito/maqueta-envios?pantalla=bandeja&vista=lleno' }]}
+      subtitle="A quién le llegan los soportes de cada compañía, cuáles y a qué horas." />
+  );
+
+  if (vista === 'cargando') {
+    return (
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-5 lg:gap-6">
+        {cabecera}
+        <div role="status" aria-busy="true" aria-label="Cargando la configuración de envíos" className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-6">
+          <FlitCard className="space-y-3">{['w-3/4', 'w-1/2', 'w-2/3', 'w-3/5', 'w-1/2', 'w-2/3'].map(barra)}</FlitCard>
+          <FlitCard className="space-y-3">{['w-1/3', 'w-full', 'w-full', 'w-full'].map(barra)}</FlitCard>
+        </div>
+      </div>
+    );
+  }
+  if (vista === 'error') {
+    return (
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-5 lg:gap-6">
+        {cabecera}
+        <FlitCard className="mx-auto w-full max-w-xl text-center">
+          <p role="alert" className={`text-sm font-semibold ${rojo}`}>No se pudo cargar la lista de compañías.</p>
+          <p className={`mt-1 text-sm ${secundario}`}>Revisa tu conexión y vuelve a intentarlo.</p>
+          <button type="button" className={`${flitBtnSecondary} mt-4`}>Reintentar</button>
+        </FlitCard>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex max-w-[1600px] flex-col gap-5 lg:gap-6">
+      {cabecera}
+      <p className="sr-only" role="status">{elegida ? `Configuración de ${elegida.nombre}` : ''}</p>
+      <div className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-6">
+        <aside className="lg:sticky lg:top-[calc(var(--kit-alto-barra))] lg:self-start">
+          <FlitCard className="space-y-3">
+            <h2 className="text-sm font-bold text-[color:var(--color-action)]">Compañías ({COMPANIAS.length})</h2>
+            <input type="search" className={flitInp} value={busqueda} placeholder="Buscar compañía…" aria-label="Buscar compañía"
+              onChange={(e) => setBusqueda(e.target.value)} />
+            <FlitPillGroup label="Filtro de compañías">
+              <FlitPillButton active={filtro === 'todas'} pressed={filtro === 'todas'} onClick={() => setFiltro('todas')}>Todas · {COMPANIAS.length}</FlitPillButton>
+              <FlitPillButton active={filtro === 'configuradas'} pressed={filtro === 'configuradas'} onClick={() => setFiltro('configuradas')}>Configuradas · {configuradas}</FlitPillButton>
+              <FlitPillButton active={filtro === 'sin'} pressed={filtro === 'sin'} onClick={() => setFiltro('sin')}>Sin configurar · {COMPANIAS.length - configuradas}</FlitPillButton>
+            </FlitPillGroup>
+            <div className="lg:hidden">
+              <FlitSelect label="Compañía" value={companiaId === null ? '' : String(companiaId)}
+                onChange={(v) => { if (v) elegir(Number(v)); }}
+                opciones={opcionesConEstado(
+                  visibles.map((c) => ({
+                    id: c.id, activo: !c.inactiva,
+                    nombre: c.estado && c.estado !== 'activa' ? `${c.nombre} · ${ESTADO_CONFIG[c.estado].texto.toLowerCase()}` : c.nombre,
+                  })),
+                  companiaId === null ? '' : String(companiaId),
+                  { placeholder: 'Elige una compañía…', etiquetaAusente: elegida?.nombre ?? 'Compañía elegida' },
+                )} />
+            </div>
+            <div className="hidden lg:block">
+              {visibles.length === 0 ? (
+                <FlitEmpty>
+                  <p className="m-0">Ninguna compañía se llama así.</p>
+                  <p className="mt-1">Prueba con otra parte del nombre.</p>
+                  <button type="button" className={`${flitBtnSecondary} mt-3`} onClick={() => setBusqueda('')}>Limpiar búsqueda</button>
+                </FlitEmpty>
+              ) : (
+                <ul className="flit-focus max-h-[60vh] space-y-0.5 overflow-y-auto" aria-label="Compañías">
+                  {visibles.map((c) => {
+                    const actual = c.id === companiaId;
+                    const bloqueado = !!c.inactiva && !actual;
+                    return (
+                      <li key={c.id}>
+                        <button type="button" aria-current={actual ? 'true' : undefined} disabled={bloqueado} aria-disabled={bloqueado || undefined}
+                          onClick={() => elegir(c.id)}
+                          className={`flit-focus flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors enabled:hover:bg-[var(--kit-hover)] disabled:cursor-not-allowed ${
+                            actual ? 'bg-[color-mix(in_srgb,var(--kit-azul)_10%,transparent)] font-semibold' : ''} ${
+                            bloqueado ? secundario : 'text-[color:var(--color-text-primary)]'}`}>
+                          <span className="min-w-0 truncate">{c.nombre}</span>
+                          {c.inactiva
+                            ? <span className={`shrink-0 text-xs font-semibold ${secundario}`}>{NOTA_INACTIVO}</span>
+                            : c.estado && <span className="shrink-0"><StatusChip tone={ESTADO_CONFIG[c.estado].tone}>{ESTADO_CONFIG[c.estado].texto}</StatusChip></span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </FlitCard>
+        </aside>
+
+        <section className="min-w-0 space-y-5" aria-label="Configuración de la compañía">
+          {!elegida ? (
+            <FlitCard>
+              <p className="text-sm font-semibold text-[color:var(--color-text-primary)]">
+                Elige una compañía de la lista para ver o configurar su envío de soportes.
+              </p>
+              <p className={`mt-3 text-sm ${secundario}`}>
+                {configuradas} compañías tienen envío configurado; {pausadas} está pausada.
+              </p>
+            </FlitCard>
+          ) : editando || !elegida.config ? (
+            editando ? (
+              <EditorConfig c={elegida} conErrores={vista === 'edicion-errores'} onCancelar={() => setEditando(false)}
+                onGuardado={() => { setEditando(false); toastOk(`Configuración de envíos de ${elegida.nombre} guardada.`); }} />
+            ) : (
+              <FlitCard>
+                <h2 className="text-base font-bold text-[color:var(--color-text-primary)]">{elegida.nombre}</h2>
+                <div className="mt-3">
+                  <FlitEmpty>
+                    <p className="m-0">
+                      {elegida.nombre} todavía no tiene envío de soportes. Al configurarlo eliges a quién le llegan, qué soportes y a qué horas.
+                    </p>
+                    <GradientButton className="mt-3" onClick={() => setEditando(true)}>Configurar envíos</GradientButton>
+                  </FlitEmpty>
+                </div>
+              </FlitCard>
+            )
+          ) : (
+            <LecturaConfig c={elegida} onEditar={() => setEditando(true)} onPausar={() => setPausar(true)}
+              onHistorial={() => setHistorialAbierto(true)} />
+          )}
+          {elegida?.config && (
+            <FlitAcordeon titulo="Historial de la configuración" descripcion="Cada versión, de la más reciente a la más antigua"
+              abierto={historialAbierto} onToggle={() => setHistorialAbierto((x) => !x)}>
+              <FlitTable label={`Historial de la configuración de ${elegida.nombre}`}>
+                <thead>
+                  <FlitTr>
+                    <FlitTh>Desde</FlitTh><FlitTh>Hasta</FlitTh><FlitTh>Estado</FlitTh><FlitTh>Qué cambió</FlitTh><FlitTh>Por</FlitTh>
+                  </FlitTr>
+                </thead>
+                <tbody>
+                  {HISTORIAL.map((h) => (
+                    <FlitTr key={h.desde}>
+                      <td className={`whitespace-nowrap px-3 py-2 text-sm ${secundario}`}>{h.desde}</td>
+                      <td className={`whitespace-nowrap px-3 py-2 text-sm ${secundario}`}>
+                        {h.hasta === null ? <StatusChip tone="success">Vigente</StatusChip> : h.hasta}
+                      </td>
+                      <td className="px-3 py-2"><StatusChip tone={ESTADO_CONFIG[h.estado].tone}>{ESTADO_CONFIG[h.estado].texto}</StatusChip></td>
+                      <td className="px-3 py-2 text-sm text-[color:var(--color-text-primary)]">{h.cambio}</td>
+                      <td className="px-3 py-2 text-sm">{h.por}</td>
+                    </FlitTr>
+                  ))}
+                </tbody>
+              </FlitTable>
+            </FlitAcordeon>
+          )}
+        </section>
+      </div>
+
+      {pausar && elegida && (
+        <FlitModal title="Pausar envíos" onClose={() => setPausar(false)}>
+          <div className="space-y-4">
+            <p className="m-0 text-base">
+              Mientras esté pausada, no sale ningún correo de {elegida.nombre}, ni automático ni a mano. Lo que está en cola se queda esperando.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <GradientButton variant="secondary" onClick={() => setPausar(false)}>Cancelar</GradientButton>
+              <GradientButton variant="alerta" onClick={() => { setPausar(false); toastOk(`Envíos de ${elegida.nombre} pausados.`); }}>Pausar envíos</GradientButton>
+            </div>
+          </div>
+        </FlitModal>
+      )}
+    </div>
+  );
+}
+
+function textoOrigen(c: ConfigEnvio, donde: 'para' | 'cc'): string {
+  const partes: string[] = [];
+  if (c.comprador === donde) partes.push('Correo del trámite');
+  if (c.compania === donde) partes.push(`Correos de la compañía (${c.correosCompania.length})`);
+  partes.push(...(donde === 'para' ? c.paraLibres : c.ccLibres));
+  return partes.length ? partes.join(' · ') : 'Nadie';
+}
+
+function LecturaConfig({ c, onEditar, onPausar, onHistorial }: {
+  c: Compania; onEditar: () => void; onPausar: () => void; onHistorial: () => void;
+}) {
+  const cfg = c.config as ConfigEnvio;
+  const estado = c.estado as EstadoConfig;
+  return (
+    <FlitCard>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-[color:var(--color-text-primary)]">
+            {c.nombre} <StatusChip tone={ESTADO_CONFIG[estado].tone}>{ESTADO_CONFIG[estado].texto}</StatusChip>
+          </h2>
+          <p className={`mt-1 text-sm ${secundario}`}>Vigente desde {cfg.vigenteDesde} · {cfg.vigentePor}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={flitBtnSecondary} onClick={onHistorial}>Historial</button>
+          {estado !== 'pausada' && <button type="button" className={flitBtnSecondary} onClick={onPausar}>Pausar envíos</button>}
+        </div>
+      </div>
+      <div className="space-y-4">
+        {estado === 'pausada' && (
+          <InlineAlert tono="warn" titulo={`Envíos pausados desde el ${cfg.pausadaDesde} por ${cfg.vigentePor}.`}>
+            <p className="m-0">No sale ningún correo de esta compañía, ni automático ni a mano.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <GradientButton variant="secondary" size="sm" onClick={onEditar}>Reanudar</GradientButton>
+            </div>
+          </InlineAlert>
+        )}
+        {estado === 'en_prueba' && cfg.usuarioPrueba && (
+          <InlineAlert tono="info">
+            <p className="m-0">
+              En prueba: todo sale solo a {cfg.usuarioPrueba.nombre}, con «[PRUEBA]» en el asunto. Cuando estés conforme, cámbiala a Activa.
+            </p>
+          </InlineAlert>
+        )}
+        <Fichas items={[
+          { etiqueta: 'Soportes', valor: cfg.soportes.join(' · ') },
+          { etiqueta: 'Para', valor: textoOrigen(cfg, 'para') },
+          { etiqueta: 'CC', valor: textoOrigen(cfg, 'cc') },
+          { etiqueta: 'Asunto', valor: cfg.asunto },
+          { etiqueta: 'Horas', valor: `${cfg.horas.map(horaLarga).join(' · ')} (${cfg.horas.length} al día, hora Colombia)` },
+          { etiqueta: 'Usuario de prueba', valor: cfg.usuarioPrueba?.nombre ?? 'Sin usuario de prueba' },
+          { etiqueta: 'Correos de la compañía', valor: cfg.correosCompania.length ? <span className="break-all">{cfg.correosCompania.join(', ')}</span> : 'Ninguno' },
+        ]} />
+        <p className={`m-0 text-sm ${secundario}`}>Un correo por trámite con todos sus soportes adjuntos.</p>
+        {estado === 'activa' && <p className="m-0 text-sm text-[color:var(--color-text-primary)]">Próximo envío automático: {cfg.proximo}</p>}
+        {estado === 'en_prueba' && cfg.usuarioPrueba && (
+          <p className="m-0 text-sm text-[color:var(--color-text-primary)]">
+            Próximo envío de prueba: {cfg.proximo} (solo a {cfg.usuarioPrueba.nombre}).
+          </p>
+        )}
+        <div className="flex justify-end">
+          <GradientButton className="w-full sm:w-auto" onClick={onEditar}>Editar configuración</GradientButton>
+        </div>
+      </div>
+    </FlitCard>
+  );
+}
+
+function ErrorCampo({ id, children }: { id: string; children: ReactNode }) {
+  return <p id={id} className={`m-0 mt-1 text-xs font-semibold ${rojo}`}>{children}</p>;
+}
+
+const NUEVA: ConfigEnvio = {
+  soportes: ['SOAT', 'Impuestos'], comprador: 'para', compania: 'no', correosCompania: [], paraLibres: [], ccLibres: [],
+  asunto: 'Soportes {placa} · {compania}', horas: [8], usuarioPrueba: { nombre: 'Admin Demo', correo: 'admin.demo@example.com' },
+  vigenteDesde: '', vigentePor: '',
+};
+
+function EditorConfig({ c, conErrores, onCancelar, onGuardado }: {
+  c: Compania; conErrores: boolean; onCancelar: () => void; onGuardado: () => void;
+}) {
+  const inicial = c.config ?? NUEVA;
+  const [soportes, setSoportes] = useState(inicial.soportes);
+  const [comprador, setComprador] = useState<Origen>(conErrores ? 'no' : inicial.comprador);
+  const [origenCompania, setOrigenCompania] = useState<Origen>(inicial.compania);
+  const [correosCompania, setCorreosCompania] = useState(inicial.correosCompania.join(', '));
+  const [para, setPara] = useState(inicial.paraLibres.join(', '));
+  const [cc, setCc] = useState(conErrores ? 'otro@example.com, juan@ejemplo' : inicial.ccLibres.join(', '));
+  const [asunto, setAsunto] = useState(inicial.asunto);
+  const [horas, setHoras] = useState<number[]>(inicial.horas);
+  const [usuario, setUsuario] = useState<string | null>(conErrores ? null : inicial.usuarioPrueba ? 'u1' : null);
+  const [abierto, setAbierto] = useState(false);
+  const [texto, setTexto] = useState('');
+  const [estado, setEstado] = useState<EstadoConfig>(conErrores ? 'en_prueba' : (c.estado ?? 'en_prueba'));
+  const nCompania = correosCompania.split(/[\n,]/).map((x) => x.trim()).filter(Boolean).length;
+  const ejemplo = asunto.replace('{placa}', 'ZZA101').replace('{compania}', c.nombre).replace('{tramite}', 'FL2-48211').replace('{tipoTramite}', 'Traspaso');
+  const usuarioElegido = USUARIOS_INTERNOS.find((u) => u.id === usuario) ?? null;
+
+  const errores = conErrores ? {
+    para: 'Elige al menos un destinatario en Para: el correo del trámite, los de la compañía u otro correo.',
+    cc: '«juan@ejemplo» no es un correo válido.',
+    usuario: 'Para dejarla en prueba, elige el usuario de prueba.',
+  } : {};
+  const nErrores = Object.keys(errores).length;
+
+  const radiosOrigen = (fila: string, valor: Origen, set: (o: Origen) => void, deshabilitarUso: boolean) =>
+    (['para', 'cc', 'no'] as const).map((o) => (
+      <td key={o} className="px-3 py-2 text-center">
+        <input type="radio" name={`origen-${fila}`} checked={valor === o} onChange={() => set(o)}
+          disabled={deshabilitarUso && o !== 'no'}
+          aria-label={`${fila === 'comprador' ? 'Correo del trámite' : 'Correos de la compañía'} ${o === 'para' ? 'en Para' : o === 'cc' ? 'en CC' : 'no se usa'}`} />
+      </td>
+    ));
+
+  return (
+    <FlitCard>
+      <h2 className="text-base font-bold text-[color:var(--color-text-primary)]">{c.nombre} — {c.config ? 'Editar configuración' : 'Configurar envíos'}</h2>
+      <form className="mt-4 space-y-6" onSubmit={(e) => { e.preventDefault(); onGuardado(); }} noValidate>
+        {nErrores > 0 && (
+          <div role="alert">
+            <InlineAlert tono="danger" titulo={`Hay ${nErrores} cosas por corregir antes de guardar.`}>
+              <ul className="m-0 list-disc pl-5">{Object.values(errores).map((e) => <li key={e}>{e}</li>)}</ul>
+            </InlineAlert>
+          </div>
+        )}
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-bold text-[color:var(--color-text-primary)]">Soportes que se envían</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {SOPORTES.map(([s, etiqueta]) => (
+              <label key={s} className="inline-flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={soportes.includes(s)}
+                  onChange={(e) => setSoportes((xs) => (e.target.checked ? [...xs, s] : xs.filter((x) => x !== s)))} />
+                {etiqueta}
+              </label>
+            ))}
+          </div>
+          <p className={`m-0 text-sm ${secundario}`}>Un correo por trámite con todos estos soportes; si falta alguno, el trámite espera.</p>
+        </fieldset>
+
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-bold text-[color:var(--color-text-primary)]">Destinatarios</legend>
+          <FlitTable matriz label="Origen de los destinatarios">
+            <thead>
+              <FlitTr><FlitTh>Origen</FlitTh><FlitTh center>Para</FlitTh><FlitTh center>CC</FlitTh><FlitTh center>No se usa</FlitTh></FlitTr>
+            </thead>
+            <tbody>
+              <FlitTr>
+                <th scope="row" className="px-3 py-2 text-left text-sm font-medium">
+                  Correo del trámite
+                  <span className={`block text-xs font-normal ${secundario}`}>La columna «Correo» de Gestión Trámites</span>
+                </th>
+                {radiosOrigen('comprador', comprador, setComprador, false)}
+              </FlitTr>
+              <FlitTr>
+                <th scope="row" className="px-3 py-2 text-left text-sm font-medium">
+                  Correos de la compañía ({nCompania})
+                  {nCompania === 0 && <span className={`block text-xs font-normal ${secundario}`}>Escribe al menos un correo de la compañía para usarlos</span>}
+                </th>
+                {radiosOrigen('compania', origenCompania, setOrigenCompania, nCompania === 0)}
+              </FlitTr>
+            </tbody>
+          </FlitTable>
+          {errores.para && <ErrorCampo id="error-para">{errores.para}</ErrorCampo>}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div>
+              <FlitField label="Correos de la compañía" inputId="correos-compania">
+                <textarea id="correos-compania" className={flitInp} rows={2} value={correosCompania} aria-describedby="ayuda-correos-compania"
+                  onChange={(e) => setCorreosCompania(e.target.value)} />
+              </FlitField>
+              <p id="ayuda-correos-compania" className={`m-0 mt-1 text-xs ${secundario}`}>Uno por línea o separados por coma. Máximo 10.</p>
+            </div>
+            <div className="hidden lg:block" aria-hidden="true" />
+            <FlitField label="Otros correos en Para" inputId="para-libres">
+              <textarea id="para-libres" className={flitInp} rows={2} value={para} onChange={(e) => setPara(e.target.value)} />
+            </FlitField>
+            <div>
+              <FlitField label="Otros correos en CC" inputId="cc-libres">
+                <textarea id="cc-libres" className={flitInp} rows={2} value={cc} aria-invalid={!!errores.cc || undefined}
+                  aria-describedby={errores.cc ? 'error-cc' : undefined} onChange={(e) => setCc(e.target.value)} />
+              </FlitField>
+              {errores.cc && <ErrorCampo id="error-cc">{errores.cc}</ErrorCampo>}
+            </div>
+          </div>
+        </fieldset>
+
+        <div>
+          <FlitField label="Asunto" inputId="asunto">
+            <input id="asunto" className={flitInp} maxLength={200} value={asunto} aria-describedby="ayuda-asunto"
+              onChange={(e) => setAsunto(e.target.value)} />
+          </FlitField>
+          <p id="ayuda-asunto" className={`m-0 mt-1 text-xs ${secundario}`}>Puedes usar {'{placa}'}, {'{tramite}'}, {'{compania}'} y {'{tipoTramite}'}.</p>
+          <p className="m-0 mt-1 text-sm">Así se verá: «{ejemplo}»</p>
+        </div>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-bold text-[color:var(--color-text-primary)]">Horas de envío (hora de Colombia)</legend>
+          <div role="group" aria-label="Horas de envío" className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-12">
+            {Array.from({ length: 24 }, (_, h) => (
+              <FlitPillButton key={h} active={horas.includes(h)} pressed={horas.includes(h)}
+                onClick={() => setHoras((xs) => (xs.includes(h) ? xs.filter((x) => x !== h) : [...xs, h].sort((a, b) => a - b)))}>
+                {hora12(h)}
+              </FlitPillButton>
+            ))}
+          </div>
+          <p className="m-0 text-sm" aria-live="polite">
+            {horas.length === 1 ? '1 envío al día' : `${horas.length} envíos al día`}: {listaHoras(horas)}
+          </p>
+        </fieldset>
+
+        <div>
+          <FlitField label="Usuario de prueba" inputId="usuario-prueba">
+            <FlitComboboxBuscable id="usuario-prueba" etiquetaSeleccion={usuarioElegido ? `${usuarioElegido.principal} · ${usuarioElegido.detalle}` : null}
+              placeholder="Elige el usuario de prueba" seleccionadoId={usuario} onElegir={(id) => { setUsuario(id); setAbierto(false); }}
+              abierto={abierto} onAbiertoChange={setAbierto} texto={texto} onTextoChange={setTexto} estado="lista"
+              opciones={USUARIOS_INTERNOS.filter((u) => `${u.principal} ${u.detalle}`.toLowerCase().includes(texto.toLowerCase()))}
+              truncado={false} onReintentar={() => undefined} describedBy={errores.usuario ? 'ayuda-usuario error-usuario' : 'ayuda-usuario'}
+              placeholderBusqueda="Buscar por nombre o correo" ariaLabelBusqueda="Buscar usuario de prueba" ariaLabelLista="Usuarios internos"
+              copy={{
+                pista: 'Escribe el nombre o el correo.', cargando: 'Cargando usuarios…', error: 'No se pudieron cargar los usuarios.',
+                sinResultados: 'Ningún usuario coincide.', anuncio: (k) => `${k} usuarios`, truncado: 'Hay más resultados: afina la búsqueda.',
+              }} />
+          </FlitField>
+          <p id="ayuda-usuario" className={`m-0 mt-1 text-xs ${secundario}`}>Recibe los correos cuando la configuración está en prueba y los de «Probar envío».</p>
+          {errores.usuario && <ErrorCampo id="error-usuario">{errores.usuario}</ErrorCampo>}
+        </div>
+
+        <fieldset className="space-y-2">
+          <legend tabIndex={-1} className="text-sm font-bold text-[color:var(--color-text-primary)]">Estado</legend>
+          {([
+            ['activa', 'Envía a los destinatarios reales a las horas elegidas.'],
+            ['en_prueba', 'Envía todo, pero solo al usuario de prueba, con «[PRUEBA]» en el asunto.'],
+            ['pausada', 'No sale ningún correo: ni automático ni a mano.'],
+          ] as Array<[EstadoConfig, string]>).map(([e, desc]) => (
+            <label key={e} className="flex items-start gap-2 text-sm">
+              <input type="radio" name="estado-config" className="mt-1" checked={estado === e} onChange={() => setEstado(e)} />
+              <span><strong className="font-semibold">{ESTADO_CONFIG[e].texto}</strong> <span className={secundario}>{desc}</span></span>
+            </label>
+          ))}
+        </fieldset>
+
+        <p className={`m-0 text-sm ${secundario}`}>Al guardar, esta versión reemplaza a la vigente y la anterior queda en el historial.</p>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+          <GradientButton type="button" variant="secondary" className="w-full sm:w-auto" onClick={onCancelar}>Cancelar</GradientButton>
+          <GradientButton type="submit" className="w-full sm:w-auto">Guardar configuración</GradientButton>
+        </div>
+      </form>
+    </FlitCard>
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════════ DetalleEnviosMaqueta.tsx
+// MAQUETA DESCARTABLE — Épica #14712 · Detalle del trámite, sección «Envíos» (spec §4, SLIM).
+// `FlitModalHorizontal` real con el índice de 7 secciones; no monta `ModalDetalleTramite` (exigiría fixtures de
+// todo el detalle). La sección Envíos se compone con `Seccion`/`Cargando`/`ErrorSeccion` de SeccionesDetalle.
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import FlitModalHorizontal from '../../components/flit/FlitModalHorizontal';
+import FlitModal from '../../components/flit/FlitModal';
+import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
+import InlineAlert from '../../components/flit/InlineAlert';
+import StatusChip from '../../components/flit/StatusChip';
+import Placa from '../../components/flit/Placa';
+import { Fichas } from '../../components/flit/Bloques';
+import { FlitEmpty, FlitTable, FlitTh, FlitTr } from '../../components/flit/flitPageKit';
+import { Cargando, ErrorSeccion, Seccion } from '../../components/flito/tramites/detalle/SeccionesDetalle';
+import { toastOk } from '../../components/flit/ToastFlito';
+import { ESTADO_CONFIG, POR_ENVIAR, REGISTRO, compania, type ConfigEnvio } from './datos';
+
+export type VistaDetalle = 'lleno' | 'vacio' | 'pausada' | 'sin-permiso' | 'sin-config' | 'modal-reenviar' | 'cargando' | 'error';
+
+const SECCIONES = [
+  ['vehiculo', 'Vehículo'], ['resumen', 'Resumen'], ['propietario', 'Propietario y gestora'], ['soportes', 'Soportes'],
+  ['envios', 'Envíos'], ['costos', 'Costos y facturación'], ['historial', 'Historial'],
+] as const;
+
+const tenue = 'text-[color:var(--color-text-tertiary)]';
+const secundario = 'text-[color:var(--color-text-secondary)]';
+
+function lineaConfig(cfg: ConfigEnvio): string {
+  const cc = [
+    ...(cfg.comprador === 'cc' ? ['correo del trámite'] : []),
+    ...(cfg.compania === 'cc' ? [`correos de la compañía (${cfg.correosCompania.length})`] : []),
+    ...cfg.ccLibres,
+  ];
+  const para = [
+    ...(cfg.comprador === 'para' ? ['correo del trámite'] : []),
+    ...(cfg.compania === 'para' ? [`correos de la compañía (${cfg.correosCompania.length})`] : []),
+    ...cfg.paraLibres,
+  ];
+  return `${cfg.soportes.join(', ')} · Para: ${para.join(', ') || 'nadie'}${cc.length ? ` · CC: ${cc.join(', ')}` : ''}`;
+}
+
+export default function DetalleEnviosMaqueta({ vista }: { vista: VistaDetalle }) {
+  const navigate = useNavigate();
+  const fila = vista === 'pausada' ? POR_ENVIAR[2] : POR_ENVIAR[0];
+  const c = compania(fila.companiaId);
+  const cfg = c.config as ConfigEnvio;
+  const estado = c.estado ?? 'activa';
+  const [reenviar, setReenviar] = useState(vista === 'modal-reenviar');
+  const cerrar = () => navigate('/flito/maqueta-envios?pantalla=bandeja&vista=lleno');
+  const faltaSoporte = vista === 'vacio';
+  const conBoton = (vista === 'lleno' || vista === 'modal-reenviar') && estado !== 'pausada';
+  const sid = (k: string) => `detalle-${k}`;
+  const irA = (k: string) => document.getElementById(sid(k))?.scrollIntoView({ block: 'start' });
+  const cc = [...(cfg.compania === 'cc' ? cfg.correosCompania : []), ...cfg.ccLibres];
+
+  return (
+    <FlitModalHorizontal
+      tituloId="detalle-titulo"
+      titulo={fila.id}
+      antetitulo="Envío de soportes · 1 de 37"
+      chips={<StatusChip tone="active">Asignado</StatusChip>}
+      navegacion={(
+        <>
+          <button type="button" className={claseBoton('ghost', 'sm')} disabled>‹ Anterior</button>
+          <button type="button" className={claseBoton('ghost', 'sm')}>Siguiente ›</button>
+        </>
+      )}
+      lateral={(
+        <div className="lateral-bloque">
+          <h3 className="lateral-titulo">Estado de la gestión</h3>
+          <Fichas items={[
+            { etiqueta: 'Tipo', valor: fila.tipo },
+            { etiqueta: 'Compañía', valor: c.nombre },
+            { etiqueta: 'Envío', valor: <StatusChip tone={ESTADO_CONFIG[estado].tone}>{ESTADO_CONFIG[estado].texto}</StatusChip> },
+          ]} />
+        </div>
+      )}
+      etiquetaLateral="Estado de la gestión"
+      indice={(
+        <nav className="kit-modal__indice" aria-label="Secciones del trámite">
+          <ul className="indice-lista">
+            {SECCIONES.map(([k, rotulo]) => (
+              <li key={k}>
+                <button type="button" onClick={() => irA(k)} aria-current={k === 'envios' ? 'true' : undefined}>
+                  {rotulo}{k === 'soportes' ? ' (2)' : ''}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      etiquetaContenido={`Detalle del trámite ${fila.id}`}
+      onClose={cerrar}
+      trampaActiva={!reenviar}
+    >
+      <Seccion id={sid('vehiculo')} titulo="Vehículo">
+        <Placa placa={fila.placa} formatear={false} size="lg" />
+      </Seccion>
+      <Seccion id={sid('soportes')} titulo="Soportes">
+        <span className="flex flex-wrap gap-1.5">
+          <StatusChip tone="success">SOAT</StatusChip>
+          {faltaSoporte ? <StatusChip tone="warning">Falta impuesto</StatusChip> : <StatusChip tone="success">Impuestos</StatusChip>}
+        </span>
+      </Seccion>
+      <Seccion id={sid('envios')} titulo="Envíos"
+        acciones={conBoton ? <button type="button" className={claseBoton('secondary', 'sm')} onClick={() => setReenviar(true)}>Reenviar</button> : undefined}>
+        {vista === 'sin-permiso' ? (
+          <FlitEmpty>Tu usuario no tiene acceso al registro de envíos.</FlitEmpty>
+        ) : vista === 'cargando' ? (
+          <Cargando que="los envíos" />
+        ) : vista === 'error' ? (
+          <ErrorSeccion texto="No se pudo cargar el registro de envíos." rotulo="Reintentar los envíos" onReintentar={() => undefined} />
+        ) : vista === 'sin-config' ? (
+          <FlitEmpty>
+            <p className="m-0">La compañía de este trámite no tiene envío de soportes configurado.</p>
+            <Link to={`/flito/maqueta-envios?pantalla=config&vista=sin-config`}
+              className="flit-focus mt-2 inline-block rounded font-semibold text-[color:var(--color-action)] transition-colors hover:underline hover:underline-offset-2">
+              Configurar envíos de {c.nombre}
+            </Link>
+          </FlitEmpty>
+        ) : (
+          <div className="space-y-3">
+            <p className="m-0 text-sm leading-7">
+              {c.nombre} · <StatusChip tone={ESTADO_CONFIG[estado].tone}>{ESTADO_CONFIG[estado].texto}</StatusChip> · {lineaConfig(cfg)}
+            </p>
+            {estado === 'pausada' && (
+              <InlineAlert tono="warn">
+                <p className="m-0">La configuración de {c.nombre} está pausada: no se puede reenviar.</p>
+              </InlineAlert>
+            )}
+            {vista === 'vacio' ? (
+              <>
+                <FlitEmpty>
+                  Este trámite todavía no tiene envíos. Sale solo en el próximo envío automático cuando tenga todos sus soportes (hoy faltan: Impuestos).
+                </FlitEmpty>
+                <p className={`m-0 text-xs ${secundario}`}>Para reenviar, el trámite necesita todos sus soportes.</p>
+              </>
+            ) : (
+              <FlitTable label={`Envíos del trámite ${fila.id}`}>
+                <thead>
+                  <FlitTr><FlitTh>Fecha</FlitTh><FlitTh>Resultado</FlitTh><FlitTh>Origen</FlitTh><FlitTh>Destinatarios</FlitTh><FlitTh>Por</FlitTh></FlitTr>
+                </thead>
+                <tbody>
+                  {REGISTRO.filter((r) => estado !== 'pausada' || r.origen !== 'Reenvío').map((r) => (
+                    <FlitTr key={r.fecha}>
+                      <td className={`whitespace-nowrap px-3 py-2 text-xs ${tenue}`}>{r.fecha}</td>
+                      <td className="px-3 py-2">
+                        <StatusChip tone={r.resultado.tone}>{r.resultado.texto}</StatusChip>
+                        {r.motivo && <div className={`mt-0.5 text-xs ${secundario}`}>{r.motivo}</div>}
+                      </td>
+                      <td className="px-3 py-2 text-sm">{r.origen}</td>
+                      <td className="px-3 py-2 text-xs">
+                        <div>Para: {r.para}</div>
+                        {r.cc && <div className={secundario}>CC: {r.cc}</div>}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs">{r.por}</td>
+                    </FlitTr>
+                  ))}
+                </tbody>
+              </FlitTable>
+            )}
+          </div>
+        )}
+      </Seccion>
+
+      {reenviar && (
+        <FlitModal title="Reenviar soportes" icono="correo" onClose={() => setReenviar(false)}>
+          <div className="space-y-4">
+            <p className="m-0 text-base">
+              Se envía otra vez el correo de <strong className="tabular-nums">{fila.id}</strong> ({fila.placa}) con sus soportes vigentes
+              ({cfg.soportes.join(', ')}) a los destinatarios <strong>actuales</strong> de la configuración:
+            </p>
+            <ul className="m-0 list-none space-y-2 p-0">
+              <li className="rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-sm">Para: comprador@example.com</li>
+              {cc.length > 0 && <li className="rounded-[9px] border border-[color:var(--color-border)] px-3 py-2 text-sm">CC: {cc.join(', ')}</li>}
+            </ul>
+            <div className="flex flex-wrap justify-end gap-2">
+              <GradientButton variant="secondary" onClick={() => setReenviar(false)}>Cancelar</GradientButton>
+              <GradientButton onClick={() => { setReenviar(false); toastOk(`Reenvío de ${fila.placa} en cola.`); }}>Reenviar</GradientButton>
+            </div>
+          </div>
+        </FlitModal>
+      )}
+    </FlitModalHorizontal>
+  );
+}

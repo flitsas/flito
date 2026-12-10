@@ -17856,7 +17856,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-56512b93fb"
+                  "$ref": "#/components/schemas/Forma-beb15f02b5"
         "400":
           description: Petición inválida.
           content:
@@ -18026,7 +18026,7 @@ paths:
                 type: object
                 properties:
                   movimiento:
-                    "$ref": "#/components/schemas/Forma-56512b93fb"
+                    "$ref": "#/components/schemas/Forma-beb15f02b5"
                   saldo:
                     type: number
                 required:
@@ -18176,7 +18176,7 @@ paths:
                 type: object
                 properties:
                   correccion:
-                    "$ref": "#/components/schemas/Forma-56512b93fb"
+                    "$ref": "#/components/schemas/Forma-beb15f02b5"
                   saldo:
                     type: number
                 required:
@@ -18332,7 +18332,7 @@ paths:
                 type: object
                 properties:
                   movimiento:
-                    "$ref": "#/components/schemas/Forma-56512b93fb"
+                    "$ref": "#/components/schemas/Forma-beb15f02b5"
                   saldo:
                     type: number
                   duplicado:
@@ -18349,7 +18349,7 @@ paths:
                 type: object
                 properties:
                   movimiento:
-                    "$ref": "#/components/schemas/Forma-56512b93fb"
+                    "$ref": "#/components/schemas/Forma-beb15f02b5"
                   saldo:
                     type: number
                   duplicado:
@@ -19264,8 +19264,8 @@ paths:
                     origen:
                       type: string
                       enum:
-                        - conciliacion
                         - automatico
+                        - conciliacion
                         - carga
                     tramiteId:
                       type:
@@ -42942,8 +42942,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro activo, validado con el esquema de Zod de la ruta."
       responses:
         "200":
@@ -112367,8 +112367,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro incluirFacturables, validado con el esquema de Zod de la ruta."
         - name: limit
           in: query
@@ -113880,8 +113880,8 @@ paths:
                       origen:
                         type: string
                         enum:
-                          - emision
                           - reenvio
+                          - emision
                       resultado:
                         type: string
                         enum:
@@ -113940,8 +113940,8 @@ paths:
                       origen:
                         type: string
                         enum:
-                          - emision
                           - reenvio
+                          - emision
                       resultado:
                         type: string
                         enum:
@@ -113991,7 +113991,7 @@ paths:
                   envios:
                     type: array
                     items:
-                      "$ref": "#/components/schemas/Forma-2ea8aaa64a"
+                      "$ref": "#/components/schemas/Forma-35c9afe467"
                 required:
                   - facturaId
                   - veces
@@ -114096,7 +114096,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-2ea8aaa64a"
+                "$ref": "#/components/schemas/Forma-35c9afe467"
         "400":
           description: Petición inválida.
           content:
@@ -117021,8 +117021,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro incluirInactivos, validado con el esquema de Zod de la ruta."
         - name: ambiente
           in: query
@@ -128420,8 +128420,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro activo, validado con el esquema de Zod de la ruta."
         - name: q
           in: query
@@ -128452,8 +128452,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro incluirBajas, validado con el esquema de Zod de la ruta."
         - name: soloBajas
           in: query
@@ -128461,8 +128461,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro soloBajas, validado con el esquema de Zod de la ruta."
       responses:
         "200":
@@ -130818,8 +130818,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro activo, validado con el esquema de Zod de la ruta."
         - name: q
           in: query
@@ -130850,8 +130850,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro incluirBajas, validado con el esquema de Zod de la ruta."
         - name: soloBajas
           in: query
@@ -130859,8 +130859,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro soloBajas, validado con el esquema de Zod de la ruta."
       responses:
         "200":
@@ -130978,8 +130978,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro activo, validado con el esquema de Zod de la ruta."
         - name: q
           in: query
@@ -131010,8 +131010,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro incluirBajas, validado con el esquema de Zod de la ruta."
         - name: soloBajas
           in: query
@@ -131019,8 +131019,8 @@ paths:
           schema:
             type: string
             enum:
-              - "false"
               - "true"
+              - "false"
           description: "Parámetro soloBajas, validado con el esquema de Zod de la ruta."
       responses:
         "200":
@@ -136971,65 +136971,6 @@ components:
         - cerradoPor
         - createdAt
         - updatedAt
-    Forma-2ea8aaa64a:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        facturaId:
-          type: string
-        origen:
-          type: string
-          enum:
-            - emision
-            - reenvio
-        resultado:
-          type: string
-          enum:
-            - enviado
-            - fallido
-            - no_realizado
-        destinatarios:
-          type: array
-          items:
-            type: object
-            properties:
-              correo:
-                type: string
-              origen:
-                type: string
-                enum:
-                  - manual
-                  - compania
-                  - contacto_fiscal
-            required:
-              - correo
-              - origen
-        motivo:
-          type:
-            - string
-            - "null"
-        codigo:
-          type:
-            - string
-            - "null"
-        solicitadoPor:
-          type:
-            - number
-            - "null"
-        creadoEn:
-          type: string
-      required:
-        - id
-        - facturaId
-        - origen
-        - resultado
-        - destinatarios
-        - motivo
-        - codigo
-        - solicitadoPor
-        - creadoEn
     Forma-2fdfb4951c:
       description: Forma que comparten varias operaciones.
       type: object
@@ -137528,6 +137469,65 @@ components:
         - lng
         - telefonoContacto
         - observaciones
+    Forma-35c9afe467:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        facturaId:
+          type: string
+        origen:
+          type: string
+          enum:
+            - reenvio
+            - emision
+        resultado:
+          type: string
+          enum:
+            - enviado
+            - fallido
+            - no_realizado
+        destinatarios:
+          type: array
+          items:
+            type: object
+            properties:
+              correo:
+                type: string
+              origen:
+                type: string
+                enum:
+                  - manual
+                  - compania
+                  - contacto_fiscal
+            required:
+              - correo
+              - origen
+        motivo:
+          type:
+            - string
+            - "null"
+        codigo:
+          type:
+            - string
+            - "null"
+        solicitadoPor:
+          type:
+            - number
+            - "null"
+        creadoEn:
+          type: string
+      required:
+        - id
+        - facturaId
+        - origen
+        - resultado
+        - destinatarios
+        - motivo
+        - codigo
+        - solicitadoPor
+        - creadoEn
     Forma-3a8db84021:
       description: Forma que comparten varias operaciones.
       type: object
@@ -138561,104 +138561,6 @@ components:
         - nombreArchivo
         - url
         - subidoEn
-    Forma-56512b93fb:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        bolsaId:
-          type: string
-        companiaId:
-          type:
-            - number
-            - "null"
-        tipo:
-          type: string
-          enum:
-            - entrada
-            - salida
-        origen:
-          type: string
-          enum:
-            - manual
-            - comprobante
-            - conciliacion
-            - recarga
-            - automatico
-        concepto:
-          type:
-            - string
-            - "null"
-          enum:
-            - soat
-            - logistica
-            - impuesto
-            - derecho
-            - gmf
-            - tramite_digital
-            - servicios_adicionales
-            - null
-        organismoCodigo:
-          type:
-            - string
-            - "null"
-        tramiteId:
-          type:
-            - string
-            - "null"
-        idFlit:
-          type:
-            - string
-            - "null"
-        valor:
-          type: number
-        saldoResultante:
-          type: number
-        periodo:
-          type: string
-        fecha:
-          type: string
-        observacion:
-          type:
-            - string
-            - "null"
-        soporteId:
-          type:
-            - string
-            - "null"
-        comprobanteId:
-          type:
-            - string
-            - "null"
-        revierteMovimientoId:
-          type:
-            - string
-            - "null"
-        registradoPorNombre:
-          type: string
-        createdAt:
-          type: string
-      required:
-        - id
-        - bolsaId
-        - companiaId
-        - tipo
-        - origen
-        - concepto
-        - organismoCodigo
-        - tramiteId
-        - idFlit
-        - valor
-        - saldoResultante
-        - periodo
-        - fecha
-        - observacion
-        - soporteId
-        - comprobanteId
-        - revierteMovimientoId
-        - registradoPorNombre
-        - createdAt
     Forma-581f9028e2:
       description: Forma que comparten varias operaciones.
       type: object
@@ -143425,6 +143327,104 @@ components:
         - exportCsvStorageKey
         - exportSha256
         - sirelAcuseAt
+    Forma-beb15f02b5:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        bolsaId:
+          type: string
+        companiaId:
+          type:
+            - number
+            - "null"
+        tipo:
+          type: string
+          enum:
+            - entrada
+            - salida
+        origen:
+          type: string
+          enum:
+            - manual
+            - automatico
+            - comprobante
+            - conciliacion
+            - recarga
+        concepto:
+          type:
+            - string
+            - "null"
+          enum:
+            - soat
+            - logistica
+            - impuesto
+            - derecho
+            - gmf
+            - tramite_digital
+            - servicios_adicionales
+            - null
+        organismoCodigo:
+          type:
+            - string
+            - "null"
+        tramiteId:
+          type:
+            - string
+            - "null"
+        idFlit:
+          type:
+            - string
+            - "null"
+        valor:
+          type: number
+        saldoResultante:
+          type: number
+        periodo:
+          type: string
+        fecha:
+          type: string
+        observacion:
+          type:
+            - string
+            - "null"
+        soporteId:
+          type:
+            - string
+            - "null"
+        comprobanteId:
+          type:
+            - string
+            - "null"
+        revierteMovimientoId:
+          type:
+            - string
+            - "null"
+        registradoPorNombre:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - bolsaId
+        - companiaId
+        - tipo
+        - origen
+        - concepto
+        - organismoCodigo
+        - tramiteId
+        - idFlit
+        - valor
+        - saldoResultante
+        - periodo
+        - fecha
+        - observacion
+        - soporteId
+        - comprobanteId
+        - revierteMovimientoId
+        - registradoPorNombre
+        - createdAt
     Forma-bec269f8a0:
       description: Forma que comparten varias operaciones.
       type: object

@@ -195,3 +195,5 @@ export * from './flito-lotes.js';
 export * from './flito-torre-cliente.js';
 // Épica #14706 (ADR-0059): doble factor TOTP, desafío de login y correo obligatorio.
 export * from './auth-mfa.js';
+// Épica #14712 (ADR-0060): envío automático de soportes por correo (funciones, estados, límites, DTOs).
+export * from './flito-envio-soportes.js';
