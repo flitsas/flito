@@ -120,6 +120,7 @@ const TramitesMetricas = lazy(() => import('./pages/admin/TramitesMetricas'));
 const PublicManifiesto = lazy(() => import('./pages/PublicManifiesto'));
 const PublicTramiteVerify = lazy(() => import('./pages/PublicTramiteVerify'));
 const PublicTramitePortal = lazy(() => import('./pages/PublicTramitePortal'));
+const PublicTorreCliente = lazy(() => import('./pages/PublicTorreCliente'));
 const FlitoAyuda = lazy(() => import('./pages/FlitoAyuda'));
 
 // Presupuesto del entry de /login (`check:bundle`): `NoAccess` y el aviso de permisos solo se pintan
@@ -234,6 +235,8 @@ function AppRoutes() {
       <Route path="/m/:token" element={<Lazy fallback={fullScreenLoading}><PublicManifiesto /></Lazy>} />
       <Route path="/tramite/verificar" element={<Lazy fallback={fullScreenLoading}><PublicTramiteVerify /></Lazy>} />
       <Route path="/tramite/portal/:token" element={<Lazy fallback={fullScreenLoading}><PublicTramitePortal /></Lazy>} />
+      {/* Torre de control del cliente por enlace sin login (Épica #14682): pública a propósito; el token va en el fragmento. */}
+      <Route path="/torre-cliente" element={<Lazy fallback={fullScreenLoading}><PublicTorreCliente /></Lazy>} />
       <Route element={<ProtectedRoute><Lazy fallback={fullScreenLoading}><Layout /></Lazy></ProtectedRoute>}>
         <Route path="/" element={<InicioGate />} />
         <Route path="/vehicles" element={<ProtectedRoute page="vehicles"><Lazy><Vehicles /></Lazy></ProtectedRoute>} />
