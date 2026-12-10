@@ -313,7 +313,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14596, bloque 6 (D7): sale el detector RUNT, mudado a Procesos automáticos (01-sincronizacion regenerada); v3.2 = merge con la Épica #14713.
     // Épica #14782 (ADR-0057): «Entregar trámites» pasa a ser el lote para FLIT 2; filtros Asignado/Antigüedad/Lote (v3.6, con el paso 6 del Bug #14908).
     // Épica #14782 PR3: la generación de lotes pasa al módulo «Entregas a FLIT 2» (v4.0).
-    flito_tramites: { version: '4.0', fecha: '2026-12-09', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14712: sección «Envíos» del detalle (v4.1; 04-detalle regenerada, el índice suma «Envíos»).
+    flito_tramites: { version: '4.1', fecha: '2026-12-10', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
@@ -331,7 +332,9 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14821: bloque «Concesión» de la ficha del cliente (3.8; capturas sin cambio, el demo es independiente).
     // Épica #14713 (arranque por modalidad): resumen del retiro/arranque al guardar y avance al reabrir (v3.9).
     // Épica #14682: pestaña «Torre de control» (B1, v3.10) y su «Excel de la torre» (B3, v3.11).
-    clients: { version: '3.11', fecha: '2026-12-09', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #14712: pestaña «Envío de soportes» con los correos de la compañía (v3.12; capturas sin cambio:
+    // la pestaña solo sale con «Ver la configuración de envíos», que el usuario demo de las capturas no tiene).
+    clients: { version: '3.12', fecha: '2026-12-10', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
     // Épica #14782 PR3: los listos se ven en «Entregas a FLIT 2» (v1.9).
