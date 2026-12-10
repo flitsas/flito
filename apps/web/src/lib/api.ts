@@ -19,6 +19,13 @@ import type {
   ContextoCambioSoporte, CuerpoEliminarSoporte, DocumentoAnterior, ErrorCambioSoporte, EstadoCambioSoportes, EvidenciaSoporte,
   RespuestaCambioSoporte,
 } from '@operaciones/shared-types';
+import type {
+  AvisosEnvioSoportesRespuesta, BandejaEnvioSoportesRespuesta, BuscarBandejaEnvioSoportesBody,
+  CambiarEstadoConfigEnvioSoportesBody, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
+  CorreosCompaniaEnvioSoportesRespuesta, EnviarSoportesRespuesta, EnviosTramiteEnvioSoportesRespuesta,
+  GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta, ProbarEnvioSoportesRespuesta,
+  ReenviarSoportesRespuesta, UsuariosPruebaEnvioSoportesRespuesta,
+} from '@operaciones/shared-types';
 
 const BASE = '/api';
 
@@ -832,4 +839,38 @@ export const torreOperativaApi = {
     api.post<InventarioEstadoTorre>('/flito/torre/tableros/operativa/inventario', { filtro, organismo }),
   soportes: (filtro: FiltroTorre) =>
     api.post<SoportesFaltantesTorre>('/flito/torre/tableros/operativa/soportes', { filtro }),
+};
+
+// ---------------------------------------------------------------------------
+// Envío de soportes por correo (Épica #14712, bloques 3–5). HTTP en `/api/flito/envio-soportes`; contrato en
+// `packages/shared-types/src/flito-envio-soportes.ts`. Regla 14: la placa/ID FLIT de la bandeja viaja en el BODY
+// (`POST …/bandeja/buscar`); en la URL solo ids numéricos de compañía y uuids de trámite/aviso.
+// ---------------------------------------------------------------------------
+const ENVIOS = '/flito/envio-soportes';
+
+export const envioSoportesApi = {
+  bandeja: (filtros: BuscarBandejaEnvioSoportesBody) =>
+    api.post<BandejaEnvioSoportesRespuesta>(`${ENVIOS}/bandeja/buscar`, filtros),
+  avisos: () => api.get<AvisosEnvioSoportesRespuesta>(`${ENVIOS}/avisos`),
+  reconocerAviso: (id: string) => api.post<void>(`${ENVIOS}/avisos/${encodeURIComponent(id)}/reconocer`),
+  enviar: (companiaId: number, tramiteIds: string[]) =>
+    api.post<EnviarSoportesRespuesta>(`${ENVIOS}/enviar`, { companiaId, tramiteIds }),
+  probar: (companiaId: number, tramiteId: string) =>
+    api.post<ProbarEnvioSoportesRespuesta>(`${ENVIOS}/probar`, { companiaId, tramiteId }),
+  reenviar: (tramiteId: string) => api.post<ReenviarSoportesRespuesta>(`${ENVIOS}/reenviar`, { tramiteId }),
+  enviosTramite: (tramiteId: string) =>
+    api.get<EnviosTramiteEnvioSoportesRespuesta>(`${ENVIOS}/tramites/${encodeURIComponent(tramiteId)}/envios`),
+  companias: () => api.get<CompaniasConfigEnvioSoportesRespuesta>(`${ENVIOS}/config/companias`),
+  usuariosPrueba: () => api.get<UsuariosPruebaEnvioSoportesRespuesta>(`${ENVIOS}/config/usuarios-prueba`),
+  config: (companiaId: number) => api.get<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}`),
+  guardarConfig: (companiaId: number, body: GuardarConfigEnvioSoportesBody) =>
+    api.put<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}`, body),
+  cambiarEstado: (companiaId: number, body: CambiarEstadoConfigEnvioSoportesBody) =>
+    api.post<ConfigCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}/estado`, body),
+  historial: (companiaId: number) =>
+    api.get<HistorialConfigEnvioSoportesRespuesta>(`${ENVIOS}/config/${companiaId}/historial?limite=100`),
+  correosCompania: (companiaId: number) =>
+    api.get<CorreosCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/companias/${companiaId}/correos`),
+  guardarCorreosCompania: (companiaId: number, correos: string[]) =>
+    api.put<CorreosCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/companias/${companiaId}/correos`, { correos }),
 };

@@ -27,6 +27,8 @@ import {
   EtiquetaFuente, Seccion, SeccionHistorial,
 } from './SeccionesDetalle';
 import SeccionSoportes from './SeccionSoportes';
+import SeccionEnvios from './SeccionEnvios';
+import { FN_ENVIOS } from '../../envios/enviosUi';
 import PanelEstadoTramite from './PanelEstadoTramite';
 
 /** Acciones del bloque Vehículo, ya filtradas por permiso en la página. Ausente = el usuario no tiene la función. */
@@ -38,7 +40,7 @@ export interface AccionesDetalle {
 
 const SECCIONES = [
   ['vehiculo', 'Vehículo'], ['resumen', 'Resumen'], ['propietario', 'Propietario y gestora'],
-  ['soportes', 'Soportes'], ['costos', 'Costos y facturación'], ['historial', 'Historial'],
+  ['soportes', 'Soportes'], ['envios', 'Envíos'], ['costos', 'Costos y facturación'], ['historial', 'Historial'],
 ] as const;
 type ClaveSeccion = typeof SECCIONES[number][0];
 
@@ -77,6 +79,8 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
   const [nonce, setNonce] = useState(0);
   const [conteoSoportes, setConteoSoportes] = useState<number | null>(null);
   const [activa, setActiva] = useState<ClaveSeccion>('vehiculo');
+  // Épica #14712: la confirmación de «Reenviar» de la sección Envíos va encima; la trampa de foco se le cede.
+  const [dialogoEnvios, setDialogoEnvios] = useState(false);
   const vigencia = fila.vigenciaTramite;
   const muerto = vigencia !== 'vigente';
 
@@ -195,7 +199,7 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
       contenidoRef={contenidoRef}
       onScrollContenido={alDesplazar}
       onClose={nav.cerrar}
-      trampaActiva={!suspendido}
+      trampaActiva={!suspendido && !dialogoEnvios}
     >
       {aviso && (
         <div ref={avisoRef} tabIndex={-1} className="rounded-[9px] outline-none focus-visible:outline-2 focus-visible:outline-[color:var(--kit-azul)]">
@@ -219,6 +223,9 @@ export default function ModalDetalleTramite({ nav, recarga, suspendido, enProces
         puedeVer={hasFuncion('tramites.tramite.ver_soportes')}
         puedeDescargar={hasFuncion('tramites.soportes.descargar')}
         onConteo={setConteoSoportes} placa={fila.vehiculo.placa} />
+      <SeccionEnvios key={`e-${fila.tramiteId}`} id={sid('envios')} tramiteId={fila.tramiteId} idFlit={fila.idFlit}
+        puedeVer={hasFuncion(FN_ENVIOS.registro)} puedeReenviar={hasFuncion(FN_ENVIOS.reenviar)}
+        puedeVerConfig={hasFuncion(FN_ENVIOS.configVer)} onDialogo={setDialogoEnvios} />
       {bloqueDetalle('costos', 'Costos y facturación', (d) => <ContenidoCostos d={d} />)}
       <SeccionHistorial key={`h-${fila.tramiteId}`} id={sid('historial')} tramiteId={fila.tramiteId}
         puedeVer={hasFuncion('tramites.tramite.ver_historial')} />
