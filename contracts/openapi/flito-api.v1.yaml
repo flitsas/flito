@@ -220,7 +220,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -247,6 +246,8 @@ paths:
                             - torre_productos
                             - torre_logistica
                             - flito_ayuda
+                            - ia_consumo
+                            - procesos_automaticos
                       funciones:
                         type: array
                         items:
@@ -456,7 +457,6 @@ paths:
                         - rndc_admin
                         - pesv_retencion
                         - flito_derechos
-                        - flito_compuerta
                         - flito_tablero
                         - flito_bitacora
                         - flito_logistica
@@ -483,6 +483,8 @@ paths:
                         - torre_productos
                         - torre_logistica
                         - flito_ayuda
+                        - ia_consumo
+                        - procesos_automaticos
                   funciones:
                     type: array
                     items:
@@ -29084,6 +29086,8 @@ paths:
                           - duplicado
                           - fase_no_coincide
                           - placa_no_coincide
+                          - valor_no_coincide
+                          - valor_no_legible
                       detalle:
                         type: string
                     required:
@@ -29341,6 +29345,8 @@ paths:
                           - duplicado
                           - fase_no_coincide
                           - placa_no_coincide
+                          - valor_no_coincide
+                          - valor_no_legible
                       detalle:
                         type: string
                     required:
@@ -29461,7 +29467,7 @@ paths:
                         type: string
                     required:
                       - error
-                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                  - "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/reversar":
     post:
       operationId: post-api-flito-impuestos-id-reversar
@@ -29621,7 +29627,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                  - "$ref": "#/components/schemas/Forma-9e64190f03"
                   - type: object
                     properties:
                       error:
@@ -29858,7 +29864,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-impuestos-id-soportes-soporteId-reemplazar
@@ -30005,7 +30011,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-impuestos-id-soportes-cambio
@@ -47712,7 +47718,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/soat/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-soat-id-soportes-soporteId-reemplazar
@@ -47859,7 +47865,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/soat/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-soat-id-soportes-cambio
@@ -49296,6 +49302,10 @@ paths:
                     type:
                       - string
                       - "null"
+                  concesion:
+                    type:
+                      - string
+                      - "null"
                   solicitadoPorNombre:
                     type: string
                   solicitadoEn:
@@ -49346,6 +49356,7 @@ paths:
                   - marca
                   - linea
                   - titular
+                  - concesion
                   - solicitadoPorNombre
                   - solicitadoEn
                   - intentos
@@ -50265,6 +50276,10 @@ paths:
                           type:
                             - string
                             - "null"
+                        concesion:
+                          type:
+                            - string
+                            - "null"
                         solicitadoPorNombre:
                           type: string
                         solicitadoEn:
@@ -50312,6 +50327,7 @@ paths:
                         - marca
                         - linea
                         - titular
+                        - concesion
                         - solicitadoPorNombre
                         - solicitadoEn
                         - intentos
@@ -53500,8 +53516,10 @@ paths:
                             - impuesto_sin_gestion
                             - borrador_abandonado
                             - estancado_ot
+                            - retenidos
                             - inventario_estado
                             - tramites_creados
+                            - aprobados_periodo
                             - radicados_cohorte
                             - aprobados_cohorte
                             - facturados_cohorte
@@ -53514,6 +53532,7 @@ paths:
                             - soat_por_estado
                             - soat_por_vencer
                             - soat_vigencia_no_verificada
+                            - soat_vigencia_runt
                             - soat_pagados_periodo
                             - soat_incompletas_abiertas
                             - impuestos_por_estado
@@ -53523,6 +53542,8 @@ paths:
                             - impuestos_pagados_periodo
                             - derechos_pagados_periodo
                             - derechos_sin_soporte
+                            - derechos_con_soporte
+                            - derechos_sin_soporte_periodo
                             - derechos_pendientes_sin_resolver
                             - traslados_por_estado
                             - traslados_abiertos_mas_de_n
@@ -53599,11 +53620,13 @@ paths:
                           - trimestre
                           - dia
                           - compania
+                          - vigencia
                           - semana
                           - tramo_antiguedad
                           - faltante
                           - bolsa
                           - funcionario
+                          - gestor
                       valores:
                         type: array
                         items:
@@ -53664,6 +53687,7 @@ paths:
                         - diferencia
                         - dias_en_estado
                         - funcionario
+                        - gestor
                         - codigo_flit
                         - aprobado_en
                         - dias_antiguedad
@@ -53691,6 +53715,7 @@ paths:
                         - gestionado_en
                         - ultimo_movimiento
                         - horas_desde_movimiento
+                        - con_soporte
                     dir:
                       type: string
                       enum:
@@ -53727,8 +53752,10 @@ paths:
                               - impuesto_sin_gestion
                               - borrador_abandonado
                               - estancado_ot
+                              - retenidos
                               - inventario_estado
                               - tramites_creados
+                              - aprobados_periodo
                               - radicados_cohorte
                               - aprobados_cohorte
                               - facturados_cohorte
@@ -53741,6 +53768,7 @@ paths:
                               - soat_por_estado
                               - soat_por_vencer
                               - soat_vigencia_no_verificada
+                              - soat_vigencia_runt
                               - soat_pagados_periodo
                               - soat_incompletas_abiertas
                               - impuestos_por_estado
@@ -53750,6 +53778,8 @@ paths:
                               - impuestos_pagados_periodo
                               - derechos_pagados_periodo
                               - derechos_sin_soporte
+                              - derechos_con_soporte
+                              - derechos_sin_soporte_periodo
                               - derechos_pendientes_sin_resolver
                               - traslados_por_estado
                               - traslados_abiertos_mas_de_n
@@ -53826,11 +53856,13 @@ paths:
                             - trimestre
                             - dia
                             - compania
+                            - vigencia
                             - semana
                             - tramo_antiguedad
                             - faltante
                             - bolsa
                             - funcionario
+                            - gestor
                         valores:
                           type: array
                           items:
@@ -53908,6 +53940,7 @@ paths:
                             - diferencia
                             - dias_en_estado
                             - funcionario
+                            - gestor
                             - codigo_flit
                             - aprobado_en
                             - dias_antiguedad
@@ -53935,6 +53968,7 @@ paths:
                             - gestionado_en
                             - ultimo_movimiento
                             - horas_desde_movimiento
+                            - con_soporte
                         etiqueta:
                           type: string
                         tipo:
@@ -54242,13 +54276,15 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
-                            codigo_flit:
+                            gestor:
                               anyOf:
                                 - type: string
                                 - type: number
                                 - type: boolean
                                 - description: "[por verificar] respuesta recortada por tamaño."
                                 - type: "null"
+                            codigo_flit:
+                              description: "[por verificar] respuesta recortada por tamaño."
                             aprobado_en:
                               description: "[por verificar] respuesta recortada por tamaño."
                             dias_antiguedad:
@@ -54300,6 +54336,8 @@ paths:
                             ultimo_movimiento:
                               description: "[por verificar] respuesta recortada por tamaño."
                             horas_desde_movimiento:
+                              description: "[por verificar] respuesta recortada por tamaño."
+                            con_soporte:
                               description: "[por verificar] respuesta recortada por tamaño."
                       required:
                         - id
@@ -54503,8 +54541,10 @@ paths:
                             - impuesto_sin_gestion
                             - borrador_abandonado
                             - estancado_ot
+                            - retenidos
                             - inventario_estado
                             - tramites_creados
+                            - aprobados_periodo
                             - radicados_cohorte
                             - aprobados_cohorte
                             - facturados_cohorte
@@ -54517,6 +54557,7 @@ paths:
                             - soat_por_estado
                             - soat_por_vencer
                             - soat_vigencia_no_verificada
+                            - soat_vigencia_runt
                             - soat_pagados_periodo
                             - soat_incompletas_abiertas
                             - impuestos_por_estado
@@ -54526,6 +54567,8 @@ paths:
                             - impuestos_pagados_periodo
                             - derechos_pagados_periodo
                             - derechos_sin_soporte
+                            - derechos_con_soporte
+                            - derechos_sin_soporte_periodo
                             - derechos_pendientes_sin_resolver
                             - traslados_por_estado
                             - traslados_abiertos_mas_de_n
@@ -54602,11 +54645,13 @@ paths:
                           - trimestre
                           - dia
                           - compania
+                          - vigencia
                           - semana
                           - tramo_antiguedad
                           - faltante
                           - bolsa
                           - funcionario
+                          - gestor
                       valores:
                         type: array
                         items:
@@ -54667,6 +54712,7 @@ paths:
                         - diferencia
                         - dias_en_estado
                         - funcionario
+                        - gestor
                         - codigo_flit
                         - aprobado_en
                         - dias_antiguedad
@@ -54694,6 +54740,7 @@ paths:
                         - gestionado_en
                         - ultimo_movimiento
                         - horas_desde_movimiento
+                        - con_soporte
                     dir:
                       type: string
                       enum:
@@ -59803,6 +59850,34 @@ paths:
                         type:
                           - string
                           - "null"
+                      claseFlit:
+                        type:
+                          - string
+                          - "null"
+                      carroceria:
+                        type:
+                          - string
+                          - "null"
+                      cilindraje:
+                        type:
+                          - string
+                          - "null"
+                      capacidad:
+                        type:
+                          - string
+                          - "null"
+                      anioModelo:
+                        type:
+                          - number
+                          - "null"
+                      numeroMotor:
+                        type:
+                          - string
+                          - "null"
+                      numeroSerie:
+                        type:
+                          - string
+                          - "null"
                     required:
                       - placa
                       - vin
@@ -59810,6 +59885,13 @@ paths:
                       - linea
                       - clase
                       - tipoServicio
+                      - claseFlit
+                      - carroceria
+                      - cilindraje
+                      - capacidad
+                      - anioModelo
+                      - numeroMotor
+                      - numeroSerie
                   propietarios:
                     type: array
                     items:
@@ -59910,6 +59992,27 @@ paths:
                             valorLiquidado:
                               type:
                                 - number
+                                - "null"
+                            condicion:
+                              type: string
+                              enum:
+                                - verificar
+                                - no_aplica
+                                - habilitado
+                                - sin_factura
+                            motivoCondicion:
+                              type:
+                                - string
+                                - "null"
+                              enum:
+                                - sin_factura
+                                - servicio_publico
+                                - bajo_cilindraje
+                                - cilindraje_sin_dato
+                                - null
+                            cilindraje:
+                              type:
+                                - string
                                 - "null"
                           required:
                             - concepto
@@ -60456,7 +60559,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/tramites/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-tramites-id-soportes-soporteId-reemplazar
@@ -60603,7 +60706,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/tramites/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-tramites-id-soportes-cambio
@@ -62132,6 +62235,11 @@ paths:
                     type: string
                     enum:
                       - flito-tramites
+                      - flito-soat
+                      - flito-impuestos
+                      - flito-lotes
+                      - flito-lotes-pendientes
+                      - flito-entregas-listos
                   columnasDisponibles:
                     type: array
                     items:
@@ -81600,7 +81708,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -81627,6 +81734,8 @@ paths:
                             - torre_productos
                             - torre_logistica
                             - flito_ayuda
+                            - ia_consumo
+                            - procesos_automaticos
                         legado:
                           type: boolean
                         derivado:
@@ -82645,7 +82754,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -82672,6 +82780,8 @@ paths:
                             - torre_productos
                             - torre_logistica
                             - flito_ayuda
+                            - ia_consumo
+                            - procesos_automaticos
                         legado:
                           type: boolean
                         derivado:
@@ -122744,7 +122854,6 @@ paths:
                             - rndc_admin
                             - pesv_retencion
                             - flito_derechos
-                            - flito_compuerta
                             - flito_tablero
                             - flito_bitacora
                             - flito_logistica
@@ -122771,6 +122880,8 @@ paths:
                             - torre_productos
                             - torre_logistica
                             - flito_ayuda
+                            - ia_consumo
+                            - procesos_automaticos
                         derivado:
                           type: boolean
                         deprecado:
@@ -129645,51 +129756,6 @@ components:
         - lng
         - telefonoContacto
         - observaciones
-    Forma-3a63c6cdaf:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        motivo:
-          type: string
-          enum:
-            - logistica
-            - siigo
-            - conciliacion
-            - en_revision
-            - tipo_no_admitido
-        advertencias:
-          type: array
-          items:
-            type: string
-            enum:
-              - ya_enviado_a_flit
-              - queda_otro_vigente
-        error:
-          type: string
-        codigo:
-          type: string
-          enum:
-            - derecho_registrado
-            - ocr_no_disponible
-            - archivo_invalido
-            - no_encontrado
-            - periodo_cerrado
-            - duplicado
-            - placa_no_coincide
-            - TRAMITE_NO_VIVO
-            - motivo_requerido
-            - soporte_ya_cambiado
-            - envio_en_curso
-            - confirmacion_requerida
-            - soat_otro_abierto
-            - tipo_no_cambiable
-            - tipo_distinto
-            - ilegible
-            - archivo_protegido
-            - contrasena_incorrecta
-      required:
-        - error
-        - codigo
     Forma-3a8db84021:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134292,6 +134358,53 @@ components:
         - organismoCodigo
         - fechaAprobacion
         - tipoTramite
+    Forma-9e64190f03:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          type: string
+          enum:
+            - logistica
+            - siigo
+            - conciliacion
+            - en_revision
+            - tipo_no_admitido
+        advertencias:
+          type: array
+          items:
+            type: string
+            enum:
+              - ya_enviado_a_flit
+              - queda_otro_vigente
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - derecho_registrado
+            - ocr_no_disponible
+            - archivo_invalido
+            - no_encontrado
+            - periodo_cerrado
+            - duplicado
+            - placa_no_coincide
+            - valor_no_coincide
+            - valor_no_legible
+            - TRAMITE_NO_VIVO
+            - motivo_requerido
+            - soporte_ya_cambiado
+            - envio_en_curso
+            - confirmacion_requerida
+            - soat_otro_abierto
+            - tipo_no_cambiable
+            - tipo_distinto
+            - ilegible
+            - archivo_protegido
+            - contrasena_incorrecta
+      required:
+        - error
+        - codigo
     Forma-9e86da3c95:
       description: Forma que comparten varias operaciones.
       type: object
@@ -134617,69 +134730,6 @@ components:
         - tramitesTotal
         - tramitesEnCurso
         - reversa
-    Forma-a235e45d35:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        usuario:
-          type: string
-          minLength: 1
-          maxLength: 80
-          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
-        placa:
-          type: string
-        entidad:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: "^[^\\u0000-\\u001f\\u007f]*$"
-        origen:
-          type: string
-          enum:
-            - usuario
-            - sistema
-            - job
-            - ciudadano
-            - prueba_prompt
-        modulo:
-          type: string
-        proceso:
-          type: string
-        tipoTarea:
-          type: string
-          enum:
-            - validacion_identidad
-            - ocr
-            - clasificacion
-            - orientacion
-            - particion
-            - chat
-            - redaccion
-            - captcha
-            - recorte
-            - salud
-        proveedor:
-          type: string
-          enum:
-            - anthropic
-            - openai
-            - kimi
-            - deepseek
-            - tesseract
-        modelo:
-          type: string
-        resultado:
-          type: string
-          enum:
-            - rechazado
-            - timeout
-            - red
-            - no_configurado
-            - exito
-            - rate_limit
-            - error_proveedor
-            - respuesta_invalida
-            - cancelado
     Forma-a6edf62c95:
       description: Forma que comparten varias operaciones.
       type: object
