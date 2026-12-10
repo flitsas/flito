@@ -73,6 +73,13 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
+  // Épica #14712 (ADR-0060, delta D5): remitente del motor de envío de soportes. Sin él, ese motor falla cerrado
+  // (no toma filas ni gasta intentos). Los demás correos siguen saliendo desde SMTP_USER. No se valida como correo
+  // aquí a propósito: un SMTP_FROM mal escrito apaga solo este motor (`fromEnvioSoportes()` → null), no el arranque.
+  SMTP_FROM: z.preprocess(
+    (v) => (typeof v === 'string' ? (v.trim() === '' ? undefined : v.trim()) : v),
+    z.string().optional(),
+  ),
   SMTP_FROM_NAME: z.string().default('FLIT Operaciones'),
   // Épica #15021 (ADR-0062 (f) W1): web push con VAPID. Las tres son OPCIONALES y no se validan aquí a propósito:
   // sin las tres, o con una mal escrita, el push queda APAGADO (clave pública `null`, el log de arranque lo dice) y
@@ -80,6 +87,10 @@ const envSchema = z.object({
   WEB_PUSH_VAPID_PUBLIC_KEY: z.preprocess(vacioComoAusente, z.string().optional()),
   WEB_PUSH_VAPID_PRIVATE_KEY: z.preprocess(vacioComoAusente, z.string().optional()),
   WEB_PUSH_SUBJECT: z.preprocess(vacioComoAusente, z.string().optional()),
+  // Épica #14712 (delta D7): puerta del cron de envío de soportes por correo. Apagado por defecto: se enciende por
+  // ambiente (ConfigMap en DEV/QA, .env en PDN). Transform explícito: z.coerce.boolean vería "false" como true.
+  ENVIO_SOPORTES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
+  ENVIO_SOPORTES_TICK_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(60_000),
   // Si el envío de email de validación falla (o SMTP sin configurar), NO bloquear
   // el trámite: devolver el enlace al admin para envío manual. Default true.
   // (z.coerce.boolean trataría "false" como true → usamos transform explícito.)

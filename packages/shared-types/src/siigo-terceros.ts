@@ -146,6 +146,9 @@ export const CLIENTS_COLUMNAS_PII = [
   'name', 'email', 'phone', 'address', 'document', 'notes',
   'commercialName', 'contactFirstName', 'contactLastName', 'contactEmail',
   'phoneIndicative', 'phoneNumber',
+  // Épica #14712: correos de la compañía para el envío de soportes. Pueden ser buzones personales
+  // (igual que `email` y `contactEmail`), así que el derecho al olvido los vacía.
+  'correosEnvioSoportes',
 ] as const;
 
 /**

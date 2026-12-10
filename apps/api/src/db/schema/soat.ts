@@ -695,6 +695,9 @@ export const flitoSoportes = pgTable('flito_soportes', {
   // HU #13362 (0222): documento adicional del alta de SOAT — etiqueta, y la por validar de la que cuelga (sin CASCADE).
   etiqueta: varchar('etiqueta', { length: 150 }),
   soatIncompletaId: uuid('soat_incompleta_id').references(() => flitoSoatIncompletas.id),
+  // Épica #14712 (0345, Q2): último cambio de vínculo (alta, asociación al padre, descarte, retiro). Lo escribe el
+  // disparador `trg_flito_soportes_vinculo_cambiado`, nunca el código: el envío de soportes lee los recientes.
+  vinculoCambiadoEn: timestamp('vinculo_cambiado_en', { withTimezone: true }),
 }, (t) => ({
   hashIdx: index('idx_flito_soportes_hash').on(t.hash),
   soatIncompletaIdx: index('idx_flito_soportes_soat_incompleta').on(t.soatIncompletaId).where(sql`${t.soatIncompletaId} IS NOT NULL`),
@@ -737,6 +740,9 @@ export const flitoSoportes = pgTable('flito_soportes', {
   // impuestos y SOAT pendientes en el retiro (los de arriba filtran `descartado = false` y la FK no puede usarlos).
   impuestoIdx: index('idx_flito_soportes_impuesto').on(t.impuestoId).where(sql`${t.impuestoId} IS NOT NULL`),
   soatIdx: index('idx_flito_soportes_soat').on(t.soatId).where(sql`${t.soatId} IS NOT NULL`),
+  // Épica #14712 (0345): detección incremental del envío de soportes (`vinculo_cambiado_en >= desde`).
+  vinculoCambiadoIdx: index('idx_flito_soportes_vinculo_cambiado').on(t.vinculoCambiadoEn)
+    .where(sql`${t.vinculoCambiadoEn} IS NOT NULL`),
   // «Uno y solo uno» para las DOS FK nuevas del patrón. Lo escribió la 0139 para `siigo_factura_id`
   // y lo ensancha la 0157 con `conciliacion_boleta_id`: sin ensancharlo, un soporte podía colgar de
   // una factura Y de una boleta a la vez, contar como comprobante vivo en los dos índices parciales
