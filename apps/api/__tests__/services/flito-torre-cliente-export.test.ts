@@ -40,14 +40,15 @@ vi.mock('../../src/shared/middleware/rateLimiter.js', async (orig) => {
     torreClienteExportLimiter: frenable('publico'), torreExportLimiter: frenable('admin'),
   };
 });
-const motor = vi.hoisted(() => ({ total: 2, vacio: false, sql: [] as string[] }));
+const motor = vi.hoisted(() => ({ total: 2, vacio: false, sql: [] as string[], params: [] as unknown[][] }));
 vi.mock('../../src/modules/flito-torre/flito-torre.metricas.service.js', async (orig) => {
   const real = await orig<typeof import('../../src/modules/flito-torre/flito-torre.metricas.service.js')>();
   const { PgDialect: D } = await import('drizzle-orm/pg-core');
   const d = new D();
   const q = async (s: SQL) => {
-    const { sql: texto } = d.sqlToQuery(s);
+    const { sql: texto, params } = d.sqlToQuery(s);
     motor.sql.push(texto);
+    motor.params.push(params);
     if (motor.vacio) return /count\(\*\)::int AS n/.test(texto) && !/LIMIT/.test(texto) ? [{ n: 0 }] : [];
     if (/count\(\*\)::int AS n/.test(texto) && !/LIMIT/.test(texto)) return [{ n: motor.total }];
     if (/FROM "clients"/.test(texto)) return [{ id: 51, name: 'Hija Uno' }];
@@ -152,6 +153,7 @@ beforeEach(() => {
   motor.total = 2;
   motor.vacio = false;
   motor.sql = [];
+  motor.params = [];
   freno.publico = false;
   freno.admin = false;
   filasPii = [];
@@ -355,6 +357,14 @@ describe('POST /exportar — libro completo (RN-9)', () => {
     expect(json(r).motivo).toBe('RANGO_EXCEDIDO');
   });
 
+  it('rango > 24 meses con un token desconocido → 400 `RANGO_EXCEDIDO` sin resolver el token (no es oráculo de existencia)', async () => {
+    const r = await exportar({ token: T_DESCONOCIDO, desde: '2023-01-01', hasta: '2026-11-20' });
+    expect(r.status).toBe(400);
+    expect(json(r).motivo).toBe('RANGO_EXCEDIDO');
+    expect(repoEnlaces.buscarPorHash).not.toHaveBeenCalled();
+    expect(filasPii).toHaveLength(0);
+  });
+
   it('429: `torreClienteExportLimiter` está montado en las dos rutas de exportación', async () => {
     freno.publico = true;
     expect((await exportar({ token: T_SOLO })).status).toBe(429);
@@ -378,6 +388,28 @@ describe('POST /detalle/exportar — Excel del corte', () => {
     expect(() => filaDe(l, 'Definición', 'Valor total')).toThrow();
     expect(filasPii).toHaveLength(1);
     expect(filasPii[0]).toMatchObject({ accion: 'export', resourceId: 50, motivo: 'Enlace público torre cliente · creados · organismo · filas=2/2' });
+  });
+
+  it('el Excel del corte respeta placa, valor del corte y rango del body', async () => {
+    const r = await exportarDetalle({
+      token: T_CABEZA, origen: 'creados', corte: { dimension: 'organismo', valor: '05001' }, placa: 'zzb',
+      desde: '2026-10-03', hasta: '2026-11-17',
+    });
+    expect(r.status).toBe(200);
+    const i = motor.sql.findIndex((s) => /LIMIT/.test(s));
+    expect(i).toBeGreaterThanOrEqual(0);
+    const [texto, params] = [motor.sql[i]!, motor.params[i]!];
+    // Placa: prefijo en mayúsculas (el schema hace `toUpperCase`) por `LIKE`, nunca en el texto del SQL.
+    expect(texto).toMatch(/LIKE/);
+    expect(params).toContain('ZZB%');
+    expect(texto).not.toContain('ZZB');
+    // Corte: la columna de la dimensión filtra por su VALOR, que viaja como parámetro (no basta con el `motivo`).
+    expect(texto).toMatch(/"organismo_codigo"::text IN \(\$\d+\)/);
+    expect(params).toContain('05001');
+    // Rango del body (no el mes en curso por defecto): sus dos extremos llegan como parámetros del listado.
+    expect(params).toContain('2026-10-03');
+    expect(params).toContain('2026-11-17');
+    expect(filasPii[0]).toMatchObject({ motivo: 'Enlace público torre cliente · creados · organismo · filas=2/2' });
   });
 
   it('lista blanca: un corte que el origen no admite → 400 sin archivo ni registro', async () => {
