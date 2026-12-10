@@ -16,7 +16,7 @@ import FlitComboboxBuscable, { type EstadoBuscable } from '../../components/flit
 import { FlitCard, FlitField, FlitPillButton, FlitTable, FlitTh, FlitTr, flitBtnSecondary, flitInp } from '../../components/flit/flitPageKit';
 import { envioSoportesApi } from '../../lib/api';
 import {
-  ESTADO_CONFIG, copyErrorEnvios, correoValido, erroresDeCampo, esConflicto, etiquetaTipo, hora12, listaHoras, partirCorreos,
+  ESTADO_CONFIG, conPunto, copyErrorEnvios, correoValido, erroresDeCampo, esConflicto, etiquetaTipo, hora12, listaHoras, partirCorreos,
 } from '../../components/flito/envios/enviosUi';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -65,6 +65,7 @@ const CAMPO_API: Record<string, Campo> = {
   tiposSoporte: 'soportes', horas: 'horas', paraOrigenes: 'para', ccOrigenes: 'ccLibres', paraLibres: 'paraLibres',
   ccLibres: 'ccLibres', asuntoPlantilla: 'asunto', usuarioPruebaId: 'usuario', estado: 'estado',
 };
+const CAMPOS_API = Object.keys(CAMPO_API);
 
 export default function EditorConfigEnvios({ datos, usuarioSesionId, enfocarEstado, onCancelar, onGuardado, onSucio, onVerVigente }: {
   datos: ConfigCompaniaEnvioSoportesRespuesta;
@@ -162,13 +163,13 @@ export default function EditorConfigEnvios({ datos, usuarioSesionId, enfocarEsta
     } catch (e) {
       setGuardando(false);
       if (esConflicto(e)) { setConflicto(true); return; }
-      const campos = erroresDeCampo(e);
+      const campos = erroresDeCampo(e, CAMPOS_API);
       if (campos?.length) {
         const nuevos: Partial<Record<Campo, string>> = {};
         for (const c of campos) {
           const destino = CAMPO_API[c.campo] ?? 'estado';
           const lista = c.campo === 'paraLibres' ? paraLibres : c.campo === 'ccLibres' ? ccLibres : null;
-          nuevos[destino] ??= lista && c.indice !== null && lista[c.indice] ? `«${lista[c.indice]}» ${c.mensaje}.` : c.mensaje;
+          nuevos[destino] ??= lista && c.indice !== null && lista[c.indice] ? `«${lista[c.indice]}» ${conPunto(c.mensaje)}` : c.mensaje;
         }
         setErrores(nuevos);
         requestAnimationFrame(() => resumenRef.current?.focus());

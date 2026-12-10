@@ -156,6 +156,7 @@ export function copyErrorEnvios(e: unknown, generico: string): string {
   if (!(e instanceof ApiError)) return `${generico} Revisa tu conexión y vuelve a intentarlo.`;
   const codigo = codigoDe(e);
   if (typeof codigo === 'string' && COPY_CODIGO[codigo]) return COPY_CODIGO[codigo];
+  if (e.status === 400 && codigo === 'DATOS_INVALIDOS') return `${generico} Revisa los datos e intenta de nuevo.`;
   if (e.status === 403) return 'Tu usuario no tiene permiso para esta acción. Pídeselo a un administrador.';
   if (e.status === 429) return 'Llegaste al límite de envíos por minuto. Espera un momento y vuelve a intentarlo.';
   if (e.status === 0 || e.status >= 500) return `${generico} Intenta de nuevo en unos minutos.`;
@@ -165,27 +166,44 @@ export function copyErrorEnvios(e: unknown, generico: string): string {
 export const esConflicto = (e: unknown) => e instanceof ApiError && e.status === 409 && codigoDe(e) !== 'ya_en_cola';
 export const esNoEncontrado = (e: unknown) => e instanceof ApiError && e.status === 404;
 
+/** 400 de validación del módulo (`DATOS_INVALIDOS`), venga de Zod en la ruta o de una regla del servicio. */
+export const esDatosInvalidos = (e: unknown) => e instanceof ApiError && e.status === 400 && codigoDe(e) === 'DATOS_INVALIDOS';
+
+const PREFIJO_ZOD = 'Datos inválidos: ';
+
 /**
- * Errores de validación (400 `DATOS_INVALIDOS`): el API los manda como «Datos inválidos: campo.i: mensaje; …» con el
- * copy de Zod listo para mostrarse. Se devuelven por campo raíz (`ccLibres`), con el índice si lo hay.
+ * Errores por campo del 400 de validación Zod de la ruta (`invalido()` de `flito-envio-soportes.routes.ts`):
+ * `{ code: 'DATOS_INVALIDOS', error: 'Datos inválidos: campo.i: mensaje; …' }`. Solo se parte por campo si el
+ * cuerpo trae ese prefijo y TODOS los campos raíz están en `conocidos` (los que el formulario sabe pintar); en
+ * cualquier otro caso (un 400 del servicio con su propia frase, un campo que la vista no muestra) devuelve `null`
+ * y la vista usa `copyErrorEnvios`, nunca un trozo cortado del texto.
  */
-export function erroresDeCampo(e: unknown): Array<{ campo: string; indice: number | null; mensaje: string }> | null {
-  if (!(e instanceof ApiError) || e.status !== 400) return null;
-  const texto = (e.rawDetails as { error?: unknown } | null | undefined)?.error;
-  if (typeof texto !== 'string') return null;
-  const cuerpo = texto.replace(/^Datos inválidos:\s*/, '');
-  return cuerpo.split('; ').map((parte) => {
-    const i = parte.indexOf(': ');
-    const ruta = i >= 0 ? parte.slice(0, i) : 'body';
-    const [campo, idx] = ruta.split('.');
-    return { campo, indice: idx !== undefined && /^\d+$/.test(idx) ? Number(idx) : null, mensaje: i >= 0 ? parte.slice(i + 2) : parte };
+export function erroresDeCampo(
+  e: unknown, conocidos: readonly string[],
+): Array<{ campo: string; indice: number | null; mensaje: string }> | null {
+  if (!esDatosInvalidos(e)) return null;
+  const texto = ((e as ApiError).rawDetails as { error?: unknown } | null | undefined)?.error;
+  if (typeof texto !== 'string' || !texto.startsWith(PREFIJO_ZOD)) return null;
+  const partes = texto.slice(PREFIJO_ZOD.length).split('; ').map((parte) => {
+    const m = /^([A-Za-z]+)(?:\.(\d+))?(?:\.[\w.]+)?: (.+)$/s.exec(parte);
+    return m ? { campo: m[1], indice: m[2] !== undefined ? Number(m[2]) : null, mensaje: m[3] } : null;
   });
+  if (partes.length === 0 || partes.some((p) => p === null || !conocidos.includes(p.campo))) return null;
+  return partes as Array<{ campo: string; indice: number | null; mensaje: string }>;
 }
+
+/** Une ««correo»» + mensaje sin duplicar el punto final si el mensaje ya trae su signo. */
+export const conPunto = (t: string) => (/[.!?…]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
 
 /** «a@x.co, b@y.co» o uno por línea → lista limpia (minúsculas, sin vacíos ni repetidos). */
 export function partirCorreos(texto: string): string[] {
   return [...new Set(texto.split(/[\n,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
 }
 
-const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const correoValido = (c: string) => RE_CORREO.test(c) && c.length <= 254;
+/**
+ * Mismo patrón que `z.string().email()` del API (Zod 4, `zod/v4/core/regexes.js` `email`): ASCII, sin puntos al borde
+ * ni dobles en la parte local, dominio con etiquetas sin guion inicial y TLD de al menos 2 letras. Lo que esto
+ * rechaza, el API también, y el usuario lo ve antes de enviar.
+ */
+const RE_CORREO = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
+export const correoValido = (c: string) => c.length <= 254 && RE_CORREO.test(c);

@@ -9,7 +9,7 @@ import GradientButton from '../flit/GradientButton';
 import { FlitEmpty, flitBtnSecondary, flitInp } from '../flit/flitPageKit';
 import { toastOk } from '../flit/ToastFlito';
 import { envioSoportesApi } from '../../lib/api';
-import { copyErrorEnvios, correoValido, erroresDeCampo, partirCorreos } from '../flito/envios/enviosUi';
+import { conPunto, copyErrorEnvios, correoValido, erroresDeCampo, esDatosInvalidos, partirCorreos } from '../flito/envios/enviosUi';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
 const rojo = 'text-[color:var(--kit-rojo-texto)]';
@@ -52,11 +52,12 @@ export default function CorreosEnvioSoportes({ clienteId, clienteNombre, editabl
       setEditando(false);
       toastOk(`Correos para envío de soportes de ${clienteNombre} guardados.`);
     } catch (e) {
-      const campos = erroresDeCampo(e);
-      const c = campos?.[0];
+      const c = erroresDeCampo(e, ['correos'])?.[0];
       setErrorCampo(c
-        ? (c.indice !== null && lista[c.indice] ? `«${lista[c.indice]}» ${c.mensaje}.` : c.mensaje)
-        : copyErrorEnvios(e, 'No se pudieron guardar los correos.'));
+        ? (c.indice !== null && lista[c.indice] ? `«${lista[c.indice]}» ${conPunto(c.mensaje)}` : conPunto(c.mensaje))
+        : esDatosInvalidos(e)
+          ? `Revisa los correos: cada uno con formato nombre@dominio.co y máximo ${MAX}. No se guardó ningún cambio.`
+          : copyErrorEnvios(e, 'No se pudieron guardar los correos.'));
     } finally {
       setGuardando(false);
     }
