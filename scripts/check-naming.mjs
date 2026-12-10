@@ -1,5 +1,5 @@
 // Gate de convenciones de rama y título de PR — FLITO.
-// Fuente normativa: .cursor/rules/convenciones-rama-pr.mdc y AGENTS.md (Git flow).
+// Fuente normativa: .flitai/rules/convenciones-rama-pr.md y AGENTS.md (Git flow).
 //
 // Lo usan dos consumidores:
 //   - CI, job «naming» (bloqueante sobre el PR)

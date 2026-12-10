@@ -182,7 +182,7 @@ de `AGENTS.md`). Vía habitual de radicación desde QA: el hilo con esta skill +
 - Decir **de dónde salió** y qué quedó **fuera de alcance** con criterio explícito (el Bug #11720
   y su hermano #11767 son la referencia de redacción ya publicada en el board).
 - Al confirmar al usuario: ID, URL y que el ID amarra la rama `BUG/<ID>-<desarrollador>-<desc>` y
-  el título `BUG <ID>: <descripción>` (`.cursor/rules/convenciones-rama-pr.mdc`).
+  el título `BUG <ID>: <descripción>` (`.flitai/rules/convenciones-rama-pr.md`).
 - **Crear el Bug no lo activa.** Nace en `New`; cuando alguien tome la corrección, el ciclo lo
   abre y lo cierra `flit-gestion-hu` — no se queda en `New`/`Active` por falta de proceso.
 
@@ -192,8 +192,8 @@ de `AGENTS.md`). Vía habitual de radicación desde QA: el hilo con esta skill +
 - Description y AC siempre en **HTML** al enviar a ADO (`<p>`, `<br>`, `<h3>`, `<pre>`).
 - Confirmar al usuario: ID, URL; campos Description y AC poblados; Commits/Evidences **vacíos**.
 - Anti-duplicado: WIQL por título exacto antes de crear (ver `flit-azure-devops`).
-- **El ID que devuelve ADO es el que amarra toda la trazabilidad**: rama `HU/<ID>-<desarrollador>-<desc>` y título de PR `HU <ID>: <descripción>` (`.cursor/rules/convenciones-rama-pr.mdc`). Confirmárselo al usuario junto con la URL — sin ese ID no puede empezar el desarrollo.
-- Plantilla de referencia: `.claude/skills/flit-crear-hu/assets/user-story.template.md`
+- **El ID que devuelve ADO es el que amarra toda la trazabilidad**: rama `HU/<ID>-<desarrollador>-<desc>` y título de PR `HU <ID>: <descripción>` (`.flitai/rules/convenciones-rama-pr.md`). Confirmárselo al usuario junto con la URL — sin ese ID no puede empezar el desarrollo.
+- Plantilla de referencia: `.flitai/skills/flit-crear-hu/assets/user-story.template.md`
 - Los **Features** no los crea esta skill (los redacta `tech-lead-agent` Modo A desde la Épica), pero su plantilla vive aquí por vecindad: `assets/feature.template.md` — con techo de largo (objetivo ~3.000 caracteres visibles, máximo 6.000; por encima se parte) y tope de 10 ACs por HU al descomponer.
 
 ## Checklist de salida

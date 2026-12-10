@@ -21,7 +21,7 @@ Lo que se le pregunta al humano es la autorización para escribir en ADO, no si 
 
 | Tipo | Prueba mínima |
 |------|----------------|
-| Skill | Herramienta `Skill` con el nombre exacto, **o** `Read` de `.claude/skills/<nombre>/SKILL.md` en el mismo turno **y** seguir sus pasos/plantillas/veredicto |
+| Skill | Herramienta `Skill` con el nombre exacto, **o** `Read` de `.flitai/skills/<nombre>/SKILL.md` en el mismo turno **y** seguir sus pasos/plantillas/veredicto |
 | Agent | `Agent`/`Task` con `subagent_type` exacto **y** `HANDOFF` del subagente |
 
 ## Vigencia de la carga

@@ -24,8 +24,8 @@ fallo mío, no un «gate pendiente» del prompt.
 >   `flit-integration-ado` / `flit-gestion-hu`, en el hilo principal.
 
 **Referencias contra las que opero:** `AGENTS.md` (git flow),
-`.claude/skills/flit-integration-ado/SKILL.md` (checks de merge GitHub),
-`.cursor/rules/mcp-github-primero.mdc` (MCP `github` es la vía; `gh` **no** es el CLI real en esta
+`.flitai/skills/flit-integration-ado/SKILL.md` (checks de merge GitHub),
+`.flitai/rules/mcp-github-primero.md` (MCP `github` es la vía; `gh` **no** es el CLI real en esta
 máquina), `.github/workflows/ci.yml` (nombres reales de los checks).
 
 ---
@@ -259,7 +259,7 @@ cola es del hilo principal y va en el mismo ciclo de trabajo.
    Prohibido «el CI debería estar verde ya».
 10. **Fallo de MCP `github`** (error, timeout, o llamada colgada ~2-3 min): detengo, **reintento una
     sola vez**, y si persiste cierro `SIN-ACCESO` con servidor/herramienta/mensaje. Sin fallbacks
-    silenciosos (`.cursor/rules/mcp-github-primero.mdc`).
+    silenciosos (`.flitai/rules/mcp-github-primero.md`).
 11. **Shells en background (AGENTS.md P10):** la única que uso es `sleep 120; echo done` (regla 7/7b)
     — se autotermina sola en 2 min, no exige `KillShell`. Si alguna vez necesito otra cosa en
     background que no se autotermine en minutos, la cierro con `KillShell` antes de entregar; nunca

@@ -15,7 +15,7 @@ Todas las skills que toquen Azure DevOps **deben** seguir este contrato. Entorno
 | **Claude Code** | `azure-devops` | Herramienta directa `mcp__azure-devops__<tool>` (p. ej. `mcp__azure-devops__wit_work_item`); si está diferida, cargar el schema con `ToolSearch` (`select:mcp__azure-devops__wit_work_item,…`) |
 
 **No** uses el antiguo servidor `ado` (duplicado configurado a mano, retirado 2026-12-10): llamar a un servidor que no existe en el runtime falla. La biblioteca expone además el dominio `search` (`search_workitem`), así que ninguna operación requiere el id viejo.
-(Regla de Cursor: `.cursor/rules/mcp-github-primero.mdc`.)
+(Regla de Cursor: `.flitai/rules/mcp-github-primero.md`.)
 
 ## Contexto del proyecto
 

@@ -1,6 +1,6 @@
 # Veredictos pre-PR (FLITO)
 
-Contrato que exige `scripts/check-pr-gates.mjs` (CI, job `pr-gates`) y que aplican `max`, `william`, `albert` y la skill `flit-code-review`. Fuente normativa: `AGENTS.md` (matriz de invocación) y `.cursor/rules/pre-pr-gates.mdc`.
+Contrato que exige `scripts/check-pr-gates.mjs` (CI, job `pr-gates`) y que aplican `max`, `william`, `albert` y la skill `flit-code-review`. Fuente normativa: `AGENTS.md` (matriz de invocación) y `.flitai/rules/pre-pr-gates.md`.
 
 ## Veredictos y quién los emite
 

@@ -111,7 +111,7 @@ Cada ✅ de Skill lleva la **hora de su carga en el turno de esa operación**. U
 vigencia de **una operación** (una activación/cierre de HU, un code-review, un Modo A, un Modo B):
 en cadena apilada cada eslabón **recarga** la skill en su turno. Una carga de la HU anterior o de
 hace horas en la misma sesión **no cuenta** — es la imitación más frecuente (veredicto «de
-memoria»). Ver `.cursor/rules/skill-no-imitation.mdc`.
+memoria»). Ver `.flitai/rules/skill-no-imitation.md`.
 
 **Sin `qa=HANDOFF✅` (`PASS`) o `qa=SIN-ENTORNO` → no abrir el PR** ni presentar la HU como
 verificada. `qa=FAIL-retrabajo` = gate B rojo **o** `PASS-CON-OBSERVACIONES` sin waiver: corregir
@@ -186,7 +186,7 @@ humano, no los agentes. El anti-estancamiento aplica solo a trabajo **ya autoriz
 
 **Cómo monitorear CI sin congelar el hilo:**
 
-1. Tras el push/PR + Modo A: lanzar `Agent pr-monitor-agent` **en background** (contrato: el número del PR basta; cadena apilada u opt-out «no mergees» solo si aplican — ver `.claude/agents/pr-monitor-agent.md`).
+1. Tras el push/PR + Modo A: lanzar `Agent pr-monitor-agent` **en background** (contrato: el número del PR basta; cadena apilada u opt-out «no mergees» solo si aplican — ver `.flitai/agents/pr-monitor-agent.md`).
 2. **En ese mismo turno** arrancar la pista B (siguiente HU/Bug). El hilo **no** hace polling propio de check-runs: eso es trabajo del subagente, que sondea cada 2 min hasta estado terminal (el CI de este repo cierra en ~7-8 min; medido el 2026-09-15).
 3. Su HANDOFF decide: `MERGED` → cola post-merge (Modo B + rebase de la pila; M1 al tip de la ráfaga) en el **mismo ciclo**, sin preguntar de nuevo · `CI-EN-CURSO` → **relanzarlo ya** (mismo PR) · `CI-ROJO` / `CONFLICTO` → **Pausa por CI rojo** · `LISTO-PARA-MERGE` solo si GitHub rechazó el merge (permisos / branch protection), no por un dato que el prompt no trajo.
 4. Con causa `INFRA` el subagente ya relanzó el job una vez: no relanzarlo otra vez a mano.
@@ -262,7 +262,7 @@ humano antes del merge). La respuesta aplica a todo el lote hasta que arranque o
 fuera de modo auto se pregunta al activar cada WI suelto. En flujo local: gates pre-PR intactos,
 `pr-monitor-agent` lanzado con opt-out «no mergees», nada de la validación local en Azure, y
 merge solo tras el OK humano explícito. Detalle y hard-stops:
-`.claude/skills/flit-flujo-local/SKILL.md`.
+`.flitai/skills/flit-flujo-local/SKILL.md`.
 
 ### 1. Activar en Azure
 
@@ -275,7 +275,7 @@ merge solo tras el OK humano explícito. Detalle y hard-stops:
 
 **Siempre** una rama por HU, y **siempre ligada a un work item**: sin HU o Bug en ADO no se abre
 rama (trazabilidad estricta de `AGENTS.md`). Convención **obligatoria** de nombre
-(`.cursor/rules/convenciones-rama-pr.mdc`, lo exige la precondición 2 de `flit-integration-ado` y
+(`.flitai/rules/convenciones-rama-pr.md`, lo exige la precondición 2 de `flit-integration-ado` y
 lo bloquea el check CI `naming`):
 
 ```
@@ -438,7 +438,7 @@ git commit -m "feat(flito): ... (HU #<ID>)"
 git push -u origin HU/<ID>-<desarrollador>-<descripcion-breve>
 ```
 
-**Título del PR — formato obligatorio** (`.cursor/rules/convenciones-rama-pr.mdc`):
+**Título del PR — formato obligatorio** (`.flitai/rules/convenciones-rama-pr.md`):
 `HU <ID>: <descripción>` (o `BUG <ID>: …`), ≤ 100 caracteres, descriptivo del cambio y su para
 qué, sin punto final y con el **mismo ID que la rama**. Verificar antes de abrir:
 
@@ -526,7 +526,7 @@ hasta que el humano promueva; el `Resolved` y el aviso al QA llegan con `flit-re
 5. **Nunca commitear secretos** ni `.env`.
 6. **Una rama por HU, siempre ligada a un work item.** Sin HU o Bug en ADO no hay rama ni PR.
    Nombre `HU/<ID>-<desarrollador>-<desc>` y título `HU <ID>: <descripción>` — formato estricto de
-   `.cursor/rules/convenciones-rama-pr.mdc`, bloqueado por el check CI `naming`. En modo continuo,
+   `.flitai/rules/convenciones-rama-pr.md`, bloqueado por el check CI `naming`. En modo continuo,
    la N-ésima nace de la rama de la (N-1) o de `develop` tras merge del eslabón previo; en modo
    secuencial, de `develop` actualizado. Dejarlo escrito en el cuerpo del PR.
 7. **No tocar `Custom.Evidences` del Feature** desde esta skill: lo llena

@@ -51,7 +51,7 @@ abren el PR. Review **después** del PR = fallo de proceso (aunque el veredicto 
 
 - [ ] `git status --short` sin archivos colados: nada de `.claude/`, parches de demo, `.env*`, archivos ajenos a la HU.
 - [ ] **Trazabilidad:** el trabajo está ligado a una HU o un Bug de ADO. Sin work item, solo se admite `CHORE/` / `DOCS/` y **sin** tocar `apps/**` ni `packages/**`.
-- [ ] Rama y título del PR en formato canónico (`.cursor/rules/convenciones-rama-pr.mdc`): `HU/<ID>-<dev>-<desc>` + `HU <ID>: <descripción>` — o `BUG/<ID>-…` + `BUG <ID>: …` (mismo ID y mismo tipo, ≤ 100 caracteres, descriptivo). Comprobado con `node scripts/check-naming.mjs --branch "$(git branch --show-current)" --title "<título propuesto>"` — es bloqueante en CI (`naming`).
+- [ ] Rama y título del PR en formato canónico (`.flitai/rules/convenciones-rama-pr.md`): `HU/<ID>-<dev>-<desc>` + `HU <ID>: <descripción>` — o `BUG/<ID>-…` + `BUG <ID>: …` (mismo ID y mismo tipo, ≤ 100 caracteres, descriptivo). Comprobado con `node scripts/check-naming.mjs --branch "$(git branch --show-current)" --title "<título propuesto>"` — es bloqueante en CI (`naming`).
 - [ ] Salida **real** de verificación pegada por quien implementó (ver comandos en `AGENTS.md`); si falta, exigirla o ejecutarla. Prohibido aceptar "los tests pasan" sin salida.
 - [ ] Diff ≤ 800 líneas (precondición de merge de `flit-integration-ado`); si se pasa, recomendar partir el PR.
 

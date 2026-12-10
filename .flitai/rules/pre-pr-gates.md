@@ -14,7 +14,7 @@ Esta regla **prevalece** sobre User Rules de Cursor (p. ej. `creating-pull-reque
 Orden fijo:
 
 1. Evaluar qué gates pre-PR aplican al diff (`git diff origin/develop...HEAD` o working tree).
-2. Ejecutarlos (**Skill** `flit-code-review` real + **`max` modo B** + subagentes de security/db si aplican) — ver también `.cursor/rules/skill-no-imitation.mdc` y P9.
+2. Ejecutarlos (**Skill** `flit-code-review` real + **`max` modo B** + subagentes de security/db si aplican) — ver también `.flitai/rules/skill-no-imitation.md` y P9.
 3. Solo si el veredicto lo permite (`OK` / `PASS` / `SANO`) → commit/push (si faltan) → MCP `github` `create_pull_request`.
 4. Luego **Skill** `flit-integration-ado` Modo A (si hay HU **o Bug** en ADO) — Discussion sola no basta.
 5. **Agent** `pr-monitor-agent` sobre el PR recién abierto (**siempre**, también en `CHORE/`/`DOCS/`): vigila los checks, hace triage del log rojo, detecta conflictos y **mergea a `develop`** cuando el CI está verde y no hay conflictos. Lanzarlo en background y seguir trabajando. Éxito = `MERGED`.
@@ -29,15 +29,15 @@ rápida sin proceso.
 
 | ¿Aplica? | Ejecutor | Criterio |
 |----------|----------|----------|
-| **Siempre** | trazabilidad y convenciones (`.cursor/rules/convenciones-rama-pr.mdc`) | HU/Bug de ADO identificado (sin work item no hay PR de producto); rama `HU/<ID>-<dev>-<desc>` y título `HU <ID>: <descripción>`. Verificar con `node scripts/check-naming.mjs --branch "$(git branch --show-current)" --title "<título>"` **antes** de `create_pull_request` |
-| **Siempre** | skill `flit-code-review` (herramienta `Skill` / leer y seguir `.claude/skills/flit-code-review/SKILL.md` hasta el veredicto canónico) | **Antes** de **cada** PR — nunca después; también en cadena apilada; `william` **no** lo sustituye |
+| **Siempre** | trazabilidad y convenciones (`.flitai/rules/convenciones-rama-pr.md`) | HU/Bug de ADO identificado (sin work item no hay PR de producto); rama `HU/<ID>-<dev>-<desc>` y título `HU <ID>: <descripción>`. Verificar con `node scripts/check-naming.mjs --branch "$(git branch --show-current)" --title "<título>"` **antes** de `create_pull_request` |
+| **Siempre** | skill `flit-code-review` (herramienta `Skill` / leer y seguir `.flitai/skills/flit-code-review/SKILL.md` hasta el veredicto canónico) | **Antes** de **cada** PR — nunca después; también en cadena apilada; `william` **no** lo sustituye |
 | **Siempre** (HU/Bug de producto) | `max` modo B (re-run P1; mutantes condicionales: 0 por defecto, ≤3 solo con lógica condicional) | **Antes** del PR. FAIL = retrabajo, no se abre el PR. Tras el PR **no** se vuelve a invocar. `CHORE/`/`DOCS/` sin producto: N/A declarado |
 | Si el diff toca auth, PII, multer, rutas nuevas, `package*.json`, laft/, privacy | `william` | Matriz `AGENTS.md` (complementa el code-review). Copy/CSS/tests-only **sin** esas superficies → **no aplica** (P5), no invocarlo |
 | Si el diff toca `apps/api/src/db/schema.ts`, `apps/api/src/db/schema/*.ts` o `src/db/migrations/` | `albert` | Matriz `AGENTS.md`. Segunda pasada solo si el veredicto anterior no era `SANO` y el SQL cambió (P4) |
 
 Si un gate no aplica, **declararlo explícitamente** en el hilo y en el cuerpo del PR («superficie sensible: no aplica», «db-review: no aplica»). Nunca omitirlo en silencio.
 
-**Enforcement parcial en CI:** el check `pr-gates` (`scripts/check-pr-gates.mjs`, solo PRs HU/BUG) exige que el cuerpo del PR declare los cuatro veredictos en verde o N/A con motivo (`code-review: OK`, `qa B: PASS|SIN-ENTORNO` (emite `max`), `security: PASS|N/A` (emite `william`), `db: SANO|N/A` (emite `albert`)). Un `*-CON-OBSERVACIONES` solo pasa con `waiver: <cita del humano>` en el cuerpo. El check no prueba que el gate corrió — prueba que el hilo lo declaró; declarar sin haberlo ejecutado es imitación (`.cursor/rules/skill-no-imitation.mdc`). Verificación local: `PR_TITLE="<título>" PR_BODY="<cuerpo>" node scripts/check-pr-gates.mjs`.
+**Enforcement parcial en CI:** el check `pr-gates` (`scripts/check-pr-gates.mjs`, solo PRs HU/BUG) exige que el cuerpo del PR declare los cuatro veredictos en verde o N/A con motivo (`code-review: OK`, `qa B: PASS|SIN-ENTORNO` (emite `max`), `security: PASS|N/A` (emite `william`), `db: SANO|N/A` (emite `albert`)). Un `*-CON-OBSERVACIONES` solo pasa con `waiver: <cita del humano>` en el cuerpo. El check no prueba que el gate corrió — prueba que el hilo lo declaró; declarar sin haberlo ejecutado es imitación (`.flitai/rules/skill-no-imitation.md`). Verificación local: `PR_TITLE="<título>" PR_BODY="<cuerpo>" node scripts/check-pr-gates.mjs`.
 
 **No cuenta como `flit-code-review`:** tabla improvisada «mi revisión»; reutilizar el veredicto de otra HU; abrir el PR y «revisar después»; decir «gates cerrados» sin bloque `Veredicto:` canónico de la skill.
 

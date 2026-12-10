@@ -1,7 +1,7 @@
 # AGENTS.md — Reglas del repositorio FLITO
 
 Fuente única de verdad para cualquier agente (humano o IA) que trabaje en este monorepo.
-Los agentes de `.claude/agents/` y las skills de `.claude/skills/` **referencian** este archivo;
+Los agentes de `.flitai/agents/` y las skills de `.flitai/skills/` **referencian** este archivo;
 si algo en ellos difiere de lo aquí escrito, **manda este documento** y corrige el otro.
 
 ---
@@ -73,7 +73,7 @@ Las reglas de negocio documentadas viven en comentarios de cabecera de los módu
 ## Git flow
 
 - **Trazabilidad estricta: todo desarrollo y todo PR va ligado a una HU o un Bug de Azure DevOps.** No se abre rama ni PR de producto sin work item; si el pedido llega sin él, primero `flit-intake` → `tech-lead-agent` / `flit-crear-hu`. Única vía sin work item: ramas `CHORE/` y `DOCS/`, acotadas a lo que **no es producto** (documentación, `.claude/`, `.cursor/`, tooling, CI, `scripts/`) — merge a `develop` con «sí» humano y CI verde, **sin** Modo A/B en ADO. En cuanto el diff toca `apps/**` o `packages/**` es desarrollo y exige HU o Bug — salvo los configs de tooling de la raíz de cada app listados en `TOOLING_DE_APP` (`scripts/check-naming.mjs`: `playwright.config.ts`, `vite.config.ts`, `tsconfig.json`, `Dockerfile`, …), que no son producto y sí viajan en un CHORE; `package.json` queda fuera a propósito (dependencias = superficie de `william`).
-- Una rama por HU/Bug, **siempre desde `develop` actualizado** (o de la rama previa en cadena apilada). Formato **obligatorio**, detalle en [`.cursor/rules/convenciones-rama-pr.mdc`](.cursor/rules/convenciones-rama-pr.mdc):
+- Una rama por HU/Bug, **siempre desde `develop` actualizado** (o de la rama previa en cadena apilada). Formato **obligatorio**, detalle en [`.flitai/rules/convenciones-rama-pr.md`](.flitai/rules/convenciones-rama-pr.md):
 
   | Rama | Título del PR |
   |---|---|
@@ -282,7 +282,7 @@ El corte de HUs sigue los **ítems del pedido**, no las capas. Hallazgo fuera de
 «también habría que», Bug a radicar, HU de copy/alias) → pregunta; no se cuela en esta ráfaga.
 En implementación: hueco de AC → parar y preguntar; defecto de **este** cambio que encuentre
 security/QA/code-review → se corrige en el mismo hilo (veredicto limpio); deuda preexistente →
-Nota (P4), nunca Bug. Detalle: `.cursor/rules/planeacion-cierre-vacios.mdc`.
+Nota (P4), nunca Bug. Detalle: `.flitai/rules/planeacion-cierre-vacios.md`.
 
 Preguntar alcance **no** contradice el anti-estancamiento: prohibido «qué sigue» / «puedo mergear»;
 obligatorio preguntar lo que decide el producto.
@@ -314,7 +314,7 @@ Regla, con la distinción que evita ceremonia innecesaria:
 
 Esto no es una excepción a P1-P9: una shell huérfana no acelera nada, solo retrasa el siguiente
 paso del desarrollo (el caso real tardó horas en notarse). Detalle operativo por agente, en el
-archivo de cada uno (`.claude/agents/<agente>.md`, sección «Reglas innegociables»).
+archivo de cada uno (`.flitai/agents/<agente>.md`, sección «Reglas innegociables»).
 
 ## Gestión del trabajo (Azure DevOps + GitHub)
 
@@ -386,7 +386,7 @@ contra el proyecto real el 2026-08-22 sobre los Bugs #11518, #11599, #11604, #11
 
 ## Agentes: biblioteca flitAi + proyecto
 
-Los agentes de rol genéricos vienen de la **biblioteca flitAi** (`~/.flitAi`, enlazados por `agentbus` en cualquier cliente). Este repo solo conserva en `.flitai/agents/` los que cargan contexto de dominio FLITO (`tech-lead-agent`, `architecture-agent`, `pr-monitor-agent`) y en `.flitai/rules/` las reglas que antes vivían dentro de los agentes eliminados: `veredictos-pre-pr.md` (contrato del check `pr-gates`, gate QA, fast-path de seguridad), `ambientes-y-despliegue.md` (mapa de ambientes y M1 para `tarhos`) y `revision-esquema-bd.md` (checklist de esquema para `albert`). Tras cambiar algo: `agentbus project sync`.
+Los agentes de rol genéricos vienen de la **biblioteca flitAi** (`~/.flitAi`, enlazados por `agentbus` en cualquier cliente). La capa de proyecto vive entera en `.flitai/`: en `.flitai/agents/` los que cargan contexto de dominio FLITO (`tech-lead-agent`, `architecture-agent`, `pr-monitor-agent`), en `.flitai/skills/` las 11 skills `flit-*` y en `.flitai/rules/` todas las reglas del repo (las históricas — `pre-pr-gates`, `convenciones-rama-pr`, `skill-no-imitation`, … — más las rescatadas de los agentes eliminados: `veredictos-pre-pr.md` con el contrato del check `pr-gates`, gate QA y fast-path de seguridad, `ambientes-y-despliegue.md` con el mapa de ambientes y M1 para `tarhos`, y `revision-esquema-bd.md` con el checklist de esquema para `albert`). Las carpetas `.claude/`, `.cursor/` y `.agents/` son **enlaces que genera `agentbus`** en cada máquina (apuntados en `.git/info/exclude`: no se commitean); la fuente de verdad es `.flitai/`. Tras cambiar algo: `agentbus project sync`.
 
 | Nombre anterior (docs históricos) | Agente actual |
 |---|---|
@@ -443,7 +443,7 @@ el hilo principal es quien encadena.
 **Qué cuenta como invocación (prueba mínima):**
 - **Skill:** herramienta `Skill` con el nombre exacto **o** `Read` de su `SKILL.md` en el mismo turno **y** ejecución de sus pasos/plantillas/veredicto canónico (no solo citar el nombre).
 - **Agent:** herramienta `Agent`/`Task` con `subagent_type` exacto **y** bloque `HANDOFF` en la salida del subagente.
-- **Vigencia de la carga de Skill:** **una operación** (una activación/cierre de HU, un code-review, un Modo A, un Modo B). En cadena apilada cada eslabón recarga la skill en su turno; una carga de la HU anterior o de hace horas en la misma sesión no cuenta (detalle: `.cursor/rules/skill-no-imitation.mdc`).
+- **Vigencia de la carga de Skill:** **una operación** (una activación/cierre de HU, un code-review, un Modo A, un Modo B). En cadena apilada cada eslabón recarga la skill en su turno; una carga de la HU anterior o de hace horas en la misma sesión no cuenta (detalle: `.flitai/rules/skill-no-imitation.md`).
 
 **Qué no cuenta (imitación — prohibida):** checklist improvisado en el chat; comentario ADO «usando @flit-…» / branded **sin** haber cargado la skill; `wit_*` / `curl` sueltos; «gates cerrados» en prosa; reutilizar el veredicto de otra HU; abrir PR y «revisar después»; tests del `danny` presentados como certificación QA; plan del hilo que diga «el hilo hace de paso» un rol de la matriz.
 
@@ -523,4 +523,4 @@ Los subagentes no pueden invocar a otros subagentes: cada uno devuelve un bloque
 
 **Éxito de una revisión final = limpio.** `flit-code-review`, `william`, `albert` y `max` (B/D) **solo desbloquean** con `OK` / `PASS` / `SANO`. El triage es **P4**: BLOQUEANTE se corrige y se re-gatea; NOTA va al PR y el veredicto sigue limpio — **prohibido** un segundo ciclo por una Nota. `*-CON-OBSERVACIONES` **no es éxito ni el default** (en 21–24 ago fue ~80 % de los HANDOFF). Sin waiver humano explícito en esta sesión, CON-OBSERVACIONES se trata como FAIL. Un nit no es CON-OBSERVACIONES: es Nota + OK/PASS.
 
-**«Crea / abre el PR» no salta la matriz.** Ese pedido solo autoriza abrir el PR *después* de evaluar y ejecutar los gates Pre-PR de la tabla (`flit-code-review` siempre; `max` B; `william` / `albert` si el diff lo dispara). Veredicto distinto de `OK` / `PASS` / `SANO` (`BLOQUEADO`, `FAIL`, `*-CON-OBSERVACIONES` sin waiver, hallazgos críticos de esquema) → no llamar a `create_pull_request`. Si un gate no aplica, declararlo explícitamente (nunca omitirlo en silencio). Detalle operativo: `.cursor/rules/pre-pr-gates.mdc` y skill `flit-code-review`. El PR abierto significa desarrollo **completo y verificado**; lo que sigue es el `pr-monitor-agent` (merge → `DeployDEV`) y, sin esperar, la siguiente HU. `Resolved` llega con la promoción a `staging`.
+**«Crea / abre el PR» no salta la matriz.** Ese pedido solo autoriza abrir el PR *después* de evaluar y ejecutar los gates Pre-PR de la tabla (`flit-code-review` siempre; `max` B; `william` / `albert` si el diff lo dispara). Veredicto distinto de `OK` / `PASS` / `SANO` (`BLOQUEADO`, `FAIL`, `*-CON-OBSERVACIONES` sin waiver, hallazgos críticos de esquema) → no llamar a `create_pull_request`. Si un gate no aplica, declararlo explícitamente (nunca omitirlo en silencio). Detalle operativo: `.flitai/rules/pre-pr-gates.md` y skill `flit-code-review`. El PR abierto significa desarrollo **completo y verificado**; lo que sigue es el `pr-monitor-agent` (merge → `DeployDEV`) y, sin esperar, la siguiente HU. `Resolved` llega con la promoción a `staging`.

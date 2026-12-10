@@ -38,7 +38,7 @@ PR/HU, **o** `Read` de este `SKILL.md` en el mismo turno + seguir plantillas HTM
 - Modo B solo en Discussion cuando `Custom.Commits` quedó vacío (caso #11500 — no repetir)
 - Saltarse Modo A/B «porque es solo un Bug» — el Bug tiene los mismos campos y el mismo trato
 
-**Hard-gate antes de crear el PR:** aunque el humano diga «crea / abre el PR», el hilo principal **debe** evaluar y ejecutar los gates Pre-PR de `AGENTS.md` (`flit-code-review` siempre; `william` / `albert` si el diff lo dispara) **antes** de `create_pull_request`. «Crea el PR» autoriza el paso final, no salta la matriz. Ver `.cursor/rules/pre-pr-gates.mdc`. Sin veredicto **OK** / **PASS** / **SANO** (éxito limpio; `*-CON-OBSERVACIONES` sin waiver no cuenta) → no abrir el PR.
+**Hard-gate antes de crear el PR:** aunque el humano diga «crea / abre el PR», el hilo principal **debe** evaluar y ejecutar los gates Pre-PR de `AGENTS.md` (`flit-code-review` siempre; `william` / `albert` si el diff lo dispara) **antes** de `create_pull_request`. «Crea el PR» autoriza el paso final, no salta la matriz. Ver `.flitai/rules/pre-pr-gates.md`. Sin veredicto **OK** / **PASS** / **SANO** (éxito limpio; `*-CON-OBSERVACIONES` sin waiver no cuenta) → no abrir el PR.
 
 ---
 
@@ -236,7 +236,7 @@ Con MCP: `wit_work_item_write` (servidor **`azure-devops`**). Con REST: `json.du
 
 | Operación | MCP `github` |
 |-----------|----------------|
-| Crear PR | `create_pull_request` (base `develop`; `title` = `HU <ID>: <descripción>` o `BUG <ID>: <descripción>` — ver `.cursor/rules/convenciones-rama-pr.mdc`) |
+| Crear PR | `create_pull_request` (base `develop`; `title` = `HU <ID>: <descripción>` o `BUG <ID>: <descripción>` — ver `.flitai/rules/convenciones-rama-pr.md`) |
 | Corregir título | `update_pull_request` (si el check `naming` lo marca) |
 | Ver PR / merge SHA | `pull_request_read` method `get` |
 | Checks del HEAD o merge | `pull_request_read` method `get_check_runs`; runs en rama: `actions_list` |
@@ -264,7 +264,7 @@ monitor como freno ni producen un PR verde abandonado.
 | # | Condición | Verificación |
 |---|-----------|----------------|
 | 1 | PR `OPEN` | `state == OPEN` |
-| 2 | Rama origen y título | Flujo HU/Bug: rama `HU/<ID>-<dev>-<desc>` o `BUG/<ID>-…` **y** título `HU <ID>: <descripción>` / `BUG <ID>: …` con el mismo ID (`.cursor/rules/convenciones-rama-pr.mdc`). Sin work item: solo `CHORE/` y `DOCS/` **sin** Modo A/B ADO. El check `naming` cubre esto en CI |
+| 2 | Rama origen y título | Flujo HU/Bug: rama `HU/<ID>-<dev>-<desc>` o `BUG/<ID>-…` **y** título `HU <ID>: <descripción>` / `BUG <ID>: …` con el mismo ID (`.flitai/rules/convenciones-rama-pr.md`). Sin work item: solo `CHORE/` y `DOCS/` **sin** Modo A/B ADO. El check `naming` cubre esto en CI |
 | 3 | Target | Agente: **solo `develop`**. Humano/LT: también `staging` / `release` (promoción) |
 | 4 | Autorización a `develop` | Abrir el PR a `develop` en desarrollo **es** la autorización. Opt-out: el humano dijo «no mergees». No se espera un segundo «sí» en el prompt |
 | 5 | CI build/test | check `build + test` → `success` |

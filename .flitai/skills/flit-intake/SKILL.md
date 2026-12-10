@@ -68,7 +68,7 @@ Fuera de alcance (no se convierte en HU/Bug de esta ráfaga sin un «sí»):
 
 Si no hay ambigüedad que cambie alcance o DoR, **no preguntes**: entrega el borrador.
 Si hay bloqueante y el humano no responde → **parar**. Prohibido inventar la respuesta, una HU
-extra o un Bug. Detalle: `.cursor/rules/planeacion-cierre-vacios.mdc` (P9).
+extra o un Bug. Detalle: `.flitai/rules/planeacion-cierre-vacios.md` (P9).
 
 ### 4. Entregar el paquete de intake
 

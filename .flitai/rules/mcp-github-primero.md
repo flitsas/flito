@@ -34,9 +34,9 @@ En esta máquina `gh` **no** es el CLI de GitHub (visor de ayuda). Comprobar con
 
 ## Antes de `create_pull_request`
 
-No crear el PR sin los gates de `.cursor/rules/pre-pr-gates.mdc` (`flit-code-review` siempre; security/db-review si aplican). «Crea el PR» no salta esa regla.
+No crear el PR sin los gates de `.flitai/rules/pre-pr-gates.md` (`flit-code-review` siempre; security/db-review si aplican). «Crea el PR» no salta esa regla.
 
-**`title` obligatorio en formato canónico** (`.cursor/rules/convenciones-rama-pr.mdc`): `HU <ID>: <descripción>` o `BUG <ID>: <descripción>` — `CHORE:` / `DOCS:` sin work item, `RELEASE:` en promociones. Máximo 100 caracteres, descriptivo, sin punto final, con el mismo ID que la rama `HU/<ID>-<dev>-<desc>`. Un título mal puesto se corrige con `update_pull_request`, no se deja pasar: el check CI `naming` bloquea el merge.
+**`title` obligatorio en formato canónico** (`.flitai/rules/convenciones-rama-pr.md`): `HU <ID>: <descripción>` o `BUG <ID>: <descripción>` — `CHORE:` / `DOCS:` sin work item, `RELEASE:` en promociones. Máximo 100 caracteres, descriptivo, sin punto final, con el mismo ID que la rama `HU/<ID>-<dev>-<desc>`. Un título mal puesto se corrige con `update_pull_request`, no se deja pasar: el check CI `naming` bloquea el merge.
 
 ## Si MCP falla — detener, reintentar, detener e informar
 

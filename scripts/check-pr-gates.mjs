@@ -1,5 +1,5 @@
 // Gate de veredictos pre-PR declarados en el cuerpo del PR — FLITO.
-// Fuente normativa: .cursor/rules/pre-pr-gates.mdc y AGENTS.md (matriz de invocación).
+// Fuente normativa: .flitai/rules/pre-pr-gates.md y AGENTS.md (matriz de invocación).
 //
 // Los gates pre-PR (skill flit-code-review, max modo B, william,
 // albert) son disciplina del hilo: ningún otro check de CI puede saber si

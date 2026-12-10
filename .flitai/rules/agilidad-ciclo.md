@@ -22,4 +22,4 @@ de glob del módulo, mutar en dos capas o relanzar un gate por una Nota.
 
 `*-CON-OBSERVACIONES` no es éxito. Un nit es **Nota + OK/PASS**, no un loop.
 El PR abierto = desarrollo verificado; tras el PR solo `pr-monitor-agent`. Detalle de P9:
-`.cursor/rules/planeacion-cierre-vacios.mdc`.
+`.flitai/rules/planeacion-cierre-vacios.md`.
