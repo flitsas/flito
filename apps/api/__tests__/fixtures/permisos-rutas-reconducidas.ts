@@ -895,4 +895,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/enlace/regenerar', codigo: 'clients.torre_cliente.gestionar' },
   // B3 (decisión de David 2026-12-09): el Administrador descarga el Excel de la torre del cliente desde la ficha.
   { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/exportar', codigo: 'clients.torre_cliente.gestionar' },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva de `admin`, absorbida por `accion.procesos_automaticos.descarte_masivo`, 0343).
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'descarte.masivo.ejecutar' },
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/ejecutar', codigo: 'descarte.masivo.ejecutar' },
 ];

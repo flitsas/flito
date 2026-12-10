@@ -1,10 +1,12 @@
 // Bug #14921 — `/api/flito/descarte`: descarte masivo (admin) de SOAT e impuestos viejos en `solicitado`.
-// Montado en `app.ts` SIN `conAlcance` (admin global, no de un cliente/proveedor/organismo). SOLO rol admin.
+// Montado en `app.ts` SIN `conAlcance` (admin global, no de un cliente/proveedor/organismo). SOLO quien tenga `descarte.masivo.ejecutar` (exclusiva del Administrador, 0343;
+// el literal va en la línea de la ruta porque el lector de guardas solo lee literales).
 // Filtros en el body (AGENTS §14). Fechas en America/Bogota; `enviadoHasta` inclusivo. Sin «descartar todo»:
 // `/ejecutar` exige ids explícitos (máx. 500). `/previsualizar` no muta y registra `logPiiAccess` (search) sin placas.
 import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { authMiddleware, requireRole } from '../../shared/middleware/auth.js';
+import { authMiddleware } from '../../shared/middleware/auth.js';
+import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
 import { descarteMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
@@ -35,7 +37,7 @@ const invalido = (res: Response, e: z.ZodError): void => {
   res.status(400).json({ error: `Datos inválidos: ${detalle}`, code: 'DATOS_INVALIDOS' });
 };
 
-router.post('/previsualizar', requireRole('admin'), descarteMasivoLimiter, async (req, res) => {
+router.post('/previsualizar', exigirFuncion('descarte.masivo.ejecutar'), descarteMasivoLimiter, async (req, res) => {
   const parsed = previsualizarSchema.safeParse(req.body);
   if (!parsed.success) return invalido(res, parsed.error);
   const f = parsed.data;
@@ -55,7 +57,7 @@ router.post('/previsualizar', requireRole('admin'), descarteMasivoLimiter, async
   }
 });
 
-router.post('/ejecutar', requireRole('admin'), descarteMasivoLimiter, async (req, res) => {
+router.post('/ejecutar', exigirFuncion('descarte.masivo.ejecutar'), descarteMasivoLimiter, async (req, res) => {
   const parsed = ejecutarSchema.safeParse(req.body);
   if (!parsed.success) return invalido(res, parsed.error);
   const { tipo, ids } = parsed.data;

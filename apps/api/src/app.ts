@@ -312,7 +312,7 @@ export function createApp() {
   // ADR-0045: vistas de columnas persistidas. Sin `conAlcance`: no son filas de enlace, son configuración por usuario.
   app.use('/api/flito/vistas-columnas', flitoVistasColumnasRoutes);
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
-  // Bug #14921: descarte masivo de SOAT/impuestos viejos. SIN conAlcance (admin global): la ruta exige requireRole('admin').
+  // Bug #14921: descarte masivo de SOAT/impuestos viejos. SIN conAlcance (admin global): las rutas exigen la función exclusiva de admin `descarte.masivo.ejecutar`.
   app.use('/api/flito/descarte', flitoDescarteRoutes);
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.

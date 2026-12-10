@@ -1,14 +1,21 @@
-// Bug #14921 — rutas del descarte masivo: solo admin, validación Zod, auditoría y PII. Servicio mockeado.
+// Bug #14921 — rutas del descarte masivo: guarda `descarte.masivo.ejecutar` (exclusiva del Administrador, 0343), validación Zod,
+// auditoría y PII. Servicio mockeado; `exigirFuncion` real con `resolverPermisos` doble.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import { testToken } from '../helpers/auth.js';
+import type { PermisosResueltos } from '../../src/shared/permisos-efectivos.js';
 
 vi.mock('../../src/db/client.js', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn(), transaction: vi.fn(), execute: vi.fn() },
   getPoolStats: vi.fn(),
 }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
+const resolverMock = vi.fn<(userId: number) => Promise<PermisosResueltos>>();
+vi.mock('../../src/shared/permisos-efectivos.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/shared/permisos-efectivos.js')>()),
+  resolverPermisos: (id: number) => resolverMock(id),
+}));
 const previsualizarMock = vi.fn();
 const ejecutarMock = vi.fn();
 vi.mock('../../src/modules/flito-descarte/flito-descarte.service.js', async (orig) => ({
@@ -26,20 +33,34 @@ app.use(express.json());
 app.use('/api/flito/descarte', rutas);
 
 const UUID = '11111111-1111-4111-8111-111111111111';
+const FUNCION = 'descarte.masivo.ejecutar';
+const permisos = (userId: number, funciones: string[]): PermisosResueltos => ({
+  ok: true, userId, rol: 'admin', tipoEnlace: 'ninguno', proveedor: null, funciones: new Set(funciones), version: `v${userId}`, resueltoEn: new Date(),
+});
 const admin = async () => `Bearer ${await testToken({ role: 'admin' })}`;
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  // Por defecto el usuario del token TIENE la función; los casos de 403 la quitan.
+  resolverMock.mockImplementation(async (id) => permisos(id, [FUNCION]));
+});
 
 describe('autorización', () => {
   it.each(['/previsualizar', '/ejecutar'])('sin token %s responde 401', async (ruta) => {
     expect((await request(app).post(`/api/flito/descarte${ruta}`).send({})).status).toBe(401);
   });
-  it.each(['/previsualizar', '/ejecutar'])('un rol que no es admin recibe 403 en %s', async (ruta) => {
+  it.each(['/previsualizar', '/ejecutar'])('sin la función `descarte.masivo.ejecutar` recibe 403 en %s', async (ruta) => {
+    resolverMock.mockImplementation(async (id) => permisos(id, ['soat.cola.ver']));
     const t = await testToken({ role: 'gestor_impuestos' });
     const res = await request(app).post(`/api/flito/descarte${ruta}`).set('Authorization', `Bearer ${t}`)
       .send({ tipo: 'soat', enviadoHasta: '2026-01-01', ids: [UUID] });
     expect(res.status).toBe(403);
     expect(previsualizarMock).not.toHaveBeenCalled();
     expect(ejecutarMock).not.toHaveBeenCalled();
+  });
+  it.each(['/previsualizar', '/ejecutar'])('con la función la guarda deja pasar %s (llega a la validación: 400 con cuerpo vacío)', async (ruta) => {
+    const res = await request(app).post(`/api/flito/descarte${ruta}`).set('Authorization', await admin()).send({});
+    expect(res.status).toBe(400);
+    expect(resolverMock).toHaveBeenCalled();
   });
 });
 

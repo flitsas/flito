@@ -7,7 +7,7 @@
 // va escrito a mano después de las marcas, con la forma de la 0240.
 import { catalogoCompleto, type FuncionCatalogo } from '../catalogo.js';
 import { ancestrosDe, ROL_CON_TODAS_LAS_ACCIONES } from './expansion.js';
-import { ACCIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
+import { ACCIONES_POSTERIORES_A_LA_0336, ACCIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
 import { lit } from './sql-arbol.js';
 
 /** El ítem que estrena la 0336 (nivel 2), bajo `menu.administracion`. */
@@ -20,7 +20,7 @@ const cadena = (accion: string): string[] => [accion, ...ancestrosDe(accion)];
 export function sqlSiembraProcesosAutomaticos(catalogo: FuncionCatalogo[] = catalogoCompleto()): string {
   const porCodigo = new Map(catalogo.map((f) => [f.codigo, f]));
   const porOrden = (a: string, b: string): number => porCodigo.get(a)!.orden! - porCodigo.get(b)!.orden!;
-  const acciones = Object.keys(ACCIONES_PROCESOS_AUTOMATICOS).sort(porOrden);
+  const acciones = Object.keys(ACCIONES_PROCESOS_AUTOMATICOS).filter((a) => !ACCIONES_POSTERIORES_A_LA_0336.has(a)).sort(porOrden);
   const filas = [ITEM_PROCESOS_AUTOMATICOS, ...acciones].map((c) => porCodigo.get(c)!);
   return [
     `-- 1 ítems (nivel 2) y ${acciones.length} acciones (nivel 3). Generado: no editar a mano.`,
@@ -39,7 +39,7 @@ export function sqlSiembraProcesosAutomaticos(catalogo: FuncionCatalogo[] = cata
 
 /** Los pares (rol, función) que siembra la 0336 para `admin`: la cadena de cada acción (ADR-0022 AC2). */
 export function paresRepartoProcesosAutomaticos(): [string, string][] {
-  return [...new Set(Object.keys(ACCIONES_PROCESOS_AUTOMATICOS).flatMap(cadena))]
+  return [...new Set(Object.keys(ACCIONES_PROCESOS_AUTOMATICOS).filter((a) => !ACCIONES_POSTERIORES_A_LA_0336.has(a)).flatMap(cadena))]
     .map((fn): [string, string] => [ROL_CON_TODAS_LAS_ACCIONES, fn])
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
 }
