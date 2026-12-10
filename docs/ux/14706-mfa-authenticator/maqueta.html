@@ -1,0 +1,493 @@
+<!doctype html>
+<!--
+  MAQUETA DESCARTABLE — Épica #14706 · Verificación en dos pasos (Google / Microsoft Authenticator) + correo obligatorio.
+  Spec: docs/ux/14706-mfa-authenticator.md. NO se importa a apps/web.
+  Hojas reales del kit (rutas relativas) + composición mínima `mq-*` solo con tokens. Sin red ni lógica de negocio:
+  el JS solo filtra vistas, pinta un QR de mentira y alterna el tema. Datos 100 % ficticios.
+  Vistas: ?vista=l2 | l2-error | l3 | l4 | l5 | v1 | v2 | perfil | p3 | usuarios | a1 | a2 | crear  (sin parámetro: todas)
+  Tema: &tema=oscuro
+-->
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FLITO · Verificación en dos pasos (maqueta)</title>
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-variables.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-propuesta.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-ui.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-react.css">
+  <link rel="stylesheet" href="../../../apps/web/src/styles/kit/kit-responsive.css">
+  <style>
+    /* Solo maqueta: composición con tokens del kit, sin HEX. */
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--color-surface); color: var(--color-text-primary); font-family: var(--font-sans, system-ui, sans-serif); }
+    .mq-grid { display: grid; gap: 24px; padding: 24px; grid-template-columns: 1fr; max-width: 1400px; margin: 0 auto; }
+    @media (min-width: 1024px) { .mq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mq-ancha { grid-column: 1 / -1; } }
+    @media (max-width: 639px) { .mq-grid { padding: 12px; gap: 16px; } }
+    .mq-vista { min-width: 0; }
+    .mq-rotulo { font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-tertiary); margin: 0 0 8px; }
+
+    /* Tarjeta del ingreso (reproduce .ingreso__tarjeta fuera de su layout de pantalla completa) */
+    .mq-ingreso { max-width: 440px; margin: 0 auto; background: var(--color-surface-elevated); border: 1px solid var(--color-border);
+      border-radius: 16px; padding: 32px; display: grid; gap: 18px; }
+    @media (max-width: 639px) { .mq-ingreso { padding: 20px; } }
+    .mq-ingreso h2 { margin: 0; font-size: 1.5rem; font-weight: 600; color: var(--color-text-primary); }
+    .mq-nota { margin: 4px 0 0; font-size: .875rem; color: var(--color-text-secondary); }
+    .mq-logo { height: 28px; }
+    .mq-paso { font-size: .75rem; font-weight: 600; color: var(--color-text-tertiary); margin: 0 0 4px; }
+    .mq-pie { font-size: .75rem; color: var(--color-text-tertiary); text-align: center; margin: 0; }
+    .mq-enlaces { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+    .mq-ingreso .btn { width: 100%; min-height: 44px; justify-content: center; }
+    .mq-ingreso .btn.ghost { width: auto; min-height: 36px; padding-inline: 4px; }
+
+    .mq-campo { display: grid; gap: 6px; }
+    .mq-campo label { font-size: .875rem; font-weight: 600; color: var(--color-text-primary); }
+    .mq-campo .control { width: 100%; height: 44px; padding: 0 12px; font: inherit; color: var(--color-text-primary); background: var(--color-surface-elevated); border: 1px solid var(--color-border-control); }
+    .mq-campo .control:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 1px; }
+    .mq-codigo { font-variant-numeric: tabular-nums; letter-spacing: .35em; font-size: 1.25rem !important; }
+    .mq-codigo-resp { font-family: ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
+    .control[aria-invalid="true"] { border-color: var(--kit-naranja-texto) !important; }
+    .mq-error { margin: 0; font-size: .8125rem; font-weight: 500; color: var(--kit-naranja-texto); }
+    .mq-ayuda { margin: 0; font-size: .75rem; color: var(--color-text-tertiary); }
+    .mq-lista-pasos { margin: 0; padding-left: 1.25rem; font-size: .875rem; color: var(--color-text-primary); display: grid; gap: 4px; }
+
+    .mq-qr-caja { display: flex; justify-content: center; }
+    .mq-qr { width: 176px; height: 176px; padding: 10px; background: #fff; /* lienzo del QR: blanco como el papel, en ambos temas */ border: 1px solid var(--color-border); border-radius: 9px; }
+    .mq-clave { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .mq-clave code { flex: 1 1 14rem; min-width: 0; word-break: break-all; font-family: ui-monospace, monospace; font-size: 1rem; letter-spacing: .08em;
+      padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface); color: var(--color-text-primary); }
+    .mq-btn-sec { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px; font: inherit; font-size: .875rem; font-weight: 600;
+      color: var(--color-action); background: var(--color-surface-elevated); border: 1px solid var(--color-border-control); border-radius: 9px; cursor: pointer; transition: background-color .15s; }
+    .mq-btn-sec:hover { background: var(--kit-hover); }
+    .mq-btn-sec:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
+    .mq-btn-peligro { color: var(--kit-naranja-texto); }
+    @media (max-width: 639px) { .mq-clave .mq-btn-sec, .mq-acciones-resp .mq-btn-sec { width: 100%; min-height: 44px; } }
+
+    .mq-codigos { list-style: none; margin: 0; padding: 12px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px;
+      border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface); counter-reset: c; }
+    .mq-codigos li { counter-increment: c; display: flex; gap: 8px; align-items: baseline; font-size: .9375rem; }
+    .mq-codigos li::before { content: counter(c); min-width: 1.25rem; text-align: right; font-size: .75rem; color: var(--color-text-tertiary); }
+    .mq-codigos code { font-family: ui-monospace, monospace; letter-spacing: .06em; color: var(--color-text-primary); }
+    .mq-acciones-resp { display: flex; flex-wrap: wrap; gap: 8px; }
+    .mq-casilla { display: flex; align-items: flex-start; gap: 10px; font-size: .875rem; color: var(--color-text-primary); cursor: pointer; border-radius: 6px; padding: 4px; }
+    .mq-casilla:hover { background: var(--kit-hover); }
+    .mq-casilla input { margin-top: 2px; width: 18px; height: 18px; flex-shrink: 0; }
+
+    /* Pantallas internas: cabecera de página, tarjetas y modales */
+    .mq-pagina { display: flex; flex-direction: column; gap: 20px; }
+    .mq-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 24px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface-elevated); }
+    .mq-cab h1 { margin: 0; font-size: 1.5rem; font-weight: 600; }
+    .mq-cab p { margin: 4px 0 0; font-size: .875rem; color: var(--color-text-secondary); }
+    .mq-tarjeta { max-width: 42rem; padding: 24px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface-elevated); display: grid; gap: 14px; }
+    .mq-tarjeta-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .mq-tarjeta h2 { margin: 0; font-size: 1.25rem; font-weight: 500; color: var(--color-text-primary); }
+    .mq-tarjeta p { margin: 0; font-size: .9375rem; color: var(--color-text-primary); }
+    .mq-tarjeta .mq-sec { color: var(--color-text-secondary); font-size: .875rem; }
+    .mq-fila-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .mq-dl { display: grid; grid-template-columns: 1fr; gap: 12px 24px; margin: 0; }
+    @media (min-width: 640px) { .mq-dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .mq-dl dt { font-size: .75rem; color: var(--color-text-tertiary); } .mq-dl dd { margin: 2px 0 0; }
+
+    .mq-chip { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 10px; font-size: .75rem; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+    .mq-chip.ok { background: var(--flit-chip-success-bg, var(--color-surface)); color: var(--flit-chip-success-ink, var(--color-text-primary)); }
+    .mq-chip.warn { background: var(--flit-chip-warning-bg, var(--color-surface)); color: var(--flit-chip-warning-ink, var(--color-text-primary)); }
+    .mq-chip.neutral { background: var(--flit-chip-neutral-bg, var(--color-surface)); color: var(--flit-chip-neutral-ink, var(--color-text-secondary)); }
+
+    .mq-modal { max-width: 34rem; margin: 0 auto; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface-elevated); overflow: hidden; }
+    .mq-modal-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--color-border); }
+    .mq-modal-cab h2 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+    .mq-x { background: none; border: 0; font-size: 1.25rem; line-height: 1; color: var(--color-text-secondary); cursor: pointer; border-radius: 6px; padding: 4px 8px; }
+    .mq-x:hover { background: var(--kit-hover); }
+    .mq-modal-cuerpo { padding: 20px; display: grid; gap: 14px; font-size: .9375rem; }
+    .mq-modal-cuerpo p { margin: 0; }
+    .mq-modal-cuerpo ul { margin: 0; padding-left: 1.25rem; display: grid; gap: 4px; }
+    .mq-modal-pie { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--color-border); }
+    @media (max-width: 639px) { .mq-modal-pie { flex-direction: column-reverse; } .mq-modal-pie > * { width: 100%; min-height: 44px; } }
+    .btn.mq-sm { padding: 6px 18px; font-size: .875rem; }
+
+    .mq-tabla { overflow-x: auto; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface-elevated); }
+    .mq-tabla table { width: 100%; border-collapse: collapse; font-size: .8125rem; min-width: 980px; }
+    .mq-tabla th, .mq-tabla td { padding: 10px 12px; border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: middle; }
+    .mq-tabla th { color: var(--color-text-secondary); font-weight: 600; white-space: nowrap; }
+    .mq-tabla tbody tr:hover { background: var(--kit-hover); }
+    .mq-tabla .mq-nueva { outline: 2px dashed var(--kit-azul); outline-offset: -4px; }
+    .mq-acc { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .mq-ghost { background: none; border: 0; padding: 4px 8px; font: inherit; font-size: .8125rem; font-weight: 600; color: var(--color-action); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: 6px; }
+    .mq-ghost:hover { background: var(--kit-hover); }
+    .mq-ghost[disabled] { opacity: .5; cursor: not-allowed; }
+    .mq-tu { margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--color-action); }
+    .mq-esq-qr { width: 176px; height: 176px; border-radius: 9px; }
+    .mq-motivo { margin: 0; font-size: .75rem; color: var(--color-text-tertiary); }
+    .mq-leyenda { font-size: .75rem; color: var(--color-text-tertiary); margin: 8px 0 0; }
+    .btn[disabled] { opacity: .45; cursor: not-allowed; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  </style>
+</head>
+<body>
+<main class="mq-grid">
+
+  <!-- L2 · código de la app -->
+  <section class="mq-vista" data-vista="l2">
+    <p class="mq-rotulo">L2 · Ingreso · código de la app</p>
+    <div class="mq-ingreso">
+      <img class="mq-logo" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+      <div>
+        <h2>Verificación en dos pasos</h2>
+        <p class="mq-nota" id="l2-instr">Abre Google Authenticator o Microsoft Authenticator y escribe el código de 6 dígitos de FLITO.</p>
+      </div>
+      <form class="mq-campo" onsubmit="return false">
+        <label for="l2-codigo">Código de 6 dígitos</label>
+        <input id="l2-codigo" class="control mq-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="l2-instr" placeholder="000000">
+      </form>
+      <button class="btn" data-variante="primario" disabled>Verificar</button>
+      <div class="mq-enlaces">
+        <button class="btn ghost" type="button">Usar un código de respaldo</button>
+        <button class="btn ghost" type="button">Volver al inicio de sesión</button>
+      </div>
+      <p class="mq-pie">Conexión cifrada · FLIT S.A.S. · 2026</p>
+    </div>
+  </section>
+
+  <!-- L2 · error -->
+  <section class="mq-vista" data-vista="l2-error">
+    <p class="mq-rotulo">L2 · Código inválido o vencido</p>
+    <div class="mq-ingreso">
+      <img class="mq-logo" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+      <div>
+        <h2>Verificación en dos pasos</h2>
+        <p class="mq-nota">Abre Google Authenticator o Microsoft Authenticator y escribe el código de 6 dígitos de FLITO.</p>
+      </div>
+      <div class="mq-campo">
+        <label for="l2e-codigo">Código de 6 dígitos</label>
+        <input id="l2e-codigo" class="control mq-codigo" inputmode="numeric" autocomplete="one-time-code" aria-invalid="true" aria-describedby="l2e-err" placeholder="000000">
+        <p id="l2e-err" class="mq-error" role="alert">El código no es válido o ya venció. Escribe el código que muestra la app ahora.</p>
+      </div>
+      <button class="btn" data-variante="primario" disabled>Verificar</button>
+      <div class="mq-enlaces">
+        <button class="btn ghost" type="button">Usar un código de respaldo</button>
+        <button class="btn ghost" type="button">Volver al inicio de sesión</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- L3 · respaldo -->
+  <section class="mq-vista" data-vista="l3">
+    <p class="mq-rotulo">L3 · Ingreso · código de respaldo</p>
+    <div class="mq-ingreso">
+      <img class="mq-logo" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+      <div>
+        <h2>Usa un código de respaldo</h2>
+        <p class="mq-nota" id="l3-instr">Escribe uno de los 10 códigos que guardaste al activar la verificación. Cada código sirve una sola vez.</p>
+      </div>
+      <div class="mq-campo">
+        <label for="l3-codigo">Código de respaldo</label>
+        <input id="l3-codigo" class="control mq-codigo-resp" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="l3-instr" value="K7PM-3XQ9">
+      </div>
+      <button class="btn" data-variante="primario">Verificar</button>
+      <div class="mq-enlaces">
+        <button class="btn ghost" type="button">Usar el código de la app</button>
+        <button class="btn ghost" type="button">Volver al inicio de sesión</button>
+      </div>
+      <p class="mq-ayuda">¿Sin celular ni códigos? Pide a tu administrador que restablezca tu verificación en dos pasos.</p>
+    </div>
+  </section>
+
+  <!-- L4 · bloqueado -->
+  <section class="mq-vista" data-vista="l4">
+    <p class="mq-rotulo">L4 · Ingreso · bloqueado (mensaje de bloqueo existente)</p>
+    <div class="mq-ingreso">
+      <img class="mq-logo" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+      <h2 tabindex="-1">Verificación en dos pasos</h2>
+      <div class="kit-alerta" data-tono="danger" role="alert">
+        <img src="../../../apps/web/public/kit/aviso-error.svg" alt="" aria-hidden="true" class="kit-alerta__icono">
+        <p class="m-0 text-sm" style="margin:0">{Mensaje de bloqueo que ya muestra el login hoy, p. ej. «Demasiados intentos. Espera unos minutos y vuelve a intentarlo.»}</p>
+      </div>
+      <button class="btn secondary" type="button">Volver al inicio de sesión</button>
+    </div>
+  </section>
+
+  <!-- L5 · correo -->
+  <section class="mq-vista" data-vista="l5">
+    <p class="mq-rotulo">L5 · Ingreso · registra tu correo (con error de formato)</p>
+    <div class="mq-ingreso">
+      <img class="mq-logo" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+      <div>
+        <h2>Registra tu correo</h2>
+        <p class="mq-nota">Tu cuenta aún no tiene un correo registrado. Escríbelo para continuar.</p>
+      </div>
+      <div class="mq-campo">
+        <label for="l5-correo">Correo electrónico</label>
+        <input id="l5-correo" class="control" type="email" autocomplete="email" value="juan.perez@empresa" aria-invalid="true" aria-describedby="l5-err">
+        <p id="l5-err" class="mq-error" role="alert">Escribe un correo válido, por ejemplo nombre@empresa.com.</p>
+      </div>
+      <button class="btn" data-variante="primario">Guardar y continuar</button>
+      <div class="mq-enlaces"><button class="btn ghost" type="button">Cerrar sesión</button></div>
+    </div>
+  </section>
+
+  <!-- V1 · vincular paso 1 -->
+  <section class="mq-vista" data-vista="v1">
+    <p class="mq-rotulo">V1 · Ingreso · el admin la activó: vincular (paso 1 de 2)</p>
+    <div class="mq-ingreso">
+      <img class="mq-logo" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+      <div>
+        <p class="mq-paso">Paso 1 de 2</p>
+        <h2>Vincula tu app de autenticación</h2>
+      </div>
+      <ol class="mq-lista-pasos">
+        <li>Abre Google Authenticator o Microsoft Authenticator.</li>
+        <li>Agrega una cuenta y escanea este código QR.</li>
+      </ol>
+      <div class="mq-qr-caja">
+        <svg class="mq-qr" data-qr role="img" aria-label="Código QR para vincular FLITO en tu app de autenticación. Si no puedes escanearlo, usa la clave de configuración que aparece debajo." viewBox="0 0 29 29"></svg>
+      </div>
+      <div class="mq-campo">
+        <p class="mq-ayuda" id="v1-clave-ayuda" style="font-size:.875rem;color:var(--color-text-secondary)">¿No puedes escanearlo? Escribe esta clave de configuración en la app:</p>
+        <div class="mq-clave">
+          <code aria-describedby="v1-clave-ayuda">JBSW Y3DP EHPK 3PXP K7QM 2RTA</code>
+          <button class="mq-btn-sec" type="button">Copiar clave</button>
+        </div>
+        <span class="sr-only" aria-live="polite"></span>
+      </div>
+      <ol class="mq-lista-pasos" start="3"><li>Escribe el código de 6 dígitos que muestra la app.</li></ol>
+      <div class="mq-campo">
+        <label for="v1-codigo">Código de 6 dígitos</label>
+        <input id="v1-codigo" class="control mq-codigo" inputmode="numeric" autocomplete="one-time-code" placeholder="000000">
+      </div>
+      <button class="btn" data-variante="primario" disabled>Confirmar</button>
+      <div class="mq-enlaces"><button class="btn ghost" type="button">Cerrar sesión</button></div>
+    </div>
+  </section>
+
+  <!-- V2 · respaldos -->
+  <section class="mq-vista" data-vista="v2">
+    <p class="mq-rotulo">V2 · Ingreso · códigos de respaldo (paso 2 de 2)</p>
+    <div class="mq-ingreso">
+      <img class="mq-logo" src="../../../apps/web/public/kit/logo-claro.svg" alt="FLIT">
+      <div>
+        <p class="mq-paso">Paso 2 de 2</p>
+        <h2 tabindex="-1">Guarda tus códigos de respaldo</h2>
+      </div>
+      <div class="kit-alerta" data-tono="warn">
+        <img src="../../../apps/web/public/kit/aviso-alerta.svg" alt="" aria-hidden="true" class="kit-alerta__icono">
+        <p style="margin:0;font-size:.875rem">Solo los verás esta vez. Sirven para entrar si pierdes el celular. Cada uno se usa una sola vez.</p>
+      </div>
+      <ol class="mq-codigos" aria-label="Códigos de respaldo">
+        <li><code>K7PM-3XQ9</code></li><li><code>R4TW-8HNC</code></li><li><code>B2ZD-6KVE</code></li><li><code>M9GA-4TJX</code></li><li><code>W3NH-7CPR</code></li>
+        <li><code>E8QF-2MZU</code></li><li><code>T5XK-9BDW</code></li><li><code>H6RJ-3NAG</code></li><li><code>C4VP-8EYT</code></li><li><code>Z7MB-5WQH</code></li>
+      </ol>
+      <div class="mq-acciones-resp">
+        <button class="mq-btn-sec" type="button">Copiar códigos</button>
+        <button class="mq-btn-sec" type="button">Descargar .txt</button>
+      </div>
+      <label class="mq-casilla"><input type="checkbox" data-casilla>Guardé mis códigos de respaldo en un lugar seguro.</label>
+      <button class="btn" data-variante="primario" data-depende disabled aria-describedby="v2-motivo">Continuar</button>
+      <p id="v2-motivo" class="mq-motivo">Marca la casilla cuando hayas guardado los códigos.</p>
+    </div>
+  </section>
+
+  <!-- Perfil · tarjeta en sus estados -->
+  <section class="mq-vista mq-ancha" data-vista="perfil">
+    <p class="mq-rotulo">P-card · Mi perfil · tarjeta «Verificación en dos pasos» (inactiva · activa con respaldos bajos · por vincular)</p>
+    <div class="mq-pagina">
+      <div class="mq-cab">
+        <div><h1>Mi perfil</h1><p>Juan Pérez · Administrador</p></div>
+        <button class="btn" type="button">Cambiar contraseña</button>
+      </div>
+      <div class="mq-tarjeta">
+        <h2>Su cuenta</h2>
+        <dl class="mq-dl">
+          <div><dt>Usuario</dt><dd>jperez</dd></div><div><dt>Nombre</dt><dd>Juan Pérez</dd></div>
+          <div><dt>Correo</dt><dd>juan.perez@empresa.com</dd></div><div><dt>Rol</dt><dd>Administrador</dd></div>
+        </dl>
+      </div>
+      <div class="mq-tarjeta" aria-labelledby="pc1">
+        <div class="mq-tarjeta-cab"><h2 id="pc1">Verificación en dos pasos</h2><span class="mq-chip neutral">Inactiva</span></div>
+        <p>Además de su contraseña, FLITO le pedirá un código de Google Authenticator o Microsoft Authenticator al iniciar sesión.</p>
+        <div class="mq-fila-botones"><button class="mq-btn-sec" type="button">Activar</button></div>
+      </div>
+      <div class="mq-tarjeta" aria-labelledby="pc2">
+        <div class="mq-tarjeta-cab"><h2 id="pc2">Verificación en dos pasos</h2><span class="mq-chip ok">Activa</span></div>
+        <p class="mq-sec">Vinculada el 3 dic 2026 · Le quedan 2 códigos de respaldo.</p>
+        <div class="kit-alerta" data-tono="warn" role="status">
+          <img src="../../../apps/web/public/kit/aviso-alerta.svg" alt="" aria-hidden="true" class="kit-alerta__icono">
+          <p style="margin:0;font-size:.875rem">Le quedan 2 códigos de respaldo. Vuelva a vincular su app para obtener 10 nuevos.</p>
+        </div>
+        <div class="mq-fila-botones">
+          <button class="mq-btn-sec" type="button">Volver a vincular</button>
+          <button class="mq-ghost mq-btn-peligro" type="button">Desactivar</button>
+        </div>
+        <p class="mq-motivo">Use «Volver a vincular» si cambió de celular o de app.</p>
+      </div>
+      <div class="mq-tarjeta" aria-labelledby="pc3">
+        <div class="mq-tarjeta-cab"><h2 id="pc3">Verificación en dos pasos</h2><span class="mq-chip warn">Por vincular</span></div>
+        <p>Su administrador la activó. Vincule su app ahora o se le pedirá en su próximo ingreso.</p>
+        <div class="mq-fila-botones"><button class="mq-btn-sec" type="button">Vincular ahora</button></div>
+      </div>
+      <div class="mq-tarjeta" aria-busy="true">
+        <div class="mq-tarjeta-cab"><h2>Verificación en dos pasos</h2></div>
+        <div class="kit-esqueleto" style="height:14px;width:80%"></div>
+        <div class="kit-esqueleto" style="height:14px;width:55%"></div>
+        <div class="kit-esqueleto" style="height:36px;width:8rem;border-radius:9px"></div>
+        <p class="mq-leyenda">Estado cargando (esqueleto de la misma tarjeta).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- P3 · desactivar -->
+  <section class="mq-vista" data-vista="p3">
+    <p class="mq-rotulo">P3 · Mi perfil · modal desactivar</p>
+    <div class="mq-modal" role="dialog" aria-labelledby="p3-t">
+      <div class="mq-modal-cab"><h2 id="p3-t">Desactivar verificación en dos pasos</h2><button class="mq-x" aria-label="Cerrar">×</button></div>
+      <div class="mq-modal-cuerpo">
+        <p>Al desactivarla:</p>
+        <ul><li>FLITO le pedirá solo usuario y contraseña.</li><li>Sus códigos de respaldo dejarán de servir.</li></ul>
+        <p id="p3-instr">Para confirmar, escriba el código que muestra su app ahora.</p>
+        <div class="mq-campo">
+          <label for="p3-codigo">Código de 6 dígitos</label>
+          <input id="p3-codigo" class="control mq-codigo" inputmode="numeric" autocomplete="one-time-code" aria-describedby="p3-instr" placeholder="000000">
+        </div>
+        <div><button class="mq-ghost" type="button">Usar un código de respaldo</button></div>
+      </div>
+      <div class="mq-modal-pie">
+        <button class="mq-btn-sec" type="button">Cancelar</button>
+        <button class="btn alerta mq-sm" type="button">Desactivar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- P1 en modal (activar desde perfil) -->
+  <section class="mq-vista" data-vista="p1">
+    <p class="mq-rotulo">P1 · Mi perfil · activar (paso 1 de 2), QR cargando</p>
+    <div class="mq-modal" role="dialog" aria-labelledby="p1-t">
+      <div class="mq-modal-cab"><h2 id="p1-t">Activar verificación en dos pasos · Paso 1 de 2</h2><button class="mq-x" aria-label="Cerrar">×</button></div>
+      <div class="mq-modal-cuerpo">
+        <ol class="mq-lista-pasos">
+          <li>Abra Google Authenticator o Microsoft Authenticator.</li>
+          <li>Agregue una cuenta y escanee este código QR.</li>
+        </ol>
+        <div class="mq-qr-caja" role="status"><div class="kit-esqueleto mq-esq-qr"></div><span class="sr-only">Generando el código…</span></div>
+        <p class="mq-leyenda" style="text-align:center">Mientras carga no se muestran la clave ni el campo de código.</p>
+      </div>
+      <div class="mq-modal-pie">
+        <button class="mq-btn-sec" type="button">Cancelar</button>
+        <button class="btn mq-sm" type="button" disabled>Confirmar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Usuarios · tabla -->
+  <section class="mq-vista mq-ancha" data-vista="usuarios">
+    <p class="mq-rotulo">U-tabla · Usuarios · columna «Dos pasos» + botón en la fila (lo nuevo, con borde punteado)</p>
+    <div class="mq-tabla">
+      <table aria-label="Lista de usuarios">
+        <thead><tr><th>Usuario</th><th>Nombre</th><th>Email</th><th>Rol</th><th>Ámbito</th><th>Estado</th><th class="mq-nueva">Dos pasos</th><th style="text-align:right">Acciones</th></tr></thead>
+        <tbody>
+          <tr><td><strong>dchica</strong><span class="mq-tu">(tú)</span></td><td>David Chica</td><td>d.chica@empresa.com</td><td><span class="mq-chip neutral">Administrador</span></td><td>—</td><td><span class="mq-chip ok">Activo</span></td><td class="mq-nueva"><span class="mq-chip ok">Activa</span></td>
+            <td><div class="mq-acc"><button class="mq-ghost">Editar</button><button class="mq-ghost">Contraseña</button><button class="mq-ghost mq-nueva" aria-label="Verificación en dos pasos de David Chica">Dos pasos</button><button class="btn alerta mq-sm" disabled>Desactivar</button><button class="btn alerta mq-sm" disabled>Dar de baja</button></div></td></tr>
+          <tr><td><strong>jperez</strong></td><td>Juan Pérez</td><td>juan.perez@empresa.com</td><td><span class="mq-chip neutral">Operador</span></td><td>Compañía Andina</td><td><span class="mq-chip ok">Activo</span></td><td class="mq-nueva"><span class="mq-chip ok">Activa</span></td>
+            <td><div class="mq-acc"><button class="mq-ghost">Editar</button><button class="mq-ghost">Contraseña</button><button class="mq-ghost mq-nueva" aria-label="Verificación en dos pasos de Juan Pérez">Dos pasos</button><button class="btn alerta mq-sm">Desactivar</button><button class="btn alerta mq-sm">Dar de baja</button></div></td></tr>
+          <tr><td><strong>mruiz</strong></td><td>María Ruiz</td><td>—</td><td><span class="mq-chip neutral">Facturación</span></td><td>—</td><td><span class="mq-chip ok">Activo</span></td><td class="mq-nueva"><span class="mq-chip neutral">Inactiva</span></td>
+            <td><div class="mq-acc"><button class="mq-ghost">Editar</button><button class="mq-ghost">Contraseña</button><button class="mq-ghost mq-nueva" aria-label="Verificación en dos pasos de María Ruiz">Dos pasos</button><button class="btn alerta mq-sm">Desactivar</button><button class="btn alerta mq-sm">Dar de baja</button></div></td></tr>
+          <tr><td><strong>lgomez</strong></td><td>Luis Gómez</td><td>l.gomez@empresa.com</td><td><span class="mq-chip neutral">Proveedor</span></td><td>Gestores Norte</td><td><span class="mq-chip ok">Activo</span></td><td class="mq-nueva"><span class="mq-chip warn">Por vincular</span></td>
+            <td><div class="mq-acc"><button class="mq-ghost">Editar</button><button class="mq-ghost">Contraseña</button><button class="mq-ghost mq-nueva" aria-label="Verificación en dos pasos de Luis Gómez">Dos pasos</button><button class="btn alerta mq-sm">Desactivar</button><button class="btn alerta mq-sm">Dar de baja</button></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="mq-leyenda">Por debajo de 900 px, DataTable pasa a tarjetas: «Dos pasos» queda como un par rótulo-valor más.</p>
+  </section>
+
+  <!-- A1 · modal admin -->
+  <section class="mq-vista" data-vista="a1">
+    <p class="mq-rotulo">A1 · Usuarios · modal del admin (activa)</p>
+    <div class="mq-modal" role="dialog" aria-labelledby="a1-t">
+      <div class="mq-modal-cab"><h2 id="a1-t">Verificación en dos pasos de Juan Pérez</h2><button class="mq-x" aria-label="Cerrar">×</button></div>
+      <div class="mq-modal-cuerpo">
+        <p><span class="mq-chip ok">Activa</span>&nbsp; Vinculada el 3 dic 2026.</p>
+        <p>Si Juan Pérez perdió el celular o cambió de app, resetee su verificación.</p>
+      </div>
+      <div class="mq-modal-pie">
+        <button class="mq-btn-sec" type="button">Cerrar</button>
+        <button class="mq-btn-sec mq-btn-peligro" type="button">Desactivar</button>
+        <button class="btn alerta mq-sm" type="button">Resetear…</button>
+      </div>
+    </div>
+    <div class="mq-modal" role="dialog" aria-labelledby="a1b-t" style="margin-top:16px">
+      <div class="mq-modal-cab"><h2 id="a1b-t">Verificación en dos pasos de María Ruiz</h2><button class="mq-x" aria-label="Cerrar">×</button></div>
+      <div class="mq-modal-cuerpo">
+        <p><span class="mq-chip neutral">Inactiva</span></p>
+        <p>Al activarla, María Ruiz tendrá que vincular su app de autenticación la próxima vez que inicie sesión. Usted no verá su código QR.</p>
+      </div>
+      <div class="mq-modal-pie">
+        <button class="mq-btn-sec" type="button">Cerrar</button>
+        <button class="btn mq-sm" type="button">Activar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- A2 · confirmación reset -->
+  <section class="mq-vista" data-vista="a2">
+    <p class="mq-rotulo">A2 · Usuarios · confirmar reseteo (dentro del mismo modal)</p>
+    <div class="mq-modal" role="dialog" aria-labelledby="a2-t">
+      <div class="mq-modal-cab"><h2 id="a2-t" tabindex="-1">¿Resetear la verificación en dos pasos de Juan Pérez?</h2><button class="mq-x" aria-label="Cerrar">×</button></div>
+      <div class="mq-modal-cuerpo">
+        <ul>
+          <li>Se borra la vinculación con su app.</li>
+          <li>Sus 10 códigos de respaldo dejan de servir.</li>
+          <li>Se cierran todas sus sesiones abiertas.</li>
+          <li>En su próximo ingreso tendrá que vincular su app de nuevo.</li>
+        </ul>
+      </div>
+      <div class="mq-modal-pie">
+        <button class="mq-btn-sec" type="button">Volver</button>
+        <button class="btn alerta mq-sm" type="button">Resetear verificación</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Crear usuario · email -->
+  <section class="mq-vista" data-vista="crear">
+    <p class="mq-rotulo">C-form · Nuevo usuario · Email obligatorio (error en línea)</p>
+    <div class="mq-modal" role="dialog" aria-labelledby="cf-t">
+      <div class="mq-modal-cab"><h2 id="cf-t">Nuevo usuario</h2><button class="mq-x" aria-label="Cerrar">×</button></div>
+      <div class="mq-modal-cuerpo">
+        <div class="mq-campo"><label for="cf-u">Username (login)</label><input id="cf-u" class="control" value="mruiz"></div>
+        <div class="mq-campo"><label for="cf-n">Nombre completo</label><input id="cf-n" class="control" value="María Ruiz"></div>
+        <div class="mq-campo">
+          <label for="cf-e">Email</label>
+          <input id="cf-e" class="control" type="email" value="maria.ruiz@" aria-invalid="true" aria-describedby="cf-e-err">
+          <p id="cf-e-err" class="mq-error" role="alert">Escriba un correo válido, por ejemplo nombre@empresa.com.</p>
+        </div>
+        <p class="mq-leyenda">… resto del formulario sin cambios (contraseña, rol, ámbito, permisos).</p>
+      </div>
+      <div class="mq-modal-pie">
+        <button class="mq-btn-sec" type="button">Cancelar</button>
+        <button class="btn mq-sm" type="button">Crear usuario</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+<script>
+  // Solo maqueta: filtro de vistas, tema, QR de mentira y la casilla que habilita «Continuar».
+  const q = new URLSearchParams(location.search);
+  if (q.get('tema') === 'oscuro') document.documentElement.setAttribute('data-theme', 'dark');
+  const vista = q.get('vista');
+  if (vista) document.querySelectorAll('[data-vista]').forEach((s) => { if (s.dataset.vista !== vista) s.remove(); else s.classList.add('mq-ancha'); });
+  document.querySelectorAll('svg[data-qr]').forEach((svg) => {
+    let s = 7, h = '';
+    const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    const ojo = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#000"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#000"/>`;
+    for (let y = 0; y < 29; y++) for (let x = 0; x < 29; x++) {
+      const enOjo = (x < 8 && y < 8) || (x > 20 && y < 8) || (x < 8 && y > 20);
+      if (!enOjo && rnd() > 0.52) h += `<rect x="${x}" y="${y}" width="1" height="1" fill="#000"/>`;
+    }
+    svg.innerHTML = h + ojo(0, 0) + ojo(22, 0) + ojo(0, 22);
+  });
+  document.querySelectorAll('[data-casilla]').forEach((c) => c.addEventListener('change', () => {
+    const b = c.closest('.mq-ingreso, .mq-modal').querySelector('[data-depende]'); if (b) b.disabled = !c.checked;
+  }));
+</script>
+</body>
+</html>
