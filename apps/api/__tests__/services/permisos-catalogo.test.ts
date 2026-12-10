@@ -240,6 +240,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['bolsas.transito.inactivar', 2],
       ['clients.torre_cliente.gestionar', 4], // Épica #14682 (ADR-0058): GET, PUT y POST /regenerar del enlace de la torre por cliente; + POST /exportar (B3)
       ['derechos.cola.ver', 2],
+      ['descarte.masivo.ejecutar', 2], // Bug #14921 (0343): POST /previsualizar y POST /ejecutar del descarte masivo
       ['ia_consumo.registros.ver', 4], // Épica #14548 (ADR-0051): `GET /catalogos`, `POST /buscar`, `GET /:id` y (bloque B) la primera guarda de `POST /registros/exportar`
       ['impuestos.certificacion_directa.gestionar', 12],
       // Épica #14713 (ADR-0056): alta y baja de la lista blanca comparten `impuestos.clases_bajo_cilindraje.editar`; su

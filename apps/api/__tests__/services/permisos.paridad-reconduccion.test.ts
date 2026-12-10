@@ -295,6 +295,10 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
       // B3: el Excel de la torre del cliente desde la ficha (misma función).
       'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/exportar',
+      // Bug #14921: `descarte.masivo.ejecutar` nace en el árbol (0343; `accion.procesos_automaticos.descarte_masivo`,
+      // exclusiva de `admin`); no se siembra.
+      'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
+      'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
     ]);
   });
 });

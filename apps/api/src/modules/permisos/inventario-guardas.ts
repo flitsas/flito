@@ -151,6 +151,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'tramites', fichero: 'flito-lotes/flito-lotes.routes.ts' },
   // Épica #14682 (ADR-0058): administración del enlace sin login de la torre por cliente (exclusiva del Administrador).
   { modulo: 'clients', fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts' },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva del Administrador).
+  { modulo: 'descarte', fichero: 'flito-descarte/flito-descarte.routes.ts' },
 ];
 
 /**

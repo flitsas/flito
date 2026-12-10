@@ -300,6 +300,9 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "clients", fichero: "flito-torre-cliente/flito-torre-cliente.routes.ts", metodo: "POST", ruta: "/companias/:clienteId/enlace/regenerar", roles: ["admin"], heredada: false },
   // Épica #14682 B3: el Excel de la torre del cliente desde la ficha; reutiliza `clients.torre_cliente.gestionar` (sin siembra).
   { modulo: "clients", fichero: "flito-torre-cliente/flito-torre-cliente.routes.ts", metodo: "POST", ruta: "/companias/:clienteId/exportar", roles: ["admin"], heredada: false },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos, exclusiva del Administrador (nace en el árbol; su acción la siembra la 0343).
+  { modulo: "descarte", fichero: "flito-descarte/flito-descarte.routes.ts", metodo: "POST", ruta: "/previsualizar", roles: ["admin"], heredada: false },
+  { modulo: "descarte", fichero: "flito-descarte/flito-descarte.routes.ts", metodo: "POST", ruta: "/ejecutar", roles: ["admin"], heredada: false },
   // HU #13960: «Eliminar proveedores», exclusiva del Administrador (nace en el árbol; su acción la siembra la 0263).
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/organismos", roles: ["admin","auditor"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/organismos/:codigo/vigencias", roles: ["admin","auditor"], heredada: false },

@@ -103,6 +103,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0340_permisos_lotes_entrega.sql', // Épica #14782 (ADR-0057): «Generar/Ver lotes para FLIT 2» (admin; auditor «Ver»; calco desde «Entregar»)
   '0341_permisos_retiro_entregar_compuerta.sql', // Épica #14782: retiro de «Entregar trámites» y de la compuerta (forma de la 0243)
   '0342_flito_torre_cliente_enlaces.sql', // Épica #14682 (ADR-0058): «Enlace de la torre de control del cliente», exclusiva de `admin` (molde de la 0261)
+  '0343_permisos_descarte_masivo.sql', // Bug #14921: «Descarte masivo» de SOAT e impuestos viejos, exclusiva de `admin` (bajo la página Procesos automáticos; molde de la 0342)
 ] as const;
 
 /**

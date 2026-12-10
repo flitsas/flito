@@ -317,6 +317,18 @@ export const soatDocumentosAdicionalesLimiter = rateLimit({
   store: makeStore('rl:soat-doc-adic:'),
 });
 
+/** Bug #14921: descarte masivo de SOAT/impuestos (admin). Previsualizar y ejecutar comparten presupuesto: 20 / 15 min / usuario. */
+export const descarteMasivoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('descarte-masivo:'),
+  handler: frenoConRastro('descarte-masivo'),
+  message: { error: 'Demasiadas operaciones de descarte masivo. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:descarte-masivo:'),
+});
+
 /**
  * Sub-límite SOLO de `POST /cliente/preconsulta`: 15 / 15 min / usuario (HU #12090, bloqueante 3;
  * el techo sube de 8 a 15 en la HU #12214).
