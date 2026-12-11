@@ -10,6 +10,7 @@
 // RN-LOT-10: generación, anulación y conciliación se serializan con `pg_advisory_xact_lock`; además la base garantiza
 //   a lo sumo un ítem `pendiente` por trámite (índice único parcial).
 // RN-LOT-11: el texto copiable lleva solo `idFlit2` y radicado (sin placa, cédula ni nombre).
+//   El texto copiable solo existe con el lote abierto (`generado`/`parcial`); anulado, expirado o aplicado → `texto: ''`.
 // RN-LOT-12 (R2): «Anular lote» solo sobre un lote abierto: concilia primero (lo ya aplicado queda aplicado), libera
 //   los pendientes (`retirado`) y cierra el lote como `anulado`. Los liberados pueden entrar a otro lote de inmediato.
 import { and, asc, count, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
@@ -152,9 +153,12 @@ export async function listarLotes(q: { estados?: EstadoLote[]; page: number; pag
 async function detalleEn(exec: EjecutorLotes, loteId: string): Promise<LoteDetalle | null> {
   const [f] = await seleccionResumen(exec).where(eq(L.id, loteId)).limit(1);
   if (!f) return null;
+  const resumen = aResumen(f);
+  // RN-LOT-11: cerrado (anulado/expirado/aplicado) no hay texto; pegarlo movería trámites ya liberados.
+  if (!resumen.abierto) return { ...resumen, texto: '' };
   const lineas = await exec.select({ idFlit2: IT.idFlit2, radicado: IT.radicado }).from(IT)
     .where(eq(IT.loteId, loteId)).orderBy(asc(IT.orden));
-  return { ...aResumen(f), texto: textoLote(f.numero, lineas) };
+  return { ...resumen, texto: textoLote(f.numero, lineas) };
 }
 
 /** Detalle con el texto copiable. `null` si no existe. Concilia antes (perezoso). */

@@ -27,7 +27,7 @@ const TEXTO = [
 const LOTE = {
   id: LOTE_ID, numero: 7, codigo: 'LT-0007', estado: 'parcial', abierto: true, destino: 'entregado', modoSeleccion: 'ids',
   nSeleccionados: 4, nItems: 3, nAplicados: 1, nPendientes: 2, nCompanias: 2, creadoPor: 'Laura Gestora',
-  creadoEn: new Date(ahora - 60_000).toISOString(), venceEn: new Date(ahora + 7 * DIA).toISOString(), cerradoEn: null, anuladoPor: null,
+  creadoEn: new Date(ahora - 60_000).toISOString(), venceEn: new Date(ahora + 7 * DIA).toISOString(), cerradoEn: null as string | null, anuladoPor: null as string | null,
   texto: TEXTO,
 };
 const LOTE_CERRADO = {
@@ -58,14 +58,21 @@ const respuestaVistas = (tablaId: string, cat: ReadonlyArray<readonly [string, s
   limites: { columnasPorVista: 30, vistasPersonales: 20 },
 });
 
-interface OpcionesLotes { listado?: 'ok' | 'vacio' | 'error'; items?: 'ok' | 'vacio' | 'error' }
+interface OpcionesLotes { listado?: 'ok' | 'vacio' | 'error'; items?: 'ok' | 'vacio' | 'error'; lote?: typeof LOTE }
+
+/** Lote ya cerrado con el mismo id que `LOTE`: el API manda `texto: ''` en los cerrados. */
+const loteCerrado = (estado: 'anulado' | 'aplicado' | 'expirado'): typeof LOTE => ({
+  ...LOTE, estado, abierto: false, texto: '', cerradoEn: new Date(ahora - DIA).toISOString(),
+  anuladoPor: estado === 'anulado' ? 'Operaciones E2E' : null,
+  ...(estado === 'aplicado' ? { nAplicados: 3, nPendientes: 0 } : {}),
+});
 
 /** Mocks de la página de lotes. Devuelve los cuerpos de «anular» y un conmutador para el listado. */
 async function mockLotes(page: Page, op: OpcionesLotes = {}) {
   let listado = op.listado ?? 'ok';
   let items = op.items ?? 'ok';
   const anulados: unknown[] = [];
-  let lote: typeof LOTE = LOTE;
+  let lote: typeof LOTE = op.lote ?? LOTE;
   await page.route(/\/api\/flito\/vistas-columnas\/flito-lotes-pendientes/, (r) =>
     json(r, respuestaVistas('flito-lotes-pendientes', CAT_PEND, ['tramite', 'empresa_gestora', 'estado_flit2'])));
   await page.route(/\/api\/flito\/vistas-columnas\/flito-lotes(\?|$)/, (r) =>
@@ -83,7 +90,7 @@ async function mockLotes(page: Page, op: OpcionesLotes = {}) {
   });
   await page.route(new RegExp(`/api/flito/lotes/${LOTE_ID}/anular$`), (r) => {
     anulados.push(r.request().postDataJSON());
-    lote = { ...LOTE, estado: 'anulado', abierto: false, cerradoEn: new Date().toISOString(), anuladoPor: 'Operaciones E2E' };
+    lote = { ...loteCerrado('anulado'), cerradoEn: new Date().toISOString() };
     return json(r, lote);
   });
   return {
@@ -630,7 +637,54 @@ test.describe('Épica #14782 — lote «entregado» para FLIT 2', () => {
     await expect(page.getByRole('heading', { name: 'Lote LT-0007', level: 1 })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Anular lote' })).toHaveCount(0);
     await expect(page.getByText('Anulado', { exact: true }).first()).toBeVisible();
+    // Al cerrarse, el texto copiable desaparece y queda el aviso de anulado (no un toast).
+    await expect(page.getByText('Este lote está anulado: no se pega en FLIT 2. Sus trámites pendientes quedaron libres para otro lote.')).toBeVisible();
+    await expect(page.getByTestId('texto-lote')).toHaveCount(0);
   });
+
+  test('confirmación de anular con 1 pendiente: «El trámite pendiente queda libre» (concordancia en singular)', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockLotes(page, { lote: { ...LOTE, nAplicados: 2, nPendientes: 1 } });
+    await page.goto(`/flito/tramites/lotes/${LOTE_ID}`);
+    await page.getByRole('button', { name: 'Anular lote' }).click();
+    const conf = page.getByTestId('confirmar-anular-lote');
+    await expect(conf).toContainText('El trámite pendiente queda libre para otro lote. Si ya pegaste el lote en FLIT 2, anularlo aquí no lo detiene allá.');
+    await expect(conf).not.toContainText('Los 1 trámites');
+  });
+
+  test('lote abierto: el texto para pegar y «Copiar para FLIT 2» están, sin aviso de lote cerrado', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockLotes(page);
+    await page.goto(`/flito/tramites/lotes/${LOTE_ID}`);
+    await expect(page.getByLabel('Texto para pegar en FLIT 2')).toBeVisible();
+    await expect(page.getByTestId('texto-lote')).toHaveValue(TEXTO);
+    await expect(page.getByRole('button', { name: /^Copiar para FLIT 2/ })).toBeVisible();
+    await expect(page.getByText(/no se pega en FLIT 2|no hay nada que pegar/)).toHaveCount(0);
+  });
+
+  const CERRADOS = [
+    ['anulado', 'Este lote está anulado: no se pega en FLIT 2. Sus trámites pendientes quedaron libres para otro lote.'],
+    ['expirado', 'Este lote venció: no se pega en FLIT 2. Sus trámites pendientes quedaron libres para otro lote.'],
+    ['aplicado', 'FLIT 2 ya aplicó este lote: no hay nada que pegar.'],
+  ] as const;
+  for (const [estado, aviso] of CERRADOS) {
+    test(`lote ${estado}: sin texto para pegar ni «Copiar para FLIT 2», con el aviso del estado`, async ({ page }) => {
+      await loginAs(page, OPERACIONES_USER);
+      await mockLotes(page, { lote: loteCerrado(estado) });
+      await page.goto(`/flito/tramites/lotes/${LOTE_ID}`);
+      await expect(page.getByRole('heading', { name: 'Lote LT-0007', level: 1 })).toBeVisible();
+      await expect(page.getByText(aviso)).toBeVisible();
+      await expect(page.getByTestId('texto-lote')).toHaveCount(0);
+      await expect(page.getByLabel('Texto para pegar en FLIT 2')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Copiar para FLIT 2/ })).toHaveCount(0);
+      await expect(page.getByText(/FLIT 2 aplica el lote: los trámites que no pueda pasar/)).toHaveCount(0);
+      // La instrucción de pegado de la cabecera tampoco: contradiría el aviso.
+      await expect(page.getByText(/^Cópialo y pégalo en FLIT 2/)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Anular lote' })).toHaveCount(0);
+      // Lo demás del detalle sigue: los KPIs del lote.
+      await expect(page.getByRole('region', { name: 'Resumen del lote' })).toContainText('Trámites');
+    });
+  }
 
   test('auditor en el detalle del lote: lo ve y puede copiarlo, pero sin «Anular lote»', async ({ page }) => {
     await loginAs(page, { ...AUDITOR_USER, allowedPages: ['flito_tramites'] });

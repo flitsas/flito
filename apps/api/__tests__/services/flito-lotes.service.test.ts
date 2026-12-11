@@ -180,4 +180,35 @@ describe.skipIf(!URL_BASE)('lectura y «Anular lote» (R2) — Postgres real', (
       await expect(anularLote('00000000-0000-4000-8000-000000000000', { userId })).rejects.toBeInstanceOf(LoteNoEncontradoError);
     });
   });
+
+  it('RN-LOT-11: el texto copiable solo existe con el lote abierto; anulado (también la respuesta de anular) → texto vacío', async () => {
+    await conBase(async (tx, userId) => {
+      const org = await organismo(tx);
+      const cia = await compania(tx);
+      const a = await tramiteListo(tx, cia, org);
+      const l = await generarLote({ tipo: 'ids', tramiteIds: [a.id] }, ctx(userId));
+      const abierto = (await detalleLote(l.id))!;
+      expect(abierto).toMatchObject({ estado: 'generado', abierto: true });
+      expect(abierto.texto.startsWith(`LOTE ${l.codigo} · destino=entregado · n=1`)).toBe(true);
+
+      const { lote } = await anularLote(l.id, { userId });
+      expect(lote).toMatchObject({ estado: 'anulado', abierto: false, texto: '' });
+      expect((await detalleLote(l.id))!).toMatchObject({ estado: 'anulado', abierto: false, texto: '' });
+    });
+  });
+
+  it('RN-LOT-11: lote expirado o aplicado → detalle sin texto copiable', async () => {
+    await conBase(async (tx, userId) => {
+      const org = await organismo(tx);
+      const cia = await compania(tx);
+      const v = await tramiteListo(tx, cia, org);
+      const vencido = await loteManual(tx, [v], { vencido: true });
+      expect((await detalleLote(vencido))!).toMatchObject({ estado: 'expirado', abierto: false, texto: '' });
+
+      const a = await tramiteListo(tx, cia, org);
+      const l = await generarLote({ tipo: 'ids', tramiteIds: [a.id] }, ctx(userId));
+      await tx`UPDATE flito_tramites SET estado = 'entregado', flit_estado = 'Entregado' WHERE id = ${a.id}`;
+      expect((await detalleLote(l.id))!).toMatchObject({ estado: 'aplicado', abierto: false, texto: '' });
+    });
+  });
 });
