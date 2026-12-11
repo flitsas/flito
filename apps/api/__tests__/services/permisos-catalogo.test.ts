@@ -47,7 +47,7 @@ const paginas = catalogo.filter((f) => f.tipo === 'pagina');
 const operaciones = catalogo.filter((f) => f.tipo === 'operacion');
 
 describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo era', () => {
-  it('`PAGE_GROUPS` trae 87 entradas para 86 slugs únicos: `transito` está dos veces', () => {
+  it('`PAGE_GROUPS` trae 86 entradas para 85 slugs únicos: `transito` está dos veces', () => {
     // 44 → 45 / 43 → 44 desde la HU #12375: entra `flito_tarifas` en «Finanzas».
     // 45 → 46 / 44 → 45 desde la HU #12085: entra `roles_permisos` en «Administración».
     // 46 → 47 / 45 → 46 desde la HU #12542: entra `flito_servicios_adicionales` en «Finanzas».
@@ -64,9 +64,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // 84 → 85 / 83 → 84 desde la Épica #14590 (B4): entra `torre_logistica` en «Torre de Control».
     // 85 → 86 / 84 → 85 desde la Épica #14548 (ADR-0051): entra `ia_consumo` en «Administración».
     // 86 → 87 / 85 → 86 desde la Épica #14596 (bloque 6/D7): entra `procesos_automaticos` en «Administración».
+    // 87 → 86 / 86 → 85 desde la Épica #14782: la 0341 retiró `pagina.flito_compuerta` (ADR-0057) y sale de «FLITO».
     const entradas = PAGE_GROUPS.flatMap((g) => g.pages);
-    expect(entradas).toHaveLength(87);
-    expect(new Set(entradas).size).toBe(86);
+    expect(entradas).toHaveLength(86);
+    expect(new Set(entradas).size).toBe(85);
     const repetidos = entradas.filter((s, i) => entradas.indexOf(s) !== i);
     expect(repetidos).toEqual(['transito']);
   });
@@ -92,16 +93,19 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     expect(catalogo.map((f) => f.codigo)).not.toContain('pagina.flito_ayuda');
   });
 
-  it('las funciones de tipo `pagina` del mundo plano son 73: los 87 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo` y `procesos_automaticos` (nacen en el árbol)', () => {
+  it('las funciones de tipo `pagina` del mundo plano son 72: los 86 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo` y `procesos_automaticos` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
     // HU #13255: +1 (`perfil`). HU #13421: +21 (una por ítem del menú PESV). HU #13422: +3 (Mantenimiento).
     // HU #13588: +1 en PAGES (`admin_rendimiento`), que nace en el árbol (la 0240): no es del mundo plano (≤ 0231).
     // HU #13941: +1 en PAGES (`flito_dr_flit`), que también nace en el árbol (la 0254).
     // Épica #14590: +6 en PAGES (`torre_*`), que nacen en el árbol (la 0303); ADR-0047: +1 (`torre_detalle`, su migración).
     // B3: +1 (`torre_productos`, la 0308). B4: +1 (`torre_logistica`, la 0309). Épica #14548 (ADR-0051): +1 (`ia_consumo`, la 0321).
     // Épica #14596 (bloque 6/D7): +1 (`procesos_automaticos`, la 0336).
-    expect(Object.keys(PAGES)).toHaveLength(87);
-    expect(paginas).toHaveLength(73);
-    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && !s.startsWith('torre_')).sort();
+    // Épica #14782: −1, la 0341 retiró `pagina.flito_compuerta` (ADR-0057). En el PR1 la clave `PAGES.flito_compuerta`
+    // siguió viva (la pantalla web aún existía); el PR2 la borró con la pantalla: PAGES baja de 87 a 86. El filtro por
+    // nombre de abajo queda como no-op documental.
+    expect(Object.keys(PAGES)).toHaveLength(86);
+    expect(paginas).toHaveLength(72);
+    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
     expect(paginas.map((f) => f.codigo.replace('pagina.', '')).sort()).toEqual(esperados);
   });
 });
@@ -280,7 +284,11 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // (ADR-0045) la piden la predeterminada general (ruta) y las compartidas (en línea).
       // Épica #14783 (ADR-0052): Reemplazar y Eliminar un soporte comparten `tramites.soportes.cambiar`.
       // Épica #14713: `GET /:id/factura-venta` de trámites reutiliza `tramites.tramite.ver_soportes` (sin función nueva ni siembra).
-      ['tramites.cola.ver', 4], ['tramites.sincronizacion.configurar', 2], ['tramites.soportes.cambiar', 2],
+      ['tramites.cola.ver', 4],
+      // Épica #14782 (ADR-0057): las seis rutas de `/api/flito/lotes` (nacen en el árbol): previsualizar, generar y anular
+      // piden `tramites.lotes.generar`; listado, detalle e ítems, `tramites.lotes.ver`.
+      ['tramites.lotes.generar', 3], ['tramites.lotes.ver', 3],
+      ['tramites.sincronizacion.configurar', 2], ['tramites.soportes.cambiar', 2],
       ['tramites.tramite.ver_soportes', 2],
       ['tramites.vistas_columnas.administrar', 2],
       ['usuarios.usuario.listar', 2],
@@ -437,7 +445,7 @@ describe('AC4 — el reparto de partida reproduce el estado de hoy (CF-16)', () 
     // queda sin pantallas el día del merge: no es un test de forma, es el seguro de la HU.
     const suyas = porRol('admin').filter((c) => c.startsWith('pagina.')).sort();
     expect(suyas).toEqual(paginas.map((f) => f.codigo).sort());
-    expect(suyas).toHaveLength(73); // HU #13255: +`pagina.perfil` (la 0218 la reparte a admin); HU #13421: +21 PESV; HU #13422: +3 Mantenimiento
+    expect(suyas).toHaveLength(72); // HU #13255: +`pagina.perfil` (la 0218 la reparte a admin); HU #13421: +21 PESV; HU #13422: +3 Mantenimiento; Épica #14782: −`pagina.flito_compuerta` (la 0341 la retiró, ADR-0057)
   });
 
   it('`admin` tiene todas las operaciones salvo las tres del canal Cliente, que son de `cliente`, y la que nace sin rol (HU #13269)', () => {
@@ -506,13 +514,14 @@ describe('HU #12716 — cada página se agrupa con las acciones de su módulo', 
     for (const m of ['clientes', 'tarifas', 'servicios_adicionales', 'catalogos_compartidos']) expect(modulos).toContain(m);
   });
 
-  it('los 45 códigos que la HU nombra llevan el módulo esperado (AC1, AC2)', () => {
+  it('los 44 códigos que la HU nombra llevan el módulo esperado (AC1, AC2)', () => {
     // La tabla literal de la HU: es la afirmación del PO, no se deriva del mapa. Eran 46: la HU #13631
-    // retiró `sync.sync.lanzar` (sincronización manual de FLIT 1, migración 0243).
+    // retiró `sync.sync.lanzar` (sincronización manual de FLIT 1, migración 0243), y la Épica #14782 retiró
+    // `pagina.flito_compuerta` con la compuerta (migración 0341, ADR-0057).
     const esperado: Record<string, string> = {
       'pagina.flito_tramites': 'tramites', 'pagina.flito_soat': 'soat', 'pagina.flito_impuestos': 'impuestos',
       'pagina.flito_derechos': 'derechos', 'pagina.drive': 'derechos', 'pagina.flito_revisiones': 'revisiones',
-      'pagina.flito_compuerta': 'compuerta', 'pagina.flito_tablero': 'tablero', 'pagina.flito_bitacora': 'bitacora',
+      'pagina.flito_tablero': 'tablero', 'pagina.flito_bitacora': 'bitacora',
       'pagina.flito_logistica': 'logistica', 'pagina.flito_logistica_ruta': 'logistica', 'pagina.flito_bolsas': 'bolsas',
       'pagina.flito_comparendos': 'comparendos', 'pagina.flito_conciliacion': 'conciliacion',
       'pagina.flito_comprobantes': 'comprobantes', 'pagina.finanzas_reporte_costos': 'liquidacion',
@@ -538,18 +547,20 @@ describe('HU #12716 — cada página se agrupa con las acciones de su módulo', 
       'parametrizacion.proveedores.listar': 'catalogos_compartidos',
       'parametrizacion.organismos.listar': 'catalogos_compartidos',
     };
-    expect(Object.keys(esperado)).toHaveLength(45);
+    expect(Object.keys(esperado)).toHaveLength(44);
     const porCodigoTodo = new Map(catalogo.map((f) => [f.codigo, f.modulo]));
     expect(porCodigoTodo.has('sync.sync.lanzar'), 'HU #13631: retirada').toBe(false);
+    expect(porCodigoTodo.has('pagina.flito_compuerta'), 'Épica #14782: retirada (0341)').toBe(false);
     expect(porCodigoTodo.get('tramites.sincronizacion.configurar')).toBe('tramites');
     for (const [codigo, modulo] of Object.entries(esperado)) expect(porCodigoTodo.get(codigo), codigo).toBe(modulo);
   });
 
-  it('`reagrupaciones()` tiene 47 pares ordenados por código (HU #13631: sin `sync.sync.lanzar`; HU #14335: + historial de proveedores); 46 cambian el valor estructural y el de `transito_organismos` es no-op', () => {
+  it('`reagrupaciones()` tiene 46 pares ordenados por código (HU #13631: sin `sync.sync.lanzar`; HU #14335: + historial de proveedores; Épica #14782: sin `pagina.flito_compuerta`); 45 cambian el valor estructural y el de `transito_organismos` es no-op', () => {
     const pares = reagrupaciones();
-    expect(pares).toHaveLength(47);
+    expect(pares).toHaveLength(46); // Épica #14782: la 0341 retiró `pagina.flito_compuerta` (ADR-0057)
     expect(pares.map(([c]) => c)).toEqual([...pares.map(([c]) => c)].sort((a, b) => a.localeCompare(b)));
-    expect(new Set(pares.map(([c]) => c)).size).toBe(47);
+    expect(new Set(pares.map(([c]) => c)).size).toBe(46);
+    expect(pares.map(([c]) => c)).not.toContain('pagina.flito_compuerta');
 
     // El módulo ESTRUCTURAL: el grupo de PAGE_GROUPS (primera aparición) para páginas y `g.modulo`
     // de la foto para operaciones. Se calcula sin el mapa, que es la otra cuenta.
@@ -560,7 +571,7 @@ describe('HU #12716 — cada página se agrupa con las acciones de su módulo', 
     for (const g of GUARDAS_MEDIDAS) estructural.set(codigoDeLlave.get(llaveDe(g))!, g.modulo);
 
     const cambian = pares.filter(([codigo, modulo]) => estructural.get(codigo) !== modulo);
-    expect(cambian).toHaveLength(46);
+    expect(cambian).toHaveLength(45); // Épica #14782: −`pagina.flito_compuerta` (0341)
     const noOp = pares.filter(([codigo, modulo]) => estructural.get(codigo) === modulo);
     expect(noOp).toEqual([['pagina.transito_organismos', 'transito']]);
   });

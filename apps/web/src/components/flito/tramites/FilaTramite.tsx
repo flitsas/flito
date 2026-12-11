@@ -8,7 +8,11 @@
 // kit—, y debajo «Marca Línea · tipo», el VIN y el servicio en texto. El documento del propietario va al
 // detalle; la factura de venta, a Soportes. Fila muerta (14707 §3): chip Anulado/Revocado, casilla deshabilitada con el motivo,
 // sin «Listo para entregar», Solicitar, Desbloquear ni Crear empresa. Sin atenuar la fila.
+// Épica #14782 (ADR-0057): «Listo para entregar» = entra al lote para FLIT 2 (`lote.elegible`); chip «En LT-NNNN» si el
+// trámite está pendiente en un lote abierto. Con `enlazarLote` (`tramites.lotes.ver`, sin enlace) los dos chips son
+// enlaces: «Listo para entregar» al módulo «Entregas a FLIT 2» (PR3; sin datos en la URL) y «En LT-NNNN» al lote.
 
+import { Link } from 'react-router-dom';
 import StatusChip from '../../flit/StatusChip';
 import AntiguedadPill from '../../flit/AntiguedadPill';
 import Placa, { PlacaVacia, textoServicioVehiculo } from '../../flit/Placa';
@@ -39,13 +43,15 @@ export interface FilaTramiteProps {
   onVer: () => void;
   /** Vista de columnas activa (ADR-0045): `false` oculta la celda de esa clave. Sin prop, todas. */
   ver?: (clave: string) => boolean;
+  /** Épica #14782: «Listo para entregar» enlaza al módulo y «En LT-NNNN» al lote (`tramites.lotes.ver`). */
+  enlazarLote?: boolean;
 }
 
 const todas = () => true;
 
 export default function FilaTramite({
   f, esOperaciones, seleccionada, onAlternar, onHistorial, onFactura, onDesbloqueo, onCrearEmpresa,
-  onSolicitarSoat, onSolicitarImpuesto, onSoportes, onVer, ver = todas,
+  onSolicitarSoat, onSolicitarImpuesto, onSoportes, onVer, ver = todas, enlazarLote = false,
 }: FilaTramiteProps) {
   const vigencia = f.vigenciaTramite;
   const muerto = vigencia !== 'vigente';
@@ -57,6 +63,7 @@ export default function FilaTramite({
   // Sin placa el nombre accesible usa el ID del trámite: nunca «Seleccionar null».
   const quien = v.placa ?? `el trámite ${f.idFlit}`;
   const noSeleccionable = `No se puede seleccionar ${quien}: el trámite está ${motivoMuerto} en FLIT`;
+  const enLote = f.lote?.abierto ?? null;
   return (
     <FlitTr marcada={seleccionada}>
       {esOperaciones && (
@@ -82,7 +89,26 @@ export default function FilaTramite({
             className="flit-focus mt-1 block cursor-pointer rounded transition-opacity hover:opacity-80">
             {muerto ? <ChipVigenciaTramite vigencia={vigencia} /> : <StatusChip tone={f.asignado ? 'active' : 'neutral'}>{f.estado}</StatusChip>}
           </button>
-          {!muerto && f.listoParaEntregar && <div className="mt-1"><StatusChip tone="success">Listo para entregar</StatusChip></div>}
+          {!muerto && f.lote?.elegible && (
+            <div className="mt-1">
+              {enlazarLote
+                ? <Link to="/flito/tramites/lotes" title="Ver los listos en Entregas a FLIT 2"
+                    className="flit-focus inline-block rounded transition-opacity hover:opacity-80">
+                    <StatusChip tone="success">Listo para entregar</StatusChip>
+                  </Link>
+                : <StatusChip tone="success">Listo para entregar</StatusChip>}
+            </div>
+          )}
+          {!muerto && enLote && (
+            <div className="mt-1">
+              {enlazarLote
+                ? <Link to={`/flito/tramites/lotes/${enLote.id}`} title={`Ver el lote ${enLote.codigo}`}
+                    className="flit-focus inline-block rounded transition-opacity hover:opacity-80">
+                    <StatusChip tone="active">En {enLote.codigo}</StatusChip>
+                  </Link>
+                : <StatusChip tone="active">En {enLote.codigo}</StatusChip>}
+            </div>
+          )}
         </td>
       )}
       {ver('fuente') && <CeldaFuenteTramite fuente={f.fuente} />}

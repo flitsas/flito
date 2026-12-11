@@ -52,6 +52,11 @@ export function useFiltrosTramites() {
   const [fuenteSel, setFuenteSel] = useState<'' | FuenteTramite>(''); // '' = Todas (HU #13071)
   const [creado, setCreado] = useState<Rango>(SIN_RANGO);
   const [aprobado, setAprobado] = useState<Rango>(SIN_RANGO); // HU #11026
+  // Épica #14782: entrada a Asignado, antigüedad en Asignado («min-max» en días) y lote. Los «listos para entregar»
+  // (`listosLote` de `queryTramites`) ya no son vista de la bandeja: los lista el módulo «Entregas a FLIT 2» (PR3).
+  const [asignado, setAsignado] = useState<Rango>(SIN_RANGO);
+  const [asignadoDias, setAsignadoDias] = useState('');
+  const [loteSel, setLoteSel] = useState('');
   const [ordenSel, setOrdenSel] = useState<Orden>('recientes');
   const [preset, setPreset] = useState<string | null>(null);
 
@@ -67,18 +72,20 @@ export function useFiltrosTramites() {
   };
 
   const hayFiltrosSinFuente = soatSel.length > 0 || impSel.length > 0 || empresasSel.length > 0 || concesionesSel.length > 0 || estadosSel.length > 0
-    || ciudadesSel.length > 0 || transitosSel.length > 0 || autogestionSel !== '' || alertaSel !== '';
-  const hayFechas = !!(creado.desde || creado.hasta || aprobado.desde || aprobado.hasta);
+    || ciudadesSel.length > 0 || transitosSel.length > 0 || autogestionSel !== '' || alertaSel !== ''
+    || asignadoDias !== '' || loteSel !== '';
+  const hayFechas = !!(creado.desde || creado.hasta || aprobado.desde || aprobado.hasta || asignado.desde || asignado.hasta);
   const hayFiltros = hayFiltrosSinFuente || fuenteSel !== '' || hayFechas;
   /** Filtros activos de la rejilla + la alerta del Tablero. El texto buscado no cuenta (UX §5.4). */
   const cuenta = [estadosSel.length, soatSel.length, impSel.length, ciudadesSel.length, transitosSel.length, empresasSel.length, concesionesSel.length]
     .filter((n) => n > 0).length
-    + [autogestionSel, fuenteSel, alertaSel].filter((v) => v !== '').length
-    + [creado, aprobado].filter((r) => r.desde || r.hasta).length;
+    + [autogestionSel, fuenteSel, alertaSel, asignadoDias, loteSel].filter((v) => v !== '').length
+    + [creado, aprobado, asignado].filter((r) => r.desde || r.hasta).length;
 
   const limpiar = () => {
     setSoatSel([]); setImpSel([]); setEmpresasSel([]); setConcesionesSel([]); setEstadosSel([]); setTransitosSel([]); setCiudadesSel([]);
     setAutogestionSel(''); setFuenteSel(''); setCreado(SIN_RANGO); setAprobado(SIN_RANGO); setAlertaSel('');
+    setAsignado(SIN_RANGO); setAsignadoDias(''); setLoteSel('');
     setOrdenSel('recientes'); setPreset(null);
   };
   /** Se aplica SOBRE el estado limpio; pulsarlo con el preset puesto lo quita. */
@@ -94,6 +101,7 @@ export function useFiltrosTramites() {
   const query = (page: number, pageSize: number) => queryTramites({
     buscar, estados: estadosSel, transitos: transitosSel, ciudades: ciudadesSel, empresas: empresasSel, concesiones: concesionesSel, soat: soatSel,
     impuesto: impSel, autogestion: autogestionSel, fuente: fuenteSel, orden: ordenSel, alerta: alertaSel, creado, aprobado,
+    asignado, asignadoDias, lote: loteSel,
   }, page, pageSize);
   /** Clave estable de todos los filtros (sin página) para las dependencias de los efectos. */
   const clave = query(1, 1).toString();
@@ -102,6 +110,7 @@ export function useFiltrosTramites() {
     texto, setTexto, buscar, estadosSel, setEstadosSel, soatSel, setSoatSel, impSel, setImpSel, ciudadesSel, setCiudadesSel,
     transitosSel, setTransitosSel, empresasSel, setEmpresasSel, concesionesSel, setConcesionesSel, autogestionSel, setAutogestionSel, fuenteSel, setFuenteSel,
     creado, setCreado, aprobado, setAprobado, ordenSel, setOrdenSel, preset, alertaSel, setAlertaSel,
+    asignado, setAsignado, asignadoDias, setAsignadoDias, loteSel, setLoteSel,
     hayFiltros, hayFiltrosSinFuente, hayFechas, cuenta, limpiar, alternarPreset, query, clave,
   };
 }

@@ -191,7 +191,6 @@ export const PAGES = {
   // Derechos de tránsito: lo que el organismo cobra por radicar (HU #10950/#10951).
   flito_derechos: 'FLITO — Derechos de tránsito',
   flito_revisiones: 'FLITO — Revisión OCR',
-  flito_compuerta: 'FLITO — Compuerta de entrega',
   flito_tablero: 'FLITO — Tablero',
   flito_bitacora: 'FLITO — Bitácora',
   // FLITO Logística: consola de Operaciones (trazabilidad por documento, actas, despacho).
@@ -347,7 +346,7 @@ export const PAGE_GROUPS: { label: string; pages: PageSlug[] }[] = [
   // El portal FLITO lista `flito_soat` y NO `soat`: aquella clave es la del módulo legacy, que ya
   // aparece arriba en «Operaciones». Hasta el Feature #11912 la misma clave salía en los dos
   // grupos —una rareza que nadie sabía explicar— porque el portal la tenía prestada.
-  { label: 'FLITO (SOAT e Impuestos)', pages: ['flito_tramites', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'flito_compuerta', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica', 'flito_logistica_ruta', 'flito_bolsas', 'flito_comparendos', 'flito_conciliacion'] },
+  { label: 'FLITO (SOAT e Impuestos)', pages: ['flito_tramites', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica', 'flito_logistica_ruta', 'flito_bolsas', 'flito_comparendos', 'flito_conciliacion'] },
   { label: 'Finanzas', pages: ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'siigo_parametrizacion', 'siigo_operacion', 'flito_tarifas', 'flito_servicios_adicionales', 'flito_comprobantes'] },
   { label: 'Torre de Control', pages: ['torre_360', 'torre_comercial', 'torre_operativa', 'torre_financiera', 'torre_explorador', 'torre_detalle', 'torre_productos', 'torre_logistica'] },
   { label: 'Administración', pages: ['users', 'privacy', 'siigo_credenciales', 'roles_permisos', 'admin_rendimiento', 'torre_umbrales', 'ia_consumo', 'procesos_automaticos'] },
@@ -384,7 +383,7 @@ const DEFAULTS_POR_ROL: Record<Exclude<UserRole, 'admin'>, readonly PageSlug[]> 
   auditor: ['dashboard', 'laft_manual', 'laft_oficial', 'laft_audit_plan', 'laft_dashboard',
     // `flito_soat` se SUMA a `soat` (Feature #11912) por lo mismo que en `proveedor`: aditivo, para
     // que el auditor siga leyendo exactamente las dos pantallas que leía.
-    'flito_tramites', 'soat', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'flito_compuerta', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica',
+    'flito_tramites', 'soat', 'flito_soat', 'flito_impuestos', 'flito_derechos', 'flito_revisiones', 'clients', 'flito_tablero', 'flito_bitacora', 'flito_logistica',
     // El reporte de costos consolida datos que el auditor ya ve uno a uno (SOAT, impuestos,
     // derechos). Negarle la vista agregada no protegía nada: solo le obligaba a reconstruirla.
     'finanzas_reporte_costos',

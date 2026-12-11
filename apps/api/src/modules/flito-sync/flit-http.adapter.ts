@@ -230,10 +230,5 @@ export function createFlitHttpAdapter(): FlitPort {
       const body = await res.json() as { presignedUrl?: { url?: string } };
       return body.presignedUrl?.url ?? null;
     },
-
-    async marcarEntregado(idFlit: string): Promise<void> {
-      // Solo lectura: FLIT no expone escritura. La entrega se registra localmente.
-      log.debug({ idFlit }, 'marcarEntregado no-op (integración de solo lectura)');
-    },
   };
 }

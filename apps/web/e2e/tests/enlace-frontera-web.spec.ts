@@ -267,7 +267,7 @@ test.describe('HU #13452 · panel de roles: lo que el enlace cierra sale deshabi
 // `FRONTERA_POR_ENLACE.tablero` lo abre a `compania` (#13426). La PR #508 no mapeaba `dashboard` y la
 // compañía lo perdía en menú, ⌘K y ruta; proveedor y organismos siguen sin él.
 
-const TABLERO = { revisionesPendientes: { soat: 2 }, estancados: { soat: 1 }, diferenciasDeValor: 0, compuertaHabilitados: 0, soat: {} };
+const TABLERO = { revisionesPendientes: { soat: 2 }, estancados: { soat: 1 }, diferenciasDeValor: 0, soat: {} };
 const conTablero = (enlace: string) => ({
   ...PRUEBA_COMPANIA, tipoEnlace: enlace,
   allowedPages: ['dashboard', 'flito_soat'], funciones: ['tablero.tablero.ver', 'soat.cola.ver', ...FUNCIONES_PERFIL],

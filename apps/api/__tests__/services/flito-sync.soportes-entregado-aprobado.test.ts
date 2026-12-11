@@ -52,7 +52,6 @@ function puertoCon(estadoFlit: string) {
   return {
     obtenerTramites: async () => [{ ...tramiteFlit, estadoFlit }],
     obtenerUrlFactura: async () => null,
-    marcarEntregado: async () => undefined,
   } as never;
 }
 

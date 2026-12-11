@@ -118,10 +118,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/servicios-adicionales', codigo: 'parametrizacion.servicios_adicionales.crear' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'PATCH', ruta: '/servicios-adicionales/:id', codigo: 'parametrizacion.servicios_adicionales.editar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/servicios-adicionales/:id/baja', codigo: 'parametrizacion.servicios_adicionales.dar_de_baja' },
-  // flito-compuerta/flito-compuerta.routes.ts
-  { fichero: 'flito-compuerta/flito-compuerta.routes.ts', metodo: 'GET', ruta: '/', codigo: 'compuerta.cola.ver' },
-  { fichero: 'flito-compuerta/flito-compuerta.routes.ts', metodo: 'GET', ruta: '/:tramiteId', codigo: 'compuerta.tramite.ver' },
-  { fichero: 'flito-compuerta/flito-compuerta.routes.ts', metodo: 'POST', ruta: '/:tramiteId/entregar', codigo: 'compuerta.tramite.entregar' },
+  // flito-lotes/flito-lotes.routes.ts — Épica #14782 (ADR-0057): reemplaza la compuerta retirada (y su «Entregar»).
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'tramites.lotes.generar' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/', codigo: 'tramites.lotes.generar' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/:loteId/anular', codigo: 'tramites.lotes.generar' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'GET', ruta: '/', codigo: 'tramites.lotes.ver' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'GET', ruta: '/:loteId', codigo: 'tramites.lotes.ver' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/:loteId/items/buscar', codigo: 'tramites.lotes.ver' },
   // flito-bolsas/flito-bolsas.routes.ts
   { fichero: 'flito-bolsas/flito-bolsas.routes.ts', metodo: 'GET', ruta: '/consolidado', codigo: 'bolsas.consolidado.ver' },
   { fichero: 'flito-bolsas/flito-bolsas.routes.ts', metodo: 'GET', ruta: '/riesgo', codigo: 'bolsas.riesgo.ver' },
@@ -252,7 +255,6 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Épica #14783 (ADR-0052): reemplazar/eliminar soportes; nace en el árbol (solo `admin`, 0324 provisional).
   { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/reemplazar', codigo: 'tramites.soportes.cambiar' },
   { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/eliminar', codigo: 'tramites.soportes.cambiar' },
-  { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/entregar', codigo: 'tramites.tramite.entregar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/desbloquear-autogestion', codigo: 'tramites.autogestion.desbloquear' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/revocar-autogestion', codigo: 'tramites.autogestion.revocar' },
   // flito-tablero/flito-tablero.routes.ts

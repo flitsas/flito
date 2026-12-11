@@ -55,7 +55,7 @@ vi.mock('../../src/modules/flito-tramites/flito-tramites.alcance.js', async (ori
 const obtenerUrlFactura = vi.hoisted(() => vi.fn());
 const obtenerUrlAdjunto = vi.hoisted(() => vi.fn());
 vi.mock('../../src/modules/flito-sync/flit.adapter.js', () => ({
-  getFlitAdapter: () => ({ obtenerUrlFactura, obtenerTramites: vi.fn(), marcarEntregado: vi.fn() }),
+  getFlitAdapter: () => ({ obtenerUrlFactura, obtenerTramites: vi.fn() }),
 }));
 vi.mock('../../src/modules/flito-sync/flit2-sync.adapter.js', () => ({ getFlit2SyncAdapter: () => ({ obtenerUrlAdjunto }) }));
 

@@ -34,8 +34,12 @@ const SIN_COMENTARIOS = SQL_0205.replace(/--[^\n]*/g, '');
 
 const PARES = reagrupaciones();
 // HU #13631: la 0243 retiró `sync.sync.lanzar` y el mapa del código ya no la reagrupa. La 0205 está
-// aplicada y congelada: sus 47 tuplas son las de hoy más esta. Única diferencia admitida.
-const RETIRADAS_DESPUES: readonly [string, string][] = [['sync.sync.lanzar', 'tramites']];
+// aplicada y congelada: sus 47 tuplas son las de hoy más las retiradas después (lista explícita, abajo).
+const RETIRADAS_DESPUES: readonly [string, string][] = [
+  ['sync.sync.lanzar', 'tramites'],
+  // Épica #14782: la 0341 retiró `pagina.flito_compuerta` con la compuerta (ADR-0057); salió de `PAGE_GROUPS` y del mapa.
+  ['pagina.flito_compuerta', 'compuerta'],
+];
 // El mapa del código también crece: lo que nació después de la 0205 está en `reagrupaciones()` y no en sus tuplas.
 // Lista explícita a propósito: una función nueva tiene que declararse aquí, no pasar por un filtro que la absuelva.
 const NACIDAS_DESPUES: readonly [string, string][] = [

@@ -28,7 +28,7 @@ const { filtrarPorFuncion } = await import('../../src/shared/permisos-efectivos.
 
 /** El catálogo aprobado (Discussion de #13416, decisiones del PO del 2026-10-09), ítem → acciones. */
 const APROBADO: Record<string, string[]> = {
-  'pagina.flito_tramites': ['ver_listado', 'solicitar_soat', 'solicitar_impuestos', 'descargar_soportes', 'sincronizar', 'configurar_sincronizacion', 'crear_demo', 'entregar', 'administrar_vistas_columnas', 'cambiar_soportes'], // + Épica #14560 (0305) + Épica #14783 (0324 provisional)
+  'pagina.flito_tramites': ['ver_listado', 'solicitar_soat', 'solicitar_impuestos', 'descargar_soportes', 'sincronizar', 'configurar_sincronizacion', 'crear_demo', 'generar_lote_entrega', 'administrar_vistas_columnas', 'cambiar_soportes', 'ver_lotes_entrega'], // + Épica #14560 (0305) + Épica #14783 (0324 provisional); Épica #14782 (0340): «entregar» → «generar_lote_entrega» en su sitio, + «ver_lotes_entrega»
   'pagina.flito_soat': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'cambiar_proveedor', 'solicitar_sin_tramite', 'gestionar_solicitudes', 'ver_por_validar', 'descargar_zip', 'ver_documentos_adicionales', 'cargar_documentos_adicionales', 'eliminar_documentos_adicionales'],
   'pagina.flito_impuestos': ['ver_listado', 'ver_soportes', 'cargar_comprobantes', 'exportar', 'exportar_pago', 'descargar_zip', 'gestionar_solicitudes', 'certificar_runt', 'cargar_recibo_caja', 'reemplazar_comprobante', 'corregir_direccion', 'descargar_certificado', 'certificar_sin_tramite', 'editar_clases_bajo_cilindraje'], // + Épica #14713 (0330)
   'pagina.flito_derechos': ['ver_listado', 'cargar', 'procesar_drive', 'ver_soportes'],
@@ -45,7 +45,7 @@ const CLAVE_ITEM: Record<string, string> = {
   'pagina.flito_derechos': 'derechos', 'pagina.flito_revisiones': 'revisiones', 'pagina.flito_logistica': 'logistica',
   'pagina.flito_logistica_ruta': 'mi_ruta', 'pagina.flito_comparendos': 'comparendos', 'pagina.transito_organismos': 'organismos_stt',
 };
-/** Los 59 códigos `accion.*` que salen del catálogo aprobado: el oráculo de AC1, independiente del código. */
+/** Los 60 códigos `accion.*` que salen del catálogo aprobado: el oráculo de AC1, independiente del código. */
 const ACCIONES_APROBADAS = Object.entries(APROBADO).flatMap(([item, claves]) => claves.map((c) => `accion.${CLAVE_ITEM[item]}.${c}`)).sort();
 
 const nodo = new Map(ARBOL_GESTION.map((n) => [n.codigo, n]));
@@ -98,8 +98,9 @@ describe('AC1 — el catálogo de Gestión y Tránsito es la lista aprobada', ()
     const plano = new Set(catalogoPlano().map((f) => f.codigo));
     expect([...ABSORBIDOS_GESTION].filter((c) => !plano.has(c))).toEqual([]);
     // 132 operaciones del área menos los 7 opcionales (PO, 2026-10-13) = 125; menos `sync.sync.lanzar`,
-    // retirada en la HU #13631 (migración 0243) = 124.
-    expect(ABSORBIDOS_GESTION.size).toBe(124);
+    // retirada en la HU #13631 (migración 0243) = 124; menos las 5 de «Entregar trámites» (la acción y la compuerta,
+    // retiradas en la Épica #14782, 0340) = 119. Las acciones de lotes no absorben: sus operaciones nacen en el árbol (apoyo).
+    expect(ABSORBIDOS_GESTION.size).toBe(119);
     // Y el paso no deja ninguna marca (rol ni usuario) sobre lo absorbido, aunque la tuviera antes.
     const todo = [...ABSORBIDOS_GESTION];
     const r = repartirPorTodos([{ id: 1, rol: 'r' }], {
@@ -117,10 +118,10 @@ describe('AC1 — el catálogo de Gestión y Tránsito es la lista aprobada', ()
     for (const e of elementos) expect(e.codigo.startsWith(PREFIJO_ELEMENTO)).toBe(true);
   });
 
-  it('el catálogo del código emite las 59 acciones (nivel 3, padre en la base) y marca nivel 2 a los 9 ítems', () => {
+  it('el catálogo del código emite las 60 acciones (nivel 3, padre en la base) y marca nivel 2 a los 9 ítems', () => {
     const cat = catalogoCompleto();
     const acciones = cat.filter((f) => f.tipo === 'accion' && DE_GESTION.has(f.codigo));
-    expect(ACCIONES_APROBADAS).toHaveLength(59); // + cambiar_soportes (Épica #14783) + editar_clases_bajo_cilindraje (Épica #14713)
+    expect(ACCIONES_APROBADAS).toHaveLength(60); // + cambiar_soportes (Épica #14783) + editar_clases_bajo_cilindraje (Épica #14713) + ver_lotes_entrega (Épica #14782; generar_lote_entrega sustituye a entregar)
     expect(acciones.map((f) => f.codigo).sort()).toEqual(ACCIONES_APROBADAS);
     expect(Object.keys(ACCIONES_GESTION).sort()).toEqual(ACCIONES_APROBADAS);
     for (const a of acciones) {
@@ -149,17 +150,28 @@ describe('AC2 — «Exportar con datos de pago y trazabilidad» cuelga de «Expo
   });
 });
 
-describe('AC3 — «Entregar trámites» en Gestión Trámites; la Compuerta deja de ser ítem', () => {
-  it('no hay ítem Compuerta; su página ya no se concede directo y la abre «Entregar»', () => {
+describe('AC3 — lotes para FLIT 2 en Gestión Trámites (Épica #14782: «Entregar» y la Compuerta se retiran)', () => {
+  it('no hay ítem Compuerta ni «Entregar»; «Generar» y «Ver lotes» cuelgan de Gestión Trámites y abren las rutas de lotes', () => {
     expect(ARBOL_PERMISOS.some((n) => n.slug === 'flito_compuerta')).toBe(false);
-    expect(nodo.get('accion.tramites.entregar')!.padre).toBe('pagina.flito_tramites');
-    expect(catalogoPlano().map((f) => f.codigo)).toContain('pagina.flito_compuerta');
+    expect(nodo.has('accion.tramites.entregar')).toBe(false);
+    expect(nodo.get('accion.tramites.generar_lote_entrega')!.padre).toBe('pagina.flito_tramites');
+    expect(nodo.get('accion.tramites.ver_lotes_entrega')!.padre).toBe('pagina.flito_tramites');
+    // Épica #14782: la 0341 retiró `pagina.flito_compuerta` (ADR-0057) y, como el `sync.sync.lanzar` de la HU #13631, sale
+    // también del mundo plano (`RETIROS_DEL_MUNDO_PLANO`; `PAGE_GROUPS` ya no la lista). La clave `PAGES.flito_compuerta`
+    // se borró en el PR2 con la pantalla web.
+    expect(catalogoPlano().map((f) => f.codigo)).not.toContain('pagina.flito_compuerta');
     const hoy = catalogoCompleto().map((f) => f.codigo);
     expect(hoy).not.toContain('pagina.flito_compuerta');
     expect(hoy.filter((c) => c.startsWith('compuerta.'))).toEqual([]);
-    const efectivo = expandir(conCadena(['accion.tramites.entregar'])); // HU #13429: con su ítem y su elemento
-    for (const c of ['tramites.tramite.entregar', 'compuerta.cola.ver', 'compuerta.tramite.ver', 'compuerta.tramite.entregar', 'pagina.flito_compuerta']) {
-      expect(efectivo.has(c), c).toBe(true);
+    expect(hoy).not.toContain('tramites.tramite.entregar');
+    const genera = expandir(conCadena(['accion.tramites.generar_lote_entrega'])); // HU #13429: con su ítem y su elemento
+    expect(genera.has('tramites.lotes.generar')).toBe(true);
+    expect(genera.has('tramites.lotes.ver')).toBe(false);
+    const ve = expandir(conCadena(['accion.tramites.ver_lotes_entrega']));
+    expect(ve.has('tramites.lotes.ver')).toBe(true);
+    expect(ve.has('tramites.lotes.generar')).toBe(false);
+    for (const c of ['compuerta.cola.ver', 'compuerta.tramite.entregar', 'pagina.flito_compuerta']) {
+      expect(genera.has(c) || ve.has(c), c).toBe(false);
     }
   });
 
@@ -258,9 +270,9 @@ describe('AC4 — la regla del paso sobre los roles: «todos» si modifica, «al
       'accion.impuestos.ver_listado', 'accion.impuestos.ver_soportes', 'accion.logistica.ver_actas',
       'accion.logistica.ver_consola', 'accion.mi_ruta.ver', 'accion.organismos_stt.ver', 'accion.revisiones.ver',
       'accion.soat.ver_documentos_adicionales', 'accion.soat.ver_listado', 'accion.soat.ver_por_validar',
-      'accion.soat.ver_soportes', 'accion.tramites.ver_listado',
+      'accion.soat.ver_soportes', 'accion.tramites.ver_listado', 'accion.tramites.ver_lotes_entrega',
     ];
-    expect(LECTURA).toHaveLength(14); // «Ver soportes» de Derechos es una descarga: no es de lectura (PO, 2026-10-13)
+    expect(LECTURA).toHaveLength(15); // + «Ver lotes para FLIT 2» (Épica #14782, R7) // «Ver soportes» de Derechos es una descarga: no es de lectura (PO, 2026-10-13)
     expect([...ACCIONES_LECTURA].filter((a) => DE_GESTION.has(a)).sort()).toEqual(LECTURA);
     // Descargar y exportar no son de lectura (la auditoría no descarga): «Descargar soportes» de Trámites sigue con «todos».
     expect(ACCIONES_LECTURA.has('accion.tramites.descargar_soportes')).toBe(false);

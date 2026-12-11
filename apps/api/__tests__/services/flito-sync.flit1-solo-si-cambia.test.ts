@@ -46,7 +46,7 @@ const tramiteFlit = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const puerto = (lista: Record<string, unknown>[]) => ({
-  obtenerTramites: async () => lista, obtenerUrlFactura: async () => null, marcarEntregado: async () => undefined,
+  obtenerTramites: async () => lista, obtenerUrlFactura: async () => null,
 } as never);
 
 /** Vehículo guardado: lo mismo que FLIT 1 escribiría hoy. */

@@ -36,6 +36,7 @@ import { FuenteApagadaError } from './flito-sync-interruptor.service.js';
 import { marcarProgramaApagado, marcarProgramaEncendido, registrarTick } from './flit2-programa.js';
 import { correrLecturaFlit1Programada } from './flit1-lectura-automatica.service.js';
 import { detenerAvisosFlit2 } from './flit2-avisos.service.js';
+import { conciliarLotesSeguro } from '../flito-lotes/flito-lotes.conciliacion.js'; // Épica #14782
 
 const log = loggerFor('flito-sync-cron');
 
@@ -109,6 +110,9 @@ export async function correrLecturaFlit2Programada(): Promise<void> {
       log.error({ err: e instanceof Error ? e.name : typeof e }, 'lectura FLIT 2 programada falló');
     }
   } finally {
+    // Épica #14782 (ADR-0057 §4): concilia los lotes para FLIT 2 aunque la lectura falle o la fuente esté apagada
+    // (vencer no depende de FLIT 2). `conciliarLotesSeguro` nunca lanza.
+    await conciliarLotesSeguro();
     enCurso = false;
   }
 }

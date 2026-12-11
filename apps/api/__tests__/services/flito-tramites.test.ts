@@ -24,16 +24,10 @@ vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: 
 
 const enviarSoatMock = vi.fn().mockResolvedValue({ enviados: [], yaEnviados: [] });
 const enviarImpuestosMock = vi.fn().mockResolvedValue({ enviados: [], yaEnviados: [], excluidos: [] });
-const entregarCompuertaMock = vi.fn().mockResolvedValue({});
 vi.mock('../../src/modules/flito-soat/flito-soat.service.js', () => ({ enviarAlGestor: enviarSoatMock }));
 vi.mock('../../src/modules/flito-impuestos/flito-impuestos.service.js', () => ({ enviarAlGestor: enviarImpuestosMock }));
-// Mantener decidir() real; override solo entregar().
-vi.mock('../../src/modules/flito-compuerta/flito-compuerta.service.js', async (orig) => {
-  const real = await orig() as Record<string, unknown>;
-  return { ...real, entregar: entregarCompuertaMock };
-});
 
-const { listar, solicitarSoat, solicitarImpuestos, entregar } = await import('../../src/modules/flito-tramites/flito-tramites.service.js');
+const { listar, solicitarSoat, solicitarImpuestos } = await import('../../src/modules/flito-tramites/flito-tramites.service.js');
 const { default: tramitesRoutes } = await import('../../src/modules/flito-tramites/flito-tramites.routes.js');
 const dbMock = (await import('../../src/db/client.js')).db as unknown as {
   insert: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; transaction: ReturnType<typeof vi.fn>;
@@ -49,7 +43,6 @@ beforeEach(() => {
   dbMock.transaction.mockReset().mockImplementation((fn: (tx: unknown) => unknown) => fn(dbMock));
   enviarSoatMock.mockClear().mockResolvedValue({ enviados: [], yaEnviados: [] });
   enviarImpuestosMock.mockClear().mockResolvedValue({ enviados: [], yaEnviados: [] });
-  entregarCompuertaMock.mockClear().mockResolvedValue({});
 });
 
 // ───────────────────────────── solicitarSoat — dedup + clasificación ─────────
@@ -132,22 +125,6 @@ describe('solicitarImpuestos — solo los Pendientes van al gestor; el resto se 
         { id: 't5', condicion: 'sin_factura', motivo: 'sin_factura' },
       ],
     });
-  });
-});
-
-// ───────────────────────────── entregar — lote resiliente ───────────────────
-
-describe('entregar — un fallo no aborta el lote; se reporta con motivo', () => {
-  it('entrega los habilitados y captura los no habilitados', async () => {
-    entregarCompuertaMock
-      .mockResolvedValueOnce({})                                   // t1 ok
-      .mockRejectedValueOnce(new Error('El trámite no está habilitado para entrega. ...')); // t2 falla
-    selectMock.mockReturnValueOnce(chain([{ idFlit: 'F2', placa: 'BBB222' }])); // recarga para el reporte
-    const r = await entregar(['t1', 't2'], ctx);
-    expect(r.entregados).toBe(1);
-    expect(r.noHabilitados).toHaveLength(1);
-    expect(r.noHabilitados[0]).toMatchObject({ tramiteId: 't2', idFlit: 'F2', placa: 'BBB222' });
-    expect(r.noHabilitados[0].motivo).toMatch(/no está habilitado/i);
   });
 });
 
@@ -284,11 +261,11 @@ describe('rutas — lectura Operaciones/Auditoría; acciones solo Operaciones; g
     expect(solicita.status).toBe(403);
   });
 
-  it('Operaciones con body inválido → 400', async () => {
+  it('Épica #14782: «Entregar» se retiró — POST /entregar ya no existe (404), lo reemplaza el lote para FLIT 2', async () => {
     const token = await testToken({ role: 'admin' });
     const res = await request(app).post('/api/flito/tramites/entregar')
-      .set('Authorization', `Bearer ${token}`).send({ tramiteIds: [] });
-    expect(res.status).toBe(400);
+      .set('Authorization', `Bearer ${token}`).send({ tramiteIds: ['00000000-0000-0000-0000-000000000001'] });
+    expect(res.status).toBe(404);
   });
 
   it('POST /crear-empresa → gestor (proveedor) recibe 403', async () => {

@@ -98,7 +98,7 @@ vi.mock('../../src/services/storage.js', async (importOriginal) => {
 const obtenerUrlFacturaMock = vi.fn();
 vi.mock('../../src/modules/flito-sync/flit.adapter.js', () => ({
   getFlitAdapter: () => ({
-    obtenerUrlFactura: obtenerUrlFacturaMock, obtenerTramites: vi.fn(), marcarEntregado: vi.fn(),
+    obtenerUrlFactura: obtenerUrlFacturaMock, obtenerTramites: vi.fn(),
   }),
 }));
 

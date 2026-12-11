@@ -90,6 +90,8 @@ const filaTramite = (n: number, placa: string, estado: string, accionable: boole
   excepcionesAutogestion: [], soatAutogestionado: false,
   impuesto: { id: `i${n}`, estado: 'pagado', tieneFacturaVenta: true, valorPagado: 120000 },
   vigenciaTramite: 'vigente', listoParaEntregar: true,
+  // Épica #14782: las Asignadas entran al lote para FLIT 2; la Entregada, no.
+  lote: { elegible: accionable, abierto: null }, asignadoDesde: accionable ? '2026-08-01T12:00:00Z' : null,
 });
 
 /**
@@ -119,14 +121,14 @@ const json = (route: Route, body: unknown) => route.fulfill({
 });
 
 async function montarSoat(page: Page, items: unknown[] = SOAT) {
-  await page.route(/\/api\/flito\/soat\/facetas/, (r) => json(r, { companias: [], organismos: [], proveedores: [] }));
+  await page.route(/\/api\/flito\/soat\/facetas/, (r) => json(r, { companias: [], organismos: [], proveedores: [], concesiones: [] }));
   await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (r) =>
     json(r, [{ id: 'p1', nombre: 'Seguros Alfa', activo: true }]));
   await page.route(/\/api\/flito\/soat\?/, (r) => json(r, { items, total: items.length, page: 1, pageSize: 50 }));
 }
 
 async function montarImpuestos(page: Page) {
-  await page.route(/\/api\/flito\/impuestos\/facetas/, (r) => json(r, { companias: [], organismos: [] }));
+  await page.route(/\/api\/flito\/impuestos\/facetas/, (r) => json(r, { companias: [], organismos: [], concesiones: [] }));
   await page.route(/\/api\/flito\/impuestos\?/, (r) =>
     json(r, { items: IMPUESTOS, total: IMPUESTOS.length, page: 1, pageSize: 50 }));
 }
@@ -136,7 +138,7 @@ async function montarTramites(page: Page, items: unknown[] = TRAMITES) {
   await page.route(/\/api\/flito\/parametrizacion\/companias/, (r) => json(r, []));
   await page.route(/\/api\/flito\/sync\/estado/, (r) => json(r, { ultimaSincronizacion: '2026-08-30T10:00:00Z' }));
   await page.route(/\/api\/flito\/tramites\/facetas/, (r) =>
-    json(r, { estados: ['Asignado', 'Entregado'], tramites: ['Traspaso'], ciudades: ['Pereira'], transitos: ['STT Pereira'] }));
+    json(r, { estados: ['Asignado', 'Entregado'], tramites: ['Traspaso'], ciudades: ['Pereira'], transitos: ['STT Pereira'], concesiones: [] }));
   await page.route(/\/api\/flito\/tramites\?/, (r) =>
     json(r, { items, total: items.length, page: 1, pageSize: 50 }));
 }
@@ -301,17 +303,12 @@ test.describe('HU #11910 — AC1: el marcado se abre, el alcance de las acciones
   /**
    * La misma corrección en Trámites, donde nadie la había escrito porque el `disabled` la tapaba.
    *
-   * *Mutantes:* (a) devolver `disabled={!esAccionable(f)}` — la fila Entregada no se marca; (b)
-   * dejar `entregar(ids())` — el cuerpo llevaría los tres y el último aserto cae.
+   * Épica #14782: «Entregar» se retiró y, desde el PR3, el lote para FLIT 2 se genera en el módulo «Entregas a FLIT 2»:
+   * la barra de la bandeja ya no tiene acción de lote, y el ZIP sigue usando las tres marcadas.
    */
-  test('/flito/tramites — una Entregada se puede marcar, y «Entregar» manda solo las 2 accionables', async ({ page }) => {
+  test('/flito/tramites — una Entregada se puede marcar y el ZIP usa las 3 (sin acción de lote en la barra)', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await montarTramites(page);
-    const cuerpos: unknown[] = [];
-    await page.route(/\/api\/flito\/tramites\/entregar$/, (route) => {
-      cuerpos.push(route.request().postDataJSON());
-      return json(route, { entregados: 2, noHabilitados: [] });
-    });
 
     await page.goto('/flito/tramites');
     // Lo que mata el `disabled` heredado: si volviera, este `check()` fallaría por elemento inerte.
@@ -319,15 +316,9 @@ test.describe('HU #11910 — AC1: el marcado se abre, el alcance de las acciones
     await casillaCabecera(page).check();
     await expect(page.getByText('3 seleccionados')).toBeVisible();
 
-    await expect(page.getByRole('button', { name: 'Entregar (2 de 3)' })).toBeVisible();
-    await expect(page.getByText(/De las 3 filas marcadas, 2 están Asignadas/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
+    await expect(page.getByText(/entran? al lote/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Descargar soportes (3)' })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Entregar (2 de 3)' }).click();
-    await expect.poll(() => cuerpos.length).toBe(1);
-    expect(cuerpos[0]).toEqual({
-      tramiteIds: [TRAMITES[0].tramiteId, TRAMITES[1].tramiteId],
-    });
   });
 
   test('/flito/tramites — el viejo «Descargar facturas (zip)» ya no existe', async ({ page }) => {

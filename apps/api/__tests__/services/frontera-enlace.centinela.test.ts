@@ -370,7 +370,6 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/tramites/solicitar-soat',                                  'filtra'],
   ['POST /api/flito/tramites/solicitar-impuestos',                             'filtra'],
   ['POST /api/flito/tramites/solicitar-ambos',                                 'filtra'],
-  ['POST /api/flito/tramites/entregar',                                        'filtra'],
   ['POST /api/flito/tramites/:id/desbloquear-autogestion',                     'filtra'],
   ['POST /api/flito/tramites/:id/revocar-autogestion',                         'filtra'],
   ['GET /api/flito/tablero',                                                   'filtra'],

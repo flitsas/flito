@@ -230,7 +230,7 @@ function comprobarCierre(api: RegistroApi, dir: string, archivos: string[]) {
 const ARBOL_DEMO: NodoDef[] = [
   elemento('general', 'General', [item('dashboard', 'Tablero', [accion('accion.tablero.ver', 'Ver el tablero')])]),
   elemento('gestion', 'Gestión', [
-    item('flito_tramites', 'Gestión Trámites', [accion('accion.tramites.ver', 'Ver la bandeja'), accion('accion.tramites.entregar', 'Entregar trámites')]),
+    item('flito_tramites', 'Gestión Trámites', [accion('accion.tramites.ver', 'Ver la bandeja'), accion('accion.tramites.generar_lote_entrega', 'Generar lotes para FLIT 2')]),
     item('flito_soat', 'SOAT', [
       accion('accion.soat.ver_listado', 'Ver el listado', [], 'Consultar la cola de SOAT.'),
       accion('accion.soat.exportar', 'Exportar a Excel', [opcional('soat.descarga.reintentar', 'Reintentar la descarga')]),
@@ -1577,6 +1577,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/sync\/flit2\/estado$/, () => ({ body: SYNC_DEMO.estado2 })],
       [/\/api\/flito\/sync\/flit1\/estado-lectura$/, () => ({ body: SYNC_DEMO.lectura1 })],
       [/\/api\/flito\/vistas-columnas\/flito-tramites$/, () => ({ body: VISTAS_COLUMNAS_TRAMITES_DEMO })],
+      // Épica #14782: la bandeja pide los lotes recientes para el filtro «Lote» (vacío: Sin lote / En lote abierto).
+      [/\/api\/flito\/lotes$/, () => ({ body: { items: [], total: 0, page: 1, pageSize: 50 } })],
       [/\/api\/flito\/tramites\/tra-demo-1\/detalle$/, () => ({ body: DETALLE_TRAMITE_DEMO })],
       [/\/api\/flito\/tramites\/tra-demo-1\/soportes$/, () => ({ body: SOPORTES_TRAMITE_DEMO })],
       [/\/api\/flito\/tramites\/tra-demo-1\/historial$/, () => ({ body: HISTORIAL_TRAMITE_DEMO })],

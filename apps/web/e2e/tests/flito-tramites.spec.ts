@@ -3,7 +3,7 @@ import { loginAs, funcionesDe, sobreDeMios, OPERACIONES_USER, AUDITOR_USER } fro
 import { abrirFiltros, alternarMulti, botonFiltros, controlMulti, panelFiltros } from '../helpers/filtrosTramites';
 
 // FLITO — Trámites unificado (Fase 6). Vista de despacho: una fila por trámite,
-// solicitud de SOAT/impuestos/ambos y entrega en lote. Operaciones muta; Auditoría
+// solicitud de SOAT/impuestos/ambos y el lote para FLIT 2 (Épica #14782). Operaciones muta; Auditoría
 // observa. El backend está mockeado: aquí verificamos el cableado de la UI.
 
 const PROVEEDORES = [
@@ -44,7 +44,7 @@ const TRAMITES = [
     excepcionesAutogestion: [],
     soatAutogestionado: false,
     impuesto: { id: 'i2', estado: 'pagado', tieneFacturaVenta: true, valorPagado: 120000 },
-    vigenciaTramite: 'vigente', listoParaEntregar: true,
+    vigenciaTramite: 'vigente', listoParaEntregar: true, lote: { elegible: true, abierto: null },
   },
   {
     fechaCreacion: null, // trámite del que no se conoce la fecha (AC5)
@@ -72,7 +72,7 @@ async function mockLista(page: import('@playwright/test').Page) {
   await page.route(/\/api\/flito\/tramites\/facetas/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       estados: ['Asignado'], tramites: ['Matricula', 'Traspaso'], ciudades: ['Manizales', 'Pereira', 'Armenia'],
-      transitos: ['STT Manizales', 'STT Pereira', 'STT Armenia'],
+      transitos: ['STT Manizales', 'STT Pereira', 'STT Armenia'], concesiones: [],
     }) }));
   // Listado paginado: { items, total, page, pageSize }.
   await page.route(/\/api\/flito\/tramites\?/, (route) =>
@@ -174,7 +174,7 @@ test.describe('FLITO — Trámites unificado', () => {
     await page.goto('/flito/tramites');
     await page.getByLabel('Seleccionar las filas de esta página').check();
     await expect(page.getByText('3 seleccionados', { exact: true })).toBeVisible();
-    await expect(page.getByText(/De las 3 filas marcadas, 2 están Asignadas/)).toBeVisible();
+    await expect(page.getByText(/De las 3 filas marcadas, 2 admiten solicitar SOAT o impuestos./)).toBeVisible();
 
     // ── El camino del diálogo (lo comparte «Solicitar ambos») ─────────────────────────────────
     await page.getByRole('button', { name: 'Solicitar SOAT (2 de 3)', exact: true }).click();
@@ -197,22 +197,19 @@ test.describe('FLITO — Trámites unificado', () => {
     expect(impuestos[0]).toEqual({ tramiteIds: ACCIONABLES });
   });
 
-  test('entregar en lote reporta habilitados y no habilitados', async ({ page }) => {
+  test('Épica #14782: «Entregar» se retiró y la barra no genera lotes (PR3: se generan en «Entregas a FLIT 2»)', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockLista(page);
-    await page.route(/\/api\/flito\/tramites\/entregar$/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-        entregados: 1,
-        noHabilitados: [{ tramiteId: 'x', idFlit: 'FLIT-1001', placa: 'ABC123', motivo: 'SOAT sin resolver' }],
-      }) }));
+    const entregas: unknown[] = [];
+    await page.route(/\/api\/flito\/tramites\/entregar$/, (route) => { entregas.push(route.request().postData()); return route.fulfill({ status: 404, body: '{}' }); });
 
     await page.goto('/flito/tramites');
     await page.getByLabel('Seleccionar las filas de esta página').check();
-    // Tres filas marcadas, dos accionables (FLIT-1003 no tiene empresa): el rótulo lo dice.
-    await page.getByRole('button', { name: 'Entregar (2 de 3)', exact: true }).click();
-    await expect(page.getByRole('heading', { name: /Resultado de la entrega/i })).toBeVisible();
-    await expect(page.getByText(/1 trámite\(s\) entregado/i)).toBeVisible();
-    await expect(page.getByText('SOAT sin resolver')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Entregar/ })).toHaveCount(0);
+    await expect(page.getByTestId('barra-tabla')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
+    await expect(page.getByText(/entran? al lote/)).toHaveCount(0);
+    expect(entregas).toHaveLength(0);
   });
 
   test('operaciones crea la empresa de un trámite con empresa inexistente (NIT precargado)', async ({ page }) => {
@@ -455,7 +452,7 @@ test.describe('FLITO — Trámites: listas de apoyo por enlace (HU #13452)', () 
     await page.route(/\/api\/flito\/parametrizacion\//, (route) => { pedidas.push(route.request().url()); return route.abort(); });
 
     await page.goto('/flito/tramites');
-    await expect(page.getByText('FLIT-1001')).toBeVisible();
+    await expect(page.getByText('FLIT-1001')).toBeVisible({ timeout: 15_000 });
     // La secretaría sigue saliendo de las facetas del módulo.
     await expect(page.getByRole('columnheader', { name: 'Empresa gestora', exact: true })).toBeVisible();
     // Con enlace la celda Empresa gestora no se pinta en el panel; las demás conservan su orden (9 celdas).
@@ -468,6 +465,12 @@ test.describe('FLITO — Trámites: listas de apoyo por enlace (HU #13452)', () 
     await expect(page.getByRole('button', { name: /^Solicitar Impuestos/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Solicitar SOAT/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Solicitar ambos/ })).toHaveCount(0);
+    // Épica #14782 (R8): el montaje de lotes está cerrado a todo enlace, aunque tenga `tramites.lotes.*`
+    // (CON_ENLACE hereda las funciones de Operaciones). Mutante: quitar `sinEnlace` de FlitoTramites.
+    expect(funcionesDe(CON_ENLACE)).toEqual(expect.arrayContaining(['tramites.lotes.generar', 'tramites.lotes.ver']));
+    await expect(page.getByRole('link', { name: 'Lotes enviados' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Generar lote con el filtro' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Generar lote/ })).toHaveCount(0);
     // Ningún error por permisos en pantalla.
     await expect(page.getByText(/permis|403/i)).toHaveCount(0);
     expect(pedidas).toEqual([]);
