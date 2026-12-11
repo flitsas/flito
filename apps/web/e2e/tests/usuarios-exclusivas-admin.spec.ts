@@ -70,7 +70,7 @@ async function abrir(page: Page, u: ReturnType<typeof usuario>, patch?: () => Re
 
   await loginAs(page, ADMIN_USER);
   await page.goto('/users');
-  await page.getByRole('button', { name: /^editar$/i }).first().click();
+  await page.getByRole('button', { name: /^editar /i }).first().click();
   await page.getByRole('button', { name: 'Contenido de Gestión', exact: true }).click();
   await page.getByRole('button', { name: 'Contenido de Clientes', exact: true }).click();
   await page.getByRole('button', { name: 'Contenido de Proveedores', exact: true }).click();

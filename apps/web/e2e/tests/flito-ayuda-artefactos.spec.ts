@@ -494,7 +494,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #14782: Usuarios (1.9) y Roles y permisos (1.6) suben al regenerar sus capturas (barra de áreas, Dr. Flit, «Fuera de áreas»); el texto no cambia.
   const ADMIN_13774: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
     privacy_log_pii: { version: '1.2', fecha: '2026-11-17', diagrama: null, capturas: ['01-resumen.png', '02-filtros.png'] },
-    users: { version: '1.11', fecha: '2026-12-11', diagrama: 'ciclo-usuario.svg', capturas: [
+    users: { version: '1.12', fecha: '2026-12-11', diagrama: 'ciclo-usuario.svg', capturas: [
       '01-usuarios.png', '02-nuevo-usuario.png', '03-dos-pasos.png', '04-historial.png'] },
     roles_permisos: { version: '1.7', fecha: '2026-12-11', diagrama: 'reparto-de-permisos.svg', capturas: [
       '01-roles.png', '02-arbol.png', '03-sin-guardar.png', '04-nuevo-rol.png'] },
