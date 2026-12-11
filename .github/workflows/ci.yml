@@ -306,6 +306,7 @@ jobs:
           restore-keys: |
             eslint-v1-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-
 
+
       - name: Tests del ratchet de warnings
         run: node --test scripts/check-lint-baseline.test.mjs
 
