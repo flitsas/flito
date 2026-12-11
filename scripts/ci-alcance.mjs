@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 // Lo que no ejecuta ni lee ningún job de build/test. Un .md dentro de apps/ o packages/ SÍ es
 // código (las fichas de ayuda de apps/web/src/content/ayuda las consume la web y las testea la API).
-const PREFIJOS_DOCUMENTACION = ['docs/', '.claude/', '.cursor/'];
+const PREFIJOS_DOCUMENTACION = ['docs/', '.claude/', '.cursor/', '.flitai/', '.agents/'];
 
 export function esDocumentacion(archivo) {
   if (PREFIJOS_DOCUMENTACION.some((p) => archivo.startsWith(p))) return true;

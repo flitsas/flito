@@ -4,6 +4,7 @@
 //
 //   · `facturaDuplicada` mira solo soportes VIGENTES (`soporteVigente()`): una factura retirada por Reemplazar/Eliminar
 //     o por la reversa ya no ocupa su hash (diseño §«Sub-decisión: cómo se expresa vigente»).
+
 //   · Este archivo NO importa `flito-soat.service.ts` en tiempo de ejecución (solo tipos): sin ciclos.
 import { and, eq } from 'drizzle-orm';
 import type { EstadoSoat } from '@operaciones/shared-types';

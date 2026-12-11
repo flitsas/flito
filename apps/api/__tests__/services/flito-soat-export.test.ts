@@ -336,12 +336,15 @@ let siguienteSub = 9100;
 const sesion = async (role: TestRole = 'admin'): Promise<string> =>
   `Bearer ${await testToken({ sub: siguienteSub++, username: 'ops@flit.io', role })}`;
 
+// Épica #14821 (R3): sin `propietario: true` el archivo de SOAT NO lleva las columnas del titular. Estos tests miran
+// la plantilla completa de 27 (y la ampliada de 40), así que el helper la pide por defecto; el caso «sin propietario»
+// vive en `flito-concesion-pii-rutas.test.ts` y `flito-soat-export-propietario.test.ts`.
 const exportar = async (cabecera: string, cuerpo: unknown = {}) =>
   request(await buildApp())
     .post(RUTA)
     .set('Authorization', cabecera)
     .responseType('blob')
-    .send(cuerpo as object);
+    .send({ propietario: true, ...(cuerpo as object) });
 
 // ── Espías de la consulta ────────────────────────────────────────────────────────────────────────
 
@@ -950,15 +953,17 @@ describe('los DOS archivos salen de la MISMA lista de columnas', () => {
     try {
       COLUMNAS_COLA_EXPORT.push({ header: CENTINELA_COLUMNA, key: 'centinela', width: 10 });
 
-      const pedir = async (ruta: string) => {
+      const pedir = async (ruta: string, cuerpo: Record<string, unknown>) => {
         const r = await request(app).post(ruta)
-          .set('Authorization', cabecera).responseType('blob').send({});
+          .set('Authorization', cabecera).responseType('blob').send(cuerpo);
         expect(r.status, `${ruta} tenía que responder 200`).toBe(200);
         return cabecerasDe(await libro(r.body as Buffer));
       };
 
-      const deSoat = await pedir(RUTA);
-      const deImpuestos = await pedir('/api/flito/impuestos/export');
+      // SOAT sin `propietario: true` no trae las columnas del titular (Épica #14821), así que la
+      // comparación con Impuestos —que sí las trae— pide SOAT con el flag para tener la misma hoja.
+      const deSoat = await pedir(RUTA, { propietario: true });
+      const deImpuestos = await pedir('/api/flito/impuestos/export', {});
 
       expect(deSoat.indexOf(CENTINELA_COLUMNA), 'SOAT no trajo la columna compartida').toBe(27);
       expect(deImpuestos.indexOf(CENTINELA_COLUMNA), 'Impuestos no trajo la columna compartida').toBe(27);

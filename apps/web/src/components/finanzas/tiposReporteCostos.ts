@@ -18,6 +18,8 @@ export { textoDiferencia, textoOrigen } from '../../lib/diferenciaDocumental.ts'
  */
 export interface Fila extends ValoresDocumentalesDeFila {
   tramiteId: string; idFlit: string; placa: string | null; estado: string | null; empresa: string | null;
+  /** Concesión (Épica 14821): cabeza del grupo, la propia si es cabeza; `null` = «—». */
+  concesion: string | null;
   vin: string | null; marca: string | null; linea: string | null;
   tipoTramite: string | null; fechaAprobacion: string | null; fechaCreacion: string | null;
   soat: number | null; impuesto: number | null; derechoTramite: number | null;
@@ -133,7 +135,8 @@ export interface Reporte extends Partial<TotalesReporte> {
   items: Fila[]; total: number; page: number; pageSize: number; resumen: Resumen;
 }
 export interface Opcion { valor: string; nombre: string }
-export interface Facetas { estados: string[]; empresas: Opcion[]; tipos: string[]; organismos: Opcion[] }
+/** Épica 14821: `concesiones` solo trae compañías padre; vacío si el alcance no ve concesiones. */
+export interface Facetas { estados: string[]; empresas: Opcion[]; concesiones: { id: number; nombre: string }[]; tipos: string[]; organismos: Opcion[] }
 
 // ── Consolidado (HU #12433) ──────────────────────────────────────────────────
 
@@ -159,6 +162,8 @@ export interface TotalesPie { cobro: Totales; costo: TotalesCostosProveedor }
 export interface FilaConsolidado extends Totales, CostoProveedorConsolidado {
   clienteClave: string;
   clienteNombre: string;
+  /** Concesión (Épica 14821): la del cliente; `null` = «—». La agrupación sigue por cliente. */
+  concesion: string | null;
   /** `'YYYY-MM'` o `'YYYY-Tn'`; `null` = sin fecha de aprobación (se rotula «Sin aprobar»). */
   periodo: string | null;
   tramites: number;
@@ -279,7 +284,11 @@ export const CONCEPTOS_SERVICIO = [CONCEPTO.digital] as const;
  * `aprobadoDesde/aprobadoHasta`), pero sí al consolidado como `periodo=`.
  */
 export interface FiltrosDetalle {
-  buscar: string; empresa: string; tipo: string; etapa: Etapa;
+  /** NIT separados por coma (una o varias empresas, Épica 14821: multiselección). */
+  buscar: string; empresa: string;
+  /** Ids de concesiones (solo padres) y el token «Sin concesión» (`SIN_CONCESION`, ver concesionFiltro). */
+  concesiones: string[];
+  tipo: string; etapa: Etapa;
   desde: string; hasta: string; aprobadoDesde: string; aprobadoHasta: string;
   estados: string[]; organismos: string[]; docCompleta: boolean;
   /** Solo trámites con al menos una diferencia documental SIN aceptar (HU #12655). Viaja como `conDiferencias=si`. */

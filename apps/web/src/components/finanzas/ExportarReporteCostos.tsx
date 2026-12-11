@@ -25,6 +25,7 @@ import type { SiigoEstadoReporte } from '@operaciones/shared-types';
 import { ApiError, api } from '../../lib/api';
 import { avisoDeError, esNombreDeExport, type AvisoExport } from '../flito/ExportarCola';
 import type { Etapa, FiltrosDetalle, TipoPeriodo } from './tiposReporteCostos';
+import { SIN_CONCESION } from '../flito/concesionFiltro';
 
 /** Qué archivo se pide: el detalle con sus 36 columnas o el consolidado cliente × periodo. */
 export type VistaExport = 'detalle' | 'consolidado';
@@ -59,6 +60,10 @@ export interface CuerpoExportReporteCostos {
    * `costoProveedorSinConfigurar=true` —el API lo lee así, no como `si`— y en el cuerpo, como booleano.
    */
   costoProveedorSinConfigurar?: boolean;
+  /** Épica 14821: ids numéricos de concesiones (solo padres). En GET viajan como csv; en el cuerpo, como array. */
+  concesiones?: number[];
+  /** Épica 14821: «Sin concesión (independientes)». En el cuerpo, booleano; en GET viaja como `si`. */
+  sinConcesion?: boolean;
   /** Solo el consolidado: el eje del agrupado. El detalle no lo manda (esquema `.strict()`). */
   periodo?: TipoPeriodo;
 }
@@ -74,6 +79,10 @@ export function cuerpoDeExport(f: FiltrosDetalle, estadoFe: SiigoEstadoReporte |
   const c: CuerpoExportReporteCostos = {};
   if (f.buscar.trim()) c.buscar = f.buscar.trim();
   if (f.empresa) c.empresas = partir(f.empresa);
+  // Épica 14821: concesiones (ids) y «Sin concesión» como `sinConcesion=1`; las mismas claves en GET y cuerpo.
+  const ids = f.concesiones.filter((v) => v !== SIN_CONCESION).map(Number);
+  if (ids.length) c.concesiones = ids;
+  if (f.concesiones.includes(SIN_CONCESION)) c.sinConcesion = true;
   if (f.tipo) c.tipos = [f.tipo];
   if (f.etapa) c.etapa = f.etapa;
   if (f.desde) c.desde = f.desde;

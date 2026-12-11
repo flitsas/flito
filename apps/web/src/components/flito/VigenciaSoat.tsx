@@ -60,7 +60,7 @@ export function CeldaVigenciaSoat({ vigencia }: { vigencia?: VigenciaSoatCola | 
  * llamarla «No se pudo consultar» sería falso para la mitad de lo que devuelve. Es además la
  * palabra que usa el AC2.
  */
-const VIGENCIA_FILTRO_LABEL: Record<FiltroVigenciaCola, string> = {
+export const VIGENCIA_FILTRO_LABEL: Record<FiltroVigenciaCola, string> = {
   vencido: 'Vencido',
   sin_registro: 'Sin SOAT en el RUNT',
   no_verificado: 'Sin verificar',

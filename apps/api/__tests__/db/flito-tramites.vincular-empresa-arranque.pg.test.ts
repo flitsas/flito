@@ -38,6 +38,7 @@ vi.mock('../../src/shared/historial/estado-historial.js', async (importOriginal)
 });
 
 const { crearEmpresaDesdeTramite } = await import('../../src/modules/flito-tramites/flito-tramites.service.js');
+const { vincularTramitesDeCliente } = await import('../../src/modules/flito-tramites/vincular-empresa.js');
 const { impuestoBloqueantePorVehiculo, anioGravableEnCurso } = await import('../../src/modules/flito-impuestos/impuesto-por-vehiculo.js');
 const ANIO = anioGravableEnCurso();
 
@@ -496,4 +497,61 @@ describe('0291 — análisis estático', () => {
     expect(limpio).not.toContain('excepcion_autogestion');
     expect(limpio).toMatch(/proveedor_soat_id, proveedor_sobrescrito\)\s+VALUES \(t\.vin, t\.vehiculo_id, 'pendiente', t\.compania_id, t\.organismo_codigo, NULL, false\)/);
   });
+});
+
+// Bug #14871 — el re-enlace desde Clientes y proveedores (`vincularTramitesDeCliente`) con el SQL real.
+describe.skipIf(!URL_BASE)('Bug #14871 — vincularTramitesDeCliente (cliente creado/editado desde Clientes y proveedores)', () => {
+  const enlazar = (companiaId: number, nit: string) =>
+    vincularTramitesDeCliente(actual.db as never, { companiaId, nit, usuarioId: null as never });
+
+  it('el cliente es el de referencia del NIT → enlaza el trámite sin empresa (nit con espacios y minúsculas), con historial y arranque', conBase(async (tx) => {
+    const organismo = await organismoConModalidad(tx, 'requiere_gestion');
+    const c = await compania(tx);
+    const t = await tramite(tx, { organismo, nit: ` ${c.nit.toLowerCase()} ` });
+    const yaEnlazado = await tramite(tx, { organismo, nit: c.nit, companiaId: c.id });
+
+    expect(await enlazar(c.id, c.nit)).toBe(1);
+
+    const e = await estadoDe(tx, t.id);
+    expect(e.compania_id).toBe(c.id);
+    expect(e.soat_estado).toBe('pendiente');
+    expect(e.impuesto_estado).toBe('pendiente');
+    const h = await tx`SELECT origen, valor_nuevo FROM flito_tramite_historial WHERE tramite_id = ${t.id} AND campo = 'compania_id'`;
+    expect(h).toHaveLength(1);
+    expect(h[0]).toMatchObject({ origen: 'usuario', valor_nuevo: String(c.id) });
+    // el que ya tenía compañía no se toca: ni historial nuevo
+    const h2 = await tx`SELECT 1 FROM flito_tramite_historial WHERE tramite_id = ${yaEnlazado.id}`;
+    expect(h2).toHaveLength(0);
+  }));
+
+  it('un NIT con varios clientes: solo el de menor id (el de referencia) enlaza; la otra sucursal no', conBase(async (tx) => {
+    const organismo = await organismoConModalidad(tx, 'requiere_gestion');
+    const primero = await compania(tx);
+    const [sucursal] = await tx`INSERT INTO clients (name, document, branch_office) VALUES ('Sucursal 2 Bug14871', ${primero.nit}, 2) RETURNING id`;
+    const t = await tramite(tx, { organismo, nit: primero.nit });
+
+    expect(await enlazar(sucursal!.id as number, primero.nit)).toBe(0);
+    expect((await estadoDe(tx, t.id)).compania_id).toBeNull();
+
+    expect(await enlazar(primero.id, primero.nit)).toBe(1);
+    expect((await estadoDe(tx, t.id)).compania_id).toBe(primero.id);
+  }));
+
+  it('NIT con y sin dígito de verificación NO son equivalentes', conBase(async (tx) => {
+    const organismo = await organismoConModalidad(tx, 'requiere_gestion');
+    const c = await compania(tx);
+    const t = await tramite(tx, { organismo, nit: `${c.nit}-8` });
+    expect(await enlazar(c.id, c.nit)).toBe(0);
+    expect((await estadoDe(tx, t.id)).compania_id).toBeNull();
+  }));
+
+  it('un cliente eliminado no cuenta como referencia: el vigente es el que enlaza', conBase(async (tx) => {
+    const organismo = await organismoConModalidad(tx, 'requiere_gestion');
+    const eliminado = await compania(tx);
+    await tx`UPDATE clients SET deleted_at = now() WHERE id = ${eliminado.id}`;
+    const [vigente] = await tx`INSERT INTO clients (name, document, branch_office) VALUES ('Vigente Bug14871', ${eliminado.nit}, 1) RETURNING id`;
+    const t = await tramite(tx, { organismo, nit: eliminado.nit });
+    expect(await enlazar(vigente!.id as number, eliminado.nit)).toBe(1);
+    expect((await estadoDe(tx, t.id)).compania_id).toBe(vigente!.id);
+  }));
 });

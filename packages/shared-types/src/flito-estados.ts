@@ -983,6 +983,11 @@ export interface SolicitudIncompletaFila {
   linea: null;
   /** Nombre del titular (derivado, como el de la cola): el mismo dato personal que la cola ya muestra. */
   titular: string | null;
+  /**
+   * Concesión (Épica #14821): la misma regla que la cola SOAT. Cabeza de red → su nombre; hija vinculada → el nombre
+   * de su cabeza; sin vínculo → null. Solo nombre.
+   */
+  concesion: string | null;
   solicitadoPorNombre: string;
   /** ISO 8601. */
   solicitadoEn: string;

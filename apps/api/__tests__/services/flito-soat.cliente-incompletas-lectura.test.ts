@@ -112,7 +112,7 @@ describe('AC1 — POST …/incompletas/buscar con soat.incompletas.buscar', () =
     expect(r.body.items).toHaveLength(1);
     expect(r.body.items[0]).toEqual({
       id: ID, estado: 'incompleta', vin: VIN, companiaId: COMPANIA, companiaNombre: 'Motos SAS',
-      placa: null, marca: null, linea: null, titular: 'ANA PÉREZ',
+      placa: null, marca: null, linea: null, titular: 'ANA PÉREZ', concesion: null,
       tipoSoat: 'INICIAL', modalidadConsulta: 'vin', motivoPendiente: 'runt_sin_respuesta',
       solicitadoPorNombre: 'ana@motos.co', solicitadoEn: T0.toISOString(), intentos: 2,
       ultimoIntentoRuntEn: T1.toISOString(), descarte: null, soatId: null,
