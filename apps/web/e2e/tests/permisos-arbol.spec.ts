@@ -497,7 +497,7 @@ test.describe('HU #13430 · excepciones por usuario (AC4)', () => {
       : json({ ...USUARIO })));
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     const modal = page.getByRole('dialog');
 
     await expect(modal.getByRole('heading', { name: 'Permisos de este usuario' })).toBeVisible();

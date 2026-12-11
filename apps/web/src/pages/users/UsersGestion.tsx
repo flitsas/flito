@@ -18,6 +18,7 @@ import { api, errorMessage, permisosApi, type GrupoDeFunciones } from '../../lib
 import { useAuth } from '../../lib/auth';
 import PageHeaderCard from '../../components/flit/PageHeaderCard';
 import GradientButton from '../../components/flit/GradientButton';
+import { toastOk } from '../../components/flit/ToastFlito';
 import { FlitPillGroup, flitPillBtn, flitPillBtnClase } from '../../components/flit/flitPageKit';
 import { useOrganismosParametrizados, useProveedoresAsignables } from './AtaduraFields';
 import { useCompanias } from './CompaniaField';
@@ -31,6 +32,7 @@ import CreateForm from './CreateUserForm';
 import EditForm from './EditUserForm';
 import PasswordForm from './PasswordForm';
 import ModalMfaAdmin from './ModalMfaAdmin';
+import DialogoAccionUsuario, { type AccionUsuario } from './DialogoAccionUsuario';
 import HistorialPermisos from './HistorialPermisos';
 
 type Seccion = 'usuarios' | 'historial';
@@ -169,35 +171,36 @@ export default function UsersGestion({ puedeExportar, verRoles }: {
     finally { setDescargando(false); }
   };
 
-  const handleToggle = async (u: User) => {
-    if (u.id === me?.id) { toast.error('No puede desactivarse a sí mismo'); return; }
-    if (!confirm(`${u.active ? 'Desactivar' : 'Activar'} a ${u.name}?`)) return;
-    try {
-      await api.patch(`/users/${u.id}/toggle`);
-      toast.success('Estado actualizado');
-      // `recargar` y no `load`: activar o desactivar mueve el reparto activos/inactivos del resumen.
-      recargar();
-    } catch (e) { toast.error(formatErrors(e)); }
+  /**
+   * Acción de estado pendiente de confirmar (Desactivar, Activar, Dar de baja, Reactivar). Épica #14706:
+   * las cuatro pasan de `confirm()` a `DialogoAccionUsuario` (UX `usuarios-acciones-fila.md` §3.3).
+   */
+  const [accionPendiente, setAccionPendiente] = useState<{ accion: AccionUsuario; user: User } | null>(null);
+
+  const handleToggle = (u: User) => {
+    // Defensa: en la fila propia el menú ya ofrece «Desactivar» deshabilitado con su motivo.
+    if (u.active && u.id === me?.id) return;
+    setAccionPendiente({ accion: u.active ? 'desactivar' : 'activar', user: u });
   };
 
   /** Baja lógica (`deleted_at`). Independiente de Desactivar (`active`). */
-  const handleDarDeBaja = async (u: User) => {
-    if (u.id === me?.id) { toast.error('No puede darse de baja a sí mismo'); return; }
-    if (!confirm(`¿Dar de baja a ${u.name}? Dejará de poder iniciar sesión. Puede reactivarlo después.`)) return;
-    try {
-      await api.delete(`/users/${u.id}`);
-      toast.success('Usuario dado de baja');
-      recargar();
-    } catch (e) { toast.error(formatErrors(e)); }
+  const handleDarDeBaja = (u: User) => {
+    if (u.id === me?.id) return; // Defensa: la opción sale deshabilitada en la fila propia.
+    setAccionPendiente({ accion: 'baja', user: u });
   };
 
-  const handleReactivar = async (u: User) => {
-    if (!confirm(`¿Reactivar a ${u.name}?`)) return;
-    try {
-      await api.post(`/users/${u.id}/reactivar`);
-      toast.success('Usuario reactivado');
-      recargar();
-    } catch (e) { toast.error(formatErrors(e)); }
+  const handleReactivar = (u: User) => setAccionPendiente({ accion: 'reactivar', user: u });
+
+  /**
+   * Éxito de una acción: toast, recarga y foco al `h2` «Lista de usuarios» (§3.4). La recarga reemplaza
+   * la tabla por el «Cargando…», así que el ⋮ que abrió el diálogo deja de existir: el foco no puede
+   * volver a él. `recargar` y no `load`: las cuatro mueven el resumen (activos/inactivos o bajas).
+   */
+  const alHecho = (mensaje: string) => {
+    setAccionPendiente(null);
+    toastOk(mensaje);
+    recargar();
+    setFoco('panel');
   };
 
   const vacioMensaje = vistaBajas === 'dados_de_baja' ? 'Nadie dado de baja' : 'Sin usuarios';
@@ -336,6 +339,15 @@ export default function UsersGestion({ puedeExportar, verRoles }: {
       {/* La contraseña no cambia rol ni estado: recarga la lista y NO el resumen. */}
       {pwdTarget && <PasswordForm user={pwdTarget} isSelf={pwdTarget.id === me?.id} onClose={() => setPwdTarget(null)} onSaved={load} />}
       {/* Épica #14706: la verificación no cambia rol ni estado: recarga la lista (el chip) y NO el resumen. */}
+      {accionPendiente && (
+        <DialogoAccionUsuario
+          accion={accionPendiente.accion}
+          user={accionPendiente.user}
+          onHecho={alHecho}
+          onCerrar={() => setAccionPendiente(null)}
+          restoreFocusRef={tituloPanel}
+        />
+      )}
       {mfaTarget && <ModalMfaAdmin user={mfaTarget} esPropio={mfaTarget.id === me?.id} onClose={() => setMfaTarget(null)} onCambio={load} />}
     </div>
   );

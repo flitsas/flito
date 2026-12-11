@@ -102,7 +102,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
 
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     // HU #13430: desplegar el elemento Administración del árbol.
     await page.getByRole('button', { name: 'Contenido de Administración', exact: true }).click();
 
@@ -142,7 +142,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     mockPermisos(page, admin);
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     await expect(page.getByText('Acceso total')).toHaveCount(0);
     await page.getByRole('button', { name: 'Contenido de Administración', exact: true }).click();
     await expect(page.locator('input[data-codigo="pagina.users"]')).toBeChecked();
@@ -172,7 +172,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     mockPermisos(page, compliance);
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
 
     await page.getByLabel('Rol base').selectOption('auditor');
     // HU #13430: el árbol del rol nuevo tiene que estar cargado para que el formulario mande `funciones`.
@@ -209,7 +209,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     mockPermisos(page, compliance);
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     await page.getByRole('button', { name: 'Contenido de Administración', exact: true }).click();
     await page.locator('input[data-codigo="pagina.users"]').click();
     await page.getByRole('button', { name: /guardar cambios/i }).click();
