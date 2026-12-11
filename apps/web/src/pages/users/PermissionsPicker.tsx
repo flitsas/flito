@@ -11,6 +11,10 @@
 // /permisos/roles/:codigo/arbol` del rol elegido. Las excepciones viven en el formulario (`excepciones`)
 // y viajan en el `PATCH /users/:id` como hasta ahora.
 //
+// HU #13970: las funciones exclusivas del Administrador (`exclusivaAdmin`) no admiten excepción. Con un
+// rol que no es el Administrador se ven desmarcadas y bloqueadas; con el Administrador, concedidas por
+// el rol y bloqueadas. Una excepción heredada sobre una exclusiva no se pinta ni se reenvía.
+//
 // **Esto NO es kit.** Consumidores: los formularios de alta y de edición de usuario.
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
@@ -19,8 +23,8 @@ import { permisosApi, type GrupoDeFunciones } from '../../lib/api';
 import { flitBtnSecondarySm, flitBtnSecondaryStyle } from '../../components/flit/flitPageKit';
 import ArbolPermisos, { type FocoArbol } from '../roles-permisos/ArbolPermisos';
 import {
-  alternarExcepcion, indexar, marcadosDelApi, marcadosDelUsuario, normalizar, resumenExcepciones, resumenUsuario,
-  type Efecto, type Indice, type Nodo,
+  alternarExcepcion, conExclusivas, indexar, marcadosDelApi, marcadosDelUsuario, normalizar, resumenExcepciones, resumenUsuario,
+  sinExclusivas, tratoExclusivasDe, type Efecto, type Indice, type Nodo,
 } from '../roles-permisos/arbol';
 
 /** Catálogo plano de funciones (una vez por página): ya no pinta el bloque; lo usa `CambioRolExcepciones` para los nombres. */
@@ -97,8 +101,13 @@ export default function PermissionsPicker({
   const indice = useMemo(() => indexar(datos?.arbol ?? []), [datos]);
   useEffect(() => { if (datos) onIndice?.(indice); }, [datos, indice, onIndice]);
 
-  const mapa = useMemo(() => new Map<string, Efecto>(excepciones.map((f) => [f.codigo, f.efecto])), [excepciones]);
-  const rolSet = datos?.rol;
+  const trato = tratoExclusivasDe(role);
+  const mapa = useMemo(
+    () => new Map<string, Efecto>(sinExclusivas(excepciones, indice).map((f) => [f.codigo, f.efecto])),
+    [excepciones, indice],
+  );
+  // Lo que da el rol, con la regla de las exclusivas aplicada (todas en el Administrador, ninguna en otro).
+  const rolSet = useMemo(() => (datos ? conExclusivas(datos.rol, indice, trato) : undefined), [datos, indice, trato]);
   const marcados = useMemo(() => marcadosDelUsuario(rolSet ?? new Set(), mapa), [rolSet, mapa]);
   const modo = useMemo(
     () => ({ tipo: 'usuario' as const, quien, rol: rolSet ?? new Set<string>(), excepciones: mapa }),
@@ -106,24 +115,24 @@ export default function PermissionsPicker({
   );
   // Al abrir, se despliegan los ancestros de cada excepción (ficha full); el resto, plegado.
   const abiertosIniciales = useMemo(
-    () => (datos ? excepciones.flatMap((e) => indice.ancestros.get(e.codigo) ?? []) : []),
+    () => (datos ? sinExclusivas(excepciones, indice).flatMap((e) => indice.ancestros.get(e.codigo) ?? []) : []),
     // Solo al cargar el árbol: desplegar en cada clic movería lo que el administrador tiene delante.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [datos, indice],
   );
 
   const alternar = useCallback((codigo: string) => {
-    if (!rolSet) return;
+    if (!rolSet || indice.porCodigo.get(codigo)?.exclusivaAdmin) return;
     const siguiente = alternarExcepcion(codigo, rolSet, mapa);
     onChange([...siguiente].map(([c, efecto]) => ({ codigo: c, efecto })));
-  }, [rolSet, mapa, onChange]);
+  }, [rolSet, mapa, onChange, indice]);
 
   if (estado === 'cargando') {
     return (
-      <div role="status" aria-busy="true" aria-label="Cargando los permisos del rol" className="rounded-xl p-3" style={{ border: '1px solid var(--flit-border-soft)' }}>
+      <div role="status" aria-busy="true" aria-label="Cargando los permisos del rol" className="rounded-[9px] p-3" style={{ border: '1px solid var(--color-border)' }}>
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className={i > 0 ? 'border-t py-2' : 'pb-2'} style={{ borderColor: 'var(--flit-border-soft)' }}>
-            <div className="h-6 animate-pulse rounded-[10px]" style={{ background: 'var(--flit-bg-app)' }} />
+          <div key={i} className={i > 0 ? 'border-t py-2' : 'pb-2'} style={{ borderColor: 'var(--color-border)' }}>
+            <div className="kit-esqueleto h-6 w-full" />
           </div>
         ))}
       </div>
@@ -132,8 +141,8 @@ export default function PermissionsPicker({
 
   if (estado === 'error' || !datos || !rolSet) {
     return (
-      <div role="alert" className="flex flex-wrap items-start gap-3 rounded-xl p-3" style={{ border: '1px solid var(--flit-border-soft)' }}>
-        <p className="min-w-0 flex-[1_1_14rem] text-sm" style={{ color: 'var(--flit-danger-ink)' }}>{COPY_ERROR_PERMISOS}</p>
+      <div role="alert" className="flex flex-wrap items-start gap-3 rounded-[9px] p-3" style={{ border: '1px solid var(--color-border)' }}>
+        <p className="min-w-0 flex-[1_1_14rem] text-sm" style={{ color: 'var(--kit-naranja-texto)' }}>{COPY_ERROR_PERMISOS}</p>
         <button type="button" className={flitBtnSecondarySm} style={flitBtnSecondaryStyle} onClick={() => setIntento((n) => n + 1)}>Reintentar</button>
       </div>
     );
@@ -142,14 +151,14 @@ export default function PermissionsPicker({
   const nombreRol = rolNombre || datos.rolNombre || role;
   const todos = [...indice.porCodigo.keys()];
   const resumen = resumenExcepciones(todos, rolSet, mapa, indice);
-  const hayExcepciones = excepciones.length > 0;
+  const hayExcepciones = mapa.size > 0;
   const vacio = rolSet.size === 0 && !hayExcepciones;
 
   return (
     <section aria-labelledby={idTitulo} className="flex flex-col gap-2">
-      <h3 id={idTitulo} className="text-sm font-semibold" style={{ color: 'var(--flit-text-primary)' }}>Permisos de este usuario</h3>
+      <h3 id={idTitulo} className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Permisos de este usuario</h3>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="min-w-0 flex-[1_1_14rem] text-sm" style={{ color: 'var(--flit-text-secondary)' }} data-resumen="excepciones">
+        <p className="min-w-0 flex-[1_1_14rem] text-sm" style={{ color: 'var(--color-text-secondary)' }} data-resumen="excepciones">
           {vacio ? vacioDelRol(nombreRol) : resumenUsuario(nombreRol, resumen)}
         </p>
         {hayExcepciones && (
@@ -158,7 +167,7 @@ export default function PermissionsPicker({
           </button>
         )}
       </div>
-      <div className="border-t pt-2" style={{ borderColor: 'var(--flit-border-soft)' }}>
+      <div className="border-t pt-2" style={{ borderColor: 'var(--color-border)' }}>
         <ArbolPermisos
           key={`${role}-${intento}`}
           arbol={datos.arbol}
@@ -169,6 +178,7 @@ export default function PermissionsPicker({
           onToggle={alternar}
           abiertosIniciales={abiertosIniciales}
           foco={foco}
+          exclusivas={trato}
         />
       </div>
     </section>

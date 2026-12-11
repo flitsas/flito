@@ -36,11 +36,21 @@ import flitoLiquidacionRoutes from './modules/flito-liquidacion/flito-liquidacio
 import flitoRevisionesRoutes from './modules/flito-revisiones/flito-revisiones.routes.js';
 import flitoCompuertaRoutes from './modules/flito-compuerta/flito-compuerta.routes.js';
 import flitoTramitesRoutes from './modules/flito-tramites/flito-tramites.routes.js';
+import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vistas-columnas.routes.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
+import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
+import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
+import flitoProveedoresRoutes from './modules/flito-parametrizacion/flito-proveedores.routes.js';
+import flitoTarifasProveedorRoutes from './modules/flito-parametrizacion/flito-tarifas-proveedor.routes.js';
+import flitoTorreRoutes from './modules/flito-torre/flito-torre.routes.js';
+import flitoTorreTablerosRoutes from './modules/flito-torre/flito-torre.tableros.routes.js';
+import flitoTorreDetalleRoutes from './modules/flito-torre/flito-torre.detalle.routes.js';
 import flitoLogisticaRoutes from './modules/flito-logistica/flito-logistica.routes.js';
 import flitoLogisticaViajesRoutes from './modules/flito-logistica/flito-logistica-viajes.routes.js';
+import flitoLogisticaMotivosRoutes from './modules/flito-logistica/flito-logistica-motivos.routes.js';
 import flitoBolsasRoutes from './modules/flito-bolsas/flito-bolsas.routes.js';
+import flitoBolsasDocumentosRoutes from './modules/flito-bolsas-documentos/flito-bolsas-documentos.routes.js';
 import flitoComparendosRoutes from './modules/flito-comparendos/flito-comparendos.routes.js';
 import flitoConciliacionRoutes from './modules/flito-conciliacion/flito-conciliacion.routes.js';
 import finanzasRoutes from './modules/finanzas/finanzas.routes.js';
@@ -108,6 +118,8 @@ import maintPreOrdersRoutes from './modules/maintenance/preorders.routes.js';
 import maintWorkOrdersRoutes from './modules/maintenance/workorders.routes.js';
 import maintIndicatorsRoutes from './modules/maintenance/indicators.routes.js';
 import liquidacionRoutes from './modules/liquidacion/liquidacion.routes.js';
+import { montarConteoUsoLegacy } from './modules/uso-legacy/uso-legacy.middleware.js';
+import usoLegacyRoutes from './modules/uso-legacy/uso-legacy.routes.js';
 import driversRoutes from './modules/drivers/drivers.routes.js';
 import driverDocumentsRoutes from './modules/drivers/documents.routes.js';
 import driverTrainingsRoutes from './modules/drivers/trainings.routes.js';
@@ -244,6 +256,9 @@ export function createApp() {
   // (shared-types) le asigna a ese módulo. Un montaje sin `conAlcance` nace CERRADO para todo usuario
   // con enlace (compañía, proveedor, organismos); el enlace `ninguno` lo decide el permiso.
 
+  // HU #13989 (ADR-0033): conteo de uso de los prefijos legacy, una capa por prefijo.
+  montarConteoUsoLegacy(app);
+
   // Routes
   app.use('/api/rum', rumRoutes); // RUM Web Vitals — público (se reporta pre-login)
   app.use('/api/files', filesRoutes); // descargas por token HMAC firmado — pública (el token es la auth)
@@ -257,6 +272,10 @@ export function createApp() {
   app.use('/api', integracionesRoutes); // TRAM-F3: /simit/consulta, /fasecolda/buscar, /mercadolibre/precio
   app.use('/api/vehicles', ocrRoutes);
   app.use('/api/clients', clientsRoutes);
+  // HU #14332: gestión unificada (ADR-0039 §7.1). SIN `conAlcance`: cerrada a todo enlace. Antes del router general.
+  app.use('/api/flito/parametrizacion/proveedores', flitoProveedoresRoutes);
+  // Épica #13763 (ADR-0041): costo de cada proveedor. SIN `conAlcance`: cerrada a todo enlace. Antes del router general.
+  app.use('/api/flito/parametrizacion/tarifas-proveedores', flitoTarifasProveedorRoutes);
   app.use('/api/flito/parametrizacion', flitoParametrizacionRoutes);
   // HU #13061: acceso a FLIT 2. Antes de `/api/flito/sync` para no pasar dos veces por su authMiddleware.
   app.use('/api/flito/sync/flit2', flit2Routes);
@@ -277,13 +296,32 @@ export function createApp() {
   app.use('/api/flito/revisiones', flitoRevisionesRoutes);
   app.use('/api/flito/compuerta', flitoCompuertaRoutes);
   app.use('/api/flito/tramites', conAlcance('tramites', flitoTramitesRoutes));
+  // ADR-0045: vistas de columnas persistidas. Sin `conAlcance`: no son filas de enlace, son configuración por usuario.
+  app.use('/api/flito/vistas-columnas', flitoVistasColumnasRoutes);
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
+  // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
+  // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
+  app.use('/api/flito/avisos', flitoAvisosRoutes);
+  // HU #13803 (Feature #13695) — Dr. Flit. SIN `conAlcance` a propósito (diseño F5 §D3): sus rutas son
+  // de sesión (datos del propio usuario) y se declaran en `RUTAS_TRANSVERSALES`. HU #13941: sin exclusión por
+  // enlace; cada ruta exige su función de Dr. Flit (`dr-flit.funciones.ts`).
+  app.use('/api/flito/dr-flit', flitoDrFlitRoutes);
   app.use('/api/flito/bitacora', flitoBitacoraRoutes);
+  // Épica #14590 — Torre de Control. SIN `conAlcance`: cerrada a todo enlace (`guardiaFrontera`); cada ruta exige
+  // su función `torre.*`. Los tableros antes que el router general.
+  app.use('/api/flito/torre/tableros', flitoTorreTablerosRoutes);
+  app.use('/api/flito/torre/detalle', flitoTorreDetalleRoutes);
+  app.use('/api/flito/torre', flitoTorreRoutes);
+  // HU #14119: catálogo de motivos de llegada a FLIT. ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/motivos-llegada', conAlcance('logistica', flitoLogisticaMotivosRoutes));
   app.use('/api/flito/logistica', conAlcance('logistica', flitoLogisticaRoutes));
   // Viajes adicionales de logística por trámite (HU #12619): misma URL base, fichero hermano
   // (`/tramites/:tramiteId/viajes` no choca con el `GET /:id` del router legado).
   app.use('/api/flito/logistica', conAlcance('logistica', flitoLogisticaViajesRoutes));
   app.use('/api/flito/bolsas', conAlcance('bolsas', flitoBolsasRoutes));
+  // Expediente documental de la compañía (HU #13889, ADR-0028). Prefijo propio: `GET /:companiaId` de
+  // flito-bolsas capturaría `/api/flito/bolsas/*`. Cada ruta además lleva `soloSinEnlace()`.
+  app.use('/api/flito/bolsas-documentos', conAlcance('bolsas', flitoBolsasDocumentosRoutes));
   app.use('/api/flito/conciliacion', flitoConciliacionRoutes);
   // Monitoreo de comparendos (Feature #11492). Módulo propio: no es el gate SIMIT del traspaso ni
   // el incidente PESV `comparendo` — ver ADR-0001.
@@ -370,6 +408,7 @@ export function createApp() {
   app.use('/api/maintenance/work-orders', maintWorkOrdersRoutes);
   app.use('/api/maintenance/indicators', maintIndicatorsRoutes);
   app.use('/api/liquidaciones', liquidacionRoutes); // TRAM-INNOV-B5-MVP: liquidación/pago manual
+  app.use('/api/uso-legacy', usoLegacyRoutes); // HU #13989 (ADR-0033): sin `conAlcance`, nace cerrado para todo enlace
   app.use('/api/drivers/documents', driverDocumentsRoutes);
   app.use('/api/drivers/trainings', driverTrainingsRoutes);
   app.use('/api/drivers/incidents', driverIncidentsRoutes);

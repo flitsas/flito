@@ -13,7 +13,6 @@ import {
   clients,
   flitoImpuestos,
   flitoOrganismoVigencias,
-  flitoProveedoresSoat,
   flitoReglasProveedorSoat,
   organismosTransitoConfig,
 } from '../../db/schema.js';
@@ -31,8 +30,15 @@ import {
   SERVICIO_ADICIONAL_NOMBRE_MAX,
   TARIFA_VALOR_MAX,
   tipoTramiteTarifaDe,
+  esConceptoLogistica,
 } from '@operaciones/shared-types';
-import { modalidadVigente } from './flito-parametrizacion.service.js';
+import {
+  modalidadVigente,
+} from './flito-parametrizacion.service.js';
+import { clienteVigente } from '../clients/cliente-operable.js';
+import {
+  ProveedorLogisticaNoUsableError, ProveedorLogisticaRequeridoError, exigirProveedorLogisticaUsable, exigirProveedorSiEncendida, reasignarLicenciasDeCompania,
+} from './flito-logistica-proveedor-compania.service.js';
 import { parseFechaQuery } from '../../shared/utils/fecha-rango.js';
 import {
   cambiarOCerrar, fijarTarifa, historial, listarTarifas, vistaPorCompania,
@@ -42,6 +48,9 @@ import {
   crearTipo, darDeBajaTipo, editarTipo, listarTipos,
   ServicioAdicionalConflictoError, ServicioAdicionalError, ServicioAdicionalNoEncontradoError,
 } from './flito-servicios-adicionales.service.js';
+import {
+  ProveedorSoatNoUsableError, exigirProveedorSoatUsable,
+} from './flito-proveedores-estado.service.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -66,11 +75,15 @@ const COLUMNAS_COMPANIA_DTO = {
   id: clients.id,
   name: clients.name,
   document: clients.document,
+  // HU #13953: el selector de compañías distingue activas de inactivas (los eliminados ni salen).
+  active: clients.active,
   soatAutogestionable: clients.soatAutogestionable,
-  soatSinTramite: clients.soatSinTramite,
+  /** @deprecated #13968 — HU #13967: calculado (canal abierto = proveedor elegido); la columna salió del esquema. */
+  soatSinTramite: sql<boolean>`${clients.flitoProveedorSoatSinTramiteId} IS NOT NULL`,
   flitoProveedorSoatSinTramiteId: clients.flitoProveedorSoatSinTramiteId,
   impuestosAutogestionable: clients.impuestosAutogestionable,
   logisticaAutogestionable: clients.logisticaAutogestionable,
+  flitoProveedorLogisticaId: clients.flitoProveedorLogisticaId,
   logisticaPermiteParcial: clients.logisticaPermiteParcial,
   flitoCarpetaStorage: clients.flitoCarpetaStorage,
   flitoToleranciaValorImpuesto: clients.flitoToleranciaValorImpuesto,
@@ -80,27 +93,30 @@ const COLUMNAS_COMPANIA_DTO = {
  * Lo mínimo que `companiaDto` necesita. Se deriva de la constante de arriba y no se escribe a mano:
  * añadir una clave al DTO obliga a añadirla a la proyección, o no compila.
  */
-type FilaCompania = Pick<typeof clients.$inferSelect, keyof typeof COLUMNAS_COMPANIA_DTO>;
+type FilaCompania = Pick<typeof clients.$inferSelect, Exclude<keyof typeof COLUMNAS_COMPANIA_DTO, 'soatSinTramite'>>
+  & { soatSinTramite: boolean };
 
 function companiaDto(c: FilaCompania) {
   return {
     id: c.id,
     nombre: c.name,
     nit: c.document,
+    activo: c.active,
     soatAutogestionable: c.soatAutogestionable,
-    // Feature #11912 — «SOAT sin trámite»: el canal por el que un usuario `cliente` de esta compañía
-    // le pide a FLITO un SOAT sin que haya trámite digital abierto. Campo APARTE y no derivado de
-    // `soatAutogestionable`: son dos preguntas distintas y las dos encendidas a la vez es una
-    // combinación válida (AC3).
+    // Feature #11912 — «SOAT sin trámite». @deprecated #13968: desde la HU #13967 no hay interruptor;
+    // el canal está abierto si la compañía tiene proveedor elegido, y este booleano lo CALCULA
+    // (`COLUMNAS_COMPANIA_DTO`) para no romper la web vieja.
     soatSinTramite: c.soatSinTramite,
     // Feature #12074, HU #12078 — el gestor por defecto AL QUE VAN las solicitudes de ese canal.
-    // Va en el DTO para que la pantalla pueda pintarlo (el selector es la HU #12079) y para que
-    // quien encienda el flag sepa contra qué lo está encendiendo. Es el uuid de una aseguradora, no
+    // Va en el DTO para que la pantalla pueda pintarlo (el selector es la HU #12079). `null` = «Sin
+    // proveedor» = canal cerrado (HU #13967). Es el uuid de una aseguradora, no
     // un dato personal. **Solo del canal sin trámite**: el SOAT por trámite elige gestor en cada
     // `POST /flito/soat/enviar` y no lee esta columna (AC2e).
     proveedorSoatSinTramiteId: c.flitoProveedorSoatSinTramiteId,
     impuestosAutogestionable: c.impuestosAutogestionable,
     logisticaAutogestionable: c.logisticaAutogestionable,
+    // HU #14104 — proveedor que maneja la logística (uuid de una empresa; `null` = sin asignar).
+    proveedorLogisticaId: c.flitoProveedorLogisticaId,
     logisticaPermiteParcial: c.logisticaPermiteParcial,
     carpetaStorage: c.flitoCarpetaStorage,
     toleranciaValorImpuesto: Number(c.flitoToleranciaValorImpuesto),
@@ -108,72 +124,45 @@ function companiaDto(c: FilaCompania) {
 }
 
 router.get('/companias', exigirFuncion('parametrizacion.companias.listar'), async (_req: Request, res: Response) => {
-  const filas = await db.select().from(clients).orderBy(asc(clients.name));
+  // RN-CLI-9 (HU #13953): el selector solo ofrece clientes vigentes.
+  const filas = await db.select(COLUMNAS_COMPANIA_DTO).from(clients).where(clienteVigente()).orderBy(asc(clients.name));
   res.json(filas.map(companiaDto));
 });
 
 const actualizarCompaniaSchema = z.object({
   soatAutogestionable: z.boolean().optional(),
-  soatSinTramite: z.boolean().optional(),
+  // HU #13967: `soatSinTramite` ya no se acepta — `z.object` (no `.strict()`) lo DESCARTA en silencio.
   impuestosAutogestionable: z.boolean().optional(),
   logisticaAutogestionable: z.boolean().optional(),
+  // HU #14104: `null` explícito = quitar el proveedor (solo válido con la logística apagada).
+  proveedorLogisticaId: z.string().guid().nullable().optional(),
   logisticaPermiteParcial: z.boolean().optional(),
   carpetaStorage: z.string().max(300).nullable().optional(),
   toleranciaValorImpuesto: z.number().min(0, 'La tolerancia no puede ser negativa').optional(),
   // HU #12078. Sin el prefijo `flito` en el cuerpo, como `carpetaStorage` ↔ `flitoCarpetaStorage`.
-  // `null` explícito SÍ se acepta: es cómo se desconfigura el destino, y solo pasa la guarda del
-  // estado resultante si el canal queda apagado.
+  // `null` explícito SÍ se acepta: es «Sin proveedor», y cierra el canal (HU #13967).
   proveedorSoatSinTramiteId: z.string().guid().nullable().optional(),
 });
 
-/**
- * Lo que hay que configurar antes de abrir el canal, dicho entero (AC2c).
- *
- * El mensaje importa más de lo normal y conviene dejar escrito por qué: entre el merge de la HU
- * #12078 y el de la #12079 —que trae el selector— la casilla «SOAT sin trámite» de `Clients.tsx`
- * llama a este PATCH con un solo campo, así que encenderla responde 400 y este texto es LO ÚNICO
- * que el usuario va a ver. Tiene que decir qué falta y dónde se arregla, no «datos inválidos».
- */
-const FALTA_GESTOR =
-  'Para abrir el canal «SOAT sin trámite» hay que decir a qué gestor van sus solicitudes: '
-  + 'configure el gestor por defecto de la compañía (proveedorSoatSinTramiteId) en la misma '
-  + 'operación o antes de encender el canal.';
-
-/** Violación de CHECK en PostgreSQL. */
-const CHECK_VIOLATION = '23514';
-
-/**
- * El CHECK de la migración 0175, POR NOMBRE.
- *
- * `clients` tiene otros seis CHECK y el `catch` de abajo atribuía a este cualquier `23514` del
- * UPDATE. Hoy la atribución sería correcta —ninguno de los otros cubre lo que este PATCH escribe—,
- * pero el día que la tabla gane una restricción sobre un campo fiscal, quien la violara recibiría
- * «configure el gestor por defecto» y se iría a buscar un problema de configuración del canal SOAT
- * donde hay uno de otra cosa. Mismo criterio que el `catch` estrecho por `code`, un nivel más abajo.
- *
- * `constraint_name` es el nombre del campo tal como lo expone `postgres` (porsager): el driver copia
- * los campos del error de PostgreSQL con sus nombres largos, y drizzle-orm 0.45 no envuelve el error
- * —lo deja subir tal cual—, que es lo mismo que ya hace posible leer `code`.
- */
-const CHK_SIN_TRAMITE_GESTOR = 'clients_sin_tramite_gestor_chk';
-
-// `next` solo para el `catch` del CHECK: lo que NO sea `23514` tiene que seguir su camino hasta
-// `errorHandler` (que ya lo registra y responde 500), no convertirse en un 400 que mande a buscar un
-// problema de configuración donde hay uno de red.
-//
 // HU #13428 (diseño §5-ter.1 punto 2): la guarda se parte por GRUPO DE CAMPOS del cuerpo, cada uno con
 // su operación en línea — autogestión (`[autogestion]`), «SOAT sin trámite» (`[sinTramite]`) y el resto
 // (`[general]`, `parametrizacion.companias.editar`). Cada grupo presente exige la suya; un cuerpo sin
 // ningún campo conocido → 400. Se decide antes de validar el cuerpo (403 antes que 400).
-const CAMPOS_AUTOGESTION = ['soatAutogestionable', 'impuestosAutogestionable', 'logisticaAutogestionable'];
-const CAMPOS_SIN_TRAMITE = ['soatSinTramite', 'proveedorSoatSinTramiteId'];
+// HU #14104: el proveedor de logística viaja con la autogestión de logística (misma operación, sin guarda nueva).
+const CAMPOS_AUTOGESTION = ['soatAutogestionable', 'impuestosAutogestionable', 'logisticaAutogestionable', 'proveedorLogisticaId'];
+const CAMPOS_SIN_TRAMITE = ['proveedorSoatSinTramiteId'];
+// HU #13967: `soatSinTramite` se IGNORA. No exige operación ni cuenta como campo; un cuerpo que solo
+// la trae pasa la guarda y cae en el 400 «Nada que actualizar» (la web siempre manda las dos claves).
+const CAMPOS_IGNORADOS = ['soatSinTramite'];
 const CAMPOS_GENERALES = ['logisticaPermiteParcial', 'carpetaStorage', 'toleranciaValorImpuesto'];
 
 /** `null` = puede; `'vacio'` = el cuerpo no trae ningún grupo; si no, el grupo al que le faltó su operación. */
 async function grupoDenegadoCompania(req: Request): Promise<null | 'vacio' | 'general' | 'autogestion' | 'sinTramite'> {
   const claves = req.body && typeof req.body === 'object' ? Object.keys(req.body) : [];
   const trae = (grupo: string[]) => claves.some((k) => grupo.includes(k));
-  if (!trae(CAMPOS_AUTOGESTION) && !trae(CAMPOS_SIN_TRAMITE) && !trae(CAMPOS_GENERALES)) return 'vacio';
+  if (!trae(CAMPOS_AUTOGESTION) && !trae(CAMPOS_SIN_TRAMITE) && !trae(CAMPOS_GENERALES) && !trae(CAMPOS_IGNORADOS)) {
+    return 'vacio';
+  }
   if (trae(CAMPOS_GENERALES) && !(await tieneFuncion(req, 'parametrizacion.companias.editar'))) return 'general';
   if (trae(CAMPOS_AUTOGESTION) && !(await tieneFuncion(req, 'parametrizacion.companias.autogestion'))) return 'autogestion';
   if (trae(CAMPOS_SIN_TRAMITE) && !(await tieneFuncion(req, 'parametrizacion.companias.soat_sin_tramite'))) return 'sinTramite';
@@ -193,84 +182,85 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
 
   // ── Se lee la fila previa ANTES de construir el `set` (HU #12078) ──────────────────────────────
   //
-  // Hasta ahora no se leía y el 404 salía del `returning()`. Sin el estado previo no se puede
-  // validar el estado RESULTANTE cuando el PATCH trae solo una de las dos cosas —y «encender el
-  // flag a secas» es el caso normal—. Es el gesto que `clients.routes.ts` ya hace para
-  // `incoherenciasFiscales`. Proyección explícita: de esta fila solo hacen falta las dos columnas
-  // que deciden, y ninguna sale por HTTP.
+  // Da el 404 de un eliminado y el gestor ACTUAL, para validar el nuevo solo si cambia (HU #13959).
+  // Proyección explícita: nada de esta fila sale por HTTP.
   const [previo] = await db
     .select({
       id: clients.id,
-      soatSinTramite: clients.soatSinTramite,
       proveedorSinTramiteId: clients.flitoProveedorSoatSinTramiteId,
+      logisticaAutogestionable: clients.logisticaAutogestionable,
+      proveedorLogisticaId: clients.flitoProveedorLogisticaId,
     })
-    .from(clients).where(eq(clients.id, id)).limit(1);
+    // RN-CLI-9 (HU #13953): un eliminado no admite gestor por defecto ni otra parametrización (= inexistente).
+    .from(clients).where(and(eq(clients.id, id), clienteVigente())).limit(1);
   if (!previo) { res.status(404).json({ error: 'La compañía no existe' }); return; }
 
   // El proveedor tiene que existir y estar ACTIVO (AC2b). «Válida incluye vigente»: aceptar un
   // proveedor apagado —que la pantalla ya no ofrece— convertiría el catálogo en una lista de
   // sugerencias, y el alta del canal Cliente lo mandaría todo a contingencia sin que nadie lo
-  // hubiera decidido.
-  if (cambios.proveedorSoatSinTramiteId) {
-    const [proveedor] = await db
-      .select({ id: flitoProveedoresSoat.id, activo: flitoProveedoresSoat.activo })
-      .from(flitoProveedoresSoat)
-      .where(eq(flitoProveedoresSoat.id, cambios.proveedorSoatSinTramiteId)).limit(1);
-    if (!proveedor || proveedor.activo !== true) {
-      res.status(400).json({
-        error: 'El gestor por defecto no existe o está inactivo',
-        campo: 'proveedorSoatSinTramiteId',
-      });
-      return;
-    }
-  }
-
-  // Sobre el estado RESULTANTE y no sobre lo que llega: `cambios.x ?? previo.x` en las DOS claves.
-  // Encender el flag sin tocar el gestor y quitar el gestor sin tocar el flag llegan aquí igual.
-  const flagResultante = cambios.soatSinTramite ?? previo.soatSinTramite;
-  const gestorResultante = cambios.proveedorSoatSinTramiteId !== undefined
-    ? cambios.proveedorSoatSinTramiteId
-    : previo.proveedorSinTramiteId;
-  if (flagResultante && gestorResultante == null) {
-    res.status(400).json({ error: FALTA_GESTOR, campo: 'proveedorSoatSinTramiteId' });
-    return;
-  }
+  // hubiera decidido. HU #13959 (RN-PROV-5): se comprueba SOLO si el valor CAMBIA —un formulario que
+  // reenvía el gestor que ya tenía no se rompe porque luego lo desactivaran (AC4)— y DENTRO de la
+  // transacción del UPDATE, con `FOR SHARE` sobre el proveedor (AC6). Ver `exigirProveedorSoatUsable`.
+  const cambiaGestor = cambios.proveedorSoatSinTramiteId != null
+    && cambios.proveedorSoatSinTramiteId !== previo.proveedorSinTramiteId;
 
   const set: Partial<typeof clients.$inferInsert> = {};
   if (cambios.soatAutogestionable !== undefined) set.soatAutogestionable = cambios.soatAutogestionable;
-  // Cada bandera se escribe SOLA. Un `set.soatSinTramite = false` colgado del `if` de la autogestión
-  // sería justo lo que el AC3 prohíbe: apagar una y que se apague la otra.
-  if (cambios.soatSinTramite !== undefined) set.soatSinTramite = cambios.soatSinTramite;
   if (cambios.impuestosAutogestionable !== undefined) set.impuestosAutogestionable = cambios.impuestosAutogestionable;
   if (cambios.logisticaAutogestionable !== undefined) set.logisticaAutogestionable = cambios.logisticaAutogestionable;
+  if (cambios.proveedorLogisticaId !== undefined) set.flitoProveedorLogisticaId = cambios.proveedorLogisticaId;
   if (cambios.logisticaPermiteParcial !== undefined) set.logisticaPermiteParcial = cambios.logisticaPermiteParcial;
   if (cambios.carpetaStorage !== undefined) set.flitoCarpetaStorage = cambios.carpetaStorage;
   if (cambios.toleranciaValorImpuesto !== undefined) set.flitoToleranciaValorImpuesto = String(cambios.toleranciaValorImpuesto);
-  // Cada bandera se escribe SOLA, y el gestor también: **apagar el canal NO borra el gestor**
-  // (AC2c), se conserva por si se vuelve a encender. Colgar un `set.flitoProveedorSoatSinTramiteId
-  // = null` del `if` del flag sería exactamente lo que el comentario de arriba prohíbe entre
-  // banderas, y además obligaría a reconfigurar cada vez.
+  // HU #13967: el proveedor ES el canal — uuid lo abre hacia ese proveedor, `null` lo cierra.
   if (cambios.proveedorSoatSinTramiteId !== undefined) {
     set.flitoProveedorSoatSinTramiteId = cambios.proveedorSoatSinTramiteId;
   }
 
   if (Object.keys(set).length === 0) { res.status(400).json({ error: 'Nada que actualizar' }); return; }
 
+  // HU #14104 (RN-PLOGC-1): se valida el estado RESULTANTE, y solo si el cuerpo toca la logística o su proveedor —un
+  // PATCH de otra cosa no debe fallar por una compañía encendida que aún no tiene proveedor (las existentes al migrar).
+  const proveedorLogisticaFinal = cambios.proveedorLogisticaId !== undefined ? cambios.proveedorLogisticaId : previo.proveedorLogisticaId;
+  if (cambios.logisticaAutogestionable !== undefined || cambios.proveedorLogisticaId !== undefined) {
+    try {
+      exigirProveedorSiEncendida(cambios.logisticaAutogestionable ?? previo.logisticaAutogestionable, proveedorLogisticaFinal);
+    } catch (e) {
+      if (e instanceof ProveedorLogisticaRequeridoError) {
+        res.status(422).json({ error: e.message, campo: 'proveedorLogisticaId' });
+        return;
+      }
+      throw e;
+    }
+  }
+  const cambiaProveedorLogistica = cambios.proveedorLogisticaId != null
+    && cambios.proveedorLogisticaId !== previo.proveedorLogisticaId;
+
+  // Autogestionada = sin proveedor en sus licencias (decisión del agente en F4.2, declarada al humano): no se le reasigna
+  // ninguna. Al encender la logística, las suyas pasan al proveedor que conservaba.
+  const autogestionadaFinal = cambios.logisticaAutogestionable ?? previo.logisticaAutogestionable;
+  const destinoLicencias = autogestionadaFinal
+    ? null : (cambios.proveedorLogisticaId ?? (previo.logisticaAutogestionable ? proveedorLogisticaFinal : null));
+
   let updated: FilaCompania | undefined;
+  let licenciasReasignadas = 0;
   try {
     // `returning()` PROYECTADO a lo que el DTO publica: ver `COLUMNAS_COMPANIA_DTO`.
-    [updated] = await db.update(clients).set(set).where(eq(clients.id, id))
-      .returning(COLUMNAS_COMPANIA_DTO);
+    [updated] = await db.transaction(async (tx) => {
+      if (cambiaGestor) await exigirProveedorSoatUsable(tx, cambios.proveedorSoatSinTramiteId!);
+      if (cambiaProveedorLogistica) await exigirProveedorLogisticaUsable(tx, cambios.proveedorLogisticaId!);
+      // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus LT pasan en esta transacción.
+      if (destinoLicencias != null) licenciasReasignadas = await reasignarLicenciasDeCompania(tx, id, destinoLicencias);
+      return tx.update(clients).set(set).where(and(eq(clients.id, id), clienteVigente()))
+        .returning(COLUMNAS_COMPANIA_DTO);
+    });
   } catch (e) {
-    // `clients_sin_tramite_gestor_chk` (migración 0175), Y NO CUALQUIER `23514`. Con las dos guardas
-    // de arriba no debería llegar aquí desde una sola petición; SÍ puede llegar desde dos PATCH
-    // concurrentes —uno que enciende el flag y otro que quita el gestor, cada uno legal contra el
-    // estado que leyó—, que es justo el caso que motiva el CHECK. Sin esta traducción sale como 500;
-    // sin la comprobación del NOMBRE, cualquier otra restricción de `clients` saldría como un consejo
-    // equivocado.
-    const err = e as { code?: string; constraint_name?: string };
-    if (err?.code === CHECK_VIOLATION && err.constraint_name === CHK_SIN_TRAMITE_GESTOR) {
-      res.status(400).json({ error: FALTA_GESTOR, campo: 'proveedorSoatSinTramiteId' });
+    if (e instanceof ProveedorSoatNoUsableError) {
+      res.status(400).json({ error: e.message, campo: 'proveedorSoatSinTramiteId' });
+      return;
+    }
+    if (e instanceof ProveedorLogisticaNoUsableError) {
+      res.status(422).json({ error: e.message, campo: 'proveedorLogisticaId' });
       return;
     }
     next(e);
@@ -291,13 +281,13 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
   // El uuid del proveedor identifica una EMPRESA, no a una persona — es el mismo dato que ya viaja en
   // el `detail` del alta del canal.
   const cambiosDelCanal: string[] = [];
-  if (cambios.soatSinTramite !== undefined) {
-    cambiosDelCanal.push(`SOAT sin trámite ${cambios.soatSinTramite ? 'activado' : 'desactivado'}`);
-  }
   if (cambios.proveedorSoatSinTramiteId !== undefined) {
-    cambiosDelCanal.push(
-      `gestor por defecto: ${cambios.proveedorSoatSinTramiteId ?? 'sin configurar'}`,
-    );
+    cambiosDelCanal.push(`Proveedor SOAT sin trámite: ${cambios.proveedorSoatSinTramiteId ?? 'Sin proveedor'}`);
+  }
+
+  if (cambios.proveedorLogisticaId !== undefined) {
+    cambiosDelCanal.push(`Proveedor de logística: ${cambios.proveedorLogisticaId ?? 'Sin proveedor'}`);
+    if (licenciasReasignadas > 0) cambiosDelCanal.push(`Licencias reasignadas: ${licenciasReasignadas}`);
   }
 
   await audit(req, {
@@ -310,80 +300,9 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
   res.json(companiaDto(updated));
 });
 
-// ───────────────────────────────── Proveedores de SOAT ──────────────────────
-
-function proveedorDto(p: typeof flitoProveedoresSoat.$inferSelect) {
-  return {
-    id: p.id,
-    nombre: p.nombre,
-    estrategia: p.estrategia,
-    umbralOcr: p.umbralOcr === null ? null : Number(p.umbralOcr),
-    slaHoras: p.slaHoras,
-    activo: p.activo,
-  };
-}
-
-router.get('/proveedores-soat', exigirFuncion('parametrizacion.proveedores.listar'), async (_req: Request, res: Response) => {
-  const filas = await db.select().from(flitoProveedoresSoat).orderBy(asc(flitoProveedoresSoat.nombre));
-  res.json(filas.map(proveedorDto));
-});
-
-const crearProveedorSchema = z.object({
-  nombre: z.string().min(1).max(150),
-  estrategia: z.string().max(40).optional(),
-  umbralOcr: z.number().min(0).max(1).nullable().optional(),
-  slaHoras: z.number().int().min(1).nullable().optional(),
-});
-
-router.post('/proveedores-soat', exigirFuncion('parametrizacion.proveedores.crear'), async (req: Request, res: Response) => {
-  const parsed = crearProveedorSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() }); return; }
-  const { nombre, estrategia, umbralOcr, slaHoras } = parsed.data;
-
-  const [existente] = await db.select({ id: flitoProveedoresSoat.id }).from(flitoProveedoresSoat)
-    .where(eq(flitoProveedoresSoat.nombre, nombre)).limit(1);
-  if (existente) { res.status(409).json({ error: 'Ya existe un proveedor con ese nombre' }); return; }
-
-  const [creado] = await db.insert(flitoProveedoresSoat).values({
-    nombre,
-    ...(estrategia !== undefined ? { estrategia } : {}),
-    umbralOcr: umbralOcr === undefined || umbralOcr === null ? null : String(umbralOcr),
-    slaHoras: slaHoras ?? null,
-  }).returning();
-
-  await audit(req, { action: 'create', resource: 'flito_proveedor_soat', resourceId: creado.id, detail: `Proveedor SOAT: ${nombre}` });
-  res.status(201).json(proveedorDto(creado));
-});
-
-const actualizarProveedorSchema = z.object({
-  nombre: z.string().min(1).max(150).optional(),
-  estrategia: z.string().max(40).optional(),
-  umbralOcr: z.number().min(0, 'El umbral de OCR debe estar entre 0 y 1').max(1, 'El umbral de OCR debe estar entre 0 y 1').nullable().optional(),
-  slaHoras: z.number().int().min(1).nullable().optional(),
-  activo: z.boolean().optional(),
-});
-
-router.patch('/proveedores-soat/:id', exigirFuncion('parametrizacion.proveedores.editar'), async (req: Request, res: Response) => {
-  const id = req.params.id;
-  const parsed = actualizarProveedorSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() }); return; }
-
-  const cambios = parsed.data;
-  const set: Partial<typeof flitoProveedoresSoat.$inferInsert> = {};
-  if (cambios.nombre !== undefined) set.nombre = cambios.nombre;
-  if (cambios.estrategia !== undefined) set.estrategia = cambios.estrategia;
-  if (cambios.umbralOcr !== undefined) set.umbralOcr = cambios.umbralOcr === null ? null : String(cambios.umbralOcr);
-  if (cambios.slaHoras !== undefined) set.slaHoras = cambios.slaHoras;
-  if (cambios.activo !== undefined) set.activo = cambios.activo;
-
-  if (Object.keys(set).length === 0) { res.status(400).json({ error: 'Nada que actualizar' }); return; }
-
-  const [updated] = await db.update(flitoProveedoresSoat).set(set).where(eq(flitoProveedoresSoat.id, id)).returning();
-  if (!updated) { res.status(404).json({ error: 'El proveedor no existe' }); return; }
-
-  await audit(req, { action: 'update', resource: 'flito_proveedor_soat', resourceId: id, detail: `Parametrización proveedor ${updated.nombre}` });
-  res.json(proveedorDto(updated));
-});
+// ───────────────────────────────── Proveedores ──────────────────────────────
+// HU #14354 (F5): `GET /proveedores-soat` y `GET /proveedores-soat/:id/impacto` se retiraron. Lectura, impacto y escritura
+// viven en `flito-proveedores.routes.ts` (`/api/flito/parametrizacion/proveedores`, ADR-0039 §7.1).
 
 // ───────────────────────────────── Organismos + modalidad ───────────────────
 
@@ -628,7 +547,7 @@ router.get('/tarifas/companias/:id/historial', exigirFuncion('parametrizacion.ta
   if (!parsed.success) { res.status(400).json({ error: mensajeDe(parsed.error) }); return; }
   const { concepto, tipoTramite, desde, hasta } = parsed.data;
   let tipo: ReturnType<typeof tipoTramiteTarifaDe> | undefined;
-  if (tipoTramite !== undefined && concepto !== 'logistica') {
+  if (tipoTramite !== undefined && !(concepto && esConceptoLogistica(concepto))) {
     tipo = tipoTramiteTarifaDe(tipoTramite);
     if (tipo === null) { res.status(400).json({ error: 'Datos inválidos: tipoTramite debe ser Matricula, Traspaso u Otros' }); return; }
   }

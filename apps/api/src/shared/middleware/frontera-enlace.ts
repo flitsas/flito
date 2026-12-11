@@ -33,11 +33,11 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { eq } from 'drizzle-orm';
 import {
-  FRONTERA_POR_ENLACE, MODULOS_FRONTERA, type EnlaceRestringido, type ModuloFrontera, type TipoEnlace,
+  FRONTERA_POR_ENLACE, MODULOS_FRONTERA, SERVICIO_DE_MODULO, type EnlaceRestringido, type ModuloFrontera, type TipoEnlace,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoGestorOrganismos, users } from '../../db/schema.js';
-import { resolverPermisos } from '../permisos-efectivos.js';
+import { resolverPermisos, type ProveedorDePermisos } from '../permisos-efectivos.js';
 import { catalogoCompleto, catalogoOperacionesNuevas, catalogoPlano } from '../../modules/permisos/catalogo.js';
 import { operacionesDe } from '../../modules/permisos/arbol/expansion.js';
 
@@ -107,6 +107,40 @@ export const RUTAS_TRANSVERSALES: readonly RutaTransversal[] = congelar([
     porque: '«Ver mis datos» de Perfil (HU #13428, P-22: a todos los roles). Devuelve SOLO los datos del '
       + 'propio usuario (`sub` del token, sin `:id`), como `/auth/me`, y exige `perfil.datos.ver`.',
   },
+  {
+    metodo: 'GET', patron: '/api/flito/dr-flit/autorizacion',
+    porque: 'Dr. Flit (HU #13803, diseño F5 §D3): el panel de sesión consulta si EL PROPIO usuario aceptó '
+      + 'la autorización de datos (Ley 1581) para mostrar «Necesito soporte» a Corredor SOAT/Impuestos. '
+      + 'Desde la HU #13941 no excluye ningún enlace: la ruta exige la función de Dr. Flit de su finalidad.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/dr-flit/autorizacion',
+    porque: 'Dr. Flit (HU #13803): registra la aceptación del PROPIO usuario (sub del token, solo inserción). '
+      + 'Sin esto un corredor con enlace no puede autorizar y no alcanza el soporte. Mismas guardas que el GET.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/dr-flit/casos-soporte',
+    porque: 'Dr. Flit (HU #13804): el PROPIO usuario radica su caso en FLIT - SOPORTE (sub del token; '
+      + 'el intento solo guarda metadatos). Corredor SOAT/Impuestos deben poder pedir soporte. Mismas '
+      + 'guardas que /autorizacion, más `drflitCasosLimiter` y autorización de soporte vigente.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/dr-flit/chat',
+    porque: 'Dr. Flit IA (HU #13856): el PROPIO usuario pregunta al asistente (sub del token; nada se guarda '
+      + 'salvo su contador diario). Corredor SOAT/Impuestos también ven a Dr. Flit. Mismas guardas que '
+      + '/autorizacion, más `drflitChatLimiter`, autorización `ia` vigente (428) y cupo diario.',
+  },
+  {
+    metodo: 'GET', patron: '/api/flito/avisos',
+    porque: 'Avisos personales (Épica #14707, ADR-0049 §7; decisión del humano 2026-11-26): quien ENVIÓ una solicitud '
+      + 'de SOAT/impuesto que se retiró por un trámite muerto la ve, tenga el enlace que tenga (compañía, proveedor, '
+      + 'organismo). Solo los avisos del PROPIO usuario (`sub` del token, sin `:id` ni query).',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/avisos/visto',
+    porque: 'Avisos personales (Épica #14707): marcar vistos SUS avisos (body `{ ids }`; un id ajeno se ignora sin '
+      + 'pistas). Mismo alcance que el GET: solo filas con `usuario_id` = `sub` del token.',
+  },
 ]);
 
 function congelar(lista: RutaTransversal[]): readonly RutaTransversal[] {
@@ -133,6 +167,16 @@ export function esRutaTransversal(metodo: string, ruta: string): boolean {
 export function moduloAbiertoA(modulo: ModuloFrontera | undefined, enlace: TipoEnlace | null): boolean {
   if (!modulo || enlace === null || enlace === 'ninguno') return false;
   return (FRONTERA_POR_ENLACE[modulo] as readonly EnlaceRestringido[]).includes(enlace);
+}
+
+/**
+ * HU #14338 (ADR-0039 §6.1, R3 y R5) — La capa que se suma a `moduloAbiertoA` para el enlace `proveedor`: su proveedor
+ * debe existir, estar activo y prestar el servicio del módulo. Falla cerrado: un módulo sin servicio queda cerrado.
+ */
+export function proveedorAlcanzaModulo(modulo: ModuloFrontera, proveedor: ProveedorDePermisos | null): boolean {
+  if (!proveedor?.activo) return false;
+  const servicio = SERVICIO_DE_MODULO[modulo];
+  return servicio !== undefined && proveedor.servicios.includes(servicio);
 }
 
 /**
@@ -176,7 +220,9 @@ export async function guardiaFrontera(req: Request, res: Response, next: NextFun
     next();
     return;
   }
-  if (enlace !== null && moduloAbiertoA(req.fronteraModulo, enlace)) {
+  const proveedorDeja = enlace !== 'proveedor'
+    || (p.ok && req.fronteraModulo !== undefined && proveedorAlcanzaModulo(req.fronteraModulo, p.proveedor));
+  if (enlace !== null && moduloAbiertoA(req.fronteraModulo, enlace) && proveedorDeja) {
     req.frontera = { enlace, modulo: req.fronteraModulo! };
     next();
     return;
@@ -200,12 +246,42 @@ export function soloSinEnlace(): RequestHandler {
   return guarda;
 }
 
+/**
+ * HU #14351 (ADR-0039 §6.4) — Como `soloSinEnlace`, pero también deja pasar al enlace `proveedor`. Para las rutas de un
+ * módulo abierto a compañía y proveedor que siguen cerradas a la compañía (P-2 de la HU #13426). Falla cerrado.
+ */
+export function soloSinEnlaceOProveedor(): RequestHandler {
+  const guarda: RequestHandler = (req, res, next) => {
+    const enlace = req.frontera?.enlace;
+    if (enlace === 'ninguno' || enlace === 'proveedor') { next(); return; }
+    res.status(403).json({ error: 'Sin permisos' });
+  };
+  // Marca propia para el centinela: no es `fronteraSoloSinEnlace`, porque esta ruta sí alcanza a un enlace y filtra por él.
+  Object.defineProperty(guarda, 'fronteraSoloSinEnlaceOProveedor', { value: true, enumerable: true });
+  return guarda;
+}
+
+/**
+ * HU #14351 (ADR-0039 §6.5) — La inversa: una ruta de un módulo abierto que sigue abierta a la compañía y cerrada al proveedor,
+ * aunque tenga la función (reversar, cierre de lote, viajes adicionales). Falla cerrado.
+ */
+export function cerradaAlProveedor(): RequestHandler {
+  const guarda: RequestHandler = (req, res, next) => {
+    const enlace = req.frontera?.enlace;
+    if (enlace !== undefined && enlace !== 'proveedor') { next(); return; }
+    res.status(403).json({ error: 'Sin permisos' });
+  };
+  Object.defineProperty(guarda, 'fronteraCerradaAlProveedor', { value: true, enumerable: true });
+  return guarda;
+}
+
 /** El id del enlace de un usuario, leído de la base. Un id ausente → el módulo devuelve CERO filas. */
 export async function alcanceDeUsuario(userId: number, enlace: TipoEnlace | null): Promise<AlcanceResuelto> {
   switch (enlace) {
     case 'ninguno': return { enlace };
     case 'compania': case 'proveedor': {
-      const [u] = await db.select({ c: users.companiaId, p: users.flitoProveedorSoatId })
+      // HU #14338 (ADR-0039 §6.1): la pertenencia es la del padre, con cualquier servicio. La columna vieja se retira en F5.
+      const [u] = await db.select({ c: users.companiaId, p: users.flitoProveedorId })
         .from(users).where(eq(users.id, userId)).limit(1);
       return enlace === 'compania'
         ? { enlace, companiaId: u?.c ?? null }

@@ -2,6 +2,8 @@
 // /api/flito/impuestos; coexiste con /api/tramites del grande.
 //
 // Fase 4 P1: factura de venta (precondición del envío). Cola/envío (P2) y recibos (P3) llegan después.
+// Bug #14815: `POST /:id/reversar` responde 409 `periodo_cerrado` `{ bolsaId, bolsaNombre, periodo }` si lo cobrado
+// de la bolsa por ese impuesto cayó en un periodo cerrado (nada se escribe).
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -40,8 +42,12 @@ import { certificacionVigenteConAcceso, certificarImpuesto, certificarLote } fro
 import { construirCertificadoPdf } from './certificado-pdf.js';
 import {
   asumirEnOperaciones, colaImpuestos, devolverAlGestor, facetasColaImpuestos, detalleImpuesto, enviarAlGestor,
-  facturaVentaFlitConAcceso, reactivar, rechazar, registrosZipImpuestos, reversar,
+  facturaVentaFlitConAcceso, reactivar, rechazar, registrosZipImpuestos, reversar, type ImpuestoColaItem,
 } from './flito-impuestos.service.js';
+import { drFlitGestionLimiter } from '../../shared/middleware/rateLimiter.js';
+import { busquedaGestionSchema, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
+import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
+import type { ResultadoGestion, TarjetaImpuestoGestion } from '@operaciones/shared-types';
 import { soportesDeImpuesto } from '../../shared/soportes/soportes-consulta.js';
 import { cargarReciboCaja, cargarRecibos, normalizarRutas, ReciboCajaError } from './flito-recibos.service.js';
 import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
@@ -49,17 +55,22 @@ import { getFlitAdapter } from '../flito-sync/flit.adapter.js';
 import { descargarFacturaVentaFlit2, FacturaNoDisponibleError } from './flito-impuestos.extraccion.js';
 import analisisRouter from './flito-impuestos.analisis.routes.js';
 import direccionRouter from './flito-impuestos.direccion.routes.js';
+import documentoFacturaRouter from './flito-impuestos.documento-factura.routes.js';
 import certificadosRouter from './flito-impuestos.certificados.routes.js';
+import certificacionDirectaRouter from './flito-impuestos.certificacion-directa.routes.js';
 import reciboFaseRouter from './flito-impuestos.recibo-fase.routes.js';
 import reciboReemplazoRouter from './flito-impuestos.recibo-reemplazo.routes.js';
 import soportePdfRouter from './flito-impuestos.soporte-pdf.routes.js';
 import { contarDireccionesSinConfirmar } from './flito-impuestos.export-pago.js';
+import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 const router = Router();
 router.use(authMiddleware);
 router.use(analisisRouter(contextoImpuesto)); // HU #12825: hereda authMiddleware
 router.use(direccionRouter(contextoImpuesto)); // HU #12833: PATCH /:id/direccion
+router.use(documentoFacturaRouter(contextoImpuesto)); // HU #14664: corregir/reintentar número, fecha y avalúo
 router.use(certificadosRouter(contextoImpuesto)); // HU #13205: POST /certificados/zip
+router.use(certificacionDirectaRouter(contextoImpuesto));
 router.use(reciboFaseRouter(contextoImpuesto)); // HU #13208: POST /:id/recibos (carga por fase)
 router.use(reciboReemplazoRouter(contextoImpuesto)); // HU #13269: POST /:id/recibos/reemplazar-pago
 router.use(soportePdfRouter(contextoImpuesto)); // Bug #14532: POST /:id/soportes/pdf (un PDF por tipo)
@@ -370,6 +381,30 @@ router.get('/', exigirFuncion('impuestos.cola.ver'), async (req: Request, res: R
   });
   await registrarAccesoImpuesto(req, { accion: 'search', filas: pagina.items.length });
   res.json(pagina);
+});
+
+// POST /buscar — consulta de gestión de Dr. Flit (HU #13838, Feature #13834). El valor (placa, VIN o id
+// FLIT) va en el BODY (AGENTS.md §14). Mismo permiso, servicio y alcance (`contextoImpuesto`) que el GET /;
+// primera página de `TARJETAS_POR_MODULO` filas + total real. Rastro PII con 200 (también con 0 filas) por
+// `registrarAccesoImpuesto`, con los campos de la tarjeta y `filas=N`; el valor no entra en el motivo, ni en
+// logs ni en `audit`. Con 400/403 no hay rastro. Tarjeta (UX F6.6): sin comprador, documento ni VIN.
+const CAMPOS_PII_TARJETA_IMPUESTO = ['placa'] as const;
+
+const aTarjetaImpuesto = (f: ImpuestoColaItem): TarjetaImpuestoGestion => ({
+  id: f.id, placa: f.placa, idFlit: f.idFlit, estado: f.estado,
+  organismo: f.organismoNombre ?? f.organismoCodigo, liquidado: f.valorLiquidado, pagado: f.pagadoEn,
+});
+
+// HU #13941 (AC4/AC6): la función «Consultar la gestión» de Dr. Flit PRIMERO; la frontera sigue siendo `conAlcance`.
+router.post('/buscar', exigirConsultaGestionDrFlit, exigirFuncion('impuestos.cola.ver'), drFlitGestionLimiter, async (req: Request, res: Response) => {
+  const parsed = busquedaGestionSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos' }); return; }
+  const ctx = await contextoImpuesto(req.user!);
+  const { items, total } = await colaImpuestos(ctx, { buscar: parsed.data.valor, ...PAGINA_GESTION });
+  await registrarAccesoImpuesto(req, { accion: 'search', filas: items.length, campos: CAMPOS_PII_TARJETA_IMPUESTO });
+  const cuerpo: ResultadoGestion<TarjetaImpuestoGestion> = { total, items: items.map(aTarjetaImpuesto) };
+  res.set('Cache-Control', 'no-store');
+  res.json(cuerpo);
 });
 
 /**
@@ -809,7 +844,11 @@ router.post('/:id/reversar', exigirFuncion('impuestos.tramite.reversar'), async 
     const imp = await reversar(req.params.id, parsed.data.estadoDestino, parsed.data.motivo, ctx);
     await audit(req, { action: 'update', resource: 'flito_impuesto', resourceId: imp.id, detail: `Reversa → ${parsed.data.estadoDestino}: ${parsed.data.motivo.trim()}` });
     await responderDetalle(res, ctx, imp);
-  } catch (e) { handleError(res, e); }
+  } catch (e) {
+    // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → no se reversa (nada se escribió).
+    if (e instanceof PeriodoCerradoError) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
+    handleError(res, e);
+  }
 });
 
 // POST /recibos — carga MASIVA de recibos por fase (HU #12590). Operaciones o gestor. `fase` (campo

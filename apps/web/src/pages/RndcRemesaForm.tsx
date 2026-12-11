@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { api, errorMessage } from '../lib/api';
+import { esInactivo, NOTA_INACTIVO } from '../components/flit/opcionesConEstado';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import GradientButton from '../components/flit/GradientButton';
 
@@ -10,7 +11,8 @@ interface Municipio { codigoDane: string; nombre: string; departamentoNombre: st
 interface Producto { codigo: string; nombre: string; }
 interface Empaque { codigo: string; nombre: string; }
 interface Unidad { codigo: string; nombre: string; }
-interface Cliente { id: number; name: string; document: string | null; }
+/** `active` (HU #13948): un cliente inactivo se ve pero no se elige (HU #13950). */
+interface Cliente { id: number; name: string; document: string | null; active?: boolean; }
 interface PropDest { id: number; nombre: string; documento: string; }
 
 interface FormState {
@@ -55,8 +57,7 @@ const initialForm = (): FormState => ({
   observaciones: '',
 });
 
-const inputCls = 'flit-focus w-full rounded-[10px] border border-[color:var(--flit-border-input)] bg-white px-4 py-2.5 text-sm text-[color:var(--flit-text-primary)] placeholder:text-[color:var(--flit-text-muted)] outline-none transition-shadow';
-const CARD = { borderRadius: 'var(--flit-radius-card)', border: '1px solid var(--flit-border-soft)', boxShadow: 'var(--flit-shadow-card)' } as const;
+const inputCls = 'control w-full';
 
 export default function RndcRemesaForm() {
   const { id } = useParams();
@@ -151,15 +152,17 @@ export default function RndcRemesaForm() {
   };
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5">
       <PageHeaderCard
         title={isEdit ? 'Editar remesa' : 'Nueva remesa'}
         subtitle="RNDC · Documento de despacho — se asocia luego a un manifiesto electrónico"
+        icono="flito-rndc"
+        miga={[{ etiqueta: 'Cumplimiento' }, { etiqueta: 'RNDC', to: '/rndc' }, { etiqueta: 'Remesas', to: '/rndc/remesas' }]}
       />
 
-      <div className="space-y-6 bg-white p-6" style={CARD}>
+      <div className="card w-full max-w-4xl space-y-6 p-6">
         <Section title="Partes">
-          <Field label="Cliente"><Select value={form.clientId} onChange={(v) => setForm({ ...form, clientId: v as number | null })} options={clientes.map((c) => [c.id, c.name])} placeholder="(Sin cliente)" /></Field>
+          <Field label="Cliente"><Select value={form.clientId} onChange={(v) => setForm({ ...form, clientId: v as number | null })} options={clientes.map((c) => (esInactivo({ activo: c.active }) ? [c.id, `${c.name} (${NOTA_INACTIVO})`, c.id !== form.clientId] : [c.id, c.name]))} placeholder="(Sin cliente)" /></Field>
           <Field label="Propietario de carga"><Select value={form.propietarioCargaId} onChange={(v) => setForm({ ...form, propietarioCargaId: v as number | null })} options={propietarios.map((p) => [p.id, `${p.nombre} (${p.documento})`])} placeholder="(Sin propietario)" /></Field>
           <Field label="Destinatario"><Select value={form.destinatarioCargaId} onChange={(v) => setForm({ ...form, destinatarioCargaId: v as number | null })} options={destinatarios.map((d) => [d.id, `${d.nombre} (${d.documento})`])} placeholder="(Sin destinatario)" /></Field>
         </Section>
@@ -195,8 +198,8 @@ export default function RndcRemesaForm() {
           <textarea value={form.observaciones} onChange={(e) => setForm({ ...form, observaciones: e.target.value })} rows={3} className={inputCls} />
         </Field>
 
-        <div className="flex justify-end gap-2 border-t pt-4" style={{ borderColor: 'var(--flit-border-soft)' }}>
-          <button onClick={() => nav('/rndc/remesas')} className="flit-focus inline-flex h-11 items-center gap-2 rounded-[999px] border bg-white px-4 text-sm font-medium" style={{ borderColor: 'var(--flit-border-input)', color: 'var(--flit-text-primary)' }}>Cancelar</button>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-[color:var(--color-border)] pt-4">
+          <GradientButton type="button" variant="alerta" onClick={() => nav('/rndc/remesas')}>Cancelar</GradientButton>
           <GradientButton type="button" onClick={submit} disabled={submitting}>{submitting ? 'Guardando...' : (isEdit ? 'Actualizar' : 'Crear remesa')}</GradientButton>
         </div>
       </div>
@@ -207,19 +210,14 @@ export default function RndcRemesaForm() {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <h3 className="mb-3 text-[10px] font-semibold uppercase tracking-[0.3em]" style={{ color: 'var(--flit-text-muted)' }}>{title}</h3>
+      <h3 className="mb-3 text-xs font-semibold uppercase tracking-[0.03em] text-[color:var(--color-text-tertiary)]">{title}</h3>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{children}</div>
     </div>
   );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <label className="mb-1.5 block text-[11px] font-semibold" style={{ color: 'var(--flit-text-secondary)' }}>{label}</label>
-      {children}
-    </div>
-  );
+  return <label className="campo"><span className="etiqueta">{label}</span>{children}</label>;
 }
 
 function Input({ type = 'text', value, onChange }: { type?: string; value: string | number; onChange: (v: string) => void }) {
@@ -229,12 +227,13 @@ function Input({ type = 'text', value, onChange }: { type?: string; value: strin
 }
 
 type SelectVal = string | number | null;
-function Select({ value, onChange, options, placeholder }: { value: SelectVal; onChange: (v: SelectVal) => void; options: Array<[string | number, string]>; placeholder?: string }) {
+/** El tercer elemento opcional de cada opción la deshabilita (HU #13950: cliente inactivo). */
+function Select({ value, onChange, options, placeholder }: { value: SelectVal; onChange: (v: SelectVal) => void; options: Array<[string | number, string, boolean?]>; placeholder?: string }) {
   const firstIsNumber = typeof options[0]?.[0] === 'number';
   return (
     <select value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : (firstIsNumber ? Number(e.target.value) : e.target.value))} className={inputCls}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
-      {options.map(([v, l]) => <option key={String(v)} value={v}>{l}</option>)}
+      {options.map(([v, l, off]) => <option key={String(v)} value={v} disabled={off || undefined} aria-disabled={off || undefined}>{l}</option>)}
     </select>
   );
 }

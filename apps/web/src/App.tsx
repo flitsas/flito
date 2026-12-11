@@ -3,7 +3,6 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './lib/auth';
 import { ThemeProvider } from './lib/theme';
 import { hasPage, rutaInicio, PageSlug } from './lib/permissions';
-import { puedeVerAyudaFlito } from './lib/ayudaFlito';
 import PageContentSkeleton from './components/flit/PageContentSkeleton';
 import Login from './pages/Login';
 import { lazy, Suspense } from 'react';
@@ -31,10 +30,20 @@ const SiigoOperacion = lazy(() => import('./pages/SiigoOperacion'));
 const SiigoCredenciales = lazy(() => import('./pages/SiigoCredenciales'));
 const FinanzasReporteCostos = lazy(() => import('./pages/FinanzasReporteCostos'));
 const FinanzasGastosDiarios = lazy(() => import('./pages/FinanzasGastosDiarios'));
+// Torre de Control (Épica #14590): cinco páginas + Umbrales (Administración). La ficha de placa es un Drawer, sin ruta.
+const Torre360 = lazy(() => import('./pages/torre/Torre360'));
+const TorreComercial = lazy(() => import('./pages/torre/TorreComercial'));
+const TorreOperativa = lazy(() => import('./pages/torre/TorreOperativa'));
+const TorreProductos = lazy(() => import('./pages/torre/TorreProductos'));
+const TorreLogistica = lazy(() => import('./pages/torre/TorreLogistica'));
+const TorreFinanciera = lazy(() => import('./pages/torre/TorreFinanciera'));
+const TorreExplorador = lazy(() => import('./pages/torre/TorreExplorador'));
+const TorreUmbrales = lazy(() => import('./pages/torre/TorreUmbrales'));
+const TorreDetalle = lazy(() => import('./pages/torre/TorreDetalle'));
 const FlitoRevisiones = lazy(() => import('./pages/FlitoRevisiones'));
 const FlitoSoat = lazy(() => import('./pages/FlitoSoat'));
 const FlitoSoatSolicitud = lazy(() => import('./pages/FlitoSoatSolicitud'));
-const FlitoImpuestos = lazy(() => import('./pages/FlitoImpuestos'));
+const FlitoImpuestosShell = lazy(() => import('./pages/FlitoImpuestosShell'));
 const FlitoComprobantes = lazy(() => import('./pages/FlitoComprobantes'));
 const FlitoDerechos = lazy(() => import('./pages/FlitoDerechos'));
 const Users = lazy(() => import('./pages/Users'));
@@ -148,7 +157,11 @@ function ProtectedRoute({ children, page }: { children: React.ReactNode; page?: 
 // ProtectedRoute page="flito_ayuda" dejaría la pantalla solo a admin.
 function AyudaFlitoGate({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  if (!puedeVerAyudaFlito(user)) return <NoAccess page="flito_ayuda" />;
+  // HU #13704 (P9-3a): autenticado sin fichas visibles NO es `NoAccess`: la página pinta
+  // «Su usuario aún no tiene módulos con ayuda». El ítem del menú sigue derivado de
+  // `puedeVerAyudaFlito` y queda oculto; `/flito/ayuda/:slug` sin permiso sigue en el NoAccess
+  // de esa pantalla (lo decide la ficha).
+  if (!user) return <NoAccess page="flito_ayuda" />;
   return <>{children}</>;
 }
 
@@ -182,7 +195,7 @@ function InicioGate() {
 
 // TRAM-TRASPASO-F5 — gate del wizard de traspaso: el operador STT no usa el wizard del gestor CEA;
 // se le redirige a su expediente STT (/transito/traspaso?id=N) o a la bandeja si entra sin id.
-// HU #12872: «operador STT» = la misma regla por función que `TramiteTraspaso.tsx` (`isTransito`),
+// HU #12872: «operador STT» = la misma regla por función que `useTramiteTraspaso.ts` (`isTransito`),
 // no el nombre del rol.
 function TramiteTraspasoGate() {
   const { user, hasFuncion } = useAuth();
@@ -252,7 +265,8 @@ function AppRoutes() {
             router no distinguiría «no tienes el permiso» de «tu compañía no tiene el canal», que es
             justo lo que el AC5 pide separar. */}
         <Route path="/flito/soat/solicitud" element={<ProtectedRoute page="flito_soat"><Lazy><FlitoSoatSolicitud /></Lazy></ProtectedRoute>} />
-        <Route path="/flito/impuestos" element={<ProtectedRoute page="flito_impuestos"><Lazy><FlitoImpuestos /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/impuestos" element={<ProtectedRoute page="flito_impuestos"><Lazy><FlitoImpuestosShell vista="cola" /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/impuestos/certificar" element={<ProtectedRoute page="flito_impuestos"><FuncionGate funcion="impuestos.certificacion_directa.gestionar" page="flito_impuestos"><Lazy><FlitoImpuestosShell vista="certificar" /></Lazy></FuncionGate></ProtectedRoute>} />
         <Route path="/flito/comprobantes" element={<ProtectedRoute page="flito_comprobantes"><Lazy><FlitoComprobantes /></Lazy></ProtectedRoute>} />
         <Route path="/flito/derechos" element={<ProtectedRoute page="flito_derechos"><Lazy><FlitoDerechos /></Lazy></ProtectedRoute>} />
         <Route path="/flito/revisiones" element={<ProtectedRoute page="flito_revisiones"><Lazy><FlitoRevisiones /></Lazy></ProtectedRoute>} />
@@ -264,12 +278,23 @@ function AppRoutes() {
         <Route path="/flito/ayuda/:slug" element={<AyudaFlitoGate><Lazy><FlitoAyuda /></Lazy></AyudaFlitoGate>} />
         <Route path="/flito/bolsas" element={<ProtectedRoute page="flito_bolsas"><Lazy><FlitoBolsas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/comparendos" element={<ProtectedRoute page="flito_comparendos"><Lazy><FlitoComparendos /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/resumen" element={<ProtectedRoute page="torre_360"><Lazy><Torre360 /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/comercial" element={<ProtectedRoute page="torre_comercial"><Lazy><TorreComercial /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/operativa" element={<ProtectedRoute page="torre_operativa"><Lazy><TorreOperativa /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/productos" element={<ProtectedRoute page="torre_productos"><Lazy><TorreProductos /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/logistica" element={<ProtectedRoute page="torre_logistica"><Lazy><TorreLogistica /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/financiera" element={<ProtectedRoute page="torre_financiera"><Lazy><TorreFinanciera /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/explorador" element={<ProtectedRoute page="torre_explorador"><Lazy><TorreExplorador /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/umbrales" element={<ProtectedRoute page="torre_umbrales"><Lazy><TorreUmbrales /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/torre/detalle" element={<ProtectedRoute page="torre_detalle"><Lazy><TorreDetalle /></Lazy></ProtectedRoute>} />
         {/* Conciliación: las DOS rutas comparten `PageSlug`. Son el mismo trabajo y la misma
             persona; partirlo obligaría a conceder dos permisos para una sola tarea. El detalle va en
             ruta propia —con el uuid opaco en el path— porque el reporte de costos tiene que poder
             enlazar a una boleta, y un modal no es enlazable. */}
         <Route path="/flito/tarifas" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas/:companiaId" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/tarifas/proveedores" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/tarifas/proveedores/:proveedorId" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/servicios-adicionales" element={<ProtectedRoute page="flito_servicios_adicionales"><Lazy><FlitoServiciosAdicionales /></Lazy></ProtectedRoute>} />
         <Route path="/flito/conciliacion" element={<ProtectedRoute page="flito_conciliacion"><Lazy><FlitoConciliacion /></Lazy></ProtectedRoute>} />
         <Route path="/flito/conciliacion/:boletaId" element={<ProtectedRoute page="flito_conciliacion"><Lazy><FlitoConciliacionBoleta /></Lazy></ProtectedRoute>} />
@@ -371,13 +396,16 @@ export default function App() {
           <AppRoutes />
           <Toaster
             position="top-right"
+            // Avisos del UI Kit 2026: arriba a la derecha bajo la barra (top 84; 72 en teléfono), sombra del kit.
+            containerStyle={{ top: 84, right: 16 }}
             toastOptions={{
               style: {
-                background: 'var(--color-surface-elevated)',
+                background: 'color-mix(in srgb, var(--kit-azul) 10%, var(--color-surface-elevated))',
                 color: 'var(--color-text-primary)',
-                border: '1px solid var(--color-border)',
-                borderRadius: 'var(--radius-md)',
-                boxShadow: 'var(--shadow-floating)',
+                border: '1px solid var(--kit-azul)',
+                borderRadius: '9px',
+                boxShadow: 'var(--kit-sombra)',
+                maxWidth: 380,
               },
             }}
           />

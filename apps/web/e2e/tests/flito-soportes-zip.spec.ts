@@ -89,7 +89,7 @@ const filaTramite = (n: number, placa: string, estado: string, accionable: boole
   soat: { id: `s${n}`, estado: 'pagado', proveedorSoatNombre: 'Seguros Alfa', valorPagado: 450000 },
   excepcionesAutogestion: [], soatAutogestionado: false,
   impuesto: { id: `i${n}`, estado: 'pagado', tieneFacturaVenta: true, valorPagado: 120000 },
-  listoParaEntregar: true,
+  vigenciaTramite: 'vigente', listoParaEntregar: true,
 });
 
 /**
@@ -120,7 +120,7 @@ const json = (route: Route, body: unknown) => route.fulfill({
 
 async function montarSoat(page: Page, items: unknown[] = SOAT) {
   await page.route(/\/api\/flito\/soat\/facetas/, (r) => json(r, { companias: [], organismos: [], proveedores: [] }));
-  await page.route(/\/api\/flito\/parametrizacion\/proveedores-soat/, (r) =>
+  await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (r) =>
     json(r, [{ id: 'p1', nombre: 'Seguros Alfa', activo: true }]));
   await page.route(/\/api\/flito\/soat\?/, (r) => json(r, { items, total: items.length, page: 1, pageSize: 50 }));
 }
@@ -132,7 +132,7 @@ async function montarImpuestos(page: Page) {
 }
 
 async function montarTramites(page: Page, items: unknown[] = TRAMITES) {
-  await page.route(/\/api\/flito\/parametrizacion\/proveedores-soat/, (r) => json(r, []));
+  await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (r) => json(r, []));
   await page.route(/\/api\/flito\/parametrizacion\/companias/, (r) => json(r, []));
   await page.route(/\/api\/flito\/sync\/estado/, (r) => json(r, { ultimaSincronizacion: '2026-08-30T10:00:00Z' }));
   await page.route(/\/api\/flito\/tramites\/facetas/, (r) =>
@@ -317,7 +317,7 @@ test.describe('HU #11910 — AC1: el marcado se abre, el alcance de las acciones
     // Lo que mata el `disabled` heredado: si volviera, este `check()` fallaría por elemento inerte.
     await expect(page.getByLabel('Seleccionar DEF456')).toBeEnabled();
     await casillaCabecera(page).check();
-    await expect(page.getByText('3 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('3 seleccionados')).toBeVisible();
 
     await expect(page.getByRole('button', { name: 'Entregar (2 de 3)' })).toBeVisible();
     await expect(page.getByText(/De las 3 filas marcadas, 2 están Asignadas/)).toBeVisible();
@@ -546,7 +546,7 @@ test.describe('HU #11910 — AC6 y el caso parcial', () => {
 
     await page.goto('/flito/tramites');
     await casillaCabecera(page).check();
-    await expect(page.getByText('5 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('5 seleccionados')).toBeVisible();
     await botonZip(page).click();
     await Promise.all([page.waitForEvent('download'), confirmarZip(page).click()]);
 
@@ -578,7 +578,7 @@ test.describe('HU #11910 — AC6 y el caso parcial', () => {
 
     await page.goto('/flito/tramites');
     await casillaCabecera(page).check();
-    await expect(page.getByText('5 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('5 seleccionados')).toBeVisible();
     await botonZip(page).click();
     await expect(page.getByText(/un PDF por trámite, nombrado con la placa/)).toBeVisible();
     await Promise.all([page.waitForEvent('download'), confirmarZip(page).click()]);
@@ -823,7 +823,7 @@ test.describe('HU #12815 — AC6: el ZIP de SOAT pide 2 marcadas y cuenta solo l
     await page.goto('/flito/soat');
     await casillaCabecera(page).check();
     await expect(botonZip(page)).toHaveText('Descargar soportes (2 de 3)');
-    await expect(botonZip(page)).toHaveAttribute('style', /--flit-gradient-primary/);
+    await expect(botonZip(page)).toHaveAttribute('data-variante', 'primario');
   });
 
   test('/flito/soat — secundaria junto a «Enviar al gestor»', async ({ page }) => {
@@ -832,7 +832,7 @@ test.describe('HU #12815 — AC6: el ZIP de SOAT pide 2 marcadas y cuenta solo l
     await page.goto('/flito/soat');
     await casillaCabecera(page).check();
     await expect(page.getByRole('button', { name: 'Enviar al gestor (1 de 3)' })).toBeVisible();
-    await expect(botonZip(page)).not.toHaveAttribute('style', /--flit-gradient-primary/);
+    await expect(botonZip(page)).toHaveAttribute('data-variante', 'secundario');
   });
 });
 
@@ -869,7 +869,7 @@ test.describe('HU #12815 — AC7/AC8: el ZIP cuelga de `soat.soportes.descargar`
     await page.goto('/flito/soat');
     await marcar(page, 'XYZ789', 'DEF456');
     await expect(page.getByRole('button', { name: /^Enviar/ })).toHaveCount(0);
-    await expect(botonZip(page)).toHaveAttribute('style', /--flit-gradient-primary/);
+    await expect(botonZip(page)).toHaveAttribute('data-variante', 'primario');
     await Promise.all([page.waitForEvent('download'), botonZip(page).click()]);
     expect(zip.peticiones[0].cuerpo).toEqual({ ids: ['s2', 's3'] });
   });

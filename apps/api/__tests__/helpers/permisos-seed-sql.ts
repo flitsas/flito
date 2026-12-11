@@ -71,6 +71,31 @@ export const MIGRACIONES_CON_REPARTO = [
   '0239_permisos_arbol_legado_reparto.sql', // HU #13429: «Administrar» PESV (A1), cadena de roles y retiro del legado
   '0240_permisos_sueltos_a_su_item.sql', // HU #13588: ítem «Rendimiento» (copia de `rum.resumen.ver`) y retiro de los 5 sueltos
   '0243_permisos_retirar_sync_lanzar.sql', // HU #13631: retiro de `sync.sync.lanzar` (sincronización manual de FLIT 1)
+  '0248_flito_bolsas_documentos.sql', // HU #13889 (ADR-0028): acciones del expediente documental, solo a `admin`
+  '0254_flito_dr_flit_permiso_funciones.sql', // HU #13941: ítem Dr. Flit + 4 acciones; universal «ver manuales», `admin` las 4
+  '0255_permisos_clientes_activar_desactivar.sql', // HU #13945: «Activar o desactivar clientes», exclusiva de `admin`
+  '0258_permisos_clientes_eliminar.sql', // HU #13954: «Eliminar clientes», exclusiva de `admin`
+  '0261_permisos_proveedores_soat_estado.sql', // HU #13958: «Activar o desactivar proveedores», exclusiva de `admin`
+  '0263_permisos_proveedores_eliminar.sql', // HU #13960: «Eliminar proveedores», exclusiva de `admin`
+  '0262_flito_soat_canal_por_proveedor.sql', // HU #13967: renombre de `accion.clientes.soat_sin_tramite`
+  '0281_flito_logistica_permiso_ver_documento_firmante.sql', // HU #14110: operación nueva de logística (PII), solo a `admin`
+  '0282_flito_logistica_permiso_resolver_tramite.sql', // HU #14143: resolver el trámite de una LT pendiente, solo a `admin`
+  '0283_flito_logistica_permiso_traslado_registrar.sql', // HU #14114: registrar viaje a cliente; solo admin
+  '0284_flito_logistica_permiso_traslado_anular.sql', // HU #14115: anular viaje registrado; solo admin
+  '0285_flito_logistica_motivos_permiso.sql', // HU #14119: catálogo de motivos de llegada a FLIT; solo admin
+  '0286_flito_logistica_permiso_firmar_flit.sql', // HU #14122: firmar la llegada a FLIT; solo admin
+  '0294_flito_proveedores_permiso_historial.sql', // HU #14335: historial de un proveedor; admin y auditor
+  '0297_flito_logistica_permiso_dejar_pendiente.sql', // HU #14348: dejar una LT pendiente al escanear; solo admin
+  '0299_permisos_rol_proveedor_logistica.sql', // ADR-0040 (HU #14351, #14353): el rol proveedor trae el perfil Coordinador de logística
+  '0274_flito_impuesto_certificacion_directa.sql', // Certificar impuesto sin trámite: acción solo a admin
+  '0303_flito_torre_fundacion.sql', // Épica #14590: Torre de Control — 6 ítems + 9 acciones; roles gerencia_* (con lo universal)
+  '0305_flito_vistas_columnas.sql', // Épica #14560 (ADR-0045): administrar vistas de columnas; acción solo a admin
+  '0307_flito_torre_detalle_permisos.sql', // ADR-0047 (Épica #14590, B1): ítem «Torre · Detalle» + ver/exportar (el auditor no exporta)
+  '0308_flito_torre_productos.sql', // Épica #14590 (B3): ítem «Torre · Productos» + ver (los roles que ven Operativa) y su umbral
+  '0309_flito_torre_logistica.sql', // Épica #14590 (B4): ítem «Torre · Logística» + ver (el reparto de Productos) y su umbral
+  '0310_flito_torre_equipo.sql', // Épica #14590 (B5): acción «Ver la operación del equipo» (solo gerencia_general y admin)
+  '0315_flito_menu_por_areas.sql', // Épica #14678 (ADR-0048): menú por áreas — 4 elementos nuevos, re-padre y su elemento al rol
+  '0316_flito_menu_areas_proximamente.sql', // Épica #14678 PR 4: las 5 áreas sin pantallas, sin marca para ningún rol
 ] as const;
 
 /**
@@ -78,7 +103,9 @@ export const MIGRACIONES_CON_REPARTO = [
  * salen también del catálogo plano (`catalogoPlano()`, la foto `inventario.generado.ts`), así que el
  * pliegue del mundo plano tiene que verlos para seguir cuadrando con el generador de hoy.
  */
-const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0243_permisos_retirar_sync_lanzar.sql']);
+// HU #14110: la 0281 también entra aquí, pero por ALTA: `logistica.actas.ver_documento_firmante` es una operación con guarda en la
+// foto (`inventario.generado.ts`), así que el catálogo plano la trae y el pliegue plano tiene que sembrarla para cuadrar.
+const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0297_flito_logistica_permiso_dejar_pendiente.sql', '0294_flito_proveedores_permiso_historial.sql', '0243_permisos_retirar_sync_lanzar.sql', '0281_flito_logistica_permiso_ver_documento_firmante.sql', '0282_flito_logistica_permiso_resolver_tramite.sql', '0283_flito_logistica_permiso_traslado_registrar.sql', '0284_flito_logistica_permiso_traslado_anular.sql', '0285_flito_logistica_motivos_permiso.sql', '0286_flito_logistica_permiso_firmar_flit.sql']);
 
 /**
  * HU #12873 — Las migraciones del mundo PLANO (antes del árbol, ≤ 0231, más `RETIROS_DEL_MUNDO_PLANO`). Los tests de cada migración
@@ -108,6 +135,17 @@ function bloquesInsert(sql: string, tabla: string): string[] {
 function bloquesInsertCondicionado(sql: string): string[] {
   const re = /INSERT INTO permisos_rol_funcion \(rol_codigo, funcion_codigo\)\s+SELECT v\.rol, v\.fn FROM \(VALUES([\s\S]*?)\) AS v\(rol, fn, origen\)\s+WHERE EXISTS \(SELECT 1 FROM permisos_rol_funcion o WHERE o\.rol_codigo = v\.rol AND o\.funcion_codigo = v\.origen\)\s+ON CONFLICT \(rol_codigo, funcion_codigo\) DO NOTHING\s*;/g;
   return [...sinComentariosSql(sql).matchAll(re)].map((m) => m[1]!);
+}
+
+/**
+ * ADR-0040 (0299) — Reparto a UN rol que existe, sin literal de rol en VALUES: `INSERT INTO permisos_rol_funcion
+ * (rol_codigo, funcion_codigo) SELECT r.codigo, f.codigo FROM permisos_roles r JOIN permisos_funciones f ON
+ * f.codigo IN ('<codigo>', …) WHERE r.codigo = '<rol>' ON CONFLICT DO NOTHING;`. Sin base se pliega como el
+ * literal (el JOIN con `permisos_funciones` deja fuera un código no sembrado: aquí es error de orden).
+ */
+export function bloquesRepartoUnRol(sql: string): [string, string[]][] {
+  const re = /INSERT INTO permisos_rol_funcion \(rol_codigo, funcion_codigo\)\s+SELECT r\.codigo, f\.codigo\s+FROM permisos_roles r\s+JOIN permisos_funciones f ON f\.codigo IN \(([\s\S]*?)\)\s+WHERE r\.codigo = '([a-z0-9_]+)'\s+ON CONFLICT DO NOTHING\s*;/g;
+  return [...sinComentariosSql(sql).matchAll(re)].map((m) => [m[2]!, [...m[1]!.matchAll(/'([a-z0-9_.]+)'/g)].map((c) => c[1]!)]);
 }
 
 /**
@@ -178,6 +216,15 @@ function bloquesUpdateModulo(sql: string): string[] {
   return [...sinComentariosSql(sql).matchAll(re)].map((m) => m[1]!);
 }
 
+/**
+ * Épica #14678 (0315) — El mapa `tmp_menu_areas_<n> (pagina, viejo, nuevo, orden)`: la página, el elemento del que
+ * colgaba y el nuevo. `null` si el archivo no lo trae.
+ */
+export function menuPorAreasDeSql(sql: string): [string, string, string, string][] | null {
+  const m = /INSERT INTO tmp_menu_areas_\d+ \(pagina, viejo, nuevo, orden\) VALUES([\s\S]*?);/.exec(sinComentariosSql(sql));
+  return m ? tuplas(m[1]!).map(([p, v, n, o]) => [p!, v!, n!, o!]) : null;
+}
+
 const literales = (texto: string): string[] =>
   [...texto.matchAll(/'((?:[^']|'')*)'/g)].map((c) => c[1]!.replace(/''/g, "'"));
 
@@ -188,7 +235,9 @@ const literales = (texto: string): string[] =>
 function tuplas(bloque: string): string[][] {
   if (!bloque.includes('(')) return literales(bloque).map((l) => [l]);
   const salida: string[][] = [];
-  for (const m of bloque.matchAll(/\(((?:'(?:[^']|'')*'\s*,?\s*)+)\)/g)) salida.push(literales(m[1]!));
+  // HU #13945: la 0255 cierra la tupla con un booleano sin comillas (`exclusiva_admin = true`, mecanismo de la 0253).
+  // Se admite SOLO como último elemento y no entra en la tupla (las columnas que se pliegan van antes).
+  for (const m of bloque.matchAll(/\(((?:'(?:[^']|'')*'\s*,?\s*)+)(?:,?\s*(?:true|false)\s*)?\)/g)) salida.push(literales(m[1]!));
   return salida;
 }
 
@@ -257,6 +306,10 @@ export function repartoDeSql(sqls: readonly string[], nombre = 'sql'): Map<strin
         reparto.get(rol)!.add(codigo);
       }
     }
+    for (const [rol, codigos] of bloquesRepartoUnRol(sql)) {
+      if (!reparto.has(rol)) reparto.set(rol, new Set());
+      for (const codigo of codigos) reparto.get(rol)!.add(codigo);
+    }
     // El reparto condicionado se evalúa contra lo sembrado HASTA AQUÍ: la fila entra solo si el rol ya
     // tiene la función de origen, igual que el `WHERE EXISTS` en la base.
     for (const bloque of bloquesInsertCondicionado(sql)) {
@@ -304,6 +357,17 @@ export function repartoDeSql(sqls: readonly string[], nombre = 'sql'): Map<strin
         for (const [codigo, item] of leg.cadena) if (codigos.has(codigo)) codigos.add(item);
         for (const [codigo, , elemento] of leg.cadena) if (codigos.has(codigo)) codigos.add(elemento);
         for (const [fn] of leg.legado) codigos.delete(fn);
+      }
+    }
+    // Épica #14678 (0315): el elemento nuevo a quien tenía la página efectiva (página y elemento viejo), y fuera la
+    // marca dormida que el elemento nuevo despertaría (pasos 4a y 6; en el mundo plano no hay dormidas).
+    const areas = menuPorAreasDeSql(sql);
+    if (areas) {
+      for (const codigos of reparto.values()) {
+        const antes = new Set(codigos);
+        for (const [p, v, n] of areas) if (antes.has(p) && antes.has(v)) codigos.add(n);
+        // N1: también si lo marcado ahora es el elemento de antes (`menu.administracion`, viejo y nuevo a la vez).
+        for (const [p, v, n] of areas) if (codigos.has(p) && (codigos.has(n) || codigos.has(v)) && !(antes.has(p) && antes.has(v))) codigos.delete(p);
       }
     }
   }

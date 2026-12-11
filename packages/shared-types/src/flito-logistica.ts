@@ -8,6 +8,8 @@
 // físico en manos del cliente) es DISTINTO del EstadoTramiteFlito.ENTREGADO (compuerta
 // SOAT+Impuestos). Son enums y tablas separadas y ocurren en momentos distintos.
 
+import type { VigenciaTramite } from './flito-tramite-vigencia.js';
+
 /**
  * Estado de un documento físico (LT o placa) a lo largo del ciclo logístico:
  *
@@ -28,6 +30,7 @@ export const EstadoDocumentoLogistica = {
   GENERADO: 'generado',
   RECOGIDO: 'recogido',
   CLASIFICADO: 'clasificado',
+  EN_FLIT: 'en_flit',
   EN_ACTA: 'en_acta',
   DESPACHADO: 'despachado',
   ENTREGADO: 'entregado',
@@ -41,6 +44,7 @@ export const ESTADO_DOCUMENTO_LOGISTICA_LABEL: Record<EstadoDocumentoLogistica, 
   generado: 'Generado',
   recogido: 'Recogido',
   clasificado: 'Clasificado',
+  en_flit: 'En FLIT',
   en_acta: 'En acta',
   despachado: 'Despachado',
   entregado: 'Entregado',
@@ -68,19 +72,22 @@ export const ESTADOS_LOGISTICA_BLOQUEAN_ACTA: readonly EstadoDocumentoLogistica[
 
 // ── Estado SIMPLIFICADO (vista de negocio) ───────────────────────────────────
 // El ciclo interno tiene más matices (recogido/clasificado/en_acta…), pero la operación y el cliente
-// razonan con 5 estados. Este es el vocabulario que se muestra en la consola, el tracking y la ruta.
+// razonan con 6 estados de vocabulario. Este es el que se muestra en la consola, el tracking y la ruta.
 // El estado interno del documento sigue siendo el de arriba; aquí solo se COLAPSA para presentar.
 //
-//   Pendiente de recogida → Registrada → Despachada → Entregada         (Con novedad = lateral)
+//   Pendiente de recogida → Registrada → Despachada → Entregada
+//        (Con novedad y En FLIT viven fuera de esa línea de 4 pasos)
 //
 // - Pendiente de recogida: el trámite está aprobado pero el mensajero aún no escaneó la LT.
 // - Registrada:  el mensajero la recogió y quedó clasificada a su trámite. Lista para armar el acta.
+// - En FLIT:     el documento está en FLIT. No es un paso que todo trámite cruce.
 // - Despachada:  se generó el acta y el mensajero salió a entregarla (ya lleva la firma de Operaciones).
 // - Entregada:   el mensajero la entregó y el receptor firmó. Estado TERMINAL.
 // - Con novedad: hubo una novedad (o devolución) en cualquier punto del ciclo.
 export const EstadoLogisticaSimple = {
   PENDIENTE: 'pendiente',
   REGISTRADA: 'registrada',
+  EN_FLIT: 'en_flit',
   DESPACHADA: 'despachada',
   ENTREGADA: 'entregada',
   NOVEDAD: 'novedad',
@@ -91,6 +98,7 @@ export type EstadoLogisticaSimple = (typeof EstadoLogisticaSimple)[keyof typeof 
 export const ESTADO_LOGISTICA_SIMPLE_LABEL: Record<EstadoLogisticaSimple, string> = {
   pendiente: 'Pendiente de recogida',
   registrada: 'Registrada',
+  en_flit: 'En FLIT',
   despachada: 'Despachada',
   entregada: 'Entregada',
   novedad: 'Con novedad',
@@ -102,9 +110,10 @@ export const ESTADOS_LOGISTICA_SIMPLE_ORDEN: readonly EstadoLogisticaSimple[] = 
 ];
 
 /**
- * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 5 estados.
+ * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 6 estados.
  * `generado` y ausencia de documento = «Pendiente de recogida»; `recogido`/`clasificado`/`en_acta` =
- * «Registrada»; `despachado` = «Despachada»; `entregado` = «Entregada»; `novedad`/`devuelto` = «Con novedad».
+ * «Registrada»; `en_flit` se conserva como «En FLIT» (no se colapsa en Registrada); `despachado` =
+ * «Despachada»; `entregado` = «Entregada»; `novedad`/`devuelto` = «Con novedad».
  */
 export function simplificarEstadoLogistica(interno: string | null | undefined): EstadoLogisticaSimple {
   switch (interno) {
@@ -112,6 +121,8 @@ export function simplificarEstadoLogistica(interno: string | null | undefined): 
     case 'clasificado':
     case 'en_acta':
       return 'registrada';
+    case 'en_flit':
+      return 'en_flit';
     case 'despachado':
       return 'despachada';
     case 'entregado':
@@ -160,15 +171,256 @@ export const TIPO_DOCUMENTO_LOGISTICA_LABEL: Record<TipoDocumentoLogistica, stri
   otro: 'Otro',
 };
 
-/** Estrategia del proveedor logístico: mensajería propia (PWA FLITO) o integración con tercero (§6). */
-export const EstrategiaProveedorLogistica = {
-  PWA_PROPIA: 'pwa_propia',
-  INTEGRACION_TERCERO: 'integracion_tercero',
+/**
+ * Tipo de EVENTO de bitácora (la ACCIÓN, no el estado). HU #14117.
+ * `tramite_resuelto` se conserva fuera del catálogo AC1.
+ */
+export const EventoDocumentoLogisticaTipo = {
+  RECOGIDA: 'recogida',
+  ACTA_ORGANISMO: 'acta_organismo',
+  DESTINO_REGISTRADO: 'destino_registrado',
+  SALIDA: 'salida',
+  ENTREGA: 'entrega',
+  ACTA_CLIENTE: 'acta_cliente',
+  /** HU #14122: acta del viaje a FLIT (sin cambio de estado; el caller lo pasa siempre). */
+  ACTA_FLIT: 'acta_flit',
+  /** HU #14122: llegada firmada a FLIT. No se infiere de `en_flit`. */
+  LLEGADA: 'llegada',
+  DEVOLUCION: 'devolucion',
+  ANULACION: 'anulacion',
+  NOVEDAD: 'novedad',
+  REVERSA: 'reversa',
+  TRAMITE_RESUELTO: 'tramite_resuelto',
 } as const;
 
-export type EstrategiaProveedorLogistica = (typeof EstrategiaProveedorLogistica)[keyof typeof EstrategiaProveedorLogistica];
+export type EventoDocumentoLogisticaTipo =
+  (typeof EventoDocumentoLogisticaTipo)[keyof typeof EventoDocumentoLogisticaTipo];
 
-export const ESTRATEGIA_PROVEEDOR_LOGISTICA_LABEL: Record<EstrategiaProveedorLogistica, string> = {
-  pwa_propia: 'Mensajería propia (PWA)',
-  integracion_tercero: 'Integración con tercero',
+/** Aliases históricos → canónico. `anulado` ↔ `anulacion`. */
+export const EVENTO_DOCUMENTO_LOGISTICA_TIPO_ALIAS: Readonly<Record<string, EventoDocumentoLogisticaTipo>> = {
+  recogida_organismo: 'recogida',
+  despachado: 'salida',
+  entregado: 'entrega',
+  devuelto: 'devolucion',
+  anulado: 'anulacion',
+  anulacion: 'anulacion',
+  // Nombres del ADR-0030: se guarda el canónico. `en_flit` no es alias (devolver también deja ese estado).
+  llegada_flit: 'llegada',
+  acta_flit_firmada: 'acta_flit',
 };
+
+const EVENTO_DOCUMENTO_LOGISTICA_TIPOS = new Set<string>(Object.values(EventoDocumentoLogisticaTipo));
+
+/** estadoNuevo → tipo cuando el evento viejo no trajo `tipo`. No adivina clasificado/en_flit/generado. */
+const TIPO_DESDE_ESTADO_NUEVO: Readonly<Record<string, EventoDocumentoLogisticaTipo>> = {
+  recogido: 'recogida',
+  novedad: 'novedad',
+  despachado: 'salida',
+  entregado: 'entrega',
+  devuelto: 'devolucion',
+  anulado: 'anulacion',
+};
+
+/**
+ * Tipo efectivo en LECTURA (y auto-fill de escritura): canónico si `tipo` viene (con aliases);
+ * si es nulo, se interpreta por `estadoNuevo`. Sin backfill SQL.
+ */
+export function tipoEventoEfectivo(
+  tipo: string | null | undefined,
+  estadoNuevo?: string | null,
+): EventoDocumentoLogisticaTipo | null {
+  if (tipo) {
+    const alias = EVENTO_DOCUMENTO_LOGISTICA_TIPO_ALIAS[tipo];
+    if (alias) return alias;
+    if (EVENTO_DOCUMENTO_LOGISTICA_TIPOS.has(tipo)) return tipo as EventoDocumentoLogisticaTipo;
+    return null;
+  }
+  if (!estadoNuevo) return null;
+  return TIPO_DESDE_ESTADO_NUEVO[estadoNuevo] ?? EVENTO_DOCUMENTO_LOGISTICA_TIPO_ALIAS[estadoNuevo] ?? null;
+}
+
+/**
+ * LT candidata a viaje a cliente (GET /facetas): `clasificado` (origen `organismo`, admite destino
+ * cliente o FLIT) o `en_flit` (origen `flit`, solo destino cliente). Placa = identificador del documento; no VIN.
+ */
+export interface LtClasificadaCerrable {
+  documentoId: string;
+  /** De dónde sale el viaje: el organismo (clasificada) o las instalaciones de FLIT (`en_flit`). */
+  origen: 'organismo' | 'flit';
+  placa: string | null;
+  numeroLt: string | null;
+  idFlit: string | null;
+}
+
+/**
+ * Compañía con LTs listas para viaje a cliente (HU #14116). `disponibles === lts.length`.
+ * `precioEntregaCliente` y `precioEntregaFlit` null = sin tarifa (nunca pintar $0); `0` es un precio configurado.
+ * Sin `vigenciaId` en el DTO.
+ */
+export interface CompaniaCerrableLogistica {
+  companiaId: number;
+  nombre: string | null;
+  disponibles: number;
+  /** Ausente al proveedor (ADR-0039 §7.2): la web no puede pintar una cifra que no llega. */
+  precioEntregaCliente?: number | null;
+  /** Tarifa de entrega en instalaciones FLIT (HU #14123). Misma `ahora` que el precio a cliente. Ausente al proveedor. */
+  precioEntregaFlit?: number | null;
+  /** Solo al proveedor (HU #14351, R2): a qué destinos puede registrar el viaje, sin revelar el precio. */
+  destinos?: DestinosViajeLogistica;
+  lts: LtClasificadaCerrable[];
+}
+
+/** A qué destinos hay tarifa para esta compañía. Lo que recibe el proveedor en vez de los precios (HU #14351, R2). */
+export interface DestinosViajeLogistica {
+  cliente: boolean;
+  flit: boolean;
+}
+
+/**
+ * Fila de la consola: `GET /` y `POST /buscar`. `propietario` no le llega al proveedor en las listas (decisión H2 de
+ * HU #14351); lo ve en el Detalle. `actaId` null también si el acta es anterior al corte y lee el proveedor (R5).
+ */
+export interface TramiteFilaLogistica {
+  tramiteId: string;
+  idFlit: string;
+  /**
+   * Épica #14707 (D8): trámite anulado/abortado/revocado = no existe en FLITO. Su LT ya movida sigue como histórico
+   * (con chip, sin acciones); sin LT no sale en la consola.
+   */
+  vigenciaTramite: VigenciaTramite;
+  placa: string | null;
+  vin: string | null;
+  propietario?: string | null;
+  companiaId: number | null;
+  companiaNombre: string | null;
+  companiaNit: string | null;
+  organismoCodigo: string | null;
+  organismoNombre: string | null;
+  docId: string | null;
+  estado: string;
+  estadoLabel: string;
+  estadoSimple: EstadoLogisticaSimple;
+  estadoSimpleLabel: string;
+  numeroLicencia: string | null;
+  numeroLt: string | null;
+  actaId: string | null;
+  motivo: string | null;
+  actualizadoEn: string | null;
+}
+
+/** Respuesta de `GET /` y `POST /buscar`. */
+export interface ListadoTramitesLogistica {
+  items: TramiteFilaLogistica[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** Cuerpo de `POST /buscar` (`.strict()`, HU #14351, R3). Placa, VIN y NIT no viajan en la URL (AGENTS §14). */
+export interface BuscarLogisticaCuerpo {
+  buscar?: string;
+  estados?: string[];
+  /** NIT de las compañías. */
+  empresas?: string[];
+  page?: number;
+  pageSize?: number;
+}
+
+/**
+ * Fila de `GET /actas`. HU #14109: `companiaId` es null solo en el acta de organismo (multi-compañía).
+ * `proveedorLogisticaId` (HU #14350): dueño del acta, null = sin dueño. Ausente al proveedor, que solo lee las suyas.
+ */
+export interface ActaFilaLogistica {
+  id: string;
+  companiaId: number | null;
+  companiaNombre: string | null;
+  estado: string;
+  estadoLabel: string;
+  mensajeroId: number | null;
+  mensajeroNombre: string | null;
+  documentos: number;
+  receptorNombre: string | null;
+  entregadoEn: string | null;
+  creadoEn: string;
+  /** Destino del acta (`flito_logistica_actas.punto`). HU #14123. */
+  punto: 'organismo' | 'flit' | 'cliente';
+  /** Viaje que originó el acta. Null en actas anteriores al viaje. No se omite. */
+  trasladoId: string | null;
+  proveedorLogisticaId?: string | null;
+}
+
+/**
+ * Elemento de `GET /actas/:id/mensajeros` (HU #14353, R1). `grupo` y `proveedorNombre` solo llegan a Operaciones;
+ * `proveedorNombre`, solo con `grupo: 'proveedor'`. El proveedor recibe únicamente `id` y `nombre`.
+ */
+export interface MensajeroDeActa {
+  id: number;
+  nombre: string;
+  grupo?: 'flito' | 'proveedor';
+  proveedorNombre?: string;
+}
+
+/** Hito de la línea de tiempo (HU #14124). Sin payload, ubicación ni firmas. */
+export interface HitoLineaTiempoLogistica {
+  id: string;
+  tipo: EventoDocumentoLogisticaTipo | null;
+  fecha: string; // created_at ISO
+  actorNombre: string | null; // users.name; null si el usuario ya no está
+  destino: string | null; // columna destino, tal cual; no se deduce del estado
+  motivo: string | null;
+  estadoNuevo: string;
+}
+
+export interface LineaTiempoLogistica {
+  documentoId: string | null;
+  tramiteId: string | null;
+  hitos: HitoLineaTiempoLogistica[];
+}
+
+/**
+ * Estado de un viaje (`flito_logistica_traslados.estado`). HU #14125.
+ * Etiquetas: Registrado, En ruta, Entregado, Devuelto, Anulado.
+ */
+export type EstadoTrasladoLogistica = 'registrado' | 'en_ruta' | 'entregado' | 'devuelto' | 'anulado';
+
+export const ESTADO_TRASLADO_LOGISTICA_LABEL: Record<EstadoTrasladoLogistica, string> = {
+  registrado: 'Registrado',
+  en_ruta: 'En ruta',
+  entregado: 'Entregado',
+  devuelto: 'Devuelto',
+  anulado: 'Anulado',
+};
+
+/** Destino del viaje. Etiquetas: cliente → Cliente, flit → FLIT. */
+export type DestinoTrasladoLogistica = 'flit' | 'cliente';
+
+export const DESTINO_TRASLADO_LOGISTICA_LABEL: Record<DestinoTrasladoLogistica, string> = {
+  cliente: 'Cliente',
+  flit: 'FLIT',
+};
+
+/** Fila de la pestaña Entregas. Sin mensajero, precio, placa, cédula, dirección, firma, payload, origen, NIT ni legado. */
+export interface FilaEntregaLogistica {
+  id: string;
+  companiaId: number;
+  companiaNombre: string | null;
+  destino: DestinoTrasladoLogistica;
+  estado: EstadoTrasladoLogistica;
+  cantidadLt: number;
+  registradoEn: string; // ISO
+}
+
+/** Compañía con al menos un traslado. Sin NIT. */
+export interface CompaniaConViajeLogistica {
+  companiaId: number;
+  nombre: string | null;
+}
+
+export interface ListadoEntregasLogistica {
+  viajes: FilaEntregaLogistica[];
+  companias: CompaniaConViajeLogistica[];
+  truncado: boolean;
+}
+
+/** HU #14348 (ADR-0039 §8.3): el único mensaje de una licencia que no se puede gestionar. La web lo pinta sin variantes, también ante `{encontrado:false}`. */
+export const MENSAJE_LT_NO_ENCONTRADA = 'No se encontró un trámite para esta licencia';

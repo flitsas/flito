@@ -23,6 +23,8 @@ import { ACCIONES_ADMINISTRACION, ITEMS_ADMINISTRACION_OPS, PARTIDA_DE_OPERACION
 import { ACCIONES_FINANZAS, PARTIDA_DE_OPERACION_NUEVA } from './acciones-finanzas.js';
 import { ACCIONES_GESTION, CONJUNCIONES_GESTION, type AccionArbol } from './acciones-gestion.js';
 import { ACCIONES_LEGADO, ITEMS_LEGADO_OPS, OPERACIONES_INCORPORADAS_13588 } from './acciones-legado.js';
+import { ACCIONES_DR_FLIT } from './acciones-dr-flit.js';
+import { ACCIONES_TORRE } from './acciones-torre.js';
 
 /**
  * HU #12873 AC8 (decisión del PO del 2026-10-13) — el rol que recibe TODAS las acciones del árbol, también
@@ -36,11 +38,15 @@ export const ROL_CON_TODAS_LAS_ACCIONES = 'admin';
  * Todas las acciones del árbol: Gestión y Tránsito (#12873), Finanzas (#13427), Administración, Clientes,
  * Bitácora, Tablero y Perfil (#13428) y el «Administrar» de los ítems PESV (#13429, P-24 A1).
  */
-export const ACCIONES_ARBOL: Readonly<Record<string, AccionArbol>> = { ...ACCIONES_GESTION, ...ACCIONES_FINANZAS, ...ACCIONES_ADMINISTRACION, ...ACCIONES_LEGADO };
+export const ACCIONES_ARBOL: Readonly<Record<string, AccionArbol>> = {
+  ...ACCIONES_GESTION, ...ACCIONES_FINANZAS, ...ACCIONES_ADMINISTRACION, ...ACCIONES_LEGADO, ...ACCIONES_DR_FLIT,
+  ...ACCIONES_TORRE, // Épica #14590: la Torre de Control (0303)
+};
 export const CONJUNCIONES_ARBOL = [...CONJUNCIONES_GESTION];
 
 /** Las áreas del árbol con su par de migraciones propio (siembra + reparto). */
-export type AreaArbol = 'gestion' | 'finanzas' | 'administracion' | 'legado';
+/** HU #13941: `dr-flit` (General · Dr. Flit) tiene UNA migración, la 0254 (siembra + reparto propio). */
+export type AreaArbol = 'gestion' | 'finanzas' | 'administracion' | 'legado' | 'dr-flit';
 
 /** Las acciones de cada área (para generar SU migración y SU reporte en seco). */
 export const ACCIONES_POR_AREA: Readonly<Record<AreaArbol, readonly string[]>> = {
@@ -48,6 +54,7 @@ export const ACCIONES_POR_AREA: Readonly<Record<AreaArbol, readonly string[]>> =
   finanzas: Object.keys(ACCIONES_FINANZAS).sort(),
   administracion: Object.keys(ACCIONES_ADMINISTRACION).sort(),
   legado: Object.keys(ACCIONES_LEGADO).sort(),
+  'dr-flit': Object.keys(ACCIONES_DR_FLIT).sort(),
 };
 
 /** HU #13429 — El padre de cada NODO del árbol (sin «Ayuda», derivada: no es un permiso). */
@@ -211,13 +218,13 @@ export function claseDe(codigo: string): 'nodo' | 'opcional' | null {
  * HU #13429 — Los NODOS efectivos de un conjunto marcado: `efectivo(n) = n ∈ M ∧ (padre(n) = null ∨
  * efectivo(padre(n)))`. Es la misma función para el resolutor y para el `efectivo` del panel (§5-quater.5).
  */
-export function efectivoDeNodos(marcados: Iterable<string>): Set<string> {
+export function efectivoDeNodos(marcados: Iterable<string>, padres: ReadonlyMap<string, string | null> = PADRE): Set<string> {
   const m = new Set(marcados);
   const memo = new Map<string, boolean>();
   const efectivo = (n: string): boolean => {
     const ya = memo.get(n);
     if (ya !== undefined) return ya;
-    const p = PADRE.get(n);
+    const p = padres.get(n);
     const v = p !== undefined && m.has(n) && (p === null || efectivo(p));
     memo.set(n, v);
     return v;
@@ -225,10 +232,13 @@ export function efectivoDeNodos(marcados: Iterable<string>): Set<string> {
   return new Set([...m].filter(efectivo));
 }
 
-/** Marcados (ya `(R ∪ C)` sin lo revocado) → conjunto efectivo con la cadena y expandido. No muta la entrada. */
-export function expandir(marcados: Iterable<string>, revocados: Iterable<string> = []): Set<string> {
+/**
+ * Marcados (ya `(R ∪ C)` sin lo revocado) → conjunto efectivo con la cadena y expandido. No muta la entrada.
+ * `padres`: el árbol de hoy; los reportes en seco de migraciones viejas pasan el de su época (Épica #14678).
+ */
+export function expandir(marcados: Iterable<string>, revocados: Iterable<string> = [], padres: ReadonlyMap<string, string | null> = PADRE): Set<string> {
   const m = new Set(marcados);
-  const nodos = efectivoDeNodos(m);
+  const nodos = efectivoDeNodos(m, padres);
   const salida = new Set(nodos);
   for (const c of m) {
     const clase = claseDe(c);
@@ -246,10 +256,10 @@ export function expandir(marcados: Iterable<string>, revocados: Iterable<string>
  * HU #13588 — El resolutor tal como era entre la 0239 y la 0240: las 5 sueltas eran TRANSVERSALES (marcadas →
  * efectivas, sin cadena) y ningún ítem las daba. Solo para los reportes en seco (#13429 «mañana», #13588 «hoy»).
  */
-export function expandirComoEn13429(marcados: Iterable<string>, revocados: Iterable<string> = []): Set<string> {
+export function expandirComoEn13429(marcados: Iterable<string>, revocados: Iterable<string> = [], padres: ReadonlyMap<string, string | null> = PADRE): Set<string> {
   const m = new Set(marcados);
   const fuera = new Set(revocados);
-  const salida = expandir(m, fuera);
+  const salida = expandir(m, fuera, padres);
   for (const s of SUELTAS_INCORPORADAS_13588) {
     if (m.has(s) && !fuera.has(s)) salida.add(s);
     else salida.delete(s);

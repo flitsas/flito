@@ -19,7 +19,7 @@ const fila = (n: number, placa: string) => ({
   organismoNombre: 'STT Manizales', vehiculo: { vin: `VIN000000000000${n}`, placa, marca: 'Chevrolet', linea: 'Onix', tipoVehiculo: null },
   compradorPrincipal: { nombreCompleto: 'Comprador E2E', numeroDocumento: '10101010', tipoDocumento: 'CC', correo: null },
   compradores: [], soat: null, soatAutogestionado: false, impuesto: null, impuestosAutogestionado: false,
-  soatResuelto: false, impuestosResueltos: false, listoParaEntregar: false, valorSoat: null, valorImpuesto: null,
+  soatResuelto: false, impuestosResueltos: false, vigenciaTramite: 'vigente', listoParaEntregar: false, valorSoat: null, valorImpuesto: null,
   sincronizadoEn: MARCA, logistica: null, excepcionesAutogestion: [],
 });
 const A = fila(1, 'ABC123');
@@ -67,7 +67,7 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
   test('AC1: un trámite nuevo que cumple el filtro enciende el aviso en ≤60 s sin recargar la tabla, con los filtros en el BODY', async ({ page }) => {
     const esc = await montar(page, { items: [A, B], total: 2, marca: MARCA }, [{ status: 200, body: { nuevos: 1, actualizados: 0 } }]);
     // Búsqueda con placa: en la línea base y, por tanto, en el body del sondeo.
-    await page.getByPlaceholder('Buscar placa, VIN, id o comprador…').fill('ABC');
+    await page.getByPlaceholder('Buscar placa, VIN, id o propietario…').fill('ABC');
     await page.clock.runFor(400);
     await expect.poll(() => esc.urlsLista.at(-1)?.searchParams.get('buscar')).toBe('ABC');
     const cargas = esc.urlsLista.length;
@@ -118,7 +118,7 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
     await expect.poll(() => esc.urlsLista.at(-1)?.searchParams.get('page')).toBe('2');
     await page.getByLabel('Seleccionar ABC123').check();
     await page.getByLabel('Seleccionar XYZ789').check();
-    await expect(page.getByText('2 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('2 seleccionados', { exact: true })).toBeVisible();
     const query = esc.urlsLista.at(-1)!.search;
 
     await page.clock.runFor(SONDEO);
@@ -129,7 +129,7 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
 
     await expect(page.getByText('XYZ789')).toBeHidden();
     expect(esc.urlsLista.at(-1)!.search).toBe(query);
-    await expect(page.getByText('1 seleccionado(s)')).toBeVisible();
+    await expect(page.getByText('1 seleccionado', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Seleccionar ABC123')).toBeChecked();
     await expect(page.getByText('Página 2 de 3')).toBeVisible();
     await expect(aviso(page)).not.toContainText('Hay');
@@ -195,7 +195,7 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
 
   test('AC4: con un diálogo abierto no consulta', async ({ page }) => {
     const esc = await montar(page, { items: [A], total: 1, marca: MARCA }, [{ status: 200, body: { nuevos: 1, actualizados: 0 } }]);
-    await page.route(/\/api\/flito\/parametrizacion\/proveedores-soat/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
     await page.getByLabel('Seleccionar ABC123').check();
     await page.getByRole('button', { name: 'Solicitar SOAT (1)', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -241,7 +241,7 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
     await montar(page, { items: [A], total: 1, marca: MARCA }, [{ status: 200, body: { nuevos: 2, actualizados: 0 } }]);
     await expect(aviso(page)).toHaveAttribute('role', 'status');
     await expect(aviso(page)).toHaveAttribute('aria-live', 'polite');
-    const buscar = page.getByPlaceholder('Buscar placa, VIN, id o comprador…');
+    const buscar = page.getByPlaceholder('Buscar placa, VIN, id o propietario…');
     await buscar.focus();
     await page.clock.runFor(SONDEO);
     await expect(aviso(page)).toContainText('Hay 2 trámites nuevos');
@@ -262,7 +262,7 @@ test.describe('HU #13684 — aviso de trámites nuevos o actualizados', () => {
       body: JSON.stringify({ nuevos: 1, actualizados: 0 }) }));
     await page.clock.install({ time: new Date('2026-10-19T10:00:00-05:00') });
     await page.goto('/flito/tramites');
-    await expect(page.getByText(/No hay trámites/)).toBeVisible();
+    await expect(page.getByText(/Todavía no hay trámites/)).toBeVisible();
     await page.clock.runFor(SONDEO);
     await expect(aviso(page)).toContainText('Hay 1 trámite nuevo');
   });

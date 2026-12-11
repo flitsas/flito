@@ -11,9 +11,11 @@
 // `permisos-catalogo.test.ts` comprueba que los montajes del fuente cubren exactamente esta foto.
 import type { GuardaLeida } from './inventario-guardas.js';
 
-/** 217 rutas guardadas medidas el 9/09/2026 + 11 añadidas por la HU #12083 (dos en línea); +2 −1 por la HU #12373 (tarifas); +2 por la HU #12171; +7 por la HU #12084 (permisos); +4 por la HU #12541 (servicios adicionales); +1 por la HU #12591 (recibo de caja); +5 por la HU #12611 (comprobantes); +3 por la HU #12619 (viajes de logística); +3 por la HU #12629 (comprobantes F2: buscar, aplicar, descartar); +1 por la HU #12654 (comprobantes F3: aceptar diferencia); +2 por el Bug #12642 (export ampliado con datos de pago, dos en línea); +1 por la HU #12833 (corregir dirección del comprador); +2 por la HU #12997 (incompletas SOAT: buscar y ver); +1 por la HU #12998 (reintentar la consulta RUNT de una incompleta); +2 por la HU #13061 (acceso a FLIT 2: ver y guardar); +1 por la HU #13237 (interruptor de sincronización por fuente); +1 por la HU #13269 (reemplazar el comprobante de pago, sin rol); +1 por la HU #13362 (documentos adicionales del SOAT); +76 por la HU #13421 (pesv, drivers, jornadas y rum legacy); +1 por la HU #13425 (operar actas ajenas, en línea); +3 por la HU #13425 fase B (jornada ajena y vista de auditoría del diagnóstico, en línea); +92 por la HU #13422 (maintenance 33, vehicles 12 + 1 en línea, fleet 10, rndc 5, rutas 16, liquidacion 4, finanzas 8, clients 3); +134 por la HU #13423 (laft 60, siigo 35 + 8 en línea, soat 12, drive 6, privacy 4, firma 2, vehicles 4, runt 2, integraciones 1); +1 por la HU #12874 (compañías del canal SOAT sin trámite, reutiliza `soat.solicitud.crear`); +1 por la HU #13427 (gastos diarios) y credenciales de Siigo: POST / y DELETE /:id → dos en línea por ambiente; +6 −2 por la HU #13428 (compañía partida en tres en línea, clientes editar y fiscal en línea, contraseña propia en línea, `GET /api/auth/perfil`); +3 por la HU #13429 (árbol de permisos: estructura, rol y usuario; reutilizan las guardas de su lectura); +1 por la HU #13628 (parámetros de la lectura de FLIT 1, reutiliza `tramites.sincronizacion.configurar`). */
+/** 217 rutas guardadas medidas el 9/09/2026 + 11 añadidas por la HU #12083 (dos en línea); +2 −1 por la HU #12373 (tarifas); +2 por la HU #12171; +7 por la HU #12084 (permisos); +4 por la HU #12541 (servicios adicionales); +1 por la HU #12591 (recibo de caja); +5 por la HU #12611 (comprobantes); +3 por la HU #12619 (viajes de logística); +3 por la HU #12629 (comprobantes F2: buscar, aplicar, descartar); +1 por la HU #12654 (comprobantes F3: aceptar diferencia); +2 por el Bug #12642 (export ampliado con datos de pago, dos en línea); +1 por la HU #12833 (corregir dirección del comprador); +2 por la HU #12997 (incompletas SOAT: buscar y ver); +1 por la HU #12998 (reintentar la consulta RUNT de una incompleta); +2 por la HU #13061 (acceso a FLIT 2: ver y guardar); +1 por la HU #13237 (interruptor de sincronización por fuente); +1 por la HU #13269 (reemplazar el comprobante de pago, sin rol); +1 por la HU #13362 (documentos adicionales del SOAT); +76 por la HU #13421 (pesv, drivers, jornadas y rum legacy); +1 por la HU #13425 (operar actas ajenas, en línea); +3 por la HU #13425 fase B (jornada ajena y vista de auditoría del diagnóstico, en línea); +92 por la HU #13422 (maintenance 33, vehicles 12 + 1 en línea, fleet 10, rndc 5, rutas 16, liquidacion 4, finanzas 8, clients 3); +134 por la HU #13423 (laft 60, siigo 35 + 8 en línea, soat 12, drive 6, privacy 4, firma 2, vehicles 4, runt 2, integraciones 1); +1 por la HU #12874 (compañías del canal SOAT sin trámite, reutiliza `soat.solicitud.crear`); +1 por la HU #13427 (gastos diarios) y credenciales de Siigo: POST / y DELETE /:id → dos en línea por ambiente; +6 −2 por la HU #13428 (compañía partida en tres en línea, clientes editar y fiscal en línea, contraseña propia en línea, `GET /api/auth/perfil`); +3 por la HU #13429 (árbol de permisos: estructura, rol y usuario; reutilizan las guardas de su lectura); +1 por la HU #13628 (parámetros de la lectura de FLIT 1, reutiliza `tramites.sincronizacion.configurar`); +1 por la HU #13836 (`POST /buscar` de trámites para Dr. Flit, reutiliza `tramites.cola.ver`); +1 por la HU #13837 (`POST /buscar` de SOAT para Dr. Flit, reutiliza `soat.cola.ver`); +2 por la HU #13838 (`POST /buscar` de impuestos y de derechos para Dr. Flit, reutilizan `impuestos.cola.ver` y `derechos.cola.ver`); +4 por la HU #13889 (expediente documental de la compañía, sin rol); +2 por la HU #13903 (comprobantes: desaplicar y reemplazar, con el reparto de aplicar); +3 por la HU #13941 (funciones de Dr. Flit en línea, sin rol: nacen en el árbol); +2 por la HU #13945 (clientes: impacto y estado, exclusivas del Administrador); +10 por la HU #13907 (rama tránsito del catálogo único de bolsas: tres operaciones nuevas con la partida de su par, sin rol propio; listado, movimientos y recargas reutilizan los códigos de `/transito/*`); +3 por la HU #14131 (carga masiva de SOAT: plantilla, alta y avance; reutilizan `soat.solicitud.crear`); +1 por la HU #13964 (retirar la versión vigente del expediente, reutiliza `bolsas.documentos.cargar`); −6 por la HU #13911 (retiro de las rutas antiguas `/transito/*` de bolsas: sus códigos siguen guardando la rama tránsito del catálogo único); +4 por la HU #14119 (catálogo de motivos de llegada a FLIT); +1 −1 por la HU #14282 (consulta previa de olvido: de `GET /preview/:docNumber` a `POST /preview`); +3 por las HU #14351 y #14353 (logística: `POST /buscar`, `GET /actas/:id/mensajeros` y las facetas en línea con `traslado.registrar`; reutilizan códigos existentes); +5 por la Épica #13763 (costos de proveedor: lista, vista, historial, fijar y cambiar/cerrar; reutilizan los códigos de las tarifas); +3 por la HU #14665 (certificación sin trámite: eliminar, eliminar en lote y descargar el ZIP de certificados; reutilizan `impuestos.certificacion_directa.gestionar`); +2 por la HU #14664 (corregir/reintentar número, fecha y avalúo de la factura; reutilizan `impuestos.tramite.certificar`). */
 export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "soat", fichero: "flito-soat/flito-soat.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor","cliente","proveedor"], heredada: false },
+  // HU #13837: consulta de gestión de Dr. Flit; reutiliza `soat.cola.ver` de la cola (sin función nueva ni siembra).
+  { modulo: "soat", fichero: "flito-soat/flito-soat.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","auditor","cliente","proveedor"], heredada: false },
   { modulo: "soat", fichero: "flito-soat/flito-soat.routes.ts", metodo: "POST", ruta: "/export", roles: ["admin","proveedor"], heredada: false },
   // Bug #12642: la guarda EN LÍNEA del archivo ampliado (`incluirPago: true`), sembrada por la 0203 SOLO a admin.
   { modulo: "soat", fichero: "flito-soat/flito-soat.routes.ts", metodo: "POST", ruta: "/export", condicion: "incluirPago", roles: ["admin"], heredada: false },
@@ -37,6 +39,13 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "soat", fichero: "flito-soat/flito-soat-cliente.routes.ts", metodo: "GET", ruta: "/cliente/companias", roles: ["cliente"], heredada: false },
   { modulo: "soat", fichero: "flito-soat/flito-soat-cliente.routes.ts", metodo: "POST", ruta: "/cliente", roles: ["cliente"], heredada: false },
   { modulo: "soat", fichero: "flito-soat/flito-soat-cliente.routes.ts", metodo: "POST", ruta: "/cliente/factura/lectura", roles: ["cliente"], heredada: false },
+  // HU #14131: carga masiva de SOAT; reutiliza `soat.solicitud.crear` (mismos roles de partida que el alta).
+  { modulo: "soat", fichero: "flito-soat/flito-soat-masivo.routes.ts", metodo: "GET", ruta: "/cliente/masivo/plantilla", roles: ["cliente"], heredada: false },
+  { modulo: "soat", fichero: "flito-soat/flito-soat-masivo.routes.ts", metodo: "POST", ruta: "/cliente/masivo", roles: ["cliente"], heredada: false },
+  { modulo: "soat", fichero: "flito-soat/flito-soat-masivo.routes.ts", metodo: "GET", ruta: "/cliente/masivo/:loteId", roles: ["cliente"], heredada: false },
+  { modulo: "soat", fichero: "flito-soat/flito-soat-masivo.routes.ts", metodo: "GET", ruta: "/cliente/masivo/:loteId/rechazadas", roles: ["cliente"], heredada: false },
+  { modulo: "soat", fichero: "flito-soat/flito-soat-incompletas-completar.routes.ts", metodo: "POST", ruta: "/cliente/incompletas/:id/factura", roles: ["cliente"], heredada: false },
+  { modulo: "soat", fichero: "flito-soat/flito-soat-incompletas-completar.routes.ts", metodo: "POST", ruta: "/cliente/incompletas/:id/confirmar", roles: ["cliente"], heredada: false },
   // HU #12997: lectura de las incompletas por RUNT caído; mismos roles de partida que `GET /` y `GET /:id` (0211).
   { modulo: "soat", fichero: "flito-soat/flito-soat-incompletas.routes.ts", metodo: "POST", ruta: "/cliente/incompletas/buscar", roles: ["admin","auditor","cliente","proveedor"], heredada: false },
   { modulo: "soat", fichero: "flito-soat/flito-soat-incompletas.routes.ts", metodo: "GET", ruta: "/cliente/incompletas/:id", roles: ["admin","auditor","cliente","proveedor"], heredada: false },
@@ -49,6 +58,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "GET", ruta: "/:id/factura-venta", roles: ["admin","gestor_impuestos"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/soportes/zip", roles: ["admin","gestor_impuestos"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor","gestor_impuestos"], heredada: false },
+  // HU #13838: consulta de gestión de Dr. Flit; reutiliza `impuestos.cola.ver` de la cola (sin función nueva ni siembra).
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","auditor","gestor_impuestos"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/export", roles: ["admin","gestor_impuestos"], heredada: false },
   // Bug #12642: la guarda EN LÍNEA del archivo ampliado (`incluirPago: true`), sembrada por la 0203 SOLO a admin.
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/export", condicion: "incluirPago", roles: ["admin"], heredada: false },
@@ -69,11 +80,30 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.direccion.routes.ts", metodo: "PATCH", ruta: "/:id/direccion", roles: ["admin"], heredada: false },
   // HU #13269: la 0220 la siembra SIN reparto (AC7): ningún rol de partida.
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts", metodo: "POST", ruta: "/:id/recibos/reemplazar-pago", roles: [], heredada: false },
+  // HU #14664: corregir/reintentar número, fecha y avalúo; reutiliza `impuestos.tramite.certificar`
+  // (sin función nueva ni migración), mismos roles de partida que `POST /:id/certificar`.
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.documento-factura.routes.ts", metodo: "PATCH", ruta: "/:id/documento-factura", roles: ["admin","gestor_impuestos"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.documento-factura.routes.ts", metodo: "POST", ruta: "/:id/documento-factura/reintentar", roles: ["admin","gestor_impuestos"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "GET", ruta: "/certificacion-directa/catalogo", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/extraer", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "GET", ruta: "/certificacion-directa", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "GET", ruta: "/certificacion-directa/:id/factura", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "GET", ruta: "/certificacion-directa/:id/certificado", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/:id/consultar", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "GET", ruta: "/certificacion-directa/:id", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "PATCH", ruta: "/certificacion-directa/:id", roles: ["admin"], heredada: false },
+  // HU #14665: eliminar, eliminar en lote y el ZIP de certificados; reutilizan `impuestos.certificacion_directa.gestionar` (sin función nueva ni siembra).
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "DELETE", ruta: "/certificacion-directa/:id", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/eliminar-lote", roles: ["admin"], heredada: false },
+  { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.certificacion-directa.routes.ts", metodo: "POST", ruta: "/certificacion-directa/certificados/zip", roles: ["admin"], heredada: false },
   // HU #12083: las dos rutas del `for` con template literal que el lector de la #12081 no vio.
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/:id/asumir-operaciones", roles: ["admin"], heredada: false },
   { modulo: "impuestos", fichero: "flito-impuestos/flito-impuestos.routes.ts", metodo: "POST", ruta: "/:id/devolver-gestor", roles: ["admin"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/cargar", roles: ["admin"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor"], heredada: false },
+  // HU #13838: consulta de gestión de Dr. Flit; reutiliza `derechos.cola.ver` del listado (sin función nueva ni siembra).
+  { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","auditor"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/facetas", roles: ["admin","auditor"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/archivos", roles: ["admin","auditor"], heredada: false },
   { modulo: "derechos", fichero: "flito-derechos/flito-derechos.routes.ts", metodo: "GET", ruta: "/drive/registro", roles: ["admin","auditor"], heredada: false },
@@ -84,6 +114,10 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "revisiones", fichero: "flito-revisiones/flito-revisiones.routes.ts", metodo: "GET", ruta: "/campos/:modulo", roles: ["admin","auditor"], heredada: false },
   { modulo: "revisiones", fichero: "flito-revisiones/flito-revisiones.routes.ts", metodo: "GET", ruta: "/soporte/:soporteId/archivo", roles: ["admin","auditor"], heredada: false },
   { modulo: "revisiones", fichero: "flito-revisiones/flito-revisiones.routes.ts", metodo: "POST", ruta: "/:id/resolver", roles: ["admin"], heredada: false },
+  // Bug #14569 (punto 8): buscador de trámite. Mismos roles que POST /:id/resolver (`revisiones.revision.resolver`); sin función nueva ni siembra.
+  { modulo: "revisiones", fichero: "flito-revisiones/flito-revisiones.routes.ts", metodo: "POST", ruta: "/:id/candidatos/buscar", roles: ["admin"], heredada: false },
+  // Bug #14569 (punto 9): reintentar la lectura OCR. Mismos roles que POST /:id/resolver; sin función nueva ni siembra.
+  { modulo: "revisiones", fichero: "flito-revisiones/flito-revisiones.routes.ts", metodo: "POST", ruta: "/:id/reintentar-lectura", roles: ["admin"], heredada: false },
   { modulo: "revisiones", fichero: "flito-revisiones/flito-revisiones.routes.ts", metodo: "POST", ruta: "/:id/descartar", roles: ["admin"], heredada: false },
   { modulo: "compuerta", fichero: "flito-compuerta/flito-compuerta.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor"], heredada: false },
   { modulo: "compuerta", fichero: "flito-compuerta/flito-compuerta.routes.ts", metodo: "GET", ruta: "/:tramiteId", roles: ["admin","auditor"], heredada: false },
@@ -91,6 +125,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "GET", ruta: "/facetas", roles: ["admin","auditor"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "GET", ruta: "/:id/historial", roles: ["admin","auditor"], heredada: false },
+  // Épica #14560 (ADR-0046): el detalle del trámite; reutiliza `tramites.cola.ver` (mismos roles que el listado).
+  { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "GET", ruta: "/:id/detalle", roles: ["admin","auditor"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "GET", ruta: "/:id/soportes", roles: ["admin","auditor"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/soportes/zip", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/crear-empresa", roles: ["admin"], heredada: false },
@@ -99,6 +135,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/solicitar-impuestos", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/solicitar-ambos", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/novedades/buscar", roles: ["admin","auditor"], heredada: false },
+  // HU #13836: consulta de gestión de Dr. Flit; reutiliza `tramites.cola.ver` del listado (sin función nueva ni siembra).
+  { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","auditor"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/entregar", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/:id/desbloquear-autogestion", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/:id/revocar-autogestion", roles: ["admin"], heredada: false },
@@ -107,38 +145,99 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "bitacora", fichero: "flito-bitacora/flito-bitacora.routes.ts", metodo: "GET", ruta: "/:resource/:resourceId", roles: ["admin","auditor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/facetas", roles: ["admin","auditor"], heredada: false },
+  // HU #14351 (H3): guarda EN LÍNEA de las facetas; reutiliza `logistica.traslado.registrar` con su reparto (sin siembra).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/facetas", condicion: "registraTraslados", roles: ["admin","mensajero"], heredada: false },
+  // HU #14351: `POST /buscar` de la consola; reutiliza `logistica.consola.ver` (sin función nueva ni siembra).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","auditor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/mi-ruta", roles: ["admin","mensajero"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/actas", roles: ["admin","auditor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/actas/:id", roles: ["admin","auditor"], heredada: false },
+  // HU #14353 (R1): mensajeros despachables del acta; reutiliza `logistica.actas.despachar` (sin función nueva ni siembra).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/actas/:id/mensajeros", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/actas/:id/pdf", roles: ["admin","auditor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/:id", roles: ["admin","auditor"], heredada: false },
+  // HU #14124: línea de tiempo. Mismo código y mismo reparto que GET /:id (sin función nueva ni siembra).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/documentos/:id/linea-tiempo", roles: ["admin","auditor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/tramites/:tramiteId/linea-tiempo", roles: ["admin","auditor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/validar-lt", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/consultar-vehiculo", roles: ["admin","mensajero"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/escanear", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/escanear", condicion: "dejarPendiente", roles: ["admin"], heredada: false },
+  // HU #14110: confirmar la recogida (función propia) y revelar la cédula del firmante (función nueva, solo admin).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/recogidas/confirmar", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/recogidas/mias", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/recogidas/pendientes-firma", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/recogidas/:firmanteId", roles: ["admin","mensajero"], heredada: false },
+  // HU #14143: resolver el trámite de una LT pendiente; la 0282 la siembra SOLO a `admin`.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/pendientes-tramite", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "GET", ruta: "/documentos/:id/candidatos-tramite", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/documentos/:id/resolver-tramite", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/recogidas/:firmanteId/documento", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/documentos/:id/novedad", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/traslados", roles: ["admin","mensajero"], heredada: false },
+  // HU #14125: pestaña Entregas. Mismos roles que GET / (`logistica.consola.ver`); sin función nueva ni siembra.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/traslados/buscar", roles: ["admin","auditor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/traslados/:id/despachar", roles: ["admin"], heredada: false },
+  // HU #14122: entregar el viaje decide en línea. Cliente = `entregar` (admin y mensajero); FLIT = `firmar_flit` (solo admin en la siembra).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/traslados/:id/entregar", condicion: "entregar", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/traslados/:id/entregar", condicion: "firmarFlit", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/traslados/:id/devolucion", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/traslados/:id/anular", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/cerrar-lote", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/actas/:id/despachar", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/actas/:id/entregar", roles: ["admin","mensajero"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/actas/:id/entregar", condicion: "operarAjenas", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/actas/:id/devolucion", roles: ["admin","mensajero"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica.routes.ts", metodo: "POST", ruta: "/documentos/:id/reversar", roles: ["admin"], heredada: false },
+  // HU #14119: catálogo de motivos de llegada a FLIT; la 0285 siembra SOLO a `admin`.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-motivos.routes.ts", metodo: "GET", ruta: "/", condicion: "listar", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-motivos.routes.ts", metodo: "POST", ruta: "/", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-motivos.routes.ts", metodo: "PATCH", ruta: "/:id", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-motivos.routes.ts", metodo: "PATCH", ruta: "/:id/estado", roles: ["admin"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/consolidado", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/riesgo", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/alertas", roles: ["admin","financiera"], heredada: false },
-  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/transito", roles: ["admin","financiera"], heredada: false },
-  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "POST", ruta: "/transito", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/:companiaId", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/:companiaId/movimientos", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "POST", ruta: "/:companiaId/recargas", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/soportes/:soporteId", roles: ["admin","financiera"], heredada: false },
-  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/transito/:bolsaId", roles: ["admin","financiera"], heredada: false },
-  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "PATCH", ruta: "/transito/:bolsaId", roles: ["admin","financiera"], heredada: false },
-  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/transito/:bolsaId/movimientos", roles: ["admin","financiera"], heredada: false },
-  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "POST", ruta: "/transito/:bolsaId/cargas", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/:companiaId/extracto", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "POST", ruta: "/:companiaId/movimientos-manuales", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "POST", ruta: "/:companiaId/movimientos/:movimientoId/correccion", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "GET", ruta: "/:companiaId/cierres", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.routes.ts", metodo: "POST", ruta: "/:companiaId/cierres", roles: ["admin","financiera"], heredada: false },
+  // HU #13889 (ADR-0028): expediente documental de la compañía. Sin rol: no se reparte por seed.
+  { modulo: "bolsas", fichero: "flito-bolsas-documentos/flito-bolsas-documentos.routes.ts", metodo: "GET", ruta: "/companias/:companiaId", roles: [], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas-documentos/flito-bolsas-documentos.routes.ts", metodo: "GET", ruta: "/companias/:companiaId/tipos/:tipo/historial", roles: [], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas-documentos/flito-bolsas-documentos.routes.ts", metodo: "POST", ruta: "/companias/:companiaId/tipos/:tipo", roles: [], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas-documentos/flito-bolsas-documentos.routes.ts", metodo: "GET", ruta: "/documentos/:documentoId/archivo", roles: [], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas-documentos/flito-bolsas-documentos.routes.ts", metodo: "PUT", ruta: "/documentos/:documentoId/fecha-expedicion", roles: [], heredada: false }, // HU #13890 (E4)
+  { modulo: "bolsas", fichero: "flito-bolsas-documentos/flito-bolsas-documentos.routes.ts", metodo: "POST", ruta: "/documentos/:documentoId/retirar", roles: [], heredada: false }, // HU #13964 (E7)
+  { modulo: "bolsas", fichero: "flito-bolsas-documentos/flito-bolsas-documentos.routes.ts", metodo: "POST", ruta: "/estado-lote", roles: [], heredada: false }, // HU #13893 (E6)
+  // HU #13900 (ADR-0029): catálogo del modelo único. Sin `requireRole` histórico: cada ruta lleva el reparto de su
+  // código de PARTIDA (`PARTIDA_DE_OPERACION_NUEVA`), que es el de su par (admin y financiera).
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "GET", ruta: "/compania/:companiaId/estado", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "PATCH", ruta: "/bolsa/:bolsaId", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/inactivar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/reactivar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/movimientos", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recargas", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
+  // HU #13907 (ADR-0029): rama tránsito del catálogo único, con los roles de sus pares `bolsas.transito.*` / `bolsas.cierre*`.
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "PATCH", ruta: "/bolsa/:bolsaId", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/inactivar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/reactivar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/movimientos", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recargas", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
   { modulo: "conciliacion", fichero: "flito-conciliacion/flito-conciliacion.routes.ts", metodo: "POST", ruta: "/boletas", roles: ["admin","financiera"], heredada: false },
   { modulo: "conciliacion", fichero: "flito-conciliacion/flito-conciliacion.routes.ts", metodo: "GET", ruta: "/boletas", roles: ["admin","financiera"], heredada: false },
   { modulo: "conciliacion", fichero: "flito-conciliacion/flito-conciliacion.routes.ts", metodo: "GET", ruta: "/boletas/:id", roles: ["admin","financiera"], heredada: false },
@@ -180,9 +279,19 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "PATCH", ruta: "/companias/:id", condicion: "general", roles: ["admin"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "PATCH", ruta: "/companias/:id", condicion: "autogestion", roles: ["admin"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "PATCH", ruta: "/companias/:id", condicion: "sinTramite", roles: ["admin"], heredada: false },
-  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/proveedores-soat", roles: ["admin","auditor"], heredada: false },
-  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "POST", ruta: "/proveedores-soat", roles: ["admin"], heredada: false },
-  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "PATCH", ruta: "/proveedores-soat/:id", roles: ["admin"], heredada: false },
+  // HU #14332–#14335: gestión unificada de proveedores (ADR-0039 §7.1); `historial` es la única función nueva (0294).
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "GET", ruta: "/selector", roles: ["admin","auditor"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "GET", ruta: "/asignables-usuario", roles: ["admin","auditor"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "GET", ruta: "/:id", roles: ["admin","auditor"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "POST", ruta: "/", roles: ["admin"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "PATCH", ruta: "/:id", roles: ["admin"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "DELETE", ruta: "/:id/servicios/:servicio", roles: ["admin"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "GET", ruta: "/:id/impacto", roles: ["admin"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "PATCH", ruta: "/:id/estado", roles: ["admin"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "DELETE", ruta: "/:id", roles: ["admin"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-proveedores.routes.ts", metodo: "GET", ruta: "/:id/historial", roles: ["admin","auditor"], heredada: false },
+  // HU #13960: «Eliminar proveedores», exclusiva del Administrador (nace en el árbol; su acción la siembra la 0263).
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/organismos", roles: ["admin","auditor"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/organismos/:codigo/vigencias", roles: ["admin","auditor"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "POST", ruta: "/organismos/:codigo/modalidad", roles: ["admin"], heredada: false },
@@ -193,6 +302,12 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // HU #12373: DELETE /tarifas/:id retirada (una vigencia se cierra, no se borra); +2 GET nuevas.
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/tarifas/companias/:id", roles: ["admin","financiera"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/tarifas/companias/:id/historial", roles: ["admin","financiera"], heredada: false },
+  // Épica #13763 (ADR-0041 D8): costos de proveedor; mismos códigos y reparto que las tarifas (admin + financiera).
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-tarifas-proveedor.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","financiera"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-tarifas-proveedor.routes.ts", metodo: "GET", ruta: "/:proveedorId", roles: ["admin","financiera"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-tarifas-proveedor.routes.ts", metodo: "GET", ruta: "/:proveedorId/historial", roles: ["admin","financiera"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-tarifas-proveedor.routes.ts", metodo: "POST", ruta: "/:proveedorId/vigencias", roles: ["admin","financiera"], heredada: false },
+  { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-tarifas-proveedor.routes.ts", metodo: "PATCH", ruta: "/vigencias/:vigenciaId", roles: ["admin","financiera"], heredada: false },
   // HU #12541: catálogo de tipos de servicio adicional; mismo reparto que las tarifas (admin + financiera).
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "GET", ruta: "/servicios-adicionales", roles: ["admin","financiera"], heredada: false },
   { modulo: "parametrizacion", fichero: "flito-parametrizacion/flito-parametrizacion.routes.ts", metodo: "POST", ruta: "/servicios-adicionales", roles: ["admin","financiera"], heredada: false },
@@ -321,11 +436,16 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/descartar", roles: ["admin","financiera"], heredada: false },
   // HU #12654: aceptar la diferencia de un comprobante (F3 #12607), sembrada por la 0202 a admin + financiera.
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/diferencia/aceptar", roles: ["admin","financiera"], heredada: false },
+  // HU #13903: desaplicar y reemplazar. Sin `requireRole` histórico: llevan el reparto de su par `aplicar`
+  // (PARTIDA_DE_OPERACION_NUEVA); nacen absorbidas por «Asociar» y no se siembran (sin migración).
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/desaplicar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/reemplazar", roles: ["admin","financiera"], heredada: false },
   // HU #12619: viajes adicionales de logística por trámite (+3), sembradas por la 0199 SOLO a admin
   // (el administrador reparte a los demás roles desde el panel).
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-viajes.routes.ts", metodo: "GET", ruta: "/tramites/:tramiteId/viajes", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-viajes.routes.ts", metodo: "POST", ruta: "/tramites/:tramiteId/viajes", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-viajes.routes.ts", metodo: "DELETE", ruta: "/tramites/:tramiteId/viajes/:viajeId", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-viajes.routes.ts", metodo: "POST", ruta: "/viajes/masivo", roles: ["admin"], heredada: false },
   // HU #13421 (ADR-0023): las 76 guardas `requireRole` de pesv/ (48), drivers/ (24), jornadas/ (3) y rum/ (1)
   // el día que dejaron de decidir (develop 29d3461e). `roles` = la lista literal de su `requireRole`, que es
   // también el reparto de su código: las guardas que comparten código tienen la misma lista (ver
@@ -501,6 +621,7 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "finanzas", fichero: "finanzas/finanzas.routes.ts", metodo: "GET", ruta: "/reporte-costos/facetas", roles: ["admin","auditor","financiera"], heredada: false },
   { modulo: "finanzas", fichero: "finanzas/finanzas.routes.ts", metodo: "GET", ruta: "/reporte-costos/facturacion-electronica", roles: ["admin","auditor","financiera"], heredada: false },
   { modulo: "finanzas", fichero: "finanzas/finanzas.routes.ts", metodo: "GET", ruta: "/reporte-costos/consolidado", roles: ["admin","auditor","financiera"], heredada: false },
+  { modulo: "finanzas", fichero: "finanzas/finanzas.routes.ts", metodo: "GET", ruta: "/reporte-costos/totales", roles: ["admin","auditor","financiera"], heredada: false }, // Épica #14560
   { modulo: "finanzas", fichero: "finanzas/finanzas.routes.ts", metodo: "POST", ruta: "/reporte-costos/export", roles: ["admin","auditor","financiera"], heredada: false },
   { modulo: "finanzas", fichero: "finanzas/finanzas.routes.ts", metodo: "POST", ruta: "/reporte-costos/consolidado/export", roles: ["admin","auditor","financiera"], heredada: false },
   { modulo: "finanzas", fichero: "finanzas/finanzas.routes.ts", metodo: "GET", ruta: "/tramites/:id/soportes", roles: ["admin","auditor","financiera"], heredada: false },
@@ -512,6 +633,11 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // HU #13428: el PATCH decide EN LÍNEA (editar / datos fiscales); `[fiscal]` también en el POST.
   { modulo: "clients", fichero: "clients/clients.routes.ts", metodo: "PATCH", ruta: "/:id", condicion: "editar", roles: ["admin"], heredada: false },
   { modulo: "clients", fichero: "clients/clients.routes.ts", metodo: "POST", ruta: "*", condicion: "fiscal", roles: ["admin"], heredada: false },
+  // HU #13945: «Activar o desactivar clientes», exclusiva del Administrador (nace en el árbol; su acción la siembra la 0255).
+  { modulo: "clients", fichero: "clients/clients.routes.ts", metodo: "GET", ruta: "/:id/impacto", roles: ["admin"], heredada: false },
+  { modulo: "clients", fichero: "clients/clients.routes.ts", metodo: "PATCH", ruta: "/:id/estado", roles: ["admin"], heredada: false },
+  // HU #13954: «Eliminar clientes», exclusiva del Administrador (nace en el árbol; su acción la siembra la 0258).
+  { modulo: "clients", fichero: "clients/clients.routes.ts", metodo: "DELETE", ruta: "/:id", roles: ["admin"], heredada: false },
   // HU #13423 (ADR-0023): laft/, privacy/, firma/, drive/, soat/ (antiguo) y siigo/ el día que dejaron de
   // decidir por rol (base a2b2cd47, HU #13422). `roles` = la lista literal de su guarda de rol (o de la
   // guarda de rol de su `router.use` que las cubría: `heredada: true`); en siigo/, la fila de cada acción en la
@@ -579,7 +705,7 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "laft", fichero: "laft/officer/officer.routes.ts", metodo: "POST", ruta: "/", roles: ["admin"], heredada: false },
   { modulo: "laft", fichero: "laft/officer/officer.routes.ts", metodo: "POST", ruta: "/:id/revocar", roles: ["admin"], heredada: false },
   { modulo: "privacy", fichero: "privacy/privacy.routes.ts", metodo: "POST", ruta: "/forget", roles: ["admin"], heredada: false },
-  { modulo: "privacy", fichero: "privacy/privacy.routes.ts", metodo: "GET", ruta: "/preview/:docNumber", roles: ["admin","compliance"], heredada: true },
+  { modulo: "privacy", fichero: "privacy/privacy.routes.ts", metodo: "POST", ruta: "/preview", roles: ["admin","compliance"], heredada: true },
   { modulo: "privacy", fichero: "privacy/pii-access.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","compliance"], heredada: true },
   { modulo: "privacy", fichero: "privacy/pii-access.routes.ts", metodo: "GET", ruta: "/stats", roles: ["admin","compliance"], heredada: true },
   { modulo: "firma", fichero: "firma/firma.routes.ts", metodo: "POST", ruta: "/:id/firma/solicitar", roles: ["admin"], heredada: false },
@@ -653,4 +779,63 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "vehicles", fichero: "vehicles/vehicles.routes.ts", metodo: "GET", ruta: "/:vin/historial", roles: ["admin","auditor","lider_pesv","proveedor","supervisor_flota"], heredada: false },
   { modulo: "vehicles", fichero: "vehicles/vehicles.routes.ts", metodo: "POST", ruta: "/:vin/historial/sync", roles: ["admin","auditor","lider_pesv","proveedor","supervisor_flota"], heredada: false },
   { modulo: "vehicles", fichero: "vehicles/vehicles.routes.ts", metodo: "GET", ruta: "/:vin/certificado", roles: ["admin","auditor","lider_pesv","proveedor","supervisor_flota"], heredada: false },
+  // HU #13941: las funciones de Dr. Flit, EN LÍNEA en `dr-flit.funciones.ts`. Sin rol: nacen en el árbol (0254).
+  { modulo: "drflit", fichero: "flito-dr-flit/dr-flit.funciones.ts", metodo: "POST", ruta: "*", condicion: "usar_ia", roles: [], heredada: false },
+  { modulo: "drflit", fichero: "flito-dr-flit/dr-flit.funciones.ts", metodo: "POST", ruta: "*", condicion: "radicar_soporte", roles: [], heredada: false },
+  { modulo: "drflit", fichero: "flito-dr-flit/dr-flit.funciones.ts", metodo: "POST", ruta: "*", condicion: "consultar_gestion", roles: [], heredada: false },
+  // Épica #14560 (ADR-0045): administrar vistas de columnas (antes decidía el nombre del rol, HU #13425 AC6). Nace en
+  // el árbol (0305): solo `admin`. La general en la ruta; las compartidas en línea (`actorDe`).
+  { modulo: "tramites", fichero: "flito-vistas-columnas/flito-vistas-columnas.routes.ts", metodo: "PUT", ruta: "/:tablaId/predeterminada/general", roles: ["admin"], heredada: false },
+  { modulo: "tramites", fichero: "flito-vistas-columnas/flito-vistas-columnas.routes.ts", metodo: "POST", ruta: "*", condicion: "compartidas", roles: ["admin"], heredada: false },
+  // Épica #14590: la Torre de Control. Sin rol: nacen en el árbol (0303).
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/metricas/consultar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/metricas/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/placa/buscar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "GET", ruta: "/umbrales", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "PUT", ruta: "/umbrales/:clave", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/ejecutivo", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/comercial", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/operativa", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/financiera", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "GET", ruta: "/opciones", roles: [], heredada: false },
+  // ADR-0044 (Explorador flexible): sugerencias de placa; reutiliza `torre.placa.buscar`. Sin rol: nace en el árbol (0303).
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/placa/sugerencias", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/ejecutivo/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/comercial/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/operativa/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/financiera/exportar", roles: [], heredada: false },
+  // Épica #14590: el permiso de dinero, EN LÍNEA (`tieneFuncion`). Sin rol: nace en el árbol (0303).
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/metricas/consultar", condicion: "dinero", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/metricas/exportar", condicion: "dinero", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "*", condicion: "dinero_tablero", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "*", condicion: "dinero_exportar", roles: [], heredada: false },
+  // ADR-0047 (B1): el detalle universal. Las dos rutas y, en línea, el dinero y las funciones de origen. Sin rol: nace en el árbol (su migración).
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "/consultar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "dinero_detalle", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_ejecutivo", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_comercial", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_operativo", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_financiero", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_explorador", roles: [], heredada: false },
+  // Épica #14590 (B2): pestañas Inventario por estado y Soportes del Operativo; reutilizan `torre.tablero_operativo.ver`.
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/operativa/inventario", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/operativa/soportes", roles: [], heredada: false },
+  // Épica #14590 (B3): el área Productos (tablero + Excel) y su función de origen en el detalle. Nace en el árbol (0308).
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/productos", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/productos/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_productos", roles: [], heredada: false },
+  // Épica #14590 (B4): el área Logística (tablero + Excel, nace en el árbol: 0309) y su función de origen en el detalle;
+  // las subvistas Facturación y Bolsas de Financiera reutilizan `torre.tablero_financiero.ver`.
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/logistica", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/financiera/facturacion", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/financiera/bolsas", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/logistica/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/financiera/facturacion/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/financiera/bolsas/exportar", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_logistica", roles: [], heredada: false },
+  // Épica #14590 (B5): la pestaña Equipo de Operativa (solo gerencia_general y admin; nace en el árbol: 0310) y su
+  // función de origen en el detalle. Sin `/exportar` del tablero.
+  { modulo: "torre", fichero: "flito-torre/flito-torre.tableros.routes.ts", metodo: "POST", ruta: "/operativa/equipo", roles: [], heredada: false },
+  { modulo: "torre", fichero: "flito-torre/flito-torre.detalle.routes.ts", metodo: "POST", ruta: "*", condicion: "origen_equipo", roles: [], heredada: false },
 ];

@@ -18,7 +18,7 @@ import { describe, it, expect } from 'vitest';
 import { PAGES, PAGE_GROUPS, USER_ROLES, paginasPorDefecto } from '@operaciones/shared-types';
 import {
   catalogoPlano, catalogoDePaginas, catalogoDeOperaciones, repartoDePartida, moduloDeGrupo,
-  PAGINAS_NO_CONCEDIBLES, CatalogoIncoherenteError,
+  PAGINAS_NO_CONCEDIBLES, PAGINAS_NACIDAS_EN_EL_ARBOL, CatalogoIncoherenteError,
 } from '../../src/modules/permisos/catalogo.js';
 import {
   AGRUPACION_DE_OPERACION, AGRUPACION_DE_OPERACION_LEGADO, AGRUPACION_DE_PAGINA, moduloAgrupado, reagrupaciones,
@@ -47,7 +47,7 @@ const paginas = catalogo.filter((f) => f.tipo === 'pagina');
 const operaciones = catalogo.filter((f) => f.tipo === 'operacion');
 
 describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo era', () => {
-  it('`PAGE_GROUPS` trae 74 entradas para 73 slugs únicos: `transito` está dos veces', () => {
+  it('`PAGE_GROUPS` trae 85 entradas para 84 slugs únicos: `transito` está dos veces', () => {
     // 44 → 45 / 43 → 44 desde la HU #12375: entra `flito_tarifas` en «Finanzas».
     // 45 → 46 / 44 → 45 desde la HU #12085: entra `roles_permisos` en «Administración».
     // 46 → 47 / 45 → 46 desde la HU #12542: entra `flito_servicios_adicionales` en «Finanzas».
@@ -57,9 +57,14 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // 50 → 71 / 49 → 70 desde la HU #13421: entran las 21 páginas por ítem del menú PESV.
     // 71 → 74 / 70 → 73 desde la HU #13422: entran las 3 páginas por ítem del menú Mantenimiento.
     // 74 → 75 / 73 → 74 desde la HU #13588: entra `admin_rendimiento` («Rendimiento») en «Administración».
+    // 75 → 76 / 74 → 75 desde la HU #13941: entra `flito_dr_flit` («Dr. Flit») en «General».
+    // 76 → 82 / 75 → 81 desde la Épica #14590: entran las seis páginas de la Torre de Control.
+    // 82 → 83 / 81 → 82 desde el ADR-0047 (Épica #14590, B1): entra `torre_detalle` en «Torre de Control».
+    // 83 → 84 / 82 → 83 desde la Épica #14590 (B3): entra `torre_productos` en «Torre de Control».
+    // 84 → 85 / 83 → 84 desde la Épica #14590 (B4): entra `torre_logistica` en «Torre de Control».
     const entradas = PAGE_GROUPS.flatMap((g) => g.pages);
-    expect(entradas).toHaveLength(75);
-    expect(new Set(entradas).size).toBe(74);
+    expect(entradas).toHaveLength(85);
+    expect(new Set(entradas).size).toBe(84);
     const repetidos = entradas.filter((s, i) => entradas.indexOf(s) !== i);
     expect(repetidos).toEqual(['transito']);
   });
@@ -85,12 +90,15 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     expect(catalogo.map((f) => f.codigo)).not.toContain('pagina.flito_ayuda');
   });
 
-  it('las funciones de tipo `pagina` del mundo plano son 73: los 75 slugs de PAGES menos `flito_ayuda` y `admin_rendimiento`', () => {
+  it('las funciones de tipo `pagina` del mundo plano son 73: los 85 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit` y las nueve de la Torre', () => {
     // HU #13255: +1 (`perfil`). HU #13421: +21 (una por ítem del menú PESV). HU #13422: +3 (Mantenimiento).
     // HU #13588: +1 en PAGES (`admin_rendimiento`), que nace en el árbol (la 0240): no es del mundo plano (≤ 0231).
-    expect(Object.keys(PAGES)).toHaveLength(75);
+    // HU #13941: +1 en PAGES (`flito_dr_flit`), que también nace en el árbol (la 0254).
+    // Épica #14590: +6 en PAGES (`torre_*`), que nacen en el árbol (la 0303); ADR-0047: +1 (`torre_detalle`, su migración).
+    // B3: +1 (`torre_productos`, la 0308). B4: +1 (`torre_logistica`, la 0309).
+    expect(Object.keys(PAGES)).toHaveLength(85);
     expect(paginas).toHaveLength(73);
-    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento').sort();
+    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && !s.startsWith('torre_')).sort();
     expect(paginas.map((f) => f.codigo.replace('pagina.', '')).sort()).toEqual(esperados);
   });
 });
@@ -188,9 +196,74 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     // HU #13628: `PUT /flit1/parametros-lectura` reutiliza `tramites.sincronizacion.configurar` del interruptor
     // (diseño docs/diseno/hu-13628-parametros-lectura-flit1.md: sin función nueva ni siembra).
     // HU #13684: `POST /novedades/buscar` de flito-tramites reutiliza `tramites.cola.ver` del listado (sin función nueva ni siembra).
+    // HU #13836: `POST /buscar` de flito-tramites (Dr. Flit) reutiliza `tramites.cola.ver` del listado (sin función nueva ni siembra).
+    // HU #13837: `POST /buscar` de flito-soat (Dr. Flit) reutiliza `soat.cola.ver` de la cola (sin función nueva ni siembra).
+    // HU #13838: `POST /buscar` de flito-impuestos y de flito-derechos (Dr. Flit) reutilizan `impuestos.cola.ver` y `derechos.cola.ver`.
+    // HU #13889 (ADR-0028 §5): el expediente, el historial y la descarga piden la misma `bolsas.documentos.ver`.
+    // HU #13893 (ADR-0028 §5 E6): el estado del lote para el chip también pide `bolsas.documentos.ver`.
+    // HU #13890 (ADR-0028 §5 E4): la fecha de expedición manual reutiliza `bolsas.documentos.cargar` de la carga.
+    // HU #13964 (ADR-0028 adenda E7): retirar la versión vigente también reutiliza `bolsas.documentos.cargar`.
+    // HU #13900 (ADR-0029): las rutas por bolsa (`/bolsa/:bolsaId*`, `/compania/:companiaId/estado`) reutilizan los
+    // códigos de sus pares del canal Cliente; inactivar y reactivar piden la misma `bolsas.bolsa.inactivar`.
+    // HU #13907 (ADR-0029): la rama tránsito del catálogo reutilizó los códigos de las rutas `/transito…`; desde la
+    // HU #13911 (rutas retiradas) cada `bolsas.transito.*` lo guarda UNA sola ruta, salvo inactivar y reactivar, que
+    // piden la misma `bolsas.transito.inactivar`.
+    // Certificar sin trámite: las doce rutas de la pantalla piden `impuestos.certificacion_directa.gestionar`. La acción la absorbe.
+    // HU #14665: +3 (eliminar, eliminar en lote y el ZIP de certificados; reutilizan la misma función).
+    // HU #14142: `POST /consultar-vehiculo` (ingreso manual de la LT) reutiliza `logistica.documento.escanear` de `/escanear` (sin función nueva).
+    // HU #13958: el impacto y el cambio de estado de un proveedor SOAT piden la misma `parametrizacion.proveedores.estado`
+    // (gemelo de `clients.clientes.estado`).
+    // HU #14127: `POST /viajes/masivo` reutiliza `logistica.viajes.registrar` del registro individual (sin función nueva ni migración).
+    // HU #14103: las rutas de proveedores de LOGÍSTICA reutilizan las funciones de gestión de proveedores (listar/crear/editar/estado),
+    // sin función nueva ni siembra (el AC habla de «la función de gestión de proveedores»).
+    // HU #14110: confirmar la recogida y sus dos consultas piden la misma `logistica.recogida.confirmar`. HU #14147: +1 (pendientes-firma), cuatro rutas con la misma función.
+    // HU #14115: despachar/entregar/devolver el viaje reutilizan `logistica.actas.*` de las rutas de acta.
+    // HU #14125: `POST /traslados/buscar` reutiliza `logistica.consola.ver` del GET de la consola (la placa va en el cuerpo).
+    // HU #14354 (F5): −2 de `…proveedores.estado` y −2 de `…proveedores.listar` (las lecturas viejas de SOAT y de logística).
+    // HU #14664: corregir/reintentar documento de factura reutilizan `impuestos.tramite.certificar` del certificar (sin función nueva ni migración).
     expect(compartidosFlito.sort()).toEqual([
-      ['permisos.catalogo.ver', 2], ['permisos.cuadro.ver', 2], ['soat.solicitud.crear', 2],
-      ['tramites.cola.ver', 2], ['tramites.sincronizacion.configurar', 2], ['usuarios.usuario.listar', 2],
+      ['bolsas.bolsa.inactivar', 2], ['bolsas.bolsa.ver', 3], ['bolsas.cierre.crear', 2], ['bolsas.cierres.ver', 2],
+      ['bolsas.documentos.cargar', 3], ['bolsas.documentos.ver', 4],
+      ['bolsas.movimientos.ver', 2], ['bolsas.recarga.registrar', 2],
+      ['bolsas.transito.inactivar', 2],
+      ['derechos.cola.ver', 2],
+      ['impuestos.certificacion_directa.gestionar', 12], ['impuestos.cola.ver', 2],
+      ['impuestos.tramite.certificar', 3],
+      ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros
+      ['logistica.consola.ver', 3], // HU #14351: +POST /buscar
+      ['logistica.documento.escanear', 2], ['logistica.documento.resolver_tramite', 3],
+      ['logistica.documento.ver', 3], // HU #14124: GET /:id y las dos líneas de tiempo
+      ['logistica.motivos.gestionar', 4], // HU #14119: las 4 rutas del catálogo de motivos
+      ['logistica.recogida.confirmar', 4],
+      ['logistica.traslado.registrar', 2], // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]
+      ['logistica.viajes.registrar', 2],
+      // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).
+      // HU #14332–#14335: la gestión unificada entra y las escrituras viejas salen; `crear` y `eliminar` quedan con una guarda.
+      ['parametrizacion.proveedores.editar', 2],
+      ['parametrizacion.proveedores.estado', 2], ['parametrizacion.proveedores.listar', 4],
+      // Épica #13763 (ADR-0041 D8): los costos de proveedor reutilizan las funciones de las tarifas (lista y vista con `listar`).
+      ['parametrizacion.tarifas.crear', 2], ['parametrizacion.tarifas.editar', 2], ['parametrizacion.tarifas.historial', 2],
+      ['parametrizacion.tarifas.listar', 3],
+      ['permisos.catalogo.ver', 2], ['permisos.cuadro.ver', 2],
+      ['revisiones.revision.resolver', 3], // Bug #14569 (puntos 8 y 9): POST /:id/candidatos/buscar y /:id/reintentar-lectura solo sirven a resolver (sin función nueva ni siembra)
+      ['soat.cola.ver', 2], ['soat.solicitud.crear', 8], // + 3 de la carga masiva (HU #14131)
+      // Épica #14590: `GET /opciones` reutiliza `torre.metricas.consultar`; cada `/<tablero>/exportar`, la función de su
+      // tablero; el dinero se decide en línea en las dos rutas del explorador y en los dos handlers comunes de los tableros.
+      // ADR-0044: `POST /placa/sugerencias` reutiliza `torre.placa.buscar`, la función de la ficha.
+      // Épica #14590 (B2): `POST /operativa/inventario` y `/operativa/soportes` reutilizan `torre.tablero_operativo.ver`.
+      // Épica #14590 (B5): Equipo = su pestaña (sin Excel) y la función de origen del detalle.
+      ['torre.equipo.ver', 2],
+      // ADR-0047 (B1): el detalle exige en línea el dinero y la función de origen de la cifra (+1 a cada una).
+      ['torre.metricas.consultar', 3], ['torre.metricas.dinero', 5], ['torre.placa.buscar', 2], ['torre.tablero_comercial.ver', 3],
+      // Épica #14590 (B3): Productos = su tablero, su Excel y la función de origen del detalle.
+      // Épica #14590 (B4): Logística = su tablero, su Excel y la función de origen del detalle; Financiera gana Facturación
+      // y Bolsas (tablero + Excel de cada una, +4).
+      ['torre.tablero_ejecutivo.ver', 3], ['torre.tablero_financiero.ver', 7], ['torre.tablero_logistica.ver', 3],
+      ['torre.tablero_operativo.ver', 5], ['torre.tablero_productos.ver', 3],
+      // Épica #14560: `GET /:id/detalle` (ADR-0046) reutiliza `tramites.cola.ver`; la administración de vistas de columnas
+      // (ADR-0045) la piden la predeterminada general (ruta) y las compartidas (en línea).
+      ['tramites.cola.ver', 4], ['tramites.sincronizacion.configurar', 2], ['tramites.vistas_columnas.administrar', 2],
+      ['usuarios.usuario.listar', 2],
     ]);
     // HU #13427: las de HOY (con las operaciones nuevas que parten una guarda vieja), no las del mundo plano.
     const deHoy = catalogoDeOperaciones();
@@ -198,7 +271,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     expect(new Set(deHoy.map((f) => f.codigo)).size).toBe(deHoy.length);
     // 25 de la HU #13421 + 13 de la HU #13422 + 42 de la HU #13423 + 11 de la HU #13427 (12 nuevas − el transitorio de Siigo)
     // + 3 de la HU #13428 (3 nuevas de clientes − el transitorio `clients.clientes.administrar` + `perfil.datos.ver`)
-    expect(codigosLegado.size).toBe(94);
+    // + 1 de la HU #13945 (`clients.clientes.estado`: impacto y estado del cliente comparten código)
+    // + 1 de la HU #13954 (`clients.clientes.eliminar`)
+    expect(codigosLegado.size).toBe(96);
   });
 
   it('HU #13421 — varias guardas con el mismo código exigen IGUALDAD de reparto: una lista distinta revienta (no se une)', () => {
@@ -239,17 +314,43 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     expect(() => catalogoDeOperaciones(faltante)).toThrow(/SIN guarda viva/);
   });
 
-  it('las veinticinco guardas en línea van con su condición en la llave y no colisionan con la ruta que las contiene (dos son del Bug #12642, cuatro de la HU #13425, una de la HU #13422, ocho de la HU #13423: las acciones de Siigo; dos de la HU #13427: credenciales de Siigo por ambiente; seis de la HU #13428: compañía por grupo de campos, clientes editar y fiscal, contraseña propia)', () => {
+  it('las veintiocho guardas en línea (tres de la HU #13941: las funciones de Dr. Flit) van con su condición en la llave y no colisionan con la ruta que las contiene (dos son del Bug #12642, cuatro de la HU #13425, una de la HU #13422, ocho de la HU #13423: las acciones de Siigo; dos de la HU #13427: credenciales de Siigo por ambiente; seis de la HU #13428: compañía por grupo de campos, clientes editar y fiscal, contraseña propia)', () => {
     const enLinea = guardas.filter((g) => g.condicion);
     expect(enLinea.map(llaveDe).sort()).toEqual([
       'clients/clients.routes.ts PATCH /:id [editar]',
       'clients/clients.routes.ts POST * [fiscal]',
+      'flito-dr-flit/dr-flit.funciones.ts POST * [consultar_gestion]',
+      'flito-dr-flit/dr-flit.funciones.ts POST * [radicar_soporte]',
+      'flito-dr-flit/dr-flit.funciones.ts POST * [usar_ia]',
       'flito-impuestos/flito-impuestos.routes.ts POST /export [incluirPago]',
+      'flito-logistica/flito-logistica-motivos.routes.ts GET / [listar]',
+      // HU #14351 (H3): las facetas pasan también con `traslado.registrar`, en línea.
+      'flito-logistica/flito-logistica.routes.ts GET /facetas [registraTraslados]',
       'flito-logistica/flito-logistica.routes.ts POST /actas/:id/entregar [operarAjenas]',
+      'flito-logistica/flito-logistica.routes.ts POST /escanear [dejarPendiente]', // HU #14348
+      'flito-logistica/flito-logistica.routes.ts POST /traslados/:id/entregar [entregar]',
+      'flito-logistica/flito-logistica.routes.ts POST /traslados/:id/entregar [firmarFlit]',
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [autogestion]',
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [general]',
       'flito-parametrizacion/flito-parametrizacion.routes.ts PATCH /companias/:id [sinTramite]',
       'flito-soat/flito-soat.routes.ts POST /export [incluirPago]',
+      // Épica #14590: el permiso de dinero de la Torre, en línea (explorador ×2, handlers comunes de los tableros ×2).
+      // ADR-0047 (B1): el detalle, en línea: el dinero y la función de origen de la cifra.
+      'flito-torre/flito-torre.detalle.routes.ts POST * [dinero_detalle]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_comercial]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_ejecutivo]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_equipo]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_explorador]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_financiero]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_logistica]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_operativo]',
+      'flito-torre/flito-torre.detalle.routes.ts POST * [origen_productos]',
+      'flito-torre/flito-torre.routes.ts POST /metricas/consultar [dinero]',
+      'flito-torre/flito-torre.routes.ts POST /metricas/exportar [dinero]',
+      'flito-torre/flito-torre.tableros.routes.ts POST * [dinero_exportar]',
+      'flito-torre/flito-torre.tableros.routes.ts POST * [dinero_tablero]',
+      // Épica #14560 (ADR-0045): vistas compartidas, en línea en `actorDe` (el alcance viene en el cuerpo).
+      'flito-vistas-columnas/flito-vistas-columnas.routes.ts POST * [compartidas]',
       'jornadas/jornadas.routes.ts POST /abrir [jornadaAjena]',
       'pesv/diagnostico.routes.ts GET /:id [sugerirAuditoria]',
       'pesv/diagnostico.routes.ts GET /:id [vistaAuditoria]',
@@ -302,8 +403,9 @@ describe('AC4 — el reparto de partida reproduce el estado de hoy (CF-16)', () 
   it('cada rol de sistema tiene una fila `pagina.<slug>` por cada slug que hoy le concede su tabla', () => {
     for (const rol of USER_ROLES) {
       if (rol === 'admin') continue; // el admin va en su propio caso: ya no tiene fila en la tabla
+      // Épica #14590: las páginas nacidas en el árbol (Torre, 0303) no son del reparto de partida (mundo plano).
       const esperadas = paginasPorDefecto(rol)
-        .filter((s) => !PAGINAS_NO_CONCEDIBLES.includes(s))
+        .filter((s) => !PAGINAS_NO_CONCEDIBLES.includes(s) && !PAGINAS_NACIDAS_EN_EL_ARBOL.includes(s))
         .map((s) => `pagina.${s}`).sort();
       const sembradas = porRol(rol).filter((c) => c.startsWith('pagina.')).sort();
       expect(sembradas, `páginas sembradas para ${rol}`).toEqual(esperadas);
@@ -423,11 +525,11 @@ describe('HU #12716 — cada página se agrupa con las acciones de su módulo', 
     for (const [codigo, modulo] of Object.entries(esperado)) expect(porCodigoTodo.get(codigo), codigo).toBe(modulo);
   });
 
-  it('`reagrupaciones()` tiene 46 pares ordenados por código (HU #13631: sin `sync.sync.lanzar`); 45 cambian el valor estructural y el de `transito_organismos` es no-op', () => {
+  it('`reagrupaciones()` tiene 47 pares ordenados por código (HU #13631: sin `sync.sync.lanzar`; HU #14335: + historial de proveedores); 46 cambian el valor estructural y el de `transito_organismos` es no-op', () => {
     const pares = reagrupaciones();
-    expect(pares).toHaveLength(46);
+    expect(pares).toHaveLength(47);
     expect(pares.map(([c]) => c)).toEqual([...pares.map(([c]) => c)].sort((a, b) => a.localeCompare(b)));
-    expect(new Set(pares.map(([c]) => c)).size).toBe(46);
+    expect(new Set(pares.map(([c]) => c)).size).toBe(47);
 
     // El módulo ESTRUCTURAL: el grupo de PAGE_GROUPS (primera aparición) para páginas y `g.modulo`
     // de la foto para operaciones. Se calcula sin el mapa, que es la otra cuenta.
@@ -438,7 +540,7 @@ describe('HU #12716 — cada página se agrupa con las acciones de su módulo', 
     for (const g of GUARDAS_MEDIDAS) estructural.set(codigoDeLlave.get(llaveDe(g))!, g.modulo);
 
     const cambian = pares.filter(([codigo, modulo]) => estructural.get(codigo) !== modulo);
-    expect(cambian).toHaveLength(45);
+    expect(cambian).toHaveLength(46);
     const noOp = pares.filter(([codigo, modulo]) => estructural.get(codigo) === modulo);
     expect(noOp).toEqual([['pagina.transito_organismos', 'transito']]);
   });

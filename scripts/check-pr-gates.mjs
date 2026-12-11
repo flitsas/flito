@@ -16,14 +16,15 @@
 //   code-review: OK
 //   qa-agent B: PASS            (o SIN-ENTORNO declarado)
 //   security-agent: N/A — copia/CSS sin superficie sensible
-//   db-review-agent: SANO       (o N/A — no toca schema.ts ni migrations/)
+//   db-review-agent: SANO       (o N/A — no toca schema.ts, schema/ ni migrations/)
 //
 // Un veredicto *-CON-OBSERVACIONES no es verde (AGENTS.md): solo pasa con waiver
 // humano explícito en la misma línea («waiver: <cita>»).
 //
 // Exit 1 si falta un veredicto o viene en estado no verde.
 
-const TITLE_WORK_ITEM = /^(HU|BUG|FEATURE) \d{1,7}: /;
+// EPICA cuenta como producto: exige los mismos veredictos pre-PR que un Feature.
+const TITLE_WORK_ITEM = /^(HU|BUG|FEATURE|EPICA) \d{1,7}: /;
 
 // Cada gate: etiqueta para mensajes, regex de la línea, valores verdes y
 // sufijo de observaciones que NO cuenta como verde sin waiver.
@@ -54,7 +55,7 @@ const GATES = [
     linea: /db(-review)?(-agent)?\s*[:=]/i,
     verde: /db(-review)?(-agent)?\s*[:=]\s*(SANO|N\/A)\b/i,
     observado: /db(-review)?(-agent)?\s*[:=]\s*SANO-CON-OBSERVACIONES/i,
-    esperado: 'SANO, o N/A declarado (no toca apps/api/src/db/schema.ts ni src/db/migrations/)',
+    esperado: 'SANO, o N/A declarado (no toca apps/api/src/db/schema.ts, apps/api/src/db/schema/ ni src/db/migrations/)',
   },
 ];
 
@@ -65,7 +66,7 @@ const EJEMPLO = `
   code-review: OK
   qa-agent B: PASS
   security-agent: N/A — copy/CSS, sin superficie sensible
-  db-review-agent: N/A — no toca schema.ts ni migrations/`;
+  db-review-agent: N/A — no toca schema.ts, schema/ ni migrations/`;
 
 const title = process.env.PR_TITLE ?? '';
 const body = process.env.PR_BODY ?? '';
@@ -76,7 +77,7 @@ if (!title) {
 }
 
 if (!TITLE_WORK_ITEM.test(title)) {
-  console.log(`[pr-gates] N/A — «${title}» no es un PR de producto (HU/BUG/FEATURE); CHORE/DOCS/RELEASE no declaran veredictos.`);
+  console.log(`[pr-gates] N/A — «${title}» no es un PR de producto (HU/BUG/FEATURE/EPICA); CHORE/DOCS/RELEASE no declaran veredictos.`);
   process.exit(0);
 }
 

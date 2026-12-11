@@ -6,9 +6,10 @@
 // que contara registros que ninguna cola muestra estaría mintiendo (CA-01). El SQL de estancados vive
 // en la BD para no traer toda la tabla a memoria.
 
-import { and, count, eq, isNotNull, notInArray, sql, type SQL } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { ANS_OPERATIVO,
-  ALERTAS_OPERATIVAS, EstadoImpuesto, EstadoSoat, ESTADOS_TRAMITE_FLITO_TERMINADOS, FlujoRevision,
+  ALERTAS_OPERATIVAS, EstadoImpuesto, EstadoSoat, ESTADOS_IMPUESTO_OPERATIVOS, ESTADOS_SOAT_OPERATIVOS,
+  ESTADOS_TRAMITE_FLITO_TERMINADOS, FlujoRevision,
   type AlertaOperativa,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
@@ -18,6 +19,7 @@ import {
 } from '../../db/schema.js';
 import { listar as listarCompuerta } from '../flito-compuerta/flito-compuerta.service.js';
 import { condicionAlerta } from '../flito-tramites/flito-tramites.service.js';
+import { diasBorradorAbandonado } from '../flito-tramites/flito-tramites.borrador.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { condicionPorCompania } from '../../shared/alcance-filas.js';
 
@@ -44,6 +46,8 @@ export interface TableroResumen {
  * usa el COUNT del listado, porque las condiciones referencian el proveedor SOAT y el organismo.
  */
 async function contarAlertas(porCompania?: SQL): Promise<Record<AlertaOperativa, number>> {
+  // RN-TRA-B2: el umbral de borrador es el configurable de la Torre (el mismo de `borrador_abandonado`).
+  const diasBorrador = await diasBorradorAbandonado();
   const conteos = await Promise.all(ALERTAS_OPERATIVAS.map(async (alerta) => {
     const [r] = await db.select({ n: sql<number>`count(distinct ${flitoTramites.id})::int` })
       .from(flitoTramites)
@@ -53,7 +57,7 @@ async function contarAlertas(porCompania?: SQL): Promise<Record<AlertaOperativa,
       .leftJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
       .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
       .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id))
-      .where(and(condicionAlerta(alerta), porCompania));
+      .where(and(condicionAlerta(alerta, diasBorrador), porCompania));
     return [alerta, Number(r?.n ?? 0)] as const;
   }));
   return Object.fromEntries(conteos) as Record<AlertaOperativa, number>;
@@ -62,8 +66,10 @@ async function contarAlertas(porCompania?: SQL): Promise<Record<AlertaOperativa,
 async function contarSoat(porCompania?: SQL): Promise<Record<string, number>> {
   const filas = await db.select({ estado: flitoSoat.estado, total: count() })
     .from(flitoSoat).innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
-    .where(and(eq(clients.soatAutogestionable, false), porCompania)).groupBy(flitoSoat.estado);
-  const r = Object.fromEntries(Object.values(EstadoSoat).map((e) => [e, 0]));
+    .where(and(eq(clients.soatAutogestionable, false), inArray(flitoSoat.estado, [...ESTADOS_SOAT_OPERATIVOS]), porCompania))
+    .groupBy(flitoSoat.estado);
+  // Épica #14707: `descartado` (trámite muerto) no existe en FLITO, ni como clave del conteo.
+  const r = Object.fromEntries(ESTADOS_SOAT_OPERATIVOS.map((e) => [e, 0]));
   for (const f of filas) r[f.estado] = Number(f.total);
   return r;
 }
@@ -71,8 +77,9 @@ async function contarSoat(porCompania?: SQL): Promise<Record<string, number>> {
 async function contarImpuestos(porCompania?: SQL): Promise<Record<string, number>> {
   const filas = await db.select({ estado: flitoImpuestos.estado, total: count() })
     .from(flitoImpuestos).innerJoin(clients, eq(flitoImpuestos.companiaId, clients.id))
-    .where(and(eq(clients.impuestosAutogestionable, false), porCompania)).groupBy(flitoImpuestos.estado);
-  const r = Object.fromEntries(Object.values(EstadoImpuesto).map((e) => [e, 0]));
+    .where(and(eq(clients.impuestosAutogestionable, false), inArray(flitoImpuestos.estado, [...ESTADOS_IMPUESTO_OPERATIVOS]), porCompania))
+    .groupBy(flitoImpuestos.estado);
+  const r = Object.fromEntries(ESTADOS_IMPUESTO_OPERATIVOS.map((e) => [e, 0]));
   for (const f of filas) r[f.estado] = Number(f.total);
   return r;
 }
@@ -97,22 +104,50 @@ async function diferenciasDeValor(): Promise<number> {
  * no se contaban nunca — justo los que menos vigilados están.
  */
 async function contarEstancados(): Promise<{ soat: number; impuestos: number }> {
+  return contarSinGestion(ANS_OPERATIVO.SIN_GESTION_HORAS);
+}
+
+/**
+ * Épica #14590 (ADR-0047): el predicado de «SOAT sin gestión fuera de ANS», exportado para que el detalle de la Torre
+ * liste con el MISMO SQL con que cuenta el radar. Exige `flito_soat` INNER JOIN `clients` (por `compania_id`).
+ */
+export const condSoatSinGestion = (horas: number): SQL => and(
+  eq(flitoSoat.estado, EstadoSoat.SOLICITADO),
+  eq(clients.soatAutogestionable, false),
+  isNotNull(flitoSoat.enviadoEn),
+  sql`${flitoSoat.enviadoEn} < NOW() - make_interval(hours => ${horas})`,
+)!;
+
+/** Igual para el impuesto: exige `flito_impuestos` INNER JOIN `clients` (por `compania_id`). */
+export const condImpuestoSinGestion = (horas: number): SQL => and(
+  eq(flitoImpuestos.estado, EstadoImpuesto.SOLICITADO),
+  eq(clients.impuestosAutogestionable, false),
+  isNotNull(flitoImpuestos.enviadoEn),
+  sql`${flitoImpuestos.enviadoEn} < NOW() - make_interval(hours => ${horas})`,
+)!;
+
+/**
+ * Épica #14590 (Torre de Control, radar operativo): el MISMO predicado de «fuera de ANS» con las horas como
+ * parámetro (el umbral configurable `horas_soat_impuesto_sin_soporte`) y el alcance de la compañía. El tablero
+ * operativo lo llama con `ANS_OPERATIVO.SIN_GESTION_HORAS`, así que ambos no pueden discrepar con el umbral de fábrica.
+ */
+export async function contarSinGestion(
+  horas: number, alcance: AlcanceResuelto = { enlace: 'ninguno' }, companiaIds?: readonly number[],
+): Promise<{ soat: number; impuestos: number }> {
   const [soat] = await db.select({ n: count() }).from(flitoSoat)
     .innerJoin(clients, eq(flitoSoat.companiaId, clients.id))
     .where(and(
-      eq(flitoSoat.estado, EstadoSoat.SOLICITADO),
-      eq(clients.soatAutogestionable, false),
-      isNotNull(flitoSoat.enviadoEn),
-      sql`${flitoSoat.enviadoEn} < NOW() - make_interval(hours => ${ANS_OPERATIVO.SIN_GESTION_HORAS})`,
+      condSoatSinGestion(horas),
+      condicionPorCompania(flitoSoat.companiaId, alcance),
+      companiaIds?.length ? inArray(flitoSoat.companiaId, [...companiaIds]) : undefined,
     ));
 
   const [impuestos] = await db.select({ n: count() }).from(flitoImpuestos)
     .innerJoin(clients, eq(flitoImpuestos.companiaId, clients.id))
     .where(and(
-      eq(flitoImpuestos.estado, EstadoImpuesto.SOLICITADO),
-      eq(clients.impuestosAutogestionable, false),
-      isNotNull(flitoImpuestos.enviadoEn),
-      sql`${flitoImpuestos.enviadoEn} < NOW() - make_interval(hours => ${ANS_OPERATIVO.SIN_GESTION_HORAS})`,
+      condImpuestoSinGestion(horas),
+      condicionPorCompania(flitoImpuestos.companiaId, alcance),
+      companiaIds?.length ? inArray(flitoImpuestos.companiaId, [...companiaIds]) : undefined,
     ));
 
   return { soat: Number(soat.n), impuestos: Number(impuestos.n) };

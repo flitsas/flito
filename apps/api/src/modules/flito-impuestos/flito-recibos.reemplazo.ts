@@ -15,6 +15,9 @@
 //   Si entre la lectura y el bloqueo otro reemplazo se llevó los vigentes, o el impuesto dejó de
 //   estar pagado, → 409 sin escribir.
 // RN-R4 Solo cambia el documento: `extraccion`, `valor_pagado` y `pagado_en` del impuesto no se tocan.
+// RN-R5 (Bug #14815, decisión 3) La bolsa se trata igual que en el universal: dentro de la tx y ANTES de bloquear el
+//   impuesto (orden trámite → bolsa → impuesto) se devuelve lo cobrado y se vuelve a cobrar hoy
+//   (`recobrarAlReemplazarImpuesto`; neto cero). Periodo cerrado → `PeriodoCerradoError` (409 en la ruta), sin escribir.
 
 import { createHash } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -24,6 +27,7 @@ import {
 import { db } from '../../db/client.js';
 import { flitoImpuestos, flitoSoportes } from '../../db/schema.js';
 import { buscarConAcceso } from './flito-impuestos.service.js';
+import { recobrarAlReemplazarImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 import { exigirCompaniaPropia } from './flito-impuestos.alcance.js';
 import { aReprogramacionFlit2, reprogramarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import {
@@ -31,6 +35,7 @@ import {
   validarComprobantePorId,
 } from './flito-recibos.service.js';
 import type { ArchivoSubido, ImpuestoCtx } from './flito-factura-venta.service.js';
+import { exigirImpuestoVigente } from '../../shared/tramite-vigente.js';
 
 /** Error de negocio del reemplazo: lleva `codigo` porque la pantalla decide por él. */
 export class ReemplazoComprobanteError extends Error {
@@ -69,6 +74,7 @@ export async function reemplazarComprobantePago(
   await exigirCompaniaPropia([impuestoId], ctx); // HU #13426 (AC3)
   const imp = await buscarConAcceso(impuestoId, ctx);
   if (!imp) throw new ReemplazoComprobanteError(404, CodigoErrorReemplazoComprobante.NO_ENCONTRADO, 'El impuesto no existe');
+  exigirImpuestoVigente(imp); // Épica #14707 (I): un impuesto `descartado` no admite acciones de avance (409).
   if (imp.estado !== EstadoImpuesto.PAGADO) {
     throw new ReemplazoComprobanteError(409, CodigoErrorReemplazoComprobante.ESTADO_NO_PERMITIDO,
       'El comprobante de pago solo se reemplaza en un impuesto pagado.');
@@ -88,6 +94,7 @@ export async function reemplazarComprobantePago(
   const guardado = await archivar(cand, archivo);
   try {
     return await db.transaction(async (tx): Promise<RespuestaReemplazoComprobante> => {
+      await recobrarAlReemplazarImpuesto(tx, impuestoId, ctx); // RN-R5
       const [fila] = await tx.select({ estado: flitoImpuestos.estado }).from(flitoImpuestos)
         .where(eq(flitoImpuestos.id, impuestoId)).for('update');
       const descartados = await pagosVigentes(tx, impuestoId);

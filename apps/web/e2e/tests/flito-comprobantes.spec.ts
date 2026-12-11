@@ -113,7 +113,7 @@ test.describe('HU #12612 · AC1 — página, menú y ayuda', () => {
     await mockCola(page, LISTA_VACIA);
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Navegación principal' });
-    await nav.getByRole('button', { name: 'Finanzas', exact: true }).click();
+    await nav.getByRole('button', { name: 'Financiera', exact: true }).click();
     const enlace = nav.getByRole('link', { name: 'Comprobantes', exact: true });
     await expect(enlace).toHaveAttribute('href', RUTA);
     await enlace.click();
@@ -140,7 +140,7 @@ test.describe('HU #12612 · AC1 — página, menú y ayuda', () => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Navegación principal' });
     await expect(nav).toBeVisible();
-    const finanzas = nav.getByRole('button', { name: 'Finanzas', exact: true });
+    const finanzas = nav.getByRole('button', { name: 'Financiera', exact: true });
     if (await finanzas.count()) await finanzas.click();
     await expect(nav.getByRole('link', { name: 'Comprobantes', exact: true })).toHaveCount(0);
     await page.goto(RUTA);
@@ -1294,12 +1294,11 @@ const SEIS_FILAS = {
   ],
   total: 6, page: 1, pageSize: 50,
 };
-const TONO_POR_TINTA: Record<string, string> = {
-  'var(--flit-success-ink)': 'success', 'var(--flit-blue-ink)': 'active', 'var(--flit-warning-ink)': 'warning',
-  // HU #12819: la tinta de `neutral` pasó a su token de chip, con par oscuro legible.
-  'var(--flit-chip-neutral-ink)': 'neutral', 'var(--flit-danger-ink)': 'danger',
-};
-const tonoDe = (chip: Locator) => chip.evaluate((el) => (el as HTMLElement).style.color).then((c) => TONO_POR_TINTA[c] ?? c);
+// Épica #14560 (guía §6): el tono se lee del marcador estable `data-tono` del chip del kit, no de su tinta.
+// `StatusChip` traduce success→ok, active→info, warning→warn, danger→danger, draft|neutral→neutro.
+const TONO_POR_KIT: Record<string, string> = { ok: 'success', info: 'active', warn: 'warning', danger: 'danger', neutro: 'neutral' };
+const tonoDe = (chip: Locator) => chip.evaluate((el) => el.closest('[data-tono]')?.getAttribute('data-tono') ?? '')
+  .then((t) => TONO_POR_KIT[t] ?? t);
 const selectorAsociacion = (page: Page) => page.getByRole('combobox', { name: 'Estado de asociación' });
 const enlaceTramite = (ambito: Locator | Page) => ambito.getByRole('link', { name: /^Ver trámite FLIT-ARHZZ1/ });
 const CON_VER_SOPORTES = { ...FINANCIERA_USER, funciones: [...FUNCIONES_POR_ROL.financiera, 'tramites.tramite.ver_soportes'] };

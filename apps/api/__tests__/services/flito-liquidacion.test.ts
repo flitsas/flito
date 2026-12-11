@@ -28,6 +28,15 @@ vi.mock('../../src/modules/flito-parametrizacion/flito-tarifas.service.js', () =
   tarifaDe: tarifaDeMock,
 }));
 
+// HU #13965 (RN-C2): `liquidar` pregunta si el instante cae desde el corte de bolsas, que se lee de la BD
+// (`corteVigente` → `tx.execute`). El tx simulado de este archivo no lo soporta: sin corte (false) es el
+// comportamiento previo y el que estos casos asumen. El corte en sí se prueba en flito-bolsas-descuento.test.ts.
+const cubiertoPorCorteMock = vi.fn();
+vi.mock('../../src/modules/flito-bolsas/flito-bolsas.descuento.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  cubiertoPorCorte: cubiertoPorCorteMock,
+}));
+
 const {
   calcular, conceptoLogistica, facturar, liquidacionDe, liquidar, reversar, salidasDe,
   LiquidacionBloqueadaError, LiquidacionError, TASA_GMF,
@@ -78,6 +87,8 @@ beforeEach(() => {
   transactionMock.mockReset();
   tarifaDeMock.mockReset();
   tarifasConfiguradas();
+  cubiertoPorCorteMock.mockReset();
+  cubiertoPorCorteMock.mockResolvedValue(false);
   // HU #12546 — `calcular()` hace un SELECT más (los servicios adicionales del trámite). Este
   // fallback lo deja en «sin servicios» para los casos que no hablan de ellos, DESPUÉS de los
   // `mockReturnValueOnce` que cada test encola: la cola se consume primero y esto responde al resto.
@@ -90,18 +101,18 @@ beforeEach(() => {
 });
 
 /**
- * El `select` del `tx` (HU #12546, HU #12626, HU #12654). Dentro de la transacción, `liquidar()`
- * consulta CUATRO veces y en este orden: el `FOR UPDATE` sobre el trámite y, con el bloqueo tomado,
- * las filas documentales de comprobantes, la puente de servicios y los viajes adicionales de
- * logística. Invertir el orden dejaría de serializar contra aplicar/asignar/quitar/registrar, y es
- * lo que este doble fija.
+ * El `select` del `tx` (HU #12546, HU #12626, HU #12654, HU #14118). Dentro de la transacción,
+ * `liquidar()` consulta, en este orden: el `FOR UPDATE` sobre el trámite y, con el bloqueo tomado,
+ * las filas documentales, la puente de servicios, los viajes adicionales y las líneas de traslado.
+ * Lo que sigue (el corte de bolsas está mockeado) responde `[]`.
  */
 function txSelect(servicios: unknown[], viajes: unknown[] = [], documental: unknown[] = []) {
   return vi.fn()
     .mockReturnValueOnce(chain([{ id: 't1', idFlit: 'FLIT-1' }]))
     .mockReturnValueOnce(chain(documental))
     .mockReturnValueOnce(chain(servicios))
-    .mockReturnValue(chain(viajes));
+    .mockReturnValueOnce(chain(viajes))
+    .mockReturnValue(chain([]));
 }
 
 // ───────── HU #12374: la tarifa que se congela es la vigente en la FECHA DE APROBACIÓN ─────────
@@ -168,6 +179,7 @@ describe('liquidar — sellar con un faltante se bloquea SIN crear liquidación 
       .mockReturnValueOnce(chain([filaCompleta({ fechaAprobacion: FECHA })]))               // calcular
       .mockReturnValueOnce(chain([]))                                                        // serviciosAsignadosDe (previsualización)
       .mockReturnValueOnce(chain([]))                                                        // viajesDe (previsualización, HU #12626)
+      .mockReturnValueOnce(chain([]))                                                        // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([{ companiaId: null, soatId: null, soatOrganismo: null, impuestoId: null, impuestoOrganismo: null, derechoId: null, derechoOrganismo: null }])); // identificadoresDe: sin bolsa
 
     // Espía del insert DENTRO de la transacción (patrón de flito-bolsas-transito.test.ts): tabla + values.
@@ -378,7 +390,7 @@ describe('calcular — qué bloquea el sellado', () => {
     selectMock.mockReturnValueOnce(chain([filaCompleta()]));
     const c = await calcular('t1');
     expect(c.tramiteDigital.valor).toBeNull();
-    expect(c.tramiteDigital.origen).toBe('No configurado');
+    expect(c.tramiteDigital.origen).toBe('Sin configurar');
     expect(c.faltantes).toContain('Tarifa de trámite digital no configurada para la compañía');
     expect(c.faltantes).toContain('Tarifa de logística no configurada para la compañía');
   });
@@ -408,6 +420,20 @@ describe('calcular — redondeo', () => {
     // 333.333 + 1 + 200.000 (digital) + 15.000 (logística) = 548.334; × 0,004 = 2.193,336
     expect(c.baseGmf).toBe(548334);
     expect(c.valorGmf).toBe(2193.34);
+  });
+
+  // HU #14291 (R9): valores de frontera fijados con la fórmula original, ejecutada antes de extraerla a
+  // `shared/utils/redondeo.ts`. `conceptoServicios` es la vía pura hasta ella.
+  it.each([
+    [['1.005'], 1],
+    [['100.005'], 100.01],
+    [['-1.005'], -1],
+    [['-1.555'], -1.55],
+    [['0'], 0],
+    [['0.1', '0.2'], 0.3],
+  ])('los servicios %j redondean a %s', (valores, esperado) => {
+    const filas = valores.map((valor) => servicio({ valor }));
+    expect(conceptoServicios(filas as never).valor).toBe(esperado);
   });
 });
 
@@ -475,9 +501,12 @@ describe('calcular — los servicios adicionales suman a la base y nunca bloquea
 /**
  * Espía del sellado: devuelve el `tx`, lo escrito y el orden de las consultas de dentro. Los
  * `select` se distinguen por POSICIÓN: 1.º el bloqueo, 2.º las filas documentales (HU #12654),
- * 3.º la puente de servicios, 4.º los viajes de logística (HU #12626). Un 5.º select respondería `[]`.
+ * 3.º la puente de servicios, 4.º los viajes de logística (HU #12626), 5.º las líneas de traslado
+ * (HU #14118). Un 6.º select respondería `[]`.
  */
-function espiarSellado(serviciosEnTx: unknown[], viajesEnTx: unknown[] = [], documentalEnTx: unknown[] = []) {
+function espiarSellado(
+  serviciosEnTx: unknown[], viajesEnTx: unknown[] = [], documentalEnTx: unknown[] = [], trasladosEnTx: unknown[] = [],
+) {
   const escritas: Array<{ tabla: string; datos: Record<string, unknown> }> = [];
   const orden: string[] = [];
   const filaSellada = {
@@ -492,7 +521,10 @@ function espiarSellado(serviciosEnTx: unknown[], viajesEnTx: unknown[] = [], doc
     return c;
   });
   const respuestas: Array<[string, unknown[]]> = [
-    ['bloqueo', [{ id: 't1', idFlit: 'FLIT-1' }]], ['documental', documentalEnTx], ['servicios', serviciosEnTx], ['viajes', viajesEnTx],
+    ['bloqueo', [{ id: 't1', idFlit: 'FLIT-1' }]], ['documental', documentalEnTx], ['servicios', serviciosEnTx],
+    ['viajes', viajesEnTx], ['traslados', trasladosEnTx],
+    // ADR-0041 §13.6: el costo de proveedor se lee con el MISMO `tx`, tras el bloqueo y las demás lecturas.
+    ['costosProveedor', []],
   ];
   let n = 0;
   const select = vi.fn(() => {
@@ -515,6 +547,7 @@ describe('liquidar — sella los servicios adicionales leyéndolos DENTRO de la 
       .mockReturnValueOnce(chain([filaCompleta()]))              // calcular
       .mockReturnValueOnce(chain(serviciosPrevios))              // serviciosAsignadosDe (previsualización)
       .mockReturnValueOnce(chain(viajesPrevios))                 // viajesDe (previsualización, HU #12626)
+      .mockReturnValueOnce(chain([]))                            // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([sinBolsa]));                   // identificadoresDe
   }
 
@@ -550,8 +583,8 @@ describe('liquidar — sella los servicios adicionales leyéndolos DENTRO de la 
 
     await liquidar('t1', 1);
 
-    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes']);
-    expect(espia.tx.select).toHaveBeenCalledTimes(4);
+    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados', 'costosProveedor']);
+    expect(espia.tx.select).toHaveBeenCalledTimes(6); // + costo de proveedor (ADR-0041 §13.6)
   });
 
   it('sin servicios, la columna va NULL y la clave del detalle se escribe igual, con items vacío (M-SA5)', async () => {
@@ -713,7 +746,7 @@ describe('reversar — el evento conserva el snapshot CON items y la puente no s
     expect(txSelects).not.toContain('flito_tramite_servicios_adicionales');
     // Ni la de viajes (HU #12626): reversar borra la fila y su snapshot; los viajes siguen vivos.
     expect(txSelects).not.toContain('flito_tramite_viajes_logistica');
-    expect(txSelects).toContain('flito_bolsa_movimientos');
+    expect(txSelects).toContain('flito_bolsas_unicas_movimientos');
   });
 });
 
@@ -770,7 +803,7 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     const c = await calcular('t1');
 
     expect(c.logistica).toEqual({
-      valor: 90000, bloquea: false, tarifa: 35000, totalViajes: 3, origenValor: 'tarifa', diferencia: null,
+      valor: 90000, bloquea: false, tarifa: 35000, totalViajes: 3, traslados: [], origenValor: 'tarifa', diferencia: null,
       origen: 'Tarifa genérica + 2 viajes adicionales',
       viajes: [
         {
@@ -807,7 +840,7 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     const c = await calcular('t1');
     expect(c.logistica).toEqual({
       valor: 35000, origen: 'Tarifa genérica', bloquea: false, tarifa: 35000, viajes: [], totalViajes: 1,
-      origenValor: 'tarifa', diferencia: null,
+      traslados: [], origenValor: 'tarifa', diferencia: null,
     });
     expect(c.baseGmf).toBe(885000);
   });
@@ -845,7 +878,7 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     const c = await calcular('t1');
     expect(c.logistica).toEqual({
       valor: null, origen: 'La compañía autogestiona su logística', bloquea: false,
-      tarifa: null, viajes: [], totalViajes: 0, origenValor: null, diferencia: null,
+      tarifa: null, viajes: [], totalViajes: 0, traslados: [], origenValor: null, diferencia: null,
     });
     // Sin logística en la base: 450.000 + 120.000 + 80.000 + 200.000.
     expect(c.baseGmf).toBe(850000);
@@ -871,7 +904,7 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     expect(c.logistica.bloquea).toBe(true);
     expect(c.logistica.valor).toBeNull();
     expect(c.logistica.tarifa).toBeNull();
-    expect(c.logistica.origen).toBe('No configurado');
+    expect(c.logistica.origen).toBe('Sin configurar');
     // El desglose se conserva para que la pantalla enseñe qué hay registrado; no cambia el bloqueo.
     expect(c.logistica.viajes).toHaveLength(1);
     expect(c.logistica.totalViajes).toBe(2);
@@ -887,8 +920,8 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     const c = await calcular('t1');
     expect(c.logistica.valor).toBe(75000);
     expect(c.logistica.viajes!.map((v) => v.numero)).toEqual([2, 4]);
-    // Tres selects de `db`: trámite, servicios y viajes. La tabla de viajes se consulta en cada cálculo.
-    expect(selectMock).toHaveBeenCalledTimes(3);
+    // Cuatro selects de `db`: trámite, servicios, viajes y traslados.
+    expect(selectMock).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -899,8 +932,8 @@ describe('conceptoLogistica — la función pura', () => {
   });
 
   it('con base bloqueada, `valor` es null y el origen se conserva tal cual', () => {
-    const c = conceptoLogistica({ valor: null, origen: 'No configurado', bloquea: true }, [viaje()]);
-    expect(c).toMatchObject({ valor: null, origen: 'No configurado', bloquea: true, tarifa: null, totalViajes: 2 });
+    const c = conceptoLogistica({ valor: null, origen: 'Sin configurar', bloquea: true }, [viaje()]);
+    expect(c).toMatchObject({ valor: null, origen: 'Sin configurar', bloquea: true, tarifa: null, totalViajes: 2 });
   });
 });
 
@@ -913,6 +946,7 @@ describe('liquidar — sella la logística con los viajes leídos DENTRO de la t
       .mockReturnValueOnce(chain([filaCompleta()]))   // calcular
       .mockReturnValueOnce(chain([]))                 // serviciosAsignadosDe (previsualización)
       .mockReturnValueOnce(chain(viajesPrevios))      // viajesDe (previsualización)
+      .mockReturnValueOnce(chain([]))                 // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([sinBolsa]));        // identificadoresDe
   }
 
@@ -940,7 +974,7 @@ describe('liquidar — sella la logística con los viajes leídos DENTRO de la t
           motivoDetalle: 'Recogida en otra sede', registradoPorNombre: 'Marta', registradoEn: '2026-09-11T09:30:00.000Z',
         },
       ],
-      totalViajes: 3,
+      totalViajes: 3, traslados: [],
     });
     // 865.000 + 55.000 = 920.000 de base; × 0,004 = 3.680. Con la previsualización (un viaje) serían
     // 900.000 / 3.600 / 903.600.
@@ -962,10 +996,10 @@ describe('liquidar — sella la logística con los viajes leídos DENTRO de la t
 
     await liquidar('t1', 1);
 
-    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes']);
-    // Los CINCO selects de `db` son los de fuera de la tx (liquidación, cálculo, servicios, viajes,
-    // identificadores). Un sexto sería la relectura de viajes con `db`, que es justo el mutante.
-    expect(selectMock).toHaveBeenCalledTimes(5);
+    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados', 'costosProveedor']);
+    // Los SEIS selects de `db` son los de fuera de la tx (liquidación, cálculo, servicios, viajes,
+    // traslados, identificadores). Un séptimo sería la relectura de viajes con `db`, que es el mutante.
+    expect(selectMock).toHaveBeenCalledTimes(6);
     // Y lo sellado es lo leído bajo bloqueo (un viaje), no lo de la previsualización (ninguno).
     const liquidacion = espia.escritas.find((e) => e.tabla === 'flito_liquidaciones')!;
     expect(liquidacion.datos.valorLogistica).toBe('50000');
@@ -982,7 +1016,7 @@ describe('liquidar — sella la logística con los viajes leídos DENTRO de la t
     expect(liquidacion.datos.valorLogistica).toBe('15000');
     expect((liquidacion.datos.detalle as Record<string, unknown>).logistica).toEqual({
       valor: 15000, origen: 'Tarifa genérica', bloquea: false, tarifa: 15000, viajes: [], totalViajes: 1,
-      origenValor: 'tarifa', diferencia: null,
+      traslados: [], origenValor: 'tarifa', diferencia: null,
     });
   });
 });
@@ -1021,7 +1055,7 @@ describe('leer una liquidación sellada — la logística sale del detalle y nun
     const dto = await liquidacionDe('t1');
     expect(dto!.logistica).toEqual({
       valor: 35000, origen: 'Tarifa genérica', bloquea: false, tarifa: null, viajes: null, totalViajes: null,
-      origenValor: null, diferencia: null,
+      traslados: null, origenValor: null, diferencia: null,
     });
   });
 
@@ -1032,7 +1066,7 @@ describe('leer una liquidación sellada — la logística sale del detalle y nun
     const dto = await liquidacionDe('t1');
     expect(dto!.logistica).toEqual({
       valor: 35000, origen: 'Sellado', bloquea: false, tarifa: null, viajes: null, totalViajes: null,
-      origenValor: null, diferencia: null,
+      traslados: null, origenValor: null, diferencia: null,
     });
   });
 
@@ -1046,7 +1080,7 @@ describe('leer una liquidación sellada — la logística sale del detalle y nun
     const dto = await liquidacionDe('t1');
     expect(dto!.logistica).toEqual({
       valor: 35000, origen: 'Tarifa genérica', bloquea: false, tarifa: 35000, viajes: [], totalViajes: 1,
-      origenValor: null, diferencia: null,
+      traslados: null, origenValor: null, diferencia: null,
     });
   });
 
@@ -1132,6 +1166,7 @@ describe('AC1 — trámite digital se sella con el documental y deja origen y di
       .mockReturnValueOnce(chain([filaCompleta(doc('Td', '85000', '5000'))]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))                                                        // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([SIN_BOLSA]));
     const espia = espiarSellado([], [], [doc('Td', '85000', '5000')]);
     transactionMock.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(espia.tx));
@@ -1194,6 +1229,7 @@ describe('AC2 — logística: el documental es el viaje 1 dentro de baseLogistic
       .mockReturnValueOnce(chain([filaCompleta(doc('Lg', '100000', '-20000'))]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain(VIAJES))
+      .mockReturnValueOnce(chain([]))                                                        // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([SIN_BOLSA]));
     const espia = espiarSellado([], VIAJES, [doc('Lg', '100000', '-20000')]);
     transactionMock.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(espia.tx));
@@ -1210,7 +1246,7 @@ describe('AC2 — logística: el documental es el viaje 1 dentro de baseLogistic
     const c = await calcular('t1');
     expect(c.logistica).toEqual({
       valor: null, origen: 'La compañía autogestiona su logística', tarifa: null, viajes: [], totalViajes: 0,
-      bloquea: false, origenValor: null, diferencia: null,
+      traslados: [], bloquea: false, origenValor: null, diferencia: null,
     });
     expect(c.baseGmf).toBe(730000);
   });
@@ -1232,6 +1268,7 @@ describe('AC3 — servicios adicionales se sellan con el catálogo; el comproban
       .mockReturnValueOnce(chain([filaCompleta(doc('Sa', '55000', '5000'))]))
       .mockReturnValueOnce(chain(DOS))
       .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))                                                        // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([SIN_BOLSA]));
     const espia = espiarSellado(DOS, [], [doc('Sa', '55000', '5000')]);
     transactionMock.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(espia.tx));
@@ -1276,6 +1313,7 @@ describe('AC4 — una diferencia no aceptada no bloquea; el sello la conserva co
       .mockReturnValueOnce(chain([filaCompleta(doc('Td', '85000', '5000'))]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))                                                        // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([SIN_BOLSA]));
     const espia = espiarSellado([], [], [doc('Td', '85000', '5000')]);
     transactionMock.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(espia.tx));
@@ -1304,7 +1342,7 @@ describe('AC4 — una diferencia no aceptada no bloquea; el sello la conserva co
       .mockReturnValueOnce(chain([{ idFlit: 'FLIT-1' }]));
     const dto = await liquidacionDe('t1');
     expect(dto!.tramiteDigital).toEqual(detalle.tramiteDigital);
-    expect(dto!.logistica).toEqual(detalle.logistica);
+    expect(dto!.logistica).toEqual({ ...detalle.logistica, traslados: null });
     expect(dto!.serviciosAdicionales).toEqual(detalle.serviciosAdicionales);
     expect(selectMock).toHaveBeenCalledTimes(2);
   });
@@ -1320,16 +1358,17 @@ describe('AC5 — el documental se relee bajo el bloqueo del trámite (lo sellad
       .mockReturnValueOnce(chain([filaCompleta()]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))                                                        // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([SIN_BOLSA]));
     const espia = espiarSellado([], [], [doc('Td', '85000', '5000')]);
     transactionMock.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(espia.tx));
 
     await liquidar('t1', 1);
 
-    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes']);
-    expect(espia.tx.select).toHaveBeenCalledTimes(4);
-    // Los CINCO selects de `db` son los de fuera de la tx: ninguna relectura documental con `db`.
-    expect(selectMock).toHaveBeenCalledTimes(5);
+    expect(espia.orden).toEqual(['bloqueo:for:update', 'documental', 'servicios', 'viajes', 'traslados', 'costosProveedor']);
+    expect(espia.tx.select).toHaveBeenCalledTimes(6); // + costo de proveedor (ADR-0041 §13.6)
+    // Los SEIS selects de `db` son los de fuera de la tx: ninguna relectura documental con `db`.
+    expect(selectMock).toHaveBeenCalledTimes(6);
     const liquidacion = espia.escritas.find((e) => e.tabla === 'flito_liquidaciones')!;
     expect(liquidacion.datos.valorTramiteDigital).toBe('85000');
     expect((liquidacion.datos.detalle as Record<string, unknown>).tramiteDigital).toMatchObject({ origenValor: 'documental', diferencia: { comprobanteId: 'c-td' } });
@@ -1342,6 +1381,7 @@ describe('AC5 — el documental se relee bajo el bloqueo del trámite (lo sellad
       .mockReturnValueOnce(chain([filaCompleta()]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))                                                        // trasladosDe (previsualización, HU #14118)
       .mockReturnValueOnce(chain([SIN_BOLSA]));
     const espia = espiarSellado([], [viaje({ valor: '30000' })], [doc('Lg', '100000', '-20000')]);
     transactionMock.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(espia.tx));

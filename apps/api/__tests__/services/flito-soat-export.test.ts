@@ -961,7 +961,8 @@ describe('los DOS archivos salen de la MISMA lista de columnas', () => {
 
       expect(deSoat.indexOf(CENTINELA_COLUMNA), 'SOAT no trajo la columna compartida').toBe(27);
       expect(deImpuestos.indexOf(CENTINELA_COLUMNA), 'Impuestos no trajo la columna compartida').toBe(27);
-      expect(deSoat).toEqual(deImpuestos);
+      // HU #14294: Impuestos es esa misma hoja y añade por la derecha sus tres columnas de factura.
+      expect(deImpuestos).toEqual([...deSoat, 'NumeroFactura', 'FechaFactura', 'AvaluoComercial']);
     } finally {
       // Restaurar en un `finally` y no en un `afterEach`: si un aserto falla a media prueba, el
       // `afterEach` corre igual pero el resto del archivo ya habría visto la lista contaminada en
@@ -2203,7 +2204,8 @@ describe('archivo ampliado — cada valor de pago bajo su cabecera, con centinel
     for (const col of ['vin', 'placa', 'numSerie', 'valorPagado', 'pagadoEn', 'enviadoEn', 'numeroPoliza', 'proveedorNombre', 'gestionOperaciones', 'estadoVigencia', 'venceEl', 'polizaRunt', 'verificadaEn', 'createdAt', 'motivoRechazo', 'estado']) {
       expect(lectura.columnas, col).toContain(col);
     }
-    expect(origenDe(lectura.proyeccion.proveedorNombre)).toBe('col:flito_proveedores_soat.nombre');
+    // HU #14354 (R21): el nombre sale del padre `flito_proveedores`, que `conJoinsCola` une por el mismo UUID.
+    expect(origenDe(lectura.proyeccion.proveedorNombre)).toBe('col:flito_proveedores.nombre');
     expect(origenDe(lectura.proyeccion.valorPagado)).toBe('col:flito_soat.valor_pagado');
     // Sigue sin `flito_tramites` en la lectura principal: un SOAT sirve a varios trámites.
     expect(lectura.joins).not.toContain('flito_tramites');

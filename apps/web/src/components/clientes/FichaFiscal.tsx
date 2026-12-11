@@ -13,7 +13,7 @@
 //   2. **Nada que Siigo tenga catalogado se escribe a mano** (AC4, AC6). Los identificadores y la
 //      ubicación salen de listas cerradas; lo único que se teclea es lo que de verdad es texto.
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 import {
   PERSONA_TIPOS, PERSONA_TIPO_ETIQUETA, RESPONSABILIDADES_FISCALES,
@@ -22,12 +22,14 @@ import {
 } from '@operaciones/shared-types';
 import { api, errorMessage } from '../../lib/api';
 import FlitModal from '../flit/FlitModal';
-import GradientButton from '../flit/GradientButton';
+import GradientButton, { claseBoton } from '../flit/GradientButton';
+import { Cargador } from '../flit/Cargador';
 import StatusChip from '../flit/StatusChip';
 import {
-  flitInp, FlitField, flitBtnSecondary, flitBtnSecondaryStyle,
+  flitInp, FlitField,
 } from '../flit/flitPageKit';
 import UbicacionFiscal from './UbicacionFiscal';
+import { ErrorNit, manejarErrorGuardarCliente } from './nitDuplicado';
 import type { DatosFiscalesCliente, VeredictoCliente } from './tipos';
 
 interface Props {
@@ -37,6 +39,13 @@ interface Props {
   onClose: () => void;
   /** Se llama tras guardar para que el listado refresque su señal de «no facturable». */
   onGuardado: () => void;
+  /** HU #14105: dentro de la pestaña «Datos fiscales» del modal del cliente (sin marco de modal propio). */
+  embebido?: boolean;
+}
+
+/** El marco de la ficha: modal propio, o el cuerpo a secas cuando va dentro de otro modal. */
+function Marco({ embebido, title, onClose, children }: { embebido?: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+  return embebido ? <div>{children}</div> : <FlitModal title={title} onClose={onClose}>{children}</FlitModal>;
 }
 
 type Formulario = {
@@ -96,7 +105,7 @@ function erroresDeFormato(f: Formulario): Record<string, string> {
   return e;
 }
 
-export default function FichaFiscal({ clienteId, clienteNombre, editable, onClose, onGuardado }: Props) {
+export default function FichaFiscal({ clienteId, clienteNombre, editable, onClose, onGuardado, embebido }: Props) {
   const [form, setForm] = useState<Formulario | null>(null);
   const [veredicto, setVeredicto] = useState<VeredictoCliente | null>(null);
   const [ciudadTexto, setCiudadTexto] = useState<string | null>(null);
@@ -104,6 +113,10 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
   const [guardando, setGuardando] = useState(false);
   /** Tipo de persona que se quiere aplicar, esperando confirmación (AC3). */
   const [cambioPendiente, setCambioPendiente] = useState<PersonaTipo | null>(null);
+  // HU #13955: 409 de NIT+sucursal → mensaje bajo «Identificación»; se limpia al tocar NIT o sucursal.
+  const [errorNit, setErrorNit] = useState<string | null>(null);
+  const refNit = useRef<HTMLInputElement>(null);
+  const idErrorNit = useId();
 
   const cargar = useCallback(async () => {
     setError(null);
@@ -152,13 +165,16 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
         phoneIndicative: form.phoneIndicative === '' ? null : form.phoneIndicative,
         phoneNumber: form.phoneNumber === '' ? null : form.phoneNumber,
       });
+      setErrorNit(null);
       toast.success('Datos fiscales guardados');
       // Se recarga en vez de cerrar: la señal de lo que falta tiene que actualizarse a la vista
       // (AC5), y así se ve qué queda pendiente sin volver a abrir la ficha.
       await cargar();
       onGuardado();
     } catch (e2) {
-      toast.error(errorMessage(e2));
+      const nit = manejarErrorGuardarCliente(e2);
+      setErrorNit(nit);
+      if (nit) refNit.current?.focus();
     } finally {
       setGuardando(false);
     }
@@ -167,22 +183,20 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
   const esPersona = form?.personType === 'Person';
 
   return (
-    <FlitModal title={`Datos fiscales · ${clienteNombre}`} onClose={onClose}>
+    <Marco embebido={embebido} title={`Datos fiscales · ${clienteNombre}`} onClose={onClose}>
       {error && (
         <div className="px-2 py-6 text-center">
-          <p role="alert" className="text-sm" style={{ color: 'var(--flit-text-primary)' }}>
-            <span aria-hidden="true" style={{ color: 'var(--flit-danger)' }}>⚠ </span>{error}
+          <p role="alert" className="text-sm" style={{ color: 'var(--color-text-primary)' }}>
+            <span aria-hidden="true" style={{ color: 'var(--kit-rojo-texto)' }}>⚠ </span>{error}
           </p>
-          <button type="button" onClick={() => { void cargar(); }} className={`${flitBtnSecondary} mt-4`} style={flitBtnSecondaryStyle}>
+          <button type="button" onClick={() => { void cargar(); }} className={claseBoton('secondary', 'md', 'mt-4')} data-variante="secundario">
             Reintentar
           </button>
         </div>
       )}
 
       {!error && form === null && (
-        <p role="status" className="px-2 py-6 text-center text-sm" style={{ color: 'var(--flit-text-muted)' }}>
-          Cargando datos fiscales…
-        </p>
+        <Cargador texto="Cargando datos fiscales…" />
       )}
 
       {!error && form !== null && (
@@ -191,27 +205,25 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
           {veredicto && !veredicto.facturable && (
             <section
               aria-labelledby="faltantes-titulo"
-              className="rounded-[10px] px-4 py-3"
-              style={{ background: 'rgba(228, 61, 48, 0.08)', borderLeft: '4px solid var(--flit-danger)' }}
+              className="kit-alerta flex-col !gap-1" data-tono="danger"
             >
-              <h4 id="faltantes-titulo" className="text-sm font-semibold" style={{ color: 'var(--flit-text-primary)' }}>
+              <h4 id="faltantes-titulo" className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
                 Este cliente todavía no se puede facturar
               </h4>
-              <ul className="mt-1 list-disc pl-5 text-xs" style={{ color: 'var(--flit-text-primary)' }}>
+              <ul className="mt-1 list-disc pl-5 text-xs" style={{ color: 'var(--color-text-primary)' }}>
                 {veredicto.faltantes.map((f) => <li key={f.motivo}>{f.detalle}</li>)}
               </ul>
             </section>
           )}
           {veredicto?.facturable && (
-            <p role="status" className="rounded-[10px] px-4 py-3 text-sm font-semibold"
-              style={{ background: 'rgba(38, 148, 96, 0.08)', borderLeft: '4px solid var(--flit-success)', color: 'var(--flit-text-primary)' }}>
+            <p role="status" className="kit-alerta text-sm font-semibold" data-tono="ok">
               Este cliente tiene todo lo que Siigo exige para facturarle.
             </p>
           )}
 
           {/* AC2 — vacío: cuál es el primer dato a llenar. */}
           {form.personType === '' && (
-            <p className="text-sm" style={{ color: 'var(--flit-text-muted)' }}>
+            <p className="text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
               Empieza por el <strong>tipo de persona</strong>: de él dependen la forma del nombre que
               se le envía a Siigo y qué tipo de identificación corresponde.
             </p>
@@ -267,7 +279,7 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
                 value={form.branchOffice}
                 disabled={!editable}
                 aria-invalid={Boolean(errores.branchOffice)}
-                onChange={(e) => setForm({ ...form, branchOffice: e.target.value })}
+                onChange={(e) => { setErrorNit(null); setForm({ ...form, branchOffice: e.target.value }); }}
               />
               {errores.branchOffice && <ErrorCampo>{errores.branchOffice}</ErrorCampo>}
             </FlitField>
@@ -277,12 +289,16 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <FlitField label="Identificación">
               <input
+                ref={refNit}
                 aria-label="Identificación"
                 className={`${flitInp} md:col-span-2`}
                 value={form.document}
                 disabled={!editable}
-                onChange={(e) => setForm({ ...form, document: e.target.value })}
+                aria-invalid={errorNit ? true : undefined}
+                aria-describedby={errorNit ? idErrorNit : undefined}
+                onChange={(e) => { setErrorNit(null); setForm({ ...form, document: e.target.value }); }}
               />
+              {errorNit && <ErrorNit id={idErrorNit}>{errorNit}</ErrorNit>}
             </FlitField>
             <FlitField label="Dígito de verificación">
               <input
@@ -323,12 +339,12 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
           )}
 
           <fieldset>
-            <legend className="mb-1.5 text-sm font-medium" style={{ color: 'var(--flit-text-primary)' }}>
+            <legend className="mb-1.5 text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
               Responsabilidades fiscales
             </legend>
             <div className="flex flex-wrap gap-3">
               {Object.entries(RESPONSABILIDADES_FISCALES).map(([codigo, nombre]) => (
-                <label key={codigo} className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--flit-text-primary)' }}>
+                <label key={codigo} className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--color-text-primary)' }}>
                   <input
                     type="checkbox"
                     className="h-4 w-4"
@@ -384,7 +400,7 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
           </div>
 
           {!esPersona && form.personType === 'Company' && (
-            <p className="text-xs" style={{ color: 'var(--flit-text-muted)' }}>
+            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
               El contacto es la persona de la empresa con la que se factura; su nombre es obligatorio
               para Siigo. Se captura en los campos de arriba.
             </p>
@@ -392,7 +408,7 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
 
           {editable && (
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={onClose} className={flitBtnSecondary} style={flitBtnSecondaryStyle}>
+              <button type="button" onClick={onClose} className={claseBoton('secondary')} data-variante="secundario">
                 Cerrar
               </button>
               <GradientButton type="submit" disabled={guardando || hayErrores}>
@@ -401,7 +417,7 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
             </div>
           )}
           {!editable && (
-            <p className="text-xs" style={{ color: 'var(--flit-text-muted)' }}>
+            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
               Tu rol puede consultar estos datos, no modificarlos.
             </p>
           )}
@@ -411,41 +427,40 @@ export default function FichaFiscal({ clienteId, clienteNombre, editable, onClos
       {/* AC3 — advertencia ANTES de reinterpretar los campos. */}
       {cambioPendiente && form && (
         <div role="alertdialog" aria-label="Confirmar cambio de tipo de persona"
-          className="mt-4 rounded-[10px] px-4 py-3"
-          style={{ background: 'rgba(224, 168, 0, 0.10)', borderLeft: '4px solid var(--flit-warning)' }}>
-          <p className="text-sm font-semibold" style={{ color: 'var(--flit-text-primary)' }}>
+          className="kit-alerta mt-4 flex-col !gap-1" data-tono="warn">
+          <p className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
             Cambiar a {PERSONA_TIPO_ETIQUETA[cambioPendiente]} reinterpreta el nombre
           </p>
-          <p className="mt-1 text-xs" style={{ color: 'var(--flit-text-primary)' }}>
+          <p className="mt-1 text-xs" style={{ color: 'var(--color-text-primary)' }}>
             {cambioPendiente === 'Person'
               ? 'La razón social dejará de enviarse como tal: a Siigo irán los nombres y apellidos por separado, sin dígitos ni signos.'
               : 'Los nombres y apellidos dejarán de enviarse por separado: a Siigo irá una sola razón social, conservando dígitos y siglas.'}
           </p>
-          <div className="mt-2 flex gap-2">
-            <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className={claseBoton('secondary')} data-variante="secundario"
               onClick={() => setCambioPendiente(null)}>Cancelar</button>
-            <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
+            <button type="button" className={claseBoton('secondary')} data-variante="secundario"
               onClick={() => { setForm({ ...form, personType: cambioPendiente }); setCambioPendiente(null); }}>
               Entiendo, cambiar
             </button>
           </div>
         </div>
       )}
-    </FlitModal>
+    </Marco>
   );
 }
 
 function ErrorCampo({ children }: { children: React.ReactNode }) {
   return (
-    <p className="mt-1 text-xs font-semibold" style={{ color: 'var(--flit-text-primary)' }}>
-      <span aria-hidden="true" style={{ color: 'var(--flit-danger)' }}>⚠ </span>{children}
+    <p className="mt-1 text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+      <span aria-hidden="true" style={{ color: 'var(--kit-rojo-texto)' }}>⚠ </span>{children}
     </p>
   );
 }
 
 /** Señal de «no facturable» para el listado (AC5). */
 export function ChipFacturable({ veredicto }: { veredicto: VeredictoCliente | undefined }) {
-  if (!veredicto) return <span style={{ color: 'var(--flit-text-muted)' }}>—</span>;
+  if (!veredicto) return <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>;
   if (veredicto.facturable) return <StatusChip tone="success">Lista</StatusChip>;
   return (
     <StatusChip tone={veredicto.pendienteClasificacion ? 'warning' : 'danger'}>

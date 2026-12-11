@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs';
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
+import { elegirTipoInicial } from '../helpers/soat-tipo';
 import {
   loginAs, CLIENTE_CON_CANAL, CLIENTE_USER, FUNCIONES_POR_ROL, OPERACIONES_USER, PROVEEDOR_USER,
 } from '../helpers/auth';
@@ -55,7 +56,7 @@ const txt = (name: string): Archivo => ({ name, mimeType: 'text/plain', buffer: 
 // ── Alta ────────────────────────────────────────────────────────────────────────────────────────
 const bloque4 = (page: Page) => page.getByRole('region', { name: '4 · Documentos adicionales (opcional)' });
 const inputAdicionales = (page: Page) => bloque4(page).locator('input[type="file"]');
-const btnEnviar = (page: Page) => page.getByRole('button', { name: 'Enviar al gestor' });
+const btnEnviar = (page: Page) => page.getByRole('button', { name: 'Enviar solicitud' });
 
 type Alta = { status: number; cuerpo: unknown } | 'abort';
 
@@ -95,6 +96,7 @@ async function abrirAlta(page: Page, alta?: Alta) {
   await loginAs(page, CLIENTE_CON_CANAL);
   const cap = await mockAlta(page, alta);
   await page.goto('/flito/soat/solicitud');
+  await elegirTipoInicial(page);
   return cap;
 }
 
@@ -352,7 +354,7 @@ async function montarDetalle(page: Page, inicial: RespAdic) {
   const estado = { llamadas: 0, archivos: 0, respuesta: inicial, soltar: () => {} };
   const retenida = new Promise<void>((r) => { estado.soltar = r; });
   await page.route(/\/api\/flito\/soat\/facetas/, (r) => json(r, 200, { companias: [], organismos: [], proveedores: [] }));
-  await page.route(/\/api\/flito\/parametrizacion\/proveedores-soat/, (r) => json(r, 200, []));
+  await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat/, (r) => json(r, 200, []));
   await page.route(RE_COLA, (r) => json(r, 200, { items: [fila('s1', 'XYZ789')], total: 1, page: 1, pageSize: 50 }));
   await page.route(RE_ADIC, async (route) => {
     estado.llamadas += 1;
@@ -477,7 +479,8 @@ test.describe('HU #13363 · AC9: accesibilidad y 360 px', () => {
     await page.keyboard.press('Shift+Tab');
     const quitar = bloque4(page).getByRole('button', { name: `Quitar ${DOC_LARGO}` });
     await expect(quitar).toBeFocused();
-    await expect(quitar).not.toHaveCSS('box-shadow', 'none');
+    // UI Kit 2026 (S0): el foco del kit es un contorno de 2 px (`outline`), ya no un anillo de sombra.
+    await expect(quitar).toHaveCSS('outline-style', 'solid');
     expect(page.url()).not.toContain('documento-sin-espacios');
   });
 

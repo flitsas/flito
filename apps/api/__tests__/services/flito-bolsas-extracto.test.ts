@@ -52,7 +52,7 @@ const filaBolsa = {
 };
 
 /**
- * Las tres consultas de `extractoDe` sobre `flito_bolsa_movimientos` van encoladas: preguntan por la
+ * Las tres consultas de `extractoDe` sobre `flito_bolsas_unicas_movimientos` van encoladas: preguntan por la
  * misma tabla y solo las distingue el orden en que se lanzan (totales, por organismo, por concepto).
  */
 function escenarioExtracto(
@@ -62,10 +62,10 @@ function escenarioExtracto(
   bolsa: Record<string, unknown>[] = [filaBolsa],
 ): void {
   kdb.when
-    .selectOnce('flito_bolsa_movimientos', [totales])
-    .selectOnce('flito_bolsa_movimientos', porOrganismo)
-    .selectOnce('flito_bolsa_movimientos', porConcepto)
-    .select('flito_bolsas', bolsa);
+    .selectOnce('flito_bolsas_unicas_movimientos', [totales])
+    .selectOnce('flito_bolsas_unicas_movimientos', porOrganismo)
+    .selectOnce('flito_bolsas_unicas_movimientos', porConcepto)
+    .select('flito_bolsas_unicas', bolsa);
 }
 
 /** Texto del SQL de una proyección: los trozos literales de la expresión, sin los parámetros. */
@@ -184,7 +184,8 @@ describe('extractoDe — AC1: el consumo desglosado cuadra con el saldo', () => 
     escenarioExtracto({ entradas: '0', salidas: '0' }, [], []);
     await extractoDe(COMPANIA);
 
-    const proyeccion = kdb.select.mock.calls[0][0];
+    // Bug #14815: la primera consulta resuelve la bolsa (`bolsaIdDeCompania`); la de totales es la que proyecta `entradas`.
+    const proyeccion = kdb.select.mock.calls.map((c) => c[0]).find((p) => p && typeof p === 'object' && 'entradas' in p);
     expect(sqlDe(proyeccion, 'entradas')).toMatch(/case when/);
     expect(sqlDe(proyeccion, 'entradas')).toMatch(/else 0/);
   });

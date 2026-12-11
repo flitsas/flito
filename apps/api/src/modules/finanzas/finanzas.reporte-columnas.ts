@@ -24,14 +24,28 @@
 // `flit_raw`: están en `flito_compradores`, que puede tener VARIAS filas por trámite. Un `leftJoin` en `conJoins` multiplicaría la fila del trámite y con ella los
 // totales de dinero, el `count(distinct)` de la paginación y el CSV — el mismo abanico que
 // `SELECT_CONCILIACION_SOAT` explica en su cabecera. La subconsulta devuelve exactamente un valor por
-// fila POR CONSTRUCCIÓN (`ORDER BY id LIMIT 1`: el primer comprador), y no toca a ninguno de los
-// otros llamadores de `conJoins`.
+// fila POR CONSTRUCCIÓN (`ORDER BY orden, id LIMIT 1`: el comprador PRINCIPAL), y no toca a ninguno de
+// los otros llamadores de `conJoins`.
+//
+// ── El comprador principal: el de menor `orden`, con desempate por `id` (Bug #14817) ──────────────
+//
+// Es el MISMO criterio que `principal()` del export de SOAT (`flito-soat.export.service.ts`): el
+// `orden` no es único por trámite y el `id` es un UUID aleatorio, así que `ORDER BY id` elegía un
+// copropietario cualquiera. Todas las columnas del comprador (documento, contacto y, en FLIT 2, el
+// nombre) salen de ESE mismo comprador.
+//
+// ── El titular de FLIT 2 (Bug #14817) ─────────────────────────────────────────────────────────────
+//
+// FLIT 2 no trae `tipo`/`nombres`/`apellidos` en `flit_raw`: el bloque del crudo sale vacío. Para ese
+// caso (y SOLO ese: `fuente = 'flit2'` y bloque vacío) el titular se decide con el comprador principal,
+// con la MISMA regla que el export de SOAT (`bloqueTitularFlit2`). FLIT 1 sigue leyendo `flit_raw`.
 
 import { sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { flitoCompradores, flitoTramites, organismosTransitoConfig } from '../../db/schema.js';
+import { flitoCompradores, flitoTramites, organismosTransitoConfig, vehicles } from '../../db/schema.js';
 import {
-  bloqueTitular, CLASE_ID, ciudadDeOrganismo, expresionesFlitRaw,
+  bloqueTitular, bloqueTitularFlit2, CLASE_ID, ciudadDeOrganismo, expresionesFlitRaw,
+  expresionTiposDocumentoFlit2, type CompradorFlit2Titular,
 } from '../../shared/export/cola-flito-derivados.js';
 import { celdaTexto } from '../../shared/export/cola-flito-excel.js';
 
@@ -40,6 +54,24 @@ export type TipoDocumentoTitular = (typeof CLASE_ID)[keyof typeof CLASE_ID];
 
 const CLASES_ID: readonly string[] = Object.values(CLASE_ID);
 const esTipoDocumento = (v: string | null): v is TipoDocumentoTitular => v !== null && CLASES_ID.includes(v);
+
+/**
+ * Marca de la fila cuyo titular es una persona NATURAL de FLIT 2 (Bug #14817): su nombre llega en una
+ * sola pieza (`nombre_completo`) y el Excel lo pone SOLO en «Nombre completo» (`filasExcelDetalle`).
+ * Es un `Symbol` a propósito: `JSON.stringify` ignora las claves símbolo, así que la marca viaja con la
+ * fila hasta el Excel sin aparecer en la respuesta del `GET /reporte-costos` ni en su contrato. El JSON
+ * (y la tabla web) siguen como estaban: `titularNombres` = nombre completo, `titularApellidos` = null.
+ */
+//
+// Tampoco va en el TIPO de la fila (`ColumnasDeFila`): `contrato:generar` recorre las propiedades del
+// tipo con el checker de TypeScript y una clave `unique symbol` aparecería en el OpenAPI del `GET`. Se
+// lee con `esTitularFlit2Natural`.
+const TITULAR_FLIT2_NATURAL = Symbol('titularFlit2Natural');
+
+/** ¿La fila lleva la marca de titular natural de FLIT 2? Solo la consulta el Excel. */
+export function esTitularFlit2Natural(fila: object): boolean {
+  return (fila as Record<symbol, unknown>)[TITULAR_FLIT2_NATURAL] === true;
+}
 
 /** Lo que las columnas de este archivo aportan a cada fila del reporte. */
 export interface ColumnasDeFila {
@@ -66,28 +98,45 @@ export interface ColumnasDeFila {
 const raw = expresionesFlitRaw(flitoTramites.flitRaw);
 
 /**
+ * La LÍNEA del vehículo que muestra el reporte («Modelo» del Excel) — Bug #14817, PR 2.
+ *
+ * `vehicles.model` manda cuando tiene valor; si está vacío (en FLIT 1 casi siempre: 8619 de 8621
+ * trámites de la BD local) cae a la línea del crudo, `flit_raw` (`modelo` en FLIT 1, `vehiculo.linea`
+ * en FLIT 2; la misma expresión que el Excel de SOAT). En el `coalesce`, el orden de los argumentos
+ * ES la precedencia: `vehicles.model` va primero.
+ */
+export const LINEA_REPORTE = sql<string | null>`coalesce(nullif(trim(${vehicles.model}), ''), nullif(trim(${raw.linea}), ''))`;
+
+/**
  * Se compone en `SELECT_FILA`. Los nombres llevan sufijo `Flit` porque son el dato CRUDO del
  * payload, todavía sin clasificar: la fila expone `titularNombres`/`titularRazonSocial` ya repartidos
  * por `columnasDeFila`, y un nombre igual en la proyección y en la fila invitaría a leer el crudo.
  */
 /**
- * UNA columna del PRIMER comprador del trámite, por subconsulta correlacionada (ver cabecera). Las
- * cuatro que se piden llevan exactamente la misma forma —`ORDER BY id LIMIT 1`— para que las cuatro
- * hablen del MISMO comprador: si cada una eligiera el suyo, el correo podría ser de un titular y el
- * documento de otro.
+ * UNA columna del comprador PRINCIPAL del trámite, por subconsulta correlacionada (ver cabecera). Las
+ * columnas que se piden llevan exactamente la misma forma —`ORDER BY orden, id LIMIT 1`— para que
+ * todas hablen del MISMO comprador: si cada una eligiera el suyo, el correo podría ser de un titular
+ * y el documento de otro.
  */
-const delPrimerComprador = (col: PgColumn): SQL<string | null> => sql<string | null>`(SELECT ${col} FROM ${flitoCompradores}
-    WHERE ${flitoCompradores.tramiteId} = ${flitoTramites.id} ORDER BY ${flitoCompradores.id} LIMIT 1)`;
+const delCompradorPrincipal = <T = string | null>(col: PgColumn): SQL<T> => sql<T>`(SELECT ${col} FROM ${flitoCompradores}
+    WHERE ${flitoCompradores.tramiteId} = ${flitoTramites.id} ORDER BY ${flitoCompradores.orden} ASC, ${flitoCompradores.id} ASC LIMIT 1)`;
 
 export const SELECT_COLUMNAS_REPORTE = {
   titularTipoFlit: raw.tipo,
   titularNombresFlit: raw.nombres,
   titularApellidosFlit: raw.apellidos,
-  titularDocumento: delPrimerComprador(flitoCompradores.numeroDocumento),
+  titularDocumento: delCompradorPrincipal(flitoCompradores.numeroDocumento),
   // HU #12531 — el contacto del titular, del mismo comprador que el documento.
-  titularCorreo: delPrimerComprador(flitoCompradores.correo),
-  titularTelefono: delPrimerComprador(flitoCompradores.celular),
-  titularDireccion: delPrimerComprador(flitoCompradores.direccion),
+  titularCorreo: delCompradorPrincipal(flitoCompradores.correo),
+  titularTelefono: delCompradorPrincipal(flitoCompradores.celular),
+  titularDireccion: delCompradorPrincipal(flitoCompradores.direccion),
+  // Bug #14817 — lo que FLIT 2 necesita para decidir el titular sin `flit_raw` partido: la fuente, el
+  // `tipoDocumento` de cada comprador del crudo (por `orden`), y el `orden` y `nombre_completo` del
+  // principal. Son las mismas piezas que el export de SOAT (`bloqueTitularFlit2`).
+  titularFuente: flitoTramites.fuente,
+  titularTiposFlit2: expresionTiposDocumentoFlit2(flitoTramites.flitRaw, flitoTramites.fuente),
+  titularOrden: delCompradorPrincipal<number | null>(flitoCompradores.orden),
+  titularNombreCompletoFlit2: delCompradorPrincipal(flitoCompradores.nombreCompleto),
   organismoCodigo: flitoTramites.organismoCodigo,
   // Solo existe `alias` en `organismos_transito_config`; el nombre se resuelve en `nombreOrganismo`.
   organismoAlias: organismosTransitoConfig.alias,
@@ -186,12 +235,37 @@ export function subtotalesDe(f: ConceptosDeFila): { totalReintegro: number | nul
  * Las columnas de este archivo a partir de la fila cruda del `select`. Lee las claves de
  * `SELECT_COLUMNAS_REPORTE` y la fecha de aprobación ya normalizada por `aFila`.
  */
-export function columnasDeFila(r: Record<string, unknown>, fechaAprobacionIso: string | null): ColumnasDeFila {
-  const titular = bloqueTitular({
+/**
+ * El comprador principal que necesita `bloqueTitularFlit2` (Bug #14817). Null si el trámite no tiene
+ * comprador: entonces el bloque queda vacío, sin fallar.
+ */
+function compradorPrincipalFlit2(r: Record<string, unknown>): CompradorFlit2Titular | null {
+  if (r.titularOrden === null || r.titularOrden === undefined) return null;
+  return {
+    orden: Number(r.titularOrden),
+    nombreCompletoFlit2: (r.titularNombreCompletoFlit2 as string | null | undefined) ?? null,
+  };
+}
+
+/**
+ * El bloque del titular de la fila. FLIT 1 lee `flit_raw` (sin cambios). Solo si el bloque del crudo
+ * sale vacío y el trámite es `fuente = 'flit2'`, se decide con el comprador principal (Bug #14817).
+ */
+function titularDeFila(r: Record<string, unknown>) {
+  const delCrudo = bloqueTitular({
     tipo: r.titularTipoFlit, nombres: r.titularNombresFlit, apellidos: r.titularApellidosFlit,
   });
+  if (delCrudo.claseId !== null || r.titularFuente !== 'flit2') return { ...delCrudo, flit2: false };
+  return { ...bloqueTitularFlit2(r.titularTiposFlit2, compradorPrincipalFlit2(r)), flit2: true };
+}
+
+export function columnasDeFila(r: Record<string, unknown>, fechaAprobacionIso: string | null): ColumnasDeFila {
+  const titular = titularDeFila(r);
   const codigo = celdaTexto(r.organismoCodigo as string | null);
   return {
+    // FLIT 2 sin razón social = persona natural: el Excel deja Nombres/Apellidos vacíos (ver la marca).
+    ...(titular.flit2 && titular.razonSocial === null && titular.nombrePila !== null
+      ? { [TITULAR_FLIT2_NATURAL]: true as const } : {}),
     titularNombres: titular.nombrePila,
     titularApellidos: titular.apellidos,
     titularRazonSocial: titular.razonSocial,

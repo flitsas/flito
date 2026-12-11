@@ -1,7 +1,7 @@
 // FLITO — Tarifas: el configurador de valores con historial de vigencias (HU #12375, Feature #12365).
 // Diseño: `docs/ux/flito-configurador-tarifas.md` (modo full).
 //
-// Un cliente a la vez: a la izquierda la lista con «Faltan n», a la derecha las cuatro filas del
+// Un cliente a la vez: a la izquierda la lista con «Faltan n», a la derecha las filas del
 // elegido (`MatrizTarifas`) y el historial plegado debajo (`HistorialTarifas`). Dos rutas y un solo
 // componente: `/flito/tarifas` (sin cliente) y `/flito/tarifas/:companiaId`. El id de la URL es el
 // de una EMPRESA, no de una persona; ningún id de usuario ni de vigencia sale a la URL.
@@ -13,22 +13,27 @@
 // page="flito_tarifas"`); nunca por el nombre del rol.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../lib/api';
 import {
-  RUTA_TARIFAS, etiquetaLlave, faltantesDe, faltantesPorCompania, normalizaTexto,
+  RUTA_TARIFAS, etiquetaLlave, normalizarVista, faltantesDe, faltantesPorCompania, normalizaTexto,
   type FilaVistaTarifa, type TarifaAbierta, type VistaTarifasCompania,
 } from '../lib/tarifas';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import FlitSelect from '../components/flit/FlitSelect';
+import { esInactivo, NOTA_INACTIVO, opcionesConEstado } from '../components/flit/opcionesConEstado';
 import {
-  flitInp, FlitCard, FlitEmpty, FlitPillButton, FlitPillGroup, flitBtnSecondary, flitBtnSecondaryStyle,
+  flitInp, FlitCard, FlitEmpty, FlitPillButton, FlitPillGroup, flitBtnSecondary,
 } from '../components/flit/flitPageKit';
 import MatrizTarifas from './tarifas/MatrizTarifas';
 import HistorialTarifas, { type FiltroHistorial } from './tarifas/HistorialTarifas';
+import TarifasProveedores, { SelectorModo } from './tarifas/TarifasProveedores';
 
-/** Lo único que la lista usa de `GET /clients`: el resto de columnas no se pinta ni se guarda. */
-interface ClienteLista { id: number; name: string }
+/**
+ * Lo único que la lista usa de `GET /clients`: el resto de columnas no se pinta ni se guarda.
+ * `active` (HU #13948): un cliente inactivo se ve pero no se elige (HU #13950).
+ */
+interface ClienteLista { id: number; name: string; active?: boolean }
 
 const SUBTITULO = 'Lo que FLITO le cobra a cada cliente por el trámite digital y la logística, desde ahora.';
 const ERROR_FALTANTES = 'No se pudo calcular qué clientes tienen valores sin configurar. La lista sí cargó.';
@@ -37,10 +42,17 @@ const faltanTexto = (n: number) => (n === 1 ? 'Falta 1' : `Faltan ${n}`);
 const faltanValores = (n: number) => (n === 1 ? 'Falta 1 valor' : `Faltan ${n} valores`);
 
 const barra = (ancho: string, key: number) => (
-  <div key={key} className={`h-5 ${ancho} animate-pulse rounded`} style={{ background: 'var(--flit-bg-table-header)' }} />
+  <div key={key} className={`kit-esqueleto h-5 ${ancho}`} />
 );
 
+// Modo Proveedores (Épica #13763): `/flito/tarifas/proveedores[/:uuid]`. El modo vive en el path, y al
+// cambiarlo se desmonta el otro: el elegido de un modo no pasa al otro.
 export default function FlitoTarifas() {
+  const { pathname } = useLocation();
+  return pathname.startsWith('/flito/tarifas/proveedores') ? <TarifasProveedores /> : <TarifasClientes />;
+}
+
+function TarifasClientes() {
   const { companiaId: param } = useParams<{ companiaId?: string }>();
   const navigate = useNavigate();
   const companiaId = param && /^\d+$/.test(param) ? Number(param) : null;
@@ -80,7 +92,7 @@ export default function FlitoTarifas() {
   const cargarClientes = useCallback(() => {
     setClientes(null); setErrorClientes(null);
     api.get<ClienteLista[]>('/clients')
-      .then((c) => setClientes([...c].map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'es'))))
+      .then((c) => setClientes([...c].map(({ id, name, active }) => ({ id, name, active })).sort((a, b) => a.name.localeCompare(b.name, 'es'))))
       .catch((e) => setErrorClientes(errorMessage(e)));
   }, []);
 
@@ -98,9 +110,10 @@ export default function FlitoTarifas() {
     return api.get<VistaTarifasCompania>(`${RUTA_TARIFAS}/companias/${id}`)
       .then((v) => {
         if (!vigente()) return;
-        setVista(v);
-        const n = v.tarifas.filter((f) => f.valor === null).length;
-        setAnuncio(`Valores de ${v.companiaNombre}.${n > 0 ? ` ${faltanValores(n)}.` : ''}`);
+        const vn = normalizarVista(v);
+        setVista(vn);
+        const n = vn.tarifas.filter((f) => f.valor === null).length;
+        setAnuncio(`Valores de ${vn.companiaNombre}.${n > 0 ? ` ${faltanValores(n)}.` : ''}`);
       })
       .catch((e) => {
         if (!vigente()) return;
@@ -159,14 +172,18 @@ export default function FlitoTarifas() {
 
   return (
     <div className="mx-auto flex max-w-[1600px] flex-col gap-5 lg:gap-6">
-      <PageHeaderCard title="Tarifas" subtitle={SUBTITULO} />
+      <PageHeaderCard title="Tarifas" subtitle={SUBTITULO} icono="flito-tarifas" miga={[{ etiqueta: 'Logística', to: '/flito/logistica' }]} />
+      <SelectorModo modo="clientes" antesDeSalir={() => {
+        const f = enEdicion.current;
+        return !f || !vista || window.confirm(`Tienes un valor sin guardar en ${etiquetaLlave(f)} de ${vista.companiaNombre}. ¿Salir y perderlo?`);
+      }} />
       <p className="sr-only" role="status">{anuncio}</p>
 
       {errorClientes ? (
         <FlitCard className="mx-auto w-full max-w-xl text-center">
-          <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--flit-danger-ink)' }}>No se pudo cargar la lista de clientes.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--flit-text-secondary)' }}>{errorClientes}</p>
-          <button type="button" className={`${flitBtnSecondary} mt-4`} style={flitBtnSecondaryStyle} onClick={cargarClientes}>Reintentar</button>
+          <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--kit-rojo-texto)' }}>No se pudo cargar la lista de clientes.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>{errorClientes}</p>
+          <button type="button" className={`${flitBtnSecondary} mt-4`} onClick={cargarClientes}>Reintentar</button>
         </FlitCard>
       ) : clientes === null ? (
         <div role="status" aria-busy="true" aria-label="Cargando tarifas" className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-6">
@@ -175,19 +192,19 @@ export default function FlitoTarifas() {
         </div>
       ) : clientes.length === 0 ? (
         <FlitEmpty>
-          <p style={{ color: 'var(--flit-text-primary)' }}>Todavía no hay clientes.</p>
+          <p style={{ color: 'var(--color-text-primary)' }}>Todavía no hay clientes.</p>
           <p className="mt-1">Crea el primero en Clientes y proveedores; cuando exista, aquí se le fijan sus valores.</p>
-          <Link to="/clients" className={`${flitBtnSecondary} mt-4`} style={flitBtnSecondaryStyle}>Ir a Clientes y proveedores</Link>
+          <Link to="/clients" className={`${flitBtnSecondary} mt-4`}>Ir a Clientes y proveedores</Link>
         </FlitEmpty>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-6">
-          <aside className="lg:sticky lg:top-[calc(var(--flit-topbar-height)_+_var(--flit-navbar-height))] lg:self-start">
+          <aside className="lg:sticky lg:top-[calc(var(--kit-alto-barra))] lg:self-start">
             <FlitCard className="space-y-3">
-              <h2 className="text-sm font-bold" style={{ color: 'var(--flit-blue-text)' }}>Clientes ({clientes.length})</h2>
+              <h2 className="text-sm font-bold" style={{ color: 'var(--color-action)' }}>Clientes ({clientes.length})</h2>
               {errorFaltantes && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <p role="alert" className="text-xs" style={{ color: 'var(--flit-danger-ink)' }}>{ERROR_FALTANTES}</p>
-                  <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={cargarFaltantes}>Reintentar</button>
+                  <p role="alert" className="text-xs" style={{ color: 'var(--kit-rojo-texto)' }}>{ERROR_FALTANTES}</p>
+                  <button type="button" className={flitBtnSecondary} onClick={cargarFaltantes}>Reintentar</button>
                 </div>
               )}
               <input
@@ -203,8 +220,8 @@ export default function FlitoTarifas() {
                     Con faltantes · {conFaltantes}
                   </FlitPillButton>
                 ) : (
-                  <button type="button" disabled aria-pressed={false} className="flit-focus inline-flex items-center rounded-[999px] px-4 py-2 text-xs font-semibold disabled:opacity-50"
-                    style={{ color: 'var(--flit-text-secondary)' }}>
+                  <button type="button" disabled aria-pressed={false} className="flit-focus chip chip--sm disabled:opacity-50"
+                    style={{ color: 'var(--color-text-secondary)' }}>
                     Con faltantes
                   </button>
                 )}
@@ -216,13 +233,17 @@ export default function FlitoTarifas() {
                   label="Cliente"
                   value={companiaId === null ? '' : String(companiaId)}
                   onChange={(v) => { if (v) elegir(Number(v)); }}
-                  opciones={[
-                    { valor: '', etiqueta: 'Elige un cliente…' },
-                    ...visibles.map((c) => {
-                      const n = faltan ? faltantesDe(faltan, c.id) : 0;
-                      return { valor: String(c.id), etiqueta: n > 0 ? `${c.name} · ${faltanTexto(n).toLowerCase()}` : c.name };
+                  opciones={opcionesConEstado(
+                    // El elegido se queda en el selector aunque la búsqueda lo saque de la lista: si no,
+                    // `opcionesConEstado` lo tomaría por «no disponible».
+                    (elegido && !visibles.includes(elegido) ? [elegido, ...visibles] : visibles).map((c) => {
+                      // Como en la lista: a un inactivo no se le cuentan faltantes, solo «Inactivo».
+                      const n = faltan && c.active !== false ? faltantesDe(faltan, c.id) : 0;
+                      return { id: c.id, activo: c.active, nombre: n > 0 ? `${c.name} · ${faltanTexto(n).toLowerCase()}` : c.name };
                     }),
-                  ]}
+                    companiaId === null ? '' : String(companiaId),
+                    { placeholder: 'Elige un cliente…', etiquetaAusente: elegido?.name ?? 'Cliente elegido' },
+                  )}
                 />
               </div>
 
@@ -231,14 +252,14 @@ export default function FlitoTarifas() {
                   <FlitEmpty>
                     {busqueda.trim() ? (
                       <>
-                        <p style={{ color: 'var(--flit-text-primary)' }}>Ningún cliente se llama así.</p>
+                        <p style={{ color: 'var(--color-text-primary)' }}>Ningún cliente se llama así.</p>
                         <p className="mt-1">Prueba con otra parte del nombre.</p>
-                        <button type="button" className={`${flitBtnSecondary} mt-3`} style={flitBtnSecondaryStyle} onClick={() => setBusqueda('')}>Limpiar búsqueda</button>
+                        <button type="button" className={`${flitBtnSecondary} mt-3`} onClick={() => setBusqueda('')}>Limpiar búsqueda</button>
                       </>
                     ) : (
                       <>
-                        <p style={{ color: 'var(--flit-text-primary)' }}>Todos los clientes tienen sus cuatro valores fijados.</p>
-                        <button type="button" className={`${flitBtnSecondary} mt-3`} style={flitBtnSecondaryStyle} onClick={() => setSoloFaltantes(false)}>Ver todos</button>
+                        <p style={{ color: 'var(--color-text-primary)' }}>Todos los clientes tienen sus cinco valores fijados.</p>
+                        <button type="button" className={`${flitBtnSecondary} mt-3`} onClick={() => setSoloFaltantes(false)}>Ver todos</button>
                       </>
                     )}
                   </FlitEmpty>
@@ -247,21 +268,29 @@ export default function FlitoTarifas() {
                     {visibles.map((c) => {
                       const n = faltan ? faltantesDe(faltan, c.id) : 0;
                       const actual = c.id === companiaId;
+                      // HU #13950: inactivo = visible, en gris, con «Inactivo» en texto y no elegible
+                      // (salvo que ya sea el elegido, que se sigue viendo como tal).
+                      const bloqueado = esInactivo({ activo: c.active }) && !actual;
                       return (
                         <li key={c.id}>
                           <button
                             type="button"
                             aria-current={actual ? 'true' : undefined}
+                            aria-disabled={bloqueado || undefined}
+                            disabled={bloqueado}
                             onClick={() => elegir(c.id)}
-                            className="flit-focus flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm"
+                            className="flit-focus flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors enabled:hover:bg-[var(--kit-hover)] disabled:cursor-not-allowed"
                             style={{
-                              background: actual ? 'var(--flit-bg-table-header)' : undefined,
-                              color: 'var(--flit-text-primary)', fontWeight: actual ? 600 : 400,
+                              background: actual ? 'color-mix(in srgb, var(--kit-azul) 10%, transparent)' : undefined,
+                              color: bloqueado ? 'var(--color-text-secondary)' : 'var(--color-text-primary)', fontWeight: actual ? 600 : 400,
                             }}
                           >
                             <span className="min-w-0 truncate">{c.name}</span>
-                            {n > 0 && (
-                              <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--flit-warning-ink)' }}>{faltanTexto(n)}</span>
+                            {esInactivo({ activo: c.active }) && (
+                              <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>{NOTA_INACTIVO}</span>
+                            )}
+                            {!esInactivo({ activo: c.active }) && n > 0 && (
+                              <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--kit-naranja-texto)' }}>{faltanTexto(n)}</span>
                             )}
                           </button>
                         </li>
@@ -276,18 +305,18 @@ export default function FlitoTarifas() {
           <section className="min-w-0 space-y-5" aria-label="Valores del cliente">
             {companiaId === null ? (
               <FlitCard>
-                <p className="text-sm font-semibold" style={{ color: 'var(--flit-text-primary)' }}>
+                <p className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
                   Elige un cliente de la lista para ver y fijar sus valores.
                 </p>
                 {faltan !== null && (
-                  <p className="mt-3 text-sm" style={{ color: 'var(--flit-text-secondary)' }}>
+                  <p className="mt-3 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                     {conFaltantes > 0
-                      ? `${conFaltantes === 1 ? '1 cliente tiene' : `${conFaltantes} clientes tienen`} valores sin configurar; sus trámites de esos tipos saldrán como «No configurado» en el reporte de costos y no se podrán liquidar.`
-                      : `${clientes.length === 1 ? 'El único cliente tiene' : `Los ${clientes.length} clientes tienen`} sus cuatro valores fijados.`}
+                      ? `${conFaltantes === 1 ? '1 cliente tiene' : `${conFaltantes} clientes tienen`} valores sin configurar; sus trámites de esos tipos saldrán como «Sin configurar» en el reporte de costos y no se podrán liquidar.`
+                      : `${clientes.length === 1 ? 'El único cliente tiene' : `Los ${clientes.length} clientes tienen`} sus cinco valores fijados.`}
                   </p>
                 )}
                 {faltan !== null && conFaltantes > 0 && (
-                  <button type="button" className={`${flitBtnSecondary} mt-4`} style={flitBtnSecondaryStyle} onClick={verFaltantes}>
+                  <button type="button" className={`${flitBtnSecondary} mt-4`} onClick={verFaltantes}>
                     Ver {conFaltantes === 1 ? 'el que falta' : `los ${conFaltantes}`}
                   </button>
                 )}
@@ -343,37 +372,38 @@ function PanelCliente({ nombre, vista, cargando, refrescando, error, onReintenta
     <FlitCard>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold" style={{ color: 'var(--flit-text-primary)' }}>{nombre}</h2>
+          <h2 className="text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>{nombre}</h2>
           {vista && faltantes > 0 && (
-            <p className="text-sm font-semibold" style={{ color: 'var(--flit-warning-ink)' }}>{faltanValores(faltantes)}</p>
+            <p className="text-sm font-semibold" style={{ color: 'var(--kit-naranja-texto)' }}>{faltanValores(faltantes)}</p>
           )}
         </div>
         {vista && vista.capacidades.verHistorial && (
-          <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onHistorialCliente}>Historial del cliente</button>
+          <button type="button" className={flitBtnSecondary} onClick={onHistorialCliente}>Historial del cliente</button>
         )}
       </div>
 
       {error && !vista ? (
         error.status === 404 ? (
           <div className="space-y-3">
-            <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--flit-danger-ink)' }}>Ese cliente ya no existe.</p>
-            <Link to="/flito/tarifas" replace className={flitBtnSecondary} style={flitBtnSecondaryStyle}>Ver la lista</Link>
+            <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--kit-rojo-texto)' }}>Ese cliente ya no existe.</p>
+            <Link to="/flito/tarifas" replace className={flitBtnSecondary}>Ver la lista</Link>
           </div>
         ) : (
           <div className="space-y-3">
-            <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--flit-danger-ink)' }}>No se pudieron cargar los valores de {nombre}.</p>
-            <p className="text-sm" style={{ color: 'var(--flit-text-secondary)' }}>{error.mensaje}</p>
-            <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onReintentar}>Reintentar</button>
+            <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--kit-rojo-texto)' }}>No se pudieron cargar los valores de {nombre}.</p>
+            <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{error.mensaje}</p>
+            <button type="button" className={flitBtnSecondary} onClick={onReintentar}>Reintentar</button>
           </div>
         )
       ) : cargando || !vista ? (
         <div role="status" aria-busy="true" aria-label={`Cargando los valores de ${nombre}`} className="space-y-3">
-          {['w-full', 'w-full', 'w-full', 'w-full'].map(barra)}
+          {['w-full', 'w-full', 'w-full'].map(barra)}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{['w-full', 'w-full'].map(barra)}</div>
         </div>
       ) : (
         <>
           {error && (
-            <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
+            <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--kit-rojo-texto)' }}>
               No se pudieron recargar los valores de {nombre}. {error.mensaje}{' '}
               <button type="button" className="underline" onClick={onReintentar}>Reintentar</button>
             </p>

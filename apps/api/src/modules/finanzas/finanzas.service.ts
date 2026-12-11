@@ -17,6 +17,7 @@ import { alias, type PgSelect } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
   clients, flitoDerechosTramite, flitoExcepcionesAutogestion, flitoImpuestos, flitoLiquidaciones,
+  flitoLogisticaDocumentos, flitoLogisticaTrasladoLts, flitoLogisticaTraslados,
   flitoOrganismoVigencias, flitoSoat, flitoTarifasVigencias, flitoTramiteServiciosAdicionales,
   flitoTramites, flitoTramiteViajesLogistica, organismosTransitoConfig, vehicles,
 } from '../../db/schema.js';
@@ -33,13 +34,18 @@ import {
   type ConciliacionSoatDeFila,
 } from './finanzas.conciliacion-soat.js';
 import {
-  columnasDeFila, facetaOrganismos, SELECT_COLUMNAS_REPORTE, subtotalesDe, type ColumnasDeFila,
+  columnasDeFila, facetaOrganismos, LINEA_REPORTE, SELECT_COLUMNAS_REPORTE, subtotalesDe, type ColumnasDeFila,
 } from './finanzas.reporte-columnas.js';
 import {
   EXPR_CON_DIFERENCIAS, SELECT_VALORES_DOCUMENTALES, valoresDocumentalesDeFila, type ValoresDocumentalesDeFila,
 } from './finanzas.valores-documentales.js';
+import {
+  costosProveedorConsolidadoDe, costosProveedorDeFila, exprCostosDe, exprCostosProveedorReporte, selectCostosProveedor,
+  selectCostosProveedorConsolidado, sinJit, type CostosProveedorConsolidado, type CostosProveedorDeFila,
+} from './finanzas.costos-proveedor.js';
 import { EXPR_DOC_LG, EXPR_DOC_TD } from '../flito-comprobantes/flito-comprobantes.expr.js';
-import type { SiigoEstadoReporte, SiigoResumenReporte } from '@operaciones/shared-types';
+import { vigenciaTramite, type SiigoEstadoReporte, type SiigoResumenReporte, type VigenciaTramite } from '@operaciones/shared-types';
+import { TRAMITE_SUMA_EN_FINANZAS } from '../../shared/tramite-vigente.js';
 
 /**
  * En qué punto del ciclo de cobro está el trámite. Son cuatro cajones EXCLUYENTES, y entre los
@@ -74,6 +80,8 @@ export interface FiltrosReporte {
   estadoFacturacion?: SiigoEstadoReporte;
   /** Códigos de organismo de tránsito (HU #12432, CF-04). Se compone con los demás, no los anula. */
   organismos?: string[];
+  /** true = solo trámites con algún costo de proveedor «sin configurar» (ADR-0041 §13, C7). No bloquea nada. */
+  costoProveedorSinConfigurar?: boolean;
   page?: number; pageSize?: number;
 }
 
@@ -85,8 +93,11 @@ export interface FiltrosReporte {
  * exija que `aFila` los rellene: son datos que la pantalla enseña en una columna propia, y una
  * columna que a veces llega vacía por olvido se lee como «este trámite no tiene factura».
  */
-export interface FilaReporte extends FacturacionDeFila, ConciliacionSoatDeFila, ColumnasDeFila, ValoresDocumentalesDeFila {
+export interface FilaReporte extends FacturacionDeFila, ConciliacionSoatDeFila, ColumnasDeFila, ValoresDocumentalesDeFila,
+  CostosProveedorDeFila {
   tramiteId: string; idFlit: string; placa: string | null; estado: string | null; empresa: string | null;
+  /** Épica #14707: solo `vigente` o `revocado` (anulado/abortado no salen); el revocado suma y lleva chip. */
+  vigenciaTramite: VigenciaTramite;
   /** Vehículo, homologado con las demás tablas. */
   vin: string | null; marca: string | null; linea: string | null;
   tipoTramite: string | null;
@@ -148,7 +159,15 @@ export interface ResumenEtapas { listo: number; incompleto: number; porFacturar:
 export interface ReporteCostos {
   items: FilaReporte[]; total: number; page: number; pageSize: number;
   totales: TotalesReporte; resumen: ResumenEtapas;
+  /** Costo de proveedor del universo filtrado: grupo APARTE, no suma a `totales` (RN-CP-01). */
+  totalesCostosProveedor: CostosProveedorConsolidado;
 }
+
+/** Las dos agregaciones caras del universo filtrado, que `GET /reporte-costos/totales` sirve aparte. */
+export type TotalesReporteCostos = Pick<ReporteCostos, 'totales' | 'totalesCostosProveedor'>;
+
+/** La página sin las agregaciones (`sinTotales`): filas, conteo y resumen por etapa. */
+export type PaginaReporteCostos = Omit<ReporteCostos, keyof TotalesReporteCostos>;
 
 // Alias para resolver la tarifa VIGENTE EN LA FECHA DE APROBACIÓN del trámite (HU #12374, RN-07):
 // la vigencia que contiene `COALESCE(fecha_aprobacion, now())`. La EXCLUDE de la 0182 garantiza a
@@ -164,7 +183,7 @@ const TIPO_NORM = sql`UPPER(TRIM(COALESCE(${flitoTramites.tipoTramite}, '')))`;
 
 const JOIN_TD = sql`${td.companiaId} = ${flitoTramites.companiaId} AND ${td.concepto} = 'tramite_digital'
   AND ${td.tipoTramite} = ${TIPO_NORM} AND ${vigenteEn(td, flitoTramites.fechaAprobacion)}`;
-export const JOIN_LG = sql`${lg.companiaId} = ${flitoTramites.companiaId} AND ${lg.concepto} = 'logistica'
+export const JOIN_LG = sql`${lg.companiaId} = ${flitoTramites.companiaId} AND ${lg.concepto} IN ('logistica_cliente', 'logistica')
   AND ${lg.tipoTramite} IS NULL AND ${vigenteEn(lg, flitoTramites.fechaAprobacion)}`;
 
 // ── Expresiones de valor. Sellada manda; si no, se estima. ───────────────────
@@ -198,6 +217,13 @@ const EXC_LOGISTICA = sql`(${flitoExcepcionesAutogestion.id} IS NOT NULL)`;
 
 const GESTIONA_SOAT = sql`(NOT ${AUTO_SOAT} OR ${EXC_SOAT})`;
 export const GESTIONA_LOGISTICA = sql`(NOT ${AUTO_LOGISTICA} OR ${EXC_LOGISTICA})`;
+
+// Costo de proveedor (ADR-0041 §13): informativo. Ninguna `EXPR_*` de cobro lo referencia (C1).
+// Enmienda 1.1: el reporte estima la logística sin entrega con el proveedor de la compañía (join `clients`).
+export const COSTOS_PROVEEDOR = exprCostosProveedorReporte({
+  gestionaSoat: GESTIONA_SOAT, gestionaLogistica: GESTIONA_LOGISTICA,
+  proveedorLogisticaCompania: sql`${clients.flitoProveedorLogisticaId}`,
+});
 
 /**
  * RN-01 Impuestos, en SQL: es el espejo de `flitoGestionaImpuesto` de shared-types, que es la que
@@ -240,19 +266,32 @@ export const EXPR_DIGITAL = sql`CASE WHEN ${seLiquido} THEN ${flitoLiquidaciones
 
 /** `flito_tramite_viajes_logistica`: los viajes ADICIONALES (numero >= 2) del trámite (HU #12619). */
 const VL = flitoTramiteViajesLogistica;
+const LTS = flitoLogisticaTrasladoLts;
+const DOC_LOG = flitoLogisticaDocumentos;
+const TRS = flitoLogisticaTraslados;
 
-// Logística = el viaje 1 (documental o tarifa) MÁS los viajes adicionales registrados (HU #12627),
-// cada uno con el precio con que se registró. Subconsulta correlacionada y no `leftJoin`, por lo
-// mismo que los servicios adicionales de abajo: la tabla tiene N filas por trámite. Viaje 1 NULL
-// (ni comprobante ni tarifa) sigue dando NULL —«no configurado»— aunque haya viajes: NULL + x es
-// NULL, y `BLOQUEA_LOGISTICA` mira el mismo COALESCE.
+/**
+ * Σ de las líneas de traslado que cobran (HU #14118), el mismo predicado que `trasladosDe`:
+ * entregada, destino flit o cliente, concepto con precio, precio no nulo, viaje no legado.
+ * Subconsulta correlacionada: un join multiplicaría la fila del trámite. Literales en el SQL,
+ * sin `$n` (Bug #12058). SIN `COALESCE` por dentro: sin líneas da NULL, y eso es lo que decide
+ * la regla de cobro de abajo (un tramo FLIT→cliente con precio 0 sí cuenta como línea).
+ */
+const SUMA_TRASLADOS_QUE_COBRAN = sql`(SELECT SUM(${LTS.precio}) FROM ${LTS} INNER JOIN ${DOC_LOG} ON ${DOC_LOG.id} = ${LTS.documentoId} INNER JOIN ${TRS} ON ${TRS.id} = ${LTS.trasladoId} WHERE ${DOC_LOG.tramiteId} = ${flitoTramites.id} AND ${LTS.estado} = 'entregado' AND ${LTS.destino} IN ('flit', 'cliente') AND ${LTS.conceptoPrecio} IN ('logistica_cliente', 'logistica_flit') AND ${LTS.precio} IS NOT NULL AND ${TRS.legado} = false)`;
+
+// Logística = la misma regla de `conceptoLogistica` (HU #14118): con líneas de traslado que cobran,
+// `Σ líneas + Σ adicionales` y la tarifa base (viaje 1) NO se suma; sin líneas, el legado
+// (viaje 1 documental o tarifa + Σ adicionales). Viaje 1 NULL (ni comprobante ni tarifa) sigue
+// dando NULL —«no configurado»— con o sin líneas, igual que la liquidación (`base.bloquea`), y
+// `BLOQUEA_LOGISTICA` mira el mismo COALESCE. Subconsulta correlacionada y no `leftJoin`: la tabla
+// tiene N filas por trámite. Cada precio es el CON QUE SE REGISTRÓ.
 //
 // La rama SIN sellar de la logística, UNA instancia compartida por `EXPR_LOGISTICA` (reporte) y
-// `EXPR_LOGISTICA_ESTIMADA` (gastos diarios, HU #12623, RN-02). Saltos de línea del CASE original.
-// La suma de viajes (HU #12627) entra en la instancia compartida a propósito: gastos diarios y
-// reporte deben estimar exactamente lo mismo (tarifa + Σ viajes, regla D5 de la Épica #12244).
+// `EXPR_LOGISTICA_ESTIMADA` (gastos diarios, HU #12623, RN-02): ambos estiman exactamente lo que
+// sellaría `liquidar()`. Los sellos ya hechos no se tocan (la primera rama de `EXPR_LOGISTICA`).
 const RAMAS_LOGISTICA_ESTIMADA = sql`WHEN NOT ${GESTIONA_LOGISTICA} THEN NULL
-  ELSE ${LOGISTICA_VIAJE_1_ESTIMADO} + COALESCE((SELECT SUM(${VL.valor}) FROM ${VL} WHERE ${VL.tramiteId} = ${flitoTramites.id}), 0)`;
+  ELSE CASE WHEN ${LOGISTICA_VIAJE_1_ESTIMADO} IS NULL THEN NULL
+    ELSE COALESCE(${SUMA_TRASLADOS_QUE_COBRAN}, ${LOGISTICA_VIAJE_1_ESTIMADO}) END + COALESCE((SELECT SUM(${VL.valor}) FROM ${VL} WHERE ${VL.tramiteId} = ${flitoTramites.id}), 0)`;
 export const EXPR_LOGISTICA = sql`CASE WHEN ${seLiquido} THEN ${flitoLiquidaciones.valorLogistica}
   ${RAMAS_LOGISTICA_ESTIMADA} END`;
 /** La logística estimada a secas (sin mirar la liquidación): exige los joins `clients`, `JOIN_EXC_LOGISTICA` y `JOIN_LG`. */
@@ -406,7 +445,9 @@ export const EXPR_DOC_COMPLETA = sql`(
 )`;
 
 export function condiciones(f: FiltrosReporte): SQL[] {
-  const conds: SQL[] = [];
+  // Épica #14707 (decisión cerrada 6): anulado y abortado no existen en el reporte, ni en sus totales, export ni
+  // consolidado (todos parten de aquí); el revocado SÍ suma y se marca con `vigenciaTramite`.
+  const conds: SQL[] = [TRAMITE_SUMA_EN_FINANZAS()];
   const t = f.buscar?.trim();
   if (t) {
     const patron = `%${t.toUpperCase().replace(/[\s-]/g, '')}%`;
@@ -434,6 +475,8 @@ export function condiciones(f: FiltrosReporte): SQL[] {
   // está esta factura» acabarían discrepando, y el filtro y los números dirían cosas distintas de
   // la misma fila: un bicho que no falla, solo miente.
   if (f.estadoFacturacion) conds.push(condicionEstadoFacturacion(f.estadoFacturacion));
+  // ADR-0041 §13, C7 — solo filtra el universo; no toca etapas ni bloqueos.
+  if (f.costoProveedorSinConfigurar) conds.push(COSTOS_PROVEEDOR.sinConfigurar);
 
   // Los dos rangos son inclusivos por día: `hasta` suma un día para no dejar fuera esa jornada.
   //
@@ -489,10 +532,11 @@ export function conJoins<Q extends PgSelect>(q: Q) {
 /** Exportada para que el test contra base ejecute la proyección REAL del reporte, no una copia. */
 export const SELECT_FILA = {
   tramiteId: flitoTramites.id, idFlit: flitoTramites.idFlit,
-  placa: vehicles.plate, estado: flitoTramites.flitEstado, empresa: clients.name,
+  placa: vehicles.plate, estado: flitoTramites.flitEstado, empresa: clients.name, estadoTramite: flitoTramites.estado,
   // Homologación con las demás tablas: al vehículo le faltaban VIN, marca y línea; al trámite, la
   // fecha de creación.
-  vin: vehicles.vin, marca: vehicles.brand, linea: vehicles.model,
+  // Bug #14817 (PR 2): la línea cae al crudo cuando `vehicles.model` está vacío (FLIT 1). Ver LINEA_REPORTE.
+  vin: vehicles.vin, marca: vehicles.brand, linea: LINEA_REPORTE,
   tipoTramite: flitoTramites.tipoTramite,
   fechaAprobacion: flitoTramites.fechaAprobacion,
   // `nacimiento` ya se usa para filtrar por rango; aquí se proyecta para poder mostrarla.
@@ -536,6 +580,8 @@ export const SELECT_FILA = {
   // Origen y diferencia documental por concepto (HU #12653). Mismo patrón: se compone desde su
   // archivo y por subconsultas correlacionadas; el VALOR ya viene por el COALESCE de arriba.
   ...SELECT_VALORES_DOCUMENTALES,
+  // Costo de proveedor (ADR-0041 §13). Subconsultas correlacionadas desde su archivo; al final.
+  ...selectCostosProveedor(COSTOS_PROVEEDOR),
 } as const;
 
 const n = (v: string | number | null): number | null => (v === null ? null : Number(v));
@@ -601,6 +647,7 @@ function aFila(r: Record<string, unknown>): FilaReporte {
   return {
     tramiteId: r.tramiteId as string, idFlit: r.idFlit as string,
     placa: r.placa as string | null, estado: r.estado as string | null,
+    vigenciaTramite: vigenciaTramite(r.estadoTramite as string | null, r.estado as string | null),
     empresa: r.empresa as string | null, tipoTramite: r.tipoTramite as string | null,
     vin: r.vin as string | null, marca: r.marca as string | null, linea: r.linea as string | null,
     fechaAprobacion,
@@ -619,6 +666,7 @@ function aFila(r: Record<string, unknown>): FilaReporte {
     ...subtotalesDe(conceptos),
     logisticaViajesCantidad: n(r.logisticaViajesCantidad as number | null),
     ...valoresDocumentalesDeFila(r),
+    ...costosProveedorDeFila(r),
   };
 }
 
@@ -656,7 +704,8 @@ export const SELECT_TOTALES = {
  * el total de los 50 visibles y lo rotulaba «Totales».
  */
 async function totalesDe(where: SQL | undefined): Promise<TotalesReporte> {
-  const [t] = await conJoins(db.select(SELECT_TOTALES).from(flitoTramites).$dynamic()).where(where);
+  // Sin JIT (ver `sinJit`): medido en local, ~0,85 s → ~0,53 s sin filtro; es la otra mitad de `/totales`.
+  const [t] = await sinJit((ej) => conJoins(ej.select(SELECT_TOTALES).from(flitoTramites).$dynamic()).where(where));
 
   return {
     soat: Number(t.soat), impuesto: Number(t.impuesto), derechoTramite: Number(t.derechoTramite),
@@ -666,6 +715,27 @@ async function totalesDe(where: SQL | undefined): Promise<TotalesReporte> {
     totalReintegro: Number(t.totalReintegro), totalServicio: Number(t.totalServicio),
     filasIncompletas: Number(t.filasIncompletas),
   };
+}
+
+/**
+ * Costo de proveedor del universo filtrado, con la MISMA expresión del consolidado (RN-CP-01: aparte de `totalesDe`).
+ *
+ * Los dos conceptos se calculan UNA vez por fila en la subconsulta `cp` y se agregan fuera: escritos
+ * dentro de cada `SUM`, PostgreSQL los evaluaba ~5 veces por fila (estado y valor en dos sumas, más el
+ * «sin configurar»). `OFFSET 0` impide que el planificador aplane `cp` y vuelva a copiar la expresión en
+ * cada referencia. Mismas filas (los mismos `conJoins` y `where`), así que mismas sumas. Y sin JIT (`sinJit`).
+ */
+async function totalesCostosProveedorDe(where: SQL | undefined): Promise<CostosProveedorConsolidado> {
+  return sinJit(async (ej) => {
+    const filas = conJoins(ej.select({
+      id: flitoTramites.id,
+      soat: sql`${COSTOS_PROVEEDOR.soat}`.as('cp_soat'),
+      logistica: sql`${COSTOS_PROVEEDOR.logistica}`.as('cp_logistica'),
+    }).from(flitoTramites).$dynamic()).where(where);
+    const [t] = await ej.select(selectCostosProveedorConsolidado(exprCostosDe(sql`cp.cp_soat`, sql`cp.cp_logistica`), sql`cp.id`))
+      .from(sql`(${filas} OFFSET 0) cp`);
+    return costosProveedorConsolidadoDe(t);
+  });
 }
 
 /**
@@ -692,29 +762,53 @@ async function resumenDe(where: SQL | undefined): Promise<ResumenEtapas> {
   };
 }
 
-export async function reporteCostos(f: FiltrosReporte = {}): Promise<ReporteCostos> {
+/** El `where` de los filtros (sin paginación): lo comparten la página y los totales. */
+function whereDe(f: FiltrosReporte): SQL | undefined {
+  const conds = condiciones(f);
+  return conds.length ? and(...conds) : undefined;
+}
+
+/**
+ * La página del reporte SIN las agregaciones del universo: filas, conteo y resumen por etapa.
+ *
+ * Medido en local (8.625 trámites, sin filtro): el costo de proveedor consolidado tardaba ~17 s y
+ * los totales ~0,8 s, frente a ~0,1 s de las filas y ~30 ms del conteo. Con los cinco en un mismo
+ * `Promise.all`, la tabla esperaba al más lento en cada cambio de página. Ahora la UI pide la página
+ * con `sinTotales=1` y los totales por `GET /reporte-costos/totales`, que no cambian al paginar.
+ */
+export async function paginaReporteCostos(f: FiltrosReporte = {}): Promise<PaginaReporteCostos> {
   const page = Math.max(1, Math.floor(f.page ?? 1));
   const pageSize = Math.min(200, Math.max(1, Math.floor(f.pageSize ?? 50)));
-  const conds = condiciones(f);
-  const where = conds.length ? and(...conds) : undefined;
+  const where = whereDe(f);
   // El resumen ignora la etapa elegida a propósito: si contara solo dentro de ella, las otras tres
   // pestañas marcarían cero y parecería que no queda nada por hacer.
-  const condsSinEtapa = condiciones({ ...f, etapa: undefined });
-  const whereSinEtapa = condsSinEtapa.length ? and(...condsSinEtapa) : undefined;
+  const whereSinEtapa = whereDe({ ...f, etapa: undefined });
 
-  const [countRows, rows, totales, resumen] = await Promise.all([
+  const [countRows, rows, resumen] = await Promise.all([
     conJoins(db.select({ total: sql<number>`count(distinct ${flitoTramites.id})::int` })
       .from(flitoTramites).$dynamic()).where(where),
     conJoins(db.select(SELECT_FILA).from(flitoTramites).$dynamic()).where(where)
       .orderBy(sql`${flitoTramites.createdAt} DESC`).limit(pageSize).offset((page - 1) * pageSize),
-    totalesDe(where),
     resumenDe(whereSinEtapa),
   ]);
 
   return {
     items: rows.map((r: Record<string, unknown>) => aFila(r)),
-    total: Number(countRows[0]?.total ?? 0), page, pageSize, totales, resumen,
+    total: Number(countRows[0]?.total ?? 0), page, pageSize, resumen,
   };
+}
+
+/** Totales y costo de proveedor del universo filtrado (la paginación de `f` no influye). */
+export async function totalesReporteCostos(f: FiltrosReporte = {}): Promise<TotalesReporteCostos> {
+  const where = whereDe(f);
+  const [totales, totalesCostosProveedor] = await Promise.all([totalesDe(where), totalesCostosProveedorDe(where)]);
+  return { totales, totalesCostosProveedor };
+}
+
+/** La respuesta completa de siempre (compatibilidad del `GET /reporte-costos` sin `sinTotales`). */
+export async function reporteCostos(f: FiltrosReporte = {}): Promise<ReporteCostos> {
+  const [pagina, totales] = await Promise.all([paginaReporteCostos(f), totalesReporteCostos(f)]);
+  return { ...pagina, ...totales };
 }
 
 /**

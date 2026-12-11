@@ -1,8 +1,7 @@
-// Bug #14414 — Vincular la empresa a un trámite arranca SOAT e impuesto, y la migración
-// 0253_flito_reparar_arranque_empresa_vinculada_pdn (backport a PDN de la 0291) repara lo que quedó sin arrancar.
-// Contra PostgreSQL de verdad, dentro de una transacción con ROLLBACK (`base-en-tx.ts`); se SALTA sin
+// Bug #14414 — Vincular la empresa a un trámite arranca SOAT e impuesto, y la migración 0291 repara lo que quedó sin
+// arrancar. Contra PostgreSQL de verdad, dentro de una transacción con ROLLBACK (`base-en-tx.ts`); se SALTA sin
 // TEST_DATABASE_URL (el CI no levanta Postgres: lo que corre en CI está en `flito-sync.arrancar-tramite-guardado.test.ts`).
-// `db` es un Drizzle sobre la transacción del test.
+// Mismo truco que `retencion-tramites-cliente-inactivo.test.ts`: `db` es un Drizzle sobre la transacción del test.
 import { describe, it, expect, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type postgres from 'postgres';
@@ -48,7 +47,7 @@ let secuencia = 0;
 let opciones: postgres.Sql['options'];
 const ctx = { userId: null } as never;
 const AUTOGESTION_NO = { soat: false, impuestos: false, logistica: false };
-const SQL_REPARACION = leerMigracion('0253_flito_reparar_arranque_empresa_vinculada_pdn.sql');
+const SQL_0291 = leerMigracion('0291_flito_reparar_arranque_empresa_vinculada.sql');
 
 async function organismoConModalidad(tx: Tx, modalidad: 'requiere_gestion' | 'autogestionado' | null): Promise<string> {
   const [o] = await tx`SELECT codigo FROM organismos_transito_config ORDER BY codigo LIMIT 1`;
@@ -76,7 +75,7 @@ async function vehiculo(tx: Tx): Promise<{ id: number; vin: string }> {
 
 interface OpcTramite {
   organismo: string; nit?: string | null; companiaId?: number | null; vehiculoId?: number;
-  fuente?: 'flit' | 'flit2'; flitEstado?: string; enmascarada?: boolean; comprador?: boolean;
+  fuente?: 'flit' | 'flit2'; flitEstado?: string; enmascarada?: boolean; retenido?: boolean; comprador?: boolean;
   huella?: 'usuario' | 'api' | null; valor?: string | null; estado?: string | null;
 }
 
@@ -85,9 +84,9 @@ async function tramite(tx: Tx, o: OpcTramite): Promise<{ id: string; idFlit: str
   const idFlit = `B14414-${SUFIJO}-${++secuencia}`;
   const fuente = o.fuente ?? 'flit2';
   const [t] = await tx`INSERT INTO flito_tramites (id_flit, flit_estado, estado, compania_id, compania_nit, organismo_codigo, vehiculo_id,
-      fuente, id_flit2, sync_version, flit2_pii_enmascarada, valor_impuesto_liquidado, sincronizado_en)
+      fuente, id_flit2, sync_version, flit2_pii_enmascarada, retenido, valor_impuesto_liquidado, sincronizado_en)
     VALUES (${idFlit}, ${o.flitEstado ?? 'Asignado'}, ${o.estado ?? null}, ${o.companiaId ?? null}, ${o.nit ?? null}, ${o.organismo}, ${v.id},
-      ${fuente}, ${fuente === 'flit2' ? crypto.randomUUID() : null}, ${fuente === 'flit2' ? 1 : null}, ${o.enmascarada ?? false}, ${o.valor ?? null}, now())
+      ${fuente}, ${fuente === 'flit2' ? crypto.randomUUID() : null}, ${fuente === 'flit2' ? 1 : null}, ${o.enmascarada ?? false}, ${o.retenido ?? false}, ${o.valor ?? null}, now())
     RETURNING id`;
   const id = t!.id as string;
   if (o.comprador ?? true) {
@@ -194,6 +193,7 @@ describe.skipIf(!URL_BASE)('Bug #14414 — crearEmpresaDesdeTramite arranca SOAT
     ['no está Asignado', { flitEstado: 'Aprobado' }],
     ['FLIT 2 con compradores enmascarados', { enmascarada: true }],
     ['FLIT 2 sin comprador principal', { comprador: false }],
+    ['retenido', { retenido: true }],
   ])('%s → se vincula pero no arranca', async (_n, opc) => conBase(async (tx) => {
     const organismo = await organismoConModalidad(tx, 'requiere_gestion');
     const c = await compania(tx);
@@ -205,6 +205,17 @@ describe.skipIf(!URL_BASE)('Bug #14414 — crearEmpresaDesdeTramite arranca SOAT
     expect(e.soat_id).toBeNull();
     expect(e.impuesto_id).toBeNull();
   })());
+
+  it('compañía inactiva → se vincula pero no arranca', conBase(async (tx) => {
+    const organismo = await organismoConModalidad(tx, 'requiere_gestion');
+    const c = await compania(tx, { activa: false });
+    const t = await tramite(tx, { organismo, nit: c.nit });
+    await vincular(c.nit);
+    const e = await estadoDe(tx, t.id);
+    expect(e.compania_id).toBe(c.id);
+    expect(e.soat_id).toBeNull();
+    expect(e.impuesto_id).toBeNull();
+  }));
 
   it('SOAT ya existente del VIN → lo vincula sin duplicar', conBase(async (tx) => {
     const organismo = await organismoConModalidad(tx, 'requiere_gestion');
@@ -235,8 +246,8 @@ describe.skipIf(!URL_BASE)('Bug #14414 — crearEmpresaDesdeTramite arranca SOAT
   }));
 });
 
-describe.skipIf(!URL_BASE)('Bug #14414 — migración 0253_pdn (backport a PDN de la 0291) repara los afectados', () => {
-  const aplicar = (tx: Tx) => tx.unsafe(SQL_REPARACION);
+describe.skipIf(!URL_BASE)('Bug #14414 — migración 0291 repara los afectados', () => {
+  const aplicar = (tx: Tx) => tx.unsafe(SQL_0291);
 
   it('huella de usuario, FLIT 2 Asignado con comprador → repara y deja rastro; la segunda corrida no hace nada', conBase(async (tx) => {
     const organismo = await organismoConModalidad(tx, 'requiere_gestion');
@@ -290,6 +301,7 @@ describe.skipIf(!URL_BASE)('Bug #14414 — migración 0253_pdn (backport a PDN d
     ['no está Asignado', { flitEstado: 'Aprobado' }],
     ['enmascarado', { enmascarada: true }],
     ['sin comprador principal', { comprador: false }],
+    ['retenido', { retenido: true }],
     ['compañía inactiva', { compania: { activa: false } }],
     ['autogestiona ambos', { compania: { soat: true, impuestos: true } }],
   ])('fuera de condición: %s → no crea', async (_n, { compania: bc, ...opc }) => conBase(async (tx) => {
@@ -471,8 +483,8 @@ describe.skipIf(!URL_BASE)('Bug #14414 — migración 0253_pdn (backport a PDN d
   }));
 });
 
-describe('0253_pdn — análisis estático', () => {
-  const limpio = SQL_REPARACION.replace(/--[^\n]*/g, '');
+describe('0291 — análisis estático', () => {
+  const limpio = SQL_0291.replace(/--[^\n]*/g, '');
   it('alcance estrecho: exige la huella de usuario', () => {
     expect(limpio).toContain("h.campo = 'compania_id' AND h.origen = 'usuario'");
   });

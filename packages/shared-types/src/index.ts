@@ -52,6 +52,8 @@ export type SoatStatus = z.infer<typeof SoatStatus>;
 // ── FLITO (migración packages/ → Operaciones) ──────────────────────────────
 // Dominio de estados SOAT/Impuestos, modalidad de organismo, soportes y reglas.
 export * from './flito-estados.js';
+export * from './flito-tramite-vigencia.js';
+export * from './flito-avisos.js';
 // Tarifas como vigencias (HU #12373): catálogo cerrado de tipos y reglas del valor.
 export * from './flito-tarifas.js';
 // Catálogo de tipos de servicio adicional con baja lógica (HU #12541).
@@ -122,6 +124,8 @@ export * from './flito-envio-comprobante.js';
 // Conciliación de boletas de pago externo contra los SOAT: estados, desenlaces del cruce y la
 // normalización del número de póliza, que tiene que ser la misma en la base, el API y la pantalla.
 export * from './flito-conciliacion.js';
+// ADR-0045: vistas de columnas persistidas (Gestión Trámites).
+export * from './flito-vistas-columnas.js';
 // Export a Excel de las colas de SOAT e Impuestos: el tope de filas que la pantalla anuncia y el
 // servidor aplica (Feature #11908, HU #11909).
 export * from './flito-cola-export.js';
@@ -145,3 +149,31 @@ export * from './flito-viajes-logistica.js';
 export * from './flito-gastos-diarios.js';
 // Fuente del trámite (HU #13070, Épica #12736): FLIT o FLIT 2, su etiqueta y la guarda de tipo.
 export * from './flito-tramite-fuente.js';
+// Dr. Flit — autorización de tratamiento de datos y soporte (HU #13803, Feature #13695).
+export * from './flito-dr-flit.js';
+// Dr. Flit — consultas de gestión sin IA (HU #13836, Feature #13834): body `{ valor }`, `{ total, items }`
+// y las tarjetas por módulo.
+export * from './flito-dr-flit-gestion.js';
+// Dr. Flit — enmascaramiento de PII antes de la IA (HU #13855, Feature #13696 IA-3). Fuente única de
+// los patrones de valor de gestión de F6.
+export * from './flito-dr-flit-mascara.js';
+// Expediente documental de la compañía en bolsas (HU #13889, Feature #13888, ADR-0028).
+export * from './flito-bolsas-documentos.js';
+// RUM: la ruta que se guarda en la telemetría, sin tokens (HU #14281, ADR-0036).
+export * from './rum.js';
+// Proveedores con varios servicios: lista única de servicios y contrato (Feature #14323, ADR-0039).
+export * from './flito-proveedores.js';
+// Tarifas de proveedor: costo que cada proveedor le cobra a FLIT (Épica #13763, ADR-0041).
+export * from './flito-tarifas-proveedor.js';
+// Buscador de trámite de la cola de revisión OCR (Bug #14569, punto 8).
+export * from './flito-revisiones.js';
+// Torre de Control Gerencial (Épica #14590): catálogo de métricas, filtro, ficha de placa y umbrales.
+export * from './flito-torre.js';
+export * from './flito-torre-detalle.js';
+export * from './flito-torre-productos.js';
+export * from './flito-torre-logistica.js';
+export * from './flito-torre-equipo.js';
+// Detalle de trámite en modal de Gestión Trámites (ADR-0046).
+export * from './flito-tramites-detalle.js';
+// Placa del vehículo por tipo: moto y servicio público (Épica #14707, bloque 4).
+export * from './vehiculo-placa.js';

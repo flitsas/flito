@@ -22,6 +22,8 @@ const FUNCIONES = [
   'impuestos.cola.ver', 'impuestos.tramite.enviar', 'impuestos.excel.exportar_pago',
   // Gestión Trámites con su bloque «Sincronización» (visible con `sync.sync.ver_estado`) y Logística.
   'sync.sync.ver_estado', 'logistica.lote.cerrar',
+  // Épica #13758: la pestaña Trámites de Logística exige consola.ver (y facetas, consola.filtrar).
+  'logistica.consola.ver', 'logistica.consola.filtrar',
   ...FUNCIONES_PERFIL,
 ];
 
@@ -43,16 +45,21 @@ async function mockColas(page: Page) {
   await page.route(/\/api\/flito\/tramites\?/, (r) => r.fulfill(json({ items: [], total: 0, page: 1, pageSize: 50 })));
   await page.route(/\/api\/flito\/logistica\/facetas/, (r) => r.fulfill(json({ estados: [], empresas: [], organismos: [], companiasCerrables: [], mensajeros: [] })));
   await page.route(/\/api\/flito\/logistica\/actas$/, (r) => r.fulfill(json([])));
-  await page.route(/\/api\/flito\/logistica\?/, (r) => r.fulfill(json({ items: [], total: 0, page: 1, pageSize: 50 })));
+  await page.route(/\/api\/flito\/logistica\/buscar$/, (r) => r.fulfill(json({ items: [], total: 0, page: 1, pageSize: 50 })));
 }
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Navegación principal' });
 const enlaceMenu = (page: Page, nombre: string) => nav(page).getByRole('link', { name: nombre, exact: true });
 const casillaPago = (page: Page) => page.getByRole('checkbox', { name: 'Incluir datos de pago y trazabilidad', exact: true });
 
-async function abrirGestion(page: Page) {
-  await expect(page.getByRole('button', { name: /Buscar o ir a secci/ })).toBeVisible();
-  const boton = nav(page).getByRole('button', { name: 'Gestión', exact: true });
+// Shell del UI Kit 2026 (Épica #14560): el dock pinta las secciones del menú original (Gestión, Finanzas, …) y
+// una sección de un solo módulo se pinta como enlace directo. El buscador del topbar se llama «Buscar o ir a
+// sección» (WCAG 2.5.3: el nombre accesible empieza por el texto visible).
+const buscadorTopbar = (page: Page) => page.getByRole('button', { name: /^Buscar o ir a sección/ });
+
+async function abrirSeccion(page: Page, seccion: string) {
+  await expect(buscadorTopbar(page)).toBeVisible();
+  const boton = nav(page).getByRole('button', { name: seccion, exact: true });
   if (await boton.count()) await boton.click();
 }
 
@@ -63,9 +70,11 @@ test.describe('HU #13452 · la web no ofrece lo que el enlace cierra', () => {
     await mockColas(page);
     await loginAs(page, PRUEBA_COMPANIA);
     await page.goto('/flito/soat');
-    await abrirGestion(page);
+    await abrirSeccion(page, 'Gestión');
     await expect(enlaceMenu(page, 'SOAT')).toBeVisible();
+    // «Clientes y proveedores» vive en Gestión (Maestros): con la sección abierta, no aparece.
     await expect(enlaceMenu(page, 'Clientes y proveedores')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     await page.keyboard.press('Control+k');
     await page.getByPlaceholder('Buscar o ir a…').fill('clientes');
@@ -88,7 +97,7 @@ test.describe('HU #13452 · la web no ofrece lo que el enlace cierra', () => {
     await mockColas(page);
     await loginAs(page, PRUEBA_SIN_ENLACE);
     await page.goto('/flito/soat');
-    await abrirGestion(page);
+    await abrirSeccion(page, 'Gestión');
     await expect(enlaceMenu(page, 'Clientes y proveedores')).toBeVisible();
     await page.goto('/clients');
     await expect(page.getByRole('heading', { name: /No tienes acceso a/ })).toHaveCount(0);
@@ -173,6 +182,8 @@ const ARBOL: NodoDef[] = [
     item('flito_soat', 'SOAT', [accion('accion.soat.ver_listado', 'Ver el listado')]),
     item('clients', 'Clientes y proveedores', [accion('accion.clientes.ver', 'Ver clientes')]),
   ]),
+  // HU #13942: Dr. Flit no se cierra por ningún enlace (sus rutas son transversales del API, #13941).
+  elemento('general', 'General', [item('flito_dr_flit', 'Dr. Flit')]),
 ];
 
 const rol = (codigo: string, nombre: string, tipoEnlace: string) => ({
@@ -184,7 +195,7 @@ const ROLES = [rol('prueba_compania', 'Prueba compañía', 'compania'), rol('ope
 const NOTA = 'Cerrado por el enlace «Compañía»: este rol no lo verá aunque lo marque.';
 
 function mockPermisos(page: Page) {
-  const marcas = ['menu.gestion', 'pagina.flito_soat', 'accion.soat.ver_listado', 'pagina.clients', 'accion.clientes.ver'];
+  const marcas = ['menu.gestion', 'pagina.flito_soat', 'accion.soat.ver_listado', 'pagina.clients', 'accion.clientes.ver', 'menu.general', 'pagina.flito_dr_flit'];
   page.route(/\/api\/permisos\/roles$/, (r) => r.fulfill(json({ roles: ROLES })));
   page.route(/\/api\/permisos\/funciones$/, (r) => r.fulfill(json({ grupos: [] })));
   page.route(/\/api\/permisos\/roles\/([^/]+)\/arbol$/, (r) => {
@@ -223,6 +234,20 @@ test.describe('HU #13452 · panel de roles: lo que el enlace cierra sale deshabi
 
     await expect(casilla(page, 'pagina.flito_soat')).toBeEnabled();
     await expect(fila(page, 'pagina.flito_soat').locator('[data-aviso="cerrado-por-enlace"]')).toHaveCount(0);
+  });
+
+  test('HU #13942 · rol con enlace compañía: «Dr. Flit» editable y sin la nota «Cerrado por el enlace»', async ({ page }) => {
+    mockPermisos(page);
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/roles-permisos');
+    await page.getByRole('button', { name: /^Prueba compañía/ }).click();
+    await expect(page.getByRole('heading', { name: 'Prueba compañía', level: 2 })).toBeVisible();
+    await page.getByRole('button', { name: 'Contenido de General', exact: true }).click();
+
+    await expect(casilla(page, 'pagina.flito_dr_flit')).toBeVisible();
+    await expect(casilla(page, 'pagina.flito_dr_flit')).toBeEnabled();
+    await expect(fila(page, 'pagina.flito_dr_flit').locator('[data-aviso="cerrado-por-enlace"]')).toHaveCount(0);
+    await expect(fila(page, 'pagina.flito_dr_flit')).not.toContainText('Cerrado por el enlace');
   });
 
   test('control: un rol sin enlace no tiene nada deshabilitado por enlace', async ({ page }) => {
@@ -286,7 +311,7 @@ test.describe('HU #13452 · el Tablero de General sigue abierto al enlace Compa�
       await page.route(/\/api\/flito\/tablero$/, (r) => { pedidas += 1; return r.fulfill(json({ error: 'Sin permisos' }, 403)); });
       await loginAs(page, conTablero(enlace));
       await page.goto('/flito/soat');
-      await expect(page.getByRole('button', { name: /Buscar o ir a secci/ })).toBeVisible();
+      await expect(buscadorTopbar(page)).toBeVisible();
       await expect(nav(page).getByRole('link', { name: /^Tablero/ })).toHaveCount(0);
       await page.goto('/');
       await expect(page.getByRole('heading', { name: 'Tablero', level: 1 })).toHaveCount(0);

@@ -69,7 +69,7 @@ export const tramDocGenTotal = new Counter({
 export const tramAnthropicRequestTotal = new Counter({
   name: 'tram_anthropic_request_total',
   help: 'Llamadas a Anthropic en trámites (OCR/biométrico) por operación y resultado.',
-  labelNames: ['op', 'result'] as const,  // op: ocr|biometric · result: success|error|timeout|no_key
+  labelNames: ['op', 'result'] as const,  // op: ocr|biometric|checklist|captcha|chat|salud · result: success|error|timeout|no_key
   registers: [registry],
 });
 
@@ -117,3 +117,72 @@ export const rateLimitBloqueadoTotal = new Counter({
   labelNames: ['limitador'] as const,
   registers: [registry],
 });
+
+// Feature #14097 (HU #14099) — un valor con formato cifrado que no descifra es un incidente (llave
+// equivocada, dato alterado): de esta serie sale la alerta. El legado sin cifrar va en otra serie
+// para que su lectura, que es esperada hasta terminar el recifrado, no la dispare.
+export const piiDecryptFailuresTotal = new Counter({
+  name: 'pii_decrypt_failures_total',
+  help: 'Valores con formato cifrado que no se pudieron descifrar, por tabla y columna.',
+  labelNames: ['table', 'column'] as const,
+  registers: [registry],
+});
+
+export const piiLegacyPlaintextTotal = new Counter({
+  name: 'pii_legacy_plaintext_total',
+  help: 'Valores leídos sin formato cifrado y devueltos tal cual, por tabla y columna.',
+  labelNames: ['table', 'column'] as const,
+  registers: [registry],
+});
+
+// Series en 0 desde el arranque: `increase()` no ve el primer fallo de una serie que no existía.
+for (const column of ['foto_rostro', 'foto_cedula_frontal', 'foto_cedula_reverso']) {
+  piiDecryptFailuresTotal.inc({ table: 'tramites_validaciones', column }, 0);
+  piiLegacyPlaintextTotal.inc({ table: 'tramites_validaciones', column }, 0);
+}
+
+// HU #13989 (ADR-0033 §7) — la pérdida del conteo de uso legacy, lo único que su tabla no puede contar.
+// Sin rutas ni roles en las etiquetas.
+export const usoLegacyFlushTotal = new Counter({
+  name: 'uso_legacy_flush_total',
+  help: 'Flushes del conteo de uso legacy a la tabla de agregados, por resultado.',
+  labelNames: ['resultado'] as const,
+  registers: [registry],
+});
+
+export const usoLegacyConteosDescartadosTotal = new Counter({
+  name: 'uso_legacy_conteos_descartados_total',
+  help: 'Conteos de uso legacy descartados por superar el tope de claves del buffer.',
+  registers: [registry],
+});
+
+// Contrato `ia-consumo` v1 (ADR-0047): escritor del registro de consumo de IA (cola en memoria + lotes).
+export const iaConsumoDescartadosTotal = new Counter({
+  name: 'ia_consumo_descartados_total',
+  help: 'Registros de consumo de IA descartados (cola llena o lote fallido contra la BD), por motivo.',
+  labelNames: ['motivo'] as const, // cola_llena | bd
+  registers: [registry],
+});
+
+export const iaConsumoFlushTotal = new Counter({
+  name: 'ia_consumo_flush_total',
+  help: 'Lotes del registro de consumo de IA escritos en la BD, por resultado.',
+  labelNames: ['resultado'] as const, // ok | error
+  registers: [registry],
+});
+
+// Feature #13978: lecturas que devuelven `null` con 200 si no descifran. Sin esta serie, una llave
+// ausente se vería como «sin dato» y la métrica seguiría en 0.
+for (const [table, column] of [
+  ['driver_profile', 'cedula'],
+  ['driver_profile', 'licencia_numero'],
+  ['driver_profile', 'runt_payload'],
+  ['manifiestos', 'titular_pago_cuenta'],
+  ['laft_counterparties', 'doc_number'],
+  ['laft_counterparties', 'email'],
+  ['laft_counterparties', 'phone'],
+  ['flito_logistica_acta_firmas', 'documento_cifrado'],
+  ['flito_logistica_recogida_firmantes', 'documento_cifrado'],
+] as const) {
+  piiDecryptFailuresTotal.inc({ table, column }, 0);
+}

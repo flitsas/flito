@@ -37,6 +37,10 @@
 // `archivar` pasa el comprobante por `comprimirComprobante` (flito-recibos.compresion.ts) y guarda el
 // resultado; `tamanoBytes` es el de lo guardado. Hash y OCR siguen sobre el original.
 //
+// ── Bolsa (Bug #14815, ADR-0053) ─────────────────────────────────────────────────────────────────
+// `conciliar` descuenta la bolsa de la compañía y la de tránsito al dejar el impuesto `pagado`, por la vía que
+// sea (masiva, caja, por fase): `cobrarPagoImpuesto` de `flito-bolsas.descuento-pago.ts`, misma tx, antes del UPDATE.
+//
 // ── Qué cambió en la HU #12053 ───────────────────────────────────────────────────────────────────
 // El gestor está atado a VARIOS organismos (`flito_gestor_organismos`), así que `ctx.organismos` es
 // una lista y hace falta separar las dos cosas que antes decidía un único código:
@@ -85,6 +89,8 @@ import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { completarComprobanteFlit2, programarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import { esGestorDeOrganismo, type ArchivoSubido, type ImpuestoCtx } from './flito-factura-venta.service.js';
 import { condicionPorCompania } from '../../shared/alcance-filas.js';
+import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { cobrarPagoImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -313,7 +319,7 @@ function consolidarMismoLote(res: ResultadoRecibos): void {
  * Lo que vale para TODO el lote: la frontera del actor y los umbrales de sus organismos. El mapa se
  * carga con UNA consulta, no una por archivo.
  */
-interface LoteRecibos {
+export interface LoteRecibos {
   esGestor: boolean;
   organismos: string[];
   /** HU #13426: compañía → solo sus impuestos; otro enlace no gestor → `false`. `undefined` = sin acotar. */
@@ -494,13 +500,16 @@ async function escribirPorFase(
   });
 }
 
-async function buscarCandidato(placa: string, estado: EstadoImpuesto, lote: LoteRecibos): Promise<Candidato | null> {
+/** Exportada para el test (Épica #14707, D10: la carrera con un trámite muerto cuyo impuesto aún no se descartó). */
+export async function buscarCandidato(placa: string, estado: EstadoImpuesto, lote: LoteRecibos): Promise<Candidato | null> {
   const conds = [
     eq(flitoImpuestos.estado, estado),
     // Misma frontera que la cola: la autogestión deja fuera, salvo el desbloqueo excepcional
     // (HU #10980). Si no, un recibo de un trámite desbloqueado no cruzaría con su impuesto.
     sql`(NOT COALESCE(${clients.impuestosAutogestionable}, false) OR ${flitoImpuestos.excepcionAutogestion})`,
     sql`UPPER(REPLACE(${vehicles.plate}, '-', '')) = ${normalizarLlave(placa)}`,
+    // Épica #14707 (D10): un trámite muerto no cruza por placa (su impuesto ya es `descartado`; esto cubre la carrera).
+    TRAMITE_VIVO(),
   ];
   // La frontera solo la tiene el gestor; para Operaciones no se acota nada, igual que hoy. Añadir
   // aquí la bandera cubre de una vez los dos usos de esta función: la conciliación de un recibo
@@ -516,7 +525,8 @@ async function buscarCandidato(placa: string, estado: EstadoImpuesto, lote: Lote
     conds.push(inArray(flitoImpuestos.organismoCodigo, lote.organismos));
     conds.push(eq(flitoImpuestos.gestionOperaciones, false));
   }
-  const [r] = await fromCandidatos().where(and(...conds)).orderBy(desc(flitoImpuestos.pagadoEn)).limit(1);
+  const [r] = await fromCandidatos().where(and(...conds))
+    .orderBy(desc(flitoImpuestos.pagadoEn), desc(flitoImpuestos.createdAt), desc(flitoImpuestos.id)).limit(1); // determinista
   return r ?? null;
 }
 
@@ -610,13 +620,16 @@ async function marcarLiquidado(tx: Tx, cand: Candidato, extraccion: ExtraccionIm
  * La ÚNICA vía a `pagado` de un impuesto por documento (ADR-0018 §4, D1 de la Épica #12245): carga
  * masiva, recibo de caja y comprobantes universales (HU #12630) pasan por aquí. Escribe estado,
  * `valor_pagado`, `marcado_por_diferencia` (D-5), la auditoría y la fila de `flito_estado_historial`.
+ * Bug #14815: ANTES de escribir, bloquea el trámite y descuenta la bolsa (`cobrarPagoImpuesto`, RN-P4). El
+ * comprobante universal pasa `bolsa = 'universal'`: él mismo descuenta justo después en su tx, atado al comprobante.
  */
 export async function conciliar(
   tx: Tx, cand: Candidato, extraccion: ExtraccionImpuesto, soporteId: string, ctx: ImpuestoCtx,
   // HU #12591: la carga masiva sigue pagando «hoy»; el recibo de caja pasa la fecha leída del recibo.
-  pagadoEn: Date = new Date(),
+  pagadoEn: Date = new Date(), bolsa: 'modulo' | 'universal' = 'modulo',
 ): Promise<{ valorPagado: string | null; marcadoPorDiferencia: boolean }> {
   const valorPagado = aNumero(extraccion[CampoImpuesto.VALOR_TOTAL]?.valor);
+  if (bolsa === 'modulo') await cobrarPagoImpuesto(tx, cand.impuestoId, valorPagado, ctx);
   const marcadoPorDiferencia = evaluarDiferencia(cand, valorPagado);
   await tx.update(flitoImpuestos).set({
     estado: EstadoImpuesto.PAGADO, extraccion, valorPagado, marcadoPorDiferencia,
@@ -792,6 +805,7 @@ export async function cargarReciboCaja(impuestoId: string, archivo: ArchivoSubid
   await exigirCompaniaPropia([impuestoId], ctx); // HU #13426 (AC3)
   const imp = await buscarConAcceso(impuestoId, ctx);
   if (!imp) throw new ReciboCajaError(404, CodigoErrorReciboCaja.NO_ENCONTRADO, 'El impuesto no existe');
+  exigirImpuestoVigente(imp); // Épica #14707 (I): un impuesto `descartado` no admite acciones de avance (409).
   if (imp.liquidadoEn === null) {
     throw new ReciboCajaError(409, CodigoErrorReciboCaja.SIN_LIQUIDACION, 'Este impuesto no tiene liquidación cargada; el recibo de caja se carga sobre una liquidación');
   }
@@ -898,6 +912,7 @@ export async function cargarReciboPorFase(impuestoId: string, fase: FaseRecibo, 
   await exigirCompaniaPropia([impuestoId], ctx); // HU #13426 (AC3)
   const imp = await buscarConAcceso(impuestoId, ctx);
   if (!imp) throw new CargaPorFaseError(404, CodigoErrorCargaPorFase.NO_ENCONTRADO, 'El impuesto no existe');
+  exigirImpuestoVigente(imp); // Épica #14707 (I): un impuesto `descartado` no admite acciones de avance (409).
   const estado = imp.estado as EstadoImpuesto;
   if (estado !== EstadoImpuesto.SOLICITADO && estado !== EstadoImpuesto.PAGADO) {
     throw new CargaPorFaseError(409, CodigoErrorCargaPorFase.ESTADO_NO_PERMITIDO,

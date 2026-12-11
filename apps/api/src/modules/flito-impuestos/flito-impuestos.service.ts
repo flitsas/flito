@@ -6,6 +6,9 @@
 // (CA-05), y un gestor de impuestos solo ve SUS organismos (CA-10) — atadura =
 // flito_gestor_organismos (HU #12053), leída de BD, nunca el JWT; son VARIOS y la lista vacía
 // significa que no ve nada. El gestor NUNCA ve los Pendiente.
+//
+// Bug #14815: la reversa manual (`reversarEnTx`) mueve la bolsa ANTES de su UPDATE (`bolsaAlReversarImpuesto`):
+// desde `pagado` devuelve lo cobrado (periodo cerrado → `PeriodoCerradoError`, 409 en la ruta); hacia `pagado` cobra.
 
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { PgSelect } from 'drizzle-orm/pg-core';
@@ -18,9 +21,10 @@ import { aIso } from '../../shared/utils/fecha-rango.js';
 import { registrarCambio, registrarCambios } from '../../shared/historial/estado-historial.js';
 import { clasificacionDeTipoFlit, expresionesFlitRaw } from '../../shared/export/cola-flito-derivados.js';
 import {
-  ANS_OPERATIVO, EstadoImpuesto, ESTADO_IMPUESTO_LABEL, NOMBRE_CERTIFICADOR_AUTOMATICO, SemaforoImpuesto,
+  ANS_OPERATIVO, EstadoImpuesto, ESTADO_IMPUESTO_LABEL, ESTADOS_IMPUESTO_OPERATIVOS, NOMBRE_CERTIFICADOR_AUTOMATICO, SemaforoImpuesto,
   TipoSoporte, esMotivoSemaforoRojo, type AnalisisEstadoImpuesto, type ComparacionFacturaRunt,
-  type DireccionCompradorImpuesto, type DocumentosImpuesto, type EnvioComprobante, type EnvioComprobanteFlit2, type MotivoSemaforoRojo,
+  type DatosDocumentoFacturaImpuesto, type DireccionCompradorImpuesto, type DocumentosImpuesto,
+  type EnvioComprobante, type EnvioComprobanteFlit2, type MotivoSemaforoRojo,
 } from '@operaciones/shared-types';
 import { ImpuestoError, esGestorDeOrganismo as esGestor, fueraDelAlcanceImpuestos, type ImpuestoCtx } from './flito-factura-venta.service.js';
 import { condicionAlcanceImpuesto, exigirCompaniaPropia, exigirImpuestosPropios } from './flito-impuestos.alcance.js';
@@ -29,7 +33,10 @@ import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js
 import type { RegistroZip } from '../../shared/soportes/soportes-zip.js';
 import { encolarAnalisis, marcarEnCursoEnTx } from './flito-impuestos.analisis.service.js';
 import { bloqueDireccionDetalle, direccionFlitDe } from './flito-impuestos.direccion.js';
+import { bloqueDatosDocumentoFacturaDetalle } from './flito-impuestos.documento-factura.js';
 import { envioDeImpuesto, programarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
+import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
+import { bolsaAlReversarImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -135,7 +142,7 @@ const SELECT_COLA = {
   fechaAprobacion: flitoTramites.fechaAprobacion,
   // La fecha de FLIT y no `created_at`, que es cuándo el sync ingirió la fila.
   fechaCreacion: sql<Date | null>`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`,
-  marca: vehicles.brand, linea: vehicles.model,
+  marca: vehicles.brand, linea: vehicles.model, tipoServicio: vehicles.tipoServicio,
   estado: flitoImpuestos.estado, organismoCodigo: flitoImpuestos.organismoCodigo,
   valorLiquidado: flitoImpuestos.valorLiquidado, valorPagado: flitoImpuestos.valorPagado,
   marcadoPorDiferencia: flitoImpuestos.marcadoPorDiferencia, facturaVentaFlitId: flitoTramites.facturaVentaFlitId,
@@ -253,7 +260,9 @@ const EXPR_ESTANCADO_IMP = sql`(${flitoImpuestos.estado} = ${EstadoImpuesto.SOLI
  * reimplementarlas fuera es la vía por la que un gestor acaba descargando lo de otro organismo.
  */
 export function condicionesColaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuestos): SQL[] | null {
-  const conds = [FRONTERA_AUTOGESTION_IMP];
+  // Épica #14707 (diseño §7): un impuesto `descartado` o de un trámite muerto no existe en la cola, ni en su conteo,
+  // facetas, export o ZIP (todos comparten estas condiciones).
+  const conds = [FRONTERA_AUTOGESTION_IMP, sql`${flitoImpuestos.estado} <> 'descartado'`, TRAMITE_VIVO()];
   // HU #13426: enlace que Impuestos no contempla → nada. Compañía → solo la suya (AC2).
   if (fueraDelAlcanceImpuestos(ctx)) return null;
   if (ctx.alcance.enlace === 'compania') conds.push(condicionAlcanceImpuesto(ctx)!);
@@ -321,10 +330,9 @@ export function condicionesColaImpuestos(ctx: ImpuestoCtx, f: FiltrosColaImpuest
 }
 
 /**
- * TODOS los estados del enum, derivados y no escritos a mano (HU #11910). Un estado nuevo entra aquí
- * solo; una lista literal se quedaría corta en silencio.
+ * TODOS los estados OPERATIVOS (HU #11910; Épica #14707: sin `descartado`, que no existe en FLITO).
  */
-const ESTADOS_IMPUESTO_TODOS: readonly EstadoImpuesto[] = Object.values(EstadoImpuesto);
+const ESTADOS_IMPUESTO_TODOS: readonly EstadoImpuesto[] = ESTADOS_IMPUESTO_OPERATIVOS;
 
 /**
  * Los impuestos del lote que ESTE actor puede ver, para el ZIP de soportes (HU #11910).
@@ -642,6 +650,8 @@ export async function facturaVentaFlitConAcceso(
 export interface ImpuestoDetalle extends ImpuestoColaItem {
   extraccion: unknown; extraccionFacturaVenta: unknown; pagadoEn: string | null;
   direccionComprador: DireccionCompradorImpuesto; // HU #12833: la efectiva (factura/manual > FLIT)
+  /** HU #14664: número, fecha y avalúo de la factura, con su último cambio manual (AC1/AC5). */
+  datosDocumentoFactura: DatosDocumentoFacturaImpuesto;
   /** HU #12830/#12831: comparación factura ↔ RUNT tal como la guardó la 12827; `null` = sin calcular. */
   comparacion: ComparacionFacturaRunt | null;
   soportes: Array<{ id: string; tipo: string; nombreArchivo: string; subidoEn: string }>;
@@ -649,6 +659,8 @@ export interface ImpuestoDetalle extends ImpuestoColaItem {
   envioFlit2: EnvioComprobanteFlit2 | null;
   /** HU #13310 (AC10): el envío del comprobante con su destino (FLIT 1 o FLIT 2); null si la fuente no envía o no hay fila. */
   envioComprobante: EnvioComprobante | null;
+  /** Épica #14707 (rediseño): `vehicles.tipo_servicio` (p. ej. «Público»), para la placa blanca. Sin PII. */
+  tipoServicio: string | null;
 }
 
 export async function detalleImpuesto(id: string, ctx: ImpuestoCtx): Promise<ImpuestoDetalle | null> {
@@ -664,10 +676,12 @@ export async function detalleImpuesto(id: string, ctx: ImpuestoCtx): Promise<Imp
     ...item, extraccion: imp.extraccion, extraccionFacturaVenta: imp.extraccionFacturaVenta,
     pagadoEn: imp.pagadoEn ? imp.pagadoEn.toISOString() : null,
     direccionComprador: bloqueDireccionDetalle(imp, await direccionFlitDe(imp.tramiteId)),
+    datosDocumentoFactura: bloqueDatosDocumentoFacturaDetalle(imp.extraccionFacturaVenta),
     comparacion: imp.comparacionFacturaRunt ?? null,
     soportes: soportes.map((s) => ({ ...s, subidoEn: s.subidoEn.toISOString() })),
     envioFlit2: envio.envioFlit2,
     envioComprobante: envio.envioComprobante,
+    tipoServicio: rows[0]?.tipoServicio ?? null,
   };
 }
 
@@ -835,23 +849,35 @@ export async function reversar(id: string, estadoDestino: EstadoImpuesto, motivo
   await exigirImpuestosPropios([id], ctx); // HU #13426 (P-3): acotado a su alcance
   const [imp] = await db.select().from(flitoImpuestos).where(eq(flitoImpuestos.id, id)).limit(1);
   if (!imp) throw new ImpuestoError(404, 'El impuesto no existe');
+  exigirImpuestoVigente(imp); // Épica #14707: nunca se reversa DESDE `descartado` (409; el trigger FL409 es la red).
   if (!motivo?.trim() || motivo.trim().length < 5) throw new ImpuestoError(400, 'La reversa exige un motivo que explique el porqué');
   if (imp.estado === estadoDestino) throw new ImpuestoError(400, 'El impuesto ya está en ese estado');
+  return db.transaction(async (tx) => reversarEnTx(tx, imp, estadoDestino, motivo, ctx));
+}
+
+/**
+ * La escritura de la reversa dentro de una tx ajena (la usan `reversar` y la desaplicación de un
+ * comprobante, HU #13903). Las guardas (alcance, motivo ≥5, mismo estado) son de quien llama.
+ */
+export async function reversarEnTx(
+  tx: Tx, imp: Pick<typeof flitoImpuestos.$inferSelect, 'id' | 'estado'>,
+  estadoDestino: EstadoImpuesto, motivo: string, ctx: ImpuestoCtx,
+): Promise<typeof flitoImpuestos.$inferSelect> {
+  const id = imp.id;
+  await bolsaAlReversarImpuesto(tx, id, imp.estado, estadoDestino, motivo, ctx); // Bug #14815
   const limpiar = estadoDestino === EstadoImpuesto.PENDIENTE
     ? { enviadoPorId: null, enviadoEn: null, pagadoEn: null, motivoRechazo: null, marcadoPorDiferencia: false }
     : {};
-  return db.transaction(async (tx) => {
-    const [u] = await tx.update(flitoImpuestos).set({ estado: estadoDestino, ...limpiar, updatedAt: new Date() }).where(eq(flitoImpuestos.id, id)).returning();
-    await auditEnTx(tx, ctx, id, `Reversa ${imp.estado}→${estadoDestino}: ${motivo.trim()}`);
-    await registrarCambio(tx, {
-      concepto: 'impuesto', registroId: id,
-      estadoAnterior: imp.estado, estadoNuevo: estadoDestino,
-      motivo: `Reversa: ${motivo.trim()}`, usuarioId: ctx.userId, usuarioEmail: ctx.username,
-    });
-    // HU #13268 (AC1): la reversa manual a pagado también programa el envío a FLIT 2.
-    if (estadoDestino === EstadoImpuesto.PAGADO) await programarEnvioComprobante(tx, id);
-    return u;
+  const [u] = await tx.update(flitoImpuestos).set({ estado: estadoDestino, ...limpiar, updatedAt: new Date() }).where(eq(flitoImpuestos.id, id)).returning();
+  await auditEnTx(tx, ctx, id, `Reversa ${imp.estado}→${estadoDestino}: ${motivo.trim()}`);
+  await registrarCambio(tx, {
+    concepto: 'impuesto', registroId: id,
+    estadoAnterior: imp.estado, estadoNuevo: estadoDestino,
+    motivo: `Reversa: ${motivo.trim()}`, usuarioId: ctx.userId, usuarioEmail: ctx.username,
   });
+  // HU #13268 (AC1): la reversa manual a pagado también programa el envío a FLIT 2.
+  if (estadoDestino === EstadoImpuesto.PAGADO) await programarEnvioComprobante(tx, id);
+  return u!;
 }
 
 // Reexport para las rutas.

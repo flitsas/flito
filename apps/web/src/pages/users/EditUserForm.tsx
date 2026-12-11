@@ -8,13 +8,13 @@ import type { FuncionDeUsuario } from '@operaciones/shared-types';
 import { api, cuerpoAntiBloqueo } from '../../lib/api';
 import { flitBtnSecondarySm, flitBtnSecondaryStyle } from '../../components/flit/flitPageKit';
 import FlitModal from '../../components/flit/FlitModal';
-import { tipoEnlaceDe, type RolOpcion, type User } from './types';
+import { proveedorDeUsuario, tipoEnlaceDe, type RolOpcion, type User } from './types';
 import { Field, Footer, formatErrors, inputCls } from './UserFormShared';
 import { COMPANIA_REQUERIDA, COMPANIA_RELOGIN, type CatalogoCompanias } from './CompaniaField';
 import { AmbitoCampos } from './Ambito';
 import PermissionsPicker, { type CatalogoFuncionesEstado } from './PermissionsPicker';
 import CambioRolExcepciones from './CambioRolExcepciones';
-import { aviso409, indexar, type Aviso409, type Indice } from '../roles-permisos/arbol';
+import { aviso409, indexar, sinExclusivas, tratoExclusivasDe, type Aviso409, type Indice } from '../roles-permisos/arbol';
 import type { FocoArbol } from '../roles-permisos/ArbolPermisos';
 import {
   ORGANISMOS_RELOGIN, ORGANISMOS_REQUERIDO, PROVEEDOR_RELOGIN, PROVEEDOR_REQUERIDO,
@@ -56,7 +56,7 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
     role: user.role,
     excepciones: user.funciones ?? [],
     companiaId: user.companiaId ? String(user.companiaId) : '',
-    flitoProveedorSoatId: user.flitoProveedorSoatId ?? '',
+    flitoProveedorId: proveedorDeUsuario(user),
     organismosCodigos: user.organismosCodigos,
   });
   const [submitting, setSubmitting] = useState(false);
@@ -106,10 +106,12 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
       if (f.role !== user.role) body.role = f.role;
 
       const prevFunc = user.funciones ?? [];
-      const nextFunc = funcionesDestino ?? f.excepciones;
+      // HU #13970: una excepción sobre una exclusiva del Administrador no es asignable: no viaja ni cuenta como cambio.
+      const limpiar = (l: FuncionDeUsuario[]) => (indiceArbol ? sinExclusivas(l, indiceArbol) : l);
+      const nextFunc = limpiar(funcionesDestino ?? f.excepciones);
       if (funcionesOk) {
         // Con `role` en el body, `funciones` viaja siempre (§4-3).
-        if (body.role !== undefined || claveFunciones(prevFunc) !== claveFunciones(nextFunc)) {
+        if (body.role !== undefined || claveFunciones(limpiar(prevFunc)) !== claveFunciones(nextFunc)) {
           body.funciones = nextFunc;
         }
       }
@@ -119,10 +121,10 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
       if (companiaChanged) body.companiaId = Number(f.companiaId);
       if (enlace !== 'compania' && user.companiaId) body.companiaId = null;
 
-      const proveedorPrevio = user.flitoProveedorSoatId ?? '';
-      const proveedorChanged = enlace === 'proveedor' && f.flitoProveedorSoatId !== proveedorPrevio;
-      if (proveedorChanged) body.flitoProveedorSoatId = f.flitoProveedorSoatId;
-      if (enlace !== 'proveedor' && user.flitoProveedorSoatId) body.flitoProveedorSoatId = null;
+      const proveedorPrevio = proveedorDeUsuario(user);
+      const proveedorChanged = enlace === 'proveedor' && f.flitoProveedorId !== proveedorPrevio;
+      if (proveedorChanged) body.flitoProveedorId = f.flitoProveedorId;
+      if (enlace !== 'proveedor' && proveedorPrevio) body.flitoProveedorId = null;
 
       const organismosChanged = enlace === 'organismos_transito' && !mismoConjunto(f.organismosCodigos, user.organismosCodigos);
       if (organismosChanged) body.organismosCodigos = f.organismosCodigos;
@@ -143,7 +145,8 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
       onClose();
     } catch (err) {
       const cuerpo = cuerpoAntiBloqueo(err);
-      if (cuerpo) setAvisoBloqueo(aviso409(cuerpo, indiceArbol ?? indexar([]), 'usuario'));
+      // HU #13970 (AC3): el 409 `FuncionExclusivaAdmin` lleva su copy según el rol elegido; el formulario se conserva.
+      if (cuerpo) setAvisoBloqueo(aviso409(cuerpo, indiceArbol ?? indexar([]), 'usuario', tratoExclusivasDe(f.role)));
       else toast.error(formatErrors(err));
     }
     finally { setSubmitting(false); setPendienteRol(false); }
@@ -153,7 +156,7 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
     e.preventDefault();
     if (submitting) return;
     if (enlace === 'compania' && !f.companiaId) { setErrorCompania(COMPANIA_REQUERIDA); return; }
-    if (enlace === 'proveedor' && !f.flitoProveedorSoatId) { setErrorProveedor(PROVEEDOR_REQUERIDO); return; }
+    if (enlace === 'proveedor' && !f.flitoProveedorId) { setErrorProveedor(PROVEEDOR_REQUERIDO); return; }
     if (enlace === 'organismos_transito' && f.organismosCodigos.length === 0) { setErrorOrganismos(ORGANISMOS_REQUERIDO); return; }
     setErrorCompania(null); setErrorProveedor(null); setErrorOrganismos(null);
 
@@ -167,7 +170,7 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
 
   return (
     <>
-      <FlitModal title={`Editar ${user.username}`} onClose={onClose}>
+      <FlitModal title={`Editar ${user.username}`} onClose={onClose} icono="lapiz" wide>
         <form onSubmit={submit} className="space-y-4">
           <Field label="Nombre completo">
             <input required minLength={1} maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inputCls} />
@@ -187,7 +190,7 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
                   role: nuevo,
                   // Limpiar ataduras que ya no aplican; conservar las del mismo tipo de enlace.
                   companiaId: nuevoEnlace === 'compania' ? f.companiaId : '',
-                  flitoProveedorSoatId: nuevoEnlace === 'proveedor' ? f.flitoProveedorSoatId : '',
+                  flitoProveedorId: nuevoEnlace === 'proveedor' ? f.flitoProveedorId : '',
                   organismosCodigos: nuevoEnlace === 'organismos_transito'
                     ? (enlaceUsuario === 'organismos_transito' ? user.organismosCodigos : [])
                     : [],
@@ -205,6 +208,7 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
             editando
             companias={companias}
             proveedores={proveedores}
+            proveedorNombreActual={user.proveedorNombre}
             organismos={organismos}
             valores={f}
             onValores={(p) => setF({ ...f, ...p })}
@@ -229,7 +233,7 @@ export default function EditForm({ user, companias, proveedores, organismos, cat
           />
           {avisoBloqueo && (
             <div className="flex flex-wrap items-start gap-3">
-              <p ref={avisoRef} role="alert" tabIndex={-1} className="flit-focus min-w-0 flex-[1_1_16rem] rounded text-sm" style={{ color: 'var(--flit-danger-ink)' }}>
+              <p ref={avisoRef} role="alert" tabIndex={-1} className="flit-focus min-w-0 flex-[1_1_16rem] rounded text-sm" style={{ color: 'var(--kit-naranja-texto)' }}>
                 {avisoBloqueo.texto}
               </p>
               {avisoBloqueo.nodo && (

@@ -11,6 +11,10 @@
 //  2. Una placa puede tener varios trámites. El concepto del recibo ("MATRICULA INICIAL", "PRENDA")
 //     desempata; si aun así quedan varios, decide Operaciones en la cola de revisión — nunca el
 //     sistema por su cuenta, porque asociar el pago al trámite equivocado descuadra la liquidación.
+//
+// Bug #14815: `registrar` (carga manual, Drive y el universal vía `registrarDesdeRevision`) descuenta la bolsa
+// con `cobrarPagoDerecho` en la misma tx, ANTES del INSERT (bloquea el trámite primero, RN-P4 de
+// `flito-bolsas.descuento-pago.ts`). El universal ya cobró con la misma llave por ítem: no hay doble cobro.
 
 import { createHash } from 'crypto';
 import { and, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
@@ -31,6 +35,7 @@ import { separarPaginas, nombrePagina, PdfDemasiadoGrandeError } from '../../sha
 import { loggerFor } from '../../shared/logger.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { condicionPorOrganismos } from '../../shared/alcance-filas.js';
+import { cobrarPagoDerecho } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 const log = loggerFor('flito-derechos');
 
@@ -165,8 +170,8 @@ export interface CandidatoTramite {
  */
 const FLIT_ESTADOS_CON_DERECHO = ['aprobado'] as const;
 
-/** Lista para un `IN (...)`, con cada estado como parámetro propio. */
-function sqlEstadosConDerecho() {
+/** Lista para un `IN (...)`, con cada estado como parámetro propio. Exportada para el buscador de la cola de revisión (Bug #14569). */
+export function sqlEstadosConDerecho() {
   return sql.join(FLIT_ESTADOS_CON_DERECHO.map((e) => sql`${e}`), sql`, `);
 }
 
@@ -603,6 +608,7 @@ async function registrar(
   const tipoRecibo = extraccion[CampoDerechoTramite.TIPO_TRAMITE]?.valor ?? null;
 
   return db.transaction(async (tx) => {
+    await cobrarPagoDerecho(tx, cand.tramiteId, valor, ctx); // Bug #14815
     const [d] = await tx.insert(flitoDerechosTramite).values({
       tramiteId: cand.tramiteId,
       organismoCodigo: cand.organismoCodigo,

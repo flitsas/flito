@@ -149,7 +149,15 @@ Devuelve EXCLUSIVAMENTE este JSON:
 // reconocibles. Prompt APARTE del de SOAT (decisión P2 del diseño): el canal Cliente no cambia de
 // costo ni de escalación. Pide los 7 datos del vehículo y SOLO la dirección del comprador —nada de
 // nombre, documento ni teléfono (minimización, Ley 1581)— con las mismas reglas de «no inventar».
-export const PROMPT_FACTURA_VENTA_VEHICULO = `Extrae los datos del VEHÍCULO de esta FACTURA DE VENTA de un vehículo (emitida por un concesionario) colombiana.
+// HU #14293: también número, fecha de emisión y avalúo. No reutiliza `valorVehiculo` del canal SOAT,
+// que pide entero y admite el total con confianza media.
+// HU #14665: la certificación sin trámite deja de exigir la placa y extrae el PROPIETARIO (comprador)
+// desde esta misma factura, para no reteclearlo. Los cinco campos y sus reglas son un calco EXACTO de
+// los del comprador en `PROMPT_FACTURA_VENTA` (persona natural vs. jurídica, "el comprador NO es el
+// emisor..."): dos reglas distintas para el mismo dato en el mismo documento solo producirían lecturas
+// que se contradicen entre los dos canales. El correo y el teléfono SIGUEN sin pedirse (minimización,
+// Ley 1581): esta certificación no los usa.
+export const PROMPT_FACTURA_VENTA_VEHICULO = `Extrae los datos del VEHÍCULO y del COMPRADOR de esta FACTURA DE VENTA de un vehículo (emitida por un concesionario) colombiana.
 
 Campos del VEHÍCULO:
 - vin: número de identificación del vehículo (VIN / chasis / serie), 17 caracteres. Transcribe EXACTO, sin normalizar.
@@ -160,17 +168,36 @@ Campos del VEHÍCULO:
 - cilindrada: la cilindrada en centímetros cúbicos. Solo dígitos.
 - clase: la clase del vehículo (ej. "AUTOMÓVIL", "CAMIONETA", "MOTOCICLETA").
 
-Campos de ubicación del COMPRADOR / ADQUIRIENTE:
-    * CRÍTICO: el comprador NO es el EMISOR de la factura (el concesionario, con el logo y el NIT grande arriba). NUNCA tomes la dirección del emisor. Si no distingues con seguridad el bloque del comprador, deja estos tres campos en null.
+Campos del COMPRADOR / ADQUIRIENTE:
+QUIÉN ES: la persona o empresa que COMPRA el vehículo. Búscala bajo las etiquetas "COMPRADOR", "ADQUIRIENTE", "CLIENTE", "SEÑOR(ES)" o "FACTURAR A".
+    * CRÍTICO: el comprador NO es el EMISOR de la factura. El emisor es el concesionario/vendedor: es el que lleva el logo, el encabezado y el NIT grande arriba, y a veces la firma o la resolución de facturación. NUNCA tomes los datos del emisor como los del comprador.
+    * Si no distingues con seguridad cuál de los dos bloques es el comprador, deja TODOS estos campos en null. Es preferible a copiar los del concesionario.
+- nombres: nombres de pila del comprador, cuando es una PERSONA NATURAL. null si el comprador es una empresa.
+- apellidos: apellidos del comprador, cuando es una PERSONA NATURAL. null si el comprador es una empresa.
+- razonSocial: nombre de la empresa compradora, cuando el comprador es una PERSONA JURÍDICA. null si el comprador es una persona natural.
+    * CRÍTICO (excluyentes): o devuelves nombres Y apellidos con razonSocial en null, o devuelves razonSocial con nombres Y apellidos en null. NUNCA los dos juegos a la vez. Si el documento del comprador es un NIT, es una empresa; si es una cédula, es una persona natural.
+- tipoDocumento: el tipo de documento del comprador. UNO de exactamente estos valores: CC, CE, TI, PAS, PPT, NIT, RC, PT.
+    * Si el documento no dice qué tipo es, responde null. NO lo deduzcas de que haya razón social ni de la longitud del número.
+- numeroDocumento: el número de documento del comprador (cédula o NIT), tal como aparece. NO tomes el NIT del concesionario emisor.
 - direccion: la dirección del comprador.
 - municipio: el municipio/ciudad del comprador.
 - departamento: el departamento del comprador.
 
-NO extraigas nombre, documento, correo ni teléfono de nadie.
+Campos del DOCUMENTO:
+- numeroFactura: el consecutivo de la factura de venta, tal cual y con su prefijo. Si el prefijo y el consecutivo están impresos separados por un espacio, únelos sin separador ("FV99 1234" → "FV991234"). Lo mismo tras la etiqueta "No." ("No. ZZ 1234" → "ZZ1234"). Si la cabecera dice "N°", es el valor impreso, sin guion. Léelo del contenido del documento, NUNCA del nombre del archivo. NUNCA el número de resolución, la autorización DIAN ni la orden de compra.
+- fechaFactura: la fecha de EMISIÓN de la factura. En algunas plantillas viene como "Expedición" o como "Fecha" junto a "Fecha Vencimiento:". NUNCA la fecha de vencimiento, validación DIAN, recepción, generación, levante, declaración ni orden de compra. Si no identificas con seguridad la de emisión, devuelve null.
+    * AMBIGÜEDAD DE ORDEN DÍA/MES: la mayoría de emisores colombianos escriben día/mes/año, pero algunos (sistemas extranjeros) usan mes/día/año. Si el día de la fecha de emisión es 12 o menor, las dos lecturas (día/mes y mes/día) son fechas válidas y NO puedes saber cuál usó el emisor solo mirando los dígitos de ESE campo.
+    * Antes de responder confianza "alta" para una fecha con día ≤12, busca en el RESTO del documento una confirmación inequívoca del orden que usa ESTE emisor: (a) la misma fecha escrita con el mes en LETRAS en cualquier parte del documento, o (b) otra fecha del documento con día >12 (ahí el orden es forzoso) que demuestre la convención de este emisor.
+    * Si la fecha de emisión aparece impresa en el documento en dos órdenes de dígitos distintos para lo que parece el mismo dato, eso NO es una confirmación: es un emisor que mezcla convenciones y no puedes saber cuál de las dos es la correcta. En ese caso responde valor=null y confianza=null, aunque ambas lecturas sean fechas válidas.
+    * Si el día es 12 o menor y no encuentras ninguna confirmación de las anteriores, NUNCA respondas "alta": responde confianza "baja" (con tu mejor lectura) o null si ni siquiera confías un poco en el valor.
+    * Si el día de la fecha de emisión es 13 o mayor, el orden día/mes es el único posible: no hay ambigüedad y puedes responder "alta" con la confianza habitual.
+- avaluoComercial: el valor del vehículo ANTES de impuestos ("Subtotal Base gravable", "SUB TOTAL", "VALOR ANTES DE IMPUESTOS"), con sus decimales y tal como está impreso. Si la factura trae "Total Bruto", ese valor manda sobre "Subtotal" y "SUB TOTAL", tenga o no "Descuentos": "Total Bruto" NO es el total de la factura. NUNCA el total de la factura, NUNCA un valor con IVA, impuesto al consumo u otros cargos, NUNCA "Total a Pagar" ni la columna "Total" de la fila del producto. Si hay varios productos, es el de la fila del vehículo antes de impuestos y no "Total Bruto"; si no identificas esa fila con seguridad, devuelve null. Un valor impreso en 0 es "0"; si no aparece es null, no lo rellenes con 0.
+
+NO extraigas correo ni teléfono de nadie.
 Si un dato no aparece o no es legible, devuelve null. NO lo inventes ni lo deduzcas.
 
 Devuelve EXCLUSIVAMENTE este JSON:
-{"vin":{"valor":null,"confianza":null},"marca":{"valor":null,"confianza":null},"linea":{"valor":null,"confianza":null},"anioVehiculo":{"valor":null,"confianza":null},"color":{"valor":null,"confianza":null},"cilindrada":{"valor":null,"confianza":null},"clase":{"valor":null,"confianza":null},"direccion":{"valor":null,"confianza":null},"municipio":{"valor":null,"confianza":null},"departamento":{"valor":null,"confianza":null}}`;
+{"vin":{"valor":null,"confianza":null},"marca":{"valor":null,"confianza":null},"linea":{"valor":null,"confianza":null},"anioVehiculo":{"valor":null,"confianza":null},"color":{"valor":null,"confianza":null},"cilindrada":{"valor":null,"confianza":null},"clase":{"valor":null,"confianza":null},"nombres":{"valor":null,"confianza":null},"apellidos":{"valor":null,"confianza":null},"razonSocial":{"valor":null,"confianza":null},"tipoDocumento":{"valor":null,"confianza":null},"numeroDocumento":{"valor":null,"confianza":null},"direccion":{"valor":null,"confianza":null},"municipio":{"valor":null,"confianza":null},"departamento":{"valor":null,"confianza":null},"numeroFactura":{"valor":null,"confianza":null},"fechaFactura":{"valor":null,"confianza":null},"avaluoComercial":{"valor":null,"confianza":null}}`;
 
 // ─────────────────────────── Derecho de tránsito (HU #10950) ─────────────────
 // Un solo prompt para TODOS los organismos. Funciona porque la extracción es semántica ("el total a
@@ -257,3 +284,33 @@ Reglas:
 
 Devuelve EXCLUSIVAMENTE este JSON:
 {"total_paginas":0,"documentos":[{"paginas":[1,2],"tipo_probable":"factura_soat|recibo_impuesto|recibo_derecho|factura_servicio|comprobante_transferencia|cuenta_cobro|otro","confianza":"alta|media|baja"}]}`;
+
+// ──────────────────── Fecha de expedición de documentos de la compañía ────────────────────
+// HU #13890 (ADR-0028 §8): la bolsa de compañía guarda Cámara de Comercio, RUT y certificado bancario,
+// que valen 30 días desde su expedición. Del documento SOLO se pide la fecha: no se extrae ni se persiste
+// nada más (ni NIT, ni representante, ni cuenta). La cédula NUNCA llega a estos prompts (D8).
+const SALIDA_FECHA_EXPEDICION = `Devuelve EXCLUSIVAMENTE este JSON, con la fecha en formato dd/mm/aaaa (si el mes viene en letras, conviértelo a número; null si no la ves con claridad):
+{"fecha_expedicion":{"valor":"dd/mm/aaaa","confianza":"alta|media|baja|null"}}
+- NO devuelvas ningún otro dato del documento.
+- Si hay varias fechas y no puedes saber cuál es la de expedición/generación, valor=null y confianza=null.`;
+
+export const PROMPT_EXPEDICION_CAMARA_COMERCIO = `Este documento debería ser un CERTIFICADO DE EXISTENCIA Y REPRESENTACIÓN LEGAL de una Cámara de Comercio colombiana.
+Lee SOLO la FECHA DE EXPEDICIÓN del certificado (suele aparecer arriba como "Fecha expedición", "Expedido el", "Fecha y hora de expedición" o en el pie con el código de verificación).
+- NO la confundas con la fecha de matrícula, de renovación, de constitución, ni con las fechas de inscripción de actos.
+- Si el documento no es un certificado de Cámara de Comercio: valor=null y confianza=null.
+
+${SALIDA_FECHA_EXPEDICION}`;
+
+export const PROMPT_EXPEDICION_RUT = `Este documento debería ser un REGISTRO ÚNICO TRIBUTARIO (RUT, formulario 001 de la DIAN) colombiano.
+Lee SOLO la fecha en que se GENERÓ o EXPIDIÓ este ejemplar del RUT (casilla "Fecha generación documento PDF", "Fecha de expedición" o la marca "Fecha:" del pie del formulario).
+- NO la confundas con la fecha de inicio de actividad, de inscripción, de constitución ni de actualización de responsabilidades.
+- Si el documento no es un RUT: valor=null y confianza=null.
+
+${SALIDA_FECHA_EXPEDICION}`;
+
+export const PROMPT_EXPEDICION_CERTIFICADO_BANCARIO = `Este documento debería ser una CERTIFICACIÓN BANCARIA (constancia de titularidad de cuenta) emitida por un banco colombiano.
+Lee SOLO la FECHA DE EXPEDICIÓN de la certificación (suele estar al inicio, junto a la ciudad, o al final antes de la firma: "Bogotá, 3 de octubre de 2026", "Fecha de expedición", "Se expide a los…").
+- NO la confundas con la fecha de apertura de la cuenta ni con fechas de movimientos o saldos.
+- Si el documento no es una certificación bancaria: valor=null y confianza=null.
+
+${SALIDA_FECHA_EXPEDICION}`;

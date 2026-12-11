@@ -22,6 +22,8 @@ import { startAnthropicHealthCron, stopAnthropicHealthCron } from './modules/ai/
 import { startPortalReminderCron, stopPortalReminderCron } from './modules/tramites/portal-reminder.cron.js';
 import { startValidacionStaleCron, stopValidacionStaleCron } from './modules/tramites/validacion-stale.cron.js';
 import { startImpuestosAnalisisCron, stopImpuestosAnalisisCron } from './modules/flito-impuestos/flito-impuestos-analisis.cron.js';
+import { startBolsasDocumentosOcrCron, stopBolsasDocumentosOcrCron } from './modules/flito-bolsas-documentos/flito-bolsas-documentos-ocr.cron.js';
+import { startBolsasDocumentosPurgaCron, stopBolsasDocumentosPurgaCron } from './modules/flito-bolsas-documentos/flito-bolsas-documentos-purga.cron.js';
 import { startImpuestosEnvioFlit2Cron, stopImpuestosEnvioFlit2Cron } from './modules/flito-impuestos/flito-impuestos-envio-flit2.cron.js';
 import { startImpuestosEnvioFlit1Cron, stopImpuestosEnvioFlit1Cron } from './modules/flito-impuestos/flito-impuestos-envio-flit1.cron.js';
 import { registrarPasosAnalisisImpuestos } from './modules/flito-impuestos/flito-impuestos.analisis.pasos.js';
@@ -38,13 +40,28 @@ import {
   startSoatRetencionCron, stopSoatRetencionCron,
 } from './modules/flito-soat/flito-soat-retencion.cron.js';
 import {
+  startLogisticaRetencionCron, stopLogisticaRetencionCron,
+} from './modules/flito-logistica/flito-logistica-retencion.cron.js';
+import { startAvisosPurgaCron, stopAvisosPurgaCron } from './modules/flito-avisos/flito-avisos.cron.js';
+import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
+import { startDrflitPurgaCron, stopDrflitPurgaCron } from './modules/flito-dr-flit/dr-flit.cron.js';
+import {
   startSoatBorradosPendientesCron, stopSoatBorradosPendientesCron,
 } from './modules/flito-soat/flito-soat-borrados-pendientes.cron.js';
 import { verificarCatalogoAlArrancar } from './modules/permisos/permisos.service.js';
+import { comprobarLlavesPiiAlArrancar } from './modules/privacy/rotacion/comprobar-llaves.js';
 import { closeRedis } from './shared/redis.js';
+import { cerrarUsoLegacy, flushUsoLegacy } from './modules/uso-legacy/uso-legacy.service.js';
+import { cerrarConsumoIa, vaciarConsumoIa } from './shared/ia-consumo/escritor.js';
 import { loggerFor } from './shared/logger.js';
 
 const log = loggerFor('server');
+
+// Feature #13978 (ADR-0034 D2, AC3 de #14100): con una llave PII equivocada este proceso no llega a
+// aceptar peticiones ni a arrancar crons. Va aquí y no en `crypto.ts` ni en `app.ts` para que tests y
+// scripts que los importan no la ejecuten.
+await comprobarLlavesPiiAlArrancar();
+
 const app = createApp();
 
 // HU #12081 (AC6) — El catálogo lo declara el PRODUCTO, no el administrador. Aquí se comprueba que
@@ -91,6 +108,8 @@ const server = app.listen(env.PORT, () => {
     startPortalReminderCron();
     startValidacionStaleCron();
     startImpuestosAnalisisCron();
+    startBolsasDocumentosOcrCron();
+    startBolsasDocumentosPurgaCron();
     // HU #13268: envío del comprobante de pago a FLIT 2 (no toma nada con FLIT2_ADJUNTOS_ENVIO_HABILITADO apagada).
     startImpuestosEnvioFlit2Cron();
     startImpuestosEnvioFlit1Cron();
@@ -124,6 +143,19 @@ const server = app.listen(env.PORT, () => {
     // solicitudes por validar descartadas hace 30 días o más (03:00 de Colombia). Noop si
     // SOAT_RETENCION_CRON_ENABLED!=1. Candado `flito-soat-retencion`.
     startSoatRetencionCron();
+    // FLITO Logística: retención de la cédula a 10 años (HU #14113, Ley 1581) — anula
+    // `documento_cifrado` y `documento_ultimos` en las firmas vencidas (03:00 de Colombia). Noop si
+    // LOGISTICA_RETENCION_CRON_ENABLED!=1. Candado `flito-logistica-retencion`.
+    startLogisticaRetencionCron();
+    // Épica #14707 (ADR-0049 §7): purga diaria de avisos por usuario (vistos > 90 días, no vistos > 180). Candado
+    // `flito-avisos-purga`; 04:00 hora de Colombia.
+    startAvisosPurgaCron();
+    // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
+    // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
+    startSoatMasivoCron();
+    // Dr. Flit (HU #13804, D6): purga a 12 meses de los intentos de radicación en FLIT - SOPORTE
+    // (03:00 de Colombia). Noop si DRFLIT_PURGA_CRON_ENABLED!=1. Candado `flito-drflit-purga`.
+    startDrflitPurgaCron();
     // FLITO SOAT: borrados pendientes del almacenamiento (HU #13410) — reintenta cada hora el borrado
     // de los objetos de adicionales eliminados. Noop si SOAT_BORRADOS_PENDIENTES_CRON_ENABLED!=1.
     // Candado `flito-storage-borrados-pendientes`.
@@ -140,6 +172,12 @@ function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   log.info({ signal, graceMs: GRACE_MS }, 'shutdown signal recibido');
+
+  // HU #13989 (ADR-0033 §2): flush inmediato, porque un SSE abierto puede impedir que `server.close`
+  // termine a tiempo y entonces se sale por `forceExitTimer`. El temporizador sigue vivo en el drenado.
+  void flushUsoLegacy();
+  // Contrato ia-consumo v1: el registro de consumo de IA se vacía ya y otra vez al cerrar HTTP (tope 3 s).
+  void vaciarConsumoIa();
 
   stopReconciler();
   stopPurger();
@@ -161,6 +199,8 @@ function shutdown(signal: string) {
   stopPortalReminderCron();
   stopValidacionStaleCron();
   stopImpuestosAnalisisCron();
+  stopBolsasDocumentosOcrCron();
+  stopBolsasDocumentosPurgaCron();
   stopImpuestosEnvioFlit2Cron();
   stopImpuestosEnvioFlit1Cron();
   stopDerechosDriveCron();
@@ -171,6 +211,10 @@ function shutdown(signal: string) {
   stopComparendosPurgaCron();
   stopSoatVigenciaCron();
   stopSoatRetencionCron();
+  stopLogisticaRetencionCron();
+  stopAvisosPurgaCron();
+  stopSoatMasivoCron();
+  stopDrflitPurgaCron();
   stopSoatBorradosPendientesCron();
 
   const forceExitTimer = setTimeout(() => {
@@ -186,6 +230,8 @@ function shutdown(signal: string) {
       process.exit(1);
     }
     log.info('HTTP cerrado');
+    await cerrarUsoLegacy();
+    await cerrarConsumoIa();
     try { await closeRedis(); } catch (e) { log.warn({ err: (e as Error).message }, 'redis close error'); }
     log.info('saliendo');
     process.exit(0);

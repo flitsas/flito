@@ -88,6 +88,12 @@ jobs:
           node --test scripts/check-roles-web.test.mjs
           npm run check:roles-web
 
+      # HU #13769 (AC3) — las capturas de la Ayuda FLITO se generan sobre fixtures demo. Esta prueba
+      # exige que placas, cédulas, NIT, teléfonos, correos, VIN y nombres de esos fixtures cumplan las
+      # reglas de datos ficticios de `e2e/helpers/datos-demo.ts`. Sin build ni navegador (node:test).
+      - name: Datos demo de las capturas de Ayuda sin PII real (web)
+        run: node --experimental-strip-types --test apps/web/e2e/helpers/datos-demo.test.ts
+
       # Contraste, DOS invariantes distintas en el mismo script:
       #   · Bug #11720 (oscuro) · Bug #11767 (claro) — la CommandPalette en LOS DOS temas. El
       #     claro es el de por defecto y estuvo sin cubrir hasta el #11767: se medía sólo el
@@ -149,9 +155,10 @@ jobs:
       # node_modules y el build de shared-types; «Esperar poppler-utils» lo exige antes de
       # vitest. Un proceso en segundo plano sobrevive entre pasos del mismo job (el runner lo
       # limpia al final).
+      # Bug #14569: qpdf en la misma línea; el test real de shared/pdf/pdf-cifrado.ts lo usa.
       - name: Instalar poppler-utils (en segundo plano)
         run: |
-          nohup bash -c 'sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils' \
+          nohup bash -c 'sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils qpdf' \
             > /tmp/poppler.log 2>&1 &
           echo $! > /tmp/poppler.pid
 
@@ -169,8 +176,8 @@ jobs:
       - name: Esperar poppler-utils
         run: |
           while kill -0 "$(cat /tmp/poppler.pid)" 2>/dev/null; do sleep 1; done
-          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
-            echo "::error::poppler-utils no quedó instalado"; cat /tmp/poppler.log; exit 1
+          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null || ! command -v qpdf >/dev/null; then
+            echo "::error::poppler-utils/qpdf no quedó instalado"; cat /tmp/poppler.log; exit 1
           fi
 
       - name: Test API (vitest, shard ${{ matrix.shard }}/4)
@@ -198,6 +205,13 @@ jobs:
       # runner (ver «Heap de build:api» en AGENTS.md): sin flag y con el árbol frío compila.
       - name: Build API (tsc)
         run: npm run build:api
+
+      # DOCS: contratos de Atlas. Toda ruta de Express debe estar en contracts/openapi/flito-api.v1.yaml, y al revés. El
+      # inventario sale del Express real (sin BD ni red), con shared-types ya compilado arriba. Corrección: npm run contrato:generar.
+      - name: Rutas de Express contra el contrato OpenAPI
+        run: |
+          node --test scripts/contratos/rutas-openapi.test.mjs
+          npm run check:contrato-rutas
 
   build-web:
     name: build web
@@ -266,7 +280,7 @@ jobs:
   # Gate de lint — ESLint flat config (eslint.config.mjs). Son ERROR (= check
   # rojo) max-lines (800 global; techos congelados por archivo legacy) y
   # react-hooks/rules-of-hooks. La deuda preexistente reporta como warnings
-  # sin bloquear; endurecimiento gradual documentado en AGENTS.md.
+  # sin bloquear, con ratchet por regla (scripts/check-lint-baseline.mjs); detalle en AGENTS.md.
   lint:
     name: lint
     runs-on: ubuntu-latest
@@ -292,8 +306,21 @@ jobs:
           restore-keys: |
             eslint-v1-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-
 
+
+      - name: Tests del ratchet de warnings
+        run: node --test scripts/check-lint-baseline.test.mjs
+
       - name: ESLint
         run: npm run lint -- --cache --cache-location "$ESLINT_CACHE_LOCATION" --cache-strategy content
+
+      # El checkout de un PR solo trae el merge commit; el ratchet compara su línea base con la de
+      # develop (AC3 de HU #13985). En promociones no aplica: un hotfix en la base no es una subida.
+      - name: Traer la línea base de develop
+        if: github.base_ref == 'develop'
+        run: git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop
+
+      - name: Ratchet de warnings por regla
+        run: node scripts/check-lint-baseline.mjs
 
   # Gate de seguridad SCA — precondición de merge #6 de flit-integration-ado.
   # Falla con cualquier vulnerabilidad High o Critical en dependencias de
@@ -354,6 +381,15 @@ jobs:
             --branch "$HEAD_REF" \
             --title "$PR_TITLE" \
             --files-from /tmp/naming-changed.txt
+
+      # ADR-0035 §C: entrar a develop equivale a aplicarse en DEV. Va en este job porque ya es
+      # check obligatorio, corre solo en PRs y hace fetch-depth: 0. En promociones no aplica.
+      - name: Tests del check de migraciones inmutables
+        run: node --test scripts/check-migraciones-inmutables.test.mjs
+
+      - name: Migraciones existentes en develop inmutables
+        if: github.base_ref == 'develop'
+        run: node scripts/check-migraciones-inmutables.mjs --base origin/develop
 
   # Gate de veredictos pre-PR — enforcement parcial de la disciplina de
   # .cursor/rules/pre-pr-gates.mdc. Los gates (flit-code-review, qa-agent B,
@@ -434,7 +470,9 @@ jobs:
     name: e2e · visor PDF real
     needs: alcance
     if: needs.alcance.outputs.codigo == 'true'
-    # ubuntu-latest ya resuelve a 26.04; Playwright 1.59 no instala Chromium ahí.
+    # Fijado a 24.04: ubuntu-latest pasó a 26.04 y Playwright 1.59.1 no publica Chromium para esa
+    # versión («Playwright does not support chromium on ubuntu26.04-x64»). Volver a ubuntu-latest
+    # cuando se suba Playwright a una versión que lo soporte.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:

@@ -190,12 +190,10 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   });
   // HU #13769 AC4 — ficha piloto con una captura por paso clave, todas con alt y en disco (el test de
   // arriba ya valida src/carpeta/archivo) y ≤ 200 KB.
-  test('HU #13769 AC4 — flito_logistica_ruta cita sus 5 capturas NN-<paso>.png con alt y ≤ 200 KB', () => {
+  test('HU #13769 AC4 — flito_logistica_ruta cita sus capturas NN-<paso>.png con alt y ≤ 200 KB', () => {
     const md = leer('apps/web/src/content/ayuda/flito_logistica_ruta.md');
     const imgs = [...md.matchAll(/!\[([^\]]+)\]\(\.\/flito_logistica_ruta\/(\d{2}-[a-z0-9-]+\.png)\)/g)];
-    expect(imgs.map((m) => m[2])).toEqual([
-      '01-recoger-licencias.png', '02-resultado-validacion.png', '03-confirmar-recogida.png', '04-entregar.png', '05-sin-conexion.png',
-    ]);
+    expect(imgs.map((m) => m[2])).toEqual(['04-entregar.png', '05-sin-conexion.png']); // 01-03 dejaron de citarse con la HU #14111
     for (const [, alt, archivo] of imgs) {
       expect(alt.trim().length, archivo).toBeGreaterThan(10);
       expect(statSync(resolve(raiz, 'apps/web/public/ayuda/flito_logistica_ruta', archivo)).size, archivo).toBeLessThanOrEqual(200 * 1024);
@@ -228,24 +226,31 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // con alt y ≤ 200 KB, en el orden en que la ficha las cita (AC2), y diagrama SVG con alt donde el
   // proceso tiene más de 3 pasos o decisiones (AC3). Gastos diarios es de solo lectura: sin diagrama.
   const FACTURACION_13770: Record<string, { version: string; fecha: string; capturas: string[]; diagrama: string | null }> = {
-    siigo_parametrizacion: { version: '1.1', fecha: '2026-10-21', diagrama: 'camino-a-produccion.svg', capturas: [
+    siigo_parametrizacion: { version: '1.6', fecha: '2026-11-25', diagrama: 'camino-a-produccion.svg', capturas: [
       '01-compuerta.png', '02-mapeo-de-conceptos.png', '03-editar-concepto.png', '04-terceros.png', '05-sincronizar-terceros.png'] },
-    siigo_operacion: { version: '1.2', fecha: '2026-10-21', diagrama: 'camino-caso-detenido.svg', capturas: [
+    siigo_operacion: { version: '1.7', fecha: '2026-11-25', diagrama: 'camino-caso-detenido.svg', capturas: [
       '01-bandeja.png', '02-ver-caso.png', '03-reintentar-varios.png'] },
-    flito_comprobantes: { version: '1.2', fecha: '2026-10-22', diagrama: 'camino-comprobante.svg', capturas: [
+    flito_comprobantes: { version: '1.8', fecha: '2026-11-25', diagrama: 'camino-comprobante.svg', capturas: [
       '01-cargar.png', '02-cola.png', '03-asociar.png'] },
-    flito_conciliacion: { version: '1.1', fecha: '2026-10-21', diagrama: 'ciclo-boleta.svg', capturas: [
+    flito_conciliacion: { version: '1.7', fecha: '2026-11-25', diagrama: 'ciclo-boleta.svg', capturas: [
       '01-cargar-boleta.png', '02-bandeja.png', '03-detalle-sin-cuadrar.png', '04-conciliar.png', '05-comprobante-pse.png'] },
-    flito_bolsas: { version: '1.1', fecha: '2026-10-21', diagrama: 'ciclo-periodo.svg', capturas: [
-      '01-periodo-y-kpi.png', '02-clientes.png', '03-detalle-cliente.png'] },
-    flito_tarifas: { version: '1.1', fecha: '2026-10-21', diagrama: 'vigencias.svg', capturas: [
+    // HU #13901: alta manual de la bolsa, conceptos y autogestión, inactivar y reactivar.
+    // HU #13892: paso 7 «Documentos» (v1.3); botón de descargar a la altura del kit en la 05 (v1.5).
+    // HU #13908: tránsito en el catálogo único: filtro Alcance, tabla de tránsitos, alta y detalle (v1.6).
+    // HU #13964: «Quitar» la versión vigente y el estado «retirada» del historial (v1.8).
+    flito_bolsas: { version: '2.0', fecha: '2026-12-01', diagrama: 'ciclo-periodo.svg', capturas: [
+      '01-cabecera-y-kpi.png', '02-companias.png', '03-crear-bolsa.png', '04-detalle-compania.png', '05-documentos.png'] },
+    // Épica #13763: modo Proveedores (lo que cada proveedor cobra a FLITO) y selector «Ver tarifas de» (v2.0).
+    flito_tarifas: { version: '2.5', fecha: '2026-11-25', diagrama: 'vigencias.svg', capturas: [
       '01-elegir-compania.png', '02-fijar-valor.png', '03-historial.png'] },
     // Citadas en el orden de los pasos de la ficha (la 01 ilustra el paso 5, «Por tarifar»).
-    flito_servicios_adicionales: { version: '1.1', fecha: '2026-10-21', diagrama: 'ciclo-tipo.svg', capturas: [
+    flito_servicios_adicionales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-tipo.svg', capturas: [
       '02-editar.png', '03-nuevo-tipo.png', '04-dados-de-baja.png', '01-catalogo.png'] },
-    finanzas_reporte_costos: { version: '1.1', fecha: '2026-10-21', diagrama: 'tres-verbos.svg', capturas: [
-      '01-filtros-y-periodo.png', '02-tabla.png', '03-acciones-de-fila.png', '04-consolidado.png'] },
-    finanzas_gastos_diarios: { version: '1.2', fecha: '2026-10-22', diagrama: null, capturas: [
+    // Épica #13763: rediseño (Columnas, Más filtros, chips, acción + menú ⋮) y costo de proveedor (v2.0).
+    finanzas_reporte_costos: { version: '2.9', fecha: '2026-12-01', diagrama: 'tres-verbos.svg', capturas: [
+      '01-filtros-y-periodo.png', '02-mas-filtros.png', '03-tabla.png', '04-columnas.png',
+      '05-costo-de-proveedor.png', '06-acciones-de-fila.png', '07-consolidado.png'] },
+    finanzas_gastos_diarios: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: [
       '01-tarjetas-y-total.png', '02-evolucion-diaria.png'] },
   };
 
@@ -292,19 +297,32 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // exactas, capturas citadas en orden con alt y ≤ 200 KB, diagrama SVG con alt o ninguno). Tablero y Bitácora
   // son de solo lectura y de tres pasos o menos: sin diagrama.
   const SOAT_13771: Record<string, { version: string; capturas: string[]; diagrama: string | null; fecha?: string }> = {
-    soat: { version: '1.2', diagrama: 'ciclo-soat.svg', capturas: [
+    // HU #13968: SOAT sin trámite por proveedor (soat y clients cambiaron de nuevo).
+    // Épica #14560: pastillas de estado con ícono y la primaria junto a Exportar a Excel (1.17; 1.16 venía del merge).
+    // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
+    soat: { version: '1.23', fecha: '2026-11-27', diagrama: 'ciclo-soat.svg', capturas: [
       '01-cola.png', '02-enviar-al-gestor.png', '03-detalle.png', '04-solicitar-soat.png'] },
-    flito_tramites: { version: '1.2', diagrama: 'camino-a-entregar.svg', capturas: [
-      '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-seleccion.png', '04-documentos-del-zip.png'] },
-    flito_revisiones: { version: '1.2', diagrama: 'resolver-o-descartar.svg', capturas: [
-      '01-cola-y-documento.png', '02-revisar-campos.png', '03-constancia.png'] },
-    flito_bitacora: { version: '1.2', diagrama: null, capturas: ['01-movimientos.png'] },
-    flito_comparendos: { version: '1.2', diagrama: 'ciclo-monitoreo.svg', capturas: [
+    // Bug #14532: Liquidación y Pagado en la ventana del ZIP (04-documentos-del-zip regenerada).
+    // Épica #14560: columna Propietario, panel Columnas (03-columnas) y detalle en ventana (04-detalle); selección y ZIP pasan a 05 y 06.
+    // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
+    flito_tramites: { version: '2.1', fecha: '2026-11-27', diagrama: 'camino-a-entregar.svg', capturas: [
+      '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
+      '05-seleccion.png', '06-documentos-del-zip.png'] },
+    // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
+    flito_revisiones: { version: '1.8', fecha: '2026-11-25', diagrama: 'resolver-o-descartar.svg', capturas: [
+      '01-cola-y-documento.png', '02-revisar-campos.png', '04-reintentar-lectura.png', '03-constancia.png'] },
+    flito_bitacora: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-movimientos.png'] },
+    flito_comparendos: { version: '1.7', fecha: '2026-11-25', diagrama: 'ciclo-monitoreo.svg', capturas: [
       '01-registros.png', '02-detalle.png', '03-sincronizacion.png', '04-configuracion.png'] },
-    // HU #13935: la ficha de Clientes cambió después (checks «FLITO gestiona»).
-    clients: { version: '1.4', fecha: '2026-10-24', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // HU #13935: la ficha de Clientes cambió después (checks «FLITO gestiona»); HU #13948: Estado y filtro;
+    // HU #13949: menú ⋮ para desactivar y activar (capturas sin cambio: el ⋮ queda fuera del encuadre).
+    // HU #13955: NIT duplicado bajo el campo y campo Sucursal en el alta (capturas sin cambio: el
+    // formulario de alta y la ficha fiscal no salen en ninguna).
+    // HU #13961: Proveedores con Estado, filtro y ⋮ para desactivar y activar (03-proveedores regenerada).
+    // HU #14336/#14337: proveedores con varios servicios (ficha 3.0 y 03-proveedores regenerada).
+    clients: { version: '3.7', fecha: '2026-11-25', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
-    flito_tablero: { version: '1.2', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
+    flito_tablero: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: ['01-indicadores-y-alertas.png', '02-por-estado.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(SOAT_13771)) {
@@ -350,21 +368,27 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #13772 — manuales del área Corredor Impuestos: misma comprobación que los bloques de Facturación y Corredor
   // SOAT (versión y fecha exactas, sin rutas, capturas citadas en orden con alt y ≤ 200 KB, diagrama SVG con alt).
   // Las dos fichas describen procesos de más de 3 pasos o con decisiones: las dos llevan diagrama.
-  const IMPUESTOS_13772: Record<string, { version: string; capturas: string[]; diagrama: string | null }> = {
-    flito_impuestos: { version: '1.1', diagrama: 'ciclo-impuesto.svg', capturas: [
+  const IMPUESTOS_13772: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
+    // Feature #14662/HU #14664: sección «Número, fecha y avalúo de la factura» (Corregir/Reintentar
+    // lectura, por fuera del semáforo y la certificación) — sin capturas nuevas: la sección queda
+    // fuera del encuadre de 05-detalle.png.
+    // HU #14665: «Certificar sin trámite» al patrón unificado (cabecera, embudo, búsqueda, columnas) — 1.18,
+    // sin capturas nuevas: la ficha no cita capturas de esa pestaña.
+    // Épica #14707 (PR A y PR B): bandeja rediseñada, trámite muerto y avisos de retiro.
+    flito_impuestos: { version: '1.21', fecha: '2026-11-27', diagrama: 'ciclo-impuesto.svg', capturas: [
       '01-cola.png', '02-seleccion.png', '03-carga-masiva.png', '04-validacion-runt.png', '05-detalle.png'] },
-    flito_derechos: { version: '1.1', diagrama: 'canastas-de-carga.svg', capturas: [
+    flito_derechos: { version: '1.6', fecha: '2026-11-25', diagrama: 'canastas-de-carga.svg', capturas: [
       '01-resultado-de-la-carga.png', '02-drive.png', '03-registrados.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(IMPUESTOS_13772)) {
-    test(`HU #13772 — ${clave}: versión ${esperado.version} del 2026-10-22, capturas y diagrama con alt`, () => {
+    test(`HU #13772 — ${clave}: versión ${esperado.version} del ${esperado.fecha ?? '2026-10-22'}, capturas y diagrama con alt`, () => {
       const md = leer(`apps/web/src/content/ayuda/${clave}.md`);
       const { encabezado, errores } = parsearFicha(md);
       expect(errores, clave).toEqual([]);
       // AC5 — la ficha cambió: sube la versión menor y la fecha.
       expect(encabezado!.version, `${clave} · version`).toBe(esperado.version);
-      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe('2026-10-22');
+      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe(esperado.fecha ?? '2026-10-22');
       // AC4 — sin rutas de API ni rutas de la app en el texto.
       expect(md, `${clave} · sin rutas`).not.toMatch(/`\/|\/api\/|\/flito\//);
 
@@ -395,24 +419,25 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #13773 — manuales del área Mensajero y Logística: misma comprobación que Facturación, Corredor SOAT y
   // Corredor Impuestos (versión y fecha exactas, sin rutas, capturas citadas en orden y dentro de su paso, una
   // sola lista ordenada en Pasos, diagrama SVG con alt). Las dos fichas describen procesos de más de 3 pasos.
-  // flito_logistica_ruta conserva sus 5 capturas de la piloto (HU #13769): el texto cambió, la pantalla no.
-  const LOGISTICA_13773: Record<string, { version: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '1.1', diagrama: 'ciclo-licencia.svg', capturas: [
-      '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-generacion-de-actas.png', '05-actas.png',
-      '06-firmar-y-despachar.png'] },
-    flito_logistica_ruta: { version: '1.2', diagrama: 'recorrido-mensajero.svg', capturas: [
-      '01-recoger-licencias.png', '02-resultado-validacion.png', '03-confirmar-recogida.png', '04-entregar.png',
-      '05-sin-conexion.png'] },
+  // HU #14116 — pestaña Viajes a cliente y paso de entrega; version 2.0 (cambio de fondo).
+  // HU #14120 — pestaña Motivos de llegada; version 2.1.
+  // HU #14121 — estado En FLIT en el filtro de Trámites y en Mis recogidas; 2.2 y 2.1.
+  const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
+    flito_logistica: { version: '3.5', fecha: '2026-11-25', diagrama: 'ciclo-licencia.svg', capturas: [
+      '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
+      '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
+    flito_logistica_ruta: { version: '2.9', fecha: '2026-11-25', diagrama: 'recorrido-mensajero.svg', capturas: [
+      '04-entregar.png', '05-sin-conexion.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(LOGISTICA_13773)) {
-    test(`HU #13773 — ${clave}: versión ${esperado.version} del 2026-10-22, capturas y diagrama con alt`, () => {
+    test(`HU #13773 — ${clave}: versión ${esperado.version} del ${esperado.fecha ?? '2026-10-22'}, capturas y diagrama con alt`, () => {
       const md = leer(`apps/web/src/content/ayuda/${clave}.md`);
       const { encabezado, errores } = parsearFicha(md);
       expect(errores, clave).toEqual([]);
       // AC5 — la ficha cambió: sube la versión menor y la fecha.
       expect(encabezado!.version, `${clave} · version`).toBe(esperado.version);
-      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe('2026-10-22');
+      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe(esperado.fecha ?? '2026-10-22');
       // AC4 — sin rutas de API ni rutas de la app en el texto.
       expect(md, `${clave} · sin rutas`).not.toMatch(/`\/|\/api\/|\/flito\//);
 
@@ -449,25 +474,28 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // 1.0; Roles y permisos e Integración con Siigo suben a 1.1 (Roles tenía 3 listas ordenadas en Pasos). Log de
   // accesos PII describe una consulta de 3 pasos: sin diagrama. Privacidad no tiene captura del diálogo de
   // anonimización ni de su resultado (AC4).
-  const ADMIN_13774: Record<string, { version: string; capturas: string[]; diagrama: string | null }> = {
-    privacy_log_pii: { version: '1.0', diagrama: null, capturas: ['01-resumen.png', '02-filtros.png'] },
-    users: { version: '1.0', diagrama: 'ciclo-usuario.svg', capturas: ['01-usuarios.png', '02-nuevo-usuario.png', '03-historial.png'] },
-    roles_permisos: { version: '1.1', diagrama: 'reparto-de-permisos.svg', capturas: [
+  // HU #13951: Roles y permisos sube a 1.2 (funciones exclusivas del Administrador); sus capturas no cambian.
+  // Épica #14560 (S5): Privacidad y Log de accesos PII suben a 1.1 al regenerar sus capturas con el UI Kit 2026; el texto no cambia.
+  // Épica #14560 (S4): Google Drive sube a 1.1 al regenerar sus 3 capturas con el UI Kit 2026; el texto no cambia.
+  const ADMIN_13774: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
+    privacy_log_pii: { version: '1.2', fecha: '2026-11-17', diagrama: null, capturas: ['01-resumen.png', '02-filtros.png'] },
+    users: { version: '1.8', fecha: '2026-11-17', diagrama: 'ciclo-usuario.svg', capturas: ['01-usuarios.png', '02-nuevo-usuario.png', '03-historial.png'] },
+    roles_permisos: { version: '1.5', fecha: '2026-11-25', diagrama: 'reparto-de-permisos.svg', capturas: [
       '01-roles.png', '02-arbol.png', '03-sin-guardar.png', '04-nuevo-rol.png'] },
-    drive: { version: '1.0', diagrama: 'procesar-cuentas.svg', capturas: ['01-carpeta-raiz.png', '02-carpeta.png', '03-resultado.png'] },
-    privacy: { version: '1.0', diagrama: 'derecho-al-olvido.svg', capturas: ['01-documento.png', '02-registros-afectados.png'] },
-    siigo_credenciales: { version: '1.1', diagrama: 'ciclo-credencial.svg', capturas: [
+    drive: { version: '1.2', fecha: '2026-11-17', diagrama: 'procesar-cuentas.svg', capturas: ['01-carpeta-raiz.png', '02-carpeta.png', '03-resultado.png'] },
+    privacy: { version: '1.2', fecha: '2026-11-17', diagrama: 'derecho-al-olvido.svg', capturas: ['01-documento.png', '02-registros-afectados.png'] },
+    siigo_credenciales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-credencial.svg', capturas: [
       '01-ambientes.png', '02-registrar.png', '03-probar-conexion.png', '04-historial.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(ADMIN_13774)) {
-    test(`HU #13774 — ${clave}: versión ${esperado.version} del 2026-10-22, capturas y diagrama con alt`, () => {
+    test(`HU #13774 — ${clave}: versión ${esperado.version} del ${esperado.fecha ?? '2026-10-22'}, capturas y diagrama con alt`, () => {
       const md = leer(`apps/web/src/content/ayuda/${clave}.md`);
       const { encabezado, errores } = parsearFicha(md);
       expect(errores, clave).toEqual([]);
       // AC5 — la ficha cambió: sube la versión menor y la fecha.
       expect(encabezado!.version, `${clave} · version`).toBe(esperado.version);
-      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe('2026-10-22');
+      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe(esperado.fecha ?? '2026-10-22');
       // AC4 — sin rutas de API ni rutas de la app en el texto.
       expect(md, `${clave} · sin rutas`).not.toMatch(/`\/|\/api\/|\/flito\//);
 
@@ -503,19 +531,20 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #13775 — Tablero de control (General) y Organismos de tránsito (grupo Tránsito): misma comprobación que
   // ADMIN_13774. Las dos nacen en 1.0. «Sin rutas» admite solo el enlace interno a otra ficha de la Ayuda
   // (`/flito/ayuda/<clave>`), que es el aviso de AC2 en «Cómo se entra» del Tablero de control.
-  const TRANSITO_13775: Record<string, { version: string; capturas: string[]; diagrama: string | null }> = {
-    dashboard: { version: '1.0', diagrama: 'que-ve-al-entrar.svg', capturas: ['01-estado-operativo.png', '02-atencion-y-atajos.png'] },
-    transito_organismos: { version: '1.0', diagrama: 'cambio-de-modalidad.svg', capturas: [
+  const TRANSITO_13775: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
+    // Rediseño UI Kit 2026 (Épica #14560, S6): banner de Inicio con las cifras y esqueletos al cargar.
+    dashboard: { version: '1.3', fecha: '2026-11-25', diagrama: 'que-ve-al-entrar.svg', capturas: ['01-estado-operativo.png', '02-atencion-y-atajos.png'] },
+    transito_organismos: { version: '1.2', fecha: '2026-11-25', diagrama: 'cambio-de-modalidad.svg', capturas: [
       '01-organismos.png', '02-general.png', '03-autogestion.png', '04-plantilla.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(TRANSITO_13775)) {
-    test(`HU #13775 — ${clave}: versión ${esperado.version} del 2026-10-22, capturas y diagrama con alt`, () => {
+    test(`HU #13775 — ${clave}: versión ${esperado.version} del ${esperado.fecha ?? '2026-10-22'}, capturas y diagrama con alt`, () => {
       const md = leer(`apps/web/src/content/ayuda/${clave}.md`);
       const { encabezado, errores } = parsearFicha(md);
       expect(errores, clave).toEqual([]);
       expect(encabezado!.version, `${clave} · version`).toBe(esperado.version);
-      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe('2026-10-22');
+      expect(String(encabezado!.fecha), `${clave} · fecha`).toBe(esperado.fecha ?? '2026-10-22');
       // AC4 — sin rutas de API ni rutas de la app en el texto (salvo el enlace interno a otra ficha).
       const sinEnlacesAyuda = md.replace(/\]\(\/flito\/ayuda\/[a-z_]+(#[a-z0-9-]+)?\)/g, ']()');
       expect(sinEnlacesAyuda, `${clave} · sin rutas`).not.toMatch(/`\/|\/api\/|\/flito\//);

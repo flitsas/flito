@@ -32,10 +32,13 @@ import { USER_ROLES } from '@operaciones/shared-types';
 // pérdidas por la regla «todos» los vigilan `migracion-0233.test.ts` y el reporte en seco de la HU.
 import { leerRepartoSembrado, MIGRACIONES_ANTES_DEL_ARBOL } from '../helpers/permisos-seed-sql.js';
 import { GUARDAS_MEDIDAS } from '../../src/modules/permisos/inventario.generado.js';
-import { OPERACIONES_DECLARADAS } from '../../src/modules/permisos/catalogo-operaciones.js';
+import { FUNCIONES_EXCLUSIVAS_ADMIN, OPERACIONES_DECLARADAS } from '../../src/modules/permisos/catalogo-operaciones.js';
 import { llaveDe } from '../../src/modules/permisos/inventario-guardas.js';
 // HU #13428: la unión de las operaciones nuevas de todas las áreas (Finanzas y Administración/Clientes/Perfil).
-import { PARTIDAS_DE_OPERACIONES_NUEVAS as PARTIDA_DE_OPERACION_NUEVA } from '../../src/modules/permisos/arbol/expansion.js';
+import {
+  ACCIONES_ARBOL, PARTIDAS_DE_OPERACIONES_NUEVAS as PARTIDA_DE_OPERACION_NUEVA,
+} from '../../src/modules/permisos/arbol/expansion.js';
+import { OPERACIONES_NACIDAS_EN_EL_ARBOL } from '../../src/modules/permisos/arbol/acciones-finanzas.js';
 
 /** Los 43 códigos de lectura del auditor, fijados a mano desde la foto y agrupados por módulo. */
 export const LECTURAS_DEL_AUDITOR = {
@@ -51,7 +54,7 @@ export const LECTURAS_DEL_AUDITOR = {
   logistica: ['logistica.consola.ver', 'logistica.consola.filtrar', 'logistica.actas.listar', 'logistica.actas.ver', 'logistica.actas.descargar', 'logistica.documento.ver'],
   liquidacion: ['liquidacion.liquidacion.ver', 'liquidacion.liquidacion.ver_eventos'],
   // HU #12373 retiró `parametrizacion.tarifas.listar`: el auditor ya no ve el cuadro de tarifas.
-  parametrizacion: ['parametrizacion.companias.listar', 'parametrizacion.proveedores.listar', 'parametrizacion.organismos.listar', 'parametrizacion.organismos.ver_vigencias'],
+  parametrizacion: ['parametrizacion.companias.listar', 'parametrizacion.proveedores.listar', 'parametrizacion.proveedores.historial', 'parametrizacion.organismos.listar', 'parametrizacion.organismos.ver_vigencias'],
   // HU #12171 — el historial de cambios de usuarios y permisos: solo lectura, y las dos son GET.
   usuarios: ['usuarios.auditoria.ver', 'usuarios.auditoria.filtrar'],
   // HU #12545 / ADR-0017 — los servicios adicionales asignados a un trámite: el GET los concede a
@@ -102,10 +105,16 @@ const EXPORTACIONES_POR_POST = ['finanzas.reporte_costos.ver'] as const;
  * `LECTURAS_POR_POST` (código exclusivo de su ruta POST), aquí el código es el del listado GET y la
  * ruta POST es la misma lectura con los filtros en el CUERPO (AGENTS.md §14). `tramites.cola.ver`
  * guarda `GET /` de flito-tramites y `POST /novedades/buscar` (¿hay trámites nuevos o actualizados?).
+ * HU #13837: `soat.cola.ver` guarda `GET /` de flito-soat y `POST /buscar` (consulta de gestión de Dr. Flit).
+ * HU #13838: `impuestos.cola.ver` y `derechos.cola.ver`, igual: `GET /` de su módulo y `POST /buscar`.
+ * HU #14125: `logistica.consola.ver` guarda `GET /` de logística y `POST /traslados/buscar` (la placa va en el cuerpo).
  * El aserto exige al menos una guarda GET y que TODAS sus guardas no-GET sean `POST …/buscar` sin
  * condición y con `auditor`; cualquier otro código no-GET del auditor sigue fallando en (2).
  */
-const LECTURAS_GET_CON_BUSCAR_POR_POST = ['tramites.cola.ver'] as const;
+const LECTURAS_GET_CON_BUSCAR_POR_POST = [
+  'tramites.cola.ver', 'soat.cola.ver', 'impuestos.cola.ver', 'derechos.cola.ver',
+  'logistica.consola.ver',
+] as const;
 
 const codigoDeLlave = new Map(OPERACIONES_DECLARADAS.map((o) => [o.llave, o.codigo]));
 // HU #13427: este archivo mide el mundo PLANO (seed ≤ 0231): una guarda que hoy pide una operación nueva se lee
@@ -115,6 +124,12 @@ const codigoDe = (g: (typeof GUARDAS_MEDIDAS)[number]) => {
   return PARTIDA_DE_OPERACION_NUEVA[c] ?? c;
 };
 const sembrado = leerRepartoSembrado(MIGRACIONES_ANTES_DEL_ARBOL);
+// Solo el grupo `operaciones` de la acción exclusiva (su `apoyo`, `clients.clientes.ver`, sí es del mundo plano).
+const DE_EXCLUSIVAS = new Set([
+  ...FUNCIONES_EXCLUSIVAS_ADMIN.flatMap((a) => ACCIONES_ARBOL[a]?.operaciones ?? []),
+  // Épica #14163: nace en el árbol (0274), sin partida en el mundo plano; la concede `apoyo` de su acción.
+  ...OPERACIONES_NACIDAS_EN_EL_ARBOL,
+]);
 const operacionesDe = (rol: string) => [...(sembrado.get(rol) ?? [])].filter((c) => !c.startsWith('pagina.')).sort();
 
 describe('AC6 — el auditor conserva todas las lecturas y ninguna ejecución', () => {
@@ -122,8 +137,8 @@ describe('AC6 — el auditor conserva todas las lecturas y ninguna ejecución', 
   const porPost = new Set<string>(LECTURAS_POR_POST);
   const exportan = new Set<string>([...EXPORTACIONES_POR_POST, ...LECTURAS_13423_NO_GET]);
 
-  it('la lista fijada son 50 códigos (46 + 4 de la HU #13423), todos de rutas GET de la foto con `auditor`', () => {
-    expect(esperadas).toHaveLength(50);
+  it('la lista fijada son 51 códigos (46 + 4 de la HU #13423 + historial de proveedores, HU #14335), todos de rutas GET de la foto con `auditor`', () => {
+    expect(esperadas).toHaveLength(51);
     const enFoto = new Set(GUARDAS_MEDIDAS.filter((g) => g.metodo === 'GET' && g.roles.includes('auditor')).map(codigoDe).filter((c) => !c.startsWith('pagina.')));
     expect([...enFoto].sort()).toEqual(esperadas);
   });
@@ -203,7 +218,13 @@ describe('AC6 — rol por rol: lo sembrado es lo que la foto concedía', () => {
   for (const rol of USER_ROLES) {
     it(`${rol}: sus operaciones en el seed son exactamente las de las rutas que la foto le daba`, () => {
       // Sin repetidos: desde la HU #13421 varias guardas legacy comparten código («Administrar <ítem>»).
-      const desdeFoto = [...new Set(GUARDAS_MEDIDAS.filter((g) => g.roles.includes(rol)).map(codigoDe).filter((c) => !c.startsWith('pagina.')))].sort();
+      // HU #13945: las operaciones absorbidas por una acción EXCLUSIVA del Administrador nacen en el árbol (su acción
+      // la siembra la 0255, no el seed plano ≤ 0231) y no tienen partida: no son del mundo que mide este archivo.
+      const desdeFoto = [...new Set(GUARDAS_MEDIDAS.filter((g) => g.roles.includes(rol)).map(codigoDe)
+        .filter((c) => !c.startsWith('pagina.') && !DE_EXCLUSIVAS.has(c)
+          // HU #14114 (migración 0283, decisión de David: «solo Operaciones/admin»): el mensajero ya no registra
+          // viajes; la foto aún le da POST /traslados. Excepción estrecha: solo ese rol y esa función.
+          && !(rol === 'mensajero' && c === 'logistica.traslado.registrar')))].sort();
       expect(operacionesDe(rol)).toEqual(desdeFoto);
     });
   }

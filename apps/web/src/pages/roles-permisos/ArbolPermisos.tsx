@@ -10,7 +10,7 @@
 // si esa casilla está inactiva, al ancestro desmarcado más alto (el que hay que tocar).
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ancestroFaltante, type Indice, type Nodo } from './arbol';
+import { COPY_FUERA_DE_AREAS, ancestroFaltante, gruposDelPanel, type Indice, type Nodo, type TratoExclusivas } from './arbol';
 import { ArbolCtx, type ContextoArbol, type ModoArbol } from './contextoArbol';
 import { FilaNodo } from './NodoArbol';
 
@@ -30,11 +30,13 @@ interface Props {
   /** HU #13452: nodos cerrados por el enlace del rol (deshabilitados, con nota en el ítem). */
   cerrados?: ReadonlyMap<string, string>;
   notaCerrado?: string;
+  /** HU #13951: trato de las exclusivas del Administrador (panel de un rol; HU #13970: también del usuario). */
+  exclusivas?: TratoExclusivas;
 }
 
 export default function ArbolPermisos({
   arbol, indice, marcados, modo, editable, onToggle, onConjunto, abiertosIniciales, foco, usarEfectivoServidor = false,
-  cerrados, notaCerrado,
+  cerrados, notaCerrado, exclusivas,
 }: Props) {
   const idBase = useId();
   const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set(abiertosIniciales ?? []));
@@ -71,13 +73,23 @@ export default function ArbolPermisos({
 
   const ctx = useMemo<ContextoArbol>(() => ({
     indice, marcados, modo, editable, usarEfectivoServidor, abiertos, alternarAbierto, onToggle, onConjunto, registrarInput, idBase,
-    cerrados, notaCerrado,
-  }), [indice, marcados, modo, editable, usarEfectivoServidor, abiertos, alternarAbierto, onToggle, onConjunto, registrarInput, idBase, cerrados, notaCerrado]);
+    cerrados, notaCerrado, exclusivas,
+  }), [indice, marcados, modo, editable, usarEfectivoServidor, abiertos, alternarAbierto, onToggle, onConjunto, registrarInput, idBase, cerrados, notaCerrado, exclusivas]);
+
+  // Épica #14678: las opciones del menú primero; General, Ayuda y Perfil después, bajo «Fuera de áreas».
+  const { areas, fuera } = useMemo(() => gruposDelPanel(arbol), [arbol]);
 
   return (
     <ArbolCtx.Provider value={ctx}>
       <ul role="list" className="flex min-w-0 flex-col">
-        {arbol.map((n) => <FilaNodo key={n.codigo} nodo={n} />)}
+        {areas.map((n) => <FilaNodo key={n.codigo} nodo={n} />)}
+        {fuera.length > 0 && (
+          <li className="border-t px-2 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide sm:px-3"
+            style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-tertiary)' }} data-grupo-panel="fuera-de-areas">
+            {COPY_FUERA_DE_AREAS}
+          </li>
+        )}
+        {fuera.map((n) => <FilaNodo key={n.codigo} nodo={n} />)}
       </ul>
     </ArbolCtx.Provider>
   );

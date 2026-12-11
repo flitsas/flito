@@ -66,7 +66,7 @@ const {
   reporteCostos, resumenFacturacionElectronicaDelReporte, SELECT_FILA, SELECT_TOTALES, subtotalesDe,
 } = servicio;
 const { COLUMNAS_EXPORT_DETALLE, filasExcelDetalle } = await import('../../src/modules/finanzas/finanzas.export-excel.js');
-const { facetaOrganismos } = await import('../../src/modules/finanzas/finanzas.reporte-columnas.js');
+const { facetaOrganismos, LINEA_REPORTE, esTitularFlit2Natural } = await import('../../src/modules/finanzas/finanzas.reporte-columnas.js');
 const { flitoTramites, organismosTransitoConfig } = await import('../../src/db/schema.js');
 const { getTableName, and } = await import('drizzle-orm');
 const { renderizar, ligadosA } = await import('../helpers/sql-ligado.js');
@@ -105,6 +105,8 @@ function cruda(over: Record<string, unknown> = {}): Record<string, unknown> {
     titularDocumento: '1020304050', organismoCodigo: '05266', organismoAlias: 'Envigado',
     // HU #12531 — contacto del primer comprador, por la misma subconsulta que el documento.
     titularCorreo: 'ana@correo.co', titularTelefono: '3001234567', titularDireccion: 'CL 10 # 20-30',
+    // Bug #14817 — por defecto, un trámite de FLIT 1: el titular sale del `flit_raw`, sin fallback.
+    titularFuente: 'flit', titularTiposFlit2: null, titularOrden: 0, titularNombreCompletoFlit2: null,
     // Para `totalesDe` (la misma fila sirve a las cuatro consultas del mock).
     total: '868460', totalReintegro: '668460', totalServicio: '200000', filasIncompletas: 0,
     ...over,
@@ -173,17 +175,19 @@ describe('AC1 — titular persona natural (RN-01)', () => {
 
   it('el documento va por SUBCONSULTA correlacionada a flito_compradores, no por join (no multiplica filas)', () => {
     const { sql } = SQL_FILA();
-    expect(sql).toMatch(/\(SELECT "flito_compradores"\."numero_documento" FROM "flito_compradores"\s+WHERE "flito_compradores"\."tramite_id" = "flito_tramites"\."id" ORDER BY "flito_compradores"\."id" LIMIT 1\)/);
+    // Bug #14817: el comprador PRINCIPAL es el de menor `orden` (desempate por id), como en SOAT. Mutante
+    // «ORDER BY id» (el de antes): elegía un copropietario al azar.
+    expect(sql).toMatch(/\(SELECT "flito_compradores"\."numero_documento" FROM "flito_compradores"\s+WHERE "flito_compradores"\."tramite_id" = "flito_tramites"\."id" ORDER BY "flito_compradores"\."orden" ASC, "flito_compradores"\."id" ASC LIMIT 1\)/);
     expect(renderizar(SELECT_FILA.titularDocumento).sql).toContain('FROM "flito_compradores"');
     // Mutante «leftJoin a compradores»: la tabla NO aparece en la lista de JOIN de `conJoins`.
     expect(SQL_JOINS().sql).not.toMatch(/join "flito_compradores"/i);
   });
 
-  it('HU #12531: correo, celular y dirección van por la MISMA subconsulta (ORDER BY id LIMIT 1), sin join', async () => {
+  it('HU #12531: correo, celular y dirección van por la MISMA subconsulta (ORDER BY orden, id LIMIT 1), sin join', async () => {
     const { sql } = SQL_FILA();
     for (const col of ['correo', 'celular', 'direccion']) {
       // Mutante «join a compradores para el contacto» o «subconsulta sin ORDER BY/LIMIT»: no casaría.
-      expect(sql, col).toMatch(new RegExp(`\\(SELECT "flito_compradores"\\."${col}" FROM "flito_compradores"\\s+WHERE "flito_compradores"\\."tramite_id" = "flito_tramites"\\."id" ORDER BY "flito_compradores"\\."id" LIMIT 1\\)`));
+      expect(sql, col).toMatch(new RegExp(`\\(SELECT "flito_compradores"\\."${col}" FROM "flito_compradores"\\s+WHERE "flito_compradores"\\."tramite_id" = "flito_tramites"\\."id" ORDER BY "flito_compradores"\\."orden" ASC, "flito_compradores"\\."id" ASC LIMIT 1\\)`));
     }
     expect(renderizar(SELECT_FILA.titularCorreo).sql).toContain('"flito_compradores"."correo"');
     expect(renderizar(SELECT_FILA.titularTelefono).sql).toContain('"flito_compradores"."celular"');
@@ -243,6 +247,132 @@ describe('AC3 — apellidos en blanco y tipo desconocido (S-05)', () => {
     const f = await filaDe({ titularTipoFlit: { a: 1 } });
     expect(f.titularTipoDocumento).toBeNull();
     expect(f.titularNombres).toBeNull();
+  });
+});
+
+// ───────────────────────────── Bug #14817 — titular de FLIT 2 desde el comprador principal ─────────────────────────────
+
+/** Un trámite de FLIT 2: `flit_raw` no trae tipo/nombres/apellidos; el titular sale del comprador principal. */
+const FLIT2 = { titularFuente: 'flit2', titularTipoFlit: null, titularNombresFlit: null, titularApellidosFlit: null } as const;
+
+describe('Bug #14817 — titular de FLIT 2 desde el comprador principal', () => {
+  it('(a) persona natural CC: el JSON sigue con Nombres = nombre completo y Apellidos vacío (PR 1, sin cambio)', async () => {
+    // Mutante «leer nombres/apellidos del crudo (vacío en FLIT 2)»: Nombres saldría vacío.
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ', titularDocumento: '1020304050' });
+    expect(f.titularTipoDocumento).toBe('CC');
+    // PR 3: el cambio es SOLO del Excel. Mutante «vaciar Nombres en columnasDeFila»: la tabla web lo perdería.
+    expect(f.titularNombres).toBe('ANA MARÍA PÉREZ');
+    expect(f.titularApellidos).toBeNull();
+    expect(f.titularRazonSocial).toBeNull();
+    expect(f.titularDocumento).toBe('1020304050');
+  });
+
+  it('(a) PR 3 — persona natural CC en el Excel: Nombres y Apellidos VACÍOS, Nombre completo = el nombre, Tipo CC', async () => {
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ', titularDocumento: '1020304050' });
+    expect(esTitularFlit2Natural(f)).toBe(true);
+    // Mutante «Nombres ← titularNombres también en FLIT 2»: la celda llevaría el nombre entero.
+    expect(celda(f, 'nombres')).toBeNull();
+    expect(celda(f, 'apellidos')).toBeNull();
+    expect(celda(f, 'nombreCompleto')).toBe('ANA MARÍA PÉREZ');
+    expect(celda(f, 'tipo')).toBe('CC');
+  });
+
+  it('(a) PR 3 — la marca del Excel NO sale en el JSON del GET /reporte-costos (clave símbolo)', async () => {
+    const app = await buildApp();
+    kdb.when.select('flito_tramites', [cruda({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ' })]);
+    const r = await request(app).get('/api/finanzas/reporte-costos').set('Authorization', await auth());
+    expect(r.status).toBe(200);
+    expect(r.body.items[0].titularNombres).toBe('ANA MARÍA PÉREZ');
+    expect(r.body.items[0].titularApellidos).toBeNull();
+    // Mutante «marca como propiedad de texto»: aparecería una clave nueva en la respuesta (y en el contrato).
+    expect(r.text).not.toMatch(/titularFlit2Natural|FLIT2_NATURAL/i);
+    expect(Object.keys(r.body.items[0]).sort()).toEqual(Object.keys(JSON.parse(JSON.stringify(await filaDe({})))).sort());
+  });
+
+  it('(b) persona jurídica NIT: el nombre completo es la razón social; nombres y apellidos vacíos', async () => {
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['NIT'], titularOrden: 0, titularNombreCompletoFlit2: 'TRANSPORTES ABC SAS', titularDocumento: '900123456' });
+    expect(f.titularTipoDocumento).toBe('NIT');
+    expect(f.titularRazonSocial).toBe('TRANSPORTES ABC SAS');
+    expect(f.titularNombres).toBeNull();
+    expect(f.titularApellidos).toBeNull();
+    // PR 3: la jurídica no lleva la marca; el Excel no cambia.
+    expect(esTitularFlit2Natural(f)).toBe(false);
+    expect(celda(f, 'nombreCompleto')).toBe('TRANSPORTES ABC SAS');
+    expect(celda(f, 'nombres')).toBeNull();
+  });
+
+  it('(c) copropiedad: el titular y el documento son los del principal (orden 1), no los del primero por id', async () => {
+    // Dos compradores: el de orden 0 es NIT y el de orden 1 es CC. La fila llega ya con los datos del
+    // principal (orden 1). Mutante «tipos[0]» o «primer comprador por id»: daría NIT o el documento ajeno.
+    const { sql } = SQL_FILA();
+    expect(renderizar(SELECT_FILA.titularNombreCompletoFlit2).sql)
+      .toMatch(/ORDER BY "flito_compradores"\."orden" ASC, "flito_compradores"\."id" ASC LIMIT 1\)/);
+    expect(sql).toMatch(/ORDER BY "flito_compradores"\."orden" ASC, "flito_compradores"\."id" ASC LIMIT 1\)/);
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['NIT', 'CC'], titularOrden: 1, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ', titularDocumento: '1020304050' });
+    expect(f.titularTipoDocumento).toBe('CC');
+    expect(f.titularNombres).toBe('ANA MARÍA PÉREZ');
+    expect(f.titularRazonSocial).toBeNull();
+    expect(f.titularDocumento).toBe('1020304050');
+  });
+
+  it('(d) FLIT 1 no cambia: sin `flit_raw` partido el titular queda vacío aunque el crudo de FLIT 2 esté a mano', async () => {
+    // Mutante «aplicar el fallback a todos los trámites»: FLIT 1 con tipo vacío tomaría el tipo del
+    // comprador y dejaría de ser una celda vacía.
+    const f = await filaDe({ titularFuente: 'flit', titularTipoFlit: null, titularNombresFlit: null, titularApellidosFlit: null, titularTiposFlit2: ['CC'], titularOrden: 0, titularNombreCompletoFlit2: 'ANA MARÍA PÉREZ' });
+    expect(f.titularTipoDocumento).toBeNull();
+    expect(f.titularNombres).toBeNull();
+    expect(f.titularRazonSocial).toBeNull();
+  });
+
+  it('(d) FLIT 1 con `flit_raw` completo sigue leyendo el crudo (nombres partidos)', async () => {
+    const f = await filaDe({ titularFuente: 'flit', titularTiposFlit2: ['NIT'], titularOrden: 0, titularNombreCompletoFlit2: 'OTRO NOMBRE' });
+    expect(f.titularNombres).toBe('ANA MARÍA');
+    expect(f.titularApellidos).toBe('PÉREZ');
+    expect(f.titularTipoDocumento).toBe('CC');
+    // PR 3: FLIT 1 no lleva la marca; el Excel sigue partido.
+    expect(esTitularFlit2Natural(f)).toBe(false);
+    expect(celda(f, 'nombres')).toBe('ANA MARÍA');
+    expect(celda(f, 'apellidos')).toBe('PÉREZ');
+    expect(celda(f, 'nombreCompleto')).toBe('ANA MARÍA PÉREZ');
+  });
+
+  it('FLIT 2 sin comprador: el bloque queda vacío y el documento no aparece, sin fallar', async () => {
+    const f = await filaDe({ ...FLIT2, titularTiposFlit2: ['CC'], titularOrden: null, titularNombreCompletoFlit2: null, titularDocumento: null });
+    expect(f.titularTipoDocumento).toBeNull();
+    expect(f.titularNombres).toBeNull();
+    expect(f.titularDocumento).toBeNull();
+    // PR 3: sin nombre no hay nada que mover; Nombre completo vacío.
+    expect(celda(f, 'nombreCompleto')).toBeNull();
+  });
+});
+
+// ───────────────────────────── Bug #14817 (PR 2) — «Modelo» = la línea, con respaldo al crudo ─────────────────────────────
+
+describe('Bug #14817 (PR 2) — la línea del reporte cae al crudo cuando vehicles.model está vacío', () => {
+  it('(a) SQL: coalesce(nullif(trim(vehicles.model), \'\'), <crudo>): el vehículo PRIMERO, el crudo después, y SELECT_FILA usa esa misma expresión', () => {
+    const { sql, params } = renderizar(SELECT_FILA.linea);
+    // Mutante «crudo primero»: la línea del vehículo quedaría tapada por el flit_raw.
+    // Mutante «sin nullif/trim»: un model «  » ganaría al crudo y «Modelo» saldría en blanco.
+    expect(sql).toMatch(/^coalesce\(nullif\(trim\("vehicles"\."model"\), ''\), nullif\(trim\(coalesce\(case jsonb_typeof\(/);
+    expect(sql.indexOf('"vehicles"."model"')).toBeLessThan(sql.indexOf('"flit_raw"'));
+    // La clave de la línea viaja ligada como parámetro: `modelo` en FLIT 1; `vehiculo`/`linea` en FLIT 2.
+    expect(params).toEqual(expect.arrayContaining(['modelo', 'vehiculo', 'linea']));
+    expect(renderizar(SELECT_FILA.linea).sql).toBe(renderizar(LINEA_REPORTE).sql);
+  });
+
+  it('(b) «Modelo» del Excel = la línea que llega a la fila', async () => {
+    // El mock NO evalúa el SQL: aquí se afirma el mapeo linea → modelo. Que el crudo se use cuando
+    // `vehicles.model` está vacío lo afirma el caso (a) sobre el SQL renderizado.
+    const f = await filaDe({ titularFuente: 'flit', linea: 'LOGAN' });
+    expect(f.linea).toBe('LOGAN');
+    expect(celda(f, 'modelo')).toBe('LOGAN');
+  });
+
+  it('(c) si vehicles.model tiene valor, gana: el crudo solo aparece como segundo argumento', () => {
+    const s = renderizar(LINEA_REPORTE).sql;
+    expect(s.match(/"vehicles"\."model"/g)).toHaveLength(1);
+    expect(s.indexOf('"vehicles"."model"')).toBeLessThan(s.indexOf('"flit_raw"'));
+    expect(s).toMatch(/nullif\(trim\("vehicles"\."model"\), ''\)/);
   });
 });
 
@@ -314,8 +444,12 @@ describe('AC5 — filtro por organismos, combinable', () => {
     expect(q.sql).not.toContain('organismo_codigo');
   });
 
+  // Épica #14707: la única condición que queda es la base de finanzas (anulado/abortado fuera), la misma que sin filtro.
   it('una lista vacía tampoco filtra', () => {
-    expect(condiciones({ organismos: [] })).toHaveLength(0);
+    const conds = condiciones({ organismos: [] }).map((c) => renderizar(c).sql);
+    expect(conds).toEqual(condiciones({}).map((c) => renderizar(c).sql));
+    expect(conds).toHaveLength(1);
+    expect(conds.join(' ')).not.toContain(ORG);
   });
 
   it('filtrosDe() lo entrega a /reporte-costos y /facturacion-electronica; el POST /export lo recibe del cuerpo (espías)', async () => {
@@ -628,10 +762,11 @@ describe('AC10 — el archivo con las 32 columnas literales del Excel de Financi
 
   it('las 32 cabeceras son exactamente las literales y en ese orden (como un solo array, no «contiene»)', () => {
     // Mutante «cabecera 'Cliente' con mayúscula», «Vin como VIN», «Tramite con tilde»: el `toEqual` cae.
-    expect(COLUMNAS_EXPORT_DETALLE.map((c) => c.header)).toEqual(CABECERA.split(';'));
-    expect(COLUMNAS_EXPORT_DETALLE).toHaveLength(32);
+    // Las 32 de Financiero primero y en su orden; ADR-0041 §13 añade 7 del costo de proveedor SOLO al final.
+    expect(COLUMNAS_EXPORT_DETALLE.slice(0, 32).map((c) => c.header)).toEqual(CABECERA.split(';'));
+    expect(COLUMNAS_EXPORT_DETALLE).toHaveLength(39);
     // Cada clave es única: dos columnas con la misma clave se pisarían en `addRow` (Placa/Placa2, Tipo Trámite/Tramite).
-    expect(new Set(COLUMNAS_EXPORT_DETALLE.map((c) => c.key)).size).toBe(32);
+    expect(new Set(COLUMNAS_EXPORT_DETALLE.map((c) => c.key)).size).toBe(39);
     // Y va PEGADA a «Modelo», no al final: el archivo se pega sobre el de Financiero (CF-10).
     const cabeceras = COLUMNAS_EXPORT_DETALLE.map((c) => c.header);
     expect(cabeceras[cabeceras.indexOf('Modelo') + 1]).toBe('Servicios adicionales');
@@ -656,6 +791,9 @@ describe('AC10 — el archivo con las 32 columnas literales del Excel de Financi
       totalReintegro: 668460, servicio: 200000, factura: 'FV-1-123', facturaTerceros: null,
       vin: 'VIN1', placa2: 'ABC123', tramiteCategoria: 'Traspaso',
       fechaAprobacion: new Date('2026-09-14T00:00:00.000Z'), filtromes: '2026-09',
+      // ADR-0041 §13 — las 7 del costo de proveedor, al final.
+      proveedorSoat: null, costoProveedorSoat: null, estadoCostoSoat: 'Sin proveedor',
+      proveedorLogistica: null, costoProveedorLogistica: null, estadoCostoLogistica: 'Sin proveedor', totalCostoProveedor: null,
     });
     // Mutante «String(soat)»: el `toEqual` de arriba ya cae; esto deja el tipo explícito.
     expect(typeof fila.soat).toBe('number');
@@ -692,12 +830,13 @@ describe('AC10 — el archivo con las 32 columnas literales del Excel de Financi
 
 describe('AC11 — el acceso al titular queda registrado (Ley 1581)', () => {
   // HU #12531: el contacto del primer comprador también sale, y se declara.
+  // Bug #14817: FLIT 2 entrega el nombre en `nombre_completo` del comprador principal.
   const CAMPOS = [
-    'nombres', 'apellidos', 'razon_social', 'numero_documento', 'tipo_documento', 'placa', 'vin',
+    'nombres', 'apellidos', 'razon_social', 'nombre_completo', 'numero_documento', 'tipo_documento', 'placa', 'vin',
     'correo', 'celular', 'direccion',
   ];
 
-  it('POST /export registra accion «export» con los diez campos', async () => {
+  it('POST /export registra accion «export» con los once campos', async () => {
     const app = await buildApp();
     kdb.when.select('flito_tramites', [cruda()]);
     const r = await request(app).post('/api/finanzas/reporte-costos/export').set('Authorization', await authExport())

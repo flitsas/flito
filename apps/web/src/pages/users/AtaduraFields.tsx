@@ -1,5 +1,5 @@
-// FLITO — el ÁMBITO del usuario por rol: su proveedor SOAT (uno) y sus organismos de tránsito
-// (varios). HU #12053 / Feature #12052.
+// FLITO — el ÁMBITO del usuario por rol: su proveedor (uno, de cualquier servicio, HU #14344) y sus
+// organismos de tránsito (varios). HU #12053 / Feature #12052.
 //
 // Especificación que manda sobre este archivo, literal por literal:
 // `docs/ux/usuarios-ambito-proveedor-y-gestor-impuestos.md`.
@@ -17,18 +17,21 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getOrganismoByCodigo } from '@operaciones/shared-types';
-import { api, errorMessage } from '../../lib/api';
+import { api, ApiError, errorMessage } from '../../lib/api';
 import FlitSelect from '../../components/flit/FlitSelect';
+import { opcionesConEstado } from '../../components/flit/opcionesConEstado';
 
 // ─────────────────────────────── Copy exacto (UX §5.1 a §5.4) ────────────────────────────────────
 
 export const PROVEEDOR_LABEL = 'Proveedor';
 const PROVEEDOR_VACIA = 'Seleccione proveedor…';
-const PROVEEDOR_AYUDA = 'Define qué cola de SOAT ve este usuario: solo los trámites de ese proveedor.';
+const PROVEEDOR_AYUDA = 'Define a qué proveedor queda atado este usuario: solo ve el trabajo de ese proveedor.';
 const PROVEEDOR_CARGANDO = 'Cargando proveedores…';
 const PROVEEDOR_ERROR = 'No se pudieron cargar los proveedores.';
 const PROVEEDOR_VACIO = 'No hay proveedores activos. Crea uno en Clientes y proveedores antes de asignar este enlace.';
 const PROVEEDOR_REINTENTO = 'Volver a cargar proveedores';
+const PROVEEDOR_SIN_PERMISO = 'No tienes permiso para ver los proveedores: pide a un administrador que te active «Ver los proveedores SOAT».';
+const PROVEEDOR_ASIGNADO = 'Proveedor asignado';
 export const PROVEEDOR_REQUERIDO = 'Selecciona el proveedor para este rol.';
 export const PROVEEDOR_RELOGIN = 'El usuario debe volver a iniciar sesión para aplicar el nuevo proveedor.';
 
@@ -46,8 +49,8 @@ const AVISO_RELOGIN = 'Al guardar, este usuario deberá volver a iniciar sesión
 
 // ───────────────────────────────────── Catálogos ─────────────────────────────────────────────────
 
-/** Lo que los campos necesitan de `GET /flito/parametrizacion/proveedores-soat`. Nada más. */
-export interface ProveedorSoat { id: string; nombre: string; activo: boolean }
+/** Lo que el campo necesita de `GET /flito/parametrizacion/proveedores/asignables-usuario`. Nada más. */
+export interface ProveedorAsignable { id: string; nombre: string }
 /** Lo que los campos necesitan de `GET /flito/parametrizacion/organismos`. Nada más. */
 export interface OrganismoParametrizado { codigo: string; alias: string | null; activo: boolean }
 
@@ -61,46 +64,41 @@ export interface OrganismoParametrizado { codigo: string; alias: string | null; 
 function useCatalogo<T>(ruta: string, mapear: (fila: any) => T, habilitado = true) {
   const [data, setData] = useState<T[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sinPermiso, setSinPermiso] = useState(false);
   const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
     if (!habilitado) return;
     let vivo = true;
-    setData(null); setError(null);
+    setData(null); setError(null); setSinPermiso(false);
     api.get<any[]>(ruta)
       .then((filas) => { if (vivo) setData(filas.map(mapear)); })
-      .catch((e) => { if (vivo) setError(errorMessage(e)); });
+      .catch((e) => {
+        if (!vivo) return;
+        setError(errorMessage(e));
+        setSinPermiso(e instanceof ApiError && e.status === 403);
+      });
     return () => { vivo = false; };
     // `mapear` es una constante de módulo; la ruta no cambia. La recarga es la única entrada.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ruta, recarga, habilitado]);
 
-  return { data, error, recargar: () => setRecarga((n) => n + 1) };
+  return { data, error, sinPermiso, recargar: () => setRecarga((n) => n + 1) };
 }
 
-const aProveedor = (p: any): ProveedorSoat => ({ id: String(p.id), nombre: p.nombre, activo: !!p.activo });
+const aProveedor = (p: any): ProveedorAsignable => ({ id: String(p.id), nombre: p.nombre });
 const aOrganismo = (o: any): OrganismoParametrizado => ({ codigo: String(o.codigo), alias: o.alias ?? null, activo: !!o.activo });
 
 /**
- * Catálogo de proveedores SOAT. **Del endpoint de parametrización**, que es el que trae `activo` y
- * el que el `admin` ya puede leer hoy. Devuelve activos e inactivos: filtrar al OFRECER es trabajo
- * de la UI (decisión 9 de UX), no del servidor.
- */
-/*
- * `habilitado` (HU #12079). Aditivo y con defecto `true`: los dos usos de `Users.tsx` quedan
- * idénticos.
+ * Proveedores a los que se puede atar un usuario: activos y vigentes, con cualquier servicio (HU #14344). El API ya no
+ * devuelve inactivos: el asignado que dejó de estar activo lo conserva `ProveedorField`.
  *
- * Existe porque `Clients.tsx` monta este catálogo para TODOS los roles que ven la pantalla y solo
- * `admin` puede leer la ruta (`requireRole('admin','auditor')` y `financiera` no está). Sin la
- * compuerta, abrir «Clientes y proveedores» como `financiera` dispararía un `GET` que responde 403
- * y pintaría un fallo de catálogo en una pantalla donde ese catálogo ni se ofrece. Es el mismo
- * gesto que `FlitoSoat.tsx:281` ya hace con `esOperaciones`.
- *
- * Con `habilitado: false` el hook se queda en `data === null` sin error — el estado «cargando» —,
- * así que quien lo apague tiene que no renderizar el selector, que es justo lo que hace la ficha.
+ * La ruta exige `parametrizacion.proveedores.listar`, que no va atada a la de crear usuarios. Decide el servidor y no
+ * una copia de sus reglas en la web: si responde 403, `sinPermiso` hace que el campo diga por qué no se puede elegir,
+ * sin ofrecer un reintento que volvería a fallar. A quien tiene la función no le cambia nada.
  */
-export function useProveedoresSoat(habilitado = true) {
-  return useCatalogo<ProveedorSoat>('/flito/parametrizacion/proveedores-soat', aProveedor, habilitado);
+export function useProveedoresAsignables() {
+  return useCatalogo<ProveedorAsignable>('/flito/parametrizacion/proveedores/asignables-usuario', aProveedor);
 }
 
 /**
@@ -115,7 +113,7 @@ export function useOrganismosParametrizados() {
   return useCatalogo<OrganismoParametrizado>('/flito/parametrizacion/organismos', aOrganismo);
 }
 
-export type CatalogoProveedores = ReturnType<typeof useProveedoresSoat>;
+export type CatalogoProveedores = ReturnType<typeof useProveedoresAsignables>;
 export type CatalogoOrganismos = ReturnType<typeof useOrganismosParametrizados>;
 
 // ─────────────────────────── Nombres: los mismos en el campo y en la tabla ───────────────────────
@@ -128,11 +126,6 @@ export type CatalogoOrganismos = ReturnType<typeof useOrganismosParametrizados>;
 export function nombreOrganismo(data: OrganismoParametrizado[] | null, codigo: string): string {
   const org = data?.find((o) => o.codigo === codigo);
   return org?.alias ?? getOrganismoByCodigo(codigo)?.ciudad ?? codigo;
-}
-
-/** Nombre del proveedor, o `null` si el catálogo no cargó o el id ya no está en él. */
-export function nombreProveedor(data: ProveedorSoat[] | null, id: string): string | null {
-  return data?.find((p) => p.id === id)?.nombre ?? null;
 }
 
 /**
@@ -158,56 +151,53 @@ export function resumenOrganismos(etiquetas: string[]): string {
   return `${etiquetas[0]}, ${etiquetas[1]} y ${etiquetas.length - 2} más`;
 }
 
-// ─────────────────────────────── Campo 1 · Proveedor SOAT ────────────────────────────────────────
+// ─────────────────────────────────── Campo 1 · Proveedor ─────────────────────────────────────────
 
 /**
- * El widget es `FlitSelect` **tal cual, sin ningún prop nuevo**: son ~4 aseguradoras, muy por
- * debajo del umbral (~40 opciones) donde un `<select>` nativo deja de leerse, y el kit ya trae
+ * El widget es `FlitSelect` **tal cual, sin ningún prop nuevo**: son pocas empresas, muy por debajo
+ * del umbral (~40 opciones) donde un `<select>` nativo deja de leerse, y el kit ya trae
  * `<label for>`, región `role="status"` montada siempre, `aria-describedby`, `required` nativo,
  * `error`/`onInvalido` con foco al control y `onReintentar`. Esta HU no toca el kit.
  *
- * Lo que el molde de `CompaniaField` no resolvía y se añade aquí: **el proveedor desactivado**. Se
- * ofrecen los activos MÁS el asignado actual si no está entre ellos, con el matiz «(inactivo)» que
- * `FlitSelect` ya sabe pintar. Filtrar por `activo` a secas dejaría el `<select>` en blanco y
- * guardar cualquier otro campo se llevaría la atadura por delante, sin que el admin lo pidiera.
+ * **El asignado que ya no se ofrece** (HU #13963, #14344): el API solo devuelve activos, así que un
+ * proveedor inactivado después no viene en la lista. Se conserva con su nombre (`nombreActual`) y la
+ * nota «No disponible»: si se vaciara, guardar cualquier otro campo se llevaría la atadura por delante.
  */
-export function ProveedorSoatField({ proveedores, value, onChange, error, onInvalido, editando }: {
+export function ProveedorField({ proveedores, value, nombreActual, onChange, error, onInvalido, editando }: {
   proveedores: CatalogoProveedores;
   value: string;
+  /** Nombre del proveedor que el usuario ya tiene; lo trae la lista de usuarios. */
+  nombreActual?: string | null;
   onChange: (v: string) => void;
   error: string | null;
   onInvalido: () => void;
   editando?: boolean;
 }) {
-  const { data, error: errorCarga, recargar } = proveedores;
-  const cargando = data === null && !errorCarga;
+  const { data, error: errorCarga, sinPermiso, recargar } = proveedores;
+  const cargando = data === null && !errorCarga && !sinPermiso;
 
-  const ofrecidos = useMemo(() => {
-    if (!data) return [];
-    const activos = data.filter((p) => p.activo);
-    const asignado = value ? data.find((p) => p.id === value) : undefined;
-    return asignado && !asignado.activo ? [...activos, asignado] : activos;
-  }, [data, value]);
-
-  const vacio = data !== null && ofrecidos.length === 0;
-  const mensaje = errorCarga ? PROVEEDOR_ERROR : cargando ? PROVEEDOR_CARGANDO : vacio ? PROVEEDOR_VACIO : null;
+  // Vacío = no hay nada que se pueda elegir. Lo ya asignado se sigue viendo, pero no se ofrece.
+  const vacio = data !== null && data.length === 0;
+  const fallo = !!errorCarga && !sinPermiso;
+  const mensaje = sinPermiso ? PROVEEDOR_SIN_PERMISO : fallo ? PROVEEDOR_ERROR : cargando ? PROVEEDOR_CARGANDO : vacio ? PROVEEDOR_VACIO : null;
 
   return (
     <FlitSelect
       label={PROVEEDOR_LABEL}
       value={value}
       onChange={onChange}
-      opciones={[
-        { valor: '', etiqueta: PROVEEDOR_VACIA },
-        ...ofrecidos.map((p) => ({ valor: p.id, etiqueta: p.nombre, ...(p.activo ? {} : { nota: 'inactivo' }) })),
-      ]}
+      // Sin permiso no se puede decir que el asignado no esté disponible: solo se muestra.
+      opciones={opcionesConEstado(sinPermiso && value ? [{ id: value, nombre: nombreActual ?? PROVEEDOR_ASIGNADO }] : data ?? [], data || sinPermiso ? value : '', {
+        placeholder: PROVEEDOR_VACIA,
+        etiquetaAusente: nombreActual ?? PROVEEDOR_ASIGNADO,
+      })}
       ayuda={editando ? `${PROVEEDOR_AYUDA} ${AVISO_RELOGIN}` : PROVEEDOR_AYUDA}
       mensaje={mensaje}
-      fallo={!!errorCarga}
-      disabled={cargando || vacio || !!errorCarga}
-      // Solo el error de carga se reintenta. En vacío NO se ofrece: volver a pedir el catálogo no
-      // crea proveedores, y un botón que no arregla nada es peor que ninguno.
-      onReintentar={errorCarga ? recargar : undefined}
+      fallo={fallo || sinPermiso}
+      disabled={cargando || vacio || !!errorCarga || sinPermiso}
+      // Solo el error de carga se reintenta. En vacío y sin permiso NO se ofrece: volver a pedir el
+      // catálogo no lo arregla, y un botón que no arregla nada es peor que ninguno.
+      onReintentar={fallo ? recargar : undefined}
       textoReintento={PROVEEDOR_REINTENTO}
       required
       error={error}
@@ -292,11 +282,11 @@ export function OrganismosField({ organismos, seleccionados, onChange, error, ed
       {/* `<legend>` como PRIMER hijo y con solo su texto: es el nombre accesible del grupo, y meter
           el contador dentro lo cambiaría en cada clic. El contador va al lado, posicionado sobre la
           propia caja del campo —no es un panel que pueda recortarse contra el borde del modal. */}
-      <legend className="mb-1.5 block text-xs font-semibold" style={{ color: 'var(--flit-text-primary)' }}>
+      <legend className="mb-1.5 block text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>
         {ORGANISMOS_LABEL}
       </legend>
       {marcados > 0 && (
-        <span className="absolute right-0 top-0 text-[10px]" style={{ color: 'var(--flit-text-muted)' }}>
+        <span className="absolute right-0 top-0 text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>
           {marcados === 1 ? '1 marcado' : `${marcados} marcados`}
         </span>
       )}
@@ -306,25 +296,24 @@ export function OrganismosField({ organismos, seleccionados, onChange, error, ed
       {lista.length > 0 && (
         <div
           ref={refCaja}
-          className="max-h-48 space-y-1 overflow-y-auto rounded-xl bg-white p-3"
-          style={{ border: '1px solid var(--flit-border-soft)' }}
+          className="max-h-48 space-y-1 overflow-y-auto rounded-[9px] bg-flit-card p-3"
+          style={{ border: '1px solid var(--color-border)' }}
         >
           {lista.map((o) => {
             const marcado = seleccionados.includes(o.codigo);
             return (
               <label
                 key={o.codigo}
-                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs hover:bg-[color:var(--flit-bg-app)]"
-                style={marcado
-                  ? { color: 'var(--flit-blue)', background: 'rgba(79,116,201,0.12)' }
-                  : { color: 'var(--flit-text-secondary)' }}
+                className={`flex cursor-pointer items-center gap-2 rounded-[9px] px-2 py-1 text-xs transition-colors hover:bg-[color:var(--kit-hover)] ${marcado
+                  ? 'bg-[color:var(--kit-hover)] text-[color:var(--color-action)]'
+                  : 'text-[color:var(--color-text-secondary)]'}`}
               >
                 <input
                   type="checkbox"
                   checked={marcado}
                   onChange={() => alternar(o.codigo)}
                   className="flit-focus rounded"
-                  style={{ accentColor: 'var(--flit-blue)' }}
+                  style={{ accentColor: 'var(--kit-azul)' }}
                 />
                 {/* El código va detrás SIEMPRE: dos municipios pueden llamarse igual y el DIVIPOLA
                     es lo que desempata. El matiz «(inactivo)» va en el texto, no en un color. */}
@@ -344,7 +333,7 @@ export function OrganismosField({ organismos, seleccionados, onChange, error, ed
         <span
           id={idMensaje}
           role="status"
-          style={{ color: mensaje && errorCarga ? 'var(--flit-danger-ink)' : 'var(--flit-text-secondary)' }}
+          style={{ color: mensaje && errorCarga ? 'var(--kit-naranja-texto)' : 'var(--color-text-secondary)' }}
         >
           {mensaje ?? ayuda}
         </span>
@@ -355,7 +344,7 @@ export function OrganismosField({ organismos, seleccionados, onChange, error, ed
             type="button"
             onClick={recargar}
             className="flit-focus rounded-[999px] border bg-flit-card px-2 py-0.5 text-xs font-medium"
-            style={{ borderColor: 'var(--flit-border-input)', color: 'var(--flit-text-secondary)' }}
+            style={{ borderColor: 'var(--color-border-control)', color: 'var(--color-text-secondary)' }}
           >
             {ORGANISMOS_REINTENTO}
           </button>
@@ -363,7 +352,7 @@ export function OrganismosField({ organismos, seleccionados, onChange, error, ed
       </div>
 
       {error && (
-        <p id={idError} role="alert" className="mt-1 text-xs" style={{ color: 'var(--flit-danger-ink)' }}>
+        <p id={idError} role="alert" className="mt-1 text-xs" style={{ color: 'var(--kit-naranja-texto)' }}>
           {error}
         </p>
       )}

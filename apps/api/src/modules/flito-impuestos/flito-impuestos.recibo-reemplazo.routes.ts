@@ -10,6 +10,7 @@
 // La guarda de función va PRIMERO: sin ella, 403 antes de leer el archivo (AC2). Luego el limitador
 // (cada reemplazo dispara OCR, AGENTS §18) y el MISMO multer + validación de MIME real que la carga
 // desde el impuesto (AC3). Sin PII en la URL (solo el id opaco) ni en el logger.
+// Bug #14815: 409 `periodo_cerrado` `{ bolsaId, bolsaNombre, periodo }` si lo cobrado de la bolsa no se puede devolver.
 
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -23,6 +24,7 @@ import { OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
 import type { ImpuestoCtx } from './flito-factura-venta.service.js';
 import { archivoConMimeReal, recibir } from './flito-impuestos.recibo-fase.routes.js';
 import { ReemplazoComprobanteError, reemplazarComprobantePago } from './flito-recibos.reemplazo.js';
+import { cuerpoPeriodoCerrado, PeriodoCerradoError } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
 
 type Contexto = (user: NonNullable<Request['user']>) => Promise<ImpuestoCtx>;
 
@@ -69,6 +71,8 @@ export default function reciboReemplazoRouter(contextoImpuesto: Contexto): Route
         res.json(r);
       } catch (e) {
         if (e instanceof ReemplazoComprobanteError) { res.status(e.status).json({ error: e.message, codigo: e.codigo }); return; }
+        // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → el reemplazo no se hace (nada se escribió).
+        if (e instanceof PeriodoCerradoError) { res.status(409).json(cuerpoPeriodoCerrado(e)); return; }
         if (e instanceof OcrNoDisponibleError) { res.status(e.status).json({ error: e.message }); return; }
         throw e;
       }

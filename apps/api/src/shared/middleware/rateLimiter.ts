@@ -6,6 +6,7 @@ import type { Request, Response } from 'express';
 import { loggerFor } from '../logger.js';
 import { rateLimitBloqueadoTotal } from '../metrics.js';
 import { env } from '../../config/env.js';
+import { rutaSinDato } from './ruta-segura.js';
 
 // Helper: keyGenerator que prefiere userId si está autenticado, sino normaliza IP (IPv6 /64).
 // Sin esta normalización, atacantes con IPv6 pueden bypassear los límites cambiando los bits bajos.
@@ -56,7 +57,7 @@ const logFreno = loggerFor('rate-limit');
  *
  * **Nada de datos personales**, y no por costumbre: `logger` no redacta lo que no reconoce, y aquí
  * el 429 puede venir de una petición cuya query trae un documento o una placa. Por eso se escribe
- * la llave y NO el correo, y por eso la ruta va sin query string. Un log de frenos que copiara la
+ * la llave y NO el correo, y por eso la ruta va sin query string ni dato de path (HU #14280). Un log de frenos que copiara la
  * consulta sería una copia sin control de aquello que el resto de esta HU se ha dedicado a acotar.
  *
  * Responde igual que el handler por defecto —mismo estado y mismo cuerpo, tomados de `options`—
@@ -73,8 +74,8 @@ export function frenoConRastro(limitador: string): Options['handler'] {
       // La llave, no el usuario: lleva el `sub` y nunca el correo ni el nombre.
       llave: info?.key ?? null,
       metodo: req.method,
-      // Sin query string: ahí es donde viajan el documento y la placa.
-      ruta: (req.originalUrl || req.url || '').split('?')[0]!.slice(0, 300),
+      // Sin query ni parámetros de path: ahí es donde viajan el documento, la placa y el token.
+      ruta: rutaSinDato(req),
       limite: info?.limit ?? null,
       intentos: info?.used ?? null,
     }, 'Limitador activado: peticion rechazada con 429');
@@ -255,6 +256,29 @@ export const soatClienteLimiter = rateLimit({
 });
 
 /**
+ * HU #13804 (AC9) — Dr. Flit: radicar un caso en FLIT - SOPORTE (`POST /api/flito/dr-flit/casos-soporte`).
+ * `DRFLIT_RADICACIONES_POR_HORA` (5) por usuario y hora. Cuenta lo que llama (o pudo llamar) a un
+ * tercero: las radicaciones (2xx) y los fallos (5xx, incluidos los de ADO). NO cuenta los 4xx de
+ * validación, autorización ni `radicacion-en-curso`. Va DESPUÉS de auth/rol/enlace y ANTES de la
+ * autorización y del handler. Con ADO caído el usuario tiene ~4 reintentos en la hora (declarado).
+ */
+export const drflitCasosLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: env.DRFLIT_RADICACIONES_POR_HORA,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drflit-casos:'),
+  handler: frenoConRastro('drflit-casos'),
+  skipFailedRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.statusCode >= 500,
+  message: {
+    error: 'Ya radicó varios casos en la última hora. Espere un rato e intente de nuevo.',
+    codigo: 'demasiadas-radicaciones',
+  },
+  store: makeStore('rl:drflit-casos:'),
+});
+
+/**
  * HU #13364 (AC10) — carga posterior de documentos adicionales (`POST /api/flito/soat/:id/documentos-adicionales`).
  * 30 envíos / 15 min por usuario + IP. Presupuesto PROPIO: otro público (operación y proveedor) y
  * otra ruta que el canal Cliente. Va DESPUÉS de `exigirFuncion` y ANTES de multer: quien no tiene la
@@ -386,6 +410,93 @@ export const soatLecturaFacturaLimiter = rateLimit({
 });
 
 /**
+ * Reintento de lectura OCR desde la cola de revisión (Bug #14569, punto 9). Cada reintento vuelve a
+ * pasar el soporte guardado por el motor de OCR —un encargado externo con coste por llamada— y por
+ * eso se raciona aparte (AGENTS.md §18), con contador propio por usuario: un clic repetido sobre la
+ * misma revisión no le quita presupuesto a ninguna otra ruta. 10 en 15 minutos sobra para quien
+ * revisa a mano y corta un bucle de clics o un script.
+ */
+export const revisionReintentoOcrLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('revision-ocr:'),
+  handler: frenoConRastro('revision-ocr'),
+  message: { error: 'Demasiados reintentos de lectura seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:revision-ocr:'),
+});
+
+/**
+ * Reintento de lectura de número/fecha/avalúo de la factura desde el detalle de Impuestos (HU
+ * #14664, AC3): vuelve a pasar el documento ya guardado por el motor de OCR, encargado externo con
+ * coste por llamada (AGENTS.md §18). Contador propio por usuario, calco de
+ * {@link revisionReintentoOcrLimiter}: 10 en 15 minutos.
+ */
+export const documentoFacturaReintentoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('documento-factura-reintento:'),
+  handler: frenoConRastro('documento-factura-reintento'),
+  message: { error: 'Demasiados reintentos de lectura seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:documento-factura-reintento:'),
+});
+
+/**
+ * Intentos de contraseña de un comprobante SOAT en PDF cifrado (Bug #14569; calco de
+ * {@link soatLecturaFacturaLimiter}). La clave suele ser la cédula o el NIT del titular: sin tope,
+ * la carga de factura sería un oráculo para adivinarla por fuerza bruta. 10 intentos cada 15 min
+ * por usuario (decisión del humano).
+ *
+ * **Excepción al «va delante de multer»:** este limitador solo cuenta las peticiones que TRAEN
+ * contraseña (`skip` sin `contrasena`/`contrasenas`), y esos campos viven en el cuerpo multipart,
+ * que no existe hasta que multer lo procesa. Por eso se monta DESPUÉS de multer en
+ * `POST /:id/factura` y `POST /facturas`. Una carga sin clave no gasta cupo.
+ *
+ * Llave y store propios (`soat-pdf-clave:` / `rl:soat-pdf-clave:`), como los demás.
+ */
+export const soatPdfContrasenaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('soat-pdf-clave:'),
+  handler: frenoConRastro('soat-pdf-clave'),
+  skip: (req) => !req.body?.contrasena && !req.body?.contrasenas,
+  message: { error: 'Demasiados intentos de contraseña seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:soat-pdf-clave:'),
+});
+
+/**
+ * Modo «nombre del archivo como contraseña» de la carga de comprobantes SOAT (Bug #14569, punto 10;
+ * calco de {@link soatPdfContrasenaLimiter}). Cada archivo protegido prueba hasta 3 variantes de su
+ * nombre, así que el cupo es propio y no gasta el de contraseñas escritas. 60 peticiones en quince
+ * minutos = 300 archivos a 5 por petición (`CARGA_MASIVA_ARCHIVOS_POR_PETICION`): dos lotes
+ * completos de 150. Va DESPUÉS de multer (el flag viene en el body) y solo cuenta las peticiones que
+ * lo piden: `usarNombreComoClave === 'true'` (individual) o al menos un `true` en `nombresComoClave`
+ * (masiva, arreglo JSON por posición). Llave y store propios.
+ */
+/** ¿`nombresComoClave` (JSON) trae al menos un `true`? Mal formado = no (la ruta lo rechaza con 400). */
+function pideNombreEnLote(bruto: unknown): boolean {
+  if (typeof bruto !== 'string' || bruto === '') return false;
+  try { const v: unknown = JSON.parse(bruto); return Array.isArray(v) && v.includes(true); } catch { return false; }
+}
+
+export const soatPdfNombreClaveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('soat-pdf-nombre:'),
+  handler: frenoConRastro('soat-pdf-nombre'),
+  skip: (req) => req.body?.usarNombreComoClave !== 'true' && !pideNombreEnLote(req.body?.nombresComoClave),
+  message: { error: 'Demasiados intentos de abrir PDFs protegidos con el nombre del archivo. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:soat-pdf-nombre:'),
+});
+
+/**
  * Carga de comprobantes universales (`POST /api/flito/comprobantes`, HU #12629 AC9; calco de
  * {@link soatLecturaFacturaLimiter}): cada petición son hasta 5 archivos que pasan por el OCR
  * (gasto externo por byte, como la lectura de factura) y el lote entero son hasta 150 archivos = 30
@@ -403,6 +514,36 @@ export const comprobantesCargaLimiter = rateLimit({
   handler: frenoConRastro('comprobantes-carga'),
   message: { error: 'Demasiados envíos de comprobantes seguidos. Espera unos minutos e intenta de nuevo.' },
   store: makeStore('rl:comprobantes-carga:'),
+});
+
+/**
+ * Carga o reemplazo de un documento del expediente de la compañía (HU #13889, ADR-0028 §8):
+ * 30 / 10 min por usuario. Cada carga son hasta 15 MB cifrados en memoria y subidos a MinIO.
+ */
+export const bolsasDocumentosCargaLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('bolsas-docs:'),
+  handler: frenoConRastro('bolsas-docs'),
+  message: { error: 'Demasiadas cargas de documentos seguidas. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:bolsas-docs:'),
+});
+
+/**
+ * Registro masivo de viajes adicionales de logística (HU #14127, AGENTS #18): hasta 200 LT por
+ * petición, cada una con su transacción. 10 / 10 min por usuario.
+ */
+export const viajesMasivoLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('viajes-masivo:'),
+  handler: frenoConRastro('viajes-masivo'),
+  message: { error: 'Demasiados registros masivos seguidos. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:viajes-masivo:'),
 });
 
 /**
@@ -482,4 +623,107 @@ export const novedadesTramitesLimiter = rateLimit({
   handler: frenoConRastro('flito-tramites-novedades'),
   message: { error: 'Demasiadas consultas de novedades. Espera un minuto.' },
   store: makeStore('rl:flito-tramites-novedades:'),
+});
+
+/**
+ * HU #13836 (Feature #13834) — consultas de gestión de Dr. Flit (`POST /api/flito/<modulo>/buscar`): 40 / min
+ * por usuario, UNA bolsa compartida por los cuatro módulos (una consulta completa son hasta 4 POST, así que
+ * 40 ≈ 10 consultas por minuto). Va DETRÁS de `exigirFuncion` (quien no tiene la función no gasta cupo).
+ * No comparte bolsa con `drflit-casos` ni con el cupo de IA. Cota revisable y sin telemetría (decisión
+ * humana Q4 del diseño). `frenoConRastro` registra la ruta, nunca el body con el valor buscado.
+ */
+export const drFlitGestionLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drflit-gestion:'),
+  handler: frenoConRastro('drflit-gestion'),
+  message: { error: 'Hizo muchas consultas seguidas; intente en un momento' },
+  store: makeStore('rl:drflit-gestion:'),
+});
+
+/**
+ * HU #13856 (Feature #13696, IA-4) — ráfaga del chat con IA de Dr. Flit (`POST /api/flito/dr-flit/chat`):
+ * 10 / min por usuario. Va PRIMERO en la cadena del chat (antes de Zod y del cupo): es un freno de ráfaga,
+ * no el control de costo (ese es el cupo diario en PostgreSQL, `dr-flit-ia.cupo.ts`). Bolsa propia: no
+ * comparte con `drflit-casos` ni con `drflit-gestion`. `frenoConRastro` no registra el cuerpo (el mensaje).
+ */
+export const drflitChatLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('drflit-chat:'),
+  handler: frenoConRastro('drflit-chat'),
+  message: { error: 'Envió muchos mensajes seguidos. Espere un momento e intente de nuevo.', codigo: 'demasiados-mensajes' },
+  store: makeStore('rl:drflit-chat:'),
+});
+
+/**
+ * HU #14142 — `POST /api/flito/logistica/consultar-vehiculo` (consulta por placa = PII): 20 / min por usuario
+ * para que un mensajero no enumere placas. Va DETRÁS de `exigirFuncion`. Llave y store propios.
+ */
+export const consultarVehiculoLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-log-consultar-vehiculo:'),
+  handler: frenoConRastro('flito-log-consultar-vehiculo'),
+  message: { error: 'Demasiadas consultas. Espera un minuto.' },
+  store: makeStore('rl:flito-log-consultar-vehiculo:'),
+});
+
+/**
+ * Épica #14590 — Torre de Control. Tres bolsas propias, todas DETRÁS de `exigirFuncion` (quien no tiene la función
+ * no gasta presupuesto) y con `frenoConRastro`, que no registra el cuerpo (filtros y placa):
+ *   · consultar métricas (`POST /api/flito/torre/metricas/consultar`): 60 / min por usuario — los tableros piden varias.
+ *   · exportar (`POST …/metricas/exportar`): 10 / 15 min por usuario — hasta 50.000 filas por archivo.
+ *   · buscar una placa (`POST …/placa/buscar`, cuasi-PII): 30 / min por usuario, para que no se enumeren placas.
+ *   · sugerencias de placa (`POST …/placa/sugerencias`, cuasi-PII, ADR-0044 D4): 60 / min por usuario, bolsa aparte
+ *     de la ficha para que escribir (con debounce) no agote `placa/buscar`.
+ */
+export const torreConsultaLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-torre-consulta:'),
+  handler: frenoConRastro('flito-torre-consulta'),
+  message: { error: 'Demasiadas consultas seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-torre-consulta:'),
+});
+
+export const torreExportLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-torre-export:'),
+  handler: frenoConRastro('flito-torre-export'),
+  message: { error: 'Demasiadas exportaciones seguidas. Espera unos minutos.' },
+  store: makeStore('rl:flito-torre-export:'),
+});
+
+export const torrePlacaLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-torre-placa:'),
+  handler: frenoConRastro('flito-torre-placa'),
+  message: { error: 'Demasiadas búsquedas seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-torre-placa:'),
+});
+
+export const torrePlacaSugerirLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-torre-placa-sugerir:'),
+  handler: frenoConRastro('flito-torre-placa-sugerir'),
+  message: { error: 'Demasiadas búsquedas seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-torre-placa-sugerir:'),
 });

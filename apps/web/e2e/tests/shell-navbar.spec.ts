@@ -1,12 +1,24 @@
-// Shell sin sidebar — FlitNavBar, dock flotante al pie (HU #11143).
-// Cubre: dónde vive el dock, apertura de módulos hacia arriba y dentro del
-// viewport, subgrupos de los módulos grandes, condensado por scroll, contrato
-// de teclado (disclosure APG + Escape que devuelve el foco), filtrado por
-// permisos y drawer mobile como única navegación en <lg.
+// Shell sin sidebar — FlitNavBar, dock flotante al pie (HU #11143), revestido con el UI Kit 2026 (Épica #14560).
+// Cubre: dónde vive el dock, apertura de las opciones hacia arriba y dentro del viewport, rejilla y riel de
+// subgrupos, una sola fila con nombres por ancho, contrato de teclado (disclosure APG + Escape que devuelve el foco,
+// tablist del riel) y filtrado por permisos.
+//
+// Épica #14678 (menú por áreas, spec docs/ux/epica-14678-menu-por-areas.md):
+//   · un botón por opción del menú, en SECTION_ORDER y con sus nombres: Operaciones, Financiera, Gerencial, Kyverum,
+//     Administración y Ayuda (las áreas sin entradas no se pintan); una opción con una sola entrada es enlace directo
+//     con el nombre de la entrada. Sin isotipo central;
+//   · paneles sin scroll: rejilla de 3 columnas; Gerencial con el subencabezado «Torre de Control»; Kyverum (más de 24
+//     entradas) con riel vertical de siete subgrupos;
+//   · las seis opciones del admin caben en una fila desde 1024 px (sin «Más»);
+//   · la barra superior no tiene Notificaciones ni la rejilla de Productos;
+//   · <1024 px no hay dock: ☰ en el topbar + menú lateral (lo cubre shell-menu-responsive.spec.ts).
 import { test, expect } from '../helpers/fixtures';
+import { ARBOL_PERMISOS, ELEMENTOS_PERMISOS } from '@operaciones/shared-types';
+import { LoginPage } from '../pages/LoginPage';
 import {
-  loginAs, ADMIN_USER, PROVEEDOR_USER, OPERACIONES_USER, GESTOR_IMPUESTOS_USER, CONDUCTOR_USER,
+  loginAs, sobreDeMe, sobreDeMios, ADMIN_USER, PROVEEDOR_USER, OPERACIONES_USER, GESTOR_IMPUESTOS_USER, CONDUCTOR_USER, MENSAJERO_USER,
 } from '../helpers/auth';
+import { COPY_MENU_ERROR, COPY_MENU_VACIO } from '../../src/components/shell/useEstadoMenu';
 
 // El home (/) renderiza <FlitoTablero>, que consume /flito/tablero como OBJETO (no lista).
 // Sin este shape el dashboard antes reventaba y dejaba el shell en blanco.
@@ -34,110 +46,354 @@ async function alargarPagina(page: import('@playwright/test').Page) {
   await page.evaluate(() => {
     const relleno = document.createElement('div');
     relleno.style.height = '2400px';
-    document.querySelector('main')?.appendChild(relleno);
+    // Al principio de <main>: el pie legal del kit 2026 vive al final de <main> y tiene que seguir siendo lo último.
+    document.querySelector('main')?.prepend(relleno);
   });
 }
 
 const dockLocator = (page: import('@playwright/test').Page) =>
   page.getByRole('navigation', { name: 'Navegación principal' });
 
-test.describe('Shell · FlitNavBar (dock de escritorio)', () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
+const seccion = (clave: string) => ELEMENTOS_PERMISOS.find((n) => n.codigo === `menu.${clave}`)!.nombre;
+const item = (slug: string) => ARBOL_PERMISOS.find((n) => n.tipo === 'item' && n.slug === slug)!.nombre;
 
-  test('admin ve los 10 módulos y «Ayuda», Finanzas incluida; el panel de PESV abre, navega y cierra', async ({ page }) => {
+/** Lo que el admin ve en el dock, en orden (Épica #14678): SECTION_ORDER; Ayuda tiene una sola entrada (enlace). */
+const DOCK_ADMIN = () => [
+  seccion('operaciones'), seccion('financiera'), seccion('gerencial'), seccion('kyverum'), seccion('administracion'), seccion('ayuda'),
+];
+
+/** Píldoras del dock en el orden del DOM (sin el indicador deslizante, que es decoración). */
+const PILDORAS = ':scope > .dock__grupo, :scope > a.dock__item';
+
+/** Nombres de las píldoras del dock en el orden del DOM (el rótulo sigue en el DOM aunque se condense). */
+const nombresDelDock = (page: import('@playwright/test').Page) => page.evaluate((sel) =>
+  Array.from(document.querySelector('[data-vt="floating-nav"]')!.querySelectorAll(sel))
+    .map((k) => (k.querySelector('.dock__nombre')?.textContent ?? '').trim()), PILDORAS);
+
+/** El panel abierto no tiene scroll propio: todo cabe a la vista (spec UX §2). */
+const sinScroll = (panel: import('@playwright/test').Locator) =>
+  panel.evaluate((el) => Array.from(el.querySelectorAll('*')).concat(el)
+    .filter((n) => n.scrollHeight > n.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(n).overflowY)).length);
+
+test.describe('Shell · FlitNavBar (dock de escritorio)', () => {
+  test.use({ viewport: { width: 1920, height: 900 } });
+
+  test('admin ve las 6 opciones del menú en su orden, sin «Más» ni isotipo; Kyverum abre, navega y cierra', async ({ page }) => {
     await loginAs(page, ADMIN_USER);
     await mockApi(page);
     await page.goto('/');
 
     const nav = dockLocator(page);
     await expect(nav).toBeVisible();
-    // Módulos de 1 ítem → link directo; el resto → trigger de disclosure.
-    //
-    // HU #11900, AC8 — este bloque decía «los 9 módulos» y no nombraba Finanzas, mientras
-    // `navItems.ts` declara diez secciones desde el PR #130. Y el desfase era doble: «Tablero»
-    // figuraba como link de primer nivel, y dejó de serlo cuando «Ayuda FLITO» entró en la misma
-    // sección —dos ítems hacen de «General» un disclosure— así que el link con ese nombre pasó a
-    // vivir DENTRO del panel. Las dos cosas son deuda anterior a esta HU: el spec afirmaba un
-    // menú que ya no existía y por eso no habría visto ninguna de las dos.
-    //
-    // Se afirma también la CUENTA. Sin ella, añadir una sección undécima —o perder una— dejaría
-    // este test en verde: comprobar diez nombres no es comprobar que son diez.
-    // HU #13431: los rótulos salen del catálogo (`ARBOL_PERMISOS`): «LAFT», no «Cumplimiento» (P-13).
-    // «Ayuda» es su propio elemento, el último, y con un solo ítem se pinta como enlace directo; así
-    // «General» se queda solo con «Tablero» y vuelve a ser enlace de primer nivel.
-    await expect(nav.getByRole('button')).toHaveCount(8);
-    await expect(nav.getByRole('link')).toHaveCount(3);
-    await expect(nav.getByRole('link', { name: 'Flota', exact: true })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Tablero', exact: true })).toBeVisible();
-    await expect(nav.getByRole('link').last()).toHaveAccessibleName('Ayuda');
-    for (const label of ['Gestión', 'Tránsito', 'Mantenimiento', 'PESV', 'RNDC',
-      'LAFT', 'Finanzas', 'Administración']) {
-      await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();
+    // La CUENTA además de los nombres: perder o sumar una opción no puede dejar esto en verde.
+    const nombres = await nombresDelDock(page);
+    expect(nombres).toHaveLength(6);
+    expect(nombres).toEqual(DOCK_ADMIN());
+    expect(nombres.at(-1)).toBe('Ayuda');
+    await expect(nav.getByRole('button', { name: 'Más', exact: true })).toHaveCount(0);
+    // Ninguna de las secciones viejas por dominio queda como botón.
+    for (const vieja of ['General', 'Gestión', 'Tránsito', 'Flota', 'Mantenimiento', 'PESV', 'RNDC', 'LAFT', 'Finanzas', 'Torre de Control']) {
+      await expect(nav.getByRole('button', { name: vieja, exact: true })).toHaveCount(0);
     }
-    await expect(nav.getByRole('button', { name: 'Cumplimiento', exact: true })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    // Sin los grupos propios del kit ni el isotipo «Inicio».
+    for (const grupo of ['Trámites', 'Impuestos y SOAT', 'Logística', 'Cumplimiento']) {
+      await expect(nav.getByRole('button', { name: grupo, exact: true })).toHaveCount(0);
+    }
+    await expect(nav.getByRole('link', { name: 'Inicio', exact: true })).toHaveCount(0);
+    await expect(nav.locator('.dock__fab')).toHaveCount(0);
+    // Administración vuelve al dock: el menú de usuario ya no la lleva.
+    await page.getByRole('button', { name: /^Menú de usuario/ }).click();
+    const menuUsuario = page.getByRole('menu', { name: 'Opciones de usuario' });
+    await expect(menuUsuario.locator('.menu-usuario__seccion')).toHaveCount(0);
+    await expect(menuUsuario.getByRole('menuitem', { name: /^Usuarios/ })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Menú de usuario/ }).click();
+    await expect(menuUsuario).toHaveCount(0);
 
-    const pesvTrigger = nav.getByRole('button', { name: 'PESV', exact: true });
-    await pesvTrigger.click();
-    await expect(pesvTrigger).toHaveAttribute('aria-expanded', 'true');
+    const kyverum = nav.getByRole('button', { name: 'Kyverum', exact: true });
+    await kyverum.click();
+    await expect(kyverum).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('tab', { name: 'PESV', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Alcoholimetría' })).toBeVisible();
 
     // Esc cierra y devuelve el foco al trigger.
     await page.keyboard.press('Escape');
-    await expect(pesvTrigger).toHaveAttribute('aria-expanded', 'false');
-    await expect(pesvTrigger).toBeFocused();
+    await expect(kyverum).toHaveAttribute('aria-expanded', 'false');
+    await expect(kyverum).toBeFocused();
 
-    // Navegar desde el panel lo cierra y marca el módulo activo.
-    await pesvTrigger.click();
+    // Navegar desde el panel lo cierra y marca la opción activa; al reabrir, el riel arranca en PESV.
+    await kyverum.click();
+    await page.getByRole('tab', { name: 'PESV', exact: true }).click();
     await page.getByRole('link', { name: 'Conductores', exact: true }).click();
     await expect(page).toHaveURL(/\/pesv\/conductores/);
-    await expect(pesvTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(kyverum).toHaveAttribute('aria-expanded', 'false');
+    await expect(kyverum).toHaveAttribute('aria-current', 'page');
+    await kyverum.click();
+    await expect(page.getByRole('tab', { name: 'PESV', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('link', { name: 'Conductores', exact: true })).toHaveAttribute('aria-current', 'page');
+    // `/pesv` es prefijo de `/pesv/conductores`: su entrada («PESV · Inicio») NO se marca (`finExacto`), y en el
+    // panel hay una sola entrada actual.
+    const panelKyverum = page.locator('#flit-navbar-panel-kyverum');
+    await expect(panelKyverum.locator('a[href="/pesv"]')).toBeVisible();
+    await expect(panelKyverum.locator('a[href="/pesv"]')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(panelKyverum.locator('a[aria-current="page"]')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+
+    // Administración muestra sus ítems del catálogo, con Organismos STT al final.
+    await nav.getByRole('button', { name: seccion('administracion'), exact: true }).click();
+    const admin = page.locator('#flit-navbar-panel-administracion');
+    for (const slug of ['users', 'roles_permisos']) {
+      await expect(admin.getByRole('link', { name: new RegExp(`^${item(slug)}`) })).toBeVisible();
+    }
+    await expect(admin.getByRole('link').last()).toHaveAttribute('href', '/transito/organismos');
   });
 
-  test('los módulos grandes se abren repartidos en subgrupos', async ({ page }) => {
+  test('la barra superior: marca, buscador, tema y usuario; sin Notificaciones ni Productos de FLIT', async ({ page }) => {
     await loginAs(page, ADMIN_USER);
     await mockApi(page);
     await page.goto('/');
-
-    // Se busca el <p> del título y no el texto a secas: hay subgrupos que se
-    // llaman igual que un ítem del propio panel (Logística es las dos cosas).
-    const titulo = (panel: string, grupo: string) =>
-      page.locator(`#${panel} p`).filter({ hasText: new RegExp(`^${grupo}$`) });
-
-    const nav = dockLocator(page);
-    await nav.getByRole('button', { name: 'PESV', exact: true }).click();
-    for (const grupo of ['Dirección', 'Operación', 'Personas', 'Cumplimiento']) {
-      await expect(titulo('flit-navbar-panel-pesv', grupo)).toBeVisible();
-    }
-
-    await nav.getByRole('button', { name: 'Gestión', exact: true }).click();
-    for (const grupo of ['Trámites', 'Logística', 'Maestros']) {
-      await expect(titulo('flit-navbar-panel-gestion', grupo)).toBeVisible();
-    }
+    const barra = page.getByRole('banner');
+    await expect(barra.getByRole('link', { name: 'FLITO, ir al inicio' })).toBeVisible();
+    await expect(barra.getByRole('button', { name: /^Buscar o ir a sección/ })).toBeVisible();
+    await expect(barra.getByRole('button', { name: 'Tema oscuro' })).toBeVisible();
+    await expect(barra.getByRole('button', { name: /^Menú de usuario/ })).toBeVisible();
+    await expect(barra.getByRole('button', { name: /Notificaciones/ })).toHaveCount(0);
+    await expect(barra.getByRole('button', { name: /Productos de FLIT/ })).toHaveCount(0);
+    await expect(barra.getByRole('button')).toHaveCount(3);
   });
 
-  test('proveedor solo ve Gestión (vehicles + soat) — role-gating', async ({ page }) => {
+  test('aria-controls solo apunta a un panel que existe (axe aria-valid-attr-value)', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    await mockApi(page);
+    await page.goto('/');
+    await dockLocator(page).waitFor();
+
+    const colgantes = () => page.evaluate(() => [...document.querySelectorAll('[aria-controls]')]
+      .filter((el) => !document.getElementById(el.getAttribute('aria-controls')!))
+      .map((el) => el.getAttribute('aria-controls')));
+    expect(await colgantes()).toEqual([]);
+    const trigger = dockLocator(page).getByRole('button', { name: 'Kyverum', exact: true });
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-controls', 'flit-navbar-panel-kyverum');
+    // El riel: cada pestaña apunta a su tabpanel, que existe aunque esté oculto.
+    await expect(page.getByRole('tab')).toHaveCount(7);
+    expect(await colgantes()).toEqual([]);
+  });
+
+  // Épica #14560: el submenú se abre centrado sobre su ítem; solo se corre lo justo para no salirse del
+  // margen de 12 px del viewport (MARGEN_PANEL de FlitNavBar → `--dock-desp`).
+  for (const cual of ['primer', 'último'] as const) {
+    test(`1366 px · el submenú del ${cual} ítem queda centrado sobre su disparador (o pegado al margen)`, async ({ page }) => {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await loginAs(page, ADMIN_USER);
+      await mockApi(page);
+      await page.goto('/');
+      await dockLocator(page).waitFor();
+      const disparadores = dockLocator(page).locator('button[aria-expanded]');
+      expect(await disparadores.count()).toBeGreaterThan(1);
+      const trigger = cual === 'primer' ? disparadores.first() : disparadores.last();
+      await trigger.click();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      const panelEl = page.locator(`#${await trigger.getAttribute('aria-controls')}`);
+      await expect(panelEl).toBeVisible();
+      // Esperar a que termine la animación de entrada (la caja se estabiliza).
+      await expect.poll(async () => {
+        const a = (await panelEl.boundingBox())!;
+        await page.waitForTimeout(100);
+        const b = (await panelEl.boundingBox())!;
+        return Math.abs(a.x - b.x) + Math.abs(a.width - b.width);
+      }).toBeLessThan(1);
+      const t = (await trigger.boundingBox())!;
+      const p = (await panelEl.boundingBox())!;
+      const margen = 12;
+      const recortadoIzq = p.x <= margen + 1;
+      const recortadoDer = p.x + p.width >= 1366 - margen - 1;
+      // Nunca se sale del margen.
+      expect(p.x).toBeGreaterThanOrEqual(margen - 1);
+      expect(p.x + p.width).toBeLessThanOrEqual(1366 - margen + 1);
+      if (!recortadoIzq && !recortadoDer) {
+        expect(Math.abs((p.x + p.width / 2) - (t.x + t.width / 2))).toBeLessThanOrEqual(4);
+      } else {
+        // Recortado: el panel sigue cubriendo al disparador horizontalmente (no queda «lejos» de él).
+        expect(p.x).toBeLessThanOrEqual(t.x + t.width / 2);
+        expect(p.x + p.width).toBeGreaterThanOrEqual(t.x + t.width / 2);
+      }
+    });
+  }
+
+  test('paneles sin scroll: rejilla plana, Gerencial con «Torre de Control» y Kyverum con su riel (teclado APG)', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await loginAs(page, ADMIN_USER);
+    await mockApi(page);
+    await page.goto('/');
+    const nav = dockLocator(page);
+
+    // Operaciones: rejilla plana de 3 columnas, sin subencabezados, sin scroll.
+    await nav.getByRole('button', { name: 'Operaciones', exact: true }).click();
+    const ops = page.locator('#flit-navbar-panel-operaciones');
+    // Sus entradas (las que el admin del fixture ve: «Mi ruta» pide además su función), sin subencabezados.
+    expect(await ops.getByRole('link').count()).toBeGreaterThanOrEqual(10);
+    await expect(ops.locator('.rejilla-sub')).toHaveCount(0);
+    expect(await ops.locator('ul.rejilla-entradas').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3);
+    expect(await sinScroll(ops)).toBe(0);
+
+    // Gerencial: Tablero primero, sin subencabezado; luego «Torre de Control» con las ocho de la Torre.
+    await nav.getByRole('button', { name: 'Gerencial', exact: true }).click();
+    const ger = page.locator('#flit-navbar-panel-gerencial');
+    await expect(ger.getByRole('link').first()).toHaveAttribute('href', '/');
+    await expect(ger.locator('.rejilla-sub')).toHaveText(['Torre de Control']);
+    await expect(ger.locator('.rejilla-sub + ul').getByRole('link')).toHaveCount(8);
+    expect(await sinScroll(ger)).toBe(0);
+
+    // Kyverum: riel vertical de siete subgrupos; sin página activa arranca en Tránsito.
+    await nav.getByRole('button', { name: 'Kyverum', exact: true }).click();
+    const kyv = page.locator('#flit-navbar-panel-kyverum');
+    const riel = kyv.getByRole('tablist', { name: 'Subgrupos de Kyverum' });
+    await expect(riel).toHaveAttribute('aria-orientation', 'vertical');
+    const tabs = riel.getByRole('tab');
+    expect(await tabs.locator('.riel__nombre').allTextContents()).toEqual(['Tránsito', 'Flota', 'Mantenimiento', 'PESV', 'RNDC', 'LAFT', 'Trámites']);
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.first()).toHaveAttribute('tabindex', '0');
+    await expect(tabs.nth(1)).toHaveAttribute('tabindex', '-1');
+    await expect(kyv.getByRole('tabpanel')).toHaveAccessibleName('Tránsito');
+
+    // ↓ cambia con selección automática; Fin va al último; Inicio al primero; ↑ desde el primero va al último.
+    await tabs.first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(tabs.nth(1)).toBeFocused();
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('End');
+    await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Home');
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowUp');
+    await expect(tabs.last()).toBeFocused();
+
+    // PESV, el subgrupo mayor (25), cabe sin scroll.
+    await riel.getByRole('tab', { name: 'PESV', exact: true }).click();
+    await expect(kyv.getByRole('tabpanel').getByRole('link')).toHaveCount(25);
+    await page.waitForTimeout(400);
+    expect(await sinScroll(kyv)).toBe(0);
+    const caja = (await kyv.boundingBox())!;
+    expect(caja.y).toBeGreaterThanOrEqual(0);
+  });
+
+  test('proveedor solo ve lo suyo (SOAT) — role-gating', async ({ page }) => {
     await loginAs(page, PROVEEDOR_USER);
     await mockApi(page);
     await page.goto('/vehicles');
 
     const nav = dockLocator(page);
-    await expect(nav.getByRole('button', { name: 'Gestión' })).toBeVisible();
-    await expect(nav.getByRole('button', { name: 'PESV' })).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Administración' })).toHaveCount(0);
-
-    await nav.getByRole('button', { name: 'Gestión' }).click();
-    await expect(page.getByRole('link', { name: 'Vehículos' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'SOAT' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Trámite Digital' })).toHaveCount(0);
+    // Su Operaciones tiene una sola página: la opción se pinta como enlace directo con el nombre del ítem.
+    await expect(nav.getByRole('link', { name: 'SOAT', exact: true })).toBeVisible();
+    await expect(nav.getByRole('button')).toHaveCount(0);
+    // Sin permiso de `/`, sin Tablero (HU #13452: el menú no ofrece lo que el guard cierra).
+    await expect(nav.getByRole('link', { name: /^Tablero/ })).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: 'Trámite Digital' })).toHaveCount(0);
   });
 });
 
-// El dock no ocupa sitio bajo el topbar: los offsets sticky de las páginas
-// internas suman --flit-navbar-height al alto del topbar, así que ahora el
-// token tiene que valer cero. Y desde el pie, el panel solo puede abrir hacia
-// arriba — 1024px es el ancho donde el dock va más justo, y PESV con sus cuatro
-// columnas es el panel que destapa los desbordes.
+// Épica #14678 (spec UX §4): error y vacío van DENTRO de la cápsula del dock, sin toast ni caja propia.
+test.describe('Shell · estados del dock', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('error: sin permisos efectivos, «No se pudo cargar el menú.» con «Reintentar»; al reintentar aparece el menú', async ({ page }) => {
+    let falla = true;
+    await loginAs(page, ADMIN_USER, { funciones: null });
+    await page.route(/\/api\/permisos\/mios$/, (route) => (falla
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"x"}' })
+      : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sobreDeMios(ADMIN_USER)) })));
+    await mockApi(page);
+    await page.goto('/');
+
+    const nav = dockLocator(page);
+    await expect(nav.getByRole('alert')).toHaveText(COPY_MENU_ERROR);
+    await expect(nav.getByRole('button', { name: 'Operaciones', exact: true })).toHaveCount(0);
+    await expect(page.locator('.toast, [data-toast]')).toHaveCount(0);
+    falla = false;
+    await nav.getByRole('button', { name: 'Reintentar', exact: true }).click();
+    await expect(nav.getByRole('button', { name: 'Operaciones', exact: true })).toBeVisible();
+    await expect(nav.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('cargando: mientras no llegan los permisos (tras el login), tres pastillas en la barra y ninguna opción', async ({ page }) => {
+    // Tras el formulario, `/login` redirige al shell en cuanto hay usuario; `/permisos/mios` aún vuela.
+    await mockApi(page);
+    const me = sobreDeMe(ADMIN_USER);
+    await page.route('**/api/auth/login', (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ token: 'fake.jwt.e2e', user: me }) }));
+    await page.route('**/api/auth/me', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(me) }));
+    let soltar: () => void = () => undefined;
+    const retenido = new Promise<void>((resolve) => { soltar = resolve; });
+    await page.route(/\/api\/permisos\/mios$/, async (route) => {
+      await retenido;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sobreDeMios(ADMIN_USER)) });
+    });
+
+    const login = new LoginPage(page);
+    await login.goto();
+    await login.login('admin', 'clave-e2e');
+
+    const nav = dockLocator(page);
+    const esqueleto = nav.getByRole('status', { name: 'Cargando menú' });
+    await expect(esqueleto).toBeVisible();
+    await expect(esqueleto).toHaveAttribute('aria-busy', 'true');
+    await expect(esqueleto).toHaveAttribute('data-kit', 'esqueleto');
+    await expect(esqueleto.locator('.dock-esqueleto__pastilla')).toHaveCount(3);
+    await expect(nav.getByRole('button')).toHaveCount(0);
+    await expect(nav.getByRole('link')).toHaveCount(0);
+
+    soltar();
+    await expect(nav.getByRole('button', { name: 'Operaciones', exact: true })).toBeVisible();
+    await expect(nav.getByRole('status', { name: 'Cargando menú' })).toHaveCount(0);
+  });
+
+  test('vacío: sin ninguna opción, el aviso con el siguiente paso dentro de la barra', async ({ page }) => {
+    await loginAs(page, { ...MENSAJERO_USER, role: 'e2e_sin_modulos', allowedPages: [] }, { funciones: [] });
+    await mockApi(page);
+    await page.goto('/');
+    const nav = dockLocator(page);
+    await expect(nav.getByRole('status')).toHaveText(COPY_MENU_VACIO);
+    await expect(nav.getByRole('button')).toHaveCount(0);
+  });
+});
+
+// Spec UX §8: con `prefers-reduced-motion` nada se anima; el panel aparece al instante.
+test('reduced-motion · el dock, el panel, sus entradas y el indicador no se animan', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await loginAs(page, ADMIN_USER);
+  await mockApi(page);
+  await page.goto('/');
+  const nav = dockLocator(page);
+  await nav.getByRole('button', { name: 'Operaciones', exact: true }).click();
+  const panel = page.locator('#flit-navbar-panel-operaciones');
+  await expect(panel).toBeVisible();
+  const movimiento = await page.evaluate(() => {
+    const leer = (sel: string) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return { animacion: cs.animationName, transicion: cs.transitionDuration.split(',').every((d) => parseFloat(d) === 0) };
+    };
+    return {
+      dock: leer('[data-vt="floating-nav"]'),
+      panel: leer('#flit-navbar-panel-operaciones'),
+      entrada: leer('#flit-navbar-panel-operaciones .rejilla-entradas > li'),
+      indicador: leer('.dock__indicador'),
+    };
+  });
+  expect(movimiento.dock).toEqual({ animacion: 'none', transicion: true });
+  expect(movimiento.panel).toEqual({ animacion: 'none', transicion: true });
+  expect(movimiento.entrada).toEqual({ animacion: 'none', transicion: true });
+  expect(movimiento.indicador).toEqual({ animacion: 'none', transicion: true });
+  // Al instante: opacidad plena en cuanto existe.
+  expect(await panel.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+});
+
+// El dock no ocupa sitio bajo el topbar: los offsets sticky de las páginas internas suman --flit-navbar-height
+// al alto del topbar, así que el token tiene que valer cero. Y desde el pie, el panel solo puede abrir hacia
+// arriba — 1024 px es el ancho donde el dock va más justo, Kyverum (con su riel) el panel más alto y Administración
+// (penúltima) el panel más pegado al borde derecho.
 for (const width of [1024, 1440]) {
   test(`${width}px · el dock vive al pie, no reserva alto arriba y abre hacia arriba`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -155,19 +411,26 @@ for (const width of [1024, 1440]) {
     const dock = (await nav.boundingBox())!;
     expect(dock.y).toBeGreaterThan(900 / 2);
 
-    await nav.getByRole('button', { name: 'PESV', exact: true }).click();
-    // Se espera a que acabe la animación de entrada: mide 6px de translateY y
-    // falsearía el rect.
-    await page.waitForTimeout(300);
-    const panel = (await page.locator('#flit-navbar-panel-pesv').boundingBox())!;
-    expect(panel.y + panel.height).toBeLessThanOrEqual(dock.y + 1);
-    expect(panel.y).toBeGreaterThanOrEqual(0);
-    expect(panel.x).toBeGreaterThanOrEqual(0);
-    expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+    // La primera, la más alta (Kyverum, con PESV elegido) y la penúltima (la más pegada al borde derecho).
+    const paneles: Array<[import('@playwright/test').Locator, string]> = ['operaciones', 'kyverum', 'administracion']
+      .map((id) => [nav.getByRole('button', { name: seccion(id), exact: true }), id]);
+    for (const [trigger, id] of paneles) {
+      await trigger.click();
+      if (id === 'kyverum') await page.getByRole('tab', { name: 'PESV', exact: true }).click();
+      // Se espera a que acabe la animación de entrada: falsearía el rect.
+      await page.waitForTimeout(400);
+      const panel = (await page.locator(`#flit-navbar-panel-${id}`).boundingBox())!;
+      expect(panel.y + panel.height).toBeLessThanOrEqual(dock.y + 1);
+      expect(panel.y).toBeGreaterThanOrEqual(0);
+      expect(panel.x).toBeGreaterThanOrEqual(0);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+    }
   });
 }
 
-test('el dock se condensa al bajar, no oscila y se reexpande arriba', async ({ page }) => {
+test('el dock no cambia de alto al bajar ni al volver arriba (sin oscilación)', async ({ page }) => {
+  // El kit 2026 retiró el condensado por scroll: lo que se conserva de la intención original es que el
+  // dock no oscile con el scroll (el rebote de layout no puede moverlo).
   await page.setViewportSize({ width: 1440, height: 900 });
   await loginAs(page, ADMIN_USER);
   await mockApi(page);
@@ -182,50 +445,38 @@ test('el dock se condensa al bajar, no oscila y se reexpande arriba', async ({ p
     return el ? Math.round(el.getBoundingClientRect().height) : -1;
   });
 
-  const expandido = await alto();
-
+  const inicial = await alto();
   await page.mouse.wheel(0, 600);
-  await expect.poll(alto).toBeLessThan(expandido);
-
-  // No oscila: el rebote de scroll que provoca el propio cambio de layout no
-  // puede devolverlo a expandido.
   await page.waitForTimeout(700);
-  expect(await alto()).toBeLessThan(expandido);
-
+  expect(await alto()).toBe(inicial);
   await page.mouse.wheel(0, -900);
-  await expect.poll(alto).toBe(expandido);
+  await page.waitForTimeout(300);
+  expect(await alto()).toBe(inicial);
 });
 
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
-// HU #11900 · el dock se condensa por ANCHO, y eso se MIDE (AC1, AC2, AC2b, AC3)
+// HU #11900 · el dock es UNA fila y enseña los nombres según el ancho (AC1, AC2, AC2b, AC3)
 //
-// La cápsula lleva `flex-wrap`, así que «no wrappea» NO es observable a ojo: cuando no cabe, el
-// dock no desborda ni recorta — se parte en dos filas y sigue pareciendo un dock. El AC2b fija por
-// eso una medida y prohíbe inventar otra:
+// La cápsula puede partirse en dos filas sin desbordar, así que «no wrappea» NO es observable a ojo. Medida:
 //
-//   · todas las píldoras con la MISMA coordenada `y` (±1 px), y
-//   · el alto del dock es el de UNA fila: no supera el alto de una píldora más el relleno de la
-//     cápsula.
-//
-// Se afirman las dos porque el AC las exige literalmente, NO porque cubran dos fallos distintos:
-// son el mismo evento medido dos veces. Ver el comentario del bloque de 1280/1100, que lo explica
-// con la medición que lo comprobó.
+//   · todas las píldoras con el mismo CENTRO vertical (±1 px), y
+//   · el alto del dock es el de UNA fila: no supera el alto de la píldora más alta más el relleno de la cápsula.
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
 
 /**
- * Todo lo que el AC2b manda medir, en una sola lectura del DOM.
- *
- * `nombresVisibles` no se resuelve con `toBeVisible()` sobre un rótulo: el nombre del módulo NO
- * desaparece del DOM al condensar —pasa a `sr-only`, que es lo que exige el AC2— así que la
- * pregunta es si OCUPA ancho en pantalla, no si existe.
+ * Todo lo que el AC2b manda medir, en una sola lectura del DOM. `nombresVisibles` no se resuelve con
+ * `toBeVisible()`: el nombre del grupo NO desaparece del DOM al condensar —pasa a oculto visualmente, que es lo
+ * que exige el AC2—, así que la pregunta es si OCUPA ancho en pantalla, no si existe.
  */
 async function medirDock(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
     const nav = document.querySelector('[data-vt="floating-nav"]') as HTMLElement;
     const cs = getComputedStyle(nav);
-    const pildoras = Array.from(nav.children).map((k) => (
+    // Sin el indicador deslizante (decoración `aria-hidden`): solo las píldoras.
+    const pildoras = Array.from(nav.querySelectorAll(':scope > .dock__grupo, :scope > a.dock__item')).map((k) => (
       (k.tagName === 'A' ? k : k.querySelector('button, a')) as HTMLElement
     ));
+    const conRotulo = pildoras;
     const cajas = pildoras.map((p) => p.getBoundingClientRect());
     return {
       pildoras: pildoras.length,
@@ -235,40 +486,41 @@ async function medirDock(page: import('@playwright/test').Page) {
         + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
         + (nav.offsetHeight - nav.clientHeight),
       ),
-      ysDistintas: Array.from(new Set(cajas.map((c) => Math.round(c.y)))).length,
-      nombresVisibles: pildoras.filter((p) => {
-        const rotulo = p.querySelector('span:not(.sr-only)');
-        return rotulo instanceof HTMLElement && rotulo.offsetWidth > 0;
+      centrosDistintos: Array.from(new Set(cajas.map((c) => Math.round((c.y + c.height / 2) / 2)))).length,
+      dentro: cajas.every((c) => c.left >= 0 && c.right <= innerWidth),
+      nombresVisibles: conRotulo.filter((p) => {
+        const rotulo = p.querySelector(':scope > .dock__nombre');
+        return rotulo instanceof HTMLElement && rotulo.offsetWidth > 1;
       }).length,
       // El nombre sigue en el DOM aunque no se vea: es el nombre accesible del trigger.
-      nombresEnElDom: pildoras.filter((p) => (p.textContent ?? '').trim().length > 0).length,
-      conTooltip: pildoras.filter((p) => (p.getAttribute('title') ?? '').length > 0).length,
+      nombresEnElDom: conRotulo.filter((p) => (p.textContent ?? '').trim().length > 0).length,
+      conMas: nav.querySelector(':scope > [data-seccion="mas"]') !== null,
     };
   });
 }
 
-test('1440 px · el dock del admin es UNA fila y con los nombres a la vista (AC1)', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+test('1920 px · el dock del admin es UNA fila y con los nombres a la vista (AC1)', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
   await loginAs(page, ADMIN_USER);
   await mockApi(page);
   await page.goto('/');
   await dockLocator(page).waitFor();
-  // Con la página larga aparece la barra de desplazamiento y el hueco disponible encoge ~15 px:
-  // es el caso REAL de la pantalla del operador y el que menos margen deja al «cabe a 1440».
+  // Con la página larga aparece la barra de desplazamiento y el hueco disponible encoge ~15 px.
   await alargarPagina(page);
 
   const m = await medirDock(page);
-  expect(m.pildoras).toBe(11);
-  expect(m.ysDistintas).toBe(1);
+  // Épica #14678: las seis opciones del admin caben en la fila, sin «Más».
+  expect(m.conMas).toBe(false);
+  expect(m.pildoras).toBe(6);
+  expect(m.centrosDistintos).toBe(1);
   expect(m.alto).toBeLessThanOrEqual(m.altoDeUnaFila);
-  // Los once nombres (HU #13431: «Ayuda» es elemento propio) a la vista: a 1440 el condensado por ancho NO debe entrar.
-  expect(m.nombresVisibles).toBe(11);
-  // Y sin tooltip: repetir en un `title` el texto que está al lado es ruido.
-  expect(m.conTooltip).toBe(0);
+  expect(m.dentro).toBe(true);
+  expect(m.nombresVisibles).toBe(m.pildoras);
 });
 
-for (const width of [1280, 1100]) {
-  test(`${width} px · una fila de ICONOS, sin wrap y con el nombre en el DOM (AC2, AC2b)`, async ({ page }) => {
+// Épica #14678 (spec UX §1 y §7): con las seis opciones la fila del admin cabe con nombres a 1440/1280/1024 px.
+for (const width of [1440, 1280, 1024] as const) {
+  test(`${width} px · una fila con las seis opciones, todas con nombre y sin «Más» (AC2, AC2b)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await loginAs(page, ADMIN_USER);
     await mockApi(page);
@@ -276,102 +528,40 @@ for (const width of [1280, 1100]) {
     await dockLocator(page).waitFor();
 
     const m = await medirDock(page);
-    expect(m.pildoras).toBe(11);
-
-    // La medida del AC2b, por sus dos caras. **Y las dos caras NO son dos salvaguardas
-    // independientes**, que es justo lo que parece y lo que hay que dejar escrito para que nadie
-    // «simplifique» este bloque:
-    //
-    //   · en cualquier estado de UNA fila, `alto === altoDeUnaFila` EXACTAMENTE — el alto del dock
-    //     es el de su píldora más el relleno de la cápsula, por construcción;
-    //   · lo único que sube ese alto es el wrap, y el wrap produce necesariamente una segunda
-    //     coordenada `y`.
-    //
-    // O sea que son el MISMO evento medido dos veces. Se conservan porque el AC2b las exige
-    // literalmente («todas las píldoras comparten la misma `y`» **y** «el alto es el de una
-    // fila»), no porque cubran dos fallos distintos.
-    //
-    // Lo que de verdad NO cubren, medido: con `flex-nowrap` en la cápsula, el dock mide 1381 px en
-    // un hueco de 1068 y se sale ~300 px fuera de la pantalla — y las dos aserciones de abajo lo
-    // dan por BUENO (una sola fila, un solo alto). El caso lo mata `nombresVisibles === 0`, que es
-    // del AC2, no del AC2b. Por eso ese aserto no es decorativo y por eso la cápsula conserva su
-    // `flex-wrap`: sin él, un condensado roto se pinta como desbordamiento invisible para la
-    // medida en vez de como dos filas.
-    expect(m.ysDistintas).toBe(1);
+    // Las dos caras de la medida del AC2b (mismo evento medido dos veces; el AC las exige literalmente).
+    expect(m.centrosDistintos).toBe(1);
     expect(m.alto).toBeLessThanOrEqual(m.altoDeUnaFila);
-    // Iconos: ningún rótulo ocupa ancho…
-    expect(m.nombresVisibles).toBe(0);
-    // …pero los once nombres siguen en el árbol y además hay tooltip para quien solo ve el icono.
-    expect(m.nombresEnElDom).toBe(11);
-    expect(m.conTooltip).toBe(11);
-    // El nombre accesible no cambia al condensar: es lo que hace que el `sr-only` sea la fuente
-    // del nombre y el `title` un extra. Si el rótulo se hubiera borrado del DOM, esto no pasaría.
-    await expect(dockLocator(page).getByRole('button', { name: 'Finanzas', exact: true })).toBeVisible();
+    // Sin desbordar la pantalla: un `nowrap` roto pasaría las dos de arriba y moriría aquí.
+    expect(m.dentro).toBe(true);
+    // Toda píldora de la fila enseña su nombre.
+    expect(m.nombresVisibles).toBe(m.pildoras);
+    expect(m.conMas).toBe(false);
+    expect(m.pildoras).toBe(6);
   });
 }
 
-test('1100 px · el panel abierto NO deshace el condensado por ancho (enmienda §3 de la spec)', async ({ page }) => {
-  // La spec §3 decía «un panel abierto fuerza expansión (ya existe)» sin distinguir de qué
-  // condensado hablaba, y leída literal choca con «una fila SIEMPRE» del párrafo anterior. La
-  // enmienda del 26 ago 2026 en docs/ux/shell-tema-y-responsive.md separa los dos casos: el panel
-  // deshace el condensado por SCROLL —para el que se escribió— y NUNCA el de ancho.
-  //
-  // Este TC existe porque sin él nada sujeta esa distinción: la próxima HU que lea el párrafo
-  // original «restauraría» la expansión y la suite entera seguiría verde. Lo que pasaría de verdad
-  // está medido: a 1100 px la fila expandida necesita 1381 px en un hueco de 1068, o sea
-  // `ysDistintas: 2` y 104 px de alto — el dock partido en dos CON un panel abierto encima.
-  //
-  // Qué mata este TC y qué NO, comprobado con dos mutantes en vez de suponerlo:
-  //   · `condensed = openSection ? false : (…)` —la lectura literal del párrafo original, y la
-  //     forma en que cualquiera lo implementaría— muere aquí: `ysDistintas` 1 → 2.
-  //   · añadir `setCondensadoPorAncho(false)` al efecto que abre el panel TAMBIÉN muere aquí
-  //     (`ysDistintas` 1 → 2). Una versión anterior de este comentario lo declaraba «mutante
-  //     equivalente» y explicaba que `medir()` recondensaría antes de pintar: era FALSO, y era un
-  //     modelo equivocado del código. `medir()` cierra sus dos puertas sobre
-  //     `anchoRef.current.condensado`, que ese mutante no toca: calcula `siguiente = true`, lo
-  //     compara con un `ref` que sigue en `true`, y NO llama al setter. El estado queda
-  //     desincronizado del ref y el dock se parte en dos filas. Este TC es más fuerte de lo que
-  //     aquel comentario anunciaba: mata los dos mutantes, no uno.
-  await page.setViewportSize({ width: 1100, height: 900 });
+test('1280 px · abrir un panel no cambia cuántas opciones caben', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await loginAs(page, ADMIN_USER);
   await mockApi(page);
   await page.goto('/');
   await dockLocator(page).waitFor();
 
-  const condensado = await medirDock(page);
-  expect(condensado.nombresVisibles).toBe(0);
-  const altoEnIconos = condensado.alto;
-
-  const pesv = dockLocator(page).getByRole('button', { name: 'PESV', exact: true });
-  await pesv.click();
-  await expect(pesv).toHaveAttribute('aria-expanded', 'true');
-  // La animación de la píldora mide 200 ms: sin esperar, un alto intermedio no probaría nada.
+  const antes = await medirDock(page);
+  const trigger = dockLocator(page).getByRole('button', { name: 'Operaciones', exact: true });
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await page.waitForTimeout(400);
 
   const conPanel = await medirDock(page);
-  expect(conPanel.ysDistintas, 'el dock sigue en UNA fila con el panel abierto').toBe(1);
-  expect(conPanel.alto, 'el dock no crece al abrir el panel').toBe(altoEnIconos);
-  expect(conPanel.nombresVisibles, 'las píldoras siguen en iconos').toBe(0);
-
-  // Y la compensación que hace aceptable lo anterior: el panel abierto SÍ enseña los nombres de
-  // sus ítems, que es lo que el usuario está mirando. No se pierde ningún rótulo, cambia dónde.
-  await expect(page.getByRole('link', { name: 'Alcoholimetría' })).toBeVisible();
-
-  // La otra mitad de la enmienda, la que no se toca: el panel SIGUE deshaciendo el condensado por
-  // SCROLL. A 1920 px hay sitio de sobra, así que ahí el único condensado posible es el del scroll
-  // y abrir un módulo tiene que devolver los nombres.
-  await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 1920, height: 900 });
-  await alargarPagina(page);
-  await page.mouse.wheel(0, 600);
-  await expect.poll(async () => (await medirDock(page)).nombresVisibles).toBe(0);
-
-  await dockLocator(page).getByRole('button', { name: 'PESV', exact: true }).click();
-  await expect.poll(async () => (await medirDock(page)).nombresVisibles,
-    { message: 'con sitio de sobra, el panel abierto sí reexpande' }).toBe(11);
+  expect(conPanel.centrosDistintos, 'el dock sigue en UNA fila con el panel abierto').toBe(1);
+  expect(conPanel.alto, 'el dock no crece al abrir el panel').toBe(antes.alto);
+  expect(conPanel.pildoras, 'no entra ni sale ninguna opción').toBe(antes.pildoras);
+  expect(conPanel.nombresVisibles).toBe(conPanel.pildoras);
+  expect(conPanel.conMas).toBe(false);
 });
 
-test('1920 px con scroll abajo · el condensado por scroll NO se pierde: se SUMA al de ancho', async ({ page }) => {
+test('1920 px con scroll abajo · el dock sigue en una fila y con nombres', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 900 });
   await loginAs(page, ADMIN_USER);
   await mockApi(page);
@@ -379,53 +569,39 @@ test('1920 px con scroll abajo · el condensado por scroll NO se pierde: se SUMA
   await dockLocator(page).waitFor();
   await alargarPagina(page);
 
-  // A 1920 sobra sitio: arriba de página el dock enseña los nombres.
-  expect((await medirDock(page)).nombresVisibles).toBe(11);
-
+  expect((await medirDock(page)).nombresVisibles).toBe(6);
   await page.mouse.wheel(0, 600);
-  await expect.poll(async () => (await medirDock(page)).nombresVisibles).toBe(0);
-  // Y sigue siendo una fila, claro.
+  await page.waitForTimeout(400);
   const m = await medirDock(page);
-  expect(m.ysDistintas).toBe(1);
+  expect(m.nombresVisibles).toBe(6);
+  expect(m.centrosDistintos).toBe(1);
   expect(m.alto).toBeLessThanOrEqual(m.altoDeUnaFila);
 });
 
-test('1100 px · un rol con pocos módulos NO se condensa: la cota es el ancho ocupado, no un breakpoint', async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 900 });
+test('1280 px · un rol con pocos módulos: una fila, con su nombre y centrado', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await loginAs(page, PROVEEDOR_USER);
   await mockApi(page);
   await page.goto('/vehicles');
   await dockLocator(page).waitFor();
 
-  // Este es el test que separa «medir» de «poner un `xl:` de Tailwind»: al proveedor le sobran
-  // 800 px a 1100 y con un breakpoint ciego estaría viendo iconos sin motivo. Un `lg:`/`xl:`
-  // aplicado a todos pasaría los dos tests de arriba y moriría aquí.
   const m = await medirDock(page);
-  expect(m.pildoras).toBeLessThan(11);
+  expect(m.pildoras).toBeLessThan(6);
   expect(m.nombresVisibles).toBe(m.pildoras);
-  expect(m.ysDistintas).toBe(1);
+  expect(m.centrosDistintos).toBe(1);
+  const caja = (await dockLocator(page).boundingBox())!;
+  expect(Math.abs(caja.x + caja.width / 2 - 640)).toBeLessThanOrEqual(20);
 });
 
-test('1023 px · bajo lg no hay dock: hamburguesa y drawer, y ningún rail lateral (AC3)', async ({ page }) => {
+test('1023 px · bajo lg no hay dock: la navegación es el ☰ del topbar (AC3)', async ({ page }) => {
   await page.setViewportSize({ width: 1023, height: 900 });
   await loginAs(page, ADMIN_USER);
   await mockApi(page);
   await page.goto('/');
 
-  // 1023 es el píxel anterior a `lg`: la frontera exacta, no «una pantalla pequeña».
-  await expect(dockLocator(page)).toBeHidden();
-  await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Menú de navegación' });
-  await expect(drawer).toBeVisible();
-  // Las secciones con NOMBRE visible — el drawer no condensa — y Finanzas entre ellas (AC8).
-  for (const label of ['General', 'Gestión', 'Finanzas', 'Administración', 'Ayuda']) {
-    await expect(drawer.getByText(label, { exact: true }).first()).toBeVisible();
-  }
-  // El rail lateral de escritorio sigue descartado (decisión PO 2026-06-12): cerrado el drawer,
-  // en <lg no queda ninguna navegación permanente en pantalla.
-  await page.keyboard.press('Escape');
-  await expect(drawer).toBeHidden();
-  await expect(dockLocator(page)).toBeHidden();
+  // 1023 es el píxel anterior a `lg`: sin dock, como en develop (`hidden lg:flex`).
+  await expect(page.getByRole('button', { name: 'Abrir menú de navegación' })).toBeVisible();
+  await expect(page.locator('[data-vt="floating-nav"]')).toHaveCount(0);
 });
 
 test('al final de la página el dock no tapa el pie legal', async ({ page }) => {
@@ -439,12 +615,13 @@ test('al final de la página el dock no tapa el pie legal', async ({ page }) => 
   await alargarPagina(page);
 
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await page.waitForTimeout(400); // el dock se condensa al bajar
+  await page.waitForTimeout(400);
 
-  // La pregunta no es "¿se ve el pie?" —estaría pintado igual debajo del dock—
-  // sino qué elemento hay REALMENTE en ese punto de la pantalla.
+  // La pregunta no es "¿se ve el pie?" —estaría pintado igual debajo del dock— sino qué elemento hay
+  // REALMENTE en ese punto de la pantalla.
   const pie = await page.evaluate(() => {
-    const el = document.querySelector('footer');
+    // Kit 2026: el pie legal es la nota «ISO 27001 · Decreto 1079/2015» al final de <main> (AppShell).
+    const el = [...document.querySelectorAll('main p')].find((p) => p.textContent?.includes('ISO 27001'));
     if (!el) return { error: 'no hay pie legal' };
     const b = el.getBoundingClientRect();
     const encima = document.elementFromPoint(b.left + 40, b.top + 6);
@@ -453,44 +630,49 @@ test('al final de la página el dock no tapa el pie legal', async ({ page }) => 
   expect(pie).toMatchObject({ visible: true });
 });
 
-test('mobile: navbar oculta, hamburguesa abre el drawer', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+for (const width of [360, 390]) test(`mobile ${width} px: sin dock; el ☰ cabe en la barra y abre el menú lateral`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
   await loginAs(page, ADMIN_USER);
   await mockApi(page);
   await page.goto('/');
 
-  await expect(page.getByRole('navigation', { name: 'Navegación principal' })).toBeHidden();
-  await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-  await expect(page.getByRole('dialog', { name: 'Menú de navegación' })).toBeVisible();
+  const boton = page.getByRole('button', { name: 'Abrir menú de navegación' });
+  await expect(boton).toBeVisible();
+  await expect(page.locator('[data-vt="floating-nav"]')).toHaveCount(0);
+  const caja = (await boton.boundingBox())!;
+  expect(caja.x).toBeGreaterThanOrEqual(0);
+  expect(caja.x + caja.width).toBeLessThanOrEqual(width);
+  await boton.click();
+  const menu = page.getByRole('dialog', { name: 'Menú de navegación' });
+  await menu.getByRole('button', { name: 'Operaciones', exact: true }).click();
+  await expect(menu.locator('#flit-menu-lateral-operaciones')).toBeVisible();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // HU #11151 — SOAT e Impuestos dejan de ser exclusivos de su gestor: Operaciones entra por
-// contingencia (Feature #11150). Ojo con lo que se prueba aquí: el permiso de PÁGINA ya lo tenía
-// admin (`ROLE_DEFAULT_PAGES.admin` es el catálogo entero) y el servidor nunca le aplicó frontera.
-// Lo que faltaba era la ENTRADA DE MENÚ, porque `navItems` filtraba por `roles` y admin no estaba
-// en la lista. Por eso los tests miran la puerta —menú y buscador— y no el contenido de la cola.
-const PANEL_GESTION = '#flit-navbar-panel-gestion';
+// contingencia (Feature #11150). Lo que faltaba era la ENTRADA DE MENÚ, así que los tests miran la
+// puerta —menú y buscador— y no el contenido de la cola. Épica #14678: viven en Operaciones (rejilla plana).
+const PANEL_OPERACIONES = '#flit-navbar-panel-operaciones';
+const buscadorTopbar = (page: import('@playwright/test').Page) =>
+  page.getByRole('button', { name: /^Buscar o ir a sección/ });
 
 test.describe('Shell · SOAT e Impuestos abiertos a Operaciones (HU #11151)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('Operaciones los ve en Gestión, sin el sufijo del gestor y bajo el subgrupo renombrado', async ({ page }) => {
+  test('Operaciones los ve en la opción Operaciones, sin el sufijo del gestor', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockApi(page);
     await page.goto('/');
 
-    await dockLocator(page).getByRole('button', { name: 'Gestión', exact: true }).click();
+    await dockLocator(page).getByRole('button', { name: 'Operaciones', exact: true }).click();
 
     // `exact` es justo lo que comprueba el AC5: con «SOAT (gestor)» esto no pasaría.
     await expect(page.getByRole('link', { name: 'SOAT', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Impuestos', exact: true })).toBeVisible();
 
-    // El subgrupo dejó de llamarse por quien lo atiende y pasó a nombrar su contenido.
-    await expect(
-      page.locator(`${PANEL_GESTION} p`).filter({ hasText: /^SOAT e Impuestos$/ }),
-    ).toBeVisible();
-    await expect(page.locator(PANEL_GESTION)).not.toContainText('Colas de gestor');
+    // Nada nombra a quien lo atiende.
+    await expect(page.locator(PANEL_OPERACIONES)).not.toContainText('Colas de gestor');
+    await expect(page.locator(PANEL_OPERACIONES)).not.toContainText('(gestor)');
   });
 
   for (const { label, url } of [
@@ -502,7 +684,7 @@ test.describe('Shell · SOAT e Impuestos abiertos a Operaciones (HU #11151)', ()
       await mockApi(page);
       await page.goto('/');
 
-      await dockLocator(page).getByRole('button', { name: 'Gestión', exact: true }).click();
+      await dockLocator(page).getByRole('button', { name: 'Operaciones', exact: true }).click();
       await page.getByRole('link', { name: label, exact: true }).click();
 
       await expect(page).toHaveURL(url);
@@ -517,16 +699,13 @@ test.describe('Shell · SOAT e Impuestos abiertos a Operaciones (HU #11151)', ()
     await page.goto('/');
 
     const resultados = page.getByRole('listbox', { name: 'Resultados' });
-    // Se abre por el botón del topbar y no por Ctrl+K: el atajo vive en un efecto del Layout y,
-    // como primera interacción tras cargar, pierde la carrera con los efectos de montaje. El botón
-    // además solo existe con el shell ya pintado, que es justo la garantía que hace falta aquí.
-    const abrirBuscador = page.getByRole('button', { name: /^Buscar o ir a sección/ });
-
+    // Se abre por el botón del topbar y no por Ctrl+K: el atajo vive en un efecto del Layout y, como primera
+    // interacción tras cargar, pierde la carrera con los efectos de montaje.
     for (const { query, label } of [
       { query: 'soat', label: 'SOAT' },
       { query: 'impuesto', label: 'Impuestos' },
     ]) {
-      await abrirBuscador.click();
+      await buscadorTopbar(page).click();
       const buscador = page.getByPlaceholder('Buscar o ir a…');
       await expect(buscador).toBeVisible();
       await buscador.fill(query);
@@ -541,9 +720,11 @@ test.describe('Shell · SOAT e Impuestos abiertos a Operaciones (HU #11151)', ()
     await mockApi(page);
     await page.goto('/vehicles');
 
-    await dockLocator(page).getByRole('button', { name: 'Gestión', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'SOAT', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Impuestos', exact: true })).toHaveCount(0);
+    // Su Operaciones tiene un solo ítem: enlace directo, sin panel.
+    const nav = dockLocator(page);
+    await expect(nav.getByRole('link', { name: 'SOAT', exact: true })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Impuestos', exact: true })).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Operaciones', exact: true })).toHaveCount(0);
   });
 
   test('el gestor de impuestos ve Impuestos y no SOAT', async ({ page }) => {
@@ -551,10 +732,10 @@ test.describe('Shell · SOAT e Impuestos abiertos a Operaciones (HU #11151)', ()
     await mockApi(page);
     await page.goto('/flito/impuestos');
 
-    // Sus permisos dejan Gestión con un solo ítem, y un módulo de un ítem el dock lo pinta como
-    // enlace directo en vez de panel desplegable: aquí no hay botón «Gestión» que abrir.
+    // Sus permisos dejan Operaciones con un solo ítem, y una opción de un ítem el dock la pinta como
+    // enlace directo en vez de panel desplegable: aquí no hay botón «Operaciones» que abrir.
     const nav = dockLocator(page);
-    await expect(nav.getByRole('button', { name: 'Gestión', exact: true })).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Operaciones', exact: true })).toHaveCount(0);
     await expect(nav.getByRole('link', { name: 'Impuestos', exact: true })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'SOAT', exact: true })).toHaveCount(0);
   });
@@ -563,9 +744,8 @@ test.describe('Shell · SOAT e Impuestos abiertos a Operaciones (HU #11151)', ()
     await loginAs(page, CONDUCTOR_USER);
     await mockApi(page);
     await page.goto('/');
-    // El atajo ⌘K lo escucha `Layout`: esperar a un control suyo antes de teclear (y antes de contar
-    // ausencias, que si no pasan en verde contra una página sin pintar).
-    await expect(page.getByRole('button', { name: /Buscar o ir a secci/ })).toBeVisible();
+    // El atajo ⌘K lo escucha `Layout`: esperar a un control suyo antes de teclear.
+    await expect(buscadorTopbar(page)).toBeVisible();
 
     // Ni en el menú…
     await expect(page.getByRole('link', { name: 'SOAT', exact: true })).toHaveCount(0);

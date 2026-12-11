@@ -19,8 +19,8 @@
 //
 //   cliente ← empresa · Mes/Trimestre ← trimestre · FLIT ← idFlit · Placa y Placa2 ← placa (dos
 //   veces, como en el adjunto) · Tipo ← titularTipoDocumento (CC/NIT) · CC-NIT ← titularDocumento
-//   COMO TEXTO · Nombres/Apellidos/Correo/Teléfono/Dirección ← titular* · Nombre completo ←
-//   nombreCompletoTitular · Estado ← estado · OT ← organismoNombre · Tipo Trámite y Tramite ←
+//   COMO TEXTO · Nombres/Apellidos/Correo/Teléfono/Dirección ← titular* (Nombres/Apellidos VACÍOS en
+//   FLIT 2 natural: `nombresApellidosExcel`, Bug #14817) · Nombre completo ← nombreCompletoTitular · Estado ← estado · OT ← organismoNombre · Tipo Trámite y Tramite ←
 //   tipoTramite (la misma categoría, dos veces) · SOAT/Impuesto/GMF ← el concepto · Trámite ←
 //   derechoTramite (pesos) · Total Reintegro ← totalReintegro · Servicio ← totalServicio · Factura ←
 //   facturaNumero · Vin ← vin · fecha_aprobacion ← fechaExcel(fechaAprobacion) · Filtromes ← mes.
@@ -34,7 +34,7 @@
 //
 // Salen del archivo: Marca, Creado, Estado factura, Trámite digital, Total, Liquidación, Qué falta
 // para liquidar, SOAT conciliado y Razón social como columna aparte (va dentro de Nombre completo).
-// El consolidado (13 columnas) no cambia.
+// El consolidado: sus 13 columnas de cobro no cambian; el costo de proveedor añade 4 al final (ADR-0041 §13).
 //
 // ── La 32.ª: «Servicios adicionales» (HU #12546) ──────────────────────────────────────────────────
 //
@@ -43,8 +43,10 @@
 // fila —los servicios entran en la base del GMF—, así que esta columna es el desglose de un sumando
 // que ya estaba, no un cobro nuevo que sumar aparte.
 
+import { ETIQUETA_ESTADO_COSTO_PROVEEDOR, type CostoProveedorConcepto } from '@operaciones/shared-types';
 import type { ExcelColumn } from '../../shared/utils/excel.js';
 import { SIN_APROBAR, type ConsolidadoReporte } from './finanzas.consolidado.js';
+import { esTitularFlit2Natural } from './finanzas.reporte-columnas.js';
 import type { FilaReporte } from './finanzas.service.js';
 
 /**
@@ -108,7 +110,21 @@ export const COLUMNAS_EXPORT_DETALLE: readonly ExcelColumn[] = [
   { header: 'Tramite', key: 'tramiteCategoria', width: 16 },
   { header: 'fecha_aprobacion', key: 'fechaAprobacion', width: 16, numFmt: FORMATO_FECHA },
   { header: 'Filtromes', key: 'filtromes', width: 10 },
+  // Costo de proveedor (ADR-0041 §13): SIEMPRE al final. Financiero pega el libro sobre el suyo y
+  // una columna en medio le desplazaría las fórmulas. Informativo: no entra en ningún total (C1).
+  { header: 'Proveedor SOAT', key: 'proveedorSoat', width: 24 },
+  dinero('Costo proveedor SOAT', 'costoProveedorSoat'),
+  { header: 'Estado costo SOAT', key: 'estadoCostoSoat', width: 22 },
+  { header: 'Proveedor logística', key: 'proveedorLogistica', width: 24 },
+  dinero('Costo proveedor logística', 'costoProveedorLogistica'),
+  { header: 'Estado costo logística', key: 'estadoCostoLogistica', width: 22 },
+  dinero('Total costo proveedor', 'totalCostoProveedor'),
 ];
+
+/** El texto del estado de un concepto; `ya_contado` con el trámite donde se contó. */
+export function estadoCostoExcel(c: CostoProveedorConcepto): string {
+  return ETIQUETA_ESTADO_COSTO_PROVEEDOR[c.estado].replace('{idFlit}', c.contadoEnIdFlit ?? '');
+}
 
 /**
  * Un ISO de instante → `Date` del DÍA en UTC (00:00Z), o `null`.
@@ -127,10 +143,12 @@ export function fechaExcel(iso: string | null): Date | null {
 
 /**
  * «Nombre completo»: la razón social si existe; si no, `nombres apellidos` recortado; y `null` si no
- * hay nada. Se DERIVA aquí de las tres columnas partidas y no se lee `flito_compradores.nombre_completo`
- * (la cadena fundida del sync): el titular ya llega clasificado por `bloqueTitular` (RN-01), que es
- * quien decide qué es nombre y qué es razón social, y una columna más en el `select` sería una
- * segunda verdad. Respeta S-05: los apellidos «␠» ya llegan como `null` desde `columnasDeFila`.
+ * hay nada. Se DERIVA aquí de las tres columnas partidas: el titular ya llega clasificado por
+ * `bloqueTitular` (FLIT 1, RN-01) o por `bloqueTitularFlit2` (FLIT 2, Bug #14817), que es quien decide
+ * qué es nombre y qué es razón social, y una columna más en el `select` sería una segunda verdad. Para
+ * FLIT 2 el nombre sí llega de `flito_compradores.nombre_completo` del comprador principal, ya repartido
+ * en nombres o razón social por `columnasDeFila`. Respeta S-05: los apellidos «␠» ya llegan como `null`
+ * desde `columnasDeFila`.
  */
 export function nombreCompletoTitular(f: Pick<FilaReporte, 'titularNombres' | 'titularApellidos' | 'titularRazonSocial'>): string | null {
   if (f.titularRazonSocial) return f.titularRazonSocial;
@@ -144,11 +162,28 @@ export function nombreCompletoTitular(f: Pick<FilaReporte, 'titularNombres' | 't
  * resto, que es exactamente lo que `aFila` ya resolvió—; los `null` se quedan `null`. El documento
  * va como TEXTO: un NIT o una cédula no es una cifra y Excel le quitaría los ceros a la izquierda.
  */
+/**
+ * «Nombres» y «Apellidos» del Excel (Bug #14817). FLIT 2 manda el nombre del comprador en UNA sola
+ * pieza (`nombre_completo`): para persona natural de FLIT 2 las dos celdas van VACÍAS y el nombre va
+ * SOLO en «Nombre completo». Jurídica de FLIT 2, FLIT 1 y canal: sin cambio. Es solo del Excel: el JSON
+ * del `GET` (y la tabla web) siguen con `titularNombres` = nombre completo. La fila se reconoce por la
+ * marca de `esTitularFlit2Natural` (clave símbolo, fuera del JSON y del contrato). El Excel de SOAT no se toca: su regla
+ * viene de otra decisión (Bug #14491).
+ *
+ * Separar nombres y apellidos es un cambio pendiente en FLIT 2: hoy su API solo entrega
+ * `nombreCompleto`. Cuando FLIT 2 mande `nombres`/`apellidos`, se leen aquí y Nombres/Apellidos dejan
+ * de ir vacíos (decisión del humano, Bug #14817).
+ */
+export function nombresApellidosExcel(f: FilaReporte): { nombres: string | null; apellidos: string | null } {
+  if (esTitularFlit2Natural(f)) return { nombres: null, apellidos: null };
+  return { nombres: f.titularNombres, apellidos: f.titularApellidos };
+}
+
 export function filasExcelDetalle(filas: FilaReporte[]): Record<string, unknown>[] {
   return filas.map((f) => ({
     cliente: f.empresa, mesTrimestre: f.trimestre, flit: f.idFlit, placa: f.placa,
     tipo: f.titularTipoDocumento, ccNit: f.titularDocumento,
-    nombres: f.titularNombres, apellidos: f.titularApellidos, nombreCompleto: nombreCompletoTitular(f),
+    ...nombresApellidosExcel(f), nombreCompleto: nombreCompletoTitular(f),
     modelo: f.linea, serviciosAdicionales: f.serviciosAdicionales,
     estado: f.estado, correo: f.titularCorreo, ot: f.organismoNombre,
     tipoTramite: f.tipoTramite, telefono: f.titularTelefono, direccion: f.titularDireccion,
@@ -157,13 +192,18 @@ export function filasExcelDetalle(filas: FilaReporte[]): Record<string, unknown>
     factura: f.facturaNumero, facturaTerceros: null,
     vin: f.vin, placa2: f.placa, tramiteCategoria: f.tipoTramite,
     fechaAprobacion: fechaExcel(f.fechaAprobacion), filtromes: f.mes,
+    proveedorSoat: f.costoProveedorSoat.proveedor, costoProveedorSoat: f.costoProveedorSoat.valor,
+    estadoCostoSoat: estadoCostoExcel(f.costoProveedorSoat),
+    proveedorLogistica: f.costoProveedorLogistica.proveedor, costoProveedorLogistica: f.costoProveedorLogistica.valor,
+    estadoCostoLogistica: estadoCostoExcel(f.costoProveedorLogistica),
+    totalCostoProveedor: f.costoProveedorTotal,
   }));
 }
 
 // ── Consolidado ─────────────────────────────────────────────────────────────
 
 /**
- * Las 13 columnas del consolidado: las mismas de valor y con los mismos nombres que el detalle
+ * Las 13 columnas de cobro del consolidado (más 4 del costo de proveedor al final): las mismas de valor y con los mismos nombres que el detalle
  * (CF-14). «Trámites» e «Incompletos» son enteros; «Periodo» es texto (`2026-09`, `2026-T3`).
  */
 export const COLUMNAS_EXPORT_CONSOLIDADO: readonly ExcelColumn[] = [
@@ -180,6 +220,11 @@ export const COLUMNAS_EXPORT_CONSOLIDADO: readonly ExcelColumn[] = [
   dinero('Servicio', 'servicio'),
   dinero('Total', 'total'),
   { header: 'Incompletos', key: 'incompletos', width: 12, numFmt: FORMATO_ENTERO },
+  // Costo de proveedor (grupo aparte, sin margen): SIEMPRE al final, como en el detalle.
+  dinero('Costo proveedor SOAT', 'costoProveedorSoat'),
+  dinero('Costo proveedor logística', 'costoProveedorLogistica'),
+  dinero('Total costo proveedor', 'totalCostoProveedor'),
+  { header: 'Trámites con costo sin configurar', key: 'tramitesCostoSinConfigurar', width: 16, numFmt: FORMATO_ENTERO },
 ];
 
 /** Las filas del consolidado con las claves de `COLUMNAS_EXPORT_CONSOLIDADO`, en el orden de `items`. */
@@ -189,5 +234,7 @@ export function filasExcelConsolidado(c: ConsolidadoReporte): Record<string, unk
     soat: f.soat, impuesto: f.impuesto, tramite: f.derechoTramite, gmf: f.gmf, logistica: f.logistica,
     totalReintegro: f.totalReintegro, tramiteDigital: f.tramiteDigital, servicio: f.totalServicio, total: f.total,
     incompletos: f.filasIncompletas,
+    costoProveedorSoat: f.costoProveedorSoat, costoProveedorLogistica: f.costoProveedorLogistica,
+    totalCostoProveedor: f.costoProveedorTotal, tramitesCostoSinConfigurar: f.tramitesCostoSinConfigurar,
   }));
 }
