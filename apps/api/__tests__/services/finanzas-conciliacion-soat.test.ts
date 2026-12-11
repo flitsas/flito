@@ -189,6 +189,9 @@ const NUEVAS = ['soatConciliado', 'boletaReferencia', 'soatConciliadoEn'] as con
 const FILA_BASE = {
   tramiteId: 'aaaa1111-2222-4333-8444-555566667777', idFlit: 'FLIT-1',
   placa: 'ABC123', estado: 'Aprobado', empresa: 'ACME', tipoTramite: 'Traspaso',
+  // Épica #14821 — «Concesión»: el fixture no tiene cabeza ni padre (sin vínculo → null). La clave es
+  // preexistente para el AC2 de conciliación: la fila la trae siempre, con o sin concesión.
+  concesion: null,
   // Épica #14707 (decisión cerrada 6): toda fila trae su vigencia (vivo → «vigente»; el revocado lleva su chip).
   vigenciaTramite: 'vigente',
   vin: 'VIN1', marca: 'RENAULT', linea: 'LOGAN',

@@ -863,7 +863,7 @@ describe('lista blanca — el archivo lleva lo que la lista dice y la consulta n
     }
   });
 
-  it('la lectura principal NO gana joins nuevos: las nueve claves salen del que ya había', async () => {
+  it('la lectura principal: las nueve claves salen del join que ya había; solo se SUMAN las uniones 1:1 de la concesión', async () => {
     // `conJoinsColaImpuestos` ya une `flito_tramites` 1:1 (`tramite_id` NOT NULL UNIQUE), así que las
     // nueve expresiones `->>` entran en la proyección sin un join más y sin una consulta más. Un join
     // añadido «para leer el payload» sería un duplicador de filas esperando a que alguien lo suelte.
@@ -872,7 +872,9 @@ describe('lista blanca — el archivo lleva lo que la lista dice y la consulta n
     await exportar(await sesion());
 
     const principal = lecturasDe(TABLA)[0];
-    expect(principal.joins).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    // Los cinco primeros son los de siempre; «Concesión» (Épica #14821) añade cinco LEFT 1:1 por clave única.
+    expect(principal.joins.slice(0, 5)).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    expect(principal.joins.slice(5)).toEqual(['jer_fc', 'jer_pcli', 'jer_pten', 'jer_cli_f', 'jer_cli_padre']);
     // Y una sola lectura de la tabla principal: el payload no cuesta una segunda pasada.
     expect(lecturasDe(TABLA)).toHaveLength(1);
     expect(lecturasDe('flito_tramites')).toHaveLength(0);
@@ -1324,7 +1326,8 @@ describe('rastro — Ley 1581 art. 17 (el módulo no registraba NADA hasta esta 
       flito_impuesto_certificaciones: [],
     });
 
-    const r = await request(await buildApp()).get(BASE).set('Authorization', await sesion());
+    // Épica #14821: los compradores (nombre y cédula) son opt-in con `propietario=1`.
+    const r = await request(await buildApp()).get(`${BASE}?propietario=1`).set('Authorization', await sesion());
     expect(r.status).toBe(200);
 
     expect(logPiiAccessMock).toHaveBeenCalledTimes(1);
@@ -1335,6 +1338,22 @@ describe('rastro — Ley 1581 art. 17 (el módulo no registraba NADA hasta esta 
     // declara lo suyo.
     expect(acceso.camposAccedidos as string[]).toContain('nombre_completo');
     expect(acceso.camposAccedidos as string[]).not.toContain('direccion');
+  });
+
+  it('sin `propietario=1` la cola NO lee compradores y registra solo placa y VIN', async () => {
+    kdb.when.scenario({
+      flito_impuestos: [filaCola()],
+      flito_compradores: [comprador()],
+      flito_impuesto_certificaciones: [],
+    });
+
+    const r = await request(await buildApp()).get(BASE).set('Authorization', await sesion());
+    expect(r.status).toBe(200);
+
+    expect(lecturasDe('flito_compradores')).toHaveLength(0);
+    expect(logPiiAccessMock).toHaveBeenCalledTimes(1);
+    const acceso = ultimoAcceso();
+    expect(acceso.camposAccedidos).toEqual(['placa', 'vin']);
   });
 });
 
@@ -1536,7 +1555,9 @@ describe('archivo ampliado — cada valor de pago bajo su cabecera', () => {
     }
     expect(origenDe(lectura.proyeccion.valorLiquidado)).toBe('col:flito_impuestos.valor_liquidado');
     expect(origenDe(lectura.proyeccion.modalidadAplicada)).toBe('col:flito_impuestos.modalidad_aplicada');
-    expect(lectura.joins).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    // Épica #14821: los cinco joins de siempre más los cinco LEFT 1:1 de la concesión (sin multiplicar filas).
+    expect(lectura.joins.slice(0, 5)).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    expect(lectura.joins.slice(5)).toEqual(['jer_fc', 'jer_pcli', 'jer_pten', 'jer_cli_f', 'jer_cli_padre']);
     expect(lectura.limit).toBe(TOPE + 1);
   });
 });
@@ -1821,7 +1842,9 @@ describe('HU #14294 — las celdas de la factura', () => {
 
     const principal = lecturasDe(TABLA)[0];
     expect(principal.columnas).not.toContain('extraccionFacturaVenta');
-    expect(principal.joins).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    // Épica #14821: «Concesión» añade cinco uniones LEFT 1:1 por clave única (espejos de compañía y de padre, y nombres de cabeza y de padre).
+    expect(principal.joins.slice(0, 5)).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    expect(principal.joins.slice(5)).toEqual(['jer_fc', 'jer_pcli', 'jer_pten', 'jer_cli_f', 'jer_cli_padre']);
     const proy = Object.values(principal.proyeccion).map(origenDe);
     expect(proy).not.toContain('col:flito_impuestos.extraccion_factura_venta');
     expect(proy.filter((o) => o.includes('extraccion_factura_venta'))).toHaveLength(6);
@@ -1836,7 +1859,8 @@ describe('HU #14294 — las celdas de la factura', () => {
     await exportarUna({ extraccionFacturaVenta: { direccion: { valor: CENTINELA_DIRECCION_LECTURA } } }, true);
     const principal = lecturasDe(TABLA)[0];
     expect(Object.values(principal.proyeccion).map(origenDe)).not.toContain('col:flito_impuestos.extraccion_factura_venta');
-    expect(principal.joins).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    expect(principal.joins.slice(0, 5)).toEqual(['flito_tramites', 'vehicles', 'clients', 'organismos_transito_config', 'users']);
+    expect(principal.joins.slice(5)).toEqual(['jer_fc', 'jer_pcli', 'jer_pten', 'jer_cli_f', 'jer_cli_padre']);
   });
 
   it('AC9: filas y frontera sin cambio: todas las filas salen, con o sin datos de factura', async () => {

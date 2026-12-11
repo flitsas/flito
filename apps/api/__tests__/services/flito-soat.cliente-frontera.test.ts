@@ -95,7 +95,7 @@ vi.mock('../../src/modules/runt/runt.service.js', () => ({
 
 const { RUTAS_TRANSVERSALES, esRutaTransversal } =
   await import('../../src/shared/middleware/frontera-enlace.js');
-const { CAMPOS_PII_SOAT, RECURSO_SOAT } = await import('../../src/modules/flito-soat/flito-soat.pii.js');
+const { CAMPOS_PII_SOAT, CAMPOS_PII_SOAT_SIN_PROPIETARIO, RECURSO_SOAT } = await import('../../src/modules/flito-soat/flito-soat.pii.js');
 const { AUTOR_INTERNO_ANONIMO } = await import('../../src/shared/historial/estado-historial.js');
 
 beforeEach(() => {
@@ -396,6 +396,7 @@ describe('B2 — el detalle y su volcado de OCR', () => {
       dentroDeFrontera: true,
     }]));
     selectMock.mockReturnValueOnce(chain([FILA_COLA])); // filas del detalle
+    selectMock.mockReturnValueOnce(chain([{ concesion: null }])); // concesión de la compañía (Épica #14821)
     selectMock.mockReturnValueOnce(chain([]));          // trámites
   };
 
@@ -589,6 +590,7 @@ describe('B2 — los soportes de origen interno no se sirven al `cliente`', () =
       dentroDeFrontera: true,
     }]));
     selectMock.mockReturnValueOnce(chain([{ ...FILA_COLA, estado }]));
+    selectMock.mockReturnValueOnce(chain([{ concesion: null }])); // concesión de la compañía (Épica #14821)
     selectMock.mockReturnValueOnce(chain([]));
   };
 
@@ -604,9 +606,9 @@ describe('B2 — los soportes de origen interno no se sirven al `cliente`', () =
 
     expect(r.status).toBe(200);
     expect(r.body).toEqual([]);
-    // contextoSoat + buscarConAcceso + detalle + trámites + soportes del registro. La SEXTA —el
+    // contextoSoat + buscarConAcceso + detalle + concesión + trámites + soportes del registro. La SÉPTIMA —el
     // comprobante PSE de la boleta— sigue sin emitirse: ese bloque no es suyo en ningún estado.
-    expect(selectMock).toHaveBeenCalledTimes(5);
+    expect(selectMock).toHaveBeenCalledTimes(6);
   });
 
   it('cliente con el SOAT PAGADO: recibe su póliza (AC2 de la #11916)', async () => {
@@ -619,7 +621,7 @@ describe('B2 — los soportes de origen interno no se sirven al `cliente`', () =
     expect(r.body).toHaveLength(1);
     expect(r.body[0]).toMatchObject({ origen: 'soat', tipo: 'factura_soat' });
     // Y abrir la póliza no abrió el otro bloque: la del comprobante PSE sigue sin emitirse.
-    expect(selectMock).toHaveBeenCalledTimes(5);
+    expect(selectMock).toHaveBeenCalledTimes(6);
   });
 
   it('admin: sigue recibiendo la factura de la aseguradora con su enlace firmado (no-regresión)', async () => {
@@ -640,15 +642,23 @@ describe('B2 — los soportes de origen interno no se sirven al `cliente`', () =
 describe('B3 — leer SOAT deja rastro (Ley 1581 art. 17, AGENTS.md §16)', () => {
   const ultimo = () => logPiiAccessMock.mock.calls.at(-1)?.[1] as Record<string, unknown>;
 
-  it('la cola registra `search` con los campos entregados y cuántas filas salieron', async () => {
+  it('la cola registra `search` con los campos entregados y cuántas filas salieron (sin propietario: placa y VIN)', async () => {
     encolarCola(false);
     await request(await buildApp()).get('/api/flito/soat').set('Authorization', await auth('admin'));
 
     expect(logPiiAccessMock).toHaveBeenCalledTimes(1);
+    // Épica #14821 (R3, B1): sin `propietario=1` la cola entrega solo el vehículo; el rastro declara lo que salió.
     expect(ultimo()).toMatchObject({
-      resourceTipo: RECURSO_SOAT, accion: 'search', camposAccedidos: [...CAMPOS_PII_SOAT],
+      resourceTipo: RECURSO_SOAT, accion: 'search', camposAccedidos: [...CAMPOS_PII_SOAT_SIN_PROPIETARIO],
     });
     expect(ultimo().motivo).toContain('filas=1');
+  });
+
+  it('la cola con `propietario=1` registra también los campos del titular', async () => {
+    encolarCola(false);
+    await request(await buildApp()).get('/api/flito/soat?propietario=1').set('Authorization', await auth('admin'));
+
+    expect(ultimo()).toMatchObject({ resourceTipo: RECURSO_SOAT, accion: 'search', camposAccedidos: [...CAMPOS_PII_SOAT] });
   });
 
   it('el detalle registra `read` y el uuid del SOAT — nunca la placa ni la cédula', async () => {
@@ -657,6 +667,7 @@ describe('B3 — leer SOAT deja rastro (Ley 1581 art. 17, AGENTS.md §16)', () =
       dentroDeFrontera: true,
     }]));
     selectMock.mockReturnValueOnce(chain([FILA_COLA]));
+    selectMock.mockReturnValueOnce(chain([{ concesion: null }])); // concesión de la compañía (Épica #14821)
     selectMock.mockReturnValueOnce(chain([]));
     await request(await buildApp()).get(`/api/flito/soat/${SOAT_ID}`).set('Authorization', await auth('admin'));
 
@@ -683,7 +694,7 @@ describe('B3 — leer SOAT deja rastro (Ley 1581 art. 17, AGENTS.md §16)', () =
 
   it('el rastro declara NOMBRES DE COLUMNA, nunca los valores leídos', async () => {
     encolarCola(false);
-    await request(await buildApp()).get('/api/flito/soat').set('Authorization', await auth('admin'));
+    await request(await buildApp()).get('/api/flito/soat?propietario=1').set('Authorization', await auth('admin'));
 
     const campos = ultimo().camposAccedidos as string[];
     for (const valor of ['ABC123', 'VIN0001', 'ACME S.A.S.', 'Ana Gómez']) {

@@ -28,12 +28,14 @@ import { useTotalesReporteCostos, type EstadoTotales } from '../components/finan
 import FiltrosReporteCostos, { ROTULO_COSTO_SIN_CONFIGURAR } from '../components/finanzas/FiltrosReporteCostos';
 import TablaReporteCostos from '../components/finanzas/TablaReporteCostos';
 import ConsolidadoReporteCostos from '../components/finanzas/ConsolidadoReporteCostos';
-import { periodoDe, periodoEnCurso, rangoDeMes, textoPeriodo } from '../components/finanzas/SelectorPeriodo';
+import { periodoDe, textoPeriodo } from '../components/finanzas/SelectorPeriodo';
+import { opcionesConcesion } from '../components/flito/concesionFiltro';
+import { AvisoConcesiones, VacioConcesion } from '../components/flito/concesionAvisos';
 import { cuerpoDeExport, paramsDeCriterios, useExportReporteCostos, type VistaExport } from '../components/finanzas/ExportarReporteCostos';
 import { AvisoVisible } from '../components/flito/ExportarCola';
 import type { FacturacionTramite, ResumenFacturacion } from '../components/finanzas/tiposFacturacion';
 import {
-  ESTADO_POR_DEFECTO, faltantes,
+  faltantes,
   type ConsolidadoReporte, type Facetas, type Fila, type FiltrosDetalle, type Reporte,
 } from '../components/finanzas/tiposReporteCostos';
 import {
@@ -47,23 +49,21 @@ import {
 type Vista = 'detalle' | 'consolidado';
 
 /**
- * El punto de partida de la pantalla: Aprobado y el mes en curso (CF-05). Cerrar el mes es la
- * pregunta con la que se entra, así que ya viene armada; «Limpiar filtros» vuelve AQUÍ, no a un
- * rango vacío, y `hayFiltros` se mide contra esto.
+ * El punto de partida de la pantalla (CF-05, Épica 14821): sin estado ni periodo elegidos. «Limpiar
+ * filtros» vuelve AQUÍ, y `hayFiltros` se mide contra esto.
  */
 function filtrosIniciales(): FiltrosDetalle {
-  const { anio, indice } = periodoEnCurso();
-  const r = rangoDeMes(anio, indice);
+  // CF-05: sin estado ni periodo elegidos al entrar. «Limpiar filtros» deja la pantalla aquí.
   return {
-    buscar: '', empresa: '', tipo: '', etapa: '', desde: '', hasta: '',
-    aprobadoDesde: r.desde, aprobadoHasta: r.hasta,
-    estados: [ESTADO_POR_DEFECTO], organismos: [], docCompleta: false, conDiferencias: false,
+    buscar: '', empresa: '', concesiones: [], tipo: '', etapa: '', desde: '', hasta: '',
+    aprobadoDesde: '', aprobadoHasta: '',
+    estados: [], organismos: [], docCompleta: false, conDiferencias: false,
     costoProveedorSinConfigurar: false, tipoPeriodo: 'mes',
   };
 }
 
 const claveDe = (f: FiltrosDetalle) => [
-  f.buscar, f.empresa, f.tipo, f.etapa, f.desde, f.hasta, f.aprobadoDesde, f.aprobadoHasta,
+  f.buscar, f.empresa, f.concesiones.join(','), f.tipo, f.etapa, f.desde, f.hasta, f.aprobadoDesde, f.aprobadoHasta,
   f.estados.join(','), f.organismos.join(','), f.docCompleta, f.conDiferencias, f.costoProveedorSinConfigurar, f.tipoPeriodo,
 ].join('|');
 
@@ -87,6 +87,8 @@ export default function FinanzasReporteCostos() {
 
   const [data, setData] = useState<Reporte | null>(null);
   const [facetas, setFacetas] = useState<Facetas | null>(null);
+  const [errorFacetas, setErrorFacetas] = useState(false);
+  const [reintentoFacetas, setReintentoFacetas] = useState(0);
   const [facetasCargando, setFacetasCargando] = useState(true);
   /** Error de una ACCIÓN (liquidar, facturar, reversar): aviso de página con la tinta de atención del kit, sin rojo (Épica #13763). */
   const [error, setError] = useState<string | null>(null);
@@ -246,9 +248,12 @@ export default function FinanzasReporteCostos() {
   }, [data]);
 
   useEffect(() => {
-    api.get<Facetas>('/finanzas/reporte-costos/facetas').then(setFacetas).catch(() => setFacetas(null))
+    setFacetasCargando(true);
+    api.get<Facetas>('/finanzas/reporte-costos/facetas')
+      .then((f) => { setFacetas(f); setErrorFacetas(false); })
+      .catch(() => { setFacetas(null); setErrorFacetas(true); })
       .finally(() => setFacetasCargando(false));
-  }, []);
+  }, [reintentoFacetas]);
 
   const filas = data?.items ?? [];
   const refrescar = () => setRecarga((n) => n + 1);
@@ -425,6 +430,7 @@ export default function FinanzasReporteCostos() {
         <AvisoVisible aviso={exportacion.aviso} onReintentar={exportacion.reintentar} onDescartar={exportacion.descartar} />
       )}
 
+      {errorFacetas && <AvisoConcesiones onReintentar={() => setReintentoFacetas((n) => n + 1)} />}
       <FiltrosReporteCostos filtros={filtros} onCambio={cambiarFiltros} facetas={facetas} facetasCargando={facetasCargando}
         resumen={data?.resumen ?? null} hayFiltros={hayFiltros} onLimpiar={limpiarFiltros} />
 
@@ -535,7 +541,7 @@ export default function FinanzasReporteCostos() {
 
           {/* Vacío: con «Con diferencias» o «Costo de proveedor sin configurar» dice qué desmarcar. */}
           {!errorCarga && !cargando && data && filas.length === 0 && (
-            <FlitCard><FlitEmpty><VacioReporte filtros={filtros} onLimpiar={limpiarFiltros} /></FlitEmpty></FlitCard>
+            <FlitCard><FlitEmpty><VacioReporte filtros={filtros} onLimpiar={limpiarFiltros} opcionesDeConcesion={opcionesConcesion(facetas?.concesiones ?? [])} /></FlitEmpty></FlitCard>
           )}
 
           {!errorCarga && (cargando || (data && filas.length > 0)) && (
@@ -643,7 +649,13 @@ export default function FinanzasReporteCostos() {
 }
 
 /** El vacío de la tabla, con su siguiente paso (spec §3.7). */
-function VacioReporte({ filtros, onLimpiar }: { filtros: FiltrosDetalle; onLimpiar: () => void }) {
+function VacioReporte({ filtros, onLimpiar, opcionesDeConcesion }: {
+  filtros: FiltrosDetalle; onLimpiar: () => void; opcionesDeConcesion: { value: string; label: string }[];
+}) {
+  // Épica 14821: con concesiones puestas, el vacío dice cuál y ofrece «Limpiar filtros».
+  if (filtros.concesiones.length > 0) {
+    return <VacioConcesion seleccion={filtros.concesiones} opciones={opcionesDeConcesion} onLimpiar={onLimpiar} />;
+  }
   if (filtros.costoProveedorSinConfigurar) {
     return (
       <>

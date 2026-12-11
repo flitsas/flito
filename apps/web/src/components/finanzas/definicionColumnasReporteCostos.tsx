@@ -169,6 +169,9 @@ export const COLUMNAS: Columna[] = [
   // ── Esencial ── Empresa sin recortar (retoque 1): la columna crece, la fila sigue en un renglón y
   // la tabla desplaza en el scroll del kit.
   { id: 'empresa', titulo: 'Empresa', grupo: 'esencial', porDefecto: true, celda: (f) => texto(f.empresa) },
+  // Épica 14821: concesión junto a empresa; «—» con nombre accesible para el lector de pantalla.
+  { id: 'concesion', titulo: 'Concesión', grupo: 'esencial', porDefecto: true,
+    celda: (f) => (f.concesion ? texto(f.concesion) : <td className="px-3 py-2 whitespace-nowrap"><span aria-label="Sin concesión">—</span></td>) },
   { id: 'tipo', titulo: 'Tipo', grupo: 'esencial', porDefecto: true, celda: (f) => texto(f.tipoTramite) },
   { id: 'aprobacion', titulo: 'Aprobación', grupo: 'esencial', porDefecto: true, celda: (f) => fecha(f.fechaAprobacion) },
   { id: 'liquidacion', titulo: 'Liquidación', grupo: 'esencial', porDefecto: true, celda: celdaLiquidacion },

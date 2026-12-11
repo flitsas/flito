@@ -35,7 +35,8 @@ import type { SoatCtx } from '../flito-soat/flito-soat.service.js';
 import type { ImpuestoCtx } from '../flito-impuestos/flito-factura-venta.service.js';
 import { condicionAlcanceTramites } from './flito-tramites.alcance.js';
 import { BORRADOR_ABANDONADO, diasBorradorAbandonado } from './flito-tramites.borrador.js';
-import { arrancarTramiteGuardado, COLUMNAS_TRAMITE_GUARDADO } from '../flito-sync/arrancar-tramite-guardado.js';
+import { vincularTramitesSinEmpresa } from './vincular-empresa.js';
+import { condicionConcesion, conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 export interface TramitesCtx { userId: number; username: string; role: string; alcance: AlcanceResuelto }
@@ -92,6 +93,8 @@ export interface FilaImpuesto {
 export type SemaforoTramite = 'autogestionada' | 'rojo' | 'amarillo' | 'verde';
 
 export interface TramiteFila {
+  /** Épica #14821: nombre de la concesión (cabeza de red) o null («—»). Solo nombre (RN-JER-11). */
+  concesion: string | null;
   tramiteId: string; idFlit: string;
   /** Sistema del que llegó el trámite: FLIT (sync de FLIT 1) o FLIT 2 (HU #13070). */
   fuente: FuenteTramite;
@@ -254,25 +257,10 @@ export async function crearEmpresaDesdeTramite(
         .returning({ id: clients.id });
       companiaId = creada.id;
     }
-    // `for update`: dos vinculaciones simultáneas del mismo NIT no arrancan dos veces el mismo trámite;
-    // la segunda espera y, al ver `companiaId` ya puesto, lo descarta.
-    const pendientes = await tx.select(COLUMNAS_TRAMITE_GUARDADO).from(flitoTramites)
-      .where(and(eq(flitoTramites.companiaNit, doc), sql`${flitoTramites.companiaId} is null`))
-      .orderBy(asc(flitoTramites.createdAt), asc(flitoTramites.id))
-      .for('update');
-    if (pendientes.length > 0) {
-      const ids = pendientes.map((t) => t.id);
-      await tx.update(flitoTramites).set({ companiaId }).where(inArray(flitoTramites.id, ids));
-      await tx.insert(flitoTramiteHistorial).values(ids.map((tid) => ({
-        tramiteId: tid, campo: 'compania_id', valorAnterior: null, valorNuevo: String(companiaId),
-        origen: 'usuario', usuarioId: ctx.userId,
-      })));
-      // `for share`: choca con el `UPDATE … active` de `cambiarEstadoCliente` (mismo criterio que `cliente-operable.ts`).
-      const [compania] = await tx.select().from(clients).where(eq(clients.id, companiaId)).limit(1).for('share');
-      const contadores = { soatCreados: 0, soatBloqueadosPorVin: 0, impuestosCreados: 0, impuestosBloqueadosPorVehiculo: 0 };
-      for (const t of pendientes) await arrancarTramiteGuardado(tx, t, compania, contadores);
-    }
-    return { companiaId, yaExistia, revinculados: pendientes.length };
+    // Mismo re-enlace que usan Clientes y proveedores (RN-VINC-1…4, `vincular-empresa.ts`), sin la regla del cliente de
+    // referencia: aquí el cliente se resuelve por NIT arriba y se reutiliza si ya existía.
+    const revinculados = await vincularTramitesSinEmpresa(tx, { companiaId, nit: doc, usuarioId: ctx.userId });
+    return { companiaId, yaExistia, revinculados };
   });
 }
 
@@ -305,6 +293,10 @@ export interface FiltrosListado {
    */
   creadoDesde?: string; creadoHasta?: string;
   aprobadoDesde?: string; aprobadoHasta?: string;
+  /** Épica #14821: ids de concesión (cabezas). Solo acota; no amplía filas. */
+  concesiones?: number[];
+  /** Épica #14821: trámites de compañías sin concesión (independientes). */
+  sinConcesion?: boolean;
   page?: number; pageSize?: number;
 }
 
@@ -314,10 +306,13 @@ export const esOrdenListado = (v: unknown): v is OrdenListado =>
   typeof v === 'string' && (ORDENES_LISTADO as readonly string[]).includes(v);
 /** `marca` (HU #13684): hora de la BD tomada en el mismo SELECT del COUNT; línea base del sondeo de novedades. */
 export interface ListadoTramites { items: TramiteFila[]; total: number; page: number; pageSize: number; marca: string }
-export interface FacetasTramites { estados: string[]; tramites: string[]; ciudades: string[]; transitos: string[] }
+/** Épica #14821: `concesiones` = cabezas de red (solo padres). Vacío con alcance compañía. */
+export interface FacetasTramites { estados: string[]; tramites: string[]; ciudades: string[]; transitos: string[]; concesiones: { id: number; nombre: string }[] }
 
 export function proyeccion() {
-  return db.select({
+  // Épica #14821: la columna «Concesión» y su join van en la misma proyección (R1: sobre `companiaId`).
+  return conJoinsConcesion(db.select({
+    concesion: expresionesConcesion().concesionNombre,
     // Campos que consume decidir() (compuerta) — mismos nombres que FilaCompuerta.
     tramiteId: flitoTramites.id,
     idFlit: flitoTramites.idFlit,
@@ -386,7 +381,7 @@ export function proyeccion() {
     // resuelto al sincronizar), así que se aprovecha el join que ya existe en vez de añadir otro.
     impuestoSlaHoras: organismosTransitoConfig.flitoSlaHoras,
     impuestoMotivoRechazo: flitoImpuestos.motivoRechazo,
-  }).from(flitoTramites)
+  }).from(flitoTramites).$dynamic()
     // leftJoin (no inner): compañía y secretaría pueden faltar (empresa inexistente / sin emparejar);
     // el trámite se muestra igual, con su indicador. El vehículo siempre existe (se upserta por VIN).
     .leftJoin(clients, eq(flitoTramites.companiaId, clients.id))
@@ -398,7 +393,8 @@ export function proyeccion() {
     .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id))
     .leftJoin(flitoDerechosTramite, eq(flitoDerechosTramite.tramiteId, flitoTramites.id))
     // Estado logístico de la LT (tracking): a lo sumo una por trámite (unique tramite+tipo).
-    .leftJoin(flitoLogisticaDocumentos, and(eq(flitoLogisticaDocumentos.tramiteId, flitoTramites.id), eq(flitoLogisticaDocumentos.tipo, 'licencia_transito')));
+    .leftJoin(flitoLogisticaDocumentos, and(eq(flitoLogisticaDocumentos.tramiteId, flitoTramites.id), eq(flitoLogisticaDocumentos.tipo, 'licencia_transito'))),
+    flitoTramites.companiaId);
 }
 
 export type FilaCruda = Awaited<ReturnType<ReturnType<typeof proyeccion>['where']>>[number];
@@ -467,6 +463,7 @@ export function aFila(f: FilaCruda, compradores: Omit<Comprador, 'tipoDocumento'
     // Valor real del derecho; null = todavía no hay recibo y la UI muestra el estimado.
     derechoTramiteValor: f.derechoValor === null ? null : Number(f.derechoValor),
     companiaNombre: f.companiaNombre,
+    concesion: f.concesion ?? null,
     empresaExiste: f.companiaId !== null,
     empresaNit: f.companiaNit,
     organismoNombre: f.transitoNombreFlit ?? f.organismoAlias,
@@ -644,13 +641,18 @@ export function construirCondiciones(f: FiltrosListado, diasBorrador?: number): 
   if (f.creadoHasta) conds.push(sql`${nacimiento} < ${f.creadoHasta}::date + INTERVAL '1 day'`);
   if (f.aprobadoDesde) conds.push(sql`${flitoTramites.fechaAprobacion} >= ${f.aprobadoDesde}::date`);
   if (f.aprobadoHasta) conds.push(sql`${flitoTramites.fechaAprobacion} < ${f.aprobadoHasta}::date + INTERVAL '1 day'`);
+  // Épica #14821: «Concesión» sobre la compañía del trámite (R1: `companiaId` está en SQL). Solo acota.
+  const filtroConcesion = condicionConcesion({ concesiones: f.concesiones, sinConcesion: f.sinConcesion }, flitoTramites.companiaId);
+  if (filtroConcesion) conds.push(filtroConcesion);
   return conds;
 }
 
 // COUNT del listado (joins 1-0..1 → count(distinct) exacto), compartido con las novedades (HU #13684). `marca`:
 // hora de la BD en UTC con µs. El proveedor lo pide la alerta `soat_sin_gestion` («missing FROM-clause entry»).
 export function conteoBase() {
-  return db.select({
+  // Épica #14821: el filtro «Concesión» referencia el espejo de la jerarquía, así que el conteo lo une
+  // también (1:1, no multiplica filas). Sin esto, cualquier filtro de concesión daba 500.
+  return conJoinsConcesion(db.select({
     total: sql<number>`count(distinct ${flitoTramites.id})::int`,
     marca: sql<string>`to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
   })
@@ -660,7 +662,7 @@ export function conteoBase() {
     .leftJoin(organismosTransitoConfig, eq(flitoTramites.organismoCodigo, organismosTransitoConfig.codigo))
     .leftJoin(flitoSoat, eq(flitoTramites.soatId, flitoSoat.id))
     .leftJoin(flitoProveedoresSoat, eq(flitoSoat.proveedorSoatId, flitoProveedoresSoat.id))
-    .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id));
+    .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id)).$dynamic(), flitoTramites.companiaId);
 }
 
 /**
@@ -765,7 +767,14 @@ export async function facetas(alcance: AlcanceResuelto = { enlace: 'ninguno' }):
       .where(a),
   ]);
   const vals = (rows: { v: string | null }[]) => rows.map((r) => r.v).filter((v): v is string => !!v).sort();
-  return { estados: vals(estados), tramites: vals(tramites), ciudades: vals(ciudades), transitos: vals(transitos) };
+  // Épica #14821 (D4): cabezas de concesión del universo del alcance. Con alcance compañía no se ofrecen.
+  const concesiones = alcance.enlace === 'compania'
+    ? []
+    : (await conJoinsConcesion(db.selectDistinct({ id: expresionesConcesion().concesionId, nombre: expresionesConcesion().concesionNombre })
+        .from(flitoTramites).$dynamic(), flitoTramites.companiaId).where(a) as { id: number | null; nombre: string | null }[])
+      .filter((c): c is { id: number; nombre: string } => c.id != null && !!c.nombre)
+      .sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
+  return { estados: vals(estados), tramites: vals(tramites), ciudades: vals(ciudades), transitos: vals(transitos), concesiones };
 }
 
 /**

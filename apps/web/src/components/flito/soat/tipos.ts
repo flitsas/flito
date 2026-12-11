@@ -14,6 +14,8 @@ export interface SoatItem {
       lo pinta esta página, no el backend. */
   cilindraje: string | null; carroceria: string | null; tipoServicio: string | null;
   estado: EstadoSoat; esMultiplePropietario: boolean; companiaNombre: string;
+  /** Concesión (Épica 14821): nombre de la cabeza de su grupo; la propia si es cabeza; `null` = «—». */
+  concesion: string | null;
   organismoNombre: string | null;
   /** Los cinco campos OPCIONALES son los que el backend NO le manda al rol `cliente` (Feature
       11912): con qué proveedor tiene FLITO contratada la adquisición, si el caso lo retomó
@@ -52,6 +54,8 @@ export interface Proveedor { id: string; nombre: string; activo: boolean }
 export interface ColaSoat { items: SoatItem[]; total: number; page: number; pageSize: number }
 export interface FacetasSoat {
   companias: { id: number; nombre: string }[];
+  /** Solo compañías padre (Épica 14821). Vacío si el alcance no ve concesiones. */
+  concesiones: { id: number; nombre: string }[];
   organismos: { codigo: string; nombre: string | null }[];
   proveedores: { id: string; nombre: string }[];
 }

@@ -15,6 +15,7 @@ import CampoFiltro, { campoPuesto, textoCampo, type CampoFiltroProps, type Opcio
 import { claseBoton } from '../../flit/GradientButton';
 import { OPCIONES_FUENTE } from '../../flito-tramites/FuenteTramite';
 import { PRESET_RECIEN_LLEGADOS, type Autogestion, type EstadoFiltrosTramites } from './useFiltrosTramites';
+import { opcionesConcesion } from '../concesionFiltro';
 
 const aOpc = (vs: string[]): OpcionFiltro[] => vs.map((v) => ({ value: v, label: v }));
 // Épica #14707: los filtros ofrecen solo los estados OPERATIVOS (sin `descartado`).
@@ -25,7 +26,8 @@ const AUTOG_OPC: OpcionFiltro[] = [
   { value: '', label: 'Todas' }, { value: 'si', label: 'Autogestionadas' }, { value: 'no', label: 'No autogestionadas' },
 ];
 
-export interface FacetasTramites { estados: string[]; ciudades: string[]; transitos: string[] }
+/** Épica 14821: `concesiones` solo trae compañías padre; vacío si el alcance no ve concesiones. */
+export interface FacetasTramites { estados: string[]; ciudades: string[]; transitos: string[]; concesiones: { id: number; nombre: string }[] }
 
 /** Texto del chip del pie: «SOAT: Pendiente», «SOAT: Pendiente, Pagado», «Tránsito: 3 seleccionados». */
 function textoChip(c: CampoFiltroProps): string {
@@ -61,7 +63,7 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas 
   const campos: CampoFiltroProps[] = [
     { tipo: 'fechas', rotulo: 'Creado', valor: f.creado, onCambio: f.setCreado },
     { tipo: 'fechas', rotulo: 'Aprobado', valor: f.aprobado, onCambio: f.setAprobado },
-    { tipo: 'multi', rotulo: 'Trámite', opciones: aOpc(facetas.estados), seleccion: f.estadosSel, onCambio: f.setEstadosSel, todos: 'Todos', nombreGrupo: 'Estados del trámite' },
+    { tipo: 'multi', rotulo: 'Estado', opciones: aOpc(facetas.estados), seleccion: f.estadosSel, onCambio: f.setEstadosSel, todos: 'Todos', nombreGrupo: 'Estados del trámite' },
     { tipo: 'multi', rotulo: 'SOAT', opciones: SOAT_OPC, seleccion: f.soatSel, onCambio: (v) => f.setSoatSel(v as EstadoSoat[]), todos: 'Todos', nombreGrupo: 'Estados de SOAT' },
     { tipo: 'multi', rotulo: 'Impuestos', opciones: IMP_OPC, seleccion: f.impSel, onCambio: (v) => f.setImpSel(v as EstadoImpuesto[]), todos: 'Todos', nombreGrupo: 'Estados de impuestos' },
     { tipo: 'unica', rotulo: 'Fuente', opciones: FUENTE_OPC, valor: f.fuenteSel, onCambio: (v) => f.setFuenteSel(v as '' | FuenteTramite), ariaLabel: (t) => `Filtrar por fuente: ${t}` },
@@ -69,6 +71,11 @@ export default function FiltrosTramites({ f, facetas, empresasOpc, herramientas 
     ...(empresasOpc ? [{
       tipo: 'multi', rotulo: 'Empresa gestora', opciones: empresasOpc.map((e) => ({ value: e.nit, label: e.nombre })),
       seleccion: f.empresasSel, onCambio: f.setEmpresasSel, todos: 'Todas', nombreGrupo: 'Empresas gestoras',
+    } satisfies CampoFiltroProps] : []),
+    // Épica 14821: solo compañías padre + «Sin concesión»; filtra las filas, no acota la empresa gestora.
+    ...(facetas.concesiones.length > 0 ? [{
+      tipo: 'multi', rotulo: 'Concesión', opciones: opcionesConcesion(facetas.concesiones),
+      seleccion: f.concesionesSel, onCambio: f.setConcesionesSel, todos: 'Todas', nombreGrupo: 'Concesiones',
     } satisfies CampoFiltroProps] : []),
     { tipo: 'multi', rotulo: 'Tránsito', opciones: aOpc(facetas.transitos), seleccion: f.transitosSel, onCambio: f.setTransitosSel, todos: 'Todos', nombreGrupo: 'Tránsitos' },
     { tipo: 'multi', rotulo: 'Ciudad', opciones: aOpc(facetas.ciudades), seleccion: f.ciudadesSel, onCambio: f.setCiudadesSel, todos: 'Todas', nombreGrupo: 'Ciudades' },

@@ -22,6 +22,7 @@ import {
   flitoTramites, flitoTramiteViajesLogistica, organismosTransitoConfig, vehicles,
 } from '../../db/schema.js';
 import { aIso } from '../../shared/utils/fecha-rango.js';
+import { condicionConcesion, conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { TASA_GMF } from '../flito-liquidacion/flito-liquidacion.service.js';
 import { vigenteEn } from '../flito-parametrizacion/flito-tarifas.service.js';
 import {
@@ -64,6 +65,8 @@ export type EtapaReporte = (typeof ETAPAS)[number];
 
 export interface FiltrosReporte {
   buscar?: string; estados?: string[]; empresas?: string[]; tipos?: string[];
+  /** Épica #14821: filtro «Concesión» (ids de cabeza y/o compañías sin concesión). Solo acota. */
+  concesiones?: number[]; sinConcesion?: boolean;
   etapa?: EtapaReporte;
   /** true = solo trámites con TODOS los conceptos aplicables documentados (filtro inteligente). */
   documentacionCompleta?: boolean;
@@ -95,6 +98,8 @@ export interface FiltrosReporte {
  */
 export interface FilaReporte extends FacturacionDeFila, ConciliacionSoatDeFila, ColumnasDeFila, ValoresDocumentalesDeFila,
   CostosProveedorDeFila {
+  /** Épica #14821: concesión de la compañía (cabeza de red) o null («—»). Solo nombre; informativa, no agrupa. */
+  concesion: string | null;
   tramiteId: string; idFlit: string; placa: string | null; estado: string | null; empresa: string | null;
   /** Épica #14707: solo `vigente` o `revocado` (anulado/abortado no salen); el revocado suma y lleva chip. */
   vigenciaTramite: VigenciaTramite;
@@ -448,6 +453,9 @@ export function condiciones(f: FiltrosReporte): SQL[] {
   // Épica #14707 (decisión cerrada 6): anulado y abortado no existen en el reporte, ni en sus totales, export ni
   // consolidado (todos parten de aquí); el revocado SÍ suma y se marca con `vigenciaTramite`.
   const conds: SQL[] = [TRAMITE_SUMA_EN_FINANZAS()];
+  // Épica #14821: «Concesión» sobre la compañía del trámite. Requiere `conJoinsReporte` (que une el espejo).
+  const filtroConcesion = condicionConcesion({ concesiones: f.concesiones, sinConcesion: f.sinConcesion }, flitoTramites.companiaId);
+  if (filtroConcesion) conds.push(filtroConcesion);
   const t = f.buscar?.trim();
   if (t) {
     const patron = `%${t.toUpperCase().replace(/[\s-]/g, '')}%`;
@@ -529,10 +537,21 @@ export function conJoins<Q extends PgSelect>(q: Q) {
     .leftJoin(organismosTransitoConfig, eq(organismosTransitoConfig.codigo, flitoTramites.organismoCodigo));
 }
 
+/**
+ * Épica #14821: los joins del reporte = `conJoins` + el espejo de la jerarquía («Concesión»). Lo usan TODAS las
+ * consultas que llevan `condiciones()` (página, conteo, totales, resumen, consolidado, export): el filtro de
+ * concesión referencia esas uniones, así que sin ellas no compila el SQL. `conJoins` no cambia: lo siguen usando
+ * la conciliación SOAT y los gastos diarios.
+ */
+export function conJoinsReporte<Q extends PgSelect>(q: Q) {
+  return conJoinsConcesion(conJoins<Q>(q), flitoTramites.companiaId);
+}
+
 /** Exportada para que el test contra base ejecute la proyección REAL del reporte, no una copia. */
 export const SELECT_FILA = {
   tramiteId: flitoTramites.id, idFlit: flitoTramites.idFlit,
   placa: vehicles.plate, estado: flitoTramites.flitEstado, empresa: clients.name, estadoTramite: flitoTramites.estado,
+  concesion: expresionesConcesion().concesionNombre,
   // Homologación con las demás tablas: al vehículo le faltaban VIN, marca y línea; al trámite, la
   // fecha de creación.
   // Bug #14817 (PR 2): la línea cae al crudo cuando `vehicles.model` está vacío (FLIT 1). Ver LINEA_REPORTE.
@@ -646,6 +665,7 @@ function aFila(r: Record<string, unknown>): FilaReporte {
 
   return {
     tramiteId: r.tramiteId as string, idFlit: r.idFlit as string,
+    concesion: (r.concesion as string | null) ?? null,
     placa: r.placa as string | null, estado: r.estado as string | null,
     vigenciaTramite: vigenciaTramite(r.estadoTramite as string | null, r.estado as string | null),
     empresa: r.empresa as string | null, tipoTramite: r.tipoTramite as string | null,
@@ -705,7 +725,7 @@ export const SELECT_TOTALES = {
  */
 async function totalesDe(where: SQL | undefined): Promise<TotalesReporte> {
   // Sin JIT (ver `sinJit`): medido en local, ~0,85 s → ~0,53 s sin filtro; es la otra mitad de `/totales`.
-  const [t] = await sinJit((ej) => conJoins(ej.select(SELECT_TOTALES).from(flitoTramites).$dynamic()).where(where));
+  const [t] = await sinJit((ej) => conJoinsReporte(ej.select(SELECT_TOTALES).from(flitoTramites).$dynamic()).where(where));
 
   return {
     soat: Number(t.soat), impuesto: Number(t.impuesto), derechoTramite: Number(t.derechoTramite),
@@ -727,7 +747,7 @@ async function totalesDe(where: SQL | undefined): Promise<TotalesReporte> {
  */
 async function totalesCostosProveedorDe(where: SQL | undefined): Promise<CostosProveedorConsolidado> {
   return sinJit(async (ej) => {
-    const filas = conJoins(ej.select({
+    const filas = conJoinsReporte(ej.select({
       id: flitoTramites.id,
       soat: sql`${COSTOS_PROVEEDOR.soat}`.as('cp_soat'),
       logistica: sql`${COSTOS_PROVEEDOR.logistica}`.as('cp_logistica'),
@@ -749,7 +769,7 @@ async function resumenDe(where: SQL | undefined): Promise<ResumenEtapas> {
   // COUNT(DISTINCT) y no COUNT(*), igual que el total: un trámite con dos filas en alguno de los
   // joins contaría dos veces y el número de la pestaña no cuadraría con el de la tabla.
   const cuenta = (cond: SQL) => sql<number>`COUNT(DISTINCT ${flitoTramites.id}) FILTER (WHERE ${cond})::int`;
-  const [r] = await conJoins(db.select({
+  const [r] = await conJoinsReporte(db.select({
     listo: cuenta(EXPR_LISTA),
     incompleto: cuenta(EXPR_INCOMPLETA),
     porFacturar: cuenta(sql`${flitoLiquidaciones.estado} = 'liquidado'`),
@@ -785,9 +805,9 @@ export async function paginaReporteCostos(f: FiltrosReporte = {}): Promise<Pagin
   const whereSinEtapa = whereDe({ ...f, etapa: undefined });
 
   const [countRows, rows, resumen] = await Promise.all([
-    conJoins(db.select({ total: sql<number>`count(distinct ${flitoTramites.id})::int` })
+    conJoinsReporte(db.select({ total: sql<number>`count(distinct ${flitoTramites.id})::int` })
       .from(flitoTramites).$dynamic()).where(where),
-    conJoins(db.select(SELECT_FILA).from(flitoTramites).$dynamic()).where(where)
+    conJoinsReporte(db.select(SELECT_FILA).from(flitoTramites).$dynamic()).where(where)
       .orderBy(sql`${flitoTramites.createdAt} DESC`).limit(pageSize).offset((page - 1) * pageSize),
     resumenDe(whereSinEtapa),
   ]);
@@ -834,7 +854,7 @@ export async function resumenFacturacionElectronicaDelReporte(
 ): Promise<SiigoResumenReporte> {
   const conds = condiciones({ ...f, estadoFacturacion: undefined });
   return resumenFacturacionElectronica(
-    (q) => conJoins(q as PgSelect) as typeof q,
+    (q) => conJoinsReporte(q as PgSelect) as typeof q,
     conds.length ? and(...conds) : undefined,
   );
 }
@@ -856,7 +876,7 @@ export const TOPE_EXPORTACION = 20_000;
 export async function filasParaExportar(f: FiltrosReporte = {}): Promise<FilaReporte[]> {
   const conds = condiciones(f);
   const where = conds.length ? and(...conds) : undefined;
-  const rows = await conJoins(db.select(SELECT_FILA).from(flitoTramites).$dynamic()).where(where)
+  const rows = await conJoinsReporte(db.select(SELECT_FILA).from(flitoTramites).$dynamic()).where(where)
     .orderBy(sql`${flitoTramites.createdAt} DESC`).limit(TOPE_EXPORTACION + 1);
   if (rows.length > TOPE_EXPORTACION) throw new ExportColaDemasiadoGrandeError(TOPE_EXPORTACION);
   return rows.map((r: Record<string, unknown>) => aFila(r));
@@ -864,6 +884,8 @@ export async function filasParaExportar(f: FiltrosReporte = {}): Promise<FilaRep
 
 export interface FacetasReporte {
   estados: string[];
+  /** Épica #14821: cabezas de concesión (solo padres) para el filtro «Concesión». */
+  concesiones: { id: number; nombre: string }[];
   /**
    * Una entrada por EMPRESA, no por NIT. `valor` lleva todos los NITs con los que esa empresa
    * aparece en los trámites, separados por coma, que es como los espera el filtro `empresas`.
@@ -965,7 +987,7 @@ export function agruparEmpresas(
 }
 
 export async function facetas(): Promise<FacetasReporte> {
-  const [estados, filas, tipos, maestro, organismos] = await Promise.all([
+  const [estados, filas, tipos, maestro, organismos, concesionRows] = await Promise.all([
     db.selectDistinct({ v: flitoTramites.flitEstado }).from(flitoTramites).where(sql`${flitoTramites.flitEstado} is not null`),
     db.selectDistinct({ nit: flitoTramites.companiaNit, companiaId: flitoTramites.companiaId })
       .from(flitoTramites).where(sql`${flitoTramites.companiaNit} is not null`),
@@ -977,6 +999,10 @@ export async function facetas(): Promise<FacetasReporte> {
       .from(flitoTramites)
       .leftJoin(organismosTransitoConfig, eq(organismosTransitoConfig.codigo, flitoTramites.organismoCodigo))
       .where(sql`${flitoTramites.organismoCodigo} is not null`),
+    // Épica #14821: cabezas de concesión (solo padres). Son el universo de compañías, no de trámites: la faceta
+    // de «Concesión» del reporte no depende de la etapa ni de los demás filtros, como «Empresa».
+    conJoinsConcesion(db.selectDistinct({ id: expresionesConcesion().concesionId, nombre: expresionesConcesion().concesionNombre })
+      .from(clients).$dynamic(), clients.id),
   ]);
 
   return {
@@ -984,6 +1010,9 @@ export async function facetas(): Promise<FacetasReporte> {
     empresas: agruparEmpresas(filas, maestro),
     tipos: tipos.map((e) => e.v).filter((v): v is string => !!v).sort(),
     organismos: facetaOrganismos(organismos),
+    concesiones: (concesionRows as { id: number | null; nombre: string | null }[])
+      .filter((c): c is { id: number; nombre: string } => c.id != null && !!c.nombre)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
   };
 }
 
