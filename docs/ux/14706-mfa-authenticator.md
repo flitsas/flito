@@ -18,8 +18,15 @@ de David, 2026-12-11; revoca el «Verificación en dos pasos» original): rótul
 «MFA» / «MFA de {nombre}», toasts «MFA activado / reseteado / desactivado». «TOTP» y «2FA» no
 aparecen en el copy. Los chips (Activa / Por vincular / Inactiva) no cambian.
 
-> **Addendum 2026-12-11 (David).** (1) En la fila de Usuarios, «Editar», «Contraseña» y «MFA» son
-> botones `secondary` `size="sm"` homogéneos (ya no `ghost`, que el kit pinta como enlace); sin menú ⋮.
+> **Addendum 2026-12-11 (David).** (1) ~~En la fila de Usuarios, «Editar», «Contraseña» y «MFA» son
+> botones `secondary` `size="sm"` homogéneos; sin menú ⋮.~~ **Corregido el mismo 2026-12-11 (David,
+> rediseño de las acciones de la fila, `docs/ux/usuarios-acciones-fila.md`):** la fila muestra solo
+> «Editar» + un menú ⋮ (`MenuFila`). El modal A1 «MFA de {nombre}» se abre con **«Gestionar MFA»**
+> dentro de ese ⋮, después de «Cambiar contraseña». No hay botón «MFA» visible en la fila. Esto
+> sustituye al botón «MFA» que describen el flujo admin (§ «`/usuarios` → … botón «MFA» en la
+> fila»), U-tabla, la fila de accesibilidad «Botón «MFA» de la fila» (ahora es el ítem de menú, cuyo
+> nombre accesible es su texto, y el ⋮ es «Acciones de {nombre}») y la decisión D3. El modal A1 no
+> cambia.
 > (2) Copy «MFA» en todo el contexto MFA (ver arriba). (3) Autogestión con permiso propio «Gestionar mi
 > MFA» (`perfil.mfa.gestionar`): sin él, la tarjeta de Perfil es de **solo lectura** (chip + «Su
 > administrador gestiona el MFA de su cuenta.», sin Activar / Vincular / Volver a vincular /

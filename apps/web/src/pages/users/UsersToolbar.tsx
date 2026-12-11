@@ -80,24 +80,28 @@ export default function UsersToolbar({ rol, onRol, vistaBajas, onVistaBajas, rol
         {/* La condición de quién ve la descarga la decide la PÁGINA (ver `Users.tsx`); aquí solo se
             obedece. Si no la tiene, el botón no se pinta: no se pinta deshabilitado. */}
         {puedeExportar && (
-          <div className="flex flex-col items-end gap-1">
-            <GradientButton
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onDescargar}
-              disabled={descargando}
-              aria-describedby="alcance-descarga"
-            >
-              <Icono nombre="nube-bajar" size={16} />
-              {descargando ? 'Generando...' : 'Descargar Excel'}
-            </GradientButton>
+          // UX §5 (`docs/ux/usuarios-acciones-fila.md`): la nota va ARRIBA, en el lugar del rótulo de los
+          // selects y con su misma interlínea (`text-xs`), para que el botón empiece y termine donde ellos.
+          // Botón de tamaño normal; en escritorio se iguala a los 40 px de la barra con `min-height` (no una
+          // altura fija: con zoom al 200 % el texto no se recorta). En móvil conserva los 44 px táctiles.
+          <div className="flex w-full flex-col gap-1 sm:w-auto sm:items-end">
             {/* El archivo NO es «lo que veo»: `GET /users/export` ignora la paginación a propósito y
                 baja el filtro COMPLETO. El texto lo dice porque el botón, solo, se leería como que
                 trae las filas visibles — y ese malentendido se descubre abriendo el archivo. */}
-            <span id="alcance-descarga" className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+            <span id="alcance-descarga" className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
               Todas las coincidencias del filtro
             </span>
+            <GradientButton
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto sm:!min-h-10 sm:!py-0"
+              onClick={onDescargar}
+              ocupado={descargando}
+              aria-describedby="alcance-descarga"
+            >
+              <Icono nombre="nube-bajar" size={18} />
+              {descargando ? 'Generando…' : 'Descargar Excel'}
+            </GradientButton>
           </div>
         )}
       </div>

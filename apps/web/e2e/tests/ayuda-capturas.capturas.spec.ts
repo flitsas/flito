@@ -612,7 +612,9 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await expect(nuevo).toBeHidden();
 
     // Paso 4 — MFA (Épica #14706): el cuadro de una persona con el MFA activo (no se cambia nada).
-    await page.getByRole('button', { name: `MFA de ${USUARIOS_DEMO[1].name}` }).click();
+    // Alternativa A (UX `usuarios-acciones-fila.md`): el MFA se abre desde el ⋮ de la fila, ítem «Gestionar MFA».
+    await page.getByRole('button', { name: `Acciones de ${USUARIOS_DEMO[1].name}` }).click();
+    await page.getByRole('menuitem', { name: 'Gestionar MFA' }).click();
     const cuadroMfa = page.getByRole('dialog');
     await expect(cuadroMfa.getByRole('button', { name: 'Resetear…' })).toBeVisible();
     await sinFoco(page);

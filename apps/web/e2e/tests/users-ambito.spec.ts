@@ -837,10 +837,15 @@ test.describe('HU #14344 · usuarios en los dos temas', () => {
       medidas.push({ nombre, fondo, ratio: contraste(await tintaEfectiva(loc, fondo), fondo) });
     };
     await page.goto('/users');
-    await anotar('tabla', page.getByRole('cell', { name: 'gestor.sura' }));
+    await anotar('tabla', page.getByRole('cell', { name: 'gestor.sura', exact: true }));
     await anotar('barra de filtros', page.locator('label[for="filtro-rol"]'));
     await anotar('Editar', page.getByRole('button', { name: 'Editar' }));
-    await anotar('Desactivar', page.getByRole('button', { name: 'Desactivar' }));
+    // Alternativa A (Épica #14706): Desactivar vive en el ⋮ de la fila; se mide con el menú abierto.
+    await page.getByRole('button', { name: 'Acciones de Gestor SURA' }).click();
+    await anotar('menú: Desactivar', page.getByRole('menuitem', { name: 'Desactivar' }));
+    await anotar('menú: Dar de baja', page.getByRole('menuitem', { name: 'Dar de baja' }));
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await abrirAlta(page, 'gestor_impuestos');
     const dialogo = page.getByRole('dialog');
     await expect(grupoOrganismos(page)).toBeVisible();
@@ -866,7 +871,8 @@ test.describe('HU #14344 · usuarios en los dos temas', () => {
     for (const { nombre, fondo } of await medir(page, 'light')) {
       // Épica #14560 (guía §2.2 y regla 4 del kit): los botones del kit son RELLENOS por función («Cancelar»
       // tinta, «Desactivar» naranja destructivo); su fondo no es superficie. Se comprueban por marcador (§6).
-      if (nombre !== 'organismo marcado' && !(nombre in VARIANTE_BOTON)) expect(aHex(fondo).toLowerCase(), nombre).toBe('#ffffff');
+      // El panel del ⋮ es una superficie elevada del kit (no la de la tabla): su contraste se mide en oscuro.
+      if (nombre !== 'organismo marcado' && !nombre.startsWith('menú') && !(nombre in VARIANTE_BOTON)) expect(aHex(fondo).toLowerCase(), nombre).toBe('#ffffff');
     }
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Cancelar' })).toHaveAttribute('data-variante', VARIANTE_BOTON.Cancelar);
     // El organismo marcado se pinta con el azul de acción del kit (`--color-action`), no con un RGB fijo de la piel vieja.
@@ -880,7 +886,10 @@ test.describe('HU #14344 · usuarios en los dos temas', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Editar' })).toHaveAttribute('data-variante', VARIANTE_BOTON.Editar);
-    await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveAttribute('data-variante', VARIANTE_BOTON.Desactivar);
+    // Desactivar es destructivo en su confirmación (D1), no en la fila.
+    await page.getByRole('button', { name: 'Acciones de Gestor SURA' }).click();
+    await page.getByRole('menuitem', { name: 'Desactivar' }).click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Desactivar', exact: true })).toHaveAttribute('data-variante', VARIANTE_BOTON.Desactivar);
   });
 
   test('oscuro: el aviso «sin permiso» del campo Proveedor se lee sobre el modal', async ({ page }) => {
