@@ -6,7 +6,7 @@
 //
 // Rutas (App.tsx, `flito_tramites` + `tramites.lotes.ver`, con entrada propia en el menú): `/flito/tramites/lotes` (el
 // módulo: «Listos para entregar» con la única primaria «Generar lote» y, debajo, «Lotes enviados») y
-// `/flito/tramites/lotes/:loteId` (el lote: cabecera, KPIs, texto copiable, «Anular lote» y sus pendientes). `loteId`
+// `/flito/tramites/lotes/:loteId` (el lote: cabecera, KPIs, texto copiable solo con el lote abierto —cerrado, un aviso—, «Anular lote» y sus pendientes). `loteId`
 // es un uuid opaco: sin PII en la URL. La raíz es de Operaciones: con enlace (`tipoEnlace !== 'ninguno'`, o aún sin
 // saberse) falla cerrado con un aviso, sin listos ni lotes (R8). Generar navega al lote, sin toast: su cabecera ya lo dice. Cada bloque tiene sus cuatro estados. «Anular lote» (R2) confirma DENTRO de la
 // pantalla (nunca `confirm()`) y solo existe con el lote abierto y `tramites.lotes.generar`.
@@ -37,6 +37,16 @@ function copyFalloAnular(e: unknown): string {
   if (e instanceof ApiError && e.status === 409) return 'Este lote ya se cerró: no se puede anular. Actualizamos su estado.';
   if (e instanceof ApiError && e.status === 404) return 'Este lote ya no existe.';
   return 'No se pudo anular el lote. Intenta de nuevo.';
+}
+
+/** Lote cerrado (aplicado, vencido o anulado): no hay nada que pegar en FLIT 2 y el API ya manda `texto: ''`. */
+function avisoLoteCerrado(estado: LoteDetalle['estado']): string {
+  switch (estado) {
+    case 'anulado': return 'Este lote está anulado: no se pega en FLIT 2. Sus trámites pendientes quedaron libres para otro lote.';
+    case 'expirado': return 'Este lote venció: no se pega en FLIT 2. Sus trámites pendientes quedaron libres para otro lote.';
+    case 'aplicado': return 'FLIT 2 ya aplicó este lote: no hay nada que pegar.';
+    default: return 'Este lote ya se cerró: no se pega en FLIT 2.';
+  }
 }
 
 export default function FlitoLotesEntrega() {
@@ -144,7 +154,7 @@ function DetalleLote({ lote: estado, puedeAnular, onCambio }: {
   const titulo = lote.abierto ? `Lote ${lote.codigo} listo para FLIT 2` : `Lote ${lote.codigo}`;
   return (
     <>
-      <PageHeaderCard title={titulo} icono="flito-tramites" miga={MIGA} subtitle={FRASE_FLIT2}
+      <PageHeaderCard title={titulo} icono="flito-tramites" miga={MIGA} subtitle={lote.abierto ? FRASE_FLIT2 : undefined}
         detalle={(
           <span className="flex flex-wrap items-center gap-2 text-sm text-[color:var(--color-text-secondary)]">
             <StatusChip tono={chip.tono}>{chip.texto}</StatusChip>
@@ -166,14 +176,20 @@ function DetalleLote({ lote: estado, puedeAnular, onCambio }: {
         </InlineAlert>
       )}
 
-      <FlitCard className="space-y-4">
-        <TextoLote codigo={lote.codigo} texto={lote.texto} lineas={lote.nItems} />
-        <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
-          FLIT 2 aplica el lote: los trámites que no pueda pasar a Entregado (por ejemplo, con firmas pendientes) quedan
-          pendientes aquí. Si a los {VIGENCIA_LOTE_DIAS} días siguen pendientes, el lote vence y quedan libres para otro.
-        </p>
-        {lote.abierto && puedeAnular && <AnularLote lote={lote} onAnulado={onCambio} />}
-      </FlitCard>
+      {/* El texto copiable y su instrucción de pegado solo existen con el lote abierto: un lote cerrado no se pega en
+          FLIT 2 (ocultar solo «Copiar» no basta, el texto se copiaría a mano). Cerrado → aviso persistente, sin toast. */}
+      {lote.abierto ? (
+        <FlitCard className="space-y-4">
+          <TextoLote codigo={lote.codigo} texto={lote.texto} lineas={lote.nItems} />
+          <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
+            FLIT 2 aplica el lote: los trámites que no pueda pasar a Entregado (por ejemplo, con firmas pendientes) quedan
+            pendientes aquí. Si a los {VIGENCIA_LOTE_DIAS} días siguen pendientes, el lote vence y quedan libres para otro.
+          </p>
+          {puedeAnular && <AnularLote lote={lote} onAnulado={onCambio} />}
+        </FlitCard>
+      ) : (
+        <InlineAlert tono="info" titulo={avisoLoteCerrado(lote.estado)} />
+      )}
     </>
   );
 }
@@ -213,7 +229,9 @@ function AnularLote({ lote, onAnulado }: { lote: LoteDetalle; onAnulado: () => v
       className="space-y-3 rounded-[9px] border border-[color:var(--color-border)] p-4 outline-none focus-visible:outline-2 focus-visible:outline-[color:var(--kit-azul)]">
       <p id="anular-lote-titulo" className="m-0 font-semibold text-[color:var(--color-text-primary)]">¿Anular {lote.codigo}?</p>
       <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
-        Los {lote.nPendientes} trámites pendientes quedan libres para otro lote. Si ya pegaste el lote en FLIT 2, anularlo aquí no lo detiene allá.
+        {lote.nPendientes === 1
+          ? 'El trámite pendiente queda libre para otro lote.'
+          : `Los ${lote.nPendientes} trámites pendientes quedan libres para otro lote.`} Si ya pegaste el lote en FLIT 2, anularlo aquí no lo detiene allá.
       </p>
       {error && <p role="alert" className="m-0 text-sm text-[color:var(--flit-danger-ink)]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">

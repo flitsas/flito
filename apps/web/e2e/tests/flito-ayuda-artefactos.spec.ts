@@ -314,7 +314,9 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14782 (ADR-0057): «Entregar trámites» pasa a ser el lote para FLIT 2; filtros Asignado/Antigüedad/Lote (v3.6, con el paso 6 del Bug #14908).
     // Épica #14782 PR3: la generación de lotes pasa al módulo «Entregas a FLIT 2» (v4.0).
     // Épica #14712: sección «Envíos» del detalle (v4.1; 04-detalle regenerada, el índice suma «Envíos»).
-    flito_tramites: { version: '4.1', fecha: '2026-12-10', diagrama: 'camino-a-entregar.svg', capturas: [
+    // Épica #14782: un lote cerrado no muestra el texto ni «Copiar para FLIT 2», sino un aviso (v4.2; capturas sin
+    // cambio: ninguna muestra el detalle de un lote).
+    flito_tramites: { version: '4.2', fecha: '2026-12-11', diagrama: 'camino-a-entregar.svg', capturas: [
       '01-sincronizacion.png', '02-filtros-y-tabla.png', '03-columnas.png', '04-detalle.png',
       '05-seleccion.png', '06-documentos-del-zip.png'] },
     // BUG #14569: buscador de trámite (1.3) y Reintentar lectura (1.4, 04-reintentar-lectura nueva); 1.6 = merge con el rediseño.
