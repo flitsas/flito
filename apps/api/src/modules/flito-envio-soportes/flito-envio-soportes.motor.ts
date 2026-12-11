@@ -177,6 +177,8 @@ async function mandar(entrada: {
   soportes: SoporteParaEnviar[];
   dest: DestinatariosResueltos;
   prueba: boolean;
+  /** Reloj del motor: la fecha del asunto sale de aquí, no de la hora del proceso. */
+  ahora?: Date;
 }): Promise<ResultadoMandar> {
   let abiertos: Awaited<ReturnType<typeof abrirAdjuntos>>;
   try {
@@ -195,7 +197,7 @@ async function mandar(entrada: {
       subject: renderAsunto(entrada.config.asuntoPlantilla, {
         placa: entrada.tramite.placa, tramite: entrada.tramite.idFlit,
         compania: entrada.tramite.compania, tipoTramite: entrada.tramite.tipoTramite,
-      }, entrada.prueba),
+      }, entrada.prueba, entrada.ahora),
       // Cuerpo fijo de FLITO (D3): placa + lista de lo que va adjunto, en el mismo orden que los adjuntos.
       // `abrirAdjuntos` ya validó el formato de cada soporte, así que `formatoAdjunto` no es null aquí.
       html: renderCuerpo(entrada.tramite.placa, entrada.soportes.map((s) => ({
@@ -266,7 +268,7 @@ export async function procesarFilaEnvioSoportes(
     return { codigo };
   }
 
-  const r = await mandar({ from, config, tramite, soportes, dest, prueba });
+  const r = await mandar({ from, config, tramite, soportes, dest, prueba, ahora });
   if (r.ok) {
     await aplicarDesenlace(fila, { codigo: 'enviado', registro: conDestinatarios, messageId: r.messageId }, horas, ahora);
     return { codigo: 'enviado' };
