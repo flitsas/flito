@@ -1584,6 +1584,35 @@ test.describe('HU #12635 · AC3 — desde el comprobante se llega al trámite', 
     await expect(page.getByRole('button', { name: 'Ver soportes' })).toHaveCount(0);
     expect(new Set(pedidos)).toEqual(new Set([`/api/flito/tramites/${UUID_T}/soportes`]));
   });
+
+  test('Épica #14783 · el visor de Comprobantes sigue de consulta: sin franja, sin Reemplazar/Eliminar y sin pedir /cambio ni /evidencia', async ({ page }) => {
+    // Aun con la función de cambiar soportes y con `cambio` en la lista, Comprobantes no abre el modo gestión.
+    await loginAs(page, { ...CON_VER_SOPORTES, funciones: [...CON_VER_SOPORTES.funciones, 'tramites.soportes.cambiar'] });
+    await mockCola(page, { items: [fila({ ...APLICADO_AUTO, archivo: { nombre: 'f2-auto.pdf', contentType: 'application/pdf' } })], total: 1, page: 1, pageSize: 50 });
+    await mockDetalle(page, { ...detalleFijado({ ...APLICADO_AUTO, archivo: { nombre: 'f2-auto.pdf', contentType: 'application/pdf' } }), candidatos: [] });
+    await mockArchivoPdf(page);
+    const cambio = { cambiable: true, motivoNoCambiable: null, eliminable: true, motivoNoEliminable: null, efectoEliminar: null,
+      advertenciasEliminar: [], quedaVigente: null, avisoReemplazo: null, devolucionBolsa: null, anteriores: 0 };
+    await page.route(/\/api\/flito\/tramites\/[^/]+\/soportes$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SOPORTES.map((s) => ({ ...s, cambio }))) }));
+    const pedidosCambio: string[] = [];
+    await page.route(/\/soportes\/(cambio|evidencia)/, (route) => {
+      pedidosCambio.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await page.route(/\/api\/files\?key=/, (route) => route.fulfill({ status: 200, contentType: 'application/pdf', path: PDF_DOS_PAGINAS }));
+    await page.goto(RUTA);
+    await page.getByRole('button', { name: 'Ver f2-auto.pdf' }).click();
+    await page.getByRole('dialog', { name: /^Comprobante · f2-auto\.pdf/ }).getByRole('button', { name: 'Ver soportes' }).click();
+    const visor = page.getByRole('dialog', { name: 'Documentos de FLIT-ARHZZ1' });
+    await expect(visor.getByRole('button').filter({ hasText: 'SOAT' }).filter({ hasText: 'soat.pdf' })).toBeVisible();
+    await expect(visor.getByRole('button', { name: /^Reemplazar/ })).toHaveCount(0);
+    await expect(visor.getByRole('button', { name: /^Eliminar/ })).toHaveCount(0);
+    await expect(visor.getByText('1 · Documentos vigentes')).toHaveCount(0);
+    await expect(visor.getByText('2 · Evidencia del documento anterior')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(pedidosCambio).toEqual([]);
+  });
 });
 
 test.describe('HU #12635 · AC4 — contarPaginasPdf con timeout', () => {

@@ -218,8 +218,9 @@ describe('AC2 — fase pago: pagado solo con el sello PAGADO leído con confianz
     expect((await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-sinsello'), ADMIN)).resultado).toBe('en_revision');
   });
 
-  it('sello confiable y valor dudoso → en_revision; el impuesto no se toca', async () => {
-    escenario();
+  it('sello confiable y valor dudoso SIN valor liquidado → en_revision; el impuesto no se toca', async () => {
+    // Bug #14908: con valor liquidado el valor dudoso ya no va a revisión, se rechaza (`valor_no_legible`, abajo).
+    escenario({ cand: [candidato({ valorLiquidado: null })] });
     extraerMock.mockResolvedValueOnce(lectura({ valor: campo('350000', 0.6) }));
     const tx = txQueCaptura();
     expect((await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-valor'), ADMIN)).resultado).toBe('en_revision');
@@ -230,6 +231,70 @@ describe('AC2 — fase pago: pagado solo con el sello PAGADO leído con confianz
     expect(evaluarPagoPorFase(lectura({ placa: null }), 0.85)).toEqual({ aprobada: true });
     expect(evaluarPagoPorFase(lectura({ sello: campo('true', 0.84) }), 0.85)).toMatchObject({ aprobada: false, detalle: DETALLE_CARGA_POR_FASE.SELLO_DUDOSO });
     expect(evaluarPagoPorFase(lectura({ valor: null }), 0.85)).toMatchObject({ aprobada: false, motivo: MotivoRevision.CONFIANZA_INSUFICIENTE });
+  });
+});
+
+// ═════════════════ Bug #14908 · el pago tiene que cuadrar con la liquidación ══════════════════════
+// Tolerancia de la compañía, IGNORANDO el flag del organismo (el `candidato()` lo trae apagado: `diferenciaActiva: false`).
+
+describe('Bug #14908 — pago vs valor liquidado (tolerancia de la compañía, sin el flag del organismo)', () => {
+  it('pago distinto del liquidado → valor_no_coincide con ambos valores en pesos; nada escrito salvo la auditoría', async () => {
+    escenario();
+    extraerMock.mockResolvedValueOnce(lectura({ valor: campo('1250000', 0.95) }));
+    const r = await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-pago-a'), ADMIN);
+    expect(r).toEqual({
+      resultado: 'valor_no_coincide',
+      detalle: 'El valor del pago ($1.250.000) no coincide con el de la liquidación ($350.000). Carga un pago por el valor liquidado o reemplaza primero la liquidación.',
+    });
+    soloAuditoria(1);
+    expect(comprimirMock).not.toHaveBeenCalled();
+  });
+
+  it('pago dentro de la tolerancia → pagado y sin marca', async () => {
+    escenario({ cand: [candidato({ tolerancia: '1000' })] });
+    extraerMock.mockResolvedValueOnce(lectura({ valor: campo('351000', 0.95) }));
+    txQueCaptura();
+    const r = await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-pago-tol'), ADMIN);
+    expect(r).toEqual({ resultado: 'pagado', soporteId: 'sop-1', valorPagado: '351000', marcadoPorDiferencia: false });
+  });
+
+  it('un peso por encima de la tolerancia → valor_no_coincide', async () => {
+    escenario({ cand: [candidato({ tolerancia: '1000' })] });
+    extraerMock.mockResolvedValueOnce(lectura({ valor: campo('351001', 0.95) }));
+    expect((await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-pago-tol2'), ADMIN)).resultado).toBe('valor_no_coincide');
+    soloAuditoria(1);
+  });
+
+  it('sin valor liquidado → se acepta como antes (pagado)', async () => {
+    escenario({ cand: [candidato({ valorLiquidado: null })] });
+    extraerMock.mockResolvedValueOnce(lectura({ valor: campo('999999', 0.95) }));
+    txQueCaptura();
+    expect((await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-pago-sinliq'), ADMIN)).resultado).toBe('pagado');
+  });
+
+  it('valor del pago no legible con liquidación → valor_no_legible; nada escrito salvo la auditoría', async () => {
+    escenario();
+    extraerMock.mockResolvedValueOnce(lectura({ valor: campo('350000', 0.6) }));
+    const r = await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-pago-ilegible'), ADMIN);
+    expect(r).toEqual({
+      resultado: 'valor_no_legible',
+      detalle: 'No se pudo leer el valor del pago para compararlo con la liquidación; carga una copia legible.',
+    });
+    soloAuditoria(1);
+  });
+
+  it('impuesto ya pagado (complemento) con pago distinto → valor_no_coincide ANTES de adjuntar', async () => {
+    escenario({ acceso: [acceso({ estado: EstadoImpuesto.PAGADO })], cand: [candidato({ estado: EstadoImpuesto.PAGADO })] });
+    extraerMock.mockResolvedValueOnce(lectura({ valor: campo('300000', 0.95) }));
+    expect((await cargarReciboPorFase(UUID, FaseRecibo.PAGO, pdf('%PDF-pago-compl'), ADMIN)).resultado).toBe('valor_no_coincide');
+    soloAuditoria(1);
+  });
+
+  it('la LIQUIDACIÓN no se compara en la carga: un valor distinto de cualquier pago se acepta', async () => {
+    escenario({ cand: [candidato({ valorLiquidado: '1' })] });
+    extraerMock.mockResolvedValueOnce(lectura({ sello: SIN_SELLO, valor: campo('1250000', 0.95) }));
+    txQueCaptura();
+    expect((await cargarReciboPorFase(UUID, FaseRecibo.LIQUIDACION, pdf('%PDF-liq-b'), ADMIN)).resultado).toBe('liquidado');
   });
 });
 

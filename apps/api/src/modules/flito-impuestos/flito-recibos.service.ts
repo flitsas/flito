@@ -85,12 +85,14 @@ import {
 import { carpetaDe, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { uploadEntityDocument } from '../../services/storage.js';
 import { comprimirComprobante } from './flito-recibos.compresion.js';
+import { difiereMasQueTolerancia, rechazoPorValorDelPago } from './flito-impuestos.valor-comparacion.js';
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { completarComprobanteFlit2, programarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import { esGestorDeOrganismo, type ArchivoSubido, type ImpuestoCtx } from './flito-factura-venta.service.js';
 import { condicionPorCompania } from '../../shared/alcance-filas.js';
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { cobrarPagoImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -114,8 +116,8 @@ const OCR_CONCURRENCIA_CARGA_MASIVA = 5;
 /** Solo el valor total bloquea (la placa se valida aparte, es la llave). Nº recibo/fecha/año no. */
 const CAMPOS_REQUERIDOS_RECIBO: readonly CampoImpuesto[] = [CampoImpuesto.VALOR_TOTAL];
 
-const normalizarLlave = (v: string | null | undefined): string => (v ?? '').toUpperCase().replace(/[\s-]/g, '');
-const docDe = (a: ArchivoSubido, umbral: number): DocumentoAAnalizar => ({ nombreArchivo: a.originalname, contentType: a.mimetype, contenido: a.buffer, umbral });
+export const normalizarLlave = (v: string | null | undefined): string => (v ?? '').toUpperCase().replace(/[\s-]/g, '');
+export const docDe = (a: ArchivoSubido, umbral: number): DocumentoAAnalizar => ({ nombreArchivo: a.originalname, contentType: a.mimetype, contenido: a.buffer, umbral });
 
 interface Veredicto { aprobada: boolean; motivo?: MotivoRevision; detalle?: string }
 
@@ -330,7 +332,7 @@ export interface LoteRecibos {
   umbrales: Map<string, number>;
 }
 
-async function abrirLote(ctx: ImpuestoCtx): Promise<LoteRecibos> {
+export async function abrirLote(ctx: ImpuestoCtx): Promise<LoteRecibos> {
   // HU #13426 (AC9): «gestor» lo decide el ENLACE `organismos_transito`, no el nombre del rol.
   const esGestor = esGestorDeOrganismo(ctx);
   const organismos = esGestor ? ctx.organismos : [];
@@ -348,7 +350,7 @@ async function abrirLote(ctx: ImpuestoCtx): Promise<LoteRecibos> {
  * El umbral que aplica a ESTE impuesto: el de su organismo cuando quien carga es el gestor. Para
  * Operaciones, el de siempre.
  */
-function umbralDelCandidato(lote: LoteRecibos, organismoCodigo: string): number {
+export function umbralDelCandidato(lote: LoteRecibos, organismoCodigo: string): number {
   if (!lote.esGestor) return lote.porDefecto;
   return lote.umbrales.get(organismoCodigo) ?? lote.porDefecto;
 }
@@ -369,7 +371,7 @@ export function remarcarConfiable(extraccion: ExtraccionImpuesto, umbral: number
 /** CA-08 (1): el mismo archivo, byte por byte, ya está cargado. */
 export async function hashReciboYaCargado(hash: string): Promise<string | null> {
   const [dup] = await db.select({ impuestoId: flitoSoportes.impuestoId }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.hash, hash), inArray(flitoSoportes.tipo, TIPOS_RECIBO), eq(flitoSoportes.descartado, false))).limit(1);
+    .where(and(eq(flitoSoportes.hash, hash), inArray(flitoSoportes.tipo, TIPOS_RECIBO), soporteVigente())).limit(1);
   return dup?.impuestoId ?? null;
 }
 
@@ -538,6 +540,9 @@ export async function buscarCandidato(placa: string, estado: EstadoImpuesto, lot
  * AC6: una liquidación del impuesto que llega DESPUÉS del pago deja `liquidado_en` si estaba vacío
  * (el impuesto sí tiene su liquidación, aunque llegara tarde), pero NO toca el estado, el pago ni
  * `valorLiquidado`: el impuesto ya está pagado y la diferencia de valor ya se evaluó.
+ * Bug #14908 (9-dic-2026): por la carga POR ID (`cargarReciboPorFase`) un PAGO que llega aquí ya pasó la comparación
+ * con `valor_liquidado` en `validarComprobantePorId` (rechazo `valor_no_coincide`/`valor_no_legible` si no cuadra). La
+ * masiva por placa conserva la marca blanda (fuera del alcance del Bug).
  */
 async function adjuntarComplemento(archivo: ArchivoSubido, placa: string, fase: FaseRecibo, lote: LoteRecibos, hash: string, ctx: ImpuestoCtx, res: ResultadoRecibos): Promise<boolean> {
   const pagado = await buscarCandidato(placa, EstadoImpuesto.PAGADO, lote);
@@ -551,7 +556,7 @@ async function adjuntarComplemento(archivo: ArchivoSubido, placa: string, fase: 
 /** ¿El impuesto ya tiene un soporte vigente (no descartado) de ese tipo? Una revisión rechazada lo descarta. */
 async function faseYaCargada(escritor: Pick<typeof db, 'select'>, impuestoId: string, tipo: TipoSoporte): Promise<boolean> {
   const [fila] = await escritor.select({ n: sql<number>`count(*)` }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.impuestoId, impuestoId), eq(flitoSoportes.tipo, tipo), eq(flitoSoportes.descartado, false)));
+    .where(and(eq(flitoSoportes.impuestoId, impuestoId), eq(flitoSoportes.tipo, tipo), soporteVigente()));
   return Number(fila?.n ?? 0) > 0;
 }
 
@@ -661,12 +666,8 @@ export async function conciliar(
  * No bloquea el pago; solo levanta la marca para que Operaciones la revise.
  */
 export function evaluarDiferencia(cand: Pick<Candidato, 'diferenciaActiva' | 'valorLiquidado' | 'tolerancia'>, valorPagado: string | null): boolean {
-  if (!cand.diferenciaActiva || cand.valorLiquidado === null || valorPagado === null) return false;
-  const liquidado = Number(cand.valorLiquidado);
-  const pagado = Number(valorPagado);
-  const tolerancia = Number(cand.tolerancia) || 0;
-  if (!Number.isFinite(liquidado) || !Number.isFinite(pagado)) return false;
-  return Math.abs(pagado - liquidado) > tolerancia;
+  if (!cand.diferenciaActiva) return false;
+  return difiereMasQueTolerancia(valorPagado, cand.valorLiquidado, cand.tolerancia); // Bug #14908: aritmética compartida
 }
 
 /** Devuelve el id de la revisión abierta (la carga masiva lo ignora; el recibo de caja lo responde). */
@@ -901,7 +902,9 @@ function recomprobarDentro(impuestoId: string, estado: EstadoImpuesto, tipo: Tip
  *                              este impuesto (ANTES del OCR: no gasta lectura) (AC4)
  *   503 (OcrNoDisponibleError) → el OCR no respondió; nada archivado
  *   placa_no_coincide        → placa leída CON confianza y distinta; dudosa o no leída, manda el id (AC5)
- *   fase_no_coincide         → el sello PAGADO contradice la fase (`vigilarFase`) (AC3)
+ *   valor_no_coincide        → PAGO con valor fuera de la tolerancia del liquidado; `valor_no_legible` si hay
+ *                              liquidado y el valor del pago no se leyó con confianza (Bug #14908)
+ *   fase_no_coincide        → el sello PAGADO contradice la fase (`vigilarFase`) (AC3)
  *   duplicado                → el número de recibo ya está en otro impuesto (AC4)
  *   complemento              → `pagado` sin esa fase: se adjunta (`adjuntarAPagado`) (AC8)
  *   liquidado | pagado | en_revision → `escribirPorFase` sobre el `solicitado` (AC1/AC2)
@@ -952,7 +955,8 @@ export type RechazoComprobante = Extract<RespuestaCargaPorFase, { detalle: strin
 
 /**
  * Las validaciones de un comprobante cargado por id, DESPUÉS del hash y ANTES de archivar: OCR (503 si
- * no responde), placa leída con confianza y distinta (AC5), sello que contradice la fase (AC3) y
+ * no responde), placa leída con confianza y distinta (AC5), sello que contradice la fase (AC3), valor del
+ * PAGO que no cuadra con la liquidación (Bug #14908, `flito-impuestos.valor-comparacion.ts`) y
  * número de recibo ya en otro impuesto (AC4). La comparten la carga por fase (HU #13208) y el
  * reemplazo del comprobante de pago (HU #13269): los rechazos son los mismos, con los mismos textos.
  */
@@ -977,6 +981,13 @@ export async function validarComprobantePorId(
     await auditEnTx(db, ctx, cand.impuestoId,
       `Comprobante rechazado por fase (declarada ${fase}; sello PAGADO leído ${lectura?.valor ?? '—'} con confianza ${lectura?.confianza ?? 0}, umbral ${umbral}). ${rechazo.detalle} Trámite ${cand.tramiteIdFlit}.`);
     return { rechazo: { resultado: 'fase_no_coincide', detalle: rechazo.detalle } };
+  }
+  // Bug #14908: el PAGO tiene que cuadrar con la liquidación (tolerancia de la compañía, sin el flag del organismo).
+  const porValor = fase === FaseRecibo.PAGO ? rechazoPorValorDelPago(extraccion, cand.valorLiquidado, cand.tolerancia) : null;
+  if (porValor) {
+    await auditEnTx(db, ctx, cand.impuestoId,
+      `Comprobante de pago rechazado por valor (${porValor.resultado}; pago ${porValor.valorPago ?? '— (no legible)'}, liquidado ${cand.valorLiquidado}, tolerancia ${cand.tolerancia}). Trámite ${cand.tramiteIdFlit}.`);
+    return { rechazo: { resultado: porValor.resultado, detalle: porValor.detalle } };
   }
   if (await numeroReciboEnOtro(extraccion[CampoImpuesto.NUMERO_RECIBO]?.valor ?? null, cand.impuestoId)) {
     return { rechazo: { resultado: 'duplicado', detalle: DETALLE_CARGA_POR_FASE.NUMERO_REPETIDO } };

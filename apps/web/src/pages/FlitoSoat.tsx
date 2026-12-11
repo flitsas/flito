@@ -656,7 +656,7 @@ export default function FlitoSoat() {
           esCliente={esCliente} restoreFocusRef={refPills}
           descarga={puedeDescargar ? descargaComprobante : null}
           proveedores={proveedores} onClose={() => setDetalleId(null)}
-          onCambio={() => { setDetalleId(null); refrescar(); }} />
+          onCambio={() => { setDetalleId(null); refrescar(); }} onRefrescar={refrescar} />
       )}
 
       {cargaMasiva && (

@@ -262,7 +262,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['torre.tablero_operativo.ver', 5], ['torre.tablero_productos.ver', 3],
       // Épica #14560: `GET /:id/detalle` (ADR-0046) reutiliza `tramites.cola.ver`; la administración de vistas de columnas
       // (ADR-0045) la piden la predeterminada general (ruta) y las compartidas (en línea).
-      ['tramites.cola.ver', 4], ['tramites.sincronizacion.configurar', 2], ['tramites.vistas_columnas.administrar', 2],
+      // Épica #14783 (ADR-0052): Reemplazar y Eliminar un soporte comparten `tramites.soportes.cambiar`.
+      ['tramites.cola.ver', 4], ['tramites.sincronizacion.configurar', 2], ['tramites.soportes.cambiar', 2],
+      ['tramites.vistas_columnas.administrar', 2],
       ['usuarios.usuario.listar', 2],
     ]);
     // HU #13427: las de HOY (con las operaciones nuevas que parten una guarda vieja), no las del mundo plano.

@@ -716,6 +716,35 @@ test.describe('Finanzas — Reporte de costos', () => {
     await expect(page.getByText(/4 documento\(s\)/)).toBeVisible();
   });
 
+  test('Épica #14783 · el visor del reporte de costos sigue de consulta: sin franja, sin Reemplazar/Eliminar y sin pedir /cambio ni /evidencia', async ({ page }) => {
+    // Aun con la función de cambiar soportes y con `cambio` en la lista, Finanzas no abre el modo gestión.
+    await loginAs(page, { ...OPERACIONES_USER, funciones: [...new Set([...funcionesDe(OPERACIONES_USER), 'tramites.soportes.cambiar'])] });
+    await mock(page);
+    const cambio = { cambiable: true, motivoNoCambiable: null, eliminable: true, motivoNoEliminable: null, efectoEliminar: null,
+      advertenciasEliminar: [], quedaVigente: null, avisoReemplazo: null, devolucionBolsa: null, anteriores: 0 };
+    await page.route(/\/api\/finanzas\/tramites\/.*\/soportes$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { id: 's1', origen: 'soat', tipo: 'factura_soat', nombreArchivo: 'soat.pdf', url: '/api/files?key=a', subidoEn: '2026-07-01T00:00:00Z', cambio },
+        { id: 's3', origen: 'impuesto', tipo: 'recibo_impuesto', nombreArchivo: 'impuesto.pdf', url: '/api/files?key=c', subidoEn: '2026-07-03T00:00:00Z', cambio },
+      ]) }));
+    const pedidosCambio: string[] = [];
+    await page.route(/\/soportes\/(cambio|evidencia)/, (route) => {
+      pedidosCambio.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto('/finanzas/reporte-costos');
+    await accionDeFila(page, 'FLIT-2001', 'Soporte');
+    const visor = page.getByRole('dialog', { name: 'Documentos de FLIT-2001' });
+    await expect(visor.getByText(/2 documento\(s\)/)).toBeVisible();
+    await expect(visor.getByRole('button', { name: /^Reemplazar/ })).toHaveCount(0);
+    await expect(visor.getByRole('button', { name: /^Eliminar/ })).toHaveCount(0);
+    await expect(visor.getByText('1 · Documentos vigentes')).toHaveCount(0);
+    await expect(visor.getByText('2 · Evidencia del documento anterior')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(pedidosCambio).toEqual([]);
+  });
+
   test('un documento cargado después aparece al actualizar, sin cerrar el visor', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mock(page);

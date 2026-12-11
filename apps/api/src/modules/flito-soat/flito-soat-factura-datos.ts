@@ -1,14 +1,17 @@
 // FLITO SOAT — datos para leer y archivar la factura de un SOAT puntual. Salieron de `flito-soat.service.ts` (techo
-// congelado de líneas en `eslint.config.mjs`) al llevar la Épica #14821 a producción: la concesión en la cola
-// sumaba líneas al servicio. Es el mismo movimiento que hizo la Épica #14783 en `develop`, con el comportamiento
-// de producción: `facturaDuplicada` sigue mirando `descartado = false`, sin cambios.
+// congelado de líneas en `eslint.config.mjs`) en la Épica #14783 (ADR-0052): los comparten la carga de siempre
+// (individual y masiva, en el servicio) y el reemplazo de la factura (`flito-soat.soporte-cambio.ts`).
 //
+//   · `facturaDuplicada` mira solo soportes VIGENTES (`soporteVigente()`): una factura retirada por Reemplazar/Eliminar
+//     o por la reversa ya no ocupa su hash (diseño §«Sub-decisión: cómo se expresa vigente»).
+
 //   · Este archivo NO importa `flito-soat.service.ts` en tiempo de ejecución (solo tipos): sin ciclos.
 import { and, eq } from 'drizzle-orm';
 import type { EstadoSoat } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { clients, flitoProveedoresSoat, flitoSoat, flitoSoportes, vehicles } from '../../db/schema.js';
 import { uploadEntityDocument } from '../../services/storage.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 import type { DocumentoAAnalizar } from '../flito-ocr/flito-ocr.service.js';
 import { carpetaDe } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
@@ -34,10 +37,10 @@ export async function datosCargaPorId(id: string): Promise<DatosCarga | null> {
   return r ? { ...r, estado: r.estado as EstadoSoat } : null;
 }
 
-/** Duplicado por hash (CA-08): un mismo archivo no se concilia dos veces. */
+/** Duplicado por hash (CA-08): un mismo archivo no se concilia dos veces (entre las facturas VIGENTES). */
 export async function facturaDuplicada(hash: string): Promise<boolean> {
   const [dup] = await db.select({ id: flitoSoportes.id }).from(flitoSoportes)
-    .where(and(eq(flitoSoportes.hash, hash), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), eq(flitoSoportes.descartado, false))).limit(1);
+    .where(and(eq(flitoSoportes.hash, hash), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), soporteVigente())).limit(1);
   return !!dup;
 }
 

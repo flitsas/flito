@@ -787,6 +787,9 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // el árbol (0305): solo `admin`. La general en la ruta; las compartidas en línea (`actorDe`).
   { modulo: "tramites", fichero: "flito-vistas-columnas/flito-vistas-columnas.routes.ts", metodo: "PUT", ruta: "/:tablaId/predeterminada/general", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-vistas-columnas/flito-vistas-columnas.routes.ts", metodo: "POST", ruta: "*", condicion: "compartidas", roles: ["admin"], heredada: false },
+  // Épica #14783 (ADR-0052): reemplazar/eliminar soportes. Nace en el árbol (0324 provisional): solo `admin`.
+  { modulo: "tramites", fichero: "flito-soportes-cambio/flito-soportes-cambio.routes.ts", metodo: "POST", ruta: "/:id/soportes/:soporteId/reemplazar", roles: ["admin"], heredada: false },
+  { modulo: "tramites", fichero: "flito-soportes-cambio/flito-soportes-cambio.routes.ts", metodo: "POST", ruta: "/:id/soportes/:soporteId/eliminar", roles: ["admin"], heredada: false },
   // Épica #14590: la Torre de Control. Sin rol: nacen en el árbol (0303).
   { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/metricas/consultar", roles: [], heredada: false },
   { modulo: "torre", fichero: "flito-torre/flito-torre.routes.ts", metodo: "POST", ruta: "/metricas/exportar", roles: [], heredada: false },

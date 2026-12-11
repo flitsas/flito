@@ -2,6 +2,7 @@
 // La puerta es `impuestos.certificacion_directa.gestionar`, no el rol.
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { CARGA_MASIVA_MAX_BYTES_ARCHIVO, TIPOS_DOCUMENTO_RUNT } from '@operaciones/shared-types';
@@ -28,7 +29,7 @@ type Contexto = (user: NonNullable<Request['user']>) => Promise<ImpuestoCtx>;
 
 const log = loggerFor('flito-impuestos.certificacion-directa');
 
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: CARGA_MASIVA_MAX_BYTES_ARCHIVO, files: 1 },
   fileFilter: (_req, file, cb) => {

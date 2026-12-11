@@ -8,11 +8,14 @@
 
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { soportesDeSoat } from '../../shared/soportes/soportes-consulta.js';
+import { textoConMotivo } from '../../shared/soportes/soporte-retiro.js';
+import { conCambioSoportes } from '../flito-soportes-cambio/flito-soportes-cambio.service.js';
 import { sendExcel } from '../../shared/utils/excel.js';
 import {
   CAMPOS_COLA_EXPORT_PAGO_SOAT, columnasColaExport, ExportColaDemasiadoGrandeError, exportColaLimiter,
@@ -28,7 +31,7 @@ import {
 } from '../../shared/soportes/soportes-zip.js';
 import {
   CARGA_MASIVA_ARCHIVOS_POR_PETICION, CARGA_MASIVA_MAX_BYTES_ARCHIVO, esFiltroVigenciaCola,
-  EstadoSoat, FILTROS_VIGENCIA_COLA, TipoSoporteZip,
+  EstadoSoat, FILTROS_VIGENCIA_COLA, MOTIVO_CAMBIO_SOPORTE_MAX, TipoSoporteZip,
   type ResultadoGestion, type TarjetaSoatGestion,
 } from '@operaciones/shared-types';
 import {
@@ -52,7 +55,7 @@ const router = Router();
 router.use(authMiddleware);
 
 const MIMES_FACTURA = ['application/pdf', 'image/jpeg', 'image/png', 'application/zip', 'application/x-zip-compressed'];
-const upload = multer({
+const upload = multerUtf8({
   storage: multer.memoryStorage(),
   limits: { fileSize: CARGA_MASIVA_MAX_BYTES_ARCHIVO, files: CARGA_MASIVA_ARCHIVOS_POR_PETICION },
   fileFilter: (_req, file, cb) => {
@@ -658,7 +661,9 @@ router.get('/:id/soportes', exigirFuncion('soat.solicitud.ver_soportes'), async 
   if (!d) { res.status(404).json({ error: 'El SOAT no existe' }); return; }
   // Sin caché: una factura cargada hace un minuto tiene que salir sin recargar la pantalla.
   res.set('Cache-Control', 'no-store');
-  res.json(await soportesDeSoat(req.params.id, { rol: ctx.role, proyeccionCliente: ctx.proyeccionCliente, estadoSoat: d.estado }));
+  const soportes = await soportesDeSoat(req.params.id, { rol: ctx.role, proyeccionCliente: ctx.proyeccionCliente, estadoSoat: d.estado });
+  // Épica #14783: sin enlace, cada soporte trae su bloque `cambio` (Reemplazar/Eliminar); un enlace ve lo de siempre.
+  res.json(req.frontera?.enlace === 'ninguno' ? await conCambioSoportes(soportes) : soportes);
 });
 
 // POST /enviar — Pendiente → En adquisición, atómico (CA-04). Solo Operaciones.
@@ -716,7 +721,8 @@ router.post('/:id/reactivar', exigirFuncion('soat.solicitud.reactivar'), async (
   } catch (e) { handleError(res, e); }
 });
 
-// POST /:id/reversar — reversa manual (RN-06). Solo Operaciones, motivo ≥5.
+// POST /:id/reversar — reversa manual (RN-06). Solo Operaciones. Épica #14783 (ADR-0052, decisión 2): motivo opcional;
+// desde `pagado` retira las facturas a evidencia. Sin `confirmarIrreversible`: el SOAT no se envía a FLIT (`strict`).
 //
 // Este `z.enum` y la lista `ESTADOS` de arriba responden dos preguntas distintas —«a qué estados se
 // puede REVERSAR» y «por qué estados se puede FILTRAR»— y por eso siguen escritos por separado
@@ -728,15 +734,16 @@ router.post('/:id/reactivar', exigirFuncion('soat.solicitud.reactivar'), async (
 // decidiera.
 const reversarSchema = z.object({
   estadoDestino: z.enum([EstadoSoat.PENDIENTE, EstadoSoat.SOLICITADO, EstadoSoat.PAGADO, EstadoSoat.CON_NOVEDAD]),
-  motivo: z.string().min(5, 'La reversa exige un motivo que explique el porqué'),
-});
+  motivo: z.string().trim().max(MOTIVO_CAMBIO_SOPORTE_MAX).optional(),
+}).strict();
 router.post('/:id/reversar', exigirFuncion('soat.solicitud.reversar'), async (req: Request, res: Response) => {
   const parsed = reversarSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() }); return; }
   try {
     const ctx = await contextoSoat(req.user!);
-    const soat = await reversar(req.params.id, parsed.data.estadoDestino, parsed.data.motivo, ctx);
-    await audit(req, { action: 'update', resource: 'flito_soat', resourceId: soat.id, detail: `Reversa → ${parsed.data.estadoDestino}: ${parsed.data.motivo.trim()}` });
+    const { estadoDestino, motivo } = parsed.data;
+    const soat = await reversar(req.params.id, estadoDestino, motivo || null, ctx);
+    await audit(req, { action: 'update', resource: 'flito_soat', resourceId: soat.id, detail: textoConMotivo(`Reversa → ${estadoDestino}`, motivo) });
     await responderDetalle(res, ctx, soat);
   } catch (e) {
     // Bug #14815: lo cobrado de la bolsa cayó en un periodo cerrado → no se reversa (nada se escribió).

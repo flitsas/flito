@@ -29,6 +29,12 @@ vi.mock('../../src/modules/flito-impuestos/flito-impuestos.direccion.js', () => 
   bloqueDireccionDetalle: vi.fn(() => ({ origen: 'flit' })), direccionFlitDe: vi.fn(async () => null),
 }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
+// Épica #14783: `reversar` pasa por el envoltorio con retiro (`reversarConRetiroEnTx`, spec contra PostgreSQL en
+// flito-reversa-retiro.test.ts). Aquí va directo a `reversarEnTx`, que es donde vive el enganche del outbox.
+vi.mock('../../src/modules/flito-impuestos/flito-impuestos.reversa-retiro.js', () => ({
+  reversarConRetiroEnTx: async (tx: never, imp: never, destino: never, motivo: never, ctx: never) =>
+    (await import('../../src/modules/flito-impuestos/flito-impuestos.service.js')).reversarEnTx(tx, imp, destino, motivo, ctx),
+}));
 
 const { reversar, detalleImpuesto } = await import('../../src/modules/flito-impuestos/flito-impuestos.service.js');
 

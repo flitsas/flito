@@ -26,6 +26,7 @@ import flit2Routes from './modules/flito-sync/flit2.routes.js';
 import flit2AvisosRoutes, { RUTA_AVISOS_FLIT2 } from './modules/flito-sync/flit2-avisos.routes.js';
 import permisosRoutes from './modules/permisos/permisos.routes.js';
 import flitoSoatRoutes from './modules/flito-soat/flito-soat.routes.js';
+import { flitoSoportesCambioRouter } from './modules/flito-soportes-cambio/flito-soportes-cambio.routes.js'; // Épica #14783
 import { conAlcance } from './shared/middleware/frontera-enlace.js';
 import flitoSoatClienteRoutes from './modules/flito-soat/flito-soat-cliente.routes.js';
 import flitoSoatIncompletasRoutes from './modules/flito-soat/flito-soat-incompletas.routes.js';
@@ -290,12 +291,17 @@ export function createApp() {
   // Lectura de las incompletas por RUNT caído (HU #12997): `/cliente/incompletas/…`, antes del módulo.
   app.use('/api/flito/soat', conAlcance('soat', flitoSoatIncompletasRoutes));
   app.use('/api/flito/soat', conAlcance('soat', flitoSoatDocumentosRoutes)); // HU #13362: GET /:id/documentos-adicionales
+  // Épica #14783 (ADR-0052): reemplazar/eliminar soportes. Router factory por contexto, ANTES del router del módulo; sus
+  // rutas se cierran a todo enlace con `soloSinEnlace()` (por ruta, no por router: el prefijo es compartido).
+  app.use('/api/flito/soat', conAlcance('soat', flitoSoportesCambioRouter('soat')));
   app.use('/api/flito/soat', conAlcance('soat', flitoSoatRoutes));
+  app.use('/api/flito/impuestos', conAlcance('impuestos', flitoSoportesCambioRouter('impuesto'))); // Épica #14783
   app.use('/api/flito/impuestos', conAlcance('impuestos', flitoImpuestosRoutes));
   app.use('/api/flito/derechos', conAlcance('derechos', flitoDerechosRoutes));
   app.use('/api/flito/liquidacion', flitoLiquidacionRoutes);
   app.use('/api/flito/revisiones', flitoRevisionesRoutes);
   app.use('/api/flito/compuerta', flitoCompuertaRoutes);
+  app.use('/api/flito/tramites', conAlcance('tramites', flitoSoportesCambioRouter('tramite'))); // Épica #14783
   app.use('/api/flito/tramites', conAlcance('tramites', flitoTramitesRoutes));
   // ADR-0045: vistas de columnas persistidas. Sin `conAlcance`: no son filas de enlace, son configuración por usuario.
   app.use('/api/flito/vistas-columnas', flitoVistasColumnasRoutes);

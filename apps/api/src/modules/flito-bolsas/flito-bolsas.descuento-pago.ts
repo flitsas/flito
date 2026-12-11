@@ -37,8 +37,9 @@ import { loggerFor } from '../../shared/logger.js';
 import { bloquearTramite } from '../finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js';
 import {
   cobrarCompania, contextoTramite, corteVigente, diaColombia, exigirSalidasReversibles, gestionaConcepto, omitido,
-  omitidoAmbos, PeriodoCerradoError, REGLAS, revertirSalidas, unir, vacio, type OpcionesDescuento,
+  omitidoAmbos, PeriodoCerradoError, REGLAS, revertirSalidas, salidasVivasDe, unir, vacio, type OpcionesDescuento,
 } from './flito-bolsas.descuento.js';
+import type { db } from '../../db/client.js';
 import { descontarTransito } from './flito-bolsas.descuento-transito.js';
 import { type CtxUsuario, num, PREFIJO_SALIDA, type Tx } from './flito-bolsas.libro.js';
 import { PREFIJO_CONSUMO } from './flito-bolsas-transito.service.js';
@@ -144,6 +145,23 @@ export async function exigirDescuentoDeItemReversible(tx: Tx, item: Pick<PagoIte
   await exigirSalidasReversibles(tx, delItem(item));
 }
 
+/** Épica #14783 (R5): el ítem de bolsa de un registro, el mismo de los embudos (impuesto con su trámite; SOAT sin él, RN-P4). */
+export async function itemDeRegistro(
+  lector: Tx | typeof db, r: { tipo: 'soat' | 'impuesto'; id: string },
+): Promise<Pick<PagoItem, 'concepto' | 'registroId' | 'tramiteId'> | null> {
+  if (r.tipo === 'soat') return { concepto: ConceptoCosto.SOAT, registroId: r.id, tramiteId: null };
+  const [f] = await lector.select({ tramiteId: flitoImpuestos.tramiteId }).from(flitoImpuestos).where(eq(flitoImpuestos.id, r.id)).limit(1);
+  return f ? { concepto: ConceptoCosto.IMPUESTO, registroId: r.id, tramiteId: f.tramiteId } : null;
+}
+
+/** Épica #14783 (R5): lo que `revertirDescuentoDeItem` devolvería hoy (mismo predicado). null = no hay salidas vivas. */
+export async function descuentoVivoDeItem(
+  lector: Tx | typeof db, item: Pick<PagoItem, 'concepto' | 'registroId' | 'tramiteId'>,
+): Promise<number | null> {
+  const salidas = await salidasVivasDe(lector, delItem(item));
+  return salidas.length === 0 ? null : salidas.reduce((a, s) => a + num(s.valor), 0);
+}
+
 /** Entrada enlazada por cada salida viva del ítem; libera su llave (`rev:`). Segunda llamada = no-op. */
 export async function revertirDescuentoDeItem(
   tx: Tx, item: Pick<PagoItem, 'concepto' | 'registroId' | 'tramiteId'>, ctx: CtxUsuario, o: { motivo: string; compensacion?: boolean },
@@ -217,10 +235,12 @@ export async function bolsaAlReversarSoat(
 /**
  * Reemplazo del comprobante de pago del impuesto (`flito-recibos.reemplazo.ts`), dentro de su tx y ANTES del
  * `FOR UPDATE` del impuesto (orden trámite → bolsa → impuesto, RN-R5): revierte lo cobrado y vuelve a cobrar hoy
- * (RN-R4: el valor no cambia, neto cero).
+ * (neto cero si el valor no cambia). Épica #14783 (D8, 2-dic-2026): con `valorNuevo` (el valor del pago nuevo leído CON
+ * confianza) vuelve a cobrar ESE valor: el efecto neto en la bolsa es la diferencia (nuevo − anterior), con el mismo
+ * manejo de saldo/cobertura que `cobrarPagoImpuesto` (es `descontarPagoDeItem`). Sin `valorNuevo` cobra el vigente.
  * Periodo cerrado → `PeriodoCerradoError` y nada se escribe (decisión 3 del Bug #14815: igual que el universal).
  */
-export async function recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, quien: QuienPaga): Promise<void> {
+export async function recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, quien: QuienPaga, valorNuevo?: string | null): Promise<void> {
   const f = await impuesto(tx, impuestoId);
   if (!f) return;
   await bloquearTramite(tx, f.tramiteId);
@@ -228,5 +248,5 @@ export async function recobrarAlReemplazarImpuesto(tx: Tx, impuestoId: string, q
   await exigirDescuentoDeItemReversible(tx, item);
   const devueltas = await revertirDescuentoDeItem(tx, item, usuario(quien), { motivo: 'Reemplazo del comprobante de pago del impuesto' });
   // Solo se vuelve a cobrar lo que se devolvió: si no había cobro (antes del corte, autogestionado…) nada cambia.
-  if (devueltas.length > 0) await descontarPagoDeItem(tx, { ...item, valor: f.valorPagado, aplicadoEn: new Date() }, usuario(quien));
+  if (devueltas.length > 0) await descontarPagoDeItem(tx, { ...item, valor: valorNuevo ?? f.valorPagado, aplicadoEn: new Date() }, usuario(quien));
 }

@@ -49,6 +49,7 @@ const DER = 'flito-derechos/flito-derechos.routes.ts';
 const REV = 'flito-revisiones/flito-revisiones.routes.ts';
 const COMP = 'flito-compuerta/flito-compuerta.routes.ts';
 const TRA = 'flito-tramites/flito-tramites.routes.ts';
+const SCAMB = 'flito-soportes-cambio/flito-soportes-cambio.routes.ts'; // Épica #14783 (ADR-0052)
 const TAB = 'flito-tablero/flito-tablero.routes.ts';
 const BIT = 'flito-bitacora/flito-bitacora.routes.ts';
 const LOG = 'flito-logistica/flito-logistica.routes.ts';
@@ -216,6 +217,11 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // compartidas, en línea (`tieneFuncion` en `actorDe`), porque el alcance viene en el cuerpo.
   op(`${VCOL} PUT /:tablaId/predeterminada/general`, 'tramites.vistas_columnas.administrar', 'Administrar vistas de columnas', 'Crear vistas de columnas para todos y fijar la predeterminada general.'),
   op(`${VCOL} POST * [compartidas]`, 'tramites.vistas_columnas.administrar', 'Administrar vistas de columnas', 'Crear vistas de columnas para todos y fijar la predeterminada general.'),
+  // Épica #14783 (ADR-0052): Reemplazar/Eliminar un soporte (router factory montado en trámites, SOAT e impuestos). Nace
+  // en el árbol, absorbida por `accion.tramites.cambiar_soportes` (solo `admin`, 0324 provisional). Las 3 lecturas del
+  // mismo fichero reutilizan la «Ver soportes» de cada contexto (lista blanca de `permisos.reconduccion-cierre`).
+  op(`${SCAMB} POST /:id/soportes/:soporteId/reemplazar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
+  op(`${SCAMB} POST /:id/soportes/:soporteId/eliminar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   op(`${TRA} GET /:id/soportes`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),
   op(`${TRA} POST /soportes/zip`, 'tramites.soportes.descargar', 'Descargar soportes de trámites en ZIP', 'Bajar en un solo archivo los soportes de los trámites seleccionados.'),
   op(`${TRA} POST /crear-empresa`, 'tramites.empresa.crear', 'Crear una empresa cliente', 'Dar de alta la compañía a la que se le van a radicar trámites.'),

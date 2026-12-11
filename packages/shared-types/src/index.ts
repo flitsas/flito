@@ -53,6 +53,8 @@ export type SoatStatus = z.infer<typeof SoatStatus>;
 // Dominio de estados SOAT/Impuestos, modalidad de organismo, soportes y reglas.
 export * from './flito-estados.js';
 export * from './flito-tramite-vigencia.js';
+// Épica #14783 (ADR-0052): reemplazar o eliminar un soporte y conservar el anterior como evidencia.
+export * from './flito-soportes-cambio.js';
 export * from './flito-avisos.js';
 // Tarifas como vigencias (HU #12373): catálogo cerrado de tipos y reglas del valor.
 export * from './flito-tarifas.js';

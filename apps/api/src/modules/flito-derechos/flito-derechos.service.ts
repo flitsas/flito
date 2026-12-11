@@ -36,6 +36,7 @@ import { loggerFor } from '../../shared/logger.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { condicionPorOrganismos } from '../../shared/alcance-filas.js';
 import { cobrarPagoDerecho } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 const log = loggerFor('flito-derechos');
 
@@ -132,7 +133,7 @@ export function evaluarDerecho(extraccion: ExtraccionDerechoTramite, umbral: num
  * ¿La página era una cuenta de cobro individual? El prompt devuelve todo en null ante un resumen o
  * una portada; sin placa NI valor no hay nada que registrar y tampoco es un error del usuario.
  */
-function esPaginaSinContenido(e: ExtraccionDerechoTramite): boolean {
+export function esPaginaSinContenido(e: ExtraccionDerechoTramite): boolean {
   return !e[CampoDerechoTramite.PLACA]?.valor && !e[CampoDerechoTramite.VALOR_TOTAL]?.valor;
 }
 
@@ -276,7 +277,7 @@ export async function cargarDerechos(
 }
 
 /** Umbral y pista de prompt del organismo. Sin organismo declarado, los valores por defecto. */
-async function parametrosOrganismo(codigo: string | null): Promise<{ umbral: number; promptHint: string | null }> {
+export async function parametrosOrganismo(codigo: string | null): Promise<{ umbral: number; promptHint: string | null }> {
   if (!codigo) return { umbral: umbralPara(null), promptHint: null };
   const [o] = await db.select({
     umbral: organismosTransitoConfig.flitoUmbralOcr,
@@ -299,15 +300,10 @@ async function documentosDe(archivo: ArchivoPlano): Promise<ArchivoPlano[]> {
   }));
 }
 
-/** ¿Este archivo, byte por byte, ya está cargado y sin descartar? Devuelve el derecho al que fue. */
-async function duplicadoPorHash(hash: string): Promise<{ derechoId: string | null } | null> {
-  const [dup] = await db.select({ derechoId: flitoSoportes.derechoId })
-    .from(flitoSoportes)
-    .where(and(
-      eq(flitoSoportes.hash, hash),
-      eq(flitoSoportes.tipo, TIPO_SOPORTE_DERECHO),
-      eq(flitoSoportes.descartado, false),
-    )).limit(1);
+/** ¿Este archivo, byte por byte, ya está cargado y VIGENTE (ni descartado ni retirado, Épica #14783)? Devuelve el derecho al que fue. */
+export async function duplicadoPorHash(hash: string): Promise<{ derechoId: string | null } | null> {
+  const [dup] = await db.select({ derechoId: flitoSoportes.derechoId }).from(flitoSoportes)
+    .where(and(eq(flitoSoportes.hash, hash), eq(flitoSoportes.tipo, TIPO_SOPORTE_DERECHO), soporteVigente())).limit(1);
   return dup ?? null;
 }
 
@@ -552,20 +548,22 @@ export function nombreArchivoDerecho(
 
 // ─────────────────────────── Persistencia ────────────────────────────────────
 
-async function archivar(
-  cand: CandidatoTramite,
-  archivo: ArchivoPlano,
-  hash: string,
-  extraccion: ExtraccionDerechoTramite,
-  ctx: DerechoCtx,
-): Promise<string> {
+/**
+ * Sube el recibo de un trámite ya cruzado al storage, con su nombre compuesto; NO toca la BD. Lo reutiliza el
+ * reemplazo del comprobante (Épica #14783, `flito-derechos.soporte-cambio.ts`), que inserta dentro de su tx.
+ */
+export async function subirDerecho(cand: CandidatoTramite, archivo: ArchivoPlano, extraccion: ExtraccionDerechoTramite): Promise<{ storageKey: string; nombre: string }> {
   const carpeta = cand.companiaId !== null
     ? carpetaDe({ id: cand.companiaId, flitoCarpetaStorage: cand.carpeta }, 'derechos-tramite')
     : `${CARPETA_SIN_ASOCIAR}/sin-compania`;
   // El nombre se compone solo cuando el recibo ya cruzó con un trámite: antes de eso faltan la
   // ciudad, el cliente y el tipo, y quedaría un nombre a medias.
   const nombre = nombreArchivoDerecho(cand, extraccion, archivo.originalname);
-  const storageKey = await uploadEntityDocument(carpeta, cand.tramiteId, nombre, archivo.buffer, archivo.mimetype);
+  return { storageKey: await uploadEntityDocument(carpeta, cand.tramiteId, nombre, archivo.buffer, archivo.mimetype), nombre };
+}
+
+async function archivar(cand: CandidatoTramite, archivo: ArchivoPlano, hash: string, extraccion: ExtraccionDerechoTramite, ctx: DerechoCtx): Promise<string> {
+  const { storageKey, nombre } = await subirDerecho(cand, archivo, extraccion);
   return insertarSoporte(archivo, storageKey, hash, ctx, nombre);
 }
 

@@ -30,6 +30,7 @@ import os from 'os';
 import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
+import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 
 const MB = 1024 * 1024;
 /** Por archivo (inclusivo): 15 MB exactos se aceptan. El mismo tope de la factura de venta. */
@@ -187,7 +188,7 @@ const filtroArchivos: multer.Options['fileFilter'] = (_req, file, cb) => {
  */
 function crearUpload(campos: multer.Field[]) {
   const archivos = campos.reduce((n, c) => n + (c.maxCount ?? 1), 0);
-  return multer({
+  return multerUtf8({
     storage: motor,
     limits: { fileSize: 251 * MB, files: archivos, fields: 200 },
     fileFilter: filtroArchivos,

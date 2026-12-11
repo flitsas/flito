@@ -37,6 +37,9 @@ import { bloqueDatosDocumentoFacturaDetalle } from './flito-impuestos.documento-
 import { envioDeImpuesto, programarEnvioComprobante } from './flito-impuestos.envio-flit2.service.js';
 import { exigirImpuestoVigente, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { bolsaAlReversarImpuesto } from '../flito-bolsas/flito-bolsas.descuento-pago.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
+import { textoConMotivo } from '../../shared/soportes/soporte-retiro.js';
+import { reversarConRetiroEnTx, type OpcionesReversa } from './flito-impuestos.reversa-retiro.js';
 import { condicionConcesion, conJoinsConcesion, expresionesConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -529,7 +532,7 @@ async function ensamblar(
       .where(and(
         inArray(flitoSoportes.impuestoId, impuestoIds),
         inArray(flitoSoportes.tipo, TIPOS_DOCUMENTO_IMPUESTO),
-        eq(flitoSoportes.descartado, false),
+        soporteVigente(),
       ))
     : [];
   const tiposPorImpuesto = new Map<string, Set<string>>();
@@ -698,7 +701,7 @@ export async function detalleImpuesto(id: string, ctx: ImpuestoCtx): Promise<Imp
   const [item] = await ensamblar(rows, ctx.alcance);
   if (!item) return null;
   const soportes = await db.select({ id: flitoSoportes.id, tipo: flitoSoportes.tipo, nombreArchivo: flitoSoportes.nombreArchivo, subidoEn: flitoSoportes.subidoEn })
-    .from(flitoSoportes).where(and(eq(flitoSoportes.impuestoId, id), eq(flitoSoportes.descartado, false))).orderBy(asc(flitoSoportes.subidoEn));
+    .from(flitoSoportes).where(and(eq(flitoSoportes.impuestoId, id), soporteVigente())).orderBy(asc(flitoSoportes.subidoEn));
   const envio = await envioDeImpuesto(id);
   return {
     ...item, extraccion: imp.extraccion, extraccionFacturaVenta: imp.extraccionFacturaVenta,
@@ -872,36 +875,40 @@ export async function reactivar(id: string, motivo: string, ctx: ImpuestoCtx): P
   });
 }
 
-/** Reversa manual por Operaciones. Motivo ≥5. Reversar a Pendiente limpia envío/pago/marca. */
-export async function reversar(id: string, estadoDestino: EstadoImpuesto, motivo: string, ctx: ImpuestoCtx): Promise<typeof flitoImpuestos.$inferSelect> {
+/**
+ * Reversa manual por Operaciones. Motivo opcional (Épica #14783, decisión 2). Retira a evidencia el comprobante que deja
+ * de sostener el estado (`reversarConRetiroEnTx`); reversar a Pendiente limpia envío/pago/marca y la liquidación (P-18).
+ */
+export async function reversar(
+  id: string, estadoDestino: EstadoImpuesto, motivo: string | null | undefined, ctx: ImpuestoCtx, o: OpcionesReversa = {},
+): Promise<typeof flitoImpuestos.$inferSelect> {
   await exigirImpuestosPropios([id], ctx); // HU #13426 (P-3): acotado a su alcance
   const [imp] = await db.select().from(flitoImpuestos).where(eq(flitoImpuestos.id, id)).limit(1);
   if (!imp) throw new ImpuestoError(404, 'El impuesto no existe');
   exigirImpuestoVigente(imp); // Épica #14707: nunca se reversa DESDE `descartado` (409; el trigger FL409 es la red).
-  if (!motivo?.trim() || motivo.trim().length < 5) throw new ImpuestoError(400, 'La reversa exige un motivo que explique el porqué');
   if (imp.estado === estadoDestino) throw new ImpuestoError(400, 'El impuesto ya está en ese estado');
-  return db.transaction(async (tx) => reversarEnTx(tx, imp, estadoDestino, motivo, ctx));
+  return db.transaction(async (tx) => reversarConRetiroEnTx(tx, imp, estadoDestino, motivo?.trim() || null, ctx, o));
 }
 
 /**
- * La escritura de la reversa dentro de una tx ajena (la usan `reversar` y la desaplicación de un
- * comprobante, HU #13903). Las guardas (alcance, motivo ≥5, mismo estado) son de quien llama.
+ * La escritura de la reversa dentro de una tx ajena (la usan `reversarConRetiroEnTx`, Eliminar y la desaplicación de un
+ * comprobante, HU #13903). Las guardas (alcance, mismo estado) son de quien llama. `motivo` null → «(sin motivo)».
  */
 export async function reversarEnTx(
   tx: Tx, imp: Pick<typeof flitoImpuestos.$inferSelect, 'id' | 'estado'>,
-  estadoDestino: EstadoImpuesto, motivo: string, ctx: ImpuestoCtx,
+  estadoDestino: EstadoImpuesto, motivo: string | null, ctx: ImpuestoCtx,
 ): Promise<typeof flitoImpuestos.$inferSelect> {
   const id = imp.id;
-  await bolsaAlReversarImpuesto(tx, id, imp.estado, estadoDestino, motivo, ctx); // Bug #14815
+  await bolsaAlReversarImpuesto(tx, id, imp.estado, estadoDestino, motivo ?? 'sin motivo', ctx); // Bug #14815
   const limpiar = estadoDestino === EstadoImpuesto.PENDIENTE
     ? { enviadoPorId: null, enviadoEn: null, pagadoEn: null, motivoRechazo: null, marcadoPorDiferencia: false }
     : {};
   const [u] = await tx.update(flitoImpuestos).set({ estado: estadoDestino, ...limpiar, updatedAt: new Date() }).where(eq(flitoImpuestos.id, id)).returning();
-  await auditEnTx(tx, ctx, id, `Reversa ${imp.estado}→${estadoDestino}: ${motivo.trim()}`);
+  await auditEnTx(tx, ctx, id, textoConMotivo(`Reversa ${imp.estado}→${estadoDestino}`, motivo));
   await registrarCambio(tx, {
     concepto: 'impuesto', registroId: id,
     estadoAnterior: imp.estado, estadoNuevo: estadoDestino,
-    motivo: `Reversa: ${motivo.trim()}`, usuarioId: ctx.userId, usuarioEmail: ctx.username,
+    motivo: textoConMotivo('Reversa', motivo), usuarioId: ctx.userId, usuarioEmail: ctx.username,
   });
   // HU #13268 (AC1): la reversa manual a pagado también programa el envío a FLIT 2.
   if (estadoDestino === EstadoImpuesto.PAGADO) await programarEnvioComprobante(tx, id);

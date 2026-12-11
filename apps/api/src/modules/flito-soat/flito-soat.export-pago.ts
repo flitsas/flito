@@ -16,6 +16,7 @@ import { flitoProveedores, flitoSoat, flitoSoportes } from '../../db/schema.js';
 import {
   celdaFecha, celdaInstante, celdaNumero, celdaTexto, type CeldasPagoSoat,
 } from '../../shared/export/cola-flito-excel.js';
+import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 
 /**
  * Lo que la proyección del export SUMA cuando el archivo sale ampliado, escrito campo a campo
@@ -83,7 +84,7 @@ export async function fechasComprobantePorSoat(ids: string[]): Promise<Map<strin
     .where(and(
       inArray(flitoSoportes.soatId, ids),
       eq(flitoSoportes.tipo, TipoSoporte.FACTURA_SOAT),
-      eq(flitoSoportes.descartado, false),
+      soporteVigente(),
     ));
   const salida = new Map<string, Date | string>();
   for (const f of filas) {

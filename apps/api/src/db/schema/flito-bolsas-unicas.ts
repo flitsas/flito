@@ -156,6 +156,8 @@ export const flitoBolsasUnicasMovimientos = pgTable('flito_bolsas_unicas_movimie
   organismoIdx: index('idx_flito_bolsas_unicas_mov_organismo').on(t.organismoCodigo, t.concepto).where(sql`${t.organismoCodigo} IS NOT NULL`),
   tramiteIdx: index('idx_flito_bolsas_unicas_mov_tramite').on(t.tramiteId).where(sql`${t.tramiteId} IS NOT NULL`),
   comprobanteIdx: index('idx_flito_bolsas_unicas_mov_comprobante').on(t.comprobanteId).where(sql`${t.comprobanteId} IS NOT NULL`),
+  // Épica #14783 (0326): el `NOT EXISTS … bm.soporte_id = sp.id` del predicado de conciliación.
+  soporteIdx: index('idx_flito_bolsas_unicas_mov_soporte').on(t.soporteId).where(sql`${t.soporteId} IS NOT NULL`),
   // Única protección anti doble cobro: se declara aquí para que ningún generador la borre.
   llaveUq: uniqueIndex('uq_flito_bolsas_unicas_mov_llave').on(t.llaveIdempotencia).where(sql`${t.llaveIdempotencia} IS NOT NULL`),
   corrigeIdx: index('idx_flito_bolsas_unicas_mov_corrige').on(t.corrigeMovimientoId).where(sql`${t.corrigeMovimientoId} IS NOT NULL`),

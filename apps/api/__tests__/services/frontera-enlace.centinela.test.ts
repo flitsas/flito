@@ -139,9 +139,12 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
       { prefijo: '/api/flito/soat', modulo: 'soat' },
       { prefijo: '/api/flito/soat', modulo: 'soat' },
       { prefijo: '/api/flito/soat', modulo: 'soat' },
+      { prefijo: '/api/flito/soat', modulo: 'soat' }, // Épica #14783 (ADR-0052): reemplazar/eliminar soportes
       { prefijo: '/api/flito/soat', modulo: 'soat' },
+      { prefijo: '/api/flito/impuestos', modulo: 'impuestos' }, // Épica #14783 (ADR-0052)
       { prefijo: '/api/flito/impuestos', modulo: 'impuestos' },
       { prefijo: '/api/flito/derechos', modulo: 'derechos' },
+      { prefijo: '/api/flito/tramites', modulo: 'tramites' }, // Épica #14783 (ADR-0052)
       { prefijo: '/api/flito/tramites', modulo: 'tramites' },
       { prefijo: '/api/flito/tablero', modulo: 'tablero' },
       { prefijo: '/api/flito/logistica/motivos-llegada', modulo: 'logistica' }, // HU #14351
@@ -162,8 +165,10 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
     const enCodigo = rutasAbiertas().filter((r) => !r.ruta.includes('/api/flito/soat'))
       .map((r) => [r.ruta, r.decision]);
     expect(enCodigo).toEqual(RUTAS_13426);
-    // SOAT acota todas por `contextoSoat` (#12875): ninguna lleva la guarda.
-    expect(rutasAbiertas().filter((r) => r.ruta.includes('/api/flito/soat') && r.cerrada)).toEqual([]);
+    // SOAT acota todas por `contextoSoat` (#12875): ninguna lleva la guarda, salvo las cinco de reemplazar/eliminar
+    // soportes (Épica #14783, ADR-0052 P-10), que se cierran a TODO enlace con `soloSinEnlace()` por ruta.
+    expect(rutasAbiertas().filter((r) => r.ruta.includes('/api/flito/soat') && r.cerrada).map((r) => r.ruta))
+      .toEqual(RUTAS_SOPORTES_CAMBIO('soat'));
   });
 });
 
@@ -234,6 +239,22 @@ describe('TC-06d — el tipo interno/externo retirado no tiene lectores ni escri
   });
 });
 
+/**
+ * Épica #14783 (ADR-0052 P-10) — las cinco rutas del router `flitoSoportesCambioRouter`, montado ANTES del router de
+ * cada módulo (SOAT, impuestos, trámites). Todas llevan `soloSinEnlace()` por ruta: ningún enlace reemplaza, elimina ni
+ * lee la evidencia de un soporte.
+ */
+function RUTAS_SOPORTES_CAMBIO(modulo: 'soat' | 'impuestos' | 'tramites'): string[] {
+  const base = `/api/flito/${modulo}/:id/soportes`;
+  return [
+    `GET ${base}/cambio`,
+    `GET ${base}/evidencia`,
+    `GET ${base}/evidencia/:evidenciaId/anterior`,
+    `POST ${base}/:soporteId/reemplazar`,
+    `POST ${base}/:soporteId/eliminar`,
+  ];
+}
+
 type Decision = 'filtra' | 'soloSinEnlace' | 'soloSinEnlaceOProveedor' | 'cerradaAlProveedor';
 type CapaPila = {
   route?: {
@@ -273,6 +294,7 @@ function rutasAbiertas(): { ruta: string; cerrada: boolean; decision: Decision }
  * Revisada una a una al abrir cada módulo; NO se regenera a ciegas. Una ruta nueva exige su fila.
  */
 const RUTAS_13426: [string, Decision][] = [
+  ...RUTAS_SOPORTES_CAMBIO('impuestos').map((r): [string, Decision] => [r, 'soloSinEnlace']), // Épica #14783 (ADR-0052)
   ['POST /api/flito/impuestos/:id/reanalizar',                                 'filtra'],
   ['PATCH /api/flito/impuestos/:id/direccion',                                 'filtra'],
   ['PATCH /api/flito/impuestos/:id/documento-factura',                        'filtra'], // HU #14664
@@ -322,6 +344,7 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/derechos/drive/procesar',                                  'soloSinEnlace'],
   ['GET /api/flito/derechos/candidatos/:placa',                                'soloSinEnlace'],
   ['GET /api/flito/derechos/soporte/:id',                                      'filtra'],
+  ...RUTAS_SOPORTES_CAMBIO('tramites').map((r): [string, Decision] => [r, 'soloSinEnlace']), // Épica #14783 (ADR-0052)
   ['GET /api/flito/tramites',                                                  'filtra'],
   ['POST /api/flito/tramites/novedades/buscar',                                'filtra'],
   ['POST /api/flito/tramites/buscar',                                          'filtra'], // HU #13836: Dr. Flit gestión, alcance del listado
@@ -480,6 +503,7 @@ const RUTAS_SOAT_ABIERTAS: string[] = [
   'GET /api/flito/soat/:id/documentos-adicionales',
   'POST /api/flito/soat/:id/documentos-adicionales',
   'DELETE /api/flito/soat/:id/documentos-adicionales/:soporteId',
+  ...RUTAS_SOPORTES_CAMBIO('soat'), // Épica #14783 (ADR-0052): cerradas a todo enlace (`soloSinEnlace()` por ruta)
   'GET /api/flito/soat',
   // HU #13837 (añadida a propósito): Dr. Flit gestión. Acota por `contextoSoat` como el GET /: el enlace
   // `compania` también entra (solo la suya), igual que en la cola.
