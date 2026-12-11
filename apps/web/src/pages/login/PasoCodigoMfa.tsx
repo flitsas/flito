@@ -9,14 +9,14 @@ import CampoCodigoMfa, { codigoCompleto, type ModoCodigo, type ResultadoPaso } f
 
 const COPY: Record<ModoCodigo, { titulo: string; instrucciones: string; invalido: string; alterno: string }> = {
   app: {
-    titulo: 'Verificación en dos pasos',
+    titulo: 'MFA',
     instrucciones: 'Abre Google Authenticator o Microsoft Authenticator y escribe el código de 6 dígitos de FLITO.',
     invalido: 'El código no es válido o ya venció. Escribe el código que muestra la app ahora.',
     alterno: 'Usar un código de respaldo',
   },
   respaldo: {
     titulo: 'Usa un código de respaldo',
-    instrucciones: 'Escribe uno de los 10 códigos que guardaste al activar la verificación. Cada código sirve una sola vez.',
+    instrucciones: 'Escribe uno de los 10 códigos que guardaste al activar el MFA. Cada código sirve una sola vez.',
     invalido: 'El código de respaldo no es válido o ya se usó.',
     alterno: 'Usar el código de la app',
   },
@@ -87,7 +87,7 @@ export default function PasoCodigoMfa({ enviar, onVolver }: {
       </div>
       {modo === 'respaldo' && (
         <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">
-          ¿Sin celular ni códigos? Pide a tu administrador que restablezca tu verificación en dos pasos.
+          ¿Sin celular ni códigos? Pide a tu administrador que restablezca tu MFA.
         </p>
       )}
     </>

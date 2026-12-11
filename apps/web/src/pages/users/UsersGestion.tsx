@@ -300,7 +300,7 @@ export default function UsersGestion({ puedeExportar, verRoles }: {
               organismos={organismos}
               onEditar={setEditing}
               onContrasena={setPwdTarget}
-              onDosPasos={setMfaTarget}
+              onMfa={setMfaTarget}
               onAlternar={handleToggle}
               onDarDeBaja={handleDarDeBaja}
               onReactivar={handleReactivar}

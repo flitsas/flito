@@ -74,7 +74,7 @@ describe('GET /api/auth/mfa', () => {
     expect(Object.keys(r.body).sort()).toEqual(['activadoEn', 'codigosRespaldoRestantes', 'estado', 'exigido']);
   });
 
-  it('decisión humana 6: sin `perfil.datos.ver` → 403; sin `perfil.contrasena.cambiar` las mutaciones → 403', async () => {
+  it('decisión humana 6: sin `perfil.datos.ver` → 403; sin `perfil.mfa.gestionar` las mutaciones → 403', async () => {
     const { auth } = await conSesion(402);
     await registrarUsuarioDePrueba(402, { rol: 'admin', tipoEnlace: 'ninguno', funcionesDelRol: [], excepciones: [] });
     expect((await llamar(auth, 'get', '')).status).toBe(403);
@@ -89,6 +89,41 @@ describe('GET /api/auth/mfa', () => {
 
   it('sin sesión → 401', async () => {
     expect((await request(await construirApp()).get('/api/auth/mfa')).status).toBe(401);
+  });
+});
+
+// Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): las mutaciones piden `perfil.mfa.gestionar`, revocable.
+describe('Permiso propio de autogestión: `perfil.mfa.gestionar`', () => {
+  const MUTACIONES = [
+    ['/vincular', { password: 'buena' }],
+    ['/vincular/confirmar', { codigo: '123456' }],
+    ['/rotar', { password: 'buena', codigo: '123456' }],
+    ['/desactivar', { password: 'buena', codigo: '123456' }],
+  ] as const;
+
+  it('con Perfil (ver datos y cambiar contraseña) pero SIN la acción: el estado 200, las cuatro mutaciones 403 sin tocar el MFA', async () => {
+    const token = await testToken({ sub: 430, role: 'admin', username: 'mfa430' });
+    await sembrarUsuario(430, {}, ['accion.perfil.ver_datos', 'accion.perfil.cambiar_contrasena']);
+    mfaFake.activar(430);
+    const auth = `Bearer ${token}`;
+    const estado = await llamar(auth, 'get', '');
+    expect(estado.status).toBe(200);
+    expect(estado.body.estado).toBe('activo');
+    for (const [ruta, cuerpo] of MUTACIONES) {
+      const r = await llamar(auth, 'post', ruta, { ...cuerpo });
+      expect(r.status, ruta).toBe(403);
+      expect(JSON.stringify(r.body), ruta).not.toMatch(/no reconocida/);
+    }
+    expect(mfaFake.fila(430).activadoEn).not.toBeNull();
+    expect(lockout.failed).not.toHaveBeenCalled();
+  });
+
+  it('con la acción «Gestionar mi MFA» (y sin «Cambiar mi contraseña»): vincular responde 200', async () => {
+    const token = await testToken({ sub: 431, role: 'admin', username: 'mfa431' });
+    const u = await sembrarUsuario(431, {}, ['accion.perfil.ver_datos', 'accion.perfil.gestionar_mfa']);
+    const r = await llamar(`Bearer ${token}`, 'post', '/vincular', { password: 'buena' }, u);
+    expect(r.status).toBe(200);
+    expect(mfaFake.fila(431).pendiente).not.toBeNull();
   });
 });
 

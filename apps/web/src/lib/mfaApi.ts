@@ -1,4 +1,4 @@
-// Épica #14706 (ADR-0059) — cliente de la verificación en dos pasos (autogestión y administración).
+// Épica #14706 (ADR-0059) — cliente del MFA (autogestión y administración).
 // Vive aparte de `api.ts` por tamaño (regla 19), pero todo pasa por su `api` (regla 8): sin `fetch`.
 // Los pasos del desafío del login van por `useAuth().completarDesafio` (`lib/auth.tsx`).
 //

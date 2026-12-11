@@ -104,3 +104,14 @@ TOTP es HMAC-SHA1 de 30 s, 6 dígitos, ventana ±1 paso, comparación en tiempo 
 2. Provisionar `MFA_ENC_KEY` en `flit-gitops` (dev, qa) y en el `.env` de PDN; o elegir la reserva de D2 (`RNDC_ENC_KEY`).
 3. Confirmar que «activar por admin» = exigir la vinculación en el siguiente login (D7). Si no, se retiran `exigido`, la ruta de exigencia y el paso `mfa_vincular` del login.
 4. Confirmar que la unicidad del correo se extiende a la edición y al completado en el login (D8).
+
+## Addendum 2026-12-11 — Permiso propio para la autogestión del MFA (revoca D7 en lo que toca a la autogestión)
+
+Decisión de David (2026-12-11). Se revoca «autogestión en `/perfil` con las funciones de perfil existentes (`perfil.datos.ver` / `perfil.contrasena.cambiar`); **sin** función nueva» (decisiones humanas, bajo D7): hace falta poder quitarle a un rol o a un usuario la capacidad de gestionar su propio MFA sin quitarle la de cambiar su contraseña.
+
+- **Operación nueva** `perfil.mfa.gestionar`, exigida por las cuatro mutaciones de autogestión: `POST /api/auth/mfa/vincular`, `POST /api/auth/mfa/vincular/confirmar`, `POST /api/auth/mfa/rotar` y `POST /api/auth/mfa/desactivar`. `GET /api/auth/mfa` (el estado) sigue con `perfil.datos.ver`. Las cinco siguen en `RUTAS_TRANSVERSALES` (cuenta propia, sin `:id`).
+- **Acción nueva** «Gestionar mi MFA» (`accion.perfil.gestionar_mfa`) bajo el ítem Perfil (`pagina.perfil`). **No** es de reparto universal: el cuadro de permisos puede quitarla a un rol, y una excepción por usuario puede revocarla.
+- **Default = comportamiento de hoy:** la migración `0350_permisos_perfil_mfa_gestionar.sql` la reparte a todo rol que tiene `pagina.perfil` y calca las excepciones por usuario (un `conceder` de Perfil concede la acción; un `revocar` de Perfil o de «Cambiar mi contraseña» la revoca, porque ese usuario tampoco podía gestionar su MFA antes).
+- **Sin la acción**, Perfil muestra el estado del MFA en solo lectura (la UI no ofrece vincular, rotar ni desactivar) y el API responde 403 a las mutaciones.
+- **El desafío de login no depende de este permiso:** `POST /api/auth/login` y los pasos `/api/auth/desafio/*` (verificar TOTP o respaldo, y vincular cuando el administrador lo exigió) funcionan con o sin `perfil.mfa.gestionar`. Un usuario sin la acción y con `exigido` sigue obligado a vincular en el login.
+- **Administración sin cambios:** `restablecer` (`usuarios.sesiones.invalidar`), `exigencia` y `desactivar` de otro usuario (`usuarios.usuario.editar`) conservan sus guardas.

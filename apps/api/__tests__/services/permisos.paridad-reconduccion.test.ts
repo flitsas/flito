@@ -218,6 +218,12 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // `accion.tramites.cambiar_soportes`, solo `admin`); no se siembra.
       'flito-soportes-cambio/flito-soportes-cambio.routes.ts POST /:id/soportes/:soporteId/reemplazar',
       'flito-soportes-cambio/flito-soportes-cambio.routes.ts POST /:id/soportes/:soporteId/eliminar',
+      // Épica #14706 (addendum 2026-12-11 de ADR-0059): las cuatro mutaciones del MFA propio piden `perfil.mfa.gestionar`,
+      // que nace en el árbol (la 0350 la reparte con su acción a quien tiene Perfil).
+      'auth/auth-mfa.routes.ts POST /vincular',
+      'auth/auth-mfa.routes.ts POST /vincular/confirmar',
+      'auth/auth-mfa.routes.ts POST /rotar',
+      'auth/auth-mfa.routes.ts POST /desactivar',
       // HU #13945: `clients.clientes.estado` nace absorbida por la acción exclusiva del Administrador
       // `accion.clientes.activar_desactivar`; la siembra la 0255 (solo `admin`), no el seed plano.
       'clients/clients.routes.ts GET /:id/impacto',
@@ -323,7 +329,8 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
 describe('HU #13428 (P-22) — las guardas de Perfil: antes las pasaba cualquiera; después, cada rol por su acción', () => {
   it('las dos filas de Perfil están en la lista y en la foto con los 12 roles que había el día de la foto', () => {
     const filas = RUTAS_RECONDUCIDAS.filter((f) => DE_TODOS.has(f.codigo));
-    expect(filas.map((f) => f.codigo).sort()).toEqual(['perfil.contrasena.cambiar', 'perfil.datos.ver']);
+    // Épica #14706: `GET /api/auth/mfa` reutiliza `perfil.datos.ver` (tres filas, dos códigos; mismos 12 roles en la foto).
+    expect([...new Set(filas.map((f) => f.codigo))].sort()).toEqual(['perfil.contrasena.cambiar', 'perfil.datos.ver']);
     // Épica #14590: los dos roles de gerencia nacen en la 0303, después de la foto; Perfil se lo da la 0303
     // como a todo rol nuevo (lo comprueba el test siguiente, que pliega las migraciones).
     const deLaFoto = ROLES.filter((r) => !(ROLES_NUEVOS_TORRE as readonly string[]).includes(r));

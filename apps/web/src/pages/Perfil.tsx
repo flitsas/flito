@@ -88,6 +88,9 @@ export default function Perfil() {
   // HU #13431: el formulario solo con «Cambiar mi contraseña»; el id es el de la sesión (el endpoint
   // de perfil no lo devuelve y el cambio es siempre sobre la cuenta propia).
   const puedeCambiar = hasFuncion('perfil.contrasena.cambiar') && typeof user?.id === 'number';
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059): el MFA propio tiene permiso propio, desacoplado de
+  // la contraseña. Sin él, la tarjeta MFA se ve en solo lectura (el estado lo da `perfil.datos.ver`).
+  const puedeGestionarMfa = hasFuncion('perfil.mfa.gestionar');
 
   // Contrato con el menú de usuario: `?accion=contrasena` abre el modal (sin PII en la URL).
   const [params] = useSearchParams();
@@ -123,7 +126,7 @@ export default function Perfil() {
         {carga.estado === 'error' && <ErrorCarga onReintentar={() => setIntento((n) => n + 1)} />}
         {carga.estado === 'listo' && <SuCuenta yo={carga.yo} />}
         {/* Épica #14706: debajo de «Su cuenta», con sus propios 4 estados (no depende de esa carga). */}
-        <SeguridadMfa puedeGestionar={puedeCambiar} />
+        <SeguridadMfa puedeGestionar={puedeGestionarMfa} />
       </div>
       {conFormulario && (abierto || pedidoPorUrl) && (
         <FlitModal title="Cambiar contraseña" icono="candado" onClose={cerrarModal}>

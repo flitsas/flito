@@ -252,6 +252,27 @@ describe('Exigido por el admin (decisión humana 2): vincular en el login', () =
     expect((await paso('vincular/confirmar', { desafio: d.desafio, codigo: '123456' })).status).toBe(409);
   });
 
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059): el desafío de login NO depende de `perfil.mfa.gestionar`.
+  it('sin ninguna función de Perfil (ni `perfil.mfa.gestionar`): exigido → vincular → confirmar → sesión; activo → verificar → sesión', async () => {
+    await sembrarUsuario(124, {}, []);
+    mfaFake.fila(124).exigido = true;
+    const { body: d } = await login('mfa124');
+    expect(d.pendiente).toEqual(['mfa_vincular']);
+    const v = await paso('vincular', { desafio: d.desafio });
+    expect(v.status).toBe(200);
+    const c = await paso('vincular/confirmar', { desafio: d.desafio, codigo: codigoEn(base32Decodificar(v.body.clave), pasoDe(Date.now())) });
+    expect(c.status).toBe(200);
+    expect(c.body.estado).toBe('sesion');
+
+    await sembrarUsuario(125, {}, []);
+    const { secreto } = mfaFake.activar(125);
+    const { body: d2 } = await login('mfa125');
+    expect(d2.pendiente).toEqual(['mfa']);
+    const r = await paso('verificar', { desafio: d2.desafio, codigo: mfaFake.codigo(secreto) });
+    expect(r.status).toBe(200);
+    expect(r.body.estado).toBe('sesion');
+  });
+
   it('vincular con un desafío de `mfa` (ya activo) → 409', async () => {
     await sembrarUsuario(123);
     mfaFake.activar(123);

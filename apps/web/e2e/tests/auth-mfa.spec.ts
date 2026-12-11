@@ -1,4 +1,4 @@
-// Épica #14706 (ADR-0059) — verificación en dos pasos y correo obligatorio en la web.
+// Épica #14706 (ADR-0059) — MFA y correo obligatorio en la web.
 //
 // Spec UX: docs/ux/14706-mfa-authenticator.md · contrato: docs/diseno/epica-14706-mfa-authenticator.md.
 // Todo el API se mockea con `page.route` (patrón de `auth.spec.ts` / `perfil.spec.ts`): el código lo
@@ -8,7 +8,7 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { LoginPage } from '../pages/LoginPage';
-import { ADMIN_ALLOWED_PAGES, ADMIN_USER, loginAs, sobreDeMe } from '../helpers/auth';
+import { ADMIN_ALLOWED_PAGES, ADMIN_USER, FUNCIONES_POR_ROL, loginAs, sobreDeMe } from '../helpers/auth';
 
 const USUARIO = sobreDeMe({ id: 1, username: 'e2e_admin', name: 'Admin E2E', role: 'admin' as const, allowedPages: ADMIN_ALLOWED_PAGES });
 const DESAFIO = 'desafio.jwt.e2e-NO-PERSISTIR';
@@ -38,7 +38,7 @@ async function sinRastroDelDesafio(page: Page): Promise<void> {
   expect(page.url()).not.toContain(DESAFIO);
 }
 
-test.describe('Ingreso con verificación en dos pasos (L2-L5, V1-V2)', () => {
+test.describe('Ingreso con MFA (L2-L5, V1-V2)', () => {
   test('L2: código de la app — deshabilitado hasta 6 dígitos, 401 → error en línea y campo vacío, luego entra', async ({ page }) => {
     const cuerpos: Record<string, string>[] = [];
     await page.route('**/api/auth/desafio/verificar', async (route: Route) => {
@@ -49,7 +49,7 @@ test.describe('Ingreso con verificación en dos pasos (L2-L5, V1-V2)', () => {
     });
     await ingresar(page, desafio(['mfa']));
 
-    await expect(page.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'MFA', exact: true })).toBeVisible();
     const campo = page.getByLabel('Código de 6 dígitos');
     await expect(campo).toBeFocused();
     await expect(campo).toHaveAttribute('autocomplete', 'one-time-code');
@@ -111,13 +111,13 @@ test.describe('Ingreso con verificación en dos pasos (L2-L5, V1-V2)', () => {
     });
   }
 
-  test('503 (doble factor sin configurar) → copy propio, nunca el texto del API', async ({ page }) => {
+  test('503 (MFA sin configurar) → copy propio, nunca el texto del API', async ({ page }) => {
     await page.route('**/api/auth/desafio/verificar', (route) =>
       route.fulfill(json({ error: 'El doble factor no está configurado en este ambiente. Comunícate con el administrador.' }, 503)));
     await ingresar(page, desafio(['mfa']));
     await page.getByLabel('Código de 6 dígitos').fill('123456');
     await page.getByRole('button', { name: 'Verificar' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'La verificación en dos pasos no está disponible en este momento.' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'El MFA no está disponible en este momento.' })).toBeVisible();
     await expect(page.getByText('no está configurado en este ambiente')).toHaveCount(0);
     await expect(page.getByLabel('Código de 6 dígitos')).toHaveValue('123456');
   });
@@ -188,8 +188,8 @@ test.describe('Ingreso con verificación en dos pasos (L2-L5, V1-V2)', () => {
   });
 });
 
-test.describe('Mi perfil — tarjeta «Verificación en dos pasos» (P-card, P0-P3)', () => {
-  const tarjeta = (page: Page) => page.getByRole('region', { name: 'Verificación en dos pasos' });
+test.describe('Mi perfil — tarjeta «MFA» (P-card, P0-P3)', () => {
+  const tarjeta = (page: Page) => page.getByRole('region', { name: 'MFA', exact: true });
 
   test('error con reintento y luego Inactiva → Activar (contraseña → QR → código → respaldos) → Activa', async ({ page }) => {
     await loginAs(page, ADMIN_USER);
@@ -205,7 +205,7 @@ test.describe('Mi perfil — tarjeta «Verificación en dos pasos» (P-card, P0-
     });
     await page.goto('/perfil');
 
-    await expect(tarjeta(page).getByText('No pudimos cargar su verificación en dos pasos.')).toBeVisible();
+    await expect(tarjeta(page).getByText('No pudimos cargar el estado de su MFA.')).toBeVisible();
     await expect(page.getByText('boom interno')).toHaveCount(0);
     estado = { estado: 'inactivo', exigido: false, activadoEn: null, codigosRespaldoRestantes: 0 };
     await tarjeta(page).getByRole('button', { name: 'Reintentar' }).click();
@@ -225,7 +225,7 @@ test.describe('Mi perfil — tarjeta «Verificación en dos pasos» (P-card, P0-
     await modal.getByLabel('Guardé mis códigos de respaldo en un lugar seguro.').check();
     await modal.getByRole('button', { name: 'Terminar' }).click();
 
-    await expect(page.getByText('La verificación en dos pasos quedó activa.')).toBeVisible();
+    await expect(page.getByText('El MFA quedó activo.')).toBeVisible();
     await expect(tarjeta(page).getByText('Activa', { exact: true })).toBeVisible();
     await expect(tarjeta(page).getByText(/Le quedan 10 códigos de respaldo/)).toBeVisible();
     await expect(page).toHaveURL(/\/perfil$/);
@@ -247,7 +247,7 @@ test.describe('Mi perfil — tarjeta «Verificación en dos pasos» (P-card, P0-
     exigido = false;
     await page.reload();
     await tarjeta(page).getByRole('button', { name: 'Desactivar' }).click();
-    const modal = page.getByRole('dialog', { name: 'Desactivar verificación en dos pasos' });
+    const modal = page.getByRole('dialog', { name: 'Desactivar MFA' });
     await modal.getByLabel('Contraseña').fill('mala');
     await modal.getByLabel('Código de 6 dígitos').fill('123456');
     await modal.getByRole('button', { name: 'Desactivar' }).click();
@@ -293,5 +293,33 @@ test.describe('Mi perfil — tarjeta «Verificación en dos pasos» (P-card, P0-
 
     await expect(page.getByText('Su app quedó vinculada de nuevo. Los códigos de respaldo anteriores ya no sirven.')).toBeVisible();
     await expect(modal).toHaveCount(0);
+  });
+
+  test('sin «Gestionar mi MFA» (`perfil.mfa.gestionar`): solo lectura — chip y nota, sin botones ni modales', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, { funciones: FUNCIONES_POR_ROL.admin.filter((f) => f !== 'perfil.mfa.gestionar') });
+    let estado: Record<string, unknown> = { estado: 'activo', exigido: false, activadoEn: '2026-12-03T15:00:00.000Z', codigosRespaldoRestantes: 2 };
+    await page.route(/\/api\/auth\/mfa$/, (route) => route.fulfill(json(estado)));
+    const mutaciones: string[] = [];
+    await page.route(/\/api\/auth\/mfa\/.+/, (route) => { mutaciones.push(route.request().url()); return route.fulfill(json({}, 403)); });
+    await page.goto('/perfil');
+
+    // Activa: estado visible, sin «Volver a vincular» ni «Desactivar» (ni el consejo de volver a vincular).
+    await expect(tarjeta(page).getByText('Activa', { exact: true })).toBeVisible();
+    await expect(tarjeta(page).getByText('Su administrador gestiona el MFA de su cuenta.')).toBeVisible();
+    await expect(tarjeta(page).getByText('Le quedan 2 códigos de respaldo. Si necesita más, pida a su administrador que resetee su MFA.', { exact: true })).toBeVisible();
+    await expect(tarjeta(page).getByRole('button')).toHaveCount(0);
+
+    // Inactiva y Por vincular: tampoco «Activar» ni «Vincular ahora».
+    estado = { estado: 'inactivo', exigido: false, activadoEn: null, codigosRespaldoRestantes: 0 };
+    await page.reload();
+    await expect(tarjeta(page).getByText('Inactiva', { exact: true })).toBeVisible();
+    await expect(tarjeta(page).getByRole('button')).toHaveCount(0);
+    estado = { estado: 'pendiente', exigido: true, activadoEn: null, codigosRespaldoRestantes: 0 };
+    await page.reload();
+    await expect(tarjeta(page).getByText('Por vincular', { exact: true })).toBeVisible();
+    await expect(tarjeta(page).getByText('Su administrador lo activó. Se le pedirá vincular su app en su próximo ingreso.')).toBeVisible();
+    await expect(tarjeta(page).getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(mutaciones).toEqual([]);
   });
 });

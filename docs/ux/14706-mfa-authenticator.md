@@ -1,4 +1,4 @@
-# Épica #14706 — Verificación en dos pasos (Google / Microsoft Authenticator) y correo obligatorio
+# Épica #14706 — MFA (Google / Microsoft Authenticator) y correo obligatorio
 
 Modo **full** · autora `adiris` · 2026-12-10 · estado: **borrador para «ok» de David**
 Maqueta descartable: [`docs/ux/14706-mfa-authenticator/maqueta.html`](14706-mfa-authenticator/maqueta.html)
@@ -9,18 +9,27 @@ Las pantallas análogas, que esta spec sigue, son:
 | Superficie nueva | Análoga que manda | Voz |
 |---|---|---|
 | Pasos del ingreso (código, respaldo, vincular al entrar, correo) | `pages/Login.tsx` (tarjeta `ingreso__tarjeta`) | **tú** (como el login) |
-| Tarjeta «Verificación en dos pasos» y sus modales | `pages/Perfil.tsx` (`FlitCard` + `FlitModal`) | **usted** (como Perfil) |
+| Tarjeta «MFA» y sus modales | `pages/Perfil.tsx` (`FlitCard` + `FlitModal`) | **usted** (como Perfil) |
 | Estado y acciones de administrador | `pages/users/UsersTable.tsx` + `UsersGestion.tsx` | **usted** (como Usuarios) |
 | Correo obligatorio | `CreateUserForm.tsx` / `EditUserForm.tsx` | **usted** |
 
-No se mezclan las dos voces en una misma pantalla. En la interfaz el nombre es **«Verificación en
-dos pasos»**: «MFA», «TOTP» y «2FA» no aparecen en el copy, aunque sí en el código.
+No se mezclan las dos voces en una misma pantalla. En la interfaz el nombre es **«MFA»** (decisión
+de David, 2026-12-11; revoca el «Verificación en dos pasos» original): rótulos cortos «MFA», títulos
+«MFA» / «MFA de {nombre}», toasts «MFA activado / reseteado / desactivado». «TOTP» y «2FA» no
+aparecen en el copy. Los chips (Activa / Por vincular / Inactiva) no cambian.
+
+> **Addendum 2026-12-11 (David).** (1) En la fila de Usuarios, «Editar», «Contraseña» y «MFA» son
+> botones `secondary` `size="sm"` homogéneos (ya no `ghost`, que el kit pinta como enlace); sin menú ⋮.
+> (2) Copy «MFA» en todo el contexto MFA (ver arriba). (3) Autogestión con permiso propio «Gestionar mi
+> MFA» (`perfil.mfa.gestionar`): sin él, la tarjeta de Perfil es de **solo lectura** (chip + «Su
+> administrador gestiona el MFA de su cuenta.», sin Activar / Vincular / Volver a vincular /
+> Desactivar). Las secciones de abajo se leen con este addendum.
 
 ---
 
 ## 0. El problema, antes de la pantalla
 
-- **Operador (todos los roles).** Viene a entrar a FLITO y trabajar. La verificación en dos pasos
+- **Operador (todos los roles).** Viene a entrar a FLITO y trabajar. El MFA
   le añade **un solo paso**: escribir 6 dígitos. Cualquier fricción extra (pantallas de
   explicación, auto-envíos sorpresa, «recordar equipo») sobra. Si pierde el celular, entra con un
   código de respaldo o le pide al admin un reseteo.
@@ -48,7 +57,7 @@ Estados de la verificación por usuario (los nombra el diseño técnico; aquí, 
 | `pendiente` | `warning` «Por vincular» | El admin la activó; el usuario vinculará en su próximo ingreso |
 | `activa` | `success` «Activa» | Pide código en cada ingreso |
 
-### F1 — Ingreso sin verificación en dos pasos (sin cambios)
+### F1 — Ingreso sin MFA (sin cambios)
 
 `Usuario + contraseña` → (si falta el correo, **F4**) → app.
 
@@ -79,9 +88,9 @@ segundo factor) y después el dato que falta, para no pedir datos a quien no se 
 
 ### F5 — Activar desde Mi perfil (self-service)
 
-`/perfil` → tarjeta «Verificación en dos pasos» (Inactiva) → **Activar** → modal **P1** (paso 1
+`/perfil` → tarjeta «MFA» (Inactiva) → **Activar** → modal **P1** (paso 1
 de 2: QR + clave + código) → **P2** (paso 2 de 2: respaldos + «Los guardé» → «Terminar») → la
-tarjeta queda en «Activa» y sale el toast «La verificación en dos pasos quedó activa.».
+tarjeta queda en «Activa» y sale el toast «El MFA quedó activo.».
 
 ### F6 — Volver a vincular (rotar: cambio de celular o de app)
 
@@ -94,11 +103,11 @@ código nuevo en P1**. Si abandona en P0 o en P1, no pierde nada. *(Confirmar co
 ### F7 — Desactivar (self-service)
 
 Tarjeta (Activa) → **Desactivar** → modal **P3** (consecuencias + código actual o respaldo) →
-«Desactivar» → tarjeta en «Inactiva» + toast «La verificación en dos pasos quedó desactivada.».
+«Desactivar» → tarjeta en «Inactiva» + toast «El MFA quedó desactivado.».
 
 ### F8 — Administrador en Usuarios
 
-`/usuarios` → columna **«Dos pasos»** (chip) → botón **«Dos pasos»** en la fila → modal **A1**
+`/usuarios` → columna **«MFA»** (chip) → botón **«MFA»** en la fila → modal **A1**
 con el estado y las acciones que ese estado permite:
 
 | Estado | Acciones en A1 | Confirmación (en el mismo modal, A2) |
@@ -108,8 +117,8 @@ con el estado y las acciones que ese estado permite:
 | Activa | **Resetear** · **Desactivar** | A2 con las consecuencias y un botón de peligro |
 
 El resultado es un toast y el chip de la fila actualizado. La fila propia (`isMe`) muestra el
-botón, pero las acciones quedan deshabilitadas con el motivo visible «Gestione su propia
-verificación desde Mi perfil.» (así un admin no se resetea por accidente ni se salta el código
+botón, pero las acciones quedan deshabilitadas con el motivo visible «Gestione su propio
+MFA desde Mi perfil.» (así un admin no se resetea por accidente ni se salta el código
 actual del self-service). Las filas dadas de baja, como hoy, solo muestran «Reactivar».
 
 ### F9 — Correo obligatorio en crear y editar usuario
@@ -134,7 +143,7 @@ marca de la izquierda no cambia.
 ```
 ┌──────────────────────────────────────┐
 │ [logo]                               │
-│ Verificación en dos pasos        (h2)│
+│ MFA        (h2)                      │
 │ Abre Google Authenticator o          │
 │ Microsoft Authenticator y escribe el │
 │ código de 6 dígitos de FLITO.        │
@@ -174,7 +183,7 @@ Es la misma tarjeta; cambian el texto y el campo.
 ```
 │ Usa un código de respaldo        (h2)│
 │ Escribe uno de los 10 códigos que    │
-│ guardaste al activar la verificación.│
+│ guardaste al activar el MFA.         │
 │ Cada código sirve una sola vez.      │
 │ Código de respaldo           (label) │
 │ ┌ ABCD-1234 ───────────────────────┐ │  text, autocomplete=off, autocapitalize=characters
@@ -183,7 +192,7 @@ Es la misma tarjeta; cambian el texto y el campo.
 │ ‹Volver al inicio de sesión›         │
 │ ¿Sin celular ni códigos? Pide a tu   │
 │ administrador que restablezca tu     │
-│ verificación en dos pasos.           │
+│ MFA.                                 │
 ```
 
 - Error: «El código de respaldo no es válido o ya se usó.». Se trata igual que en L2 y suma al bloqueo.
@@ -195,7 +204,7 @@ Es la misma tarjeta; cambian el texto y el campo.
 ### L4 — Ingreso · bloqueado
 
 ```
-│ Verificación en dos pasos        (h2)│
+│ MFA        (h2)                      │
 │ ┌ kit-alerta danger (role=alert) ──┐ │
 │ │ {mensaje de bloqueo existente}   │ │  ← el mismo copy que hoy da el login
 │ └──────────────────────────────────┘ │
@@ -302,7 +311,7 @@ En la app, la cuenta aparece como **FLITO** (emisor) + `{usuario}`. Lo fija el d
 
 Sin pantalla nueva. Tras L2 o L3 se va a `consumeRedirectPath()`, como hoy.
 
-### P-card — Mi perfil · tarjeta «Verificación en dos pasos»
+### P-card — Mi perfil · tarjeta «MFA»
 
 Va en `/perfil`, debajo de «Su cuenta», en la misma columna `max-w-2xl` y con el mismo
 `TituloTarjeta`. La primaria de la página sigue siendo «Cambiar contraseña» (cabecera): aquí todo
@@ -311,7 +320,7 @@ es secundario (`GradientButton variant="secondary"` / `ghost` / `alerta`).
 ```
 Inactiva
 ┌ FlitCard ─────────────────────────────────────────────┐
-│ Verificación en dos pasos                 [Inactiva]   │
+│ MFA                 [Inactiva]                         │
 │ Además de su contraseña, FLITO le pedirá un código de  │
 │ Google Authenticator o Microsoft Authenticator al      │
 │ iniciar sesión.                                        │
@@ -320,7 +329,7 @@ Inactiva
 
 Activa
 ┌───────────────────────────────────────────────────────┐
-│ Verificación en dos pasos                   [Activa]   │
+│ MFA                   [Activa]                         │
 │ Vinculada el 3 dic 2026 · Le quedan 8 códigos de       │
 │ respaldo.                                              │
 │ ( Volver a vincular )   ‹Desactivar›                   │
@@ -334,7 +343,7 @@ Activa con respaldos bajos (n ≤ 3)
 │ └──────────────────────────────────────────────────┘ │
 
 Por vincular (el admin la activó y la sesión sigue abierta)
-│ Verificación en dos pasos            [Por vincular]  │
+│ MFA            [Por vincular]                        │
 │ Su administrador la activó. Vincule su app ahora o   │
 │ se le pedirá en su próximo ingreso.                  │
 │ ( Vincular ahora )                                   │
@@ -343,7 +352,7 @@ Por vincular (el admin la activó y la sesión sigue abierta)
 | Estado de la vista | Qué se ve |
 |---|---|
 | Cargando | Esqueleto de la tarjeta (título + 2 líneas + un botón), como el `Cargando` de Perfil |
-| Error | Dentro de la tarjeta: «No pudimos cargar su verificación en dos pasos.» + `( Reintentar )`; la tarjeta «Su cuenta» no se ve afectada |
+| Error | Dentro de la tarjeta: «No pudimos cargar el estado de su MFA.» + `( Reintentar )`; la tarjeta «Su cuenta» no se ve afectada |
 | Lleno | Una de las variantes de arriba |
 | Vacío | No aplica: siempre hay un estado (Inactiva es el «vacío» y trae su acción) |
 
@@ -364,7 +373,7 @@ FlitModal «Volver a vincular su app»
 
 Si confirma, el modal pasa a P1 → P2 sin cerrarse, y el título pasa a «Paso 1 de 2» / «Paso 2 de 2».
 
-### P3 — Modal «Desactivar verificación en dos pasos»
+### P3 — Modal «Desactivar MFA»
 
 ```
 │ Al desactivarla:                                    │
@@ -383,26 +392,26 @@ Los errores van en línea, igual que en L2/L3. Si el admin la activó, lo que se
 ### U-tabla — Usuarios · columna y botón
 
 ```
-Usuario | Nombre | Email | Rol | Ámbito | Estado | Dos pasos      | Acciones
-jperez  | Juan P.| j@…   | …   | …      | Activo | [Activa]       | Editar Contraseña Dos pasos Desactivar Dar de baja
+Usuario | Nombre | Email | Rol | Ámbito | Estado | MFA            | Acciones
+jperez  | Juan P.| j@…   | …   | …      | Activo | [Activa]       | Editar Contraseña MFA Desactivar Dar de baja
 mruiz   | …      | —     | …   | …      | Activo | [Inactiva]     | …
 lgomez  | …      | …     | …   | …      | Activo | [Por vincular] | …
 ```
 
-- Columna **«Dos pasos»**: solo el chip. Va a la derecha de «Estado» porque se lee en pareja con
+- Columna **«MFA»**: solo el chip. Va a la derecha de «Estado» porque se lee en pareja con
   él (cuenta / acceso). Por debajo de 900 px `DataTable` pasa a tarjetas y el chip queda como un
   par rótulo-valor más.
-- Botón **«Dos pasos»** (`GradientButton size="sm" variant="ghost"`), junto a «Contraseña», porque
+- Botón **«MFA»** (`GradientButton size="sm" variant="secondary"`, addendum 2026-12-11), junto a «Contraseña», porque
   es de la misma familia (credenciales) y abre modal. No se añaden dos botones nuevos por fila.
 - Fila dada de baja: el chip se ve; el botón no (como hoy, solo «Reactivar»).
 
-### A1 — Modal admin «Verificación en dos pasos de {nombre}»
+### A1 — Modal admin «MFA de {nombre}»
 
 ```
 Activa
 │ [Activa]  Vinculada el 3 dic 2026.                  │
 │ Si {nombre} perdió el celular o cambió de app,      │
-│ resetee su verificación.                            │
+│ resetee su MFA.                                     │
 │                  ( Desactivar )  [ Resetear… ]      │   Resetear = variant="alerta"
 │                                     ( Cerrar )      │
 
@@ -423,27 +432,27 @@ Por vincular
 
 ```
 Resetear
-│ ¿Resetear la verificación en dos pasos de {nombre}? │
+│ ¿Resetear el MFA de {nombre}?                       │
 │ • Se borra la vinculación con su app.               │
 │ • Sus 10 códigos de respaldo dejan de servir.       │
 │ • Se cierran todas sus sesiones abiertas.           │
 │ • En su próximo ingreso tendrá que vincular su app  │
 │   de nuevo.                                         │
-│                ( Volver ) [ Resetear verificación ] │  ← alerta; foco inicial en «Volver»
+│                ( Volver ) [ Resetear MFA ]          │  ← alerta; foco inicial en «Volver»
 
 Desactivar
-│ ¿Desactivar la verificación en dos pasos de {nombre}?│
+│ ¿Desactivar el MFA de {nombre}?                     │
 │ • Entrará solo con usuario y contraseña.            │
 │ • Su vinculación y sus códigos de respaldo dejan de │
 │   servir.                                           │
-│               ( Volver ) [ Desactivar verificación ]│
+│               ( Volver ) [ Desactivar MFA ]         │
 ```
 
 | Resultado | Patrón |
 |---|---|
-| Éxito | El modal se cierra y sale un toast: «Verificación en dos pasos reseteada.» / «… desactivada.» / «… activada. {nombre} la vinculará en su próximo ingreso.» / «Activación cancelada.». El chip de la fila se actualiza |
+| Éxito | El modal se cierra y sale un toast: «MFA reseteado.» / «MFA desactivado.» / «MFA activado. {nombre} vinculará su app en su próximo ingreso.» / «Activación cancelada.». El chip de la fila se actualiza |
 | Error | `role="alert"` dentro del modal: «No pudimos aplicar el cambio. Intente de nuevo.»; el modal sigue abierto. Nunca el texto crudo del API |
-| 403 | «No tiene permiso para gestionar la verificación en dos pasos de otros usuarios.» |
+| 403 | «No tiene permiso para gestionar el MFA de otros usuarios.» |
 | Enviando | El botón de la acción queda con `ocupado` y los demás deshabilitados |
 
 ### C-form — Crear / Editar usuario · Email
@@ -475,7 +484,7 @@ Email                                   (sin «(opcional)»)
 | `.campo`, `.control`, `.ingreso__error`, `.kit-alerta[data-tono]` | Pasos del ingreso |
 | `StatusChip` (`neutral` / `warning` / `success`) | Estado de la verificación (Perfil, tabla, A1) |
 | `FlitCard`, `FlitField`, `flitInp` (`flitPageKit`) | Tarjeta de Perfil y campos en modales |
-| `DataTable` | Columna «Dos pasos» |
+| `DataTable` | Columna «MFA» |
 | `toastOk` (`ToastFlito`) / `react-hot-toast` como hoy en Usuarios | Resultados puntuales |
 | `kit-esqueleto` | QR cargando, tarjeta cargando |
 | `Icono` (`candado`, `reintento`, `nube-alerta`) | Iconografía existente; ningún icono nuevo es obligatorio |
@@ -527,7 +536,7 @@ del sistema, y el lector de pantalla anuncia 6 campos.
 | Casilla «Los guardé» | `<input type="checkbox">` con `<label>`. La primaria deshabilitada lleva el motivo visible asociado por `aria-describedby` |
 | Primaria deshabilitada en L2 | `disabled` nativo hasta tener 6 dígitos. Es el mismo patrón que «Ingresar», que se deshabilita sin usuario o contraseña |
 | Chips | Texto siempre («Activa», «Inactiva», «Por vincular»), nunca solo color |
-| Botón «Dos pasos» de la fila | `aria-label="Verificación en dos pasos de {nombre}"` |
+| Botón «MFA» de la fila | `aria-label="MFA de {nombre}"` |
 | Contraste | Solo tokens: `--color-text-*`, `--kit-naranja-texto` / `.ingreso__error` para errores, tonos de `StatusChip` y `kit-alerta`. Sin HEX nuevos y sin token nuevo. Verificar ambos temas |
 | Táctil | Controles de ≥ 44 px de alto por debajo de `lg` (los botones del ingreso ya lo cumplen) |
 
@@ -544,7 +553,7 @@ del sistema, y el lector de pantalla anuncia 6 campos.
   bajo el título si no cabe al lado.
 - **Modales:** `FlitModal` a pantalla completa en móvil. El pie usa `flex-col-reverse` con la
   primaria arriba y a ancho completo.
-- **Usuarios:** `DataTable` pasa a tarjetas en ≤ 900 px. «Dos pasos» es un par rótulo-valor más y
+- **Usuarios:** `DataTable` pasa a tarjetas en ≤ 900 px. «MFA» es un par rótulo-valor más y
   el botón entra en la fila de acciones, que ya envuelve.
 
 ---
@@ -557,12 +566,12 @@ del sistema, y el lector de pantalla anuncia 6 campos.
 | # | Decisión | Recomendación | Alternativa (pros / contras) |
 |---|---|---|---|
 | **D1** | Dónde vive el self-service | **Tarjeta en `/perfil`** (página existente, entrada «Perfil» del menú de usuario), con función nueva propuesta `perfil.dos_pasos.gestionar` sembrada a **todos** los roles | Ruta nueva `/seguridad`. Pro: crece sola. Contra: otra `PageSlug`, otra guarda y otra entrada de menú para una sola tarjeta. **Ojo:** Perfil exige `perfil.datos.ver`; si algún rol no la tiene, no podrá activarla. Que el diseño técnico confirme que todos los roles la tienen o que la siembre |
-| **D2** | Cómo se ve el estado en Usuarios | **Columna nueva «Dos pasos»** (chip) | Segundo chip dentro de «Estado». Pro: la tabla sigue en 7 columnas. Contra: mezcla el estado de la cuenta con el del acceso, y se lee peor de un vistazo |
-| **D3** | Acciones del admin | **Un botón «Dos pasos»** por fila que abre el modal A1 con las acciones según el estado | Menú ⋮ (`MenuFila`) con «Desactivar» y «Resetear». Pro: menos ancho. Contra: mezcla botones y ⋮ en la misma celda, y esconde el estado |
+| **D2** | Cómo se ve el estado en Usuarios | **Columna nueva «MFA»** (chip) | Segundo chip dentro de «Estado». Pro: la tabla sigue en 7 columnas. Contra: mezcla el estado de la cuenta con el del acceso, y se lee peor de un vistazo |
+| **D3** | Acciones del admin | **Un botón «MFA»** por fila que abre el modal A1 con las acciones según el estado | Menú ⋮ (`MenuFila`) con «Desactivar» y «Resetear». Pro: menos ancho. Contra: mezcla botones y ⋮ en la misma celda, y esconde el estado |
 | **D4** | Vincular | **2 pasos** (QR + clave + código juntos; luego respaldos) | 3 pasos (QR / código / respaldos). Pro: menos texto por paso. Contra: un paso más y separa el escaneo del código que lo comprueba |
 | **D5** | Respaldos | No se puede cerrar el paso 2 sin marcar «Los guardé» (sin ✕ ni Esc en ese paso) | Permitir cerrar con una advertencia. Contra: un usuario que cierra sin guardar queda a un celular de quedarse por fuera |
 | **D6** | Envío del código | Con Enter o con «Verificar», **sin auto-envío** a los 6 dígitos | Auto-envío. Pro: un toque menos. Contra: sorprende al lector de pantalla y al que corrige un dígito, y un pegado erróneo suma un fallo al bloqueo |
-| **D7** | Fila propia del admin en Usuarios | Botón visible, acciones deshabilitadas con el motivo «Gestione su propia verificación desde Mi perfil.» | Permitirlas. Contra: el admin podría resetearse sin el código actual |
+| **D7** | Fila propia del admin en Usuarios | Botón visible, acciones deshabilitadas con el motivo «Gestione su propio MFA desde Mi perfil.» | Permitirlas. Contra: el admin podría resetearse sin el código actual |
 
 ### Preguntas abiertas (cambian el comportamiento: P9)
 

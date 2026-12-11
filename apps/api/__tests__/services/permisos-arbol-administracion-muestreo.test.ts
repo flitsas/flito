@@ -84,8 +84,8 @@ describe('AC2 — muestreo 200/403 por par ítem/acción (guarda real, resolutor
   beforeAll(() => {
     expect(MUESTRA.filter((m) => !m.op).map((m) => m.accion)).toEqual([]);
     // HU #13945: + «Activar o desactivar clientes»; HU #13954: + «Eliminar clientes»; HU #13958: + «Activar o desactivar proveedores».
-    // HU #13960: + «Eliminar proveedores». Épica #14682: + torre de control (enlace del cliente).
-    expect(MUESTRA).toHaveLength(29);
+    // HU #13960: + «Eliminar proveedores». Épica #14682: + torre de control (enlace del cliente). Épica #14706: + «Gestionar mi MFA».
+    expect(MUESTRA).toHaveLength(30);
   });
 
   it.each(MUESTRA.map((m, i) => [m.accion, m.op, i] as const))('%s → %s', async (accion, op, i) => {
