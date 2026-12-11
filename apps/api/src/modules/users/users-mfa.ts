@@ -2,8 +2,9 @@
 //
 // Las rutas se montan en `users.routes.ts` (el lector de montajes de permisos lee ese fichero, con el literal
 // `exigirFuncion('…')`); la lógica HTTP vive aquí, patrón `users-baja.ts`. Sin rol ni función nueva:
-//   - restablecer: `usuarios.sesiones.invalidar` — borra secreto, pendiente, `ultimo_paso` y códigos, CONSERVA
-//     `exigido` y cierra sesiones (`session_invalidated_at`);
+//   - restablecer: `usuarios.sesiones.invalidar` — borra secreto, pendiente, `ultimo_paso` y códigos, deja `exigido=true`
+//     SIEMPRE (el siguiente login pide revincular; addendum 2026-12-11 (b) de ADR-0059) y cierra sesiones
+//     (`session_invalidated_at`);
 //   - exigencia: `usuarios.usuario.editar` — «activar por admin» = exigir la vinculación en el próximo login. Retirar
 //     la exigencia NO cierra sesiones (decisión humana, 2026-12-10);
 //   - desactivar: `usuarios.usuario.editar` — quita un factor ACTIVO (secreto, pendiente, `ultimo_paso`, códigos) y la

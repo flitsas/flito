@@ -55,7 +55,7 @@ vi.mock('../../src/db/client.js', () => {
   return { db };
 });
 
-const { verificarCodigo, iniciarVinculacion, confirmarVinculacion, desactivar, MfaExigidoError, MfaSinPendienteError } =
+const { verificarCodigo, iniciarVinculacion, confirmarVinculacion, desactivar, MfaInactivoError, MfaSinPendienteError } =
   await import('../../src/modules/auth/mfa/mfa.service.js');
 
 const SECRETO_RFC = Buffer.from('12345678901234567890', 'ascii');
@@ -228,9 +228,17 @@ describe('mfa.service — forma SQL de las garantías (decisión humana 10)', ()
     expect(JSON.stringify(filas)).not.toContain(codigos[0]);
   });
 
-  it('decisión humana 2: con `exigido`, desactivar → MfaExigidoError sin escribir', async () => {
+  it('addendum 2026-12-11 (b): con `exigido`, desactivar borra el factor y RETIRA la exigencia (exigido=false)', async () => {
     g.filas.push([filaActiva({ exigido: true })]);
-    await expect(desactivar(5)).rejects.toBeInstanceOf(MfaExigidoError);
+    await desactivar(5);
+    const upd = g.ops.find((o) => o.op === 'update' && o.tabla === 'user_mfa')!;
+    expect(llamada(upd, 'set')).toMatchObject({ exigido: false, secretoCipher: null, pendienteCipher: null, ultimoPaso: null, activadoEn: null });
+    expect(g.ops.some((o) => o.op === 'delete' && o.tabla === 'user_mfa_codigos_respaldo')).toBe(true);
+  });
+
+  it('sin factor activo, desactivar → MfaInactivoError sin escribir', async () => {
+    g.filas.push([filaActiva({ activadoEn: null })]);
+    await expect(desactivar(5)).rejects.toBeInstanceOf(MfaInactivoError);
     expect(g.ops.filter((o) => o.op !== 'select')).toHaveLength(0);
   });
 });
