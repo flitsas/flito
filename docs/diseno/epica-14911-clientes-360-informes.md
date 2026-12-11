@@ -58,9 +58,9 @@ Prefijo `/api/flito/clientes-360`. Todas las rutas: `authMiddleware` + `exigirFu
 
 | Método y ruta | Operación | Entrada → salida | Registro PII |
 |---|---|---|---|
-| `GET /clientes` | `clientes_360.ver` | Sin query → `ListaClientes360` | No (nombres de clientes y conteos) |
-| `POST /clientes/:clienteId/ficha` | `clientes_360.ver` | `ConsultaFicha360Body` (= `RangoTorreClienteBody`: `desde?`, `hasta?`) → `RespuestaFicha360` | No (agregados; ver §2.6 sobre los nombres de gestores) |
-| `POST /clientes/:clienteId/detalle` | `clientes_360.detalle` | `DetalleFicha360Body` (= `Omit<DetalleTorreClienteBody, 'token'>`) → `ResultadoDetalleTorreCliente` | **Sí**: `logPiiAccessOrThrow` con el usuario real **antes** de responder (proyecta placas). Falla cerrado (503) |
+| `GET /clientes` | `clients.clientes_360.ver` | Sin query → `ListaClientes360` | No (nombres de clientes y conteos) |
+| `POST /clientes/:clienteId/ficha` | `clients.clientes_360.ver` | `ConsultaFicha360Body` (= `RangoTorreClienteBody`: `desde?`, `hasta?`) → `RespuestaFicha360` | No (agregados; ver §2.6 sobre los nombres de gestores) |
+| `POST /clientes/:clienteId/detalle` | `clients.clientes_360.detalle` | `DetalleFicha360Body` (= `Omit<DetalleTorreClienteBody, 'token'>`) → `ResultadoDetalleTorreCliente` | **Sí**: `logPiiAccessOrThrow` con el usuario real **antes** de responder (proyecta placas). Falla cerrado (503) |
 
 Errores: 400 (params, body o rango: `RANGO_EXCEDIDO`, `desde > hasta`) · 403 (sin la operación) · 404 `CLIENTE_NO_ENCONTRADO` (no existe o está borrado) · 503 `no_disponible` (fallan todos los bloques, o falla el registro PII en `detalle`). Un bloque en error **no** tumba los demás: viaja como `{ estado: 'error', motivo }` y la página lo pinta como estado de error con reintento.
 
@@ -155,7 +155,7 @@ La UI muestra una **tira de tarjetas** con los clientes ordenados por más alert
 |---|---|
 | PageSlug | `flito_clientes_360`, label en `PAGES` «FLITO — Cliente 360», en el grupo `PAGE_GROUPS` «FLITO (SOAT e Impuestos)» junto a `flito_envios` |
 | `ROLE_DEFAULT_PAGES` | **Sin fila** para ningún rol no-admin (igual que `flito_envios`) |
-| Árbol de permisos | Ítem `flito_clientes_360` (clave `clientes_360`, `elemento: 'operaciones'`, el siguiente orden libre tras 120). Acciones: `ver` (lectura) → `clientes_360.ver` · `ver_detalle` → `clientes_360.detalle` (+ `apoyo: clientes_360.ver`) |
+| Árbol de permisos | Ítem `flito_clientes_360` (clave `clientes_360`, `elemento: 'operaciones'`, el siguiente orden libre tras 120). Acciones: `ver` (lectura) → `clients.clientes_360.ver` · `ver_detalle` → `clients.clientes_360.detalle` (+ `apoyo: clientes_360.ver`) |
 | Siembra | Migración `0351_permisos_clientes_360.sql` (la última en `develop` d6b0dbd0 es `0350_permisos_perfil_mfa_gestionar.sql`; **se renumera al integrar** si otra rama toma la 0351). Generada entre las marcas «ÁRBOL GENERADO» con `npm run permisos:seed -w apps/api -- --arbol clientes-360`, con el mismo patrón que la 0346: `INSERT … ON CONFLICT (codigo) DO UPDATE … WHERE … IS DISTINCT FROM` en `permisos_funciones`, y `admin` en `permisos_rol_funcion` vía `JOIN permisos_roles` (un ambiente sin el rol recibe 0 filas). Idempotente: se aplica dos veces (P6). Solo permisos, sin tablas |
 | Ruta web | `/flito/clientes-360` (selector) y `/flito/clientes-360/:clienteId` (selector + ficha), las dos con `lazy()` + `ProtectedRoute page="flito_clientes_360"` (molde: `/flito/envios/config/:companiaId`) |
 | Nav | `navEntradas.ts`, `section: 'operaciones'`, etiqueta «Cliente 360» |
@@ -436,4 +436,4 @@ La maqueta v4 (`docs/ux/maquetas/epica-14911-ficha-360/`) tiene el «ok» de Dav
 2. **Alcance por concesión:** el padre incluye a sus hijas `vinculado` vía `companiasDeConcesion`, y la hija se ve sola (RN de la Épica).
 3. **Periodo:** Desde/Hasta con `PeriodoTorreCliente` y el tope de rango del motor.
 4. **Lista del selector:** clientes no borrados y **activos**. A un cliente desactivado se llega por su id (por ejemplo, desde `/clients`) y su ficha muestra el aviso «Cliente inactivo».
-5. **Una operación para todos los agregados de la ficha** (`clientes_360.ver`), sin recortar SOAT o impuestos por permiso de producto. Esa granularidad no se pidió.
+5. **Una operación para todos los agregados de la ficha** (`clients.clientes_360.ver`), sin recortar SOAT o impuestos por permiso de producto. Esa granularidad no se pidió.

@@ -42,6 +42,8 @@ export const NACIDOS_DESPUES_DE_0239: ReadonlySet<string> = new Set([
   'pagina.procesos_automaticos',
   // Épica #14712 (ADR-0060): los ítems del envío de soportes, sembrados por la 0346 (sus acciones ya están arriba).
   'pagina.flito_envios', 'pagina.flito_envios_config',
+  // Épica #14911 (ADR-0061): el ítem de la ficha «Cliente 360», sembrado por la 0351 (sus acciones ya están arriba).
+  'pagina.flito_clientes_360',
   // HU #14110: opcional de `accion.logistica.ver_actas`; su `padre_codigo` lo siembra la 0281 (la 0238 ya está aplicada).
   'logistica.actas.ver_documento_firmante',
   // HU #14110: opcional de `accion.mi_ruta.escanear`; su `padre_codigo` lo siembra también la 0281.

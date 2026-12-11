@@ -4,7 +4,7 @@
 //   npm run permisos:seed -w apps/api        → escupe el bloque SQL por stdout
 //   npm run permisos:seed -w apps/api -- --reagrupar
 //       → solo el UPDATE de `modulo` de la HU #12716 (lo pegado en 0205_permisos_reagrupar_modulos.sql)
-//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos|envio-soportes [--tramo registro] [--reparto]
+//   npm run permisos:seed -w apps/api -- --arbol gestion|finanzas|administracion|legado|dr-flit|torre|ia-consumo|procesos-automaticos|envio-soportes|clientes-360 [--tramo registro] [--reparto]
 //       → Épica #14548 (ADR-0051): `ia-consumo` (0321) siembra su ítem y reparte solo a `admin` (sin SQL de la Torre).
 //       → HU #12873 (ADR-0025): la siembra del árbol (0232) o su reparto «todos» (0233); `legado` (HU #13429):
 //         elementos, cadena e ítems antiguos (0238) y su reparto con el retiro de transitorios (0239)
@@ -30,6 +30,7 @@ import { sqlRepartoDrFlit, sqlSiembraDrFlit } from '../modules/permisos/arbol/sq
 import { sqlRepartoTorre, sqlSiembraTorre } from '../modules/permisos/arbol/sql-torre.js';
 import { sqlRepartoIaConsumo, sqlSiembraIaConsumo } from '../modules/permisos/arbol/sql-ia-consumo.js';
 import { sqlRepartoEnvioSoportes, sqlSiembraEnvioSoportes } from '../modules/permisos/arbol/sql-envio-soportes.js';
+import { sqlRepartoClientes360, sqlSiembraClientes360 } from '../modules/permisos/arbol/sql-clientes-360.js';
 import {
   sqlRepartoProcesosAutomaticos, sqlSiembraProcesosAutomaticos,
 } from '../modules/permisos/arbol/sql-procesos-automaticos.js';
@@ -121,8 +122,12 @@ function arbol(): string {
     if (tramo !== 'base' && tramo !== 'registro') throw new Error(`--tramo: «${tramo}» (soportados: base, registro).`);
     return process.argv.includes('--reparto') ? sqlRepartoEnvioSoportes(tramo) : sqlSiembraEnvioSoportes(undefined, tramo);
   }
+  // Épica #14911 (ADR-0061): `clientes-360` (0351) estrena su ítem; reparte solo a `admin`.
+  if (area === 'clientes-360') {
+    return process.argv.includes('--reparto') ? sqlRepartoClientes360() : sqlSiembraClientes360();
+  }
   if (area !== 'gestion' && area !== 'finanzas' && area !== 'administracion') {
-    throw new Error(`--arbol: área no soportada «${area}» (soportadas: gestion, finanzas, administracion, legado, dr-flit, torre, ia-consumo, procesos-automaticos, envio-soportes).`);
+    throw new Error(`--arbol: área no soportada «${area}» (soportadas: gestion, finanzas, administracion, legado, dr-flit, torre, ia-consumo, procesos-automaticos, envio-soportes, clientes-360).`);
   }
   return process.argv.includes('--reparto') ? sqlRepartoArbol(area) : sqlSiembraArbol(area);
 }

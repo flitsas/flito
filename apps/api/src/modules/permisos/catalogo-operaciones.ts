@@ -71,6 +71,7 @@ const SYP = 'flito-sync/flito-sync-procesos-automaticos.routes.ts'; // Épica #1
 const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #14682 (ADR-0058)
 const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
 const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
+const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911 (ADR-0061)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -453,6 +454,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${ENV} POST /bandeja/buscar`, 'envio_soportes.bandeja.ver', 'Ver la bandeja de envíos de soportes', 'Consultar qué trámites tienen o les faltan soportes y cuáles ya se enviaron, sin los correos de destino.'),
   op(`${ENV} GET /tramites/:tramiteId/envios`, 'envio_soportes.registro.ver', 'Ver el registro de envíos de un trámite', 'Consultar los envíos de soportes de un trámite con sus destinatarios; el acceso queda registrado.'),
   op(`${ENV} POST /reenviar`, 'envio_soportes.envios.reenviar', 'Reenviar soportes por correo', 'Volver a enviar los soportes de un trámite a los destinatarios actuales de la configuración.'),
+  // Épica #14911 (ADR-0061): ficha «Cliente 360»; nacen absorbidas por las acciones de `pagina.flito_clientes_360` (0351).
+  op(`${C360} GET /clientes`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+  op(`${C360} POST /clientes/:clienteId/ficha`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+  op(`${C360} POST /clientes/:clienteId/detalle`, 'clients.clientes_360.detalle', 'Ver el detalle de las cifras de un cliente', 'Abrir el detalle de una cifra de la ficha del cliente, con las placas de los trámites; el acceso queda registrado.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),

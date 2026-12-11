@@ -322,6 +322,11 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /bandeja/buscar',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /tramites/:tramiteId/envios',
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /reenviar',
+      // Épica #14911 (ADR-0061): las tres de la ficha «Cliente 360» nacen en el árbol (0351, `accion.clientes_360.*`, a
+      // `admin`); no se siembran.
+      'flito-clientes-360/flito-clientes-360.routes.ts GET /clientes',
+      'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/ficha',
+      'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/detalle',
     ]);
   });
 });

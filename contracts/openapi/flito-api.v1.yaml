@@ -45,6 +45,8 @@ tags:
     description: Módulo flito-bolsas de apps/api.
   - name: flito-bolsas-documentos
     description: Módulo flito-bolsas-documentos de apps/api.
+  - name: flito-clientes-360
+    description: Módulo flito-clientes-360 de apps/api.
   - name: flito-comparendos
     description: Módulo flito-comparendos de apps/api.
   - name: flito-comprobantes
@@ -739,6 +741,7 @@ paths:
                         - flito_bitacora
                         - flito_envios
                         - flito_envios_config
+                        - flito_clientes_360
                         - flito_logistica
                         - flito_logistica_ruta
                         - flito_comparendos
@@ -20218,6 +20221,363 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/flito/clientes-360/clientes:
+    get:
+      operationId: get-api-flito-clientes-360-clientes
+      tags:
+        - flito-clientes-360
+      summary: GET /api/flito/clientes-360/clientes
+      description: "`ListaClientes360`: clientes activos no borrados + resumen de alertas por cliente. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.ver
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/clientes-360/clientes/{clienteId}/detalle":
+    post:
+      operationId: post-api-flito-clientes-360-clientes-clienteId-detalle
+      tags:
+        - flito-clientes-360
+      summary: "POST /api/flito/clientes-360/clientes/:clienteId/detalle"
+      description: "`DetalleFicha360Body` → `ResultadoDetalleTorreCliente` (con registro PII antes de responder, A1). Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.detalle."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.detalle
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                origen:
+                  type: string
+                  enum:
+                    - en_curso
+                    - creados
+                    - alerta_borrador_abandonado
+                    - alerta_sin_respuesta_organismo
+                    - alerta_soat_por_vencer
+                    - alerta_soat_sin_gestion
+                    - alerta_impuesto_sin_gestion
+                    - alerta_aprobado_sin_soporte
+                    - alerta_retenido
+                    - aprobados
+                    - aprobados_de_creados
+                    - rechazados_de_creados
+                    - radicados_de_creados
+                    - soat_pagados
+                    - soat_vigencia
+                    - soat_por_vencer
+                    - impuestos_por_estado
+                    - impuestos_con_diferencia
+                    - impuestos_direccion_pendiente
+                    - derechos_pagados
+                    - derechos_sin_soporte
+                    - derechos_con_soporte
+                corte:
+                  type: object
+                  properties:
+                    dimension:
+                      type: string
+                      enum:
+                        - motivo
+                        - estado
+                        - flit_estado
+                        - tipo_tramite
+                        - organismo
+                        - severidad
+                        - mes
+                        - dia
+                        - compania
+                        - gestor
+                        - semana
+                        - tramo_antiguedad
+                        - vigencia
+                    valor:
+                      type:
+                        - string
+                        - "null"
+                  required:
+                    - dimension
+                    - valor
+                hoy:
+                  type: boolean
+                placa:
+                  type: string
+                  pattern: "^[A-Z0-9]{3,7}$"
+                pagina:
+                  type: integer
+                  minimum: 1
+                tamano:
+                  anyOf:
+                    - type: number
+                      enum:
+                        - 25
+                    - type: number
+                      enum:
+                        - 50
+                    - type: number
+                      enum:
+                        - 100
+                desde:
+                  type: string
+                hasta:
+                  type: string
+              required:
+                - origen
+                - pagina
+                - tamano
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/clientes-360/clientes/{clienteId}/ficha":
+    post:
+      operationId: post-api-flito-clientes-360-clientes-clienteId-ficha
+      tags:
+        - flito-clientes-360
+      summary: "POST /api/flito/clientes-360/clientes/:clienteId/ficha"
+      description: "`ConsultaFicha360Body` → `RespuestaFicha360`. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.ver
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desde:
+                  type: string
+                hasta:
+                  type: string
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
   /api/flito/comparendos/causales:
     get:
       operationId: get-api-flito-comparendos-causales
@@ -56806,6 +57166,12 @@ paths:
                   maxItems: 50
                 sinConcesion:
                   type: boolean
+                vigencia:
+                  type: string
+                  enum:
+                    - vencido
+                    - no_verificado
+                    - sin_registro
                 companias:
                   type: array
                   items:
@@ -56825,12 +57191,6 @@ paths:
                   type: string
                 estancado:
                   type: boolean
-                vigencia:
-                  type: string
-                  enum:
-                    - vencido
-                    - no_verificado
-                    - sin_registro
                 proveedores:
                   type: array
                   items:
@@ -56887,6 +57247,10 @@ paths:
                             type: array
                             items:
                               type: string
+                          vigencia:
+                            type: array
+                            items:
+                              type: string
                           companias:
                             type: array
                             items:
@@ -56916,10 +57280,6 @@ paths:
                             items:
                               type: string
                           estancado:
-                            type: array
-                            items:
-                              type: string
-                          vigencia:
                             type: array
                             items:
                               type: string
@@ -59932,6 +60292,12 @@ paths:
                           type: string
                           enum:
                             - en_curso
+                            - soat_por_vencer
+                            - impuestos_por_estado
+                            - impuestos_con_diferencia
+                            - impuestos_direccion_pendiente
+                            - derechos_sin_soporte
+                            - derechos_con_soporte
                             - soat_sin_gestion
                             - impuesto_sin_gestion
                             - borrador_abandonado
@@ -59950,19 +60316,13 @@ paths:
                             - soportes_faltantes
                             - margen_aprobados
                             - soat_por_estado
-                            - soat_por_vencer
                             - soat_vigencia_no_verificada
                             - soat_vigencia_runt
                             - soat_pagados_periodo
                             - soat_incompletas_abiertas
-                            - impuestos_por_estado
                             - impuestos_rechazados_periodo
-                            - impuestos_con_diferencia
-                            - impuestos_direccion_pendiente
                             - impuestos_pagados_periodo
                             - derechos_pagados_periodo
-                            - derechos_sin_soporte
-                            - derechos_con_soporte
                             - derechos_sin_soporte_periodo
                             - derechos_pendientes_sin_resolver
                             - traslados_por_estado
@@ -59995,13 +60355,13 @@ paths:
                           type: string
                           enum:
                             - tramites
+                            - derechos_pagados
                             - tramites_creados
                             - sin_facturar
                             - tramites_aprobados
                             - tiempo_creacion_aprobacion
                             - costo_logistica
                             - impuestos_pagados
-                            - derechos_pagados
                             - ingreso_liquidado
                             - wip_activo
                             - dias_en_estado
@@ -60040,13 +60400,13 @@ paths:
                           - trimestre
                           - dia
                           - compania
-                          - vigencia
+                          - gestor
                           - semana
                           - tramo_antiguedad
+                          - vigencia
                           - faltante
                           - bolsa
                           - funcionario
-                          - gestor
                       valores:
                         type: array
                         items:
@@ -60104,10 +60464,10 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
+                        - gestor
                         - diferencia
                         - dias_en_estado
                         - funcionario
-                        - gestor
                         - codigo_flit
                         - aprobado_en
                         - dias_antiguedad
@@ -60168,6 +60528,12 @@ paths:
                             type: string
                             enum:
                               - en_curso
+                              - soat_por_vencer
+                              - impuestos_por_estado
+                              - impuestos_con_diferencia
+                              - impuestos_direccion_pendiente
+                              - derechos_sin_soporte
+                              - derechos_con_soporte
                               - soat_sin_gestion
                               - impuesto_sin_gestion
                               - borrador_abandonado
@@ -60186,19 +60552,13 @@ paths:
                               - soportes_faltantes
                               - margen_aprobados
                               - soat_por_estado
-                              - soat_por_vencer
                               - soat_vigencia_no_verificada
                               - soat_vigencia_runt
                               - soat_pagados_periodo
                               - soat_incompletas_abiertas
-                              - impuestos_por_estado
                               - impuestos_rechazados_periodo
-                              - impuestos_con_diferencia
-                              - impuestos_direccion_pendiente
                               - impuestos_pagados_periodo
                               - derechos_pagados_periodo
-                              - derechos_sin_soporte
-                              - derechos_con_soporte
                               - derechos_sin_soporte_periodo
                               - derechos_pendientes_sin_resolver
                               - traslados_por_estado
@@ -60231,13 +60591,13 @@ paths:
                             type: string
                             enum:
                               - tramites
+                              - derechos_pagados
                               - tramites_creados
                               - sin_facturar
                               - tramites_aprobados
                               - tiempo_creacion_aprobacion
                               - costo_logistica
                               - impuestos_pagados
-                              - derechos_pagados
                               - ingreso_liquidado
                               - wip_activo
                               - dias_en_estado
@@ -60276,13 +60636,13 @@ paths:
                             - trimestre
                             - dia
                             - compania
-                            - vigencia
+                            - gestor
                             - semana
                             - tramo_antiguedad
+                            - vigencia
                             - faltante
                             - bolsa
                             - funcionario
-                            - gestor
                         valores:
                           type: array
                           items:
@@ -60357,10 +60717,10 @@ paths:
                             - saldo
                             - entregado_en
                             - compania
+                            - gestor
                             - diferencia
                             - dias_en_estado
                             - funcionario
-                            - gestor
                             - codigo_flit
                             - aprobado_en
                             - dias_antiguedad
@@ -60669,6 +61029,15 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
+                            gestor:
+                              anyOf:
+                                - type: string
+                                - type: number
+                                - type: boolean
+                                - type: array
+                                  items:
+                                    type: string
+                                - type: "null"
                             diferencia:
                               anyOf:
                                 - type: string
@@ -60688,15 +61057,6 @@ paths:
                                     type: string
                                 - type: "null"
                             funcionario:
-                              anyOf:
-                                - type: string
-                                - type: number
-                                - type: boolean
-                                - type: array
-                                  items:
-                                    type: string
-                                - type: "null"
-                            gestor:
                               anyOf:
                                 - type: string
                                 - type: number
@@ -60957,6 +61317,12 @@ paths:
                           type: string
                           enum:
                             - en_curso
+                            - soat_por_vencer
+                            - impuestos_por_estado
+                            - impuestos_con_diferencia
+                            - impuestos_direccion_pendiente
+                            - derechos_sin_soporte
+                            - derechos_con_soporte
                             - soat_sin_gestion
                             - impuesto_sin_gestion
                             - borrador_abandonado
@@ -60975,19 +61341,13 @@ paths:
                             - soportes_faltantes
                             - margen_aprobados
                             - soat_por_estado
-                            - soat_por_vencer
                             - soat_vigencia_no_verificada
                             - soat_vigencia_runt
                             - soat_pagados_periodo
                             - soat_incompletas_abiertas
-                            - impuestos_por_estado
                             - impuestos_rechazados_periodo
-                            - impuestos_con_diferencia
-                            - impuestos_direccion_pendiente
                             - impuestos_pagados_periodo
                             - derechos_pagados_periodo
-                            - derechos_sin_soporte
-                            - derechos_con_soporte
                             - derechos_sin_soporte_periodo
                             - derechos_pendientes_sin_resolver
                             - traslados_por_estado
@@ -61020,13 +61380,13 @@ paths:
                           type: string
                           enum:
                             - tramites
+                            - derechos_pagados
                             - tramites_creados
                             - sin_facturar
                             - tramites_aprobados
                             - tiempo_creacion_aprobacion
                             - costo_logistica
                             - impuestos_pagados
-                            - derechos_pagados
                             - ingreso_liquidado
                             - wip_activo
                             - dias_en_estado
@@ -61065,13 +61425,13 @@ paths:
                           - trimestre
                           - dia
                           - compania
-                          - vigencia
+                          - gestor
                           - semana
                           - tramo_antiguedad
+                          - vigencia
                           - faltante
                           - bolsa
                           - funcionario
-                          - gestor
                       valores:
                         type: array
                         items:
@@ -61129,10 +61489,10 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
+                        - gestor
                         - diferencia
                         - dias_en_estado
                         - funcionario
-                        - gestor
                         - codigo_flit
                         - aprobado_en
                         - dias_antiguedad
@@ -61320,7 +61680,7 @@ paths:
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/Forma-3418cc4902"
+              "$ref": "#/components/schemas/Forma-83b45d4cfb"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -61334,13 +61694,13 @@ paths:
                     type: string
                     enum:
                       - tramites
+                      - derechos_pagados
                       - tramites_creados
                       - sin_facturar
                       - tramites_aprobados
                       - tiempo_creacion_aprobacion
                       - costo_logistica
                       - impuestos_pagados
-                      - derechos_pagados
                       - ingreso_liquidado
                       - wip_activo
                       - dias_en_estado
@@ -61737,7 +62097,7 @@ paths:
               type: object
               properties:
                 consulta:
-                  "$ref": "#/components/schemas/Forma-3418cc4902"
+                  "$ref": "#/components/schemas/Forma-83b45d4cfb"
                 formato:
                   type: string
                   enum:
@@ -89282,6 +89642,7 @@ paths:
                             - flito_bitacora
                             - flito_envios
                             - flito_envios_config
+                            - flito_clientes_360
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -90330,6 +90691,7 @@ paths:
                             - flito_bitacora
                             - flito_envios
                             - flito_envios_config
+                            - flito_clientes_360
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -100896,10 +101258,10 @@ paths:
                                               type: string
                                               enum:
                                                 - retenido
+                                                - soat_por_vencer
                                                 - soat_sin_gestion
                                                 - impuesto_sin_gestion
                                                 - borrador_abandonado
-                                                - soat_por_vencer
                                                 - sin_respuesta_organismo
                                                 - aprobado_sin_soporte
                                             etiqueta:
@@ -101653,14 +102015,6 @@ paths:
                   enum:
                     - en_curso
                     - creados
-                    - soat_por_vencer
-                    - impuestos_por_estado
-                    - impuestos_con_diferencia
-                    - impuestos_direccion_pendiente
-                    - derechos_sin_soporte
-                    - derechos_con_soporte
-                    - derechos_pagados
-                    - aprobados
                     - alerta_borrador_abandonado
                     - alerta_sin_respuesta_organismo
                     - alerta_soat_por_vencer
@@ -101668,11 +102022,19 @@ paths:
                     - alerta_impuesto_sin_gestion
                     - alerta_aprobado_sin_soporte
                     - alerta_retenido
+                    - aprobados
                     - aprobados_de_creados
                     - rechazados_de_creados
                     - radicados_de_creados
                     - soat_pagados
                     - soat_vigencia
+                    - soat_por_vencer
+                    - impuestos_por_estado
+                    - impuestos_con_diferencia
+                    - impuestos_direccion_pendiente
+                    - derechos_pagados
+                    - derechos_sin_soporte
+                    - derechos_con_soporte
                 corte:
                   type: object
                   properties:
@@ -101688,10 +102050,10 @@ paths:
                         - mes
                         - dia
                         - compania
-                        - vigencia
+                        - gestor
                         - semana
                         - tramo_antiguedad
-                        - gestor
+                        - vigencia
                     valor:
                       type:
                         - string
@@ -101728,14 +102090,6 @@ paths:
                     enum:
                       - en_curso
                       - creados
-                      - soat_por_vencer
-                      - impuestos_por_estado
-                      - impuestos_con_diferencia
-                      - impuestos_direccion_pendiente
-                      - derechos_sin_soporte
-                      - derechos_con_soporte
-                      - derechos_pagados
-                      - aprobados
                       - alerta_borrador_abandonado
                       - alerta_sin_respuesta_organismo
                       - alerta_soat_por_vencer
@@ -101743,11 +102097,19 @@ paths:
                       - alerta_impuesto_sin_gestion
                       - alerta_aprobado_sin_soporte
                       - alerta_retenido
+                      - aprobados
                       - aprobados_de_creados
                       - rechazados_de_creados
                       - radicados_de_creados
                       - soat_pagados
                       - soat_vigencia
+                      - soat_por_vencer
+                      - impuestos_por_estado
+                      - impuestos_con_diferencia
+                      - impuestos_direccion_pendiente
+                      - derechos_pagados
+                      - derechos_sin_soporte
+                      - derechos_con_soporte
                   corte:
                     type:
                       - object
@@ -101765,10 +102127,10 @@ paths:
                           - mes
                           - dia
                           - compania
-                          - vigencia
+                          - gestor
                           - semana
                           - tramo_antiguedad
-                          - gestor
+                          - vigencia
                       valor:
                         type:
                           - string
@@ -101802,8 +102164,8 @@ paths:
                             - organismo
                             - creado_en
                             - compania
-                            - dias_en_estado
                             - gestor
+                            - dias_en_estado
                             - aprobado_en
                             - con_soporte
                         etiqueta:
@@ -101888,13 +102250,13 @@ paths:
                             - type: number
                             - type: boolean
                             - type: "null"
-                        dias_en_estado:
+                        gestor:
                           anyOf:
                             - type: string
                             - type: number
                             - type: boolean
                             - type: "null"
-                        gestor:
+                        dias_en_estado:
                           anyOf:
                             - type: string
                             - type: number
@@ -102003,14 +102365,6 @@ paths:
                   enum:
                     - en_curso
                     - creados
-                    - soat_por_vencer
-                    - impuestos_por_estado
-                    - impuestos_con_diferencia
-                    - impuestos_direccion_pendiente
-                    - derechos_sin_soporte
-                    - derechos_con_soporte
-                    - derechos_pagados
-                    - aprobados
                     - alerta_borrador_abandonado
                     - alerta_sin_respuesta_organismo
                     - alerta_soat_por_vencer
@@ -102018,11 +102372,19 @@ paths:
                     - alerta_impuesto_sin_gestion
                     - alerta_aprobado_sin_soporte
                     - alerta_retenido
+                    - aprobados
                     - aprobados_de_creados
                     - rechazados_de_creados
                     - radicados_de_creados
                     - soat_pagados
                     - soat_vigencia
+                    - soat_por_vencer
+                    - impuestos_por_estado
+                    - impuestos_con_diferencia
+                    - impuestos_direccion_pendiente
+                    - derechos_pagados
+                    - derechos_sin_soporte
+                    - derechos_con_soporte
                 corte:
                   type: object
                   properties:
@@ -102038,10 +102400,10 @@ paths:
                         - mes
                         - dia
                         - compania
-                        - vigencia
+                        - gestor
                         - semana
                         - tramo_antiguedad
-                        - gestor
+                        - vigencia
                     valor:
                       type:
                         - string
@@ -131890,6 +132252,7 @@ paths:
                             - flito_bitacora
                             - flito_envios
                             - flito_envios_config
+                            - flito_clientes_360
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -139847,79 +140210,6 @@ components:
         - investigacionResponsableId
         - investigacionCerradaAt
         - closedAt
-    Forma-3418cc4902:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        metrica:
-          type: string
-          enum:
-            - tramites
-            - tramites_creados
-            - sin_facturar
-            - tramites_aprobados
-            - tiempo_creacion_aprobacion
-            - costo_logistica
-            - impuestos_pagados
-            - derechos_pagados
-            - ingreso_liquidado
-            - wip_activo
-            - dias_en_estado
-            - tasa_aprobacion
-            - soat_gestionados
-            - soat_pagados_valor
-            - impuestos_gestionados
-            - derechos_registrados
-        agrupacion:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        agrupacionColumnas:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        fechaBase:
-          type: string
-          enum:
-            - pago
-            - creacion
-            - aprobacion
-            - facturacion
-        filtro:
-          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
-        limite:
-          type: integer
-          exclusiveMinimum: 0
-        top:
-          type: number
-          enum:
-            - 20
-            - 50
-            - 10
-            - 5
-        comparar:
-          type: boolean
-      required:
-        - metrica
-        - filtro
     Forma-3558cf9488:
       description: Forma que comparten varias operaciones.
       type: object
@@ -143659,6 +143949,79 @@ components:
         - docNumberHash
         - emailEnc
         - phoneEnc
+    Forma-83b45d4cfb:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        metrica:
+          type: string
+          enum:
+            - tramites
+            - derechos_pagados
+            - tramites_creados
+            - sin_facturar
+            - tramites_aprobados
+            - tiempo_creacion_aprobacion
+            - costo_logistica
+            - impuestos_pagados
+            - ingreso_liquidado
+            - wip_activo
+            - dias_en_estado
+            - tasa_aprobacion
+            - soat_gestionados
+            - soat_pagados_valor
+            - impuestos_gestionados
+            - derechos_registrados
+        agrupacion:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        agrupacionColumnas:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        fechaBase:
+          type: string
+          enum:
+            - pago
+            - creacion
+            - aprobacion
+            - facturacion
+        filtro:
+          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
+        limite:
+          type: integer
+          exclusiveMinimum: 0
+        top:
+          type: number
+          enum:
+            - 20
+            - 50
+            - 10
+            - 5
+        comparar:
+          type: boolean
+      required:
+        - metrica
+        - filtro
     Forma-83b4cb7247:
       description: Forma que comparten varias operaciones.
       type: object

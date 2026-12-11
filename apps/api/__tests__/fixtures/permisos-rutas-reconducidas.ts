@@ -927,4 +927,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/bandeja/buscar', codigo: 'envio_soportes.bandeja.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/tramites/:tramiteId/envios', codigo: 'envio_soportes.registro.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/reenviar', codigo: 'envio_soportes.envios.reenviar' },
+  // Épica #14911 (ADR-0061): ficha «Cliente 360»; nacen en el árbol (0351, `accion.clientes_360.*`, a `admin`).
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'GET', ruta: '/clientes', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'POST', ruta: '/clientes/:clienteId/ficha', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'POST', ruta: '/clientes/:clienteId/detalle', codigo: 'clients.clientes_360.detalle' },
 ];
