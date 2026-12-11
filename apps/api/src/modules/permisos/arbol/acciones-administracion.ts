@@ -97,6 +97,11 @@ export const ACCIONES_ADMINISTRACION: Readonly<Record<string, AccionArbol>> = {
   // ── Perfil (P-22: a todos los roles) ──
   'accion.perfil.ver_datos': { lectura: true, operaciones: ['perfil.datos.ver'], predecesores: [], repartoUniversal: true },
   'accion.perfil.cambiar_contrasena': { operaciones: ['perfil.contrasena.cambiar'], predecesores: [], repartoUniversal: true },
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): autogestión del MFA (vincular, confirmar, rotar,
+  // desactivar). SIN `repartoUniversal`: revocable en el cuadro. Operación y acción nacen tras la siembra (no son del
+  // paso de la 0237, `predecesores: []` como toda nacida): la reparte la 0350 a los roles con `pagina.perfil`, con calco
+  // de las excepciones por usuario.
+  'accion.perfil.gestionar_mfa': { operaciones: ['perfil.mfa.gestionar'], predecesores: [] },
 };
 
 /**
@@ -133,6 +138,7 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL_ADMINISTRACION: readonly string[] =
   'parametrizacion.proveedores.estado', // HU #13958 (0261)
   'parametrizacion.proveedores.eliminar', // HU #13960 (0263)
   'clients.torre_cliente.gestionar', // Épica #14682 (0342)
+  'perfil.mfa.gestionar', // Épica #14706 (0350): nace absorbida; la concede «Gestionar mi MFA»
 ];
 export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION: readonly string[] = [
   'accion.clientes.activar_desactivar',
@@ -140,6 +146,7 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION: readonly string[] 
   'accion.clientes.activar_desactivar_proveedores', // HU #13958 (0261)
   'accion.clientes.eliminar_proveedores', // HU #13960 (0263)
   'accion.clientes.torre_cliente', // Épica #14682 (0342)
+  'accion.perfil.gestionar_mfa', // Épica #14706 (0350)
 ];
 
 /** El área de esta HU sobre `OPERACIONES_DECLARADAS` (AC6 de cobertura), por prefijo del código. */

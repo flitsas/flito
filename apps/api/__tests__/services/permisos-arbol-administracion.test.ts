@@ -34,7 +34,7 @@ Administración → Roles y permisos: Ver roles · Crear rol · Editar rol · As
 Operaciones → Clientes y proveedores: Ver clientes y proveedores · Crear y editar clientes · Crear y editar proveedores · Habilitar o revocar la autogestión del cliente · Elegir proveedor de SOAT sin trámite · Datos fiscales · Activar o desactivar clientes · Eliminar clientes · Activar o desactivar proveedores · Eliminar proveedores · Enlace de la torre de control del cliente
 Operaciones → Bitácora: Ver la bitácora
 Gerencial → Tablero: Ver (solo ver)
-Perfil → Perfil: Ver mis datos · Cambiar mi contraseña
+Perfil → Perfil: Ver mis datos · Cambiar mi contraseña · Gestionar mi MFA
 `.trim().split('\n');
 
 // «Rendimiento» (HU #13588) no es del catálogo aprobado de la #13428: lo cubre `permisos-arbol-sueltos.test.ts`.
@@ -60,9 +60,10 @@ describe('AC1 — el catálogo es exactamente la lista aprobada', () => {
   // HU #13945: +1 («Activar o desactivar clientes», exclusiva del Administrador, nacida tras la siembra).
   // HU #13954: +1 («Eliminar clientes», ídem). HU #13958: +1 («Activar o desactivar proveedores»).
   // HU #13960: +1 («Eliminar proveedores»). Épica #14682: +1 («Enlace de la torre de control del cliente», 0342).
-  it('el catálogo del código emite las 29 acciones (nivel 3) y marca nivel 2 a los 6 ítems; los códigos son los del mapeo', () => {
+  // Épica #14706: +1 («Gestionar mi MFA», 0350; revocable, no universal).
+  it('el catálogo del código emite las 30 acciones (nivel 3) y marca nivel 2 a los 6 ítems; los códigos son los del mapeo', () => {
     const accionesArbol = ARBOL.filter((n) => n.tipo === 'accion').map((n) => n.codigo).sort();
-    expect(accionesArbol).toHaveLength(29);
+    expect(accionesArbol).toHaveLength(30);
     expect(accionesArbol).toEqual([...AREA]);
     const cat = catalogoCompleto();
     const delCatalogo = cat.filter((f) => f.tipo === 'accion' && AREA.includes(f.codigo));
@@ -167,6 +168,24 @@ describe('Reglas del paso (PO, 2026-10-13): lectura explícita, reparto universa
     }
     expect(OPCIONALES_ARBOL.has('perfil.contrasena.cambiar')).toBe(false);
   });
+
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): la autogestión del MFA tiene acción propia y revocable.
+  it('«Gestionar mi MFA» cuelga de Perfil, concede `perfil.mfa.gestionar`, NO es universal y la 0350 la da a todo rol con Perfil', () => {
+    const nodo = ARBOL_PERFIL.find((n) => n.codigo === 'accion.perfil.gestionar_mfa');
+    expect(nodo).toMatchObject({ tipo: 'accion', padre: 'pagina.perfil', nombre: 'Gestionar mi MFA' });
+    expect(ACCIONES_ADMINISTRACION['accion.perfil.gestionar_mfa']!.repartoUniversal).toBeUndefined();
+    expect(ACCIONES_UNIVERSALES.map((u) => u.accion)).not.toContain('accion.perfil.gestionar_mfa');
+    expect(operacionesDe('accion.perfil.gestionar_mfa')).toEqual(['perfil.mfa.gestionar']);
+    expect(CODIGOS_ABSORBIDOS.has('perfil.mfa.gestionar')).toBe(true);
+    // Ni «Cambiar mi contraseña» ni «Ver mis datos» la conceden: quitar la acción quita la autogestión.
+    expect(expandir(['menu.perfil', 'pagina.perfil', 'accion.perfil.gestionar_mfa']).has('perfil.mfa.gestionar')).toBe(true);
+    expect(expandir(['menu.perfil', 'pagina.perfil', 'accion.perfil.cambiar_contrasena', 'accion.perfil.ver_datos']).has('perfil.mfa.gestionar')).toBe(false);
+    // Plegadas todas las migraciones (la 0350 incluida): todo rol con `pagina.perfil` tiene la acción (default = hoy).
+    const sembrado = leerRepartoSembrado();
+    const conPerfil = [...sembrado].filter(([, cs]) => cs.has('pagina.perfil'));
+    expect(conPerfil.length).toBeGreaterThan(0);
+    for (const [rol, cs] of conPerfil) expect(cs.has('accion.perfil.gestionar_mfa'), rol).toBe(true);
+  });
 });
 
 describe('AC4/AC5/AC7 — el paso sobre la partida real (0001..0235 plegadas): roles, excepciones y admin', () => {
@@ -203,9 +222,10 @@ describe('AC4/AC5/AC7 — el paso sobre la partida real (0001..0235 plegadas): r
     // HU #13945: solo `admin` gana `clients.clientes.estado` («admin tiene todas las acciones»; la acción nació tras la
     // siembra y es exclusiva suya). HU #13954: lo mismo con `clients.clientes.eliminar`; HU #13958, con
     // `parametrizacion.proveedores.estado`; HU #13960, con `parametrizacion.proveedores.eliminar`; Épica #14682, con
-    // `clients.torre_cliente.gestionar`. Nadie más gana ni pierde.
+    // `clients.torre_cliente.gestionar`; Épica #14706, con `perfil.mfa.gestionar` (nace tras la siembra: al resto se la
+    // reparte la 0350, no este paso). Nadie más gana ni pierde.
     expect(i.cambios.map((c) => ({ rol: c.rol, pierde: c.pierde, gana: [...c.gana].sort() })))
-      .toEqual(i.cambios.length ? [{ rol: 'admin', pierde: [], gana: ['clients.clientes.eliminar', 'clients.clientes.estado', 'clients.torre_cliente.gestionar', 'parametrizacion.proveedores.eliminar', 'parametrizacion.proveedores.estado'] }] : []);
+      .toEqual(i.cambios.length ? [{ rol: 'admin', pierde: [], gana: ['clients.clientes.eliminar', 'clients.clientes.estado', 'clients.torre_cliente.gestionar', 'parametrizacion.proveedores.eliminar', 'parametrizacion.proveedores.estado', 'perfil.mfa.gestionar'] }] : []);
     // Los opcionales se conservan donde estaban y no llegan a nadie más.
     const ef = efectivasExpandidas(usuarios, despues);
     for (const op of ['parametrizacion.companias.listar', 'parametrizacion.proveedores.listar']) {

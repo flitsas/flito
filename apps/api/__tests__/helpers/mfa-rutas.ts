@@ -40,8 +40,16 @@ export const rutas = {
   },
 };
 
+/**
+ * Funciones de partida del usuario sembrado: ver Perfil y gestionar su MFA (addendum 2026-12-11 de ADR-0059: la
+ * autogestión pide `perfil.mfa.gestionar`, ya no `perfil.contrasena.cambiar`).
+ */
+export const FUNCIONES_MFA_DE_PARTIDA: readonly string[] = ['perfil.datos.ver', 'perfil.contrasena.cambiar', 'perfil.mfa.gestionar'];
+
 /** Siembra un usuario habilitado (con correo, sin compañía ni proveedor) y su conjunto de permisos. */
-export async function sembrarUsuario(id: number, extra: Partial<UsuarioFake> = {}): Promise<UsuarioFake> {
+export async function sembrarUsuario(
+  id: number, extra: Partial<UsuarioFake> = {}, funcionesDelRol: readonly string[] = FUNCIONES_MFA_DE_PARTIDA,
+): Promise<UsuarioFake> {
   const u: UsuarioFake = {
     id, username: `mfa${id}`, passwordHash: 'h', active: true, deletedAt: null, role: 'admin', name: `Usuario ${id}`,
     email: `u${id}@flit.test`, companiaId: null, flitoProveedorId: null, rolNombre: 'Administrador', ...extra,
@@ -50,7 +58,7 @@ export async function sembrarUsuario(id: number, extra: Partial<UsuarioFake> = {
   // Import dinámico: `helpers/auth.js` carga el resolutor (y con él `db/client.js`, mockeado con `dbFake` de aquí).
   const { registrarUsuarioDePrueba } = await import('./auth.js');
   await registrarUsuarioDePrueba(id, {
-    rol: 'admin', tipoEnlace: 'ninguno', funcionesDelRol: ['perfil.datos.ver', 'perfil.contrasena.cambiar'], excepciones: [],
+    rol: 'admin', tipoEnlace: 'ninguno', funcionesDelRol: [...funcionesDelRol], excepciones: [],
   });
   return u;
 }
