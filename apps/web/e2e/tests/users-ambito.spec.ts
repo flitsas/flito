@@ -152,7 +152,7 @@ function mockUsers(page: Page, filas: Fila[] = []) {
 const grupoOrganismos = (page: Page) => page.getByRole('group', { name: 'Organismos de tránsito' });
 const casilla = (page: Page, nombre: string) => page.getByRole('checkbox', { name: nombre });
 
-/** La celda «Ámbito» es la QUINTA de la fila: usuario, nombre, email, rol, ámbito, estado, dos pasos, acciones. */
+/** La celda «Ámbito» es la QUINTA de la fila: usuario, nombre, email, rol, ámbito, estado, MFA, acciones. */
 const celdaAmbito = (page: Page, username: string) =>
   page.getByRole('row', { name: new RegExp(username.replace('.', '\\.')) }).getByRole('cell').nth(4);
 
@@ -584,7 +584,7 @@ test.describe('HU #12053 · los 4 estados, los dos catálogos', () => {
 // ───────────────────────────────── AC5 · la tabla ────────────────────────────────────────────────
 
 test.describe('HU #12053 · AC5 — la columna «Ámbito»', () => {
-  // Épica #14706 (D2 de la UX, aprobada por David): la columna «Dos pasos» entra a la derecha de
+  // Épica #14706 (D2 de la UX, aprobada por David): la columna «MFA» entra a la derecha de
   // «Estado», así que son OCHO. «Ámbito» sigue siendo la quinta y la disposición B sigue sin volver.
   test('TC-12053-18 · ocho columnas, ni una más, y la quinta se llama «Ámbito»', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
@@ -595,7 +595,7 @@ test.describe('HU #12053 · AC5 — la columna «Ámbito»', () => {
     // Mutante: la disposición B, con «Organismo STT», «Proveedor» y «Secretarías». El conteo la mata.
     await expect(page.getByRole('columnheader')).toHaveCount(8);
     await expect(page.getByRole('columnheader').nth(4)).toHaveText('Ámbito');
-    await expect(page.getByRole('columnheader').nth(6)).toHaveText('Dos pasos');
+    await expect(page.getByRole('columnheader').nth(6)).toHaveText('MFA');
     await expect(page.getByRole('columnheader', { name: 'Organismo / Compañía' })).toHaveCount(0);
     // Los roles sin ámbito siguen con su guion.
     await expect(celdaAmbito(page, 'admin')).toHaveText('—');
@@ -860,7 +860,7 @@ test.describe('HU #14344 · usuarios en los dos temas', () => {
     }
   });
 
-  const VARIANTE_BOTON: Record<string, string> = { Editar: 'ghost', Cancelar: 'secundario', Desactivar: 'alerta' };
+  const VARIANTE_BOTON: Record<string, string> = { Editar: 'secundario', Cancelar: 'secundario', Desactivar: 'alerta' };
 
   test('claro: las mismas superficies siguen en blanco', async ({ page }) => {
     for (const { nombre, fondo } of await medir(page, 'light')) {

@@ -1,4 +1,4 @@
-// Épica #14706 — modal del administrador «Verificación en dos pasos de {nombre}» (spec UX §2 A1/A2, F8).
+// Épica #14706 — modal del administrador «MFA de {nombre}» (spec UX §2 A1/A2, F8).
 //
 // Acciones según el estado de la fila (contrato ADR-0059 D7 + F1, sin función nueva):
 //   Inactiva      → «Activar»: exige vincular en el próximo ingreso (`PUT …/mfa/exigencia` true).
@@ -22,11 +22,11 @@ import type { User } from './types';
 type Operacion = 'activar' | 'cancelar' | 'resetear' | 'desactivar';
 type Confirmacion = 'resetear' | 'desactivar';
 
-const MOTIVO_PROPIO = 'Gestione su propia verificación desde Mi perfil.';
+const MOTIVO_PROPIO = 'Gestione su propio MFA desde Mi perfil.';
 
 function mensajeError(e: unknown): string {
   const s = e instanceof ApiError ? e.status : 0;
-  if (s === 403) return 'No tiene permiso para gestionar la verificación en dos pasos de otros usuarios.';
+  if (s === 403) return 'No tiene permiso para gestionar el MFA de otros usuarios.';
   if (s === 404) return 'Este usuario ya no está disponible. Cierre y actualice la lista.';
   return 'No pudimos aplicar el cambio. Intente de nuevo.';
 }
@@ -60,10 +60,10 @@ export default function ModalMfaAdmin({ user, esPropio, onClose, onCambio }: {
       else if (op === 'desactivar') await mfaApi.desactivarDe(user.id);
       else await mfaApi.exigencia(user.id, op === 'activar');
       const ok: Record<Operacion, string> = {
-        activar: `Verificación en dos pasos activada. ${nombre} la vinculará en su próximo ingreso.`,
+        activar: `MFA activado. ${nombre} vinculará su app en su próximo ingreso.`,
         cancelar: 'Activación cancelada.',
-        resetear: 'Verificación en dos pasos reseteada.',
-        desactivar: 'Verificación en dos pasos desactivada.',
+        resetear: 'MFA reseteado.',
+        desactivar: 'MFA desactivado.',
       };
       toastOk(ok[op]);
       onCambio();
@@ -83,13 +83,13 @@ export default function ModalMfaAdmin({ user, esPropio, onClose, onCambio }: {
   );
 
   return (
-    <FlitModal title={`Verificación en dos pasos de ${nombre}`} icono="candado" onClose={onClose} cierreBloqueado={ocupado}>
+    <FlitModal title={`MFA de ${nombre}`} icono="candado" onClose={onClose} cierreBloqueado={ocupado}>
       {confirmar ? (
         <div ref={confirmacionRef} className="flex flex-col gap-3 text-left text-[0.9375rem] text-[color:var(--color-text-primary)]">
           <h3 className="m-0 text-base font-semibold">
             {confirmar === 'resetear'
-              ? `¿Resetear la verificación en dos pasos de ${nombre}?`
-              : `¿Desactivar la verificación en dos pasos de ${nombre}?`}
+              ? `¿Resetear el MFA de ${nombre}?`
+              : `¿Desactivar el MFA de ${nombre}?`}
           </h3>
           <ul className="m-0 grid list-disc gap-1 pl-5">
             {confirmar === 'resetear' ? (
@@ -113,28 +113,28 @@ export default function ModalMfaAdmin({ user, esPropio, onClose, onCambio }: {
               Volver
             </GradientButton>
             <GradientButton type="button" variant="alerta" ocupado={ocupado} onClick={() => void ejecutar(confirmar)} className={boton}>
-              {confirmar === 'resetear' ? 'Resetear verificación' : 'Desactivar verificación'}
+              {confirmar === 'resetear' ? 'Resetear MFA' : 'Desactivar MFA'}
             </GradientButton>
           </div>
         </div>
       ) : (
         <div className="flex flex-col gap-3 text-left text-[0.9375rem] text-[color:var(--color-text-primary)]">
-          <h3 ref={tituloRef} tabIndex={-1} className="sr-only">Estado de la verificación en dos pasos</h3>
+          <h3 ref={tituloRef} tabIndex={-1} className="sr-only">Estado del MFA</h3>
           {vista === null ? (
             // Sin `mfa` en la fila (API anterior o fila incompleta): se dice, no se supone «Inactiva».
             <div role="alert" data-kit="error">
-              <p className="m-0 font-semibold">No pudimos leer el estado de la verificación de {nombre}.</p>
+              <p className="m-0 font-semibold">No pudimos leer el estado del MFA de {nombre}.</p>
               <p className="mt-1 text-sm text-[color:var(--color-text-tertiary)]">Cierre y actualice la lista para intentarlo de nuevo.</p>
             </div>
           ) : (
             <>
               <div><StatusChip tone={CHIP_MFA[vista].tone}>{CHIP_MFA[vista].texto}</StatusChip></div>
               {vista === 'activa' && (
-                <p className="m-0">Si {nombre} perdió el celular o cambió de app, resetee su verificación.</p>
+                <p className="m-0">Si {nombre} perdió el celular o cambió de app, resetee su MFA.</p>
               )}
               {vista === 'inactiva' && (
                 <p className="m-0">
-                  Al activarla, {nombre} tendrá que vincular su app de autenticación la próxima vez que inicie sesión.
+                  Al activarlo, {nombre} tendrá que vincular su app de autenticación la próxima vez que inicie sesión.
                   Usted no verá su código QR.
                 </p>
               )}

@@ -1,4 +1,4 @@
-// Épica #14706 — el campo del código de la verificación en dos pasos (spec UX §3, `CampoCodigo`).
+// Épica #14706 — el campo del código del MFA (spec UX §3, `CampoCodigo`).
 //
 // UN solo `<input>` con su `<label>` (nunca 6 cajas: rompen el pegado, el autocompletado del sistema
 // y el lector de pantalla anuncia 6 campos). Modo `app`: 6 dígitos, teclado numérico y

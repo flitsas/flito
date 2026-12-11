@@ -1203,7 +1203,7 @@ const usuarioDemo = (id: number, i: 0 | 1 | 2 | 3, role: string, extra: Record<s
   organismosCodigos: [], createdAt: '2026-09-01T15:00:00.000Z', deletedAt: null, ...extra,
 });
 
-// `mfa` (Épica #14706): un estado de «Dos pasos» por fila — Activa, Por vincular e Inactiva.
+// `mfa` (Épica #14706): un estado de «MFA» por fila — Activa, Por vincular e Inactiva.
 export const USUARIOS_DEMO = [
   usuarioDemo(1, 2, 'admin', { mfa: { estado: 'activo', exigido: false } }),
   usuarioDemo(2, 0, 'financiera', { mfa: { estado: 'activo', exigido: true } }),

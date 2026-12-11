@@ -611,14 +611,14 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.keyboard.press('Escape');
     await expect(nuevo).toBeHidden();
 
-    // Paso 4 — Dos pasos (Épica #14706): el cuadro de una persona con la verificación activa (no se cambia nada).
-    await page.getByRole('button', { name: `Verificación en dos pasos de ${USUARIOS_DEMO[1].name}` }).click();
-    const dosPasos = page.getByRole('dialog');
-    await expect(dosPasos.getByRole('button', { name: 'Resetear…' })).toBeVisible();
+    // Paso 4 — MFA (Épica #14706): el cuadro de una persona con el MFA activo (no se cambia nada).
+    await page.getByRole('button', { name: `MFA de ${USUARIOS_DEMO[1].name}` }).click();
+    const cuadroMfa = page.getByRole('dialog');
+    await expect(cuadroMfa.getByRole('button', { name: 'Resetear…' })).toBeVisible();
     await sinFoco(page);
-    await capturar(page, dir, '03-dos-pasos', dosPasos);
+    await capturar(page, dir, '03-dos-pasos', cuadroMfa);
     await page.keyboard.press('Escape');
-    await expect(dosPasos).toBeHidden();
+    await expect(cuadroMfa).toBeHidden();
 
     // Paso 7 — Historial: quién cambió qué y cuándo.
     await page.getByRole('tab', { name: 'Historial' }).click();

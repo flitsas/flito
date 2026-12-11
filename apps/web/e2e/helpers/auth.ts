@@ -430,9 +430,10 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
 /**
  * HU #13431: Perfil (ver mis datos y cambiar la contraseña) se reparte a TODOS los roles (P-22, PO
  * 2026-10-13) y el shell lo decide por función (`hasFuncion('perfil.datos.ver')`), no por página.
- * El control negativo de un spec pasa `funciones` sin estos códigos.
+ * El control negativo de un spec pasa `funciones` sin estos códigos. Épica #14706 (addendum
+ * 2026-12-11): «Gestionar mi MFA» se calca a todo rol con Perfil (migración 0350), revocable.
  */
-export const FUNCIONES_PERFIL = ['perfil.datos.ver', 'perfil.contrasena.cambiar'] as const;
+export const FUNCIONES_PERFIL = ['perfil.datos.ver', 'perfil.contrasena.cambiar', 'perfil.mfa.gestionar'] as const;
 
 /** HU #13941: las cuatro funciones de Dr. Flit (`FUNCIONES_DRFLIT`). */
 export const FUNCIONES_DRFLIT_TODAS = [
@@ -542,7 +543,7 @@ export async function loginAs(page: Page, user: UsuarioFixture = ADMIN_USER, opc
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ name: me.name ?? null, username: me.username ?? null, email: me.email ?? null, rolNombre: me.rolNombre ?? null }),
   }));
-  // Épica #14706: la tarjeta «Verificación en dos pasos» de `/perfil` lee `GET /auth/mfa`. Por defecto,
+  // Épica #14706: la tarjeta «MFA» de `/perfil` lee `GET /auth/mfa`. Por defecto,
   // inactiva (el estado de casi todos); el spec que la prueba registra su propio mock DESPUÉS y gana.
   await page.route(/\/api\/auth\/mfa$/, async (route) => route.fulfill({
     status: 200, contentType: 'application/json',
