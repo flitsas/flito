@@ -24,7 +24,7 @@ import { loggerFor } from '../../shared/logger.js';
 import { checkLockout, registerFailed } from './loginLockout.js';
 import { MfaEncKeyError } from './mfa/mfa-cifrado.js';
 import {
-  MfaCodigoInvalidoError, MfaExigidoError, MfaInactivoError, MfaSinPendienteError, MfaYaActivoError,
+  MfaCodigoInvalidoError, MfaInactivoError, MfaSinPendienteError, MfaYaActivoError,
   confirmarVinculacion, desactivar, estadoMfa, iniciarVinculacion, verificarCodigo,
 } from './mfa/mfa.service.js';
 
@@ -47,7 +47,7 @@ function responderError(res: Response, e: unknown, operacion: string): boolean {
     res.status(503).json({ error: e.message });
     return true;
   }
-  if (e instanceof MfaYaActivoError || e instanceof MfaInactivoError || e instanceof MfaExigidoError || e instanceof MfaSinPendienteError) {
+  if (e instanceof MfaYaActivoError || e instanceof MfaInactivoError || e instanceof MfaSinPendienteError) {
     res.status(409).json({ error: e.message });
     return true;
   }
@@ -143,12 +143,12 @@ router.post('/rotar', authMiddleware, passwordChangeLimiter, exigirFuncion('perf
   }
 });
 
-// POST /api/auth/mfa/desactivar — { password, codigo } → 204. Con `exigido` por el admin → 409.
+// POST /api/auth/mfa/desactivar — { password, codigo } → 204. Lo decide `perfil.mfa.gestionar`, no `exigido`: al
+// desactivar se retira la exigencia (ADR-0059, addendum 2026-12-11 (b)). Sin factor activo → 409.
 router.post('/desactivar', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.mfa.gestionar'), async (req: Request, res: Response) => {
   const parsed = reautenticacionSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Contraseña y código requeridos' }); return; }
   const actual = await estadoMfa(req.user!.sub);
-  if (actual.exigido) { res.status(409).json({ error: new MfaExigidoError().message }); return; }
   if (actual.estado !== 'activo') { res.status(409).json({ error: new MfaInactivoError().message }); return; }
   try {
     const u = await reautenticar(req, res, parsed.data.password, parsed.data.codigo);

@@ -206,12 +206,23 @@ describe('Rotar y desactivar (decisión humana 7: contraseña + código)', () =>
     expect((await llamar(auth, 'post', '/desactivar', { password: 'buena', codigo: codigos[3] }, u)).status).toBe(204);
   });
 
-  it('decisión humana 2: con `exigido` el usuario NO puede desactivar (409)…', async () => {
+  it('addendum 2026-12-11 (b): con `exigido` y con `perfil.mfa.gestionar` el usuario SÍ desactiva (204): queda inactivo y sin exigencia…', async () => {
     const { u, auth } = await conSesion(422);
     const { secreto } = mfaFake.activar(422, { exigido: true });
     const r = await llamar(auth, 'post', '/desactivar', { password: 'buena', codigo: mfaFake.codigo(secreto) }, u);
-    expect(r.status).toBe(409);
-    expect(mfaFake.fila(422).activadoEn).not.toBeNull();
+    expect(r.status).toBe(204);
+    expect(mfaFake.fila(422)).toMatchObject({ exigido: false, secreto: null, activadoEn: null });
+    expect((await llamar(auth, 'get', '')).body).toMatchObject({ estado: 'inactivo', exigido: false });
+  });
+
+  it('…y SIN `perfil.mfa.gestionar` sigue 403 aunque esté exigido, sin tocar el factor', async () => {
+    const auth = `Bearer ${await testToken({ sub: 424, role: 'admin', username: 'mfa424' })}`;
+    await sembrarUsuario(424, {}, ['perfil.datos.ver', 'perfil.contrasena.cambiar']);
+    const { secreto } = mfaFake.activar(424, { exigido: true });
+    const r = await llamar(auth, 'post', '/desactivar', { password: 'buena', codigo: mfaFake.codigo(secreto) });
+    expect(r.status).toBe(403);
+    expect(mfaFake.fila(424)).toMatchObject({ exigido: true });
+    expect(mfaFake.fila(424).activadoEn).not.toBeNull();
   });
 
   it('…pero SÍ puede rotar; el secreto vigente sigue hasta confirmar el nuevo (decisión humana 7)', async () => {

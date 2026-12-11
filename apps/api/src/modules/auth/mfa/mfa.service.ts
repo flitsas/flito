@@ -30,9 +30,6 @@ export class MfaYaActivoError extends Error {
 export class MfaInactivoError extends Error {
   constructor() { super('El doble factor no está activo.'); this.name = 'MfaInactivoError'; }
 }
-export class MfaExigidoError extends Error {
-  constructor() { super('El administrador exige el doble factor para tu usuario: no puedes desactivarlo.'); this.name = 'MfaExigidoError'; }
-}
 export class MfaSinPendienteError extends Error {
   constructor() { super('No hay una vinculación pendiente o ya venció. Vuelve a empezar.'); this.name = 'MfaSinPendienteError'; }
 }
@@ -193,12 +190,15 @@ export async function verificarCodigo(userId: number, codigo: string, ahoraMs = 
   return null;
 }
 
-/** Desactivación por el propio usuario (tras reautenticarse). Con `exigido` → 409 (D6/D7). Conserva la fila sin secreto. */
+/**
+ * Desactivación por el propio usuario (tras reautenticarse). La decide el permiso `perfil.mfa.gestionar` de la ruta, no
+ * `exigido` (ADR-0059, addendum 2026-12-11 (b)): con el MFA activo se borra el factor y se retira la exigencia
+ * (`exigido=false`), igual que `desactivarPorAdmin`, para que el siguiente login no pida vincular. Conserva la fila.
+ */
 export async function desactivar(userId: number): Promise<void> {
   const f = await leerFila(userId);
-  if (f?.exigido) throw new MfaExigidoError();
   if (estadoDe(f) !== 'activo') throw new MfaInactivoError();
-  await borrarFactor(userId);
+  await borrarFactor(userId, { retirarExigencia: true });
 }
 
 const SIN_FACTOR = {
@@ -207,25 +207,31 @@ const SIN_FACTOR = {
   pendienteCreadoEn: null, ultimoPaso: null, activadoEn: null,
 } as const;
 
-async function borrarFactor(userId: number, invalidarSesiones = false): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    if (invalidarSesiones) {
-      const [u] = await tx.update(users).set({ sessionInvalidatedAt: new Date() })
-        .where(and(eq(users.id, userId), isNull(users.deletedAt))).returning({ id: users.id });
-      if (!u) return false;
-    }
-    await tx.update(userMfa).set({ ...SIN_FACTOR, actualizadoEn: new Date() }).where(eq(userMfa.userId, userId));
+async function borrarFactor(userId: number, opts: { retirarExigencia?: boolean } = {}): Promise<void> {
+  await db.transaction(async (tx) => {
+    const exigencia = opts.retirarExigencia ? { exigido: false } : {};
+    await tx.update(userMfa).set({ ...SIN_FACTOR, ...exigencia, actualizadoEn: new Date() }).where(eq(userMfa.userId, userId));
     await tx.delete(userMfaCodigosRespaldo).where(eq(userMfaCodigosRespaldo.userId, userId));
-    return true;
   });
 }
 
 /**
- * Restablecimiento por el administrador (D7): borra secreto vigente y pendiente, `ultimo_paso` y todos los códigos,
- * CONSERVA `exigido` y cierra las sesiones (`session_invalidated_at`). `false` si el usuario no existe o está de baja.
+ * Restablecimiento por el administrador (D7; ADR-0059, addendum 2026-12-11 (b)): borra secreto vigente y pendiente,
+ * `ultimo_paso` y todos los códigos, cierra las sesiones (`session_invalidated_at`) y deja `exigido=true` SIEMPRE
+ * (también si el MFA era autogestionado o no había fila): el siguiente login pide `mfa_vincular`. Upsert en la misma
+ * transacción que el cierre de sesiones. `false` si el usuario no existe o está de baja.
  */
 export async function restablecer(userId: number): Promise<boolean> {
-  return borrarFactor(userId, true);
+  return db.transaction(async (tx) => {
+    const [u] = await tx.update(users).set({ sessionInvalidatedAt: new Date() })
+      .where(and(eq(users.id, userId), isNull(users.deletedAt))).returning({ id: users.id });
+    if (!u) return false;
+    const reseteo = { ...SIN_FACTOR, exigido: true, actualizadoEn: new Date() };
+    await tx.insert(userMfa).values({ userId, ...reseteo })
+      .onConflictDoUpdate({ target: userMfa.userId, set: reseteo });
+    await tx.delete(userMfaCodigosRespaldo).where(eq(userMfaCodigosRespaldo.userId, userId));
+    return true;
+  });
 }
 
 /**

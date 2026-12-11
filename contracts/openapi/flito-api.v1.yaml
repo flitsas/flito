@@ -925,7 +925,7 @@ paths:
       tags:
         - auth
       summary: POST /api/auth/mfa/desactivar
-      description: "POST /api/auth/mfa/desactivar — { password, codigo } → 204. Con `exigido` por el admin → 409. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.mfa.gestionar."
+      description: "POST /api/auth/mfa/desactivar — { password, codigo } → 204. Lo decide `perfil.mfa.gestionar`, no `exigido`: al desactivar se retira la exigencia (ADR-0059, addendum 2026-12-11 (b)). Sin factor activo → 409. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.mfa.gestionar."
       security:
         - bearerAuth: []
       x-flit-funciones:
