@@ -12,13 +12,22 @@
 // RN-C360-6 · Salud = peor severidad de las 7 alertas (§2.4); `sin_datos` sin trámites/SOAT/impuestos/derechos,
 //   `desconocida` con el bloque `alertas` en error. Un bloque en error no tumba los demás (sobre `ok|error`).
 //
-// Errores: 400 (params o body) · 403 (sin la operación) · 404 `CLIENTE_NO_ENCONTRADO` · 503 `no_disponible`.
-// Bloque A0 (contract-first): los handlers validan y responden 501 hasta A1 (servicios).
-import { Router, type Request, type Response } from 'express';
+// Errores: 400 (params, body o rango: `RANGO_EXCEDIDO`, `desde > hasta`, corte que no aplica) · 403 (sin la operación) ·
+// 404 `CLIENTE_NO_ENCONTRADO` · 503 `no_disponible` (lista de clientes ilegible, todos los bloques en error o registro PII
+// fallido). La lógica vive en `flito-clientes-360.resumen.service.ts` y `flito-clientes-360.ficha.service.ts`.
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { logPiiAccessOrThrow } from '../../shared/pii-audit.js';
+import { hoyColombia } from '../../shared/utils/fecha-rango.js';
+import {
+  ClienteNoEncontradoError, Clientes360NoDisponibleError, DetalleClienteInvalidoError, PiiAccessLogError,
+  RangoClienteInvalidoError, RangoTorreExcedidoError, TorreClienteNoDisponibleError,
+} from './flito-clientes-360.errors.js';
 import { detalleCliente360BodySchema, fichaCliente360BodySchema, paramsCliente360Schema } from './flito-clientes-360.esquemas.js';
+import { consultarFicha360, detalleFicha360 } from './flito-clientes-360.ficha.service.js';
+import { listarClientes360 } from './flito-clientes-360.resumen.service.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -40,24 +49,54 @@ function validar(req: Request, res: Response, body?: z.ZodTypeAny): boolean {
   return true;
 }
 
-/** A0: el contrato existe, el servicio llega en A1. */
-const noImplementado = (res: Response): void => { res.status(501).json({ error: 'NO_IMPLEMENTADO' }); };
+/** Mapea los errores de dominio; el resto va al manejador global (500 sin el mensaje interno). Nunca se loguea el body. */
+function responderError(err: unknown, res: Response, next: NextFunction): void {
+  if (res.headersSent) { next(err); return; }
+  if (err instanceof ClienteNoEncontradoError) { res.status(404).json({ error: 'CLIENTE_NO_ENCONTRADO' }); return; }
+  if (err instanceof RangoTorreExcedidoError) { res.status(400).json({ error: err.message, motivo: 'RANGO_EXCEDIDO' }); return; }
+  if (err instanceof RangoClienteInvalidoError || err instanceof DetalleClienteInvalidoError) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+  // RN-C360-5: el registro de `pii_access_log` falla cerrado: sin él no salen filas.
+  if (err instanceof TorreClienteNoDisponibleError || err instanceof Clientes360NoDisponibleError || err instanceof PiiAccessLogError) {
+    res.status(503).json({ error: 'Cliente 360 no está disponible en este momento. Intente más tarde.', motivo: 'no_disponible' });
+    return;
+  }
+  next(err);
+}
+
+const clienteIdDe = (req: Request): number => paramsCliente360Schema.parse(req.params).clienteId;
 
 /** `ListaClientes360`: clientes activos no borrados + resumen de alertas por cliente. */
-router.get('/clientes', exigirFuncion('clients.clientes_360.ver'), (_req: Request, res: Response) => {
-  noImplementado(res);
+router.get('/clientes', exigirFuncion('clients.clientes_360.ver'), async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json(await listarClientes360(hoyColombia()));
+  } catch (err) {
+    responderError(err, res, next);
+  }
 });
 
 /** `ConsultaFicha360Body` → `RespuestaFicha360`. */
-router.post('/clientes/:clienteId/ficha', exigirFuncion('clients.clientes_360.ver'), (req: Request, res: Response) => {
+router.post('/clientes/:clienteId/ficha', exigirFuncion('clients.clientes_360.ver'), async (req: Request, res: Response, next: NextFunction) => {
   if (!validar(req, res, fichaCliente360BodySchema)) return;
-  noImplementado(res);
+  try {
+    res.json(await consultarFicha360(clienteIdDe(req), fichaCliente360BodySchema.parse(req.body ?? {}), hoyColombia()));
+  } catch (err) {
+    responderError(err, res, next);
+  }
 });
 
-/** `DetalleFicha360Body` → `ResultadoDetalleTorreCliente` (con registro PII antes de responder, A1). */
-router.post('/clientes/:clienteId/detalle', exigirFuncion('clients.clientes_360.detalle'), (req: Request, res: Response) => {
+/** `DetalleFicha360Body` → `ResultadoDetalleTorreCliente`, con el registro PII (usuario real) ANTES de responder. */
+router.post('/clientes/:clienteId/detalle', exigirFuncion('clients.clientes_360.detalle'), async (req: Request, res: Response, next: NextFunction) => {
   if (!validar(req, res, detalleCliente360BodySchema)) return;
-  noImplementado(res);
+  try {
+    const { resultado, registroPii } = await detalleFicha360(clienteIdDe(req), detalleCliente360BodySchema.parse(req.body), hoyColombia());
+    await logPiiAccessOrThrow(req, registroPii);
+    res.json(resultado);
+  } catch (err) {
+    responderError(err, res, next);
+  }
 });
 
 export default router;

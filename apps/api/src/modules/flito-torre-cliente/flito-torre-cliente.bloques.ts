@@ -17,6 +17,7 @@
 import {
   CATALOGO_ORIGENES_TORRE_CLIENTE, TRAMOS_ANTIGUEDAD_TORRE,
   type AgrupacionSerieTorreCliente, type AlertaTorreCliente, type AntiguedadTorreCliente, type AvanceTorreCliente,
+  type ClaveAlertaTorreCliente,
   type CifraTorreCliente, type CorteTorreCliente, type DerechosTorreCliente, type DimensionCorteTorreCliente,
   type FilaOrganismoTorreCliente, type FilaTablaTorreCliente, type ImpuestosTorreCliente, type IndicadoresTorreCliente,
   type OrigenTorreCliente, type PuntoSerieTorreCliente, type SoatTorreCliente, type TablaTorreCliente,
@@ -205,7 +206,24 @@ async function tabla(q: Ejecutor, e: EntornoTablero, d: DimTabla): Promise<Tabla
 // ── Bloques ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Alertas que tienen «crítico» (pasan del doble del umbral o, en SOAT por vencer, vencen en 7 días o menos). */
-const CON_CRITICO = new Set(['borrador_abandonado', 'sin_respuesta_organismo', 'soat_por_vencer', 'soat_sin_gestion', 'impuesto_sin_gestion']);
+export const CON_CRITICO: ReadonlySet<ClaveAlertaTorreCliente> = new Set<ClaveAlertaTorreCliente>([
+  'borrador_abandonado', 'sin_respuesta_organismo', 'soat_por_vencer', 'soat_sin_gestion', 'impuesto_sin_gestion',
+]);
+
+/** Severidad de una alerta (§2.4 de la Épica #14911): 0 → `ok`; con algún crítico → `critico`; si no, `atencion`. */
+export const severidadAlerta = (valor: number, criticos: number): AlertaTorreCliente['severidad'] =>
+  (valor === 0 ? 'ok' : criticos > 0 ? 'critico' : 'atencion');
+
+/**
+ * Salud de un cliente = la peor severidad de sus alertas (Épica #14911 §2.4): alguna `critico` → `rojo`; si no, alguna
+ * `atencion` → `naranja`; si no → `verde`. La usan la ficha y la lista de Cliente 360 para que nunca diverjan.
+ * (`sin_datos` y `desconocida` los decide quien llama: no dependen de las alertas.)
+ */
+export function saludDe(alertas: readonly Pick<AlertaTorreCliente, 'severidad'>[]): 'verde' | 'naranja' | 'rojo' {
+  if (alertas.some((a) => a.severidad === 'critico')) return 'rojo';
+  if (alertas.some((a) => a.severidad === 'atencion')) return 'naranja';
+  return 'verde';
+}
 
 /**
  * El cálculo de cada bloque. Es un objeto (no funciones sueltas) para que los tests puedan sustituir uno con
@@ -230,7 +248,7 @@ export const calculosBloque = {
         clave, etiqueta: CATALOGO_ORIGENES_TORRE_CLIENTE[origen].etiqueta, frase: fraseAlerta(clave, valor, e.u),
         definicion: definicionDe(origen, e.u),
         umbral: umbral && valorUmbral != null ? { valor: valorUmbral, unidad: umbral.unidad } : null,
-        severidad: valor === 0 ? 'ok' : criticos > 0 ? 'critico' : 'atencion',
+        severidad: severidadAlerta(valor, criticos),
         ...cifra(valor, origen),
       };
     });
