@@ -328,3 +328,25 @@ describe('Desactivar por admin → el siguiente login vuelve a la rama sin MFA',
     expect(despues.body.token.split('.')).toHaveLength(3);
   });
 });
+
+describe('Restablecer por admin → el siguiente login exige revincular (addendum 2026-12-11 (b) de ADR-0059)', () => {
+  it('MFA autogestionado (exigido=false) activo; tras `POST /api/users/:id/mfa/restablecer` queda exigido y el login pide `mfa_vincular`', async () => {
+    await sembrarUsuario(150);
+    mfaFake.activar(150, { exigido: false });
+    expect((await login('mfa150')).body).toMatchObject({ estado: 'desafio', pendiente: ['mfa'] });
+
+    const app = express();
+    app.use(express.json());
+    const { default: users } = await import('../../src/modules/users/users.routes.js');
+    app.use('/api/users', users);
+    const r = await request(app).post('/api/users/150/mfa/restablecer')
+      .set('Authorization', `Bearer ${await testToken({ sub: 1, role: 'admin' })}`);
+    expect(r.status).toBe(200);
+    expect(mfaFake.fila(150)).toMatchObject({ exigido: true, secreto: null, activadoEn: null, sesionesInvalidadas: 1 });
+
+    const despues = await login('mfa150');
+    expect(despues.status).toBe(200);
+    expect(despues.body).toMatchObject({ estado: 'desafio', pendiente: ['mfa_vincular'] });
+    expect(despues.body.token).toBeUndefined();
+  });
+});

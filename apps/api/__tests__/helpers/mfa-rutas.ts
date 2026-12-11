@@ -29,6 +29,8 @@ export const rutas = {
   selects: [] as unknown[][],
   retornos: [] as unknown[][],
   escrituras: [] as { op: 'update' | 'insert' | 'delete'; tabla: string; valores?: Record<string, unknown> }[],
+  /** `INSERT … ON CONFLICT DO UPDATE SET`: el SET que aplica cuando la fila ya existe (tabla + valores). */
+  conflictos: [] as { tabla: string; set: Record<string, unknown> }[],
   reset(): void {
     this.usuarios.clear();
     this.ultimoId = 0;
@@ -36,6 +38,7 @@ export const rutas = {
     this.selects.length = 0;
     this.retornos.length = 0;
     this.escrituras.length = 0;
+    this.conflictos.length = 0;
     env.MFA_ENC_KEY = LLAVE_MFA_PRUEBA;
   },
 };
@@ -88,7 +91,16 @@ export function dbFake() {
     insert: vi.fn((tabla: Table) => ({
       values: (v: Record<string, unknown>) => {
         rutas.escrituras.push({ op: 'insert', tabla: getTableName(tabla), valores: v });
-        return chain([]);
+        const c = chain([]);
+        return new Proxy(c, {
+          get(t, k, r) {
+            if (k !== 'onConflictDoUpdate') return Reflect.get(t, k, r);
+            return (cfg: { set: Record<string, unknown> }) => {
+              rutas.conflictos.push({ tabla: getTableName(tabla), set: cfg.set });
+              return c;
+            };
+          },
+        });
       },
     })),
     delete: vi.fn((tabla: Table) => {

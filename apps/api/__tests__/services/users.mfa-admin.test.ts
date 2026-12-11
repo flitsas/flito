@@ -55,7 +55,7 @@ const admin = async () => `Bearer ${await testToken({ sub: 1, role: 'admin' })}`
 const escritas = (tabla: string) => rutas.escrituras.filter((e) => e.tabla === tabla);
 
 describe('POST /api/users/:id/mfa/restablecer', () => {
-  it('decisión humana 5: borra secreto vigente y pendiente, `ultimo_paso` y todos los códigos; CONSERVA `exigido`; cierra sesiones; audita', async () => {
+  it('addendum 2026-12-11 (b): borra secreto vigente y pendiente, `ultimo_paso` y todos los códigos; deja `exigido=true` (upsert); cierra sesiones; audita', async () => {
     rutas.retornos.push([{ id: 7 }]); // UPDATE users SET session_invalidated_at … RETURNING id (usuario sin baja)
     const r = await request(await app()).post('/api/users/7/mfa/restablecer').set('Authorization', await admin());
     expect(r.status).toBe(200);
@@ -64,10 +64,16 @@ describe('POST /api/users/:id/mfa/restablecer', () => {
     const [sesion] = escritas('users');
     expect(sesion.valores!.sessionInvalidatedAt).toBeInstanceOf(Date);
     const [mfa] = escritas('user_mfa');
-    for (const col of ['secretoCipher', 'secretoIv', 'secretoAuthTag', 'secretoAadNonce', 'secretoKeyVersion',
-      'pendienteCipher', 'pendienteIv', 'pendienteAuthTag', 'pendienteAadNonce', 'pendienteKeyVersion', 'pendienteCreadoEn',
-      'ultimoPaso', 'activadoEn']) expect(mfa.valores![col]).toBeNull();
-    expect(mfa.valores).not.toHaveProperty('exigido');
+    expect(mfa.op).toBe('insert'); // sin fila previa (nunca tuvo MFA) también queda exigido
+    const [conflicto] = rutas.conflictos.filter((c) => c.tabla === 'user_mfa');
+    // El SET del ON CONFLICT es el que aplica a un MFA existente (p. ej. autogestionado con exigido=false).
+    for (const valores of [mfa.valores!, conflicto.set]) {
+      for (const col of ['secretoCipher', 'secretoIv', 'secretoAuthTag', 'secretoAadNonce', 'secretoKeyVersion',
+        'pendienteCipher', 'pendienteIv', 'pendienteAuthTag', 'pendienteAadNonce', 'pendienteKeyVersion', 'pendienteCreadoEn',
+        'ultimoPaso', 'activadoEn']) expect(valores[col]).toBeNull();
+      expect(valores.exigido).toBe(true);
+    }
+    expect(mfa.valores!.userId).toBe(7);
     expect(escritas('user_mfa_codigos_respaldo')).toEqual([{ op: 'delete', tabla: 'user_mfa_codigos_respaldo' }]);
     expect(invalidarCache).toHaveBeenCalledWith(7);
     expect(auditMock.mock.calls.map((c) => c[1])).toContainEqual(expect.objectContaining({

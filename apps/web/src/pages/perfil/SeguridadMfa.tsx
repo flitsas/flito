@@ -29,7 +29,7 @@ const COPY = {
   porVincular: 'Su administrador lo activó. Vincule su app ahora o se le pedirá en su próximo ingreso.',
   porVincularLectura: 'Su administrador lo activó. Se le pedirá vincular su app en su próximo ingreso.',
   ayudaRotar: 'Use «Volver a vincular» si cambió de celular o de app.',
-  exigida: 'Su administrador lo exige: puede volver a vincular su app, pero no desactivarlo.',
+  exigida: 'Su administrador pidió el MFA para su cuenta.',
   soloLectura: 'Su administrador gestiona el MFA de su cuenta.',
   errorCarga: 'No pudimos cargar el estado de su MFA.',
   okActivar: 'El MFA quedó activo.',
@@ -42,7 +42,6 @@ const COPY = {
   ambosMal: 'La contraseña o el código no son correctos.',
   demasiados: 'Demasiados intentos. Espere unos minutos y vuelva a intentarlo.',
   noDisponible: 'El MFA no está disponible en este momento. Intente más tarde.',
-  exigidaNoDesactivar: 'Su administrador exige el MFA; no puede desactivarlo.',
   desfasada: 'El estado de su MFA cambió. Cierre esta ventana y vuelva a intentarlo.',
   pendienteVencido: 'Pasó demasiado tiempo. Cierre esta ventana y vuelva a empezar.',
   general: 'No pudimos aplicar el cambio. Intente de nuevo.',
@@ -174,15 +173,13 @@ function Contenido({ mfa, puedeGestionar, onAccion }: {
             {vista === 'activa' && (
               <>
                 <GradientButton type="button" variant="secondary" onClick={() => onAccion('rotar')}>Volver a vincular</GradientButton>
-                {!mfa.exigido && (
-                  <GradientButton type="button" variant="ghost" onClick={() => onAccion('desactivar')}>Desactivar</GradientButton>
-                )}
+                <GradientButton type="button" variant="ghost" onClick={() => onAccion('desactivar')}>Desactivar</GradientButton>
               </>
             )}
           </div>
         )}
         {puedeGestionar && vista === 'activa' && (
-          <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">{mfa.exigido ? COPY.exigida : COPY.ayudaRotar}</p>
+          <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">{mfa.exigido ? `${COPY.exigida} ${COPY.ayudaRotar}` : COPY.ayudaRotar}</p>
         )}
         {!puedeGestionar && <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">{COPY.soloLectura}</p>}
       </div>
@@ -302,7 +299,7 @@ function FormReautenticar({ accion, onCancelar, onListo }: {
         if (!conCodigo || /contrase/i.test(msg)) fallo('password', COPY.passwordMal);
         else if (/c[oó]digo/i.test(msg)) fallo('codigo', modo === 'app' ? COPY.codigoMal : COPY.respaldoMal);
         else fallo('general', COPY.ambosMal);
-      } else if (s === 409) fallo('general', accion === 'desactivar' ? COPY.exigidaNoDesactivar : COPY.desfasada);
+      } else if (s === 409) fallo('general', COPY.desfasada);
       else if (s === 429) fallo('general', COPY.demasiados);
       else if (s === 503) fallo('general', COPY.noDisponible);
       else fallo('general', COPY.general);

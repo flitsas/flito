@@ -231,21 +231,18 @@ test.describe('Mi perfil — tarjeta «MFA» (P-card, P0-P3)', () => {
     await expect(page).toHaveURL(/\/perfil$/);
   });
 
-  test('Activa exigida y con pocos respaldos: sin «Desactivar» y con aviso; desactivar con 401 de contraseña NO cierra la sesión', async ({ page }) => {
+  test('Activa exigida y con pocos respaldos: con permiso muestra «Desactivar» y el aviso; desactivar con 401 de contraseña NO cierra la sesión', async ({ page }) => {
     await loginAs(page, ADMIN_USER);
-    let exigido = true;
     await page.route(/\/api\/auth\/mfa$/, (route) => route.fulfill(json({
-      estado: 'activo', exigido, activadoEn: '2026-12-03T15:00:00.000Z', codigosRespaldoRestantes: 2,
+      estado: 'activo', exigido: true, activadoEn: '2026-12-03T15:00:00.000Z', codigosRespaldoRestantes: 2,
     })));
     await page.route('**/api/auth/mfa/desactivar', (route) => route.fulfill(json({ error: 'Contraseña incorrecta.' }, 401)));
     await page.goto('/perfil');
 
     await expect(tarjeta(page).getByText('Le quedan 2 códigos de respaldo. Vuelva a vincular su app para obtener 10 nuevos.')).toBeVisible();
+    await expect(tarjeta(page).getByText('Su administrador pidió el MFA para su cuenta. Use «Volver a vincular» si cambió de celular o de app.')).toBeVisible();
     await expect(tarjeta(page).getByRole('button', { name: 'Volver a vincular' })).toBeVisible();
-    await expect(tarjeta(page).getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
-
-    exigido = false;
-    await page.reload();
+    // La desactivación propia la decide `perfil.mfa.gestionar`, no `exigido` (al desactivar, el API retira la exigencia).
     await tarjeta(page).getByRole('button', { name: 'Desactivar' }).click();
     const modal = page.getByRole('dialog', { name: 'Desactivar MFA' });
     await modal.getByLabel('Contraseña').fill('mala');

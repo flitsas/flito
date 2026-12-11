@@ -2,7 +2,7 @@
  * Épica #14706 — doble CON ESTADO de `modules/auth/mfa/mfa.service.ts` para las pruebas de RUTAS (login, desafío,
  * autogestión, administración). Usa el TOTP y los códigos de respaldo REALES (`totp.ts`, `mfa-cifrado.ts`) y replica
  * la semántica del servicio: estado derivado, pendiente de 15 min, anti-replay por `ultimoPaso`, respaldo de un solo
- * uso, exigencia, restablecer. La forma SQL de esas garantías (`ultimo_paso < $p`, `usado_en IS NULL`) se prueba sobre
+ * uso, exigencia, restablecer (deja `exigido=true`) y desactivar (retira la exigencia). La forma SQL de esas garantías (`ultimo_paso < $p`, `usado_en IS NULL`) se prueba sobre
  * el servicio real en `auth-totp.test.ts`, y su atomicidad contra PostgreSQL en `db/user-mfa-esquema.pg.test.ts`.
  *
  * Uso: `vi.mock('…/mfa.service.js', async (orig) => crearMfaFake(await orig()))` y `mfaFake.reset()` en `beforeEach`.
@@ -124,14 +124,13 @@ export function crearMfaFake(actual: typeof MfaService): typeof MfaService {
     },
     desactivar: async (userId: number) => {
       const f = filas.get(userId);
-      if (f?.exigido) throw new actual.MfaExigidoError();
       if (estado(f) !== 'activo') throw new actual.MfaInactivoError();
-      Object.assign(f!, { secreto: null, pendiente: null, ultimoPaso: null, activadoEn: null, codigos: new Map() });
+      Object.assign(f!, { exigido: false, secreto: null, pendiente: null, ultimoPaso: null, activadoEn: null, codigos: new Map() });
     },
     restablecer: async (userId: number) => {
       if (userId === 404) return false;
       const f = fila(userId);
-      Object.assign(f, { secreto: null, pendiente: null, ultimoPaso: null, activadoEn: null, codigos: new Map() });
+      Object.assign(f, { exigido: true, secreto: null, pendiente: null, ultimoPaso: null, activadoEn: null, codigos: new Map() });
       f.sesionesInvalidadas += 1;
       return true;
     },
