@@ -34,7 +34,7 @@ const RED: Record<'verificar' | 'confirmar' | 'correo', string> = {
   correo: 'No pudimos guardar tu correo. Intenta de nuevo en un momento.',
 };
 const CORREO_DUPLICADO = 'Ese correo ya está registrado en otra cuenta. Usa otro o pide ayuda a tu administrador.';
-const NO_DISPONIBLE = 'La verificación en dos pasos no está disponible en este momento. Pide ayuda a tu administrador.';
+const NO_DISPONIBLE = 'El MFA no está disponible en este momento. Pide ayuda a tu administrador.';
 /** 401 del desafío vencido o ya usado («El inicio de sesión venció…»), distinto de «Código incorrecto o vencido.». */
 const DESAFIO_VENCIDO = /inicio de sesi[oó]n venci[oó]|desaf[ií]o/i;
 
@@ -125,7 +125,7 @@ export default function DesafioIngreso({ desafio, onDesafio, onVolver }: {
       const { codigosRespaldo, ...siguiente } = await completarDesafio<RespuestaLogin<User> & Codigos>(
         'vincular/confirmar', { desafio: desafio.desafio, codigo },
       );
-      // La verificación ya quedó activa: primero los respaldos (V2) y solo después la sesión.
+      // El MFA ya quedó activo: primero los respaldos (V2) y solo después la sesión.
       setPaso({ tipo: 'respaldos', codigos: codigosRespaldo, siguiente: siguiente as RespuestaLogin<User> });
       return null;
     } catch (err) { return fallaDePaso(err, RED.confirmar); }
@@ -177,7 +177,7 @@ export default function DesafioIngreso({ desafio, onDesafio, onVolver }: {
     case 'bloqueado':
       return (
         <>
-          <h2>Verificación en dos pasos</h2>
+          <h2>MFA</h2>
           <div ref={bloqueoRef} tabIndex={-1} role="alert" className="kit-alerta outline-none" data-tono="danger">
             <img src="/kit/aviso-error.svg" alt="" aria-hidden="true" className="kit-alerta__icono" />
             <p className="m-0 text-sm">{paso.mensaje}</p>

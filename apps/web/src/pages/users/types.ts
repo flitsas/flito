@@ -46,7 +46,7 @@ export interface User {
    */
   deletedAt: string | null;
   /**
-   * Verificación en dos pasos (Épica #14706): `GET /users` la añade a cada fila. Opcional: un API
+   * MFA (Épica #14706): `GET /users` la añade a cada fila. Opcional: un API
    * anterior no la trae, y el modal lo dice en vez de suponer «Inactiva».
    */
   mfa?: MfaResumenUsuario;

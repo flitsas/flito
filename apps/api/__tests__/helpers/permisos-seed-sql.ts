@@ -102,6 +102,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0336_procesos_automaticos_pagina.sql', // Épica #14596 (bloque 6/D7): ítem «Procesos automáticos» + ver/configurar a admin (el calco desde `tramites.sincronizacion.configurar` lo hace la BD)
   '0340_permisos_lotes_entrega.sql', // Épica #14782 (ADR-0057): «Generar/Ver lotes para FLIT 2» (admin; auditor «Ver»; calco desde «Entregar»)
   '0341_permisos_retiro_entregar_compuerta.sql', // Épica #14782: retiro de «Entregar trámites» y de la compuerta (forma de la 0243)
+  '0350_permisos_perfil_mfa_gestionar.sql', // Épica #14706 (addendum ADR-0059, revoca D7): «Gestionar mi MFA» bajo Perfil, copia viva desde `pagina.perfil` (molde de la 0340)
 ] as const;
 
 /**

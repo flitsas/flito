@@ -577,6 +577,13 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   // HU #13428 (AC3): Perfil — la contraseña propia (en línea) y los datos propios (`GET /api/auth/perfil`).
   op(`${USR} PATCH /:id/password [propia]`, 'perfil.contrasena.cambiar', 'Cambiar la contraseña propia', 'Cambiar la contraseña con la que uno mismo entra.'),
   op('auth/auth.routes.ts GET /perfil', 'perfil.datos.ver', 'Ver los datos propios', 'Leer el nombre, el usuario, el correo y el rol propios.'),
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): la autogestión del MFA propio, con función propia
+  // (revocable). Una operación para las cuatro mutaciones; `GET /api/auth/mfa` sigue con `perfil.datos.ver`.
+  op('auth/auth-mfa.routes.ts GET /', 'perfil.datos.ver', 'Ver los datos propios', 'Leer el nombre, el usuario, el correo y el rol propios.'),
+  op('auth/auth-mfa.routes.ts POST /vincular', 'perfil.mfa.gestionar', 'Gestionar el MFA propio', 'Activar, rotar o desactivar el MFA con el que uno mismo entra.'),
+  op('auth/auth-mfa.routes.ts POST /vincular/confirmar', 'perfil.mfa.gestionar', 'Gestionar el MFA propio', 'Activar, rotar o desactivar el MFA con el que uno mismo entra.'),
+  op('auth/auth-mfa.routes.ts POST /rotar', 'perfil.mfa.gestionar', 'Gestionar el MFA propio', 'Activar, rotar o desactivar el MFA con el que uno mismo entra.'),
+  op('auth/auth-mfa.routes.ts POST /desactivar', 'perfil.mfa.gestionar', 'Gestionar el MFA propio', 'Activar, rotar o desactivar el MFA con el que uno mismo entra.'),
   // HU #12171 — el historial de cambios (CF-19). Dos codigos y no uno: el catalogo es «una funcion por
   // ruta» y los codigos son unicos (precedente: `soat.cola.ver` / `soat.cola.filtrar`). Textos de
   // negocio fijados el 10/09/2026; los mismos que siembra la 0185 (el test de la 0179 compara literal).

@@ -1,9 +1,11 @@
 /**
  * Épica #14706 (ADR-0059 D6) — autogestión del doble factor desde Perfil: `/api/auth/mfa*`.
  *
- * Todas con `authMiddleware` y la función de perfil existente (decisión humana: sin función nueva): leer con
- * `perfil.datos.ver`, mutar con `perfil.contrasena.cambiar`. Están en `RUTAS_TRANSVERSALES` (es la cuenta propia: sin
- * `:id`, siempre el `sub` del token). Las mutaciones llevan `passwordChangeLimiter` y reautenticación:
+ * Todas con `authMiddleware`: leer con `perfil.datos.ver`; mutar (vincular, confirmar, rotar, desactivar) con
+ * `perfil.mfa.gestionar` (addendum 2026-12-11 de ADR-0059, revoca D7: permiso propio, revocable; la 0350 lo reparte a
+ * los roles con Perfil). Sin él, Perfil muestra el estado en solo lectura. El desafío de login (`/auth/login*`) no
+ * pasa por aquí ni depende de este permiso. Están en `RUTAS_TRANSVERSALES` (es la cuenta propia: sin
+ * `:id`, siempre el `sub` del token): la frontera por enlace las deja pasar y la función las sigue guardando. Las mutaciones llevan `passwordChangeLimiter` y reautenticación:
  *   - vincular: contraseña (una sesión robada no basta para poner un autenticador ajeno);
  *   - rotar y desactivar: contraseña + código (TOTP o respaldo). Rotar deja vigente el secreto actual hasta confirmar.
  * Una contraseña o un código inválido suma al lockout del propio usuario (D4).
@@ -83,7 +85,7 @@ router.get('/', authMiddleware, exigirFuncion('perfil.datos.ver'), async (req: R
 });
 
 // POST /api/auth/mfa/vincular — { password } → datos para vincular (QR, clave). Con MFA ya activo → 409 (usar rotar).
-router.post('/vincular', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.contrasena.cambiar'), async (req: Request, res: Response) => {
+router.post('/vincular', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.mfa.gestionar'), async (req: Request, res: Response) => {
   const parsed = vincularSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Contraseña requerida' }); return; }
   const actual = await estadoMfa(req.user!.sub);
@@ -102,7 +104,7 @@ router.post('/vincular', authMiddleware, passwordChangeLimiter, exigirFuncion('p
 
 // POST /api/auth/mfa/vincular/confirmar — { codigo } del secreto pendiente → activa (o cambia de dispositivo) y
 // devuelve los 10 códigos de respaldo, una sola vez.
-router.post('/vincular/confirmar', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.contrasena.cambiar'), async (req: Request, res: Response) => {
+router.post('/vincular/confirmar', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.mfa.gestionar'), async (req: Request, res: Response) => {
   const parsed = confirmarSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'El código son 6 dígitos' }); return; }
   const userId = req.user!.sub;
@@ -124,7 +126,7 @@ router.post('/vincular/confirmar', authMiddleware, passwordChangeLimiter, exigir
 
 // POST /api/auth/mfa/rotar — { password, codigo } → datos del secreto NUEVO (pendiente). El vigente sigue hasta
 // confirmar con `vincular/confirmar`.
-router.post('/rotar', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.contrasena.cambiar'), async (req: Request, res: Response) => {
+router.post('/rotar', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.mfa.gestionar'), async (req: Request, res: Response) => {
   const parsed = reautenticacionSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Contraseña y código requeridos' }); return; }
   const actual = await estadoMfa(req.user!.sub);
@@ -142,7 +144,7 @@ router.post('/rotar', authMiddleware, passwordChangeLimiter, exigirFuncion('perf
 });
 
 // POST /api/auth/mfa/desactivar — { password, codigo } → 204. Con `exigido` por el admin → 409.
-router.post('/desactivar', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.contrasena.cambiar'), async (req: Request, res: Response) => {
+router.post('/desactivar', authMiddleware, passwordChangeLimiter, exigirFuncion('perfil.mfa.gestionar'), async (req: Request, res: Response) => {
   const parsed = reautenticacionSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Contraseña y código requeridos' }); return; }
   const actual = await estadoMfa(req.user!.sub);

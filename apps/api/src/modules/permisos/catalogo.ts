@@ -375,6 +375,9 @@ const REPARTO_POSTERIOR_AL_ARBOL: ReadonlyArray<readonly [string, readonly strin
   // Épica #14782 (0340, R7): «Ver lotes para FLIT 2» es de lectura y la recibe el auditor; «Generar», solo quien
   // podía «Entregar» (en el código, `admin`, que ya las tiene todas).
   ['auditor', ['accion.tramites.ver_lotes_entrega']],
+  // Épica #14706 (0350; addendum 2026-12-11 de ADR-0059): «Gestionar mi MFA» a todo rol con Perfil (`pagina.perfil` es
+  // de reparto universal: todos). No es universal ella misma: el cuadro puede quitarla.
+  ...USER_ROLES.map((rol) => [rol, ['accion.perfil.gestionar_mfa']] as const),
 ];
 
 /**

@@ -283,7 +283,7 @@ async function pedirYLeer<T>(path: string, opts: RequestInit, alRecibir?: Gancho
   if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/desafio/')) {
     const data = await res.json().catch(() => ({} as Record<string, unknown>));
     const backendMsg = typeof data?.error === 'string' ? data.error : '';
-    // EXCEPCIÓN 3 (Épica #14706): la autogestión del doble factor (`/auth/mfa/*`) responde 401
+    // EXCEPCIÓN 3 (Épica #14706): la autogestión del MFA (`/auth/mfa/*`) responde 401
     // por contraseña o código incorrectos con la sesión intacta. Los 401 de `authMiddleware`
     // («Token …», «Sesión invalidada …») siguen cerrando la sesión.
     if (path.startsWith('/auth/mfa/') && backendMsg && !/token|sesi[oó]n invalidada/i.test(backendMsg)) {

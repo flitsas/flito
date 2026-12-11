@@ -148,22 +148,22 @@ export const RUTAS_TRANSVERSALES: readonly RutaTransversal[] = congelar([
   {
     metodo: 'POST', patron: '/api/auth/mfa/vincular',
     porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Vincular la app autenticadora; exige `perfil.contrasena.cambiar`, la contraseña y `passwordChangeLimiter`.',
+      + 'Vincular la app autenticadora; exige `perfil.mfa.gestionar`, la contraseña y `passwordChangeLimiter`.',
   },
   {
     metodo: 'POST', patron: '/api/auth/mfa/vincular/confirmar',
     porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Confirmar con el primer código; exige `perfil.contrasena.cambiar` y `passwordChangeLimiter`.',
+      + 'Confirmar con el primer código; exige `perfil.mfa.gestionar` y `passwordChangeLimiter`.',
   },
   {
     metodo: 'POST', patron: '/api/auth/mfa/rotar',
     porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Cambiar de dispositivo; exige `perfil.contrasena.cambiar`, contraseña + código y `passwordChangeLimiter`.',
+      + 'Cambiar de dispositivo; exige `perfil.mfa.gestionar`, contraseña + código y `passwordChangeLimiter`.',
   },
   {
     metodo: 'POST', patron: '/api/auth/mfa/desactivar',
     porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Desactivar (409 si el admin lo exige); exige `perfil.contrasena.cambiar`, contraseña + código y limitador.',
+      + 'Desactivar (409 si el admin lo exige); exige `perfil.mfa.gestionar`, contraseña + código y limitador.',
   },
 ]);
 

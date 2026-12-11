@@ -239,6 +239,9 @@ export const FICHEROS_LEGADO_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #13428 (AC3): `GET /api/auth/perfil` («Ver mis datos»). El resto de `auth/` (login, `/me`, logout) no
   // lleva guarda de función: es la entrada a la sesión y el shell de todos.
   { modulo: 'perfil', fichero: 'auth/auth.routes.ts' },
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): `/api/auth/mfa*`, la autogestión del MFA propio. Leer
+  // reutiliza `perfil.datos.ver`; las cuatro mutaciones piden `perfil.mfa.gestionar` (función propia, revocable).
+  { modulo: 'perfil', fichero: 'auth/auth-mfa.routes.ts' },
 ];
 
 /** Quita comentarios de bloque y de línea sin tocar el contenido de las cadenas simples. */

@@ -131,7 +131,7 @@ test.describe('Usuarios — gestión y permisos', () => {
   });
 });
 
-// ── Épica #14706: correo obligatorio y verificación en dos pasos desde Usuarios ─────────────────────
+// ── Épica #14706: correo obligatorio y MFA desde Usuarios ─────────────────────
 
 const filaUsuario = (over: Record<string, unknown>) => ({
   id: 2, username: 'jperez', name: 'Juan Pérez', email: 'j@flito.test', role: 'compliance', active: true,
@@ -139,7 +139,7 @@ const filaUsuario = (over: Record<string, unknown>) => ({
   deletedAt: null, mfa: { estado: 'inactivo', exigido: false }, ...over,
 });
 
-test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en dos pasos)', () => {
+test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
   test('alta: sin correo o con formato inválido → error en línea y NO sale el POST; 409 de correo → error en línea', async ({ page }) => {
     const posts: unknown[] = [];
     await page.route('**/api/users', async (route) => {
@@ -197,7 +197,7 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en
     expect(patch).toEqual({ email: 'juan.perez@flito.test' });
   });
 
-  test('columna «Dos pasos» y «Resetear» con confirmación (A1 → A2) → POST restablecer y la fila se actualiza', async ({ page }) => {
+  test('columna «MFA» y «Resetear» con confirmación (A1 → A2) → POST restablecer y la fila se actualiza', async ({ page }) => {
     let fila = filaUsuario({ mfa: { estado: 'activo', exigido: false } });
     let reseteos = 0;
     await page.route('**/api/users', (route) => route.fulfill(json([filaUsuario({ id: 1, username: 'admin', name: 'Admin', role: 'admin' }), fila])));
@@ -210,19 +210,23 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en
     await page.goto('/users');
 
     const tabla = page.getByRole('table');
-    await expect(tabla.getByRole('columnheader', { name: 'Dos pasos' })).toBeVisible();
+    await expect(tabla.getByRole('columnheader', { name: 'MFA', exact: true })).toBeVisible();
     const filaJuan = tabla.getByRole('row', { name: /jperez/ });
     await expect(filaJuan.getByText('Activa', { exact: true })).toBeVisible();
+    // Ajuste 2026-12-11: Editar, Contraseña y MFA son botones secundarios homogéneos (no enlaces ghost).
+    for (const nombre of ['Editar', 'Contraseña', 'MFA de Juan Pérez']) {
+      await expect(filaJuan.getByRole('button', { name: nombre, exact: true })).toHaveAttribute('data-variante', 'secundario');
+    }
 
-    await filaJuan.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
-    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await filaJuan.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await modal.getByRole('button', { name: 'Resetear…' }).click();
     await expect(modal.getByText('Se cierran todas sus sesiones abiertas.')).toBeVisible();
     await expect(modal.getByRole('button', { name: 'Volver' })).toBeFocused();
     expect(reseteos).toBe(0);
-    await modal.getByRole('button', { name: 'Resetear verificación' }).click();
+    await modal.getByRole('button', { name: 'Resetear MFA' }).click();
 
-    await expect(page.getByText('Verificación en dos pasos reseteada.')).toBeVisible();
+    await expect(page.getByText('MFA reseteado.')).toBeVisible();
     await expect(modal).toHaveCount(0);
     expect(reseteos).toBe(1);
     await expect(filaJuan.getByText('Inactiva', { exact: true })).toBeVisible();
@@ -242,18 +246,18 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en
     await page.goto('/users');
 
     const tabla = page.getByRole('table');
-    await tabla.getByRole('button', { name: 'Verificación en dos pasos de Admin' }).click();
-    const propio = page.getByRole('dialog', { name: 'Verificación en dos pasos de Admin' });
-    await expect(propio.getByText('Gestione su propia verificación desde Mi perfil.')).toBeVisible();
+    await tabla.getByRole('button', { name: 'MFA de Admin' }).click();
+    const propio = page.getByRole('dialog', { name: 'MFA de Admin' });
+    await expect(propio.getByText('Gestione su propio MFA desde Mi perfil.')).toBeVisible();
     await expect(propio.getByRole('button', { name: 'Resetear…' })).toBeDisabled();
     await propio.getByRole('button', { name: 'Cerrar', exact: true }).last().click();
 
-    await tabla.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
-    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await tabla.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await expect(modal.getByText('Usted no verá su código QR.')).toBeVisible();
     await modal.getByRole('button', { name: 'Activar', exact: true }).click();
     await expect.poll(() => exigencia).toEqual({ exigido: true });
-    await expect(page.getByText('Verificación en dos pasos activada. Juan Pérez la vinculará en su próximo ingreso.')).toBeVisible();
+    await expect(page.getByText('MFA activado. Juan Pérez vinculará su app en su próximo ingreso.')).toBeVisible();
   });
 
   test('«Desactivar» (A1 → A2) → POST desactivar, sin cerrar sesiones; 400 de correo al editar → error en línea', async ({ page }) => {
@@ -271,13 +275,13 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en
     await page.goto('/users');
 
     const filaJuan = page.getByRole('table').getByRole('row', { name: /jperez/ });
-    await filaJuan.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
-    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await filaJuan.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await modal.getByRole('button', { name: 'Desactivar…' }).click();
     await expect(modal.getByText('Entrará solo con usuario y contraseña.')).toBeVisible();
     await expect(modal.getByText('Se cierran todas sus sesiones abiertas.')).toHaveCount(0);
-    await modal.getByRole('button', { name: 'Desactivar verificación' }).click();
-    await expect(page.getByText('Verificación en dos pasos desactivada.')).toBeVisible();
+    await modal.getByRole('button', { name: 'Desactivar MFA' }).click();
+    await expect(page.getByText('MFA desactivado.')).toBeVisible();
     expect(llamadas).toEqual(['/api/users/2/mfa/desactivar']);
     await expect(filaJuan.getByText('Inactiva', { exact: true })).toBeVisible();
 
@@ -302,8 +306,8 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y verificación en
 
     const filaJuan = page.getByRole('table').getByRole('row', { name: /jperez/ });
     await expect(filaJuan.getByText('Por vincular', { exact: true })).toBeVisible();
-    await filaJuan.getByRole('button', { name: 'Verificación en dos pasos de Juan Pérez' }).click();
-    const modal = page.getByRole('dialog', { name: 'Verificación en dos pasos de Juan Pérez' });
+    await filaJuan.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
+    const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await expect(modal.getByText('Juan Pérez vinculará su app en su próximo ingreso.')).toBeVisible();
     await modal.getByRole('button', { name: 'Cancelar activación' }).click();
 

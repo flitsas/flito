@@ -444,6 +444,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #13428 (AC3): Perfil — la contraseña propia (en línea) y los datos propios. Antes no tenían guarda (cualquiera).
   { fichero: 'users/users.routes.ts', metodo: 'PATCH', ruta: '/:id/password', condicion: 'propia', codigo: 'perfil.contrasena.cambiar' },
   { fichero: 'auth/auth.routes.ts', metodo: 'GET', ruta: '/perfil', codigo: 'perfil.datos.ver' },
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): la autogestión del MFA propio. El estado reutiliza
+  // `perfil.datos.ver`; las mutaciones piden `perfil.mfa.gestionar` (función propia, sembrada por la 0350).
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'GET', ruta: '/', codigo: 'perfil.datos.ver' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/vincular', codigo: 'perfil.mfa.gestionar' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/vincular/confirmar', codigo: 'perfil.mfa.gestionar' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/rotar', codigo: 'perfil.mfa.gestionar' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/desactivar', codigo: 'perfil.mfa.gestionar' },
   // HU #12171 — el historial de cambios: dos rutas nuevas con codigo propio (admin y auditor).
   { fichero: 'users/users.routes.ts', metodo: 'GET', ruta: '/auditoria', codigo: 'usuarios.auditoria.ver' },
   { fichero: 'users/users.routes.ts', metodo: 'GET', ruta: '/auditoria/titulares', codigo: 'usuarios.auditoria.filtrar' },

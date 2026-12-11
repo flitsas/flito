@@ -305,7 +305,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     // + 3 de la HU #13428 (3 nuevas de clientes − el transitorio `clients.clientes.administrar` + `perfil.datos.ver`)
     // + 1 de la HU #13945 (`clients.clientes.estado`: impacto y estado del cliente comparten código)
     // + 1 de la HU #13954 (`clients.clientes.eliminar`)
-    expect(codigosLegado.size).toBe(96);
+    // + 1 de la Épica #14706 (`perfil.mfa.gestionar`: las cuatro mutaciones del MFA propio comparten código)
+    expect(codigosLegado.size).toBe(97);
   });
 
   it('HU #13421 — varias guardas con el mismo código exigen IGUALDAD de reparto: una lista distinta revienta (no se une)', () => {
