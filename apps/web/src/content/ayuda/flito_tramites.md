@@ -16,8 +16,8 @@ consultas:
   - dónde veo los trámites listos para entregar
   - cómo anulo un lote
   - por qué no veo un trámite
-version: 4.0
-fecha: 2026-12-09
+version: 4.2
+fecha: 2026-12-11
 ---
 ## Qué es
 
@@ -55,7 +55,7 @@ FLITO ya no marca los trámites como entregados: lo hace **FLIT 2**. En **Entreg
 5. En FLIT 2, abra **Trámites › Cambio masivo a entregado** y pegue el texto. Si el lote mezcla varias compañías, la página se lo avisa: debe pegarlo un SuperAdmin de FLIT 2. Un lote de una sola compañía lo puede pegar un usuario de esa compañía con el permiso de cambio masivo.
 6. Vuelva a la página del lote cuando quiera ver el avance. En **Lotes enviados**, debajo de los listos en **Entregas a FLIT 2**, **Avance** dice cuántos ya están en Entregado (por ejemplo, **33 de 37**) y **Estado** dice **Generado**, **Parcial · N pendientes**, **Aplicado**, **Expirado · N sin aplicar** o **Anulado**. **Pendientes de LT-NNNN** lista los que FLIT 2 aún no reporta en Entregado; el motivo lo ve quien aplicó el lote en FLIT 2. Los listos, los lotes enviados y los pendientes tienen **Columnas**, como la bandeja.
 7. Los trámites que FLIT 2 no pueda pasar (por ejemplo, con firmas pendientes) se quedan pendientes. A los 7 días el lote vence y esos trámites quedan libres para otro lote.
-8. Para liberar antes los pendientes, en la página de un lote abierto pulse **Anular lote** y confirme con **Sí, anular LT-NNNN**. Solo lo ve quien puede generar lotes.
+8. Para liberar antes los pendientes, en la página de un lote abierto pulse **Anular lote** y confirme con **Sí, anular LT-NNNN**. Solo lo ve quien puede generar lotes. Un lote cerrado (**Anulado**, **Expirado** o **Aplicado**) ya no muestra el texto ni **Copiar para FLIT 2**: en su lugar, un aviso le dice que no se pega en FLIT 2 (por ejemplo, **Este lote está anulado: no se pega en FLIT 2. Sus trámites pendientes quedaron libres para otro lote.** o **FLIT 2 ya aplicó este lote: no hay nada que pegar.**).
 
 **Precaución:** anular un lote en FLITO no lo detiene en FLIT 2: si ya lo pegó allá, FLIT 2 lo sigue aplicando.
 
