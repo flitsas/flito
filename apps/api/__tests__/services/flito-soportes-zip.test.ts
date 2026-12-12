@@ -2055,3 +2055,22 @@ describe('Bug #14532 — un PDF por tipo de un impuesto (POST /:id/soportes/pdf)
     expect(lecturasDe('flito_impuestos')).toHaveLength(0);
   });
 });
+
+// ───────────── Épica #14682 §13.7 · los tipos nuevos del catálogo NO entran en las superficies internas ─────────────
+
+describe('Épica #14682 §13.7 — regresión: `derecho_transito` y `logistica_entrega` siguen siendo 400 fuera del ZIP público', () => {
+  for (const tipo of ['derecho_transito', 'logistica_entrega']) {
+    it(`Gestión de trámites con \`${tipo}\` → 400`, async () => {
+      const r = await pedirZip(TRAMITES, await sesion(), { ids: [TRAMITE_A], tipos: [tipo] });
+      expect(r.status).toBe(400);
+    });
+    it(`Impuestos con \`${tipo}\` → 400`, async () => {
+      const r = await pedirZip(IMPUESTOS, await sesion(), { ids: [IMP_A], tipos: [tipo] });
+      expect(r.status).toBe(400);
+    });
+    it(`SOAT con \`${tipo}\` → 400 (su cuerpo no admite \`tipos\`)`, async () => {
+      const r = await pedirZip(SOAT, await sesion(), { ids: [SOAT_A], tipos: [tipo] });
+      expect(r.status).toBe(400);
+    });
+  }
+});

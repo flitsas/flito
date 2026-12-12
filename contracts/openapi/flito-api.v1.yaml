@@ -105024,6 +105024,341 @@ paths:
                       - FILAS_EXCEDIDAS
                 required:
                   - error
+  /api/public/torre-cliente/tramites:
+    post:
+      operationId: post-api-public-torre-cliente-tramites
+      tags:
+        - flito-torre-cliente
+      summary: POST /api/public/torre-cliente/tramites
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.tramites.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                placa:
+                  type: string
+                pagina:
+                  type: integer
+                  minimum: 1
+                tamano:
+                  anyOf:
+                    - type: number
+                      enum:
+                        - 25
+                    - type: number
+                      enum:
+                        - 50
+                    - type: number
+                      enum:
+                        - 100
+                token:
+                  type: string
+                desde:
+                  type: string
+                hasta:
+                  type: string
+              required:
+                - pagina
+                - tamano
+                - token
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rango:
+                    type: object
+                    properties:
+                      desde:
+                        type: string
+                      hasta:
+                        type: string
+                    required:
+                      - desde
+                      - hasta
+                  pagina:
+                    type: number
+                  tamano:
+                    type: number
+                    enum:
+                      - 50
+                      - 100
+                      - 25
+                  total:
+                    type: number
+                  filas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        placa:
+                          type:
+                            - string
+                            - "null"
+                        idFlit:
+                          type: string
+                        tipoTramite:
+                          type:
+                            - string
+                            - "null"
+                        estado:
+                          type:
+                            - string
+                            - "null"
+                        creadoEn:
+                          type: string
+                        compania:
+                          type:
+                            - string
+                            - "null"
+                        soportes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                              origen:
+                                type: string
+                                enum:
+                                  - soat
+                                  - logistica
+                                  - impuesto
+                                  - derecho
+                              tipo:
+                                type: string
+                              nombreArchivo:
+                                type: string
+                              subidoEn:
+                                type: string
+                              heredadoDeIdFlit:
+                                type:
+                                  - string
+                                  - "null"
+                            required:
+                              - id
+                              - origen
+                              - tipo
+                              - nombreArchivo
+                              - subidoEn
+                              - heredadoDeIdFlit
+                      required:
+                        - id
+                        - placa
+                        - idFlit
+                        - tipoTramite
+                        - estado
+                        - creadoEn
+                        - compania
+                        - soportes
+                required:
+                  - rango
+                  - pagina
+                  - tamano
+                  - total
+                  - filas
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - no_disponible
+                      - RANGO_EXCEDIDO
+                      - FILAS_EXCEDIDAS
+                required:
+                  - error
+  /api/public/torre-cliente/tramites/soporte:
+    post:
+      operationId: post-api-public-torre-cliente-tramites-soporte
+      tags:
+        - flito-torre-cliente
+      summary: POST /api/public/torre-cliente/tramites/soporte
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.tramites.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                tramiteId:
+                  type: string
+                  format: uuid
+                soporteId:
+                  type: string
+                  format: uuid
+              required:
+                - token
+                - tramiteId
+                - soporteId
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - no_disponible
+                      - RANGO_EXCEDIDO
+                      - FILAS_EXCEDIDAS
+                required:
+                  - error
+  /api/public/torre-cliente/tramites/soportes/zip:
+    post:
+      operationId: post-api-public-torre-cliente-tramites-soportes-zip
+      tags:
+        - flito-torre-cliente
+      summary: POST /api/public/torre-cliente/tramites/soportes/zip
+      description: "Fuente: apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.tramites.routes.ts. Sin authMiddleware en su cadena: pública o con autenticación propia (token, HMAC o magic link); ver la fuente."
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                tramiteIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  minItems: 1
+                tipos:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - factura_soat
+                      - derecho_transito
+                      - liquidacion_impuesto
+                      - pago_impuesto
+                      - logistica_entrega
+                  minItems: 1
+              required:
+                - token
+                - tramiteIds
+                - tipos
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - no_disponible
+                          - RANGO_EXCEDIDO
+                          - FILAS_EXCEDIDAS
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
   /api/public/tramite-verificar:
     get:
       operationId: get-api-public-tramite-verificar
