@@ -105195,8 +105195,8 @@ paths:
                   motivo:
                     type: string
                     enum:
-                      - no_disponible
                       - RANGO_EXCEDIDO
+                      - no_disponible
                       - FILAS_EXCEDIDAS
                 required:
                   - error
@@ -105264,8 +105264,8 @@ paths:
                   motivo:
                     type: string
                     enum:
-                      - no_disponible
                       - RANGO_EXCEDIDO
+                      - no_disponible
                       - FILAS_EXCEDIDAS
                 required:
                   - error
@@ -105345,8 +105345,8 @@ paths:
                       motivo:
                         type: string
                         enum:
-                          - no_disponible
                           - RANGO_EXCEDIDO
+                          - no_disponible
                           - FILAS_EXCEDIDAS
                     required:
                       - error
