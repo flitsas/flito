@@ -5,7 +5,7 @@
 // Ley 1581 / AGENTS §14: los filtros viven en el estado de la página y viajan en el BODY de `POST /informes/buscar`;
 // nunca en la URL ni en `localStorage`. D-b7: el filtro de fechas va por el periodo del informe (solapamiento).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useMatch, useNavigate } from 'react-router-dom';
 import {
   FUNCION_INFORMES_GENERAR, FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR, type BuscarInformesBody, type EstadoInforme, type InformeResumen, type ModeloInforme,
   type PaginaInformes,
@@ -22,8 +22,9 @@ import { Icono } from '../components/flit/kit/Icono';
 import type { EstadoUi } from '../components/flit/Cargador';
 import { useAuth } from '../lib/auth';
 import { buscarInformes, listarClientesInforme, listarModelosInforme } from '../lib/informes';
+import FlitoInformesProgramaciones from './FlitoInformesProgramaciones';
 import {
-  ChipEstado, ComboCliente, ENVOLTURA, PESTANAS_INFORMES, RUTA_INFORMES, fechaHora, periodoInforme, type ClientesInforme,
+  ChipEstado, ComboCliente, ENVOLTURA, PESTANAS_INFORMES, RUTA_INFORMES, RUTA_PROGRAMACIONES, fechaHora, periodoInforme, type ClientesInforme,
 } from './informes/piezasInformes';
 
 const TAMANO = 25;
@@ -42,7 +43,16 @@ const OPCIONES_ESTADO = [
 
 type Modelos = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'ok'; modelos: ModeloInforme[] };
 
+/**
+ * (PR c2) `/flito/informes/programaciones` entra por esta misma ruta (segmento opcional en `App.tsx`) y este mismo
+ * chunk lazy, en lugar de una `<Route>` y un `lazy()` propios: cada uno suma bytes al chunk de entrada (`/login`), que
+ * está en el límite de `check:bundle`. Mismo PageSlug (D-c8); la pestaña guarda su permiso dentro.
+ */
 export default function FlitoInformes() {
+  return useMatch(RUTA_PROGRAMACIONES) ? <FlitoInformesProgramaciones /> : <ListaInformes />;
+}
+
+function ListaInformes() {
   const navegar = useNavigate();
   const { hasFuncion } = useAuth();
   const puedeGenerar = hasFuncion(FUNCION_INFORMES_GENERAR);

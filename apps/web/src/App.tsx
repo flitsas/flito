@@ -30,8 +30,6 @@ const FlitoInformes = lazy(() => import('./pages/FlitoInformes'));
 const NuevoInforme = lazy(() => import('./pages/informes/NuevoInforme'));
 const DetalleInforme = lazy(() => import('./pages/informes/DetalleInforme'));
 const FlitoInformesModelos = lazy(() => import('./pages/FlitoInformesModelos'));
-// (PR c2) Pestaña «Programaciones» de Informes: mismo PageSlug; la página guarda `informes.programaciones.gestionar`.
-const FlitoInformesProgramaciones = lazy(() => import('./pages/FlitoInformesProgramaciones'));
 const FlitoServiciosAdicionales = lazy(() => import('./pages/FlitoServiciosAdicionales'));
 const FlitoConciliacion = lazy(() => import('./pages/FlitoConciliacion'));
 const FlitoConciliacionBoleta = lazy(() => import('./pages/FlitoConciliacionBoleta'));
@@ -319,9 +317,9 @@ function AppRoutes() {
         <Route path="/flito/clientes-360" element={<ProtectedRoute page="flito_clientes_360"><Lazy><FlitoClientes360 /></Lazy></ProtectedRoute>} />
         <Route path="/flito/clientes-360/:clienteId" element={<ProtectedRoute page="flito_clientes_360"><Lazy><FlitoClientes360 /></Lazy></ProtectedRoute>} />
         {/* Épica #14911 (PR b): `/nuevo` y `/modelos` son estáticas y ganan a `/:informeId` (uuid opaco). */}
-        <Route path="/flito/informes" element={<ProtectedRoute page="flito_informes"><Lazy><FlitoInformes /></Lazy></ProtectedRoute>} />
+        {/* (PR c2) Segmento opcional: `/flito/informes/programaciones` entra por el mismo chunk (presupuesto del entry). */}
+        <Route path="/flito/informes/programaciones?" element={<ProtectedRoute page="flito_informes"><Lazy><FlitoInformes /></Lazy></ProtectedRoute>} />
         <Route path="/flito/informes/nuevo" element={<ProtectedRoute page="flito_informes"><Lazy><NuevoInforme /></Lazy></ProtectedRoute>} />
-        <Route path="/flito/informes/programaciones" element={<ProtectedRoute page="flito_informes"><Lazy><FlitoInformesProgramaciones /></Lazy></ProtectedRoute>} />
         <Route path="/flito/informes/modelos" element={<ProtectedRoute page="flito_informes_modelos"><Lazy><FlitoInformesModelos /></Lazy></ProtectedRoute>} />
         <Route path="/flito/informes/:informeId" element={<ProtectedRoute page="flito_informes"><Lazy><DetalleInforme /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
