@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  FUNCION_INFORMES_GENERAR, type BuscarInformesBody, type EstadoInforme, type InformeResumen, type ModeloInforme,
+  FUNCION_INFORMES_GENERAR, FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR, type BuscarInformesBody, type EstadoInforme, type InformeResumen, type ModeloInforme,
   type PaginaInformes,
 } from '@operaciones/shared-types';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
@@ -16,13 +16,14 @@ import FlitSelect from '../components/flit/FlitSelect';
 import RangoFechas, { type Rango } from '../components/flit/RangoFechas';
 import InlineAlert from '../components/flit/InlineAlert';
 import FiltrosPlegables from '../components/flit/FiltrosPlegables';
+import Pestanas from '../components/flit/Pestanas';
 import { claseBoton } from '../components/flit/GradientButton';
 import { Icono } from '../components/flit/kit/Icono';
 import type { EstadoUi } from '../components/flit/Cargador';
 import { useAuth } from '../lib/auth';
 import { buscarInformes, listarClientesInforme, listarModelosInforme } from '../lib/informes';
 import {
-  ChipEstado, ComboCliente, ENVOLTURA, RUTA_INFORMES, fechaHora, periodoInforme, type ClientesInforme,
+  ChipEstado, ComboCliente, ENVOLTURA, PESTANAS_INFORMES, RUTA_INFORMES, fechaHora, periodoInforme, type ClientesInforme,
 } from './informes/piezasInformes';
 
 const TAMANO = 25;
@@ -30,11 +31,13 @@ const TAMANO = 25;
 // iguala al combobox y a RangoFechas (44 px táctil, 40 px desde lg) y `-mb-1` compensa ese margen para que los
 // controles de la barra queden a la misma línea con la rejilla alineada abajo.
 const MISMA_ALTURA = 'min-w-0 -mb-1 [&_select]:block [&_select]:min-h-[44px] [&_select]:py-2 lg:[&_select]:min-h-10';
-/** En (b) solo existen estos dos; (c) suma «Enviado» y «Error de envío» (UX §3.3). */
+/** Los cuatro estados (UX §3.3 y §19: (c) suma «Enviado» y «Error de envío»). */
 const OPCIONES_ESTADO = [
   { valor: '', etiqueta: 'Todos los estados' },
   { valor: 'por_revisar', etiqueta: 'Por revisar' },
   { valor: 'generado', etiqueta: 'Generado' },
+  { valor: 'enviado', etiqueta: 'Enviado' },
+  { valor: 'error_envio', etiqueta: 'Error de envío' },
 ];
 
 type Modelos = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'ok'; modelos: ModeloInforme[] };
@@ -43,6 +46,8 @@ export default function FlitoInformes() {
   const navegar = useNavigate();
   const { hasFuncion } = useAuth();
   const puedeGenerar = hasFuncion(FUNCION_INFORMES_GENERAR);
+  // UX §18.1: la tira «Informes | Programaciones» solo con permiso de programar (una pestaña sola no aporta).
+  const puedeProgramar = hasFuncion(FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR);
 
   // ── Filtros (estado de la página) ──
   const [clienteId, setClienteId] = useState<number | null>(null);
@@ -134,6 +139,7 @@ export default function FlitoInformes() {
             <Icono nombre="mas" size={18} /> Nuevo informe
           </button>
         ) : undefined} />
+      {puedeProgramar && <Pestanas etiqueta="Secciones de Informes" pestanas={PESTANAS_INFORMES} />}
 
       {porRevisar > 0 && estado !== 'por_revisar' && status !== 'error' && (
         // Acción debajo del texto: el aviso del kit no envuelve y en 375 px apretaba el texto.

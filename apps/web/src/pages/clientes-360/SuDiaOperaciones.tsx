@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  FILAS_RUTINA_MAX, FUNCION_CLIENTES_360_RUTINA_EDITAR, TAREA_RUTINA_MAX,
+  FILAS_RUTINA_MAX, FUNCION_CLIENTES_360_RUTINA_EDITAR, FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR, TAREA_RUTINA_MAX,
   type FilaRutinaAutomatica, type FilaRutinaCliente360, type RutinaCliente360,
 } from '@operaciones/shared-types';
 import StatusChip from '../../components/flit/StatusChip';
@@ -47,6 +47,8 @@ export default function SuDiaOperaciones({ clienteId, clienteNombre }: { cliente
   const { user, hasFuncion } = useAuth();
   const puedeEditar = hasFuncion(FUNCION_CLIENTES_360_RUTINA_EDITAR);
   const veConfigEnvios = hasPage(user, 'flito_envios_config');
+  // (c) UX §19 / N-c3: «Programaciones de informes» enlaza solo con permiso de programar; sin él, texto plano.
+  const veProgramaciones = hasFuncion(FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR);
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
   const [editando, setEditando] = useState<FilaRutinaCliente360 | 'nueva' | null>(null);
   const [borrando, setBorrando] = useState<FilaRutinaCliente360 | null>(null);
@@ -165,7 +167,9 @@ export default function SuDiaOperaciones({ clienteId, clienteNombre }: { cliente
                           ? <>Lo configura {veConfigEnvios
                             ? <Link to={`/flito/envios/config/${f.compania.id}`} className="enlace-btn">Envío de soportes</Link>
                             : 'Envío de soportes'} · {f.compania.nombre}</>
-                          : `Lo configura una programación de informes · ${f.compania.nombre}`}
+                          : <>Lo configura {veProgramaciones
+                            ? <Link to="/flito/informes/programaciones" className="enlace-btn">Programaciones de informes</Link>
+                            : 'Programaciones de informes'} · {f.compania.nombre}</>}
                       </span>
                     )}
                   </span>

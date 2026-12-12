@@ -468,7 +468,7 @@ const AUTOMATICAS = [
 ];
 
 /** Rutina en memoria: el PUT crea/edita y el DELETE borra; devuelve las escrituras para comprobar el body. */
-async function montarRutina(page: Page, inicial: FilaManual[], opciones: { autoFalla?: () => boolean; falla?: () => boolean; llena?: boolean } = {}) {
+async function montarRutina(page: Page, inicial: FilaManual[], opciones: { autoFalla?: () => boolean; falla?: () => boolean; llena?: boolean; automaticas?: Json[] } = {}) {
   const filas = [...inicial];
   const escrituras: { metodo: string; url: string; body: Json | null }[] = [];
   await page.route(RE_RUTINA, async (route) => {
@@ -478,7 +478,7 @@ async function montarRutina(page: Page, inicial: FilaManual[], opciones: { autoF
       if (opciones.falla?.()) return json(route, 503, { error: 'no_disponible' });
       return json(route, 200, {
         manuales: filas,
-        automaticas: opciones.autoFalla?.() ? { estado: 'error', motivo: 'no_disponible' } : { estado: 'ok', datos: AUTOMATICAS },
+        automaticas: opciones.autoFalla?.() ? { estado: 'error', motivo: 'no_disponible' } : { estado: 'ok', datos: opciones.automaticas ?? AUTOMATICAS },
       });
     }
     const body = metodo === 'PUT' ? (req.postDataJSON() as Json) : null;
@@ -564,6 +564,20 @@ test.describe('Cliente 360 · Su día en Operaciones (Épica #14911, PR b)', () 
     expect(escrituras.at(-1)!.metodo).toBe('DELETE');
     expect(escrituras.every((e) => !new URL(e.url).search)).toBe(true);
   });
+
+  for (const conPermiso of [true, false]) {
+    test(`(c) informe diario programado: «Programaciones de informes» ${conPermiso ? 'enlaza con' : 'es texto sin'} permiso de programar (N-c3)`, async ({ page }) => {
+      const diaria = { hora: '06:00', tarea: 'Preparar el informe diario «Resumen ejecutivo» para revisar', origen: 'informe_programado', compania: { id: IDS.cabeza, nombre: CABEZA } };
+      await loginAs(page, ADMIN_USER, conPermiso ? { funciones: [...conRutina.funciones, 'informes.programaciones.gestionar'] } : conRutina);
+      await montar(page);
+      await montarRutina(page, [], { automaticas: [diaria] });
+      await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+      await expect(tareas(page).nth(0)).toContainText(`Preparar el informe diario «Resumen ejecutivo» para revisarLo configura Programaciones de informes · ${CABEZA}`);
+      const enlace = tareas(page).nth(0).getByRole('link', { name: 'Programaciones de informes' });
+      if (conPermiso) await expect(enlace).toHaveAttribute('href', '/flito/informes/programaciones');
+      else await expect(enlace).toHaveCount(0);
+    });
+  }
 
   test('sin `rutina_editar`: solo lectura, sin «Añadir tarea» ni menús', async ({ page }) => {
     await loginAs(page, ADMIN_USER);
