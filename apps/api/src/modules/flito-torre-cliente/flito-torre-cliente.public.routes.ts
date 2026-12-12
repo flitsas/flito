@@ -17,47 +17,34 @@
 //     `logPiiAccessOrThrow` (`export`) ANTES de escribir el archivo (503 sin archivo si falla); más de
 //     `FILAS_DETALLE_EXPORTAR_MAX` filas → 422; un bloque con error → 503 (el libro no se entrega a medias).
 //   · Logs: NUNCA el body ni el token. Solo el `enlaceId` (uuid) y el nombre del error.
+//   · Las piezas comunes (cabeceras, esquemas, respuestas, lookup y errores) viven en `.public.comun.ts`; «Mis trámites»
+//     (`/tramites*`, §13) se monta como subrouter en `.tramites.routes.ts`.
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
-  CORTE_VALOR_MAX_TORRE_CLIENTE, DIMENSIONES_CORTE_TORRE_CLIENTE, MENSAJE_ENLACE_NO_VALIDO_TORRE_CLIENTE,
-  MENSAJE_NO_DISPONIBLE_TORRE_CLIENTE, ORIGENES_TORRE_CLIENTE, TOKEN_TORRE_CLIENTE_RE, type ErrorTorreClienteDto,
-  type RespuestaTorreCliente,
+  CORTE_VALOR_MAX_TORRE_CLIENTE, DIMENSIONES_CORTE_TORRE_CLIENTE, ORIGENES_TORRE_CLIENTE, type RespuestaTorreCliente,
 } from '@operaciones/shared-types';
-import { loggerFor } from '../../shared/logger.js';
 import {
   torreClienteConsultaLimiter, torreClienteDetalleLimiter, torreClienteExportLimiter,
 } from '../../shared/middleware/rateLimiter.js';
 import { logPiiAccessOrThrow } from '../../shared/pii-audit.js';
 import { hoyColombia } from '../../shared/utils/fecha-rango.js';
-import { companiasDeConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
 import { exportarDetalle } from '../flito-torre/flito-torre.detalle-export.js';
-import { RangoTorreExcedidoError } from '../flito-torre/flito-torre.filtro.js';
 import { escribirLibro } from '../flito-torre/flito-torre.tablero-export.js';
-import { TorreConsultaInvalidaError } from '../flito-torre/flito-torre.service.js';
-import type { AlcancePublico } from './flito-torre-cliente.bloques.js';
-import {
-  DetalleClienteExcedeTopeError, DetalleClienteInvalidoError, consultarDetalleCliente, exportacionDetalleCliente,
-} from './flito-torre-cliente.detalle.service.js';
-import { resolverEnlacePorToken, type EnlaceResuelto } from './flito-torre-cliente.enlace.service.js';
+import { consultarDetalleCliente, exportacionDetalleCliente } from './flito-torre-cliente.detalle.service.js';
 import { datosExportacionPublica, libroTorreCliente } from './flito-torre-cliente.export.js';
 import {
-  RangoClienteInvalidoError, consultarTableroCliente, resolverRangoCliente as resolverRangoPublico,
-} from './flito-torre-cliente.tablero.service.js';
+  PLACA_PREFIJO, TAMANO_PAGINA, cabecerasPublicas, camposRango, datosNoValidos, noValido, resolver, resolverActivo,
+  responderError, tokenDe,
+} from './flito-torre-cliente.public.comun.js';
+import { consultarTableroCliente, resolverRangoCliente as resolverRangoPublico } from './flito-torre-cliente.tablero.service.js';
+import tramitesRouter from './flito-torre-cliente.tramites.routes.js';
 
-const log = loggerFor('flito-torre-cliente');
 const router = Router();
 
-router.use((_req: Request, res: Response, next) => {
-  res.set('Cache-Control', 'no-store');
-  res.set('X-Robots-Tag', 'noindex, nofollow');
-  res.set('Referrer-Policy', 'no-referrer');
-  next();
-});
-
-const FECHA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s));
-const camposRango = { token: z.string(), desde: FECHA.optional(), hasta: FECHA.optional() };
+router.use(cabecerasPublicas);
+// «Mis trámites» (Épica #14682 addendum D9–D14, §13): DESPUÉS de las cabeceras, que hereda.
+router.use('/tramites', tramitesRouter);
 
 const consultaSchema = z.object(camposRango).strict();
 const camposCorte = {
@@ -68,58 +55,15 @@ const camposCorte = {
     valor: z.string().max(CORTE_VALOR_MAX_TORRE_CLIENTE).nullable(),
   }).strict().optional(),
   hoy: z.boolean().optional(),
-  // AGENTS §14: la placa solo en el body. Prefijo de 3 a 7 [A-Z0-9] (el mismo validador que `FiltrosDetalleTorre.placa`).
-  placa: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,7}$/).optional(),
+  placa: PLACA_PREFIJO.optional(),
 };
 const detalleSchema = z.object({
   ...camposCorte,
   pagina: z.number().int().min(1),
-  tamano: z.union([z.literal(25), z.literal(50), z.literal(100)]),
+  tamano: TAMANO_PAGINA,
 }).strict();
 /** `/detalle/exportar`: el corte sin paginar (`ExportarDetalleTorreClienteBody`). */
 const exportarDetalleSchema = z.object(camposCorte).strict();
-
-const responder = (res: Response, status: number, cuerpo: ErrorTorreClienteDto) => { res.status(status).json(cuerpo); };
-const noValido = (res: Response) => responder(res, 404, { error: MENSAJE_ENLACE_NO_VALIDO_TORRE_CLIENTE });
-const noDisponible = (res: Response) => responder(res, 503, { error: MENSAJE_NO_DISPONIBLE_TORRE_CLIENTE, motivo: 'no_disponible' });
-const datosNoValidos = (res: Response) => responder(res, 400, { error: 'Datos no válidos.' });
-
-/** Token con formato válido o `null` (el 404 genérico se responde igual que si no existiera). */
-function tokenDe(body: unknown): string | null {
-  const token = (body as { token?: unknown } | null)?.token;
-  return typeof token === 'string' && TOKEN_TORRE_CLIENTE_RE.test(token) ? token : null;
-}
-
-interface EnlaceConAlcance { enlace: EnlaceResuelto; nombre: string; alc: AlcancePublico }
-
-/** Lookup del enlace + la concesión. `null` = 404 genérico (desconocido, regenerado o cliente borrado). */
-async function resolver(token: string): Promise<EnlaceConAlcance | null> {
-  const enlace = await resolverEnlacePorToken(token);
-  if (!enlace) return null;
-  const concesion = await companiasDeConcesion(enlace.clienteId);
-  const propia = concesion.companias[0];
-  if (!propia) return null;
-  return {
-    enlace, nombre: propia.nombre,
-    alc: { clienteId: enlace.clienteId, esCabeza: concesion.esCabeza, companias: concesion.companias },
-  };
-}
-
-/** Errores comunes; nunca loguea el body, el token ni la placa. */
-function responderError(e: unknown, res: Response, enlaceId: string | null): void {
-  if (res.headersSent) {
-    // El archivo ya empezó a salir: no hay JSON posible, se corta la conexión (el cliente ve la descarga fallida).
-    log.error({ enlaceId, err: e instanceof Error ? e.name : undefined }, 'exportación de la torre del cliente interrumpida');
-    res.destroy();
-    return;
-  }
-  if (e instanceof RangoTorreExcedidoError) { responder(res, 400, { error: e.message, motivo: 'RANGO_EXCEDIDO' }); return; }
-  if (e instanceof RangoClienteInvalidoError) { responder(res, 400, { error: e.message }); return; }
-  if (e instanceof DetalleClienteExcedeTopeError) { responder(res, 422, { error: e.message, motivo: 'FILAS_EXCEDIDAS' }); return; }
-  if (e instanceof DetalleClienteInvalidoError || e instanceof TorreConsultaInvalidaError) { datosNoValidos(res); return; }
-  log.error({ enlaceId, err: e instanceof Error ? e.name : undefined }, 'torre del cliente no disponible');
-  noDisponible(res);
-}
 
 router.post('/consultar', torreClienteConsultaLimiter, async (req: Request, res: Response) => {
   const token = tokenDe(req.body);
@@ -169,12 +113,6 @@ router.post('/detalle', torreClienteDetalleLimiter, async (req: Request, res: Re
     responderError(e, res, enlaceId);
   }
 });
-
-/** Enlace resuelto, activo y con el cliente activo; `null` = 404 genérico (fuera de `/consultar` no se distingue). */
-async function resolverActivo(token: string): Promise<EnlaceConAlcance | null> {
-  const r = await resolver(token);
-  return r && r.enlace.activa && r.enlace.clienteActivo ? r : null;
-}
 
 router.post('/exportar', torreClienteExportLimiter, async (req: Request, res: Response) => {
   const token = tokenDe(req.body);

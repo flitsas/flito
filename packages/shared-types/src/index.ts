@@ -206,6 +206,7 @@ export * from './flito-lotes.js';
 export * from './auth-mfa.js';
 // Épica #14682 (ADR-0058): torre de control por cliente con enlace sin login.
 export * from './flito-torre-cliente.js';
+export * from './flito-torre-cliente-tramites.js';
 // Épica #14712 (ADR-0060): envío automático de soportes por correo (funciones, estados, límites, DTOs).
 export * from './flito-envio-soportes.js';
 // Épica #14911 (ADR-0061): ficha «Cliente 360» (funciones, salud, DTOs de lista, ficha y detalle).
