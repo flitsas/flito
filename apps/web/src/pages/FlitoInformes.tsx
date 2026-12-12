@@ -49,7 +49,8 @@ type Modelos = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'ok'; modelos:
  * está en el límite de `check:bundle`. Mismo PageSlug (D-c8); la pestaña guarda su permiso dentro.
  */
 export default function FlitoInformes() {
-  return useMatch(RUTA_PROGRAMACIONES) ? <FlitoInformesProgramaciones /> : <ListaInformes />;
+  const enProgramaciones = useMatch(RUTA_PROGRAMACIONES);
+  return enProgramaciones ? <FlitoInformesProgramaciones /> : <ListaInformes />;
 }
 
 function ListaInformes() {
