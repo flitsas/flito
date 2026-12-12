@@ -54,6 +54,8 @@ export const repoCron = {
   },
   async existeCorte(programacionId: string, desde: string, hasta: string): Promise<boolean> {
     const [f] = await db.select({ id: flitoInformes.id }).from(flitoInformes).where(and(
+      // `origen` lo implica el CHECK, pero Postgres no lo deduce: sin él no usa `uq_flito_informes_corte_programado` (parcial).
+      eq(flitoInformes.origen, 'programado'),
       eq(flitoInformes.programacionId, programacionId), eq(flitoInformes.periodoDesde, desde), eq(flitoInformes.periodoHasta, hasta),
     )).limit(1);
     return Boolean(f);

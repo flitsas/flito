@@ -43,7 +43,7 @@ const columnas = {
   modeloValido: modeloValidoSql, frecuencia: P.frecuencia, diaDelMes: P.diaDelMes, hora: P.hora, activa: P.activa,
   para: P.para, cc: P.cc, asunto: P.asuntoPlantilla, cuerpo: P.cuerpoPlantilla, ultimoCorteEn: P.ultimoCorteEn,
   ultimoResultado: P.ultimoResultado, vigenteDesde: P.vigenteDesde, creadoEn: P.creadoEn, actualizadoEn: P.actualizadoEn,
-  ultimoInformeId: sql<string | null>`(SELECT i.id FROM flito_informes i WHERE i.programacion_id = ${P.id}
+  ultimoInformeId: sql<string | null>`(SELECT i.id FROM flito_informes i WHERE i.origen = 'programado' AND i.programacion_id = ${P.id}
     ORDER BY i.generado_en DESC LIMIT 1)`,
 };
 
