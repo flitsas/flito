@@ -9,6 +9,11 @@ const m = vi.hoisted(() => ({
 vi.mock('../../src/db/client.js', () => ({ db: { select: vi.fn(), update: vi.fn(), insert: vi.fn() }, getPoolStats: vi.fn() }));
 vi.mock('../../src/config/env.js', () => ({ env: m.env }));
 vi.mock('../../src/shared/utils/lock.js', () => ({ withLock: m.lock }));
+// `flito-informes.errors.js` re-exporta errores de Torre/Jerarquía, cuyo grafo llega a `shared/redis.js`: sin este mock el
+// cliente ioredis real intenta conectar al cargar y, sin Redis (CI), deja «Unhandled Rejection MaxRetriesPerRequestError».
+vi.mock('../../src/shared/redis.js', () => ({
+  getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../../src/modules/flito-informes/flito-informes.generar.service.js', () => ({ generarInforme: m.generar }));
 vi.mock('../../src/modules/flito-informes/flito-informes.outbox.js', () => ({
   drenarColaInformes: m.drenar, repoOutbox: { retener: m.retener },

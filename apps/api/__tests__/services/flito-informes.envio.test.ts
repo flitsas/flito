@@ -8,6 +8,11 @@ import type { Request } from 'express';
 const m = vi.hoisted(() => ({ audit: vi.fn(), drenar: vi.fn(), from: vi.fn() }));
 vi.mock('../../src/db/client.js', () => ({ db: { select: vi.fn(), transaction: vi.fn() }, getPoolStats: vi.fn() }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: m.audit }));
+// Mismo motivo que en `flito-informes.cron.test.ts`: el grafo de `flito-informes.errors.js` llega a `shared/redis.js` y,
+// sin Redis (CI), el cliente ioredis real deja «Unhandled Rejection MaxRetriesPerRequestError».
+vi.mock('../../src/shared/redis.js', () => ({
+  getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../../src/modules/flito-informes/flito-informes.outbox.js', () => ({ drenarColaInformes: m.drenar }));
 vi.mock('../../src/modules/flito-informes/flito-informes.correo.js', async (orig) => ({
   ...(await orig<typeof import('../../src/modules/flito-informes/flito-informes.correo.js')>()), correoDisponible: m.from,

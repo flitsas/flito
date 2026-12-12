@@ -9,6 +9,11 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 const m = vi.hoisted(() => ({ audit: vi.fn(), cliente: vi.fn() }));
 vi.mock('../../src/db/client.js', () => ({ db: { select: vi.fn(), insert: vi.fn(), update: vi.fn() }, getPoolStats: vi.fn() }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: m.audit }));
+// Mismo motivo que en `flito-informes.cron.test.ts`: el grafo de `flito-informes.errors.js` llega a `shared/redis.js` y,
+// sin Redis (CI), el cliente ioredis real deja «Unhandled Rejection MaxRetriesPerRequestError».
+vi.mock('../../src/shared/redis.js', () => ({
+  getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../../src/modules/flito-informes/flito-informes.generar.service.js', () => ({ repoGenerar: { cliente: m.cliente } }));
 
 const svc = await import('../../src/modules/flito-informes/flito-informes.programaciones.service.js');
