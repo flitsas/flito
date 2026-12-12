@@ -336,7 +336,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14682: pestaña «Torre de control» (B1, v3.10) y su «Excel de la torre» (B3, v3.11).
     // Épica #14712: pestaña «Envío de soportes» con los correos de la compañía (v3.12; capturas sin cambio:
     // la pestaña solo sale con «Ver la configuración de envíos», que el usuario demo de las capturas no tiene).
-    clients: { version: '3.12', fecha: '2026-12-10', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #14911: «Ver Cliente 360» en el ⋮ de la fila (v3.13; capturas sin cambio: el ⋮ queda fuera del encuadre).
+    clients: { version: '3.13', fecha: '2026-12-11', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
     // Épica #14782 PR3: los listos se ven en «Entregas a FLIT 2» (v1.9).

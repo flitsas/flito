@@ -13,6 +13,7 @@ palabras_clave:
   - envío de soportes
   - activos
   - inactivos
+  - cliente 360
 consultas:
   - cómo creo un cliente
   - dónde cambio los datos comerciales de una empresa
@@ -48,8 +49,9 @@ consultas:
   - qué ve el cliente si inactivo su torre de control
   - cómo descargo el Excel de la torre de control de un cliente
   - dónde agrego los correos de una compañía para el envío de soportes
-version: 3.12
-fecha: 2026-12-10
+  - cómo veo las alertas y la operación de un cliente
+version: 3.13
+fecha: 2026-12-11
 ---
 ## Qué es
 
@@ -81,6 +83,7 @@ En la barra de navegación al pie de la pantalla, pulse **Operaciones** y, en el
 14. Para quitar un proveedor de FLITO, pulse **⋮** en su fila y elija **Eliminar** (al final del menú, separada por una línea; solo con la acción **Eliminar proveedores**). Al abrir el menú, FLITO comprueba si se puede eliminar y, mientras tanto, bajo **Eliminar** se lee **Comprobando…**. Si no se puede, la opción aparece apagada y debajo dice por qué: **Primero debe desactivarlo.** (si sigue **Activo**), **Tiene 4 SOAT en curso.** (con el número real), **Es el proveedor de SOAT sin trámite de 2 compañías (Alfa, Beta).** (elija otro proveedor para ellas en el cuadro **Editar** de **Clientes**) o **No se puede eliminar. SOAT: 1 regla de enrutamiento.** (el servicio, el motivo y la cantidad). Si se puede, **Eliminar** abre el cuadro **Eliminar «(proveedor)»**: **Dejará de aparecer en FLITO. Su historial se conserva. No se puede deshacer.** Pulse **Eliminar** para confirmar o **Cancelar**. Verá **Proveedor eliminado.** y el proveedor desaparece de la tabla con cualquier filtro. Su nombre y su NIT quedan libres para un proveedor nuevo. Si algo cambió justo antes de confirmar, el mismo cuadro dice el motivo y no elimina.
 15. Para que una compañía vea sus trámites y cifras sin usuario ni contraseña, abra **Editar** y elija la pestaña **Torre de control** (solo la ve el Administrador, que tiene la acción **Enlace de la torre de control del cliente**). Si nunca se activó, se lee **Al activarla se crea el enlace. Lo podrá copiar aquí y enviarlo al cliente.**: encienda **Torre activa** o pulse **Activar torre**; verá **Torre de control activada para (compañía). Ya puede copiar el enlace.** El cambio se aplica al instante, sin **Guardar**. Bajo **Enlace** está la dirección: pulse **Copiar enlace** y envíela al cliente; **Abrir la torre** la abre en otra pestaña. Si apaga **Torre activa**, el enlace se conserva y quien lo abra verá que la torre está inactiva, sin cifras; al encenderla otra vez, el mismo enlace vuelve a servir. Si el enlace se compartió con quien no debía, pulse **Regenerar enlace** y confirme en **¿Regenerar el enlace?**: el anterior deja de funcionar de inmediato y debe enviar el nuevo. En una compañía de concesión se lee **Es cabeza de concesión: el enlace incluye sus N compañías.** Debajo se ve cuándo se creó y, si aplica, cuándo se regeneró el enlace. Al final de la pestaña está **Excel de la torre**: el mismo libro que descarga el cliente, con todas las hojas y el detalle de trámites con placa, y puede descargarlo aunque la torre no esté activa o nunca se haya activado. Elija el periodo en **Desde** y **Hasta** o con un atajo (**Este mes**, **Mes anterior**, **Últimos 6 meses**, **Últimos 12 meses**, **Este año**); por defecto es el mes en curso y puede tener hasta 24 meses. Pulse **Descargar Excel**: mientras se arma se lee **Preparando Excel…** y, al terminar, **Listo: se descargó el Excel** con el periodo. El archivo lleva el nombre de la compañía y las fechas.
 16. Para indicar a qué correos de la compañía pueden salir sus soportes, abra **Editar** y elija la pestaña **Envío de soportes** (solo la ve quien tiene la acción **Ver la configuración de envíos**, que se reparte desde **Roles y permisos**). Bajo **Correos para envío de soportes** se leen los correos guardados, uno por renglón. Se usan cuando la **configuración de envíos** de la compañía (el enlace lleva a esa pantalla) los elige en **Para** o en **CC**. Con la acción **Configurar el envío de soportes** verá **Agregar correos** (si todavía no tiene) o **Editar correos**: en el campo **Correos de la compañía** escriba uno por línea o sepárelos por coma, y para quitar uno, bórrelo del campo. Pulse **Guardar correos** (o **Cancelar** para dejarlos como estaban) y verá **Correos para envío de soportes de (compañía) guardados.** Puede guardar hasta 10 correos; si deja el campo vacío y guarda, la compañía queda sin correos. Sin esa acción, la pestaña solo muestra los correos.
+17. Para ver cómo va una compañía (sus alertas de hoy, su operación del periodo y quién radica sus trámites), pulse **⋮** al final de su fila y elija **Ver Cliente 360**, la primera opción del menú. Solo aparece si su usuario entra a la pantalla **Cliente 360**. Se abre la ficha de esa compañía en **Cliente 360**, que es de solo lectura.
 
 ![Diagrama: en el cuadro se elige el proveedor de SOAT sin trámite; con Sin proveedor nadie de la compañía puede solicitar; con un proveedor activo, las solicitudes nuevas salen a él; si el proveedor está inactivo, quedan Gestionado por Operaciones](./clients/canal-soat-sin-tramite.svg)
 
