@@ -13,7 +13,7 @@
 
 - **Coexistencia:** todo es FLITO (`flito-*`, bajo `/api/flito/…`). No se tocan los legacy `fleet`, `vehicles`, `tramites` (`tramites_digitales`) ni `soat`.
 - **Genérico multi-cliente:** los HTML de Tesla y Mobilize son solo referencia de forma. No hay ninguna lógica exclusiva de un cliente.
-- **Nivel de detalle:** (a) a nivel de archivo. (b) y (c) a nivel de contrato y decisión, para que (a) no fije nada que haya que repintar después.
+- **Nivel de detalle:** (a) a nivel de archivo (§2.10). (b) a nivel de archivo desde §3.7 (corte recomendado en dos PRs, (b1) API y (b2) UI). (c) a nivel de contrato y decisión.
 
 ---
 
@@ -349,6 +349,180 @@ Confirma quien lo generó o cualquier otra persona con el permiso: no hay cuatro
 - **Dependencia nueva justificada (regla 4):** el repo ya usa Playwright (`@playwright/test` ^1.59 en `apps/web` para E2E). Pasa a dependencia de producción del API, con la misma versión menor fijada. La alternativa sin dependencia (`pdf-lib`) se descartó porque no da la fidelidad con el molde HTML que pidió David (ADR-0061).
 - **Almacenamiento:** S3/MinIO con `services/storage.ts`, clave `${INFORMES_S3_PREFIX}<informeId>/v<version>.pdf` (`INFORMES_S3_PREFIX` por entorno, por defecto `informes/`; en DEV/QA en el configmap de `flit-gitops`, en PDN en el `.env`). Junto al informe se guardan la clave y el `sha256`. El binario no se versiona en git.
 - **Pruebas:** el HTML del molde se prueba como texto (sin navegador): no debe contener ningún `nombre_gestor` del fixture ni el documento del cliente. Una prueba de render real con `pdftotext` queda condicionada a que haya Chromium en el runner.
+
+### 3.7 Corte del PR (b) — recomendado: dos PRs del mismo bloque
+
+**Estimación de líneas de producto** (sin tests, sin `contracts/openapi`, sin docs ni maquetas):
+
+| Pieza | Líneas aprox. |
+|---|---|
+| Esquema Drizzle (`flito-informes.ts` + `flito-clientes-360.ts`) | 200 |
+| Migraciones (4, §3.8) | 300 |
+| shared-types (catálogo, tipos, permisos) | 300 |
+| Árbol de permisos del API (acciones, SQL, registros) | 150 |
+| `flito-informes` API (esquemas, rutas, errores, modelos, datos, generar, IA, render, almacenamiento, limitador) | 1 300 |
+| Moldes `.ts` (10 secciones + CSS + logo SVG) | 700 |
+| Rutina «Su día» backend (`flito-clientes-360`) | 200 |
+| `Dockerfile` + `env.ts` | 20 |
+| **Backend** | **~3 150** |
+| UI Informes (lista, «Nuevo informe» en pasos, previa, hallazgos y confirmar) | 900 |
+| UI Modelos de informe | 550 |
+| Tarjeta «Su día en Operaciones» | 250 |
+| `lib/`, `App.tsx`, nav | 200 |
+| **Frontend** | **~1 900** |
+| **(b) completo** | **~5 000** |
+
+(b) pasa de ~1 500 líneas **y** mezcla backend de riesgo (esquema + dependencia nueva + Chromium en la imagen + IA) con UI: por `AGENTS.md` «Modo Feature» 4 se parte en **dos PRs**, que es el máximo.
+
+| PR | Rama | Bloques | Título |
+|---|---|---|---|
+| **(b1)** | `EPICA/14911-davidchica-informes-pdf` (la rama ya creada, apilada sobre (a) #946) | B0 + B1: esquema, migraciones, shared-types, permisos y PageSlugs, API completa de modelos e informes, hallazgos IA, PDF, rutina «Su día» (API), `playwright-core`, `Dockerfile` | `EPICA 14911: Modelos de informe, PDF con Chromium y rutina del cliente en el API` |
+| **(b2)** | `EPICA/14911-davidchica-informes-ui` (desde (b1)) | B2: páginas `/flito/informes`, `/flito/informes/modelos`, tarjeta «Su día en Operaciones», E2E y ayuda | `EPICA 14911: Pantallas de informes, modelos y Su dia en Operaciones de la ficha 360` |
+
+**Por qué este corte:**
+- Todo el riesgo (dependencia nueva, Chromium, imagen, IA, migraciones) queda en (b1) con sus gates (`william` + `albert`); (b2) es UI sobre un contrato ya fijado por B0, sin superficie sensible nueva.
+- Encaja con el paralelismo de Modo Feature 10: tras B0, `danny` (B1) y `jiwoon` (B2) van en paralelo, cada uno en su worktree; B2 se integra en su propia rama apilada sobre (b1). (b1) es el ejemplo literal de la regla («backend/esquema primero»).
+- **Alternativa descartada:** cortar por funcionalidad ((b1) modelos + rutina de punta a punta; (b2) generación + PDF de punta a punta). Cada PR sería usable solo, pero (b2) mezclaría UI con el riesgo de Chromium (justo lo que la regla quiere evitar) y el contrato B0 se partiría en dos (más migraciones que renumerar).
+- **Límite asumido:** (b1) solo ya ronda 3 150 líneas y no se puede partir más (tope de 2 PRs). Mitigación: un commit por bloque lógico (B0 contrato · B1a modelos + rutina · B1b generar + IA + PDF + imagen), para que la revisión siga el orden.
+- **Orden de merge:** (a) #946 → (b1) → (b2) → (c). En DEV, (b1) deja los PageSlugs en el panel de permisos sin página ni entrada de menú hasta (b2); es transitorio y no rompe nada. La sesión de evidencias DEV es una sola, con la Épica completa.
+
+### 3.8 B0 — Contract-first (`danny`, en serie)
+
+**Contrato delta de (b)** (además de §3.4; todo con `authMiddleware` + `exigirFuncion` + `no-store` + Zod `.strict()`):
+
+| Método y ruta | Operación | Notas |
+|---|---|---|
+| `GET /api/flito/informes/clientes` | `informes.ver` | **Nuevo** respecto de §3.4. Lista `ClienteRef360[]` (no borrados, activos) para el paso «Cliente» y el filtro de la lista. Hace falta porque el usuario de Informes puede no tener `clientes_360.ver`. Reutiliza la consulta R1 de `flito-clientes-360.resumen.service.ts` (se exporta como `listarClientesBase()`); sin alertas ni motor |
+| `GET /api/flito/clientes-360/clientes/:clienteId/rutina` | `clientes_360.ver` | `RutinaCliente360`: filas manuales + `automaticas` en su sobre `ok \| error` |
+| `PUT /api/flito/clientes-360/clientes/:clienteId/rutina` | `clientes_360.rutina_editar` | `GuardarFilaRutinaBody` `{ id?, hora 'HH:MM', tarea 1–160, responsable, orden }`: crea o edita una fila. Tope de filas por compañía en el servicio (p. ej. 30). `audit()` |
+| `DELETE /api/flito/clientes-360/clientes/:clienteId/rutina/:filaId` | `clientes_360.rutina_editar` | Borrado lógico. `audit()` |
+
+**Ajuste a §3.6 (almacenamiento):** se reutiliza `uploadEntityDocument(INFORMES_S3_PREFIX, informeId, …)` / `getEntityDocumentStream(key)` de `services/storage.ts` en vez de añadir una función con la clave `…/v<version>.pdf`. La clave queda `<prefijo>/<informeId>/<timestamp>_<uuid>.pdf` (opaca, por informe) y la versión vive en la fila (`version`, `pdf_storage_key`, `pdf_sha256`). Así `storage.ts` (compartido) no se toca. `INFORMES_S3_PREFIX` por defecto `informes` (sin barra final: la pone la función).
+
+| Archivo | Cambio |
+|---|---|
+| `apps/api/src/db/schema/flito-informes.ts` | **Nuevo.** Las 4 tablas de §3.2. CHECKs: `estado`, `origen`, `hallazgos_origen`, `frecuencia`, `dia_del_mes` (NULL si `diaria`, si no 1–28), `hora` 0–23, `version >= 1`, `periodo_hasta >= periodo_desde`, `secciones` con `cardinality >= 1` y `<@ ARRAY[…]` del catálogo (molde: `ck_flito_envio_soportes_config_horas`), `indicadores <@ ARRAY[…]`, `origen = 'programado' ⇔ programacion_id IS NOT NULL`, `generado_por_id IS NULL ⇒ origen = 'programado'`. Únicos: `lower(nombre) WHERE eliminado_en IS NULL` en modelos; el del corte `(programacion_id, periodo_desde, periodo_hasta) WHERE origen = 'programado'`. Índices de `buscar`: `(compania_id, generado_en DESC)`, `(estado, generado_en DESC)`; outbox `(estado, proximo_intento_en)` como el de envío de soportes. **Todas las FKs `onDelete: 'restrict'`** (modelo, cliente, usuarios, programación, informe del outbox): nada en cascada |
+| `apps/api/src/db/schema/flito-clientes-360.ts` | **Nuevo.** `flito_cliente_rutina` (§2.8): `id`, `compania_id` FK `clients` restrict, `hora time`, `tarea varchar(160)` CHECK `btrim(tarea) <> ''`, `responsable` CHECK `flito \| operaciones`, `orden smallint`, `creado_por_id`/`creado_en`, `actualizado_por_id`/`actualizado_en`, `eliminado_por_id`/`eliminado_en`; índice `(compania_id, hora, orden) WHERE eliminado_en IS NULL` |
+| `apps/api/src/db/schema.ts` | Re-exportar los dos archivos |
+| `apps/api/src/db/migrations/0352_flito_informes.sql` | **Nuevo**, a mano, idempotente (`IF NOT EXISTS`, CHECKs con `DO $$ … $$` o `DROP … IF EXISTS` + `ADD`). Las 4 tablas |
+| `apps/api/src/db/migrations/0353_flito_cliente_rutina.sql` | **Nuevo**, idem |
+| `apps/api/src/db/migrations/0354_permisos_informes.sql` | **Nuevo**, generado con `npm run permisos:seed -w apps/api -- --arbol informes` (patrón 0346/0351; `admin` por `JOIN permisos_roles`) |
+| `apps/api/src/db/migrations/0355_permisos_clientes_360_rutina.sql` | **Nuevo**, generado con `--arbol clientes-360` (ahora con `editar_rutina`). La 0351 **no se edita**: cuando (b1) se integre, (a) ya estará aplicada en DEV. El bloque es `ON CONFLICT … DO UPDATE … WHERE IS DISTINCT FROM`, así que repetir lo de la 0351 es inocuo |
+| `packages/shared-types/src/flito-informes.ts` | **Nuevo.** `FUNCION_INFORMES_VER/GENERAR/MODELOS_VER/MODELOS_GESTIONAR`; `SECCIONES_INFORME` (`portada`, `kpis`, `vision_general`, `ans_equipo`, `por_ot`, `tipos_tramite`, `causales_rechazo`, `identidad_flit`, `hallazgos`, `notas_metodologicas`) con etiquetas; `INDICADORES_INFORME` (lista cerrada, **solo** de lo que ya dan `indicadores`/`avance`/`antiguedad`/`porTipo`/`porOrganismo` del motor: supuesto 1; `danny` fija las claves con los tipos del motor); `ESTADOS_INFORME`, `ORIGENES_INFORME`, `ORIGENES_HALLAZGOS`, `FRECUENCIAS_INFORME` (la tabla nace aquí aunque se cablee en (c)); `ModeloInforme`, `CuerpoModeloInforme`, `RespuestaBorrarModelo { programacionesSinModelo }`, `InformeResumen`, `InformeDetalle`, `BuscarInformesBody` + `PaginaInformes`, `GenerarInformeBody`, `EditarHallazgosBody { version, hallazgos }`, y **`DatosInforme`**: una forma por sección, **sin ningún campo** de gestor, documento, correo ni placa (la garantía de §3.6 es estructural); las secciones sin fuente son `{ estado: 'sin_dato', motivo }` (Q-2) |
+| `packages/shared-types/src/flito-clientes-360.ts` | `FUNCION_CLIENTES_360_RUTINA_EDITAR`, `RESPONSABLES_RUTINA`, `FilaRutinaCliente360`, `FilaRutinaAutomatica`, `RutinaCliente360 { manuales; automaticas: BloqueTorreCliente<FilaRutinaAutomatica[]> }`, `GuardarFilaRutinaBody` |
+| `packages/shared-types/src/index.ts` | Re-exportar `flito-informes` |
+| `packages/shared-types/src/permissions.ts` | `flito_informes` y `flito_informes_modelos` en `PAGES` y en el grupo «FLITO (SOAT e Impuestos)»; sin fila en `ROLE_DEFAULT_PAGES` |
+| `packages/shared-types/src/permisos-arbol/gestion.ts` | Ítems `flito_informes` (acciones `ver`, `generar` + apoyo `ver`) y `flito_informes_modelos` (`ver`, `gestionar` + apoyo `ver`); acción `editar_rutina` (+ apoyo `clientes_360.ver`) en el ítem `flito_clientes_360` |
+| `packages/shared-types/src/permisos-arbol/index.ts` | Incluir el árbol de informes |
+| `apps/api/src/modules/permisos/arbol/acciones-informes.ts` · `sql-informes.ts` | **Nuevos** (calco de `acciones-clientes-360.ts` / `sql-clientes-360.ts`) |
+| `apps/api/src/modules/permisos/arbol/acciones-clientes-360.ts` · `sql-clientes-360.ts` | `accion.clientes_360.editar_rutina` |
+| Registro del árbol (`expansion.ts`, `catalogo-operaciones.ts`, `catalogo.ts`, `inventario-guardas.ts`, `inventario.generado.ts`, y `sql-legado.ts`/`acciones-finanzas.ts` solo si el test lo pide, como en (a)) | Lo mismo que tocó (a) |
+| `apps/api/src/scripts/generar-seed-permisos.ts` | `--arbol informes` |
+| `apps/api/src/modules/flito-informes/flito-informes.esquemas.ts` | **Nuevo.** Zod `.strict()` espejo de los cuerpos de shared-types (params `id` uuid; `desde`/`hasta` con el validador de rango de torre-cliente; catálogo con `z.enum(SECCIONES_INFORME)`) |
+| `apps/api/src/modules/flito-informes/flito-informes.routes.ts` | **Nuevo.** Cabecera con RN-INF-* (estados §3.3, sin gestores ni PII en el PDF, IA no bloquea, snapshot manda), todas las rutas de §3.4 + `GET /clientes` respondiendo **501** |
+| `apps/api/src/modules/flito-clientes-360/flito-clientes-360.esquemas.ts` · `.routes.ts` | Esquemas y las 3 rutas de rutina en **501** |
+| `apps/api/src/app.ts` | `app.use('/api/flito/informes', flitoInformesRoutes)` **sin** `conAlcance`, junto a `clientes-360` |
+| `contracts/openapi/flito-api.v1.yaml` | `npm run contrato:generar` |
+| `apps/api/__tests__/services/flito-informes-permisos.test.ts` | **Nuevo**: salida del generador == bloque de la 0354 |
+| `apps/api/__tests__/services/flito-clientes-360-permisos.test.ts` | Compara contra la **última** migración del árbol (0355) |
+| Tests de paridad de permisos (`permisos-catalogo`, `permisos-menu-por-areas`, `permisos.paridad-reconduccion`, `permisos.reconduccion-cierre` + fixtures/helpers) | Solo los que fallen |
+
+Verificación B0: `npm run build -w packages/shared-types` · `npm run test:shared-types` · `npm test -w apps/api -- <los dos tests de permisos + paridad ajustados>` · cada migración nueva aplicada **dos veces** sobre la BD local ya migrada (P6) · `NODE_OPTIONS=--max-old-space-size=8192 npm run build:api` · `contrato:generar` sin diff pendiente. Números 0352–0355 provisionales: se renumeran con el siguiente libre al integrar.
+
+### 3.9 B1 — Backend (`danny`)
+
+| Archivo | Cambio |
+|---|---|
+| `apps/api/src/modules/flito-informes/flito-informes.errors.ts` | **Nuevo.** `ModeloNoEncontradoError`, `NombreModeloDuplicadoError` (409), `InformeNoEncontradoError`, `VersionDesactualizadaError` (409), `EstadoInvalidoError` (409), `ClienteSinDatosFiscalesError` (422, Q-4), `RenderOcupadoError` / `RenderFallidoError` (503) |
+| `…/flito-informes.modelos.service.ts` | **Nuevo.** CRUD; `DELETE` lógico que responde cuántas programaciones quedan sin modelo; `audit()` en cada mutación |
+| `…/flito-informes.datos.ts` | **Nuevo.** `armarDatosInforme(bloques, modelo)`: lista blanca bloque → sección. **Nunca lee `porGestor`**; «ANS del equipo» por tipo desde `porTipo`; «Por OT» = trámites creados (Q-3); identidad FLIT 2.0 y causales de rechazo → `sin_dato` con motivo (Q-2) |
+| `…/flito-informes.estado.ts` | **Nuevo.** Función pura `estadoAlGenerar({ origen, requiereRevision })` (§3.3) |
+| `…/flito-informes.hallazgos-ia.ts` | **Nuevo.** Prompt solo con cifras de `DatosInforme` + nombres de organismos y tipos (sin nombre del cliente, sin gestores, sin placas); `anthropicPeticion` con tiempo máximo (~25 s); registro `ia-consumo` `modulo='flito_informes'`, `proceso='hallazgos_informe'`. Cualquier fallo → `{ texto: '', origen: 'sin_ia' }`. No loguea prompt ni respuesta |
+| `apps/api/src/modules/tramites/anthropic.ts` | Una línea: `'informe'` en `AnthropicOp` (no reutilizar `'chat'`: ensuciaría sus métricas). Único archivo compartido que toca B1 |
+| `docs/contratos/ia-consumo.v1.md` | Fila FLITO `flito_informes` / `hallazgos_informe` (la columna `proceso` no tiene CHECK: no hay migración) |
+| `…/moldes/informe-cliente.molde.ts` | **Nuevo.** Ensambla portada + secciones del `modelo_snapshot` → HTML completo. Sin `<script>`, sin URLs `http(s)://`; fuentes del sistema de la imagen (si `adiris` exige fuente de marca: `.woff2` en `moldes/recursos/` + `COPY` en el `Dockerfile`, patrón `src/db/data`) |
+| `…/moldes/secciones/<seccion>.ts` (una por clave del catálogo) · `…/moldes/estilos.ts` · `…/moldes/recursos.ts` (logo SVG como texto) | **Nuevos.** Todo valor dinámico pasa por `escaparHtml` (reutilizar el helper existente si lo hay; si no, `moldes/escapar.ts`). Cada archivo ≤ 800 líneas. Derivados de la *forma* de los HTML de referencia; ningún texto, logo ni dato exclusivo de un cliente |
+| `…/flito-informes.render.ts` | **Nuevo.** `renderizarPdf(html)`: navegador único por pod lanzado bajo demanda (`chromium.launch({ args: ['--disable-dev-shm-usage'] })`), relanzado si se desconecta y cerrado tras ~5 min sin uso; contexto nuevo por render con `javaScriptEnabled: false`; `route('**/*', r => r.abort())`; `setContent` con `timeout`; `page.pdf({ format: 'A4', printBackground: true })`; contexto cerrado siempre (`finally`); semáforo de 1 con espera máxima → `RenderOcupadoError`. Exporta `cerrarNavegadorInformes()` |
+| `apps/api/src/server.ts` | Llamar `cerrarNavegadorInformes()` en el cierre ordenado, si existe; si no existe, no se crea aquí (Nota) |
+| `…/flito-informes.almacenamiento.ts` | **Nuevo.** `subirPdf(informeId, buf)` → `{ key, sha256 }` con `uploadEntityDocument`; `leerPdf(key)` con `getEntityDocumentStream` |
+| `apps/api/src/config/env.ts` · `apps/api/.env.example` | `INFORMES_S3_PREFIX` (default `informes`) y `INFORMES_RENDER_TIMEOUT_MS` (default 20 000) |
+| `…/flito-informes.generar.service.ts` | **Nuevo.** `generarInforme({ companiaId, modeloId, desde, hasta, origen, programacionId?, usuarioId \| null })` (la firma ya sirve al cron de (c)): cliente con documento y nombre (Q-4) → `companiasDeConcesion` → rango (tope del motor: 24 meses) → `consultarTableroCliente` → `armarDatosInforme` → hallazgos IA → `estadoAlGenerar` → molde → render → S3 → `INSERT` con `modelo_snapshot`. Id `uuid` generado antes de subir; si el `INSERT` falla, borrado del objeto con mejor esfuerzo |
+| `…/flito-informes.service.ts` | **Nuevo.** `buscarInformes` (filtros del body, paginado), `obtenerInforme`, `streamPdf`, `confirmarInforme` (`UPDATE … WHERE estado = 'por_revisar'`; si no, 409), `editarHallazgos` (`UPDATE … WHERE version = :v`; si no, 409 → re-render → `version + 1`, `hallazgos_origen = 'editado'`, estado sin cambio). `audit()` en confirmar y editar |
+| `…/flito-informes.limitador.ts` | **Nuevo.** `rateLimit` con `makeStore('informes-generar')`, `userOrIpKey`, `frenoConRastro` (de `shared/middleware/rateLimiter.ts`) para `POST /informes` y `PUT /informes/:id/hallazgos` |
+| `…/flito-informes.routes.ts` | Reemplazar los 501; mapeo de errores; PDF con `application/pdf`, `inline`, nombre de archivo opaco (`informe-<id>.pdf`) |
+| `apps/api/src/modules/flito-clientes-360/flito-clientes-360.resumen.service.ts` | Exportar `listarClientesBase()` (R1), sin cambiar su salida |
+| `apps/api/src/modules/flito-clientes-360/flito-clientes-360.rutina.service.ts` | **Nuevo.** `listarRutina` (manuales + `automaticas`: por cada compañía del alcance con `configAbierta(companiaId)` en marcha de `flito-envio-soportes`, una fila «FLITO lo hace · Envío de soportes por correo» por hora; en su sobre `ok \| error`). Las programaciones de informes **no** se derivan hasta (c): en (b) no hay cron que las ejecute y la fila mentiría. `guardarFilaRutina`, `borrarFilaRutina`, `audit()` |
+| `…/flito-clientes-360.routes.ts` | Reemplazar los 501 de rutina |
+| `apps/api/package.json` · `package-lock.json` · `apps/api/Dockerfile` | §3.11 |
+| Tests (`apps/api/__tests__/services/`) | **Nuevos:** `flito-informes.modelos.test.ts` · `flito-informes.estado.test.ts` (tabla §3.3) · `flito-informes.datos.test.ts` (sin `porGestor`, `sin_dato`) · `flito-informes.molde.test.ts` (HTML como texto: ningún `nombre_gestor` del fixture, ni documento del cliente, `<script>` de los hallazgos escapado, sin `http`) · `flito-informes.hallazgos-ia.test.ts` (prompt sin PII; error/timeout/degradado → vacío; sin log) · `flito-informes.generar.test.ts` (render y S3 mockeados; 422 Q-4; snapshot) · `flito-informes.render.test.ts` (navegador mockeado: JS apagado, red abortada, semáforo, contexto cerrado en error) · `flito-informes.render-real.test.ts` (condicionado, §3.11) · `flito-informes.routes.test.ts` (401/403 por operación/400 `.strict()`/409 versión/429/`no-store`/cabeceras del PDF) · `flito-clientes-360.rutina.test.ts` |
+
+**P1 de (b1)** = los tests nuevos de esta tabla + los dos de permisos + los de paridad ajustados + `flito-clientes-360.resumen.test.ts` (por el export).
+
+### 3.10 B2 — Frontend (`jiwoon`, tras el «ok» humano a la maqueta de `adiris`)
+
+| Archivo | Cambio |
+|---|---|
+| `apps/web/src/lib/informes.ts` | **Nuevo.** Vía `api.ts`: clientes, modelos (CRUD), buscar, generar, obtener, PDF como `Blob`, confirmar, editar hallazgos. Copy pulido por motivo (409 versión, 422 sin datos fiscales, 429, 503 render) |
+| `apps/web/src/lib/clientes360.ts` | `listarRutina`, `guardarFilaRutina`, `borrarFilaRutina` |
+| `apps/web/src/pages/FlitoInformes.tsx` | **Nuevo.** Lista con filtros (en el body de `buscar`, nunca en la URL), estado con texto, paginación, «Nuevo informe». 4 estados |
+| `apps/web/src/pages/informes/NuevoInforme.tsx` | **Nuevo.** Pasos: cliente → modelo y fechas → previa. **Sin** correo ni programación (es (c)) |
+| `apps/web/src/pages/informes/DetalleInforme.tsx` | **Nuevo.** Previa con `components/flit/VisorPdf.tsx`, hallazgos editables (control de versión; 409 → recargar), «Confirmar» si `por_revisar`. Lo usan el paso 3 y la ruta `/flito/informes/:informeId` (id `uuid` opaco) |
+| `apps/web/src/pages/FlitoInformesModelos.tsx` · `apps/web/src/pages/informes/FormularioModelo.tsx` | **Nuevos.** Lista + alta/edición (secciones e indicadores del catálogo, `requiere_revision`, `permite_programacion`); borrar con el aviso de programaciones sin modelo |
+| `apps/web/src/pages/clientes-360/SuDiaOperaciones.tsx` | **Nuevo.** Tarjeta: filas por hora; «FLITO lo hace» de solo lectura, manuales editables solo con `clientes_360.rutina_editar`; la sección automática en error no tumba las manuales |
+| `apps/web/src/pages/clientes-360/Ficha360.tsx` | Montar la tarjeta |
+| `apps/web/src/App.tsx` | `lazy()` + `ProtectedRoute`: `/flito/informes` y `/flito/informes/:informeId` (`flito_informes`), `/flito/informes/modelos` (`flito_informes_modelos`) |
+| `apps/web/src/components/shell/navEntradas.ts` | «Informes» y «Modelos de informe», `section: 'operaciones'` |
+| `apps/web/e2e/tests/flito-informes.spec.ts` · `flito-informes-modelos.spec.ts` | **Nuevos** (API mockeada con `page.route`) |
+| `apps/web/e2e/tests/flito-clientes-360.spec.ts` | Casos de «Su día» (con y sin permiso de edición; automáticas en error) |
+| `apps/web/src/content/ayuda/flito_informes.md` · `flito_informes_modelos.md` · `catalogo.ts` · `apps/api/src/modules/flito-dr-flit/ayuda/fichas-ayuda.generated.ts` | Según `flit-ayuda-flito`. El `.generated.ts` está bajo `apps/api` pero solo lo toca B2 (se regenera, como en (a)) |
+
+**Archivos compartidos entre B1 y B2: ninguno.** El contrato (shared-types, `contracts/openapi`) es solo de B0. `Ficha360.tsx` y `lib/clientes360.ts` (de (a)) los toca solo B2; `flito-clientes-360.*` del API, solo B0/B1. Cerrar Vite antes del HANDOFF (P10).
+
+### 3.11 Dependencia, imagen y CI
+
+- **`apps/api/package.json`:** `"playwright-core": "1.65.2"` en `dependencies`, fijado exacto. Es la versión que el lockfile ya resuelve para el `@playwright/test` `^1.59.1` de `apps/web` (`package-lock.json`, entrada `node_modules/playwright-core`): una sola copia en `node_modules` y la misma revisión de Chromium que usan los E2E. Subir uno obliga a subir el otro. `playwright-core` no descarga navegadores al instalarse.
+- **`apps/api/Dockerfile` (etapa `runtime`, después de `npm ci --omit=dev …` y antes de `USER node`):**
+  ```dockerfile
+  ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+  RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= npx --no-install playwright-core install --with-deps --only-shell chromium \
+      && rm -rf /var/lib/apt/lists/*
+  ```
+  `--only-shell` instala solo `chromium-headless-shell` (suficiente para `page.pdf()` en headless y más liviano). `--with-deps` trae las librerías del sistema y fuentes en Debian 12 (base `node:22-bookworm-slim`, soportada). El `chown -R node:node /app` no cubre `/ms-playwright`: comprobar que `node` la lee. Se descarta el `chromium` de apt + `executablePath`: su versión no va atada a la del protocolo de `playwright-core`. Verificación antes del PR: `docker build -f apps/api/Dockerfile .` (proceso pesado: uno a la vez).
+- **Runtime:** `--disable-dev-shm-usage` evita depender del `/dev/shm` de 64 MB del pod. Chromium escribe en `/tmp`: si el pod usa `readOnlyRootFilesystem`, necesita un `emptyDir` en `/tmp`. Playwright lanza con `chromiumSandbox: false` por defecto; la mitigación es JS apagado + red abortada + solo HTML propio escapado.
+- **`flit-gitops` (lo hacen `tarhos`/humano, no este PR):** límite y request de memoria del pod del API en `flito-dev`/`flito-qa` y en PDN (+300–400 MB para un render a la vez); `INFORMES_S3_PREFIX` en `configmaps.yaml` (DEV/QA) y en el `.env` de PDN (opcional: el default funciona); `emptyDir` en `/tmp` si aplica; la decisión de sandbox. Mismo bucket y credenciales de `storage.ts`: sin secreto nuevo.
+- **CI:** los shards de `test-api` corren con `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'` y sin navegador; solo `e2e-visor-pdf` (de `apps/web`) instala Chromium. Por eso `flito-informes.render-real.test.ts` va con `describe.skipIf(!navegadorDisponible())`: en CI se salta y en local corre (la máquina de desarrollo ya tiene esa revisión en `~/.cache/ms-playwright` por los E2E). `max` lo ejecuta en P1 y lo declara. Ese hueco de CI solo se cierra con un job nuevo (molde `e2e-visor-pdf` + `playwright-core install chromium`), que es un cambio de `ci.yml`: queda como decisión del humano, fuera de este PR.
+
+### 3.12 Gates de (b1) y (b2)
+
+| Gate | (b1) | (b2) |
+|---|---|---|
+| `flit-code-review` | Sí | Sí |
+| `max` B | Sí. P1 de §3.9 + `render-real` en local. **Mutantes (3):** M1 `estadoAlGenerar` ignora `requiereRevision` → lo mata «manual + modelo con revisión → `por_revisar`» · M2 `armarDatosInforme` copia `porGestor` a «ANS del equipo» → lo mata el test del molde «ningún nombre de gestor ni documento del fixture» · M3 el fallo de IA devuelve texto de relleno o propaga el error → lo mata «IA degradada → hallazgos `''`, origen `sin_ia`, PDF generado» | Sí. Specs E2E de §3.10. Mutantes: no aplica (UI) |
+| `william` | **Siempre:** `playwright-core` (`npm audit --omit=dev`), Chromium en la imagen, `escaparHtml` en todo valor del molde, red bloqueada y JS apagado en el render, prompt de IA sin PII ni gestores y sin log, limitador en generar y editar, rutas nuevas con `exigirFuncion` y montaje sin `conAlcance`, PDF de S3 solo con `informes.ver`, `tarea` de la rutina como texto escapado | N/A — solo `apps/web`, sin rutas de API, dependencias ni PII nuevas (la rutina es texto operativo y se pinta como texto) |
+| `albert` | Sí: CHECKs (estados, origen, frecuencias, catálogo, coherencia `origen`/`programacion_id`/`generado_por_id`), índice único del corte, único de nombre sin distinguir mayúsculas entre no eliminados, FKs `restrict` (sin cascada), índices de `buscar` y del outbox, idempotencia de las 4 migraciones, bloques generados == generador | N/A — sin esquema |
+| `flit-ayuda-flito` | N/A — BACKEND-only | Aplica (páginas nuevas `flito_informes`, `flito_informes_modelos` y tarjeta nueva en la ficha) |
+| `adiris` | — | Maqueta de Informes (lista, pasos, previa), Modelos y «Su día» con «ok» de David **antes** de B2 (la v4 dejó «Su día» como hueco) |
+
+### 3.13 Riesgos de (b) y preguntas para David
+
+**Riesgos (técnicos, con mitigación):**
+- **Memoria del pod:** 150–300 MB por render. Un render a la vez, navegador cerrado por inactividad y límite revisado en `flit-gitops` antes de (b1) en DEV. Sin eso, el riesgo es un OOMKill del API entero.
+- **Tiempo de `POST /informes`:** IA (≤ 25 s) + render (≤ 20 s) caben en los 90 s de `api.ts`. Si la IA se degrada, el informe sale igual.
+- **Objetos huérfanos en S3** si falla el `INSERT` tras subir: borrado con mejor esfuerzo. Las versiones anteriores del PDF se conservan; su retención no está definida (Nota, no bloquea).
+- **CVEs de Chromium:** el calendario de parches va atado a subir `playwright-core` junto con `@playwright/test`.
+- **Catálogo con CHECK:** añadir una sección o indicador exige una migración nueva. Es lo esperado en un catálogo cerrado.
+- **(b1) > 1 500 líneas** sin poder partirse más: commits por bloque y orden de revisión B0 → B1a → B1b.
+- **Permisos de (a):** la acción `editar_rutina` va en la 0355 y el test de permisos de clientes 360 pasa a comparar con ella; la 0351 no se toca.
+
+**Preguntas que cambian el producto (no están en §7):**
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| Q-b1 | Informe **manual** de un cliente sin datos en el periodo: ¿no se genera (422 «Sin datos en el periodo»), o sale un PDF con todas las secciones en «Sin dato»? | 422, coherente con el corte programado de §4, que tampoco genera un PDF vacío |
+| Q-b2 | Hallazgos vacíos (la IA falló y nadie escribió): ¿se puede **confirmar** un `por_revisar` así? ¿Y qué muestra el PDF de un manual sin revisión que nace `generado` con hallazgos vacíos? | Si el modelo incluye la sección `hallazgos`, confirmar exige texto no vacío (el plan dice «Operaciones siempre edita al confirmar»). El manual sin revisión mantiene §3.3, y su PDF muestra «Sin hallazgos registrados para este periodo» |
+| Q-b3 | «Su día» en la ficha de una **cabeza** de concesión: ¿incluye las filas de sus hijas `vinculado`? | Manuales: solo las de la compañía abierta (se editan donde se ven). «FLITO lo hace»: de toda la concesión, con el nombre de la hija, igual que el alcance del resto de la ficha |
+
+**Pendiente humano (no de producto):** el job de CI para el render real (§3.11) y los cambios de `flit-gitops` (memoria, `INFORMES_S3_PREFIX`, `/tmp`, sandbox), que son de `tarhos`.
 
 ---
 
