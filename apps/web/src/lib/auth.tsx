@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect, ReactNode } from 'react';
 import { api, permisosApi, setToken, clearToken, SESSION_ENDED_EVENT } from './api';
 import { limpiarAvisos } from './conciliacionAviso';
-import { limpiarFiltrosTorre } from './torreFiltros';
+import { limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
 import { hasFuncion as hasFuncionDe, type UserRole } from './permissions';
 import type { RespuestaLogin, RespuestaSesion, TipoEnlace } from '@operaciones/shared-types';
