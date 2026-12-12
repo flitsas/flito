@@ -24,6 +24,8 @@ export type AyudaGrupo = 'general' | 'torre' | 'gestion' | 'transito' | 'finanza
 
 export type ClaveAyuda =
   | 'flito_tramites'
+  | 'flito_informes'
+  | 'flito_informes_modelos'
   | 'soat'
   | 'flito_impuestos'
   | 'flito_derechos'
@@ -99,6 +101,9 @@ export const CATALOGO_AYUDA: readonly EntradaAyuda[] = [
   { clave: 'torre_explorador', grupo: 'torre', etiqueta: 'Torre de Control', to: '/flito/torre/explorador', permiso: 'torre_explorador' },
   { clave: 'clients', grupo: 'gestion', etiqueta: 'Clientes y proveedores', to: '/clients', permiso: 'clients' },
   { clave: 'flito_tramites', grupo: 'gestion', etiqueta: 'Gestión Trámites', to: '/flito/tramites', permiso: 'flito_tramites' },
+  // Épica #14911 (PR b): informes a clientes en PDF y sus modelos (orden del menú: tras Cliente 360).
+  { clave: 'flito_informes', grupo: 'gestion', etiqueta: 'Informes', to: '/flito/informes', permiso: 'flito_informes' },
+  { clave: 'flito_informes_modelos', grupo: 'gestion', etiqueta: 'Modelos de informe', to: '/flito/informes/modelos', permiso: 'flito_informes_modelos' },
   { clave: 'flito_derechos', grupo: 'gestion', etiqueta: 'Derechos', to: '/flito/derechos', permiso: 'flito_derechos' },
   { clave: 'flito_revisiones', grupo: 'gestion', etiqueta: 'Revisiones OCR', to: '/flito/revisiones', permiso: 'flito_revisiones' },
   { clave: 'flito_bitacora', grupo: 'gestion', etiqueta: 'Bitácora', to: '/flito/bitacora', permiso: 'flito_bitacora' },

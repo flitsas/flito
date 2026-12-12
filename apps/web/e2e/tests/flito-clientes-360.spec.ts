@@ -10,7 +10,7 @@
 // enlace desde `/clients` con `hasPage`, usuario sin permiso sin entrada ni enlace, y 375 px sin desborde.
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
-import { loginAs, ADMIN_USER, FINANCIERA_USER } from '../helpers/auth';
+import { loginAs, ADMIN_USER, FINANCIERA_USER, funcionesDe } from '../helpers/auth';
 import { EMPRESAS_DEMO, NOMBRES_DEMO } from '../helpers/datos-demo';
 
 type Json = Record<string, unknown>;
@@ -20,6 +20,7 @@ const json = (route: Route, status: number, body: unknown) =>
 const RE_LISTA = /\/api\/flito\/clientes-360\/clientes$/;
 const RE_FICHA = /\/api\/flito\/clientes-360\/clientes\/(\d+)\/ficha$/;
 const RE_DETALLE = /\/api\/flito\/clientes-360\/clientes\/(\d+)\/detalle$/;
+const RE_RUTINA = /\/api\/flito\/clientes-360\/clientes\/(\d+)\/rutina(\/[^/]+)?$/;
 
 // ── Datos ────────────────────────────────────────────────────────────────────────────────────────────────
 const [CABEZA, SUELTO_A, SUELTO_B] = EMPRESAS_DEMO;
@@ -146,6 +147,8 @@ async function montar(page: Page, m: Montaje = {}) {
     const r = m.ficha?.(id) ?? { status: 200, body: ficha(id) };
     return json(route, r.status, r.body);
   });
+  // PR b: la ficha monta «Su día en Operaciones», que pide su propia rutina (vacía por defecto).
+  await page.route(RE_RUTINA, (route) => json(route, 200, { manuales: [], automaticas: { estado: 'ok', datos: [] } }));
   await page.route(RE_DETALLE, (route) => {
     const body = route.request().postDataJSON() as Json;
     detalles.push({ url: route.request().url(), body });
@@ -215,7 +218,7 @@ test.describe('Cliente 360 · selector y ficha (Épica #14911)', () => {
     await expect(seccion(page, 'Dónde opera')).toContainText('Itagüí');
     const gestores = seccion(page, 'Quién radica').locator('li span.truncate');
     await expect(gestores).toHaveText([NOMBRES_DEMO[2], NOMBRES_DEMO[3], 'Sin gestor']);
-    await expect(page.getByText('Su día en Operaciones')).toHaveCount(0);
+    await expect(seccion(page, 'Su día en Operaciones')).toContainText('Todavía no hay una rutina para este cliente.');
 
     // Ley 1581: en la URL de la petición solo el id; el body solo el periodo.
     expect(fichas[0].url).toMatch(new RegExp(`/clientes/${IDS.cabeza}/ficha$`));
@@ -448,6 +451,214 @@ test.describe('Cliente 360 · acceso y enlace desde Clientes (Épica #14911)', (
     if (await acciones.count()) {
       await acciones.click();
       await expect(page.getByRole('menuitem', { name: 'Ver Cliente 360' })).toHaveCount(0);
+    }
+  });
+});
+
+// ── «Su día en Operaciones» (PR b, D-b11/D-b12; UX `docs/ux/epica-14911-informes.md` §8) ─────────────────────────
+const RUTINA_EDITAR = 'clients.clientes_360.rutina_editar';
+const conRutina = { funciones: [...funcionesDe(ADMIN_USER), RUTINA_EDITAR, 'informes.informe.ver', 'informes.informe.generar'] };
+type FilaManual = { id: string; hora: string; tarea: string; responsable: 'operaciones'; orden: number; actualizadoEn: string };
+const manual = (id: string, hora: string, tarea: string, orden: number): FilaManual =>
+  ({ id, hora, tarea, responsable: 'operaciones', orden, actualizadoEn: '2026-12-10T15:00:00.000Z' });
+const AUTOMATICAS = [
+  // D-b11: `tarea` ya no lleva el nombre; la compañía viaja en `compania` (cabeza e hija). Las pausadas no llegan.
+  { hora: '07:00', tarea: 'Enviar los soportes del día anterior', origen: 'envio_soportes', compania: { id: IDS.cabeza, nombre: CABEZA } },
+  { hora: '07:00', tarea: 'Enviar los soportes del día anterior', origen: 'envio_soportes', compania: { id: IDS.hija, nombre: HIJA } },
+];
+
+/** Rutina en memoria: el PUT crea/edita y el DELETE borra; devuelve las escrituras para comprobar el body. */
+async function montarRutina(page: Page, inicial: FilaManual[], opciones: { autoFalla?: () => boolean; falla?: () => boolean; llena?: boolean } = {}) {
+  const filas = [...inicial];
+  const escrituras: { metodo: string; url: string; body: Json | null }[] = [];
+  await page.route(RE_RUTINA, async (route) => {
+    const req = route.request();
+    const metodo = req.method();
+    if (metodo === 'GET') {
+      if (opciones.falla?.()) return json(route, 503, { error: 'no_disponible' });
+      return json(route, 200, {
+        manuales: filas,
+        automaticas: opciones.autoFalla?.() ? { estado: 'error', motivo: 'no_disponible' } : { estado: 'ok', datos: AUTOMATICAS },
+      });
+    }
+    const body = metodo === 'PUT' ? (req.postDataJSON() as Json) : null;
+    escrituras.push({ metodo, url: req.url(), body });
+    if (metodo === 'PUT') {
+      if (opciones.llena && !body!.id) return json(route, 422, { error: 'RUTINA_LLENA' });
+      const fila = manual((body!.id as string) ?? `n${filas.length + 1}`, body!.hora as string, body!.tarea as string, body!.orden as number);
+      const i = filas.findIndex((f) => f.id === fila.id);
+      if (i >= 0) filas[i] = fila; else filas.push(fila);
+      return json(route, 200, fila);
+    }
+    const id = RE_RUTINA.exec(req.url())![2].slice(1);
+    filas.splice(filas.findIndex((f) => f.id === id), 1);
+    return route.fulfill({ status: 204, body: '' });
+  });
+  return { escrituras };
+}
+
+const suDia = (page: Page) => seccion(page, 'Su día en Operaciones');
+const tareas = (page: Page) => suDia(page).getByRole('list', { name: `Rutina diaria de ${CABEZA}` }).getByRole('listitem');
+
+test.describe('Cliente 360 · Su día en Operaciones (Épica #14911, PR b)', () => {
+  test.use({ viewport: { width: 1366, height: 900 } });
+
+  test('con permiso: automáticas de solo lectura primero, añadir, subir entre la misma hora y eliminar', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, conRutina);
+    await montar(page);
+    const { escrituras } = await montarRutina(page, [
+      manual('m1', '08:00', 'Revisar los trámites retenidos', 0),
+      manual('m2', '08:00', 'Pedir respuesta de los radicados', 1),
+      manual('m3', '16:00', 'Cerrar el día', 0),
+    ]);
+    await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+
+    await expect(suDia(page)).toContainText('2 de 5 tareas las hace FLITO solo.');
+    await expect(tareas(page)).toHaveCount(5);
+    await expect(tareas(page).nth(0)).toContainText('7:00');
+    await expect(tareas(page).nth(0)).toContainText('FLITO lo hace');
+    await expect(tareas(page).nth(1)).toContainText(HIJA);
+    // D-b11: cada fila automática nombra su compañía (cabeza e hija) y enlaza a la configuración de ESA compañía.
+    await expect(tareas(page).nth(0)).toContainText(`Enviar los soportes del día anteriorLo configura Envío de soportes · ${CABEZA}`);
+    await expect(tareas(page).nth(1)).toContainText(`Lo configura Envío de soportes · ${HIJA}`);
+    await expect(tareas(page).nth(1).getByRole('link', { name: 'Envío de soportes' })).toHaveAttribute('href', `/flito/envios/config/${IDS.hija}`);
+    await expect(tareas(page).nth(0).getByRole('button')).toHaveCount(0);
+    await expect(tareas(page).nth(2)).toContainText('Revisar los trámites retenidos');
+    await expect(tareas(page).nth(2)).toContainText('Operaciones');
+
+    // Subir: la primera de las 8:00 no sube; la segunda sí (intercambia su orden con la vecina).
+    await page.getByRole('button', { name: 'Acciones de la tarea de las 8:00: Revisar los trámites retenidos' }).click();
+    await expect(page.getByRole('menuitem', { name: /Subir/ })).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('menu')).toContainText('Ya es la primera de las 8:00.');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Acciones de la tarea de las 16:00: Cerrar el día' }).click();
+    await expect(page.getByRole('menu')).toContainText('Solo se ordena entre tareas a la misma hora.');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Acciones de la tarea de las 8:00: Pedir respuesta de los radicados' }).click();
+    await page.getByRole('menuitem', { name: /Subir/ }).click();
+    await expect(tareas(page).nth(2)).toContainText('Pedir respuesta de los radicados');
+    expect(escrituras.slice(0, 2).map((e) => [e.body!.id, e.body!.orden])).toEqual([['m2', 0], ['m1', 1]]);
+    await page.keyboard.press('Escape');
+
+    // Añadir: responsable siempre `operaciones`, al final de su hora.
+    await suDia(page).getByRole('button', { name: 'Añadir tarea' }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('button', { name: 'Guardar tarea' }).click();
+    await expect(modal.getByText('Indique la hora.')).toBeVisible();
+    await expect(modal.getByText('Escriba la tarea.')).toBeVisible();
+    await modal.getByLabel('Hora').fill('08:00');
+    await modal.getByLabel('Tarea').fill('Confirmar matrículas de mañana');
+    await expect(modal).toContainText('30 / 160');
+    await modal.getByRole('button', { name: 'Guardar tarea' }).click();
+    await expect(page.getByText('Tarea añadida.')).toBeVisible();
+    expect(escrituras.at(-1)!.body).toEqual({ hora: '08:00', tarea: 'Confirmar matrículas de mañana', responsable: 'operaciones', orden: 2 });
+    await expect(tareas(page)).toHaveCount(6);
+
+    // Eliminar.
+    await page.getByRole('button', { name: 'Acciones de la tarea de las 16:00: Cerrar el día' }).click();
+    await page.getByRole('menuitem', { name: 'Eliminar' }).click();
+    await expect(page.getByRole('dialog')).toContainText(`«Cerrar el día», a las 16:00, deja de aparecer en el día de ${CABEZA}.`);
+    await page.getByRole('dialog').getByRole('button', { name: 'Eliminar tarea' }).click();
+    await expect(page.getByText('Tarea eliminada.')).toBeVisible();
+    await expect(tareas(page)).toHaveCount(5);
+    expect(escrituras.at(-1)!.metodo).toBe('DELETE');
+    expect(escrituras.every((e) => !new URL(e.url).search)).toBe(true);
+  });
+
+  test('sin `rutina_editar`: solo lectura, sin «Añadir tarea» ni menús', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    await montar(page);
+    await montarRutina(page, [manual('m1', '08:00', 'Revisar los trámites retenidos', 0)]);
+    await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+    await expect(tareas(page)).toHaveCount(3);
+    await expect(suDia(page).getByRole('button', { name: 'Añadir tarea' })).toHaveCount(0);
+    await expect(suDia(page).getByRole('button', { name: /Acciones de la tarea/ })).toHaveCount(0);
+  });
+
+  test('automáticas en error no tumban las manuales; error total con reintento; tope de 30 (422 RUTINA_LLENA)', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, conRutina);
+    await montar(page);
+    let total = true;
+    await montarRutina(page, [manual('m1', '08:00', 'Revisar los trámites retenidos', 0)], { autoFalla: () => true, falla: () => total, llena: true });
+    await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+    await expect(suDia(page)).toContainText('No pudimos cargar este bloque. Intente de nuevo.');
+    await expect(suDia(page).getByRole('button', { name: 'Añadir tarea' })).toHaveCount(0);
+    total = false;
+    await suDia(page).getByRole('button', { name: 'Reintentar' }).click();
+    await expect(suDia(page)).toContainText('No pudimos cargar las tareas que FLITO hace solo. Por ahora se ven solo las de Operaciones.');
+    await expect(tareas(page)).toHaveCount(1);
+    await expect(suDia(page).getByRole('button', { name: /Acciones de la tarea de las 8:00/ })).toBeVisible();
+
+    await suDia(page).getByRole('button', { name: 'Añadir tarea' }).click();
+    await page.getByRole('dialog').getByLabel('Hora').fill('09:30');
+    await page.getByRole('dialog').getByLabel('Tarea').fill('Llamar al asesor');
+    await page.getByRole('dialog').getByRole('button', { name: 'Guardar tarea' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Llegó al máximo de 30 tareas. Elimine alguna para añadir otra.');
+  });
+
+  test('con 30 tareas, «Añadir tarea» deshabilitado con el motivo visible', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, conRutina);
+    await montar(page);
+    await montarRutina(page, Array.from({ length: 30 }, (_, i) => manual(`m${i}`, `${String(8 + (i % 10)).padStart(2, '0')}:00`, `Tarea ${i + 1}`, Math.floor(i / 10))));
+    await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+    await expect(suDia(page).getByRole('button', { name: 'Añadir tarea' })).toBeDisabled();
+    await expect(suDia(page)).toContainText('Llegó al máximo de 30 tareas. Elimine alguna para añadir otra.');
+  });
+
+  test('«Nuevo informe» desde la ficha abre el formulario con el cliente elegido, sin nada en la URL', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, conRutina);
+    await montar(page);
+    await page.route(/\/api\/flito\/informes\/clientes$/, (route) => json(route, 200, { clientes: [{ id: IDS.cabeza, nombre: CABEZA, datosFiscalesCompletos: true }] }));
+    await page.route(/\/api\/flito\/informes\/modelos$/, (route) => json(route, 200, { modelos: [] }));
+    await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+    await page.getByRole('button', { name: 'Nuevo informe' }).click();
+    await expect(page).toHaveURL(/\/flito\/informes\/nuevo$/);
+    await expect(page.getByLabel('Cliente').first()).toContainText(CABEZA);
+  });
+
+  test('móvil 375 px: Su día sin desborde horizontal', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await loginAs(page, ADMIN_USER, conRutina);
+    await montar(page);
+    await montarRutina(page, [manual('m1', '08:00', 'Revisar los trámites retenidos y llamar al asesor del concesionario', 0)]);
+    await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+    await expect(tareas(page)).toHaveCount(3);
+    const d = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(d).toBeLessThanOrEqual(0);
+  });
+
+  test('capturas (opt-in): Su día con y sin permiso, claro/oscuro/móvil', async ({ page }) => {
+    const dir = process.env.INFORMES_CAPTURAS_DIR;
+    test.skip(!dir, 'Solo con INFORMES_CAPTURAS_DIR');
+    test.setTimeout(120_000);
+    await page.addInitScript(() => { localStorage.setItem('flit-tema', sessionStorage.getItem('tema-captura') ?? 'light'); });
+    const filas = [
+      manual('m1', '08:00', 'Revisar los trámites retenidos y llamar al asesor del concesionario', 0),
+      manual('m2', '08:00', 'Pedir al organismo respuesta de los radicados con más de 15 días', 1),
+      manual('m3', '16:00', 'Cerrar el día: borradores abandonados y SOAT sin soporte', 0),
+    ];
+    const tomar = async (nombre: string, ancho: number, alto: number) => {
+      await page.setViewportSize({ width: ancho, height: alto });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await suDia(page).screenshot({ path: `${dir}/${nombre}.png` });
+      const d = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(d, nombre).toBeLessThanOrEqual(0);
+    };
+    for (const [opciones, sufijoPermiso] of [[conRutina, 'con-permiso'], [{}, 'sin-permiso']] as const) {
+      await loginAs(page, ADMIN_USER, opciones);
+      await montar(page);
+      await montarRutina(page, filas);
+      for (const [t, sufijo] of [['light', 'claro'], ['dark', 'oscuro']] as const) {
+        await page.setViewportSize({ width: 1366, height: 768 });
+        await page.goto(`/flito/clientes-360/${IDS.cabeza}`);
+        await page.evaluate((x) => sessionStorage.setItem('tema-captura', x), t);
+        await page.reload();
+        await expect(tareas(page)).toHaveCount(5);
+        await tomar(`su-dia-${sufijoPermiso}-1366-${sufijo}`, 1366, 768);
+        if (t === 'light') await tomar(`su-dia-${sufijoPermiso}-375-claro`, 375, 812);
+      }
+      await page.evaluate(() => sessionStorage.setItem('tema-captura', 'light'));
     }
   });
 });

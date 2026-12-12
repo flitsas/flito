@@ -5,7 +5,8 @@
 // en el BODY. Todo pasa por `api.ts` (Bearer, timeout y cierre de sesión del cliente único): nada de `fetch` suelto.
 // Los errores se traducen a copy pulido (tono usted): nunca se muestra el cuerpo crudo del API.
 import type {
-  ConsultaFicha360Body, DetalleFicha360Body, ListaClientes360, RespuestaFicha360, ResultadoDetalleTorreCliente,
+  ConsultaFicha360Body, DetalleFicha360Body, FilaRutinaCliente360, GuardarFilaRutinaBody, ListaClientes360,
+  RespuestaFicha360, ResultadoDetalleTorreCliente, RutinaCliente360,
 } from '@operaciones/shared-types';
 import { api, ApiError } from './api';
 
@@ -24,6 +25,32 @@ export function consultarFicha360(clienteId: number, body: ConsultaFicha360Body)
 /** `POST /clientes/:clienteId/detalle`: el pedido de la cifra tal cual, sin token (registra el acceso PII en el API). */
 export function detalleFicha360(clienteId: number, body: DetalleFicha360Body): Promise<ResultadoDetalleTorreCliente> {
   return api.post<ResultadoDetalleTorreCliente>(`${BASE}/clientes/${clienteId}/detalle`, body);
+}
+
+// ── «Su día en Operaciones» (PR b, §2.8 Opción 2) ──────────────────────────────────────────────────────────────
+
+/** `GET /clientes/:clienteId/rutina`: manuales + automáticas en su sobre `ok | error`. */
+export function listarRutina(clienteId: number): Promise<RutinaCliente360> {
+  return api.get<RutinaCliente360>(`${BASE}/clientes/${clienteId}/rutina`);
+}
+
+/** `PUT /clientes/:clienteId/rutina`: sin `id` crea, con `id` edita. 422 `RUTINA_LLENA` al pasar el tope. */
+export function guardarFilaRutina(clienteId: number, body: GuardarFilaRutinaBody): Promise<FilaRutinaCliente360> {
+  return api.put<FilaRutinaCliente360>(`${BASE}/clientes/${clienteId}/rutina`, body);
+}
+
+/** `DELETE /clientes/:clienteId/rutina/:filaId` (borrado lógico) → 204. */
+export function borrarFilaRutina(clienteId: number, filaId: string): Promise<void> {
+  return api.delete<void>(`${BASE}/clientes/${clienteId}/rutina/${encodeURIComponent(filaId)}`);
+}
+
+/** Error de una escritura de la rutina: tope alcanzado, fila que otra persona borró, u otro. */
+export function errorRutina(e: unknown): 'llena' | 'no_encontrada' | 'otro' {
+  if (!(e instanceof ApiError)) return 'otro';
+  const cuerpo = (e.rawDetails && typeof e.rawDetails === 'object' ? e.rawDetails : {}) as { error?: unknown };
+  if (e.status === 422 && cuerpo.error === 'RUTINA_LLENA') return 'llena';
+  if (e.status === 404) return 'no_encontrada';
+  return 'otro';
 }
 
 export type TipoErrorClientes360 =

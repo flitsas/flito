@@ -375,6 +375,111 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     ]
   },
   {
+    "clave": "flito_informes",
+    "permiso": "flito_informes",
+    "etiqueta": "Informes",
+    "resumen": "Los informes en PDF que se preparan para cada cliente, con su modelo y su periodo.",
+    "version": "1.1",
+    "fecha": "2026-12-11",
+    "palabrasClave": [
+      "informe",
+      "informe a cliente",
+      "PDF del cliente",
+      "hallazgos",
+      "informe mensual"
+    ],
+    "consultas": [
+      "cómo genero el informe del mes de un cliente",
+      "cómo reviso y confirmo un informe por revisar",
+      "por qué el informe salió sin hallazgos",
+      "cómo descargo el PDF de un informe"
+    ],
+    "secciones": [
+      {
+        "ancla": "que-es",
+        "titulo": "Qué es",
+        "texto": "La pantalla donde Operaciones prepara el informe en PDF de un cliente para un periodo, revisa lo que dice y lo deja listo para entregárselo. Cada informe usa un modelo (qué secciones lleva y si hay que revisarlo) y guarda una copia de ese modelo: si el modelo cambia después, los informes ya generados no cambian."
+      },
+      {
+        "ancla": "para-quien",
+        "titulo": "Para quién",
+        "texto": "Administrador (Operaciones). Quien solo tiene permiso de consulta ve la lista y el detalle, pero no genera, no edita los hallazgos ni confirma."
+      },
+      {
+        "ancla": "como-se-entra",
+        "titulo": "Cómo se entra",
+        "texto": "En la barra de navegación, pulse Operaciones y, en el panel que se abre, el ítem Informes. También puede pulsar Ctrl + K (Command + K en Mac) y escribir «Informes». Desde la ficha de un cliente en Cliente 360, el botón Nuevo informe abre el formulario con ese cliente ya elegido."
+      },
+      {
+        "ancla": "pasos",
+        "titulo": "Pasos",
+        "texto": "En la lista, use los filtros Cliente, Estado, Modelo y Periodo del informe para encontrar un informe. El periodo busca los informes cuyo periodo se cruza con las fechas que elija. Limpiar filtros los quita todos. Si hay informes por revisar, un aviso lo dice arriba de la lista; Ver solo esos deja solo esos. Para preparar uno nuevo, pulse Nuevo informe. Elija el Cliente, el Modelo de informe y el Periodo del informe (por defecto, el mes anterior; máximo 24 meses) y pulse Generar informe. Espere: FLITO calcula las cifras del periodo, la IA escribe los hallazgos y se arma el PDF. Puede tardar hasta un minuto; no cierre la página. Al terminar se abre el informe. En el informe, revise la Previa del PDF (así lo recibirá el cliente) y la tarjeta Hallazgos y recomendaciones. Si cambia el texto, pulse Guardar y actualizar el PDF: se crea una versión nueva del PDF. Descartar cambios vuelve al texto guardado. Si el informe está Por revisar, pulse Confirmar informe: queda Generado, listo para el cliente. Descargar PDF guarda el archivo; Abrir en otra pestaña lo muestra aparte. Si el cliente no tiene documento o nombre registrados, el formulario lo avisa al elegirlo: el informe los lleva en la portada. Complételos en Clientes y vuelva a generar. Si ya existe un informe del mismo cliente, modelo y periodo, el formulario lo avisa con Abrir el informe. Puede abrirlo o generar otro. Si deja los hallazgos vacíos, la sección no sale en el PDF. Puede confirmar el informe igual."
+      },
+      {
+        "ancla": "estados",
+        "titulo": "Estados",
+        "texto": "Cargando: la tabla muestra filas grises mientras llegan los informes; en el informe, la previa y los hallazgos aparecen en gris. Error: «No pudimos cargar los informes. Intente de nuevo.» con Reintentar. Si solo falla el PDF, la tarjeta de la previa lo dice y los hallazgos siguen usables. Vacío: «Todavía no hay informes.»; con filtros, «Ningún informe coincide con estos filtros.» con Limpiar filtros. Lleno: la lista con el cliente, el modelo, el periodo, el estado y quién lo generó. Los estados son Por revisar y Generado. La IA no respondió: el informe se genera igual, sin hallazgos, y la tarjeta lo avisa para que usted los escriba si quiere. Otra persona guardó antes: si alguien cambió los hallazgos mientras usted editaba, el aviso dice quién y cuándo, y su texto no se pierde: aparece Cargar la versión actual para traer el de la otra persona. Otra persona ya lo confirmó: si alguien confirmó el informe antes que usted, el aviso dice quién y cuándo; pulse Recargar el informe para ver la versión vigente."
+      },
+      {
+        "ancla": "que-no-hace",
+        "titulo": "Qué no hace",
+        "texto": "No envía el informe por correo ni lo programa: por ahora se descarga y se entrega a mano. No muestra datos por persona: el PDF nunca lleva nombres de gestores, cédulas ni placas. Las secciones Causales de rechazo e Identidad FLIT 2.0 salen con «Sin dato en FLITO»: hoy FLITO no tiene de dónde sacarlas. No borra informes."
+      }
+    ]
+  },
+  {
+    "clave": "flito_informes_modelos",
+    "permiso": "flito_informes_modelos",
+    "etiqueta": "Modelos de informe",
+    "resumen": "Qué secciones lleva cada informe a cliente, si hay que revisarlo antes de entregarlo y si se puede programar.",
+    "version": "1.1",
+    "fecha": "2026-12-11",
+    "palabrasClave": [
+      "modelo de informe",
+      "secciones del informe",
+      "indicadores clave",
+      "requiere revisión"
+    ],
+    "consultas": [
+      "cómo creo un modelo de informe",
+      "qué secciones puede llevar un informe",
+      "por qué no puedo quitar la portada",
+      "qué pasa con los informes si elimino un modelo"
+    ],
+    "secciones": [
+      {
+        "ancla": "que-es",
+        "titulo": "Qué es",
+        "texto": "La pantalla donde se definen los modelos de los informes a clientes: qué secciones lleva el PDF, qué indicadores clave muestra, si el informe tiene que revisarse antes de entregarlo y si se podrá programar."
+      },
+      {
+        "ancla": "para-quien",
+        "titulo": "Para quién",
+        "texto": "Administrador (Operaciones). Quien solo tiene permiso de consulta ve los modelos en lectura, con el botón Ver."
+      },
+      {
+        "ancla": "como-se-entra",
+        "titulo": "Cómo se entra",
+        "texto": "En la barra de navegación, pulse Operaciones y, en el panel que se abre, el ítem Modelos de informe. También puede pulsar Ctrl + K (Command + K en Mac) y escribir «Modelos de informe»."
+      },
+      {
+        "ancla": "pasos",
+        "titulo": "Pasos",
+        "texto": "Pulse Nuevo modelo, o la fila de un modelo para editarlo. Se abre un panel a la derecha. Escriba el Nombre. No puede repetir el de otro modelo. En Secciones del PDF, marque las que quiere. La Portada siempre sale. Las secciones salen en el orden de la lista. Si marca Indicadores clave, elija al menos un indicador en el grupo Indicadores clave. Encienda Requiere revisión si el informe debe quedar Por revisar hasta que alguien lo confirme. Encienda Permite programación si se podrá usar para informes automáticos. Pulse Crear modelo o Guardar cambios. Para eliminar un modelo, abra el menú de su fila y elija Eliminar. El aviso dice cuántas programaciones lo usan (esas quedan sin modelo hasta que les asigne otro); confirme con Eliminar modelo. Los cambios de un modelo aplican a los informes que se generen desde ahora. Los informes ya generados guardan una copia del modelo y no cambian. No se puede apagar Permite programación si alguna programación usa el modelo: primero cámbiela de modelo."
+      },
+      {
+        "ancla": "estados",
+        "titulo": "Estados",
+        "texto": "Cargando: la tabla muestra filas grises. Error: «No pudimos cargar los modelos. Intente de nuevo.» con Reintentar. Vacío: «Todavía no hay modelos de informe.» Lleno: cada modelo con sus secciones, si requiere revisión, si permite programación y cuándo se actualizó."
+      },
+      {
+        "ancla": "que-no-hace",
+        "titulo": "Qué no hace",
+        "texto": "No permite cambiar el orden de las secciones ni quitar la portada. No muestra datos por persona: ninguna sección lleva nombres de gestores. Eliminar un modelo no borra los informes que ya se generaron con él."
+      }
+    ]
+  },
+  {
     "clave": "flito_derechos",
     "permiso": "flito_derechos",
     "etiqueta": "Derechos",
