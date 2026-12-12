@@ -446,10 +446,11 @@ function exprAgrupable(conjunto: ConjuntoTorreId, dimension: DimensionSegmentoTo
  */
 export async function contarPorDimension(
   q: Ejecutor, ctx: ContextoTablero, u: Umbrales, conjunto: ConjuntoTorreId, dimension: DimensionSegmentoTorre,
-  opciones: OpcionesFragmento = {},
+  opciones: OpcionesFragmento = {}, segmentos: readonly SegmentoDetalle[] = [],
 ): Promise<Map<string | null, number>> {
   const expr = exprAgrupable(conjunto, dimension, opciones);
-  const f = fragmentoConjunto(conjunto, ctx, u, [], undefined, opciones);
+  // Épica #14911 §2.5: `segmentos` opcional (p. ej. `severidad = critico` por compañía en el resumen de Cliente 360).
+  const f = fragmentoConjunto(conjunto, ctx, u, segmentos, undefined, opciones);
   const filas = await q<{ k: unknown; n: number }>(sql`SELECT ${expr} AS k, count(*)::int AS n
     FROM ${f.desde} WHERE ${dondeFragmento(f)} GROUP BY 1`);
   return new Map(filas.map((r) => [r.k == null ? null : String(r.k), Number(r.n)]));

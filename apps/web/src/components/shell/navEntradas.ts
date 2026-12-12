@@ -94,6 +94,8 @@ export const NAV_ENTRADAS: NavItemDecl[] = [
     keywords: 'entregas entregar entregado lote lotes listos flit 2 cambio masivo asignado pegar texto conciliacion avance' },
   { page: 'flito_envios', to: '/flito/envios',                   section: 'operaciones',       keywords: 'flito envio soportes correo email soat impuesto derecho transito compania bandeja reenviar' },
   { page: 'flito_envios_config', to: '/flito/envios/config',     section: 'operaciones',       keywords: 'flito configuracion envio soportes correo destinatarios horas asunto prueba pausar compania' },
+  // Épica #14911 (ADR-0061): ficha «Cliente 360» (alertas, operación del periodo y quién radica de cada cliente).
+  { page: 'flito_clientes_360', to: '/flito/clientes-360',       section: 'operaciones',       keywords: 'cliente 360 ficha alertas salud concesion gestor organismo' },
   { page: 'flito_derechos', to: '/flito/derechos',               section: 'operaciones',       keywords: 'flito derecho tramite cuenta cobro organismo recibo valor radicado carga masiva zip consolidado pendientes' },
   { page: 'flito_revisiones', to: '/flito/revisiones',           section: 'operaciones',       keywords: 'flito revision ocr cola confirmar campos umbral' },
   { page: 'flito_bitacora', to: '/flito/bitacora',               section: 'operaciones',       keywords: 'flito auditoria rastro movimientos audit log' },

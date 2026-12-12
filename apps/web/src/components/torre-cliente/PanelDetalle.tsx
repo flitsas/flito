@@ -2,11 +2,17 @@
 // la definición, búsqueda por placa (va en el BODY, nunca en la URL), tamaño de página 25/50/100 y paginación.
 // Reenvía el `PedidoDetalleTorreCliente` de la cifra tal cual (el `total` sale del mismo fragmento que la cifra).
 // «Descargar Excel» del corte (B3, UX §5.4): primaria del panel; mismo origen, corte, `hoy`, rango y placa que la lista.
-import { useEffect, useState, type FormEvent } from 'react';
+//
+// Épica #14911: el panel no sabe de dónde salen las filas. `cargar` y `exportar` los inyecta quien lo abre: el enlace
+// público cierra el token dentro de la función (`/api/public/torre-cliente/detalle`) y la ficha «Cliente 360» llama a
+// su ruta autenticada (`/api/flito/clientes-360/clientes/:id/detalle`). Sin `exportar` no hay botón de Excel.
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CATALOGO_ORIGENES_TORRE_CLIENTE,
   COLUMNAS_PUBLICAS_TORRE_CLIENTE,
   TAMANOS_PAGINA_TORRE_CLIENTE,
+  type DetalleTorreClienteBody,
+  type ExportarDetalleTorreClienteBody,
   type RangoTorreClienteBody,
   type ResultadoDetalleTorreCliente,
   type TamanoPaginaTorreCliente,
@@ -17,7 +23,6 @@ import FlitModal from '../flit/FlitModal';
 import Paginacion from '../flit/Paginacion';
 import InlineAlert from '../flit/InlineAlert';
 import { claseBoton } from '../flit/GradientButton';
-import { detalleTorreCliente, exportarDetalleTorreCliente, mensajeErrorTorreCliente } from '../../lib/torreClientePublica';
 import { fechaCorta, fmt, rangoCorto, type AperturaDetalle } from './piezas';
 import { BotonExcelTorre, useDescargaExcelTorre } from './ExcelTorreCliente';
 
@@ -34,14 +39,29 @@ function celda(v: ValorCeldaTorreCliente | undefined, tipo: TipoColumnaDetalle):
   return String(v);
 }
 
+/** Pedido de una página del detalle, sin credencial: quien inyecta `cargar` añade la suya (token o sesión). */
+export type PedidoPaginaDetalle = Omit<DetalleTorreClienteBody, 'token'>;
+/** Pedido del Excel del corte, sin credencial. */
+export type PedidoExcelDetalle = Omit<ExportarDetalleTorreClienteBody, 'token'>;
+
 type Estado =
   | { tipo: 'cargando' }
   | { tipo: 'error'; mensaje: string }
   | { tipo: 'ok'; r: ResultadoDetalleTorreCliente };
 
-export default function PanelDetalle({ token, rango, apertura, onClose }: {
-  token: string; rango: RangoTorreClienteBody; apertura: AperturaDetalle; onClose: () => void;
+export default function PanelDetalle({ cargar, exportar, mensajeError, rango, apertura, onClose }: {
+  /** Trae una página del detalle. Debe rechazar con `AbortError` (o ignorar la señal: el panel descarta lo viejo). */
+  cargar: (pedido: PedidoPaginaDetalle, signal: AbortSignal) => Promise<ResultadoDetalleTorreCliente>;
+  /** Descarga el Excel del corte; sin ella el panel no ofrece Excel. */
+  exportar?: (pedido: PedidoExcelDetalle) => Promise<unknown>;
+  /** Copy pulido del error de `cargar`; `null` = no hay nada que mostrar (p. ej. un abort propio). */
+  mensajeError: (e: unknown) => string | null;
+  rango: RangoTorreClienteBody; apertura: AperturaDetalle; onClose: () => void;
 }) {
+  // Las funciones inyectadas pueden cambiar de identidad en cada render de quien abre el panel: se leen por ref para
+  // que no relancen la consulta (solo la relanzan el pedido, la página, el tamaño, la placa o «Reintentar»).
+  const inyectadas = useRef({ cargar, mensajeError });
+  inyectadas.current = { cargar, mensajeError };
   const def = CATALOGO_ORIGENES_TORRE_CLIENTE[apertura.pedido.origen];
   const [pagina, setPagina] = useState(1);
   const [tamano, setTamano] = useState<TamanoPaginaTorreCliente>(25);
@@ -55,15 +75,15 @@ export default function PanelDetalle({ token, rango, apertura, onClose }: {
   useEffect(() => {
     const ctrl = new AbortController();
     setEstado({ tipo: 'cargando' });
-    detalleTorreCliente({ token, ...rango, ...apertura.pedido, pagina, tamano, ...(placa ? { placa } : {}) }, ctrl.signal)
+    inyectadas.current.cargar({ ...rango, ...apertura.pedido, pagina, tamano, ...(placa ? { placa } : {}) }, ctrl.signal)
       .then((r) => { if (!ctrl.signal.aborted) setEstado({ tipo: 'ok', r }); })
       .catch((e: unknown) => {
         if (ctrl.signal.aborted) return;
-        const m = mensajeErrorTorreCliente(e);
-        if (m) setEstado({ tipo: 'error', mensaje: m.tipo === 'enlace_no_valido' ? 'Este enlace ya no es válido. Pida el enlace vigente a su contacto en FLITO.' : m.mensaje });
+        const m = inyectadas.current.mensajeError(e);
+        if (m) setEstado({ tipo: 'error', mensaje: m });
       });
     return () => ctrl.abort();
-  }, [token, rango, apertura.pedido, pagina, tamano, placa, intento]);
+  }, [rango, apertura.pedido, pagina, tamano, placa, intento]);
 
   const aplicarPlaca = (valor: string) => {
     if (valor === '' || PLACA_RE.test(valor)) {
@@ -85,11 +105,12 @@ export default function PanelDetalle({ token, rango, apertura, onClose }: {
   const totalPaginas = Math.max(1, Math.ceil(total / tamano));
   const sinFilas = r !== null && r.filas.length === 0;
   const descargarExcel = () => {
+    if (!exportar) return;
     const etiqueta = enFrase(r?.etiqueta ?? def.etiqueta);
     const exito = placa
       ? `Listo: se descargó el Excel de ${etiqueta} con las placas que empiezan por «${placa}».`
       : `Listo: se descargó el Excel con ${total === 1 ? '1 registro de' : `los ${fmt(total)}`} ${etiqueta}.`;
-    void excel.descargar(() => exportarDetalleTorreCliente({ token, ...rango, ...apertura.pedido, ...(placa ? { placa } : {}) }), exito);
+    void excel.descargar(() => exportar({ ...rango, ...apertura.pedido, ...(placa ? { placa } : {}) }), exito);
   };
 
   return (
@@ -123,9 +144,11 @@ export default function PanelDetalle({ token, rango, apertura, onClose }: {
               {TAMANOS_PAGINA_TORRE_CLIENTE.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
-          <BotonExcelTorre testId="detalle-excel" preparando={excel.preparando} className="w-full sm:ml-auto sm:w-auto"
-            disabled={r === null || sinFilas} onClick={descargarExcel}
-            title={sinFilas ? (placa ? 'No hay placas que descargar con esta búsqueda.' : 'No hay registros que descargar en esta lista.') : undefined} />
+          {exportar && (
+            <BotonExcelTorre testId="detalle-excel" preparando={excel.preparando} className="w-full sm:ml-auto sm:w-auto"
+              disabled={r === null || sinFilas} onClick={descargarExcel}
+              title={sinFilas ? (placa ? 'No hay placas que descargar con esta búsqueda.' : 'No hay registros que descargar en esta lista.') : undefined} />
+          )}
         </form>
         {avisoPlaca && <p id="detalle-placa-aviso" className="m-0 text-xs text-[color:var(--flit-danger-ink)]">{avisoPlaca}</p>}
 

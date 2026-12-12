@@ -95,6 +95,7 @@ export const PAGINAS_NACIDAS_EN_EL_ARBOL: readonly PageSlug[] = [
   'ia_consumo', // Épica #14548 (ADR-0051): su propia migración (0321), después del árbol de áreas (0315).
   'procesos_automaticos', // Épica #14596, bloque 6 (D7): su propia migración (0336).
   'flito_envios', 'flito_envios_config', // Épica #14712 (ADR-0060): su propia migración (0346).
+  'flito_clientes_360', // Épica #14911 (ADR-0061): su propia migración (0351).
 ];
 
 /**

@@ -17,7 +17,9 @@ import {
 import LayoutPublico from '../components/flit/LayoutPublico';
 import InlineAlert from '../components/flit/InlineAlert';
 import { claseBoton } from '../components/flit/GradientButton';
-import { consultarTorreCliente, exportarTorreCliente, mensajeErrorTorreCliente } from '../lib/torreClientePublica';
+import {
+  consultarTorreCliente, detalleTorreCliente, exportarDetalleTorreCliente, exportarTorreCliente, mensajeErrorTorreCliente,
+} from '../lib/torreClientePublica';
 import { BotonTemaTorreCliente, useTemaTorreCliente } from '../components/torre-cliente/TemaTorreCliente';
 import { AbrirDetalleContexto, TituloSeccion, horaBogota, rangoCorto, rangoLargo, fmt, type AperturaDetalle } from '../components/torre-cliente/piezas';
 import BloqueAlertas from '../components/torre-cliente/BloqueAlertas';
@@ -99,6 +101,13 @@ const ICONO_ENLACE = <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 
 const ICONO_NUBE = <><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M12 10v3.5M12 16v.01" /></>;
 const ICONO_CANDADO = <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>;
 const ICONO_BARRAS = <path d="M4 19h16M7 16V9M12 16V5M17 16v-4" />;
+
+/** Copy del error del panel de detalle en el enlace público (el mismo que antes de inyectar `cargar`, Épica #14911). */
+function mensajeErrorDetalle(e: unknown): string | null {
+  const m = mensajeErrorTorreCliente(e);
+  if (!m) return null;
+  return m.tipo === 'enlace_no_valido' ? 'Este enlace ya no es válido. Pida el enlace vigente a su contacto en FLITO.' : m.mensaje;
+}
 
 export default function PublicTorreCliente() {
   const [token] = useState<string | null>(leerToken);
@@ -324,7 +333,12 @@ export default function PublicTorreCliente() {
     <LayoutPublico producto="Torre de control" ancho={1240} acciones={<BotonTemaTorreCliente tema={tema} alternar={alternarTema} />}>
       <AbrirDetalleContexto.Provider value={setApertura}>
         <div className="flex flex-col gap-4" aria-busy={ocupado}>{contenido}</div>
-        {apertura && token && <PanelDetalle token={token} rango={rangoDetalle} apertura={apertura} onClose={() => setApertura(null)} />}
+        {apertura && token && (
+          <PanelDetalle rango={rangoDetalle} apertura={apertura} onClose={() => setApertura(null)}
+            cargar={(pedido, signal) => detalleTorreCliente({ token, ...pedido }, signal)}
+            exportar={(pedido) => exportarDetalleTorreCliente({ token, ...pedido })}
+            mensajeError={mensajeErrorDetalle} />
+        )}
       </AbrirDetalleContexto.Provider>
     </LayoutPublico>
   );

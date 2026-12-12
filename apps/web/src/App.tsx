@@ -23,6 +23,8 @@ const FlitoBolsas = lazy(() => import('./pages/FlitoBolsas'));
 const FlitoTarifas = lazy(() => import('./pages/FlitoTarifas'));
 const FlitoEnvios = lazy(() => import('./pages/FlitoEnvios'));
 const FlitoEnviosConfig = lazy(() => import('./pages/FlitoEnviosConfig'));
+// Épica #14911 (ADR-0061): ficha «Cliente 360» de Operaciones (selector + ficha; en la URL solo el id del cliente).
+const FlitoClientes360 = lazy(() => import('./pages/FlitoClientes360'));
 const FlitoServiciosAdicionales = lazy(() => import('./pages/FlitoServiciosAdicionales'));
 const FlitoConciliacion = lazy(() => import('./pages/FlitoConciliacion'));
 const FlitoConciliacionBoleta = lazy(() => import('./pages/FlitoConciliacionBoleta'));
@@ -307,6 +309,8 @@ function AppRoutes() {
         <Route path="/flito/envios" element={<ProtectedRoute page="flito_envios"><Lazy><FlitoEnvios /></Lazy></ProtectedRoute>} />
         <Route path="/flito/envios/config" element={<ProtectedRoute page="flito_envios_config"><Lazy><FlitoEnviosConfig /></Lazy></ProtectedRoute>} />
         <Route path="/flito/envios/config/:companiaId" element={<ProtectedRoute page="flito_envios_config"><Lazy><FlitoEnviosConfig /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/clientes-360" element={<ProtectedRoute page="flito_clientes_360"><Lazy><FlitoClientes360 /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/clientes-360/:clienteId" element={<ProtectedRoute page="flito_clientes_360"><Lazy><FlitoClientes360 /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas/:companiaId" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas/proveedores" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
