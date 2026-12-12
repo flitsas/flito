@@ -185,3 +185,11 @@ describe('limitador (generar + editar)', () => {
     expect((await con(await tokenTodo()).post('/informes', GENERAR_BODY)).status).toBe(201);
   });
 });
+
+describe('(c1) hallazgos con envío en curso', () => {
+  it('PUT …/hallazgos con un envío pendiente → 409 `ENVIO_EN_CURSO`', async () => {
+    s.editar.mockRejectedValue(new E.EnvioEnCursoError());
+    const r = await con(todo).put(`/informes/${ID}/hallazgos`, { version: 2, hallazgos: 'x' });
+    expect([r.status, r.body]).toEqual([409, { error: 'ENVIO_EN_CURSO' }]);
+  });
+});

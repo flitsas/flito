@@ -1,6 +1,7 @@
 // Épica #14911 (ADR-0061, PR b) — informe ya generado: `buscar` por solapamiento con el periodo (D-b7) y `porRevisar`
 // (N4); `confirmar` solo desde `por_revisar` (409 N5 si no); `editarHallazgos` con control optimista (409 N5), re-render,
-// `version + 1`, origen `editado` y SIN tocar el estado (D-b4); `GET /clientes` con `datosFiscalesCompletos` (D-b5).
+// `version + 1`, origen `editado` (D-b4) y, en (c1), 409 `ENVIO_EN_CURSO` con un envío pendiente y `enviado`/`error_envio` →
+// `generado` al editar (D-c4); `GET /clientes` con `datosFiscalesCompletos` (D-b5).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { Request } from 'express';
@@ -13,7 +14,8 @@ vi.mock('../../src/modules/flito-informes/flito-informes.almacenamiento.js', () 
 vi.mock('../../src/modules/flito-clientes-360/flito-clientes-360.resumen.service.js', () => ({ listarClientesBase: m.base }));
 
 const svc = await import('../../src/modules/flito-informes/flito-informes.service.js');
-const { ConflictoInformeError, InformeNoEncontradoError } = await import('../../src/modules/flito-informes/flito-informes.errors.js');
+const { ConflictoInformeError, EnvioEnCursoError, InformeNoEncontradoError } = await import('../../src/modules/flito-informes/flito-informes.errors.js');
+const { repoEnvio } = await import('../../src/modules/flito-informes/flito-informes.envio.service.js');
 const { cadenaFalsa, MODELO_COMPLETO } = await import('../helpers/flito-informes-fixtures.js');
 
 const ID = '5b0e8f3c-1d2a-4f6b-8c9d-0e1f2a3b4c5d';
@@ -30,6 +32,8 @@ beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
   m.render.mockResolvedValue(Buffer.from('%PDF'));
   m.subir.mockResolvedValue({ key: 'informes/a/2.pdf', sha256: 'b'.repeat(64) });
+  vi.spyOn(repoEnvio, 'hayPendiente').mockResolvedValue(false);
+  vi.spyOn(repoEnvio, 'ultimaFila').mockResolvedValue(null);
 });
 
 describe('buscar (D-b7, N4)', () => {
@@ -90,7 +94,7 @@ describe('confirmar', () => {
 });
 
 describe('editarHallazgos (D-b4, N5)', () => {
-  it('versión vigente: re-render con el texto nuevo, `version + 1`, origen `editado` y el estado NO cambia', async () => {
+  it('versión vigente: re-render con el texto nuevo, `version + 1`, origen `editado`; estado por la regla D-c4', async () => {
     m.select.mockReturnValue(cadenaFalsa([fila()]).cadena);
     const upd = cadenaFalsa([{ version: 3 }]);
     m.update.mockReturnValue(upd.cadena);
@@ -99,7 +103,11 @@ describe('editarHallazgos (D-b4, N5)', () => {
     expect(m.render.mock.calls[0]![0]).toContain('- Nuevo &lt;b&gt;hallazgo&lt;/b&gt;');
     const set = upd.llamadas.find(([k]) => k === 'set')![1][0] as Record<string, unknown>;
     expect(set).toMatchObject({ hallazgos: '- Nuevo <b>hallazgo</b>', hallazgosOrigen: 'editado', pdfStorageKey: 'informes/a/2.pdf', actualizadoPorId: 7 });
-    expect(set).not.toHaveProperty('estado');
+    // D-c4: `enviado`/`error_envio` → `generado`; el resto (generado, por_revisar) se queda.
+    const estado = new PgDialect().sqlToQuery(set.estado as never).sql;
+    expect(estado).toBe(`CASE WHEN "flito_informes"."estado" IN ('enviado','error_envio') THEN 'generado' ELSE "flito_informes"."estado" END`);
+    const where = new PgDialect().sqlToQuery(upd.llamadas.find(([k]) => k === 'where')![1][0] as never).sql;
+    expect(where).toMatch(/NOT EXISTS \(\s*SELECT 1 FROM "flito_informe_outbox" o WHERE o.informe_id = "flito_informes"."id" AND o.estado = 'pendiente'\)/);
     expect(m.audit).toHaveBeenCalledWith(req, expect.objectContaining({ detail: 'hallazgos editados: v3' }));
   });
   it('versión vieja → 409 `VERSION_DESACTUALIZADA` con la actual, quién y cuándo, sin renderizar', async () => {
@@ -113,6 +121,27 @@ describe('editarHallazgos (D-b4, N5)', () => {
     m.update.mockReturnValue(cadenaFalsa([]).cadena);
     await expect(svc.editarHallazgos(ID, { version: 2, hallazgos: 'x' }, req)).rejects.toBeInstanceOf(ConflictoInformeError);
     expect(m.borrar).toHaveBeenCalledWith('informes/a/2.pdf');
+  });
+});
+
+describe('editarHallazgos con envío (c1, D-c4)', () => {
+  it('envío pendiente → 409 `ENVIO_EN_CURSO` sin renderizar', async () => {
+    m.select.mockReturnValue(cadenaFalsa([fila()]).cadena);
+    vi.spyOn(repoEnvio, 'hayPendiente').mockResolvedValue(true);
+    await expect(svc.editarHallazgos(ID, { version: 2, hallazgos: 'x' }, req)).rejects.toBeInstanceOf(EnvioEnCursoError);
+    expect(m.render).not.toHaveBeenCalled();
+  });
+  it('carrera: se encoló un envío mientras se renderizaba → 409 `ENVIO_EN_CURSO` y se borra el PDF nuevo', async () => {
+    m.select.mockReturnValue(cadenaFalsa([fila()]).cadena);
+    m.update.mockReturnValue(cadenaFalsa([]).cadena);
+    vi.spyOn(repoEnvio, 'hayPendiente').mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(svc.editarHallazgos(ID, { version: 2, hallazgos: 'x' }, req)).rejects.toBeInstanceOf(EnvioEnCursoError);
+    expect(m.borrar).toHaveBeenCalledWith('informes/a/2.pdf');
+  });
+  it.each([
+    ['enviado', 'generado'], ['error_envio', 'generado'], ['generado', 'generado'], ['por_revisar', 'por_revisar'],
+  ] as const)('estadoTrasEditar(%s) = %s', (antes, despues) => {
+    expect(svc.estadoTrasEditar(antes)).toBe(despues);
   });
 });
 

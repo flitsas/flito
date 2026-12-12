@@ -99,3 +99,49 @@ export class RenderFallidoError extends Error {
   readonly status = 503;
   constructor(options?: { cause?: unknown }) { super('no se pudo renderizar el informe', options); this.name = 'RenderFallidoError'; }
 }
+
+// ── (c) Envío y programaciones (§4.2) ──────────────────────────────────────────────────────────────────────────
+
+/** 409: el informe ya tiene un envío pendiente (en `POST …/enviar` y en `PUT …/hallazgos`). */
+export class EnvioEnCursoError extends InformesError {
+  readonly status = 409;
+  readonly codigo = 'ENVIO_EN_CURSO';
+  constructor() { super('el informe tiene un envío en curso'); this.name = 'EnvioEnCursoError'; }
+}
+
+/** 503: sin SMTP configurado o sin `SMTP_FROM` válido; no se encola nada. */
+export class CorreoNoDisponibleError extends InformesError {
+  readonly status = 503;
+  readonly codigo = 'CORREO_NO_DISPONIBLE';
+  constructor() { super('correo no disponible'); this.name = 'CorreoNoDisponibleError'; }
+}
+
+/** 422: el modelo está eliminado o no tiene `permiteProgramacion`. */
+export class ModeloNoProgramableError extends InformesError {
+  readonly status = 422;
+  readonly codigo = 'MODELO_NO_PROGRAMABLE';
+  constructor() { super('el modelo no admite programación'); this.name = 'ModeloNoProgramableError'; }
+}
+
+export class ProgramacionNoEncontradaError extends InformesError {
+  readonly status = 404;
+  readonly codigo = 'PROGRAMACION_NO_ENCONTRADA';
+  constructor() { super('programación no encontrada'); this.name = 'ProgramacionNoEncontradaError'; }
+}
+
+/** 409 (D-c6): ya hay una programación viva del mismo cliente + modelo + frecuencia. */
+export class ProgramacionDuplicadaError extends InformesError {
+  readonly status = 409;
+  readonly codigo = 'PROGRAMACION_DUPLICADA';
+  constructor() { super('programación duplicada'); this.name = 'ProgramacionDuplicadaError'; }
+}
+
+/** Código de Postgres de una violación de unicidad, también si viene envuelto en `cause` (drizzle). */
+export function esUnicidad(err: unknown, indice?: string): boolean {
+  const e = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } } | null;
+  const code = e?.code ?? e?.cause?.code;
+  if (code !== '23505') return false;
+  if (!indice) return true;
+  const c = e?.constraint ?? e?.cause?.constraint;
+  return c === undefined || c === indice;
+}

@@ -7,6 +7,8 @@ Módulo **FLITO** (`flito-informes` y `flito-clientes-360`). No toca módulos le
 - Fuentes: `docs/diseno/epica-14911-clientes-360-informes.md` §2.8, §3 y §7 · oficio `docs/ux/_principios-flito.md` ·
   doc anterior `docs/ux/epica-14911-ficha-360.md` (estilo, decisiones P1–P5).
 - Maqueta descartable: `docs/ux/maquetas/epica-14911-informes/` (§12). Capturas `captura-*.png` en la misma carpeta.
+- **PR (c2), modo slim:** envío por correo y programaciones en las §17–§24 (al final). Extiende estas mismas pantallas;
+  sin PageSlug ni entrada de menú nuevos.
 - Fuera de este PR, a propósito: correo, destinatarios, outbox y programaciones (PR c). En (b) **no** hay botón
   «Enviar» ni «Programar», tampoco deshabilitados ni «Próximamente» (mismo criterio que la P5 de la ficha: un control que
   no hace nada parece roto). La spec deja escrito dónde entran en (c) (§5.6, §7.5).
@@ -634,3 +636,482 @@ Capturas en la carpeta: `captura-lista.png`, `captura-lista-movil.png`, `captura
 | **P-B15** | ¿Avisar al generar si ya existe un informe del mismo cliente, modelo y periodo («Ya hay uno generado el 3 dic. Puede abrirlo o generar otro.»)? Necesita una consulta más | Sí, aviso no bloqueante |
 | **P-B16** | Topes: hallazgos 4 000 caracteres · 30 tareas por cliente · tarea 160 caracteres (este último ya está en el esquema) | Aceptar |
 | **P-B17** | (Para (c), conviene decidirlo ya) Apagar «Permite programación» en un modelo con programaciones activas: ¿se bloquea con un mensaje o se desactivan esas programaciones? | Bloquear: «{n} programaciones usan este modelo. Cámbielas de modelo antes de apagar la programación.» |
+
+---
+
+# PR (c2) — Enviar al cliente y programaciones (modo slim)
+
+Fuentes: diseño `docs/diseno/epica-14911-clientes-360-informes.md` §4.2–§4.4, §4.9, §4.10 y **D-c1…D-c12** (aceptadas
+por David el 2026-12-11) · contrato C0 de `danny` en `packages/shared-types/src/flito-informes.ts` (tipos de envío y
+programación, `CODIGOS_ERROR_ENVIO_INFORME`, `RESULTADOS_CORTE_INFORME`) · análoga del mismo público: Envío de
+soportes (`/flito/envios/config`, `EditorConfigEnvios.tsx`) y las pantallas de (b). Maqueta: la misma carpeta (§21).
+
+**Qué cambia para Operaciones, en una frase:** el informe confirmado se envía desde su detalle con un panel prellenado;
+y un cliente puede tener programaciones que preparan el informe solas en cada corte, **que siempre quedan por revisar**
+(D-c1: nada sale solo).
+
+Reglas que mandan sobre la interacción:
+- **Nada sale solo** (D-c1). Un programado nace «Por revisar»; confirmado, queda «Generado» y se envía con «Enviar al
+  cliente» prellenado con la programación. Ningún texto de la UI puede sugerir envío automático.
+- **Correos solo en el body** (AGENTS §14). La lectura de destinatarios (`GET …/envio`, `GET /programaciones/:id`) es
+  PII registrada: no se pide hasta abrir el panel. La lista de programaciones y la tarjeta de estado solo dicen
+  **cuántos** destinatarios.
+- **Una primaria por vista.** «Confirmar informe» y «Enviar al cliente» nunca conviven (§5.6).
+- Tono **usted** (como el resto de Informes; Envío de soportes usa «tú», no se copia eso).
+
+## 17. Detalle del informe: enviar al cliente
+
+### 17.1 Tarjeta «Estado del informe» (reemplaza la tabla de §5.2)
+
+```
+┌ Estado del informe ─────────────────────────────────────────────────────────────────────────────────────┐
+│ (Generado) Listo para el cliente. Revise la previa y envíelo.                    [✉ Enviar al cliente]   │
+│ Generado el 5 dic 2026, 14:31 por Operador Demo · versión 2 · confirmado por …         ← única primaria  │
+└─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+| Caso (fuente) | Chip | Frase (copy exacto) | Acción |
+|---|---|---|---|
+| `por_revisar`, manual | Por revisar | Revise la previa y los hallazgos. Al confirmarlo, queda listo para el cliente. | **Confirmar informe** (primaria, `informes.generar`) |
+| `por_revisar`, programado | Por revisar | Lo preparó la programación {mensual} de este cliente. Revise la previa y los hallazgos y confírmelo; después, envíelo con «Enviar al cliente». Nada se envía solo. | **Confirmar informe** |
+| `generado`, nunca enviado | Generado | Listo para el cliente. Revise la previa y envíelo. *(sin `informes.enviar`: «Listo para el cliente: descargue el PDF.»)* | **Enviar al cliente** (primaria, solo con `informes.enviar`) |
+| `generado` con `ultimoEnvio.version < version` (D-c4) | Generado | Cambió después del último envío: el cliente tiene la versión {1}. Envíele la versión {2} si quiere que la vea. | **Enviar al cliente** |
+| Envío en curso (`envio.estado = 'pendiente'`, `intentos = 0`) | **Enviando** (tono `active`, girador; `motion-safe`) | Enviando a {3 destinatarios}… Puede salir de esta página: el envío sigue. (`role="status"`) | Ninguna |
+| En curso tras un fallo transitorio (`intentos ≥ 1`, `ERROR_SMTP`/`ERROR_S3`) | Enviando | El intento {2} no salió. FLITO lo intenta otra vez a las {10:50 a. m.} (intento {3} de 5). | Ninguna |
+| Sondeo agotado (2 min y sigue `pendiente`) | Enviando | El envío está tardando más de lo normal. FLITO lo sigue intentando; actualice en unos minutos para ver cómo terminó. | «Actualizar» (secundario sm: relee `GET /informes/:id`) |
+| `enviado` | Enviado | Enviado a {3 destinatarios} el {11 dic 2026, 10:05}. | «Reenviar» (**secundario**, ver §23) |
+| `error_envio` | Error de envío | {copy del código, §17.3} Revise los destinatarios e intente de nuevo. *(códigos de PDF: «Recargue la página e intente de nuevo; si sigue igual, avise a soporte.»)* | **Reintentar envío** (primaria) |
+
+Línea de metadatos (suma a §5.2):
+- Programado: «Generado el {fecha} por la **programación {mensual}**» — enlace a `/flito/informes/programaciones` solo
+  con `informes.programar`; sin él, texto plano.
+- «· último envío: versión {n}, {fecha}, {hora}, a {n destinatarios}» **solo** cuando aporta: tras editar (D-c4) o en
+  `error_envio` con un envío bueno anterior (D-c5, `enviado_en` se conserva). En `enviado` ya lo dice la frase.
+
+Transiciones:
+- 202 de enviar → se cierra el panel, el foco va a la tarjeta de estado (`tabIndex=-1`) y pasa a «Enviando…». **Sin
+  toast** al encolar (el estado persistente va en la página, regla 13).
+- Sondeo `GET /informes/:id` cada 5 s, máx. 2 min, mientras `envio.estado = 'pendiente'`. Al pasar a `enviado`:
+  chip «Enviado» + toast «Informe enviado a {n} destinatarios.» (`1 destinatario` en singular). Al pasar a
+  `error_envio`: la tarjeta cambia (sin toast; el aviso persistente es la tarjeta).
+- Mientras hay envío en curso, el editor de hallazgos queda deshabilitado con la línea «No se pueden cambiar los
+  hallazgos mientras se envía el informe.» (evita el 409 `ENVIO_EN_CURSO` de `PUT …/hallazgos`).
+- Nota bajo el editor (sustituye la de §5.4 según estado):
+  - `generado`: «Cambiar los hallazgos crea una versión nueva del PDF; el informe sigue «Generado».»
+  - `enviado`: «Cambiar los hallazgos crea la versión {n+1} del PDF y el informe vuelve a «Generado»: el cliente se
+    queda con la versión {n} hasta que le envíe la nueva.»
+  - `error_envio`: «Cambiar los hallazgos crea la versión {n+1} del PDF y el informe vuelve a «Generado».»
+
+### 17.2 Panel «Enviar al cliente» (`FlitModal lateral`, como el de modelos)
+
+```
+┌ Vehículos Demo Centro · Noviembre 2026 ────────── ✕ ┐   ← antetítulo = cliente · periodo
+│ Enviar al cliente                                     │
+│ ┌ (✉) Destinatarios y mensaje del último informe ──┐  │   ← de dónde sale la propuesta
+│ │ que se envió a Vehículos Demo Centro. Revíselos… │  │
+│ └───────────────────────────────────────────────────┘  │
+│ Para                                                  │
+│ [gerencia@…example ✕] [compras@…example ✕] [_______]  │   ← chips + input
+│ Escriba un correo y pulse Enter o coma. Entre 1 y 10. 2/10│
+│ CC (opcional)                                         │
+│ [asesor.centro@flit-demo.example ✕] [__________]      │
+│ Hasta 10. Reciben una copia.                     1/10 │
+│ Asunto                                                │
+│ [Informe de operación — Vehículos Demo Centro — 1 al…]│
+│ Una sola línea.                                75/200 │
+│ Mensaje                                               │
+│ [Buenos días: …                                    ]  │
+│ Texto sin formato. Los saltos de línea se respetan. n/5.000│
+│ Adjunto                                               │
+│ ┌ [doc] Informe-2026-11-01_2026-11-30.pdf ─────────┐  │
+│ │       Versión 2 · 6 páginas · la misma de la previa│ │
+│ └───────────────────────────────────────────────────┘  │
+│ Sale desde la dirección de FLITO, que no recibe       │
+│ respuestas. Si espera que el cliente le responda,     │
+│ dígale en el mensaje a dónde escribir.                │
+│───────────────────────────────────────────────────────│
+│ [✉ Enviar al cliente]  Cancelar        3 destinatarios│
+└───────────────────────────────────────────────────────┘
+```
+
+**Frase de la propuesta** (caja hundida con icono `correo`, según `propuesta.fuente`, D-c3):
+
+| `fuente` | Copy |
+|---|---|
+| `programacion` | Destinatarios, asunto y mensaje de la programación {mensual} de {cliente}. Los cambios valen solo para este envío. |
+| `ultimo_envio_informe` | Los mismos destinatarios y el mismo mensaje del último envío de este informe. Revíselos antes de enviarlo de nuevo. |
+| `ultimo_envio_cliente` | Destinatarios y mensaje del último informe que se envió a {cliente}. Revíselos antes de enviar. |
+| `plantilla` | Es el primer informe que se envía a {cliente}: escriba a quién va. *(Para vacío; asunto y mensaje con el texto por defecto)* |
+
+Reenvío (`enviado`): `InlineAlert` info bajo la frase: «El cliente ya recibió la versión {n} el {fecha}. Se le
+enviará otra vez.» Reintento (`error_envio`): la propuesta es la del último intento (`ultimo_envio_informe`), para
+corregir la dirección que falló.
+
+**Campos**
+
+| Campo | Regla | Error en línea (`role="alert"`, foco al primero al enviar) |
+|---|---|---|
+| Para | Chips (§17.4). 1–10. Normaliza trim + minúsculas | Vacío al enviar: «Escriba al menos un correo en Para.» · inválido: «««x»» no es un correo válido. Corríjalo o quítelo.» · >10: «Máximo 10 correos en Para. Quite {n}.» |
+| CC (opcional) | Chips. 0–10 | Igual + «««x»» ya está en Para. Un correo va solo en Para o en CC.» |
+| Asunto | 1–200, una línea (pegar con saltos los cambia por espacios) | «Escriba el asunto.» |
+| Mensaje | 1–5 000, texto plano | «Escriba el mensaje.» |
+| Adjunto | Solo lectura: `Informe-<desde>_<hasta>.pdf` (S-c1), versión vigente | — |
+
+`asunto` y `cuerpo` llegan **ya sustituidos** en la propuesta (así lo fija el contrato): el usuario edita texto final,
+no plantilla. Por eso aquí **no** se mencionan las variables.
+
+**Botones:** «Enviar al cliente» (primaria, icono `correo`; «Enviando…» con `ocupado`) · «Cancelar» (ghost). Al lado,
+`aria-live` «{n} destinatarios» (Para + CC sin repetidos). Mientras envía, el panel no se cierra (`cierreBloqueado`).
+
+**Estados del panel** (`GET /informes/:id/envio`):
+
+| Estado | Qué se ve |
+|---|---|
+| Cargando | «Preparando el correo…» (`role="status"`) + esqueleto 360 px. Solo «Cancelar» |
+| Error | `InlineAlert` danger «No pudimos cargar los destinatarios. Intente de nuevo.» + «Reintentar». Solo «Cancelar» |
+| Vacío | `fuente = plantilla` (fila de arriba): Para vacío con su placeholder `nombre@empresa.com` |
+| Lleno | Wireframe |
+| `enCurso = true` al abrir | No se abre: la tarjeta ya muestra «Enviando…» y no hay botón. Si se abrió en paralelo y el POST da 409, ver abajo |
+
+**Errores al enviar** (el borrador del correo **se conserva** siempre; `InlineAlert` arriba del formulario):
+
+| Respuesta | Tono | Copy |
+|---|---|---|
+| 409 `ENVIO_EN_CURSO` | warn | Este informe ya se está enviando. Espere a que termine para enviarlo de nuevo. *(al cerrar, la tarjeta se refresca)* |
+| 409 `VERSION_DESACTUALIZADA` | warn | El informe cambió mientras preparaba el correo y ahora va en otra versión. Revise la previa antes de enviarlo: su correo sigue aquí. |
+| 409 `ESTADO_INVALIDO` | warn | Este informe cambió de estado y ya no se puede enviar así. Recargue la página. |
+| 503 `CORREO_NO_DISPONIBLE` | danger | El correo de FLITO no está disponible ahora y el informe no se envió. Avise a soporte; mientras tanto puede descargar el PDF. |
+| 404 `PDF_NO_DISPONIBLE` | danger | No encontramos el PDF de este informe y no se envió. Recargue la página; si sigue igual, avise a soporte. |
+| 429 | warn | Ha enviado varios informes seguidos. Espere un minuto e intente de nuevo. |
+| 400 con campo | — | Junto al campo, con el copy de la tabla de campos (posición del correo, nunca el valor del API crudo) |
+| Red / 5xx | danger | No pudimos enviar el informe. Intente de nuevo: su correo sigue aquí. |
+
+### 17.3 Copy por `errorCodigo` (tarjeta en `error_envio`)
+
+| Código | Copy |
+|---|---|
+| `INTENTOS_AGOTADOS` | No pudimos entregar el correo después de 5 intentos. |
+| `SMTP_RECHAZO_TAMANO` | El servidor de correo rechazó el mensaje porque el PDF es muy pesado. |
+| `PDF_NO_DISPONIBLE` | No encontramos el PDF para adjuntarlo. |
+| `PDF_FORMATO_INVALIDO` | El archivo guardado no es un PDF válido, así que no lo adjuntamos. |
+| `VERSION_CAMBIADA` | El informe cambió antes de que saliera el correo. |
+| `ERROR_SMTP` / `ERROR_S3` | Transitorios: solo se ven con el envío aún `pendiente` (fila «El intento n no salió…» de §17.1). Si llegaran con el informe en `error_envio`, mismo copy que `INTENTOS_AGOTADOS` |
+
+Nunca se muestra el texto del servidor SMTP (no viaja: el contrato solo da el código).
+
+### 17.4 Campo de correos en chips (pieza nueva, no del kit)
+
+El kit no tiene un input de chips; Envío de soportes usa `textarea` separado por comas. Aquí se pidió chips porque se
+revisa una lista prellenada y hay que ver **cuál** correo está mal. Se compone en `pages/informes/` (no en
+`components/flit/`), con tokens del kit. Lo usan el panel de envío y el de programaciones.
+
+- Caja con el aspecto de `flitInp` (borde `--color-border-control`, hover y `focus-within` en `--kit-azul` + sombra).
+  Dentro: los chips y un `<input type="email">` sin marco propio (anular el estilo global de input).
+- Chip: píldora `--color-surface-sunken`, texto 13 px, `break-all` en móvil, botón «✕» de 24×24 con `aria-label`
+  «Quitar {correo} de {Para|CC}». Chip inválido: borde y texto `--flit-danger-ink` + icono `exclamacion` + texto
+  oculto «(no es un correo válido)». Nunca solo color.
+- Agregar: Enter, coma, punto y coma, espacio, salto de línea o salir del campo. Pegar una lista la parte.
+  Un repetido no se agrega y se anuncia «{correo} ya estaba en {Para}.».
+- Teclado: Backspace con el input vacío lleva el foco al «✕» del último chip; ahí Backspace/Supr lo quita y el foco
+  vuelve al input.
+- Debajo: ayuda a la izquierda y contador «{n} / 10» a la derecha; el error en línea va debajo.
+- `aria-live="polite"`: «{correo} agregado a Para. {n} de 10.» / «{correo} quitado de Para. {n} de 10.»
+- Lista con `role="list"` y `aria-label` «Correos en {Para}»; `<label for>` apunta al input; el input lleva
+  `aria-invalid` y `aria-describedby` = ayuda + error.
+
+## 18. Pestaña «Programaciones» (`/flito/informes/programaciones`)
+
+### 18.1 Navegación
+
+```
+┌ PageHeaderCard (icono reportes) ────────────────────────────────────────────────────────────────────┐
+│ Informes                                                                 [ + Nueva programación ]   │
+│ FLITO prepara solo el informe de cada cliente en cada corte. Quedan por revisar: nada se envía      │
+│ sin que alguien lo confirme.                                                                        │
+└─────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ INFORMES   PROGRAMACIONES                                     ← `Pestanas` del kit en modo enlace (`to`)
+ ─────────  ══════════════
+```
+
+- Mismo PageSlug `flito_informes` (D-c8), sin entrada de menú. Ruta `lazy()` en `App.tsx` con la guarda de
+  `informes.programaciones.gestionar`. `/programaciones` es estática: gana a `/:informeId`.
+- La tira de pestañas va en las dos rutas (`/flito/informes` y `/programaciones`), **solo** con el permiso de
+  programar; sin él no se pinta (una pestaña sola no aporta) y la ruta muestra `InlineAlert` info, título «No tiene
+  permiso para programar informes.», texto «Puede consultar los informes en Informes. Si necesita programar uno, pídale
+  el permiso a un administrador.»
+- Cabecera: título «Informes» en las dos pestañas (es la misma página); la primaria cambia con la pestaña
+  («Nuevo informe» / «Nueva programación»). Sin miga extra.
+
+### 18.2 Lista
+
+```
+ (!) 2 programaciones activas no están generando informes. Revise su último resultado: cada uno dice qué corregir.
+┌ card ─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Cliente [Todos los clientes ▾]                                                                                │
+│ CLIENTE              MODELO                CUÁNDO                     PRÓXIMO INFORME          ÚLTIMO RESULTADO   ⋮│
+│ Concesionario Demo   Informe mensual       Mensual                    5 ene 2027, 7:00 a. m.   (Informe generado) 5 dic 2026 │
+│ Norte                completo              Día 5 de cada mes,         Periodo: Diciembre 2026  Quedó por revisar. │
+│ 3 destinatarios                            7:00 a. m.                                          Ver el informe     │
+│ Renting Demo         (Sin modelo válido)   Mensual                    No genera hasta que      (Sin modelo válido) 3 dic 2026 │
+│ Pacífico             Era «Informe …»       Día 3 de cada mes, 7:00…   tenga un modelo.         Su modelo se eliminó. Edítela… │
+│ Motos Demo Llanos    Resumen ejecutivo     Semestral …                (En pausa)               Todavía no ha generado │
+│                                                                       No genera informes.      ningún informe.    │
+└───────────────────────────────────────────────────────────────────────────────── 9 programaciones · ‹ 1 › ────┘
+```
+
+| Columna | Contenido |
+|---|---|
+| Cliente | Nombre (semibold) + «{n} destinatarios» (`destinatarios`; singular «1 destinatario»). Sin direcciones |
+| Modelo | Nombre; si `modelo.valido = false`: chip warn «Sin modelo válido» + «Era «{nombre}»» |
+| Cuándo | Frecuencia («Mensual») + regla legible (tabla abajo) |
+| Próximo informe | `proximoCorte`: «{5 ene 2027}, {7:00 a. m.}» + «Periodo: {Diciembre 2026}» (un día: «11 dic 2026»). Pausada: chip neutral «En pausa» + «No genera informes.» · Sin modelo válido: «No genera hasta que tenga un modelo.» |
+| Último resultado | Chip + fecha del corte + frase (§18.3) + «Ver el informe» (enlace) si hay `ultimoInformeId` |
+| ⋮ | `MenuFila` «Acciones de la programación de {cliente}»: Editar · Pausar / Reanudar (motivo visible: «Empieza en el próximo corte; no genera los que pasaron en pausa.») · Eliminar (peligro) |
+
+Toda la fila abre el panel de edición. Orden: cliente A→Z (supuesto S-C1). 25 por página.
+
+**Regla legible** (también en el resumen del panel; hora con el formato de `horaLarga` de envíos):
+
+| Frecuencia | Copy |
+|---|---|
+| diaria | Todos los días, 6:00 a. m. |
+| mensual | Día 5 de cada mes, 7:00 a. m. |
+| trimestral | Día 10 de enero, abril, julio y octubre, 8:00 a. m. |
+| semestral | Día 15 de enero y julio, 9:00 a. m. |
+| anual | Día 5 de enero de cada año, 7:00 a. m. |
+
+En medio de una frase va en minúscula («…({día 5 de cada mes, 7:00 a. m.})»).
+
+### 18.3 «Último resultado» (copy por `ultimoResultado`)
+
+| Código | Chip (tono) | Frase |
+|---|---|---|
+| `null` | — | Todavía no ha generado ningún informe. |
+| `generado` | Informe generado (success) | Quedó por revisar. + «Ver el informe» |
+| `ya_generado` | Ya estaba generado (neutral) | El informe de ese periodo ya existía: no se creó otro. + «Ver el informe» |
+| `sin_datos` | Sin datos (neutral) | El cliente no tuvo operación en ese periodo: no se generó informe. |
+| `cliente_sin_datos_fiscales` | Cliente sin datos fiscales (warning) | Falta el documento o el nombre del cliente. Complételos en Clientes. |
+| `cliente_no_disponible` | Cliente no disponible (danger) | El cliente ya no existe en FLITO. Elimine esta programación. |
+| `sin_modelo` | Sin modelo válido (warning) | Su modelo se eliminó. Edítela y elija otro para que vuelva a generar. |
+| `error_transitorio` | No se pudo generar (warning) | Falló por un problema temporal. FLITO lo vuelve a intentar solo. |
+| `cortes_omitidos` | Cortes sin generar (warning) | FLITO estuvo detenido y no generó algunos cortes. Para esos periodos use «Nuevo informe». |
+
+«Generado» en success aunque el informe esté «Por revisar»: el resultado del **corte** fue bueno; la frase dice que
+falta revisar.
+
+**Aviso de atención** (warn, sobre la lista; solo si hay ≥ 1 y la lista cargó): «1 programación activa no está
+generando informes.» / «{n} programaciones activas no están generando informes.» + «Revise su último resultado: cada
+uno dice qué corregir.» Cuenta las activas con `sin_modelo`, `cliente_sin_datos_fiscales`, `cliente_no_disponible` o
+`cortes_omitidos`. Ver N-c2.
+
+### 18.4 Estados de la lista
+
+| Estado | Copy |
+|---|---|
+| Cargando | Esqueleto de `DataTable`; el filtro sigue usable |
+| Error | «No pudimos cargar las programaciones. Intente de nuevo.» + Reintentar; sin aviso de atención |
+| Vacío | «Todavía no hay programaciones.» / «Cree una para que FLITO prepare el informe de un cliente en cada corte. Usted lo revisa y lo envía.» + «Nueva programación» (secundario sm) |
+| Sin resultados (filtro de cliente) | «Este cliente no tiene programaciones.» / «Cree una con «Nueva programación» o quite el filtro.» + «Limpiar filtro» |
+| Lleno | §18.2 |
+
+Filtro: solo **Cliente** (el combobox de Informes con «Todos los clientes»), en el body de `POST /programaciones/buscar`.
+Modelo y activa existen en el contrato pero no se ofrecen: con decenas de filas, la columna basta.
+
+### 18.5 Panel de alta / edición (`FlitModal lateral`, antetítulo «Programación de informes»)
+
+```
+┌ Programación de informes ───────────────────── ✕ ┐
+│ Nueva programación                                │
+│ Cliente            [Elija un cliente…        ▾]   │   (edición: texto fijo + «El cliente no se cambia…»)
+│ Solo aparecen los clientes activos.               │
+│ Modelo             [Elija un modelo…         ▾]   │
+│ Solo aparecen los modelos que permiten programación.│
+│ Cuándo se genera                                  │
+│ Frecuencia [Mensual                          ▾]   │
+│ Día [5 ▾]  Del 1 al 28.   Hora [7:00 a. m. ▾]     │   (Día no existe en «Diaria»)
+│ ┌ resumen (hundido, aria-live) ─────────────────┐ │
+│ │ Día 5 de cada mes, 7:00 a. m.                 │ │
+│ │ Cada informe cubre el mes anterior completo.  │ │
+│ │ Primer informe: 5 ene 2027, 7:00 a. m., con   │ │
+│ │ el periodo diciembre 2026.                    │ │
+│ │ No genera informes de periodos que ya pasaron:│ │   ← D-c12
+│ │ para esos, use «Nuevo informe».               │ │
+│ │ Cada informe queda «Por revisar»: nada se     │ │   ← D-c1
+│ │ envía al cliente sin que alguien lo confirme  │ │
+│ │ y lo envíe.                                   │ │
+│ └───────────────────────────────────────────────┘ │
+│ ───────────────────────────────────────────────── │
+│ Al enviar cada informe, «Enviar al cliente» se    │
+│ abre con estos datos. Se pueden cambiar entonces. │
+│ Para [chips]          CC (opcional) [chips]       │
+│ Asunto [Informe de operación — {cliente} — {periodo}]│
+│ Así se verá: Informe de operación — Concesionario │
+│ Demo Norte — 1 al 31 de diciembre de 2026  56/200 │
+│ Mensaje [plantilla …]                    n/5.000  │
+│ En el asunto y el mensaje puede usar {cliente},   │
+│ {periodo}, {desde} y {hasta}: FLITO las cambia…   │
+│ ───────────────────────────────────────────────── │
+│ Activa                                   (●──)    │
+│ Apagada, no genera informes hasta que la vuelva…  │
+│ ───────────────────────────────────────────────── │
+│ [ Crear programación ]  Cancelar                  │
+└───────────────────────────────────────────────────┘
+```
+
+| Campo | Control | Ayuda | Error en línea |
+|---|---|---|---|
+| Cliente | Combobox de Informes (activos). En edición, texto fijo + «El cliente no se cambia. Para otro cliente, cree otra programación.» | Solo aparecen los clientes activos. | Vacío: «Elija el cliente.» · 422 `CLIENTE_SIN_DATOS_FISCALES` (D-c7): «Este cliente no tiene documento o nombre registrados, y el informe los lleva en la portada. Complételos en Clientes antes de programarlo.» + botón «Abrir Clientes» (solo con `hasPage('clients')`) |
+| Modelo | `FlitSelect` con los modelos vigentes con `permiteProgramacion` | Solo aparecen los modelos que permiten programación. | Vacío: «Elija el modelo del informe.» · 422 `MODELO_NO_PROGRAMABLE`: «Este modelo ya no permite programación. Elija otro o actívela en Modelos de informe.» · Edición con modelo inválido (al abrir, sin esperar al guardar): «El modelo de esta programación se eliminó. Elija otro para que vuelva a generar informes.» |
+| Frecuencia | `FlitSelect`: Diaria · Mensual · Trimestral · Semestral · Anual (defecto Mensual) | En el resumen: qué cubre cada corte | 409 `PROGRAMACION_DUPLICADA` (D-c6): «{Cliente} ya tiene una programación {mensual} con el modelo «{modelo}». Edítela en lugar de crear otra.» |
+| Día | `FlitSelect` 1–28 (defecto 5); oculto en Diaria | Del 1 al 28. | — (el select no permite otro valor) |
+| Hora | `FlitSelect` 0–23 como «7:00 a. m.» (defecto 7) | Hora de Colombia. | — |
+| Para / CC | Chips §17.4 | Para: «Escriba un correo y pulse Enter o coma. Entre 1 y 10.» · CC: «Hasta 10.» | Igual que §17.2 |
+| Asunto (plantilla) | Input 1–200 | «Así se verá: {asunto sustituido con el cliente elegido y el periodo del primer corte}» (sin cliente: «Una sola línea.») + contador | «Escriba el asunto.» · «{mes} no es una variable válida. Use {cliente}, {periodo}, {desde} o {hasta}.» |
+| Mensaje (plantilla) | Textarea 1–5 000 | «Texto sin formato. Los saltos de línea se respetan.» + contador | «Escriba el mensaje.» · variable inválida (mismo copy) |
+| Activa | `FlitSwitch` (defecto encendida) | Apagada, no genera informes hasta que la vuelva a encender. | — |
+
+- Valores por defecto de asunto y mensaje: `ASUNTO_INFORME_POR_DEFECTO` y `CUERPO_INFORME_POR_DEFECTO` del contrato
+  (ver la propuesta de copy en N-c4).
+- Resumen en edición: «Próximo informe: …»; si cambió frecuencia/día/hora: «Primer informe: …» + `InlineAlert` info «Al
+  cambiar la frecuencia, el día o la hora, la programación empieza de nuevo desde el próximo corte.» (`vigenteDesde`).
+- Botones: «Crear programación» / «Guardar cambios» (primaria; «Guardando…») · «Cancelar». Éxito: cierra, foco al
+  disparador, toast «Programación creada. Primer informe: {5 ene 2027, 7:00 a. m.}.» / «Programación guardada.».
+- Red/5xx: `InlineAlert` danger arriba del panel «No pudimos guardar la programación. Intente de nuevo.» (lo escrito
+  se conserva). Error al leer `GET /programaciones/:id` al abrir la edición: mismo patrón que §17.2 «No pudimos cargar
+  la programación. Intente de nuevo.» + Reintentar.
+- **Ningún modelo programable:** en lugar del select, `InlineAlert` info título «Ningún modelo permite programación.»
+  + «Para programar un informe, active «Permite programación» en un modelo.» + enlace «Ir a Modelos de informe» (con
+  `informes.modelos.gestionar`). «Crear programación» sigue visible y el envío marca el error del campo.
+
+Pausar / reanudar (⋮, `PUT` con `activa`): toasts «Programación en pausa. No generará informes hasta que la reanude.» /
+«Programación reanudada. Próximo informe: {fecha}, {hora}.». Error: toast «No pudimos cambiar la programación.
+Intente de nuevo.» con Reintentar.
+
+Eliminar (`FlitModal`, icono papelera): título «¿Eliminar esta programación?» · «**{Cliente}** deja de tener el
+informe {mensual} «{modelo}» ({día 5 de cada mes, 7:00 a. m.}).» · «Los informes que ya generó no cambian y siguen en
+la lista.» · «Eliminar programación» (`alerta`; «Eliminando…») · «Cancelar». Toast «Programación eliminada.». Error:
+`InlineAlert` danger en el modal «No pudimos eliminar la programación. Intente de nuevo.».
+
+## 19. Lista de informes y «Su día» (coherencia)
+
+- **Lista (§3):** el filtro Estado suma «Enviado» y «Error de envío» (la maqueta ya lo mostraba en `lista-c`). Los
+  chips de §3.3 no cambian. La tira de pestañas de §18.1 va bajo la cabecera.
+- **«Programado»:** se mantiene como **segunda línea de texto** en la columna «Generado» (donde va la persona), no como
+  chip: un segundo chip junto al de Estado competiría con él. Ya es así en producto (`FlitoInformes.tsx`).
+- **Aviso «Hay n por revisar»:** sin cambios (N4). Cubre los programados porque nacen «Por revisar» (D-c2: la única
+  señal está en la app).
+- **«Su día» (Cliente 360):** una fila «FLITO lo hace» por programación **diaria, activa y con modelo válido** de las
+  compañías del alcance (§4.4 del diseño). Copy:
+  ```
+  6:00   Preparar el informe diario «Resumen ejecutivo» para revisar          (FLITO lo hace)
+         Lo configura Programaciones de informes · Demo Norte Renting
+  ```
+  «Programaciones de informes» es enlace a `/flito/informes/programaciones` solo con `informes.programar` (como
+  «Envío de soportes» con su permiso); sin él, texto plano. La tarea dice «para revisar» a propósito: FLITO prepara,
+  no envía (D-c1). Ver N-c3 (hoy el diseño fija «Informe diario · {modelo}» y producto pinta otra segunda línea).
+  Programaciones mensuales o más largas no pintan fila (no son diarias).
+
+## 20. Responsive, tema oscuro y accesibilidad de (c)
+
+- **375 px:** los dos paneles laterales ocupan el ancho (`max-w-[min(30rem,100vw)]`); los chips envuelven y un correo
+  largo parte con `break-all`; Día y Hora van en dos columnas bajo Frecuencia. La lista de programaciones pasa a
+  tarjetas del `DataTable`. Verificado sin desborde (`scrollWidth` 365 ≤ 375) en panel de envío, detalle con error,
+  lista y panel de programaciones.
+- **Tarjeta de estado < lg:** acción a todo el ancho bajo la frase (como «Confirmar»).
+- **Tema oscuro:** solo tokens (`--flit-danger-ink`, `--color-surface-sunken`, `--kit-azul`); capturado.
+- **Foco:** detalle: miga → Descargar PDF → **Enviar al cliente / Reenviar / Reintentar envío** → previa → hallazgos.
+  Panel de envío: (frase) → Para → ✕ de cada chip → CC → Asunto → Mensaje → Enviar → Cancelar; al cerrar, foco al
+  disparador (`restoreFocusRef`); tras enviar, foco a la tarjeta de estado. Programaciones: pestañas → Nueva
+  programación → Cliente → filas/⋮ → paginación. Panel: Cliente → Modelo → Frecuencia → Día → Hora → Para → CC →
+  Asunto → Mensaje → Activa → Crear → Cancelar.
+- **Anuncios:** «Enviando…», el resumen del corte y los contadores con `aria-live`/`role="status"`; los errores con
+  `role="alert"`; fieldsets con `legend` («Cuándo se genera»; «Correo propuesto» oculto).
+- **Movimiento:** el girador del chip «Enviando» va con `motion-safe:`.
+
+## 21. Maqueta (c)
+
+Misma carpeta y mismo arranque que §12 (`npx vite --config docs/ux/maquetas/epica-14911-informes/vite.config.mts
+--port 5192 --strictPort`). Archivos nuevos: `EnviarInforme.tsx`, `Programaciones.tsx`; extendidos: `DetalleInforme.tsx`,
+`ListaInformes.tsx`, `SuDia.tsx`, `piezas.tsx` (`CampoCorreos`, `AyudaConContador`, `PESTANAS_INFORMES`), `mocks.ts`,
+`main.tsx`. Datos ficticios con dominios `.example`. Tipos verificados con el `tsconfig` de `apps/web` (exit 0).
+`&permisos=lectura` quita también enviar y programar.
+
+| `?vista=` | Qué muestra |
+|---|---|
+| `informe-generado` · `informe-enviado` · `informe-error-envio` · `informe-editado-tras-envio` | Tarjeta de estado: listo para enviar · enviado (Reenviar) · error (Reintentar) · cambió tras el envío |
+| `informe-enviando` · `informe-reintentando` · `informe-enviando-tarde` | Envío en curso · tras un fallo transitorio · sondeo agotado |
+| `informe-programado-por-revisar` · `informe-programado-generado` | Programado por revisar · programado confirmado |
+| `enviar` · `enviar-programacion` · `enviar-primero` · `enviar-reintento` | Panel con propuesta del último envío al cliente · de la programación · plantilla (Para vacío) · reintento |
+| `enviar-errores` · `enviar-cargando` · `enviar-error` · `enviar-503` · `enviar-version` | Errores en línea (chip inválido, asunto vacío) · cargando · error al leer · correo no disponible · versión desactualizada |
+| `programaciones` · `programaciones-cargando` · `programaciones-error` · `programaciones-vacio` | Lista y sus estados |
+| `programacion-nueva` · `programacion-editar` · `programacion-duplicada` · `programacion-sin-datos-fiscales` · `programacion-sin-modelo` · `programacion-eliminar` | Panel y modal |
+| `su-dia-c` | «Su día» con la fila del informe diario |
+
+En la maqueta «Enviar al cliente» funciona: encola, muestra «Enviando…» y a los 4 s pasa a «Enviado» con toast.
+
+Capturas (`captura-c-*.png`, 1366×768 salvo `-movil` = 375×812; `-oscuro` en tema oscuro): `enviar`,
+`enviar-errores`, `enviar-errores-oscuro`, `enviar-primero`, `enviar-movil`, `informe-generado`, `informe-enviando`,
+`informe-reintentando`, `informe-error-envio`, `informe-error-envio-oscuro`, `informe-error-envio-movil`,
+`informe-editado-tras-envio`, `informe-programado-por-revisar`, `programaciones`, `programaciones-filas`,
+`programaciones-oscuro`, `programaciones-movil`, `programaciones-movil-filas`, `programaciones-vacio`,
+`programacion-nueva`, `programacion-nueva-movil`, `programacion-duplicada`, `programacion-sin-modelo`, `su-dia`.
+
+## 22. Notas para `danny` / `jiwoon` (contrato, no producto)
+
+- **N-c1. Propuesta ya sustituida.** El panel edita texto final: `propuesta.asunto/cuerpo` llegan sustituidos (así
+  está en shared-types). Las plantillas con variables solo aparecen en el panel de programaciones.
+- **N-c2. Conteo de atención.** El aviso de §18.3 necesita el total de programaciones activas con resultado que pide
+  acción, **sin** filtros, como `porRevisar` (N4). `PaginaProgramaciones` no lo trae hoy. Si no se suma
+  (`requierenAtencion: number`), `jiwoon` **omite el aviso** (contarlo sobre la página de 25 mentiría); la columna
+  sigue diciéndolo fila a fila.
+- **N-c3. «Su día».** Texto de la tarea que arma `listarRutina`: propuesta «Preparar el informe diario «{modelo}» para
+  revisar» (el diseño §4.4 dice «Informe diario · {modelo}»). Segunda línea en producto: hoy `SuDiaOperaciones.tsx`
+  pinta «Lo configura una programación de informes · {compañía}» sin enlace; propuesta «Lo configura **Programaciones
+  de informes** · {compañía}» con enlace condicionado al permiso. Excluir pausadas y sin modelo válido (si no, la fila
+  «FLITO lo hace» mentiría).
+- **N-c4. Cuerpo por defecto.** `CUERPO_INFORME_POR_DEFECTO` en shared-types dice «Si tiene alguna pregunta, con gusto
+  la atendemos.», pero el remitente no recibe respuestas (D-c10, sin Reply-To): el cliente respondería a un buzón
+  muerto. Copy propuesto:
+  ```
+  Buenos días:
+
+  Adjuntamos el informe de operación de {cliente} del {periodo}. Ahí encuentra los indicadores del periodo, los tiempos de servicio por tipo de trámite y nuestros hallazgos y recomendaciones.
+
+  Si tiene preguntas, escríbale a su asesor de FLIT: este correo no recibe respuestas.
+
+  Cordialmente,
+  Equipo de Operaciones FLIT
+  ```
+  (Con `{periodo}` = «1 al 30 de noviembre de 2026», «del {periodo}» se lee bien; «correspondiente al periodo 1 al 30…»
+  no.) Ojo: «tiempos de servicio por tipo de trámite» supone un modelo con esa sección; si se prefiere neutro, quitar
+  esa frase. Es solo copy: si no se adopta, la UI usa la constante tal cual.
+- **N-c5. `{desde}` / `{hasta}`.** La línea «Así se verá» de la maqueta los pinta como «1 nov 2026». El formato real
+  lo fija `renderPlantilla` del API; la UI debe reutilizar el mismo formato (o no previsualizar esas dos variables).
+- **N-c6.** El 409 `PROGRAMACION_DUPLICADA` idealmente trae el id de la existente, para un futuro «Abrir esa
+  programación». No se diseña ahora.
+- **N-c7. Sondeo.** Mientras `envio.estado = 'pendiente'`: `GET /informes/:id` cada 5 s, máx. 2 min, parar al
+  desmontar; no recargar el PDF si la versión no cambió.
+
+## 23. Decisiones y descartes de (c)
+
+| Decisión | Descarte | Por qué |
+|---|---|---|
+| Panel lateral para enviar | Modal centrado · sección fija en el detalle | El formulario es largo para un modal centrado; una sección fija añadiría otro bloque permanente a una página que ya tiene previa + hallazgos. Mismo patrón que el panel de modelos |
+| En `enviado`, «Reenviar» **secundario** | Primaria (como dice §5.6) | En `enviado` no queda trabajo pendiente: una primaria invitaría a reenviar por inercia. En `generado` y `error_envio` sí es la acción que falta y va primaria |
+| Sin toast al encolar; toast al llegar | Toast «Enviando…» | El estado en curso es persistente: va en la tarjeta (regla 13). El toast avisa del desenlace, que puede llegar con la persona en otra parte de la página |
+| Hallazgos bloqueados con envío en curso, con motivo | Dejar editar y mostrar el 409 | Evita un error que la UI puede prever |
+| Chips para Para/CC | `textarea` por comas (Envío de soportes) | Se revisa una lista prellenada y hay que ver qué correo falla; con chips el inválido se marca en su sitio. Coste: una pieza nueva en `pages/informes/` |
+| Pestañas dentro de Informes | Página/menú propio | D-c8 |
+| Resumen del corte en vivo con D-c1 y D-c12 escritos | Solo ayuda bajo los campos | Las dos reglas que más sorprenden (no retroactiva, nada sale sola) se leen justo donde se decide |
+| Día y hora como selects | Input numérico · `type=time` | 1–28 y horas en punto (`hora 0..23`): un select no deja escribir valores imposibles |
+| «Programado» como texto en la lista | Chip | Ver §19 |
+| Filtro solo por cliente en Programaciones | Filtros de modelo y activa | Pocas filas; la tabla ya los muestra |
+
+## 24. Supuestos (no cambian comportamiento) y preguntas
+
+- **S-C1** Programaciones ordenadas por cliente A→Z, 25 por página.
+- **S-C2** Defectos del alta: Mensual, día 5, 7:00 a. m., activa.
+- **S-C3** El sondeo se corta a los 2 min (diseño §4.6) y ofrece «Actualizar».
+
+Preguntas que cambian el producto: **ninguna nueva**. Las de copy y contrato van como notas N-c2 a N-c4 (deciden
+`danny`/David sin cambiar comportamiento; si no se adoptan, la UI tiene su salida escrita).

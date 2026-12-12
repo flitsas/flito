@@ -9,6 +9,9 @@
 //   gestores ni PII). Índice único del corte programado = idempotencia del cron de (c).
 // · `flito_informe_outbox`: cola de envío de (c) con el patrón `SKIP LOCKED` de envío de soportes; `error_codigo` sin
 //   el mensaje crudo de SMTP.
+// · (c1) Migración 0356 (§4.5): `vigente_desde` en programaciones (D-c12), único parcial del envío pendiente por informe,
+//   único parcial cliente + modelo + frecuencia de las programaciones vivas (D-c6) y CHECK de destinatarios del outbox
+//   relajado para la retención de 12 meses (D-c11).
 // Todas las FKs `ON DELETE RESTRICT`: nada en cascada. Dominio propio: nada va a las tablas de envío de soportes.
 //
 // Las listas de los CHECK duplican `SECCIONES_INFORME`, `INDICADORES_INFORME`, `ESTADOS_INFORME`… a propósito: la BD
@@ -64,6 +67,8 @@ export const flitoInformeProgramaciones = pgTable('flito_informe_programaciones'
   actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
   eliminadoPorId: integer('eliminado_por_id').references(() => users.id, { onDelete: 'restrict' }),
   eliminadoEn: timestamp('eliminado_en', { withTimezone: true }),
+  /** (0356, D-c12) Desde cuándo cuentan los disparos: no retroactiva; se reinicia al cambiar el horario o reactivarla. */
+  vigenteDesde: timestamp('vigente_desde', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   companiaIdx: index('idx_flito_informe_programaciones_compania').on(t.companiaId).where(sql`${t.eliminadoEn} IS NULL`),
   frecuenciaCk: check('ck_flito_informe_programaciones_frecuencia',
@@ -73,6 +78,9 @@ export const flitoInformeProgramaciones = pgTable('flito_informe_programaciones'
   horaCk: check('ck_flito_informe_programaciones_hora', sql`${t.hora} BETWEEN 0 AND 23`),
   destinatariosCk: check('ck_flito_informe_programaciones_destinatarios',
     sql`cardinality(${t.para}) <= 10 AND cardinality(${t.cc}) <= 10`),
+  /** (0356, D-c6) 409 `PROGRAMACION_DUPLICADA`. */
+  unicaUq: uniqueIndex('uq_flito_informe_programaciones_unica')
+    .on(t.companiaId, t.modeloId, t.frecuencia).where(sql`${t.eliminadoEn} IS NULL`),
 }));
 
 export const flitoInformes = pgTable('flito_informes', {
@@ -145,10 +153,14 @@ export const flitoInformeOutbox = pgTable('flito_informe_outbox', {
 }, (t) => ({
   colaIdx: index('idx_flito_informe_outbox_cola').on(t.estado, t.proximoIntentoEn),
   informeIdx: index('idx_flito_informe_outbox_informe').on(t.informeId),
+  /** (0356) A lo sumo un envío pendiente por informe (cinturón del `FOR UPDATE` de `enviarInforme`). */
+  pendienteUq: uniqueIndex('uq_flito_informe_outbox_pendiente').on(t.informeId).where(sql`${t.estado} = 'pendiente'`),
   estadoCk: check('ck_flito_informe_outbox_estado', sql`${t.estado} IN ('pendiente','enviado','error')`),
   intentosCk: check('ck_flito_informe_outbox_intentos', sql`${t.intentos} BETWEEN 0 AND 5`),
   versionCk: check('ck_flito_informe_outbox_version', sql`${t.informeVersion} >= 1`),
+  // (0356, D-c11) Una fila pendiente lleva 1..10 en `para`; una terminal puede quedar vacía tras la retención de 12 meses.
   destinatariosCk: check('ck_flito_informe_outbox_destinatarios',
-    sql`cardinality(${t.para}) BETWEEN 1 AND 10 AND cardinality(${t.cc}) <= 10`),
+    sql`((${t.estado} = 'pendiente' AND cardinality(${t.para}) BETWEEN 1 AND 10)
+      OR (${t.estado} <> 'pendiente' AND cardinality(${t.para}) <= 10)) AND cardinality(${t.cc}) <= 10`),
   enviadoCk: check('ck_flito_informe_outbox_enviado', sql`(${t.estado} = 'enviado') = (${t.enviadoEn} IS NOT NULL)`),
 }));

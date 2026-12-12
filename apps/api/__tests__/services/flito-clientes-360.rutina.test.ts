@@ -3,6 +3,7 @@
 // borrado lógico, `audit()`, y las rutas: 403 sin `rutina_editar`, 400 si piden responsable «flito», 404 de otra compañía.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { testToken } from '../helpers/auth.js';
 
 const m = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn(), insert: vi.fn(), audit: vi.fn(), concesion: vi.fn() }));
@@ -43,6 +44,7 @@ beforeEach(async () => {
   m.concesion.mockResolvedValue({ esCabeza: false, companias: [{ id: 42, nombre: 'Cabeza' }] });
   editor = await testToken({ role: 'admin', sub: 8201, funciones: [VER, EDITAR] });
   lector = await testToken({ role: 'compliance', sub: 8202, funciones: [VER] });
+  vi.spyOn(svc.repoRutina, 'informesDiarios').mockResolvedValue([]);
 });
 
 describe('filasAutomaticas (pura)', () => {
@@ -60,6 +62,42 @@ describe('filasAutomaticas (pura)', () => {
     );
     expect(filas.map((f) => f.compania)).toEqual([{ id: 42, nombre: 'Cabeza' }, { id: 43, nombre: 'Hija Sur' }]);
     expect(filas.every((f) => f.tarea === svc.TAREA_ENVIO_SOPORTES)).toBe(true);
+  });
+});
+
+describe('(c1) informes programados diarios (§4.4, N-c3)', () => {
+  it('una fila por programación diaria, a su hora, con «Preparar el informe diario «{modelo}» para revisar»', () => {
+    const filas = svc.filasAutomaticas(
+      [{ id: 42, nombre: 'Cabeza' }, { id: 43, nombre: 'Hija' }],
+      [{ companiaId: 42, horas: [9] }],
+      [{ companiaId: 43, hora: 6, modelo: 'Diario operativo' }],
+    );
+    expect(filas).toEqual([
+      { hora: '06:00', tarea: 'Preparar el informe diario «Diario operativo» para revisar', origen: 'informe_programado', compania: { id: 43, nombre: 'Hija' } },
+      { hora: '09:00', tarea: svc.TAREA_ENVIO_SOPORTES, origen: 'envio_soportes', compania: { id: 42, nombre: 'Cabeza' } },
+    ]);
+  });
+  it('solo diarias, activas, vivas y con modelo válido (pausadas y sin modelo no se pintan)', async () => {
+    vi.mocked(svc.repoRutina.informesDiarios).mockRestore();
+    const sel = cadenaFalsa([{ companiaId: 42, hora: 6, modelo: 'Diario' }]);
+    m.select.mockReturnValue(sel.cadena);
+    expect(await svc.repoRutina.informesDiarios([42, 43])).toEqual([{ companiaId: 42, hora: 6, modelo: 'Diario' }]);
+    const q = new PgDialect().sqlToQuery(sel.llamadas.find(([k]) => k === 'where')![1][0] as never);
+    expect(q.sql).toContain('"flito_informe_programaciones"."frecuencia" = $3');
+    expect(q.sql).toContain('"flito_informe_programaciones"."activa" = $4');
+    expect(q.sql).toContain('"flito_informe_programaciones"."eliminado_en" is null');
+    expect(q.sql).toContain('"flito_informe_modelos"."eliminado_en" is null');
+    expect(q.sql).toContain('"flito_informe_modelos"."permite_programacion" = $5');
+    expect(q.params).toEqual([42, 43, 'diaria', true, true]);
+  });
+  it('listarRutina suma las filas de informes de toda la concesión', async () => {
+    m.concesion.mockResolvedValue({ esCabeza: true, companias: [{ id: 42, nombre: 'Cabeza' }, { id: 43, nombre: 'Hija' }] });
+    m.select.mockReturnValue(cadenaFalsa([]).cadena);
+    vi.spyOn(svc.repoRutina, 'enviosEnMarcha').mockResolvedValue([]);
+    const inf = vi.spyOn(svc.repoRutina, 'informesDiarios').mockResolvedValue([{ companiaId: 42, hora: 7, modelo: 'Diario' }]);
+    const r = await svc.listarRutina(42);
+    expect(inf).toHaveBeenCalledWith([42, 43]);
+    expect(r.automaticas).toEqual({ estado: 'ok', datos: [expect.objectContaining({ origen: 'informe_programado', hora: '07:00' })] });
   });
 });
 

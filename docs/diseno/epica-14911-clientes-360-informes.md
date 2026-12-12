@@ -13,7 +13,7 @@
 
 - **Coexistencia:** todo es FLITO (`flito-*`, bajo `/api/flito/…`). No se tocan los legacy `fleet`, `vehicles`, `tramites` (`tramites_digitales`) ni `soat`.
 - **Genérico multi-cliente:** los HTML de Tesla y Mobilize son solo referencia de forma. No hay ninguna lógica exclusiva de un cliente.
-- **Nivel de detalle:** (a) a nivel de archivo (§2.10). (b) a nivel de archivo desde §3.7 (corte recomendado en dos PRs, (b1) API y (b2) UI). (c) a nivel de contrato y decisión.
+- **Nivel de detalle:** (a) a nivel de archivo (§2.10). (b) a nivel de archivo desde §3.7 (corte recomendado en dos PRs, (b1) API y (b2) UI). (c) a nivel de archivo desde §4.1 (corte recomendado en dos PRs, (c1) API y (c2) UI; preguntas en §4.10).
 
 ---
 
@@ -560,6 +560,267 @@ Verificación B0: `npm run build -w packages/shared-types` · `npm run test:shar
   | anual | día `D` de enero, hora `H` | el año calendario anterior |
 
   La clave de idempotencia es `(programacion_id, periodo_desde, periodo_hasta)`. Como sale solo del instante programado, dos latidos, dos pods o un reinicio dan la misma clave (`INSERT … ON CONFLICT DO NOTHING`). Se recuperan los cortes perdidos dentro de una ventana de 72 h. Un corte sin datos del cliente no genera un PDF vacío: queda en `ultimo_resultado`.
+
+### 4.1 Corte recomendado: dos PRs, (c1) API y (c2) UI
+
+Nivel archivo, escrito sobre el código ya integrado: (b1) en `develop` (`53bfa52b`) y (b2) en `eac25fbe`. Migraciones en `develop` hasta la **0355** (`git ls-tree origin/develop apps/api/src/db/migrations/`).
+
+**Estimación de líneas de producto** (sin tests, sin `contracts/openapi`, sin docs ni maquetas):
+
+| Pieza | Líneas aprox. |
+|---|---|
+| C0: shared-types (tipos de envío y de programación, errores, operaciones, árbol), 2 migraciones, árbol de permisos del API, esquemas Zod, rutas en 501 | 450 |
+| C1: envío (servicio, correo, outbox, desenlace), cortes, programaciones, cron, rutas, `env`/`server`, «Su día» | 1 250 |
+| **Backend (c1)** | **~1 700** |
+| C2: `lib/informes.ts`, diálogo «Enviar al cliente», detalle (acciones por estado y envío en curso), pestaña «Programaciones» (lista y panel), lista (chips), ruta, ayuda | 1 050 |
+| **Frontend (c2)** | **~1 050** |
+| **(c) completo** | **~2 750** |
+
+Con más de ~1 500 líneas, y con riesgo de backend (SMTP hacia clientes, cron, PII de destinatarios, migración) mezclado con UI, aplica «Modo Feature» 4: **dos PRs**, el mismo corte que en (b).
+
+| PR | Rama | Bloques | Título |
+|---|---|---|---|
+| **(c1)** | `EPICA/14911-davidchica-informes-envio` (la rama de este worktree, apilada sobre (b2) `eac25fbe`) | C0 + C1 | `EPICA 14911: Envio de informes por correo con outbox y programacion de cortes en el API` |
+| **(c2)** | `EPICA/14911-davidchica-informes-envio-ui` (desde (c1)) | C2 | `EPICA 14911: Pantallas para enviar informes al cliente y programar cortes periodicos` |
+
+- **Orden de merge:** (b2) → (c1) → (c2). Con (c1) en DEV y sin (c2), el envío solo existe por API y el cron va apagado (`INFORMES_CRON` sin valor); es transitorio y no rompe nada.
+- **Paralelismo:** C0 va en serie (`danny`). Después, `danny` (C1) y `jiwoon` (C2) van en paralelo, cada uno en su worktree, despachados **en el mismo mensaje**. C2 empieza solo con el «ok» de David a la maqueta (§4.9).
+- **Alternativa descartada:** un solo PR de ~2 750 líneas, que juntaría el riesgo de SMTP y del cron con la UI.
+
+### 4.2 Contrato HTTP de (c)
+
+Todo bajo `/api/flito/informes` (rutas relativas al montaje, como en (b)), con `authMiddleware` + `exigirFuncion` + `Cache-Control: no-store` + Zod `.strict()`. **Ningún correo viaja en path ni en query** (AGENTS §14). En el path solo van ids `uuid`. El body nunca se loguea.
+
+**Operaciones nuevas** (árbol de permisos, ítem `pagina.flito_informes`, solo `admin` por defecto):
+
+| Acción del árbol | Operación | Apoyo |
+|---|---|---|
+| `accion.informes.enviar` | `informes.informe.enviar` (`FUNCION_INFORMES_ENVIAR`) | `informes.informe.ver` |
+| `accion.informes.programar` | `informes.programaciones.gestionar` (`FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR`) | `informes.informe.ver`, `informes.modelos.ver` |
+
+Nota de nombres: la UX y §3.1 hablan de `informes.enviar` / `informes.programar`. Esos son los nombres de las **acciones**. Las operaciones siguen la forma que (b1) ya fijó (`informes.informe.*`).
+
+| Método y ruta | Operación | Body / respuesta | Errores |
+|---|---|---|---|
+| `GET /informes/:id/envio` | `enviar` | `EnvioInformeDetalle` = `{ enCurso: boolean; ultimo: { version, para[], cc[], estado: 'enviado' \| 'error', enviadoEn \| null, errorCodigo \| null } \| null; propuesta: { para[], cc[], asunto, cuerpo, fuente: 'programacion' \| 'ultimo_envio_informe' \| 'ultimo_envio_cliente' \| 'plantilla' } }`. **`logPiiAccess`** (vía abierta): `resourceTipo 'flito_informe_envio'`, `resourceId = compania_id` (la columna es numérica; mismo criterio que envío de soportes), `camposAccedidos ['para','cc']` | 404 `INFORME_NO_ENCONTRADO` |
+| `POST /informes/:id/enviar` | `enviar` + limitador `informes-enviar` (por usuario) | `EnviarInformeBody` = `{ version ≥ 1; para: email[1..10]; cc: email[0..10]; asunto: 1..200 sin CR/LF; cuerpo: 1..5000 }`. **202** `{ envio: EnvioInformeResumen }`. Encola **y** lanza un drenaje inmediato sin esperarlo (patrón «drenaje tras envío manual» de soportes). `audit()` con «envío encolado: {n} destinatarios, v{version}» (sin direcciones) | 400 · 404 · 404 `PDF_NO_DISPONIBLE` · 409 `ESTADO_INVALIDO` (si está `por_revisar`) · 409 `VERSION_DESACTUALIZADA` · 409 `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE` (sin SMTP o sin `SMTP_FROM` válido) |
+| `POST /programaciones/buscar` | `programaciones.gestionar` | `{ companiaId?, modeloId?, activa?, pagina, tamano }` → `PaginaProgramaciones { items: ProgramacionInformeResumen[]; total; pagina; tamano }`. El resumen **no lleva correos** (solo `destinatarios: n`), así que no hay `logPiiAccess` | 400 |
+| `GET /programaciones/:id` | `programaciones.gestionar` | `ProgramacionInforme` (con `para`, `cc`, plantillas). **`logPiiAccess`** `resourceTipo 'flito_informe_programacion'`, `resourceId = compania_id` | 404 `PROGRAMACION_NO_ENCONTRADA` |
+| `POST /programaciones` | `programaciones.gestionar` | `CuerpoProgramacionInforme` = `{ companiaId, modeloId, frecuencia, diaDelMes: 1..28 \| null (null ⇔ diaria), hora: 0..23, activa, para[1..10], cc[0..10], asunto 1..200, cuerpo 1..5000 }` → **201** `ProgramacionInforme`. `audit()` | 404 cliente o modelo · 422 `MODELO_NO_PROGRAMABLE` (modelo eliminado o sin `permiteProgramacion`) · 422 `CLIENTE_SIN_DATOS_FISCALES` (Q-c7) · 409 `PROGRAMACION_DUPLICADA` (Q-c6) |
+| `PUT /programaciones/:id` | `programaciones.gestionar` | El mismo cuerpo **sin `companiaId`** (la compañía no cambia; para cambiarla se borra y se crea otra). Si cambian `frecuencia`, `diaDelMes` u `hora`, o `activa` pasa a `true`, entonces `vigente_desde = now()` (§4.4). Reasignar el modelo es la salida de «sin modelo válido». `audit()` | 404 · 422 · 409 |
+| `DELETE /programaciones/:id` | `programaciones.gestionar` | Borrado lógico (`eliminado_en`). Los informes ya generados conservan su `programacion_id` (FK `restrict`). **204**. `audit()` | 404 |
+
+**Delta de lectura sin PII** (`InformeResumen` / `InformeDetalle`, ya existentes):
+- `InformeDetalle` suma `programacion: { id } | null` y `envio: EnvioInformeResumen | null`. `EnvioInformeResumen` = `{ estado: 'pendiente' | 'enviado' | 'error'; destinatarios: number; version; intentos; proximoIntentoEn | null; errorCodigo | null; actualizadoEn }` (es la última fila del outbox del informe). **Sin direcciones**: las direcciones solo salen por `GET …/envio`, con registro.
+- `InformeResumen` (la lista) no cambia: ya trae `origen`, `estado` y `enviadoEn`.
+
+**Validación de correos (Zod + servicio):** `trim` + minúsculas, `isValidEmail` de `services/email.ts`, ≤ 254 caracteres, sin repetidos, y una dirección que esté en `para` sale de `cc`. **Es obligatorio** porque `sendEmail` descarta en silencio las direcciones inválidas: lo que no pasa Zod nunca llega al outbox.
+
+**Errores nuevos en `ERRORES_INFORMES`:** `ENVIO_EN_CURSO`, `CORREO_NO_DISPONIBLE`, `MODELO_NO_PROGRAMABLE`, `PROGRAMACION_NO_ENCONTRADA`, `PROGRAMACION_DUPLICADA`.
+
+**Cambio en un endpoint de (b):** `PUT /informes/:id/hallazgos` responde 409 `ENVIO_EN_CURSO` si el informe tiene un envío pendiente. Su `UPDATE` final suma `AND NOT EXISTS (outbox pendiente del informe)`, así que no hay carrera con `enviar`. El estado tras la edición lo decide Q-c4.
+
+### 4.3 Envío: outbox, correo y desenlace
+
+- **Encolar** (`enviarInforme`, en una transacción): `SELECT … FROM flito_informes WHERE id = :id FOR UPDATE` → comprueba estado (`generado | enviado | error_envio`), `version` y que no haya un pendiente → `INSERT` en el outbox con `informe_version`, `para`, `cc`, `asunto` y `cuerpo` ya resueltos. El `FOR UPDATE` serializa dos clics. El índice único parcial de la 0356 es el cinturón.
+- **Tomar sin columnas de arrendamiento:** el outbox de (b1) no tiene `tomado_por`/`tomado_en`, y no hacen falta. `proximo_intento_en` funciona como tiempo de visibilidad:
+  `WITH c AS (SELECT id … WHERE estado='pendiente' AND proximo_intento_en <= now AND intentos < 5 ORDER BY proximo_intento_en LIMIT n FOR UPDATE SKIP LOCKED) UPDATE … SET intentos = intentos + 1, proximo_intento_en = now + 10 min RETURNING …`.
+  El SMTP tiene `socketTimeout` de 30 s, muy por debajo de los 10 min. Si el pod muere entre el «ok» del SMTP y el `UPDATE`, el correo puede salir dos veces (al menos una vez). Es un riesgo declarado (§4.8).
+- **Correo** (`flito-informes.correo.ts`):
+  - From = `env.SMTP_FROM` validado; sin él, ni se encola (503) ni se toma nada. `services/email.ts` **no se toca**.
+  - Asunto sin saltos de línea y ≤ 200.
+  - Cuerpo en texto plano → HTML con `escapeHtml` (líneas en blanco → `<p>`, salto simple → `<br>`), más la parte `text`.
+  - Adjunto: el PDF de `pdf_storage_key` **por stream** desde S3, comprobando los primeros bytes (`%PDF-`, patrón `asomarCabecera` de soportes). Nombre opaco `Informe-<desde>_<hasta>.pdf` (supuesto S-c1).
+- **Antes de mandar:** si `informe.version ≠ outbox.informe_version`, sale el error terminal `VERSION_CAMBIADA` (la guarda de §4.2 lo hace inalcanzable; queda como defensa).
+- **Desenlace** (función pura `desenlaceEnvioInforme`):
+
+  | Resultado | Outbox | Informe |
+  |---|---|---|
+  | SMTP ok | `enviado`, `enviado_en` | → `enviado`, `enviado_en = now`, `ultimo_para`/`ultimo_cc` |
+  | `error_smtp` o fallo de S3, con intentos < 5 | sigue `pendiente`, `proximo_intento_en = now + [1, 5, 15, 60] min` según el intento, `error_codigo` | sin cambio |
+  | Error terminal (`smtp_rechazo_tamano`, `PDF_NO_DISPONIBLE`, `PDF_FORMATO_INVALIDO`, `VERSION_CAMBIADA`) o 5.º intento fallido | `error` | → `error_envio` (Q-c5: también si antes estaba `enviado`), con `enviado_en` sin tocar |
+  | Pendiente con `intentos = 5` cuyo arrendamiento venció (un pod murió en el 5.º) | barrido → `error`, `INTENTOS_AGOTADOS` | → `error_envio` |
+  | Sin SMTP o sin From | no se toma (no gasta intentos) | sin cambio |
+
+  `error_codigo` es un código propio (≤ 60), **nunca** el texto del servidor SMTP. El log lleva `informeId`, `companiaId`, el código y los intentos. Nunca direcciones, asunto ni cuerpo.
+
+### 4.4 Cron `flito-informes.cron.ts`
+
+Patrón de `flito-envio-soportes.cron.ts`: `setInterval` + `unref`, guarda `enVuelo` por proceso, `withLock` solo en la fase de cortes y drenaje con `SKIP LOCKED` sin candado. Puerta `INFORMES_CRON` (apagado por defecto) y `INFORMES_CRON_TICK_MS` (por defecto 60 000; rango 10 000–3 600 000). Arranque y parada en `server.ts`, junto a los de soportes. La puerta gobierna los cortes **y** los reintentos. El drenaje inmediato tras `POST …/enviar` funciona aunque el cron esté apagado, pero entonces un fallo transitorio no se reintenta hasta que se encienda (en DEV/QA va `true`, §4.7).
+
+**Fase 1, cortes (bajo `withLock('flito-informes-cortes', 15 min)`):**
+- Por cada programación con `activa AND eliminado_en IS NULL`, `cortesVencidos({ frecuencia, diaDelMes, hora }, base, ahora)`, con `base = max(vigente_desde, ultimo_corte_en, ahora − 72 h)`. Devuelve los disparos en `(base, ahora]`, del más viejo al más nuevo.
+- **Como mucho 2 generaciones por latido** en todo el proceso (IA ≤ 25 s + render ≤ 20 s cada una, así que cabe en el TTL). Lo que sobra queda para el latido siguiente.
+- Bogotá es UTC−5 fijo, sin horario de verano: la función trabaja con fecha civil + hora y convierte con −05:00, el mismo supuesto que `reloj-bogota`.
+
+| Frecuencia | Disparo (Bogotá) | Rango del corte | Ejemplo |
+|---|---|---|---|
+| diaria | cada día a la hora `H` | el día anterior | 2026-12-11 07:00 → 2026-12-10 … 2026-12-10 |
+| mensual | día `D`, hora `H` | el mes calendario anterior completo | D=5 · 2026-12-05 → 2026-11-01 … 2026-11-30 |
+| trimestral | día `D` de ene/abr/jul/oct | el trimestre calendario anterior | 2027-01-05 → 2026-10-01 … 2026-12-31 |
+| semestral | día `D` de ene/jul | el semestre calendario anterior | 2026-07-05 → 2026-01-01 … 2026-06-30 |
+| anual | día `D` de enero | el año calendario anterior | 2027-01-05 → 2026-01-01 … 2026-12-31 |
+
+`D` va de 1 a 28 (CHECK), así que todos los meses lo tienen. El rango anual (12 meses) cabe en el tope de 24 meses del motor.
+
+**Qué hace con cada corte:**
+1. Pre-chequeo barato: si ya existe un informe `(programacion_id, desde, hasta)`, se marca `ya_generado` y no se renderiza nada.
+2. Si no, `generarInforme({ origen: 'programado', programacionId, usuarioId: null, hoy })`. El informe **nace `por_revisar`** (§3.3, `estadoAlGenerar`) y **no se envía solo** (Q-c1).
+3. Desenlace sobre la programación: el siguiente `UPDATE` deja `ultimo_corte_en = disparo` y `ultimo_resultado`, salvo en los transitorios.
+
+| Caso | `ultimo_resultado` | ¿Avanza el corte? |
+|---|---|---|
+| Generado | `generado` | sí |
+| `23505` en `uq_flito_informes_corte_programado` (otro pod lo hizo; `generarInforme` ya borró el PDF huérfano) o pre-chequeo | `ya_generado` | sí |
+| `InformeSinDatosError` (el cliente no operó en el periodo): no hay PDF vacío, ni correo, ni error | `sin_datos` | sí |
+| `ClienteSinDatosFiscalesError` | `cliente_sin_datos_fiscales` | sí |
+| `ClienteNoEncontradoError` (cliente borrado) | `cliente_no_disponible` | sí |
+| Modelo eliminado (`ModeloNoEncontradoError`): la programación sigue activa y queda **sin modelo válido** hasta que `PUT` le asigne otro | `sin_modelo` | sí |
+| `RenderOcupadoError`, `RenderFallidoError`, `TorreClienteNoDisponibleError` o error de S3/BD | `error_transitorio` | **no**: se reintenta en el latido siguiente, con espera de 5 min por programación en memoria del proceso, siempre dentro de las 72 h |
+| Disparo anterior a `ahora − 72 h` sin procesar (cron apagado o caído) | `cortes_omitidos` | sí, hasta el último disparo omitido; no se genera nada retroactivo |
+
+- La IA ya no bloquea (RN-INF-4): un programado sin IA nace con los hallazgos vacíos y editables.
+- `ultimo_resultado` es `varchar(40)` y estos códigos caben. La UI los traduce a copy.
+
+**Fase 2, drenaje:** `drenarColaInformes({ limite: 10 })`, sin candado, como se describe en §4.3. Primero el barrido de agotadas, luego la toma.
+
+**Fase 3, retención (solo si Q-c11 = sí):** las filas terminales del outbox con más de 12 meses quedan con `para = '{}'`, `cc = '{}'`, `asunto = ''` y `cuerpo = ''`. Hace falta relajar el CHECK `cardinality(para) BETWEEN 1 AND 10` de la 0352 para que permita 0 en filas terminales: eso va en la 0356.
+
+**«Su día» (C1):** `listarRutina` suma una fila automática `origen: 'informe_programado'` por cada programación **diaria**, activa y con modelo válido de las compañías del alcance, a su hora y con la tarea «Informe diario · {modelo}» (UX §8.2; el tipo ya existe en shared-types). Las demás frecuencias no pintan fila diaria.
+
+### 4.5 Migraciones (siguiente libre: 0356)
+
+| Archivo | Contenido |
+|---|---|
+| `apps/api/src/db/migrations/0356_flito_informes_envio.sql` | A mano e idempotente. (1) `ALTER TABLE flito_informe_programaciones ADD COLUMN IF NOT EXISTS vigente_desde timestamptz NOT NULL DEFAULT now()`. La tabla está vacía en todos los ambientes porque (b) no crea programaciones. (2) `CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_informe_outbox_pendiente ON flito_informe_outbox (informe_id) WHERE estado = 'pendiente'`. (3) Solo si Q-c6 = 409: `uq_flito_informe_programaciones_unica (compania_id, modelo_id, frecuencia) WHERE eliminado_en IS NULL`. (4) Solo si Q-c11 = sí: `DROP CONSTRAINT IF EXISTS ck_flito_informe_outbox_destinatarios` + `ADD` con `(estado = 'pendiente' AND cardinality(para) BETWEEN 1 AND 10 OR estado <> 'pendiente' AND cardinality(para) <= 10) AND cardinality(cc) <= 10` |
+| `apps/api/src/db/migrations/0357_permisos_informes_envio.sql` | Generada con `npm run permisos:seed -w apps/api -- --arbol informes` (las acciones `enviar` y `programar`). La 0354 **no se edita**, porque ya está aplicada en DEV. El bloque `ON CONFLICT … DO UPDATE … WHERE IS DISTINCT FROM` hace inocuo repetir lo de la 0354 |
+
+Los números se reconfirman con el siguiente libre **al integrar**. P6: cada SQL dos veces sobre la BD local ya migrada.
+
+### 4.6 Archivos por bloque
+
+#### C0: contract-first (`danny`, en serie)
+
+| Archivo | Cambio |
+|---|---|
+| `packages/shared-types/src/flito-informes.ts` | `FUNCION_INFORMES_ENVIAR`, `FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR`; topes (`DESTINATARIOS_INFORME_MAX = 10`, `ASUNTO_INFORME_MAX = 200`, `CUERPO_INFORME_MAX = 5000`); `EnviarInformeBody`, `EnvioInformeResumen`, `EnvioInformeDetalle`; `CuerpoProgramacionInforme`, `ActualizarProgramacionInformeBody`, `ProgramacionInforme`, `ProgramacionInformeResumen` (con `modelo: { id, nombre, valido }`, `proximoCorte: { disparo, desde, hasta } \| null`, `ultimoCorteEn`, `ultimoResultado`, `ultimoInformeId`), `BuscarProgramacionesBody`, `PaginaProgramaciones`, `RESULTADOS_CORTE_INFORME`; `programacion` y `envio` en `InformeDetalle`; los 5 errores nuevos |
+| `packages/shared-types/src/permisos-arbol/gestion.ts` | Acciones `enviar` y `programar` en el ítem `flito_informes` |
+| `apps/api/src/modules/permisos/arbol/acciones-informes.ts` · `sql-informes.ts` | `accion.informes.enviar` y `accion.informes.programar` (§4.2). El resto del registro del árbol (`catalogo-operaciones`, `inventario-guardas`, `inventario.generado`…) solo si lo pide el test, como en (b1) |
+| `apps/api/src/db/schema/flito-informes.ts` | `vigenteDesde` en programaciones; índice `uq_flito_informe_outbox_pendiente`; los de Q-c6/Q-c11 según la respuesta |
+| `apps/api/src/db/migrations/0356_…` · `0357_…` | §4.5 |
+| `apps/api/src/modules/flito-informes/flito-informes.esquemas.ts` | `enviarInformeBodySchema`, `cuerpoProgramacionSchema`, `actualizarProgramacionSchema`, `buscarProgramacionesBodySchema` (`.strict()`, más el bloque `Igual<…>`); helper `correos(min, max)` |
+| `apps/api/src/modules/flito-informes/flito-informes.routes.ts` | Rutas de §4.2 en **501** y cabecera con RN-INF-8…11 (envío, programación, PII de destinatarios, cron) |
+| `contracts/openapi/flito-api.v1.yaml` | `npm run contrato:generar` |
+| `apps/api/__tests__/services/flito-informes-permisos.test.ts` | Compara contra la **0357** |
+
+Verificación C0: `build -w packages/shared-types` · `test:shared-types` · el test de permisos y los de paridad que fallen · 0356/0357 dos veces (P6) · `NODE_OPTIONS=--max-old-space-size=8192 npm run build:api` · `contrato:generar` sin diff pendiente.
+
+#### C1: backend (`danny`)
+
+| Archivo | Cambio |
+|---|---|
+| `…/flito-informes/flito-informes.errors.ts` | `EnvioEnCursoError` (409), `CorreoNoDisponibleError` (503), `ModeloNoProgramableError` (422), `ProgramacionNoEncontradaError` (404), `ProgramacionDuplicadaError` (409) |
+| `…/flito-informes.envio.service.ts` | **Nuevo.** `leerEnvio` (propuesta con la prioridad programación → último envío del informe → último envío al cliente (Q-c3) → plantilla), `enviarInforme` (§4.3, transacción) y `resumenEnvio` para el detalle |
+| `…/flito-informes.correo.ts` | **Nuevo.** `fromInformes()`, `renderPlantilla` (variables de Q-c9 en una sola pasada), `cuerpoHtml`, `abrirAdjuntoPdf` (stream + `%PDF-`), `nombreAdjunto` |
+| `…/flito-informes.outbox.ts` | **Nuevo.** Sentencias de toma, barrido de agotadas y retención; `desenlaceEnvioInforme` (pura) y `esperaReintento(intento)`; `drenarColaInformes` (un drenaje a la vez por proceso) |
+| `…/flito-informes.cortes.ts` | **Nuevo.** `cortesVencidos` y `rangoDelCorte`, funciones puras |
+| `…/flito-informes.programaciones.service.ts` | **Nuevo.** `buscar`, `obtener`, `crear`, `actualizar`, `borrar`; valida el modelo (vigente + `permiteProgramacion`) y el cliente (Q-c7); `vigente_desde`; `audit()` en cada mutación |
+| `…/flito-informes.cron.ts` | **Nuevo.** §4.4: `latidoInformes(ahora)`, `startInformesCron`, `stopInformesCron`, `reiniciarEstadoCronInformes` (tests) |
+| `…/flito-informes.service.ts` | `editarHallazgos`: guarda de `ENVIO_EN_CURSO` y estado tras editar (Q-c4); `obtenerInforme` suma `programacion` y `envio` |
+| `…/flito-informes.limitador.ts` | `informesEnvioLimiter` (`makeStore('informes-enviar')`, `userOrIpKey`) |
+| `…/flito-informes.routes.ts` | Reemplazar los 501; `logPiiAccess` en `GET …/envio` y `GET /programaciones/:id`; mapeo de errores |
+| `apps/api/src/config/env.ts` · `apps/api/.env.example` | `INFORMES_CRON` y `INFORMES_CRON_TICK_MS` |
+| `apps/api/src/server.ts` | `startInformesCron()` / `stopInformesCron()` junto a los de soportes |
+| `apps/api/src/modules/flito-clientes-360/flito-clientes-360.rutina.service.ts` | Filas automáticas de programaciones diarias (§4.4) |
+| Tests nuevos (`apps/api/__tests__/services/`) | `flito-informes.cortes.test.ts` (tabla de §4.4, bordes de año, base de 72 h, `vigente_desde`) · `flito-informes.outbox.test.ts` (desenlace, espera, toma con `intentos < 5`, barrido) · `flito-informes.envio.test.ts` (estados, versión, en curso, 503 sin From, propuesta) · `flito-informes.correo.test.ts` (asunto sin CR/LF, cuerpo escapado, `<script>` inerte, adjunto no PDF → terminal) · `flito-informes.cron.test.ts` (los casos de la tabla de §4.4, 2 por latido, puerta apagada, `23505` → `ya_generado`) · `flito-informes.programaciones.test.ts` · `flito-informes.envio-routes.test.ts` (401/403 por operación, 400 `.strict()`, 429, `no-store`, `logPiiAccess` llamado, ninguna dirección en el log) |
+| Tests modificados | `flito-informes.routes.test.ts` (409 `ENVIO_EN_CURSO` en hallazgos), `flito-clientes-360.rutina.test.ts`, `flito-informes-permisos.test.ts` |
+
+**P1 de (c1)** = los tests nuevos y modificados de esta tabla.
+
+#### C2: frontend (`jiwoon`, tras el «ok» a la maqueta de `adiris`)
+
+| Archivo | Cambio |
+|---|---|
+| `apps/web/src/lib/informes.ts` | `leerEnvio`, `enviarInforme`, CRUD y `buscar` de programaciones; copy pulido por código (`ENVIO_EN_CURSO`, `CORREO_NO_DISPONIBLE`, `MODELO_NO_PROGRAMABLE`, `PROGRAMACION_DUPLICADA`, 429) y por `ultimo_resultado` / `error_codigo` |
+| `apps/web/src/pages/informes/EnviarInforme.tsx` | **Nuevo.** Panel lateral: Para (≥ 1) y CC con validación en línea, asunto, cuerpo y el adjunto que saldrá. Prellenado desde `GET …/envio`. Una primaria «Enviar» |
+| `apps/web/src/pages/informes/DetalleInforme.tsx` | Acciones por estado (UX §5.6), «Enviando…» mientras `envio.estado = 'pendiente'` (sondeo de `GET /informes/:id` cada 5 s, máximo 2 min), metadatos del último envío, «por una programación» |
+| `apps/web/src/pages/FlitoInformes.tsx` | Pestañas «Informes \| Programaciones» (la segunda solo con `programaciones.gestionar`); chips `enviado` y `error_envio` |
+| `apps/web/src/pages/informes/ProgramacionesInforme.tsx` · `FormularioProgramacion.tsx` | **Nuevos.** Lista (cliente, modelo o «Sin modelo válido», frecuencia legible, próximo corte, último resultado, destinatarios: n) con 4 estados; panel de alta y edición; pausar y eliminar |
+| `apps/web/src/App.tsx` | `lazy()` de `/flito/informes/programaciones` con `flito_informes` + guarda de la operación |
+| `apps/web/src/pages/clientes-360/SuDiaOperaciones.tsx` | Solo si no pinta ya `origen: 'informe_programado'`: segunda línea «Lo configura Informes · {compañía}» |
+| `apps/web/e2e/tests/flito-informes-envio.spec.ts` · `flito-informes-programaciones.spec.ts` | **Nuevos** (API mockeada) |
+| `apps/web/src/content/ayuda/flito_informes.md` · `apps/api/src/modules/flito-dr-flit/ayuda/fichas-ayuda.generated.ts` | `flit-ayuda-flito` (envío y programaciones). El `.generated.ts` solo lo toca C2 |
+
+**Archivos compartidos entre C1 y C2: ninguno.** El contrato (shared-types, openapi) es solo de C0. Cerrar Vite antes del HANDOFF (P10).
+
+### 4.7 Configuración y operación (`tarhos` / humano, fuera del PR)
+
+- `flit-gitops`: `INFORMES_CRON=true` en el configmap de `flito-dev` y `flito-qa`. En PDN, decisión de David al promover (en el `.env`).
+- `SMTP_*` y `SMTP_FROM` ya existen (envío de soportes): no hay secreto nuevo.
+- La generación programada usa Chromium en el pod del API: la memoria ya revisada en (b) alcanza, porque el semáforo de render sigue siendo 1 y el cron cede ante `RenderOcupadoError`.
+- Coste de IA: cada corte programado llama a Anthropic una vez (se registra en `ia-consumo`). Con programaciones diarias son ~30 llamadas al mes por programación.
+
+### 4.8 Gates y riesgos
+
+| Gate | (c1) | (c2) |
+|---|---|---|
+| `flit-code-review` | Sí | Sí |
+| `max` B | Sí, sobre P1 de C1. **Mutantes (3):** M1 `rangoDelCorte` mensual devuelve el mes en curso → lo mata «D=5 · 2026-12-05 → 2026-11-01…30» · M2 `desenlaceEnvioInforme` marca el informe `enviado` en el 5.º fallo → lo mata «agotado → `error_envio`, nunca `enviado`» · M3 `enviarInforme` acepta `por_revisar` → lo mata «por revisar → 409 `ESTADO_INVALIDO`» | Sí: los specs de C2. Mutantes: no aplica (UI) |
+| `william` | **Siempre:** SMTP hacia terceros (From fijo, asunto sin CR/LF, cuerpo escapado sin HTML del usuario), correos solo en el body, `logPiiAccess` en las dos lecturas con direcciones, logs sin direcciones ni cuerpo, `error_codigo` sin texto del SMTP, adjunto con `%PDF-` real, limitador en `enviar`, rutas nuevas con `exigirFuncion`, cron con puerta apagada por defecto, retención de destinatarios (Q-c11) | N/A: solo `apps/web`, sin rutas, dependencias ni PII nueva en URL (las direcciones van en el body y no en la ruta) |
+| `albert` | Sí: 0356 (columna con default sobre una tabla vacía, índice único parcial del pendiente, únicos de Q-c6 y CHECK de Q-c11 si aplican, idempotencia) y 0357 == generador | N/A |
+| `flit-ayuda-flito` | N/A (BACKEND-only) | Aplica |
+
+**Riesgos:**
+- **Doble correo** si el pod muere entre el «ok» del SMTP y el `UPDATE` (al menos una vez). Ventana de milisegundos; mitigado con el `UPDATE` inmediato. Se acepta y se declara.
+- **Programados que nadie confirma:** con la recomendación de Q-c1 nada sale solo. Una programación diaria pide una confirmación y un envío al día; el aviso N4 («Hay n por revisar») es la única señal (Q-c2).
+- **Cron y usuarios compiten por el único render del pod:** el cron cede (`error_transitorio`, reintento) y nunca bloquea a un usuario más de un render.
+- **Envío de soportes y de informes comparten el SMTP:** una caída afecta a los dos; cada outbox reintenta por su lado.
+- **Cuota de IA** con muchas programaciones diarias (§4.7).
+
+### 4.9 UX: hace falta maqueta nueva (`adiris` slim)
+
+La maqueta de (b2) (`docs/ux/epica-14911-informes.md`) deja (c) fuera a propósito y solo fija dónde va «Enviar al cliente» (§5.2, §5.6). Faltan:
+1. El panel «Enviar al cliente»: Para/CC como chips con error en línea, asunto, cuerpo, adjunto y de dónde salió la propuesta.
+2. El envío en curso y el error en la tarjeta de estado (reintentar).
+3. La pestaña «Programaciones»: lista, «Sin modelo válido», últimos resultados con copy, próximo corte legible («día 5 de cada mes, 7:00 a. m.») y el panel de alta y edición.
+4. La fila «FLITO lo hace» de los informes diarios en «Su día».
+
+Modo **slim**: extiende las pantallas de Informes con el kit, sin PageSlug ni entrada de menú nuevos. Si David prefiere una ruta propia en el menú (Q-c8), pasa a **full**. «Ok» de David a la maqueta **antes** de C2. C0 y C1 no esperan.
+
+### 4.10 Preguntas que cambian el producto (ronda de cierre de (c))
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| Q-c1 | Un informe **programado** nace `por_revisar` (§3.3, ADR-0061 punto 8). ¿Al confirmarlo se envía solo a los destinatarios de la programación, o queda `generado` y alguien pulsa «Enviar»? ¿Y un programado de un modelo **sin** revisión debería salir sin intervención? | Mantener el ADR: **nada sale solo**. Al confirmar queda `generado` y «Enviar al cliente» abre prellenado con la programación (dos clics, siempre con alguien viendo el PDF y los hallazgos de la IA). El envío automático sin revisión cambiaría `estadoAlGenerar` y el punto 8 del ADR-0061: sería una decisión aparte |
+| Q-c2 | ¿Cómo se entera Operaciones de que hay un programado por revisar? | Solo en la app: el aviso N4 de la lista y el chip «Programado». Sin correo interno en (c) |
+| Q-c3 | Informe manual: ¿se proponen los destinatarios del **último envío a ese cliente**? ¿Se ofrecen los correos configurados en Envío de soportes? | Sí al último envío al cliente (prellenado editable; la lectura queda en `pii_access_log`). No a los de Envío de soportes: son otro propósito y otro consentimiento |
+| Q-c4 | Editar hallazgos de un informe `enviado` o `error_envio`: ¿se permite? ¿En qué estado queda? | Se permite (salvo con un envío en curso: 409). Vuelve a `generado`, con versión nueva sin enviar, y los metadatos muestran «Último envío: versión n, {fecha}» |
+| Q-c5 | Un **reenvío** que falla sobre un informe que ya estaba `enviado`: ¿pasa a `error_envio`? | Sí: manda el último intento. `enviado_en` conserva la fecha del envío bueno |
+| Q-c6 | ¿Se permiten dos programaciones del mismo cliente + modelo + frecuencia? | No: 409 `PROGRAMACION_DUPLICADA`, con índice único parcial en la 0356 |
+| Q-c7 | ¿Se puede programar un cliente sin documento o sin nombre? | No: 422 `CLIENTE_SIN_DATOS_FISCALES` al crear. Si los pierde después, el cron registra `cliente_sin_datos_fiscales` |
+| Q-c8 | ¿Dónde viven las programaciones? | Pestaña «Programaciones» dentro de Informes (`/flito/informes/programaciones`, mismo PageSlug, solo con `informes.programar`). Sin entrada de menú nueva |
+| Q-c9 | Plantillas de asunto y cuerpo: ¿con qué variables y qué texto por defecto? | Variables `{cliente}`, `{periodo}` («1 al 30 de noviembre de 2026»), `{desde}` y `{hasta}`. Asunto por defecto «Informe de operación — {cliente} — {periodo}». Cuerpo en texto plano (sin HTML ni formato) ≤ 5 000, con un saludo y el aviso de que el PDF va adjunto |
+| Q-c10 | ¿Reply-To? El remitente es `SMTP_FROM` (no-reply) | Sin Reply-To en (c). Si el cliente debe responder, el cuerpo lo dice. Con Reply-To = quien envía, los programados no tendrían a quién poner |
+| Q-c11 | ¿Cuánto se guardan las direcciones del historial de envíos (outbox)? | 12 meses. Después el cron vacía `para`/`cc`/asunto/cuerpo de las filas terminales (con el CHECK relajado de la 0356). `ultimo_para`/`ultimo_cc` del informe se conservan mientras exista el informe |
+| Q-c12 | Primera ejecución de una programación nueva (o tras cambiar frecuencia, día u hora): ¿genera ya el periodo anterior? | No es retroactiva: empieza en el siguiente disparo después de crearla (`vigente_desde`). Para el periodo anterior está el informe manual |
+
+**Supuestos que no cambian el comportamiento:**
+- **S-c1:** adjunto `Informe-<desde>_<hasta>.pdf`, sin nombre del cliente.
+- **S-c2:** reintentos 1/5/15/60 min, 5 intentos, arrendamiento de 10 min.
+- **S-c3:** como mucho 2 cortes por latido.
+- **S-c4:** espera de 5 min por programación ante un fallo transitorio.
+
+**ADR:** no hace falta uno nuevo. (c) implementa el punto 10 del ADR-0061 (Propuesto). Si Q-c1 se decide por el envío automático, hay que enmendar su punto 8 antes de C1.
+
+**Decisiones de David (2026-12-11, ronda de cierre de (c)):** acepta las 12 recomendaciones tal cual.
+D-c1…D-c12 = la columna «Recomendación» de Q-c1…Q-c12; los supuestos S-c1…S-c4 quedan vigentes.
+En concreto: nada sale solo (el programado confirmado queda `generado` y se envía con «Enviar al
+cliente» prellenado); aviso solo en la app; destinatarios propuestos = último envío al cliente;
+hallazgos editables tras enviar (salvo envío en curso) y vuelve a `generado`; reenvío fallido →
+`error_envio`; sin duplicados cliente+modelo+frecuencia; 422 sin datos fiscales; pestaña
+«Programaciones» dentro de Informes (adiris **slim**); variables `{cliente}`/`{periodo}`/`{desde}`/`{hasta}`;
+sin Reply-To; retención de 12 meses de destinatarios/asunto/cuerpo del outbox; programación no
+retroactiva. ADR-0061 punto 8 no cambia.
 
 ---
 

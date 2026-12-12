@@ -259,7 +259,11 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['impuestos.tramite.certificar', 3],
       // Épica #14911 PR b (0354): la lectura la piden GET /clientes, POST /informes/buscar, GET /informes/:id y su /pdf;
       // generar, POST /informes, PUT …/hallazgos y POST …/confirmar; gestionar modelos, POST, PUT y DELETE de /modelos.
+      // Épica #14911 PR c1 (0357): enviar lo piden GET …/envio y POST …/enviar; gestionar programaciones, las cinco de
+      // /programaciones (buscar, GET, POST, PUT, DELETE).
+      ['informes.informe.enviar', 2],
       ['informes.informe.generar', 3], ['informes.informe.ver', 4], ['informes.modelos.gestionar', 3],
+      ['informes.programaciones.gestionar', 5],
       ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 3], // HU #14353: +GET /actas/:id/mensajeros; Épica #15021 (N2): +POST /flit/traslados/:id/entregado-transportadora
       ['logistica.consola.ver', 6], // HU #14351: +POST /buscar; Épica #15021, bloque 5: +POST /historial/buscar; Épica #15021 (N2): +GET /flit/en-camino y +GET /flit/en-flit
       // Épica #15021 (0366, B4): la libreta de direcciones. `ver` guarda las 2 lecturas (compañías y la libreta de una

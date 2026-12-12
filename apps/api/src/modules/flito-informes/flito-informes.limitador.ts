@@ -17,3 +17,17 @@ export const informesRenderLimiter = rateLimit({
   message: { error: 'Demasiados informes generados en poco tiempo. Espere unos minutos e intente de nuevo.' },
   store: makeStore('rl:informes-generar:'),
 });
+
+/** (c) Envíos por usuario cada 10 min (`POST /informes/:id/enviar`, RN-INF-8, AGENTS §18): correo hacia terceros. */
+export const ENVIOS_POR_VENTANA = 20;
+
+export const informesEnvioLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: ENVIOS_POR_VENTANA,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('informes-enviar:'),
+  handler: frenoConRastro('informes-enviar'),
+  message: { error: 'Demasiados envíos en poco tiempo. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:informes-enviar:'),
+});
