@@ -108,6 +108,8 @@ export const MIGRACIONES_CON_REPARTO = [
   '0348_permisos_envio_soportes_registro.sql', // Épica #14712 (bloques 3–5): «Ver el registro de envíos», «Reenviar soportes» y «Ver la configuración de envíos», solo a `admin` (tramo `registro`, forma de la 0310)
   '0350_permisos_perfil_mfa_gestionar.sql', // Épica #14706 (addendum ADR-0059, revoca D7): «Gestionar mi MFA» bajo Perfil, copia viva desde `pagina.perfil` (molde de la 0340)
   '0351_permisos_clientes_360.sql', // Épica #14911 (ADR-0061): «Cliente 360» bajo Operaciones (ver + ver detalle); reparto solo a `admin` (molde de la 0346)
+  '0354_permisos_informes.sql', // Épica #14911 (ADR-0061, PR b): «Informes» y «Modelos de informe» bajo Operaciones; reparto solo a `admin` (molde de la 0351)
+  '0355_permisos_clientes_360_rutina.sql', // Épica #14911 (ADR-0061, PR b): «Editar la rutina del cliente» en «Cliente 360»; repite el bloque de la 0351 + la acción nueva, solo a `admin`
 ] as const;
 
 /**

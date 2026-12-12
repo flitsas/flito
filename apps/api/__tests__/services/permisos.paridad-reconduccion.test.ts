@@ -327,6 +327,22 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-clientes-360/flito-clientes-360.routes.ts GET /clientes',
       'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/ficha',
       'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/detalle',
+      // Épica #14911 (ADR-0061, PR b): la rutina de la ficha (0355) y las once de informes (0354) nacen en el árbol; no se
+      // siembran.
+      'flito-clientes-360/flito-clientes-360.routes.ts GET /clientes/:clienteId/rutina',
+      'flito-clientes-360/flito-clientes-360.routes.ts PUT /clientes/:clienteId/rutina',
+      'flito-clientes-360/flito-clientes-360.routes.ts DELETE /clientes/:clienteId/rutina/:filaId',
+      'flito-informes/flito-informes.routes.ts GET /clientes',
+      'flito-informes/flito-informes.routes.ts GET /modelos',
+      'flito-informes/flito-informes.routes.ts POST /modelos',
+      'flito-informes/flito-informes.routes.ts PUT /modelos/:id',
+      'flito-informes/flito-informes.routes.ts DELETE /modelos/:id',
+      'flito-informes/flito-informes.routes.ts POST /informes/buscar',
+      'flito-informes/flito-informes.routes.ts POST /informes',
+      'flito-informes/flito-informes.routes.ts GET /informes/:id',
+      'flito-informes/flito-informes.routes.ts GET /informes/:id/pdf',
+      'flito-informes/flito-informes.routes.ts PUT /informes/:id/hallazgos',
+      'flito-informes/flito-informes.routes.ts POST /informes/:id/confirmar',
     ]);
   });
 });

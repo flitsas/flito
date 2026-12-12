@@ -5,7 +5,8 @@
 import { z } from 'zod';
 import {
   CORTE_VALOR_MAX_TORRE_CLIENTE, DIMENSIONES_CORTE_TORRE_CLIENTE, ORIGENES_TORRE_CLIENTE, TAMANOS_PAGINA_TORRE_CLIENTE,
-  type ConsultaFicha360Body, type DetalleFicha360Body,
+  FILAS_RUTINA_MAX, RESPONSABLES_RUTINA, TAREA_RUTINA_MAX,
+  type ConsultaFicha360Body, type DetalleFicha360Body, type GuardarFilaRutinaBody,
 } from '@operaciones/shared-types';
 
 /** `YYYY-MM-DD` que además es una fecha real (rechaza `2026-02-30`). */
@@ -36,8 +37,24 @@ export const detalleCliente360BodySchema = z.object({
   tamano: z.union([z.literal(TAMANO_A), z.literal(TAMANO_B), z.literal(TAMANO_C)]),
 }).strict();
 
+/** `:clienteId` + `:filaId` (uuid de `flito_cliente_rutina`) del `DELETE …/rutina/:filaId`. */
+export const paramsFilaRutinaSchema = z.object({
+  clienteId: z.coerce.number().int().positive(),
+  filaId: z.string().uuid(),
+});
+
+/** `GuardarFilaRutinaBody` (PR b, §2.8): sin `id` crea, con `id` edita. `hora` `HH:MM` 00:00–23:59 (Bogotá). */
+export const guardarFilaRutinaBodySchema = z.object({
+  id: z.string().uuid().optional(),
+  hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  tarea: z.string().trim().min(1).max(TAREA_RUTINA_MAX),
+  responsable: z.enum(RESPONSABLES_RUTINA),
+  orden: z.number().int().min(0).max(FILAS_RUTINA_MAX * 10),
+}).strict();
+
 // El esquema y el tipo compartido no pueden divergir: si uno cambia sin el otro, esto deja de compilar.
 type Igual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const _fichaCuadra: Igual<z.infer<typeof fichaCliente360BodySchema>, ConsultaFicha360Body> = true;
 const _detalleCuadra: Igual<z.infer<typeof detalleCliente360BodySchema>, DetalleFicha360Body> = true;
-void _fichaCuadra; void _detalleCuadra;
+const _rutinaCuadra: Igual<z.infer<typeof guardarFilaRutinaBodySchema>, GuardarFilaRutinaBody> = true;
+void _fichaCuadra; void _detalleCuadra; void _rutinaCuadra;

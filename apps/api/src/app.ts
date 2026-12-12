@@ -45,6 +45,7 @@ import flitoEnvioSoportesRoutes from './modules/flito-envio-soportes/flito-envio
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
 import flitoClientes360Routes from './modules/flito-clientes-360/flito-clientes-360.routes.js';
+import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
 import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
@@ -333,6 +334,9 @@ export function createApp() {
   // Épica #14911 (ADR-0061): ficha «Cliente 360», solo lectura. SIN `conAlcance`: cerrada a todo enlace; cada ruta
   // exige `clients.clientes_360.ver` o `clients.clientes_360.detalle` (ítem `pagina.flito_clientes_360`, 0351, solo `admin`).
   app.use('/api/flito/clientes-360', flitoClientes360Routes);
+  // Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables. SIN `conAlcance`: cerrada a todo
+  // enlace; cada ruta exige `informes.informe.*` o `informes.modelos.*` (ítems de la 0354, solo `admin`).
+  app.use('/api/flito/informes', flitoInformesRoutes);
   // HU #13803 (Feature #13695) — Dr. Flit. SIN `conAlcance` a propósito (diseño F5 §D3): sus rutas son
   // de sesión (datos del propio usuario) y se declaran en `RUTAS_TRANSVERSALES`. HU #13941: sin exclusión por
   // enlace; cada ruta exige su función de Dr. Flit (`dr-flit.funciones.ts`).

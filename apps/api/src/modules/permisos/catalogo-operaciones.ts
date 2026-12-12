@@ -72,6 +72,7 @@ const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #146
 const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
 const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
 const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911 (ADR-0061)
+const INF = 'flito-informes/flito-informes.routes.ts'; // Épica #14911 (ADR-0061, PR b)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -458,6 +459,23 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${C360} GET /clientes`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
   op(`${C360} POST /clientes/:clienteId/ficha`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
   op(`${C360} POST /clientes/:clienteId/detalle`, 'clients.clientes_360.detalle', 'Ver el detalle de las cifras de un cliente', 'Abrir el detalle de una cifra de la ficha del cliente, con las placas de los trámites; el acceso queda registrado.'),
+  // Épica #14911 (ADR-0061, PR b): «Su día en Operaciones» (0355). La lectura reutiliza `clients.clientes_360.ver`.
+  op(`${C360} GET /clientes/:clienteId/rutina`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+  op(`${C360} PUT /clientes/:clienteId/rutina`, 'clients.clientes_360.rutina_editar', 'Editar la rutina de un cliente', 'Crear, cambiar o borrar las tareas de «Su día en Operaciones» de un cliente.'),
+  op(`${C360} DELETE /clientes/:clienteId/rutina/:filaId`, 'clients.clientes_360.rutina_editar', 'Editar la rutina de un cliente', 'Crear, cambiar o borrar las tareas de «Su día en Operaciones» de un cliente.'),
+  // Épica #14911 (ADR-0061, PR b): informes a clientes; nacen absorbidas por las acciones de `pagina.flito_informes` y
+  // `pagina.flito_informes_modelos` (0354).
+  op(`${INF} GET /clientes`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} GET /modelos`, 'informes.modelos.ver', 'Ver los modelos de informe', 'Consultar los modelos de informe con sus secciones e indicadores.'),
+  op(`${INF} POST /modelos`, 'informes.modelos.gestionar', 'Gestionar los modelos de informe', 'Crear, cambiar y eliminar modelos de informe.'),
+  op(`${INF} PUT /modelos/:id`, 'informes.modelos.gestionar', 'Gestionar los modelos de informe', 'Crear, cambiar y eliminar modelos de informe.'),
+  op(`${INF} DELETE /modelos/:id`, 'informes.modelos.gestionar', 'Gestionar los modelos de informe', 'Crear, cambiar y eliminar modelos de informe.'),
+  op(`${INF} POST /informes/buscar`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} POST /informes`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
+  op(`${INF} GET /informes/:id`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} GET /informes/:id/pdf`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} PUT /informes/:id/hallazgos`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
+  op(`${INF} POST /informes/:id/confirmar`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),

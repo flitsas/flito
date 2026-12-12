@@ -199,3 +199,5 @@ export * from './auth-mfa.js';
 export * from './flito-envio-soportes.js';
 // Épica #14911 (ADR-0061): ficha «Cliente 360» (funciones, salud, DTOs de lista, ficha y detalle).
 export * from './flito-clientes-360.js';
+// Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables (funciones, catálogo, DTOs).
+export * from './flito-informes.js';

@@ -63,6 +63,8 @@ tags:
     description: Módulo flito-envio-soportes de apps/api.
   - name: flito-impuestos
     description: Módulo flito-impuestos de apps/api.
+  - name: flito-informes
+    description: Módulo flito-informes de apps/api.
   - name: flito-jerarquia
     description: Módulo flito-jerarquia de apps/api.
   - name: flito-liquidacion
@@ -698,6 +700,7 @@ paths:
                         - laft_trainings
                         - siigo_credenciales
                         - flito_revisiones
+                        - flito_informes
                         - dashboard
                         - perfil
                         - tax_reader
@@ -742,6 +745,7 @@ paths:
                         - flito_envios
                         - flito_envios_config
                         - flito_clientes_360
+                        - flito_informes_modelos
                         - flito_logistica
                         - flito_logistica_ruta
                         - flito_comparendos
@@ -20443,6 +20447,7 @@ paths:
                   enum:
                     - en_curso
                     - creados
+                    - aprobados
                     - alerta_borrador_abandonado
                     - alerta_sin_respuesta_organismo
                     - alerta_soat_por_vencer
@@ -20450,7 +20455,6 @@ paths:
                     - alerta_impuesto_sin_gestion
                     - alerta_aprobado_sin_soporte
                     - alerta_retenido
-                    - aprobados
                     - aprobados_de_creados
                     - rechazados_de_creados
                     - radicados_de_creados
@@ -20523,7 +20527,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-f715d1ad87"
+                "$ref": "#/components/schemas/Forma-e458637aee"
         "400":
           description: Petición inválida.
           content:
@@ -21199,6 +21203,325 @@ paths:
                 required:
                   - error
                   - motivo
+  "/api/flito/clientes-360/clientes/{clienteId}/rutina":
+    get:
+      operationId: get-api-flito-clientes-360-clientes-clienteId-rutina
+      tags:
+        - flito-clientes-360
+      summary: "GET /api/flito/clientes-360/clientes/:clienteId/rutina"
+      description: "`RutinaCliente360`: filas manuales + `automaticas` en su sobre `ok | error`. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.ver
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+    put:
+      operationId: put-api-flito-clientes-360-clientes-clienteId-rutina
+      tags:
+        - flito-clientes-360
+      summary: "PUT /api/flito/clientes-360/clientes/:clienteId/rutina"
+      description: "`GuardarFilaRutinaBody` → `FilaRutinaCliente360` (crea o edita). 422 `RUTINA_LLENA` al superar el tope. `audit()`. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.rutina_editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.rutina_editar
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                hora:
+                  type: string
+                  pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+                tarea:
+                  type: string
+                  minLength: 1
+                responsable:
+                  type: string
+                  enum:
+                    - flito
+                    - operaciones
+                orden:
+                  type: integer
+                  minimum: 0
+              required:
+                - hora
+                - tarea
+                - responsable
+                - orden
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/clientes-360/clientes/{clienteId}/rutina/{filaId}":
+    delete:
+      operationId: delete-api-flito-clientes-360-clientes-clienteId-rutina-filaId
+      tags:
+        - flito-clientes-360
+      summary: "DELETE /api/flito/clientes-360/clientes/:clienteId/rutina/:filaId"
+      description: "Borrado lógico de una fila manual → 204. `audit()`. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.rutina_editar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.rutina_editar
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+        - name: filaId
+          in: path
+          required: true
+          description: Parámetro filaId de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
   /api/flito/comparendos/causales:
     get:
       operationId: get-api-flito-comparendos-causales
@@ -28049,8 +28372,8 @@ paths:
           schema:
             type: string
             enum:
-              - soporte
               - ia
+              - soporte
           description: "Parámetro finalidad, validado con el esquema de Zod de la ruta."
       responses:
         "200":
@@ -28063,8 +28386,8 @@ paths:
                   finalidad:
                     type: string
                     enum:
-                      - soporte
                       - ia
+                      - soporte
                   autorizado:
                     type: boolean
                   versionVigente:
@@ -28237,8 +28560,8 @@ paths:
                 finalidad:
                   type: string
                   enum:
-                    - soporte
                     - ia
+                    - soporte
                 version:
                   type: string
                   minLength: 1
@@ -28349,8 +28672,8 @@ paths:
                   finalidad:
                     type: string
                     enum:
-                      - soporte
                       - ia
+                      - soporte
                   version:
                     type: string
                   aceptadaEn:
@@ -37760,6 +38083,1024 @@ paths:
                         type: string
                     required:
                       - error
+  /api/flito/informes/clientes:
+    get:
+      operationId: get-api-flito-informes-clientes
+      tags:
+        - flito-informes
+      summary: GET /api/flito/informes/clientes
+      description: "`ListaClientesInforme`: clientes activos no borrados (sin alertas ni motor). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.informe.ver
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/flito/informes/informes:
+    post:
+      operationId: post-api-flito-informes-informes
+      tags:
+        - flito-informes
+      summary: POST /api/flito/informes/informes
+      description: "`GenerarInformeBody` → 201 `InformeDetalle` (datos del motor, hallazgos IA, PDF a S3, estado §3.3). Con limitador. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.informe.generar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/informes/informes/{id}":
+    get:
+      operationId: get-api-flito-informes-informes-id
+      tags:
+        - flito-informes
+      summary: "GET /api/flito/informes/informes/:id"
+      description: "`InformeDetalle`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.informe.ver
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/informes/informes/{id}/confirmar":
+    post:
+      operationId: post-api-flito-informes-informes-id-confirmar
+      tags:
+        - flito-informes
+      summary: "POST /api/flito/informes/informes/:id/confirmar"
+      description: "`por_revisar → generado` → `InformeDetalle`. `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.informe.generar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/informes/informes/{id}/hallazgos":
+    put:
+      operationId: put-api-flito-informes-informes-id-hallazgos
+      tags:
+        - flito-informes
+      summary: "PUT /api/flito/informes/informes/:id/hallazgos"
+      description: "`EditarHallazgosBody` → `InformeDetalle` (re-render del PDF y `version++`). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.informe.generar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/informes/informes/{id}/pdf":
+    get:
+      operationId: get-api-flito-informes-informes-id-pdf
+      tags:
+        - flito-informes
+      summary: "GET /api/flito/informes/informes/:id/pdf"
+      description: "PDF de la versión vigente desde S3 (`application/pdf`, `inline`). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.informe.ver
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/flito/informes/informes/buscar:
+    post:
+      operationId: post-api-flito-informes-informes-buscar
+      tags:
+        - flito-informes
+      summary: POST /api/flito/informes/informes/buscar
+      description: "`BuscarInformesBody` → `PaginaInformes`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.informe.ver
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/flito/informes/modelos:
+    get:
+      operationId: get-api-flito-informes-modelos
+      tags:
+        - flito-informes
+      summary: GET /api/flito/informes/modelos
+      description: "`ListaModelosInforme`: los no eliminados. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.modelos.ver
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+    post:
+      operationId: post-api-flito-informes-modelos
+      tags:
+        - flito-informes
+      summary: POST /api/flito/informes/modelos
+      description: "`CuerpoModeloInforme` → 201 `ModeloInforme`. `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.modelos.gestionar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/informes/modelos/{id}":
+    delete:
+      operationId: delete-api-flito-informes-modelos-id
+      tags:
+        - flito-informes
+      summary: "DELETE /api/flito/informes/modelos/:id"
+      description: "Borrado lógico → `RespuestaBorrarModelo`. `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.modelos.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+    put:
+      operationId: put-api-flito-informes-modelos-id
+      tags:
+        - flito-informes
+      summary: "PUT /api/flito/informes/modelos/:id"
+      description: "`CuerpoModeloInforme` → `ModeloInforme`. `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - informes.modelos.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
+        description: "[por verificar] Parte del esquema no se pudo derivar del código."
+      responses:
+        "200":
+          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "501":
+          description: Respuesta con estado 501.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
   "/api/flito/jerarquia/companias/{id}":
     get:
       operationId: get-api-flito-jerarquia-companias-id
@@ -60976,6 +62317,7 @@ paths:
                           type: string
                           enum:
                             - tramites
+                            - tasa_aprobacion
                             - derechos_pagados
                             - dias_en_estado
                             - tramites_creados
@@ -60986,7 +62328,6 @@ paths:
                             - impuestos_pagados
                             - ingreso_liquidado
                             - wip_activo
-                            - tasa_aprobacion
                             - soat_gestionados
                             - soat_pagados_valor
                             - impuestos_gestionados
@@ -61212,6 +62553,7 @@ paths:
                             type: string
                             enum:
                               - tramites
+                              - tasa_aprobacion
                               - derechos_pagados
                               - dias_en_estado
                               - tramites_creados
@@ -61222,7 +62564,6 @@ paths:
                               - impuestos_pagados
                               - ingreso_liquidado
                               - wip_activo
-                              - tasa_aprobacion
                               - soat_gestionados
                               - soat_pagados_valor
                               - impuestos_gestionados
@@ -62001,6 +63342,7 @@ paths:
                           type: string
                           enum:
                             - tramites
+                            - tasa_aprobacion
                             - derechos_pagados
                             - dias_en_estado
                             - tramites_creados
@@ -62011,7 +63353,6 @@ paths:
                             - impuestos_pagados
                             - ingreso_liquidado
                             - wip_activo
-                            - tasa_aprobacion
                             - soat_gestionados
                             - soat_pagados_valor
                             - impuestos_gestionados
@@ -62301,7 +63642,7 @@ paths:
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/Forma-b9d17ba479"
+              "$ref": "#/components/schemas/Forma-824797271c"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -62315,6 +63656,7 @@ paths:
                     type: string
                     enum:
                       - tramites
+                      - tasa_aprobacion
                       - derechos_pagados
                       - dias_en_estado
                       - tramites_creados
@@ -62325,7 +63667,6 @@ paths:
                       - impuestos_pagados
                       - ingreso_liquidado
                       - wip_activo
-                      - tasa_aprobacion
                       - soat_gestionados
                       - soat_pagados_valor
                       - impuestos_gestionados
@@ -62718,7 +64059,7 @@ paths:
               type: object
               properties:
                 consulta:
-                  "$ref": "#/components/schemas/Forma-b9d17ba479"
+                  "$ref": "#/components/schemas/Forma-824797271c"
                 formato:
                   type: string
                   enum:
@@ -90220,6 +91561,7 @@ paths:
                             - laft_trainings
                             - siigo_credenciales
                             - flito_revisiones
+                            - flito_informes
                             - dashboard
                             - perfil
                             - tax_reader
@@ -90264,6 +91606,7 @@ paths:
                             - flito_envios
                             - flito_envios_config
                             - flito_clientes_360
+                            - flito_informes_modelos
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -91269,6 +92612,7 @@ paths:
                             - laft_trainings
                             - siigo_credenciales
                             - flito_revisiones
+                            - flito_informes
                             - dashboard
                             - perfil
                             - tax_reader
@@ -91313,6 +92657,7 @@ paths:
                             - flito_envios
                             - flito_envios_config
                             - flito_clientes_360
+                            - flito_informes_modelos
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -102314,6 +103659,7 @@ paths:
                   enum:
                     - en_curso
                     - creados
+                    - aprobados
                     - alerta_borrador_abandonado
                     - alerta_sin_respuesta_organismo
                     - alerta_soat_por_vencer
@@ -102321,7 +103667,6 @@ paths:
                     - alerta_impuesto_sin_gestion
                     - alerta_aprobado_sin_soporte
                     - alerta_retenido
-                    - aprobados
                     - aprobados_de_creados
                     - rechazados_de_creados
                     - radicados_de_creados
@@ -102382,7 +103727,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-f715d1ad87"
+                "$ref": "#/components/schemas/Forma-e458637aee"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -102436,6 +103781,7 @@ paths:
                   enum:
                     - en_curso
                     - creados
+                    - aprobados
                     - alerta_borrador_abandonado
                     - alerta_sin_respuesta_organismo
                     - alerta_soat_por_vencer
@@ -102443,7 +103789,6 @@ paths:
                     - alerta_impuesto_sin_gestion
                     - alerta_aprobado_sin_soporte
                     - alerta_retenido
-                    - aprobados
                     - aprobados_de_creados
                     - rechazados_de_creados
                     - radicados_de_creados
@@ -115826,8 +117171,8 @@ paths:
                   codigo:
                     type: string
                     enum:
-                      - no_existe
                       - datos
+                      - no_existe
                       - no_corregible
                       - duplicada
                 required:
@@ -115992,8 +117337,8 @@ paths:
                   codigo:
                     type: string
                     enum:
-                      - no_existe
                       - datos
+                      - no_existe
                       - no_corregible
                       - duplicada
                 required:
@@ -116155,8 +117500,8 @@ paths:
                   codigo:
                     type: string
                     enum:
-                      - no_existe
                       - datos
+                      - no_existe
                       - no_corregible
                       - duplicada
                 required:
@@ -118661,10 +120006,10 @@ paths:
                     type: string
                     enum:
                       - en_curso
+                      - datos
                       - no_existe
                       - no_verificable
                       - duplicado
-                      - datos
                       - no_editable
                       - validacion
                 required:
@@ -118777,10 +120122,10 @@ paths:
                     type: string
                     enum:
                       - en_curso
+                      - datos
                       - no_existe
                       - no_verificable
                       - duplicado
-                      - datos
                       - no_editable
                       - validacion
                 required:
@@ -118884,10 +120229,10 @@ paths:
                     type: string
                     enum:
                       - en_curso
+                      - datos
                       - no_existe
                       - no_verificable
                       - duplicado
-                      - datos
                       - no_editable
                       - validacion
                 required:
@@ -119117,10 +120462,10 @@ paths:
                     type: string
                     enum:
                       - en_curso
+                      - datos
                       - no_existe
                       - no_verificable
                       - duplicado
-                      - datos
                       - no_editable
                       - validacion
                 required:
@@ -119225,10 +120570,10 @@ paths:
                     type: string
                     enum:
                       - en_curso
+                      - datos
                       - no_existe
                       - no_verificable
                       - duplicado
-                      - datos
                       - no_editable
                       - validacion
                 required:
@@ -119408,10 +120753,10 @@ paths:
                         type: string
                         enum:
                           - en_curso
+                          - datos
                           - no_existe
                           - no_verificable
                           - duplicado
-                          - datos
                           - no_editable
                           - validacion
                     required:
@@ -119650,10 +120995,10 @@ paths:
                     type: string
                     enum:
                       - en_curso
+                      - datos
                       - no_existe
                       - no_verificable
                       - duplicado
-                      - datos
                       - no_editable
                       - validacion
                 required:
@@ -132280,6 +133625,7 @@ paths:
                             - laft_trainings
                             - siigo_credenciales
                             - flito_revisiones
+                            - flito_informes
                             - dashboard
                             - perfil
                             - tax_reader
@@ -132324,6 +133670,7 @@ paths:
                             - flito_envios
                             - flito_envios_config
                             - flito_clientes_360
+                            - flito_informes_modelos
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -144240,6 +145587,79 @@ components:
         - docNumberHash
         - emailEnc
         - phoneEnc
+    Forma-824797271c:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        metrica:
+          type: string
+          enum:
+            - tramites
+            - tasa_aprobacion
+            - derechos_pagados
+            - dias_en_estado
+            - tramites_creados
+            - sin_facturar
+            - tramites_aprobados
+            - tiempo_creacion_aprobacion
+            - costo_logistica
+            - impuestos_pagados
+            - ingreso_liquidado
+            - wip_activo
+            - soat_gestionados
+            - soat_pagados_valor
+            - impuestos_gestionados
+            - derechos_registrados
+        agrupacion:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        agrupacionColumnas:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        fechaBase:
+          type: string
+          enum:
+            - pago
+            - creacion
+            - aprobacion
+            - facturacion
+        filtro:
+          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
+        limite:
+          type: integer
+          exclusiveMinimum: 0
+        top:
+          type: number
+          enum:
+            - 20
+            - 50
+            - 10
+            - 5
+        comparar:
+          type: boolean
+      required:
+        - metrica
+        - filtro
     Forma-83b4cb7247:
       description: Forma que comparten varias operaciones.
       type: object
@@ -146469,79 +147889,6 @@ components:
         - investigacionCerradaAt
         - createdAt
         - closedAt
-    Forma-b9d17ba479:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        metrica:
-          type: string
-          enum:
-            - tramites
-            - derechos_pagados
-            - dias_en_estado
-            - tramites_creados
-            - sin_facturar
-            - tramites_aprobados
-            - tiempo_creacion_aprobacion
-            - costo_logistica
-            - impuestos_pagados
-            - ingreso_liquidado
-            - wip_activo
-            - tasa_aprobacion
-            - soat_gestionados
-            - soat_pagados_valor
-            - impuestos_gestionados
-            - derechos_registrados
-        agrupacion:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        agrupacionColumnas:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        fechaBase:
-          type: string
-          enum:
-            - pago
-            - creacion
-            - aprobacion
-            - facturacion
-        filtro:
-          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
-        limite:
-          type: integer
-          exclusiveMinimum: 0
-        top:
-          type: number
-          enum:
-            - 20
-            - 50
-            - 10
-            - 5
-        comparar:
-          type: boolean
-      required:
-        - metrica
-        - filtro
     Forma-bb81eb8403:
       description: Forma que comparten varias operaciones.
       type: object
@@ -149348,6 +150695,152 @@ components:
         - id
         - label
         - obligatorio
+    Forma-e458637aee:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        origen:
+          type: string
+          enum:
+            - en_curso
+            - creados
+            - aprobados
+            - alerta_borrador_abandonado
+            - alerta_sin_respuesta_organismo
+            - alerta_soat_por_vencer
+            - alerta_soat_sin_gestion
+            - alerta_impuesto_sin_gestion
+            - alerta_aprobado_sin_soporte
+            - alerta_retenido
+            - aprobados_de_creados
+            - rechazados_de_creados
+            - radicados_de_creados
+            - soat_pagados
+            - soat_vigencia
+            - soat_por_vencer
+            - impuestos_por_estado
+            - impuestos_con_diferencia
+            - impuestos_direccion_pendiente
+            - derechos_pagados
+            - derechos_sin_soporte
+            - derechos_con_soporte
+        corte:
+          type:
+            - object
+            - "null"
+          properties:
+            dimension:
+              type: string
+              enum:
+                - motivo
+                - estado
+                - flit_estado
+                - tipo_tramite
+                - organismo
+                - severidad
+                - mes
+                - dia
+                - compania
+                - gestor
+                - semana
+                - tramo_antiguedad
+                - vigencia
+            valor:
+              type:
+                - string
+                - "null"
+          required:
+            - dimension
+            - valor
+        hoy:
+          type: boolean
+        etiqueta:
+          type: string
+        definicion:
+          type: string
+        total:
+          type: number
+        columnas:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                enum:
+                  - motivo
+                  - estado
+                  - placa
+                  - estado_vigencia
+                  - vence_el
+                  - tipo_tramite
+                  - fecha_pago
+                  - organismo
+                  - creado_en
+                  - compania
+                  - gestor
+                  - dias_en_estado
+                  - aprobado_en
+                  - con_soporte
+              etiqueta:
+                type: string
+              tipo:
+                type: string
+                enum:
+                  - horas
+                  - numero
+                  - fecha
+                  - texto
+                  - booleano
+                  - cop
+                  - dias
+                  - lista
+            required:
+              - id
+              - etiqueta
+              - tipo
+        filas:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-d1f3e97ee4"
+        pagina:
+          type: number
+        tamano:
+          type: number
+          enum:
+            - 50
+            - 100
+            - 25
+        truncado:
+          type: boolean
+        rango:
+          type:
+            - object
+            - "null"
+          properties:
+            desde:
+              type: string
+            hasta:
+              type: string
+          required:
+            - desde
+            - hasta
+        generadoEn:
+          type: string
+      required:
+        - origen
+        - corte
+        - hoy
+        - etiqueta
+        - definicion
+        - total
+        - columnas
+        - filas
+        - pagina
+        - tamano
+        - truncado
+        - rango
+        - generadoEn
     Forma-e4d6b8a2e0:
       description: Forma que comparten varias operaciones.
       type: object
@@ -150247,152 +151740,6 @@ components:
         - cityCode
         - cityName
         - puntaje
-    Forma-f715d1ad87:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        origen:
-          type: string
-          enum:
-            - en_curso
-            - creados
-            - alerta_borrador_abandonado
-            - alerta_sin_respuesta_organismo
-            - alerta_soat_por_vencer
-            - alerta_soat_sin_gestion
-            - alerta_impuesto_sin_gestion
-            - alerta_aprobado_sin_soporte
-            - alerta_retenido
-            - aprobados
-            - aprobados_de_creados
-            - rechazados_de_creados
-            - radicados_de_creados
-            - soat_pagados
-            - soat_vigencia
-            - soat_por_vencer
-            - impuestos_por_estado
-            - impuestos_con_diferencia
-            - impuestos_direccion_pendiente
-            - derechos_pagados
-            - derechos_sin_soporte
-            - derechos_con_soporte
-        corte:
-          type:
-            - object
-            - "null"
-          properties:
-            dimension:
-              type: string
-              enum:
-                - motivo
-                - estado
-                - flit_estado
-                - tipo_tramite
-                - organismo
-                - severidad
-                - mes
-                - dia
-                - compania
-                - gestor
-                - semana
-                - tramo_antiguedad
-                - vigencia
-            valor:
-              type:
-                - string
-                - "null"
-          required:
-            - dimension
-            - valor
-        hoy:
-          type: boolean
-        etiqueta:
-          type: string
-        definicion:
-          type: string
-        total:
-          type: number
-        columnas:
-          type: array
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-                enum:
-                  - motivo
-                  - estado
-                  - placa
-                  - estado_vigencia
-                  - vence_el
-                  - tipo_tramite
-                  - fecha_pago
-                  - organismo
-                  - creado_en
-                  - compania
-                  - gestor
-                  - dias_en_estado
-                  - aprobado_en
-                  - con_soporte
-              etiqueta:
-                type: string
-              tipo:
-                type: string
-                enum:
-                  - horas
-                  - numero
-                  - fecha
-                  - texto
-                  - booleano
-                  - cop
-                  - dias
-                  - lista
-            required:
-              - id
-              - etiqueta
-              - tipo
-        filas:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-d1f3e97ee4"
-        pagina:
-          type: number
-        tamano:
-          type: number
-          enum:
-            - 50
-            - 100
-            - 25
-        truncado:
-          type: boolean
-        rango:
-          type:
-            - object
-            - "null"
-          properties:
-            desde:
-              type: string
-            hasta:
-              type: string
-          required:
-            - desde
-            - hasta
-        generadoEn:
-          type: string
-      required:
-        - origen
-        - corte
-        - hoy
-        - etiqueta
-        - definicion
-        - total
-        - columnas
-        - filas
-        - pagina
-        - tamano
-        - truncado
-        - rango
-        - generadoEn
     Forma-f75c92ddf1:
       description: Forma que comparten varias operaciones.
       type: object

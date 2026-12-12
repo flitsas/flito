@@ -26,6 +26,7 @@ import { ACCIONES_TORRE, OPERACIONES_TORRE } from './acciones-torre.js';
 import { ACCIONES_IA_CONSUMO, OPERACIONES_IA_CONSUMO } from './acciones-ia-consumo.js';
 import { ACCIONES_ENVIO_SOPORTES, OPERACIONES_ENVIO_SOPORTES } from './acciones-envio-soportes.js';
 import { ACCIONES_CLIENTES_360, OPERACIONES_CLIENTES_360 } from './acciones-clientes-360.js';
+import { ACCIONES_INFORMES, OPERACIONES_INFORMES } from './acciones-informes.js';
 import { ACCIONES_PROCESOS_AUTOMATICOS, OPERACIONES_PROCESOS_AUTOMATICOS } from './acciones-procesos-automaticos.js';
 
 const REPORTE = 'finanzas.reporte_costos.ver';
@@ -187,7 +188,8 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL: ReadonlySet<string> = new Set([
   ...OPERACIONES_IA_CONSUMO, // Épica #14548 (ADR-0051): nacen con su ítem (0321); no se siembran.
   ...OPERACIONES_PROCESOS_AUTOMATICOS, // Épica #14596, bloque 6 (D7): nacen con su ítem (0336); no se siembran.
   ...OPERACIONES_ENVIO_SOPORTES, // Épica #14712 (ADR-0060): nacen con sus ítems (0346); no se siembran.
-  ...OPERACIONES_CLIENTES_360, // Épica #14911 (ADR-0061): nacen con su ítem (0351); no se siembran.
+  ...OPERACIONES_CLIENTES_360, // Épica #14911 (ADR-0061): nacen con su ítem (0351; `rutina_editar`, 0355); no se siembran.
+  ...OPERACIONES_INFORMES, // Épica #14911 (ADR-0061, PR b): nacen con sus ítems (0354); no se siembran.
   // Certificación de impuesto sin trámite: la absorbe `accion.impuestos.certificar_sin_tramite` (0274); no se siembra.
   'impuestos.certificacion_directa.gestionar',
   // Épica #14560 (ADR-0045): la absorbe `accion.tramites.administrar_vistas_columnas` (0305); no se siembra.
@@ -206,7 +208,8 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA: ReadonlySet<string> = new Set([
   ...Object.keys(ACCIONES_IA_CONSUMO), // Épica #14548 (0321): después de la siembra, como la Torre.
   ...Object.keys(ACCIONES_PROCESOS_AUTOMATICOS), // Épica #14596, bloque 6 (0336): después de la siembra.
   ...Object.keys(ACCIONES_ENVIO_SOPORTES), // Épica #14712 (0346): después de la siembra.
-  ...Object.keys(ACCIONES_CLIENTES_360), // Épica #14911 (0351): después de la siembra.
+  ...Object.keys(ACCIONES_CLIENTES_360), // Épica #14911 (0351; `editar_rutina`, 0355): después de la siembra.
+  ...Object.keys(ACCIONES_INFORMES), // Épica #14911 (0354): después de la siembra.
   'accion.impuestos.certificar_sin_tramite',
   'accion.tramites.administrar_vistas_columnas', // Épica #14560 (0305)
   'accion.tramites.cambiar_soportes', // Épica #14783 (0324 provisional)

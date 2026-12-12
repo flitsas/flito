@@ -25,7 +25,10 @@ import {
   ClienteNoEncontradoError, Clientes360NoDisponibleError, DetalleClienteInvalidoError, PiiAccessLogError,
   RangoClienteInvalidoError, RangoTorreExcedidoError, TorreClienteNoDisponibleError,
 } from './flito-clientes-360.errors.js';
-import { detalleCliente360BodySchema, fichaCliente360BodySchema, paramsCliente360Schema } from './flito-clientes-360.esquemas.js';
+import {
+  detalleCliente360BodySchema, fichaCliente360BodySchema, guardarFilaRutinaBodySchema, paramsCliente360Schema,
+  paramsFilaRutinaSchema,
+} from './flito-clientes-360.esquemas.js';
 import { consultarFicha360, detalleFicha360 } from './flito-clientes-360.ficha.service.js';
 import { listarClientes360 } from './flito-clientes-360.resumen.service.js';
 
@@ -97,6 +100,34 @@ router.post('/clientes/:clienteId/detalle', exigirFuncion('clients.clientes_360.
   } catch (err) {
     responderError(err, res, next);
   }
+});
+
+// ── «Su día en Operaciones» (PR b, §2.8 Opción 2). Bloque B0: validan y responden 501 hasta B1. ──────────────────
+// RN-C360-7 · Filas manuales (`flito_cliente_rutina`) que escribe Operaciones, con tope por compañía en el servicio y
+//   `audit()` en cada mutación; borrado lógico. Las filas «FLITO lo hace» se derivan en lectura de la configuración
+//   real (envío de soportes; programaciones de informes desde (c)), en su sobre `ok | error`, y nunca se editan.
+
+const noImplementado = (res: Response): void => { res.status(501).json({ error: 'NO_IMPLEMENTADO' }); };
+
+/** `RutinaCliente360`: filas manuales + `automaticas` en su sobre `ok | error`. */
+router.get('/clientes/:clienteId/rutina', exigirFuncion('clients.clientes_360.ver'), (req: Request, res: Response) => {
+  if (!validar(req, res)) return;
+  noImplementado(res);
+});
+
+/** `GuardarFilaRutinaBody` → `FilaRutinaCliente360` (crea o edita). 422 `RUTINA_LLENA` al superar el tope. `audit()`. */
+router.put('/clientes/:clienteId/rutina', exigirFuncion('clients.clientes_360.rutina_editar'), (req: Request, res: Response) => {
+  if (!validar(req, res, guardarFilaRutinaBodySchema)) return;
+  noImplementado(res);
+});
+
+/** Borrado lógico de una fila manual → 204. `audit()`. */
+router.delete('/clientes/:clienteId/rutina/:filaId', exigirFuncion('clients.clientes_360.rutina_editar'), (req: Request, res: Response) => {
+  if (!paramsFilaRutinaSchema.safeParse(req.params).success) {
+    res.status(400).json({ error: 'Identificador inválido.' });
+    return;
+  }
+  noImplementado(res);
 });
 
 export default router;

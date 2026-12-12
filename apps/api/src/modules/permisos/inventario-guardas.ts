@@ -157,6 +157,8 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'envio_soportes', fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts' },
   // Épica #14911 (ADR-0061): ficha «Cliente 360» (`exigirFuncion` por ruta, prefijo `clients.clientes_360.`).
   { modulo: 'clients', fichero: 'flito-clientes-360/flito-clientes-360.routes.ts' },
+  // Épica #14911 (ADR-0061, PR b): informes a clientes (`exigirFuncion` por ruta, prefijo `informes.`).
+  { modulo: 'informes', fichero: 'flito-informes/flito-informes.routes.ts' },
 ];
 
 /**
