@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS flito_informe_programaciones (
   CONSTRAINT ck_flito_informe_programaciones_frecuencia CHECK (frecuencia IN ('diaria','mensual','trimestral','semestral','anual')),
   CONSTRAINT ck_flito_informe_programaciones_dia CHECK (
     (frecuencia = 'diaria' AND dia_del_mes IS NULL)
-    OR (frecuencia <> 'diaria' AND dia_del_mes BETWEEN 1 AND 28)
+    OR (frecuencia <> 'diaria' AND dia_del_mes IS NOT NULL AND dia_del_mes BETWEEN 1 AND 28)
   ),
   CONSTRAINT ck_flito_informe_programaciones_hora CHECK (hora BETWEEN 0 AND 23),
   CONSTRAINT ck_flito_informe_programaciones_destinatarios CHECK (cardinality(para) <= 10 AND cardinality(cc) <= 10)
@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS flito_informes (
   CONSTRAINT ck_flito_informes_estado CHECK (estado IN ('generado','por_revisar','enviado','error_envio')),
   CONSTRAINT ck_flito_informes_origen CHECK (origen IN ('manual','programado')),
   CONSTRAINT ck_flito_informes_hallazgos_origen CHECK (hallazgos_origen IN ('ia','editado','sin_ia')),
+  -- Tope de hallazgos = `HALLAZGOS_INFORME_MAX` (4 000, decisión D-b12).
   CONSTRAINT ck_flito_informes_hallazgos_largo CHECK (char_length(hallazgos) <= 4000),
   CONSTRAINT ck_flito_informes_version CHECK (version >= 1),
   CONSTRAINT ck_flito_informes_periodo CHECK (periodo_hasta >= periodo_desde),
@@ -119,13 +120,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_informes_corte_programado
   ON flito_informes (programacion_id, periodo_desde, periodo_hasta) WHERE origen = 'programado';
 CREATE INDEX IF NOT EXISTS idx_flito_informes_compania_generado ON flito_informes (compania_id, generado_en DESC);
 CREATE INDEX IF NOT EXISTS idx_flito_informes_estado_generado ON flito_informes (estado, generado_en DESC);
--- Re-declaraciones para una BD local que ya tenía la tabla del contract-first (la 0352 no se ha aplicado en ningún
--- ambiente remoto): la columna `actualizado_por_id` y el tope de hallazgos.
-ALTER TABLE flito_informes ADD COLUMN IF NOT EXISTS actualizado_por_id integer REFERENCES users(id) ON DELETE RESTRICT;
--- Tope de hallazgos = `HALLAZGOS_INFORME_MAX` (4 000, decisión D-b12). Se re-declara para que una BD local que ya
--- tenía la tabla con el tope provisional (8 000) quede alineada: la 0352 no se ha aplicado en ningún ambiente remoto.
-ALTER TABLE flito_informes DROP CONSTRAINT IF EXISTS ck_flito_informes_hallazgos_largo;
-ALTER TABLE flito_informes ADD CONSTRAINT ck_flito_informes_hallazgos_largo CHECK (char_length(hallazgos) <= 4000);
+-- FK `modelo_id` + filtro por modelo de `buscar`.
+CREATE INDEX IF NOT EXISTS idx_flito_informes_modelo_generado ON flito_informes (modelo_id, generado_en DESC);
 
 -- 4. Outbox de envío (se cablea en (c)).
 CREATE TABLE IF NOT EXISTS flito_informe_outbox (

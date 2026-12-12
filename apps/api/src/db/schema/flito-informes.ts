@@ -69,7 +69,7 @@ export const flitoInformeProgramaciones = pgTable('flito_informe_programaciones'
   frecuenciaCk: check('ck_flito_informe_programaciones_frecuencia',
     sql`${t.frecuencia} IN ('diaria','mensual','trimestral','semestral','anual')`),
   diaCk: check('ck_flito_informe_programaciones_dia', sql`(${t.frecuencia} = 'diaria' AND ${t.diaDelMes} IS NULL)
-    OR (${t.frecuencia} <> 'diaria' AND ${t.diaDelMes} BETWEEN 1 AND 28)`),
+    OR (${t.frecuencia} <> 'diaria' AND ${t.diaDelMes} IS NOT NULL AND ${t.diaDelMes} BETWEEN 1 AND 28)`),
   horaCk: check('ck_flito_informe_programaciones_hora', sql`${t.hora} BETWEEN 0 AND 23`),
   destinatariosCk: check('ck_flito_informe_programaciones_destinatarios',
     sql`cardinality(${t.para}) <= 10 AND cardinality(${t.cc}) <= 10`),
@@ -111,6 +111,7 @@ export const flitoInformes = pgTable('flito_informes', {
     .on(t.programacionId, t.periodoDesde, t.periodoHasta).where(sql`${t.origen} = 'programado'`),
   companiaIdx: index('idx_flito_informes_compania_generado').on(t.companiaId, t.generadoEn.desc()),
   estadoIdx: index('idx_flito_informes_estado_generado').on(t.estado, t.generadoEn.desc()),
+  modeloIdx: index('idx_flito_informes_modelo_generado').on(t.modeloId, t.generadoEn.desc()),
   estadoCk: check('ck_flito_informes_estado', sql`${t.estado} IN ('generado','por_revisar','enviado','error_envio')`),
   origenCk: check('ck_flito_informes_origen', sql`${t.origen} IN ('manual','programado')`),
   hallazgosOrigenCk: check('ck_flito_informes_hallazgos_origen', sql`${t.hallazgosOrigen} IN ('ia','editado','sin_ia')`),
