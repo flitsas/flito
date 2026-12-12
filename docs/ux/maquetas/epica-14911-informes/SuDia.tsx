@@ -14,7 +14,7 @@ import { Icono } from '@/components/flit/kit/Icono';
 import { toastOk } from '@/components/flit/ToastFlito';
 import { ChipHoy, ErrorBloque, Esqueleto, Tarjeta } from '@/components/torre-cliente/piezas';
 import { ENVOLTURA } from './piezas';
-import { espera, PUEDE, RUTINA_FLITO, RUTINA_OPERACIONES, VISTA, type FilaRutina } from './mocks';
+import { espera, PUEDE, RUTINA_FLITO, RUTINA_FLITO_C, RUTINA_OPERACIONES, VISTA, type FilaRutina } from './mocks';
 
 const CLIENTE = 'Concesionario Demo Norte';
 const hhmm = (h: string) => `${Number(h.slice(0, 2))}:${h.slice(3, 5)}`;
@@ -48,7 +48,7 @@ export default function FichaConSuDia() {
 function SuDia() {
   const [manuales, setManuales] = useState<FilaRutina[]>(
     VISTA === 'su-dia-vacio' || VISTA === 'su-dia-solo-flito' ? [] : RUTINA_OPERACIONES);
-  const derivadas = VISTA === 'su-dia-vacio' || VISTA === 'su-dia-error-flito' ? [] : RUTINA_FLITO;
+  const derivadas = VISTA === 'su-dia-vacio' || VISTA === 'su-dia-error-flito' ? [] : VISTA === 'su-dia-c' ? [...RUTINA_FLITO_C, ...RUTINA_FLITO] : RUTINA_FLITO;
   const [editando, setEditando] = useState<FilaRutina | 'nueva' | null>(VISTA === 'su-dia-editar' ? RUTINA_OPERACIONES[1] : null);
   const [borrando, setBorrando] = useState<FilaRutina | null>(null);
   const disparador = useRef<HTMLElement | null>(null);
@@ -114,7 +114,12 @@ function SuDia() {
                   {f.tarea}
                   {f.origen && (
                     <span className="block text-xs text-[color:var(--color-text-secondary)]">
-                      Lo configura <Link to="/flito/envios/config" className="enlace-btn">{f.origen.split(' · ')[0]}</Link>{f.origen.includes(' · ') ? ` · ${f.origen.split(' · ')[1]}` : ''}
+                      {/* (c) Enlace al origen solo con permiso de verlo (envíos: `hasPage('flito_envios_config')`; informes: `informes.programar`); sin él, texto plano. */}
+                      Lo configura{' '}
+                      {f.origen.startsWith('Programaciones') && !PUEDE.programar
+                        ? f.origen.split(' · ')[0]
+                        : <Link to={f.origen.startsWith('Programaciones') ? '/flito/informes/programaciones' : '/flito/envios/config'} className="enlace-btn">{f.origen.split(' · ')[0]}</Link>}
+                      {f.origen.includes(' · ') ? ` · ${f.origen.split(' · ')[1]}` : ''}
                     </span>
                   )}
                 </span>

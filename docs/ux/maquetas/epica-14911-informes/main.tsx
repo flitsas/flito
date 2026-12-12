@@ -12,6 +12,7 @@ import ListaInformes from './ListaInformes';
 import NuevoInforme from './NuevoInforme';
 import DetalleInforme from './DetalleInforme';
 import Modelos from './Modelos';
+import Programaciones from './Programaciones';
 import FichaConSuDia from './SuDia';
 import { VISTA } from './mocks';
 
@@ -25,6 +26,16 @@ NAV_ITEMS.splice(i360 + 1, 0,
 /** `?vista=` → ruta inicial. Las vistas que empiezan igual comparten página y cambian su estado inicial. */
 function rutaDe(v: string): string {
   if (v.startsWith('nuevo')) return '/flito/informes/nuevo';
+  if (v.startsWith('programacion')) return '/flito/informes/programaciones';
+  // (c) Vista → informe de `mocks.ts` (los de envío viven en INFORMES_C).
+  const DETALLE_C: Record<string, string> = {
+    'enviar': 'i09', 'enviar-errores': 'i09', 'enviar-cargando': 'i09', 'enviar-error': 'i09', 'enviar-503': 'i09', 'enviar-version': 'i09',
+    'enviar-primero': 'i08', 'enviar-programacion': 'i16', 'enviar-reintento': 'i03',
+    'informe-enviando': 'i09', 'informe-reintentando': 'i09', 'informe-enviando-tarde': 'i09',
+    'informe-enviado': 'i04', 'informe-error-envio': 'i03', 'informe-editado-tras-envio': 'i15', 'informe-programado-por-revisar': 'i17',
+    'informe-programado-generado': 'i16',
+  };
+  if (DETALLE_C[v]) return `/flito/informes/${DETALLE_C[v]}`;
   if (v.startsWith('informe-')) {
     const id = v === 'informe-generado' ? 'i09' : v === 'informe-sin-ia' ? 'i13' : v === 'informe-modelo-sin-hallazgos' ? 'i07' : 'i14';
     return `/flito/informes/${id}`;
@@ -44,6 +55,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route path="/flito/informes" element={<ListaInformes />} />
             <Route path="/flito/informes/nuevo" element={<NuevoInforme />} />
             <Route path="/flito/informes/modelos" element={<Modelos />} />
+            <Route path="/flito/informes/programaciones" element={<Programaciones />} />
             <Route path="/flito/informes/:id" element={<DetalleInforme />} />
             <Route path="/flito/clientes-360/:clienteId" element={<FichaConSuDia />} />
             <Route path="*" element={<ListaInformes />} />

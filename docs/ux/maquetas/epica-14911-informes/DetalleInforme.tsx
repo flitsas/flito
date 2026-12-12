@@ -1,5 +1,9 @@
-// Maqueta — `/flito/informes/:id`: previa del PDF + hallazgos editables + confirmar (Épica #14911, PR b).
-import { useId, useState } from 'react';
+// Maqueta — `/flito/informes/:id`: previa del PDF + hallazgos editables + confirmar (Épica #14911, PR b) y, desde (c),
+// enviar al cliente, envío en curso, error de envío y último envío (UX §17).
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import StatusChip from '@/components/flit/StatusChip';
+import EnviarInforme from './EnviarInforme';
 import { useNavigate, useParams } from 'react-router-dom';
 import PageHeaderCard from '@/components/flit/PageHeaderCard';
 import InlineAlert from '@/components/flit/InlineAlert';
@@ -11,7 +15,10 @@ import { toastOk } from '@/components/flit/ToastFlito';
 import { Esqueleto, Tarjeta } from '@/components/torre-cliente/piezas';
 import PdfPrevia, { paginasDe } from './PdfPrevia';
 import { ChipEstado, ENVOLTURA, hora } from './piezas';
-import { cliente, espera, fecha, INFORMES, periodo, PUEDE, VISTA, type Informe } from './mocks';
+import { COPY_ERROR_ENVIO, FRECUENCIAS, PROGRAMACIONES, cliente, espera, fecha, informePorId, periodo, PUEDE, VISTA, type Informe } from './mocks';
+
+/** Envío en curso: la última fila del outbox está `pendiente` (sondeo de `GET /informes/:id` cada 5 s, máx. 2 min). */
+interface EnvioEnCurso { destinatarios: number; intentos: number; proximoIntento?: string; tardando?: boolean }
 
 const MAX = 4000;
 const TEXTO_OTRO = 'Texto que guardó Analista Demo mientras usted editaba.';
@@ -19,7 +26,7 @@ const TEXTO_OTRO = 'Texto que guardó Analista Demo mientras usted editaba.';
 export default function DetalleInforme() {
   const { id } = useParams();
   const navegar = useNavigate();
-  const encontrado = INFORMES.find((i) => i.id === id);
+  const encontrado = informePorId(id);
 
   if (VISTA === 'informe-cargando') {
     return (
@@ -61,6 +68,13 @@ function Detalle({ inicial }: { inicial: Informe }) {
   const [conflicto, setConflicto] = useState(VISTA === 'informe-conflicto');
   const [errorGuardar, setErrorGuardar] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
+  const [panel, setPanel] = useState(VISTA.startsWith('enviar'));
+  const [envio, setEnvio] = useState<EnvioEnCurso | null>(
+    VISTA === 'informe-enviando' ? { destinatarios: 3, intentos: 0 }
+      : VISTA === 'informe-reintentando' ? { destinatarios: 3, intentos: 2, proximoIntento: '10:50 a. m.' }
+        : VISTA === 'informe-enviando-tarde' ? { destinatarios: 3, intentos: 1, tardando: true } : null);
+  const disparadorEnvio = useRef<HTMLButtonElement>(null);
+  const tarjetaEstado = useRef<HTMLElement>(null);
   const idTexto = useId();
   const idMotivo = useId();
   const c = cliente(inf.clienteId);
@@ -72,7 +86,8 @@ function Detalle({ inicial }: { inicial: Informe }) {
     setGuardando(true); setErrorGuardar(false);
     await espera(1600);
     const v = inf.version + 1;
-    setInf({ ...inf, hallazgos: texto, version: v, hallazgosOrigen: 'editado', editadoPor: 'Operador Demo', editadoEn: new Date().toISOString() });
+    // D-c4: editar un informe ya enviado (o con error de envío) lo devuelve a «Generado» con una versión nueva sin enviar.
+    setInf({ ...inf, estado: inf.estado === 'por_revisar' ? 'por_revisar' : 'generado', errorEnvio: undefined, hallazgos: texto, version: v, hallazgosOrigen: 'editado', editadoPor: 'Operador Demo', editadoEn: new Date().toISOString() });
     setGuardando(false);
     toastOk(`Hallazgos guardados. El PDF ya está actualizado (versión ${v}).`);
   };
@@ -87,6 +102,51 @@ function Detalle({ inicial }: { inicial: Informe }) {
     setConfirmando(false);
     toastOk('Informe confirmado. Ya está listo para el cliente.');
   };
+
+  // Envío encolado (202): la tarjeta pasa a «Enviando…» y el sondeo trae el desenlace (la maqueta lo simula en 4 s).
+  const alEnviar = (n: number) => {
+    setPanel(false);
+    setEnvio({ destinatarios: n, intentos: 0 });
+    requestAnimationFrame(() => tarjetaEstado.current?.focus());
+  };
+  useEffect(() => {
+    if (!envio || envio.intentos > 0 || VISTA === 'informe-enviando') return;
+    const t = setTimeout(() => {
+      setInf((x) => ({ ...x, estado: 'enviado', errorEnvio: undefined, ultimoEnvio: { version: x.version, destinatarios: envio.destinatarios, en: new Date().toISOString() } }));
+      setEnvio(null);
+      toastOk(envio.destinatarios === 1 ? 'Informe enviado a 1 destinatario.' : `Informe enviado a ${envio.destinatarios} destinatarios.`);
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [envio]);
+
+  const prog = PROGRAMACIONES.find((p) => p.id === inf.programacionId);
+  const frecuencia = prog ? FRECUENCIAS.find((f) => f.valor === prog.frecuencia)?.etiqueta.toLowerCase() : '';
+  const ue = inf.ultimoEnvio;
+  const desactualizado = !!ue && ue.version < inf.version && inf.estado === 'generado';
+  const nDest = (n: number) => (n === 1 ? '1 destinatario' : `${n} destinatarios`);
+  const errorPdf = inf.errorEnvio === 'PDF_NO_DISPONIBLE' || inf.errorEnvio === 'PDF_FORMATO_INVALIDO';
+
+  let frase: React.ReactNode;
+  if (envio?.tardando) frase = 'El envío está tardando más de lo normal. FLITO lo sigue intentando; actualice en unos minutos para ver cómo terminó.';
+  else if (envio && envio.intentos > 0) frase = `El intento ${envio.intentos} no salió. FLITO lo intenta otra vez a las ${envio.proximoIntento} (intento ${envio.intentos + 1} de 5).`;
+  else if (envio) frase = `Enviando a ${nDest(envio.destinatarios)}… Puede salir de esta página: el envío sigue.`;
+  else if (inf.estado === 'por_revisar') {
+    frase = inf.origen === 'programado'
+      ? `Lo preparó la programación ${frecuencia} de este cliente. Revise la previa y los hallazgos y confírmelo; después, envíelo con «Enviar al cliente». Nada se envía solo.`
+      : 'Revise la previa y los hallazgos. Al confirmarlo, queda listo para el cliente.';
+  } else if (inf.estado === 'enviado' && ue) frase = `Enviado a ${nDest(ue.destinatarios)} el ${fecha(ue.en)}, ${hora(ue.en)}.`;
+  else if (inf.estado === 'error_envio') {
+    frase = `${COPY_ERROR_ENVIO[inf.errorEnvio ?? 'INTENTOS_AGOTADOS']} ${errorPdf ? 'Recargue la página e intente de nuevo; si sigue igual, avise a soporte.' : 'Revise los destinatarios e intente de nuevo.'}`;
+  } else if (desactualizado) frase = `Cambió después del último envío: el cliente tiene la versión ${ue!.version}. Envíele la versión ${inf.version} si quiere que la vea.`;
+  else frase = PUEDE.enviar ? 'Listo para el cliente. Revise la previa y envíelo.' : 'Listo para el cliente: descargue el PDF.';
+
+  const accionEnvio = !envio && PUEDE.enviar && inf.estado !== 'por_revisar' ? (
+    inf.estado === 'enviado'
+      ? <button ref={disparadorEnvio} type="button" className={claseBoton('secondary')} onClick={() => setPanel(true)}><Icono nombre="correo" size={18} /> Reenviar</button>
+      : <button ref={disparadorEnvio} type="button" className={claseBoton('primary')} onClick={() => setPanel(true)}>
+          <Icono nombre={inf.estado === 'error_envio' ? 'reintento' : 'correo'} size={18} /> {inf.estado === 'error_envio' ? 'Reintentar envío' : 'Enviar al cliente'}
+        </button>
+  ) : null;
 
   const origen = inf.hallazgosOrigen === 'ia' ? 'Escritos por la IA. Revíselos antes de confirmar.'
     : inf.hallazgosOrigen === 'editado' ? `Editados por ${inf.editadoPor ?? 'Operador Demo'}${inf.editadoEn ? ` el ${fecha(inf.editadoEn)}, ${hora(inf.editadoEn)}` : ''}.`
@@ -103,22 +163,26 @@ function Detalle({ inicial }: { inicial: Informe }) {
         } />
 
       {/* Revisión: estado + la única primaria de la página (si aplica) */}
-      <section className="card m-0! flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between" aria-label="Estado del informe">
+      <section ref={tarjetaEstado} tabIndex={-1} className="card m-0! flex flex-col gap-3 outline-none lg:flex-row lg:items-center lg:justify-between" aria-label="Estado del informe">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <ChipEstado estado={inf.estado} />
-            <span className="text-sm font-medium">
-              {inf.estado === 'por_revisar'
-                ? 'Revise la previa y los hallazgos. Al confirmarlo, queda listo para el cliente.'
-                : 'Listo para el cliente: descargue el PDF.'}
-            </span>
+            {envio ? <StatusChip tone="active" icono={<Icono nombre="girador" size={14} className="motion-safe:animate-spin" />}>Enviando</StatusChip> : <ChipEstado estado={inf.estado} />}
+            <span className="min-w-0 text-sm font-medium" role={envio ? 'status' : undefined}>{frase}</span>
           </div>
           <p className="m-0 text-xs text-[color:var(--color-text-secondary)]">
-            Generado el {fecha(inf.generadoEn)}, {hora(inf.generadoEn)} {inf.origen === 'programado' ? 'por una programación' : `por ${inf.generadoPor}`}
+            Generado el {fecha(inf.generadoEn)}, {hora(inf.generadoEn)}{' '}
+            {inf.origen === 'programado'
+              ? <>por la {PUEDE.programar ? <Link to="/flito/informes/programaciones" className="enlace-btn">programación {frecuencia}</Link> : `programación ${frecuencia}`}</>
+              : `por ${inf.generadoPor}`}
             {' · '}versión {inf.version}
             {inf.confirmadoPor && inf.confirmadoEn && ` · confirmado por ${inf.confirmadoPor} el ${fecha(inf.confirmadoEn)}, ${hora(inf.confirmadoEn)}`}
+            {ue && (desactualizado || inf.estado === 'error_envio') && ` · último envío: versión ${ue.version}, ${fecha(ue.en)}, ${hora(ue.en)}, a ${nDest(ue.destinatarios)}`}
           </p>
+          {envio?.tardando && (
+            <div><button type="button" className={claseBoton('secondary', 'sm')} onClick={() => setEnvio(null)}>Actualizar</button></div>
+          )}
         </div>
+        {accionEnvio && <div className="flex flex-col items-stretch gap-1 sm:items-start lg:items-end">{accionEnvio}</div>}
         {inf.estado === 'por_revisar' && PUEDE.generar && (
           <div className="flex flex-col items-start gap-1 lg:items-end">
             <GradientButton ocupado={confirmando} disabled={sucio || guardando} aria-describedby={sucio ? idMotivo : undefined} onClick={() => void confirmar()}>
@@ -156,11 +220,12 @@ function Detalle({ inicial }: { inicial: Informe }) {
               {PUEDE.generar ? (
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor={idTexto} className="text-[0.8125rem] font-semibold">Texto del PDF</label>
-                  <textarea id={idTexto} rows={14} maxLength={MAX} value={texto} disabled={guardando}
+                  <textarea id={idTexto} rows={14} maxLength={MAX} value={texto} disabled={guardando || !!envio}
                     aria-describedby={`${idTexto}-ayuda`}
                     placeholder="Escriba aquí lo más importante del periodo y qué le recomienda al cliente."
                     onChange={(e) => setTexto(e.target.value)}
                     className="w-full resize-y rounded-[9px] border border-[color:var(--color-border-control)] bg-[var(--color-surface-elevated)] px-3.5 py-2.5 text-sm leading-relaxed outline-none transition-[box-shadow,border-color] hover:border-[color:var(--kit-azul)] focus:border-[color:var(--kit-azul)] focus:shadow-[var(--kit-sombra)]" />
+                  {envio && <p className="m-0 text-xs font-medium text-[color:var(--color-text-secondary)]">No se pueden cambiar los hallazgos mientras se envía el informe.</p>}
                   <p id={`${idTexto}-ayuda`} className="m-0 flex flex-wrap justify-between gap-2 text-xs text-[color:var(--color-text-secondary)]">
                     <span>Texto sin formato. Los saltos de línea se respetan. Si lo deja vacío, la sección no sale en el PDF.</span>
                     <span aria-live="polite">{texto.length.toLocaleString('es-CO')} / {MAX.toLocaleString('es-CO')}</span>
@@ -179,13 +244,18 @@ function Detalle({ inicial }: { inicial: Informe }) {
               )}
             </>
           )}
-          {inf.estado !== 'por_revisar' && (
+          {inf.estado !== 'por_revisar' && llevaHallazgos && PUEDE.generar && (
             <p className="m-0 text-xs text-[color:var(--color-text-secondary)]">
-              Cambiar los hallazgos crea una versión nueva del PDF; el informe sigue «Generado».
+              {inf.estado === 'enviado'
+                ? `Cambiar los hallazgos crea la versión ${inf.version + 1} del PDF y el informe vuelve a «Generado»: el cliente se queda con la versión ${inf.version} hasta que le envíe la nueva.`
+                : inf.estado === 'error_envio'
+                  ? `Cambiar los hallazgos crea la versión ${inf.version + 1} del PDF y el informe vuelve a «Generado».`
+                  : 'Cambiar los hallazgos crea una versión nueva del PDF; el informe sigue «Generado».'}
             </p>
           )}
         </Tarjeta>
       </div>
+      {panel && <EnviarInforme inf={inf} escenario={VISTA} restoreFocus={disparadorEnvio} onCerrar={() => setPanel(false)} onEnviado={alEnviar} />}
     </div>
   );
 }
