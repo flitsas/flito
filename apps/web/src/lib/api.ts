@@ -278,9 +278,17 @@ async function pedirYLeer<T>(path: string, opts: RequestInit, alRecibir?: Gancho
   // EXCEPCIÓN: el propio /auth/login devuelve 401 para credenciales inválidas.
   // No disparar ahí — dejamos que el componente Login muestre el mensaje real
   // ("Credenciales inválidas") en el toast.
-  if (res.status === 401 && !path.startsWith('/auth/login')) {
+  // Épica #14706: los pasos del desafío (`/auth/desafio/*`) tampoco son una sesión: su 401 es
+  // «código o desafío inválido», y lo resuelve `Login.tsx`.
+  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/desafio/')) {
     const data = await res.json().catch(() => ({} as Record<string, unknown>));
     const backendMsg = typeof data?.error === 'string' ? data.error : '';
+    // EXCEPCIÓN 3 (Épica #14706): la autogestión del MFA (`/auth/mfa/*`) responde 401
+    // por contraseña o código incorrectos con la sesión intacta. Los 401 de `authMiddleware`
+    // («Token …», «Sesión invalidada …») siguen cerrando la sesión.
+    if (path.startsWith('/auth/mfa/') && backendMsg && !/token|sesi[oó]n invalidada/i.test(backendMsg)) {
+      throw new ApiError(401, backendMsg);
+    }
     // EXCEPCIÓN 2 (HU #13256): `PATCH /users/:id/password` responde 401 «Contraseña actual
     // incorrecta» cuando falla la contraseña actual, con la sesión intacta. Cerrar la sesión ahí
     // echaría de /perfil a quien solo se equivocó al teclear. Se exige ruta Y mensaje: un token

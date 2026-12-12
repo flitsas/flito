@@ -11,7 +11,7 @@ import { errorHandler } from './shared/middleware/errorHandler.js';
 import { metricsAuth } from './shared/middleware/metricsAuth.js';
 import { esUuid } from './shared/utils/uuid.js';
 import { registry } from './shared/metrics.js';
-import { apiLimiter, authLimiter, metricsLimiter } from './shared/middleware/rateLimiter.js';
+import { apiLimiter, authLimiter, desafioLimiter, metricsLimiter } from './shared/middleware/rateLimiter.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
 import vehiclesRoutes from './modules/vehicles/vehicles.routes.js';
@@ -248,6 +248,8 @@ export function createApp() {
 
   // ISO 27001 A.8.6 — Rate limiting (capacity management)
   app.use('/api/auth/login', authLimiter);
+  // Épica #14706 (ADR-0059 D4): pasos del desafío de login (rutas sin `authMiddleware`).
+  app.use('/api/auth/desafio', desafioLimiter);
   app.use('/api', apiLimiter);
 
   // ── Dónde está la frontera por enlace (HU #12875, ADR-0024) ─────────────────────────────────

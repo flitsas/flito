@@ -47,7 +47,8 @@ type Fila = Record<string, unknown>;
 /** Un usuario del listado, con la forma COMPLETA del contrato: `organismosCodigos` SIEMPRE array. */
 function usuario(over: Fila): Fila {
   return {
-    id: 2, username: 'u', name: 'Usuario', email: null, role: 'admin', active: true,
+    // Épica #14706: con correo, porque sin él la edición no se guarda.
+    id: 2, username: 'u', name: 'Usuario', email: 'u@flito.test', role: 'admin', active: true,
     allowedPages: [], funciones: [], transitoCodigo: null, companiaId: null,
     flitoProveedorSoatId: null, organismosCodigos: [],
     createdAt: '2026-01-01T00:00:00.000Z', ...over,
@@ -151,7 +152,7 @@ function mockUsers(page: Page, filas: Fila[] = []) {
 const grupoOrganismos = (page: Page) => page.getByRole('group', { name: 'Organismos de tránsito' });
 const casilla = (page: Page, nombre: string) => page.getByRole('checkbox', { name: nombre });
 
-/** La celda «Ámbito» es la QUINTA de la fila: usuario, nombre, email, rol, ámbito, estado, acciones. */
+/** La celda «Ámbito» es la QUINTA de la fila: usuario, nombre, email, rol, ámbito, estado, MFA, acciones. */
 const celdaAmbito = (page: Page, username: string) =>
   page.getByRole('row', { name: new RegExp(username.replace('.', '\\.')) }).getByRole('cell').nth(4);
 
@@ -161,6 +162,8 @@ async function abrirAlta(page: Page, role: string) {
   await page.getByRole('button', { name: 'Nuevo usuario' }).click();
   await page.getByLabel('Username (login)').fill('nuevo_e2e');
   await page.getByLabel('Nombre completo').fill('Nuevo E2E');
+  // Épica #14706: el correo es obligatorio en el alta.
+  await page.getByLabel('Email').fill('nuevo.e2e@flito.test');
   await page.getByLabel(/^Contraseña/).fill('Abcdef1!');
   const select = page.getByLabel('Rol base');
   // HU #12088: el select espera `permisosApi.roles()`; sin esto `selectOption` choca con «Cargando…».
@@ -581,15 +584,18 @@ test.describe('HU #12053 · los 4 estados, los dos catálogos', () => {
 // ───────────────────────────────── AC5 · la tabla ────────────────────────────────────────────────
 
 test.describe('HU #12053 · AC5 — la columna «Ámbito»', () => {
-  test('TC-12053-18 · siete columnas, ni una más, y la quinta se llama «Ámbito»', async ({ page }) => {
+  // Épica #14706 (D2 de la UX, aprobada por David): la columna «MFA» entra a la derecha de
+  // «Estado», así que son OCHO. «Ámbito» sigue siendo la quinta y la disposición B sigue sin volver.
+  test('TC-12053-18 · ocho columnas, ni una más, y la quinta se llama «Ámbito»', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     mockUsers(page, [usuario({ id: 1, username: 'admin', name: 'Operaciones FLIT' })]);
     await mockCatalogos(page);
 
     await page.goto('/users');
     // Mutante: la disposición B, con «Organismo STT», «Proveedor» y «Secretarías». El conteo la mata.
-    await expect(page.getByRole('columnheader')).toHaveCount(7);
+    await expect(page.getByRole('columnheader')).toHaveCount(8);
     await expect(page.getByRole('columnheader').nth(4)).toHaveText('Ámbito');
+    await expect(page.getByRole('columnheader').nth(6)).toHaveText('MFA');
     await expect(page.getByRole('columnheader', { name: 'Organismo / Compañía' })).toHaveCount(0);
     // Los roles sin ámbito siguen con su guion.
     await expect(celdaAmbito(page, 'admin')).toHaveText('—');
@@ -831,10 +837,15 @@ test.describe('HU #14344 · usuarios en los dos temas', () => {
       medidas.push({ nombre, fondo, ratio: contraste(await tintaEfectiva(loc, fondo), fondo) });
     };
     await page.goto('/users');
-    await anotar('tabla', page.getByRole('cell', { name: 'gestor.sura' }));
+    await anotar('tabla', page.getByRole('cell', { name: 'gestor.sura', exact: true }));
     await anotar('barra de filtros', page.locator('label[for="filtro-rol"]'));
     await anotar('Editar', page.getByRole('button', { name: 'Editar' }));
-    await anotar('Desactivar', page.getByRole('button', { name: 'Desactivar' }));
+    // Alternativa A (Épica #14706): Desactivar vive en el ⋮ de la fila; se mide con el menú abierto.
+    await page.getByRole('button', { name: 'Acciones de Gestor SURA' }).click();
+    await anotar('menú: Desactivar', page.getByRole('menuitem', { name: 'Desactivar' }));
+    await anotar('menú: Dar de baja', page.getByRole('menuitem', { name: 'Dar de baja' }));
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await abrirAlta(page, 'gestor_impuestos');
     const dialogo = page.getByRole('dialog');
     await expect(grupoOrganismos(page)).toBeVisible();
@@ -854,13 +865,14 @@ test.describe('HU #14344 · usuarios en los dos temas', () => {
     }
   });
 
-  const VARIANTE_BOTON: Record<string, string> = { Editar: 'ghost', Cancelar: 'secundario', Desactivar: 'alerta' };
+  const VARIANTE_BOTON: Record<string, string> = { Editar: 'secundario', Cancelar: 'secundario', Desactivar: 'alerta' };
 
   test('claro: las mismas superficies siguen en blanco', async ({ page }) => {
     for (const { nombre, fondo } of await medir(page, 'light')) {
       // Épica #14560 (guía §2.2 y regla 4 del kit): los botones del kit son RELLENOS por función («Cancelar»
       // tinta, «Desactivar» naranja destructivo); su fondo no es superficie. Se comprueban por marcador (§6).
-      if (nombre !== 'organismo marcado' && !(nombre in VARIANTE_BOTON)) expect(aHex(fondo).toLowerCase(), nombre).toBe('#ffffff');
+      // El panel del ⋮ es una superficie elevada del kit (no la de la tabla): su contraste se mide en oscuro.
+      if (nombre !== 'organismo marcado' && !nombre.startsWith('menú') && !(nombre in VARIANTE_BOTON)) expect(aHex(fondo).toLowerCase(), nombre).toBe('#ffffff');
     }
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Cancelar' })).toHaveAttribute('data-variante', VARIANTE_BOTON.Cancelar);
     // El organismo marcado se pinta con el azul de acción del kit (`--color-action`), no con un RGB fijo de la piel vieja.
@@ -874,7 +886,10 @@ test.describe('HU #14344 · usuarios en los dos temas', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Editar' })).toHaveAttribute('data-variante', VARIANTE_BOTON.Editar);
-    await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveAttribute('data-variante', VARIANTE_BOTON.Desactivar);
+    // Desactivar es destructivo en su confirmación (D1), no en la fila.
+    await page.getByRole('button', { name: 'Acciones de Gestor SURA' }).click();
+    await page.getByRole('menuitem', { name: 'Desactivar' }).click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Desactivar', exact: true })).toHaveAttribute('data-variante', VARIANTE_BOTON.Desactivar);
   });
 
   test('oscuro: el aviso «sin permiso» del campo Proveedor se lee sobre el modal', async ({ page }) => {

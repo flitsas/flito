@@ -79,7 +79,7 @@ function mockPermisos(page: Page, usuario?: UsuarioMock, cuadros: Record<string,
 test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
   test('tres etiquetas visibles; desmarcar del rol manda revocar; marcar fuera manda conceder', async ({ page }) => {
     const compliance = {
-      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: null, role: 'compliance', active: true,
+      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: 'cumplimiento@flito.test', role: 'compliance', active: true,
       allowedPages: [], funciones: [] as { codigo: string; efecto: string }[],
       flitoProveedorSoatId: null, organismosCodigos: [] as string[], createdAt: new Date().toISOString(),
     };
@@ -102,7 +102,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
 
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     // HU #13430: desplegar el elemento Administración del árbol.
     await page.getByRole('button', { name: 'Contenido de Administración', exact: true }).click();
 
@@ -134,7 +134,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
 
   test('admin sin cartel Acceso total; casillas del cuadro marcadas', async ({ page }) => {
     const admin = {
-      id: 1, username: 'admin', name: 'Admin', email: null, role: 'admin', active: true,
+      id: 1, username: 'admin', name: 'Admin', email: 'admin@flito.test', role: 'admin', active: true,
       allowedPages: [], funciones: [], flitoProveedorSoatId: null, organismosCodigos: [],
       createdAt: new Date().toISOString(),
     };
@@ -142,7 +142,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     mockPermisos(page, admin);
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     await expect(page.getByText('Acceso total')).toHaveCount(0);
     await page.getByRole('button', { name: 'Contenido de Administración', exact: true }).click();
     await expect(page.locator('input[data-codigo="pagina.users"]')).toBeChecked();
@@ -151,7 +151,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
 
   test('cambio de rol con excepciones abre modal y PATCH lleva las conservadas', async ({ page }) => {
     const compliance = {
-      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: null, role: 'compliance', active: true,
+      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: 'cumplimiento@flito.test', role: 'compliance', active: true,
       allowedPages: [],
       funciones: [
         { codigo: 'pagina.users', efecto: 'revocar' },
@@ -172,7 +172,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     mockPermisos(page, compliance);
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
 
     await page.getByLabel('Rol base').selectOption('auditor');
     // HU #13430: el árbol del rol nuevo tiene que estar cargado para que el formulario mande `funciones`.
@@ -197,7 +197,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
 
   test('toast de re-login al quitar acceso (revocar)', async ({ page }) => {
     const compliance = {
-      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: null, role: 'compliance', active: true,
+      id: 2, username: 'cumplimiento', name: 'Cumplimiento', email: 'cumplimiento@flito.test', role: 'compliance', active: true,
       allowedPages: [], funciones: [] as { codigo: string; efecto: string }[],
       flitoProveedorSoatId: null, organismosCodigos: [] as string[], createdAt: new Date().toISOString(),
     };
@@ -209,7 +209,7 @@ test.describe('Usuarios — permisos por excepción (HU #12087)', () => {
     mockPermisos(page, compliance);
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     await page.getByRole('button', { name: 'Contenido de Administración', exact: true }).click();
     await page.locator('input[data-codigo="pagina.users"]').click();
     await page.getByRole('button', { name: /guardar cambios/i }).click();

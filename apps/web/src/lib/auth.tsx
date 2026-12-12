@@ -4,9 +4,9 @@ import { limpiarAvisos } from './conciliacionAviso';
 import { limpiarFiltrosTorre } from './torreFiltros';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
 import { hasFuncion as hasFuncionDe, type UserRole } from './permissions';
-import type { TipoEnlace } from '@operaciones/shared-types';
+import type { RespuestaLogin, RespuestaSesion, TipoEnlace } from '@operaciones/shared-types';
 
-interface User {
+export interface User {
   id: number;
   username: string;
   name: string;
@@ -79,9 +79,24 @@ interface AuthContextType {
   refrescarSesion: () => Promise<void>;
   /** Alias histórico de `refrescarSesion` (lo usa Roles y permisos tras editar el propio cuadro). */
   refrescarFunciones: () => Promise<void>;
-  login: (username: string, password: string) => Promise<void>;
+  /**
+   * Épica #14706: `POST /auth/login` responde ramificado. Con `estado: 'sesion'` abre la sesión aquí
+   * mismo (como antes); con `estado: 'desafio'` devuelve el desafío SIN guardarlo: vive en el estado
+   * de `Login.tsx` y se pierde al recargar (nunca en `localStorage`/`sessionStorage`/URL).
+   */
+  login: (username: string, password: string) => Promise<RespuestaLogin<User>>;
+  /**
+   * Un paso del desafío (`POST /auth/desafio/<paso>`). NO abre la sesión: quien llama decide cuándo
+   * (`aplicarSesion`), porque tras vincular hay que mostrar los códigos de respaldo antes de entrar.
+   */
+  completarDesafio: <T extends object = RespuestaLogin<User>>(paso: PasoDesafio, cuerpo: Record<string, string>) => Promise<T>;
+  /** Abre la sesión con una respuesta `estado: 'sesion'` (token a `localStorage`, usuario y `/mios`). */
+  aplicarSesion: (res: RespuestaSesion<User>) => Promise<void>;
   logout: () => void;
 }
+
+/** Rutas de los pasos del desafío (`/api/auth/desafio/<paso>`), contrato de la Épica #14706. */
+export type PasoDesafio = 'verificar' | 'vincular' | 'vincular/confirmar' | 'correo';
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
@@ -190,14 +205,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
   }, []);
 
-  const login = async (username: string, password: string) => {
-    const res = await api.post<{ token: string; user: User }>('/auth/login', { username, password });
+  const aplicarSesion = useCallback(async (res: RespuestaSesion<User>) => {
     setToken(res.token);
     setUser(res.user);
     // Fail-closed hasta que llegue `/mios`: no reutilizar funciones de otra sesión.
     setFunciones(null);
     await cargarMios();
+  }, [cargarMios]);
+
+  const login = async (username: string, password: string): Promise<RespuestaLogin<User>> => {
+    const res = await api.post<RespuestaLogin<User>>('/auth/login', { username, password });
+    if (res.estado !== 'desafio') await aplicarSesion(res);
+    return res;
   };
+
+  const completarDesafio = useCallback(
+    <T extends object = RespuestaLogin<User>>(paso: PasoDesafio, cuerpo: Record<string, string>) =>
+      api.post<T>(`/auth/desafio/${paso}`, cuerpo),
+    [],
+  );
 
   const logout = () => {
     clearToken();
@@ -220,7 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user: userCtx, loading, funciones, tipoEnlace, permisosError, hasFuncion,
-      refrescarSesion, refrescarFunciones: refrescarSesion, login, logout,
+      refrescarSesion, refrescarFunciones: refrescarSesion, login, completarDesafio, aplicarSesion, logout,
     }}>
       {children}
     </AuthContext.Provider>

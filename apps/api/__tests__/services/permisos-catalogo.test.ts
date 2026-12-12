@@ -291,6 +291,10 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['tramites.sincronizacion.configurar', 2], ['tramites.soportes.cambiar', 2],
       ['tramites.tramite.ver_soportes', 2],
       ['tramites.vistas_columnas.administrar', 2],
+      // Épica #14706 (ADR-0059 D7): restablecer el doble factor reutiliza `usuarios.sesiones.invalidar`; exigirlo y
+      // desactivarlo reutilizan `usuarios.usuario.editar` (sin función nueva ni siembra).
+      ['usuarios.sesiones.invalidar', 2],
+      ['usuarios.usuario.editar', 3],
       ['usuarios.usuario.listar', 2],
     ]);
     // HU #13427: las de HOY (con las operaciones nuevas que parten una guarda vieja), no las del mundo plano.
@@ -301,7 +305,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     // + 3 de la HU #13428 (3 nuevas de clientes − el transitorio `clients.clientes.administrar` + `perfil.datos.ver`)
     // + 1 de la HU #13945 (`clients.clientes.estado`: impacto y estado del cliente comparten código)
     // + 1 de la HU #13954 (`clients.clientes.eliminar`)
-    expect(codigosLegado.size).toBe(96);
+    // + 1 de la Épica #14706 (`perfil.mfa.gestionar`: las cuatro mutaciones del MFA propio comparten código)
+    expect(codigosLegado.size).toBe(97);
   });
 
   it('HU #13421 — varias guardas con el mismo código exigen IGUALDAD de reparto: una lista distinta revienta (no se une)', () => {

@@ -295,6 +295,9 @@ describe('AC2 · B — `GET /:id/soportes` con el token del cliente', () => {
       'POST /api/flito/dr-flit/chat',
       // Épica #14707 (ADR-0049 §7): avisos personales del propio usuario (`sub`), nada del montaje SOAT.
       'GET /api/flito/avisos', 'POST /api/flito/avisos/visto',
+      // Épica #14706 (ADR-0059): autogestión del doble factor del propio usuario (`sub`), nada del montaje SOAT.
+      'GET /api/auth/mfa', 'POST /api/auth/mfa/vincular', 'POST /api/auth/mfa/vincular/confirmar',
+      'POST /api/auth/mfa/rotar', 'POST /api/auth/mfa/desactivar',
     ]);
   });
 });

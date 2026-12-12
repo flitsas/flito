@@ -156,7 +156,12 @@ export async function cuadroDe(codigo: string): Promise<CuadroRol> {
 // También la PÁGINA de su ítem (`pagina.perfil`), como el paso 1b de la 0237: sin ella el rol no abre Perfil en la web.
 // HU #13429 (§5-quater.6): la CADENA completa (acción + ítem + elemento, `menu.perfil`), derivada del árbol: con el
 // resolver en cadena, sin el elemento el rol nuevo no podría cambiar su contraseña.
-const ACCIONES_POR_DEFECTO_DE_ROL_NUEVO: readonly string[] = [...new Set(ACCIONES_UNIVERSALES.flatMap((u) => [u.accion, ...ancestrosDe(u.accion)]))];
+// Épica #14706 (addendum 2026-12-11 de ADR-0059; decisión de David): «Gestionar mi MFA» no es universal (se puede
+// revocar), pero un rol nuevo nace con ella marcada, como los roles que la recibieron en la 0350.
+const ACCIONES_POR_DEFECTO_NO_UNIVERSALES: readonly string[] = ['accion.perfil.gestionar_mfa'];
+const ACCIONES_POR_DEFECTO_DE_ROL_NUEVO: readonly string[] = [...new Set(
+  [...ACCIONES_UNIVERSALES.map((u) => u.accion), ...ACCIONES_POR_DEFECTO_NO_UNIVERSALES].flatMap((a) => [a, ...ancestrosDe(a)]),
+)];
 
 export async function crearRol(input: CrearRolInput, actor: ActorAuditoria): Promise<RolCatalogo> {
   if (RESERVADOS.includes(input.codigo)) throw new CodigoReservadoError(input.codigo);

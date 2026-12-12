@@ -23,6 +23,12 @@ vi.mock('../../src/modules/auth/loginLockout.js', () => ({
 }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
+// Épica #14706 (ADR-0059): el login lee el resumen MFA por una consulta propia; aquí sin MFA (no altera el orden de
+// las consultas que este archivo cuenta). Los caminos con MFA/correo pendiente: `auth-mfa-login`, `auth-correo-pendiente`.
+vi.mock('../../src/modules/auth/mfa/mfa.service.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/auth/mfa/mfa.service.js')>()),
+  resumenMfa: async () => ({ estado: 'inactivo', exigido: false }),
+}));
 
 beforeEach(() => { selectMock.mockReset(); argonVerifyMock.mockReset(); });
 
@@ -120,7 +126,8 @@ describe('HU #13425 AC7 — rol renombrado u otro código con las mismas funcion
     await registrarUsuarioDePrueba(5, { rol: 'cliente_corporativo', tipoEnlace: 'compania', funcionesDelRol: FUNCIONES_CANAL, excepciones: [] });
     argonVerifyMock.mockResolvedValueOnce(true);
     selectMock
-      .mockReturnValueOnce(chain([{ ...fila('cliente_corporativo', 'Cliente corporativo'), passwordHash: 'h', active: true, deletedAt: null }]))
+      // Épica #14706 (D8): con correo; sin él el login respondería el desafío de correo en vez de la sesión.
+      .mockReturnValueOnce(chain([{ ...fila('cliente_corporativo', 'Cliente corporativo'), email: 'u@empresa.co', passwordHash: 'h', active: true, deletedAt: null }]))
       // HU #13945 (AC3): el login lee si la compañía del usuario (`companiaId: 7`) está activa.
       .mockReturnValueOnce(chain([{ active: true }]))
       .mockReturnValueOnce(chain([]))

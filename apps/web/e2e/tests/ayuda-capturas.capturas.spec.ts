@@ -594,7 +594,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     ]);
     await entrarComoAdminDemo(page);
     await page.goto('/users');
-    await expect(page.getByRole('cell', { name: USUARIOS_DEMO[1].name })).toBeVisible();
+    await expect(page.getByRole('cell', { name: USUARIOS_DEMO[1].name, exact: true })).toBeVisible();
 
     // Paso 1 — Lista: filtros, conteo por rol, Descargar Excel y las acciones de cada fila.
     const mostrarBarra = await sinBarraFlotante(page);
@@ -611,13 +611,24 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.keyboard.press('Escape');
     await expect(nuevo).toBeHidden();
 
-    // Paso 6 — Historial: quién cambió qué y cuándo.
+    // Paso 4 — MFA (Épica #14706): el cuadro de una persona con el MFA activo (no se cambia nada).
+    // Alternativa A (UX `usuarios-acciones-fila.md`): el MFA se abre desde el ⋮ de la fila, ítem «Gestionar MFA».
+    await page.getByRole('button', { name: `Acciones de ${USUARIOS_DEMO[1].name}` }).click();
+    await page.getByRole('menuitem', { name: 'Gestionar MFA' }).click();
+    const cuadroMfa = page.getByRole('dialog');
+    await expect(cuadroMfa.getByRole('button', { name: 'Resetear…' })).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '03-dos-pasos', cuadroMfa);
+    await page.keyboard.press('Escape');
+    await expect(cuadroMfa).toBeHidden();
+
+    // Paso 7 — Historial: quién cambió qué y cuándo.
     await page.getByRole('tab', { name: 'Historial' }).click();
     await expect(page.getByText(USUARIOS_TITULARES_DEMO[0].username).locator('visible=true').first()).toBeVisible();
     await sinFoco(page);
-    await capturar(page, dir, '03-historial');
+    await capturar(page, dir, '04-historial');
 
-    comprobarCierre(api, dir, ['01-usuarios.png', '02-nuevo-usuario.png', '03-historial.png']);
+    comprobarCierre(api, dir, ['01-usuarios.png', '02-nuevo-usuario.png', '03-dos-pasos.png', '04-historial.png']);
   });
 
   test('roles_permisos @capturas', async ({ page }) => {

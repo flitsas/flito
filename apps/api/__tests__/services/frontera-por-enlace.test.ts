@@ -254,7 +254,7 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
     }
   });
 
-  it('TC-05c: las transversales son un array congelado de once, cada una con su porqué; su forma es exacta', () => {
+  it('TC-05c: las transversales son un array congelado de dieciséis, cada una con su porqué; su forma es exacta', () => {
     // HU #13428 (P-22): «Ver mis datos» (`GET /api/auth/perfil`, solo datos propios) se suma a las de sesión.
     expect(RUTAS_TRANSVERSALES.map((r) => `${r.metodo} ${r.patron}`)).toEqual([
       'GET /api/auth/me', 'GET /api/permisos/mios', 'POST /api/auth/logout', 'PATCH /api/users/:id/password',
@@ -267,7 +267,13 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
       'POST /api/flito/dr-flit/chat',
       // Épica #14707 (ADR-0049 §7): avisos personales; solo filas del propio usuario (`sub`).
       'GET /api/flito/avisos', 'POST /api/flito/avisos/visto',
+      // Épica #14706 (ADR-0059 D6, decisión humana 6): doble factor PROPIO desde Perfil (sin `:id`, `sub` del token).
+      'GET /api/auth/mfa', 'POST /api/auth/mfa/vincular', 'POST /api/auth/mfa/vincular/confirmar',
+      'POST /api/auth/mfa/rotar', 'POST /api/auth/mfa/desactivar',
     ]);
+    expect(esRutaTransversal('POST', '/api/auth/mfa/vincular')).toBe(true);
+    expect(esRutaTransversal('GET', '/api/auth/mfa/vincular')).toBe(false);
+    expect(esRutaTransversal('POST', '/api/users/7/mfa/restablecer')).toBe(false);
     expect(esRutaTransversal('GET', '/api/flito/avisos')).toBe(true);
     expect(esRutaTransversal('POST', '/api/flito/avisos/visto')).toBe(true);
     expect(esRutaTransversal('GET', '/api/flito/avisos/visto')).toBe(false);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import rateLimit, { Options, ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
+import { decodeJwt } from 'jose';
 import { getRedis } from '../redis.js';
 import type { Request, Response } from 'express';
 import { loggerFor } from '../logger.js';
@@ -139,6 +140,43 @@ export const authLimiter = rateLimit({
   keyGenerator: authLoginKey,
   message: { error: 'Demasiados intentos de autenticacion, espere 3 minutos' },
   store: makeStore('rl:auth:'),
+});
+
+/**
+ * Llave del `desafioLimiter` (Épica #14706, ADR-0059 D4): IP normalizada + huella del `sub` del desafío, decodificado
+ * SIN verificar (solo para repartir cubetas; la ruta verifica la firma). Mismo criterio que {@link authLoginKey}: los
+ * errores de una persona no frenan a sus compañeros de oficina. Sin desafío legible → solo la IP con sufijo fijo.
+ */
+function subSinVerificar(token: unknown): string | null {
+  if (typeof token !== 'string' || token.length > 4096) return null;
+  try {
+    const sub = decodeJwt(token).sub;
+    return typeof sub === 'string' && /^\d{1,12}$/.test(sub) ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+export function desafioKey(req: Request): string {
+  const ip = ipKeyGenerator(req.ip ?? '');
+  const sub = subSinVerificar((req.body as { desafio?: unknown } | undefined)?.desafio);
+  if (!sub) return `${ip}-sin-desafio`;
+  return `${ip}-${createHash('sha256').update(sub).digest('hex').slice(0, 16)}`;
+}
+
+// Pasos del desafío de login (`/api/auth/desafio/*`, rutas sin `authMiddleware`): 10 fallos por IP + usuario cada
+// 3 min. Solo cuentan los fallos (`skipSuccessfulRequests`), como el `authLimiter`. El freno por cuenta sigue siendo
+// `loginLockout.ts`: cada código malo suma ahí también.
+export const desafioLimiter = rateLimit({
+  windowMs: 3 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: desafioKey,
+  handler: frenoConRastro('desafio'),
+  message: { error: 'Demasiados intentos de verificación, espere 3 minutos' },
+  store: makeStore('rl:desafio:'),
 });
 
 // GET /metrics: 120 requests / 15 min / IP (Bug #11599). La ruta vive FUERA de `/api`, así

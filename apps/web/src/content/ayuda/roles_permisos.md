@@ -9,8 +9,8 @@ consultas:
   - qué puede hacer cada rol
   - cómo doy acceso a una pantalla
   - por qué no puedo marcar una función en un rol
-version: 1.6
-fecha: 2026-12-09
+version: 1.7
+fecha: 2026-12-11
 ---
 ## Qué es
 
@@ -31,7 +31,7 @@ Menú **Administración**, ítem **Roles y permisos**, junto a **Usuarios**. Arr
 3. Si desmarca un elemento o un ítem, lo de adentro **no se pierde**: queda visible, apagado y con sus marcas, con la nota «… está desmarcado: lo de adentro no aplica, pero sus marcas se conservan para cuando lo vuelvas a marcar». Al volver a marcarlo, las marcas reaparecen activas.
 4. Pulse **Guardar cambios**. El cambio queda aplicado en la siguiente acción de cada usuario con ese rol; nadie tiene que volver a entrar. La barra **Sin guardar** cuenta lo pendiente y **Descartar** lo devuelve a lo guardado. ![Barra Sin guardar con una marca pendiente, Descartar y Guardar cambios](./roles_permisos/03-sin-guardar.png)
 5. Para repartirlo todo de una vez use **Marcar todo**, que marca todos los ítems y acciones del árbol, pero **no** los opcionales ni las funciones exclusivas del Administrador; **Desmarcar todo** quita todo (en el rol Administrador, menos sus funciones exclusivas). Ninguno de los dos guarda por sí solo.
-6. **Nuevo rol** abre el formulario: **Nombre del rol**, **Descripción** y **Enlace**, que decide qué datos ven las personas con ese rol (las cuatro opciones se explican debajo de esta lista). El rol nuevo nace con **Perfil** marcado (ver sus datos y cambiar su contraseña) para que nadie se quede sin poder cambiarla; si no lo quiere, desmárquelo y guarde. ![Formulario Nuevo rol vacío con las cuatro opciones de Enlace](./roles_permisos/04-nuevo-rol.png)
+6. **Nuevo rol** abre el formulario: **Nombre del rol**, **Descripción** y **Enlace**, que decide qué datos ven las personas con ese rol (las cuatro opciones se explican debajo de esta lista). El rol nuevo nace con **Perfil** marcado (ver sus datos, cambiar su contraseña y **Gestionar mi MFA**) para que nadie se quede sin poder cambiarla ni proteger su cuenta; si no lo quiere, desmárquelo y guarde. Si le quita **Gestionar mi MFA**, esas personas verán el estado de su MFA en Perfil pero no podrán activarlo, cambiarlo ni desactivarlo. ![Formulario Nuevo rol vacío con las cuatro opciones de Enlace](./roles_permisos/04-nuevo-rol.png)
 7. **Editar rol** permite corregir nombre, descripción, enlace y si **Se puede asignar a usuarios nuevos**. El enlace solo se puede cambiar mientras ningún usuario tenga el rol; si lo tiene alguien, el formulario lo avisa y hay que cambiarles el rol primero en **Usuarios**.
 8. **Borrar rol** solo está disponible cuando ningún usuario lo tiene y no es un rol del sistema; la cabecera dice por qué cuando no se puede.
 

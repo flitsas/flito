@@ -1,4 +1,4 @@
-// FLITO — la tabla de usuarios: cabeceras, filas, botones de acción y los CUATRO estados de la
+// FLITO — la tabla de usuarios: cabeceras, filas, acciones de fila (Editar + ⋮) y los CUATRO estados de la
 // lista (cargando, error, vacío, lleno). Extraído de `pages/Users.tsx` en la HU #12175; el estado de
 // error se añadió en la #12172, que es la primera que vuelve a abrir el archivo. Feature #12072.
 // HU #12088: celda Ámbito por `tipoEnlace` del catálogo de roles.
@@ -11,13 +11,15 @@
 import StatusChip from '../../components/flit/StatusChip';
 import DataTable, { type ColumnaTabla } from '../../components/flit/DataTable';
 import GradientButton from '../../components/flit/GradientButton';
+import { MenuFila, type OpcionMenuFila } from '../../components/flit/MenuFila';
 import { EstadoVista } from '../../components/flit/Cargador';
 import { Icono } from '../../components/flit/kit/Icono';
+import { CHIP_MFA, vistaMfa } from '../../lib/mfaApi';
 import { etiquetaRol, ROLE_TONE, tipoEnlaceDe, type RolOpcion, type User } from './types';
 import { AmbitoCelda } from './Ambito';
 import type { CatalogoOrganismos } from './AtaduraFields';
 
-export default function UsersTable({ users, loading, error, onReintentar, vacioMensaje, meId, rolesCatalogo, nombreCompania, organismos, onEditar, onContrasena, onAlternar, onDarDeBaja, onReactivar }: {
+export default function UsersTable({ users, loading, error, onReintentar, vacioMensaje, meId, rolesCatalogo, nombreCompania, organismos, onEditar, onContrasena, onMfa, onAlternar, onDarDeBaja, onReactivar }: {
   users: User[];
   loading: boolean;
   /** Mensaje del fallo de carga, o `null`. Es el CUARTO estado (HU #12172): ver `EstadoError`. */
@@ -30,8 +32,11 @@ export default function UsersTable({ users, loading, error, onReintentar, vacioM
   nombreCompania: (id: number) => string | null;
   organismos: CatalogoOrganismos;
   onEditar: (u: User) => void;
+  /** Ítem «Cambiar contraseña» del ⋮. */
   onContrasena: (u: User) => void;
-  /** Toggle `active` (suspensión). No es baja lógica. */
+  /** Épica #14706: ítem «Gestionar MFA» del ⋮; abre el modal «MFA de {nombre}». */
+  onMfa: (u: User) => void;
+  /** Toggle `active` (suspensión). No es baja lógica. Abre la confirmación; no la ejecuta. */
   onAlternar: (u: User) => void;
   onDarDeBaja: (u: User) => void;
   onReactivar: (u: User) => void;
@@ -63,6 +68,29 @@ export default function UsersTable({ users, loading, error, onReintentar, vacioM
       </div>
     );
   }
+
+  /**
+   * Menú ⋮ de una fila en alta (§3.2): Cambiar contraseña · Gestionar MFA · Desactivar|Activar · ─ · Dar de baja.
+   * «Desactivar» va en tinta normal (es reversible desde el mismo menú y el diálogo ya la marca con el
+   * botón `alerta`); solo «Dar de baja» va en peligro, y `MenuFila` le pinta el único divisor.
+   * Fila propia: Desactivar y Dar de baja se ven y se enfocan, pero no se eligen, con el motivo visible.
+   * Hoy no hay permisos por acción (la tabla entera exige gestionar usuarios): si mañana los hay, se filtra aquí.
+   */
+  const opcionesFila = (u: User, esPropia: boolean): OpcionMenuFila[] => [
+    { id: 'contrasena', texto: 'Cambiar contraseña', onElegir: () => onContrasena(u) },
+    // En la fila propia NO se deshabilita: el modal ya muestra sus acciones bloqueadas y el motivo.
+    { id: 'mfa', texto: 'Gestionar MFA', onElegir: () => onMfa(u) },
+    u.active
+      ? {
+        id: 'desactivar', texto: 'Desactivar', onElegir: () => onAlternar(u),
+        ...(esPropia ? { deshabilitada: true, motivo: 'No puede desactivar su propia cuenta.' } : {}),
+      }
+      : { id: 'activar', texto: 'Activar', onElegir: () => onAlternar(u) },
+    {
+      id: 'baja', texto: 'Dar de baja', tono: 'peligro', onElegir: () => onDarDeBaja(u),
+      ...(esPropia ? { deshabilitada: true, motivo: 'No puede dar de baja su propia cuenta.' } : {}),
+    },
+  ];
 
   const columnas: ColumnaTabla<User>[] = [
     {
@@ -101,28 +129,35 @@ export default function UsersTable({ users, loading, error, onReintentar, vacioM
         ? <StatusChip tone="danger">Dado de baja</StatusChip>
         : <StatusChip tone={u.active ? 'success' : 'danger'}>{u.active ? 'Activo' : 'Inactivo'}</StatusChip>),
     },
+    // Épica #14706 (D2): a la derecha de «Estado», porque se leen en pareja (cuenta / acceso). Solo el chip.
+    {
+      key: 'mfa', header: 'MFA',
+      render: (u) => (u.mfa
+        ? <StatusChip tone={CHIP_MFA[vistaMfa(u.mfa)].tone}>{CHIP_MFA[vistaMfa(u.mfa)].texto}</StatusChip>
+        : <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>—</span>),
+    },
     {
       key: 'acciones', header: 'Acciones', align: 'right', acciones: true,
+      // Épica #14706, alternativa A (`docs/ux/usuarios-acciones-fila.md` §3.1): «Editar» visible y el resto
+      // en el ⋮, como la fila de Clientes. La celda no envuelve: una sola línea, dos paradas de foco.
       render: (u) => {
-        const isMe = u.id === meId;
-        // Por función (kit): editar/contraseña navegan (ghost), activar/reactivar confirman (verde),
-        // desactivar y dar de baja son destructivos (naranja).
+        const nombre = u.name || u.username;
+        if (u.deletedAt != null) {
+          // Dada de baja: ninguna otra acción aplica, así que no lleva ⋮. `secondary` para que todas las filas pesen igual.
+          return (
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+              <GradientButton type="button" size="sm" variant="secondary" aria-label={`Reactivar a ${nombre}`} onClick={() => onReactivar(u)}>
+                Reactivar
+              </GradientButton>
+            </div>
+          );
+        }
         return (
-          <div className="flex flex-wrap justify-end gap-1.5 lg:min-w-[18rem]">
-            {u.deletedAt != null ? (
-              <GradientButton type="button" size="sm" variant="success" onClick={() => onReactivar(u)}>Reactivar</GradientButton>
-            ) : (
-              <>
-                <GradientButton type="button" size="sm" variant="ghost" onClick={() => onEditar(u)}>Editar</GradientButton>
-                <GradientButton type="button" size="sm" variant="ghost" onClick={() => onContrasena(u)}>Contraseña</GradientButton>
-                <GradientButton type="button" size="sm" variant={u.active ? 'alerta' : 'success'} onClick={() => onAlternar(u)} disabled={isMe}>
-                  {u.active ? 'Desactivar' : 'Activar'}
-                </GradientButton>
-                <GradientButton type="button" size="sm" variant="alerta" onClick={() => onDarDeBaja(u)} disabled={isMe}>
-                  Dar de baja
-                </GradientButton>
-              </>
-            )}
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+            <GradientButton type="button" size="sm" variant="secondary" aria-label={`Editar ${u.username}`} onClick={() => onEditar(u)}>
+              Editar
+            </GradientButton>
+            <MenuFila etiqueta={`Acciones de ${nombre}`} opciones={opcionesFila(u, u.id === meId)} />
           </div>
         );
       },
