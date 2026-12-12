@@ -18,6 +18,10 @@ export type EstadoLista = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'ok
 /** Ancho mínimo de una tarjeta: 172 px; bajo 640 px, 150 (caben dos en un móvil de 375). */
 const anchoTarjeta = (w: number) => (w < 640 ? 150 : 172);
 const HUECO = 10;
+/** Tira llena: las columnas reparten el ancho. Con menos clientes que huecos, cada tarjeta crece hasta 280 px en vez de
+ *  quedarse en la fracción de una tira llena (truncaba nombres con espacio de sobra). */
+const columnasTira = (caben: number, n: number) =>
+  (n >= caben ? `repeat(${caben}, minmax(0, 1fr))` : `repeat(${n}, minmax(0, 280px))`);
 const porNombre = (a: ClienteLista360, b: ClienteLista360) => a.nombre.localeCompare(b.nombre, 'es');
 
 function ordenar(clientes: ClienteLista360[], resumen: Record<number, ResumenAlertasCliente360> | null): ClienteLista360[] {
@@ -114,7 +118,7 @@ export default function SelectorClientes360({ estado, elegidoId, onElegir, alRei
           </FlitCard>
         ) : caben > 0 && (
           <div role="group" aria-label={resumen ? 'Clientes con más alertas' : 'Clientes'} className="grid gap-2.5"
-            style={{ gridTemplateColumns: `repeat(${caben}, minmax(0, 1fr))` }}>
+            style={{ gridTemplateColumns: columnasTira(caben, visibles.length) }}>
             {visibles.map((c) => (
               <TarjetaCliente key={c.id} c={c} r={resumen?.[c.id]} activo={c.id === elegidoId} onElegir={() => onElegir(c.id)} />
             ))}

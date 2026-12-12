@@ -316,6 +316,102 @@ test.describe('Cliente 360 · selector y ficha (Épica #14911)', () => {
   });
 });
 
+// Capturas de la verificación visual (paso 8 del HANDOFF): solo con CLIENTES360_CAPTURAS_DIR definido. Mismos mocks;
+// el tema se fija en `flit-tema` antes de cargar (como lo guarda el selector de tema del shell).
+test.describe('Cliente 360 · capturas (opt-in)', () => {
+  test('lleno claro/oscuro/móvil, vacío, cargando y error', async ({ page }) => {
+    const dir = process.env.CLIENTES360_CAPTURAS_DIR;
+    test.skip(!dir, 'Solo con CLIENTES360_CAPTURAS_DIR');
+    test.setTimeout(120_000);
+    await page.addInitScript(() => {
+      localStorage.setItem('flit-tema', sessionStorage.getItem('tema-captura') ?? 'light');
+    });
+    await loginAs(page, ADMIN_USER);
+    let modo: 'ok' | 'error-bloques' | 'error-ficha' | 'cargando' = 'ok';
+    let soltar: () => void = () => undefined;
+    const retenido = () => new Promise<void>((r) => { soltar = r; });
+    let espera = Promise.resolve();
+    await montar(page, {
+      lista: () => (modo === 'error-bloques' ? { status: 503, body: { error: 'no_disponible' } } : { status: 200, body: lista() }),
+      ficha: (id) => {
+        if (modo === 'error-ficha') return { status: 503, body: { error: 'no_disponible' } };
+        if (modo === 'error-bloques') {
+          return { status: 200, body: ficha(id, { porGestor: { estado: 'error', motivo: 'no_disponible' }, tendencia: { estado: 'error', motivo: 'tiempo_agotado' }, soat: { estado: 'error', motivo: 'no_disponible' } }) };
+        }
+        return { status: 200, body: ficha(id) };
+      },
+    });
+    // Ruta registrada después: gana sobre la de `montar` y retiene la ficha mientras `modo === 'cargando'`.
+    await page.route(RE_FICHA, async (route) => {
+      if (modo === 'cargando') await espera;
+      await route.fallback();
+    });
+    const ficha360 = `/flito/clientes-360/${IDS.cabeza}`;
+    const tomar = async (nombre: string, ancho: number, alto: number, completa = true) => {
+      await page.setViewportSize({ width: ancho, height: alto });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${dir}/c360-${nombre}.png`, fullPage: completa });
+    };
+    const sinDesborde = async () => {
+      const d = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(d).toBeLessThanOrEqual(0);
+    };
+
+    // Lleno · 1366 claro (página entera y primer pliegue) + hover sobre una tarjeta del selector.
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(ficha360);
+    await expect(seccion(page, 'Quién radica')).toContainText('Sin gestor');
+    await tomar('lleno-1366-claro', 1366, 768);
+    await tomar('lleno-1366-claro-pliegue', 1366, 768, false);
+    await sinDesborde();
+    await tira(page).getByTestId('c360-tarjeta').nth(1).hover();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${dir}/c360-hover-tarjeta-1366-claro.png` });
+
+    // Lleno · 375 claro.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.reload();
+    await expect(seccion(page, 'Quién radica')).toContainText('Sin gestor');
+    await tomar('lleno-375-claro', 375, 812);
+    await sinDesborde();
+
+    // Lleno · 1366 oscuro.
+    await page.evaluate(() => sessionStorage.setItem('tema-captura', 'dark'));
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(seccion(page, 'Quién radica')).toContainText('Sin gestor');
+    await tomar('lleno-1366-oscuro', 1366, 768);
+    await page.evaluate(() => sessionStorage.setItem('tema-captura', 'light'));
+
+    // Vacío: sin cliente elegido.
+    await page.goto('/flito/clientes-360');
+    await expect(page.getByText('Todavía no ha elegido un cliente.')).toBeVisible();
+    await tomar('vacio-1366-claro', 1366, 768);
+
+    // Cargando: la ficha retenida.
+    modo = 'cargando';
+    espera = retenido();
+    await page.goto(ficha360);
+    await expect(page.getByRole('status', { name: 'Cargando la ficha del cliente' })).toBeVisible();
+    await tomar('cargando-1366-claro', 1366, 768);
+    soltar();
+
+    // Error por bloque (lista, quién radica, gráfica y SOAT) sin tumbar el resto.
+    modo = 'error-bloques';
+    await page.goto(ficha360);
+    await expect(seccion(page, 'Quién radica')).toContainText('No pudimos cargar este bloque.');
+    await tomar('error-bloques-1366-claro', 1366, 768);
+
+    // Error de la ficha entera (503).
+    modo = 'error-ficha';
+    await page.goto(ficha360);
+    await expect(page.getByRole('button', { name: /Reintentar/ }).first()).toBeVisible();
+    await tomar('error-ficha-1366-claro', 1366, 768);
+  });
+});
+
 test.describe('Cliente 360 · acceso y enlace desde Clientes (Épica #14911)', () => {
   test.use({ viewport: { width: 1366, height: 900 } });
 

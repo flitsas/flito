@@ -35,7 +35,7 @@ const MENSAJES: Record<TipoErrorClientes360, string> = {
   sin_permiso: 'Su usuario no tiene permiso para ver esta información. Pídalo al administrador.',
   rango_excedido: 'El periodo no puede pasar de 24 meses. Elija un rango más corto.',
   datos_invalidos: 'Revise las fechas o la placa e intente de nuevo.',
-  no_disponible: 'Esta información no está disponible en este momento. Intente de nuevo en un momento.',
+  no_disponible: 'Esta información no está disponible ahora. Intente de nuevo en unos minutos.',
   tiempo_agotado: 'La consulta tardó demasiado. Intente de nuevo en un momento.',
   sin_conexion: 'No pudimos conectar con FLITO. Revise su conexión e intente de nuevo.',
   desconocido: 'No pudimos cargar esta información. Intente de nuevo en un momento.',
