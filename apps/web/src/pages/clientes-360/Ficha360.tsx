@@ -4,7 +4,8 @@
 //
 // Cada sección pinta su propio sobre (`{ estado: 'ok' | 'error' }`): un bloque en error no tumba los demás y su
 // «Reintentar» vuelve a pedir la ficha. Las cifras clicables abren `PanelDetalle` vía `AbrirDetalleContexto`.
-// Sin «Su día en Operaciones» (PR b), sin Flota y sin «Lo que vería el cliente» (decisiones de David, 2026-12-11).
+// Al final, «Su día en Operaciones» (PR b, `SuDiaOperaciones`), con su propia carga y sus 4 estados. Sin Flota y sin
+// «Lo que vería el cliente» (decisiones de David, 2026-12-11).
 import type { ReactNode } from 'react';
 import type {
   AlertaTorreCliente, BloqueTorreCliente, CifraTorreCliente, ClienteFicha360, FilaTablaTorreCliente, RangoFechasTorreCliente,
@@ -21,6 +22,7 @@ import {
   CifraBoton, ComoSeCalcula, ContenidoBloque, ErrorBloque, Esqueleto, Tarjeta, TituloSeccion, VacioBloque, VerCuales, fmt, rangoLargo,
 } from '../../components/torre-cliente/piezas';
 import { TEXTO_SALUD, TONO_SALUD, useAncho } from './piezas360';
+import SuDiaOperaciones from './SuDiaOperaciones';
 
 type FichaActiva = Extract<RespuestaFicha360, { estado: 'activa' }>;
 type Bloques = FichaActiva['bloques'];
@@ -281,6 +283,7 @@ export default function Ficha360({ r, recargando, errorRango, setErrorRango, alC
           <Vacio icono="empresas" texto="Este cliente todavía no tiene operación en FLITO."
             detalle="No tiene trámites, SOAT, impuestos ni derechos de tránsito. Cuando los tenga, aquí verá sus alertas y su operación." />
         </FlitCard>
+        <SuDiaOperaciones clienteId={r.cliente.id} clienteNombre={r.cliente.nombre} />
       </>
     );
   }
@@ -318,6 +321,7 @@ export default function Ficha360({ r, recargando, errorRango, setErrorRango, alC
           </ContenidoBloque>
         </Tarjeta>
       </div>
+      <SuDiaOperaciones clienteId={r.cliente.id} clienteNombre={r.cliente.nombre} />
     </>
   );
 }
