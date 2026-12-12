@@ -9,6 +9,10 @@
 //   `VERSION_DESACTUALIZADA` con la versión actual, quién y cuándo (N5). Re-renderiza el PDF, `version + 1`,
 //   `hallazgos_origen = 'editado'` y el estado NO cambia (D-b4: un `generado` sigue `generado`).
 // RN-INF-S4 · Ni el texto de los hallazgos ni el body se loguean; `audit()` en confirmar y editar.
+// RN-INF-S5 · (c) `editarHallazgos` con un envío pendiente → 409 `ENVIO_EN_CURSO` (y el `UPDATE` final lleva
+//   `NOT EXISTS` del pendiente: no hay carrera con `enviar`). Editar un `enviado` o `error_envio` lo devuelve a
+//   `generado` (versión nueva sin enviar, D-c4); `por_revisar` y `generado` no cambian. `obtenerInforme` suma `envio`
+//   (la última fila del outbox, sin direcciones).
 import type { Readable } from 'node:stream';
 import {
   type BuscarInformesBody, type ClienteInforme, type CuerpoModeloInforme, type DatosInforme,
@@ -19,12 +23,13 @@ import { and, asc, count, desc, eq, gte, isNull, lte, sql, type SQL } from 'driz
 import { alias } from 'drizzle-orm/pg-core';
 import type { Request } from 'express';
 import { db } from '../../db/client.js';
-import { clients, flitoInformes, users } from '../../db/schema.js';
+import { clients, flitoInformeOutbox, flitoInformes, users } from '../../db/schema.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { listarClientesBase } from '../flito-clientes-360/flito-clientes-360.resumen.service.js';
 import { borrarPdfHuerfano, leerPdf, subirPdf, type PdfSubido } from './flito-informes.almacenamiento.js';
+import { repoEnvio, resumenEnvio } from './flito-informes.envio.service.js';
 import {
-  ConflictoInformeError, InformeNoEncontradoError, PdfNoDisponibleError, type ConflictoInforme,
+  ConflictoInformeError, EnvioEnCursoError, InformeNoEncontradoError, PdfNoDisponibleError, type ConflictoInforme,
 } from './flito-informes.errors.js';
 import { renderizarPdf } from './flito-informes.render.js';
 import { moldeInformeCliente, type EntradaMolde } from './moldes/informe-cliente.molde.js';
@@ -135,14 +140,18 @@ async function filaInforme(id: string): Promise<FilaInforme | null> {
   return (f as FilaInforme | undefined) ?? null;
 }
 
-const aDetalle = (f: FilaInforme): InformeDetalle => ({
+/** D-c4: tras editar los hallazgos, un `enviado`/`error_envio` vuelve a `generado`; el resto no cambia (pura). */
+export function estadoTrasEditar(estado: EstadoInforme): EstadoInforme {
+  return estado === 'enviado' || estado === 'error_envio' ? 'generado' : estado;
+}
+
+const aDetalle = (f: FilaInforme, envio: InformeDetalle['envio'] = null): InformeDetalle => ({
   ...aResumen(f),
   modeloSnapshot: f.modeloSnapshot, datos: f.datos, hallazgos: f.hallazgos, hallazgosOrigen: f.hallazgosOrigen,
   confirmadoPor: refUsuario(f.confirmadoPorId, f.confirmadoPorNombre), confirmadoEn: fecha(f.confirmadoEn),
   pdfDisponible: f.pdfStorageKey != null,
   programacion: f.programacionId ? { id: f.programacionId } : null,
-  // (c) C0: el contrato ya lleva `envio`; C1 lo rellena con la última fila del outbox (`resumenEnvio`).
-  envio: null,
+  envio,
 });
 
 const conflicto = (error: ConflictoInforme['error'], f: FilaInforme): ConflictoInformeError => new ConflictoInformeError({
@@ -153,7 +162,7 @@ const conflicto = (error: ConflictoInforme['error'], f: FilaInforme): ConflictoI
 export async function obtenerInforme(id: string): Promise<InformeDetalle> {
   const f = await filaInforme(id);
   if (!f) throw new InformeNoEncontradoError();
-  return aDetalle(f);
+  return aDetalle(f, await resumenEnvio(id));
 }
 
 /** El PDF de la versión vigente, con un nombre de archivo opaco. */
@@ -183,13 +192,14 @@ export async function confirmarInforme(id: string, req: Request): Promise<Inform
   if (!f) throw new InformeNoEncontradoError();
   if (!hecho) throw conflicto('ESTADO_INVALIDO', f);
   await audit(req, { action: 'update', resource: 'flito_informe', resourceId: id, detail: 'confirmar: por_revisar → generado' });
-  return aDetalle(f);
+  return aDetalle(f, await resumenEnvio(id));
 }
 
 export async function editarHallazgos(id: string, body: { version: number; hallazgos: string }, req: Request): Promise<InformeDetalle> {
   const actual = await filaInforme(id);
   if (!actual) throw new InformeNoEncontradoError();
   if (actual.version !== body.version) throw conflicto('VERSION_DESACTUALIZADA', actual);
+  if (await repoEnvio.hayPendiente(id)) throw new EnvioEnCursoError();
 
   const hallazgos = body.hallazgos.trim();
   const pdf = await renderizarYSubir(id, {
@@ -201,12 +211,16 @@ export async function editarHallazgos(id: string, body: { version: number; halla
     .set({
       hallazgos, hallazgosOrigen: 'editado', version: sql`${flitoInformes.version} + 1`, pdfStorageKey: pdf.key,
       pdfSha256: pdf.sha256, actualizadoPorId: usuarioId, actualizadoEn: ahora,
+      // D-c4: `enviado`/`error_envio` → `generado` (espejo SQL de `estadoTrasEditar`).
+      estado: sql`CASE WHEN ${flitoInformes.estado} IN ('enviado','error_envio') THEN 'generado' ELSE ${flitoInformes.estado} END`,
     })
-    .where(and(eq(flitoInformes.id, id), eq(flitoInformes.version, body.version)))
+    .where(and(eq(flitoInformes.id, id), eq(flitoInformes.version, body.version), sql`NOT EXISTS (
+      SELECT 1 FROM ${flitoInformeOutbox} o WHERE o.informe_id = ${flitoInformes.id} AND o.estado = 'pendiente')`))
     .returning({ version: flitoInformes.version });
   if (!hecho) {
-    // Otra persona guardó mientras se renderizaba: el PDF recién subido no es de nadie.
+    // Otra persona guardó (o encoló un envío) mientras se renderizaba: el PDF recién subido no es de nadie.
     await borrarPdfHuerfano(pdf.key);
+    if (await repoEnvio.hayPendiente(id)) throw new EnvioEnCursoError();
     const f = await filaInforme(id);
     if (!f) throw new InformeNoEncontradoError();
     throw conflicto('VERSION_DESACTUALIZADA', f);

@@ -504,4 +504,9 @@ export interface PaginaProgramaciones {
   total: number;
   pagina: number;
   tamano: TamanoPaginaInformes;
+  /**
+   * (N-c2) Programaciones activas que no están generando informes, SIN filtros (como `porRevisar`): modelo no válido o
+   * último resultado `sin_modelo`, `cliente_sin_datos_fiscales`, `cliente_no_disponible` o `cortes_omitidos`.
+   */
+  requierenAtencion: number;
 }

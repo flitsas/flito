@@ -32,12 +32,11 @@
 // RN-INF-11 · (c) Cron `flito-informes.cron.ts` apagado por defecto (`INFORMES_CRON`): cortes vencidos → `por_revisar`,
 //   idempotentes por `(programacion_id, desde, hasta)`; drenaje del outbox con `SKIP LOCKED`.
 //
-// C0 (contract-first): las siete rutas de (c) validan params y body y responden 501 `NO_IMPLEMENTADO` hasta C1.
-//
 // Errores: 400 (params o body, `RANGO_EXCEDIDO`) · 403 (sin la operación) · 404 `*_NO_ENCONTRADO` / `PDF_NO_DISPONIBLE` ·
 // 409 `MODELO_NOMBRE_DUPLICADO` / `MODELO_CON_PROGRAMACIONES` (+ `programaciones`) / `VERSION_DESACTUALIZADA` y
-// `ESTADO_INVALIDO` (cuerpo `ConflictoInforme`, N5) · 422 `CLIENTE_SIN_DATOS_FISCALES` / `INFORME_SIN_DATOS` · 429 (limitador
-// de generar y editar) · 503 `no_disponible` (motor, lista de clientes o Chromium).
+// `ESTADO_INVALIDO` (cuerpo `ConflictoInforme`, N5) / `ENVIO_EN_CURSO` / `PROGRAMACION_DUPLICADA` · 422
+// `CLIENTE_SIN_DATOS_FISCALES` / `INFORME_SIN_DATOS` / `MODELO_NO_PROGRAMABLE` · 429 (limitadores de generar/editar y de
+// enviar) · 503 `no_disponible` (motor, lista de clientes o Chromium) / `CORREO_NO_DISPONIBLE`.
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -53,12 +52,17 @@ import {
   cuerpoProgramacionSchema, editarHallazgosBodySchema, enviarInformeBodySchema, generarInformeBodySchema, paramsIdSchema,
 } from './flito-informes.esquemas.js';
 import { generarInforme } from './flito-informes.generar.service.js';
-import { informesRenderLimiter } from './flito-informes.limitador.js';
+import { enviarInforme, leerEnvio } from './flito-informes.envio.service.js';
+import { informesEnvioLimiter, informesRenderLimiter } from './flito-informes.limitador.js';
 import { actualizarModelo, borrarModelo, crearModelo, listarModelos } from './flito-informes.modelos.service.js';
+import {
+  actualizarProgramacion, borrarProgramacion, buscarProgramaciones, crearProgramacion, obtenerProgramacion,
+} from './flito-informes.programaciones.service.js';
 import {
   buscarInformes, confirmarInforme, editarHallazgos, listarClientesInforme, obtenerInforme, streamPdf,
 } from './flito-informes.service.js';
 import { loggerFor } from '../../shared/logger.js';
+import { logPiiAccess } from '../../shared/pii-audit.js';
 
 const log = loggerFor('flito-informes');
 const router = Router();
@@ -235,56 +239,101 @@ router.post('/informes/:id/confirmar', exigirFuncion('informes.informe.generar')
   }
 });
 
-// ── (c) Envío y programaciones — C0: contrato validado, 501 hasta C1 ───────────────────────────────────────────
+// ── (c) Envío y programaciones (§4.2) ──────────────────────────────────────────────────────────────────────────
+// Las direcciones viajan solo en el body y solo salen por las dos lecturas con `logPiiAccess` (vía abierta, ADR-0060).
 
-const NO_IMPLEMENTADO = { error: 'NO_IMPLEMENTADO' };
-
-/** `EnvioInformeDetalle` (con `logPiiAccess` en C1). 404 `INFORME_NO_ENCONTRADO`. */
-router.get('/informes/:id/envio', exigirFuncion('informes.informe.enviar'), (req: Request, res: Response) => {
+/** `EnvioInformeDetalle`. `logPiiAccess` (`flito_informe_envio`, `para`/`cc`). 404 `INFORME_NO_ENCONTRADO`. */
+router.get('/informes/:id/envio', exigirFuncion('informes.informe.enviar'), async (req: Request, res: Response, next: NextFunction) => {
   if (!validar(req, res, { conId: true })) return;
-  res.status(501).json(NO_IMPLEMENTADO);
+  try {
+    const { detalle, companiaId } = await leerEnvio(idDe(req));
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_informe_envio', resourceId: companiaId, accion: 'read', camposAccedidos: ['para', 'cc'],
+      motivo: 'propuesta y último envío de un informe',
+    });
+    res.json(detalle);
+  } catch (err) {
+    responderError(err, res, next);
+  }
 });
 
 /**
  * `EnviarInformeBody` → 202 `RespuestaEnviarInforme`. 404 · 404 `PDF_NO_DISPONIBLE` · 409 `ESTADO_INVALIDO` /
- * `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE`. Limitador por usuario en C1.
+ * `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE`. Limitador por usuario.
  */
-router.post('/informes/:id/enviar', exigirFuncion('informes.informe.enviar'), (req: Request, res: Response) => {
-  if (!validar(req, res, { conId: true, body: enviarInformeBodySchema })) return;
-  res.status(501).json(NO_IMPLEMENTADO);
-});
+router.post('/informes/:id/enviar', exigirFuncion('informes.informe.enviar'), informesEnvioLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true, body: enviarInformeBodySchema })) return;
+    try {
+      const envio = await enviarInforme(idDe(req), enviarInformeBodySchema.parse(req.body), req);
+      res.status(202).json({ envio });
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
-/** `BuscarProgramacionesBody` → `PaginaProgramaciones` (sin direcciones). */
-router.post('/programaciones/buscar', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
-  if (!validar(req, res, { body: buscarProgramacionesBodySchema })) return;
-  res.status(501).json(NO_IMPLEMENTADO);
-});
+/** `BuscarProgramacionesBody` → `PaginaProgramaciones` (sin direcciones, con `requierenAtencion`). */
+router.post('/programaciones/buscar', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { body: buscarProgramacionesBodySchema })) return;
+    try {
+      res.json(await buscarProgramaciones(buscarProgramacionesBodySchema.parse(req.body)));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
-/** `ProgramacionInforme` (con `logPiiAccess` en C1). 404 `PROGRAMACION_NO_ENCONTRADA`. */
-router.get('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
-  if (!validar(req, res, { conId: true })) return;
-  res.status(501).json(NO_IMPLEMENTADO);
-});
+/** `ProgramacionInforme`. `logPiiAccess` (`flito_informe_programacion`, `para`/`cc`). 404 `PROGRAMACION_NO_ENCONTRADA`. */
+router.get('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true })) return;
+    try {
+      const { programacion, companiaId } = await obtenerProgramacion(idDe(req));
+      await logPiiAccess(req, {
+        resourceTipo: 'flito_informe_programacion', resourceId: companiaId, accion: 'read', camposAccedidos: ['para', 'cc'],
+        motivo: 'destinatarios de una programación de informes',
+      });
+      res.json(programacion);
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
 /**
  * `CuerpoProgramacionInforme` → 201 `ProgramacionInforme`. 404 cliente o modelo · 422 `MODELO_NO_PROGRAMABLE` /
  * `CLIENTE_SIN_DATOS_FISCALES` · 409 `PROGRAMACION_DUPLICADA`. `audit()`.
  */
-router.post('/programaciones', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
-  if (!validar(req, res, { body: cuerpoProgramacionSchema })) return;
-  res.status(501).json(NO_IMPLEMENTADO);
-});
+router.post('/programaciones', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { body: cuerpoProgramacionSchema })) return;
+    try {
+      res.status(201).json(await crearProgramacion(cuerpoProgramacionSchema.parse(req.body), req));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
 /** `ActualizarProgramacionInformeBody` → `ProgramacionInforme`. 404 · 422 · 409. `audit()`. */
-router.put('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
-  if (!validar(req, res, { conId: true, body: actualizarProgramacionSchema })) return;
-  res.status(501).json(NO_IMPLEMENTADO);
-});
+router.put('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true, body: actualizarProgramacionSchema })) return;
+    try {
+      res.json(await actualizarProgramacion(idDe(req), actualizarProgramacionSchema.parse(req.body), req));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
 /** Borrado lógico → 204. 404 `PROGRAMACION_NO_ENCONTRADA`. `audit()`. */
-router.delete('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
-  if (!validar(req, res, { conId: true })) return;
-  res.status(501).json(NO_IMPLEMENTADO);
-});
+router.delete('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true })) return;
+    try {
+      await borrarProgramacion(idDe(req), req);
+      res.status(204).end();
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
 export default router;
