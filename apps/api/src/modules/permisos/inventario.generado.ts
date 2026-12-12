@@ -925,4 +925,12 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "GET", ruta: "/informes/:id/pdf", roles: [], heredada: false },
   { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "PUT", ruta: "/informes/:id/hallazgos", roles: [], heredada: false },
   { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/informes/:id/confirmar", roles: [], heredada: false },
+  // Épica #14911 (ADR-0061, PR c1): envío y programaciones (0357), nacen en el árbol.
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "GET", ruta: "/informes/:id/envio", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/informes/:id/enviar", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/programaciones/buscar", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "GET", ruta: "/programaciones/:id", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/programaciones", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "PUT", ruta: "/programaciones/:id", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "DELETE", ruta: "/programaciones/:id", roles: [], heredada: false },
 ];

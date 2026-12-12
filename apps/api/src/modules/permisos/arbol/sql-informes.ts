@@ -1,5 +1,5 @@
 // Épica #14911 (ADR-0061, PR b) — El SQL de los permisos de «Informes» y «Modelos de informe», GENERADO desde el
-// código (calco de `sql-clientes-360.ts`). Lo pegado entre las marcas «ÁRBOL GENERADO» de la 0354 es EXACTAMENTE la
+// código (calco de `sql-clientes-360.ts`). Lo pegado entre las marcas «ÁRBOL GENERADO» de la 0357 es EXACTAMENTE la
 // salida de:
 //   npm run permisos:seed -w apps/api -- --arbol informes            (siembra)
 //   npm run permisos:seed -w apps/api -- --arbol informes --reparto  (reparto)
@@ -11,9 +11,14 @@ import { catalogoCompleto, type FuncionCatalogo } from '../catalogo.js';
 import { ancestrosDe, ROL_CON_TODAS_LAS_ACCIONES } from './expansion.js';
 import { lit } from './sql-arbol.js';
 
-/** Las acciones que estrena la 0354, en el orden del árbol (ítem, luego acción). */
+/**
+ * Las acciones del árbol de informes: las cuatro de la 0354 y, desde (c), `enviar` y `programar`. La 0357 es la salida
+ * del generador con las seis (la parte de la 0354 se repite inocua por el `ON CONFLICT`); la 0354 ya no coincide con
+ * el generador y no se edita (está aplicada).
+ */
 export const ACCIONES_SIEMBRA_INFORMES = [
-  'accion.informes.ver', 'accion.informes.generar', 'accion.informes_modelos.ver', 'accion.informes_modelos.gestionar',
+  'accion.informes.ver', 'accion.informes.generar', 'accion.informes.enviar', 'accion.informes.programar',
+  'accion.informes_modelos.ver', 'accion.informes_modelos.gestionar',
 ] as const;
 
 /** Los ítems que estrena la 0354 (nivel 2), bajo `menu.operaciones`. */
@@ -61,7 +66,7 @@ export function paresRepartoInformes(): [string, string][] {
 /** Reparto: solo `admin`, por `JOIN permisos_roles`. */
 export function sqlRepartoInformes(): string {
   return [
-    '-- `admin` recibe las cuatro acciones y su cadena (ADR-0022 AC2). Ningún otro rol: el resto lo concede el panel de',
+    `-- \`admin\` recibe las ${ACCIONES_SIEMBRA_INFORMES.length} acciones y su cadena (ADR-0022 AC2). Ningún otro rol: el resto lo concede el panel de`,
     '-- permisos. JOIN a permisos_roles: un ambiente sin el rol recibe 0 filas.',
     'INSERT INTO permisos_rol_funcion (rol_codigo, funcion_codigo)',
     'SELECT v.rol, v.fn FROM (VALUES',

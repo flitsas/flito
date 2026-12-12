@@ -18,6 +18,21 @@
 //   guardar se re-renderiza el PDF y `version++` sin cambiar el estado (D-b4). Respuestas `Cache-Control: no-store`; el
 //   body no se loguea.
 // RN-INF-7 · Generar y editar hallazgos (IA + Chromium) pasan por un limitador por usuario (AGENTS §18).
+// RN-INF-8 · (c) Envío (§4.2–§4.3, `informes.informe.enviar`, 0357): solo desde `generado`, `enviado` (reenvío) o
+//   `error_envio` (reintento); encola en `flito_informe_outbox` la versión vigente del PDF (un pendiente por informe,
+//   0356). Asunto sin CR/LF, cuerpo en texto plano escapado a HTML, From = `SMTP_FROM` (sin él, 503) y sin Reply-To
+//   (D-c10). Nada sale solo (D-c1): un programado confirmado queda `generado` y alguien pulsa «Enviar». Fallo terminal
+//   o 5.º intento → `error_envio`, también si antes estaba `enviado` (D-c5).
+// RN-INF-9 · (c) Programaciones (`informes.programaciones.gestionar`, 0357): sin duplicados cliente + modelo +
+//   frecuencia (409, D-c6), cliente con datos fiscales (422, D-c7), modelo vigente con `permiteProgramacion` (422), no
+//   retroactivas (`vigente_desde`, D-c12), borrado lógico.
+// RN-INF-10 · (c) Ley 1581: los correos viajan SOLO en el body (nunca en path ni query) y no se loguean. Las dos lecturas
+//   con direcciones (`GET /informes/:id/envio` y `GET /programaciones/:id`) llevan `logPiiAccess`; los resúmenes solo
+//   cuentan destinatarios. Retención de 12 meses de destinatarios, asunto y cuerpo del outbox (D-c11).
+// RN-INF-11 · (c) Cron `flito-informes.cron.ts` apagado por defecto (`INFORMES_CRON`): cortes vencidos → `por_revisar`,
+//   idempotentes por `(programacion_id, desde, hasta)`; drenaje del outbox con `SKIP LOCKED`.
+//
+// C0 (contract-first): las siete rutas de (c) validan params y body y responden 501 `NO_IMPLEMENTADO` hasta C1.
 //
 // Errores: 400 (params o body, `RANGO_EXCEDIDO`) · 403 (sin la operación) · 404 `*_NO_ENCONTRADO` / `PDF_NO_DISPONIBLE` ·
 // 409 `MODELO_NOMBRE_DUPLICADO` / `MODELO_CON_PROGRAMACIONES` (+ `programaciones`) / `VERSION_DESACTUALIZADA` y
@@ -34,8 +49,8 @@ import {
   RangoTorreExcedidoError, RenderFallidoError, RenderOcupadoError, TorreClienteNoDisponibleError,
 } from './flito-informes.errors.js';
 import {
-  buscarInformesBodySchema, cuerpoModeloInformeSchema, editarHallazgosBodySchema, generarInformeBodySchema,
-  paramsIdSchema,
+  actualizarProgramacionSchema, buscarInformesBodySchema, buscarProgramacionesBodySchema, cuerpoModeloInformeSchema,
+  cuerpoProgramacionSchema, editarHallazgosBodySchema, enviarInformeBodySchema, generarInformeBodySchema, paramsIdSchema,
 } from './flito-informes.esquemas.js';
 import { generarInforme } from './flito-informes.generar.service.js';
 import { informesRenderLimiter } from './flito-informes.limitador.js';
@@ -218,6 +233,58 @@ router.post('/informes/:id/confirmar', exigirFuncion('informes.informe.generar')
   } catch (err) {
     responderError(err, res, next);
   }
+});
+
+// ── (c) Envío y programaciones — C0: contrato validado, 501 hasta C1 ───────────────────────────────────────────
+
+const NO_IMPLEMENTADO = { error: 'NO_IMPLEMENTADO' };
+
+/** `EnvioInformeDetalle` (con `logPiiAccess` en C1). 404 `INFORME_NO_ENCONTRADO`. */
+router.get('/informes/:id/envio', exigirFuncion('informes.informe.enviar'), (req: Request, res: Response) => {
+  if (!validar(req, res, { conId: true })) return;
+  res.status(501).json(NO_IMPLEMENTADO);
+});
+
+/**
+ * `EnviarInformeBody` → 202 `RespuestaEnviarInforme`. 404 · 404 `PDF_NO_DISPONIBLE` · 409 `ESTADO_INVALIDO` /
+ * `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE`. Limitador por usuario en C1.
+ */
+router.post('/informes/:id/enviar', exigirFuncion('informes.informe.enviar'), (req: Request, res: Response) => {
+  if (!validar(req, res, { conId: true, body: enviarInformeBodySchema })) return;
+  res.status(501).json(NO_IMPLEMENTADO);
+});
+
+/** `BuscarProgramacionesBody` → `PaginaProgramaciones` (sin direcciones). */
+router.post('/programaciones/buscar', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
+  if (!validar(req, res, { body: buscarProgramacionesBodySchema })) return;
+  res.status(501).json(NO_IMPLEMENTADO);
+});
+
+/** `ProgramacionInforme` (con `logPiiAccess` en C1). 404 `PROGRAMACION_NO_ENCONTRADA`. */
+router.get('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
+  if (!validar(req, res, { conId: true })) return;
+  res.status(501).json(NO_IMPLEMENTADO);
+});
+
+/**
+ * `CuerpoProgramacionInforme` → 201 `ProgramacionInforme`. 404 cliente o modelo · 422 `MODELO_NO_PROGRAMABLE` /
+ * `CLIENTE_SIN_DATOS_FISCALES` · 409 `PROGRAMACION_DUPLICADA`. `audit()`.
+ */
+router.post('/programaciones', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
+  if (!validar(req, res, { body: cuerpoProgramacionSchema })) return;
+  res.status(501).json(NO_IMPLEMENTADO);
+});
+
+/** `ActualizarProgramacionInformeBody` → `ProgramacionInforme`. 404 · 422 · 409. `audit()`. */
+router.put('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
+  if (!validar(req, res, { conId: true, body: actualizarProgramacionSchema })) return;
+  res.status(501).json(NO_IMPLEMENTADO);
+});
+
+/** Borrado lógico → 204. 404 `PROGRAMACION_NO_ENCONTRADA`. `audit()`. */
+router.delete('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'), (req: Request, res: Response) => {
+  if (!validar(req, res, { conId: true })) return;
+  res.status(501).json(NO_IMPLEMENTADO);
 });
 
 export default router;

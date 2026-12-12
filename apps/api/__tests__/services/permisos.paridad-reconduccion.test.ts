@@ -343,6 +343,14 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-informes/flito-informes.routes.ts GET /informes/:id/pdf',
       'flito-informes/flito-informes.routes.ts PUT /informes/:id/hallazgos',
       'flito-informes/flito-informes.routes.ts POST /informes/:id/confirmar',
+      // Épica #14911 (ADR-0061, PR c1): envío y programaciones (0357) nacen en el árbol; no se siembran.
+      'flito-informes/flito-informes.routes.ts GET /informes/:id/envio',
+      'flito-informes/flito-informes.routes.ts POST /informes/:id/enviar',
+      'flito-informes/flito-informes.routes.ts POST /programaciones/buscar',
+      'flito-informes/flito-informes.routes.ts GET /programaciones/:id',
+      'flito-informes/flito-informes.routes.ts POST /programaciones',
+      'flito-informes/flito-informes.routes.ts PUT /programaciones/:id',
+      'flito-informes/flito-informes.routes.ts DELETE /programaciones/:id',
     ]);
   });
 });

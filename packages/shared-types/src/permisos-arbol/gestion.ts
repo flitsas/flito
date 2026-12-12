@@ -171,11 +171,14 @@ export const ITEMS_CLIENTES_360: readonly ItemDef[] = [
 /**
  * Épica #14911 (ADR-0061, PR b): informes a clientes y sus modelos, bajo «Operaciones». Nacen tras la siembra (0354);
  * solo `admin` los recibe por defecto. Operaciones en `apps/api/src/modules/permisos/arbol/acciones-informes.ts`.
+ * PR (c), 0357: `enviar` y `programar` en `flito_informes` (la 0354 no se edita).
  */
 export const ITEMS_INFORMES: readonly ItemDef[] = [
   { slug: 'flito_informes', clave: 'informes', nombre: 'Informes', elemento: 'operaciones', orden: 140, acciones: [
     a('ver', 'Ver los informes', 'Consultar la lista de informes generados para los clientes, su detalle y su PDF.'),
     a('generar', 'Generar informes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo cuando requiere revisión.'),
+    a('enviar', 'Enviar informes al cliente', 'Enviar por correo el PDF de un informe a los destinatarios del cliente, reenviarlo y reintentar un envío fallido.'),
+    a('programar', 'Programar informes', 'Crear, cambiar, pausar y eliminar las programaciones que generan los informes periódicos de un cliente.'),
   ] },
   { slug: 'flito_informes_modelos', clave: 'informes_modelos', nombre: 'Modelos de informe', elemento: 'operaciones', orden: 150, acciones: [
     a('ver', 'Ver los modelos de informe', 'Consultar los modelos de informe: sus secciones, indicadores y si requieren revisión.'),

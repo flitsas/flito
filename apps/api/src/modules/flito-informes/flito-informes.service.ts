@@ -116,7 +116,7 @@ export async function buscarInformes(b: BuscarInformesBody): Promise<PaginaInfor
 interface FilaInforme extends FilaResumen {
   datos: DatosInforme; hallazgos: string; hallazgosOrigen: OrigenHallazgosInforme; confirmadoPorId: number | null;
   confirmadoPorNombre: string | null; confirmadoEn: Date | null; pdfStorageKey: string | null;
-  actualizadoPorId: number | null; actualizadoPorNombre: string | null; actualizadoEn: Date;
+  actualizadoPorId: number | null; actualizadoPorNombre: string | null; actualizadoEn: Date; programacionId: string | null;
 }
 
 async function filaInforme(id: string): Promise<FilaInforme | null> {
@@ -125,6 +125,7 @@ async function filaInforme(id: string): Promise<FilaInforme | null> {
     confirmadoPorId: flitoInformes.confirmadoPorId, confirmadoPorNombre: confirmador.name, confirmadoEn: flitoInformes.confirmadoEn,
     pdfStorageKey: flitoInformes.pdfStorageKey, actualizadoPorId: flitoInformes.actualizadoPorId,
     actualizadoPorNombre: actualizador.name, actualizadoEn: flitoInformes.actualizadoEn,
+    programacionId: flitoInformes.programacionId,
   }).from(flitoInformes)
     .innerJoin(clients, eq(clients.id, flitoInformes.companiaId))
     .leftJoin(generador, eq(generador.id, flitoInformes.generadoPorId))
@@ -139,6 +140,9 @@ const aDetalle = (f: FilaInforme): InformeDetalle => ({
   modeloSnapshot: f.modeloSnapshot, datos: f.datos, hallazgos: f.hallazgos, hallazgosOrigen: f.hallazgosOrigen,
   confirmadoPor: refUsuario(f.confirmadoPorId, f.confirmadoPorNombre), confirmadoEn: fecha(f.confirmadoEn),
   pdfDisponible: f.pdfStorageKey != null,
+  programacion: f.programacionId ? { id: f.programacionId } : null,
+  // (c) C0: el contrato ya lleva `envio`; C1 lo rellena con la última fila del outbox (`resumenEnvio`).
+  envio: null,
 });
 
 const conflicto = (error: ConflictoInforme['error'], f: FilaInforme): ConflictoInformeError => new ConflictoInformeError({

@@ -2,7 +2,8 @@
 // Diseño: docs/diseno/epica-14911-clientes-360-informes.md §3.2–§3.4 y §3.8 (B0). Las rutas son relativas al montaje
 // `/api/flito/informes`: `GET /clientes`, `GET|POST /modelos`, `PUT|DELETE /modelos/:id`, `POST /informes/buscar`,
 // `POST /informes`, `GET /informes/:id`, `GET /informes/:id/pdf`, `PUT /informes/:id/hallazgos`,
-// `POST /informes/:id/confirmar`.
+// `POST /informes/:id/confirmar`. (c), §4.2: `GET /informes/:id/envio`, `POST /informes/:id/enviar`,
+// `POST /programaciones/buscar`, `POST /programaciones`, `GET|PUT|DELETE /programaciones/:id`.
 //
 // Habeas Data (Ley 1581, AGENTS §14 y §16): `DatosInforme` lleva SOLO agregados. No tiene ningún campo de gestor,
 // documento, correo ni placa: la garantía de que el PDF no los lleva es estructural (el molde no tiene de dónde
@@ -20,6 +21,13 @@ export const FUNCION_INFORMES_GENERAR = 'informes.informe.generar';
 export const FUNCION_INFORMES_MODELOS_VER = 'informes.modelos.ver';
 /** `POST /modelos`, `PUT /modelos/:id` y `DELETE /modelos/:id` (borrado lógico). */
 export const FUNCION_INFORMES_MODELOS_GESTIONAR = 'informes.modelos.gestionar';
+/** (c) `GET /informes/:id/envio` y `POST /informes/:id/enviar` (acción `accion.informes.enviar`, 0357). */
+export const FUNCION_INFORMES_ENVIAR = 'informes.informe.enviar';
+/**
+ * (c) `POST /programaciones/buscar`, `GET /programaciones/:id`, `POST /programaciones`, `PUT /programaciones/:id` y
+ * `DELETE /programaciones/:id` (acción `accion.informes.programar`, 0357).
+ */
+export const FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR = 'informes.programaciones.gestionar';
 
 // ── Catálogo cerrado de secciones e indicadores ─────────────────────────────────────────────────────────────────
 
@@ -88,6 +96,16 @@ export const NOMBRE_MODELO_INFORME_MAX = 120;
 export const HALLAZGOS_INFORME_MAX = 4000;
 export const TAMANOS_PAGINA_INFORMES = [10, 25, 50] as const;
 export type TamanoPaginaInformes = (typeof TAMANOS_PAGINA_INFORMES)[number];
+/** (c) Tope de `para` (mínimo 1) y, aparte, de `cc` (mínimo 0) en el envío y en la programación. */
+export const DESTINATARIOS_INFORME_MAX = 10;
+/** (c) Largo máximo de una dirección de correo (RFC 5321). */
+export const CORREO_INFORME_MAX = 254;
+/** (c) Asunto: 1..200, sin saltos de línea (CR/LF). */
+export const ASUNTO_INFORME_MAX = 200;
+/** (c) Cuerpo en texto plano (sin HTML: el servidor lo escapa): 1..5000. */
+export const CUERPO_INFORME_MAX = 5000;
+/** (c) Día del mes de una programación no diaria: 1..28 (todos los meses lo tienen). */
+export const DIA_DEL_MES_INFORME_MAX = 28;
 
 // ── Modelos ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -231,6 +249,10 @@ export interface InformeDetalle extends InformeResumen {
   confirmadoEn: string | null;
   /** Hay PDF en S3 para la versión vigente (`GET /informes/:id/pdf`). */
   pdfDisponible: boolean;
+  /** (c) La programación que lo generó (`origen = 'programado'`); null si es manual. */
+  programacion: { id: string } | null;
+  /** (c) La última fila del outbox del informe (sin direcciones); null si nunca se envió. */
+  envio: EnvioInformeResumen | null;
 }
 
 /** `POST /informes/buscar`: filtros en el body (AGENTS §14) + paginación. */
@@ -277,5 +299,209 @@ export const ERRORES_INFORMES = [
   'INFORME_SIN_DATOS',
   /** D-b13 (409): apagar `permiteProgramacion` en un modelo con programaciones activas. */
   'MODELO_CON_PROGRAMACIONES',
+  /** (c) 409: el informe ya tiene un envío pendiente (en `POST …/enviar` y en `PUT …/hallazgos`). */
+  'ENVIO_EN_CURSO',
+  /** (c) 503: sin SMTP configurado o sin `SMTP_FROM` válido; no se encola nada. */
+  'CORREO_NO_DISPONIBLE',
+  /** (c) 422: el modelo está eliminado o no tiene `permiteProgramacion`. */
+  'MODELO_NO_PROGRAMABLE',
+  /** (c) 404. */
+  'PROGRAMACION_NO_ENCONTRADA',
+  /** (c) 409 (D-c6): ya hay una programación viva del mismo cliente + modelo + frecuencia. */
+  'PROGRAMACION_DUPLICADA',
 ] as const;
 export type ErrorInformes = (typeof ERRORES_INFORMES)[number];
+
+// ── (c) Envío por correo ────────────────────────────────────────────────────────────────────────────────────────
+// Ley 1581 (AGENTS §14 y §16): las direcciones viajan SOLO en el body y solo salen por `GET /informes/:id/envio` y
+// `GET /programaciones/:id`, ambas con `logPiiAccess`. Los resúmenes (`EnvioInformeResumen`,
+// `ProgramacionInformeResumen`) llevan el número de destinatarios, nunca las direcciones.
+
+/** Estado de una fila del outbox (`flito_informe_outbox.estado`). */
+export const ESTADOS_ENVIO_INFORME = ['pendiente', 'enviado', 'error'] as const;
+export type EstadoEnvioInforme = (typeof ESTADOS_ENVIO_INFORME)[number];
+
+/**
+ * `flito_informe_outbox.error_codigo`: código propio, NUNCA el texto del servidor SMTP. Transitorios (se reintentan
+ * mientras `intentos < 5`): `ERROR_SMTP`, `ERROR_S3`. Terminales (→ informe `error_envio`): el resto.
+ */
+export const CODIGOS_ERROR_ENVIO_INFORME = [
+  'ERROR_SMTP', 'ERROR_S3', 'SMTP_RECHAZO_TAMANO', 'PDF_NO_DISPONIBLE', 'PDF_FORMATO_INVALIDO', 'VERSION_CAMBIADA',
+  'INTENTOS_AGOTADOS',
+] as const;
+export type CodigoErrorEnvioInforme = (typeof CODIGOS_ERROR_ENVIO_INFORME)[number];
+
+/** `POST /informes/:id/enviar`. Correos normalizados (trim + minúsculas), sin repetidos; lo que esté en `para` sale de `cc`. */
+export interface EnviarInformeBody {
+  /** Versión del informe que se ve en pantalla: 409 `VERSION_DESACTUALIZADA` si ya no es la vigente. */
+  version: number;
+  /** 1..`DESTINATARIOS_INFORME_MAX`. */
+  para: string[];
+  /** 0..`DESTINATARIOS_INFORME_MAX` (omitido = vacío). */
+  cc: string[];
+  /** 1..`ASUNTO_INFORME_MAX`, sin CR/LF. */
+  asunto: string;
+  /** Texto plano 1..`CUERPO_INFORME_MAX`; el servidor lo escapa a HTML. */
+  cuerpo: string;
+}
+
+/** Última fila del outbox de un informe, SIN direcciones (va en `InformeDetalle.envio` y en la respuesta de enviar). */
+export interface EnvioInformeResumen {
+  estado: EstadoEnvioInforme;
+  /** `para` + `cc` de esa fila. */
+  destinatarios: number;
+  /** Versión del informe (del PDF) que se envía o se envió. */
+  version: number;
+  intentos: number;
+  /** Solo con `estado = 'pendiente'`. */
+  proximoIntentoEn: string | null;
+  errorCodigo: CodigoErrorEnvioInforme | null;
+  actualizadoEn: string;
+}
+
+/** `POST /informes/:id/enviar` → 202. Encola y lanza un drenaje inmediato sin esperarlo. */
+export interface RespuestaEnviarInforme { envio: EnvioInformeResumen }
+
+/** De dónde sale la propuesta de destinatarios y textos (D-c3: programación → último del informe → último al cliente → plantilla). */
+export const FUENTES_PROPUESTA_ENVIO_INFORME = [
+  'programacion', 'ultimo_envio_informe', 'ultimo_envio_cliente', 'plantilla',
+] as const;
+export type FuentePropuestaEnvioInforme = (typeof FUENTES_PROPUESTA_ENVIO_INFORME)[number];
+
+/** Último envío terminado del informe (con direcciones: solo en `GET /informes/:id/envio`, con registro PII). */
+export interface UltimoEnvioInforme {
+  version: number;
+  para: string[];
+  cc: string[];
+  estado: Exclude<EstadoEnvioInforme, 'pendiente'>;
+  enviadoEn: string | null;
+  errorCodigo: CodigoErrorEnvioInforme | null;
+}
+
+/** Prellenado editable del panel «Enviar al cliente». `asunto` y `cuerpo` van con las variables ya sustituidas. */
+export interface PropuestaEnvioInforme {
+  para: string[];
+  cc: string[];
+  asunto: string;
+  cuerpo: string;
+  fuente: FuentePropuestaEnvioInforme;
+}
+
+/** `GET /informes/:id/envio` (con `logPiiAccess`, `camposAccedidos ['para','cc']`). */
+export interface EnvioInformeDetalle {
+  /** Hay una fila `pendiente` en el outbox: «Enviar» queda deshabilitado (409 `ENVIO_EN_CURSO`). */
+  enCurso: boolean;
+  ultimo: UltimoEnvioInforme | null;
+  propuesta: PropuestaEnvioInforme;
+}
+
+// ── (c) Plantillas de asunto y cuerpo (D-c9) ────────────────────────────────────────────────────────────────────
+
+/**
+ * Variables que se sustituyen en una sola pasada (lo que traiga el valor no se vuelve a interpretar): `{cliente}` =
+ * razón social, `{periodo}` = «1 al 30 de noviembre de 2026», `{desde}` / `{hasta}` = fechas del corte.
+ */
+export const VARIABLES_PLANTILLA_INFORME = ['cliente', 'periodo', 'desde', 'hasta'] as const;
+export type VariablePlantillaInforme = (typeof VARIABLES_PLANTILLA_INFORME)[number];
+
+/** Asunto por defecto (D-c9). */
+export const ASUNTO_INFORME_POR_DEFECTO = 'Informe de operación — {cliente} — {periodo}';
+/** Cuerpo por defecto (D-c9): saludo + aviso de que el PDF va adjunto. Texto plano. */
+export const CUERPO_INFORME_POR_DEFECTO = [
+  'Buen día,',
+  '',
+  'Adjuntamos el informe de operación de {cliente} correspondiente al periodo {periodo}.',
+  '',
+  'El informe va adjunto en PDF. Si tiene alguna pregunta, con gusto la atendemos.',
+  '',
+  'Cordialmente,',
+  'Equipo de Operaciones',
+].join('\n');
+
+// ── (c) Programaciones ──────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * `flito_informe_programaciones.ultimo_resultado` (§4.4): el desenlace del último corte que procesó el cron. La UI lo
+ * traduce a copy. `error_transitorio` no avanza el corte (se reintenta); el resto sí.
+ */
+export const RESULTADOS_CORTE_INFORME = [
+  'generado', 'ya_generado', 'sin_datos', 'cliente_sin_datos_fiscales', 'cliente_no_disponible', 'sin_modelo',
+  'error_transitorio', 'cortes_omitidos',
+] as const;
+export type ResultadoCorteInforme = (typeof RESULTADOS_CORTE_INFORME)[number];
+
+/**
+ * `POST /programaciones`. `diaDelMes`: null ⇔ `diaria`; si no, 1..`DIA_DEL_MES_INFORME_MAX`. `hora`: 0..23 (Bogotá).
+ * `asunto` y `cuerpo` son PLANTILLAS (admiten `VARIABLES_PLANTILLA_INFORME`). Sin retroactividad (D-c12): el primer
+ * corte es el siguiente disparo después de crearla.
+ */
+export interface CuerpoProgramacionInforme {
+  companiaId: number;
+  modeloId: string;
+  frecuencia: FrecuenciaInforme;
+  diaDelMes: number | null;
+  hora: number;
+  activa: boolean;
+  para: string[];
+  cc: string[];
+  asunto: string;
+  cuerpo: string;
+}
+
+/**
+ * `PUT /programaciones/:id`: el mismo cuerpo sin `companiaId` (la compañía no cambia). Cambiar `frecuencia`,
+ * `diaDelMes` u `hora`, o pasar `activa` a `true`, reinicia `vigenteDesde`. Reasignar `modeloId` es la salida de
+ * «Sin modelo válido».
+ */
+export type ActualizarProgramacionInformeBody = Omit<CuerpoProgramacionInforme, 'companiaId'>;
+
+/** Siguiente disparo (ISO, Bogotá −05:00) y el rango que cubrirá (`YYYY-MM-DD`). */
+export interface ProximoCorteInforme { disparo: string; desde: string; hasta: string }
+
+/** Fila de `POST /programaciones/buscar`. SIN direcciones (no lleva `logPiiAccess`). */
+export interface ProgramacionInformeResumen {
+  id: string;
+  compania: ClienteRef360;
+  /** `valido = false`: el modelo se eliminó o ya no permite programación («Sin modelo válido»). */
+  modelo: { id: string; nombre: string; valido: boolean };
+  frecuencia: FrecuenciaInforme;
+  diaDelMes: number | null;
+  hora: number;
+  activa: boolean;
+  /** `para` + `cc`. */
+  destinatarios: number;
+  /** null si está pausada o sin modelo válido. */
+  proximoCorte: ProximoCorteInforme | null;
+  ultimoCorteEn: string | null;
+  ultimoResultado: ResultadoCorteInforme | null;
+  /** El último informe que generó (para «Ver informe»); null si ninguno. */
+  ultimoInformeId: string | null;
+  vigenteDesde: string;
+  creadoEn: string;
+  actualizadoEn: string;
+}
+
+/** `GET /programaciones/:id`, 201 de `POST` y respuesta de `PUT` (con direcciones: `GET` lleva `logPiiAccess`). */
+export interface ProgramacionInforme extends ProgramacionInformeResumen {
+  para: string[];
+  cc: string[];
+  /** Plantillas (sin sustituir). */
+  asunto: string;
+  cuerpo: string;
+}
+
+/** `POST /programaciones/buscar`: filtros en el body (AGENTS §14) + paginación. */
+export interface BuscarProgramacionesBody {
+  companiaId?: number;
+  modeloId?: string;
+  activa?: boolean;
+  pagina: number;
+  tamano: TamanoPaginaInformes;
+}
+
+export interface PaginaProgramaciones {
+  items: ProgramacionInformeResumen[];
+  total: number;
+  pagina: number;
+  tamano: TamanoPaginaInformes;
+}
