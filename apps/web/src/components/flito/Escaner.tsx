@@ -36,7 +36,9 @@ const OCR_LECTURA_MS = 20000;
 const AYUDA_MS = 10000; // sin leer nada en este tiempo → sugerencia
 const AVISO_NO_LT_MS = 4000; // el aviso sigue visible mientras el código ajeno siga en cuadro
 const NO_ES_LT = 'Ese código no es de una licencia de tránsito. Apunte al código de barras del reverso de la licencia.';
-const SIN_OCR = 'No se pudo cargar el lector del número de la licencia. Escriba ese número en la lista.';
+// El número impreso debajo del código (sustrato, «LT» + 11 dígitos) se nombra por lo que se ve: hay OTRO número
+// de 11 dígitos, el de la licencia (frente), y el campo de la tarjeta donde va este se llama «N.º de LT».
+const SIN_OCR = 'No se pudo leer el número que empieza por LT. Escríbalo en la lista, en «N.º de LT».';
 
 export function escaneoDisponible(): boolean {
   if (typeof window === 'undefined') return false;
@@ -259,7 +261,7 @@ export default function Escaner({ onScan, onClose }: { onScan: (code: string, nu
           {!error && !listo && <div role="status" className={`rounded-full px-4 py-2 text-center text-sm ${VELO}`}>Abriendo cámara…</div>}
           {aviso && <div role="alert" className={`${NOTA} text-[color:var(--kit-rojo-texto)]`}>{aviso}</div>}
           {leyendo && (
-            <div role="status" className={`${PILDORA} text-[color:var(--color-action)]`}>Leyendo el número de la licencia…</div>
+            <div role="status" className={`${PILDORA} text-[color:var(--color-action)]`}>Leyendo el número que empieza por LT…</div>
           )}
           {conteo > 0 && !leyendo && (
             <div role="status" className={`max-w-full break-words ${PILDORA} text-[color:var(--kit-verde-texto)]`}>✓ {conteo} escaneada(s){ultima ? ` · última ${ultima}` : ''}</div>
@@ -274,7 +276,7 @@ export default function Escaner({ onScan, onClose }: { onScan: (code: string, nu
         <p role="status" className={`max-w-md rounded-[9px] px-4 py-2.5 text-center text-sm font-medium ${VELO}`}>
           {ayuda && !error
             ? '¿No lo lee? Acerque la licencia hasta que el código llene el recuadro y manténgala quieta y derecha. Si sigue sin leer, pulse «Listo» y use «Ingresar a mano».'
-            : 'Ubique dentro del recuadro blanco el código de barras del reverso de la licencia y el número impreso debajo de él.'}
+            : 'Ubique dentro del recuadro blanco el código de barras del reverso de la licencia y, debajo de él, el número que empieza por LT.'}
         </p>
       </div>
     </div>,
