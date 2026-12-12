@@ -3,7 +3,8 @@
 // llegan por `lib/informes.ts`.
 import { useState, type ReactNode } from 'react';
 import {
-  ETIQUETAS_SECCION_INFORME, type ClienteInforme, type EstadoInforme, type SeccionInforme,
+  ETIQUETAS_SECCION_INFORME, type ClienteInforme, type EstadoInforme, type FrecuenciaInforme, type ResultadoCorteInforme,
+  type SeccionInforme,
 } from '@operaciones/shared-types';
 import FlitComboboxBuscable, { type EstadoBuscable, type OpcionBuscable } from '../../components/flit/FlitComboboxBuscable';
 import StatusChip from '../../components/flit/StatusChip';
@@ -11,6 +12,16 @@ import { horaBogota } from '../../components/torre-cliente/piezas';
 
 export const ENVOLTURA = 'mx-auto flex w-full max-w-[1600px] flex-col gap-4 lg:gap-5';
 export const RUTA_INFORMES = '/flito/informes';
+export const RUTA_PROGRAMACIONES = '/flito/informes/programaciones';
+
+/** (c) Pestañas «Informes | Programaciones» (UX §18.1): solo con permiso de programar; sin él no se pinta la tira. */
+export const PESTANAS_INFORMES = [
+  { id: 'informes', etiqueta: 'Informes', to: RUTA_INFORMES },
+  { id: 'programaciones', etiqueta: 'Programaciones', to: RUTA_PROGRAMACIONES },
+];
+
+/** «1 destinatario» / «3 destinatarios». */
+export const nDestinatarios = (n: number): string => (n === 1 ? '1 destinatario' : `${n} destinatarios`);
 
 // ── Estado del informe (UX §3.3: los cuatro, para que (c) encaje sin tocar la lista) ────────────────────────────
 
@@ -177,4 +188,64 @@ export function ComboCliente({ id, clientes, valor, onElegir, onReintentar, conT
       />
     </div>
   );
+}
+
+// ── (c) Programaciones: copy de frecuencia, regla y último resultado (UX §18.2 y §18.3) ─────────────────────────
+
+export const FRECUENCIAS_UI: Readonly<Record<FrecuenciaInforme, { etiqueta: string; cubre: string }>> = {
+  diaria: { etiqueta: 'Diaria', cubre: 'Cada informe cubre el día anterior.' },
+  mensual: { etiqueta: 'Mensual', cubre: 'Cada informe cubre el mes anterior completo.' },
+  trimestral: { etiqueta: 'Trimestral', cubre: 'Cada informe cubre el trimestre anterior completo (cortes en enero, abril, julio y octubre).' },
+  semestral: { etiqueta: 'Semestral', cubre: 'Cada informe cubre el semestre anterior completo (cortes en enero y julio).' },
+  anual: { etiqueta: 'Anual', cubre: 'Cada informe cubre el año anterior completo (corte en enero).' },
+};
+
+/** `7` → «7:00 a. m.» (hora en punto de Bogotá). */
+export const horaLarga = (h: number): string => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`;
+
+/** «Día 5 de cada mes, 7:00 a. m.»; con `enFrase`, en minúscula para ir en medio de una frase. */
+export function cuandoCorta(f: FrecuenciaInforme, dia: number | null, hora: number, enFrase = false): string {
+  const h = horaLarga(hora);
+  const t = f === 'diaria' ? `Todos los días, ${h}`
+    : f === 'mensual' ? `Día ${dia} de cada mes, ${h}`
+      : f === 'trimestral' ? `Día ${dia} de enero, abril, julio y octubre, ${h}`
+        : f === 'semestral' ? `Día ${dia} de enero y julio, ${h}`
+          : `Día ${dia} de enero de cada año, ${h}`;
+  return enFrase ? t[0].toLowerCase() + t.slice(1) : t;
+}
+
+export const RESULTADOS_CORTE: Readonly<Record<ResultadoCorteInforme, { chip: string; tone: 'success' | 'neutral' | 'warning' | 'danger'; frase: string }>> = {
+  generado: { chip: 'Informe generado', tone: 'success', frase: 'Quedó por revisar.' },
+  ya_generado: { chip: 'Ya estaba generado', tone: 'neutral', frase: 'El informe de ese periodo ya existía: no se creó otro.' },
+  sin_datos: { chip: 'Sin datos', tone: 'neutral', frase: 'El cliente no tuvo operación en ese periodo: no se generó informe.' },
+  cliente_sin_datos_fiscales: { chip: 'Cliente sin datos fiscales', tone: 'warning', frase: 'Falta el documento o el nombre del cliente. Complételos en Clientes.' },
+  cliente_no_disponible: { chip: 'Cliente no disponible', tone: 'danger', frase: 'El cliente ya no existe en FLITO. Elimine esta programación.' },
+  sin_modelo: { chip: 'Sin modelo válido', tone: 'warning', frase: 'Su modelo se eliminó. Edítela y elija otro para que vuelva a generar.' },
+  error_transitorio: { chip: 'No se pudo generar', tone: 'warning', frase: 'Falló por un problema temporal. FLITO lo vuelve a intentar solo.' },
+  cortes_omitidos: { chip: 'Cortes sin generar', tone: 'warning', frase: 'FLITO estuvo detenido y no generó algunos cortes. Para esos periodos use «Nuevo informe».' },
+};
+
+/**
+ * Frecuencia de la programación que generó un informe, deducida de su periodo: el corte cubre siempre un día, un mes,
+ * un trimestre, un semestre o un año calendario completos (diseño §4.4). `null` si no encaja (no se adivina).
+ * `InformeDetalle.programacion` solo trae el id, y leer la programación registraría un acceso a PII sin necesidad.
+ */
+export function frecuenciaDelPeriodo({ desde, hasta }: { desde: string; hasta: string }): FrecuenciaInforme | null {
+  if (desde === hasta) return 'diaria';
+  const [y1, m1, d1] = desde.split('-').map(Number);
+  const [y2, m2, d2] = hasta.split('-').map(Number);
+  if (d1 !== 1 || d2 !== new Date(Date.UTC(y2, m2, 0)).getUTCDate()) return null;
+  const meses = (y2 - y1) * 12 + m2 - m1 + 1;
+  if (meses === 1) return 'mensual';
+  if (meses === 3 && [1, 4, 7, 10].includes(m1)) return 'trimestral';
+  if (meses === 6 && [1, 7].includes(m1)) return 'semestral';
+  if (meses === 12 && m1 === 1) return 'anual';
+  return null;
+}
+
+/** «10:50 a. m.» de un instante ISO, en hora de Bogotá (UTC−5 fijo, el mismo supuesto del API). */
+export function horaAmPm(iso: string): string {
+  const b = new Date(new Date(iso).getTime() - 5 * 3_600_000);
+  const h = b.getUTCHours();
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(b.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'a. m.' : 'p. m.'}`;
 }

@@ -4,6 +4,8 @@
 // quién y cuándo).
 // D-b3: se puede dejar vacío (la sección no sale en el PDF). D-b4: editar un `generado` lo deja `generado`.
 // D-b12: tope de 4 000 caracteres con contador.
+// (c) UX §17.1: con un envío en curso el editor queda deshabilitado con su motivo (evita el 409 `ENVIO_EN_CURSO`), y la
+// nota bajo el editor dice qué pasa con el envío según el estado (D-c4: editar un enviado lo devuelve a «Generado»).
 import { useId } from 'react';
 import { HALLAZGOS_INFORME_MAX, type InformeDetalle } from '@operaciones/shared-types';
 import InlineAlert from '../../components/flit/InlineAlert';
@@ -27,9 +29,9 @@ function quienGuardo(c: ConflictoInforme | null): string {
 }
 
 export default function HallazgosInforme({
-  inf, texto, setTexto, puedeEditar, guardando, fallo, conflicto = null, onGuardar, onDescartar, onCargarActual, className = '',
+  inf, texto, setTexto, puedeEditar, guardando, enviando = false, fallo, conflicto = null, onGuardar, onDescartar, onCargarActual, className = '',
 }: {
-  inf: InformeDetalle; texto: string; setTexto: (t: string) => void; puedeEditar: boolean; guardando: boolean;
+  inf: InformeDetalle; texto: string; setTexto: (t: string) => void; puedeEditar: boolean; guardando: boolean; enviando?: boolean;
   fallo: FalloHallazgos; conflicto?: ConflictoInforme | null; onGuardar: () => void; onDescartar: () => void; onCargarActual: () => void; className?: string;
 }) {
   const idTexto = useId();
@@ -59,8 +61,8 @@ export default function HallazgosInforme({
           {puedeEditar ? (
             <div className="flex flex-col gap-1.5">
               <label htmlFor={idTexto} className="text-[0.8125rem] font-semibold">Texto del PDF</label>
-              <textarea id={idTexto} rows={14} maxLength={HALLAZGOS_INFORME_MAX} value={texto} disabled={guardando}
-                aria-describedby={`${idTexto}-ayuda ${idTexto}-cuenta`}
+              <textarea id={idTexto} rows={14} maxLength={HALLAZGOS_INFORME_MAX} value={texto} disabled={guardando || enviando}
+                aria-describedby={`${idTexto}-ayuda ${idTexto}-cuenta${enviando ? ` ${idTexto}-envio` : ''}`}
                 placeholder="Escriba aquí lo más importante del periodo y qué le recomienda al cliente."
                 onChange={(e) => setTexto(e.target.value)}
                 className="w-full resize-y rounded-[9px] border border-[color:var(--color-border-control)] bg-[var(--color-surface-elevated)] px-3.5 py-2.5 text-sm leading-relaxed text-[color:var(--color-text-primary)] outline-none transition-[box-shadow,border-color] hover:border-[color:var(--kit-azul)] focus:border-[color:var(--kit-azul)] focus:shadow-[var(--kit-sombra)] disabled:opacity-70" />
@@ -70,8 +72,11 @@ export default function HallazgosInforme({
                   {largo.toLocaleString('es-CO')} / {HALLAZGOS_INFORME_MAX.toLocaleString('es-CO')}
                 </span>
               </div>
+              {enviando && (
+                <p id={`${idTexto}-envio`} className="m-0 text-xs font-medium text-[color:var(--color-text-secondary)]">No se pueden cambiar los hallazgos mientras se envía el informe.</p>
+              )}
               <div className="mt-1 flex flex-wrap gap-2">
-                <GradientButton variant="secondary" size="sm" ocupado={guardando} disabled={!sucio || fallo === 'conflicto'} onClick={onGuardar}>
+                <GradientButton variant="secondary" size="sm" ocupado={guardando} disabled={!sucio || fallo === 'conflicto' || enviando} onClick={onGuardar}>
                   {guardando ? 'Guardando…' : 'Guardar y actualizar el PDF'}
                 </GradientButton>
                 {sucio && !guardando && <button type="button" className={claseBoton('ghost', 'sm')} onClick={onDescartar}>Descartar cambios</button>}
@@ -86,7 +91,11 @@ export default function HallazgosInforme({
       )}
       {llevaHallazgos && puedeEditar && inf.estado !== 'por_revisar' && (
         <p className="m-0 text-xs text-[color:var(--color-text-secondary)]">
-          Cambiar los hallazgos crea una versión nueva del PDF; el informe sigue «Generado».
+          {inf.estado === 'enviado'
+            ? `Cambiar los hallazgos crea la versión ${inf.version + 1} del PDF y el informe vuelve a «Generado»: el cliente se queda con la versión ${inf.envio?.version ?? inf.version} hasta que le envíe la nueva.`
+            : inf.estado === 'error_envio'
+              ? `Cambiar los hallazgos crea la versión ${inf.version + 1} del PDF y el informe vuelve a «Generado».`
+              : 'Cambiar los hallazgos crea una versión nueva del PDF; el informe sigue «Generado».'}
         </p>
       )}
     </Tarjeta>

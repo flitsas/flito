@@ -16,6 +16,10 @@ export const PDF_DEMO = readFileSync(fileURLToPath(new URL('../fixtures/soporte-
 /** Las cuatro operaciones de Informes, sobre las de admin del fixture. */
 export const FUNCIONES_INFORMES = ['informes.informe.ver', 'informes.informe.generar', 'informes.modelos.ver', 'informes.modelos.gestionar'];
 export const conInformes = (extra: string[] = FUNCIONES_INFORMES) => ({ funciones: [...funcionesDe(ADMIN_USER), ...extra] });
+/** (c) Enviar y programar (solo admin): sobre las cuatro de (b). */
+export const FUNCION_ENVIAR = 'informes.informe.enviar';
+export const FUNCION_PROGRAMAR = 'informes.programaciones.gestionar';
+export const conEnvio = (extra: string[] = []) => conInformes([...FUNCIONES_INFORMES, FUNCION_ENVIAR, FUNCION_PROGRAMAR, ...extra]);
 /** Solo lectura: ver informes y modelos, sin generar ni gestionar. */
 export const soloLectura = () => ({ funciones: [...funcionesDe(ADMIN_USER), 'informes.informe.ver', 'informes.modelos.ver'] });
 
@@ -55,12 +59,16 @@ export function informe(id: string, cambios: Json = {}): Json {
     modeloSnapshot: { nombre: m.nombre, secciones: m.secciones, indicadores: m.indicadores, requiereRevision: true, permiteProgramacion: true },
     datos: { periodo: { desde: '2026-11-01', hasta: '2026-11-30' }, armadoEn: '2026-12-11T14:58:00.000Z', secciones: {} },
     hallazgos: HALLAZGOS_IA, hallazgosOrigen: 'ia', confirmadoPor: null, confirmadoEn: null, pdfDisponible: true,
+    programacion: null, envio: null,
     ...cambios,
   };
 }
 
 export const resumen = (inf: Json): Json => {
-  const { modeloSnapshot: _s, datos: _d, hallazgos: _h, hallazgosOrigen: _o, confirmadoPor: _cp, confirmadoEn: _ce, pdfDisponible: _p, ...r } = inf;
+  const {
+    modeloSnapshot: _s, datos: _d, hallazgos: _h, hallazgosOrigen: _o, confirmadoPor: _cp, confirmadoEn: _ce, pdfDisponible: _p,
+    programacion: _pr, envio: _e, ...r
+  } = inf;
   return r;
 };
 
@@ -71,6 +79,71 @@ export const LISTA = [
   informe(ID_SIN_IA, { estado: 'por_revisar', hallazgos: '', hallazgosOrigen: 'sin_ia', periodo: { desde: '2026-10-01', hasta: '2026-11-30' },
     generadoEn: '2026-12-01T13:10:00.000Z' }),
 ];
+
+// ── (c) Envío y programaciones (correos de demo en `@ejemplo.test`) ────────────────────────────────────────────
+
+export const CORREOS = {
+  a: ['gerencia@cliente-a.ejemplo.test', 'compras@cliente-a.ejemplo.test'],
+  aCc: ['asesor.a@flit.ejemplo.test'],
+};
+export const ID_ENVIADO = 'aaaaaaaa-0000-4000-8000-000000000004';
+export const ID_ERROR_ENVIO = 'aaaaaaaa-0000-4000-8000-000000000005';
+
+/** Fila del outbox sin direcciones (`EnvioInformeResumen`). */
+export const envio = (cambios: Json = {}): Json => ({
+  estado: 'pendiente', destinatarios: 3, version: 1, intentos: 0, proximoIntentoEn: null, errorCodigo: null,
+  actualizadoEn: '2026-12-11T15:05:00.000Z', ...cambios,
+});
+
+/** `GET /informes/:id/envio`. */
+export const envioDetalle = (fuente = 'ultimo_envio_cliente', cambios: Json = {}): Json => ({
+  enCurso: false, ultimo: null,
+  propuesta: {
+    para: fuente === 'plantilla' ? [] : CORREOS.a, cc: fuente === 'plantilla' ? [] : CORREOS.aCc,
+    asunto: `Informe de operación — ${CLIENTE_A} — 1 al 30 de noviembre de 2026`,
+    cuerpo: `Buenos días:\n\nAdjuntamos el informe de operación de ${CLIENTE_A} del 1 al 30 de noviembre de 2026.`,
+    fuente,
+  },
+  ...cambios,
+});
+
+export const ID_PROG_A = 'bbbbbbbb-0000-4000-8000-000000000001';
+export const ID_PROG_B = 'bbbbbbbb-0000-4000-8000-000000000002';
+export const ID_PROG_C = 'bbbbbbbb-0000-4000-8000-000000000003';
+
+/** `ProgramacionInforme` completa (con destinatarios y plantillas). */
+export function programacion(id: string, cambios: Json = {}): Json {
+  const m = MODELOS[0];
+  return {
+    id, compania: { id: 401, nombre: CLIENTE_A }, modelo: { id: m.id, nombre: m.nombre, valido: true },
+    frecuencia: 'mensual', diaDelMes: 5, hora: 7, activa: true, destinatarios: 3,
+    proximoCorte: { disparo: '2027-01-05T07:00:00-05:00', desde: '2026-12-01', hasta: '2026-12-31' },
+    ultimoCorteEn: '2026-12-05T12:00:00.000Z', ultimoResultado: 'generado', ultimoInformeId: ID_POR_REVISAR,
+    vigenteDesde: '2026-11-01T12:00:00.000Z', creadoEn: '2026-11-01T12:00:00.000Z', actualizadoEn: '2026-11-01T12:00:00.000Z',
+    para: CORREOS.a, cc: CORREOS.aCc, asunto: 'Informe de operación — {cliente} — {periodo}', cuerpo: 'Buenos días:\n\nAdjuntamos el informe de {cliente}.',
+    ...cambios,
+  };
+}
+export const resumenProgramacion = (p: Json): Json => {
+  const { para: _p, cc: _c, asunto: _a, cuerpo: _b, ...r } = p;
+  return r;
+};
+export const PROGRAMACIONES = [
+  programacion(ID_PROG_A),
+  programacion(ID_PROG_B, { compania: { id: 402, nombre: CLIENTE_B }, modelo: { id: MODELOS[1].id, nombre: MODELOS[1].nombre, valido: false },
+    proximoCorte: null, ultimoResultado: 'sin_modelo', ultimoInformeId: null, destinatarios: 1 }),
+  programacion(ID_PROG_C, { compania: { id: 408, nombre: CLIENTE_SIN_NIT }, frecuencia: 'diaria', diaDelMes: null, hora: 6, activa: false,
+    proximoCorte: null, ultimoCorteEn: null, ultimoResultado: null, ultimoInformeId: null }),
+];
+/** `POST /programaciones/buscar` sobre `PROGRAMACIONES`; `requierenAtencion` sin filtros (N-c2). */
+export function buscarProgramacionesEn(body: Json, lista: Json[] = PROGRAMACIONES): Json {
+  const f = lista.filter((p) => body.companiaId === undefined || (p.compania as { id: number }).id === body.companiaId);
+  const pagina = body.pagina as number;
+  const tamano = body.tamano as number;
+  const atencion = lista.filter((p) => p.activa && ((p.modelo as { valido: boolean }).valido === false
+    || ['sin_modelo', 'cliente_sin_datos_fiscales', 'cliente_no_disponible', 'cortes_omitidos'].includes(p.ultimoResultado as string))).length;
+  return { items: f.slice((pagina - 1) * tamano, pagina * tamano).map(resumenProgramacion), total: f.length, pagina, tamano, requierenAtencion: atencion };
+}
 
 /** Respuesta de cada endpoint: `{ status, body }`. Lo que el test no fija sale de los datos de arriba. */
 export interface MontajeInformes {
@@ -84,6 +157,12 @@ export interface MontajeInformes {
   hallazgos?: (id: string, body: Json) => { status: number; body: unknown };
   guardarModelo?: (body: Json, id: string | null) => { status: number; body: unknown };
   borrarModelo?: (id: string) => { status: number; body: unknown };
+  leerEnvio?: (id: string) => { status: number; body: unknown };
+  enviar?: (id: string, body: Json) => { status: number; body: unknown };
+  buscarProgramaciones?: (body: Json) => { status: number; body: unknown };
+  programacion?: (id: string) => { status: number; body: unknown };
+  guardarProgramacion?: (body: Json, id: string | null) => { status: number; body: unknown };
+  borrarProgramacion?: (id: string) => { status: number; body: unknown };
 }
 
 /** N4: informes `por_revisar` de la lista entera, SIN los filtros del body. */
@@ -142,6 +221,33 @@ export async function montarInformes(page: Page, m: MontajeInformes = {}) {
     if (metodo === 'PUT' && hall) {
       return r(m.hallazgos?.(hall[1], body ?? {}) ?? { status: 200,
         body: informe(hall[1], { hallazgos: body?.hallazgos, hallazgosOrigen: 'editado', version: Number(body?.version) + 1 }) });
+    }
+    const env = /^\/informes\/([^/]+)\/envio$/.exec(ruta);
+    if (metodo === 'GET' && env) return r(m.leerEnvio?.(env[1]) ?? { status: 200, body: envioDetalle() });
+    const enviar = /^\/informes\/([^/]+)\/enviar$/.exec(ruta);
+    if (metodo === 'POST' && enviar) {
+      return r(m.enviar?.(enviar[1], body ?? {}) ?? { status: 202, body: { envio: envio({ version: body?.version, destinatarios: ((body?.para as string[]) ?? []).length + ((body?.cc as string[]) ?? []).length }) } });
+    }
+    if (metodo === 'POST' && ruta === '/programaciones/buscar') {
+      return r(m.buscarProgramaciones?.(body ?? {}) ?? { status: 200, body: buscarProgramacionesEn(body ?? {}) });
+    }
+    if (metodo === 'POST' && ruta === '/programaciones') {
+      return r(m.guardarProgramacion?.(body ?? {}, null) ?? { status: 201,
+        body: programacion('bbbbbbbb-0000-4000-8000-000000000009', { ...body, compania: CLIENTES.find((c) => c.id === body?.companiaId) }) });
+    }
+    const prog = /^\/programaciones\/([^/]+)$/.exec(ruta);
+    if (prog && metodo === 'GET') {
+      const base = PROGRAMACIONES.find((p) => p.id === prog[1]);
+      return r(m.programacion?.(prog[1]) ?? (base ? { status: 200, body: base } : { status: 404, body: { error: 'PROGRAMACION_NO_ENCONTRADA' } }));
+    }
+    if (prog && metodo === 'PUT') {
+      const base = PROGRAMACIONES.find((p) => p.id === prog[1]) ?? programacion(prog[1]);
+      return r(m.guardarProgramacion?.(body ?? {}, prog[1]) ?? { status: 200, body: { ...base, ...body } });
+    }
+    if (prog && metodo === 'DELETE') {
+      const x = m.borrarProgramacion?.(prog[1]);
+      if (x && x.status !== 204) return json(route, x.status, x.body);
+      return route.fulfill({ status: 204, body: '' });
     }
     const det = /^\/informes\/([^/]+)$/.exec(ruta);
     if (metodo === 'GET' && det) {

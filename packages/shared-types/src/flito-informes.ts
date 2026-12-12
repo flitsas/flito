@@ -406,16 +406,19 @@ export type VariablePlantillaInforme = (typeof VARIABLES_PLANTILLA_INFORME)[numb
 
 /** Asunto por defecto (D-c9). */
 export const ASUNTO_INFORME_POR_DEFECTO = 'Informe de operación — {cliente} — {periodo}';
-/** Cuerpo por defecto (D-c9): saludo + aviso de que el PDF va adjunto. Texto plano. */
+/**
+ * Cuerpo por defecto (D-c9; copy de N-c4 aprobado por David el 2026-12-11): saludo, qué trae el PDF adjunto y a quién
+ * escribir, porque el remitente de FLITO no recibe respuestas (D-c10, sin Reply-To). Texto plano.
+ */
 export const CUERPO_INFORME_POR_DEFECTO = [
-  'Buen día,',
+  'Buenos días:',
   '',
-  'Adjuntamos el informe de operación de {cliente} correspondiente al periodo {periodo}.',
+  'Adjuntamos el informe de operación de {cliente} del {periodo}. Ahí encuentra los indicadores del periodo, los tiempos de servicio por tipo de trámite y nuestros hallazgos y recomendaciones.',
   '',
-  'El informe va adjunto en PDF. Si tiene alguna pregunta, con gusto la atendemos.',
+  'Si tiene preguntas, escríbale a su asesor de FLIT: este correo no recibe respuestas.',
   '',
   'Cordialmente,',
-  'Equipo de Operaciones',
+  'Equipo de Operaciones FLIT',
 ].join('\n');
 
 // ── (c) Programaciones ──────────────────────────────────────────────────────────────────────────────────────────

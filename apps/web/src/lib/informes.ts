@@ -5,9 +5,13 @@
 // Ley 1581 / AGENTS §14: los filtros de la lista van en el BODY de `POST /informes/buscar`; en el path solo viajan
 // ids opacos (uuid del informe o del modelo). Todo pasa por `api.ts` (Bearer, timeout de 90 s y cierre de sesión):
 // nada de `fetch` suelto. Los errores se traducen a copy pulido por motivo (tono usted): nunca el cuerpo crudo.
-import type {
-  BuscarInformesBody, CuerpoModeloInforme, EditarHallazgosBody, EstadoInforme, GenerarInformeBody, InformeDetalle,
-  ListaClientesInforme, ListaModelosInforme, ModeloInforme, PaginaInformes, RespuestaBorrarModelo, UsuarioRefInforme,
+import {
+  VARIABLES_PLANTILLA_INFORME,
+  type ActualizarProgramacionInformeBody, type BuscarInformesBody, type BuscarProgramacionesBody, type CuerpoModeloInforme,
+  type CuerpoProgramacionInforme, type EditarHallazgosBody, type EnviarInformeBody, type EnvioInformeDetalle, type EstadoInforme,
+  type FrecuenciaInforme, type GenerarInformeBody, type InformeDetalle, type ListaClientesInforme, type ListaModelosInforme,
+  type ModeloInforme, type PaginaInformes, type PaginaProgramaciones, type ProgramacionInforme, type RespuestaBorrarModelo,
+  type RespuestaEnviarInforme, type UsuarioRefInforme,
 } from '@operaciones/shared-types';
 import { api, ApiError } from './api';
 
@@ -63,6 +67,146 @@ export function confirmarInforme(id: string): Promise<InformeDetalle> {
 /** Control optimista por `version` (409 si no coincide). Re-renderiza el PDF y sube la versión. */
 export function editarHallazgosInforme(id: string, body: EditarHallazgosBody): Promise<InformeDetalle> {
   return api.put<InformeDetalle>(`${BASE}/informes/${encodeURIComponent(id)}/hallazgos`, body);
+}
+
+// ── (c) Envío por correo y programaciones ───────────────────────────────────────────────────────────────────────
+// Las direcciones viajan SOLO en el body (AGENTS §14): nada de correos en la URL ni en la query.
+
+/** `GET /informes/:id/envio`: propuesta del correo y último envío (lectura con `logPiiAccess` en el API). */
+export function leerEnvioInforme(id: string): Promise<EnvioInformeDetalle> {
+  return api.get<EnvioInformeDetalle>(`${BASE}/informes/${encodeURIComponent(id)}/envio`);
+}
+
+/** `POST /informes/:id/enviar` → 202: encola el envío; el desenlace se lee sondeando `GET /informes/:id`. */
+export function enviarInformeCliente(id: string, body: EnviarInformeBody): Promise<RespuestaEnviarInforme> {
+  return api.post<RespuestaEnviarInforme>(`${BASE}/informes/${encodeURIComponent(id)}/enviar`, body);
+}
+
+/** `POST /programaciones/buscar`: filtros en el body, nunca en la URL. */
+export function buscarProgramaciones(body: BuscarProgramacionesBody): Promise<PaginaProgramaciones> {
+  return api.post<PaginaProgramaciones>(`${BASE}/programaciones/buscar`, body);
+}
+
+export function obtenerProgramacion(id: string): Promise<ProgramacionInforme> {
+  return api.get<ProgramacionInforme>(`${BASE}/programaciones/${encodeURIComponent(id)}`);
+}
+
+export function crearProgramacion(body: CuerpoProgramacionInforme): Promise<ProgramacionInforme> {
+  return api.post<ProgramacionInforme>(`${BASE}/programaciones`, body);
+}
+
+export function guardarProgramacion(id: string, body: ActualizarProgramacionInformeBody): Promise<ProgramacionInforme> {
+  return api.put<ProgramacionInforme>(`${BASE}/programaciones/${encodeURIComponent(id)}`, body);
+}
+
+/** Borrado lógico (204). */
+export function borrarProgramacion(id: string): Promise<unknown> {
+  return api.delete<unknown>(`${BASE}/programaciones/${encodeURIComponent(id)}`);
+}
+
+/** Por qué no salió `POST …/enviar` (UX §17.2): cada uno tiene su copy; `campos` = 400 con los campos marcados. */
+export type FalloEnvioInforme = 'en_curso' | 'version' | 'estado' | 'correo' | 'pdf' | 'limite' | 'campos' | 'red';
+
+export function falloEnvioInforme(e: unknown): FalloEnvioInforme {
+  if (!(e instanceof ApiError)) return 'red';
+  const marca = codigoErrorInformes(e);
+  if (marca.includes('ENVIO_EN_CURSO')) return 'en_curso';
+  if (marca.includes('VERSION_DESACTUALIZADA')) return 'version';
+  if (marca.includes('ESTADO_INVALIDO')) return 'estado';
+  if (marca.includes('CORREO_NO_DISPONIBLE') || e.status === 503) return 'correo';
+  if (marca.includes('PDF_NO_DISPONIBLE')) return 'pdf';
+  if (e.status === 429) return 'limite';
+  if (e.status === 400 && camposDelError(e).length) return 'campos';
+  return 'red';
+}
+
+/** Por qué no se guardó una programación (UX §18.5). */
+export type FalloProgramacion = 'duplicada' | 'sin_datos_fiscales' | 'modelo_no_programable' | 'no_encontrada' | 'campos' | 'red';
+
+export function falloProgramacion(e: unknown): FalloProgramacion {
+  if (!(e instanceof ApiError)) return 'red';
+  const marca = codigoErrorInformes(e);
+  if (marca.includes('PROGRAMACION_DUPLICADA')) return 'duplicada';
+  if (marca.includes('CLIENTE_SIN_DATOS_FISCALES')) return 'sin_datos_fiscales';
+  if (marca.includes('MODELO_NO_PROGRAMABLE')) return 'modelo_no_programable';
+  if (marca.includes('PROGRAMACION_NO_ENCONTRADA')) return 'no_encontrada';
+  if (e.status === 400 && camposDelError(e).length) return 'campos';
+  return 'red';
+}
+
+/** Rutas de los campos que el 400 de Zod marca (`para.2`, `asunto`…): solo rutas, nunca valores. */
+export function camposDelError(e: unknown): string[] {
+  const c = cuerpoError(e).campos;
+  return Array.isArray(c) ? c.filter((x): x is string => typeof x === 'string') : [];
+}
+
+// ── (c) Plantillas y cortes: espejo del API para la previa del panel (N-c5) ────────────────────────────────────
+
+const MESES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const partesFecha = (f: string) => { const [y, m, d] = f.split('-').map(Number); return { y, m: m - 1, d }; };
+
+/** N-c5: `YYYY-MM-DD` → «1 nov 2026». Mismo formato que `fechaCortaInforme` de `flito-informes.correo.ts` del API. */
+export function fechaCortaInforme(f: string): string {
+  const p = partesFecha(f);
+  return `${p.d} ${MESES_C[p.m]} ${p.y}`;
+}
+
+/** `{periodo}`: «1 al 30 de noviembre de 2026» (mismo formato que `periodoLegible` del API). */
+export function periodoLegible(desde: string, hasta: string): string {
+  const a = partesFecha(desde);
+  const b = partesFecha(hasta);
+  const fin = `${b.d} de ${MESES_L[b.m]} de ${b.y}`;
+  if (desde === hasta) return fin;
+  if (a.y !== b.y) return `${a.d} de ${MESES_L[a.m]} de ${a.y} al ${fin}`;
+  if (a.m !== b.m) return `${a.d} de ${MESES_L[a.m]} al ${fin}`;
+  return `${a.d} al ${fin}`;
+}
+
+/** Sustituye `{cliente}`, `{periodo}`, `{desde}` y `{hasta}` en una sola pasada (como `renderPlantilla` del API). */
+export function renderPlantillaInforme(t: string, v: { cliente: string; desde: string; hasta: string }): string {
+  const valores: Record<string, string> = {
+    cliente: v.cliente, periodo: periodoLegible(v.desde, v.hasta), desde: fechaCortaInforme(v.desde), hasta: fechaCortaInforme(v.hasta),
+  };
+  return t.replace(/\{(cliente|periodo|desde|hasta)\}/g, (_m, k: string) => valores[k]);
+}
+
+/** Variables desconocidas de una plantilla («{mes}»), para el error en línea. */
+export function variablesInvalidas(t: string): string[] {
+  const validas: readonly string[] = VARIABLES_PLANTILLA_INFORME;
+  return [...t.matchAll(/\{([^{}]*)\}/g)].filter((m) => !validas.includes(m[1])).map((m) => m[0]);
+}
+
+const MESES_DISPARO: Record<Exclude<FrecuenciaInforme, 'diaria'>, { meses: readonly number[]; cubre: number }> = {
+  mensual: { meses: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], cubre: 1 },
+  trimestral: { meses: [0, 3, 6, 9], cubre: 3 },
+  semestral: { meses: [0, 6], cubre: 6 },
+  anual: { meses: [0], cubre: 12 },
+};
+const isoCivil = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+
+/**
+ * Siguiente corte estrictamente posterior a `ahora` (Bogotá UTC−5 fijo), espejo de `proximoCorte` de
+ * `flito-informes.cortes.ts`: solo para la previa «Primer informe» del panel; la lista usa `proximoCorte` del API.
+ */
+export function proximoCorteInforme(
+  frecuencia: FrecuenciaInforme, diaDelMes: number | null, hora: number, ahora = new Date(),
+): { fecha: string; desde: string; hasta: string } {
+  const b = new Date(ahora.getTime() - 5 * 3_600_000);
+  const y0 = b.getUTCFullYear(); const m0 = b.getUTCMonth(); const d0 = b.getUTCDate();
+  const despues = (y: number, m: number, d: number) => Date.UTC(y, m, d, hora + 5) > ahora.getTime();
+  if (frecuencia === 'diaria') {
+    const k = despues(y0, m0, d0) ? 0 : 1;
+    return { fecha: isoCivil(y0, m0, d0 + k), desde: isoCivil(y0, m0, d0 + k - 1), hasta: isoCivil(y0, m0, d0 + k - 1) };
+  }
+  const { meses, cubre } = MESES_DISPARO[frecuencia];
+  const dia = diaDelMes ?? 1;
+  for (let k = 0; ; k++) {
+    const y = y0 + Math.floor((m0 + k) / 12);
+    const m = (m0 + k) % 12;
+    if (!meses.includes(m) || !despues(y, m, dia)) continue;
+    return { fecha: isoCivil(y, m, dia), desde: isoCivil(y, m - cubre, 1), hasta: isoCivil(y, m, 0) };
+  }
 }
 
 // ── Errores → copy pulido ────────────────────────────────────────────────────────────────────────────────────────

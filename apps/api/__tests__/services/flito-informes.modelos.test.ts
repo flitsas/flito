@@ -11,6 +11,11 @@ vi.mock('../../src/db/client.js', () => {
   return { db, getPoolStats: vi.fn() };
 });
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: m.audit }));
+// errors.ts re-exporta errores de Torre/Jerarquía, cuyo grafo llega a shared/redis.js: sin este mock, ioredis
+// intenta conectar en CI y deja «Unhandled Rejection MaxRetriesPerRequestError» que tumba el shard.
+vi.mock('../../src/shared/redis.js', () => ({
+  getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
+}));
 
 const svc = await import('../../src/modules/flito-informes/flito-informes.modelos.service.js');
 const { cuerpoModeloInformeSchema } = await import('../../src/modules/flito-informes/flito-informes.esquemas.js');

@@ -5,9 +5,14 @@
 // JavaScript del documento), «Abrir en otra pestaña» y «Descargar PDF». El `objectURL` se revoca al cambiar o salir.
 // N5: el 409 (al confirmar o al guardar los hallazgos) trae el estado vigente y quién y cuándo lo tocó: el aviso lo
 // dice sin otra lectura y ofrece recargar. Al guardar, el texto del usuario se conserva hasta que cargue la versión actual.
+// (c) Envío (UX §17): tarjeta de estado + panel «Enviar al cliente». Tras el 202, sondeo de `GET /informes/:id` cada
+// 5 s durante 2 min como mucho mientras el envío siga `pendiente` (N-c7); se para al desmontar y no recarga el PDF si
+// la versión no cambió. Sin toast al encolar (el estado persistente va en la tarjeta); toast al llegar a «Enviado».
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { FUNCION_INFORMES_GENERAR, type InformeDetalle } from '@operaciones/shared-types';
+import {
+  FUNCION_INFORMES_ENVIAR, FUNCION_INFORMES_GENERAR, FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR, type InformeDetalle,
+} from '@operaciones/shared-types';
 import PageHeaderCard from '../../components/flit/PageHeaderCard';
 import InlineAlert from '../../components/flit/InlineAlert';
 import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
@@ -22,9 +27,13 @@ import {
   type ConflictoInforme, confirmarInforme, conflictoInforme, editarHallazgosInforme, errorInformes, obtenerInforme, pdfInforme,
 } from '../../lib/informes';
 import HallazgosInforme, { type FalloHallazgos } from './HallazgosInforme';
-import { ChipEstado, ENVOLTURA, RUTA_INFORMES, fechaHora, periodoInforme } from './piezasInformes';
+import EnviarInforme from './EnviarInforme';
+import TarjetaEstado, { envioEnCurso } from './EstadoInforme';
+import { ENVOLTURA, RUTA_INFORMES, fechaHora, nDestinatarios, periodoInforme } from './piezasInformes';
 
 const MIGA = [{ etiqueta: 'Informes', to: RUTA_INFORMES }];
+const SONDEO_MS = 5000;
+const SONDEO_MAX_MS = 120_000;
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Estado = { tipo: 'cargando' } | { tipo: 'no_encontrado' } | { tipo: 'error' } | { tipo: 'ok'; inf: InformeDetalle };
@@ -94,6 +103,8 @@ function copyConflictoEstado(c: ConflictoInforme): string {
 function Detalle({ inicial }: { inicial: InformeDetalle }) {
   const { hasFuncion } = useAuth();
   const puedeGenerar = hasFuncion(FUNCION_INFORMES_GENERAR);
+  const puedeEnviar = hasFuncion(FUNCION_INFORMES_ENVIAR);
+  const puedeProgramar = hasFuncion(FUNCION_INFORMES_PROGRAMACIONES_GESTIONAR);
   const [inf, setInf] = useState<InformeDetalle>(inicial);
   const [texto, setTexto] = useState(inicial.hallazgos);
   const [guardando, setGuardando] = useState(false);
@@ -214,6 +225,60 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
     }
   };
 
+  // ── (c) Envío: panel, sondeo y desenlace ──
+  const [panelEnvio, setPanelEnvio] = useState(false);
+  const [tardando, setTardando] = useState(false);
+  const [actualizando, setActualizando] = useState(false);
+  const tarjetaEstado = useRef<HTMLElement>(null);
+  const disparadorEnvio = useRef<HTMLButtonElement>(null);
+  const enCurso = envioEnCurso(inf);
+  const [inicioSondeo, setInicioSondeo] = useState<number | null>(() => (envioEnCurso(inicial) ? Date.now() : null));
+  const infRef = useRef(inf);
+  infRef.current = inf;
+  const sucioRef = useRef(sucio);
+  sucioRef.current = sucio;
+
+  /** Aplica una lectura nueva y avisa si el envío terminó bien (toast) — el error lo cuenta la tarjeta. */
+  const alLeer = useCallback((nuevo: InformeDetalle) => {
+    const antes = infRef.current;
+    if (envioEnCurso(antes) && nuevo.envio?.estado === 'enviado') {
+      toastOk(`Informe enviado a ${nDestinatarios(nuevo.envio.destinatarios)}.`);
+    }
+    if (!envioEnCurso(nuevo)) { setInicioSondeo(null); setTardando(false); }
+    aplicarRef.current(nuevo, !sucioRef.current);
+  }, []);
+  const aplicarRef = useRef(aplicar);
+  aplicarRef.current = aplicar;
+
+  useEffect(() => {
+    if (inicioSondeo === null || !enCurso) return;
+    let vivo = true;
+    const t = setInterval(() => {
+      if (Date.now() - inicioSondeo > SONDEO_MAX_MS) { clearInterval(t); setTardando(true); return; }
+      obtenerInforme(inf.id).then((n) => { if (vivo) alLeer(n); }).catch(() => undefined);
+    }, SONDEO_MS);
+    return () => { vivo = false; clearInterval(t); };
+  }, [inicioSondeo, enCurso, inf.id, alLeer]);
+
+  const alEncolar = (envio: NonNullable<InformeDetalle['envio']>) => {
+    setPanelEnvio(false);
+    setInf((x) => ({ ...x, envio }));
+    setTardando(false);
+    setInicioSondeo(Date.now());
+    requestAnimationFrame(() => tarjetaEstado.current?.focus());
+  };
+
+  const actualizarEnvio = async () => {
+    setActualizando(true);
+    try {
+      alLeer(await obtenerInforme(inf.id));
+    } catch {
+      toastError('No pudimos actualizar el informe. Intente de nuevo.', () => void actualizarEnvio());
+    } finally {
+      setActualizando(false);
+    }
+  };
+
   const descargar = async () => {
     try {
       let url = pdf.tipo === 'ok' ? pdf.url : null;
@@ -235,12 +300,6 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
     }
   };
 
-  const metadatos = [
-    `Generado el ${fechaHora(inf.generadoEn)} ${inf.generadoPor ? `por ${inf.generadoPor.nombre}` : 'por una programación'}`,
-    `versión ${inf.version}`,
-    inf.confirmadoPor && inf.confirmadoEn ? `confirmado por ${inf.confirmadoPor.nombre} el ${fechaHora(inf.confirmadoEn)}` : null,
-  ].filter(Boolean).join(' · ');
-
   return (
     <div className={ENVOLTURA}>
       <PageHeaderCard title={inf.compania.nombre} icono="reportes" miga={MIGA}
@@ -251,29 +310,19 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
           </button>
         ) : undefined} />
 
-      {/* Revisión: estado + la única primaria de la página (si aplica). */}
-      <section className="card m-0! flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between" aria-label="Estado del informe">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <ChipEstado estado={inf.estado} />
-            <span className="text-sm font-medium">
-              {inf.estado === 'por_revisar'
-                ? 'Revise la previa y los hallazgos. Al confirmarlo, queda listo para el cliente.'
-                : 'Listo para el cliente: descargue el PDF.'}
-            </span>
-          </div>
-          <p className="m-0 text-xs text-[color:var(--color-text-secondary)]">{metadatos}</p>
-          {yaConfirmado && (
-            // Acción debajo del texto: con `accion` el aviso del kit no envuelve y en 375 px apretaba el texto.
-            <InlineAlert tono="info">
-              <p className="m-0">{yaConfirmado}</p>
-              <GradientButton variant="secondary" size="sm" className="mt-2" ocupado={recargando} onClick={() => void recargar()}>
-                {recargando ? 'Recargando…' : 'Recargar el informe'}
-              </GradientButton>
-            </InlineAlert>
-          )}
-        </div>
-        {inf.estado === 'por_revisar' && puedeGenerar && (
+      {/* Revisión y envío: estado + la única primaria de la página (si aplica). */}
+      <TarjetaEstado ref={tarjetaEstado} inf={inf} tardando={tardando} puedeEnviar={puedeEnviar} puedeProgramar={puedeProgramar}
+        disparadorEnvio={disparadorEnvio} onEnviar={() => setPanelEnvio(true)} onActualizar={() => void actualizarEnvio()} actualizando={actualizando}
+        avisos={yaConfirmado && (
+          // Acción debajo del texto: con `accion` el aviso del kit no envuelve y en 375 px apretaba el texto.
+          <InlineAlert tono="info">
+            <p className="m-0">{yaConfirmado}</p>
+            <GradientButton variant="secondary" size="sm" className="mt-2" ocupado={recargando} onClick={() => void recargar()}>
+              {recargando ? 'Recargando…' : 'Recargar el informe'}
+            </GradientButton>
+          </InlineAlert>
+        )}
+        confirmar={inf.estado === 'por_revisar' && puedeGenerar && (
           <div className="flex flex-col items-stretch gap-1 sm:items-start lg:items-end">
             <GradientButton ocupado={confirmando} disabled={sucio || guardando} aria-describedby={sucio ? idMotivo : undefined}
               onClick={() => void confirmar()}>
@@ -281,8 +330,7 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
             </GradientButton>
             {sucio && <span id={idMotivo} className="text-xs text-[color:var(--color-text-secondary)]">Guarde o descarte los cambios de los hallazgos antes de confirmar.</span>}
           </div>
-        )}
-      </section>
+        )} />
 
       {/* < lg: hallazgos antes que la previa (en móvil se lee antes lo que se edita, UX §10). */}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -318,11 +366,16 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
           )}
         </Tarjeta>
 
-        <HallazgosInforme inf={inf} texto={texto} setTexto={setTexto} puedeEditar={puedeGenerar} guardando={guardando}
+        <HallazgosInforme inf={inf} texto={texto} setTexto={setTexto} puedeEditar={puedeGenerar} guardando={guardando} enviando={enCurso}
           fallo={falloHallazgos} conflicto={conflicto} onGuardar={() => void guardar()} onCargarActual={() => void cargarActual()}
           onDescartar={() => { setTexto(inf.hallazgos); setFalloHallazgos(null); setConflicto(null); }}
           className="order-1 lg:sticky lg:top-4 lg:order-2" />
       </div>
+
+      {panelEnvio && (
+        <EnviarInforme inf={inf} restoreFocus={disparadorEnvio} onEncolado={alEncolar}
+          onCerrar={(refrescar) => { setPanelEnvio(false); if (refrescar) void actualizarEnvio(); }} />
+      )}
     </div>
   );
 }
