@@ -3,7 +3,7 @@ import {
   api, permisosApi, setToken, clearToken, getToken, completarPurgaCampo, ESPERA_PURGA_AL_ENTRAR_MS, limpiarDatosDeCampo, SESSION_ENDED_EVENT,
 } from './api';
 import { limpiarAvisos } from './conciliacionAviso';
-import { limpiarFiltrosTorre } from './torreFiltros';
+import { limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
 import { hasFuncion as hasFuncionDe, type UserRole } from './permissions';
 import type { RespuestaLogin, RespuestaSesion, TipoEnlace } from '@operaciones/shared-types';

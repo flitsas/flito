@@ -4,12 +4,13 @@
 // 5 páginas al montarse y NUNCA van en la URL. La placa no se guarda aquí jamás (solo vive en memoria del
 // Drawer). Se borran al cerrar sesión (`limpiarFiltrosTorre`, que llama `auth.tsx`).
 //
-// Archivo sin dependencias de React ni de shared-types en tiempo de ejecución: `auth.tsx` lo importa y va en
-// el chunk de /login (presupuesto de `check:bundle`).
+// Las claves y `limpiarFiltrosTorre` viven en `torreFiltrosAlmacen.ts` y aquí se reexportan: es lo único que
+// `auth.tsx` necesita y lo único de la Torre que viaja en el chunk de /login (presupuesto de `check:bundle`).
+// Este archivo viaja en el chunk de la Torre.
 
-export const CLAVE_FILTROS_TORRE = 'flito-torre-filtros';
-/** Fila de vista del Explorador (Top N, Absoluto/%, Comparar): sin PII, también solo en sessionStorage. */
-export const CLAVE_VISTA_TORRE = 'flito-torre-vista';
+import { CLAVE_FILTROS_TORRE } from './torreFiltrosAlmacen';
+
+export { CLAVE_FILTROS_TORRE, CLAVE_VISTA_TORRE, limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 
 /** Claves de periodo: con nombre, un mes concreto (`m:YYYY-MM`) o un rango personalizado. */
 export type PeriodoTorre =
@@ -97,12 +98,4 @@ export function guardarFiltrosTorre(f: FiltrosTorre): void {
     departamentos: f.departamentos, tiposTramite: f.tiposTramite, flitEstados: f.flitEstados,
   };
   try { sessionStorage.setItem(CLAVE_FILTROS_TORRE, JSON.stringify(v2)); } catch { /* sin almacenamiento: solo memoria */ }
-}
-
-/** Cierre de sesión: los filtros de un usuario no los hereda el siguiente en la misma pestaña. */
-export function limpiarFiltrosTorre(): void {
-  try {
-    sessionStorage.removeItem(CLAVE_FILTROS_TORRE);
-    sessionStorage.removeItem(CLAVE_VISTA_TORRE);
-  } catch { /* nada que barrer */ }
 }

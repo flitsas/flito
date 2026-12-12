@@ -39,9 +39,21 @@ async function getWorker(): Promise<Worker> {
 /** Dispara la carga del worker (para solaparla con el usuario apuntando la cámara). No lanza. */
 export function precargarOcr(): void { getWorker().catch(() => {}); }
 
-/** Promesa que resuelve cuando el worker está listo (para esperar antes del primer OCR). No lanza. */
-export async function ocrListo(): Promise<boolean> {
-  try { await getWorker(); return true; } catch { return false; }
+/** Resuelve con `alVencer` si `p` no termina en `ms` milisegundos (y limpia el temporizador). */
+export function conLimite<T>(p: Promise<T>, ms: number, alVencer: T): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const limite = new Promise<T>((r) => { t = setTimeout(() => r(alVencer), ms); });
+  return Promise.race([p, limite]).finally(() => clearTimeout(t));
+}
+
+/**
+ * Resuelve true cuando el worker está listo (para esperar antes del primer OCR). No lanza.
+ * Bug #15022: con `limiteMs`, resuelve false si la descarga (~4 MB, sin señal puede no terminar nunca) no
+ * acaba a tiempo; la descarga sigue en segundo plano y la próxima lectura la aprovecha si ya terminó.
+ */
+export async function ocrListo(limiteMs?: number): Promise<boolean> {
+  const listo = getWorker().then(() => true, () => false);
+  return limiteMs === undefined ? listo : conLimite(listo, limiteMs, false);
 }
 
 /** Extrae "LT"+11 dígitos del texto crudo de Tesseract, tolerante al prefijo mal leído. */
