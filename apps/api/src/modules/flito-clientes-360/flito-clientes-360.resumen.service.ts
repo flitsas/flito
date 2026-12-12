@@ -19,7 +19,7 @@
 //   Logs: solo el nombre de la operación y el motivo; nunca nombres de clientes.
 import {
   ALERTAS_TORRE_CLIENTE, CATALOGO_ORIGENES_TORRE_CLIENTE,
-  type BloqueTorreCliente, type ClaveAlertaTorreCliente, type ClienteLista360, type ListaClientes360,
+  type BloqueTorreCliente, type ClaveAlertaTorreCliente, type ClienteLista360, type ClienteRef360, type ListaClientes360,
   type MotivoErrorBloqueTorreCliente, type ResumenAlertasCliente360,
 } from '@operaciones/shared-types';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
@@ -179,6 +179,21 @@ async function cuentas(ids: readonly number[], hoy: string): Promise<CuentasPorC
   const calculadas = await conTope(enTorre((q) => cuentasDelMotor(q, ids, hoy)));
   await guardarCache(clave, calculadas);
   return calculadas;
+}
+
+/**
+ * R1 sin alertas ni motor (Épica #14911, PR b): los clientes activos no borrados, por nombre, solo id y nombre. La usa
+ * `GET /api/flito/informes/clientes` (quien usa Informes puede no tener `clientes_360.ver`). Mismo error que la lista.
+ */
+export async function listarClientesBase(): Promise<ClienteRef360[]> {
+  let filas: FilaCliente360[];
+  try {
+    filas = await repoClientes360.filas();
+  } catch (e) {
+    log.error({ op: 'listar-clientes-base', err: e instanceof Error ? e.name : undefined }, 'no se pudo leer la lista de clientes');
+    throw new Clientes360NoDisponibleError({ cause: e });
+  }
+  return filas.filter((f) => f.activo).map((f) => ({ id: f.id, nombre: f.nombre }));
 }
 
 /** `GET /clientes`. */

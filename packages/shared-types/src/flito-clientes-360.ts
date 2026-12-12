@@ -83,3 +83,53 @@ export type RespuestaFicha360 =
 export type ConsultaFicha360Body = RangoTorreClienteBody;
 /** Cuerpo de `POST /clientes/:clienteId/detalle`: el pedido de detalle de la torre del cliente, sin token. */
 export type DetalleFicha360Body = Omit<DetalleTorreClienteBody, 'token'>;
+
+// ── «Su día en Operaciones» (§2.8, Opción 2 — PR b) ──────────────────────────────────────────────────────────────
+
+/** `PUT` y `DELETE /clientes/:clienteId/rutina…`. La lectura (`GET …/rutina`) va con `FUNCION_CLIENTES_360_VER`. */
+export const FUNCION_CLIENTES_360_RUTINA_EDITAR = 'clients.clientes_360.rutina_editar';
+
+/** Quién hace la tarea: FLITO (automático) u Operaciones (manual). */
+export const RESPONSABLES_RUTINA = ['flito', 'operaciones'] as const;
+export type ResponsableRutina = (typeof RESPONSABLES_RUTINA)[number];
+
+export const TAREA_RUTINA_MAX = 160;
+/** Tope de filas manuales vivas por compañía (lo aplica el servicio: 422 `RUTINA_LLENA`). */
+export const FILAS_RUTINA_MAX = 30;
+
+/** Fila que escribe Operaciones (`flito_cliente_rutina`). `hora` en `HH:MM` (Bogotá). */
+export interface FilaRutinaCliente360 {
+  id: string;
+  hora: string;
+  tarea: string;
+  responsable: ResponsableRutina;
+  orden: number;
+  actualizadoEn: string;
+}
+
+/**
+ * Fila «FLITO lo hace», de solo lectura, derivada de la configuración real: horas de envío de soportes de la versión
+ * vigente de `flito-envio-soportes` y, desde (c), las programaciones de informes. Nunca se edita.
+ */
+export interface FilaRutinaAutomatica {
+  hora: string;
+  tarea: string;
+  origen: 'envio_soportes' | 'informe_programado';
+  /** Compañía de la fila (D-b11): en una concesión, la cabeza o la hija que la tiene configurada. */
+  compania: ClienteRef360;
+}
+
+/** `GET /clientes/:clienteId/rutina`. Las automáticas en su sobre `ok | error`: si fallan, las manuales llegan igual. */
+export interface RutinaCliente360 {
+  manuales: FilaRutinaCliente360[];
+  automaticas: BloqueTorreCliente<FilaRutinaAutomatica[]>;
+}
+
+/** `PUT /clientes/:clienteId/rutina`: sin `id` crea, con `id` edita. Responde la `FilaRutinaCliente360` guardada. */
+export interface GuardarFilaRutinaBody {
+  id?: string;
+  hora: string;
+  tarea: string;
+  responsable: ResponsableRutina;
+  orden: number;
+}

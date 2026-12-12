@@ -67,9 +67,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // 87 → 86 / 86 → 85 desde la Épica #14782: la 0341 retiró `pagina.flito_compuerta` (ADR-0057) y sale de «FLITO».
     // 86 → 88 / 85 → 87 desde la Épica #14712: entran `flito_envios` y `flito_envios_config` en «FLITO».
     // 88 → 89 / 87 → 88 desde la Épica #14911 (ADR-0061): entra `flito_clientes_360` en «FLITO».
+    // 89 → 91 / 88 → 90 desde la Épica #14911 PR b: entran `flito_informes` y `flito_informes_modelos` en «FLITO».
     const entradas = PAGE_GROUPS.flatMap((g) => g.pages);
-    expect(entradas).toHaveLength(89);
-    expect(new Set(entradas).size).toBe(88);
+    expect(entradas).toHaveLength(91);
+    expect(new Set(entradas).size).toBe(90);
     const repetidos = entradas.filter((s, i) => entradas.indexOf(s) !== i);
     expect(repetidos).toEqual(['transito']);
   });
@@ -95,7 +96,7 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     expect(catalogo.map((f) => f.codigo)).not.toContain('pagina.flito_ayuda');
   });
 
-  it('las funciones de tipo `pagina` del mundo plano son 72: los 89 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo`, `procesos_automaticos`, `flito_envios`, `flito_envios_config` y `flito_clientes_360` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
+  it('las funciones de tipo `pagina` del mundo plano son 72: los 91 slugs de PAGES menos `flito_ayuda`, `admin_rendimiento`, `flito_dr_flit`, las nueve de la Torre, `ia_consumo`, `procesos_automaticos`, `flito_envios`, `flito_envios_config`, `flito_clientes_360`, `flito_informes` y `flito_informes_modelos` (nacen en el árbol) y `flito_compuerta` (retirada)', () => {
     // HU #13255: +1 (`perfil`). HU #13421: +21 (una por ítem del menú PESV). HU #13422: +3 (Mantenimiento).
     // HU #13588: +1 en PAGES (`admin_rendimiento`), que nace en el árbol (la 0240): no es del mundo plano (≤ 0231).
     // HU #13941: +1 en PAGES (`flito_dr_flit`), que también nace en el árbol (la 0254).
@@ -107,9 +108,10 @@ describe('AC2-bis — los dos defectos del catálogo de origen, y el que no lo e
     // nombre de abajo queda como no-op documental.
     // Épica #14712: +2 en PAGES (`flito_envios`, `flito_envios_config`), que nacen en el árbol (la 0346).
     // Épica #14911 (ADR-0061): +1 en PAGES (`flito_clientes_360`), que nace en el árbol (la 0351).
-    expect(Object.keys(PAGES)).toHaveLength(89);
+    // Épica #14911 PR b: +2 en PAGES (`flito_informes`, `flito_informes_modelos`), que nacen en el árbol (la 0354).
+    expect(Object.keys(PAGES)).toHaveLength(91);
     expect(paginas).toHaveLength(72);
-    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_envios' && s !== 'flito_envios_config' && s !== 'flito_clientes_360' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
+    const esperados = Object.keys(PAGES).filter((s) => s !== 'flito_ayuda' && s !== 'admin_rendimiento' && s !== 'flito_dr_flit' && s !== 'ia_consumo' && s !== 'procesos_automaticos' && s !== 'flito_envios' && s !== 'flito_envios_config' && s !== 'flito_clientes_360' && s !== 'flito_informes' && s !== 'flito_informes_modelos' && s !== 'flito_compuerta' && !s.startsWith('torre_')).sort();
     expect(paginas.map((f) => f.codigo.replace('pagina.', '')).sort()).toEqual(esperados);
   });
 });
@@ -242,7 +244,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['bolsas.documentos.cargar', 3], ['bolsas.documentos.ver', 4],
       ['bolsas.movimientos.ver', 2], ['bolsas.recarga.registrar', 2],
       ['bolsas.transito.inactivar', 2],
-      ['clients.clientes_360.ver', 2], // Épica #14911 (ADR-0061, 0351): GET /clientes y POST /clientes/:clienteId/ficha
+      ['clients.clientes_360.rutina_editar', 2], // Épica #14911 PR b (0355): PUT y DELETE de la rutina
+      ['clients.clientes_360.ver', 3], // Épica #14911 (ADR-0061, 0351): GET /clientes y POST /clientes/:clienteId/ficha; + GET …/rutina (PR b)
       ['clients.torre_cliente.gestionar', 4], // Épica #14682 (ADR-0058): GET, PUT y POST /regenerar del enlace de la torre por cliente; + POST /exportar (B3)
       ['derechos.cola.ver', 2],
       ['descarte.masivo.ejecutar', 2], // Bug #14921 (0343): POST /previsualizar y POST /ejecutar del descarte masivo
@@ -255,6 +258,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // lectura (`GET /clases-bajo-cilindraje`) es la 3.ª ruta de `impuestos.cola.ver`.
       ['impuestos.clases_bajo_cilindraje.editar', 2], ['impuestos.cola.ver', 3],
       ['impuestos.tramite.certificar', 3],
+      // Épica #14911 PR b (0354): la lectura la piden GET /clientes, POST /informes/buscar, GET /informes/:id y su /pdf;
+      // generar, POST /informes, PUT …/hallazgos y POST …/confirmar; gestionar modelos, POST, PUT y DELETE de /modelos.
+      ['informes.informe.generar', 3], ['informes.informe.ver', 4], ['informes.modelos.gestionar', 3],
       ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros
       ['logistica.consola.ver', 3], // HU #14351: +POST /buscar
       ['logistica.documento.escanear', 2], ['logistica.documento.resolver_tramite', 3],

@@ -56,6 +56,7 @@ import {
 import { verificarCatalogoAlArrancar } from './modules/permisos/permisos.service.js';
 import { comprobarLlavesPiiAlArrancar } from './modules/privacy/rotacion/comprobar-llaves.js';
 import { closeRedis } from './shared/redis.js';
+import { cerrarNavegadorInformes } from './modules/flito-informes/flito-informes.render.js';
 import { cerrarUsoLegacy, flushUsoLegacy } from './modules/uso-legacy/uso-legacy.service.js';
 import { cerrarConsumoIa, vaciarConsumoIa } from './shared/ia-consumo/escritor.js';
 import { loggerFor } from './shared/logger.js';
@@ -250,6 +251,8 @@ function shutdown(signal: string) {
     log.info('HTTP cerrado');
     await cerrarUsoLegacy();
     await cerrarConsumoIa();
+    // Épica #14911: el Chromium de los informes (si quedó abierto) no debe sobrevivir al proceso.
+    await cerrarNavegadorInformes();
     try { await closeRedis(); } catch (e) { log.warn({ err: (e as Error).message }, 'redis close error'); }
     log.info('saliendo');
     process.exit(0);

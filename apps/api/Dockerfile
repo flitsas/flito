@@ -64,6 +64,16 @@ COPY packages/shared-types/package.json packages/shared-types/package.json
 # (ERR_MODULE_NOT_FOUND sin el symlink de node_modules/@operaciones/shared-types).
 RUN npm ci --omit=dev -w apps/api -w packages/shared-types && npm cache clean --force
 
+# Épica #14911 (ADR-0061): Chromium para el PDF de los informes a clientes (`flito-informes.render.ts`). Solo
+# `chromium-headless-shell` (basta para `page.pdf()`), con la revisión atada a `playwright-core` (fijado exacto en
+# apps/api/package.json) y sus librerías + fuentes del sistema (`--with-deps`, Debian 12). La etapa anula aquí el
+# `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` de arriba solo para este RUN. Fuera de /app: el `chown` de abajo no lo cubre,
+# así que se deja legible para `node` (los navegadores quedan 755 por defecto).
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= npx --no-install playwright-core install --with-deps --only-shell chromium \
+    && chmod -R a+rX /ms-playwright \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /app/apps/api/dist apps/api/dist
 # dist compilado de shared-types (su package.json apunta main → dist/index.js).
 COPY --from=build /app/packages/shared-types/dist packages/shared-types/dist
