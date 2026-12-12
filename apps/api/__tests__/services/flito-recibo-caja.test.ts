@@ -385,8 +385,11 @@ describe('AC7/AC8 — el tipo nuevo vive en el catálogo y NO entra en el ZIP ma
 
   it('TipoSoporteZip y ORDEN_TIPOS_SOPORTE_ZIP no lo contienen; soportes-zip.ts no lo referencia', () => {
     // Bug #14532: el recibo del impuesto son dos tipos del ZIP (liquidación y pago).
-    expect(Object.values(TipoSoporteZip)).toEqual(['factura_venta', 'liquidacion_impuesto', 'pago_impuesto', 'factura_soat']);
-    expect(ORDEN_TIPOS_SOPORTE_ZIP).toHaveLength(4);
+    // Épica #14682 (ADR-0058 D12): el catálogo suma `derecho_transito` y `logistica_entrega`; el recibo de caja sigue fuera.
+    expect(Object.values(TipoSoporteZip)).toEqual([
+      'factura_venta', 'liquidacion_impuesto', 'pago_impuesto', 'factura_soat', 'derecho_transito', 'logistica_entrega',
+    ]);
+    expect(ORDEN_TIPOS_SOPORTE_ZIP).toHaveLength(6);
     expect(ORDEN_TIPOS_SOPORTE_ZIP as readonly string[]).not.toContain('recibo_caja_impuesto');
     const zip = fuente('shared/soportes/soportes-zip.ts');
     expect(zip).not.toMatch(/RECIBO_CAJA|recibo_caja/);

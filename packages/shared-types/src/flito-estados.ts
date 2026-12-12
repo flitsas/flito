@@ -579,6 +579,18 @@ export const TipoSoporteZip = {
   PAGO_IMPUESTO: 'pago_impuesto',
   /** El comprobante/póliza que sube el gestor de SOAT. Nunca el comprobante PSE de conciliación. */
   FACTURA_SOAT: 'factura_soat',
+  /**
+   * Épica #14682 (ADR-0058 D12, diseño §13.7): el recibo del derecho de tránsito (`flito_soportes.tipo =
+   * 'derecho_tramite'`, ancla `derecho_id`). Hoy solo lo admite el ZIP público de la torre del cliente; las superficies
+   * internas (SOAT, Impuestos, Gestión) enumeran su subconjunto y lo rechazan con 400.
+   */
+  DERECHO_TRANSITO: 'derecho_transito',
+  /**
+   * Épica #14682 (§13.7): el ACTA DE ENTREGA AL CLIENTE (`flito_logistica_actas`, `punto='cliente'`, PDF), por los
+   * documentos del trámite (ancla `tramite_id`). No vive en `flito_soportes`. Nunca la foto del propietario de
+   * `flito_logistica_documentos` (biométrico, decisión de David). Mismo alcance que `DERECHO_TRANSITO`.
+   */
+  LOGISTICA_ENTREGA: 'logistica_entrega',
 } as const;
 
 export type TipoSoporteZip = (typeof TipoSoporteZip)[keyof typeof TipoSoporteZip];
@@ -597,6 +609,9 @@ export const ORDEN_TIPOS_SOPORTE_ZIP: readonly TipoSoporteZip[] = [
   TipoSoporteZip.LIQUIDACION_IMPUESTO,
   TipoSoporteZip.PAGO_IMPUESTO,
   TipoSoporteZip.FACTURA_SOAT,
+  // Épica #14682 §13.7: AL FINAL, para que el desempate y el orden de los cuatro tipos anteriores no se muevan.
+  TipoSoporteZip.DERECHO_TRANSITO,
+  TipoSoporteZip.LOGISTICA_ENTREGA,
 ];
 
 /**

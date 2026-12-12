@@ -873,3 +873,18 @@ export const torreClienteExportLimiter = rateLimit({
   message: { error: 'Hizo muchas descargas seguidas. Espere unos minutos e intente de nuevo.' },
   store: makeStore('rl:torre-cliente-export:'),
 });
+
+/**
+ * Épica #14682 (ADR-0058 D14): descarga individual de un soporte desde «Mis trámites» (`/tramites/soporte`).
+ * 60 cada 15 min por IP: es egreso binario y va aparte para no consumir el cupo de navegación ni el de exportes.
+ */
+export const torreClienteSoporteLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-soporte:'),
+  handler: frenoConRastro('torre-cliente-soporte'),
+  message: { error: 'Hizo muchas descargas seguidas. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:torre-cliente-soporte:'),
+});
