@@ -30,6 +30,7 @@ import BloqueServicios from '../components/torre-cliente/BloqueServicios';
 import PanelDetalle from '../components/torre-cliente/PanelDetalle';
 import { PeriodoTorreCliente } from '../components/torre-cliente/PeriodoTorreCliente';
 import { BotonExcelTorre, useDescargaExcelTorre } from '../components/torre-cliente/ExcelTorreCliente';
+import BloqueMisTramites from '../components/torre-cliente/BloqueMisTramites';
 
 type ClaveBloque = keyof BloquesTorreCliente;
 type EstadoPagina =
@@ -131,6 +132,15 @@ export default function PublicTorreCliente() {
   const ultimoRango = useRef<RangoTorreClienteBody>({});
   const ctrlRef = useRef<AbortController | null>(null);
   const excel = useDescargaExcelTorre('torre-cliente-excel');
+  // «Mis trámites» (L1): el atajo hace scroll + foco al `h2` y fuerza la carga perezosa. Nunca `href="#…"`: el hash es el token.
+  const tituloMisTramites = useRef<HTMLHeadingElement>(null);
+  const [cargarMisTramites, setCargarMisTramites] = useState(false);
+  const irAMisTramites = () => {
+    setCargarMisTramites(true);
+    tituloMisTramites.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    tituloMisTramites.current?.focus({ preventScroll: true });
+  };
+  const enlaceNoValido = useCallback(() => setEstado({ tipo: 'invalido' }), []);
 
   const consultar = useCallback((rango: RangoTorreClienteBody, conDatos: boolean) => {
     if (!token) return;
@@ -266,6 +276,11 @@ export default function PublicTorreCliente() {
                 Concesión: {cliente.companias.length} compañías <span aria-hidden="true" className={`transition-transform ${concesionAbierta ? 'rotate-180' : ''}`}>▾</span>
               </button>
             )}
+            {activa && (
+              <button type="button" className="enlace-btn" onClick={irAMisTramites} data-testid="atajo-mis-tramites">
+                Ver mis trámites y soportes <span aria-hidden="true">↓</span>
+              </button>
+            )}
             {activa && <span className="nota text-[color:var(--color-text-secondary)]">Actualizado hoy a las {horaBogota(activa.generadoEn)}</span>}
           </div>
           {cliente.esCabeza && (
@@ -319,6 +334,10 @@ export default function PublicTorreCliente() {
               <BloqueServicios soat={activa.bloques.soat} impuestos={activa.bloques.impuestos} derechos={activa.bloques.derechos}
                 cargando={cargando} alReintentar={reintentarBloque} />
             </section>
+            {token && (
+              <BloqueMisTramites token={token} rango={activa.rango} tituloRef={tituloMisTramites} cargarYa={cargarMisTramites}
+                alEnlaceNoValido={enlaceNoValido} />
+            )}
             <footer className="flex flex-wrap gap-x-6 gap-y-2 border-t border-[var(--color-border)] pt-3 text-xs text-[color:var(--color-text-tertiary)]">
               <span>Solo trámites de {cliente.nombre}{otras.length ? ` y su concesión: ${otras.join(', ')}` : ''}.</span>
               <span>Cada detalle sale de la misma consulta que su cifra.</span>

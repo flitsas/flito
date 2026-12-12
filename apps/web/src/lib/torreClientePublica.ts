@@ -15,6 +15,11 @@ import {
   type ExportarTorreClienteBody,
   type RespuestaTorreCliente,
   type ResultadoDetalleTorreCliente,
+  type ListarTramitesTorreClienteBody,
+  type ResultadoTramitesTorreCliente,
+  type DescargarSoporteTorreClienteBody,
+  type ZipSoportesTorreClienteBody,
+  CODIGO_ZIP_DEMASIADOS_REGISTROS,
 } from '@operaciones/shared-types';
 // Solo el ayudante PURO que lee el nombre del `Content-Disposition` (ya exportado): ni Bearer ni `endSession` entran.
 import { nombreDeContentDisposition } from './api';
@@ -73,8 +78,26 @@ async function tipoPorEstado(res: Response): Promise<TipoErrorTorreCliente> {
   return 'desconocido';
 }
 
+/**
+ * Cómo se traduce un fallo: la respuesta HTTP no-ok, la red (`porTiempo` = venció el tope) y un 200 que no se pudo
+ * leer como se esperaba. La consulta, el Excel y el soporte usan el de la consulta; el ZIP trae el suyo.
+ */
+interface TraductorErrores {
+  http: (res: Response) => Promise<Error>;
+  red: (porTiempo: boolean) => Error;
+  ilegible: () => Error;
+}
+const TRADUCTOR_CONSULTA: TraductorErrores = {
+  http: async (res) => new ErrorTorreClientePublica(await tipoPorEstado(res)),
+  red: (porTiempo) => new ErrorTorreClientePublica(porTiempo ? 'tiempo_agotado' : 'sin_conexion'),
+  ilegible: () => new ErrorTorreClientePublica('desconocido'),
+};
+
 /** El `fetch` público, con el tope de tiempo y el error traducido; `Accept` es lo único que cambia entre JSON y libro. */
-async function pedir<T>(ruta: string, body: unknown, accept: string, leer: (res: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
+async function pedir<T>(
+  ruta: string, body: unknown, accept: string, leer: (res: Response) => Promise<T>, signal?: AbortSignal,
+  traductor: TraductorErrores = TRADUCTOR_CONSULTA,
+): Promise<T> {
   const ctrl = new AbortController();
   let porTiempo = false;
   const reloj = setTimeout(() => { porTiempo = true; ctrl.abort(); }, TIMEOUT_MS);
@@ -94,14 +117,14 @@ async function pedir<T>(ruta: string, body: unknown, accept: string, leer: (res:
       });
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw new ErrorTorreClientePublica(porTiempo ? 'tiempo_agotado' : 'sin_conexion');
+      throw traductor.red(porTiempo);
     }
-    if (!res.ok) throw new ErrorTorreClientePublica(await tipoPorEstado(res));
+    if (!res.ok) throw await traductor.http(res);
     try {
       return await leer(res);
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw new ErrorTorreClientePublica(porTiempo ? 'tiempo_agotado' : 'desconocido');
+      throw porTiempo ? traductor.red(true) : traductor.ilegible();
     }
   } finally {
     clearTimeout(reloj);
@@ -189,4 +212,116 @@ export function mensajeErrorExcelTorreCliente(e: unknown): { mensaje: string; re
   const tipo = e instanceof ErrorTorreClientePublica ? e.tipo : 'desconocido';
   const mensaje = MENSAJES_EXCEL[tipo];
   return mensaje ? { mensaje, reintentable: false } : { mensaje: EXCEL_GENERICO, reintentable: true };
+}
+
+// ── «Mis trámites» (Épica #14682, PR3; diseño §13, UX docs/ux/epica-14682-mis-tramites.md) ─────────────────
+
+/** `POST /api/public/torre-cliente/tramites`: la página de trámites creados en el rango; token y placa en el body. */
+export function listarTramitesTorreCliente(body: ListarTramitesTorreClienteBody, signal?: AbortSignal): Promise<ResultadoTramitesTorreCliente> {
+  return post<ResultadoTramitesTorreCliente>('/public/torre-cliente/tramites', body, signal);
+}
+
+/** Un cuerpo JSON con 200 es un error vestido de éxito: no se entrega como archivo. */
+const esJson = (res: Response) => (res.headers.get('content-type') ?? '').includes('json');
+
+/**
+ * `POST /api/public/torre-cliente/tramites/soporte`: un soporte uno a uno. El nombre lo pone el servidor
+ * (`Content-Disposition`); `respaldo` solo si no viene. Errores con los tipos de la consulta (404 = el de enlace).
+ */
+export async function descargarSoporteTorreCliente(body: DescargarSoporteTorreClienteBody, respaldo: string): Promise<string> {
+  const { blob, nombre } = await pedir('/public/torre-cliente/tramites/soporte', body, '*/*', async (res) => {
+    if (esJson(res)) throw new Error('no es un archivo');
+    return { blob: await res.blob(), nombre: nombreDeContentDisposition(res.headers.get('content-disposition')) ?? respaldo };
+  });
+  entregarArchivo(blob, nombre);
+  return nombre;
+}
+
+/** Copy pulido de un soporte uno a uno (UX §5): `null` = el 404, que se resuelve re-pidiendo la lista. */
+export function mensajeErrorSoporteTorreCliente(e: unknown, larga: string, placa: string): { mensaje: string; reintentable: boolean } | null {
+  const tipo = e instanceof ErrorTorreClientePublica ? e.tipo : 'desconocido';
+  if (tipo === 'enlace_no_valido') return null;
+  if (tipo === 'demasiadas_consultas') return { mensaje: 'Demasiadas descargas seguidas. Espere un minuto e intente de nuevo.', reintentable: true };
+  return { mensaje: `No pudimos descargar ${larga} de ${placa}. Intente de nuevo.`, reintentable: true };
+}
+
+// ── ZIP: traductor propio (aquí el 422 son bytes, no `filas_excedidas`; el 400 se lee por `codigo`) ────────
+
+export type TipoErrorZipTorreCliente =
+  | 'enlace_no_valido'
+  | 'sin_soportes'
+  | 'demasiado_grande'
+  | 'demasiados_registros'
+  | 'seleccion_invalida'
+  | 'demasiadas_descargas'
+  | 'no_disponible'
+  | 'tiempo_agotado'
+  | 'sin_conexion'
+  | 'desconocido';
+
+const MENSAJES_ZIP: Record<TipoErrorZipTorreCliente, string> = {
+  enlace_no_valido: MENSAJE_ENLACE_NO_VALIDO_TORRE_CLIENTE,
+  sin_soportes: 'Ninguno de los trámites seleccionados tiene soportes de los tipos marcados. Marque otros tipos o cambie la selección.',
+  demasiado_grande: 'Los soportes elegidos pesan demasiado para un solo ZIP. Quite algunos trámites o tipos de soporte e intente de nuevo.',
+  demasiados_registros: 'Son demasiados trámites para un solo ZIP. Seleccione hasta 300 e intente de nuevo.',
+  seleccion_invalida: 'No pudimos preparar el ZIP con esta selección. Quite la selección, márquela de nuevo e intente otra vez.',
+  demasiadas_descargas: 'Demasiadas descargas seguidas. Espere un minuto e intente de nuevo.',
+  no_disponible: MENSAJE_NO_DISPONIBLE_TORRE_CLIENTE,
+  tiempo_agotado: 'La descarga tardó demasiado. Intente con menos trámites o en un momento.',
+  sin_conexion: 'No pudimos conectar con FLITO. Revise su conexión e intente de nuevo.',
+  desconocido: 'No pudimos preparar el ZIP. Intente de nuevo en un momento.',
+};
+/** Otro intento puede salir distinto: red, tope de tiempo, 429, 503 y lo desconocido. */
+const ZIP_REINTENTABLE: ReadonlySet<TipoErrorZipTorreCliente> = new Set(['demasiadas_descargas', 'no_disponible', 'tiempo_agotado', 'sin_conexion', 'desconocido']);
+
+export class ErrorZipTorreCliente extends Error {
+  readonly tipo: TipoErrorZipTorreCliente;
+  readonly reintentable: boolean;
+  constructor(tipo: TipoErrorZipTorreCliente) {
+    super(MENSAJES_ZIP[tipo]);
+    this.name = 'ErrorZipTorreCliente';
+    this.tipo = tipo;
+    this.reintentable = ZIP_REINTENTABLE.has(tipo);
+  }
+}
+
+async function tipoZipPorEstado(res: Response): Promise<TipoErrorZipTorreCliente> {
+  if (res.status === 404) return 'enlace_no_valido';
+  if (res.status === 409) return 'sin_soportes';
+  if (res.status === 422) return 'demasiado_grande';
+  if (res.status === 429) return 'demasiadas_descargas';
+  if (res.status === 503) return 'no_disponible';
+  if (res.status === 400) {
+    let codigo: unknown = null;
+    try { codigo = ((await res.json()) as { codigo?: unknown }).codigo; } catch { /* cuerpo no JSON: 400 genérico */ }
+    return codigo === CODIGO_ZIP_DEMASIADOS_REGISTROS ? 'demasiados_registros' : 'seleccion_invalida';
+  }
+  return 'desconocido';
+}
+
+const TRADUCTOR_ZIP: TraductorErrores = {
+  http: async (res) => new ErrorZipTorreCliente(await tipoZipPorEstado(res)),
+  red: (porTiempo) => new ErrorZipTorreCliente(porTiempo ? 'tiempo_agotado' : 'sin_conexion'),
+  ilegible: () => new ErrorZipTorreCliente('desconocido'),
+};
+
+/**
+ * `POST /api/public/torre-cliente/tramites/soportes/zip`: los soportes de los tipos marcados de los trámites elegidos.
+ * `signal` = «Cancelar» del modal (el `AbortError` se relanza tal cual). Devuelve el nombre del archivo.
+ */
+export async function descargarZipTorreCliente(body: ZipSoportesTorreClienteBody, signal?: AbortSignal): Promise<string> {
+  const { blob, nombre } = await pedir('/public/torre-cliente/tramites/soportes/zip', body, 'application/zip', async (res) => {
+    if (esJson(res)) throw new Error('no es un ZIP');
+    const declarado = nombreDeContentDisposition(res.headers.get('content-disposition'));
+    return { blob: await res.blob(), nombre: declarado && /\.zip$/i.test(declarado) ? declarado : 'soportes.zip' };
+  }, signal, TRADUCTOR_ZIP);
+  entregarArchivo(blob, nombre);
+  return nombre;
+}
+
+/** Error del ZIP pasado a copy pulido; un `AbortError` («Cancelar») devuelve `null`. */
+export function mensajeErrorZipTorreCliente(e: unknown): { tipo: TipoErrorZipTorreCliente; mensaje: string; reintentable: boolean } | null {
+  if (e instanceof ErrorZipTorreCliente) return { tipo: e.tipo, mensaje: e.message, reintentable: e.reintentable };
+  if (e instanceof DOMException && e.name === 'AbortError') return null;
+  return { tipo: 'desconocido', mensaje: MENSAJES_ZIP.desconocido, reintentable: true };
 }

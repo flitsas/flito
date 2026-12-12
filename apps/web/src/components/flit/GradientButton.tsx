@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 /**
  * Botón del UI Kit 2026 (`.btn` de la propuesta; Button de flit develop packages/ui). Píldora plana, sin degradado
@@ -29,7 +29,8 @@ export function claseBoton(variant: VarianteBoton = 'primary', size: 'sm' | 'md'
   return `${CLASE[variant]}${size === 'sm' ? ' sm' : ''}${extra ? ` ${extra}` : ''}`;
 }
 
-export default function GradientButton({
+/** Reenvía `ref` al `<button>` (p. ej. para devolver el foco al cerrar un modal). */
+const GradientButton = forwardRef<HTMLButtonElement, GradientButtonProps>(function GradientButton({
   variant = 'primary',
   size = 'md',
   ocupado = false,
@@ -37,10 +38,11 @@ export default function GradientButton({
   className = '',
   disabled,
   ...rest
-}: GradientButtonProps) {
+}, ref) {
   return (
     <button
       {...rest}
+      ref={ref}
       disabled={disabled || ocupado}
       aria-busy={ocupado || undefined}
       data-variante={DATA[variant]}
@@ -49,4 +51,6 @@ export default function GradientButton({
       {children}
     </button>
   );
-}
+});
+
+export default GradientButton;

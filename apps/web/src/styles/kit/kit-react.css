@@ -670,3 +670,8 @@ html { scroll-padding-top: calc(var(--kit-alto-barra) + var(--space-8)); scroll-
 .paginacion-tramites span { font-weight: 600; color: var(--color-text-secondary); }
 .paginacion-tramites .paginacion-tramites__sep { color: var(--color-text-tertiary); font-weight: 400; }
 .paginacion-tramites .paginacion-tramites__cuenta { color: var(--color-text-primary); }
+
+/* Fila marcada de una tabla con casillas (`tr[aria-selected="true"]`): fondo de hover del kit, en escritorio y en
+   tarjetas (en tarjetas las celdas van transparentes, así que el fondo lo lleva la fila). */
+.tabla-wrap tbody tr[aria-selected="true"] td { background: var(--flit-bg-hover); }
+.tabla-wrap[data-modo="tarjetas"] table:not(.matriz) tbody tr[aria-selected="true"] { background: var(--flit-bg-hover); }
