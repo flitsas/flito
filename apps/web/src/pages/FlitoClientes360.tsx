@@ -7,14 +7,17 @@
 // lista y de la ficha son independientes: si la lista falla, la ficha de la URL se sigue pintando (UX §6.2).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { RangoFechasTorreCliente, RangoTorreClienteBody, RespuestaFicha360 } from '@operaciones/shared-types';
+import { FUNCION_INFORMES_GENERAR, type RangoFechasTorreCliente, type RangoTorreClienteBody, type RespuestaFicha360 } from '@operaciones/shared-types';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import { FlitCard } from '../components/flit/flitPageKit';
 import { ErrorVista, Vacio } from '../components/flit/Cargador';
 import InlineAlert from '../components/flit/InlineAlert';
 import { claseBoton } from '../components/flit/GradientButton';
+import { Icono } from '../components/flit/kit/Icono';
 import PanelDetalle from '../components/torre-cliente/PanelDetalle';
 import { AbrirDetalleContexto, Esqueleto, horaBogota, type AperturaDetalle } from '../components/torre-cliente/piezas';
+import { useAuth } from '../lib/auth';
+import { hasPage } from '../lib/permissions';
 import { consultarFicha360, detalleFicha360, errorClientes360, listarClientes360, type TipoErrorClientes360 } from '../lib/clientes360';
 import SelectorClientes360, { type EstadoLista } from './clientes-360/SelectorClientes360';
 import Ficha360 from './clientes-360/Ficha360';
@@ -41,6 +44,10 @@ export default function FlitoClientes360() {
   const navegar = useNavigate();
   const clienteId = idDePath(param);
   const idValido = typeof clienteId === 'number' ? clienteId : null;
+  const { user, hasFuncion } = useAuth();
+  // «Nuevo informe» (PR b, UX informes §2): primaria de la cabecera con un cliente abierto; el cliente viaja en el
+  // estado del router (N8), nunca en la URL.
+  const puedeInforme = hasPage(user, 'flito_informes') && hasFuncion(FUNCION_INFORMES_GENERAR);
 
   // ── Lista ──
   const [lista, setLista] = useState<EstadoLista>({ tipo: 'cargando' });
@@ -96,7 +103,7 @@ export default function FlitoClientes360() {
   const ficha: EstadoFicha = fichaGuardada.tipo !== 'cargando' && fichaGuardada.id === idValido ? fichaGuardada : { tipo: 'cargando' };
   const r = ficha.tipo === 'ok' ? ficha.r : null;
   const generadoEn = r?.estado === 'activa' ? r.generadoEn : lista.tipo === 'ok' ? lista.datos.generadoEn : null;
-  const subtitulo = `Cómo va cada cliente: sus alertas y su operación del periodo${generadoEn ? ` · actualizado hoy a las ${horaBogota(generadoEn)}` : ''}`;
+  const subtitulo = `Cómo va cada cliente: sus alertas, su operación del periodo y su día en Operaciones${generadoEn ? ` · actualizado hoy a las ${horaBogota(generadoEn)}` : ''}`;
 
   let cuerpo;
   if (clienteId === null) {
@@ -143,7 +150,13 @@ export default function FlitoClientes360() {
   return (
     <AbrirDetalleContexto.Provider value={setApertura}>
       <div className={ENVOLTURA}>
-        <PageHeaderCard title="Cliente 360" icono="flito-clientes" subtitle={subtitulo} />
+        <PageHeaderCard title="Cliente 360" icono="flito-clientes" subtitle={subtitulo}
+          actions={puedeInforme && r ? (
+            <button type="button" className={claseBoton('primary')}
+              onClick={() => navegar('/flito/informes/nuevo', { state: { clienteId: r.cliente.id } })}>
+              <Icono nombre="mas" size={18} /> Nuevo informe
+            </button>
+          ) : undefined} />
         <SelectorClientes360 estado={lista} elegidoId={idValido} onElegir={elegir} alReintentar={cargarLista} />
         <p className="sr-only" aria-live="polite">{r && !recargando ? `Ficha de ${r.cliente.nombre}` : ''}</p>
         {cuerpo}
