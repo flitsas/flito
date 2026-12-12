@@ -42,6 +42,7 @@ export const PROCESOS_IA_FLITO = {
   // Agregados al implementar (mismo PR, contrato actualizado):
   ocr_fecha_expedicion: { modulo: 'bolsas_documentos', tipoTarea: 'ocr' },
   chat: { modulo: 'dr_flit', tipoTarea: 'chat' },
+  hallazgos_informe: { modulo: 'flito_informes', tipoTarea: 'redaccion' },
 } as const satisfies Record<string, { modulo: string; tipoTarea: TipoTareaIa }>;
 
 export type ProcesoIaFlito = keyof typeof PROCESOS_IA_FLITO;

@@ -1,18 +1,21 @@
 // Épica #14911 (ADR-0061) — El SQL de los permisos de la ficha «Cliente 360», GENERADO desde el código (molde de
-// `sql-envio-soportes.ts`, tramo `base`). Lo pegado entre las marcas «ÁRBOL GENERADO» de la 0351 es EXACTAMENTE la
-// salida de:
+// `sql-envio-soportes.ts`, tramo `base`). Lo pegado entre las marcas «ÁRBOL GENERADO» de la ÚLTIMA migración del árbol
+// (hoy la 0355, que suma `editar_rutina` del PR b; la 0351 ya aplicada no se edita) es EXACTAMENTE la salida de:
 //   npm run permisos:seed -w apps/api -- --arbol clientes-360            (siembra)
 //   npm run permisos:seed -w apps/api -- --arbol clientes-360 --reparto  (reparto)
-// `flito-clientes-360-permisos.test.ts` lo compara. Una acción nueva va en una migración NUEVA (otro tramo), nunca
-// editando la 0351 una vez aplicada. Las operaciones `clientes_360.*` no se siembran: nacen en el árbol.
+// `flito-clientes-360-permisos.test.ts` lo compara. Una acción nueva va en una migración NUEVA que repite el bloque
+// entero (es idempotente: `IS DISTINCT FROM` + `DO NOTHING`), nunca editando la 0351 una vez aplicada.
+// Las operaciones `clientes_360.*` no se siembran: nacen en el árbol.
 //
 // Reparto: SOLO `admin` (ADR-0022 AC2). `JOIN permisos_roles`: un ambiente sin el rol recibe 0 filas, no una FK rota.
 import { catalogoCompleto, type FuncionCatalogo } from '../catalogo.js';
 import { ancestrosDe, ROL_CON_TODAS_LAS_ACCIONES } from './expansion.js';
 import { lit } from './sql-arbol.js';
 
-/** Las acciones que estrena la 0351. */
-export const ACCIONES_SIEMBRA_CLIENTES_360 = ['accion.clientes_360.ver', 'accion.clientes_360.ver_detalle'] as const;
+/** Las acciones del ítem: `ver` y `ver_detalle` (0351) y `editar_rutina` (0355, PR b). */
+export const ACCIONES_SIEMBRA_CLIENTES_360 = [
+  'accion.clientes_360.ver', 'accion.clientes_360.ver_detalle', 'accion.clientes_360.editar_rutina',
+] as const;
 
 /** El ítem que estrena la 0351 (nivel 2), bajo `menu.operaciones`. */
 export const PAGINAS_CLIENTES_360 = ['pagina.flito_clientes_360'] as const;
@@ -50,7 +53,7 @@ export function paresRepartoClientes360(): [string, string][] {
 /** Reparto: solo `admin`, por `JOIN permisos_roles`. */
 export function sqlRepartoClientes360(): string {
   return [
-    '-- `admin` recibe las dos acciones y su cadena (ADR-0022 AC2). Ningún otro rol: el resto lo concede el panel de',
+    '-- `admin` recibe las acciones y su cadena (ADR-0022 AC2). Ningún otro rol: el resto lo concede el panel de',
     '-- permisos. JOIN a permisos_roles: un ambiente sin el rol recibe 0 filas.',
     'INSERT INTO permisos_rol_funcion (rol_codigo, funcion_codigo)',
     'SELECT v.rol, v.fn FROM (VALUES',

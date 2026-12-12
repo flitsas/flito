@@ -33,6 +33,7 @@ const MAPA: Record<string, readonly string[]> = {
     'flito_logistica', 'flito_logistica_ruta', 'flito_soat', 'flito_impuestos',
     'flito_envios', 'flito_envios_config', // Épica #14712 (0346): nacen en el árbol después de la 0315
     'flito_clientes_360', // Épica #14911 (0351): nace en el árbol después de la 0315
+    'flito_informes', 'flito_informes_modelos', // Épica #14911 PR b (0354): nacen en el árbol después de la 0315
   ],
   'menu.financiera': ['finanzas_reporte_costos', 'finanzas_gastos_diarios', 'flito_bolsas', 'flito_tarifas', 'flito_servicios_adicionales',
     'flito_comprobantes', 'flito_conciliacion', 'siigo_parametrizacion', 'siigo_operacion', 'siigo_credenciales'],
@@ -57,9 +58,10 @@ const MAPA: Record<string, readonly string[]> = {
  * Páginas nacidas en el árbol DESPUÉS de la 0315 bajo una de sus opciones nuevas (Épica #14712, la 0346). La 0315 no
  * las movió (no existían), así que no están en su mapa ni en el árbol de antes; sus acciones y operaciones tampoco.
  */
-const NACIDAS_TRAS_0315 = ['pagina.flito_envios', 'pagina.flito_envios_config', 'pagina.flito_clientes_360'];
+const NACIDAS_TRAS_0315 = ['pagina.flito_envios', 'pagina.flito_envios_config', 'pagina.flito_clientes_360', 'pagina.flito_informes', 'pagina.flito_informes_modelos'];
 const nacidoTras0315 = (c: string) => NACIDAS_TRAS_0315.includes(c) || c.startsWith('accion.envios.') || c.startsWith('accion.envios_config.') || c.startsWith('envio_soportes.')
-  || c.startsWith('accion.clientes_360.') || c.startsWith('clients.clientes_360.'); // Épica #14911 (0351)
+  || c.startsWith('accion.clientes_360.') || c.startsWith('clients.clientes_360.') // Épica #14911 (0351, 0355)
+  || c.startsWith('accion.informes.') || c.startsWith('accion.informes_modelos.') || c.startsWith('informes.'); // Épica #14911 PR b (0354)
 
 const hijosDe = (elemento: string) => ARBOL_PERMISOS.filter((n) => n.padre === elemento).map((n) => n.codigo).sort();
 

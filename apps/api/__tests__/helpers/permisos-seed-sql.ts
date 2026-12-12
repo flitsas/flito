@@ -107,6 +107,8 @@ export const MIGRACIONES_CON_REPARTO = [
   '0348_permisos_envio_soportes_registro.sql', // Épica #14712 (bloques 3–5): «Ver el registro de envíos», «Reenviar soportes» y «Ver la configuración de envíos», solo a `admin`
   '0350_permisos_perfil_mfa_gestionar.sql', // Épica #14706 (addendum ADR-0059, revoca D7): «Gestionar mi MFA» bajo Perfil, copia viva desde `pagina.perfil` (molde de la 0340)
   '0351_permisos_clientes_360.sql', // Épica #14911 (ADR-0061): «Cliente 360» bajo Operaciones (ver + ver detalle); reparto solo a `admin` (molde de la 0346)
+  '0354_permisos_informes.sql', // Épica #14911 (ADR-0061, PR b): «Informes» y «Modelos de informe» bajo Operaciones; reparto solo a `admin` (molde de la 0351)
+  '0355_permisos_clientes_360_rutina.sql', // Épica #14911 (ADR-0061, PR b): «Editar la rutina del cliente» en «Cliente 360»; repite el bloque de la 0351 + la acción nueva, solo a `admin`
   '0360_permisos_logistica_recogida.sql', // Épica #15021 (ADR-0062): «Ver la recogida», «Enviar y operar la recogida» y «Cambiar el mensajero de una OT», opcionales de `accion.logistica.ver_consola`; admin las tres, proveedor `ver` y `asignar` (molde de la 0285 + la 0299)
   '0366_permisos_logistica_direcciones.sql', // Épica #15021 (B4): «Ver las direcciones de entrega» y «Gestionar las direcciones de entrega», opcionales de `accion.logistica.ver_consola`; admin y proveedor las dos (molde de la 0360)
   '0368_flito_logistica_flit.sql', // Épica #15021 (N2): «Recibir en FLIT», opcional de `accion.logistica.despachar_entregar_devolver`, solo a `admin` con su cadena (forma de la 0357); partes 2 y 3 sin permisos

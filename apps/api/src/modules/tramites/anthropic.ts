@@ -27,7 +27,7 @@ const log = loggerFor('tramite.ia');
 export const URL_MENSAJES_ANTHROPIC = 'https://api.anthropic.com/v1/messages';
 export const VERSION_API_ANTHROPIC = '2023-06-01';
 
-export type AnthropicOp = 'ocr' | 'biometric' | 'checklist' | 'captcha' | 'chat' | 'salud';
+export type AnthropicOp = 'ocr' | 'biometric' | 'checklist' | 'captcha' | 'chat' | 'salud' | 'informe';
 
 export type AnthropicResult =
   | { ok: true; data: any; consumoId?: string | null }

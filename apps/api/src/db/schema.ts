@@ -48,6 +48,10 @@ export * from './schema/auth-mfa.js';
 export * from './schema/flito-torre-cliente.js';
 // Épica #14712 (ADR-0060): envío de soportes por correo (config + outbox refs + registro).
 export * from './schema/flito-envio-soportes.js';
+// Épica #14911 (ADR-0061, PR b): informes a clientes (modelos, programaciones, informes, outbox).
+export * from './schema/flito-informes.js';
+// Épica #14911 (ADR-0061, PR b): «Su día en Operaciones» de la ficha Cliente 360 (filas manuales).
+export * from './schema/flito-clientes-360.js';
 // Épica #15021 (ADR-0062, bloque 1): la recogida del día (envíos, OT, ítems, exclusiones, parámetros, festivos, cierres).
 export * from './schema/flito-logistica-recogida.js';
 // Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía (0365).

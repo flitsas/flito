@@ -908,6 +908,21 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "GET", ruta: "/clientes", roles: [], heredada: false },
   { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "POST", ruta: "/clientes/:clienteId/ficha", roles: [], heredada: false },
   { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "POST", ruta: "/clientes/:clienteId/detalle", roles: [], heredada: false },
+  // Épica #14911 (ADR-0061, PR b): rutina de la ficha (0355) e informes a clientes (0354). Nacen en el árbol, sin rol de partida (solo `admin`).
+  { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "GET", ruta: "/clientes/:clienteId/rutina", roles: [], heredada: false },
+  { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "PUT", ruta: "/clientes/:clienteId/rutina", roles: [], heredada: false },
+  { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "DELETE", ruta: "/clientes/:clienteId/rutina/:filaId", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "GET", ruta: "/clientes", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "GET", ruta: "/modelos", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/modelos", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "PUT", ruta: "/modelos/:id", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "DELETE", ruta: "/modelos/:id", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/informes/buscar", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/informes", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "GET", ruta: "/informes/:id", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "GET", ruta: "/informes/:id/pdf", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "PUT", ruta: "/informes/:id/hallazgos", roles: [], heredada: false },
+  { modulo: "informes", fichero: "flito-informes/flito-informes.routes.ts", metodo: "POST", ruta: "/informes/:id/confirmar", roles: [], heredada: false },
   // Épica #15021 (ADR-0062): la recogida del día → `inventario.logistica-recogida.ts` (mismo techo).
   ...GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA,
 ];
