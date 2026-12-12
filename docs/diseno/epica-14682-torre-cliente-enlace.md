@@ -658,3 +658,180 @@ Gates: `security-agent` (exportación pública de placas) ∥ `flit-code-review`
 7. Token en el body frente a token en el path (§3).
 
 **Riesgo:** cambiar `AlcanceResuelto` es transversal. Mitigaciones: tipo discriminado, fallo cerrado por defecto en todos los helpers, centinela y `build:api` en frío.
+
+---
+
+## 13. Mis trámites (diseño slim, addendum 2026-12-11 de ADR-0058 D9–D14)
+
+Es una extensión del módulo `flito-torre-cliente` (FLITO). No toca módulos legacy. Se entrega en 3 PRs en serie: **PR1, API + shared-types (esta sección)** → PR2, maqueta (`adiris`) → PR3, web. Patrón reutilizado:
+- rutas: `flito-torre-cliente.public.routes.ts`, con el mismo orden `tokenDe` → Zod → rango → `resolverActivo` → servicio → PII → respuesta;
+- ZIP: `POST /flito/tramites/soportes/zip` (`flito-tramites.routes.ts`) con `shared/soportes/soportes-zip*.ts`;
+- soportes: `soportesDeTramite` (`shared/soportes/soportes-consulta.ts`).
+
+### 13.1 Contrato
+
+Los tres endpoints se montan bajo `/api/public/torre-cliente` y heredan las cabeceras `no-store`/`noindex`/`no-referrer`. Todos responden 404 `{ error: 'Enlace no válido' }` **idéntico** a un token mal formado, desconocido o regenerado, a una torre inactiva y a un cliente inactivo: aquí no existe la variante `inactiva` de `/consultar`.
+
+| Endpoint | Limitador | Body (Zod `.strict()`) | 200 | Otros |
+|---|---|---|---|---|
+| `POST /tramites` | `torreClienteDetalleLimiter` | `{ token, desde?, hasta?, placa?, pagina: int ≥ 1, tamano: 25\|50\|100 }` | `ResultadoTramitesTorreCliente` (JSON) | 400 `Datos no válidos.` · 400 `RANGO_EXCEDIDO` · 404 · 429 · 503 (PII o BD) |
+| `POST /tramites/soporte` | `torreClienteSoporteLimiter` (nuevo) | `{ token, tramiteId: uuid, soporteId: uuid }` | binario (stream) | 400 · 404 (trámite fuera de la concesión, soporte no listado, de dinero o inexistente: **el mismo 404 de enlace**) · 429 · 503 (PII, o storage antes del primer byte) |
+| `POST /tramites/soportes/zip` | `torreClienteExportLimiter` | `{ token, tramiteIds: uuid[] (min 1, sin .max: tope con comprobarTopeRegistrosZip), tipos: TipoZipTorreCliente[] (min 1, max 5) }` | `application/zip` (`emitirZipConsolidado`) | 400 (incluido `zip_demasiados_registros`, `codigo` del `ZipError`) · 404 · 409 `CODIGO_ZIP_SIN_SOPORTES` · 422 `zip_demasiado_grande` (bytes) · 429 · 503 |
+
+- `token`, `desde`, `hasta` y `placa` reutilizan **los mismos** esquemas que `/detalle`: `FECHA`, `camposRango` y el validador de placa (prefijo `[A-Z0-9]{3,7}`, `trim().toUpperCase()`). Se extraen a un módulo común; no se copian (§13.4).
+- `/tramites/soporte`:
+  - descarga un soporte de **cualquier** trámite de la concesión, aunque no esté en el periodo: el periodo solo acota la lista;
+  - el orden es: verificar el trámite en la concesión → `soportesPublicosDeTramites([tramiteId])` → buscar `soporteId` → abrir `getEntityDocumentStream(storageKey)` → `logPiiAccessOrThrow` → cabeceras → `pipe`. Si el registro PII falla, se destruye el stream y se responde 503; si el stream falla después del primer byte, `res.destroy()` (como `responderError`);
+  - cabeceras: `Content-Type` desde `tipoPorBytes` sobre el primer chunk (`application/octet-stream` si no se reconoce), `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment; filename*=UTF-8''<nombreArchivo saneado>`.
+- `/tramites/soportes/zip`:
+  - `registrosZipCliente(alc, ids)` → `resolverEntradasZip` → `consolidarPorRegistro` → `logPiiAccessOrThrow` → `emitirZipConsolidado(res, zc, nombreArchivoZipSoportes(new Date(), 'soportes'))` → `zc.limpiar()` en `finally`;
+  - los ids fuera de la concesión se descartan en silencio (sin oráculo), así que todos ajenos → 409;
+  - con `res.headersSent` → `res.destroy()`; `ZipError` → `{ error, codigo }` con `e.status`.
+
+### 13.2 DTOs (`packages/shared-types/src/flito-torre-cliente-tramites.ts`, nuevo y reexportado en `index.ts`)
+
+```ts
+export const ORIGENES_SOPORTE_TORRE_CLIENTE = ['soat', 'impuesto', 'derecho', 'logistica'] as const;
+export type OrigenSoporteTorreCliente = (typeof ORIGENES_SOPORTE_TORRE_CLIENTE)[number];
+/** Subconjunto público de `TipoSoporteZip`: sin `factura_venta` (la de FLIT es dinero). */
+export const TIPOS_ZIP_TORRE_CLIENTE = [
+  TipoSoporteZip.LIQUIDACION_IMPUESTO, TipoSoporteZip.PAGO_IMPUESTO, TipoSoporteZip.FACTURA_SOAT,
+  TipoSoporteZip.DERECHO_TRANSITO, TipoSoporteZip.LOGISTICA_ENTREGA, // §13.7
+] as const;
+export type TipoZipTorreCliente = (typeof TIPOS_ZIP_TORRE_CLIENTE)[number];
+
+export interface ListarTramitesTorreClienteBody extends ConsultaTorreClienteBody {
+  placa?: string; pagina: number; tamano: TamanoPaginaTorreCliente;
+}
+export interface SoporteTramiteTorreCliente {
+  id: string;                         // uuid opaco (flito_soportes.id | flito_logistica_actas.id)
+  origen: OrigenSoporteTorreCliente;
+  tipo: string;                       // valor crudo; la etiqueta la pone el web (PR3, copy de adiris)
+  nombreArchivo: string;
+  subidoEn: string;                   // ISO
+  heredadoDeIdFlit: string | null;    // SOAT/impuesto compartido: id_flit del trámite dueño (misma compañía)
+}
+export interface TramiteTorreCliente {
+  id: string;                         // uuid de flito_tramites (opaco, se reenvía en /soporte y /zip)
+  placa: string | null; idFlit: string; tipoTramite: string | null; estado: string | null; // estado = flit_estado
+  creadoEn: string;                   // ISO de COALESCE(fecha_creacion_flit, created_at)
+  compania: string | null;            // solo si el cliente es cabeza de concesión; si no, null
+  soportes: SoporteTramiteTorreCliente[]; // [] = «En gestión» (lo decide el web)
+}
+export interface ResultadoTramitesTorreCliente {
+  rango: RangoFechasTorreCliente; pagina: number; tamano: TamanoPaginaTorreCliente; total: number;
+  filas: TramiteTorreCliente[];
+}
+export interface DescargarSoporteTorreClienteBody { token: string; tramiteId: string; soporteId: string }
+export interface ZipSoportesTorreClienteBody { token: string; tramiteIds: string[]; tipos: TipoZipTorreCliente[] }
+```
+
+Regla 7: los tipos son nuevos y no cambia ninguno existente, así que no hay usos en `apps/web` que revisar. El `storageKey` vive solo en el tipo interno del API (`SoportePublicoInterno`) y el DTO nunca lo lleva.
+
+### 13.3 Consultas: sin N+1, número constante por página
+
+`listarTramitesCliente(alc, { rango, placa?, pagina, tamano })`:
+
+1. Página: `flito_tramites` con `compania_id IN companiaIds` (la condición `publico_companias`), `CREADO` en rango (la **misma** expresión y el mismo predicado de rango del conjunto «creados» del motor: exportar `CREADO`, o un helper, desde `flito-torre.conjuntos.ts`; no se reescribe) y `upper(plate_complete) LIKE <placa>||'%'` parametrizado. `ORDER BY CREADO DESC, id DESC`, `LIMIT/OFFSET`, solo columnas públicas.
+2. `count(*)` con el mismo `where`.
+3. `soportesPublicosDeTramites(ids)` (`shared/soportes/soportes-publicos.ts`), con un número fijo de consultas para N ids:
+   1. anclas: `soat_id` de los trámites, `flito_impuestos.id` y `flito_derechos_tramite.id` por `tramite_id IN ids`;
+   2. impuestos compartidos por lote: `impuestosCompartidosConTramites(db, ids)`, variante aditiva de `impuestosCompartidosConTramite` con el mismo `nucleoHermanos` y `MISMA_COMPANIA`, `tB.id = ANY(ids)`, que devuelve también `tB.id`;
+   3. origen del SOAT por lote (`DISTINCT ON (soat_id) … ORDER BY soat_id, CREADO, id`), el mismo criterio que `heredadoDelSoat`;
+   4. `flito_soportes` vigentes (`soporteVigente()`), con `(soat_id|impuesto_id|derecho_id) IN anclas` y el tipo **en la lista blanca del origen** dentro del `where`, además de un filtro redundante en memoria (como `soportesDeSoat`);
+   5. logística: SOLO las actas `punto='cliente'` (por los documentos con `tramite_id IN ids`), deduplicadas como en `soportesDeTramite`. La foto del propietario no se proyecta (§13.7).
+
+   Devuelve `Map<tramiteId, SoportePublicoInterno[]>` ordenado por `subidoEn` descendente. No firma nada y no lee siigo, comprobantes ni conciliación.
+4. `registroPii` (D13), que la ruta escribe con `logPiiAccessOrThrow` antes de `res.json`.
+
+Lista blanca en el mismo archivo: `SOPORTES_PUBLICOS_TORRE_CLIENTE: Readonly<Record<OrigenSoporteTorreCliente, readonly string[]>>` (`logistica: ['acta_entrega']`: la foto de `flito_logistica_documentos` es la del propietario y queda fuera, §13.7) y `ORIGENES_SOPORTE_NO_PUBLICOS` con un motivo por entrada (`factura_electronica`, `comprobante`, `conciliacion`).
+
+`registrosZipCliente(alc, ids)`: una consulta sobre `flito_tramites` con `id IN ids AND compania_id IN companiaIds`. Construye `RegistroZip` con placa, organismo (las mismas columnas que `registrosZipTramites`), `createdAt = CREADO`, `soatId`, `impuestoId`, `derechoId` (`flito_derechos_tramite.id`) y `tramiteId` (ancla de logística, §13.7). **Nunca** lleva `facturaVentaFlitId`, `fuente` ni `idFlit2`.
+
+### 13.4 Archivos a crear/modificar (PR1, serial: contract → backend; un solo agente `danny`)
+
+| Acción | Archivo |
+|---|---|
+| crear | `packages/shared-types/src/flito-torre-cliente-tramites.ts` (§13.2) |
+| modificar | `packages/shared-types/src/index.ts` (reexport) |
+| crear | `apps/api/src/shared/soportes/soportes-publicos.ts` (lista blanca + `soportesPublicosDeTramites`; ~220 líneas) |
+| modificar | `apps/api/src/modules/flito-impuestos/impuesto-hermanos.ts` (aditivo: `impuestosCompartidosConTramites`) |
+| modificar | `apps/api/src/modules/flito-torre/flito-torre.conjuntos.ts` (solo exportar `CREADO` o el helper de rango de «creados»; sin cambio de comportamiento) |
+| crear | `apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.public.comun.ts`: se extraen de `public.routes.ts` el middleware de cabeceras, `FECHA`, `camposRango`, el validador de placa, `responder`/`noValido`/`noDisponible`/`datosNoValidos`, `tokenDe`, `resolver`, `resolverActivo` y `responderError` (sin cambio de comportamiento) |
+| modificar | `apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.public.routes.ts` (importa lo común; `router.use('/tramites', tramitesRouter)` **después** del middleware de cabeceras) |
+| crear | `apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.tramites.service.ts` (`listarTramitesCliente`, `soporteDescargableCliente`, `registrosZipCliente`, los `registroPii`; ~250 líneas) |
+| crear | `apps/api/src/modules/flito-torre-cliente/flito-torre-cliente.tramites.routes.ts` (los 3 endpoints, con una cabecera de RN `RN-TC-T1…` como la de `public.routes.ts`; ~200 líneas) |
+| modificar | `apps/api/src/shared/middleware/rateLimiter.ts` (`torreClienteSoporteLimiter`; 875 líneas brutas y sin techo congelado; si `npm run lint` marca `max-lines`, los 4 limitadores de torre-cliente se mueven a `shared/middleware/rateLimiter.torre-cliente.ts`, reexportados) |
+| modificar | `packages/shared-types/src/flito-estados.ts` (`TipoSoporteZip.DERECHO_TRANSITO` y `LOGISTICA_ENTREGA`, al final de `ORDEN_TIPOS_SOPORTE_ZIP`, §13.7) |
+| modificar | `apps/api/src/shared/soportes/soportes-zip.ts` (`RegistroZip.derechoId`/`tramiteId`; `TIPOS_BD_POR_TIPO_ZIP[DERECHO_TRANSITO]`; `soportesDeLote` admite `flitoSoportes.derechoId`; rama de logística en `resolverEntradasZip`) |
+| crear | `apps/api/src/shared/soportes/soportes-zip-logistica.ts` (lectura por lote de las actas `punto='cliente'` → entradas con `abrir()` en streaming; así `soportes-zip.ts`, con 770 líneas brutas, no crece de más) |
+| verificar (sin cambio) | `flito-tramites.routes.ts`, `flito-impuestos.routes.ts`, `flito-impuestos.soporte-pdf.routes.ts` y `flito-soat.routes.ts`: siguen enumerando su subconjunto. Regla 7: el web (`SeccionSoportes.tsx`, `DescargarSoportesZip.tsx`, `DescargarSoporteImpuesto.tsx`) enumera sus opciones a mano y no recorre el catálogo; `npm run typecheck -w apps/web` lo confirma |
+| regenerar | `contracts/openapi/flito-api.v1.yaml` con `npm run contrato:generar` (3 rutas nuevas; el CI falla sin ellas). Si el generador no recorre el subrouter, montar `tramitesRouter` en `app.ts` en `/api/public/torre-cliente/tramites` y declararlo |
+| verificar | `apps/api/__tests__/services/frontera-enlace.centinela.test.ts`: el prefijo `/api/public/torre-cliente` ya está en `PUBLICOS`; solo se modifica si la centinela enumera rutas exactas |
+
+Sin migración ni esquema (`albert`: N/A). Gates: `william` (rutas públicas nuevas, PII, descarga y limitador), `flit-code-review` y `max` B.
+
+### 13.5 Tests P1 (los únicos que corre el impl; `max` B los re-ejecuta)
+
+- **crear** `apps/api/__tests__/services/flito-torre-cliente-tramites.test.ts` (supertest):
+  - aislamiento: el cliente A no ve los trámites del cliente B; la cabeza ve los de sus hijas y la hija sola no ve la cabeza; `compania` solo si es cabeza;
+  - periodo por `CREADO`, todos los estados, paginación con `total`; placa por prefijo; `.strict()` rechaza `companiaIds`; rango de más de 24 meses → 400 `RANGO_EXCEDIDO`;
+  - token mal formado, regenerado, torre inactiva o cliente inactivo → 404 idéntico en los 3 endpoints;
+  - `/soporte`: un soporte de otro cliente → 404; un `tramiteId` propio con el `soporteId` de otro trámite → 404; un soporte de origen de dinero (`factura_electronica`, `comprobante_pago` aplicado con `soat_id`, `comprobante_pse`) → no aparece en la lista y su descarga → 404; un soporte válido → 200 con bytes, `nosniff` y `no-store`;
+  - fallo cerrado: `logPiiAccessOrThrow` lanza → 503 sin filas (lista), sin bytes y con el stream destruido (`/soporte`), sin ZIP y con el temporal limpio (`/zip`);
+  - `pii_access_log` con `resource_id` = cliente, `user_id` NULL, el conteo en `motivo` y sin token ni placa en ninguna columna;
+  - ZIP: ids ajenos → 409; selección sin soportes → 409; más de `ZIP_SOPORTES_MAX_REGISTROS` → 400 con `codigo` `zip_demasiados_registros` (es el `status` de `ZipDemasiadosRegistrosError`, igual que en Gestión); `tipos` con `factura_venta` → 400.
+- **crear** `apps/api/__tests__/services/soportes-publicos.test.ts`:
+  - lista blanca origen × tipo;
+  - **centinela**: cada literal `origen: '…'` de `soportes-consulta.ts` está en `ORIGENES_SOPORTE_TORRE_CLIENTE` o en `ORIGENES_SOPORTE_NO_PUBLICOS`;
+  - **paridad**: para un trámite con SOAT compartido, impuesto compartido, derecho y logística, los `id` públicos son iguales a los de `soportesDeTramite(id, { conHermanos: true })` filtrados por la lista blanca;
+  - lote: N trámites → número fijo de consultas (espía del ejecutor o conteo).
+- **crear** `apps/api/__tests__/services/flito-soportes-zip-catalogo-ampliado.test.ts` (§13.7):
+  - `derecho_transito`: sale el `derecho_tramite` vigente; no salen uno descartado ni un `comprobante_pago` con `derecho_id`;
+  - `logistica_entrega`: sale solo el acta `punto='cliente'`; el acta de organismo nunca sale; el acta compartida sale una sola vez; un registro sin `tramiteId` no aporta entradas; la foto del propietario ni se proyecta ni se abre;
+  - en `flito-torre-cliente-tramites.test.ts`: la foto del propietario no se lista, su id en `/tramites/soporte` da el 404 de enlace y no entra en el ZIP;
+  - orden del PDF: liquidación → pago → SOAT → derecho → logística;
+  - regresión de superficies: `POST /api/flito/tramites/soportes/zip` y `POST /api/flito/impuestos/soportes/zip` con `derecho_transito` o `logistica_entrega` → 400.
+- **re-ejecutar** (tocan el ZIP compartido): `apps/api/__tests__/services/flito-soportes-zip.test.ts`, `flito-soportes-zip-consolidar.test.ts` y `flito-soportes-zip-coste.test.ts`.
+- **ampliar** en `flito-torre-cliente-tramites.test.ts`: un ZIP público con `derecho_transito` + `logistica_entrega` → un PDF por trámite que los incluye.
+- **re-ejecutar** (por la extracción a `public.comun.ts`): `apps/api/__tests__/services/flito-torre-cliente-publica.test.ts` y `flito-torre-cliente-export.test.ts`.
+- `NODE_OPTIONS=--max-old-space-size=8192 npm run build:api` y `npm run build -w packages/shared-types`.
+
+### 13.6 Notas operativas (backend)
+
+1. Logs: nunca el body, el token, la placa, el `soporteId` ni el `storageKey`; solo el `enlaceId` y el nombre del error.
+2. La lista y la descarga **deben** salir de `soportesPublicosDeTramites`. Prohibido un segundo filtro de dinero en la ruta.
+3. `soportesDeTramite` y `/api/files` no se tocan.
+4. Cardinalidad: si un trámite puede tener más de un `flito_impuestos` o `flito_derechos_tramite`, `soportesDeTramite` toma uno (`limit(1)`) y el lote los tomaría todos. Hay que verificarlo; si es N:1, alinear la paridad (Nota en el HANDOFF, no un Bug).
+5. P10: no dejar ningún servidor vivo.
+
+### 13.7 Ampliación del catálogo del ZIP (decisión de David, 2026-12-11)
+
+**Valores nuevos** (`packages/shared-types/src/flito-estados.ts`), añadidos **al final** del orden:
+
+```ts
+DERECHO_TRANSITO: 'derecho_transito',     // flito_soportes.tipo = 'derecho_tramite' (TIPO_SOPORTE_DERECHO), ancla derecho_id
+LOGISTICA_ENTREGA: 'logistica_entrega',   // acta de entrega al cliente: flito_logistica_actas punto='cliente' (PDF), ancla tramite_id
+ORDEN_TIPOS_SOPORTE_ZIP = [FACTURA_VENTA, LIQUIDACION_IMPUESTO, PAGO_IMPUESTO, FACTURA_SOAT, DERECHO_TRANSITO, LOGISTICA_ENTREGA]
+```
+
+Al ir al final, el desempate y el orden de los cuatro tipos existentes no se mueven.
+
+**`resolverEntradasZip`:**
+- `RegistroZip` gana `derechoId?` y `tramiteId?` (ancla de logística; no se reutiliza `registroId`, porque su significado cambia según la superficie).
+- Derecho: `TIPOS_BD_POR_TIPO_ZIP[DERECHO_TRANSITO] = [TIPO_SOPORTE_DERECHO]` y `soportesDeLote(flitoSoportes.derechoId, …)` en el mismo `Promise.all`. El recorte por tipo va en la consulta, igual que los recibos: un `comprobante_pago` con `derecho_id` no entra.
+- Logística: `logistica_entrega` significa en todas partes **«acta de entrega al cliente»**. `soportes-zip-logistica.ts` lee por lote (`tramite_id IN anclas`):
+  - solo las actas con `punto='cliente'`, deduplicadas por `acta_id` y ordenadas por `created_at, id`;
+  - **la foto de `flito_logistica_documentos.foto_storage_key` no se lee**: es la foto del propietario embebida en el código de la LT (`schema/flito-logistica.ts`), un dato biométrico. Queda excluida del enlace público (lista, descarga y ZIP) por decisión de David (2026-12-11, AGENTS §16). El diseño original la tomaba por «foto del documento entregado»; el código lo desmintió en la implementación;
+  - cada acta es una `EntradaZip` con `abrir()` en streaming (`getEntityDocumentStream`) y extensión `pdf` (el acta la genera FLITO).
+  - Si esa tabla no guarda el tamaño, `bytes` = un cupo declarado por documento, una constante con nombre en ese archivo. El tope real lo sigue imponiendo `leerConTope` en la consolidación (422 con los bytes reales). No hay variable de entorno nueva.
+- El 409 (sin entradas) y el 422 (presupuesto) siguen decidiéndose en el mismo punto.
+
+**`consolidarPorRegistro`:** no cambia. El acta es un PDF y se añade como sus páginas. (Sin fotos de logística, la pregunta por su formato deja de aplicar.)
+
+**Superficies internas (comportamiento sin cambio):**
+- `flito-soat.routes.ts` fija `[FACTURA_SOAT]`.
+- `flito-impuestos.routes.ts` y `flito-impuestos.soporte-pdf.routes.ts` hacen `z.enum([FACTURA_VENTA, LIQUIDACION_IMPUESTO, PAGO_IMPUESTO])`.
+- `flito-tramites.routes.ts` hace `z.enum([FACTURA_VENTA, LIQUIDACION_IMPUESTO, PAGO_IMPUESTO, FACTURA_SOAT])`.
+- Ninguna usa el enum entero, así que el tipo nuevo da 400 (caso de regresión en §13.5).
+- `CARPETAS_ZIP_IMPUESTOS` es `Partial` y `SUFIJO_PDF_SOPORTE` es un literal sin `Record<TipoSoporteZip>`: no exigen entrada nueva.

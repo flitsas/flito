@@ -39,7 +39,7 @@ import {
   SOPORTE_SOAT, VIAJES_ADICIONALES, resolverDef,
 } from './flito-torre.catalogo.js';
 import {
-  claveAgrupacion, condicionesTorre, donde, type DimensionesBase, type FechaBase, type RangoResuelto,
+  claveAgrupacion, condicionRango, condicionesTorre, donde, type DimensionesBase, type FechaBase, type RangoResuelto,
 } from './flito-torre.filtro.js';
 import type { Ejecutor } from './flito-torre.metricas.service.js';
 import { TorreConsultaInvalidaError } from './flito-torre.service.js';
@@ -83,7 +83,10 @@ export interface FragmentoDetalle {
 
 // ── Columnas ───────────────────────────────────────────────────────────────────────────────────────────
 
-const CREADO = sql`COALESCE(${T.fechaCreacionFlit}, ${T.createdAt})`;
+/** Fecha de «creado» del motor (`COALESCE(fecha_creacion_flit, created_at)`). Exportada para «Mis trámites» (Épica #14682 §13.3). */
+export const CREADO = sql`COALESCE(${T.fechaCreacionFlit}, ${T.createdAt})`;
+/** El MISMO predicado de rango del conjunto «creados» (`POR_CREACION`), sin filtros de barra ni alcance (§13.3). */
+export const creadoEnRango = (r: RangoResuelto): SQL => condicionRango(FECHA_CREACION, r);
 /** Días (con decimales) de la creación a la aprobación: la base de la mediana y el p90 del tiempo de aprobación. */
 export const DIAS_CREACION_A_APROBACION = sql`(EXTRACT(EPOCH FROM (${T.fechaAprobacion} - ${CREADO})) / 86400.0)`;
 /** Épica #14682 B2 (RN-7): el gestor es SOLO su nombre (`nombre_gestor`); vacío o nulo = «Sin gestor». Nunca el correo. */
