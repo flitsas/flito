@@ -85,7 +85,7 @@ export type FrecuenciaInforme = (typeof FRECUENCIAS_INFORME)[number];
 // ── Límites (los mismos en Zod, en la BD y en la UI) ────────────────────────────────────────────────────────────
 
 export const NOMBRE_MODELO_INFORME_MAX = 120;
-export const HALLAZGOS_INFORME_MAX = 8000;
+export const HALLAZGOS_INFORME_MAX = 4000;
 export const TAMANOS_PAGINA_INFORMES = [10, 25, 50] as const;
 export type TamanoPaginaInformes = (typeof TAMANOS_PAGINA_INFORMES)[number];
 
@@ -233,7 +233,7 @@ export interface BuscarInformesBody {
   companiaId?: number;
   estado?: EstadoInforme;
   modeloId?: string;
-  /** Sobre `generado_en` (fecha Bogotá, `YYYY-MM-DD`). */
+  /** Sobre el periodo del informe (`YYYY-MM-DD`): entra si su periodo se solapa con [desde, hasta]. */
   desde?: string;
   hasta?: string;
   pagina: number;
@@ -253,12 +253,20 @@ export interface GenerarInformeBody { companiaId: number; modeloId: string; desd
 /** `PUT /informes/:id/hallazgos`: control optimista por `version` (409 si no coincide). */
 export interface EditarHallazgosBody { version: number; hallazgos: string }
 
-/** `GET /clientes`: clientes activos no borrados, para el paso «Cliente» y el filtro de la lista. */
-export interface ListaClientesInforme { clientes: ClienteRef360[] }
+/**
+ * Cliente del paso «Cliente» y del filtro de la lista. `datosFiscalesCompletos` = tiene documento y nombre
+ * no vacíos (sin exponer el documento): si es `false`, la UI avisa al elegirlo y `POST /informes` responde 422.
+ */
+export interface ClienteInforme extends ClienteRef360 { datosFiscalesCompletos: boolean }
+
+/** `GET /clientes`: clientes activos no borrados. */
+export interface ListaClientesInforme { clientes: ClienteInforme[] }
 
 /** Errores de negocio del módulo (cuerpo `{ error: <código> }`). */
 export const ERRORES_INFORMES = [
   'MODELO_NO_ENCONTRADO', 'MODELO_NOMBRE_DUPLICADO', 'INFORME_NO_ENCONTRADO', 'CLIENTE_NO_ENCONTRADO',
   'CLIENTE_SIN_DATOS_FISCALES', 'VERSION_DESACTUALIZADA', 'ESTADO_INVALIDO', 'PDF_NO_DISPONIBLE',
+  /** Informe manual sin operación del cliente en el periodo (422): no se genera un PDF vacío. */
+  'INFORME_SIN_DATOS',
 ] as const;
 export type ErrorInformes = (typeof ERRORES_INFORMES)[number];

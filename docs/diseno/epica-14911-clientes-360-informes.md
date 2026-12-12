@@ -522,6 +522,24 @@ Verificación B0: `npm run build -w packages/shared-types` · `npm run test:shar
 | Q-b2 | Hallazgos vacíos (la IA falló y nadie escribió): ¿se puede **confirmar** un `por_revisar` así? ¿Y qué muestra el PDF de un manual sin revisión que nace `generado` con hallazgos vacíos? | Si el modelo incluye la sección `hallazgos`, confirmar exige texto no vacío (el plan dice «Operaciones siempre edita al confirmar»). El manual sin revisión mantiene §3.3, y su PDF muestra «Sin hallazgos registrados para este periodo» |
 | Q-b3 | «Su día» en la ficha de una **cabeza** de concesión: ¿incluye las filas de sus hijas `vinculado`? | Manuales: solo las de la compañía abierta (se editan donde se ven). «FLITO lo hace»: de toda la concesión, con el nombre de la hija, igual que el alcance del resto de la ficha |
 
+**Decisiones de David para (b) (2026-12-11, «vamos con las recomendaciones»; mandan sobre Q-b1–Q-b3):**
+
+| # | Decisión |
+|---|---|
+| D-b1 | Nuevo informe en **una página** (cliente, modelo, periodo, «Generar»); la previa vive en el detalle del informe |
+| D-b2 | Informe manual sin operación del cliente en el periodo → **422 `INFORME_SIN_DATOS`**, no se genera PDF |
+| D-b3 | Hallazgos vacíos: **se puede confirmar**; la sección «Hallazgos» se **omite del PDF** (reemplaza la recomendación de Q-b2) |
+| D-b4 | Editar hallazgos de un informe ya confirmado → sigue `generado`, PDF nuevo con `version + 1` |
+| D-b5 | Cliente sin documento o sin nombre: la UI **avisa al elegirlo** (`ClienteInforme.datosFiscalesCompletos`); `POST /informes` sigue con 422 |
+| D-b6 | Mismo cliente + modelo + periodo ya generado: **aviso sin bloquear** (la UI consulta `buscar` antes de generar) |
+| D-b7 | El filtro de fechas de la lista va por el **periodo del informe** (solapamiento), no por `generado_en` |
+| D-b8 | Modelos: portada siempre; secciones en **orden fijo** del catálogo; indicadores solo con la sección KPIs activa y **al menos uno** |
+| D-b9 | ANS en el PDF: solo tiempos (mediana y p90), sin metas |
+| D-b10 | Logo de FLIT (la empresa) en el PDF, sin pie de producto |
+| D-b11 | «Su día» en una concesión: automáticas de cabeza + hijas con su nombre; manuales solo de la compañía abierta y siempre responsable «Operaciones»; reordenar a mano solo entre filas de la misma hora (coincide con Q-b3) |
+| D-b12 | Topes: hallazgos **4 000** caracteres, 30 tareas por compañía, 160 caracteres por tarea |
+| D-b13 | Para (c): no se puede apagar «Permite programación» en un modelo con programaciones activas (409 con mensaje) |
+
 **Pendiente humano (no de producto):** el job de CI para el render real (§3.11) y los cambios de `flit-gitops` (memoria, `INFORMES_S3_PREFIX`, `/tmp`, sandbox), que son de `tarhos`.
 
 ---
