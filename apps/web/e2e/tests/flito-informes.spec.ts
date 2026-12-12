@@ -9,7 +9,7 @@ import { test, expect } from '../helpers/fixtures';
 import { loginAs, ADMIN_USER } from '../helpers/auth';
 import {
   ANALISTA, CLIENTE_A, CLIENTE_B, CLIENTE_SIN_NIT, HALLAZGOS_IA, ID_GENERADO, ID_NUEVO, ID_POR_REVISAR, ID_SIN_IA, LISTA, MODELOS,
-  OPERADOR, buscarEnLista, conInformes, informe, montarInformes, resumen, sinQuery, soloLectura,
+  OPERADOR, buscarEnLista, conInformes, informe, montarInformes, porRevisarDe, resumen, sinQuery, soloLectura,
 } from '../helpers/informes-demo';
 
 const RUTA = '/flito/informes';
@@ -30,6 +30,8 @@ test.describe('Informes · lista (Épica #14911)', () => {
 
     await expect(page.getByRole('heading', { name: 'Informes', level: 1 })).toBeVisible();
     await expect(page.getByText('Hay 2 informes por revisar.')).toBeVisible();
+    // N4: el conteo llega en la misma respuesta de la lista; no hay una segunda búsqueda por `por_revisar`.
+    expect(peticiones.filter((p) => p.url.endsWith('/informes/buscar') && p.body?.estado === 'por_revisar')).toHaveLength(0);
     const tabla = page.getByRole('table', { name: 'Informes' });
     await expect(tabla.getByRole('row')).toHaveCount(4);
     await expect(tabla).toContainText('Noviembre 2026');
@@ -102,7 +104,7 @@ test.describe('Informes · nuevo informe (Épica #14911)', () => {
     const { peticiones } = await montarInformes(page, {
       // Cualquier periodo que pida el formulario «ya existe» con el modelo 1.
       buscar: (b) => ({ status: 200, body: b.companiaId === 401 && b.modeloId === MODELOS[0].id
-        ? { items: [resumen(informe(ID_POR_REVISAR, { periodo: { desde: b.desde, hasta: b.hasta } }))], total: 1, pagina: 1, tamano: b.tamano }
+        ? { items: [resumen(informe(ID_POR_REVISAR, { periodo: { desde: b.desde, hasta: b.hasta } }))], total: 1, pagina: 1, tamano: b.tamano, porRevisar: porRevisarDe() }
         : buscarEnLista(b) }),
       generar: async (b) => { await espera; return { status: 201, body: informe(ID_NUEVO, { periodo: { desde: b.desde, hasta: b.hasta } }) }; },
     });
@@ -202,7 +204,9 @@ test.describe('Informes · detalle (Épica #14911)', () => {
     await loginAs(page, ADMIN_USER, conInformes());
     let conflicto = true;
     await montarInformes(page, {
-      hallazgos: () => (conflicto ? { status: 409, body: { error: 'VERSION_DESACTUALIZADA' } } : { status: 200, body: informe(ID_SIN_IA) }),
+      // N5: el 409 trae el estado vigente y quién y cuándo guardó.
+      hallazgos: () => (conflicto ? { status: 409, body: { error: 'VERSION_DESACTUALIZADA', version: 2, estado: 'por_revisar',
+        actualizadoPor: { id: 9, nombre: ANALISTA }, actualizadoEn: '2026-12-11T15:20:00.000Z' } } : { status: 200, body: informe(ID_SIN_IA) }),
       detalle: (id) => ({ status: 200, body: id === ID_SIN_IA && !conflicto
         ? informe(ID_SIN_IA, { hallazgos: 'Texto de otra persona.', hallazgosOrigen: 'editado', version: 2 })
         : LISTA.find((i) => i.id === id)! }),
@@ -213,7 +217,7 @@ test.describe('Informes · detalle (Épica #14911)', () => {
 
     await page.getByLabel('Texto del PDF').fill('Mi texto.');
     await page.getByRole('button', { name: 'Guardar y actualizar el PDF' }).click();
-    await expect(page.getByText(/Otra persona guardó cambios en este informe mientras usted editaba/)).toBeVisible();
+    await expect(page.getByText(`${ANALISTA} guardó cambios en este informe el 11 dic 2026, 10:20, mientras usted editaba.`, { exact: false })).toBeVisible();
     await expect(page.getByLabel('Texto del PDF')).toHaveValue('Mi texto.');
     await expect(page.getByRole('button', { name: 'Guardar y actualizar el PDF' })).toBeDisabled();
     conflicto = false;
@@ -222,20 +226,33 @@ test.describe('Informes · detalle (Épica #14911)', () => {
     await expect(estado(page)).toContainText('versión 2');
   });
 
-  test('confirmar con 409: dice quién lo confirmó, sin toast de error', async ({ page }) => {
+  test('confirmar con 409: dice quién y cuándo desde el cuerpo (N5), sin toast de error, y ofrece recargar', async ({ page }) => {
     await loginAs(page, ADMIN_USER, conInformes());
     let confirmado = false;
+    const lecturas: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'GET' && r.url().endsWith(`/api/flito/informes/informes/${ID_POR_REVISAR}`)) lecturas.push(r.url()); });
     await montarInformes(page, {
-      confirmar: () => { confirmado = true; return { status: 409, body: { error: 'ESTADO_INVALIDO' } }; },
+      confirmar: () => {
+        confirmado = true;
+        return { status: 409, body: { error: 'ESTADO_INVALIDO', version: 1, estado: 'generado',
+          actualizadoPor: { id: 9, nombre: ANALISTA }, actualizadoEn: '2026-12-11T15:20:00.000Z' } };
+      },
       detalle: (id) => ({ status: 200, body: confirmado
         ? informe(id, { estado: 'generado', confirmadoPor: { id: 9, nombre: ANALISTA }, confirmadoEn: '2026-12-11T15:20:00.000Z' })
         : informe(id) }),
     });
     await page.goto(`${RUTA}/${ID_POR_REVISAR}`);
+    await expect(page.getByRole('button', { name: 'Confirmar informe' })).toBeEnabled();
+    const antes = lecturas.length;
     await page.getByRole('button', { name: 'Confirmar informe' }).click();
     await expect(estado(page)).toContainText(`${ANALISTA} ya confirmó este informe el 11 dic 2026, 10:20.`);
     await expect(estado(page)).toContainText('Generado');
+    await expect(page.getByRole('button', { name: 'Confirmar informe' })).toHaveCount(0);
     await expect(page.getByText('No pudimos confirmar el informe.')).toHaveCount(0);
+    expect(lecturas).toHaveLength(antes); // sin otra lectura: lo dice el 409
+    await estado(page).getByRole('button', { name: 'Recargar el informe' }).click();
+    await expect(estado(page)).toContainText(`confirmado por ${ANALISTA} el 11 dic 2026, 10:20`);
+    await expect(estado(page).getByRole('button', { name: 'Recargar el informe' })).toHaveCount(0);
   });
 
   test('sin permiso de generar: hallazgos en lectura y sin Confirmar; PDF en error no tumba los hallazgos', async ({ page }) => {
@@ -292,7 +309,7 @@ test.describe('Informes · capturas (opt-in)', () => {
     await montarInformes(page, {
       buscar: (b) => (vacia ? { status: 200, body: buscarEnLista(b, []) }
         : b.companiaId === 401 && b.modeloId === MODELOS[0].id
-          ? { status: 200, body: { items: [resumen(informe(ID_POR_REVISAR, { periodo: { desde: b.desde, hasta: b.hasta } }))], total: 1, pagina: 1, tamano: b.tamano } }
+          ? { status: 200, body: { items: [resumen(informe(ID_POR_REVISAR, { periodo: { desde: b.desde, hasta: b.hasta } }))], total: 1, pagina: 1, tamano: b.tamano, porRevisar: porRevisarDe() } }
           : { status: 200, body: buscarEnLista(b) }),
     });
     const tomar = async (nombre: string, ancho: number, alto: number) => {

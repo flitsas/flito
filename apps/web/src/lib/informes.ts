@@ -6,8 +6,8 @@
 // ids opacos (uuid del informe o del modelo). Todo pasa por `api.ts` (Bearer, timeout de 90 s y cierre de sesión):
 // nada de `fetch` suelto. Los errores se traducen a copy pulido por motivo (tono usted): nunca el cuerpo crudo.
 import type {
-  BuscarInformesBody, CuerpoModeloInforme, EditarHallazgosBody, GenerarInformeBody, InformeDetalle,
-  ListaClientesInforme, ListaModelosInforme, ModeloInforme, PaginaInformes, RespuestaBorrarModelo,
+  BuscarInformesBody, CuerpoModeloInforme, EditarHallazgosBody, EstadoInforme, GenerarInformeBody, InformeDetalle,
+  ListaClientesInforme, ListaModelosInforme, ModeloInforme, PaginaInformes, RespuestaBorrarModelo, UsuarioRefInforme,
 } from '@operaciones/shared-types';
 import { api, ApiError } from './api';
 
@@ -87,6 +87,10 @@ const MENSAJES: Record<TipoErrorInformes, string> = {
   desconocido: 'No pudimos completar la acción. Intente de nuevo; si vuelve a fallar, avise a soporte.',
 };
 
+/** Cuerpo JSON del error (`{ error, … }`), o `{}`. */
+const cuerpoError = (e: unknown): Record<string, unknown> =>
+  (e instanceof ApiError && e.rawDetails && typeof e.rawDetails === 'object' ? e.rawDetails : {}) as Record<string, unknown>;
+
 /** Error del API pasado a tipo + copy pulido. `tiempoAgotado` distingue el corte de 90 s de un fallo de red. */
 export function errorInformes(e: unknown): { tipo: TipoErrorInformes; mensaje: string; tiempoAgotado: boolean } {
   const tipo = tipoDeError(e);
@@ -97,8 +101,41 @@ export function errorInformes(e: unknown): { tipo: TipoErrorInformes; mensaje: s
 /** Código de negocio del cuerpo (`{ error: <código> }`), si lo hay. */
 export function codigoErrorInformes(e: unknown): string {
   if (!(e instanceof ApiError)) return '';
-  const cuerpo = (e.rawDetails && typeof e.rawDetails === 'object' ? e.rawDetails : {}) as { error?: unknown; codigo?: unknown; motivo?: unknown };
+  const cuerpo = cuerpoError(e);
   return [cuerpo.error, cuerpo.codigo, cuerpo.motivo].filter((x): x is string => typeof x === 'string').join(' ');
+}
+
+/**
+ * Cuerpo del 409 `VERSION_DESACTUALIZADA` / `ESTADO_INVALIDO` (N5): estado vigente y quién lo tocó por última vez
+ * (`null` = el cron o no consta). Espejo de `ConflictoInforme` del API, que shared-types no exporta.
+ */
+export interface ConflictoInforme {
+  estado: EstadoInforme;
+  version: number;
+  actualizadoPor: UsuarioRefInforme | null;
+  actualizadoEn: string;
+}
+
+/** El conflicto del cuerpo del 409, o `null` si no es un 409 de versión/estado o el cuerpo no trae la forma N5. */
+export function conflictoInforme(e: unknown): ConflictoInforme | null {
+  const tipo = tipoDeError(e);
+  if (tipo !== 'version' && tipo !== 'estado') return null;
+  const c = cuerpoError(e);
+  if (typeof c.estado !== 'string' || typeof c.version !== 'number' || typeof c.actualizadoEn !== 'string') return null;
+  const por = c.actualizadoPor as { id?: unknown; nombre?: unknown } | null | undefined;
+  return {
+    estado: c.estado as EstadoInforme,
+    version: c.version,
+    actualizadoPor: por && typeof por.id === 'number' && typeof por.nombre === 'string' ? { id: por.id, nombre: por.nombre } : null,
+    actualizadoEn: c.actualizadoEn,
+  };
+}
+
+/** D-b13: cuántas programaciones activas trae el 409 `MODELO_CON_PROGRAMACIONES` (`null` si no lo trae). */
+export function programacionesDelError(e: unknown): number | null {
+  if (tipoDeError(e) !== 'con_programaciones') return null;
+  const n = cuerpoError(e).programaciones;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
 }
 
 function tipoDeError(e: unknown): TipoErrorInformes {

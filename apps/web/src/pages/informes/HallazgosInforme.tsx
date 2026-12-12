@@ -1,6 +1,7 @@
 // Épica #14911 (ADR-0061) — Tarjeta «Hallazgos y recomendaciones» del detalle del informe (UX §5.4; maqueta
 // `DetalleInforme.tsx`). El texto es el editable de la fila (`InformeDetalle.hallazgos`): guardarlo re-renderiza el
-// PDF y sube la versión (control optimista: 409 `VERSION_DESACTUALIZADA` si otra persona guardó antes).
+// PDF y sube la versión (control optimista: 409 `VERSION_DESACTUALIZADA` si otra persona guardó antes; N5: el 409 dice
+// quién y cuándo).
 // D-b3: se puede dejar vacío (la sección no sale en el PDF). D-b4: editar un `generado` lo deja `generado`.
 // D-b12: tope de 4 000 caracteres con contador.
 import { useId } from 'react';
@@ -8,6 +9,8 @@ import { HALLAZGOS_INFORME_MAX, type InformeDetalle } from '@operaciones/shared-
 import InlineAlert from '../../components/flit/InlineAlert';
 import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
 import { Tarjeta } from '../../components/torre-cliente/piezas';
+import type { ConflictoInforme } from '../../lib/informes';
+import { fechaHora } from './piezasInformes';
 
 export type FalloHallazgos = null | 'conflicto' | 'error';
 
@@ -17,11 +20,17 @@ const ORIGEN: Record<InformeDetalle['hallazgosOrigen'], string> = {
   sin_ia: 'La IA no los escribió.',
 };
 
+/** N5: quién y cuándo, si el 409 lo trae; si no, el copy general. */
+function quienGuardo(c: ConflictoInforme | null): string {
+  if (!c) return 'Otra persona guardó cambios en este informe mientras usted editaba.';
+  return `${c.actualizadoPor?.nombre ?? 'Otra persona'} guardó cambios en este informe el ${fechaHora(c.actualizadoEn)}, mientras usted editaba.`;
+}
+
 export default function HallazgosInforme({
-  inf, texto, setTexto, puedeEditar, guardando, fallo, onGuardar, onDescartar, onCargarActual, className = '',
+  inf, texto, setTexto, puedeEditar, guardando, fallo, conflicto = null, onGuardar, onDescartar, onCargarActual, className = '',
 }: {
   inf: InformeDetalle; texto: string; setTexto: (t: string) => void; puedeEditar: boolean; guardando: boolean;
-  fallo: FalloHallazgos; onGuardar: () => void; onDescartar: () => void; onCargarActual: () => void; className?: string;
+  fallo: FalloHallazgos; conflicto?: ConflictoInforme | null; onGuardar: () => void; onDescartar: () => void; onCargarActual: () => void; className?: string;
 }) {
   const idTexto = useId();
   const sucio = texto !== inf.hallazgos;
@@ -40,8 +49,10 @@ export default function HallazgosInforme({
             </InlineAlert>
           )}
           {fallo === 'conflicto' && (
-            <InlineAlert tono="danger" accion={<button type="button" className={claseBoton('secondary', 'sm')} onClick={onCargarActual}>Cargar la versión actual</button>}>
-              Otra persona guardó cambios en este informe mientras usted editaba. Su texto no se guardó y sigue abajo: cópielo si lo necesita antes de cargar la versión actual.
+            // Acción debajo del texto: con `accion` el aviso del kit no envuelve y en 375 px apretaba el texto.
+            <InlineAlert tono="danger">
+              <p className="m-0">{quienGuardo(conflicto)} Su texto no se guardó y sigue abajo: cópielo si lo necesita antes de cargar la versión actual.</p>
+              <button type="button" className={`${claseBoton('secondary', 'sm')} mt-2`} onClick={onCargarActual}>Cargar la versión actual</button>
             </InlineAlert>
           )}
           {fallo === 'error' && <InlineAlert tono="danger">No pudimos guardar los hallazgos. Intente de nuevo.</InlineAlert>}

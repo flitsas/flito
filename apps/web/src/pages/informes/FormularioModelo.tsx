@@ -7,14 +7,14 @@
 import { useId, useState, type RefObject } from 'react';
 import {
   DEF_INDICADORES_INFORME, INDICADORES_INFORME, NOMBRE_MODELO_INFORME_MAX, SECCIONES_INFORME,
-  type CuerpoModeloInforme, type IndicadorInforme, type ModeloInforme, type SeccionInforme,
+  type CuerpoModeloInforme, type IndicadorInforme, type ModeloInforme, type ModeloInformeLista, type SeccionInforme,
 } from '@operaciones/shared-types';
 import FlitModal from '../../components/flit/FlitModal';
 import FlitSwitch from '../../components/flit/FlitSwitch';
 import InlineAlert from '../../components/flit/InlineAlert';
 import GradientButton, { claseBoton } from '../../components/flit/GradientButton';
 import { flitInp } from '../../components/flit/flitPageKit';
-import { borrarModeloInforme, crearModeloInforme, errorInformes, guardarModeloInforme } from '../../lib/informes';
+import { borrarModeloInforme, crearModeloInforme, errorInformes, guardarModeloInforme, programacionesDelError } from '../../lib/informes';
 import { DESCRIPCION_SECCION, SIN_FUENTE, etiquetaSeccion } from './piezasInformes';
 
 export type EdicionModelo = { modo: 'nuevo' } | { modo: 'editar' | 'ver'; modelo: ModeloInforme };
@@ -77,7 +77,7 @@ export function EditorModelo({ edicion, onCerrar, onGuardado, restoreFocus }: {
     } catch (err) {
       const { tipo, mensaje } = errorInformes(err);
       if (tipo === 'nombre_duplicado') setErrores({ nombre: mensaje });
-      else if (tipo === 'con_programaciones') setFalloGuardar(mensaje);
+      else if (tipo === 'con_programaciones') setFalloGuardar(copyConProgramaciones(programacionesDelError(err), mensaje));
       else setFalloGuardar('No pudimos guardar el modelo. Intente de nuevo.');
       setGuardando(false);
     }
@@ -172,13 +172,22 @@ export function EditorModelo({ edicion, onCerrar, onGuardado, restoreFocus }: {
   );
 }
 
+/** D-b13 (409): la cifra que trae el cuerpo; sin ella, el copy general. */
+function copyConProgramaciones(n: number | null, general: string): string {
+  if (n === null || n === 0) return general;
+  return n === 1
+    ? '1 programación usa este modelo. Cámbiela de modelo antes de apagar «Permite programación».'
+    : `${n} programaciones usan este modelo. Cámbielas de modelo antes de apagar «Permite programación».`;
+}
+
 /**
- * Eliminar (lógico). El contrato no trae cuántas programaciones usan el modelo antes de borrar (N3): el aviso lo
- * explica en general y la cifra real llega en la respuesta del `DELETE`, que el toast nombra si no es cero.
+ * Eliminar (lógico). N3: la fila de `GET /modelos` trae cuántas programaciones activas lo usan, y el aviso lo dice
+ * ANTES de borrar (UX §7.3). La cifra del `DELETE` (por si cambió entre medias) la nombra el toast.
  */
 export function ModalEliminarModelo({ modelo, onCerrar, onEliminado }: {
-  modelo: ModeloInforme; onCerrar: () => void; onEliminado: (programacionesSinModelo: number) => void;
+  modelo: ModeloInformeLista; onCerrar: () => void; onEliminado: (programacionesSinModelo: number) => void;
 }) {
+  const n = modelo.programaciones;
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(false);
   const eliminar = async () => {
@@ -196,8 +205,14 @@ export function ModalEliminarModelo({ modelo, onCerrar, onEliminado }: {
       <div className="flex flex-col gap-3 p-4 text-sm sm:p-5">
         <p className="m-0">Va a eliminar <strong>«{modelo.nombre}»</strong>. Ya no se podrá elegir para informes nuevos.</p>
         <p className="m-0 text-[color:var(--color-text-secondary)]">Los informes que ya se generaron con él no cambian: guardan una copia del modelo.</p>
-        {modelo.permiteProgramacion && (
-          <InlineAlert tono="warn">Si alguna programación usa este modelo, quedará sin modelo y no generará informes hasta que le asigne otro.</InlineAlert>
+        {n === 0 ? (
+          <p className="m-0 text-[color:var(--color-text-secondary)]">Ninguna programación lo usa.</p>
+        ) : (
+          <InlineAlert tono="warn">
+            {n === 1
+              ? '1 programación usa este modelo: quedará sin modelo y no generará informes hasta que le asigne otro.'
+              : `${n} programaciones usan este modelo: quedarán sin modelo y no generarán informes hasta que les asigne otro.`}
+          </InlineAlert>
         )}
         {error && <InlineAlert tono="danger">No pudimos eliminar el modelo. Intente de nuevo.</InlineAlert>}
         <div className="mt-2 flex flex-wrap gap-2">

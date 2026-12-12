@@ -3,8 +3,8 @@
 //
 // N6: el PDF se pide con `api.ts` (exige el token) como `Blob` → `objectURL` para `VisorPdf` (pdf.js, no ejecuta el
 // JavaScript del documento), «Abrir en otra pestaña» y «Descargar PDF». El `objectURL` se revoca al cambiar o salir.
-// N5: un 409 al confirmar (otra persona ya lo hizo) recarga el informe y dice quién y cuándo; un 409 al guardar los
-// hallazgos conserva el texto del usuario y ofrece cargar la versión actual.
+// N5: el 409 (al confirmar o al guardar los hallazgos) trae el estado vigente y quién y cuándo lo tocó: el aviso lo
+// dice sin otra lectura y ofrece recargar. Al guardar, el texto del usuario se conserva hasta que cargue la versión actual.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FUNCION_INFORMES_GENERAR, type InformeDetalle } from '@operaciones/shared-types';
@@ -18,7 +18,9 @@ import VisorPdf from '../../components/flit/VisorPdf';
 import { toastError, toastOk } from '../../components/flit/ToastFlito';
 import { Esqueleto, Tarjeta } from '../../components/torre-cliente/piezas';
 import { useAuth } from '../../lib/auth';
-import { confirmarInforme, editarHallazgosInforme, errorInformes, obtenerInforme, pdfInforme } from '../../lib/informes';
+import {
+  type ConflictoInforme, confirmarInforme, conflictoInforme, editarHallazgosInforme, errorInformes, obtenerInforme, pdfInforme,
+} from '../../lib/informes';
 import HallazgosInforme, { type FalloHallazgos } from './HallazgosInforme';
 import { ChipEstado, ENVOLTURA, RUTA_INFORMES, fechaHora, periodoInforme } from './piezasInformes';
 
@@ -80,6 +82,15 @@ export default function DetalleInforme() {
   return <Detalle key={estado.inf.id} inicial={estado.inf} />;
 }
 
+/** Aviso del 409 al confirmar (N5): quién y cuándo, con el estado vigente. */
+function copyConflictoEstado(c: ConflictoInforme): string {
+  const cuando = fechaHora(c.actualizadoEn);
+  if (c.estado === 'generado') {
+    return c.actualizadoPor ? `${c.actualizadoPor.nombre} ya confirmó este informe el ${cuando}.` : `Este informe ya se confirmó el ${cuando}.`;
+  }
+  return c.actualizadoPor ? `${c.actualizadoPor.nombre} cambió este informe el ${cuando}.` : `Este informe cambió el ${cuando}.`;
+}
+
 function Detalle({ inicial }: { inicial: InformeDetalle }) {
   const { hasFuncion } = useAuth();
   const puedeGenerar = hasFuncion(FUNCION_INFORMES_GENERAR);
@@ -89,6 +100,8 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
   const [falloHallazgos, setFalloHallazgos] = useState<FalloHallazgos>(null);
   const [confirmando, setConfirmando] = useState(false);
   const [yaConfirmado, setYaConfirmado] = useState<string | null>(null);
+  const [conflicto, setConflicto] = useState<ConflictoInforme | null>(null);
+  const [recargando, setRecargando] = useState(false);
   const idMotivo = useId();
   const sucio = texto !== inf.hallazgos;
   const per = periodoInforme(inf.periodo);
@@ -136,7 +149,9 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
       aplicar(nuevo, true);
       toastOk(`Hallazgos guardados. El PDF ya está actualizado (versión ${nuevo.version}).`);
     } catch (e) {
-      setFalloHallazgos(errorInformes(e).tipo === 'version' ? 'conflicto' : 'error');
+      const esConflicto = errorInformes(e).tipo === 'version';
+      setConflicto(esConflicto ? conflictoInforme(e) : null);
+      setFalloHallazgos(esConflicto ? 'conflicto' : 'error');
     } finally {
       setGuardando(false);
     }
@@ -147,6 +162,7 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
       const actual = await obtenerInforme(inf.id);
       aplicar(actual, true);
       setFalloHallazgos(null);
+      setConflicto(null);
     } catch {
       toastError('No pudimos cargar la versión actual. Intente de nuevo.', () => void cargarActual());
     }
@@ -160,8 +176,14 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
       toastOk('Informe confirmado. Ya está listo para el cliente.');
     } catch (e) {
       const { tipo } = errorInformes(e);
-      if (tipo === 'estado' || tipo === 'version') {
-        // Otra persona ya lo confirmó: se refresca la tarjeta y se dice quién y cuándo, sin toast de error.
+      const c = conflictoInforme(e);
+      if (c) {
+        // N5: el 409 ya dice el estado vigente, quién y cuándo. Sin toast de error ni otra lectura: el chip pasa al
+        // estado real (se va «Confirmar») y el aviso ofrece recargar para ver el resto (versión, PDF, confirmación).
+        setInf((x) => ({ ...x, estado: c.estado }));
+        setYaConfirmado(copyConflictoEstado(c));
+      } else if (tipo === 'estado' || tipo === 'version') {
+        // Sin el cuerpo N5: se refresca la tarjeta y se dice quién y cuándo, sin toast de error.
         try {
           const actual = await obtenerInforme(inf.id);
           aplicar(actual, false);
@@ -176,6 +198,19 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
       }
     } finally {
       setConfirmando(false);
+    }
+  };
+
+  const recargar = async () => {
+    setRecargando(true);
+    try {
+      const actual = await obtenerInforme(inf.id);
+      aplicar(actual, true);
+      setYaConfirmado(null);
+    } catch {
+      toastError('No pudimos recargar el informe. Intente de nuevo.', () => void recargar());
+    } finally {
+      setRecargando(false);
     }
   };
 
@@ -228,7 +263,15 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
             </span>
           </div>
           <p className="m-0 text-xs text-[color:var(--color-text-secondary)]">{metadatos}</p>
-          {yaConfirmado && <InlineAlert tono="info">{yaConfirmado}</InlineAlert>}
+          {yaConfirmado && (
+            // Acción debajo del texto: con `accion` el aviso del kit no envuelve y en 375 px apretaba el texto.
+            <InlineAlert tono="info">
+              <p className="m-0">{yaConfirmado}</p>
+              <GradientButton variant="secondary" size="sm" className="mt-2" ocupado={recargando} onClick={() => void recargar()}>
+                {recargando ? 'Recargando…' : 'Recargar el informe'}
+              </GradientButton>
+            </InlineAlert>
+          )}
         </div>
         {inf.estado === 'por_revisar' && puedeGenerar && (
           <div className="flex flex-col items-stretch gap-1 sm:items-start lg:items-end">
@@ -276,8 +319,8 @@ function Detalle({ inicial }: { inicial: InformeDetalle }) {
         </Tarjeta>
 
         <HallazgosInforme inf={inf} texto={texto} setTexto={setTexto} puedeEditar={puedeGenerar} guardando={guardando}
-          fallo={falloHallazgos} onGuardar={() => void guardar()} onCargarActual={() => void cargarActual()}
-          onDescartar={() => { setTexto(inf.hallazgos); setFalloHallazgos(null); }}
+          fallo={falloHallazgos} conflicto={conflicto} onGuardar={() => void guardar()} onCargarActual={() => void cargarActual()}
+          onDescartar={() => { setTexto(inf.hallazgos); setFalloHallazgos(null); setConflicto(null); }}
           className="order-1 lg:sticky lg:top-4 lg:order-2" />
       </div>
     </div>

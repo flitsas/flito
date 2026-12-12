@@ -74,22 +74,29 @@ test.describe('Modelos de informe (Épica #14911)', () => {
     await panel(page).getByRole('button', { name: 'Guardar cambios' }).click();
     await expect(panel(page).getByText('Ya existe un modelo con este nombre. Use otro.')).toBeVisible();
 
-    respuesta = { status: 409, body: { error: 'MODELO_CON_PROGRAMACIONES' } };
+    respuesta = { status: 409, body: { error: 'MODELO_CON_PROGRAMACIONES', programaciones: 3 } };
     await panel(page).getByRole('switch', { name: 'Permite programación' }).click();
     await panel(page).getByRole('button', { name: 'Guardar cambios' }).click();
-    await expect(panel(page).getByText(/Hay programaciones que usan este modelo\. Cámbielas de modelo antes de apagar/)).toBeVisible();
+    await expect(panel(page).getByText('3 programaciones usan este modelo. Cámbielas de modelo antes de apagar «Permite programación».')).toBeVisible();
     await expect(page.getByText('MODELO_CON_PROGRAMACIONES')).toHaveCount(0);
   });
 
-  test('eliminar: avisa y el toast dice cuántas programaciones quedaron sin modelo (N3)', async ({ page }) => {
+  test('eliminar: el aviso dice cuántas programaciones lo usan ANTES de borrar y el toast las nombra (N3)', async ({ page }) => {
     await loginAs(page, ADMIN_USER, conInformes());
     await montarInformes(page, { borrarModelo: () => ({ status: 200, body: { programacionesSinModelo: 2 } }) });
     await page.goto(RUTA);
+    // Sin programaciones: lo dice en neutro, sin aviso.
+    await page.getByRole('button', { name: `Acciones de ${MODELOS[1].nombre}` }).click();
+    await page.getByRole('menuitem', { name: 'Eliminar' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Ninguna programación lo usa.');
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+
     await page.getByRole('button', { name: `Acciones de ${MODELOS[0].nombre}` }).click();
     await page.getByRole('menuitem', { name: 'Eliminar' }).click();
     const modal = page.getByRole('dialog');
     await expect(modal).toContainText(`Va a eliminar «${MODELOS[0].nombre}». Ya no se podrá elegir para informes nuevos.`);
     await expect(modal).toContainText('Los informes que ya se generaron con él no cambian');
+    await expect(modal).toContainText('2 programaciones usan este modelo: quedarán sin modelo y no generarán informes hasta que les asigne otro.');
     await modal.getByRole('button', { name: 'Eliminar modelo' }).click();
     await expect(page.getByText(/2 programaciones quedaron sin modelo/)).toBeVisible();
     await expect(page.getByRole('table', { name: 'Modelos de informe' })).not.toContainText(MODELOS[0].nombre);

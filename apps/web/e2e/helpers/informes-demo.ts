@@ -33,10 +33,10 @@ const TODAS = ['portada', 'kpis', 'vision_general', 'ans_equipo', 'por_ot', 'tip
 export const MODELOS = [
   { id: '11111111-1111-4111-8111-111111111111', nombre: 'Informe mensual completo', secciones: TODAS,
     indicadores: ['creados', 'aprobados', 'tasa_aprobacion', 'tiempo_aprobacion'], requiereRevision: true, permiteProgramacion: true,
-    creadoEn: '2026-11-02T15:00:00.000Z', actualizadoEn: '2026-12-02T15:00:00.000Z' },
+    creadoEn: '2026-11-02T15:00:00.000Z', actualizadoEn: '2026-12-02T15:00:00.000Z', programaciones: 2 },
   { id: '22222222-2222-4222-8222-222222222222', nombre: 'Resumen ejecutivo', secciones: ['portada', 'kpis', 'hallazgos'],
     indicadores: ['creados', 'aprobados'], requiereRevision: false, permiteProgramacion: false,
-    creadoEn: '2026-11-02T15:00:00.000Z', actualizadoEn: '2026-11-20T15:00:00.000Z' },
+    creadoEn: '2026-11-02T15:00:00.000Z', actualizadoEn: '2026-11-20T15:00:00.000Z', programaciones: 0 },
 ];
 
 export const HALLAZGOS_IA = 'En noviembre se crearon 623 trámites, un 8 % más que en octubre.\nRecomendamos revisar los radicados con más de 15 días.';
@@ -86,7 +86,10 @@ export interface MontajeInformes {
   borrarModelo?: (id: string) => { status: number; body: unknown };
 }
 
-/** Pagina sobre `LISTA` aplicando los filtros del body (periodo por solapamiento, D-b7). */
+/** N4: informes `por_revisar` de la lista entera, SIN los filtros del body. */
+export const porRevisarDe = (lista: Json[] = LISTA) => lista.filter((i) => i.estado === 'por_revisar').length;
+
+/** Pagina sobre `LISTA` aplicando los filtros del body (periodo por solapamiento, D-b7); `porRevisar` sin filtros (N4). */
 export function buscarEnLista(body: Json, lista: Json[] = LISTA): Json {
   const filtradas = lista.filter((i) => {
     const per = i.periodo as { desde: string; hasta: string };
@@ -98,7 +101,7 @@ export function buscarEnLista(body: Json, lista: Json[] = LISTA): Json {
   });
   const pagina = body.pagina as number;
   const tamano = body.tamano as number;
-  return { items: filtradas.slice((pagina - 1) * tamano, pagina * tamano).map(resumen), total: filtradas.length, pagina, tamano };
+  return { items: filtradas.slice((pagina - 1) * tamano, pagina * tamano).map(resumen), total: filtradas.length, pagina, tamano, porRevisar: porRevisarDe(lista) };
 }
 
 export async function montarInformes(page: Page, m: MontajeInformes = {}) {

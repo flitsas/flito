@@ -1,8 +1,8 @@
 // Épica #14911 (ADR-0061) — Tarjeta «Su día en Operaciones» al final de la ficha Cliente 360 (diseño §2.8 Opción 2,
 // UX `docs/ux/epica-14911-informes.md` §8; maqueta aprobada `SuDia.tsx`).
 //
-// D-b11: las filas «FLITO lo hace» llegan derivadas de la configuración real (cabeza + hijas de la concesión, con el
-// nombre de la compañía en su texto) y son de solo lectura; las de Operaciones son solo de la compañía abierta, con
+// D-b11: las filas «FLITO lo hace» llegan derivadas de la configuración real (cabeza + hijas de la concesión, cada una
+// con su `compania`; las pausadas no llegan) y son de solo lectura; las de Operaciones son solo de la compañía abierta, con
 // responsable siempre «operaciones», y se editan solo con `clients.clientes_360.rutina_editar`. Subir/Bajar solo
 // entre tareas de Operaciones a la misma hora. Si las automáticas fallan, las manuales se ven y se editan igual.
 // D-b12: 30 tareas por compañía y 160 caracteres por tarea (422 `RUTINA_LLENA`).
@@ -26,7 +26,7 @@ import { hasPage } from '../../lib/permissions';
 import { borrarFilaRutina, errorRutina, guardarFilaRutina, listarRutina } from '../../lib/clientes360';
 
 type Fila =
-  | { tipo: 'flito'; clave: string; hora: string; tarea: string; origen: FilaRutinaAutomatica['origen'] }
+  | { tipo: 'flito'; clave: string; hora: string; tarea: string; origen: FilaRutinaAutomatica['origen']; compania: FilaRutinaAutomatica['compania'] }
   | { tipo: 'operaciones'; clave: string; hora: string; tarea: string; fila: FilaRutinaCliente360 };
 type Estado = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'ok'; r: RutinaCliente360 };
 
@@ -36,7 +36,7 @@ const COPY_LLENA = `Llegó al máximo de ${FILAS_RUTINA_MAX} tareas. Elimine alg
 /** Por hora; a la misma hora, primero «FLITO lo hace» y luego Operaciones por su `orden`. */
 function filasOrdenadas(r: RutinaCliente360): Fila[] {
   const auto: Fila[] = r.automaticas.estado === 'ok'
-    ? r.automaticas.datos.map((a, i) => ({ tipo: 'flito', clave: `a${i}`, hora: a.hora, tarea: a.tarea, origen: a.origen }))
+    ? r.automaticas.datos.map((a, i) => ({ tipo: 'flito', clave: `a${i}`, hora: a.hora, tarea: a.tarea, origen: a.origen, compania: a.compania }))
     : [];
   const manuales: Fila[] = r.manuales.map((f) => ({ tipo: 'operaciones', clave: f.id, hora: f.hora, tarea: f.tarea, fila: f }));
   const orden = (f: Fila) => (f.tipo === 'flito' ? -1 : f.fila.orden);
@@ -160,9 +160,12 @@ export default function SuDiaOperaciones({ clienteId, clienteNombre }: { cliente
                     {f.tarea}
                     {f.tipo === 'flito' && (
                       <span className="block text-xs text-[color:var(--color-text-secondary)]">
+                        {/* D-b11: la compañía de la fila (cabeza o hija), porque `tarea` ya no la nombra. */}
                         {f.origen === 'envio_soportes'
-                          ? <>Lo configura {veConfigEnvios ? <Link to="/flito/envios/config" className="enlace-btn">Envío de soportes</Link> : 'Envío de soportes'}</>
-                          : 'Lo configura una programación de informes'}
+                          ? <>Lo configura {veConfigEnvios
+                            ? <Link to={`/flito/envios/config/${f.compania.id}`} className="enlace-btn">Envío de soportes</Link>
+                            : 'Envío de soportes'} · {f.compania.nombre}</>
+                          : `Lo configura una programación de informes · ${f.compania.nombre}`}
                       </span>
                     )}
                   </span>

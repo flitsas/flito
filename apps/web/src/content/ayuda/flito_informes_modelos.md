@@ -10,7 +10,7 @@ consultas:
   - qué secciones puede llevar un informe
   - por qué no puedo quitar la portada
   - qué pasa con los informes si elimino un modelo
-version: 1.0
+version: 1.1
 fecha: 2026-12-11
 ---
 ## Qué es
@@ -33,7 +33,7 @@ En la barra de navegación, pulse **Operaciones** y, en el panel que se abre, el
 4. Si marca **Indicadores clave**, elija al menos un indicador en el grupo **Indicadores clave**.
 5. Encienda **Requiere revisión** si el informe debe quedar **Por revisar** hasta que alguien lo confirme. Encienda **Permite programación** si se podrá usar para informes automáticos.
 6. Pulse **Crear modelo** o **Guardar cambios**.
-7. Para eliminar un modelo, abra el menú de su fila y elija **Eliminar**; confirme con **Eliminar modelo**.
+7. Para eliminar un modelo, abra el menú de su fila y elija **Eliminar**. El aviso dice cuántas programaciones lo usan (esas quedan sin modelo hasta que les asigne otro); confirme con **Eliminar modelo**.
 
 > [!NOTA]
 > Los cambios de un modelo aplican a los informes que se generen desde ahora. Los informes ya generados guardan una copia del modelo y no cambian.

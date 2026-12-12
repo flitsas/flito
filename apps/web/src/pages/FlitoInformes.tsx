@@ -66,13 +66,6 @@ export default function FlitoInformes() {
   }, []);
   useEffect(() => { cargarClientes(); cargarModelos(); }, [cargarClientes, cargarModelos]);
 
-  // ── Aviso «por revisar» (total sin filtros: una consulta propia, el contrato no trae el conteo) ──
-  const [porRevisar, setPorRevisar] = useState(0);
-  const contarPorRevisar = useCallback(() => {
-    buscarInformes({ estado: 'por_revisar', pagina: 1, tamano: 10 }).then((r) => setPorRevisar(r.total)).catch(() => setPorRevisar(0));
-  }, []);
-  useEffect(() => { contarPorRevisar(); }, [contarPorRevisar]);
-
   // ── Lista: cada cambio de filtro o de página = un `POST /informes/buscar` ──
   const [status, setStatus] = useState<EstadoUi>('loading');
   const [resultado, setResultado] = useState<PaginaInformes | null>(null);
@@ -97,6 +90,8 @@ export default function FlitoInformes() {
       .catch(() => { if (n === secuencia.current) setStatus('error'); });
   }, [pagina, clienteId, estado, modeloId, rango.desde, rango.hasta]);
   useEffect(() => { consultar(); }, [consultar]);
+  // Aviso «por revisar» (N4): `porRevisar` llega en la misma respuesta y es el total SIN los filtros del body.
+  const porRevisar = resultado?.porRevisar ?? 0;
 
   // Cambiar un filtro vuelve a la primera página.
   const filtrar = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPagina(1); };

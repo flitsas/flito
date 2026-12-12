@@ -379,7 +379,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_informes",
     "etiqueta": "Informes",
     "resumen": "Los informes en PDF que se preparan para cada cliente, con su modelo y su periodo.",
-    "version": "1.0",
+    "version": "1.1",
     "fecha": "2026-12-11",
     "palabrasClave": [
       "informe",
@@ -418,7 +418,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "estados",
         "titulo": "Estados",
-        "texto": "Cargando: la tabla muestra filas grises mientras llegan los informes; en el informe, la previa y los hallazgos aparecen en gris. Error: «No pudimos cargar los informes. Intente de nuevo.» con Reintentar. Si solo falla el PDF, la tarjeta de la previa lo dice y los hallazgos siguen usables. Vacío: «Todavía no hay informes.»; con filtros, «Ningún informe coincide con estos filtros.» con Limpiar filtros. Lleno: la lista con el cliente, el modelo, el periodo, el estado y quién lo generó. Los estados son Por revisar y Generado. La IA no respondió: el informe se genera igual, sin hallazgos, y la tarjeta lo avisa para que usted los escriba si quiere. Otra persona guardó antes: si alguien cambió los hallazgos mientras usted editaba, su texto no se pierde: aparece Cargar la versión actual para traer el de la otra persona."
+        "texto": "Cargando: la tabla muestra filas grises mientras llegan los informes; en el informe, la previa y los hallazgos aparecen en gris. Error: «No pudimos cargar los informes. Intente de nuevo.» con Reintentar. Si solo falla el PDF, la tarjeta de la previa lo dice y los hallazgos siguen usables. Vacío: «Todavía no hay informes.»; con filtros, «Ningún informe coincide con estos filtros.» con Limpiar filtros. Lleno: la lista con el cliente, el modelo, el periodo, el estado y quién lo generó. Los estados son Por revisar y Generado. La IA no respondió: el informe se genera igual, sin hallazgos, y la tarjeta lo avisa para que usted los escriba si quiere. Otra persona guardó antes: si alguien cambió los hallazgos mientras usted editaba, el aviso dice quién y cuándo, y su texto no se pierde: aparece Cargar la versión actual para traer el de la otra persona. Otra persona ya lo confirmó: si alguien confirmó el informe antes que usted, el aviso dice quién y cuándo; pulse Recargar el informe para ver la versión vigente."
       },
       {
         "ancla": "que-no-hace",
@@ -432,7 +432,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_informes_modelos",
     "etiqueta": "Modelos de informe",
     "resumen": "Qué secciones lleva cada informe a cliente, si hay que revisarlo antes de entregarlo y si se puede programar.",
-    "version": "1.0",
+    "version": "1.1",
     "fecha": "2026-12-11",
     "palabrasClave": [
       "modelo de informe",
@@ -465,7 +465,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
       {
         "ancla": "pasos",
         "titulo": "Pasos",
-        "texto": "Pulse Nuevo modelo, o la fila de un modelo para editarlo. Se abre un panel a la derecha. Escriba el Nombre. No puede repetir el de otro modelo. En Secciones del PDF, marque las que quiere. La Portada siempre sale. Las secciones salen en el orden de la lista. Si marca Indicadores clave, elija al menos un indicador en el grupo Indicadores clave. Encienda Requiere revisión si el informe debe quedar Por revisar hasta que alguien lo confirme. Encienda Permite programación si se podrá usar para informes automáticos. Pulse Crear modelo o Guardar cambios. Para eliminar un modelo, abra el menú de su fila y elija Eliminar; confirme con Eliminar modelo. Los cambios de un modelo aplican a los informes que se generen desde ahora. Los informes ya generados guardan una copia del modelo y no cambian. No se puede apagar Permite programación si alguna programación usa el modelo: primero cámbiela de modelo."
+        "texto": "Pulse Nuevo modelo, o la fila de un modelo para editarlo. Se abre un panel a la derecha. Escriba el Nombre. No puede repetir el de otro modelo. En Secciones del PDF, marque las que quiere. La Portada siempre sale. Las secciones salen en el orden de la lista. Si marca Indicadores clave, elija al menos un indicador en el grupo Indicadores clave. Encienda Requiere revisión si el informe debe quedar Por revisar hasta que alguien lo confirme. Encienda Permite programación si se podrá usar para informes automáticos. Pulse Crear modelo o Guardar cambios. Para eliminar un modelo, abra el menú de su fila y elija Eliminar. El aviso dice cuántas programaciones lo usan (esas quedan sin modelo hasta que les asigne otro); confirme con Eliminar modelo. Los cambios de un modelo aplican a los informes que se generen desde ahora. Los informes ya generados guardan una copia del modelo y no cambian. No se puede apagar Permite programación si alguna programación usa el modelo: primero cámbiela de modelo."
       },
       {
         "ancla": "estados",

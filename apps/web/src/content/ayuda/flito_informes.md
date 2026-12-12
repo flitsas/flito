@@ -11,7 +11,7 @@ consultas:
   - cómo reviso y confirmo un informe por revisar
   - por qué el informe salió sin hallazgos
   - cómo descargo el PDF de un informe
-version: 1.0
+version: 1.1
 fecha: 2026-12-11
 ---
 ## Qué es
@@ -52,7 +52,8 @@ En la barra de navegación, pulse **Operaciones** y, en el panel que se abre, el
 - **Vacío:** «Todavía no hay informes.»; con filtros, «Ningún informe coincide con estos filtros.» con **Limpiar filtros**.
 - **Lleno:** la lista con el cliente, el modelo, el periodo, el estado y quién lo generó. Los estados son **Por revisar** y **Generado**.
 - **La IA no respondió:** el informe se genera igual, sin hallazgos, y la tarjeta lo avisa para que usted los escriba si quiere.
-- **Otra persona guardó antes:** si alguien cambió los hallazgos mientras usted editaba, su texto no se pierde: aparece **Cargar la versión actual** para traer el de la otra persona.
+- **Otra persona guardó antes:** si alguien cambió los hallazgos mientras usted editaba, el aviso dice quién y cuándo, y su texto no se pierde: aparece **Cargar la versión actual** para traer el de la otra persona.
+- **Otra persona ya lo confirmó:** si alguien confirmó el informe antes que usted, el aviso dice quién y cuándo; pulse **Recargar el informe** para ver la versión vigente.
 
 ## Qué no hace
 

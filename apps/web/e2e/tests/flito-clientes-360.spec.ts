@@ -462,8 +462,9 @@ type FilaManual = { id: string; hora: string; tarea: string; responsable: 'opera
 const manual = (id: string, hora: string, tarea: string, orden: number): FilaManual =>
   ({ id, hora, tarea, responsable: 'operaciones', orden, actualizadoEn: '2026-12-10T15:00:00.000Z' });
 const AUTOMATICAS = [
-  { hora: '07:00', tarea: `Enviar los soportes del día anterior · ${CABEZA}`, origen: 'envio_soportes' },
-  { hora: '07:00', tarea: `Enviar los soportes del día anterior · ${HIJA}`, origen: 'envio_soportes' },
+  // D-b11: `tarea` ya no lleva el nombre; la compañía viaja en `compania` (cabeza e hija). Las pausadas no llegan.
+  { hora: '07:00', tarea: 'Enviar los soportes del día anterior', origen: 'envio_soportes', compania: { id: IDS.cabeza, nombre: CABEZA } },
+  { hora: '07:00', tarea: 'Enviar los soportes del día anterior', origen: 'envio_soportes', compania: { id: IDS.hija, nombre: HIJA } },
 ];
 
 /** Rutina en memoria: el PUT crea/edita y el DELETE borra; devuelve las escrituras para comprobar el body. */
@@ -517,6 +518,10 @@ test.describe('Cliente 360 · Su día en Operaciones (Épica #14911, PR b)', () 
     await expect(tareas(page).nth(0)).toContainText('7:00');
     await expect(tareas(page).nth(0)).toContainText('FLITO lo hace');
     await expect(tareas(page).nth(1)).toContainText(HIJA);
+    // D-b11: cada fila automática nombra su compañía (cabeza e hija) y enlaza a la configuración de ESA compañía.
+    await expect(tareas(page).nth(0)).toContainText(`Enviar los soportes del día anteriorLo configura Envío de soportes · ${CABEZA}`);
+    await expect(tareas(page).nth(1)).toContainText(`Lo configura Envío de soportes · ${HIJA}`);
+    await expect(tareas(page).nth(1).getByRole('link', { name: 'Envío de soportes' })).toHaveAttribute('href', `/flito/envios/config/${IDS.hija}`);
     await expect(tareas(page).nth(0).getByRole('button')).toHaveCount(0);
     await expect(tareas(page).nth(2)).toContainText('Revisar los trámites retenidos');
     await expect(tareas(page).nth(2)).toContainText('Operaciones');
