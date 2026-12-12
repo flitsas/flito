@@ -110,6 +110,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0351_permisos_clientes_360.sql', // Épica #14911 (ADR-0061): «Cliente 360» bajo Operaciones (ver + ver detalle); reparto solo a `admin` (molde de la 0346)
   '0354_permisos_informes.sql', // Épica #14911 (ADR-0061, PR b): «Informes» y «Modelos de informe» bajo Operaciones; reparto solo a `admin` (molde de la 0351)
   '0355_permisos_clientes_360_rutina.sql', // Épica #14911 (ADR-0061, PR b): «Editar la rutina del cliente» en «Cliente 360»; repite el bloque de la 0351 + la acción nueva, solo a `admin`
+  '0357_permisos_informes_envio.sql', // Épica #14911 (ADR-0061, PR c1): «Enviar informes al cliente» y «Programar informes» en «FLITO — Informes»; repite el área `informes` de la 0354 + las dos acciones nuevas, solo a `admin`
 ] as const;
 
 /**

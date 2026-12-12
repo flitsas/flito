@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeaderCard from '@/components/flit/PageHeaderCard';
+import Pestanas from '@/components/flit/Pestanas';
 import DataTable, { type ColumnaTabla } from '@/components/flit/DataTable';
 import FlitSelect from '@/components/flit/FlitSelect';
 import RangoFechas, { type Rango } from '@/components/flit/RangoFechas';
@@ -9,7 +10,7 @@ import InlineAlert from '@/components/flit/InlineAlert';
 import { claseBoton } from '@/components/flit/GradientButton';
 import { Icono } from '@/components/flit/kit/Icono';
 import type { EstadoUi } from '@/components/flit/Cargador';
-import { ChipEstado, ComboCliente, ENVOLTURA, hora } from './piezas';
+import { ChipEstado, ComboCliente, ENVOLTURA, PESTANAS_INFORMES, hora } from './piezas';
 import { cliente, espera, fecha, INFORMES, INFORMES_C, MODELOS, periodo, PUEDE, VISTA, type EstadoInforme, type Informe } from './mocks';
 
 const CON_C = VISTA === 'lista-c';
@@ -87,6 +88,8 @@ export default function ListaInformes() {
             <Icono nombre="mas" size={18} /> Nuevo informe
           </button>
         ) : undefined} />
+      {/* (c) Pestañas solo con `informes.programar`: sin ella, una sola pestaña no aporta y no se pinta la tira. */}
+      {PUEDE.programar && <Pestanas etiqueta="Secciones de Informes" pestanas={PESTANAS_INFORMES} />}
 
       {porRevisar > 0 && estado !== 'por_revisar' && status !== 'error' && (
         <InlineAlert tono="info" accion={

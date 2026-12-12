@@ -47,6 +47,7 @@ import { startAvisosPurgaCron, stopAvisosPurgaCron } from './modules/flito-aviso
 import {
   startEnvioSoportesCron, stopEnvioSoportesCron,
 } from './modules/flito-envio-soportes/flito-envio-soportes.cron.js';
+import { startInformesCron, stopInformesCron } from './modules/flito-informes/flito-informes.cron.js';
 import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
 import { startReconciliacionCron, stopReconciliacionCron } from './modules/flito-sync/reconciliar-por-modalidad.cron.js';
 import { startDrflitPurgaCron, stopDrflitPurgaCron } from './modules/flito-dr-flit/dr-flit.cron.js';
@@ -163,6 +164,9 @@ const server = app.listen(env.PORT, () => {
     // Épica #14712 (ADR-0060): envío de soportes por correo — latido multi-hora Bogotá. Apagado salvo
     // ENVIO_SOPORTES_CRON=true. Candado `flito-envio-soportes-encolado` solo en la fase de encolado.
     startEnvioSoportesCron();
+    // Épica #14911 (ADR-0061, PR c1): cron de Informes — cortes programados (nacen por revisar, nada sale solo),
+    // reintentos del outbox y retención. Apagado salvo INFORMES_CRON=true. Candado `flito-informes-cortes`.
+    startInformesCron();
     // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
     // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
     startSoatMasivoCron();
@@ -231,6 +235,7 @@ function shutdown(signal: string) {
   stopLogisticaRetencionCron();
   stopAvisosPurgaCron();
   stopEnvioSoportesCron();
+  stopInformesCron();
   stopSoatMasivoCron();
   stopReconciliacionCron();
   stopDrflitPurgaCron();

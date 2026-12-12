@@ -945,5 +945,12 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id', codigo: 'informes.informe.ver' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id/pdf', codigo: 'informes.informe.ver' },
   { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/informes/:id/hallazgos', codigo: 'informes.informe.generar' },
-  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/:id/confirmar', codigo: 'informes.informe.generar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/:id/confirmar', codigo: 'informes.informe.generar' },  // Épica #14911 (ADR-0061, PR c1): envío y programaciones (0357).
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id/envio', codigo: 'informes.informe.enviar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/:id/enviar', codigo: 'informes.informe.enviar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones/buscar', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
 ];

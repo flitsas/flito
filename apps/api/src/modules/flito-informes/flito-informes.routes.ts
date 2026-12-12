@@ -18,11 +18,25 @@
 //   guardar se re-renderiza el PDF y `version++` sin cambiar el estado (D-b4). Respuestas `Cache-Control: no-store`; el
 //   body no se loguea.
 // RN-INF-7 · Generar y editar hallazgos (IA + Chromium) pasan por un limitador por usuario (AGENTS §18).
+// RN-INF-8 · (c) Envío (§4.2–§4.3, `informes.informe.enviar`, 0357): solo desde `generado`, `enviado` (reenvío) o
+//   `error_envio` (reintento); encola en `flito_informe_outbox` la versión vigente del PDF (un pendiente por informe,
+//   0356). Asunto sin CR/LF, cuerpo en texto plano escapado a HTML, From = `SMTP_FROM` (sin él, 503) y sin Reply-To
+//   (D-c10). Nada sale solo (D-c1): un programado confirmado queda `generado` y alguien pulsa «Enviar». Fallo terminal
+//   o 5.º intento → `error_envio`, también si antes estaba `enviado` (D-c5).
+// RN-INF-9 · (c) Programaciones (`informes.programaciones.gestionar`, 0357): sin duplicados cliente + modelo +
+//   frecuencia (409, D-c6), cliente con datos fiscales (422, D-c7), modelo vigente con `permiteProgramacion` (422), no
+//   retroactivas (`vigente_desde`, D-c12), borrado lógico.
+// RN-INF-10 · (c) Ley 1581: los correos viajan SOLO en el body (nunca en path ni query) y no se loguean. Las dos lecturas
+//   con direcciones (`GET /informes/:id/envio` y `GET /programaciones/:id`) llevan `logPiiAccess`; los resúmenes solo
+//   cuentan destinatarios. Retención de 12 meses de destinatarios, asunto y cuerpo del outbox (D-c11).
+// RN-INF-11 · (c) Cron `flito-informes.cron.ts` apagado por defecto (`INFORMES_CRON`): cortes vencidos → `por_revisar`,
+//   idempotentes por `(programacion_id, desde, hasta)`; drenaje del outbox con `SKIP LOCKED`.
 //
 // Errores: 400 (params o body, `RANGO_EXCEDIDO`) · 403 (sin la operación) · 404 `*_NO_ENCONTRADO` / `PDF_NO_DISPONIBLE` ·
 // 409 `MODELO_NOMBRE_DUPLICADO` / `MODELO_CON_PROGRAMACIONES` (+ `programaciones`) / `VERSION_DESACTUALIZADA` y
-// `ESTADO_INVALIDO` (cuerpo `ConflictoInforme`, N5) · 422 `CLIENTE_SIN_DATOS_FISCALES` / `INFORME_SIN_DATOS` · 429 (limitador
-// de generar y editar) · 503 `no_disponible` (motor, lista de clientes o Chromium).
+// `ESTADO_INVALIDO` (cuerpo `ConflictoInforme`, N5) / `ENVIO_EN_CURSO` / `PROGRAMACION_DUPLICADA` · 422
+// `CLIENTE_SIN_DATOS_FISCALES` / `INFORME_SIN_DATOS` / `MODELO_NO_PROGRAMABLE` · 429 (limitadores de generar/editar y de
+// enviar) · 503 `no_disponible` (motor, lista de clientes o Chromium) / `CORREO_NO_DISPONIBLE`.
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -34,16 +48,21 @@ import {
   RangoTorreExcedidoError, RenderFallidoError, RenderOcupadoError, TorreClienteNoDisponibleError,
 } from './flito-informes.errors.js';
 import {
-  buscarInformesBodySchema, cuerpoModeloInformeSchema, editarHallazgosBodySchema, generarInformeBodySchema,
-  paramsIdSchema,
+  actualizarProgramacionSchema, buscarInformesBodySchema, buscarProgramacionesBodySchema, cuerpoModeloInformeSchema,
+  cuerpoProgramacionSchema, editarHallazgosBodySchema, enviarInformeBodySchema, generarInformeBodySchema, paramsIdSchema,
 } from './flito-informes.esquemas.js';
 import { generarInforme } from './flito-informes.generar.service.js';
-import { informesRenderLimiter } from './flito-informes.limitador.js';
+import { enviarInforme, leerEnvio } from './flito-informes.envio.service.js';
+import { informesEnvioLimiter, informesRenderLimiter } from './flito-informes.limitador.js';
 import { actualizarModelo, borrarModelo, crearModelo, listarModelos } from './flito-informes.modelos.service.js';
+import {
+  actualizarProgramacion, borrarProgramacion, buscarProgramaciones, crearProgramacion, obtenerProgramacion,
+} from './flito-informes.programaciones.service.js';
 import {
   buscarInformes, confirmarInforme, editarHallazgos, listarClientesInforme, obtenerInforme, streamPdf,
 } from './flito-informes.service.js';
 import { loggerFor } from '../../shared/logger.js';
+import { logPiiAccess } from '../../shared/pii-audit.js';
 
 const log = loggerFor('flito-informes');
 const router = Router();
@@ -219,5 +238,102 @@ router.post('/informes/:id/confirmar', exigirFuncion('informes.informe.generar')
     responderError(err, res, next);
   }
 });
+
+// ── (c) Envío y programaciones (§4.2) ──────────────────────────────────────────────────────────────────────────
+// Las direcciones viajan solo en el body y solo salen por las dos lecturas con `logPiiAccess` (vía abierta, ADR-0060).
+
+/** `EnvioInformeDetalle`. `logPiiAccess` (`flito_informe_envio`, `para`/`cc`). 404 `INFORME_NO_ENCONTRADO`. */
+router.get('/informes/:id/envio', exigirFuncion('informes.informe.enviar'), async (req: Request, res: Response, next: NextFunction) => {
+  if (!validar(req, res, { conId: true })) return;
+  try {
+    const { detalle, companiaId } = await leerEnvio(idDe(req));
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_informe_envio', resourceId: companiaId, accion: 'read', camposAccedidos: ['para', 'cc'],
+      motivo: 'propuesta y último envío de un informe',
+    });
+    res.json(detalle);
+  } catch (err) {
+    responderError(err, res, next);
+  }
+});
+
+/**
+ * `EnviarInformeBody` → 202 `RespuestaEnviarInforme`. 404 · 404 `PDF_NO_DISPONIBLE` · 409 `ESTADO_INVALIDO` /
+ * `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE`. Limitador por usuario.
+ */
+router.post('/informes/:id/enviar', exigirFuncion('informes.informe.enviar'), informesEnvioLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true, body: enviarInformeBodySchema })) return;
+    try {
+      const envio = await enviarInforme(idDe(req), enviarInformeBodySchema.parse(req.body), req);
+      res.status(202).json({ envio });
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
+
+/** `BuscarProgramacionesBody` → `PaginaProgramaciones` (sin direcciones, con `requierenAtencion`). */
+router.post('/programaciones/buscar', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { body: buscarProgramacionesBodySchema })) return;
+    try {
+      res.json(await buscarProgramaciones(buscarProgramacionesBodySchema.parse(req.body)));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
+
+/** `ProgramacionInforme`. `logPiiAccess` (`flito_informe_programacion`, `para`/`cc`). 404 `PROGRAMACION_NO_ENCONTRADA`. */
+router.get('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true })) return;
+    try {
+      const { programacion, companiaId } = await obtenerProgramacion(idDe(req));
+      await logPiiAccess(req, {
+        resourceTipo: 'flito_informe_programacion', resourceId: companiaId, accion: 'read', camposAccedidos: ['para', 'cc'],
+        motivo: 'destinatarios de una programación de informes',
+      });
+      res.json(programacion);
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
+
+/**
+ * `CuerpoProgramacionInforme` → 201 `ProgramacionInforme`. 404 cliente o modelo · 422 `MODELO_NO_PROGRAMABLE` /
+ * `CLIENTE_SIN_DATOS_FISCALES` · 409 `PROGRAMACION_DUPLICADA`. `audit()`.
+ */
+router.post('/programaciones', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { body: cuerpoProgramacionSchema })) return;
+    try {
+      res.status(201).json(await crearProgramacion(cuerpoProgramacionSchema.parse(req.body), req));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
+
+/** `ActualizarProgramacionInformeBody` → `ProgramacionInforme`. 404 · 422 · 409. `audit()`. */
+router.put('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true, body: actualizarProgramacionSchema })) return;
+    try {
+      res.json(await actualizarProgramacion(idDe(req), actualizarProgramacionSchema.parse(req.body), req));
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
+
+/** Borrado lógico → 204. 404 `PROGRAMACION_NO_ENCONTRADA`. `audit()`. */
+router.delete('/programaciones/:id', exigirFuncion('informes.programaciones.gestionar'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!validar(req, res, { conId: true })) return;
+    try {
+      await borrarProgramacion(idDe(req), req);
+      res.status(204).end();
+    } catch (err) {
+      responderError(err, res, next);
+    }
+  });
 
 export default router;

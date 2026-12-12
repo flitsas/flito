@@ -507,6 +507,10 @@ const envSchema = z.object({
   // (25 s, N2): IA + render caben en los 90 s del cliente web.
   INFORMES_S3_PREFIX: z.preprocess(vacioComoAusente, z.string().regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/).default('informes')),
   INFORMES_RENDER_TIMEOUT_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(2000).max(60_000).default(20_000)),
+  // Épica #14911 (PR c1, §4.4): cron de Informes (cortes programados, reintentos del outbox y retención de 12 meses).
+  // Apagado por defecto: solo `true`/`1` lo enciende. El drenaje inmediato tras «Enviar» no depende de la puerta.
+  INFORMES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
+  INFORMES_CRON_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
 }).superRefine((data, ctx) => {
   // Feature #13978 (ADR-0034 D2): etapa estática de las llaves PII. La de arranque, con BD, está en
   // `modules/privacy/rotacion/comprobar-llaves.ts`. `process.env` porque el esquema descarta `PII_ENC_KEY_V<n>`.

@@ -6,8 +6,10 @@
 // RN-C360-R2 · Automáticas («FLITO lo hace», solo lectura): de la cabeza y sus hijas `vinculado` (`companiasDeConcesion`),
 //   una fila por hora de cada config de envío de soportes EN MARCHA (`activa` | `en_prueba`, como el cron), cada una
 //   con su `compania` (id y nombre) para que la UI la nombre en una concesión. Una config `pausada` no se pinta: lo automatizado nunca miente.
-//   Las programaciones de informes no se derivan hasta (c) (en (b) no hay cron que las ejecute). Van en su sobre
-//   `ok | error`: si fallan, las manuales llegan igual.
+//   (c1, §4.4 y N-c3) Más una fila por programación de informes DIARIA, activa, no eliminada y con modelo válido
+//   (vigente + `permiteProgramacion`), a su hora: «Preparar el informe diario «{modelo}» para revisar» (el cron lo deja
+//   por revisar; nada sale solo). Pausadas y sin modelo válido no se pintan. Las demás frecuencias no pintan fila
+//   diaria. Van en su sobre `ok | error`: si fallan, las manuales llegan igual.
 // RN-C360-R3 · Tope de `FILAS_RUTINA_MAX` filas vivas por compañía (422 `RUTINA_LLENA`), contado con la fila del
 //   cliente bloqueada (`FOR UPDATE`) para que dos altas a la vez no lo pasen. Borrado lógico. `audit()` en cada
 //   mutación, sin el texto de la tarea.
@@ -19,7 +21,9 @@ import {
 import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
 import type { Request } from 'express';
 import { db } from '../../db/client.js';
-import { clients, flitoClienteRutina, flitoEnvioSoportesConfig } from '../../db/schema.js';
+import {
+  clients, flitoClienteRutina, flitoEnvioSoportesConfig, flitoInformeModelos, flitoInformeProgramaciones,
+} from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { companiasDeConcesion } from '../flito-jerarquia/flito-jerarquia.concesion-sql.js';
@@ -28,6 +32,8 @@ import { ClienteNoEncontradoError, FilaRutinaNoEncontradaError, RutinaLlenaError
 const log = loggerFor('flito-clientes-360');
 
 export const TAREA_ENVIO_SOPORTES = 'Envío de soportes por correo';
+/** N-c3: tarea de la fila automática de un informe programado diario. */
+export const tareaInformeDiario = (modelo: string): string => `Preparar el informe diario «${modelo}» para revisar`;
 
 type FilaBd = typeof flitoClienteRutina.$inferSelect;
 
@@ -49,11 +55,21 @@ export const repoRutina = {
         inArray(flitoEnvioSoportesConfig.estado, ['activa', 'en_prueba'])));
     return filas.map((f) => ({ companiaId: f.companiaId, horas: (f.horas ?? []).map(Number) }));
   },
+  /** Programaciones de informes diarias, activas, vivas y con modelo válido de las compañías dadas. */
+  async informesDiarios(ids: readonly number[]): Promise<{ companiaId: number; hora: number; modelo: string }[]> {
+    if (!ids.length) return [];
+    const P = flitoInformeProgramaciones;
+    return db.select({ companiaId: P.companiaId, hora: P.hora, modelo: flitoInformeModelos.nombre })
+      .from(P).innerJoin(flitoInformeModelos, eq(flitoInformeModelos.id, P.modeloId))
+      .where(and(inArray(P.companiaId, [...ids]), eq(P.frecuencia, 'diaria'), eq(P.activa, true), isNull(P.eliminadoEn),
+        isNull(flitoInformeModelos.eliminadoEn), eq(flitoInformeModelos.permiteProgramacion, true)));
+  },
 };
 
 /** RN-C360-R2 (pura): una fila por hora y compañía (con su `compania`), ordenadas por hora y nombre de compañía. */
 export function filasAutomaticas(
   companias: readonly { id: number; nombre: string }[], envios: readonly { companiaId: number; horas: number[] }[],
+  informes: readonly { companiaId: number; hora: number; modelo: string }[] = [],
 ): FilaRutinaAutomatica[] {
   const nombre = new Map(companias.map((c) => [c.id, c.nombre]));
   const filas: FilaRutinaAutomatica[] = [];
@@ -64,6 +80,13 @@ export function filasAutomaticas(
         compania: { id: e.companiaId, nombre: nombre.get(e.companiaId) ?? '' },
       });
     }
+  }
+  for (const i of informes) {
+    if (!Number.isInteger(i.hora) || i.hora < 0 || i.hora > 23) continue;
+    filas.push({
+      hora: `${String(i.hora).padStart(2, '0')}:00`, tarea: tareaInformeDiario(i.modelo), origen: 'informe_programado',
+      compania: { id: i.companiaId, nombre: nombre.get(i.companiaId) ?? '' },
+    });
   }
   return filas.sort((a, b) => a.hora.localeCompare(b.hora) || a.compania.nombre.localeCompare(b.compania.nombre, 'es'));
 }
@@ -78,8 +101,9 @@ export async function listarRutina(clienteId: number): Promise<RutinaCliente360>
 
   let automaticas: BloqueTorreCliente<FilaRutinaAutomatica[]>;
   try {
-    const envios = await repoRutina.enviosEnMarcha(concesion.companias.map((c) => c.id));
-    automaticas = { estado: 'ok', datos: filasAutomaticas(concesion.companias, envios) };
+    const ids = concesion.companias.map((c) => c.id);
+    const [envios, informes] = await Promise.all([repoRutina.enviosEnMarcha(ids), repoRutina.informesDiarios(ids)]);
+    automaticas = { estado: 'ok', datos: filasAutomaticas(concesion.companias, envios, informes) };
   } catch (e) {
     log.warn({ op: 'rutina-automaticas', clienteId, err: e instanceof Error ? e.name : undefined }, 'rutina: no se pudieron derivar las filas automáticas');
     automaticas = { estado: 'error', motivo: 'no_disponible' };

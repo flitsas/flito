@@ -476,6 +476,15 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${INF} GET /informes/:id/pdf`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
   op(`${INF} PUT /informes/:id/hallazgos`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
   op(`${INF} POST /informes/:id/confirmar`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
+  // Épica #14911 (ADR-0061, PR c1): envío y programaciones; nacen absorbidas por `accion.informes.enviar` y
+  // `accion.informes.programar` (0357).
+  op(`${INF} GET /informes/:id/envio`, 'informes.informe.enviar', 'Enviar informes a los clientes', 'Enviar por correo el PDF de un informe a los destinatarios del cliente, reenviarlo y reintentar.'),
+  op(`${INF} POST /informes/:id/enviar`, 'informes.informe.enviar', 'Enviar informes a los clientes', 'Enviar por correo el PDF de un informe a los destinatarios del cliente, reenviarlo y reintentar.'),
+  op(`${INF} POST /programaciones/buscar`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} GET /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} POST /programaciones`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} PUT /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} DELETE /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
