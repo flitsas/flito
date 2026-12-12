@@ -45,6 +45,8 @@ tags:
     description: Módulo flito-bolsas de apps/api.
   - name: flito-bolsas-documentos
     description: Módulo flito-bolsas-documentos de apps/api.
+  - name: flito-clientes-360
+    description: Módulo flito-clientes-360 de apps/api.
   - name: flito-comparendos
     description: Módulo flito-comparendos de apps/api.
   - name: flito-comprobantes
@@ -739,6 +741,7 @@ paths:
                         - flito_bitacora
                         - flito_envios
                         - flito_envios_config
+                        - flito_clientes_360
                         - flito_logistica
                         - flito_logistica_ruta
                         - flito_comparendos
@@ -20218,6 +20221,984 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/flito/clientes-360/clientes:
+    get:
+      operationId: get-api-flito-clientes-360-clientes
+      tags:
+        - flito-clientes-360
+      summary: GET /api/flito/clientes-360/clientes
+      description: "`ListaClientes360`: clientes activos no borrados + resumen de alertas por cliente. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hoy:
+                    type: string
+                  rango:
+                    type: object
+                    properties:
+                      desde:
+                        type: string
+                      hasta:
+                        type: string
+                    required:
+                      - desde
+                      - hasta
+                  generadoEn:
+                    type: string
+                  clientes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        activo:
+                          type: boolean
+                        esCabeza:
+                          type: boolean
+                        padre:
+                          type:
+                            - object
+                            - "null"
+                          properties:
+                            id:
+                              type: number
+                            nombre:
+                              type: string
+                          required:
+                            - id
+                            - nombre
+                        id:
+                          type: number
+                        nombre:
+                          type: string
+                      required:
+                        - activo
+                        - esCabeza
+                        - padre
+                        - id
+                        - nombre
+                  resumen:
+                    anyOf:
+                      - type: object
+                        properties:
+                          estado:
+                            type: string
+                            enum:
+                              - error
+                          motivo:
+                            type: string
+                            enum:
+                              - no_disponible
+                              - tiempo_agotado
+                        required:
+                          - estado
+                          - motivo
+                      - type: object
+                        properties:
+                          estado:
+                            type: string
+                            enum:
+                              - ok
+                          datos:
+                            type: object
+                        required:
+                          - estado
+                          - datos
+                required:
+                  - hoy
+                  - rango
+                  - generadoEn
+                  - clientes
+                  - resumen
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/clientes-360/clientes/{clienteId}/detalle":
+    post:
+      operationId: post-api-flito-clientes-360-clientes-clienteId-detalle
+      tags:
+        - flito-clientes-360
+      summary: "POST /api/flito/clientes-360/clientes/:clienteId/detalle"
+      description: "`DetalleFicha360Body` → `ResultadoDetalleTorreCliente`, con el registro PII (usuario real) ANTES de responder. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.detalle."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.detalle
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                origen:
+                  type: string
+                  enum:
+                    - en_curso
+                    - creados
+                    - alerta_borrador_abandonado
+                    - alerta_sin_respuesta_organismo
+                    - alerta_soat_por_vencer
+                    - alerta_soat_sin_gestion
+                    - alerta_impuesto_sin_gestion
+                    - alerta_aprobado_sin_soporte
+                    - alerta_retenido
+                    - aprobados
+                    - aprobados_de_creados
+                    - rechazados_de_creados
+                    - radicados_de_creados
+                    - soat_pagados
+                    - soat_vigencia
+                    - soat_por_vencer
+                    - impuestos_por_estado
+                    - impuestos_con_diferencia
+                    - impuestos_direccion_pendiente
+                    - derechos_pagados
+                    - derechos_sin_soporte
+                    - derechos_con_soporte
+                corte:
+                  type: object
+                  properties:
+                    dimension:
+                      type: string
+                      enum:
+                        - motivo
+                        - estado
+                        - flit_estado
+                        - tipo_tramite
+                        - organismo
+                        - severidad
+                        - mes
+                        - dia
+                        - compania
+                        - gestor
+                        - semana
+                        - tramo_antiguedad
+                        - vigencia
+                    valor:
+                      type:
+                        - string
+                        - "null"
+                  required:
+                    - dimension
+                    - valor
+                hoy:
+                  type: boolean
+                placa:
+                  type: string
+                  pattern: "^[A-Z0-9]{3,7}$"
+                pagina:
+                  type: integer
+                  minimum: 1
+                tamano:
+                  anyOf:
+                    - type: number
+                      enum:
+                        - 25
+                    - type: number
+                      enum:
+                        - 50
+                    - type: number
+                      enum:
+                        - 100
+                desde:
+                  type: string
+                hasta:
+                  type: string
+              required:
+                - origen
+                - pagina
+                - tamano
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-f715d1ad87"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+  "/api/flito/clientes-360/clientes/{clienteId}/ficha":
+    post:
+      operationId: post-api-flito-clientes-360-clientes-clienteId-ficha
+      tags:
+        - flito-clientes-360
+      summary: "POST /api/flito/clientes-360/clientes/:clienteId/ficha"
+      description: "`ConsultaFicha360Body` → `RespuestaFicha360`. Fuente: apps/api/src/modules/flito-clientes-360/flito-clientes-360.routes.ts. Exige la función: clients.clientes_360.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - clients.clientes_360.ver
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          description: Parámetro clienteId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                desde:
+                  type: string
+                hasta:
+                  type: string
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      estado:
+                        type: string
+                        enum:
+                          - sin_datos
+                      cliente:
+                        "$ref": "#/components/schemas/Forma-401a7010ce"
+                      rango:
+                        type: object
+                        properties:
+                          desde:
+                            type: string
+                          hasta:
+                            type: string
+                        required:
+                          - desde
+                          - hasta
+                      hoy:
+                        type: string
+                    required:
+                      - estado
+                      - cliente
+                      - rango
+                      - hoy
+                  - type: object
+                    properties:
+                      estado:
+                        type: string
+                        enum:
+                          - activa
+                      cliente:
+                        "$ref": "#/components/schemas/Forma-401a7010ce"
+                      rango:
+                        type: object
+                        properties:
+                          desde:
+                            type: string
+                          hasta:
+                            type: string
+                        required:
+                          - desde
+                          - hasta
+                      periodoAnterior:
+                        type: object
+                        properties:
+                          desde:
+                            type: string
+                          hasta:
+                            type: string
+                        required:
+                          - desde
+                          - hasta
+                      hoy:
+                        type: string
+                      generadoEn:
+                        type: string
+                      salud:
+                        type: string
+                        enum:
+                          - verde
+                          - naranja
+                          - rojo
+                          - sin_datos
+                          - desconocida
+                      bloques:
+                        type: object
+                        properties:
+                          alertas:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - error
+                                  motivo:
+                                    type: string
+                                    enum:
+                                      - no_disponible
+                                      - tiempo_agotado
+                                required:
+                                  - estado
+                                  - motivo
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - ok
+                                  datos:
+                                    type: array
+                                    items:
+                                      "$ref": "#/components/schemas/Forma-acb5d07a7d"
+                                required:
+                                  - estado
+                                  - datos
+                          indicadores:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - error
+                                  motivo:
+                                    type: string
+                                    enum:
+                                      - no_disponible
+                                      - tiempo_agotado
+                                required:
+                                  - estado
+                                  - motivo
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - ok
+                                  datos:
+                                    "$ref": "#/components/schemas/Forma-c2dee91ce1"
+                                required:
+                                  - estado
+                                  - datos
+                          tendencia:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - error
+                                  motivo:
+                                    type: string
+                                    enum:
+                                      - no_disponible
+                                      - tiempo_agotado
+                                required:
+                                  - estado
+                                  - motivo
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - ok
+                                  datos:
+                                    type: object
+                                    properties:
+                                      agrupacion:
+                                        type: string
+                                        enum:
+                                          - mes
+                                          - dia
+                                          - semana
+                                      puntos:
+                                        type: array
+                                        items:
+                                          "$ref": "#/components/schemas/Forma-03105f28eb"
+                                    required:
+                                      - agrupacion
+                                      - puntos
+                                required:
+                                  - estado
+                                  - datos
+                          avance:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - error
+                                  motivo:
+                                    type: string
+                                    enum:
+                                      - no_disponible
+                                      - tiempo_agotado
+                                required:
+                                  - estado
+                                  - motivo
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - ok
+                                  datos:
+                                    type: object
+                                    properties:
+                                      pasos:
+                                        type: array
+                                        items:
+                                          type: object
+                                          properties:
+                                            paso:
+                                              description: "[por verificar] respuesta recortada por tamaño."
+                                            "n":
+                                              description: "[por verificar] respuesta recortada por tamaño."
+                                            pct:
+                                              description: "[por verificar] respuesta recortada por tamaño."
+                                          required:
+                                            - paso
+                                            - "n"
+                                            - pct
+                                    required:
+                                      - pasos
+                                required:
+                                  - estado
+                                  - datos
+                          antiguedad:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - error
+                                  motivo:
+                                    type: string
+                                    enum:
+                                      - no_disponible
+                                      - tiempo_agotado
+                                required:
+                                  - estado
+                                  - motivo
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - ok
+                                  datos:
+                                    type: object
+                                    properties:
+                                      total:
+                                        type: object
+                                        properties:
+                                          valor:
+                                            type: number
+                                          detalle:
+                                            type:
+                                              - object
+                                              - "null"
+                                            properties:
+                                              origen:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                              corte:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                              hoy:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                            required:
+                                              - origen
+                                        required:
+                                          - valor
+                                          - detalle
+                                      tramos:
+                                        type: array
+                                        items:
+                                          "$ref": "#/components/schemas/Forma-0fc48163a2"
+                                    required:
+                                      - total
+                                      - tramos
+                                required:
+                                  - estado
+                                  - datos
+                          porOrganismo:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - error
+                                  motivo:
+                                    type: string
+                                    enum:
+                                      - no_disponible
+                                      - tiempo_agotado
+                                required:
+                                  - estado
+                                  - motivo
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - ok
+                                  datos:
+                                    type: object
+                                    properties:
+                                      filas:
+                                        type: array
+                                        items:
+                                          "$ref": "#/components/schemas/Forma-ab3a37abca"
+                                      otros:
+                                        type:
+                                          - object
+                                          - "null"
+                                        properties:
+                                          pctRechazo:
+                                            type:
+                                              - number
+                                              - "null"
+                                          rechazados:
+                                            type: object
+                                            properties:
+                                              valor:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                              detalle:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                            required:
+                                              - valor
+                                              - detalle
+                                          medianaDiasRespuesta:
+                                            type:
+                                              - number
+                                              - "null"
+                                          clave:
+                                            type:
+                                              - string
+                                              - "null"
+                                          etiqueta:
+                                            type: string
+                                          creados:
+                                            type: object
+                                            properties:
+                                              valor:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                              detalle:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                            required:
+                                              - valor
+                                              - detalle
+                                          hoy:
+                                            type: object
+                                            properties:
+                                              valor:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                              detalle:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                            required:
+                                              - valor
+                                              - detalle
+                                          aprobados:
+                                            type: object
+                                            properties:
+                                              valor:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                              detalle:
+                                                description: "[por verificar] respuesta recortada por tamaño."
+                                            required:
+                                              - valor
+                                              - detalle
+                                        required:
+                                          - pctRechazo
+                                          - rechazados
+                                          - medianaDiasRespuesta
+                                          - clave
+                                          - etiqueta
+                                          - creados
+                                          - hoy
+                                          - aprobados
+                                      total:
+                                        "$ref": "#/components/schemas/Forma-662c5a8e53"
+                                    required:
+                                      - filas
+                                      - otros
+                                      - total
+                                required:
+                                  - estado
+                                  - datos
+                          porGestor:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - error
+                                  motivo:
+                                    type: string
+                                    enum:
+                                      - no_disponible
+                                      - tiempo_agotado
+                                required:
+                                  - estado
+                                  - motivo
+                              - type: object
+                                properties:
+                                  estado:
+                                    type: string
+                                    enum:
+                                      - ok
+                                  datos:
+                                    type: object
+                                    properties:
+                                      filas:
+                                        type: array
+                                        items:
+                                          "$ref": "#/components/schemas/Forma-346977a9b2"
+                                      otros:
+                                        description: "[por verificar] respuesta recortada por tamaño."
+                                      total:
+                                        description: "[por verificar] respuesta recortada por tamaño."
+                                    required:
+                                      - filas
+                                      - otros
+                                      - total
+                                required:
+                                  - estado
+                                  - datos
+                          porEstado:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          porTipo:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          porCompania:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          soat:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          impuestos:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          derechos:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                        required:
+                          - alertas
+                          - indicadores
+                          - tendencia
+                          - avance
+                          - antiguedad
+                          - porOrganismo
+                          - porGestor
+                          - porEstado
+                          - porTipo
+                          - porCompania
+                          - soat
+                          - impuestos
+                          - derechos
+                    required:
+                      - estado
+                      - cliente
+                      - rango
+                      - periodoAnterior
+                      - hoy
+                      - generadoEn
+                      - salud
+                      - bloques
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
   /api/flito/comparendos/causales:
     get:
       operationId: get-api-flito-comparendos-causales
@@ -35023,8 +36004,8 @@ paths:
                         causa:
                           type: string
                           enum:
-                            - sin_certificacion_vigente
                             - no_disponible
+                            - sin_certificacion_vigente
                       required:
                         - identificador
                         - causa
@@ -35454,8 +36435,8 @@ paths:
                         causa:
                           type: string
                           enum:
-                            - sin_certificacion_vigente
                             - no_disponible
+                            - sin_certificacion_vigente
                       required:
                         - identificador
                         - causa
@@ -56806,6 +57787,12 @@ paths:
                   maxItems: 50
                 sinConcesion:
                   type: boolean
+                vigencia:
+                  type: string
+                  enum:
+                    - vencido
+                    - no_verificado
+                    - sin_registro
                 companias:
                   type: array
                   items:
@@ -56825,12 +57812,6 @@ paths:
                   type: string
                 estancado:
                   type: boolean
-                vigencia:
-                  type: string
-                  enum:
-                    - vencido
-                    - no_verificado
-                    - sin_registro
                 proveedores:
                   type: array
                   items:
@@ -56887,6 +57868,10 @@ paths:
                             type: array
                             items:
                               type: string
+                          vigencia:
+                            type: array
+                            items:
+                              type: string
                           companias:
                             type: array
                             items:
@@ -56916,10 +57901,6 @@ paths:
                             items:
                               type: string
                           estancado:
-                            type: array
-                            items:
-                              type: string
-                          vigencia:
                             type: array
                             items:
                               type: string
@@ -59207,19 +60188,19 @@ paths:
                   alertas:
                     type: object
                     properties:
-                      borrador_5d:
-                        type: number
-                      sin_aprobar_ans:
-                        type: number
                       soat_sin_gestion:
                         type: number
                       impuesto_sin_gestion:
                         type: number
+                      borrador_5d:
+                        type: number
+                      sin_aprobar_ans:
+                        type: number
                     required:
-                      - borrador_5d
-                      - sin_aprobar_ans
                       - soat_sin_gestion
                       - impuesto_sin_gestion
+                      - borrador_5d
+                      - sin_aprobar_ans
                 required:
                   - revisionesPendientes
                   - estancados
@@ -59932,9 +60913,15 @@ paths:
                           type: string
                           enum:
                             - en_curso
+                            - soat_por_vencer
+                            - impuestos_por_estado
+                            - impuestos_con_diferencia
+                            - impuestos_direccion_pendiente
+                            - derechos_sin_soporte
+                            - derechos_con_soporte
+                            - borrador_abandonado
                             - soat_sin_gestion
                             - impuesto_sin_gestion
-                            - borrador_abandonado
                             - estancado_ot
                             - retenidos
                             - inventario_estado
@@ -59950,19 +60937,13 @@ paths:
                             - soportes_faltantes
                             - margen_aprobados
                             - soat_por_estado
-                            - soat_por_vencer
                             - soat_vigencia_no_verificada
                             - soat_vigencia_runt
                             - soat_pagados_periodo
                             - soat_incompletas_abiertas
-                            - impuestos_por_estado
                             - impuestos_rechazados_periodo
-                            - impuestos_con_diferencia
-                            - impuestos_direccion_pendiente
                             - impuestos_pagados_periodo
                             - derechos_pagados_periodo
-                            - derechos_sin_soporte
-                            - derechos_con_soporte
                             - derechos_sin_soporte_periodo
                             - derechos_pendientes_sin_resolver
                             - traslados_por_estado
@@ -59995,16 +60976,16 @@ paths:
                           type: string
                           enum:
                             - tramites
+                            - derechos_pagados
+                            - dias_en_estado
                             - tramites_creados
                             - sin_facturar
                             - tramites_aprobados
                             - tiempo_creacion_aprobacion
                             - costo_logistica
                             - impuestos_pagados
-                            - derechos_pagados
                             - ingreso_liquidado
                             - wip_activo
-                            - dias_en_estado
                             - tasa_aprobacion
                             - soat_gestionados
                             - soat_pagados_valor
@@ -60040,13 +61021,13 @@ paths:
                           - trimestre
                           - dia
                           - compania
-                          - vigencia
+                          - gestor
                           - semana
                           - tramo_antiguedad
+                          - vigencia
                           - faltante
                           - bolsa
                           - funcionario
-                          - gestor
                       valores:
                         type: array
                         items:
@@ -60104,12 +61085,13 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
-                        - diferencia
-                        - dias_en_estado
-                        - funcionario
                         - gestor
-                        - codigo_flit
+                        - dias_en_estado
                         - aprobado_en
+                        - con_soporte
+                        - diferencia
+                        - funcionario
+                        - codigo_flit
                         - dias_antiguedad
                         - faltan_soportes
                         - horas_ciclo
@@ -60135,7 +61117,6 @@ paths:
                         - gestionado_en
                         - ultimo_movimiento
                         - horas_desde_movimiento
-                        - con_soporte
                     dir:
                       type: string
                       enum:
@@ -60168,9 +61149,15 @@ paths:
                             type: string
                             enum:
                               - en_curso
+                              - soat_por_vencer
+                              - impuestos_por_estado
+                              - impuestos_con_diferencia
+                              - impuestos_direccion_pendiente
+                              - derechos_sin_soporte
+                              - derechos_con_soporte
+                              - borrador_abandonado
                               - soat_sin_gestion
                               - impuesto_sin_gestion
-                              - borrador_abandonado
                               - estancado_ot
                               - retenidos
                               - inventario_estado
@@ -60186,19 +61173,13 @@ paths:
                               - soportes_faltantes
                               - margen_aprobados
                               - soat_por_estado
-                              - soat_por_vencer
                               - soat_vigencia_no_verificada
                               - soat_vigencia_runt
                               - soat_pagados_periodo
                               - soat_incompletas_abiertas
-                              - impuestos_por_estado
                               - impuestos_rechazados_periodo
-                              - impuestos_con_diferencia
-                              - impuestos_direccion_pendiente
                               - impuestos_pagados_periodo
                               - derechos_pagados_periodo
-                              - derechos_sin_soporte
-                              - derechos_con_soporte
                               - derechos_sin_soporte_periodo
                               - derechos_pendientes_sin_resolver
                               - traslados_por_estado
@@ -60231,16 +61212,16 @@ paths:
                             type: string
                             enum:
                               - tramites
+                              - derechos_pagados
+                              - dias_en_estado
                               - tramites_creados
                               - sin_facturar
                               - tramites_aprobados
                               - tiempo_creacion_aprobacion
                               - costo_logistica
                               - impuestos_pagados
-                              - derechos_pagados
                               - ingreso_liquidado
                               - wip_activo
-                              - dias_en_estado
                               - tasa_aprobacion
                               - soat_gestionados
                               - soat_pagados_valor
@@ -60276,13 +61257,13 @@ paths:
                             - trimestre
                             - dia
                             - compania
-                            - vigencia
+                            - gestor
                             - semana
                             - tramo_antiguedad
+                            - vigencia
                             - faltante
                             - bolsa
                             - funcionario
-                            - gestor
                         valores:
                           type: array
                           items:
@@ -60357,12 +61338,13 @@ paths:
                             - saldo
                             - entregado_en
                             - compania
-                            - diferencia
-                            - dias_en_estado
-                            - funcionario
                             - gestor
-                            - codigo_flit
+                            - dias_en_estado
                             - aprobado_en
+                            - con_soporte
+                            - diferencia
+                            - funcionario
+                            - codigo_flit
                             - dias_antiguedad
                             - faltan_soportes
                             - horas_ciclo
@@ -60388,7 +61370,6 @@ paths:
                             - gestionado_en
                             - ultimo_movimiento
                             - horas_desde_movimiento
-                            - con_soporte
                         etiqueta:
                           type: string
                         tipo:
@@ -60669,7 +61650,7 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
-                            diferencia:
+                            gestor:
                               anyOf:
                                 - type: string
                                 - type: number
@@ -60687,7 +61668,7 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
-                            funcionario:
+                            aprobado_en:
                               anyOf:
                                 - type: string
                                 - type: number
@@ -60696,16 +61677,18 @@ paths:
                                   items:
                                     type: string
                                 - type: "null"
-                            gestor:
+                            con_soporte:
                               anyOf:
                                 - type: string
                                 - type: number
                                 - type: boolean
                                 - description: "[por verificar] respuesta recortada por tamaño."
                                 - type: "null"
-                            codigo_flit:
+                            diferencia:
                               description: "[por verificar] respuesta recortada por tamaño."
-                            aprobado_en:
+                            funcionario:
+                              description: "[por verificar] respuesta recortada por tamaño."
+                            codigo_flit:
                               description: "[por verificar] respuesta recortada por tamaño."
                             dias_antiguedad:
                               description: "[por verificar] respuesta recortada por tamaño."
@@ -60756,8 +61739,6 @@ paths:
                             ultimo_movimiento:
                               description: "[por verificar] respuesta recortada por tamaño."
                             horas_desde_movimiento:
-                              description: "[por verificar] respuesta recortada por tamaño."
-                            con_soporte:
                               description: "[por verificar] respuesta recortada por tamaño."
                       required:
                         - id
@@ -60957,9 +61938,15 @@ paths:
                           type: string
                           enum:
                             - en_curso
+                            - soat_por_vencer
+                            - impuestos_por_estado
+                            - impuestos_con_diferencia
+                            - impuestos_direccion_pendiente
+                            - derechos_sin_soporte
+                            - derechos_con_soporte
+                            - borrador_abandonado
                             - soat_sin_gestion
                             - impuesto_sin_gestion
-                            - borrador_abandonado
                             - estancado_ot
                             - retenidos
                             - inventario_estado
@@ -60975,19 +61962,13 @@ paths:
                             - soportes_faltantes
                             - margen_aprobados
                             - soat_por_estado
-                            - soat_por_vencer
                             - soat_vigencia_no_verificada
                             - soat_vigencia_runt
                             - soat_pagados_periodo
                             - soat_incompletas_abiertas
-                            - impuestos_por_estado
                             - impuestos_rechazados_periodo
-                            - impuestos_con_diferencia
-                            - impuestos_direccion_pendiente
                             - impuestos_pagados_periodo
                             - derechos_pagados_periodo
-                            - derechos_sin_soporte
-                            - derechos_con_soporte
                             - derechos_sin_soporte_periodo
                             - derechos_pendientes_sin_resolver
                             - traslados_por_estado
@@ -61020,16 +62001,16 @@ paths:
                           type: string
                           enum:
                             - tramites
+                            - derechos_pagados
+                            - dias_en_estado
                             - tramites_creados
                             - sin_facturar
                             - tramites_aprobados
                             - tiempo_creacion_aprobacion
                             - costo_logistica
                             - impuestos_pagados
-                            - derechos_pagados
                             - ingreso_liquidado
                             - wip_activo
-                            - dias_en_estado
                             - tasa_aprobacion
                             - soat_gestionados
                             - soat_pagados_valor
@@ -61065,13 +62046,13 @@ paths:
                           - trimestre
                           - dia
                           - compania
-                          - vigencia
+                          - gestor
                           - semana
                           - tramo_antiguedad
+                          - vigencia
                           - faltante
                           - bolsa
                           - funcionario
-                          - gestor
                       valores:
                         type: array
                         items:
@@ -61129,12 +62110,13 @@ paths:
                         - saldo
                         - entregado_en
                         - compania
-                        - diferencia
-                        - dias_en_estado
-                        - funcionario
                         - gestor
-                        - codigo_flit
+                        - dias_en_estado
                         - aprobado_en
+                        - con_soporte
+                        - diferencia
+                        - funcionario
+                        - codigo_flit
                         - dias_antiguedad
                         - faltan_soportes
                         - horas_ciclo
@@ -61160,7 +62142,6 @@ paths:
                         - gestionado_en
                         - ultimo_movimiento
                         - horas_desde_movimiento
-                        - con_soporte
                     dir:
                       type: string
                       enum:
@@ -61320,7 +62301,7 @@ paths:
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/Forma-3418cc4902"
+              "$ref": "#/components/schemas/Forma-b9d17ba479"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -61334,16 +62315,16 @@ paths:
                     type: string
                     enum:
                       - tramites
+                      - derechos_pagados
+                      - dias_en_estado
                       - tramites_creados
                       - sin_facturar
                       - tramites_aprobados
                       - tiempo_creacion_aprobacion
                       - costo_logistica
                       - impuestos_pagados
-                      - derechos_pagados
                       - ingreso_liquidado
                       - wip_activo
-                      - dias_en_estado
                       - tasa_aprobacion
                       - soat_gestionados
                       - soat_pagados_valor
@@ -61737,7 +62718,7 @@ paths:
               type: object
               properties:
                 consulta:
-                  "$ref": "#/components/schemas/Forma-3418cc4902"
+                  "$ref": "#/components/schemas/Forma-b9d17ba479"
                 formato:
                   type: string
                   enum:
@@ -89282,6 +90263,7 @@ paths:
                             - flito_bitacora
                             - flito_envios
                             - flito_envios_config
+                            - flito_clientes_360
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -90330,6 +91312,7 @@ paths:
                             - flito_bitacora
                             - flito_envios
                             - flito_envios_config
+                            - flito_clientes_360
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -100890,66 +101873,7 @@ paths:
                                       datos:
                                         type: array
                                         items:
-                                          type: object
-                                          properties:
-                                            clave:
-                                              type: string
-                                              enum:
-                                                - retenido
-                                                - soat_sin_gestion
-                                                - impuesto_sin_gestion
-                                                - borrador_abandonado
-                                                - soat_por_vencer
-                                                - sin_respuesta_organismo
-                                                - aprobado_sin_soporte
-                                            etiqueta:
-                                              type: string
-                                            frase:
-                                              type: string
-                                            definicion:
-                                              type: string
-                                            umbral:
-                                              type:
-                                                - object
-                                                - "null"
-                                              properties:
-                                                valor:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                unidad:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                              required:
-                                                - valor
-                                                - unidad
-                                            severidad:
-                                              type: string
-                                              enum:
-                                                - critico
-                                                - ok
-                                                - atencion
-                                            valor:
-                                              type: number
-                                            detalle:
-                                              type:
-                                                - object
-                                                - "null"
-                                              properties:
-                                                origen:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                corte:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                hoy:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                              required:
-                                                - origen
-                                          required:
-                                            - clave
-                                            - etiqueta
-                                            - frase
-                                            - definicion
-                                            - umbral
-                                            - severidad
-                                            - valor
-                                            - detalle
+                                          "$ref": "#/components/schemas/Forma-acb5d07a7d"
                                     required:
                                       - estado
                                       - datos
@@ -100976,132 +101900,7 @@ paths:
                                         enum:
                                           - ok
                                       datos:
-                                        type: object
-                                        properties:
-                                          agrupacion:
-                                            type: string
-                                            enum:
-                                              - mes
-                                              - dia
-                                              - semana
-                                          creados:
-                                            "$ref": "#/components/schemas/Forma-cf9db211dd"
-                                          aprobados:
-                                            "$ref": "#/components/schemas/Forma-cf9db211dd"
-                                          tasaAprobacion:
-                                            type: object
-                                            properties:
-                                              pct:
-                                                type:
-                                                  - number
-                                                  - "null"
-                                              anteriorPct:
-                                                type:
-                                                  - number
-                                                  - "null"
-                                              numerador:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              denominador:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              radicados:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              serie:
-                                                type: array
-                                                items:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                            required:
-                                              - pct
-                                              - anteriorPct
-                                              - numerador
-                                              - denominador
-                                              - radicados
-                                              - serie
-                                          tiempoAprobacion:
-                                            type: object
-                                            properties:
-                                              medianaDias:
-                                                type:
-                                                  - number
-                                                  - "null"
-                                              p90Dias:
-                                                type:
-                                                  - number
-                                                  - "null"
-                                              anteriorMedianaDias:
-                                                type:
-                                                  - number
-                                                  - "null"
-                                              base:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              serie:
-                                                type: array
-                                                items:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                            required:
-                                              - medianaDias
-                                              - p90Dias
-                                              - anteriorMedianaDias
-                                              - base
-                                              - serie
-                                          enCurso:
-                                            type: object
-                                            properties:
-                                              total:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              porEstado:
-                                                type: array
-                                                items:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                            required:
-                                              - total
-                                              - porEstado
-                                        required:
-                                          - agrupacion
-                                          - creados
-                                          - aprobados
-                                          - tasaAprobacion
-                                          - tiempoAprobacion
-                                          - enCurso
+                                        "$ref": "#/components/schemas/Forma-c2dee91ce1"
                                     required:
                                       - estado
                                       - datos
@@ -101139,24 +101938,7 @@ paths:
                                           puntos:
                                             type: array
                                             items:
-                                              type: object
-                                              properties:
-                                                clave:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                etiqueta:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                parcial:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                creados:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                aprobados:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                              required:
-                                                - clave
-                                                - etiqueta
-                                                - parcial
-                                                - creados
-                                                - aprobados
+                                              "$ref": "#/components/schemas/Forma-03105f28eb"
                                         required:
                                           - agrupacion
                                           - puntos
@@ -101257,21 +102039,7 @@ paths:
                                           tramos:
                                             type: array
                                             items:
-                                              type: object
-                                              properties:
-                                                tramo:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                etiqueta:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                "n":
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                pct:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                              required:
-                                                - tramo
-                                                - etiqueta
-                                                - "n"
-                                                - pct
+                                              "$ref": "#/components/schemas/Forma-0fc48163a2"
                                         required:
                                           - total
                                           - tramos
@@ -101306,33 +102074,7 @@ paths:
                                           filas:
                                             type: array
                                             items:
-                                              type: object
-                                              properties:
-                                                pctRechazo:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                rechazados:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                medianaDiasRespuesta:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                clave:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                etiqueta:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                creados:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                hoy:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                aprobados:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                              required:
-                                                - pctRechazo
-                                                - rechazados
-                                                - medianaDiasRespuesta
-                                                - clave
-                                                - etiqueta
-                                                - creados
-                                                - hoy
-                                                - aprobados
+                                              "$ref": "#/components/schemas/Forma-ab3a37abca"
                                           otros:
                                             type:
                                               - object
@@ -101402,71 +102144,7 @@ paths:
                                               - hoy
                                               - aprobados
                                           total:
-                                            type: object
-                                            properties:
-                                              pctRechazo:
-                                                type:
-                                                  - number
-                                                  - "null"
-                                              rechazados:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              medianaDiasRespuesta:
-                                                type:
-                                                  - number
-                                                  - "null"
-                                              clave:
-                                                type:
-                                                  - string
-                                                  - "null"
-                                              etiqueta:
-                                                type: string
-                                              creados:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              hoy:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                              aprobados:
-                                                type: object
-                                                properties:
-                                                  valor:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                  detalle:
-                                                    description: "[por verificar] respuesta recortada por tamaño."
-                                                required:
-                                                  - valor
-                                                  - detalle
-                                            required:
-                                              - pctRechazo
-                                              - rechazados
-                                              - medianaDiasRespuesta
-                                              - clave
-                                              - etiqueta
-                                              - creados
-                                              - hoy
-                                              - aprobados
+                                            "$ref": "#/components/schemas/Forma-662c5a8e53"
                                         required:
                                           - filas
                                           - otros
@@ -101502,24 +102180,7 @@ paths:
                                           filas:
                                             type: array
                                             items:
-                                              type: object
-                                              properties:
-                                                clave:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                etiqueta:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                creados:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                hoy:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                                aprobados:
-                                                  description: "[por verificar] respuesta recortada por tamaño."
-                                              required:
-                                                - clave
-                                                - etiqueta
-                                                - creados
-                                                - hoy
-                                                - aprobados
+                                              "$ref": "#/components/schemas/Forma-346977a9b2"
                                           otros:
                                             type:
                                               - object
@@ -101615,8 +102276,8 @@ paths:
                   motivo:
                     type: string
                     enum:
-                      - no_disponible
                       - RANGO_EXCEDIDO
+                      - no_disponible
                       - FILAS_EXCEDIDAS
                 required:
                   - error
@@ -101653,14 +102314,6 @@ paths:
                   enum:
                     - en_curso
                     - creados
-                    - soat_por_vencer
-                    - impuestos_por_estado
-                    - impuestos_con_diferencia
-                    - impuestos_direccion_pendiente
-                    - derechos_sin_soporte
-                    - derechos_con_soporte
-                    - derechos_pagados
-                    - aprobados
                     - alerta_borrador_abandonado
                     - alerta_sin_respuesta_organismo
                     - alerta_soat_por_vencer
@@ -101668,11 +102321,19 @@ paths:
                     - alerta_impuesto_sin_gestion
                     - alerta_aprobado_sin_soporte
                     - alerta_retenido
+                    - aprobados
                     - aprobados_de_creados
                     - rechazados_de_creados
                     - radicados_de_creados
                     - soat_pagados
                     - soat_vigencia
+                    - soat_por_vencer
+                    - impuestos_por_estado
+                    - impuestos_con_diferencia
+                    - impuestos_direccion_pendiente
+                    - derechos_pagados
+                    - derechos_sin_soporte
+                    - derechos_con_soporte
                 corte:
                   type: object
                   properties:
@@ -101688,10 +102349,10 @@ paths:
                         - mes
                         - dia
                         - compania
-                        - vigencia
+                        - gestor
                         - semana
                         - tramo_antiguedad
-                        - gestor
+                        - vigencia
                     valor:
                       type:
                         - string
@@ -101721,235 +102382,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  origen:
-                    type: string
-                    enum:
-                      - en_curso
-                      - creados
-                      - soat_por_vencer
-                      - impuestos_por_estado
-                      - impuestos_con_diferencia
-                      - impuestos_direccion_pendiente
-                      - derechos_sin_soporte
-                      - derechos_con_soporte
-                      - derechos_pagados
-                      - aprobados
-                      - alerta_borrador_abandonado
-                      - alerta_sin_respuesta_organismo
-                      - alerta_soat_por_vencer
-                      - alerta_soat_sin_gestion
-                      - alerta_impuesto_sin_gestion
-                      - alerta_aprobado_sin_soporte
-                      - alerta_retenido
-                      - aprobados_de_creados
-                      - rechazados_de_creados
-                      - radicados_de_creados
-                      - soat_pagados
-                      - soat_vigencia
-                  corte:
-                    type:
-                      - object
-                      - "null"
-                    properties:
-                      dimension:
-                        type: string
-                        enum:
-                          - motivo
-                          - estado
-                          - flit_estado
-                          - tipo_tramite
-                          - organismo
-                          - severidad
-                          - mes
-                          - dia
-                          - compania
-                          - vigencia
-                          - semana
-                          - tramo_antiguedad
-                          - gestor
-                      valor:
-                        type:
-                          - string
-                          - "null"
-                    required:
-                      - dimension
-                      - valor
-                  hoy:
-                    type: boolean
-                  etiqueta:
-                    type: string
-                  definicion:
-                    type: string
-                  total:
-                    type: number
-                  columnas:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id:
-                          type: string
-                          enum:
-                            - motivo
-                            - estado
-                            - placa
-                            - estado_vigencia
-                            - vence_el
-                            - tipo_tramite
-                            - fecha_pago
-                            - organismo
-                            - creado_en
-                            - compania
-                            - dias_en_estado
-                            - gestor
-                            - aprobado_en
-                            - con_soporte
-                        etiqueta:
-                          type: string
-                        tipo:
-                          type: string
-                          enum:
-                            - horas
-                            - numero
-                            - fecha
-                            - texto
-                            - booleano
-                            - cop
-                            - dias
-                            - lista
-                      required:
-                        - id
-                        - etiqueta
-                        - tipo
-                  filas:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        motivo:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        estado:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        placa:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        estado_vigencia:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        vence_el:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        tipo_tramite:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        fecha_pago:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        organismo:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        creado_en:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        compania:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        dias_en_estado:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        gestor:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        aprobado_en:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                        con_soporte:
-                          anyOf:
-                            - type: string
-                            - type: number
-                            - type: boolean
-                            - type: "null"
-                  pagina:
-                    type: number
-                  tamano:
-                    type: number
-                    enum:
-                      - 50
-                      - 100
-                      - 25
-                  truncado:
-                    type: boolean
-                  rango:
-                    type:
-                      - object
-                      - "null"
-                    properties:
-                      desde:
-                        type: string
-                      hasta:
-                        type: string
-                    required:
-                      - desde
-                      - hasta
-                  generadoEn:
-                    type: string
-                required:
-                  - origen
-                  - corte
-                  - hoy
-                  - etiqueta
-                  - definicion
-                  - total
-                  - columnas
-                  - filas
-                  - pagina
-                  - tamano
-                  - truncado
-                  - rango
-                  - generadoEn
+                "$ref": "#/components/schemas/Forma-f715d1ad87"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -101979,8 +102412,8 @@ paths:
                   motivo:
                     type: string
                     enum:
-                      - no_disponible
                       - RANGO_EXCEDIDO
+                      - no_disponible
                       - FILAS_EXCEDIDAS
                 required:
                   - error
@@ -102003,14 +102436,6 @@ paths:
                   enum:
                     - en_curso
                     - creados
-                    - soat_por_vencer
-                    - impuestos_por_estado
-                    - impuestos_con_diferencia
-                    - impuestos_direccion_pendiente
-                    - derechos_sin_soporte
-                    - derechos_con_soporte
-                    - derechos_pagados
-                    - aprobados
                     - alerta_borrador_abandonado
                     - alerta_sin_respuesta_organismo
                     - alerta_soat_por_vencer
@@ -102018,11 +102443,19 @@ paths:
                     - alerta_impuesto_sin_gestion
                     - alerta_aprobado_sin_soporte
                     - alerta_retenido
+                    - aprobados
                     - aprobados_de_creados
                     - rechazados_de_creados
                     - radicados_de_creados
                     - soat_pagados
                     - soat_vigencia
+                    - soat_por_vencer
+                    - impuestos_por_estado
+                    - impuestos_con_diferencia
+                    - impuestos_direccion_pendiente
+                    - derechos_pagados
+                    - derechos_sin_soporte
+                    - derechos_con_soporte
                 corte:
                   type: object
                   properties:
@@ -102038,10 +102471,10 @@ paths:
                         - mes
                         - dia
                         - compania
-                        - vigencia
+                        - gestor
                         - semana
                         - tramo_antiguedad
-                        - gestor
+                        - vigencia
                     valor:
                       type:
                         - string
@@ -102095,8 +102528,8 @@ paths:
                   motivo:
                     type: string
                     enum:
-                      - no_disponible
                       - RANGO_EXCEDIDO
+                      - no_disponible
                       - FILAS_EXCEDIDAS
                 required:
                   - error
@@ -102155,8 +102588,8 @@ paths:
                   motivo:
                     type: string
                     enum:
-                      - no_disponible
                       - RANGO_EXCEDIDO
+                      - no_disponible
                       - FILAS_EXCEDIDAS
                 required:
                   - error
@@ -120350,9 +120783,9 @@ paths:
                   desenlace:
                     type: string
                     enum:
+                      - creado
                       - actualizado
                       - sin_cambios
-                      - creado
                       - vinculado_existente
                 required:
                   - clienteId
@@ -131890,6 +132323,7 @@ paths:
                             - flito_bitacora
                             - flito_envios
                             - flito_envios_config
+                            - flito_clientes_360
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -137285,6 +137719,26 @@ components:
         - aprobadoPor
         - createdAt
         - updatedAt
+    Forma-03105f28eb:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        clave:
+          description: "[por verificar] respuesta recortada por tamaño."
+        etiqueta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        parcial:
+          description: "[por verificar] respuesta recortada por tamaño."
+        creados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        aprobados:
+          description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - clave
+        - etiqueta
+        - parcial
+        - creados
+        - aprobados
     Forma-034b5261a5:
       description: Forma que comparten varias operaciones.
       type: object
@@ -137878,6 +138332,23 @@ components:
         - override
         - version
         - updatedAt
+    Forma-0fc48163a2:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tramo:
+          description: "[por verificar] respuesta recortada por tamaño."
+        etiqueta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        "n":
+          description: "[por verificar] respuesta recortada por tamaño."
+        pct:
+          description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - tramo
+        - etiqueta
+        - "n"
+        - pct
     Forma-12ef29d67a:
       description: Forma que comparten varias operaciones.
       type: object
@@ -139307,6 +139778,59 @@ components:
         - codigoProducto
         - estado
         - mensaje
+    Forma-2a140ec0ba:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        pct:
+          type:
+            - number
+            - "null"
+        anteriorPct:
+          type:
+            - number
+            - "null"
+        numerador:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+        denominador:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+        radicados:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+        serie:
+          type: array
+          items:
+            description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - pct
+        - anteriorPct
+        - numerador
+        - denominador
+        - radicados
+        - serie
     Forma-2a68be7341:
       description: Forma que comparten varias operaciones.
       type: object
@@ -139847,79 +140371,26 @@ components:
         - investigacionResponsableId
         - investigacionCerradaAt
         - closedAt
-    Forma-3418cc4902:
+    Forma-346977a9b2:
       description: Forma que comparten varias operaciones.
       type: object
       properties:
-        metrica:
-          type: string
-          enum:
-            - tramites
-            - tramites_creados
-            - sin_facturar
-            - tramites_aprobados
-            - tiempo_creacion_aprobacion
-            - costo_logistica
-            - impuestos_pagados
-            - derechos_pagados
-            - ingreso_liquidado
-            - wip_activo
-            - dias_en_estado
-            - tasa_aprobacion
-            - soat_gestionados
-            - soat_pagados_valor
-            - impuestos_gestionados
-            - derechos_registrados
-        agrupacion:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        agrupacionColumnas:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        fechaBase:
-          type: string
-          enum:
-            - pago
-            - creacion
-            - aprobacion
-            - facturacion
-        filtro:
-          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
-        limite:
-          type: integer
-          exclusiveMinimum: 0
-        top:
-          type: number
-          enum:
-            - 20
-            - 50
-            - 10
-            - 5
-        comparar:
-          type: boolean
+        clave:
+          description: "[por verificar] respuesta recortada por tamaño."
+        etiqueta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        creados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        hoy:
+          description: "[por verificar] respuesta recortada por tamaño."
+        aprobados:
+          description: "[por verificar] respuesta recortada por tamaño."
       required:
-        - metrica
-        - filtro
+        - clave
+        - etiqueta
+        - creados
+        - hoy
+        - aprobados
     Forma-3558cf9488:
       description: Forma que comparten varias operaciones.
       type: object
@@ -140266,6 +140737,49 @@ components:
         - activo
         - creadoEn
         - actualizadoEn
+    Forma-401a7010ce:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        activo:
+          type: boolean
+        esCabeza:
+          type: boolean
+        padre:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        companias:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: number
+              nombre:
+                type: string
+            required:
+              - id
+              - nombre
+        id:
+          type: number
+        nombre:
+          type: string
+      required:
+        - activo
+        - esCabeza
+        - padre
+        - companias
+        - id
+        - nombre
     Forma-41baec5770:
       description: Forma que comparten varias operaciones.
       type: object
@@ -142011,6 +142525,73 @@ components:
           type: array
           items:
             type: string
+    Forma-662c5a8e53:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        pctRechazo:
+          type:
+            - number
+            - "null"
+        rechazados:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+        medianaDiasRespuesta:
+          type:
+            - number
+            - "null"
+        clave:
+          type:
+            - string
+            - "null"
+        etiqueta:
+          type: string
+        creados:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+        hoy:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+        aprobados:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+      required:
+        - pctRechazo
+        - rechazados
+        - medianaDiasRespuesta
+        - clave
+        - etiqueta
+        - creados
+        - hoy
+        - aprobados
     Forma-68392f3aee:
       description: Forma que comparten varias operaciones.
       type: object
@@ -145183,6 +145764,97 @@ components:
         - valorGmf
         - total
         - faltantes
+    Forma-ab3a37abca:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        pctRechazo:
+          description: "[por verificar] respuesta recortada por tamaño."
+        rechazados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        medianaDiasRespuesta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        clave:
+          description: "[por verificar] respuesta recortada por tamaño."
+        etiqueta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        creados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        hoy:
+          description: "[por verificar] respuesta recortada por tamaño."
+        aprobados:
+          description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - pctRechazo
+        - rechazados
+        - medianaDiasRespuesta
+        - clave
+        - etiqueta
+        - creados
+        - hoy
+        - aprobados
+    Forma-acb5d07a7d:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        clave:
+          type: string
+          enum:
+            - retenido
+            - soat_por_vencer
+            - borrador_abandonado
+            - sin_respuesta_organismo
+            - soat_sin_gestion
+            - impuesto_sin_gestion
+            - aprobado_sin_soporte
+        etiqueta:
+          type: string
+        frase:
+          type: string
+        definicion:
+          type: string
+        umbral:
+          type:
+            - object
+            - "null"
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            unidad:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - unidad
+        severidad:
+          type: string
+          enum:
+            - critico
+            - ok
+            - atencion
+        valor:
+          type: number
+        detalle:
+          type:
+            - object
+            - "null"
+          properties:
+            origen:
+              description: "[por verificar] respuesta recortada por tamaño."
+            corte:
+              description: "[por verificar] respuesta recortada por tamaño."
+            hoy:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - origen
+      required:
+        - clave
+        - etiqueta
+        - frase
+        - definicion
+        - umbral
+        - severidad
+        - valor
+        - detalle
     Forma-ad90656368:
       description: Forma que comparten varias operaciones.
       type: object
@@ -145449,6 +146121,42 @@ components:
         - label
         - ctaId
         - hint
+    Forma-b330a389b0:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        medianaDias:
+          type:
+            - number
+            - "null"
+        p90Dias:
+          type:
+            - number
+            - "null"
+        anteriorMedianaDias:
+          type:
+            - number
+            - "null"
+        base:
+          type: object
+          properties:
+            valor:
+              description: "[por verificar] respuesta recortada por tamaño."
+            detalle:
+              description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - valor
+            - detalle
+        serie:
+          type: array
+          items:
+            description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - medianaDias
+        - p90Dias
+        - anteriorMedianaDias
+        - base
+        - serie
     Forma-b55ce526e4:
       description: Forma que comparten varias operaciones.
       type: object
@@ -145761,6 +146469,79 @@ components:
         - investigacionCerradaAt
         - createdAt
         - closedAt
+    Forma-b9d17ba479:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        metrica:
+          type: string
+          enum:
+            - tramites
+            - derechos_pagados
+            - dias_en_estado
+            - tramites_creados
+            - sin_facturar
+            - tramites_aprobados
+            - tiempo_creacion_aprobacion
+            - costo_logistica
+            - impuestos_pagados
+            - ingreso_liquidado
+            - wip_activo
+            - tasa_aprobacion
+            - soat_gestionados
+            - soat_pagados_valor
+            - impuestos_gestionados
+            - derechos_registrados
+        agrupacion:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        agrupacionColumnas:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        fechaBase:
+          type: string
+          enum:
+            - pago
+            - creacion
+            - aprobacion
+            - facturacion
+        filtro:
+          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
+        limite:
+          type: integer
+          exclusiveMinimum: 0
+        top:
+          type: number
+          enum:
+            - 20
+            - 50
+            - 10
+            - 5
+        comparar:
+          type: boolean
+      required:
+        - metrica
+        - filtro
     Forma-bb81eb8403:
       description: Forma que comparten varias operaciones.
       type: object
@@ -146410,6 +147191,51 @@ components:
         - actualizadoEn
         - actualizadoPor
         - keyVersion
+    Forma-c2dee91ce1:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        agrupacion:
+          type: string
+          enum:
+            - mes
+            - dia
+            - semana
+        creados:
+          "$ref": "#/components/schemas/Forma-cf9db211dd"
+        aprobados:
+          "$ref": "#/components/schemas/Forma-cf9db211dd"
+        tasaAprobacion:
+          "$ref": "#/components/schemas/Forma-2a140ec0ba"
+        tiempoAprobacion:
+          "$ref": "#/components/schemas/Forma-b330a389b0"
+        enCurso:
+          type: object
+          properties:
+            total:
+              type: object
+              properties:
+                valor:
+                  description: "[por verificar] respuesta recortada por tamaño."
+                detalle:
+                  description: "[por verificar] respuesta recortada por tamaño."
+              required:
+                - valor
+                - detalle
+            porEstado:
+              type: array
+              items:
+                description: "[por verificar] respuesta recortada por tamaño."
+          required:
+            - total
+            - porEstado
+      required:
+        - agrupacion
+        - creados
+        - aprobados
+        - tasaAprobacion
+        - tiempoAprobacion
+        - enCurso
     Forma-c31334d347:
       description: Forma que comparten varias operaciones.
       type: object
@@ -147327,6 +148153,94 @@ components:
         - movimientoId
         - valor
         - saldoResultante
+    Forma-d1f3e97ee4:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        estado:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        placa:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        estado_vigencia:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        vence_el:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        tipo_tramite:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        fecha_pago:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        organismo:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        creado_en:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        compania:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        gestor:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        dias_en_estado:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        aprobado_en:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
+        con_soporte:
+          anyOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: "null"
     Forma-d29a4226cc:
       description: Forma que comparten varias operaciones.
       type: object
@@ -149333,6 +150247,152 @@ components:
         - cityCode
         - cityName
         - puntaje
+    Forma-f715d1ad87:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        origen:
+          type: string
+          enum:
+            - en_curso
+            - creados
+            - alerta_borrador_abandonado
+            - alerta_sin_respuesta_organismo
+            - alerta_soat_por_vencer
+            - alerta_soat_sin_gestion
+            - alerta_impuesto_sin_gestion
+            - alerta_aprobado_sin_soporte
+            - alerta_retenido
+            - aprobados
+            - aprobados_de_creados
+            - rechazados_de_creados
+            - radicados_de_creados
+            - soat_pagados
+            - soat_vigencia
+            - soat_por_vencer
+            - impuestos_por_estado
+            - impuestos_con_diferencia
+            - impuestos_direccion_pendiente
+            - derechos_pagados
+            - derechos_sin_soporte
+            - derechos_con_soporte
+        corte:
+          type:
+            - object
+            - "null"
+          properties:
+            dimension:
+              type: string
+              enum:
+                - motivo
+                - estado
+                - flit_estado
+                - tipo_tramite
+                - organismo
+                - severidad
+                - mes
+                - dia
+                - compania
+                - gestor
+                - semana
+                - tramo_antiguedad
+                - vigencia
+            valor:
+              type:
+                - string
+                - "null"
+          required:
+            - dimension
+            - valor
+        hoy:
+          type: boolean
+        etiqueta:
+          type: string
+        definicion:
+          type: string
+        total:
+          type: number
+        columnas:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                enum:
+                  - motivo
+                  - estado
+                  - placa
+                  - estado_vigencia
+                  - vence_el
+                  - tipo_tramite
+                  - fecha_pago
+                  - organismo
+                  - creado_en
+                  - compania
+                  - gestor
+                  - dias_en_estado
+                  - aprobado_en
+                  - con_soporte
+              etiqueta:
+                type: string
+              tipo:
+                type: string
+                enum:
+                  - horas
+                  - numero
+                  - fecha
+                  - texto
+                  - booleano
+                  - cop
+                  - dias
+                  - lista
+            required:
+              - id
+              - etiqueta
+              - tipo
+        filas:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-d1f3e97ee4"
+        pagina:
+          type: number
+        tamano:
+          type: number
+          enum:
+            - 50
+            - 100
+            - 25
+        truncado:
+          type: boolean
+        rango:
+          type:
+            - object
+            - "null"
+          properties:
+            desde:
+              type: string
+            hasta:
+              type: string
+          required:
+            - desde
+            - hasta
+        generadoEn:
+          type: string
+      required:
+        - origen
+        - corte
+        - hoy
+        - etiqueta
+        - definicion
+        - total
+        - columnas
+        - filas
+        - pagina
+        - tamano
+        - truncado
+        - rango
+        - generadoEn
     Forma-f75c92ddf1:
       description: Forma que comparten varias operaciones.
       type: object

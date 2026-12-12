@@ -906,4 +906,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/bandeja/buscar", roles: [], heredada: false },
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "GET", ruta: "/tramites/:tramiteId/envios", roles: [], heredada: false },
   { modulo: "envio_soportes", fichero: "flito-envio-soportes/flito-envio-soportes.routes.ts", metodo: "POST", ruta: "/reenviar", roles: [], heredada: false },
+  // Épica #14911 (ADR-0061): ficha «Cliente 360». Nacen en el árbol (0351), sin rol de partida (solo `admin`).
+  { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "GET", ruta: "/clientes", roles: [], heredada: false },
+  { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "POST", ruta: "/clientes/:clienteId/ficha", roles: [], heredada: false },
+  { modulo: "clients", fichero: "flito-clientes-360/flito-clientes-360.routes.ts", metodo: "POST", ruta: "/clientes/:clienteId/detalle", roles: [], heredada: false },
 ];

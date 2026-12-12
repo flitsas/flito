@@ -154,7 +154,20 @@ export const ITEMS_ENVIO_SOPORTES: readonly ItemDef[] = [
   ] },
 ];
 
+/**
+ * Épica #14911 (ADR-0061): ficha «Cliente 360», de solo lectura, bajo «Operaciones». Nace tras la siembra (0351);
+ * solo `admin` la recibe por defecto. `ver` (lectura: lista de clientes y ficha) y `ver_detalle` (el detalle de una
+ * cifra, que proyecta placas y deja registro PII). Operaciones en `apps/api/src/modules/permisos/arbol/acciones-clientes-360.ts`.
+ */
+export const ITEMS_CLIENTES_360: readonly ItemDef[] = [
+  { slug: 'flito_clientes_360', clave: 'clientes_360', nombre: 'Cliente 360', elemento: 'operaciones', orden: 130, acciones: [
+    a('ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+    a('ver_detalle', 'Ver el detalle de las cifras', 'Abrir el detalle de una cifra de la ficha, con las placas de los trámites (queda registrado el acceso).'),
+  ] },
+];
+
 /** Ítems y acciones del área, padres antes que hijos. */
 export const ARBOL_GESTION: readonly NodoArbolDef[] = itemsANodos(ITEMS_GESTION);
 export const ARBOL_CLIENTES_Y_BITACORA: readonly NodoArbolDef[] = itemsANodos(ITEMS_CLIENTES_Y_BITACORA);
 export const ARBOL_ENVIO_SOPORTES: readonly NodoArbolDef[] = itemsANodos(ITEMS_ENVIO_SOPORTES);
+export const ARBOL_CLIENTES_360: readonly NodoArbolDef[] = itemsANodos(ITEMS_CLIENTES_360);
