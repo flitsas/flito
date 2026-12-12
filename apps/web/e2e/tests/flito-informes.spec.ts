@@ -375,6 +375,8 @@ test.describe('Informes · capturas (opt-in)', () => {
 
 const panel = (page: Page) => page.getByRole('dialog');
 const correosEn = (page: Page, campo: string) => panel(page).getByRole('list', { name: `Correos en ${campo}` }).getByRole('listitem');
+/** `n` correos de demo distintos separados por coma (pegar una lista la parte en chips). */
+const correosDemo = (n: number, prefijo: string) => Array.from({ length: n }, (_, i) => `${prefijo}${i + 1}@cliente-a.ejemplo.test`).join(',') + ',';
 /** Ninguna petición lleva correos en la URL (AGENTS §14). */
 const sinCorreosEnUrl = (peticiones: { url: string }[]) => peticiones.every((p) => !decodeURIComponent(p.url).includes('@'));
 
@@ -539,6 +541,50 @@ test.describe('Informes · enviar al cliente (Épica #14911, PR c2)', () => {
     await expect(estado(page).getByRole('button', { name: 'Reintentar envío' })).toHaveCount(0);
   });
 
+  test('tope de 10 en Para y en CC, y un correo en los dos: error en línea y no se llama a enviar', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, conEnvio());
+    const { peticiones } = await montarInformes(page, { detalle: (id) => ({ status: 200, body: informe(id, { estado: 'generado' }) }) });
+    const envios = () => peticiones.filter((p) => p.metodo === 'POST' && p.url.endsWith('/enviar')).length;
+    await page.goto(`${RUTA}/${ID_GENERADO}`);
+    await estado(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    await expect(correosEn(page, 'Para')).toHaveCount(2);
+
+    // Para: 2 propuestos + 9 = 11.
+    await panel(page).getByLabel('Para', { exact: true }).fill(correosDemo(9, 'para'));
+    await expect(correosEn(page, 'Para')).toHaveCount(11);
+    await expect(panel(page).getByText('Máximo 10 correos en Para. Quite 1.')).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    await expect(panel(page).getByLabel('Para', { exact: true })).toBeFocused();
+    expect(envios()).toBe(0);
+    await panel(page).getByRole('button', { name: 'Quitar para9@cliente-a.ejemplo.test de Para' }).click();
+    await expect(panel(page).getByText(/^Máximo 10 correos en Para/)).toHaveCount(0);
+
+    // CC: 1 propuesto + 10 = 11.
+    await panel(page).getByLabel('CC (opcional)').fill(correosDemo(10, 'cc'));
+    await expect(correosEn(page, 'CC')).toHaveCount(11);
+    await expect(panel(page).getByText('Máximo 10 correos en CC. Quite 1.')).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    expect(envios()).toBe(0);
+    await panel(page).getByRole('button', { name: 'Quitar cc10@cliente-a.ejemplo.test de CC' }).click();
+    await expect(panel(page).getByText(/^Máximo 10 correos en CC/)).toHaveCount(0);
+
+    // Un correo de Para repetido en CC.
+    await panel(page).getByRole('button', { name: 'Quitar cc9@cliente-a.ejemplo.test de CC' }).click();
+    await panel(page).getByLabel('CC (opcional)').fill(`${CORREOS.a[0]},`);
+    await expect(panel(page).getByText(`«${CORREOS.a[0]}» ya está en Para. Un correo va solo en Para o en CC.`)).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    expect(envios()).toBe(0);
+
+    // Con 10 + 10 sin repetidos sí sale (el tope es 10, no menos).
+    await panel(page).getByRole('button', { name: `Quitar ${CORREOS.a[0]} de CC` }).click();
+    await panel(page).getByLabel('CC (opcional)').fill('cc9@cliente-a.ejemplo.test,');
+    await expect(correosEn(page, 'Para')).toHaveCount(10);
+    await expect(correosEn(page, 'CC')).toHaveCount(10);
+    await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    await expect(panel(page)).toHaveCount(0);
+    expect(envios()).toBe(1);
+  });
+
   test('lista: el filtro de estado ofrece «Enviado» y «Error de envío» y viaja en el body', async ({ page }) => {
     await loginAs(page, ADMIN_USER, conEnvio());
     const { peticiones } = await montarInformes(page);
@@ -656,7 +702,7 @@ test.describe('Informes · programaciones (Épica #14911, PR c2)', () => {
     await panel(page).getByLabel('Asunto').fill('Informe de {periodo}');
 
     await panel(page).getByRole('button', { name: 'Crear programación' }).click();
-    await expect(panel(page).getByText(`${CLIENTE_A} ya tiene una programación mensual con el modelo «${MODELOS[0].nombre}», aunque esté en pausa. Edítela en lugar de crear otra.`)).toBeVisible();
+    await expect(panel(page).getByText(`${CLIENTE_A} ya tiene una programación mensual con el modelo «${MODELOS[0].nombre}». Edítela en lugar de crear otra.`)).toBeVisible();
 
     await panel(page).getByLabel('Frecuencia').selectOption('trimestral');
     await expect(panel(page)).toContainText('Día 5 de enero, abril, julio y octubre, 7:00 a. m.');
@@ -729,6 +775,41 @@ test.describe('Informes · programaciones (Épica #14911, PR c2)', () => {
     await panel(page).getByRole('button', { name: 'Eliminar programación' }).click();
     await expect(page.getByText('Programación eliminada.')).toBeVisible();
     expect(sinCorreosEnUrl(peticiones)).toBe(true);
+  });
+
+  test('panel: tope de 10 en Para y en CC, y un correo en los dos, sin llamar a crear', async ({ page }) => {
+    await loginAs(page, ADMIN_USER, conEnvio());
+    const { peticiones } = await montarInformes(page);
+    const creaciones = () => peticiones.filter((p) => p.metodo === 'POST' && p.url.endsWith('/programaciones')).length;
+    await page.goto(RUTA_PROG);
+    await page.getByRole('button', { name: 'Nueva programación' }).first().click();
+    await panel(page).getByLabel('Cliente').click();
+    await page.getByRole('option', { name: new RegExp(CLIENTE_A) }).click();
+    await panel(page).getByLabel('Modelo').selectOption(MODELOS[0].id);
+
+    await panel(page).getByLabel('Para', { exact: true }).fill(correosDemo(11, 'para'));
+    await expect(correosEn(page, 'Para')).toHaveCount(11);
+    await expect(panel(page).getByText('Máximo 10 correos en Para. Quite 1.')).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Crear programación' }).click();
+    expect(creaciones()).toBe(0);
+    await panel(page).getByRole('button', { name: 'Quitar para11@cliente-a.ejemplo.test de Para' }).click();
+
+    await panel(page).getByLabel('CC (opcional)').fill(correosDemo(11, 'cc'));
+    await expect(panel(page).getByText('Máximo 10 correos en CC. Quite 1.')).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Crear programación' }).click();
+    expect(creaciones()).toBe(0);
+    await panel(page).getByRole('button', { name: 'Quitar cc11@cliente-a.ejemplo.test de CC' }).click();
+
+    await panel(page).getByRole('button', { name: 'Quitar cc10@cliente-a.ejemplo.test de CC' }).click();
+    await panel(page).getByLabel('CC (opcional)').fill('para1@cliente-a.ejemplo.test,');
+    await expect(panel(page).getByText('«para1@cliente-a.ejemplo.test» ya está en Para. Un correo va solo en Para o en CC.')).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Crear programación' }).click();
+    expect(creaciones()).toBe(0);
+
+    await panel(page).getByRole('button', { name: 'Quitar para1@cliente-a.ejemplo.test de CC' }).click();
+    await panel(page).getByRole('button', { name: 'Crear programación' }).click();
+    await expect(page.getByText(/^Programación creada\./)).toBeVisible();
+    expect(creaciones()).toBe(1);
   });
 
   test('móvil 375 px: programaciones, panel y envío sin desborde horizontal', async ({ page }) => {

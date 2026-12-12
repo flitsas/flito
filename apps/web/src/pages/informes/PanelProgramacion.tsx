@@ -147,7 +147,7 @@ function Formulario({ titulo, base, clientes, onReintentarClientes, modelos, onR
       const f = falloProgramacion(err);
       const modelo = programables.find((m) => m.id === modeloId)?.nombre ?? '';
       if (f === 'duplicada') {
-        setErrores({ frecuencia: `${cliente?.nombre ?? 'Este cliente'} ya tiene una programación ${FRECUENCIAS_UI[frecuencia].etiqueta.toLowerCase()} con el modelo «${modelo}», aunque esté en pausa. Edítela en lugar de crear otra.` });
+        setErrores({ frecuencia: `${cliente?.nombre ?? 'Este cliente'} ya tiene una programación ${FRECUENCIAS_UI[frecuencia].etiqueta.toLowerCase()} con el modelo «${modelo}». Edítela en lugar de crear otra.` });
       } else if (f === 'sin_datos_fiscales') {
         setSinFiscales(true);
         setErrores({ cliente: COPY_SIN_FISCALES });
@@ -214,7 +214,7 @@ function Formulario({ titulo, base, clientes, onReintentarClientes, modelos, onR
 
           <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
             <legend className="mb-1 text-[0.8125rem] font-semibold">Cuándo se genera</legend>
-            <div className="grid grid-cols-2 gap-3 [&>*:first-child]:col-span-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:[&>*:first-child]:col-span-2">
               <FlitSelect label="Frecuencia" value={frecuencia} error={errores.frecuencia}
                 onChange={(v) => { setFrecuencia(v as FrecuenciaInforme); limpiar('frecuencia'); }}
                 opciones={FRECUENCIAS_INFORME.map((f) => ({ valor: f, etiqueta: FRECUENCIAS_UI[f].etiqueta }))} />
