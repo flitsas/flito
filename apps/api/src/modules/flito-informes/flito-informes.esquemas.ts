@@ -27,7 +27,11 @@ export const cuerpoModeloInformeSchema = z.object({
   indicadores: z.array(z.enum(INDICADORES_INFORME)).max(INDICADORES_INFORME.length).refine(sinRepetir, 'Indicadores repetidos.'),
   requiereRevision: z.boolean(),
   permiteProgramacion: z.boolean(),
-}).strict();
+}).strict()
+  // D-b8: con la sección «Indicadores clave», al menos un indicador. Sin ella, el servicio guarda los indicadores vacíos.
+  .refine((m) => !m.secciones.includes('kpis') || m.indicadores.length >= 1, {
+    message: 'La sección de indicadores necesita al menos un indicador.', path: ['indicadores'],
+  });
 
 const [TAMANO_A, TAMANO_B, TAMANO_C] = TAMANOS_PAGINA_INFORMES;
 

@@ -108,8 +108,11 @@ export interface ModeloInforme extends CuerpoModeloInforme {
   actualizadoEn: string;
 }
 
+/** Fila de `GET /modelos` (N3): el modelo y cuántas programaciones activas lo usan, para avisar ANTES de borrarlo. */
+export interface ModeloInformeLista extends ModeloInforme { programaciones: number }
+
 /** `GET /modelos`: los no eliminados, por nombre. */
-export interface ListaModelosInforme { modelos: ModeloInforme[] }
+export interface ListaModelosInforme { modelos: ModeloInformeLista[] }
 
 /** `DELETE /modelos/:id` (lógico): cuántas programaciones activas quedan sin modelo válido. */
 export interface RespuestaBorrarModelo { programacionesSinModelo: number }
@@ -156,6 +159,8 @@ export interface VisionGeneralInforme {
 export interface AnsEquipoInforme {
   tasaAprobacionPct: number | null;
   tiempoAprobacionMedianaDias: number | null;
+  /** D-b9: el ANS sale solo en tiempos (mediana y p90), sin metas. */
+  tiempoAprobacionP90Dias: number | null;
   porOrganismo: FilaOrganismoInforme[];
 }
 
@@ -245,6 +250,8 @@ export interface PaginaInformes {
   total: number;
   pagina: number;
   tamano: TamanoPaginaInformes;
+  /** N4: informes `por_revisar` en total, SIN los filtros del body (el aviso «Hay {n} informes por revisar»). */
+  porRevisar: number;
 }
 
 /** `POST /informes`. `desde`/`hasta` con el tope de rango del motor. */
@@ -268,5 +275,7 @@ export const ERRORES_INFORMES = [
   'CLIENTE_SIN_DATOS_FISCALES', 'VERSION_DESACTUALIZADA', 'ESTADO_INVALIDO', 'PDF_NO_DISPONIBLE',
   /** Informe manual sin operación del cliente en el periodo (422): no se genera un PDF vacío. */
   'INFORME_SIN_DATOS',
+  /** D-b13 (409): apagar `permiteProgramacion` en un modelo con programaciones activas. */
+  'MODELO_CON_PROGRAMACIONES',
 ] as const;
 export type ErrorInformes = (typeof ERRORES_INFORMES)[number];

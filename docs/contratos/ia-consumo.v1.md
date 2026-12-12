@@ -156,5 +156,6 @@ borrar, será una decisión aparte con su propio cambio.
 | sistema | salud_modelos | salud (origen sistema) |
 | bolsas_documentos | ocr_fecha_expedicion | ocr |
 | dr_flit | chat | chat |
+| flito_informes | hallazgos_informe | redaccion |
 
 Si al implementar aparece un uso no listado, se agrega aquí (mismo PR) con el mismo formato.

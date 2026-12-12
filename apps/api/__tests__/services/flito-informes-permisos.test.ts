@@ -60,8 +60,11 @@ describe('ítems del árbol', () => {
       expect(cat.find((f) => f.codigo === codigo)?.roles, codigo).toEqual(['admin']);
     }
   });
-  it('las lecturas son de lectura; `generar` y `gestionar` traen sus lecturas de apoyo', () => {
-    expect(ACCIONES_INFORMES['accion.informes.ver']).toMatchObject({ lectura: true, operaciones: [FUNCION_INFORMES_VER] });
+  it('las lecturas son de lectura; `ver`, `generar` y `gestionar` traen sus lecturas de apoyo', () => {
+    // `ver` necesita listar los modelos para el filtro «Modelo» de la lista: trae `modelos.ver` de apoyo.
+    expect(ACCIONES_INFORMES['accion.informes.ver']).toMatchObject({
+      lectura: true, operaciones: [FUNCION_INFORMES_VER], apoyo: [FUNCION_INFORMES_MODELOS_VER],
+    });
     expect(ACCIONES_INFORMES['accion.informes_modelos.ver']).toMatchObject({ lectura: true, operaciones: [FUNCION_INFORMES_MODELOS_VER] });
     // `generar` necesita listar los modelos (paso «Modelo» de «Nuevo informe»): trae `modelos.ver` de apoyo.
     expect(ACCIONES_INFORMES['accion.informes.generar']).toMatchObject({

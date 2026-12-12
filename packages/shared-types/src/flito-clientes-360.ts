@@ -115,6 +115,8 @@ export interface FilaRutinaAutomatica {
   hora: string;
   tarea: string;
   origen: 'envio_soportes' | 'informe_programado';
+  /** Compañía de la fila (D-b11): en una concesión, la cabeza o la hija que la tiene configurada. */
+  compania: ClienteRef360;
 }
 
 /** `GET /clientes/:clienteId/rutina`. Las automáticas en su sobre `ok | error`: si fallan, las manuales llegan igual. */

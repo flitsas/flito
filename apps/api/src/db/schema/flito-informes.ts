@@ -103,6 +103,8 @@ export const flitoInformes = pgTable('flito_informes', {
   confirmadoPorId: integer('confirmado_por_id').references(() => users.id, { onDelete: 'restrict' }),
   confirmadoEn: timestamp('confirmado_en', { withTimezone: true }),
   enviadoEn: timestamp('enviado_en', { withTimezone: true }),
+  /** Quién lo tocó por última vez (generar, editar hallazgos, confirmar); NULL = el cron. Lo devuelve el 409 (N5). */
+  actualizadoPorId: integer('actualizado_por_id').references(() => users.id, { onDelete: 'restrict' }),
   actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   corteUq: uniqueIndex('uq_flito_informes_corte_programado')
@@ -112,7 +114,7 @@ export const flitoInformes = pgTable('flito_informes', {
   estadoCk: check('ck_flito_informes_estado', sql`${t.estado} IN ('generado','por_revisar','enviado','error_envio')`),
   origenCk: check('ck_flito_informes_origen', sql`${t.origen} IN ('manual','programado')`),
   hallazgosOrigenCk: check('ck_flito_informes_hallazgos_origen', sql`${t.hallazgosOrigen} IN ('ia','editado','sin_ia')`),
-  hallazgosLargoCk: check('ck_flito_informes_hallazgos_largo', sql`char_length(${t.hallazgos}) <= 8000`),
+  hallazgosLargoCk: check('ck_flito_informes_hallazgos_largo', sql`char_length(${t.hallazgos}) <= 4000`),
   versionCk: check('ck_flito_informes_version', sql`${t.version} >= 1`),
   periodoCk: check('ck_flito_informes_periodo', sql`${t.periodoHasta} >= ${t.periodoDesde}`),
   programadoCk: check('ck_flito_informes_programado', sql`(${t.origen} = 'programado') = (${t.programacionId} IS NOT NULL)`),

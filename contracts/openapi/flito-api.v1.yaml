@@ -21229,18 +21229,94 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
-        "400":
-          description: Petición inválida.
+          description: Respuesta exitosa.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  error:
-                    type: string
+                  manuales:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Forma-70aff4ed76"
+                  automaticas:
+                    anyOf:
+                      - type: object
+                        properties:
+                          estado:
+                            type: string
+                            enum:
+                              - error
+                          motivo:
+                            type: string
+                            enum:
+                              - no_disponible
+                              - tiempo_agotado
+                        required:
+                          - estado
+                          - motivo
+                      - type: object
+                        properties:
+                          estado:
+                            type: string
+                            enum:
+                              - ok
+                          datos:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                hora:
+                                  type: string
+                                tarea:
+                                  type: string
+                                origen:
+                                  type: string
+                                  enum:
+                                    - envio_soportes
+                                    - informe_programado
+                                compania:
+                                  type: object
+                                  properties:
+                                    id:
+                                      type: number
+                                    nombre:
+                                      type: string
+                                  required:
+                                    - id
+                                    - nombre
+                              required:
+                                - hora
+                                - tarea
+                                - origen
+                                - compania
+                        required:
+                          - estado
+                          - datos
                 required:
-                  - error
+                  - manuales
+                  - automaticas
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -21274,6 +21350,28 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -21291,8 +21389,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
           content:
             application/json:
               schema:
@@ -21300,8 +21398,11 @@ paths:
                 properties:
                   error:
                     type: string
+                  motivo:
+                    type: string
                 required:
                   - error
+                  - motivo
     put:
       operationId: put-api-flito-clientes-360-clientes-clienteId-rutina
       tags:
@@ -21350,18 +21451,32 @@ paths:
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-70aff4ed76"
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -21395,6 +21510,28 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -21412,8 +21549,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
           content:
             application/json:
               schema:
@@ -21421,8 +21558,11 @@ paths:
                 properties:
                   error:
                     type: string
+                  motivo:
+                    type: string
                 required:
                   - error
+                  - motivo
   "/api/flito/clientes-360/clientes/{clienteId}/rutina/{filaId}":
     delete:
       operationId: delete-api-flito-clientes-360-clientes-clienteId-rutina-filaId
@@ -21448,19 +21588,29 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "204":
+          description: Respuesta exitosa.
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -21494,6 +21644,28 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "422":
+          description: No se puede procesar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -21511,8 +21683,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
           content:
             application/json:
               schema:
@@ -21520,8 +21692,11 @@ paths:
                 properties:
                   error:
                     type: string
+                  motivo:
+                    type: string
                 required:
                   - error
+                  - motivo
   /api/flito/comparendos/causales:
     get:
       operationId: get-api-flito-comparendos-causales
@@ -38089,14 +38264,57 @@ paths:
       tags:
         - flito-informes
       summary: GET /api/flito/informes/clientes
-      description: "`ListaClientesInforme`: clientes activos no borrados (sin alertas ni motor). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
+      description: "`ListaClientesInforme`: clientes activos no borrados con `datosFiscalesCompletos` (D-b5), sin documento. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
         - informes.informe.ver
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clientes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        datosFiscalesCompletos:
+                          type: boolean
+                        id:
+                          type: number
+                        nombre:
+                          type: string
+                      required:
+                        - datosFiscalesCompletos
+                        - id
+                        - nombre
+                required:
+                  - clientes
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
         "401":
           description: No autenticado.
           content:
@@ -38130,6 +38348,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38147,8 +38392,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38164,7 +38423,7 @@ paths:
       tags:
         - flito-informes
       summary: POST /api/flito/informes/informes
-      description: "`GenerarInformeBody` → 201 `InformeDetalle` (datos del motor, hallazgos IA, PDF a S3, estado §3.3). Con limitador. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
+      description: "`GenerarInformeBody` → 201 `InformeDetalle` (motor, hallazgos IA, PDF a S3, estado §3.3). Con limitador. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -38176,19 +38435,44 @@ paths:
               description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
-        "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "201":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-e4000ca827"
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38222,6 +38506,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38239,8 +38550,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38276,18 +38601,43 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-e4000ca827"
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38321,6 +38671,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38338,8 +38715,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38355,7 +38746,7 @@ paths:
       tags:
         - flito-informes
       summary: "POST /api/flito/informes/informes/:id/confirmar"
-      description: "`por_revisar → generado` → `InformeDetalle`. `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
+      description: "`por_revisar → generado` → `InformeDetalle`. 409 `ESTADO_INVALIDO` (N5). `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -38375,18 +38766,43 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-e4000ca827"
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38420,6 +38836,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38437,8 +38880,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38454,7 +38911,7 @@ paths:
       tags:
         - flito-informes
       summary: "PUT /api/flito/informes/informes/:id/hallazgos"
-      description: "`EditarHallazgosBody` → `InformeDetalle` (re-render del PDF y `version++`). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
+      description: "`EditarHallazgosBody` → `InformeDetalle` (re-render, `version + 1`, estado sin cambio, D-b4). Con limitador. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.generar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -38474,18 +38931,43 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-e4000ca827"
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38519,6 +39001,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38536,8 +39045,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38553,7 +39076,7 @@ paths:
       tags:
         - flito-informes
       summary: "GET /api/flito/informes/informes/:id/pdf"
-      description: "PDF de la versión vigente desde S3 (`application/pdf`, `inline`). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
+      description: "PDF de la versión vigente desde S3 (`application/pdf`, `inline`, nombre opaco `informe-<id>.pdf`). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -38573,18 +39096,44 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38618,6 +39167,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38635,8 +39211,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38652,7 +39242,7 @@ paths:
       tags:
         - flito-informes
       summary: POST /api/flito/informes/informes/buscar
-      description: "`BuscarInformesBody` → `PaginaInformes`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
+      description: "`BuscarInformesBody` → `PaginaInformes` (con `porRevisar`, N4). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -38665,18 +39255,144 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
-        "400":
-          description: Petición inválida.
+          description: Respuesta exitosa.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  error:
-                    type: string
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        compania:
+                          type: object
+                          properties:
+                            id:
+                              type: number
+                            nombre:
+                              type: string
+                          required:
+                            - id
+                            - nombre
+                        modelo:
+                          type: object
+                          properties:
+                            id:
+                              type:
+                                - string
+                                - "null"
+                            nombre:
+                              type: string
+                          required:
+                            - id
+                            - nombre
+                        periodo:
+                          type: object
+                          properties:
+                            desde:
+                              type: string
+                            hasta:
+                              type: string
+                          required:
+                            - desde
+                            - hasta
+                        origen:
+                          type: string
+                          enum:
+                            - manual
+                            - programado
+                        estado:
+                          type: string
+                          enum:
+                            - enviado
+                            - error_envio
+                            - generado
+                            - por_revisar
+                        version:
+                          type: number
+                        generadoEn:
+                          type: string
+                        generadoPor:
+                          type:
+                            - object
+                            - "null"
+                          properties:
+                            id:
+                              type: number
+                            nombre:
+                              type: string
+                          required:
+                            - id
+                            - nombre
+                        enviadoEn:
+                          type:
+                            - string
+                            - "null"
+                      required:
+                        - id
+                        - compania
+                        - modelo
+                        - periodo
+                        - origen
+                        - estado
+                        - version
+                        - generadoEn
+                        - generadoPor
+                        - enviadoEn
+                  total:
+                    type: number
+                  pagina:
+                    type: number
+                  tamano:
+                    type: number
+                    enum:
+                      - 50
+                      - 10
+                      - 25
+                  porRevisar:
+                    type: number
                 required:
-                  - error
+                  - items
+                  - total
+                  - pagina
+                  - tamano
+                  - porRevisar
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38710,6 +39426,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38727,8 +39470,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38744,14 +39501,99 @@ paths:
       tags:
         - flito-informes
       summary: GET /api/flito/informes/modelos
-      description: "`ListaModelosInforme`: los no eliminados. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.ver."
+      description: "`ListaModelosInforme`: los no eliminados, cada uno con sus programaciones activas (N3). Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
         - informes.modelos.ver
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  modelos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        programaciones:
+                          type: number
+                        id:
+                          type: string
+                        creadoEn:
+                          type: string
+                        actualizadoEn:
+                          type: string
+                        nombre:
+                          type: string
+                        secciones:
+                          type: array
+                          items:
+                            type: string
+                            enum:
+                              - portada
+                              - kpis
+                              - vision_general
+                              - ans_equipo
+                              - por_ot
+                              - tipos_tramite
+                              - causales_rechazo
+                              - identidad_flit
+                              - hallazgos
+                              - notas_metodologicas
+                        indicadores:
+                          type: array
+                          items:
+                            type: string
+                            enum:
+                              - en_curso
+                              - creados
+                              - aprobados
+                              - tasa_aprobacion
+                              - tiempo_aprobacion
+                              - radicados
+                              - pct_rechazo
+                              - dias_respuesta
+                        requiereRevision:
+                          type: boolean
+                        permiteProgramacion:
+                          type: boolean
+                      required:
+                        - programaciones
+                        - id
+                        - creadoEn
+                        - actualizadoEn
+                        - nombre
+                        - secciones
+                        - indicadores
+                        - requiereRevision
+                        - permiteProgramacion
+                required:
+                  - modelos
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
         "401":
           description: No autenticado.
           content:
@@ -38785,6 +39627,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38802,8 +39671,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38818,7 +39701,7 @@ paths:
       tags:
         - flito-informes
       summary: POST /api/flito/informes/modelos
-      description: "`CuerpoModeloInforme` → 201 `ModeloInforme`. `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.gestionar."
+      description: "`CuerpoModeloInforme` → 201 `ModeloInforme` (normalizado, D-b8). `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.gestionar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -38830,19 +39713,44 @@ paths:
               description: "[por verificar] el esquema acepta cualquier valor (ZodTypeAny)."
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
-        "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "201":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-e0d03509d8"
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38876,6 +39784,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38893,8 +39828,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -38930,18 +39879,48 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
-        "400":
-          description: Petición inválida.
+          description: Respuesta exitosa.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  error:
-                    type: string
+                  programacionesSinModelo:
+                    type: number
                 required:
-                  - error
+                  - programacionesSinModelo
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -38975,6 +39954,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -38992,8 +39998,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -39008,7 +40028,7 @@ paths:
       tags:
         - flito-informes
       summary: "PUT /api/flito/informes/modelos/:id"
-      description: "`CuerpoModeloInforme` → `ModeloInforme`. `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.gestionar."
+      description: "`CuerpoModeloInforme` → `ModeloInforme`. 409 `MODELO_CON_PROGRAMACIONES` (D-b13). `audit()`. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.modelos.gestionar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -39028,18 +40048,43 @@ paths:
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-e0d03509d8"
         "400":
           description: Petición inválida.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      campos:
+                        type: array
+                        items:
+                          type: string
+                    required:
+                      - error
+                      - campos
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      motivo:
+                        type: string
+                    required:
+                      - error
+                      - motivo
         "401":
           description: No autenticado.
           content:
@@ -39073,6 +40118,33 @@ paths:
                   - error
                   - funcion
                   - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "409":
+          description: Conflicto con el estado actual.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - "$ref": "#/components/schemas/Forma-6b7a0acc7f"
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      programaciones:
+                        type: number
+                    required:
+                      - error
+                      - programaciones
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -39090,8 +40162,22 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        "501":
-          description: Respuesta con estado 501.
+        "503":
+          description: Servicio no disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  motivo:
+                    type: string
+                required:
+                  - error
+                  - motivo
+        default:
+          description: Estado calculado en tiempo de ejecución.
           content:
             application/json:
               schema:
@@ -63676,8 +64762,8 @@ paths:
                     enum:
                       - horas
                       - cop
-                      - conteo
                       - pct
+                      - conteo
                   total:
                     type: object
                     properties:
@@ -142190,6 +143276,23 @@ components:
         - otra_compania
         - ya_conciliada
         - cobrado_otro_cliente
+    Forma-449b245d36:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        etiqueta:
+          type: string
+        creados:
+          type: number
+        aprobados:
+          type: number
+        enCursoHoy:
+          type: number
+      required:
+        - etiqueta
+        - creados
+        - aprobados
+        - enCursoHoy
     Forma-45e9dc9384:
       description: Forma que comparten varias operaciones.
       type: object
@@ -142730,6 +143833,31 @@ components:
         - creadoEn
         - punto
         - trasladoId
+    Forma-4c50af9149:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tasaAprobacionPct:
+          type:
+            - number
+            - "null"
+        tiempoAprobacionMedianaDias:
+          type:
+            - number
+            - "null"
+        tiempoAprobacionP90Dias:
+          type:
+            - number
+            - "null"
+        porOrganismo:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-c12e17eba7"
+      required:
+        - tasaAprobacionPct
+        - tiempoAprobacionMedianaDias
+        - tiempoAprobacionP90Dias
+        - porOrganismo
     Forma-4da17314c6:
       description: Forma que comparten varias operaciones.
       type: object
@@ -143477,6 +144605,33 @@ components:
         - observaciones
         - cerradoPorNombre
         - cerradoEn
+    Forma-63167bd8d3:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        creados:
+          type: number
+        aprobados:
+          type: number
+        enCurso:
+          type: number
+        porEstado:
+          type: array
+          items:
+            type: object
+            properties:
+              etiqueta:
+                description: "[por verificar] respuesta recortada por tamaño."
+              "n":
+                description: "[por verificar] respuesta recortada por tamaño."
+            required:
+              - etiqueta
+              - "n"
+      required:
+        - creados
+        - aprobados
+        - enCurso
+        - porEstado
     Forma-63c8398dca:
       description: Forma que comparten varias operaciones.
       type: object
@@ -143963,6 +145118,44 @@ components:
         - nit
         - tipoFlit2
         - etiqueta
+    Forma-6b7a0acc7f:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        error:
+          type: string
+          enum:
+            - VERSION_DESACTUALIZADA
+            - ESTADO_INVALIDO
+        version:
+          type: number
+        estado:
+          type: string
+          enum:
+            - enviado
+            - error_envio
+            - generado
+            - por_revisar
+        actualizadoPor:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        actualizadoEn:
+          type: string
+      required:
+        - error
+        - version
+        - estado
+        - actualizadoPor
+        - actualizadoEn
     Forma-6cb54c2c7f:
       description: Forma que comparten varias operaciones.
       type: object
@@ -144260,6 +145453,32 @@ components:
           type: array
           items:
             type: string
+    Forma-70aff4ed76:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        hora:
+          type: string
+        tarea:
+          type: string
+        responsable:
+          type: string
+          enum:
+            - flito
+            - operaciones
+        orden:
+          type: number
+        actualizadoEn:
+          type: string
+      required:
+        - id
+        - hora
+        - tarea
+        - responsable
+        - orden
+        - actualizadoEn
     Forma-71af4d19f6:
       description: Forma que comparten varias operaciones.
       type: object
@@ -145815,6 +147034,29 @@ components:
         - usuario
         - origen
         - creadoEn
+    Forma-8c0c7d31da:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        clave:
+          description: "[por verificar] respuesta recortada por tamaño."
+        etiqueta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        unidad:
+          description: "[por verificar] respuesta recortada por tamaño."
+        valor:
+          description: "[por verificar] respuesta recortada por tamaño."
+        anterior:
+          description: "[por verificar] respuesta recortada por tamaño."
+        variacionPct:
+          description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - clave
+        - etiqueta
+        - unidad
+        - valor
+        - anterior
+        - variacionPct
     Forma-8cb09f60f7:
       description: Forma que comparten varias operaciones.
       type: object
@@ -147213,6 +148455,50 @@ components:
         - creados
         - hoy
         - aprobados
+    Forma-abbf2c56a8:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        nombre:
+          type: string
+        secciones:
+          type: array
+          items:
+            type: string
+            enum:
+              - portada
+              - kpis
+              - vision_general
+              - ans_equipo
+              - por_ot
+              - tipos_tramite
+              - causales_rechazo
+              - identidad_flit
+              - hallazgos
+              - notas_metodologicas
+        indicadores:
+          type: array
+          items:
+            type: string
+            enum:
+              - en_curso
+              - creados
+              - aprobados
+              - tasa_aprobacion
+              - tiempo_aprobacion
+              - radicados
+              - pct_rechazo
+              - dias_respuesta
+        requiereRevision:
+          type: boolean
+        permiteProgramacion:
+          type: boolean
+      required:
+        - nombre
+        - secciones
+        - indicadores
+        - requiereRevision
+        - permiteProgramacion
     Forma-acb5d07a7d:
       description: Forma que comparten varias operaciones.
       type: object
@@ -148362,6 +149648,23 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+    Forma-c039e9fe27:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        etiqueta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        creados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        aprobados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        enCursoHoy:
+          description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - etiqueta
+        - creados
+        - aprobados
+        - enCursoHoy
     Forma-c064d59685:
       description: Forma que comparten varias operaciones.
       type: object
@@ -148507,6 +149810,32 @@ components:
         - placaAsignadaAt
         - createdAt
         - updatedAt
+    Forma-c12e17eba7:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        rechazados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        pctRechazo:
+          description: "[por verificar] respuesta recortada por tamaño."
+        medianaDiasRespuesta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        etiqueta:
+          description: "[por verificar] respuesta recortada por tamaño."
+        creados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        aprobados:
+          description: "[por verificar] respuesta recortada por tamaño."
+        enCursoHoy:
+          description: "[por verificar] respuesta recortada por tamaño."
+      required:
+        - rechazados
+        - pctRechazo
+        - medianaDiasRespuesta
+        - etiqueta
+        - creados
+        - aprobados
+        - enCursoHoy
     Forma-c2b84fe8c7:
       description: Forma que comparten varias operaciones.
       type: object
@@ -149750,6 +151079,305 @@ components:
       required:
         - error
         - codigo
+    Forma-d4aa289c7e:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        portada:
+          anyOf:
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - sin_dato
+                motivo:
+                  type: string
+              required:
+                - estado
+                - motivo
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - ok
+                datos:
+                  type: object
+                  properties:
+                    cliente:
+                      type: string
+                    companias:
+                      type: array
+                      items:
+                        type: string
+                    periodo:
+                      type: object
+                      properties:
+                        desde:
+                          type: string
+                        hasta:
+                          type: string
+                      required:
+                        - desde
+                        - hasta
+                  required:
+                    - cliente
+                    - companias
+                    - periodo
+              required:
+                - estado
+                - datos
+        kpis:
+          anyOf:
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - sin_dato
+                motivo:
+                  type: string
+              required:
+                - estado
+                - motivo
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - ok
+                datos:
+                  type: object
+                  properties:
+                    indicadores:
+                      type: array
+                      items:
+                        "$ref": "#/components/schemas/Forma-8c0c7d31da"
+                  required:
+                    - indicadores
+              required:
+                - estado
+                - datos
+        vision_general:
+          anyOf:
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - sin_dato
+                motivo:
+                  type: string
+              required:
+                - estado
+                - motivo
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - ok
+                datos:
+                  type: object
+                  properties:
+                    avance:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          paso:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          "n":
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          pct:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                        required:
+                          - paso
+                          - "n"
+                          - pct
+                    antiguedad:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          etiqueta:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          "n":
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          pct:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                        required:
+                          - etiqueta
+                          - "n"
+                          - pct
+                    tendencia:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          etiqueta:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          creados:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          aprobados:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                        required:
+                          - etiqueta
+                          - creados
+                          - aprobados
+                  required:
+                    - avance
+                    - antiguedad
+                    - tendencia
+              required:
+                - estado
+                - datos
+        ans_equipo:
+          anyOf:
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - sin_dato
+                motivo:
+                  type: string
+              required:
+                - estado
+                - motivo
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - ok
+                datos:
+                  "$ref": "#/components/schemas/Forma-4c50af9149"
+              required:
+                - estado
+                - datos
+        por_ot:
+          anyOf:
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - sin_dato
+                motivo:
+                  type: string
+              required:
+                - estado
+                - motivo
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - ok
+                datos:
+                  "$ref": "#/components/schemas/Forma-63167bd8d3"
+              required:
+                - estado
+                - datos
+        tipos_tramite:
+          anyOf:
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - sin_dato
+                motivo:
+                  type: string
+              required:
+                - estado
+                - motivo
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - ok
+                datos:
+                  type: object
+                  properties:
+                    filas:
+                      type: array
+                      items:
+                        "$ref": "#/components/schemas/Forma-c039e9fe27"
+                    total:
+                      "$ref": "#/components/schemas/Forma-449b245d36"
+                  required:
+                    - filas
+                    - total
+              required:
+                - estado
+                - datos
+        causales_rechazo:
+          type: object
+          properties:
+            estado:
+              type: string
+              enum:
+                - sin_dato
+            motivo:
+              type: string
+          required:
+            - estado
+            - motivo
+        identidad_flit:
+          type: object
+          properties:
+            estado:
+              type: string
+              enum:
+                - sin_dato
+            motivo:
+              type: string
+          required:
+            - estado
+            - motivo
+        notas_metodologicas:
+          anyOf:
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - sin_dato
+                motivo:
+                  type: string
+              required:
+                - estado
+                - motivo
+            - type: object
+              properties:
+                estado:
+                  type: string
+                  enum:
+                    - ok
+                datos:
+                  type: object
+                  properties:
+                    notas:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          titulo:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                          texto:
+                            description: "[por verificar] respuesta recortada por tamaño."
+                        required:
+                          - titulo
+                          - texto
+                  required:
+                    - notas
+              required:
+                - estado
+                - datos
     Forma-d4eac48012:
       description: Forma que comparten varias operaciones.
       type: object
@@ -150607,6 +152235,59 @@ components:
         - createdAt
         - createdBy
         - updatedAt
+    Forma-e0d03509d8:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        creadoEn:
+          type: string
+        actualizadoEn:
+          type: string
+        nombre:
+          type: string
+        secciones:
+          type: array
+          items:
+            type: string
+            enum:
+              - portada
+              - kpis
+              - vision_general
+              - ans_equipo
+              - por_ot
+              - tipos_tramite
+              - causales_rechazo
+              - identidad_flit
+              - hallazgos
+              - notas_metodologicas
+        indicadores:
+          type: array
+          items:
+            type: string
+            enum:
+              - en_curso
+              - creados
+              - aprobados
+              - tasa_aprobacion
+              - tiempo_aprobacion
+              - radicados
+              - pct_rechazo
+              - dias_respuesta
+        requiereRevision:
+          type: boolean
+        permiteProgramacion:
+          type: boolean
+      required:
+        - id
+        - creadoEn
+        - actualizadoEn
+        - nombre
+        - secciones
+        - indicadores
+        - requiereRevision
+        - permiteProgramacion
     Forma-e15b83e5d7:
       description: Forma que comparten varias operaciones.
       type: object
@@ -150695,6 +152376,143 @@ components:
         - id
         - label
         - obligatorio
+    Forma-e4000ca827:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        modeloSnapshot:
+          "$ref": "#/components/schemas/Forma-abbf2c56a8"
+        datos:
+          type: object
+          properties:
+            periodo:
+              type: object
+              properties:
+                desde:
+                  type: string
+                hasta:
+                  type: string
+              required:
+                - desde
+                - hasta
+            armadoEn:
+              type: string
+            secciones:
+              "$ref": "#/components/schemas/Forma-d4aa289c7e"
+          required:
+            - periodo
+            - armadoEn
+            - secciones
+        hallazgos:
+          type: string
+        hallazgosOrigen:
+          type: string
+          enum:
+            - sin_ia
+            - ia
+            - editado
+        confirmadoPor:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        confirmadoEn:
+          type:
+            - string
+            - "null"
+        pdfDisponible:
+          type: boolean
+        id:
+          type: string
+        compania:
+          type: object
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        modelo:
+          type: object
+          properties:
+            id:
+              type:
+                - string
+                - "null"
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        periodo:
+          type: object
+          properties:
+            desde:
+              type: string
+            hasta:
+              type: string
+          required:
+            - desde
+            - hasta
+        origen:
+          type: string
+          enum:
+            - manual
+            - programado
+        estado:
+          type: string
+          enum:
+            - enviado
+            - error_envio
+            - generado
+            - por_revisar
+        version:
+          type: number
+        generadoEn:
+          type: string
+        generadoPor:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        enviadoEn:
+          type:
+            - string
+            - "null"
+      required:
+        - modeloSnapshot
+        - datos
+        - hallazgos
+        - hallazgosOrigen
+        - confirmadoPor
+        - confirmadoEn
+        - pdfDisponible
+        - id
+        - compania
+        - modelo
+        - periodo
+        - origen
+        - estado
+        - version
+        - generadoEn
+        - generadoPor
+        - enviadoEn
     Forma-e458637aee:
       description: Forma que comparten varias operaciones.
       type: object

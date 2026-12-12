@@ -50,7 +50,9 @@ export const guardarFilaRutinaBodySchema = z.object({
   tarea: z.string().trim().min(1).max(TAREA_RUTINA_MAX),
   responsable: z.enum(RESPONSABLES_RUTINA),
   orden: z.number().int().min(0).max(FILAS_RUTINA_MAX * 10),
-}).strict();
+}).strict()
+  // D-b11: las filas manuales son siempre de Operaciones; «FLITO lo hace» sale solo de la configuración real.
+  .refine((b) => b.responsable === 'operaciones', { message: 'Las tareas manuales son de Operaciones.', path: ['responsable'] });
 
 // El esquema y el tipo compartido no pueden divergir: si uno cambia sin el otro, esto deja de compilar.
 type Igual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
