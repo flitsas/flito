@@ -1,7 +1,7 @@
 // Piezas comunes de la torre de control del cliente (Épica #14682, B2): cifra-botón, tarjeta, estados de bloque,
 // barras mínimas y formateo de fechas. Se componen con clases del kit (`card`, `kit-alerta`, `kit-esqueleto`,
 // `enlace-btn`) y utilidades Tailwind sobre tokens `--color-*` / `--kit-*` (con su par oscuro), sin HEX sueltos.
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode, type Ref } from 'react';
 import {
   CATALOGO_ORIGENES_TORRE_CLIENTE,
   type BloqueTorreCliente,
@@ -142,10 +142,17 @@ export function ChipHoy() {
   );
 }
 
-export function TituloSeccion({ titulo, detalle }: { titulo: string; detalle?: string }) {
+/**
+ * Título de sección. `id` para `aria-labelledby`; `tituloRef` + `enfocable` para llevar el foco al `h2` desde un atajo
+ * (`tabIndex=-1`: enfocable por script, fuera del orden de tabulación).
+ */
+export function TituloSeccion({ titulo, detalle, id, tituloRef, enfocable = false }: {
+  titulo: string; detalle?: string; id?: string; tituloRef?: Ref<HTMLHeadingElement>; enfocable?: boolean;
+}) {
   return (
     <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="m-0 text-xs font-semibold uppercase tracking-[.04em] text-[color:var(--color-text-secondary)]">{titulo}</h2>
+      <h2 id={id} ref={tituloRef} tabIndex={enfocable ? -1 : undefined}
+        className="m-0 text-xs font-semibold uppercase tracking-[.04em] text-[color:var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-action)]">{titulo}</h2>
       {detalle && <span className="text-xs text-[color:var(--color-text-tertiary)]">{detalle}</span>}
     </div>
   );

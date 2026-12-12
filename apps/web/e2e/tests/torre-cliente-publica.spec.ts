@@ -483,5 +483,374 @@ test.describe('Torre de control del cliente por enlace (/torre-cliente)', () => 
     await tomar('1366-claro', 1366, 768, 'light');
     await tomar('375-claro', 375, 812, 'light');
     await tomar('1366-oscuro', 1366, 768, 'dark');
+    console.log(`[consola] ${consola.length ? consola.join('\n') : 'sin errores ni warnings'}`);
+  });
+});
+
+// ── «Mis trámites» (Épica #14682, PR3; UX docs/ux/epica-14682-mis-tramites.md) ─────────────────────────────
+//
+// Mock total de `/tramites`, `/tramites/soporte` y `/tramites/soportes/zip`; `/consultar` devuelve el rango que pide
+// (para poder cambiar el periodo). Se cubre: chips, «En gestión», «Sin soportes» y etiquetas con tilde; token (y placa)
+// solo en el body de las 3 rutas; búsqueda; los dos vacíos; error con reintento; descarga uno a uno con el nombre del
+// servidor y el 404 que re-pide la lista; selección → modal → ZIP con los `tipos` marcados; copy de 409/422/400;
+// casillas deshabilitadas; selección borrada al cambiar el periodo; 375 px sin desborde.
+const RUTA_TRAMITES = '**/api/public/torre-cliente/tramites';
+const RUTA_SOPORTE = '**/api/public/torre-cliente/tramites/soporte';
+const RUTA_ZIP = '**/api/public/torre-cliente/tramites/soportes/zip';
+const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+
+let nSoporte = 0;
+const sop = (origen: string, tipo: string, heredadoDeIdFlit: string | null = null): Json => {
+  nSoporte += 1;
+  return { id: uuid(9000 + nSoporte), origen, tipo, nombreArchivo: `${tipo}.pdf`, subidoEn: '2026-12-05T15:00:00.000Z', heredadoDeIdFlit };
+};
+const tramite = (i: number, placa: string, tipoTramite: string, estado: string, soportes: Json[], compania: string | null = null): Json => ({
+  id: uuid(i), placa, idFlit: `FL-${10234 - i}`, tipoTramite, estado, creadoEn: `2026-12-0${(i % 9) + 1}T14:00:00.000Z`, compania, soportes,
+});
+const FIJOS: Json[] = [
+  tramite(1, 'ZZA101', 'Traspaso', 'aprobado', [sop('logistica', 'acta_entrega'), sop('impuesto', 'recibo_impuesto'), sop('soat', 'factura_soat'), sop('impuesto', 'recibo_impuesto_sin_marca_agua')], HIJAS[0]),
+  tramite(2, 'ZZB102', 'Matrícula inicial', 'aprobado', [sop('soat', 'factura_soat', 'FL-10198'), sop('impuesto', 'recibo_impuesto_sin_marca_agua')]),
+  tramite(3, 'ZZC103', 'Duplicado de placa', 'en_tramite', []),
+  tramite(4, 'ZZD104', 'Traspaso', 'anulado', []),
+  tramite(5, 'ZZE105', 'Levantamiento de prenda', 'radicado', [sop('soat', 'factura_venta')]),
+  tramite(6, 'ZZF106', 'Traspaso', 'con_novedad', [sop('derecho', 'derecho_tramite')]),
+];
+const TODOS: Json[] = [
+  ...FIJOS,
+  ...Array.from({ length: 54 }, (_, k) => tramite(10 + k, `ZZG${String(200 + k)}`, 'Traspaso', 'aprobado', [sop('soat', 'factura_soat'), sop('impuesto', 'recibo_impuesto')])),
+];
+
+function listaTramites(body: Json, todos: Json[] = TODOS): Json {
+  const placa = typeof body.placa === 'string' ? body.placa : '';
+  const tamano = Number(body.tamano ?? 25);
+  const pagina = Number(body.pagina ?? 1);
+  const filtrados = todos.filter((t) => String(t.placa).startsWith(placa));
+  return { rango: { desde: body.desde, hasta: body.hasta }, pagina, tamano, total: filtrados.length, filas: filtrados.slice((pagina - 1) * tamano, pagina * tamano) };
+}
+
+interface Espia { tramites: Request[]; soportes: Request[]; zips: Request[] }
+
+/** Abre la torre con «Mis trámites» mockeado; `tramites` decide la respuesta de la lista (por defecto, la lista llena). */
+async function abrirMisTramites(page: Page, tramites: (body: Json) => { status?: number; body: unknown } = (b) => ({ body: listaTramites(b) })): Promise<Espia> {
+  const espia: Espia = { tramites: [], soportes: [], zips: [] };
+  await page.route(RUTA_CONSULTAR, (route) => {
+    const b = (route.request().postDataJSON() ?? {}) as Json;
+    const rango = b.desde && b.hasta ? { desde: b.desde, hasta: b.hasta } : RANGO;
+    return route.fulfill(json({ ...activa(), rango }));
+  });
+  await page.route(RUTA_TRAMITES, (route) => {
+    espia.tramites.push(route.request());
+    const r = tramites(route.request().postDataJSON() as Json);
+    return route.fulfill(json(r.body, r.status ?? 200));
+  });
+  await page.goto(`/torre-cliente#${TOKEN}`);
+  await expect(page.getByRole('heading', { level: 1, name: CLIENTE })).toBeVisible();
+  return espia;
+}
+
+/** El atajo de la cabecera: scroll + foco al `h2` y carga de la lista. */
+async function irAMisTramites(page: Page) {
+  await page.getByRole('button', { name: 'Ver mis trámites y soportes' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Mis trámites' })).toBeFocused();
+}
+
+const bloque = (page: Page) => page.getByTestId('mis-tramites');
+const filaMT = (page: Page, placa: string) => page.getByTestId('fila-mis-tramites').filter({ hasText: placa });
+const sinTokenEnUrl = (r: Request) => { expect(r.url()).not.toContain(TOKEN); expect(r.url()).not.toContain('?'); };
+
+test.describe('Torre del cliente: Mis trámites', () => {
+  test('lista llena: carga perezosa, chips en orden, «En gestión», «Sin soportes», estados con tilde; token solo en el body', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    // Perezosa: el bloque está al final; sin acercarse no se pide la lista.
+    await page.waitForTimeout(400);
+    expect(espia.tramites.length).toBe(0);
+    await irAMisTramites(page);
+    await expect(filaMT(page, 'ZZA101')).toBeVisible();
+    await expect(bloque(page).getByText(/^60 trámites creados · 1 – 9 dic 2026 · todos los estados$/)).toBeVisible();
+    // Orden fijo de los chips: SOAT → Liquidación → Pago → Acta.
+    await expect(filaMT(page, 'ZZA101').getByTestId('chip-soporte')).toHaveText(['SOAT', 'Liquidación impuesto', 'Pago impuesto', 'Acta de entrega']);
+    await expect(filaMT(page, 'ZZA101').getByText(HIJAS[0])).toBeVisible();
+    await expect(filaMT(page, 'ZZB102').getByRole('button', { name: 'Descargar el SOAT de ZZB102, compartido con el radicado FL-10198' })).toBeVisible();
+    await expect(filaMT(page, 'ZZC103').getByText('En gestión')).toBeVisible();
+    await expect(filaMT(page, 'ZZC103').getByText('En trámite')).toBeVisible();
+    await expect(filaMT(page, 'ZZD104').getByText('Sin soportes')).toBeVisible();
+    await expect(filaMT(page, 'ZZF106').getByText('Con novedad')).toBeVisible();
+    await expect(filaMT(page, 'ZZA101').getByText('Radicado FL-10233 · creado el')).toBeVisible();
+    await expect(bloque(page).locator('.paginador__texto')).toHaveText('60 trámites · página 1 de 3');
+    const ultimo = espia.tramites[espia.tramites.length - 1];
+    sinTokenEnUrl(ultimo);
+    expect(ultimo.postDataJSON()).toEqual({ token: TOKEN, desde: RANGO.desde, hasta: RANGO.hasta, pagina: 1, tamano: 25 });
+  });
+
+  test('casillas: deshabilitada con solo factura de venta y sin soportes; habilitada con soportes de ZIP', async ({ page }) => {
+    await abrirMisTramites(page);
+    await irAMisTramites(page);
+    await expect(page.getByRole('checkbox', { name: 'ZZE105: sus soportes se descargan uno por uno' }).first()).toBeDisabled();
+    await expect(page.getByRole('checkbox', { name: 'ZZC103: todavía no tiene soportes para el ZIP' }).first()).toBeDisabled();
+    await expect(page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first()).toBeEnabled();
+  });
+
+  test('búsqueda por placa: la placa va en el body (nunca en la URL); vacío por búsqueda y «Borrar búsqueda»', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    await irAMisTramites(page);
+    await expect(filaMT(page, 'ZZA101')).toBeVisible();
+    await page.getByLabel('Placa', { exact: true }).fill('zzc');
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await expect(page.getByTestId('fila-mis-tramites')).toHaveCount(1);
+    await expect(filaMT(page, 'ZZC103')).toBeVisible();
+    const conPlaca = espia.tramites[espia.tramites.length - 1];
+    sinTokenEnUrl(conPlaca);
+    expect(conPlaca.url()).not.toContain('ZZC');
+    expect(conPlaca.postDataJSON()).toMatchObject({ token: TOKEN, placa: 'ZZC', pagina: 1 });
+
+    await page.getByLabel('Placa', { exact: true }).fill('ZZQ9');
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await expect(page.getByText('Ninguna placa de este periodo empieza por «ZZQ9».')).toBeVisible();
+    // El total del periodo no cambia con la búsqueda.
+    await expect(bloque(page).getByText(/^60 trámites creados · 1 – 9 dic 2026 · todos los estados$/)).toBeVisible();
+    await page.getByRole('button', { name: 'Borrar búsqueda' }).click();
+    await expect(page.getByTestId('fila-mis-tramites')).toHaveCount(25);
+  });
+
+  test('vacío por periodo: copy y «Cambiar periodo» lleva el foco a «Desde»', async ({ page }) => {
+    await abrirMisTramites(page, (b) => ({ body: listaTramites(b, []) }));
+    await irAMisTramites(page);
+    await expect(page.getByText('No hay trámites creados en este periodo.')).toBeVisible();
+    await expect(bloque(page).getByText(/^0 trámites creados · 1 – 9 dic 2026 · todos los estados$/)).toBeVisible();
+    await page.getByRole('button', { name: 'Cambiar periodo' }).click();
+    await expect(page.locator('#torre-desde')).toBeFocused();
+  });
+
+  test('error en la primera carga: copy pulido y Reintentar (nunca el error crudo)', async ({ page }) => {
+    let caido = true;
+    await abrirMisTramites(page, (b) => (caido ? { status: 503, body: { error: 'CRUDO-503' } } : { body: listaTramites(b) }));
+    await irAMisTramites(page);
+    await expect(bloque(page).getByText(/No pudimos cargar sus trámites\. La torre no está disponible/)).toBeVisible();
+    await expect(page.getByText('CRUDO-503')).toHaveCount(0);
+    caido = false;
+    await bloque(page).getByRole('button', { name: 'Reintentar' }).click();
+    await expect(filaMT(page, 'ZZA101')).toBeVisible();
+  });
+
+  test('descarga uno a uno: nombre del servidor, toast, ids en el body; 404 re-pide la lista', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    let soporteFalta = false;
+    await page.route(RUTA_SOPORTE, (route) => {
+      espia.soportes.push(route.request());
+      if (soporteFalta) return route.fulfill(json({ error: 'Enlace no válido' }, 404));
+      return route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'Content-Disposition': "attachment; filename*=UTF-8''soat-ZZA101.pdf" }, body: Buffer.from('%PDF-1.4 prueba') });
+    });
+    await irAMisTramites(page);
+    const descarga = page.waitForEvent('download');
+    await filaMT(page, 'ZZA101').getByRole('button', { name: 'Descargar el SOAT de ZZA101' }).click();
+    expect((await descarga).suggestedFilename()).toBe('soat-ZZA101.pdf');
+    await expect(page.getByText('Listo: se descargó el SOAT de ZZA101.')).toBeVisible();
+    const pedido = espia.soportes[0];
+    sinTokenEnUrl(pedido);
+    const soat = (FIJOS[0].soportes as Json[]).find((s) => s.tipo === 'factura_soat');
+    expect(pedido.postDataJSON()).toEqual({ token: TOKEN, tramiteId: uuid(1), soporteId: soat?.id });
+
+    soporteFalta = true;
+    const antes = espia.tramites.length;
+    await filaMT(page, 'ZZA101').getByRole('button', { name: 'Descargar el acta de entrega de ZZA101' }).click();
+    await expect(page.getByText('Este soporte ya no está disponible. Actualizamos la lista.')).toBeVisible();
+    expect(espia.tramites.length).toBe(antes + 1);
+  });
+
+  test('selección → modal → ZIP con los tipos marcados; la nota de uno a uno; la selección persiste al paginar', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    await page.route(RUTA_ZIP, (route) => {
+      espia.zips.push(route.request());
+      return route.fulfill({ status: 200, contentType: 'application/zip', headers: { 'Content-Disposition': 'attachment; filename="soportes-2026-12-11.zip"' }, body: Buffer.from('PK-zip') });
+    });
+    await irAMisTramites(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first().check();
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZB102, Matrícula inicial' }).first().check();
+    await expect(filaMT(page, 'ZZA101')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('contador-seleccion')).toHaveText('2 trámites seleccionados');
+    // Persiste al paginar: en la página 2 las dos quedan «fuera de esta vista».
+    await bloque(page).getByRole('button', { name: /siguiente/i }).click();
+    await expect(page.getByTestId('contador-seleccion')).toHaveText('2 trámites seleccionados · 2 fuera de esta vista');
+    await bloque(page).getByRole('button', { name: /anterior/i }).click();
+    await expect(filaMT(page, 'ZZA101')).toBeVisible();
+
+    await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
+    const modal = page.getByTestId('modal-zip-soportes');
+    await expect(modal.getByText('2 trámites seleccionados.')).toBeVisible();
+    await expect(modal.getByRole('checkbox', { name: 'Derecho de tránsito' })).toBeDisabled();
+    await expect(modal.getByText('Ninguno de los seleccionados lo tiene')).toBeVisible();
+    await expect(modal.getByText('en 2 de los 2')).toHaveCount(2); // SOAT y liquidación
+    // Ninguno tiene factura de venta ni recibo de caja: sin nota.
+    await expect(modal.getByText(/no van en el ZIP/)).toHaveCount(0);
+    await modal.getByRole('checkbox', { name: 'Pago del impuesto' }).uncheck();
+    const descarga = page.waitForEvent('download');
+    await modal.getByTestId('zip-descargar').click();
+    expect((await descarga).suggestedFilename()).toBe('soportes-2026-12-11.zip');
+    await expect(page.getByText('Listo: se descargó el ZIP con los soportes de 2 trámites.')).toBeVisible();
+    await expect(modal).toHaveCount(0);
+    const pedido = espia.zips[0];
+    sinTokenEnUrl(pedido);
+    expect(pedido.postDataJSON()).toEqual({ token: TOKEN, tramiteIds: [uuid(1), uuid(2)], tipos: ['factura_soat', 'liquidacion_impuesto', 'logistica_entrega'] });
+    // La selección se mantiene tras el éxito.
+    await expect(page.getByTestId('contador-seleccion')).toHaveText('2 trámites seleccionados');
+  });
+
+  test('ZIP: copy de 409, 422 y 400 zip_demasiados_registros dentro del modal, sin el error crudo', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    const respuestas = [
+      json({ error: 'CRUDO-409', codigo: 'zip_sin_soportes' }, 409),
+      json({ error: 'CRUDO-422', codigo: 'zip_demasiado_grande' }, 422),
+      json({ error: 'CRUDO-400', codigo: 'zip_demasiados_registros' }, 400),
+    ];
+    await page.route(RUTA_ZIP, (route) => { espia.zips.push(route.request()); return route.fulfill(respuestas[Math.min(espia.zips.length - 1, 2)]); });
+    await irAMisTramites(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZF106, Traspaso' }).first().check();
+    await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
+    const modal = page.getByTestId('modal-zip-soportes');
+    await modal.getByTestId('zip-descargar').click();
+    await expect(modal.getByText('Ninguno de los trámites seleccionados tiene soportes de los tipos marcados. Marque otros tipos o cambie la selección.')).toBeVisible();
+    await modal.getByTestId('zip-descargar').click();
+    await expect(modal.getByText('Los soportes elegidos pesan demasiado para un solo ZIP. Quite algunos trámites o tipos de soporte e intente de nuevo.')).toBeVisible();
+    await modal.getByTestId('zip-descargar').click();
+    await expect(modal.getByText('Son demasiados trámites para un solo ZIP. Seleccione hasta 300 e intente de nuevo.')).toBeVisible();
+    await expect(page.getByText(/CRUDO-/)).toHaveCount(0);
+    // Cerrar devuelve el foco a «Descargar ZIP» de la barra.
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' })).toBeFocused();
+  });
+
+  test('la nota de uno a uno aparece si un seleccionado tiene factura de venta o recibo de caja', async ({ page }) => {
+    const conCaja = tramite(99, 'ZZH999', 'Traspaso', 'aprobado', [sop('soat', 'factura_soat'), sop('impuesto', 'recibo_caja_impuesto')]);
+    await abrirMisTramites(page, (b) => ({ body: listaTramites(b, [conCaja]) }));
+    await irAMisTramites(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZH999, Traspaso' }).first().check();
+    await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
+    await expect(page.getByTestId('modal-zip-soportes').getByText('La factura de venta y el recibo de caja no van en el ZIP. Descárguelos uno por uno desde su trámite.')).toBeVisible();
+  });
+
+  test('cambiar el periodo borra la selección con aviso y vuelve a pedir la lista con el rango nuevo', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    await irAMisTramites(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first().check();
+    await expect(page.getByTestId('barra-seleccion-zip')).toBeVisible();
+    await page.locator('#torre-desde').fill('2026-11-01');
+    await expect(bloque(page).getByText('Se quitó la selección porque cambió el periodo.').first()).toBeVisible();
+    await expect(page.getByTestId('barra-seleccion-zip')).toHaveCount(0);
+    await expect.poll(() => espia.tramites.some((r) => (r.postDataJSON() as Json).desde === '2026-11-01')).toBe(true);
+  });
+
+  test('375 px: sin desborde horizontal con la lista y la barra de selección', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await abrirMisTramites(page);
+    await irAMisTramites(page);
+    await expect(filaMT(page, 'ZZA101')).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first().check();
+    await expect(page.getByTestId('barra-seleccion-zip')).toBeVisible();
+    await expect(page.getByText('Seleccionar esta página')).toBeVisible();
+    const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(desborde).toBeLessThanOrEqual(0);
+  });
+
+  test('Q2: aprobado sin soportes es «En gestión»; rechazado sin soportes es «Sin soportes»', async ({ page }) => {
+    const filas = [tramite(80, 'ZZJ801', 'Traspaso', 'aprobado', []), tramite(81, 'ZZJ802', 'Traspaso', 'rechazado', [])];
+    await abrirMisTramites(page, (b) => ({ body: listaTramites(b, filas) }));
+    await irAMisTramites(page);
+    await expect(filaMT(page, 'ZZJ801').getByText('En gestión')).toBeVisible();
+    await expect(filaMT(page, 'ZZJ801').getByText('Sin soportes')).toHaveCount(0);
+    await expect(filaMT(page, 'ZZJ802').getByText('Sin soportes')).toBeVisible();
+    await expect(filaMT(page, 'ZZJ802').getByText('En gestión')).toHaveCount(0);
+  });
+
+  test('tope de 300: marcando páginas completas se llega a 300, la 301 queda deshabilitada y sale el aviso', async ({ page }) => {
+    test.setTimeout(60_000);
+    const muchas = Array.from({ length: 301 }, (_, k) => tramite(1000 + k, `ZT${String(k + 1).padStart(4, '0')}`, 'Traspaso', 'aprobado', [sop('soat', 'factura_soat')]));
+    await abrirMisTramites(page, (b) => ({ body: listaTramites(b, muchas) }));
+    await irAMisTramites(page);
+    await expect(filaMT(page, 'ZT0001')).toBeVisible();
+    await page.getByLabel('Filas por página').selectOption('100');
+    await expect(page.getByTestId('fila-mis-tramites')).toHaveCount(100);
+    const cabecera = page.getByRole('checkbox', { name: 'Seleccionar los trámites de esta página' });
+    for (let p = 1; p <= 3; p += 1) {
+      await expect(filaMT(page, `ZT${String((p - 1) * 100 + 1).padStart(4, '0')}`)).toBeVisible();
+      await cabecera.check();
+      const fuera = p > 1 ? ` · ${(p - 1) * 100} fuera de esta vista` : '';
+      await expect(page.getByTestId('contador-seleccion')).toHaveText(`${p * 100} trámites seleccionados${fuera}`);
+      await bloque(page).getByRole('button', { name: /siguiente/i }).click();
+    }
+    await expect(filaMT(page, 'ZT0301')).toBeVisible();
+    await expect(page.getByTestId('fila-mis-tramites')).toHaveCount(1);
+    await expect(page.getByRole('checkbox', { name: 'Seleccionar ZT0301, Traspaso' }).first()).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Seleccionar ZT0301, Traspaso' }).first()).toBeDisabled();
+    await expect(page.getByTestId('contador-seleccion')).toHaveText('300 trámites seleccionados · 300 fuera de esta vista');
+    await expect(bloque(page).getByText('Llegó al máximo de 300 trámites por ZIP. Quite algunos para marcar otros.').first()).toBeVisible();
+  });
+
+  test('la selección persiste al buscar otra placa: la marcada queda «fuera de esta vista»', async ({ page }) => {
+    await abrirMisTramites(page);
+    await irAMisTramites(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first().check();
+    await expect(page.getByTestId('contador-seleccion')).toHaveText('1 trámite seleccionado');
+    await page.getByLabel('Placa', { exact: true }).fill('ZZB');
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await expect(page.getByTestId('fila-mis-tramites')).toHaveCount(1);
+    await expect(filaMT(page, 'ZZB102')).toBeVisible();
+    await expect(page.getByTestId('contador-seleccion')).toHaveText('1 trámite seleccionado · 1 fuera de esta vista');
+  });
+
+  test('solo recibo de caja: casilla deshabilitada con «se descargan uno por uno» en aria-label y title', async ({ page }) => {
+    const soloCaja = tramite(82, 'ZZK803', 'Traspaso', 'aprobado', [sop('impuesto', 'recibo_caja_impuesto')]);
+    await abrirMisTramites(page, (b) => ({ body: listaTramites(b, [soloCaja]) }));
+    await irAMisTramites(page);
+    const casilla = page.getByRole('checkbox', { name: 'ZZK803: sus soportes se descargan uno por uno' }).first();
+    await expect(casilla).toBeDisabled();
+    await expect(casilla).toHaveAttribute('title', 'ZZK803: sus soportes se descargan uno por uno');
+  });
+
+  test('ZIP: 429 con copy pulido dentro del modal, sin el error crudo', async ({ page }) => {
+    const espia = await abrirMisTramites(page);
+    await page.route(RUTA_ZIP, (route) => { espia.zips.push(route.request()); return route.fulfill(json({ error: 'CRUDO-429' }, 429)); });
+    await irAMisTramites(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first().check();
+    await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
+    const modal = page.getByTestId('modal-zip-soportes');
+    await modal.getByTestId('zip-descargar').click();
+    await expect(modal.getByText('Demasiadas descargas seguidas. Espere un minuto e intente de nuevo.')).toBeVisible();
+    await expect(page.getByText(/CRUDO-429/)).toHaveCount(0);
+    expect(espia.zips.length).toBe(1);
+  });
+
+  // Capturas de la verificación visual (PR3): solo con MIS_TRAMITES_CAPTURAS_DIR definido.
+  test('capturas Mis trámites (opt-in)', async ({ page }) => {
+    const dir = process.env.MIS_TRAMITES_CAPTURAS_DIR;
+    test.skip(!dir, 'Solo con MIS_TRAMITES_CAPTURAS_DIR');
+    test.setTimeout(120_000);
+    const consola: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consola.push(`${m.type()}: ${m.text()}`); });
+    const tomar = async (nombre: string, ancho: number, alto: number, tema: 'dark' | 'light') => {
+      await page.setViewportSize({ width: ancho, height: alto });
+      await page.addInitScript((t) => localStorage.setItem('flito-torre-cliente-tema', t), tema);
+      await page.goto('about:blank');
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await abrirMisTramites(page);
+      await irAMisTramites(page);
+      await expect(filaMT(page, 'ZZA101')).toBeVisible();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(300);
+      await bloque(page).screenshot({ path: `${dir}/${nombre}-1-lleno.png` });
+      await page.getByRole('checkbox', { name: 'Seleccionar ZZA101, Traspaso' }).first().check();
+      await page.getByRole('checkbox', { name: 'Seleccionar ZZB102, Matrícula inicial' }).first().check();
+      await page.getByRole('checkbox', { name: 'Seleccionar ZZF106, Traspaso' }).first().check();
+      await page.getByTestId('barra-seleccion-zip').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${dir}/${nombre}-2-seleccion.png` });
+      await page.getByRole('region', { name: 'Selección para descargar' }).getByRole('button', { name: 'Descargar ZIP' }).click();
+      await expect(page.getByTestId('modal-zip-soportes')).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${dir}/${nombre}-3-modal.png` });
+    };
+    await tomar('1366-claro', 1366, 768, 'light');
+    await tomar('375-claro', 375, 812, 'light');
+    await tomar('1366-oscuro', 1366, 768, 'dark');
+    console.log(`[consola] ${consola.length ? consola.join('\n') : 'sin errores ni warnings'}`);
   });
 });
