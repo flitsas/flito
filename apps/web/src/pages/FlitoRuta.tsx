@@ -32,6 +32,8 @@ import TarjetaRecogerEnFlit, { CabeceraEntrega } from '../components/flito/ruta/
 import { LineaDireccion } from '../components/flito/ruta/DondeEntregar';
 import ListaParadas from '../components/flito/ruta/ListaParadas';
 import ConflictosRuta from '../components/flito/ruta/ConflictosRuta';
+import { LineaAvisos, TarjetaActivarAvisos } from '../components/flito/ruta/ActivarAvisos';
+import { useActivarAvisos } from '../components/flito/ruta/useActivarAvisos';
 import ParadaOt from '../components/flito/ruta/ParadaOt';
 import ExtraParada from '../components/flito/ruta/ExtraParada';
 import CierreOt, {
@@ -67,6 +69,7 @@ export default function FlitoRuta() {
   const location = useLocation();
   const nav = (location.state ?? {}) as EstadoNav;
   const enSubpantalla = useMatch(`${BASE}/parada/*`) !== null;
+  const avisos = useActivarAvisos(); // Épica #15021, bloque 5 (spec §12): «Activar avisos».
   const puedeConfirmar = hasFuncion('logistica.recogida.confirmar');
   const permisoAjenas = hasFuncion('logistica.actas.operar_ajenas');
   const esProveedor = tipoEnlace === 'proveedor';
@@ -384,6 +387,8 @@ export default function FlitoRuta() {
         )}
         <ConflictosRuta tarjetas={tarjetas} nivel={2} abiertas={abiertas} onAbrir={irAParada} onAgregar={agregarDesdeConflicto}
           onVacio={() => tituloParadas.current?.focus()} />
+        {/* Épica #15021, bloque 5 (UX §12 y §20, D-B5-11): la tarjeta justo debajo de los conflictos; la línea discreta, al final. */}
+        <TarjetaActivarAvisos avisos={avisos} />
 
         {carga === 'error' || carga === 'sin_acceso' ? (
           <ErrorRuta carga={carga} onReintentar={() => { void cargar(); }} />
@@ -414,6 +419,8 @@ export default function FlitoRuta() {
           descripcion="Solo si le entregan licencias en un organismo donde no tiene parada." mantenerMontado testId="recoger-sin-parada">
           <PanelRecogida puedeConfirmar={puedeConfirmar} onVerRecogidas={() => setVista('recogidas')} />
         </FlitAcordeon>
+
+        <LineaAvisos avisos={avisos} />
       </div>
 
       {devolver && (

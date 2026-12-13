@@ -1334,7 +1334,7 @@ export const LOGISTICA_DIRECCIONES_DEMO = {
   ],
   ficha: { direccion: 'Carrera Demo # 12-34', municipio: 'Manizales' },
 };
-/** Las compañías de la pestaña «Direcciones de entrega» de la consola. */
+/** Las compañías de «Configuración › Direcciones de entrega» de la consola. */
 export const LOGISTICA_DIRECCIONES_COMPANIAS_DEMO = [
   { id: 901, nombre: EMPRESAS_DEMO[0] },
   { id: 902, nombre: EMPRESAS_DEMO[1] },

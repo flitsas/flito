@@ -22,6 +22,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ADMIN_USER, CLIENTE_CON_CANAL, FUNCIONES_POR_ROL, loginAs, MENSAJERO_USER } from '../helpers/auth';
+import { abrirConfiguracion, abrirEtapa, abrirTodosLosViajes, abrirTramites, tiraEtapas } from '../helpers/consolaLogistica';
 import { elegirTipoInicial } from '../helpers/soat-tipo';
 import { FUNCIONES_BOLSAS, detalleDe, resumenDe } from '../helpers/bolsas';
 import {
@@ -269,6 +270,10 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         Object.assign(item, { estado: resultado, marcadoEn: '2026-10-21T15:35:00.000Z' });
         return { body: item };
       }],
+      // Épica #15021 (bloque 5): la campana de la barra y la clave de los avisos del celular. Sin clave, la tarjeta
+      // «Activar avisos» no se pinta y las capturas siguen mostrando solo el paso que ilustran.
+      [/\/api\/flito\/avisos\/conteo$/, () => ({ body: { noVistos: 0 } })],
+      [/\/api\/flito\/avisos\/push\/clave-publica$/, () => ({ body: { clave: null } })],
     ]);
     await entrarComoDemo(page, {
       ...MENSAJERO_USER, username: 'mensajero_demo', name: NOMBRE_USUARIO_DEMO,
@@ -411,10 +416,12 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
         return { body: RECOGIDA_MENSAJEROS_DEMO[id] };
       }],
+      // Épica #15021 (bloque 5): la campana de la barra (con la recogida, el administrador la ve).
+      [/\/api\/flito\/avisos\/conteo$/, () => ({ body: { noVistos: 0 } })],
       // Épica #15021 (B3U-b): «En camino» y «En FLIT».
       [/\/api\/flito\/logistica\/flit\/en-camino$/, () => ({ body: LOGISTICA_EN_CAMINO_DEMO })],
       [/\/api\/flito\/logistica\/flit\/en-flit$/, () => ({ body: LOGISTICA_EN_FLIT_DEMO })],
-      // Épica #15021 (B4-UI): el mensajero y la dirección de entrega de los modales, y la pestaña «Direcciones de entrega».
+      // Épica #15021 (B4-UI): el mensajero y la dirección de entrega de los modales, y «Configuración › Direcciones de entrega».
       [/\/api\/flito\/logistica\/flit\/companias\/\d+\/mensajeros$/, () => ({ body: LOGISTICA_MENSAJEROS_ENTREGA_DEMO })],
       [/\/api\/flito\/logistica\/direcciones\/companias$/, () => ({ body: LOGISTICA_DIRECCIONES_COMPANIAS_DEMO })],
       [/\/api\/flito\/logistica\/direcciones\/companias\/\d+$/, () => ({ body: LOGISTICA_DIRECCIONES_DEMO })],
@@ -429,12 +436,12 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
 
     await page.goto('/flito/logistica');
 
-    // Paso 1 — Hoy (primera pestaña): la recogida de ayer sin cerrar y la enviada hoy.
+    // Paso 1 — Hoy (primera etapa): la recogida de ayer sin cerrar y la enviada hoy.
     await expect(page.getByRole('heading', { name: 'Recogidas del miércoles 21 de octubre' })).toBeVisible();
     await expect(page.getByText('Sin cerrar · alerta')).toBeVisible();
-    // La barra flotante tapaba la segunda recogida; la barra de pestañas arriba deja ver las dos.
+    // La barra flotante tapaba la segunda recogida; la tira de etapas arriba deja ver las dos.
     const mostrarBarraHoy = await sinBarraFlotante(page);
-    await page.getByRole('tablist', { name: 'Secciones de Logística' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await tiraEtapas(page).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await sinFoco(page);
     await capturar(page, dir, '09-hoy-recogidas');
 
@@ -459,18 +466,18 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Limpiar selección' }).click();
 
     // Paso 7 — En camino (Épica #15021): el grupo del mensajero con «Recibí todo» y, debajo, lo que llega por correo.
-    await page.getByRole('tab', { name: 'En camino', exact: true }).click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByRole('button', { name: 'Recibí todo lo de Andrés Demo (2)' })).toBeVisible();
     await expect(page.getByText('Llegan por correo')).toBeVisible();
-    // La cabecera de la pestaña arriba: entran el grupo del mensajero y el comienzo de «Llegan por correo».
-    await page.getByRole('heading', { name: 'En camino a FLIT' }).evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -100); });
+    // B5U: arriba de la etapa va «Recogido, sin viaje» (su captura es la 04); esta empieza en «Con mensajero».
+    await page.getByRole('heading', { name: /^Con mensajero/ }).evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -100); });
     const mostrarBarraCamino = await sinBarraFlotante(page);
     await sinFoco(page);
     await capturar(page, dir, '12-en-camino');
     await mostrarBarraCamino();
 
     // Paso 9 — En FLIT: dos compañías con sus días y la alerta, y dos documentos marcados en la barra.
-    await page.getByRole('tab', { name: 'En FLIT', exact: true }).click();
+    await abrirEtapa(page, 'en-flit');
     await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 101' }).check();
     await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZB 202' }).check();
     await expect(page.getByRole('button', { name: 'Programar entrega (2)' })).toBeVisible();
@@ -508,11 +515,13 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await expect(salida).toBeHidden();
     if (viewport) await page.setViewportSize(viewport);
 
-    await page.getByRole('tab', { name: /^Trámites/ }).click();
+    // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial › Todos los trámites aprobados».
+    await abrirTramites(page);
     await expect(page.getByText('FLIT-DEMO-302')).toBeVisible();
 
-    // Paso 6 — Trámites: buscador, empresa, los cinco estados y la tabla.
+    // Paso 7 — Todos los trámites aprobados: buscador, empresa, los estados y la tabla.
     const mostrarBarra = await sinBarraFlotante(page);
+    await page.getByTestId('todos-los-tramites').evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -16); });
     await sinFoco(page);
     await capturar(page, dir, '01-tramites');
     await mostrarBarra();
@@ -537,45 +546,51 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.keyboard.press('Escape');
     await expect(detalle).toBeHidden();
 
-    // Paso 11 — Viajes: precio de Cliente y de FLIT (HU #14123).
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    // Paso 13 — En camino › Recogido, sin viaje: precio de Cliente y de FLIT (HU #14123).
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText(/Cliente \$12\.000 por LT/)).toBeVisible();
     await expect(page.getByText(/FLIT \$8\.000 por LT/)).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '04-viajes-a-cliente');
 
-    // Paso 12 — Entregas (HU #14125): tabla de seguimiento, sin acciones de destino.
-    await page.getByRole('tab', { name: 'Entregas' }).click();
-    await expect(page.getByRole('columnheader', { name: 'Compañía' })).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'Concesionario Demo Norte' })).toBeVisible();
-    await sinFoco(page);
-    await capturar(page, dir, '08-entregas');
-
-    // Paso 18 — Actas: la entrega programada desde FLIT (Generada), una Despachada y una Entregada con sus acciones.
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    // Paso 15 — Entregas en curso: la entrega programada desde FLIT por despachar y las que van en ruta, con sus acciones.
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('button', { name: /^Despachar acta de/ })).toBeVisible();
     await expect(page.getByText('Desde FLIT · entrega programada').first()).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '05-actas');
 
-    // Paso 19 — Despachar el viaje (Épica #15021): con la sesión, sin firma, y el mensajero programado elegido (sin confirmar).
+    // Paso 16 — Despachar el viaje (Épica #15021): con la sesión, sin firma, y el mensajero programado elegido (sin confirmar).
     await page.getByRole('button', { name: /^Despachar acta de/ }).click();
     const despachar = page.getByRole('dialog', { name: 'Despachar el viaje' });
     await expect(despachar.getByRole('button', { name: 'Despachar a Mensajero Demo' })).toBeEnabled();
     await sinFoco(page);
     await capturar(page, dir, '06-despachar', despachar);
     await page.keyboard.press('Escape');
+    await expect(despachar).toBeHidden();
 
-    // Paso 18 — Motivos de llegada (HU #14120): catálogo en orden, sin badge.
-    await page.getByRole('tab', { name: 'Motivos de llegada' }).click();
+    // Paso 14 — Entregas › Todos los viajes (HU #14125): tabla de seguimiento, sin acciones de destino.
+    await abrirTodosLosViajes(page);
+    const viajes = page.getByRole('region', { name: 'Viajes', exact: true });
+    await expect(viajes.getByRole('columnheader', { name: 'Compañía' })).toBeVisible();
+    await expect(viajes.getByRole('cell', { name: 'Concesionario Demo Norte' })).toBeVisible();
+    const mostrarBarraViajes = await sinBarraFlotante(page);
+    await page.getByTestId('todos-los-viajes').evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -16); });
+    await sinFoco(page);
+    await capturar(page, dir, '08-entregas');
+    await mostrarBarraViajes();
+
+    // Paso 20 — Configuración › Motivos de llegada (HU #14120): catálogo en orden, sin badge.
+    await abrirConfiguracion(page, 'motivos');
     await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
     const mostrarBarraMotivos = await sinBarraFlotante(page);
     await sinFoco(page);
     await capturar(page, dir, '07-motivos-de-llegada');
     await mostrarBarraMotivos();
 
-    // Paso 25 — Direcciones de entrega (Épica #15021, B4-UI): la compañía elegida y su tabla, la predeterminada arriba.
-    await page.getByRole('tab', { name: 'Direcciones de entrega' }).click();
+    // Paso 26 — Configuración › Direcciones de entrega (Épica #15021, B4-UI; B5U la llevó al menú): la compañía elegida y
+    // su tabla, la predeterminada arriba.
+    await abrirConfiguracion(page, 'direcciones');
     await page.getByRole('combobox', { name: 'Compañía' }).selectOption({ label: EMPRESAS_DEMO[0] });
     await expect(page.getByRole('region', { name: `Direcciones de entrega de ${EMPRESAS_DEMO[0]}` }).getByRole('table')).toBeVisible();
     await page.getByRole('heading', { name: 'Direcciones de entrega', exact: true }).evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -100); });

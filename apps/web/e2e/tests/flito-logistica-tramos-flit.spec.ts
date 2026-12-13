@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { abrirEtapa, enlaceEtapa } from '../helpers/consolaLogistica';
 
 // Épica #15021, B3U-b — «En camino» y «En FLIT» en la consola de Logística, y lo que cuelga de ellas en «Actas»
 // (UX `docs/ux/logistica-tramos-en-flit-15021.md`, delta `docs/diseno/epica-15021-n2-b3u-delta.md`). El backend está
@@ -174,10 +175,13 @@ async function entrarComoCoordinador(page: Page) {
   ] });
 }
 
-async function abrirPestana(page: Page, nombre: 'En camino' | 'En FLIT' | 'Actas') {
-  await page.goto('/flito/logistica');
-  await page.getByRole('tab', { name: nombre === 'Actas' ? /^Actas/ : nombre, exact: nombre !== 'Actas' }).click();
+// B5U (Épica #15021, bloque 5): la consola va por etapas; las actas viven en «Entregas».
+const ETAPA_DE = { 'En camino': 'en-camino', 'En FLIT': 'en-flit', Actas: 'entregas' } as const;
+async function abrirPestana(page: Page, nombre: keyof typeof ETAPA_DE) {
+  await abrirEtapa(page, ETAPA_DE[nombre]);
 }
+/** La cabecera de «En camino»: desde B5U la pone la etapa (spec §7.2), no `SeccionEnCamino`. */
+const cabeceraEnCamino = (page: Page) => page.getByRole('heading', { name: 'En camino', exact: true, level: 2 });
 
 const claveDe = (req: Request) => req.headers()['idempotency-key'] ?? '';
 
@@ -195,7 +199,7 @@ test.describe('«En camino» (G1–G3)', () => {
     await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(EN_CAMINO)));
     await abrirPestana(page, 'En camino');
 
-    await expect(page.getByRole('heading', { name: 'En camino a FLIT' })).toBeVisible();
+    await expect(cabeceraEnCamino(page)).toBeVisible();
     await expect(page.getByRole('button', { name: /Ana Prueba · Logística Demo/ })).toBeVisible();
     const tabla = page.getByRole('table').first();
     await expect(tabla.getByText('ZZA 101')).toBeVisible();
@@ -252,7 +256,7 @@ test.describe('«En camino» (G1–G3)', () => {
     await expect(cargando).toHaveAttribute('aria-busy', 'true');
     await expect(page.getByRole('button', { name: /^Recibí/ })).toHaveCount(0);
     liberar();
-    await expect(page.getByRole('heading', { name: 'En camino a FLIT' })).toBeVisible();
+    await expect(cabeceraEnCamino(page)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Recibí todo lo de Ana Prueba (2)' })).toBeVisible();
     await expect(cargando).toHaveCount(0);
   });
@@ -591,7 +595,8 @@ test.describe('«En camino» (G1–G3)', () => {
     await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(EN_CAMINO)));
     await abrirPestana(page, 'En camino');
-    await expect(page.getByText('Lo que sus mensajeros llevan a FLIT y lo que se espera por correo. FLIT confirma la recepción cuando se lo entregan.')).toBeVisible();
+    // B5U: la línea es la de la etapa «En camino» (la sección de B3U-b va sin su cabecera).
+    await expect(page.getByText('Lo que sus mensajeros ya recogieron: lo que aún no tiene viaje, lo que llevan a FLIT y lo que se espera por correo. FLIT confirma la recepción cuando se lo entregan.')).toBeVisible();
     await expect(page.getByRole('table').first().getByText('ZZA 101')).toBeVisible();
     await expect(page.getByText('ZZC 314')).toBeVisible();
     // Con enlace no recibe aunque le asignen la función: ni «Recibí…», ni «No llegó», ni marcar lo del correo.
@@ -1198,8 +1203,9 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     await abrirPestana(page, 'Actas');
     await expect(page.getByRole('button', { name: /Firmar llegada/ })).toHaveCount(0);
     await page.getByRole('button', { name: 'Recibir en «En camino» el acta de Flota Demo S.A.S.' }).click();
-    await expect(page.getByRole('tab', { name: 'En camino', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('heading', { name: 'En camino a FLIT' })).toBeVisible();
+    await expect(page).toHaveURL(/\/flito\/logistica\/en-camino$/);
+    await expect(enlaceEtapa(page, 'en-camino')).toHaveAttribute('aria-current', 'page');
+    await expect(cabeceraEnCamino(page)).toBeVisible();
   });
 
   test('P14: el proveedor no ve «Despachar» en lo que sale de FLIT, y sí en lo suyo que sale del organismo', async ({ page }) => {
@@ -1217,12 +1223,13 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
   });
 });
 
-test('una pestaña que responde 403 al leer desaparece con el aviso de página', async ({ page }) => {
+test('una etapa que responde 403 al leer desaparece con el aviso de página', async ({ page }) => {
   await entrar(page);
   await mockConsola(page);
   await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json({ error: 'Sin permiso' }, 403)));
   await abrirPestana(page, 'En camino');
-  await expect(page.getByText('Ya no tiene acceso a esta sección. Vuelva a iniciar sesión si cree que es un error.')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'En camino', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'En FLIT', exact: true })).toBeVisible();
+  await expect(page.getByText('Ya no tiene acceso a «En camino».')).toBeVisible();
+  await expect(page.getByText('Se la quitamos de la barra. Vuelva a iniciar sesión si cree que es un error.')).toBeVisible();
+  await expect(enlaceEtapa(page, 'en-camino')).toHaveCount(0);
+  await expect(enlaceEtapa(page, 'en-flit')).toBeVisible();
 });

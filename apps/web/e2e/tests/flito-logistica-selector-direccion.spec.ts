@@ -1,10 +1,11 @@
-// Épica #15021 (B4-UI, fase 2) — `SelectorDireccion` en «Programar entrega» y «Salida externa» (paquetería), y la
-// pestaña «Direcciones de entrega» de la consola de Logística (UX `docs/ux/logistica-direcciones-15021.md` §2, §6, §8,
-// §11 y D2/D4). Todo con `page.route` y fixtures demo (`direcciones-demo.ts`, `datos-demo.ts`): ninguna dirección,
+// Épica #15021 (B4-UI, fase 2) — `SelectorDireccion` en «Programar entrega» y «Salida externa» (paquetería), y
+// «Configuración › Direcciones de entrega» de la consola de Logística (UX `docs/ux/logistica-direcciones-15021.md` §2, §6,
+// §8, §11 y D2/D4; B5U la llevó de la tira al menú «Configuración», spec `logistica-consola-etapas-avisos-15021.md` §6.3). Todo con `page.route` y fixtures demo (`direcciones-demo.ts`, `datos-demo.ts`): ninguna dirección,
 // contacto ni teléfono reales, y ningún dato personal en un toast.
 import type { Locator, Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, funcionesDe, OPERACIONES_USER } from '../helpers/auth';
+import { abrirConfiguracion, abrirEtapa, tiraEtapas } from '../helpers/consolaLogistica';
 import {
   AREA, BODEGA, CIA_DIRECCIONES as CIA, CONTACTOS_DEMO, FICHA_DEMO, LIBRETA_DEMO, SEDE,
   libretaLlena, mockLibreta, registrarToasts, type OpcionesLibreta,
@@ -75,7 +76,7 @@ async function abrirModal(page: Page, cual: 'programar' | 'salida', o: OpcionesM
   await page.route(/\/api\/flito\/logistica\/flit\/salidas-externas$/, responder);
   const api = await mockLibreta(page, o);
   await page.goto('/flito/logistica');
-  await page.getByRole('tab', { name: 'En FLIT', exact: true }).click();
+  await abrirEtapa(page, 'en-flit');
   await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 107' }).check();
   await page.getByRole('button', { name: cual === 'programar' ? 'Programar entrega (1)' : 'Salida externa (1)' }).click();
   const modal = page.getByRole('dialog', { name: cual === 'programar' ? 'Programar entrega' : 'Salida externa' });
@@ -338,10 +339,14 @@ test.describe('Épica #15021 · B4-UI — selector de dirección en «Salida ext
   });
 });
 
-// ── Consola: pestaña «Direcciones de entrega» (D2) ──────────────────────────────────────────────────────────────────
+// ── Consola: «Configuración › Direcciones de entrega» (D2) ──────────────────────────────────────────────────────────────────
 
-async function abrirConsola(page: Page, o: OpcionesLibreta & { funciones?: string[]; proveedor?: boolean } = {}) {
-  if (o.proveedor) {
+async function abrirConsola(page: Page, o: OpcionesLibreta & { funciones?: string[]; proveedor?: boolean; compania?: boolean } = {}) {
+  if (o.compania) {
+    // Enlace de compañía: la libreta es solo sin enlace o del proveedor (`soloSinEnlaceOProveedor`), aunque tenga `.ver`.
+    const compania = { ...OPERACIONES_USER, id: 41, username: 'e2e_cia', name: 'Compañía Demo', tipoEnlace: 'compania' as const };
+    await loginAs(page, compania, { funciones: o.funciones ?? [...PERMISOS.soloVer] });
+  } else if (o.proveedor) {
     const coordinador = {
       id: 40, username: 'e2e_coord', name: 'Coordinador Demo', role: 'proveedor' as const, tipoEnlace: 'proveedor',
       allowedPages: ['flito_logistica', 'flito_logistica_ruta'],
@@ -360,17 +365,21 @@ async function abrirConsola(page: Page, o: OpcionesLibreta & { funciones?: strin
   return api;
 }
 
-const pestanaDirecciones = (page: Page) => page.getByRole('tab', { name: 'Direcciones de entrega' });
+const abrirDirecciones = (page: Page) => abrirConfiguracion(page, 'direcciones');
+const menuConfiguracion = (page: Page) => page.getByRole('menu', { name: 'Configuración de Logística' });
+const RUTA_DIRECCIONES = /\/flito\/logistica\/configuracion\/direcciones$/;
 const LISTA = `Direcciones de entrega de ${CIA.nombre}`;
 
-test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de la consola', () => {
-  test('con `.ver`: la última de la tira, no cambia la de entrada; tabla a 1366 tras elegir la compañía', async ({ page }) => {
+test.describe('Épica #15021 · B4-UI — «Configuración › Direcciones de entrega» de la consola', () => {
+  test('con `.ver`: la última del menú «Configuración», no es etapa ni cambia la de entrada; tabla a 1366 tras elegir la compañía', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await abrirConsola(page, { direcciones: LIBRETA_DEMO, companias: [CIA, OTRA_CIA] });
-    const tabs = page.getByRole('tablist', { name: 'Secciones de Logística' }).getByRole('tab');
-    await expect(tabs.last()).toHaveText('Direcciones de entrega');
-    await expect(pestanaDirecciones(page)).not.toHaveAttribute('aria-selected', 'true');
-    await pestanaDirecciones(page).click();
+    await expect(page).toHaveURL(/\/flito\/logistica\/(hoy|en-camino|en-flit|entregas|historial)$/);
+    await expect(tiraEtapas(page).getByRole('link', { name: 'Direcciones de entrega' })).toHaveCount(0);
+    await page.getByTestId('configuracion-logistica').click();
+    await expect(menuConfiguracion(page).getByRole('menuitem').last()).toContainText('Direcciones de entrega');
+    await page.keyboard.press('Escape');
+    await abrirDirecciones(page);
     await expect(page.getByRole('heading', { name: 'Direcciones de entrega' })).toBeVisible();
     await expect(page.getByText('Las direcciones de cada compañía. Se eligen al programar una entrega o una salida por paquetería: la predeterminada viene elegida.')).toBeVisible();
     await expect(page.getByText('Elija una compañía para ver sus direcciones de entrega.')).toBeVisible();
@@ -386,7 +395,7 @@ test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de
   test('375 px: la libreta en lista y sin desborde horizontal', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await abrirConsola(page, { direcciones: LIBRETA_DEMO, companias: [CIA, OTRA_CIA] });
-    await pestanaDirecciones(page).click();
+    await abrirDirecciones(page);
     await page.getByRole('combobox', { name: 'Compañía' }).selectOption({ label: CIA.nombre });
     await expect(page.getByRole('list', { name: LISTA })).toBeVisible();
     await expect(page.getByRole('table')).toHaveCount(0);
@@ -394,25 +403,53 @@ test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de
     expect(ancho).toBeLessThanOrEqual(0);
   });
 
-  test('sin `.ver`: la pestaña no se pinta y no se piden las compañías', async ({ page }) => {
+  test('sin `.ver`: no está en «Configuración», su URL lleva a una etapa con el aviso y no se piden las compañías', async ({ page }) => {
     const api = await abrirConsola(page, { funciones: [...PERMISOS.ninguno] });
-    await expect(page.getByRole('tab').first()).toBeVisible();
-    await expect(pestanaDirecciones(page)).toHaveCount(0);
+    await expect(tiraEtapas(page).getByRole('link').first()).toBeVisible();
+    const boton = page.getByTestId('configuracion-logistica');
+    if (await boton.isVisible()) {
+      await boton.click();
+      await expect(menuConfiguracion(page).getByRole('menuitem', { name: /Direcciones de entrega/ })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+    await page.goto('/flito/logistica/configuracion/direcciones');
+    await expect(page.getByText('Ya no tiene acceso a «Direcciones de entrega».')).toBeVisible();
+    await expect(page).not.toHaveURL(RUTA_DIRECCIONES);
+    expect(api.pedidos.filter((p) => p.ruta === '/companias')).toHaveLength(0);
+  });
+
+  test('enlace de compañía con `.ver`: no está en «Configuración», su URL lleva a una etapa con el aviso y no se piden las compañías', async ({ page }) => {
+    const api = await abrirConsola(page, { compania: true, direcciones: LIBRETA_DEMO, companias: [CIA] });
+    await expect(page).toHaveURL(/\/flito\/logistica\/(hoy|en-camino|en-flit|entregas|historial)$/);
+    const boton = page.getByTestId('configuracion-logistica');
+    if (await boton.isVisible()) {
+      await boton.click();
+      await expect(menuConfiguracion(page).getByRole('menuitem', { name: /Direcciones de entrega/ })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+    await page.goto('/flito/logistica/configuracion/direcciones');
+    await expect(page.getByText('Ya no tiene acceso a «Direcciones de entrega».')).toBeVisible();
+    await expect(page).not.toHaveURL(RUTA_DIRECCIONES);
     expect(api.pedidos.filter((p) => p.ruta === '/companias')).toHaveLength(0);
   });
 
   test('proveedor con una sola compañía: viene elegida y con el copy del proveedor', async ({ page }) => {
     await abrirConsola(page, { proveedor: true, direcciones: LIBRETA_DEMO, companias: [CIA] });
-    await pestanaDirecciones(page).click();
+    await abrirDirecciones(page);
     await expect(page.getByText('Las direcciones de sus compañías. Se eligen al programar una entrega: la predeterminada viene elegida.')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Compañía' })).toHaveValue(String(CIA.id));
     await expect(page.getByText(SEDE.alias).first()).toBeVisible();
   });
 
-  test('403 al leer las compañías: la pestaña se quita', async ({ page }) => {
+  test('403 al leer las compañías: sale del menú y vuelve a una etapa con el aviso', async ({ page }) => {
     await abrirConsola(page, { companiasFalla: 403 });
-    await pestanaDirecciones(page).click();
-    await expect(pestanaDirecciones(page)).toHaveCount(0);
+    // A mano (no `abrirConfiguracion`): el 403 saca de la URL de la entrada antes de que se pueda afirmar.
+    await page.getByTestId('configuracion-logistica').click();
+    await menuConfiguracion(page).getByRole('menuitem', { name: /Direcciones de entrega/ }).click();
+    await expect(page.getByText('Ya no tiene acceso a «Direcciones de entrega».')).toBeVisible();
+    await expect(page).not.toHaveURL(RUTA_DIRECCIONES);
+    await page.getByTestId('configuracion-logistica').click();
+    await expect(menuConfiguracion(page).getByRole('menuitem', { name: /Direcciones de entrega/ })).toHaveCount(0);
   });
 
   test('cargando las compañías: esqueleto con `role="status"`; al llegar, el selector «Compañía» con sus opciones', async ({ page }) => {
@@ -424,7 +461,7 @@ test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de
       await retenida;
       await json(r, 200, [CIA, OTRA_CIA]);
     });
-    await pestanaDirecciones(page).click();
+    await abrirDirecciones(page);
     const cargando = page.getByRole('status', { name: 'Cargando las compañías' });
     await expect(cargando).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Compañía' })).toBeDisabled();
@@ -437,7 +474,7 @@ test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de
 
   test('sin compañías (sin enlace): «Todavía no hay compañías.» y el selector deshabilitado', async ({ page }) => {
     await abrirConsola(page, { companias: [] });
-    await pestanaDirecciones(page).click();
+    await abrirDirecciones(page);
     await expect(page.getByText('Todavía no hay compañías.', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Compañía' })).toBeDisabled();
     await expect(page.getByText('Su empresa aún no tiene compañías asignadas.')).toHaveCount(0);
@@ -445,7 +482,7 @@ test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de
 
   test('proveedor sin compañías: «Su empresa aún no tiene compañías asignadas.»', async ({ page }) => {
     await abrirConsola(page, { proveedor: true, companias: [] });
-    await pestanaDirecciones(page).click();
+    await abrirDirecciones(page);
     await expect(page.getByText('Su empresa aún no tiene compañías asignadas.', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Compañía' })).toBeDisabled();
     await expect(page.getByText('Todavía no hay compañías.')).toHaveCount(0);
@@ -456,7 +493,7 @@ test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de
     await abrirConsola(page, { direcciones: LIBRETA_DEMO });
     await page.route(/\/api\/flito\/logistica\/direcciones\/companias$/, (r) =>
       (fallar ? json(r, 500, { error: 'Error interno del servidor' }) : json(r, 200, [CIA, OTRA_CIA])));
-    await pestanaDirecciones(page).click();
+    await abrirDirecciones(page);
     await expect(page.getByText('No pudimos cargar las compañías. Revise su conexión e inténtelo de nuevo.')).toBeVisible();
     await expect(page.getByText('Error interno del servidor')).toHaveCount(0);
     fallar = false;

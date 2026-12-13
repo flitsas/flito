@@ -48,7 +48,7 @@ export function quePaso(n: NovedadRecogidaDto): string {
         + 'Como el mensajero la recogió, salió de ahí y va en su OT.';
     }
     case 'extra_sin_tramite':
-      return 'No tiene un trámite aprobado. Quedó en «LT pendientes» para asignarle uno.';
+      return 'No tiene un trámite aprobado. Quedó en «Licencias pendientes de trámite» para asignarle uno.';
     case 'extra_reubicado':
       return c?.tipo === 'ot_origen'
         ? `Estaba en la OT de ${c.mensajeroNombre} (recogida ${c.recogidaNumero}). ${n.mensajero.nombre} la recogió primero y pasó a su OT.`

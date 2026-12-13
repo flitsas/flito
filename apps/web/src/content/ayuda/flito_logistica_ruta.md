@@ -9,17 +9,22 @@ palabras_clave:
   - mensajero
   - sin señal
   - en flit
+  - avisos
+  - notificaciones
+  - campana
 consultas:
   - qué entregas tengo asignadas
   - cómo marco una recogida como hecha
   - cómo cierro una parada
   - qué pasa si no tengo señal
   - qué significa el aviso en flit en una recogida
+  - cómo recibo mis paradas en el celular
+  - cómo activo los avisos de mi ruta
   - dónde veo la dirección de una entrega
   - cómo llamo al contacto de la entrega
   - qué hago con un viaje a FLIT
   - qué significa recoger en FLIT y entregar
-version: 2.13
+version: 2.14
 fecha: 2026-12-13
 ---
 ## Qué es
@@ -43,8 +48,9 @@ En la barra de navegación al pie de la pantalla, pulse **Operaciones** y, en el
 5. Si quien recibe no toma el viaje, pulse **Devolver el viaje** en la tarjeta, escriba el **Motivo (obligatorio)** y pulse **Devolver el viaje**.
 6. Sin señal puede seguir marcando y cerrando: arriba verá **Sin señal · N cambios por enviar. Se envían solos al recuperar la señal.**, cada documento marcado dice **Sin enviar: se envía al recuperar la señal.** y una parada cerrada sin señal queda como **Cierre sin enviar**. Con señal y cambios pendientes, pulse **Enviar ahora** para no esperar. Si una parada tiene cambios por enviar, lo nuevo que marque en ella también queda **Sin enviar** y sale detrás, en el orden en que lo hizo; al cerrarla, primero se envían esos cambios. Si intenta cerrar sesión con cambios sin enviar, la pantalla le avisa que se borran: pulse **Cancelar** y envíelos antes. ![Aviso Sin señal con un cambio por enviar y una licencia marcada Sin enviar](./flito_logistica_ruta/05-sin-senal.png)
 7. Si Operaciones u otro mensajero cambió algo mientras usted marcaba (otro registró esa licencia, ya se había recogido, la licencia cambió de parada, la parada ya no está en su ruta), aparece **Cambios que no se guardaron** con una tarjeta que explica qué pasó y qué hacer: **Entendido**, **Abrir la parada**, **Agregarla a la parada**, **No la tengo** o **Reintentar**, según el caso. Con señal, si la licencia cambió de parada justo mientras la marcaba, la parada se actualiza y el aviso del pie se lo dice hasta que vuelva a marcar o salga de la parada.
-8. **Recoger sin parada**, al final de la pantalla, es solo para licencias que le entregan en un organismo donde no tiene parada. Pulse **Escanear licencia** (o **Escanear otra licencia**) y apunte al código de barras del reverso: acerque la licencia hasta que el código llene de lado a lado el recuadro blanco, manténgala quieta y derecha, y deje debajo del código, dentro del recuadro, el número que empieza por **LT**. Si el código no es de una licencia, verá **Ese código no es de una licencia de tránsito. Apunte al código de barras del reverso de la licencia.** Si no hay cámara o el código no se lee, pulse **Ingresar a mano** y escriba la **Placa**, el **N.º de licencia de tránsito (frente)** y el **N.º de sustrato (reverso)**, que siempre empieza por **LT**; al escribir la placa aparece **Confirme que es el vehículo**, y si dice **No se encontró un trámite para esta licencia**, no se puede agregar. Pulse **Agregar licencia**. Cada tarjeta muestra el estado: **Lista**, **Con novedad**, **Ya registrada**, **Sin trámite** (debajo, **Revise los datos o quite esta licencia.**), **Pendiente de trámite** o **Sin validar** (sin señal); las ingresadas a mano llevan **A mano**. Si la placa tiene varios trámites, se abre **¿A cuál corresponde esta licencia?**: toque el que corresponda, **No sé cuál: dejar pendiente** (solo con ese permiso) o **Cancelar (quitar esta licencia)**.
-9. Pulse **Continuar a la firma (N)**, escriba **Nombre** y **Cédula** del funcionario del organismo, haga que firme y pulse **Confirmar recogida** (necesita señal); se genera un acta por compañía. Si el funcionario no puede firmar, **Confirmar sin firma** deja las licencias con el acta pendiente de firma; luego pulse **Firmar acta**. **Mis recogidas** muestra arriba las licencias **Pendientes de firma** (con **En FLIT** si ya están en las instalaciones de FLIT): márquelas y pulse **Firmar N licencias**; las ya firmadas muestran **Firmada**.
+8. Para recibir sus paradas y entregas en el celular aunque no tenga FLITO abierto, en la tarjeta **Reciba sus paradas en el celular**, debajo de **Cambios que no se guardaron**, pulse **Activar avisos** y acepte el permiso que le pide el celular. El aviso solo dice dónde recoger y cuántos documentos son: nunca placas ni datos de personas. **Ahora no** oculta la tarjeta; al final de **Mi ruta**, la línea **Avisos apagados en este celular · Activar avisos** los activa cuando quiera, y **Avisos activos en este celular · Desactivar** los apaga. En iPhone, los avisos llegan solo si abre FLITO desde su ícono en la pantalla de inicio: la tarjeta le explica cómo agregarlo. La campana de la barra superior muestra los mismos avisos: púlsela para ver **Avisos sin ver** y vaya a **Mi ruta** desde el aviso.
+9. **Recoger sin parada**, al final de la pantalla, es solo para licencias que le entregan en un organismo donde no tiene parada. Pulse **Escanear licencia** (o **Escanear otra licencia**) y apunte al código de barras del reverso: acerque la licencia hasta que el código llene de lado a lado el recuadro blanco, manténgala quieta y derecha, y deje debajo del código, dentro del recuadro, el número que empieza por **LT**. Si el código no es de una licencia, verá **Ese código no es de una licencia de tránsito. Apunte al código de barras del reverso de la licencia.** Si no hay cámara o el código no se lee, pulse **Ingresar a mano** y escriba la **Placa**, el **N.º de licencia de tránsito (frente)** y el **N.º de sustrato (reverso)**, que siempre empieza por **LT**; al escribir la placa aparece **Confirme que es el vehículo**, y si dice **No se encontró un trámite para esta licencia**, no se puede agregar. Pulse **Agregar licencia**. Cada tarjeta muestra el estado: **Lista**, **Con novedad**, **Ya registrada**, **Sin trámite** (debajo, **Revise los datos o quite esta licencia.**), **Pendiente de trámite** o **Sin validar** (sin señal); las ingresadas a mano llevan **A mano**. Si la placa tiene varios trámites, se abre **¿A cuál corresponde esta licencia?**: toque el que corresponda, **No sé cuál: dejar pendiente** (solo con ese permiso) o **Cancelar (quitar esta licencia)**.
+10. Pulse **Continuar a la firma (N)**, escriba **Nombre** y **Cédula** del funcionario del organismo, haga que firme y pulse **Confirmar recogida** (necesita señal); se genera un acta por compañía. Si el funcionario no puede firmar, **Confirmar sin firma** deja las licencias con el acta pendiente de firma; luego pulse **Firmar acta**. **Mis recogidas** muestra arriba las licencias **Pendientes de firma** (con **En FLIT** si ya están en las instalaciones de FLIT): márquelas y pulse **Firmar N licencias**; las ya firmadas muestran **Firmada**.
 
 ![Recorrido del mensajero: abrir la parada, marcar cada documento con La recogí o No estaba, cerrar la parada con la firma de quien entrega y, en la compañía, entregar con la firma de quien recibe o devolver el viaje; sin señal los cambios quedan en el celular y se envían solos](./flito_logistica_ruta/recorrido-mensajero.svg)
 
@@ -53,6 +59,7 @@ En la barra de navegación al pie de la pantalla, pulse **Operaciones** y, en el
 - Cargando: el encabezado **Mi ruta** se ve, con las tarjetas de **Para recoger** y de **Entregas** en gris mientras llega la ruta.
 - Error: si la ruta no carga, **No pudimos cargar su ruta.** con **Reintentar**, en lugar de las paradas y las entregas; lo que ya marcó en el celular no se pierde. Si su usuario perdió el acceso: **Su usuario ya no tiene acceso a Mi ruta. Pídale a Operaciones de FLITO que lo revise.**, sin reintento. Si al entregar o devolver el viaje ya no es suyo: **Este viaje ya no está en su ruta. Revise la lista actualizada.** y la lista se recarga. Si su sesión se cerró con cambios sin enviar, un aviso le pide iniciar sesión para enviarlos.
 - Vacío: **No tiene paradas por recoger. Cuando Operaciones le mande una recogida, aparece aquí.** y **No tiene viajes para entregar. Cuando le despachen un viaje o le programen una entrega desde FLIT, aparece aquí.**
+- Avisos: mientras se activan, **Activando… Acepte el permiso que le pide el celular.**; sin señal, **Necesita señal para activar los avisos.**; si no se activan, **No pudimos activar los avisos** con **Reintentar**. Si el celular los bloqueó, **Los avisos están bloqueados en este celular** con los pasos para permitirlos y **Ya los permití**; si siguen bloqueados, **Siguen bloqueados. Revise los pasos e inténtelo de nuevo.** Si el navegador no los admite, **Este navegador no puede mostrar avisos**; en un iPhone sin actualizar, **Su iPhone necesita una actualización para recibir avisos**. Al activarlos o desactivarlos, un aviso lo confirma: **Avisos activados en este celular.** o **Avisos desactivados en este celular.**
 - Lleno: las paradas por recoger y los viajes por entregar. Sin señal, si abre Mi ruta en el mismo día, verá la ruta guardada en el celular con su hora; las entregas se ven con señal.
 
 ## Qué no hace
@@ -61,3 +68,4 @@ En la barra de navegación al pie de la pantalla, pulse **Operaciones** y, en el
 - No lista todos los trámites de Operaciones: usted no elige el trámite de una parada; el cruce es por placa.
 - No gestiona SOAT, impuestos ni comparendos.
 - De partida, el Auditor y el Administrador no tienen el permiso de **Mi ruta** (el Administrador opera la consola **Logística**); el Administrador puede repartirlo desde **Roles y permisos**.
+- Los avisos del celular se activan en cada celular por separado; al cerrar sesión, ese celular deja de recibirlos.

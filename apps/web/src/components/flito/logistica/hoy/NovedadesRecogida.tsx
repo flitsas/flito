@@ -4,7 +4,8 @@
 //
 // Acciones [P4] (solo con `logistica.recogida.operar` y sin enlace; en solo consulta no hay columna de acción):
 // «Resolver…» en un duplicado (diálogo §5.2), «Entendido» (`sin_accion`) en «Estaba excluido» y «Cambió de OT», e «Ir a
-// LT pendientes» en «Sin trámite», que se cierra sola al asignarle trámite o devolverla. Tras resolver, el foco pasa a la
+// licencias pendientes» en «Sin trámite» (B5U, spec §7.1: la bandeja es la sub-vista de «Hoy»), que se cierra sola al
+// asignarle trámite o devolverla. Tras resolver, el foco pasa a la
 // acción de la fila siguiente o, si no hay, al título de la sección que sigue.
 //
 // Datos: `GET …/novedades` al montar y cada vez que «Hoy» se relee (`clave`). Una relectura que falla no borra lo que ya
@@ -159,9 +160,9 @@ export default function NovedadesRecogida({ hoy, clave, puedeOperar, onVerLtPend
     }
     if (n.tipo === 'extra_sin_tramite') {
       return onVerLtPendientes ? (
-        <button type="button" data-novedad={n.id} className={flitBtnSecondarySm} aria-label={`Ir a LT pendientes: ${objetoNovedad(n)}`}
+        <button type="button" data-novedad={n.id} className={flitBtnSecondarySm} aria-label={`Ir a licencias pendientes: ${objetoNovedad(n)}`}
           onClick={onVerLtPendientes}>
-          Ir a LT pendientes
+          Ir a licencias pendientes
         </button>
       ) : null;
     }
