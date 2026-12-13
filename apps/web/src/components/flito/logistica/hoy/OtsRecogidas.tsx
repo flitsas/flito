@@ -92,7 +92,8 @@ export default function OtsRecogidas({ anteriores, deHoy, puedeOperar, puedeAsig
           <h2 id="hoy-titulo-anteriores" className={H2_HOY}>
             Recogidas de días anteriores sin cerrar<span className={`font-normal ${TINTA_2}`}> · {anteriores.length}</span>
           </h2>
-          <p className={`m-0 max-w-[80ch] text-sm ${TINTA_2}`}>
+          {/* Sin margen inferior propio: la separación con las tarjetas la pone el `space-y-3` de la sección. */}
+          <p className={`mx-0 mt-0 max-w-[80ch] text-sm ${TINTA_2}`}>
             {puedeOperar
               ? 'Tienen alguna OT que el mensajero no ha cerrado. Si nadie la va a trabajar, libérela desde «Ver documentos»: sus documentos vuelven a pendientes.'
               : 'Tienen alguna OT que el mensajero no ha cerrado.'}

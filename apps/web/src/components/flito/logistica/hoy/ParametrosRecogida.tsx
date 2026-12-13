@@ -106,7 +106,7 @@ export default function ParametrosRecogida({ puedeEditar, tiposSugeridos, onSinP
         <h3 id={`${id}-titulo`} className={`m-0 text-sm font-semibold ${TINTA_1}`}>Parámetros</h3>
         <p className={`mb-0 mt-1 text-xs ${TINTA_2}`}>
           {actual.actualizadoPorNombre
-            ? `Los cambió ${actual.actualizadoPorNombre} el ${fechaCorta(diaBogota(actual.actualizadoEn))}, ${horaBogota(actual.actualizadoEn)}.`
+            ? `Los cambió ${actual.actualizadoPorNombre} el ${fechaCorta(diaBogota(actual.actualizadoEn))}, ${horaBogota(actual.actualizadoEn)}`
             : 'Todavía nadie los ha cambiado.'}
         </p>
       </div>
@@ -117,7 +117,8 @@ export default function ParametrosRecogida({ puedeEditar, tiposSugeridos, onSinP
           `Lo que ya llegó a FLIT queda con alerta cuando lleva este número de días hábiles sin entregarse. Entre ${MIN_DIAS} y ${MAX_DIAS}.`)}
       </div>
 
-      <fieldset className="m-0 min-w-0 border-0 p-0">
+      {/* Sin margen inferior propio: la separación con «Guardar parámetros» la pone el `space-y-3` de la sección. */}
+      <fieldset className="mx-0 mt-0 min-w-0 border-0 p-0">
         <legend className={ROTULO}>Tipos de trámite que también llevan placa</legend>
         <p className={`mb-2 mt-0 max-w-[80ch] text-xs ${TINTA_2}`}>
           En estos trámites, además de la licencia de tránsito se espera la placa. Si la lista está vacía, solo se recogen licencias.

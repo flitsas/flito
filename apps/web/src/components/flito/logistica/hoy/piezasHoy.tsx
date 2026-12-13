@@ -10,7 +10,8 @@ import { NOMBRE_DOCUMENTO_CORTO } from '../../../../lib/recogidaHoy';
 export const TINTA_1 = 'text-[color:var(--color-text-primary)]';
 export const TINTA_2 = 'text-[color:var(--color-text-secondary)]';
 export const ROTULO = `mb-1.5 block text-[0.8125rem] font-semibold ${TINTA_1}`;
-export const H2_HOY = `m-0 text-base font-semibold ${TINTA_1} outline-none`;
+/** Título de sección de «Hoy». Va como hijo de un `space-y-*`: sin `mb-0`, que en Tailwind 4 anula la separación del contenedor. */
+export const H2_HOY = `mx-0 mt-0 text-base font-semibold ${TINTA_1} outline-none`;
 
 /** Funciones del bloque 1 (diseño §8). Solo deciden qué se PINTA: el servidor niega igual con `exigirFuncion`. */
 export const FUNCION_RECOGIDA_VER = 'logistica.recogida.ver';

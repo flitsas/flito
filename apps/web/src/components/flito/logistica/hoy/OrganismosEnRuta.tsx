@@ -95,7 +95,8 @@ export default function OrganismosEnRuta({ puedeEditar, onSinPermiso, onCambio }
     const fuera = organismos.filter((o) => !o.enRuta).length;
     return (
       <>
-        <p className={`m-0 text-xs ${TINTA_2}`}>
+        {/* Sin margen inferior propio: la separación con la lista la pone el `space-y-3` de la sección. */}
+        <p className={`mx-0 mt-0 text-xs ${TINTA_2}`}>
           {plural(organismos.length - fuera, 'organismo en ruta', 'organismos en ruta')} · {fuera} fuera de ruta
         </p>
         <ul className="m-0 grid list-none gap-2 p-0 md:grid-cols-2" aria-label="Organismos de tránsito">

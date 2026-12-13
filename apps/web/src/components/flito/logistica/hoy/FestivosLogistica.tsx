@@ -100,7 +100,8 @@ export default function FestivosLogistica({ anioActual, puedeEditar, onSinPermis
       return <Vacio icono="calendario" texto={`No hay festivos marcados en ${anio}.`} detalle="Sin festivos, todos los días de lunes a viernes cuentan como hábiles." />;
     }
     return (
-      <ul className="m-0 list-none rounded-[9px] border border-[color:var(--color-border)] p-0" aria-label={`Festivos de ${anio}`}>
+      // Sin margen inferior propio: la separación con el formulario la pone el `space-y-3` de la sección.
+      <ul className="mx-0 mt-0 list-none rounded-[9px] border border-[color:var(--color-border)] p-0" aria-label={`Festivos de ${anio}`}>
         {festivos.map((f) => (
           <li key={f.fecha} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[color:var(--color-divider)] px-3 py-2.5 last:border-b-0">
             <span className="min-w-0 flex-[1_1_14rem] text-sm">
