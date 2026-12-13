@@ -29,12 +29,11 @@ function llegada(d: DocumentoEnFlitDto): { arriba: string; abajo: string | null 
 }
 
 export default function GrupoEnFlit({
-  grupo, docs, umbral, verProveedor, puedeProgramar, puedeSalida, sel, onSel, abierto, onToggle, onProgramar, onSalida,
+  grupo, docs, verProveedor, puedeProgramar, puedeSalida, sel, onSel, abierto, onToggle, onProgramar, onSalida,
 }: {
   grupo: GrupoEnFlitDto;
   /** Los documentos visibles del grupo (ya filtrados). */
   docs: DocumentoEnFlitDto[];
-  umbral: number;
   verProveedor: boolean;
   puedeProgramar: boolean;
   puedeSalida: boolean;
@@ -58,7 +57,7 @@ export default function GrupoEnFlit({
         return l.abajo ? <DosLineas arriba={l.arriba} abajo={l.abajo} /> : l.arriba;
       },
     },
-    { key: 'dias', header: 'En FLIT', render: (d) => <ChipDias dias={d.dias} alerta={d.alerta} umbral={umbral} /> },
+    { key: 'dias', header: 'En FLIT', render: (d) => <ChipDias dias={d.dias} alerta={d.alerta} /> },
   ];
 
   return (

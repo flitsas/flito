@@ -10,7 +10,7 @@ import { NOMBRE_DOCUMENTO } from '../../../../lib/recogidaHoy';
 import { conPunto, motivoNoLlegoValido } from '../../../../lib/tramos';
 import { Botonera, ROTULO, TINTA_2 } from '../hoy/piezasHoy';
 
-const { max } = LIMITES_TRAMOS_FLIT.motivoNoLlego;
+const { min, max } = LIMITES_TRAMOS_FLIT.motivoNoLlego;
 
 export default function ModalNoLlego({ doc, mensajeroNombre, onCerrar, onConfirmar }: {
   doc: DocumentoEnCaminoDto;
@@ -28,10 +28,14 @@ export default function ModalNoLlego({ doc, mensajeroNombre, onCerrar, onConfirm
       </p>
       <div className="mt-4">
         <label htmlFor={id} className={ROTULO}>Motivo (obligatorio)</label>
-        <textarea id={id} rows={3} maxLength={max} className={`${flitInp} hover:bg-[var(--kit-hover)]`} value={motivo}
-          aria-describedby={`${id}-efecto ${id}-cuenta`} placeholder="Ej.: el mensajero dice que se quedó en el organismo"
+        <textarea id={id} rows={3} maxLength={max} className={flitInp} value={motivo}
+          aria-describedby={`${id}-ayuda ${id}-cuenta ${id}-efecto`} placeholder="Ej.: el mensajero dice que se quedó en el organismo"
           onChange={(e) => setMotivo(e.target.value.slice(0, max))} />
-        <p id={`${id}-cuenta`} className={`mb-0 mt-1 text-right text-xs tabular-nums ${TINTA_2}`}>{motivo.length}/{max}</p>
+        {/* La regla a la vista: con 1 o 2 caracteres la primaria sigue deshabilitada y aquí se lee por qué. */}
+        <div className={`mt-1 flex items-start justify-between gap-3 text-xs ${TINTA_2}`}>
+          <p id={`${id}-ayuda`} className="m-0">De {min} a {max} caracteres.</p>
+          <p id={`${id}-cuenta`} className="m-0 tabular-nums">{motivo.length}/{max}</p>
+        </div>
       </div>
       <p id={`${id}-efecto`} className={`mb-0 mt-2 text-sm ${TINTA_2}`}>
         Se guarda cuando confirme la recepción de lo de {mensajeroNombre}. Este documento no entra a FLIT: sigue en camino, con su motivo, para revisarlo con el mensajero.

@@ -19,7 +19,7 @@ import { crearClaveIdempotente, errorFlit, registrarSalidaExterna } from '../../
 import { plural } from '../../../../lib/recogidaHoy';
 import { direccionDesdeFicha, parsearPesos, textoCampoInvalido, validarDireccion } from '../../../../lib/tramos';
 import { Botonera, ROTULO, TINTA_2 } from '../hoy/piezasHoy';
-import { Campo, ChipDias, ERROR_CAMPO, ListaDocs, Opcion, useFocoAlPrimerInvalido } from '../piezasTramos';
+import { Campo, ChipDias, ERROR_CAMPO, ListaDocs, Opcion, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
 import BloqueDireccion from './BloqueDireccion';
 
 export type SalidaRegistrada = { medio: 'paqueteria'; guia: string } | { medio: 'tercero'; receptor: string };
@@ -27,10 +27,9 @@ type Medio = SalidaRegistrada['medio'];
 
 const L = LIMITES_TRAMOS_FLIT;
 
-export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRegistrada, onListaVieja }: {
+export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada, onListaVieja }: {
   grupo: GrupoEnFlitDto;
   docs: DocumentoEnFlitDto[];
-  umbral: number;
   onCerrar: () => void;
   onRegistrada: (r: TrasladoCreadoDto, salida: SalidaRegistrada) => void;
   /** Lo que se ve quedó viejo (409, 403, 404): la etapa recarga su lista. */
@@ -50,7 +49,7 @@ export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRe
   const [foco, setFoco] = useState(0);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<{ titulo: string; texto: string } | null>(null);
-  const [errorCampo, setErrorCampo] = useState<{ campo: string; texto: string } | null>(null);
+  const errores = useErrorDeCampo();
   const clave = useRef(crearClaveIdempotente());
   const cuerpoRef = useRef<HTMLDivElement>(null);
   const vivo = useRef(true);
@@ -64,7 +63,15 @@ export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRe
   const g = guia.trim();
   const nom = nombre.trim();
   const valorCosto = parsearPesos(costo);
-  const delServidor = (campo: string) => (errorCampo?.campo === campo ? errorCampo.texto : undefined);
+  const delServidor = (campo: string) => errores.de(campo);
+  const esDireccion = (c: string) => c.startsWith('direccion');
+  /**
+   * Lo que este diálogo pinta bajo un campo, según el medio que se mandó; el error de otro (`documentoIds`, `medio`…)
+   * va como aviso con el copy genérico.
+   */
+  const pintado = (c: string) => (paq
+    ? ['transportadora', 'guia', 'costo'].includes(c) || esDireccion(c)
+    : c === 'receptor.nombre' || c === 'receptor.firma');
   const err = {
     transportadora: (intento && paq && (t.length < L.transportadora.min || t.length > L.transportadora.max)
       ? textoCampoInvalido('transportadora', 'salida') : undefined) ?? delServidor('transportadora'),
@@ -75,17 +82,17 @@ export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRe
       ? textoCampoInvalido('receptor.nombre', 'salida') : undefined) ?? delServidor('receptor.nombre'),
     firma: (intento && !paq && !firma ? textoCampoInvalido('receptor.firma', 'salida') : undefined) ?? delServidor('receptor.firma'),
   };
-  const errDireccion = errorCampo?.campo.startsWith('direccion') ? errorCampo.texto : null;
+  const errDireccion = errores.de(esDireccion) ?? null;
 
   const elegir = (m: Medio) => {
     setMedio(m);
     if (m === 'tercero') setTerceroMontado(true);
-    setErrorCampo(null);
+    errores.limpiar();
   };
 
   const confirmar = async () => {
     setIntento(true);
-    setErrorCampo(null);
+    errores.limpiar();
     const entre = (n: number, l: { min: number; max: number }) => n >= l.min && n <= l.max;
     const valido = paq
       ? entre(t.length, L.transportadora) && entre(g.length, L.guia) && valorCosto !== null
@@ -110,7 +117,7 @@ export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRe
       if (!er.reintentable) clave.current.olvidar();
       if (!vivo.current) return;
       if (er.documentoIds.length > 0) setFuera((f) => new Set([...f, ...er.documentoIds]));
-      if (er.campo) { setErrorCampo({ campo: er.campo, texto: er.texto }); setFoco((f) => f + 1); }
+      if (er.campo && pintado(er.campo)) { errores.poner({ campo: er.campo, texto: er.texto }); setFoco((f) => f + 1); }
       else setAviso({ titulo: er.titulo, texto: er.texto });
       if (er.recargar) onListaVieja();
     } finally {
@@ -129,7 +136,7 @@ export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRe
           </div>
         )}
         <ListaDocs etiqueta="Documentos que salen" docs={dentro.map((d) => ({ ...d, key: d.documentoId }))}
-          fin={(d) => <ChipDias dias={d.dias} alerta={d.alerta} umbral={umbral} />} />
+          fin={(d) => <ChipDias dias={d.dias} alerta={d.alerta} />} />
 
         <fieldset className="m-0 mt-4 min-w-0 border-0 p-0">
           <legend className={`${ROTULO} p-0`}>¿Cómo sale?</legend>
@@ -143,14 +150,17 @@ export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRe
 
         <div hidden={!paq}>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Campo label="Transportadora" obligatorio valor={transportadora} onCambio={setTransportadora} disabled={ocupado}
+            <Campo label="Transportadora" obligatorio valor={transportadora} disabled={ocupado}
+              onCambio={(v) => { setTransportadora(v); errores.quitar('transportadora'); }}
               maxLength={L.transportadora.max} placeholder="Ej.: Servientrega" error={err.transportadora} />
-            <Campo label="Número de guía" obligatorio valor={guia} onCambio={setGuia} disabled={ocupado}
-              maxLength={L.guia.max} error={err.guia} />
-            <Campo label="Costo del envío" obligatorio prefijo="$" inputMode="decimal" valor={costo} onCambio={setCosto}
+            <Campo label="Número de guía" obligatorio valor={guia} disabled={ocupado}
+              onCambio={(v) => { setGuia(v); errores.quitar('guia'); }} maxLength={L.guia.max} error={err.guia} />
+            <Campo label="Costo del envío" obligatorio prefijo="$" inputMode="decimal" valor={costo}
+              onCambio={(v) => { setCosto(v); errores.quitar('costo'); }}
               disabled={ocupado} error={err.costo} ayuda="Se le cobra a la compañía." />
           </div>
-          <BloqueDireccion value={direccion} onChange={setDireccion} ficha={grupo.direccionFicha} intento={intento && paq}
+          <BloqueDireccion value={direccion} onChange={(v) => { setDireccion(v); errores.quitar(esDireccion); }}
+            ficha={grupo.direccionFicha} intento={intento && paq}
             disabled={ocupado} errorServidor={errDireccion} />
           <p className={`mb-0 mt-4 text-sm ${TINTA_2}`}>
             Quedan «En tránsito» hasta que usted confirme que la transportadora los entregó. Queda registrado con su usuario y la hora.
@@ -159,14 +169,16 @@ export default function ModalSalidaExterna({ grupo, docs, umbral, onCerrar, onRe
 
         {terceroMontado && (
           <div hidden={paq}>
-            <Campo className="mt-4" label="Nombre de quien recoge" obligatorio valor={nombre} onCambio={setNombre} disabled={ocupado}
+            <Campo className="mt-4" label="Nombre de quien recoge" obligatorio valor={nombre} disabled={ocupado}
+              onCambio={(v) => { setNombre(v); errores.quitar('receptor.nombre'); }}
               maxLength={L.receptorNombre.max} autoComplete="name" error={err.nombre} />
             <div className="mt-4">
               <span id={`${idFirma}-rotulo`} className={ROTULO}>Firma de quien recoge (obligatorio)</span>
               <div role="group" tabIndex={-1} data-invalido={err.firma ? 'true' : undefined} aria-labelledby={`${idFirma}-rotulo`}
                 aria-describedby={err.firma ? `${idFirma}-error` : undefined}
                 className={`flit-focus rounded-[9px] ${ocupado ? 'pointer-events-none opacity-60' : ''}`}>
-                <FirmaCanvas onChange={setFirma} label={firma ? 'Firma de quien recoge, capturada' : 'Firma de quien recoge, vacía'} />
+                <FirmaCanvas onChange={(f) => { setFirma(f); errores.quitar('receptor.firma'); }}
+                  label={firma ? 'Firma de quien recoge, capturada' : 'Firma de quien recoge, vacía'} />
               </div>
               {err.firma && <p id={`${idFirma}-error`} className={ERROR_CAMPO}>{err.firma}</p>}
             </div>

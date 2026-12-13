@@ -80,9 +80,12 @@ export function despacharConSesion(trasladoId: string, mensajeroId: number, clav
   return api.post<unknown>(`${LOGISTICA}/traslados/${enRuta(trasladoId)}/despachar`, { mensajeroId }, conClave(clave));
 }
 
-/** `POST /api/flito/logistica/traslados/:id/anular` (P13): la ruta de hoy; desde FLIT, los documentos vuelven a «En FLIT». */
-export function anularProgramacion(trasladoId: string, motivo: string): Promise<unknown> {
-  return api.post<unknown>(`${LOGISTICA}/traslados/${enRuta(trasladoId)}/anular`, { motivo });
+/**
+ * `POST /api/flito/logistica/traslados/:id/anular` (P13): la ruta de hoy, que pasa por `conIdempotencia`; desde FLIT, los
+ * documentos vuelven a «En FLIT». Como las demás escrituras, con `Idempotency-Key` (`crearClaveIdempotente`).
+ */
+export function anularProgramacion(trasladoId: string, motivo: string, clave: string): Promise<unknown> {
+  return api.post<unknown>(`${LOGISTICA}/traslados/${enRuta(trasladoId)}/anular`, { motivo }, conClave(clave));
 }
 
 /** Copy por `codigo` de un error de estas rutas (nunca el texto crudo del servidor). */

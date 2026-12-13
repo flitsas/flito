@@ -1,6 +1,7 @@
 // Épica #15021, B3U-b — «Llegan por correo» (UX §5.1, §5.2 y §11): lo que está `por_correo` en el pool de «Hoy».
 // Selección + barra del kit (`.barra-tabla`, como «Hoy»): la acción dice a cuántos aplica; lo de una compañía sin
 // proveedor se puede marcar pero no se recibe (422), y la línea de desajuste lo dice. Sin la función, solo lectura.
+import { useId } from 'react';
 import type { DocumentoPorCorreoDto } from '@operaciones/shared-types';
 import DataTable, { type ColumnaTabla } from '../../../flit/DataTable';
 import FlitAcordeon from '../../../flit/FlitAcordeon';
@@ -32,6 +33,7 @@ export default function CorreoEnCamino({ docs, puedeRecibir, sel, onSel, abierto
   onToggle: () => void;
   onRecibir: () => void;
 }) {
+  const idDesajuste = useId();
   const marcados = docs.filter((d) => sel.has(claveCorreo(d)));
   const nRec = marcados.filter(recibiblePorCorreo).length;
   const nBloq = marcados.length - nRec;
@@ -63,7 +65,9 @@ export default function CorreoEnCamino({ docs, puedeRecibir, sel, onSel, abierto
               <div className="barra-tabla__fila">
                 <span className="barra-tabla__cuenta" aria-live="polite">{plural(marcados.length, 'seleccionado', 'seleccionados')}</span>
                 <div className="barra-tabla__acciones max-sm:grid-cols-1">
-                  {nRec > 0 && <GradientButton variant="primary" size="sm" onClick={onRecibir}>Recibir por correo ({cuenta})</GradientButton>}
+                  {/* Con 0 recibibles la primaria sigue a la vista, deshabilitada, y la línea de abajo dice por qué (UX §13). */}
+                  <GradientButton variant="primary" size="sm" disabled={nRec === 0} onClick={onRecibir}
+                    aria-describedby={nBloq > 0 ? idDesajuste : undefined}>Recibir por correo ({cuenta})</GradientButton>
                 </div>
                 <div className="barra-tabla__der">
                   {/* En tinta: el azul del ghost sobre el tinte de la barra queda en 2,84:1 (AGENTS §12, ADR-0050). */}
@@ -72,7 +76,7 @@ export default function CorreoEnCamino({ docs, puedeRecibir, sel, onSel, abierto
                 </div>
               </div>
               {nBloq > 0 && (
-                <p className="barra-tabla__desajuste">
+                <p id={idDesajuste} className="barra-tabla__desajuste">
                   {nBloq === 1 ? '1 marcado es' : `${nBloq} marcados son`} de una compañía sin proveedor de logística: no se puede recibir hasta que se le asigne uno en Parametrización.
                 </p>
               )}

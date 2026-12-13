@@ -6,7 +6,7 @@
 // firma (AC8). Sin `logistica.flit.recibir` o con enlace (el coordinador del proveedor), solo lectura.
 import { useEffect, useRef, useState } from 'react';
 import type {
-  DocumentoEnCaminoDto, DocumentoPorCorreoDto, EnCaminoDto, GrupoEnCaminoDto, RecepcionDto,
+  DocumentoEnCaminoDto, DocumentoPorCorreoDto, EnCaminoDto, RecepcionDto,
 } from '@operaciones/shared-types';
 import { ApiError } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
@@ -68,16 +68,23 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
 
   // Las marcas «No llegó» de una recepción anterior llegan ya puestas la primera vez que se ve el documento; después
-  // manda lo que haga el usuario («Deshacer» la recibe en esta recepción).
+  // manda lo que haga el usuario («Deshacer» la recibe en esta recepción). Lo «visto» se anota FUERA del updater: con
+  // `StrictMode` React lo llama dos veces y la segunda ya no traería la marca del API. El updater queda puro.
   const aplicarDatos = (d: EnCaminoDto) => {
+    const delApi = new Map<string, string>();
+    for (const g of d.grupos) {
+      for (const doc of g.documentos) {
+        if (vistos.current.has(doc.documentoId)) continue;
+        vistos.current.add(doc.documentoId);
+        if (doc.noLlego) delApi.set(doc.documentoId, doc.noLlego.motivo);
+      }
+    }
     setNoLlego((prev) => {
       const siguiente = new Map<string, string>();
       for (const g of d.grupos) {
         for (const doc of g.documentos) {
-          const local = prev.get(doc.documentoId);
-          if (local !== undefined) siguiente.set(doc.documentoId, local);
-          else if (!vistos.current.has(doc.documentoId) && doc.noLlego) siguiente.set(doc.documentoId, doc.noLlego.motivo);
-          vistos.current.add(doc.documentoId);
+          const marca = prev.get(doc.documentoId) ?? delApi.get(doc.documentoId);
+          if (marca !== undefined) siguiente.set(doc.documentoId, marca);
         }
       }
       return siguiente;
@@ -115,8 +122,16 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
     return c;
   };
 
-  const recibir = async (g: GrupoEnCaminoDto, marcas: ReadonlyMap<string, string>) => {
-    const { cuerpo, recibibles } = armarRecepcion(g.mensajero.id, g.documentos, marcas);
+  /**
+   * Arma el cuerpo con el grupo y las marcas «No llegó» que hay en pantalla AL PULSAR, también desde el «Reintentar» del
+   * toast (que llama a la versión vigente de esta función, no a la del primer intento): si entre el fallo y el reintento
+   * el operador marcó o deshizo un «No llegó», sale lo que la fila muestra. Con otro cuerpo, `clave.para` abre otra
+   * `Idempotency-Key`; con el mismo, la reusa.
+   */
+  const recibir = async (mensajeroId: number) => {
+    const g = datos?.grupos.find((x) => x.mensajero.id === mensajeroId);
+    if (!g) return;
+    const { cuerpo, recibibles } = armarRecepcion(g.mensajero.id, g.documentos, noLlego);
     if (recibibles === 0 || recibiendoRef.current) return;
     const clave = claveDe(g.mensajero.id);
     const k = clave.para(cuerpo);
@@ -131,13 +146,15 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
     } catch (e) {
       const err = errorFlit(e, 'recibir', { mensajero: g.mensajero.nombre });
       if (!err.reintentable) clave.olvidar();
-      toastError(err.texto, err.reintentable ? () => void recibir(g, marcas) : undefined, { id: `recepcion-${g.mensajero.id}` });
+      toastError(err.texto, err.reintentable ? () => void recibirVigente.current(mensajeroId) : undefined, { id: `recepcion-${g.mensajero.id}` });
       if (err.recargar) cargar(true);
     } finally {
       recibiendoRef.current = false;
       if (vivo.current) setRecibiendo(null);
     }
   };
+  const recibirVigente = useRef(recibir);
+  recibirVigente.current = recibir;
 
   if (carga === 'cargando') return <EsqueletoEtapa etiqueta="Cargando lo que viene en camino" />;
   if (carga === 'error' || !datos) {
@@ -150,6 +167,8 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
 
   const { grupos, porCorreo } = datos;
   const correoMarcado = porCorreo.filter((d) => selCorreo.has(claveCorreo(d)) && recibiblePorCorreo(d));
+  // Lo que el modal de correo necesita saber tras su 422 de proveedor: qué compañías trae sin él la última lectura.
+  const companiasSinProveedor = new Set(porCorreo.filter((d) => !recibiblePorCorreo(d)).map((d) => d.compania.id));
   const alternar = (k: string) => setAbiertos((a) => ({ ...a, [k]: !(a[k] ?? true) }));
 
   return (
@@ -183,7 +202,7 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
                   abierto={abiertos[k] ?? true} onToggle={() => alternar(k)}
                   onNoLlego={(doc) => setModalNoLlego({ doc, mensajero: g.mensajero.nombre })}
                   onDeshacer={(id) => setNoLlego((m) => { const n = new Map(m); n.delete(id); return n; })}
-                  onRecibir={() => void recibir(g, noLlego)} />
+                  onRecibir={() => void recibir(g.mensajero.id)} />
               );
             })}
           </section>
@@ -202,7 +221,8 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
           }} />
       )}
       {modalCorreo && modalCorreo.length > 0 && (
-        <ModalRecepcionCorreo docs={modalCorreo} onCerrar={() => setModalCorreo(null)} onListaVieja={() => cargar(true)}
+        <ModalRecepcionCorreo docs={modalCorreo} companiasSinProveedor={companiasSinProveedor}
+          onCerrar={() => setModalCorreo(null)} onListaVieja={() => cargar(true)}
           onRecibido={(r) => {
             setModalCorreo(null);
             setSelCorreo(new Set());

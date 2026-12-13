@@ -204,7 +204,8 @@ export default function ModalDespacharActa({ acta, onClose, onDespachado, onList
 
   if (conSesion) {
     const entregaEn = acta.punto === 'flit' ? 'FLIT' : acta.punto === 'cliente' ? (tramo?.direccionEntrega ?? 'Sin dirección') : null;
-    const usuario = user?.username ? ` (${user.username})` : '';
+    // El nombre que pinta el shell (`FlitTopbar`: «Operador Demo»), no el login (UX §10.1).
+    const usuario = user?.name?.trim() ? ` (${user.name.trim()})` : '';
     return (
       <FlitModal title="Despachar el viaje" onClose={onClose} cierreBloqueado={busy}
         antetitulo={programada ? `Entrega programada · ${acta.companiaNombre ?? 'Sin compañía'}` : (acta.companiaNombre ?? undefined)}>

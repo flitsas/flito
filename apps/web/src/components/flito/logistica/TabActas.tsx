@@ -50,7 +50,10 @@ const accionesDe = (a: ActaFilaLogistica, p: PermisosActas, esProveedor: boolean
     transportadora: p.entregarTransportadora && !!a.trasladoId && t?.medio === 'paqueteria' && t.estado === 'en_ruta',
     anular: p.anularProgramacion && a.estado === 'generada' && !!a.trasladoId
       && t?.eventoOrigen === 'entrega_programada' && t.estado === 'registrado',
-    devolver: p.devolver && a.estado === 'despachada',
+    // «Devolver» es el receptor ausente o el rechazo de un viaje CON mensajero (CA-10). Un envío de paquetería en tránsito
+    // no lo tiene: su única acción es «La transportadora entregó» (Q4, P7); devolverlo pondría los documentos en «En FLIT»
+    // mientras siguen en manos de la transportadora.
+    devolver: p.devolver && a.estado === 'despachada' && t?.medio !== 'paqueteria',
   };
 };
 /** Con viaje se despacha con sesión (sin firma); el acta vieja, sin viaje, sigue firmándose. */

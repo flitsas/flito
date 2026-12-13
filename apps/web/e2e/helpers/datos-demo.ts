@@ -1243,6 +1243,8 @@ export const LOGISTICA_EN_CAMINO_DEMO = {
   }],
 };
 
+// `dias` y `diasMax` en base 0 (`diasDesdeEntrada` de 1a, como «Hoy»: 0 = llegó hoy), en días hábiles hasta el miércoles
+// 21 oct. (`generadoEn`): el jueves 15 → 4 (alerta, `>= umbralAlerta`), el lunes 19 → 2, el martes 20 → 1.
 export const LOGISTICA_EN_FLIT_DEMO = {
   generadoEn: '2026-10-21T15:00:00.000Z', umbralAlerta: 3,
   grupos: [

@@ -17,15 +17,14 @@ import { pesos } from '../../../../lib/pesos';
 import { plural } from '../../../../lib/recogidaHoy';
 import { direccionDesdeFicha, validarDireccion } from '../../../../lib/tramos';
 import { Botonera, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
-import { ChipDias, ListaDocs, SelectMensajero, useFocoAlPrimerInvalido } from '../piezasTramos';
+import { ChipDias, ListaDocs, SelectMensajero, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
 import BloqueDireccion from './BloqueDireccion';
 
 type Carga = 'cargando' | 'error' | 'ok';
 
-export default function ModalProgramarEntrega({ grupo, docs, umbral, esProveedor, onCerrar, onProgramada, onListaVieja }: {
+export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerrar, onProgramada, onListaVieja }: {
   grupo: GrupoEnFlitDto;
   docs: DocumentoEnFlitDto[];
-  umbral: number;
   esProveedor: boolean;
   onCerrar: () => void;
   onProgramada: (r: TrasladoCreadoDto, mensajero: string, documentos: number) => void;
@@ -42,7 +41,7 @@ export default function ModalProgramarEntrega({ grupo, docs, umbral, esProveedor
   const [foco, setFoco] = useState(0);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<{ titulo: string; texto: string } | null>(null);
-  const [errorCampo, setErrorCampo] = useState<{ campo: string; texto: string } | null>(null);
+  const errores = useErrorDeCampo();
   const clave = useRef(crearClaveIdempotente());
   const cuerpoRef = useRef<HTMLDivElement>(null);
   const vivo = useRef(true);
@@ -72,14 +71,16 @@ export default function ModalProgramarEntrega({ grupo, docs, umbral, esProveedor
 
   const dentro = docs.filter((d) => !fuera.has(d.documentoId));
   const elegido = mensajeros.find((m) => String(m.id) === sel) ?? null;
-  const errMensajero = errorCampo?.campo === 'mensajeroId' ? errorCampo.texto
-    : intento && !elegido ? 'Elija el mensajero que lleva la entrega.' : undefined;
-  const errDireccion = errorCampo?.campo.startsWith('direccion') ? errorCampo.texto : null;
+  const esDireccion = (c: string) => c.startsWith('direccion');
+  const errMensajero = errores.de('mensajeroId') ?? (intento && !elegido ? 'Elija el mensajero que lleva la entrega.' : undefined);
+  const errDireccion = errores.de(esDireccion) ?? null;
+  /** Lo que este diálogo pinta bajo un campo; el error de otro (`documentoIds`, `companiaId`…) va como aviso. */
+  const pintado = (c: string) => c === 'mensajeroId' || esDireccion(c);
   const tieneTarifa = !esProveedor && 'tarifaFlitCliente' in grupo;
 
   const confirmar = async () => {
     setIntento(true);
-    setErrorCampo(null);
+    errores.limpiar();
     const dirValida = Object.keys(validarDireccion(direccion)).length === 0;
     if (!elegido || !dirValida || dentro.length === 0) { setFoco((f) => f + 1); return; }
     const cuerpo: ProgramarEntregaCuerpo = {
@@ -101,7 +102,7 @@ export default function ModalProgramarEntrega({ grupo, docs, umbral, esProveedor
       if (!vivo.current) return;
       if (err.documentoIds.length > 0) setFuera((f) => new Set([...f, ...err.documentoIds]));
       if (err.codigo === 'MENSAJERO_NO_ASIGNABLE') { setSel(''); cargarMensajeros(true); }
-      if (err.campo) { setErrorCampo({ campo: err.campo, texto: err.texto }); setFoco((f) => f + 1); }
+      if (err.campo && pintado(err.campo)) { errores.poner({ campo: err.campo, texto: err.texto }); setFoco((f) => f + 1); }
       else setAviso({ titulo: err.titulo, texto: err.texto });
       if (err.recargar) onListaVieja();
     } finally {
@@ -121,7 +122,7 @@ export default function ModalProgramarEntrega({ grupo, docs, umbral, esProveedor
         )}
         <ListaDocs etiqueta="Documentos de la entrega"
           docs={dentro.map((d) => ({ ...d, key: d.documentoId }))}
-          fin={(d) => <ChipDias dias={d.dias} alerta={d.alerta} umbral={umbral} />} />
+          fin={(d) => <ChipDias dias={d.dias} alerta={d.alerta} />} />
 
         <div className="mt-4">
           {carga === 'error' ? (
@@ -136,7 +137,8 @@ export default function ModalProgramarEntrega({ grupo, docs, umbral, esProveedor
                 : <><p className="m-0">No hay mensajeros disponibles para esta compañía.</p><p className="mb-0 mt-1">Cree un usuario con rol Mensajero.</p></>}
             </div>
           ) : (
-            <SelectMensajero valor={sel} onCambio={setSel} mensajeros={mensajeros} agrupar={!esProveedor}
+            <SelectMensajero valor={sel} onCambio={(v) => { setSel(v); errores.quitar('mensajeroId'); }} mensajeros={mensajeros}
+              agrupar={!esProveedor}
               cargando={carga === 'cargando'} disabled={ocupado} error={errMensajero}
               ayuda={esProveedor
                 ? 'Uno de sus mensajeros. La ve en su ruta para pasar a recogerla en FLIT.'
@@ -144,7 +146,8 @@ export default function ModalProgramarEntrega({ grupo, docs, umbral, esProveedor
           )}
         </div>
 
-        <BloqueDireccion value={direccion} onChange={setDireccion} ficha={grupo.direccionFicha} intento={intento}
+        <BloqueDireccion value={direccion} onChange={(v) => { setDireccion(v); errores.quitar(esDireccion); }}
+          ficha={grupo.direccionFicha} intento={intento}
           disabled={ocupado} errorServidor={errDireccion} />
 
         {tieneTarifa && (typeof grupo.tarifaFlitCliente === 'number' ? (

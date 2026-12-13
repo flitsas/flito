@@ -187,9 +187,13 @@ export function describirErrorFlit(status: number, cuerpo: unknown, accion: Acci
       };
     }
     case 'PROVEEDOR_LOGISTICA_REQUERIDO':
+      // El 422 no trae `detalle`: la vista sabe cuál fue al recargar (la compañía vuelve con `proveedorLogisticaId: null`)
+      // y, en el correo, la saca de la recepción con su chip (UX F2). Por eso no se pide «vuelva a confirmar» lo mismo.
       return {
         ...base, recargar: true,
-        texto: 'Una de las compañías ya no tiene proveedor de logística: asígnele uno en Parametrización para recibir sus documentos. Actualizamos la lista; revise y vuelva a confirmar.',
+        texto: accion === 'correo'
+          ? 'Una de las compañías ya no tiene proveedor de logística: actualizamos la lista para sacarla de esta recepción y que pueda confirmar el resto. Para recibir sus documentos, asígnele uno en Parametrización.'
+          : 'La compañía ya no tiene proveedor de logística: asígnele uno en Parametrización y vuelva a intentarlo.',
       };
     case 'LT_NO_EN_FLIT': {
       const a = porIds();
@@ -242,25 +246,43 @@ export function describirErrorFlit(status: number, cuerpo: unknown, accion: Acci
   return { ...base, titulo: '', texto: TEXTO_RED[accion], reintentable: true };
 }
 
+/**
+ * El aviso del 422 `PROVEEDOR_LOGISTICA_REQUERIDO` en «Recibir por correo» cuando la lista ya volvió y se sabe qué
+ * compañías quedaron sin proveedor (los nombres salen de la lista, no del error): salen de la recepción y, si queda
+ * algo, se confirma el resto (UX F2); si no queda nada, no se invita a confirmar.
+ */
+export function textoSinProveedorCorreo(companias: readonly string[], quedaResto: boolean): string {
+  const una = companias.length === 1;
+  const quien = una ? companias[0] : `${companias.length} compañías`;
+  const tiene = una ? 'ya no tiene' : 'ya no tienen';
+  if (quedaResto) {
+    return `${quien} ${tiene} proveedor de logística: ${una ? 'la quitamos' : 'las quitamos'} de esta recepción y puede confirmar el resto. Para recibir sus documentos, ${una ? 'asígnele' : 'asígneles'} uno en Parametrización.`;
+  }
+  return `${quien} ${tiene} proveedor de logística: no se puede recibir nada de este envío hasta que se ${una ? 'le' : 'les'} asigne uno en Parametrización.`;
+}
+
 // ── Días en FLIT ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type TonoDias = 'neutral' | 'warning' | 'danger';
 
 /**
- * «Día 1» neutro, el día anterior al umbral en advertencia y, desde el umbral, «Día N · alerta» en rojo (la palabra va
- * en el texto, no solo en el color). La alerta la decide el servidor (`alerta`, misma regla `>=` de 1a).
+ * La convención de «Hoy» (`ChipEspera` de `hoy/piezasHoy.tsx`, que pide un `DocumentoHoyDto` y por eso no se reusa):
+ * `dias` cuenta desde 0 (`diasDesdeEntrada` de 1a; 0 = llegó hoy) y la alerta la decide el servidor (`dias >= umbral`).
+ * Con alerta, «Día N · alerta» en rojo (la palabra va en el texto, no solo en el color); hasta el día 1, «Día 1» neutro;
+ * después, «Día N» en advertencia.
  */
-export function chipDias(dias: number, alerta: boolean, umbral: number): { texto: string; tono: TonoDias } {
+export function chipDias(dias: number, alerta: boolean): { texto: string; tono: TonoDias } {
   if (alerta) return { texto: `Día ${dias} · alerta`, tono: 'danger' };
-  if (dias > 1 && dias >= umbral - 1) return { texto: `Día ${dias}`, tono: 'warning' };
-  return { texto: `Día ${dias}`, tono: 'neutral' };
+  if (dias <= 1) return { texto: 'Día 1', tono: 'neutral' };
+  return { texto: `Día ${dias}`, tono: 'warning' };
 }
 
 /** Resumen del grupo de «En FLIT»: proveedor (no al coordinador), antigüedad, alertas y la ficha sin dirección. */
 export function resumenGrupoEnFlit(grupo: GrupoEnFlitDto, verProveedor: boolean): string {
   const partes: string[] = [];
   if (verProveedor && grupo.proveedor) partes.push(grupo.proveedor.nombre);
-  partes.push(grupo.diasMax <= 1 ? 'todo llegó hoy' : `el más antiguo va en el día ${grupo.diasMax}`);
+  // `diasMax` también cuenta desde 0: «todo llegó hoy» solo con 0; si no, el día como lo pinta el chip (nunca «día 0»).
+  partes.push(grupo.diasMax === 0 ? 'todo llegó hoy' : `el más antiguo va en el día ${Math.max(grupo.diasMax, 1)}`);
   if (grupo.conAlerta > 0) partes.push(`${grupo.conAlerta} con alerta`);
   if (!grupo.direccionFicha.direccion?.trim()) partes.push('sin dirección en la ficha');
   return partes.join(' · ');

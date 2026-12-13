@@ -49,35 +49,54 @@ const EN_CAMINO = {
   }],
 };
 const EN_CAMINO_VACIO = { generadoEn: '2026-12-13T15:00:00.000Z', grupos: [], porCorreo: [] };
+const LLAVE_ZZC = { tramiteId: 'tr-c1', tipoDocumento: 'licencia_transito' };
+const LLAVE_ZZE = { tramiteId: 'tr-c2', tipoDocumento: 'licencia_transito' };
+/** Dos compañías en el mismo envío; con `leasingSinProveedor`, la lectura que llega tras el 422 de proveedor. */
+const enCaminoCorreo = (leasingSinProveedor = false) => ({
+  ...EN_CAMINO,
+  grupos: [],
+  porCorreo: [
+    { ...EN_CAMINO.porCorreo[0], compania: { ...LEASING, proveedorLogisticaId: leasingSinProveedor ? null : PROVEEDOR.id } },
+    {
+      ...EN_CAMINO.porCorreo[0], llave: LLAVE_ZZE, idFlit: '48237', placa: 'ZZE515',
+      compania: { ...CONCESIONARIO, proveedorLogisticaId: PROVEEDOR.id },
+    },
+  ],
+});
 
 // ── «En FLIT» ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// `dias` y `diasMax` son días hábiles desde 0 (`diasDesdeEntrada` de 1a, como en «Hoy»: 0 = llegó hoy), contados aquí
+// hasta el viernes 11 dic. (`generadoEn`; el martes 8 es festivo). La alerta es `dias >= umbralAlerta`.
 const docFlit = (o: Record<string, unknown>) => ({
   documentoId: 'df-1', tramiteId: 'tr-11', idFlit: '48300', tipoTramite: 'Traspaso', tipoDocumento: 'licencia_transito',
-  placa: 'ZZA107', llegoEn: '2026-12-09T15:00:00.000Z',
+  placa: 'ZZA107', llegoEn: '2026-12-04T15:00:00.000Z',
   llegada: { medio: 'mensajero', mensajeroNombre: 'Ana Prueba', organismo: ORGANISMO }, dias: 4, alerta: true, ...o,
 });
+/** Llegó el mismo día de `generadoEn`: `dias: 0`, y el chip dice «Día 1». */
+const DOC_FLIT_HOY = {
+  documentoId: 'df-2', tramiteId: 'tr-12', idFlit: '48301', placa: 'ZZA112', llegoEn: '2026-12-11T13:00:00.000Z', dias: 0, alerta: false,
+  llegada: { medio: 'correo_externo', transportadora: 'Mensajería Demo', organismo: null },
+};
 const EN_FLIT = {
-  generadoEn: '2026-12-13T15:00:00.000Z', umbralAlerta: 3,
+  generadoEn: '2026-12-11T15:00:00.000Z', umbralAlerta: 3,
+  // En el orden del servidor (G4: `diasMax` descendente); la vista no reordena.
   grupos: [
     {
       compania: LEASING, proveedor: PROVEEDOR, direccionFicha: { direccion: 'Calle 10 # 43-20', municipio: 'Loma Verde' },
       tarifaFlitCliente: 9500, diasMax: 4, conAlerta: 1,
-      documentos: [
-        docFlit({}),
-        docFlit({
-          documentoId: 'df-2', tramiteId: 'tr-12', idFlit: '48301', placa: 'ZZA112', dias: 1, alerta: false,
-          llegada: { medio: 'correo_externo', transportadora: 'Mensajería Demo', organismo: null },
-        }),
-      ],
+      documentos: [docFlit({}), docFlit(DOC_FLIT_HOY)],
     },
     {
       compania: CONCESIONARIO, proveedor: null, direccionFicha: { direccion: null, municipio: null }, tarifaFlitCliente: null,
       diasMax: 2, conAlerta: 0,
-      documentos: [docFlit({ documentoId: 'df-3', tramiteId: 'tr-13', idFlit: '48302', placa: 'ZZD424', dias: 2, alerta: false })],
+      documentos: [docFlit({
+        documentoId: 'df-3', tramiteId: 'tr-13', idFlit: '48302', placa: 'ZZD424', llegoEn: '2026-12-09T15:00:00.000Z', dias: 2, alerta: false,
+      })],
     },
   ],
 };
+const EN_FLIT_VACIO = { generadoEn: '2026-12-11T15:00:00.000Z', umbralAlerta: 3, grupos: [] };
 const MENSAJEROS_ENTREGA = {
   companiaId: LEASING.id, proveedor: PROVEEDOR,
   mensajeros: [{ id: 9, nombre: 'Ana Prueba', proveedor: PROVEEDOR }, { id: 3, nombre: 'Carlos Flito', proveedor: null }],
@@ -137,6 +156,19 @@ async function mockConsola(page: Page, actas: unknown[] = ACTAS) {
 const entrar = async (page: Page, funciones: string[] = OPERACIONES_FLIT) => {
   await loginAs(page, OPERACIONES_USER, { funciones });
 };
+
+/** El coordinador del proveedor (con enlace): las funciones de la consola, aunque le asignen también las de FLIT. */
+async function entrarComoCoordinador(page: Page) {
+  const coordinador = {
+    id: 40, username: 'e2e_coord', name: 'Coordinador Demo', role: 'proveedor' as const, tipoEnlace: 'proveedor',
+    allowedPages: ['flito_logistica', 'flito_logistica_ruta'],
+  };
+  const base = funcionesDe(OPERACIONES_USER).filter((f) => !f.startsWith('logistica.'));
+  await loginAs(page, coordinador, { funciones: [
+    ...base, 'logistica.consola.ver', 'logistica.actas.listar', 'logistica.actas.ver', 'logistica.actas.despachar',
+    'logistica.traslado.registrar', 'logistica.actas.entregar', 'logistica.flit.recibir',
+  ] });
+}
 
 async function abrirPestana(page: Page, nombre: 'En camino' | 'En FLIT' | 'Actas') {
   await page.goto('/flito/logistica');
@@ -238,7 +270,13 @@ test.describe('«En camino» (G1–G3)', () => {
     const modal = page.getByRole('dialog', { name: 'No llegó' });
     const confirmar = modal.getByRole('button', { name: 'Marcar «No llegó»' });
     await expect(confirmar).toBeDisabled();
-    await modal.getByLabel('Motivo (obligatorio)').fill('No venía en el sobre');
+    // Con 1 o 2 caracteres la primaria sigue deshabilitada y la regla está a la vista, enlazada al campo.
+    const motivo = modal.getByLabel('Motivo (obligatorio)');
+    await motivo.fill('ab');
+    await expect(confirmar).toBeDisabled();
+    await expect(modal.getByText('De 3 a 300 caracteres.')).toBeVisible();
+    await expect(motivo).toHaveAccessibleDescription(/De 3 a 300 caracteres\./);
+    await motivo.fill('No venía en el sobre');
     await confirmar.click();
     await expect(modal).toBeHidden();
     await expect(page.getByText('No venía en el sobre')).toBeVisible();
@@ -278,6 +316,137 @@ test.describe('«En camino» (G1–G3)', () => {
     });
     expect(envios[0].clave).not.toBe('');
   });
+  test('«Reintentar» tras un fallo de red manda las marcas «No llegó» de ahora, con otra Idempotency-Key', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(EN_CAMINO)));
+    const envios: Array<{ body: unknown; clave: string }> = [];
+    await page.route(/\/api\/flito\/logistica\/flit\/recepciones$/, (r) => {
+      envios.push({ body: r.request().postDataJSON(), clave: claveDe(r.request()) });
+      if (envios.length === 1) return r.abort('failed');
+      return r.fulfill(json({ recibidos: 1, excepciones: 1, trasladoIds: [T_ANA] }));
+    });
+    await abrirPestana(page, 'En camino');
+    await page.getByRole('button', { name: 'Recibí todo lo de Ana Prueba (2)' }).click();
+    const aviso = page.getByRole('alert').filter({ hasText: 'No se pudo registrar la recepción. Revise la conexión e inténtelo de nuevo.' });
+    await expect(aviso).toBeVisible();
+
+    // Entre el fallo y el reintento el operador marca que uno no llegó: el reintento sale con esa excepción.
+    await page.getByRole('button', { name: 'No llegó: Licencia de tránsito ZZB 202' }).click();
+    const modal = page.getByRole('dialog', { name: 'No llegó' });
+    await modal.getByLabel('Motivo (obligatorio)').fill('No venía en el sobre');
+    await modal.getByRole('button', { name: 'Marcar «No llegó»' }).click();
+    await expect(modal).toBeHidden();
+    await aviso.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByText('Recibido en FLIT: 1 documento de Ana Prueba. El que no llegó sigue en camino con su motivo.')).toBeVisible();
+    expect(envios).toHaveLength(2);
+    expect(envios[0].body).toEqual({ mensajeroId: 9, trasladoIds: [T_ANA], excepciones: [] });
+    expect(envios[1].body).toEqual({ mensajeroId: 9, trasladoIds: [T_ANA], excepciones: [{ documentoId: 'dc-2', motivo: 'No venía en el sobre' }] });
+    // Otro cuerpo, otra clave: la del primer intento no puede devolver lo de un envío distinto.
+    expect(envios[1].clave).not.toBe('');
+    expect(envios[1].clave).not.toBe(envios[0].clave);
+  });
+
+  /** Marca las dos llaves del envío, abre la ventana y escribe transportadora y costos. */
+  async function prepararCorreo(page: Page) {
+    await abrirPestana(page, 'En camino');
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZC 314' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZE 515' }).check();
+    await page.getByRole('button', { name: 'Recibir por correo (2)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Recibir por correo' });
+    await modal.getByRole('textbox', { name: /Transportadora/ }).fill('Mensajería Demo');
+    await modal.getByRole('textbox', { name: /Costo del envío de Leasing Demo S\.A\./ }).fill('10000');
+    await modal.getByRole('textbox', { name: /Costo del envío de Concesionario Demo S\.A\./ }).fill('12000');
+    await modal.getByRole('button', { name: 'Recibir 2 documentos' }).click();
+    return modal;
+  }
+
+  test('recepción por correo: el 409 quita lo afectado con su chip y el resto se confirma con otra clave', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(enCaminoCorreo())));
+    const envios: Array<{ body: { porCompania: Array<{ companiaId: number }> }; clave: string }> = [];
+    await page.route(/\/api\/flito\/logistica\/flit\/recepciones\/correo$/, (r) => {
+      envios.push({ body: r.request().postDataJSON(), clave: claveDe(r.request()) });
+      if (envios.length === 1) {
+        return r.fulfill(json({ error: 'conflicto', codigo: 'DOCUMENTO_EN_OT', detalle: { documentos: [LLAVE_ZZC] } }, 409));
+      }
+      return r.fulfill(json({ recibidos: 1, excepciones: 0, trasladoIds: [] }));
+    });
+    const modal = await prepararCorreo(page);
+
+    await expect(modal.getByText('No se recibió nada.')).toBeVisible();
+    await expect(modal.getByText('ZZC 314 entró en una recogida que sigue abierta: espere a que el mensajero cierre esa OT o libérela en «Hoy». Lo quitamos de esta recepción; revise y vuelva a confirmar.')).toBeVisible();
+    await expect(modal.getByText('conflicto')).toHaveCount(0);
+    const fila = modal.getByRole('listitem').filter({ hasText: 'ZZC 314' });
+    await expect(fila.getByText('En una OT abierta')).toBeVisible();
+    await expect(fila.getByRole('checkbox')).not.toBeChecked();
+    await modal.getByRole('button', { name: 'Recibir 1 documento' }).click();
+    await expect(page.getByText('Recibido en FLIT por correo: 1 documento. Ya está en «En FLIT».')).toBeVisible();
+    expect(envios).toHaveLength(2);
+    expect(envios[1].body.porCompania.map((c) => c.companiaId)).toEqual([CONCESIONARIO.id]);
+    expect(envios[1].clave).not.toBe(envios[0].clave);
+  });
+
+  test('recepción por correo: el 422 de proveedor saca a esa compañía con su chip y se confirma el resto', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    let sinProveedor = false;
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(enCaminoCorreo(sinProveedor))));
+    const envios: Array<{ porCompania: Array<{ companiaId: number }> }> = [];
+    await page.route(/\/api\/flito\/logistica\/flit\/recepciones\/correo$/, (r) => {
+      envios.push(r.request().postDataJSON());
+      if (envios.length === 1) {
+        sinProveedor = true;
+        return r.fulfill(json({ error: 'sin proveedor', codigo: 'PROVEEDOR_LOGISTICA_REQUERIDO' }, 422));
+      }
+      return r.fulfill(json({ recibidos: 1, excepciones: 0, trasladoIds: [] }));
+    });
+    const modal = await prepararCorreo(page);
+
+    // La lista recargada la trae sin proveedor: sale de la recepción, sin bucle de «vuelva a confirmar».
+    await expect(modal.getByText('Leasing Demo S.A. ya no tiene proveedor de logística: la quitamos de esta recepción y puede confirmar el resto. Para recibir sus documentos, asígnele uno en Parametrización.')).toBeVisible();
+    const fila = modal.getByRole('listitem').filter({ hasText: 'ZZC 314' });
+    await expect(fila.getByText('Bloqueado · sin proveedor')).toBeVisible();
+    await expect(fila.getByRole('checkbox')).toBeDisabled();
+    await expect(fila.getByRole('checkbox')).not.toBeChecked();
+    const costoFuera = modal.getByRole('textbox', { name: /Costo del envío de Leasing Demo S\.A\./ });
+    await expect(costoFuera).toBeDisabled();
+    await expect(costoFuera).toHaveValue('');
+    await modal.getByRole('button', { name: 'Recibir 1 documento' }).click();
+    await expect(page.getByText('Recibido en FLIT por correo: 1 documento. Ya está en «En FLIT».')).toBeVisible();
+    expect(envios).toHaveLength(2);
+    expect(envios[1].porCompania.map((c) => c.companiaId)).toEqual([CONCESIONARIO.id]);
+  });
+
+  test('correo: con todo lo marcado sin proveedor, «Recibir por correo» sigue a la vista, deshabilitada y con su motivo', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(enCaminoCorreo(true))));
+    await abrirPestana(page, 'En camino');
+    await expect(page.getByRole('row', { name: /ZZC 314/ }).getByText('Bloqueado · sin proveedor')).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZC 314' }).check();
+    const recibir = page.getByRole('button', { name: 'Recibir por correo (0 de 1)' });
+    await expect(recibir).toBeDisabled();
+    await expect(recibir).toHaveAccessibleDescription('1 marcado es de una compañía sin proveedor de logística: no se puede recibir hasta que se le asigne uno en Parametrización.');
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZE 515' }).check();
+    await expect(page.getByRole('button', { name: 'Recibir por correo (1 de 2)' })).toBeEnabled();
+  });
+
+  test('coordinador del proveedor: ve lo que llevan sus mensajeros y lo que se espera por correo, sin recibir', async ({ page }) => {
+    await entrarComoCoordinador(page);
+    await mockConsola(page);
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(EN_CAMINO)));
+    await abrirPestana(page, 'En camino');
+    await expect(page.getByText('Lo que sus mensajeros llevan a FLIT y lo que se espera por correo. FLIT confirma la recepción cuando se lo entregan.')).toBeVisible();
+    await expect(page.getByRole('table').first().getByText('ZZA 101')).toBeVisible();
+    await expect(page.getByText('ZZC 314')).toBeVisible();
+    // Con enlace no recibe aunque le asignen la función: ni «Recibí…», ni «No llegó», ni marcar lo del correo.
+    await expect(page.getByRole('button', { name: /^Recibí/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^No llegó/ })).toHaveCount(0);
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await expect(page.getByText('No van con un mensajero: llegan a FLIT en el envío de una transportadora y FLIT los recibe.')).toBeVisible();
+  });
 });
 
 test.describe('«En FLIT» (G4–G7)', () => {
@@ -293,11 +462,118 @@ test.describe('«En FLIT» (G4–G7)', () => {
   test('lleno: por compañía, con los días y la alerta en texto', async ({ page }) => {
     await abrirEnFlit(page);
     await expect(page.getByText('3 documentos de 2 compañías · 1 con alerta (3 días hábiles o más en FLIT). Marque los que salen.')).toBeVisible();
-    await expect(page.getByText('Día 4 · alerta')).toBeVisible();
-    await expect(page.getByText('9 dic. · con Ana Prueba').first()).toBeVisible();
-    await expect(page.getByText('9 dic. · por correo')).toBeVisible();
+    await expect(page.getByText('4 dic. · con Ana Prueba')).toBeVisible();
+    await expect(page.getByText('11 dic. · por correo')).toBeVisible();
     await expect(page.getByText('desde Tránsito de Loma Verde').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /Concesionario Demo S\.A\..*sin dirección en la ficha/ })).toBeVisible();
+    // Base 0, la regla de «Hoy»: con alerta «Día N · alerta»; 0 o 1 → «Día 1»; desde 2 → «Día N».
+    const leasing = page.getByRole('table', { name: 'Documentos de Leasing Demo S.A. en FLIT' });
+    await expect(leasing.getByRole('row', { name: /ZZA 107/ }).getByText('Día 4 · alerta')).toBeVisible();
+    await expect(leasing.getByRole('row', { name: /ZZA 112/ }).getByText('Día 1', { exact: true })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Documentos de Concesionario Demo S.A. en FLIT' }).getByText('Día 2', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Leasing Demo S\.A\..*Logística Demo · el más antiguo va en el día 4 · 1 con alerta/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Concesionario Demo S\.A\..*el más antiguo va en el día 2 · sin dirección en la ficha/ })).toBeVisible();
+    // El orden es el del servidor (día más antiguo primero), sin reordenar en la vista.
+    await expect(page.getByRole('table')).toHaveCount(2);
+    await expect(page.getByRole('table').first()).toHaveAccessibleName('Documentos de Leasing Demo S.A. en FLIT');
+  });
+
+  test('en el orden del servidor: el grupo con más alertas que llega después no sube', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // El servidor manda primero el día más antiguo (Concesionario, `diasMax` 5 con 1 alerta) y luego Leasing (`diasMax`
+    // 4 con 2 alertas). Reordenar por alertas en la vista pondría a Leasing arriba.
+    const conOtroOrden = {
+      ...EN_FLIT,
+      grupos: [
+        { ...EN_FLIT.grupos[1], diasMax: 5, conAlerta: 1, documentos: [{ ...EN_FLIT.grupos[1].documentos[0], dias: 5, alerta: true }] },
+        { ...EN_FLIT.grupos[0], diasMax: 4, conAlerta: 2, documentos: [EN_FLIT.grupos[0].documentos[0], { ...EN_FLIT.grupos[0].documentos[1], dias: 3, alerta: true }] },
+      ],
+    };
+    await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, (r) => r.fulfill(json(conOtroOrden)));
+    await abrirPestana(page, 'En FLIT');
+    await expect(page.getByRole('table')).toHaveCount(2);
+    await expect(page.getByRole('table').first()).toHaveAccessibleName('Documentos de Concesionario Demo S.A. en FLIT');
+    await expect(page.getByRole('table').nth(1)).toHaveAccessibleName('Documentos de Leasing Demo S.A. en FLIT');
+  });
+
+  test('vacío: explica qué llega aquí, sin filtros ni barra', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, (r) => r.fulfill(json(EN_FLIT_VACIO)));
+    await abrirPestana(page, 'En FLIT');
+    await expect(page.getByText('No hay documentos en FLIT.')).toBeVisible();
+    await expect(page.getByText('Lo que se recibe en «En camino» aparece aquí, por compañía, para programar su entrega.')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Alerta' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Programar entrega/ })).toHaveCount(0);
+  });
+
+  test('error: copy pulido con «Reintentar», que vuelve a pedir y pinta la lista', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // El modo estricto de React (dev) pide dos veces al montar: falla hasta que se pulsa «Reintentar».
+    let fallar = true;
+    let reintentos = 0;
+    await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, (r) => {
+      if (fallar) return r.fulfill(json({ error: 'Error interno' }, 500));
+      reintentos += 1;
+      return r.fulfill(json(EN_FLIT));
+    });
+    await abrirPestana(page, 'En FLIT');
+    await expect(page.getByText('No pudimos cargar lo que está en FLIT. Revise su conexión e inténtelo de nuevo.')).toBeVisible();
+    await expect(page.getByText('Error interno')).toHaveCount(0);
+    fallar = false;
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByRole('heading', { name: 'En FLIT', exact: true })).toBeVisible();
+    await expect(page.getByText('3 documentos de 2 compañías', { exact: false })).toBeVisible();
+    expect(reintentos).toBe(1);
+  });
+
+  test('vacío por filtros, y las alertas del resumen son las de la compañía elegida', async ({ page }) => {
+    await abrirEnFlit(page);
+    const compania = page.getByRole('combobox', { name: 'Compañía' });
+    await compania.selectOption({ label: 'Concesionario Demo S.A.' });
+    await expect(page.getByText('1 documento de 1 compañía. Marque los que salen.')).toBeVisible();
+    await compania.selectOption({ label: 'Leasing Demo S.A.' });
+    await expect(page.getByText('2 documentos de 1 compañía · 1 con alerta (3 días hábiles o más en FLIT). Marque los que salen.')).toBeVisible();
+
+    await compania.selectOption({ label: 'Concesionario Demo S.A.' });
+    await page.getByRole('combobox', { name: 'Alerta' }).selectOption({ label: 'Solo con alerta' });
+    await expect(page.getByText('Ningún documento en FLIT con estos filtros.')).toBeVisible();
+    await expect(page.getByRole('table')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Quitar filtros' }).click();
+    await expect(page.getByText('3 documentos de 2 compañías · 1 con alerta (3 días hábiles o más en FLIT). Marque los que salen.')).toBeVisible();
+    await expect(page.getByRole('table')).toHaveCount(2);
+  });
+
+  test('lo marcado que un filtro oculta no sale: la ventana lleva lo que cuenta la barra', async ({ page }) => {
+    await abrirEnFlit(page);
+    const cuerpos: Array<Record<string, unknown>> = [];
+    await page.route(/\/api\/flito\/logistica\/flit\/entregas-programadas$/, (r) => {
+      cuerpos.push(r.request().postDataJSON() as Record<string, unknown>);
+      return r.fulfill(json({ trasladoId: T_PROG, actaId: 'acta-p', documentos: 1 }));
+    });
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 107' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 112' }).check();
+    await expect(page.getByRole('button', { name: 'Programar entrega (2)' })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Alerta' }).selectOption({ label: 'Solo con alerta' });
+    await expect(page.getByText('1 seleccionado', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Salida externa (1)' }).click();
+    const salida = page.getByRole('dialog', { name: 'Salida externa' });
+    await expect(salida.getByRole('list', { name: 'Documentos que salen' }).getByRole('listitem')).toHaveCount(1);
+    await expect(salida.getByText('ZZA 112')).toHaveCount(0);
+    await salida.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(salida).toBeHidden();
+
+    await page.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Programar entrega' });
+    await expect(modal.getByText('Leasing Demo S.A. · 1 documento')).toBeVisible();
+    await expect(modal.getByRole('list', { name: 'Documentos de la entrega' }).getByRole('listitem')).toHaveCount(1);
+    await modal.getByRole('combobox', { name: /Mensajero/ }).selectOption({ label: 'Ana Prueba' });
+    await modal.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    await expect(page.getByText(/Entrega programada con Ana Prueba: 1 documento de Leasing Demo S\.A\./)).toBeVisible();
+    expect(cuerpos).toHaveLength(1);
+    expect(cuerpos[0].documentoIds).toEqual(['df-1']);
   });
 
   test('programar con la dirección de la ficha: mensajero, tarifa y el cuerpo de B4 sin guardar', async ({ page }) => {
@@ -394,9 +670,30 @@ test.describe('«En FLIT» (G4–G7)', () => {
     const modal = page.getByRole('dialog', { name: 'Programar entrega' });
     await modal.getByRole('combobox', { name: /Mensajero/ }).selectOption({ label: 'Ana Prueba' });
     await modal.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    const combo = modal.getByRole('combobox', { name: /Mensajero/ });
     await expect(modal.getByText('Ana Prueba ya no está disponible para entregas. Elija otro mensajero.')).toBeVisible();
-    await expect(modal.getByRole('combobox', { name: /Mensajero/ })).toHaveValue('');
+    await expect(combo).toHaveValue('');
+    await expect(combo).toHaveAttribute('aria-invalid', 'true');
     await expect.poll(() => recargas).toBe(1);
+    // Al elegir otro, el error del servidor se va: el select deja de estar marcado como inválido.
+    await combo.selectOption({ label: 'Carlos Flito' });
+    await expect(modal.getByText('Ana Prueba ya no está disponible para entregas. Elija otro mensajero.')).toHaveCount(0);
+    await expect(combo).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('un 400 de un campo que la ventana no pinta se lee como aviso, con el copy genérico', async ({ page }) => {
+    await abrirEnFlit(page);
+    await page.route(/\/api\/flito\/logistica\/flit\/entregas-programadas$/, (r) =>
+      r.fulfill(json({ error: 'documentoIds: Required', codigo: 'DATOS_INVALIDOS', campo: 'documentoIds' }, 400)));
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 107' }).check();
+    await page.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Programar entrega' });
+    await modal.getByRole('combobox', { name: /Mensajero/ }).selectOption({ label: 'Ana Prueba' });
+    await modal.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    await expect(modal.getByText('No se programó nada.')).toBeVisible();
+    await expect(modal.getByText('Revise los datos del formulario e inténtelo de nuevo.')).toBeVisible();
+    await expect(modal.getByText('documentoIds: Required')).toHaveCount(0);
+    await expect(modal.getByRole('combobox', { name: /Mensajero/ })).not.toHaveAttribute('aria-invalid', 'true');
   });
 
   test('salida externa por paquetería: transportadora, guía y costo obligatorios', async ({ page }) => {
@@ -457,6 +754,42 @@ test.describe('«En FLIT» (G4–G7)', () => {
     expect(cuerpo?.receptor?.firma).toMatch(/^data:image\/png;base64,/);
     expect(Object.keys(cuerpo ?? {})).not.toContain('direccion');
   });
+  test('coordinador del proveedor: lo de sus compañías, sin tarifa ni «Salida externa», con sus mensajeros', async ({ page }) => {
+    await entrarComoCoordinador(page);
+    await mockConsola(page);
+    // Su compañía, con lo que llegó hoy (`dias` 0 → «Día 1»; `diasMax` 0 → «todo llegó hoy»). Aunque el grupo trajera
+    // la tarifa, al coordinador no se le pinta ningún precio (ADR-0039 D4).
+    const suyo = { ...EN_FLIT, grupos: [{ ...EN_FLIT.grupos[0], diasMax: 0, conAlerta: 0, documentos: [docFlit(DOC_FLIT_HOY)] }] };
+    await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, (r) => r.fulfill(json(suyo)));
+    await page.route(/\/api\/flito\/logistica\/flit\/companias\/\d+\/mensajeros$/, (r) =>
+      r.fulfill(json({ ...MENSAJEROS_ENTREGA, mensajeros: [MENSAJEROS_ENTREGA.mensajeros[0]] })));
+    let cuerpo: Record<string, unknown> | null = null;
+    await page.route(/\/api\/flito\/logistica\/flit\/entregas-programadas$/, (r) => {
+      cuerpo = r.request().postDataJSON() as Record<string, unknown>;
+      return r.fulfill(json({ trasladoId: T_PROG, actaId: 'acta-p', documentos: 1 }));
+    });
+    await abrirPestana(page, 'En FLIT');
+    await expect(page.getByText('Lo de sus compañías que está en FLIT, con sus días. Marque lo que sale y programe la entrega con uno de sus mensajeros.')).toBeVisible();
+    // Una sola compañía: sin filtro de compañía, y el resumen sin el nombre del proveedor.
+    await expect(page.getByRole('combobox', { name: 'Compañía' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Leasing Demo S\.A\..*todo llegó hoy/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Logística Demo/ })).toHaveCount(0);
+    await expect(page.getByRole('table').getByText('Día 1', { exact: true })).toBeVisible();
+
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 112' }).check();
+    await expect(page.getByRole('button', { name: 'Programar entrega (1)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Salida externa/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Programar entrega' });
+    await expect(modal.getByText('Uno de sus mensajeros. La ve en su ruta para pasar a recogerla en FLIT.')).toBeVisible();
+    await expect(modal.getByText(/\$\s?9\.500/)).toHaveCount(0);
+    await expect(modal.getByText(/tarifa/i)).toHaveCount(0);
+    await expect(modal.locator('optgroup')).toHaveCount(0);
+    await modal.getByRole('combobox', { name: /Mensajero/ }).selectOption({ label: 'Ana Prueba' });
+    await modal.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    await expect(page.getByText('Entrega programada con Ana Prueba: 1 documento de Leasing Demo S.A. FLIT se los entrega cuando pase a recogerlos.')).toBeVisible();
+    expect(cuerpo).toMatchObject({ companiaId: LEASING.id, documentoIds: ['df-2'], mensajeroId: 9 });
+  });
 });
 
 test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
@@ -482,7 +815,8 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     await expect(modal.getByText('Calle 10 # 43-20, Loma Verde')).toBeVisible();
     await expect(modal.locator('canvas')).toHaveCount(0);
     await expect(modal.getByRole('combobox', { name: /Mensajero/ })).toHaveValue('9');
-    await expect(modal.getByText(/Queda registrado con su usuario \(e2e_operaciones\) y la hora: no hace falta firma\./)).toBeVisible();
+    await expect(modal.getByText(`Queda registrado con su usuario (${OPERACIONES_USER.name}) y la hora: no hace falta firma.`, { exact: false })).toBeVisible();
+    await expect(modal.getByText(OPERACIONES_USER.username, { exact: false })).toHaveCount(0);
     await modal.getByRole('button', { name: 'Despachar a Ana Prueba' }).click();
     await expect(page.getByText('Viaje despachado a Ana Prueba.')).toBeVisible();
     expect(envios).toHaveLength(1);
@@ -500,6 +834,10 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     });
     await abrirPestana(page, 'Actas');
     await expect(page.getByRole('button', { name: /La transportadora entregó/ })).toHaveCount(1);
+    // Sin mensajero no hay receptor ausente que devolver: la paquetería en tránsito solo se confirma. El viaje con
+    // mensajero despachado sí conserva «Devolver».
+    await expect(page.getByRole('button', { name: 'Devolver acta de Concesionario Demo S.A.' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Devolver acta de Flota Demo S.A.S.' })).toBeVisible();
     await page.getByRole('button', { name: 'La transportadora entregó el acta de Concesionario Demo S.A.' }).click();
     const modal = page.getByRole('dialog', { name: 'La transportadora entregó' });
     await expect(modal.getByText('Servientrega Demo')).toBeVisible();
@@ -513,9 +851,9 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
   test('«Anular programación» con el motivo de la ventana de anular, solo en la entrega programada aún sin despachar', async ({ page }) => {
     await entrar(page);
     await mockConsola(page);
-    let pedido: { url: string; body: unknown } | null = null;
+    let pedido: { url: string; body: unknown; clave: string } | null = null;
     await page.route(/\/api\/flito\/logistica\/traslados\/[^/]+\/anular$/, (r) => {
-      pedido = { url: r.request().url(), body: r.request().postDataJSON() };
+      pedido = { url: r.request().url(), body: r.request().postDataJSON(), clave: claveDe(r.request()) };
       return r.fulfill(json({ ok: true }));
     });
     await abrirPestana(page, 'Actas');
@@ -528,6 +866,7 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     await expect(page.getByText('Programación anulada. Los documentos volvieron a «En FLIT».')).toBeVisible();
     expect(pedido?.url).toContain(`/traslados/${T_PROG}/anular`);
     expect(pedido?.body).toEqual({ motivo: 'La compañía pidió otra fecha' });
+    expect(pedido?.clave).not.toBe('');
   });
 
   test('«Recibir en «En camino»» lleva a esa pestaña en lugar de firmar la llegada', async ({ page }) => {
@@ -542,15 +881,7 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
   });
 
   test('P14: el proveedor no ve «Despachar» en lo que sale de FLIT, y sí en lo suyo que sale del organismo', async ({ page }) => {
-    const coordinador = {
-      id: 40, username: 'e2e_coord', name: 'Coordinador Demo', role: 'proveedor' as const, tipoEnlace: 'proveedor',
-      allowedPages: ['flito_logistica', 'flito_logistica_ruta'],
-    };
-    const base = funcionesDe(OPERACIONES_USER).filter((f) => !f.startsWith('logistica.'));
-    await loginAs(page, coordinador, { funciones: [
-      ...base, 'logistica.consola.ver', 'logistica.actas.listar', 'logistica.actas.ver', 'logistica.actas.despachar',
-      'logistica.traslado.registrar', 'logistica.actas.entregar', 'logistica.flit.recibir',
-    ] });
+    await entrarComoCoordinador(page);
     await mockConsola(page);
     await abrirPestana(page, 'Actas');
 

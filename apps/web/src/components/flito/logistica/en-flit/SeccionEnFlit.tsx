@@ -91,12 +91,13 @@ export default function SeccionEnFlit({ onSinAcceso, onCambio }: {
 
   const umbral = datos.umbralAlerta;
   const total = datos.grupos.reduce((n, g) => n + g.documentos.length, 0);
-  const nAlerta = datos.grupos.reduce((n, g) => n + g.documentos.filter((d) => d.alerta).length, 0);
-  const visibles = datos.grupos
-    .filter((g) => !filtroCia || String(g.compania.id) === filtroCia)
+  // En el orden del servidor (G4: el día más antiguo primero, UX §7.2.4): la vista no reordena.
+  const deCia = datos.grupos.filter((g) => !filtroCia || String(g.compania.id) === filtroCia);
+  // Las alertas del resumen son las de lo que se ve: con «Compañía» puesto, solo las de esa compañía.
+  const nAlerta = deCia.reduce((n, g) => n + g.documentos.filter((d) => d.alerta).length, 0);
+  const visibles = deCia
     .map((g) => ({ grupo: g, docs: soloAlerta ? g.documentos.filter((d) => d.alerta) : g.documentos }))
-    .filter((v) => v.docs.length > 0)
-    .sort((a, b) => b.grupo.conAlerta - a.grupo.conAlerta || b.grupo.diasMax - a.grupo.diasMax);
+    .filter((v) => v.docs.length > 0);
   const nVisibles = visibles.reduce((n, v) => n + v.docs.length, 0);
   const verFiltroCia = !esProveedor || datos.grupos.length > 1;
 
@@ -107,9 +108,13 @@ export default function SeccionEnFlit({ onSinAcceso, onCambio }: {
     cargar(true);
     onCambio?.();
   };
-  const abrir = (tipo: Modal['tipo'], g: GrupoEnFlitDto) => {
+  /**
+   * El modal lleva exactamente lo que cuenta la barra del grupo: lo marcado entre lo que SE VE. La marca de una fila que
+   * un filtro oculta se conserva (la tabla del kit la guarda), pero no sale hasta que vuelva a verse.
+   */
+  const abrir = (tipo: Modal['tipo'], g: GrupoEnFlitDto, docsVisibles: DocumentoEnFlitDto[]) => {
     const marcados = sel[g.compania.id] ?? new Set<string>();
-    setModal({ tipo, grupo: g, docs: g.documentos.filter((d) => marcados.has(d.documentoId)) });
+    setModal({ tipo, grupo: g, docs: docsVisibles.filter((d) => marcados.has(d.documentoId)) });
   };
 
   return (
@@ -155,18 +160,18 @@ export default function SeccionEnFlit({ onSinAcceso, onCambio }: {
           ) : visibles.map(({ grupo: g, docs }) => {
             const c = g.compania.id;
             return (
-              <GrupoEnFlit key={c} grupo={g} docs={docs} umbral={umbral} verProveedor={!esProveedor}
+              <GrupoEnFlit key={c} grupo={g} docs={docs} verProveedor={!esProveedor}
                 puedeProgramar={puedeProgramar} puedeSalida={puedeSalida}
                 sel={sel[c] ?? new Set()} onSel={(s) => setSel((x) => ({ ...x, [c]: s }))}
                 abierto={abiertos[c] ?? true} onToggle={() => setAbiertos((a) => ({ ...a, [c]: !(a[c] ?? true) }))}
-                onProgramar={() => abrir('programar', g)} onSalida={() => abrir('salida', g)} />
+                onProgramar={() => abrir('programar', g, docs)} onSalida={() => abrir('salida', g, docs)} />
             );
           })}
         </>
       )}
 
       {modal?.tipo === 'programar' && modal.docs.length > 0 && (
-        <ModalProgramarEntrega grupo={modal.grupo} docs={modal.docs} umbral={umbral} esProveedor={esProveedor}
+        <ModalProgramarEntrega grupo={modal.grupo} docs={modal.docs} esProveedor={esProveedor}
           onCerrar={() => setModal(null)} onListaVieja={() => cargar(true)}
           onProgramada={(r, mensajero) => terminar(modal.grupo.compania.id,
             `Entrega programada con ${mensajero}: ${plural(r.documentos, 'documento', 'documentos')} de ${conPunto(modal.grupo.compania.nombre)} ${esProveedor
@@ -174,7 +179,7 @@ export default function SeccionEnFlit({ onSinAcceso, onCambio }: {
               : 'Despáchela en «Actas» cuando pase a recogerla.'}`)} />
       )}
       {modal?.tipo === 'salida' && modal.docs.length > 0 && (
-        <ModalSalidaExterna grupo={modal.grupo} docs={modal.docs} umbral={umbral}
+        <ModalSalidaExterna grupo={modal.grupo} docs={modal.docs}
           onCerrar={() => setModal(null)} onListaVieja={() => cargar(true)}
           onRegistrada={(r, salida) => {
             const n = plural(r.documentos, 'documento', 'documentos');

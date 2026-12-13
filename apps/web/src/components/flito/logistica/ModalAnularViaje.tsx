@@ -2,10 +2,10 @@
 // Motivo obligatorio (máx. 300). Copy fijo por causa: nunca el texto crudo del API.
 // Épica #15021, B3U-b (P13, G13): la misma ventana anula una ENTREGA PROGRAMADA desde «Actas» (`programacion`): misma
 // ruta y mismo `{ motivo }`; los documentos vuelven a «En FLIT» y el mensajero recibe el aviso.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DESTINO_TRASLADO_LOGISTICA_LABEL, type FilaEntregaLogistica } from '@operaciones/shared-types';
 import { ApiError, api } from '../../../lib/api';
-import { anularProgramacion, errorFlit } from '../../../lib/logisticaTramosApi';
+import { anularProgramacion, crearClaveIdempotente, errorFlit } from '../../../lib/logisticaTramosApi';
 import { plural } from '../../../lib/recogidaHoy';
 import { nombreCompania } from '../../../lib/viajesCliente';
 import { toastOk } from '../../flit/ToastFlito';
@@ -38,6 +38,8 @@ export default function ModalAnularViaje({ viaje, fechaTexto, programacion, onCl
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [estado, setEstado] = useState<{ recargar: boolean; sinPermiso: boolean }>({ recargar: false, sinPermiso: false });
+  // La anulación de una programación lleva `Idempotency-Key`: el mismo intento tras un fallo de red la reusa.
+  const clave = useRef(crearClaveIdempotente());
   const vacio = motivo.trim() === '';
 
   const cerrar = () => {
@@ -47,12 +49,16 @@ export default function ModalAnularViaje({ viaje, fechaTexto, programacion, onCl
 
   const anularLaProgramacion = async (p: ProgramacionAAnular) => {
     setBusy(true); setError(null);
+    const m = motivo.trim();
+    const k = clave.current.para({ trasladoId: p.trasladoId, motivo: m });
     try {
-      await anularProgramacion(p.trasladoId, motivo.trim());
+      await anularProgramacion(p.trasladoId, m, k);
+      clave.current.olvidar();
       toastOk('Programación anulada. Los documentos volvieron a «En FLIT».');
       onTermino({ anulado: true, recargar: true, sinPermiso: false });
     } catch (e) {
       const er = errorFlit(e, 'anular');
+      if (!er.reintentable) clave.current.olvidar();
       setEstado({ recargar: er.recargar, sinPermiso: er.status === 403 && !er.codigo });
       setError(er.texto);
     } finally {

@@ -2,7 +2,8 @@
 // obligatoria y guía opcional para todo el envío; un costo por compañía. Los documentos marcados llegan agrupados por
 // compañía y se pueden desmarcar aquí. Con sesión: sin firma. Todo o nada: ante un 409/422 el modal dice qué pasó en
 // palabras de negocio, desmarca lo afectado (las llaves vienen en `detalle`) y deja confirmar de nuevo. Las placas salen
-// de lo que hay en pantalla: el error solo trae llaves.
+// de lo que hay en pantalla: el error solo trae llaves. El 422 de proveedor no trae `detalle`: la compañía sale de la
+// recepción cuando la lista recargada la trae sin proveedor (`companiasSinProveedor`), con su chip.
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   LIMITES_TRAMOS_FLIT, type DocumentoPorCorreoDto, type RecepcionCorreoCuerpo, type RecepcionDto,
@@ -14,16 +15,23 @@ import StatusChip from '../../../flit/StatusChip';
 import { flitBtnPrimary, flitBtnSecondary } from '../../../flit/flitPageKit';
 import { crearClaveIdempotente, errorFlit, recibirPorCorreo } from '../../../../lib/logisticaTramosApi';
 import { NOMBRE_DOCUMENTO, llaveDe, llaveDocumento, plural } from '../../../../lib/recogidaHoy';
-import { parsearPesos, textoCampoInvalido } from '../../../../lib/tramos';
+import { parsearPesos, textoCampoInvalido, textoSinProveedorCorreo } from '../../../../lib/tramos';
 import { Botonera, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
-import { Campo, useFocoAlPrimerInvalido } from '../piezasTramos';
+import { Campo, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
 import { claveCorreo } from './CorreoEnCamino';
 
 const L = LIMITES_TRAMOS_FLIT;
 const CHIP: Record<string, string> = { DOCUMENTO_EN_OT: 'En una OT abierta', DOCUMENTO_NO_PENDIENTE: 'Ya no está pendiente' };
+const COSTO = /^porCompania\.(\d+)\.costo$/;
 
-export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onListaVieja }: {
+export default function ModalRecepcionCorreo({ docs, companiasSinProveedor, onCerrar, onRecibido, onListaVieja }: {
   docs: DocumentoPorCorreoDto[];
+  /**
+   * Las compañías que la ÚLTIMA lectura de la lista trae sin proveedor de logística. Tras el 422
+   * `PROVEEDOR_LOGISTICA_REQUERIDO` (sin `detalle`) la etapa recarga y la compañía llega por aquí: sale de la recepción
+   * con su chip «Bloqueado · sin proveedor» y se puede confirmar el resto (UX F2), sin volver a mandarla.
+   */
+  companiasSinProveedor: ReadonlySet<number>;
   onCerrar: () => void;
   onRecibido: (r: RecepcionDto) => void;
   /** Lo que se ve quedó viejo: la etapa recarga su lista (el modal conserva lo suyo). */
@@ -37,8 +45,8 @@ export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onLis
   const [intento, setIntento] = useState(false);
   const [foco, setFoco] = useState(0);
   const [ocupado, setOcupado] = useState(false);
-  const [aviso, setAviso] = useState<{ titulo: string; texto: string } | null>(null);
-  const [errorCampo, setErrorCampo] = useState<{ campo: string; texto: string } | null>(null);
+  const [aviso, setAviso] = useState<{ titulo: string; texto: string; codigo: string | null } | null>(null);
+  const errores = useErrorDeCampo();
   const clave = useRef(crearClaveIdempotente());
   const cuerpoRef = useRef<HTMLDivElement>(null);
   const vivo = useRef(true);
@@ -47,18 +55,29 @@ export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onLis
   const idBase = useId();
 
   const companias = [...new Map(docs.map((d) => [d.compania.id, d.compania])).values()];
-  const dentro = docs.filter((d) => !fuera.has(claveCorreo(d)));
+  const sinProveedor = (companiaId: number) => companiasSinProveedor.has(companiaId);
+  const dentro = docs.filter((d) => !fuera.has(claveCorreo(d)) && !sinProveedor(d.compania.id));
   const companiasDentro = companias.filter((c) => dentro.some((d) => d.compania.id === c.id));
+  const ciasSinProveedor = companias.filter((c) => sinProveedor(c.id));
+  const textoAviso = aviso?.codigo === 'PROVEEDOR_LOGISTICA_REQUERIDO' && ciasSinProveedor.length > 0
+    ? textoSinProveedorCorreo(ciasSinProveedor.map((c) => c.nombre), dentro.length > 0)
+    : aviso?.texto;
   const trans = transportadora.trim();
   const errTransportadora = intento && (trans.length < L.transportadora.min)
     ? 'Escriba la transportadora que trajo el envío.'
-    : errorCampo?.campo === 'transportadora' ? errorCampo.texto : undefined;
-  const errGuia = errorCampo?.campo === 'guia' ? errorCampo.texto : undefined;
+    : errores.de('transportadora');
+  const errGuia = errores.de('guia');
   const errCosto = (companiaId: number) => {
     const i = companiasDentro.findIndex((c) => c.id === companiaId);
     if (i < 0) return undefined;
     if (intento && parsearPesos(costos[companiaId] ?? '') === null) return textoCampoInvalido('porCompania.0.costo', 'correo');
-    return errorCampo?.campo === `porCompania.${i}.costo` ? errorCampo.texto : undefined;
+    return errores.de(`porCompania.${i}.costo`);
+  };
+  /** Lo que este diálogo pinta bajo un campo; el error de otro (`documentoIds`, `porCompania.0.documentos`…) va como aviso. */
+  const pintado = (campo: string) => {
+    if (campo === 'transportadora' || campo === 'guia') return true;
+    const m = COSTO.exec(campo);
+    return !!m && Number(m[1]) < companiasDentro.length;
   };
   const valido = trans.length >= L.transportadora.min
     && companiasDentro.every((c) => parsearPesos(costos[c.id] ?? '') !== null);
@@ -75,7 +94,7 @@ export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onLis
 
   const confirmar = async () => {
     setIntento(true);
-    setErrorCampo(null);
+    errores.limpiar();
     if (!valido || dentro.length === 0 || excede) { setFoco((f) => f + 1); return; }
     const cuerpo: RecepcionCorreoCuerpo = {
       transportadora: trans,
@@ -103,18 +122,22 @@ export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onLis
         const chip = (err.codigo && CHIP[err.codigo]) || 'Ya no se puede recibir';
         setProblemas((p) => new Map([...p, ...quitadas.map((q) => [q, chip] as const)]));
       }
-      if (err.campo) { setErrorCampo({ campo: err.campo, texto: err.texto }); setFoco((f) => f + 1); }
-      else setAviso({ titulo: err.titulo, texto: err.texto });
+      if (err.campo && pintado(err.campo)) { errores.poner({ campo: err.campo, texto: err.texto }); setFoco((f) => f + 1); }
+      else setAviso({ titulo: err.titulo, texto: err.texto, codigo: err.codigo });
       if (err.recargar) onListaVieja();
     } finally {
       if (vivo.current) setOcupado(false);
     }
   };
-  const alternar = (k: string) => setFuera((f) => {
-    const n = new Set(f);
-    if (n.has(k)) n.delete(k); else n.add(k);
-    return n;
-  });
+  const alternar = (k: string) => {
+    setFuera((f) => {
+      const n = new Set(f);
+      if (n.has(k)) n.delete(k); else n.add(k);
+      return n;
+    });
+    // Marcar o desmarcar mueve el índice de cada compañía en `porCompania`: un error de costo ya no apuntaría a la suya.
+    errores.quitar((c) => COSTO.test(c));
+  };
 
   return (
     <FlitModal title="Recibir por correo" wide onClose={onCerrar} cierreBloqueado={ocupado}
@@ -123,19 +146,23 @@ export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onLis
         {(aviso || excede) && (
           <div className="mb-4">
             <InlineAlert tono="danger" titulo={aviso?.titulo ?? 'No se recibió nada.'}>
-              <p className="m-0">{aviso?.texto ?? excede}</p>
+              <p className="m-0">{textoAviso ?? excede}</p>
             </InlineAlert>
           </div>
         )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Campo label="Transportadora" obligatorio valor={transportadora} onCambio={setTransportadora} disabled={ocupado}
+          <Campo label="Transportadora" obligatorio valor={transportadora} disabled={ocupado}
+            onCambio={(v) => { setTransportadora(v); errores.quitar('transportadora'); }}
             maxLength={L.transportadora.max} placeholder="Ej.: Mensajería Exprés" error={errTransportadora} />
-          <Campo label="Número de guía" opcional valor={guia} onCambio={setGuia} disabled={ocupado} maxLength={L.guia.max} error={errGuia} />
+          <Campo label="Número de guía" opcional valor={guia} disabled={ocupado} maxLength={L.guia.max} error={errGuia}
+            onCambio={(v) => { setGuia(v); errores.quitar('guia'); }} />
         </div>
 
         {companias.map((c) => {
           const suyos = docs.filter((d) => d.compania.id === c.id);
-          const nDentro = suyos.filter((d) => !fuera.has(claveCorreo(d))).length;
+          const bloqueada = sinProveedor(c.id);
+          const nDentro = bloqueada ? 0 : suyos.filter((d) => !fuera.has(claveCorreo(d))).length;
+          const indice = companiasDentro.findIndex((x) => x.id === c.id);
           const tituloId = `${idBase}-${c.id}`;
           return (
             <section key={c.id} aria-labelledby={tituloId} className="mt-4 rounded-[9px] border border-[color:var(--color-border)]">
@@ -146,11 +173,11 @@ export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onLis
                 {suyos.map((d) => {
                   const k = claveCorreo(d);
                   const idCheck = `${idBase}-${k}`;
-                  const problema = problemas.get(k);
+                  const problema = bloqueada ? 'Bloqueado · sin proveedor' : problemas.get(k);
                   return (
                     <li key={k} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[color:var(--color-divider)] px-3 py-2 text-sm">
-                      <input id={idCheck} type="checkbox" checked={!fuera.has(k)} disabled={ocupado} onChange={() => alternar(k)}
-                        className="flit-focus h-4 w-4 shrink-0 accent-[var(--kit-azul)]" />
+                      <input id={idCheck} type="checkbox" checked={!bloqueada && !fuera.has(k)} disabled={ocupado || bloqueada}
+                        onChange={() => alternar(k)} className="flit-focus h-4 w-4 shrink-0 accent-[var(--kit-azul)]" />
                       <label htmlFor={idCheck} className="flex min-w-[14rem] flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                         <Placa placa={d.placa} />
                         <span className="min-w-[9rem] flex-1">
@@ -165,11 +192,15 @@ export default function ModalRecepcionCorreo({ docs, onCerrar, onRecibido, onLis
               </ul>
               <div className="px-3 py-3">
                 <Campo label={<>Costo del envío<span className="sr-only"> de {c.nombre}</span></>} obligatorio={nDentro > 0}
-                  prefijo="$" inputMode="decimal" valor={costos[c.id] ?? ''} disabled={ocupado || nDentro === 0}
-                  onCambio={(v) => setCostos((x) => ({ ...x, [c.id]: v }))} error={errCosto(c.id)}
-                  ayuda={nDentro === 0
-                    ? 'Sin documentos marcados: esta compañía no entra en la recepción.'
-                    : 'Lo que cobró la transportadora por los documentos de esta compañía. Se le cobra a la compañía.'} />
+                  // La compañía bloqueada no vuelve a esta recepción: su costo no se cobra, así que no se queda a la vista.
+                  prefijo="$" inputMode="decimal" valor={bloqueada ? '' : (costos[c.id] ?? '')} disabled={ocupado || nDentro === 0}
+                  onCambio={(v) => { setCostos((x) => ({ ...x, [c.id]: v })); errores.quitar(`porCompania.${indice}.costo`); }}
+                  error={errCosto(c.id)}
+                  ayuda={bloqueada
+                    ? 'Sin proveedor de logística: esta compañía no entra en la recepción hasta que se le asigne uno en Parametrización.'
+                    : nDentro === 0
+                      ? 'Sin documentos marcados: esta compañía no entra en la recepción.'
+                      : 'Lo que cobró la transportadora por los documentos de esta compañía. Se le cobra a la compañía.'} />
               </div>
             </section>
           );

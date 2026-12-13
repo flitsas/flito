@@ -1,7 +1,7 @@
 // Épica #15021, B3U-b — piezas compartidas de «En camino» y «En FLIT» (UX `docs/ux/logistica-tramos-en-flit-15021.md`
 // §13 y §16). Solo composición del kit `components/flit/` y de sus tokens: ningún color ni componente nuevo. La tinta,
 // el rótulo, las dos líneas y la botonera son las de «Hoy» (`hoy/piezasHoy.tsx`) y se reusan tal cual.
-import { useEffect, useId, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useState, type ReactNode, type RefObject } from 'react';
 import type { MensajeroEntregaDto, TipoDocumentoRecogida } from '@operaciones/shared-types';
 import Placa from '../../flit/Placa';
 import StatusChip from '../../flit/StatusChip';
@@ -48,10 +48,32 @@ export function EsqueletoEtapa({ etiqueta }: { etiqueta: string }) {
   );
 }
 
-/** Días en FLIT: «Día 1» · «Día 2» · «Día 3 · alerta». La palabra va en el texto; la alerta la marca el API. */
-export function ChipDias({ dias, alerta, umbral }: { dias: number; alerta: boolean; umbral: number }) {
-  const c = chipDias(dias, alerta, umbral);
+/** Días en FLIT, como en «Hoy»: «Día 1» · «Día 2» · «Día 3 · alerta». La palabra va en el texto; la alerta la marca el API. */
+export function ChipDias({ dias, alerta }: { dias: number; alerta: boolean }) {
+  const c = chipDias(dias, alerta);
   return <StatusChip tone={c.tono}>{c.texto}</StatusChip>;
+}
+
+/**
+ * El error que el servidor puso bajo un campo (400 `DATOS_INVALIDOS` con `campo`, o un 422 que se pinta bajo uno). Se
+ * pinta solo si el diálogo tiene ese campo (`pintado`); si no, va como aviso con el copy genérico, para que nunca se
+ * pierda. Y se borra en cuanto el usuario toca ese campo: tras corregirlo, no sigue marcado `aria-invalid`.
+ */
+export interface ErrorDeCampo { campo: string; texto: string }
+
+export function useErrorDeCampo() {
+  const [error, setError] = useState<ErrorDeCampo | null>(null);
+  return {
+    error,
+    /** El texto del servidor para este campo (o para el primero que cumpla el predicado). */
+    de: (campo: string | ((c: string) => boolean)) =>
+      (error && (typeof campo === 'string' ? error.campo === campo : campo(error.campo)) ? error.texto : undefined),
+    poner: setError,
+    /** El usuario tocó el campo: su error del servidor se va. */
+    quitar: (campo: string | ((c: string) => boolean)) =>
+      setError((e) => (e && (typeof campo === 'string' ? e.campo === campo : campo(e.campo)) ? null : e)),
+    limpiar: () => setError(null),
+  };
 }
 
 export interface DocDeLista {
