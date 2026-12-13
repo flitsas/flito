@@ -283,7 +283,7 @@ async function tokenConFunciones(sub: number, role: 'financiera' | 'auditor' | '
 }
 
 describe('tarifas — vista por cliente y capacidades por motor (AC12, AC16)', () => {
-  it('financiera (reparto de partida) → 200 con las 5 filas fijas, null donde no hay vigencia y capacidades true', async () => {
+  it('financiera (reparto de partida) → 200 con las 6 filas fijas, null donde no hay vigencia y capacidades true', async () => {
     selectMock
       .mockReturnValueOnce(chain([compania7]))
       .mockReturnValueOnce(chain([abierta(), abierta({ id: 'v-lg', concepto: 'logistica', tipoTramite: null, valor: '45000.00' })]));
@@ -295,6 +295,8 @@ describe('tarifas — vista por cliente y capacidades por motor (AC12, AC16)', (
       'tramite_digital:MATRICULA', 'tramite_digital:TRASPASO', 'tramite_digital:OTROS', 'logistica:null',
       // HU #14118: la vista añade la fila del precio FLIT (`logistica_flit`), sin vigencia aquí → valor null.
       'logistica_flit:null',
+      // Épica #15021: y la del tramo FLIT → cliente (`logistica_flit_cliente`), también sin vigencia → valor null.
+      'logistica_flit_cliente:null',
     ]);
     expect(r.body.tarifas[0]).toEqual({
       concepto: 'tramite_digital', tipoTramite: 'MATRICULA', vigenciaId: 'v-1', valor: 270000,
