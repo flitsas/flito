@@ -5,6 +5,7 @@ import { ETAPAS_LOGISTICA, RUTA_CONSOLA_LOGISTICA, type EtapaLogistica, type Tip
 import { FUNCION_RESOLVER_TRAMITE } from '../bandeja/tipos';
 import { FUNCION_RECOGIDA_VER } from '../hoy/piezasHoy';
 import { FUNCION_FLIT_RECIBIR } from '../en-camino/SeccionEnCamino';
+import { FN_DIRECCIONES } from '../direcciones/direccionesUi';
 import type { PermisosActas } from '../TabActas';
 
 export interface CapacidadesLogistica {
@@ -23,6 +24,8 @@ export interface CapacidadesLogistica {
   puedeGestionarMotivos: boolean;
   /** «Configuración › Viajes adicionales». */
   puedeViajesAdicionales: boolean;
+  /** B4-UI: «Configuración › Direcciones de entrega» (antes la pestaña de la consola); sin enlace o proveedor. */
+  puedeVerDirecciones: boolean;
   /** HU #14125: «Entregas › Todos los viajes» (`TabEntregas`). */
   puedeVerEntregas: boolean;
   /** «Anular viaje» de `TabEntregas`: sin la función, el resumen de «Todos los viajes» no lo ofrece. */
@@ -84,6 +87,8 @@ export function capacidadesLogistica(hasFuncion: (f: string) => boolean, tipoEnl
     puedeOperarRecogida: hasFuncion('logistica.recogida.operar') && !conEnlace,
     puedeVerFlit: consolaVer && (!conEnlace || esProveedor),
     puedeBuscarHistorial: consolaVer && (!conEnlace || esProveedor),
+    // B4-UI (`soloSinEnlaceOProveedor`), la guarda de su pestaña de antes.
+    puedeVerDirecciones: hasFuncion(FN_DIRECCIONES.ver) && (!conEnlace || esProveedor),
   };
 }
 

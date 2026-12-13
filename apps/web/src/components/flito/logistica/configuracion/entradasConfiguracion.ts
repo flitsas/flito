@@ -19,7 +19,8 @@ export const ENTRADAS_CONFIGURACION: readonly EntradaConfiguracion[] = [
   { id: 'parametros', nombre: 'Parámetros y festivos', detalle: 'Días de alerta, tipos con placa, organismos en ruta y festivos.', icono: 'calendario', visible: (c) => c.puedeVerRecogida },
   { id: 'motivos', nombre: 'Motivos de llegada', detalle: 'Por qué un documento pasa por FLIT.', icono: 'lista', visible: (c) => c.puedeGestionarMotivos },
   { id: 'viajes-adicionales', nombre: 'Viajes adicionales', detalle: 'Cargar viajes extra por placa, con su valor.', icono: 'ruta', visible: (c) => c.puedeViajesAdicionales },
-  // B4-UI: direcciones de entrega («Direcciones de entrega», `marcador`, `logistica.direcciones.ver`).
+  // B4-UI: la libreta de direcciones de entrega, antes pestaña de la consola (D2); edita con `logistica.direcciones.gestionar`.
+  { id: 'direcciones', nombre: 'Direcciones de entrega', detalle: 'La libreta de direcciones de cada compañía.', icono: 'marcador', visible: (c) => c.puedeVerDirecciones },
 ];
 
 export const rutaConfiguracion = (id: string) => `${RUTA_CONSOLA_LOGISTICA}/configuracion/${id}`;

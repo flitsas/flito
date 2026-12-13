@@ -46,6 +46,9 @@ const LT_PENDIENTE = (n: number) => ({
 /** Entra a la consola con `funciones`, sin datos salvo «Hoy» vacío y las licencias pendientes que se pidan. */
 async function entrar(page: Page, funciones: readonly string[], o: { user?: UsuarioFixture; ruta?: string; ltPendientes?: number } = {}) {
   await consolaSinDatos(page);
+  // B3U-b: «En camino» y «En FLIT» cargan lo suyo; aquí, vacías (la etapa pinta su cabecera y su vacío).
+  await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => json(r, { generadoEn: '2026-12-14T15:00:00.000Z', grupos: [], porCorreo: [] }));
+  await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, (r) => json(r, { generadoEn: '2026-12-14T15:00:00.000Z', umbralAlerta: 5, grupos: [] }));
   await servidorRecogida(page, estadoHoy());
   const pendientes = Array.from({ length: o.ltPendientes ?? 0 }, (_, i) => LT_PENDIENTE(i + 1));
   await page.route(/\/api\/flito\/logistica\/pendientes-tramite$/, (r) => json(r, { pendientes }));
@@ -127,7 +130,7 @@ test.describe('Épica #15021 · consola por etapas: tira, URL y regla 2', () => 
     await expect(page).toHaveURL(/\/hoy$/);
     await expect(tiraEtapas(page).getByRole('link')).toHaveText(['Hoy', 'En camino', 'En FLIT', 'Entregas', 'Historial']);
     await abrirEtapa(page, 'en-camino');
-    await expect(page.getByText('Lo que sus mensajeros ya recogieron: lo que aún no tiene viaje y lo que llevan a FLIT.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Lo que sus mensajeros ya recogieron: lo que aún no tiene viaje, lo que llevan a FLIT y lo que se espera por correo.', { exact: false })).toBeVisible();
 
     await page.getByTestId('configuracion-logistica').click();
     const menu = page.getByRole('menu', { name: 'Configuración de Logística' });

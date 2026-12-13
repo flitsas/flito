@@ -16,6 +16,7 @@ import GradientButton from '../../../flit/GradientButton';
 import { FlitCard } from '../../../flit/flitPageKit';
 import { toastOk } from '../../../flit/ToastFlito';
 import { AvisoNoActualizado } from '../consolaLogistica';
+import { COPY_DIRECCIONES as C_DIR } from '../direcciones/direccionesUi';
 import { TINTA_2 } from '../hoy/piezasHoy';
 import { CabeceraEtapa, EsqueletoEtapa } from '../piezasTramos';
 import GrupoEnFlit from './GrupoEnFlit';
@@ -173,10 +174,10 @@ export default function SeccionEnFlit({ onSinAcceso, onCambio }: {
       {modal?.tipo === 'programar' && modal.docs.length > 0 && (
         <ModalProgramarEntrega grupo={modal.grupo} docs={modal.docs} esProveedor={esProveedor}
           onCerrar={() => setModal(null)} onListaVieja={() => cargar(true)}
-          onProgramada={(r, mensajero) => terminar(modal.grupo.compania.id,
+          onProgramada={(r, mensajero, _n, alias) => terminar(modal.grupo.compania.id,
             `Entrega programada con ${mensajero}: ${plural(r.documentos, 'documento', 'documentos')} de ${conPunto(modal.grupo.compania.nombre)} ${esProveedor
               ? 'FLIT se los entrega cuando pase a recogerlos.'
-              : 'Despáchela en «Actas» cuando pase a recogerla.'}`)} />
+              : 'Despáchela en «Actas» cuando pase a recogerla.'}${alias ? ` ${C_DIR.toastGuardada(alias)}` : ''}`)} />
       )}
       {modal?.tipo === 'salida' && modal.docs.length > 0 && (
         <ModalSalidaExterna grupo={modal.grupo} docs={modal.docs}
@@ -185,7 +186,7 @@ export default function SeccionEnFlit({ onSinAcceso, onCambio }: {
             const n = plural(r.documentos, 'documento', 'documentos');
             const cia = modal.grupo.compania.nombre;
             terminar(modal.grupo.compania.id, salida.medio === 'paqueteria'
-              ? `Salida por paquetería registrada: ${n} de ${cia}, guía ${salida.guia}. Quedan en tránsito hasta que confirme la entrega.`
+              ? `Salida por paquetería registrada: ${n} de ${cia}, guía ${salida.guia}. Quedan en tránsito hasta que confirme la entrega.${salida.aliasGuardado ? ` ${C_DIR.toastGuardada(salida.aliasGuardado)}` : ''}`
               : `Entregados a ${salida.receptor}: ${n} de ${conPunto(cia)}`);
           }} />
       )}

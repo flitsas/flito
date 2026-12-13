@@ -39,6 +39,7 @@ import {
 } from '../../db/schema.js';
 import { audit } from '../../shared/middleware/audit.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
+import type { PiiAuditOpts } from '../../shared/pii-audit.js';
 import { COLUMNAS_TRAMITE_DE_DOCUMENTO, exigirDocumentosVivos } from '../../shared/tramite-vigente.js';
 import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
@@ -621,13 +622,15 @@ export async function exigirDespachoDesdeFlitSinEnlace(
 /**
  * G14 (P9): completa el `MiRutaDto` de S1 sin tocar `miRuta`. `recogerEnFlit`: los tramos `registrado` de FLIT al
  * cliente programados desde FLIT (`evento_origen = 'entrega_programada'`) cuya acta `generada` es del usuario; con
- * `operaAjenas`, todos los de su alcance, como `entregas`. Sin contacto ni teléfono. `origen` de cada entrega: el de su
- * tramo, en una consulta por los `trasladoId`; `null` sin traslado. Los dos campos viajan siempre.
+ * `operaAjenas`, todos los de su alcance, como `entregas`. B4-UI (UX B4 §2): cada tarjeta lleva la dirección y el
+ * municipio de la copia del acta; sin contacto ni teléfono. `origen` de cada entrega: el de su tramo, en una consulta por
+ * los `trasladoId`; `null` sin traslado. Los dos campos viajan siempre.
  */
 export async function completarRutaFlit(ruta: MiRutaDto, ctx: LogisticaCtx, exec: DbOrTx = db): Promise<MiRutaDto> {
   const deProveedor = ctx.alcance?.enlace === 'proveedor';
   const tramos = await exec.select({
-    trasladoId: T.id, actaId: A.id, companiaNombre: clients.name, direccionEntrega: A.direccionEntrega, registradoEn: T.registradoEn,
+    trasladoId: T.id, actaId: A.id, companiaNombre: clients.name, direccionEntrega: A.direccionEntrega,
+    direccionMunicipio: A.direccionMunicipio, registradoEn: T.registradoEn,
   }).from(T)
     .innerJoin(A, eq(A.trasladoId, T.id))
     .leftJoin(clients, eq(clients.id, T.companiaId))
@@ -657,7 +660,7 @@ export async function completarRutaFlit(ruta: MiRutaDto, ctx: LogisticaCtx, exec
   const origenDe = new Map(origenes.map((o) => [o.id, o.origen as 'organismo' | 'flit']));
   const recogerEnFlit: RecogerEnFlitDto[] = tramos.map((t) => ({
     trasladoId: t.trasladoId, actaId: t.actaId, companiaNombre: t.companiaNombre ?? null, direccionEntrega: t.direccionEntrega ?? null,
-    programadaEn: iso(t.registradoEn), documentos: documentosDe.get(t.trasladoId) ?? [],
+    direccionMunicipio: t.direccionMunicipio ?? null, programadaEn: iso(t.registradoEn), documentos: documentosDe.get(t.trasladoId) ?? [],
   }));
   return {
     ...ruta,
@@ -666,10 +669,43 @@ export async function completarRutaFlit(ruta: MiRutaDto, ctx: LogisticaCtx, exec
   };
 }
 
+/** B4-UI: columna de `flito_logistica_actas` de cada campo de «Dónde entregar»; este orden es el de `camposAccedidos`. */
+const COLUMNA_PII_DONDE_ENTREGAR = {
+  direccionEntrega: 'direccion_entrega', direccionMunicipio: 'direccion_municipio', direccionIndicaciones: 'direccion_indicaciones',
+  contactoNombre: 'contacto_nombre', contactoTelefono: 'contacto_telefono',
+} as const;
+type CampoPiiDondeEntregar = keyof typeof COLUMNA_PII_DONDE_ENTREGAR;
+const CAMPOS_PII_ENTREGA = Object.keys(COLUMNA_PII_DONDE_ENTREGAR) as CampoPiiDondeEntregar[];
+/** La tarjeta de «Recoger en FLIT» muestra dirección y municipio, sin contacto ni teléfono. */
+const CAMPOS_PII_TARJETA: readonly CampoPiiDondeEntregar[] = ['direccionEntrega', 'direccionMunicipio'];
+
+/**
+ * B4-UI, AGENTS.md §16: la ÚNICA fila de `pii_access_log` de `GET /mi-ruta` por la copia del acta; `null` = nada que
+ * registrar. Cuenta las entregas con algún campo de «Dónde entregar» (`n`) y las tarjetas con dirección o municipio
+ * (`m`); `camposAccedidos` = las columnas que vinieron con algún valor no nulo, en el orden fijo de arriba. El motivo
+ * (`mi-ruta:entregas=<n>[,recoger_en_flit=<m>]`) lleva solo conteos: sin ids ni PII. `undefined` cuenta como `null`.
+ */
+export function filaPiiMiRuta(ruta: MiRutaDto): PiiAuditOpts | null {
+  const leidos = new Set<CampoPiiDondeEntregar>();
+  const conValor = (fila: Partial<Record<CampoPiiDondeEntregar, string | null>>, campos: readonly CampoPiiDondeEntregar[]): boolean => {
+    const presentes = campos.filter((c) => (fila[c] ?? null) !== null);
+    for (const c of presentes) leidos.add(c);
+    return presentes.length > 0;
+  };
+  const entregas = ruta.entregas.filter((e) => conValor(e, CAMPOS_PII_ENTREGA)).length;
+  const tarjetas = (ruta.recogerEnFlit ?? []).filter((t) => conValor(t, CAMPOS_PII_TARJETA)).length;
+  if (!entregas && !tarjetas) return null;
+  return {
+    resourceTipo: 'flito_logistica_acta', accion: 'read',
+    camposAccedidos: CAMPOS_PII_ENTREGA.filter((c) => leidos.has(c)).map((c) => COLUMNA_PII_DONDE_ENTREGAR[c]),
+    motivo: `mi-ruta:entregas=${entregas}${tarjetas ? `,recoger_en_flit=${tarjetas}` : ''}`,
+  };
+}
+
 /**
  * G14, AGENTS.md §16: cada tarjeta de «Recoger en FLIT» muestra el nombre de la compañía (`clients.name`). Con tarjetas,
- * la lectura queda en `pii_access_log` con una fila por tarjeta, como R7 y «En camino» (falla abierto). La dirección la
- * registra el handler de `/mi-ruta` junto con la de `entregas` (criterio de B2a).
+ * la lectura queda en `pii_access_log` con una fila por tarjeta, como R7 y «En camino» (falla abierto). La dirección y el
+ * municipio los registra el handler de `/mi-ruta` en la fila de `entregas` (`filaPiiMiRuta`).
  */
 export async function registrarLecturaRecogerEnFlit(req: Request, ruta: MiRutaDto): Promise<void> {
   const filas = ruta.recogerEnFlit?.length ?? 0;

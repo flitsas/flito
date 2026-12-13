@@ -9,7 +9,7 @@
 // las mismas condiciones por función. Cada etapa carga lo suyo al entrar. Una etapa que responde 403 sale de la tira y
 // deja el aviso de página (regla 2); una ruta desconocida o no visible va a la primera etapa visible, con el mismo aviso.
 // La búsqueda del «Historial» vive aquí (`useHistorialPlaca`): sigue al cambiar de etapa y se pierde al recargar.
-import { useCallback, useEffect, type ReactElement } from 'react';
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { EtapaLogistica } from '@operaciones/shared-types';
 import { useAuth } from '../lib/auth';
@@ -48,12 +48,13 @@ function SinAcceso({ aviso, a, onAviso }: { aviso: AvisoAcceso; a: string; onAvi
 }
 
 /** `/configuracion/:entrada`: la sub-vista, o la primera etapa con el aviso si el rol no ve esa entrada. */
-function RutaConfiguracion({ entradas, c, volver, inicio, onAviso }: {
+function RutaConfiguracion({ entradas, c, volver, inicio, onAviso, onSinAcceso }: {
   entradas: readonly EntradaConfiguracion[];
   c: CapacidadesLogistica;
   volver: { texto: string; ruta: string } | null;
   inicio: string;
   onAviso: (x: AvisoAcceso) => void;
+  onSinAcceso: (id: string) => void;
 }) {
   const { entrada } = useParams();
   const e = entradas.find((x) => x.id === entrada);
@@ -61,7 +62,7 @@ function RutaConfiguracion({ entradas, c, volver, inicio, onAviso }: {
     const nombre = ENTRADAS_CONFIGURACION.find((x) => x.id === entrada)?.nombre ?? null;
     return <SinAcceso aviso={{ nombre, enBarra: false }} a={inicio} onAviso={onAviso} />;
   }
-  return <SubvistaConfiguracion entrada={e} c={c} volver={volver} />;
+  return <SubvistaConfiguracion entrada={e} c={c} volver={volver} onSinAcceso={onSinAcceso} />;
 }
 
 /** El origen de la sub-vista de «Configuración»: viaja en el estado de navegación, nunca en la URL. */
@@ -75,8 +76,13 @@ export default function FlitoLogistica() {
   const { c, perdidas, perder, avisoAcceso, setAvisoAcceso, ltPend, modales: m } = consola;
   const historial = useHistorialPlaca(useCallback(() => perder('historial'), [perder]));
 
+  // Entradas de «Configuración» cuyo endpoint respondió 403 con la página abierta: salen del menú (como las etapas de
+  // la tira) y la ruta lleva a la primera etapa con «Ya no tiene acceso a «X».».
+  const [configPerdidas, setConfigPerdidas] = useState<ReadonlySet<string>>(() => new Set());
+  const perderEntrada = useCallback((id: string) => setConfigPerdidas((p) => (p.has(id) ? p : new Set(p).add(id))), []);
+
   const visibles = etapasVisibles(c, perdidas);
-  const entradas = entradasVisibles(c);
+  const entradas = entradasVisibles(c).filter((e) => !configPerdidas.has(e.id));
   // Con alguna etapa, la primera; si el rol solo tiene «Configuración» (p. ej. solo los motivos), su primera entrada.
   const inicio = visibles[0] ? rutaEtapa(visibles[0]) : entradas[0] ? rutaConfiguracion(entradas[0].id) : null;
 
@@ -142,7 +148,8 @@ export default function FlitoLogistica() {
         <Route path="entregas/cerradas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="historial" element={conEtapa('historial', <EtapaHistorial consola={consola} historial={historial} />)} />
         <Route path="configuracion/:entrada"
-          element={<RutaConfiguracion entradas={entradas} c={c} volver={volver} inicio={inicio} onAviso={setAvisoAcceso} />} />
+          element={<RutaConfiguracion entradas={entradas} c={c} volver={volver} inicio={inicio} onAviso={setAvisoAcceso}
+            onSinAcceso={perderEntrada} />} />
         <Route path="*" element={sinAcceso({ nombre: null, enBarra: false })} />
       </Routes>
 

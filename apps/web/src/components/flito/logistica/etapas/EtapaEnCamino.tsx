@@ -33,7 +33,7 @@ export default function EtapaEnCamino({ consola }: { consola: ConsolaLogistica }
       <CabeceraEtapa titulo="En camino" linea={c.esProveedor ? LINEA_PROVEEDOR : LINEA_OPERACIONES} />
 
       {conSeccion && f.facetasCarga === 'cargando' && (
-        <div role="status" aria-busy="true" aria-label="Cargando lo que viene en camino"><EsqueletoTarjetas /></div>
+        <div role="status" aria-busy="true" aria-label="Cargando lo recogido sin viaje"><EsqueletoTarjetas /></div>
       )}
       {conSeccion && f.facetasCarga === 'error' && (
         <FlitAcordeon nivel={2} titulo="Recogido, sin viaje" abierto={abierto} onToggle={() => setAbierto((x) => !x)}>

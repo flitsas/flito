@@ -108,7 +108,7 @@ test.describe('Logística — Enviar a cliente', () => {
     await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Enviar a cliente' }).click();
-    await expect(page.getByRole('alert')).toContainText('Alguna LT ya no está en FLIT.');
+    await expect(page.getByRole('alert').filter({ hasText: 'Alguna LT' })).toContainText('Alguna LT ya no está en FLIT.');
     await expect(page.getByText('TrasladoOrigenMixtoError')).toHaveCount(0);
   });
 
@@ -121,7 +121,7 @@ test.describe('Logística — Enviar a cliente', () => {
     await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Enviar a cliente' }).click();
-    await expect(page.getByRole('alert')).toContainText('Alguna LT ya no es del proveedor actual de la compañía.');
+    await expect(page.getByRole('alert').filter({ hasText: 'Alguna LT' })).toContainText('Alguna LT ya no es del proveedor actual de la compañía.');
     await expect(page.getByText(crudo)).toHaveCount(0);
   });
 

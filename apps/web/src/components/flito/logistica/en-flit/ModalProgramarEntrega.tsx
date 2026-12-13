@@ -1,11 +1,11 @@
 // Épica #15021, B3U-b — «Programar entrega» (UX §4 F3 y §8; `POST …/flit/entregas-programadas`, G5 y G6).
 // Mensajero obligatorio (los de FLITO y los del proveedor de la compañía, R13; al coordinador, solo los suyos) y la
-// dirección de la ficha o «Sin dirección por ahora». Sin tarifa no bloquea (P12, Q5): aviso informativo. Errores en
+// dirección de entrega con `SelectorDireccion` (B4-UI: una guardada, otra dirección o sin dirección). Sin tarifa no bloquea (P12, Q5): aviso informativo. Errores en
 // palabras de negocio: 422 mensajero no asignable (bajo el select y la lista se recarga en silencio) · 409 documentos
 // que ya no están en FLIT o ya tienen una entrega (se quitan y se confirma de nuevo). Al proveedor, sin precio (D4).
 import { useEffect, useRef, useState } from 'react';
 import type {
-  DireccionEntregaCuerpo, DocumentoEnFlitDto, GrupoEnFlitDto, MensajeroEntregaDto, ProgramarEntregaCuerpo, TrasladoCreadoDto,
+  DocumentoEnFlitDto, GrupoEnFlitDto, MensajeroEntregaDto, ProgramarEntregaCuerpo, TrasladoCreadoDto,
 } from '@operaciones/shared-types';
 import FlitModal from '../../../flit/FlitModal';
 import InlineAlert from '../../../flit/InlineAlert';
@@ -15,10 +15,9 @@ import { flitBtnPrimary, flitBtnSecondary, flitBtnSecondarySm } from '../../../f
 import { crearClaveIdempotente, errorFlit, mensajerosDeEntrega, programarEntrega } from '../../../../lib/logisticaTramosApi';
 import { pesos } from '../../../../lib/pesos';
 import { plural } from '../../../../lib/recogidaHoy';
-import { direccionDesdeFicha, validarDireccion } from '../../../../lib/tramos';
 import { Botonera, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
 import { ChipDias, ListaDocs, SelectMensajero, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
-import BloqueDireccion from './BloqueDireccion';
+import SelectorDireccion, { useSelectorDireccion } from '../direcciones/SelectorDireccion';
 
 type Carga = 'cargando' | 'error' | 'ok';
 
@@ -27,7 +26,8 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
   docs: DocumentoEnFlitDto[];
   esProveedor: boolean;
   onCerrar: () => void;
-  onProgramada: (r: TrasladoCreadoDto, mensajero: string, documentos: number) => void;
+  /** `aliasGuardado`: la dirección escrita quedó guardada en la libreta con ese alias (cola del toast). */
+  onProgramada: (r: TrasladoCreadoDto, mensajero: string, documentos: number, aliasGuardado: string | null) => void;
   /** Lo que se ve quedó viejo (409, 403, 404): la etapa recarga su lista. */
   onListaVieja: () => void;
 }) {
@@ -35,7 +35,7 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
   const [carga, setCarga] = useState<Carga>('cargando');
   const [mensajeros, setMensajeros] = useState<MensajeroEntregaDto[]>([]);
   const [sel, setSel] = useState('');
-  const [direccion, setDireccion] = useState<DireccionEntregaCuerpo>(() => direccionDesdeFicha(grupo.direccionFicha));
+  const selector = useSelectorDireccion(cia.id, grupo.direccionFicha);
   const [fuera, setFuera] = useState<ReadonlySet<string>>(() => new Set());
   const [intento, setIntento] = useState(false);
   const [foco, setFoco] = useState(0);
@@ -81,10 +81,10 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
   const confirmar = async () => {
     setIntento(true);
     errores.limpiar();
-    const dirValida = Object.keys(validarDireccion(direccion)).length === 0;
-    if (!elegido || !dirValida || dentro.length === 0) { setFoco((f) => f + 1); return; }
+    if (!elegido || !selector.valida() || dentro.length === 0) { setFoco((f) => f + 1); return; }
+    const alias = selector.aliasGuardado();
     const cuerpo: ProgramarEntregaCuerpo = {
-      companiaId: cia.id, documentoIds: dentro.map((d) => d.documentoId), mensajeroId: elegido.id, direccion,
+      companiaId: cia.id, documentoIds: dentro.map((d) => d.documentoId), mensajeroId: elegido.id, direccion: selector.cuerpo(),
     };
     const k = clave.current.para(cuerpo);
     setOcupado(true);
@@ -92,7 +92,7 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
     try {
       const r = await programarEntrega(cuerpo, k);
       clave.current.olvidar();
-      onProgramada(r, elegido.nombre, dentro.length);
+      onProgramada(r, elegido.nombre, dentro.length, alias);
     } catch (e) {
       const err = errorFlit(e, 'programar', {
         mensajero: elegido.nombre,
@@ -102,7 +102,8 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
       if (!vivo.current) return;
       if (err.documentoIds.length > 0) setFuera((f) => new Set([...f, ...err.documentoIds]));
       if (err.codigo === 'MENSAJERO_NO_ASIGNABLE') { setSel(''); cargarMensajeros(true); }
-      if (err.campo && pintado(err.campo)) { errores.poner({ campo: err.campo, texto: err.texto }); setFoco((f) => f + 1); }
+      if (selector.tomarError(err.codigo, err.texto)) setFoco((f) => f + 1);
+      else if (err.campo && pintado(err.campo)) { errores.poner({ campo: err.campo, texto: err.texto }); setFoco((f) => f + 1); }
       else setAviso({ titulo: err.titulo, texto: err.texto });
       if (err.recargar) onListaVieja();
     } finally {
@@ -146,9 +147,10 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
           )}
         </div>
 
-        <BloqueDireccion value={direccion} onChange={(v) => { setDireccion(v); errores.quitar(esDireccion); }}
-          ficha={grupo.direccionFicha} intento={intento}
-          disabled={ocupado} errorServidor={errDireccion} />
+        <div onChangeCapture={() => errores.quitar(esDireccion)}>
+          <SelectorDireccion ctl={selector} companiaNombre={cia.nombre} intento={intento}
+            disabled={ocupado} errorServidor={errDireccion} />
+        </div>
 
         {tieneTarifa && (typeof grupo.tarifaFlitCliente === 'number' ? (
           <p className={`mb-0 mt-4 text-sm ${TINTA_2}`}>
@@ -168,7 +170,7 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
 
         <Botonera>
           <button type="button" className={`${flitBtnSecondary} w-full sm:w-auto`} disabled={ocupado} onClick={onCerrar}>Cancelar</button>
-          <button type="button" className={`${flitBtnPrimary} w-full sm:w-auto`} disabled={ocupado || dentro.length === 0 || carga !== 'ok' || sinMensajeros}
+          <button type="button" className={`${flitBtnPrimary} w-full sm:w-auto`} disabled={ocupado || dentro.length === 0 || carga !== 'ok' || sinMensajeros || !selector.listo}
             aria-busy={ocupado || undefined} onClick={() => void confirmar()}>
             {ocupado ? 'Programando…' : `Programar entrega (${dentro.length})`}
           </button>

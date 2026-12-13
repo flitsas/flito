@@ -11,7 +11,7 @@ import { expect, type Page } from '@playwright/test';
 export type EtapaConsola = 'hoy' | 'en-camino' | 'en-flit' | 'entregas' | 'historial';
 /** Sub-vistas con URL propia dentro de una etapa. */
 export type SubvistaConsola = 'hoy/licencias-pendientes' | 'entregas/cerradas';
-export type EntradaConfiguracion = 'parametros' | 'motivos' | 'viajes-adicionales';
+export type EntradaConfiguracion = 'parametros' | 'motivos' | 'viajes-adicionales' | 'direcciones';
 
 export const RUTA_CONSOLA = '/flito/logistica';
 
@@ -27,6 +27,7 @@ const NOMBRE_ENTRADA: Record<EntradaConfiguracion, string> = {
   parametros: 'Parámetros y festivos',
   motivos: 'Motivos de llegada',
   'viajes-adicionales': 'Viajes adicionales',
+  direcciones: 'Direcciones de entrega',
 };
 
 const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

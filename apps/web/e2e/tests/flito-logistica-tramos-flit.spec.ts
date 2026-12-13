@@ -153,6 +153,9 @@ async function mockConsola(page: Page, actas: unknown[] = ACTAS) {
   await page.route(/\/api\/flito\/logistica\/facetas/, (r) => r.fulfill(json({ estados: [], empresas: [], organismos: [], companiasCerrables: [] })));
   await page.route(/\/api\/flito\/logistica\/actas$/, (r) => r.fulfill(json(actas)));
   await page.route(/\/api\/flito\/logistica\/pendientes-tramite$/, (r) => r.fulfill(json({ pendientes: [] })));
+  // B4-UI: el selector de dirección de los modales lee la libreta de la compañía. Aquí, sin guardadas: se propone la
+  // ficha (los casos de la libreta viven en `flito-logistica-selector-direccion.spec.ts`).
+  await page.route(/\/api\/flito\/logistica\/direcciones\/companias\/\d+$/, (r) => r.fulfill(json({ direcciones: [], ficha: null })));
 }
 
 const entrar = async (page: Page, funciones: string[] = OPERACIONES_FLIT) => {
@@ -592,7 +595,8 @@ test.describe('«En camino» (G1–G3)', () => {
     await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(EN_CAMINO)));
     await abrirPestana(page, 'En camino');
-    await expect(page.getByText('Lo que sus mensajeros llevan a FLIT y lo que se espera por correo. FLIT confirma la recepción cuando se lo entregan.')).toBeVisible();
+    // B5U: la línea es la de la etapa «En camino» (la sección de B3U-b va sin su cabecera).
+    await expect(page.getByText('Lo que sus mensajeros ya recogieron: lo que aún no tiene viaje, lo que llevan a FLIT y lo que se espera por correo. FLIT confirma la recepción cuando se lo entregan.')).toBeVisible();
     await expect(page.getByRole('table').first().getByText('ZZA 101')).toBeVisible();
     await expect(page.getByText('ZZC 314')).toBeVisible();
     // Con enlace no recibe aunque le asignen la función: ni «Recibí…», ni «No llegó», ni marcar lo del correo.
@@ -789,7 +793,7 @@ test.describe('«En FLIT» (G4–G7)', () => {
     expect(clave).not.toBe('');
   });
 
-  test('programar «Sin dirección por ahora» (ficha sin dirección) y sin tarifa: aviso informativo, no bloquea', async ({ page }) => {
+  test('programar «Sin dirección» (ficha sin dirección) y sin tarifa: aviso informativo, no bloquea', async ({ page }) => {
     await abrirEnFlit(page);
     let cuerpo: Record<string, unknown> | null = null;
     await page.route(/\/api\/flito\/logistica\/flit\/entregas-programadas$/, (r) => {
@@ -800,7 +804,7 @@ test.describe('«En FLIT» (G4–G7)', () => {
     await page.getByRole('button', { name: 'Programar entrega (1)' }).click();
     const modal = page.getByRole('dialog', { name: 'Programar entrega' });
     await expect(modal.getByText('Sin tarifa «Entrega de FLIT a cliente»')).toBeVisible();
-    await expect(modal.getByRole('radio', { name: /Sin dirección por ahora/ })).toBeChecked();
+    await expect(modal.getByRole('radio', { name: 'Sin dirección', exact: true })).toBeChecked();
     await modal.getByRole('combobox', { name: /Mensajero/ }).selectOption({ label: 'Carlos Flito' });
     await modal.getByRole('button', { name: 'Programar entrega (1)' }).click();
     await expect(page.getByText(/Entrega programada con Carlos Flito: 1 documento de Concesionario Demo S\.A\./)).toBeVisible();
@@ -925,7 +929,10 @@ test.describe('«En FLIT» (G4–G7)', () => {
       medio: 'paqueteria', companiaId: LEASING.id, documentoIds: ['df-1'], transportadora: 'Servientrega Demo', guia: '7781-2290',
       costo: 22500,
       // La dirección de la ficha tal cual, sin tocarla: libre y sin guardar (B4).
-      direccion: { libre: { direccion: 'Calle 10 # 43-20', municipio: 'Loma Verde' }, guardar: false },
+      direccion: {
+        libre: { direccion: 'Calle 10 # 43-20', municipio: 'Loma Verde', indicaciones: null, contactoNombre: null, contactoTelefono: null },
+        guardar: false,
+      },
     });
   });
 

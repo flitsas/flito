@@ -224,7 +224,12 @@ export const MI_RUTA_DEMO = {
       actaId: 'acta-demo-1',
       companiaNombre: EMPRESAS_DEMO[0],
       direccionEntrega: 'Calle 10 # 20-30',
+      // Épica #15021 (B4-UI): la copia del acta para «Dónde entregar» y el origen del tramo («desde FLIT»).
+      direccionMunicipio: 'Manizales',
+      direccionIndicaciones: 'Recepción del piso 2, preguntar por Contabilidad',
       contactoNombre: NOMBRES_DEMO[2],
+      contactoTelefono: DATOS_DEMO.telefonos[2],
+      origen: 'flit',
       documentos: [
         { id: 'doc-demo-1', placa: DATOS_DEMO.placas[2], idFlit: 'FLIT-DEMO-1', numeroLt: 'LT90000000303' },
       ],
@@ -1303,6 +1308,38 @@ export const LOGISTICA_EN_FLIT_DEMO = {
   ],
 };
 
+/** Mensajeros de «Programar entrega» (Épica #15021, B3U-b): los de FLITO y los del proveedor de la compañía. */
+export const LOGISTICA_MENSAJEROS_ENTREGA_DEMO = {
+  companiaId: 901, proveedor: PROVEEDOR_TRAMOS_DEMO,
+  mensajeros: [
+    { id: 31, nombre: NOMBRES_DEMO[3], proveedor: PROVEEDOR_TRAMOS_DEMO },
+    { id: 32, nombre: NOMBRES_DEMO[4], proveedor: null },
+  ],
+};
+
+/** Libreta de direcciones de entrega de la compañía demo 901 (Épica #15021, B4-UI). Contactos de `NOMBRES_DEMO`. */
+const direccionDemo = (n: number, alias: string, extra: Record<string, unknown>) => ({
+  id: `d0000000-0000-4000-8000-00000000090${n}`, companiaId: 901, alias, direccion: `Calle Demo ${n} # 10-20`,
+  municipio: 'Manizales', indicaciones: null, contactoNombre: null, contactoTelefono: null, predeterminada: false,
+  activa: true, actualizadoEn: '2026-10-20T15:00:00.000Z', ...extra,
+});
+export const LOGISTICA_DIRECCIONES_DEMO = {
+  direcciones: [
+    direccionDemo(1, 'Sede principal', {
+      direccion: 'Carrera Demo # 12-34, oficina 501', indicaciones: 'Recepción del piso 5, preguntar por Contabilidad',
+      contactoNombre: NOMBRES_DEMO[2], contactoTelefono: DATOS_DEMO.telefonos[0], predeterminada: true,
+    }),
+    direccionDemo(2, 'Bodega Norte', { municipio: 'Villamaría', contactoNombre: NOMBRES_DEMO[1], contactoTelefono: DATOS_DEMO.telefonos[1] }),
+    direccionDemo(3, 'Archivo central', { indicaciones: 'Entrada por la portería de carga' }),
+  ],
+  ficha: { direccion: 'Carrera Demo # 12-34', municipio: 'Manizales' },
+};
+/** Las compañías de «Configuración › Direcciones de entrega» de la consola. */
+export const LOGISTICA_DIRECCIONES_COMPANIAS_DEMO = [
+  { id: 901, nombre: EMPRESAS_DEMO[0] },
+  { id: 902, nombre: EMPRESAS_DEMO[1] },
+];
+
 /** Para la prueba de datos demo: el `nombre` de un organismo de tránsito es real (permitido) y se recorre con otra clave. */
 function conOrganismoAparte(valor: unknown): unknown {
   if (Array.isArray(valor)) return valor.map(conOrganismoAparte);
@@ -1992,6 +2029,14 @@ export const FIXTURES_DEMO: Record<string, unknown> = {
   // ── Logística: «En camino» y «En FLIT» (Épica #15021, B3U-b) ──
   LOGISTICA_EN_CAMINO_DEMO: conOrganismoAparte(LOGISTICA_EN_CAMINO_DEMO),
   LOGISTICA_EN_FLIT_DEMO: conOrganismoAparte(LOGISTICA_EN_FLIT_DEMO),
+  // ── Logística: direcciones de entrega (Épica #15021, B4-UI) ──
+  LOGISTICA_MENSAJEROS_ENTREGA_DEMO,
+  // El `alias` de una dirección («Sede principal») no es una empresa: se recorre con otra clave.
+  LOGISTICA_DIRECCIONES_DEMO: {
+    ...LOGISTICA_DIRECCIONES_DEMO,
+    direcciones: LOGISTICA_DIRECCIONES_DEMO.direcciones.map(({ alias, ...d }) => ({ ...d, aliasDireccion: alias })),
+  },
+  LOGISTICA_DIRECCIONES_COMPANIAS_DEMO,
   // ── Área Super Admin (HU #13774) ──
   USUARIOS_DEMO,
   // `titular` y `actor` del historial son objetos: se recorren sus campos (`username`, `email`) bajo otra clave.

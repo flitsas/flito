@@ -1,7 +1,7 @@
 // Épica #15021, B3U-b — piezas compartidas de «En camino» y «En FLIT» (UX `docs/ux/logistica-tramos-en-flit-15021.md`
 // §13 y §16). Solo composición del kit `components/flit/` y de sus tokens: ningún color ni componente nuevo. La tinta,
 // el rótulo, las dos líneas y la botonera son las de «Hoy» (`hoy/piezasHoy.tsx`) y se reusan tal cual.
-import { useEffect, useId, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import type { MensajeroEntregaDto, TipoDocumentoRecogida } from '@operaciones/shared-types';
 import Placa from '../../flit/Placa';
 import StatusChip from '../../flit/StatusChip';
@@ -108,23 +108,26 @@ export function ListaDocs<T extends DocDeLista>({ docs, etiqueta, fin }: { docs:
 
 /**
  * Campo de texto del kit (`flitInp`) con su rótulo, ayuda y error enlazados por `aria-describedby`. El error no lleva
- * `role="alert"`: al intentar confirmar, el foco va al primer campo inválido y el lector lee su descripción.
+ * `role="alert"`: al intentar confirmar, el foco va al primer campo inválido y el lector lee su descripción. Única
+ * fuente del campo de los diálogos de Logística (tramos y libreta de direcciones, Épica #15021 B4-UI): `inputMode="tel"`
+ * pinta `type="tel"`, y `autoComplete` es `off` por defecto (datos de terceros, nunca del usuario).
  */
 export function Campo({
   label, valor, onCambio, error, ayuda, obligatorio, opcional, placeholder, prefijo, inputMode, disabled, maxLength,
-  autoComplete = 'off', className = '',
+  autoComplete = 'off', className = '', inputRef,
 }: {
   label: ReactNode; valor: string; onCambio: (v: string) => void; error?: string; ayuda?: ReactNode;
   obligatorio?: boolean; opcional?: boolean; placeholder?: string; prefijo?: string;
   inputMode?: 'text' | 'numeric' | 'decimal' | 'tel'; disabled?: boolean; maxLength?: number; autoComplete?: string;
-  className?: string;
+  className?: string; inputRef?: Ref<HTMLInputElement>;
 }) {
   const id = useId();
   const describe = [error ? `${id}-error` : '', ayuda ? `${id}-ayuda` : ''].filter(Boolean).join(' ') || undefined;
   const input = (
-    <input id={id} type="text" autoComplete={autoComplete} inputMode={inputMode} maxLength={maxLength}
-      className={`${flitInp}${prefijo ? ' !pl-7' : ''}`} value={valor} placeholder={placeholder} disabled={disabled}
-      aria-invalid={error ? true : undefined} aria-describedby={describe} onChange={(e) => onCambio(e.target.value)} />
+    <input ref={inputRef} id={id} type={inputMode === 'tel' ? 'tel' : 'text'} autoComplete={autoComplete} inputMode={inputMode}
+      maxLength={maxLength} className={`${flitInp}${prefijo ? ' !pl-7' : ''}`} value={valor} placeholder={placeholder}
+      disabled={disabled} aria-required={obligatorio || undefined} aria-invalid={error ? true : undefined}
+      aria-describedby={describe} onChange={(e) => onCambio(e.target.value)} />
   );
   return (
     <div className={`min-w-0 ${className}`}>
@@ -158,6 +161,32 @@ export function Opcion({ name, checked, onElegir, titulo, detalle, disabled }: {
         {detalle && <span className={`block text-xs ${TINTA_2}`}>{detalle}</span>}
       </span>
     </label>
+  );
+}
+
+/**
+ * Casilla nativa con rótulo y ayuda: hover sutil y foco del kit. `error` la marca `aria-invalid` (el foco del diálogo
+ * llega a ella) y se lee junto con la ayuda.
+ */
+export function Casilla({ checked, onCambio, titulo, ayuda, error, disabled }: {
+  checked: boolean; onCambio: (v: boolean) => void; titulo: string; ayuda?: ReactNode; error?: string; disabled?: boolean;
+}) {
+  const id = useId();
+  const describe = [error ? `${id}-error` : '', ayuda ? `${id}-ayuda` : ''].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="min-w-0">
+      <label htmlFor={id}
+        className={`flex items-start gap-2.5 rounded-[9px] px-2 py-1.5 text-sm transition-colors ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-[var(--kit-hover)]'}`}>
+        <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onCambio(e.target.checked)}
+          aria-invalid={error ? true : undefined} aria-describedby={describe}
+          className="flit-focus mt-0.5 h-4 w-4 shrink-0 accent-[var(--kit-azul)]" />
+        <span className="min-w-0">
+          <span className={`block font-semibold ${TINTA_1} ${disabled ? 'opacity-60' : ''}`}>{titulo}</span>
+          {ayuda && <span id={`${id}-ayuda`} className={`block text-xs ${TINTA_2}`}>{ayuda}</span>}
+        </span>
+      </label>
+      {error && <p id={`${id}-error`} className={`${ERROR_CAMPO} px-2`}>{error}</p>}
+    </div>
   );
 }
 
