@@ -241,7 +241,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     flito_bolsas: { version: '2.0', fecha: '2026-12-01', diagrama: 'ciclo-periodo.svg', capturas: [
       '01-cabecera-y-kpi.png', '02-companias.png', '03-crear-bolsa.png', '04-detalle-compania.png', '05-documentos.png'] },
     // Épica #13763: modo Proveedores (lo que cada proveedor cobra a FLITO) y selector «Ver tarifas de» (v2.0).
-    flito_tarifas: { version: '2.5', fecha: '2026-11-25', diagrama: 'vigencias.svg', capturas: [
+    // Épica #15021 — B3U-a: tercera tarifa de logística; 2.6
+    flito_tarifas: { version: '2.6', fecha: '2026-12-13', diagrama: 'vigencias.svg', capturas: [
       '01-elegir-compania.png', '02-fijar-valor.png', '03-historial.png'] },
     // Citadas en el orden de los pasos de la ficha (la 01 ilustra el paso 5, «Por tarifar»).
     flito_servicios_adicionales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-tipo.svg', capturas: [

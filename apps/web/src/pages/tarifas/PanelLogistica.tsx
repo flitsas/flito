@@ -1,8 +1,11 @@
-// FLITO — Tarifas · los dos precios de logística del cliente (HU #14107): «Entrega a cliente» y «Entrega a FLIT».
-// Dos paneles en rejilla (una columna en móvil) con valor, desde/quién y las mismas acciones que una fila de
-// trámite. La edición en sitio y el guardado viven en `MatrizTarifas`; aquí solo se pinta.
+// FLITO — Tarifas · los precios de logística del cliente: «Entrega a cliente» y «Entrega a FLIT» (HU #14107) y
+// «Entrega de FLIT a cliente» (Épica #15021 · B3U-a; diseño `docs/ux/logistica-tramos-en-flit-15021.md` §10.4).
+// Un panel por precio en rejilla (una columna en móvil, dos en tableta, tres a partir de `xl`) con valor,
+// desde/quién y las mismas acciones que una fila de trámite. La edición en sitio y el guardado viven en
+// `MatrizTarifas`; aquí solo se pinta.
 
 import { useId, type KeyboardEvent, type RefObject } from 'react';
+import type { ConceptoTarifa } from '@operaciones/shared-types';
 import { etiquetaLlave, nombreUsuario, pesosTarifa, frasePrecioDesde, validarValorTarifa, type FilaVistaTarifa } from '../../lib/tarifas';
 import StatusChip from '../../components/flit/StatusChip';
 import {
@@ -12,7 +15,18 @@ import {
 export const SIN_CONFIGURAR = 'Sin configurar';
 const AVISO_FALTA = 'Sin este precio no se puede registrar un viaje con este destino.';
 const AVISO_FALTA_FLIT = 'Sin este precio no se puede registrar un viaje a FLIT.';
-const NOTA_FLIT = 'Se cobra solo cuando la LT pasa por FLIT';
+const NOTA_FLIT = 'Se cobra solo cuando la LT pasa por FLIT.';
+const NOTA_FLIT_CLIENTE = 'Se cobra cuando un mensajero lleva al cliente lo que esperaba en FLIT.';
+// B3U-a: hoy el único camino de FLIT al cliente es «Enviar a cliente», que sin esta tarifa responde 422. Cuando
+// exista la entrega programada (B3U-b), que no bloquea, el aviso pasa a «salen igual y quedan sin tarifa» (§10.4).
+const AVISO_FALTA_FLIT_CLIENTE = 'Mientras falte, «Enviar a cliente» no registra viajes desde FLIT para esta compañía.';
+
+/** La nota bajo el título y el aviso de falta de cada precio. «Entrega a cliente» no lleva nota. */
+function textosDe(concepto: ConceptoTarifa): { nota: string | null; avisoFalta: string } {
+  if (concepto === 'logistica_flit') return { nota: NOTA_FLIT, avisoFalta: AVISO_FALTA_FLIT };
+  if (concepto === 'logistica_flit_cliente') return { nota: NOTA_FLIT_CLIENTE, avisoFalta: AVISO_FALTA_FLIT_CLIENTE };
+  return { nota: null, avisoFalta: AVISO_FALTA };
+}
 
 export interface Edicion {
   clave: string;
@@ -54,7 +68,7 @@ export function GrupoLogistica({ gestionaFlito, paneles }: { gestionaFlito: bool
           {gestionaFlito ? 'Gestiona FLITO' : 'Autogestiona el cliente'}
         </StatusChip>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {paneles.map((p) => <PanelPrecio key={p.fila.concepto} {...p} />)}
       </div>
     </div>
@@ -67,6 +81,7 @@ function PanelPrecio(p: PanelProps) {
   const idMensaje = `${idBase}-msg`;
   const idTitulo = `${idBase}-titulo`;
   const etiqueta = etiquetaLlave(fila);
+  const { nota, avisoFalta } = textosDe(fila.concepto);
   const tieneValor = fila.valor !== null;
   const guardable = !!enEdicion && !enEdicion.guardando && validarValorTarifa(enEdicion.texto, fila.valor).ok;
   const mensaje = enEdicion?.fallo ?? validacion;
@@ -86,8 +101,8 @@ function PanelPrecio(p: PanelProps) {
       style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)' }}
     >
       <h4 id={idTitulo} className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>{etiqueta}</h4>
-      {fila.concepto === 'logistica_flit' && (
-        <p className="-mt-2 text-xs" style={{ color: 'var(--color-text-secondary)' }}>{NOTA_FLIT}.</p>
+      {nota && (
+        <p className="-mt-2 text-xs" style={{ color: 'var(--color-text-secondary)' }}>{nota}</p>
       )}
 
       {enEdicion ? (
@@ -131,7 +146,7 @@ function PanelPrecio(p: PanelProps) {
             {SIN_CONFIGURAR}
             <StatusChip tone="warning">Falta</StatusChip>
           </p>
-          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{fila.concepto === 'logistica_flit' ? AVISO_FALTA_FLIT : AVISO_FALTA}</p>
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{avisoFalta}</p>
         </div>
       )}
 
