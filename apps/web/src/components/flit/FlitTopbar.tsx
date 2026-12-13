@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { useTheme } from '../../lib/theme';
@@ -23,7 +23,12 @@ interface FlitTopbarProps {
   menuBotonRef?: RefObject<HTMLButtonElement>;
 }
 
-type MenuId = 'usuario' | null;
+type MenuId = 'usuario' | 'avisos' | null;
+
+// Épica #15021, bloque 5 (§9.2 del delta): la campana va perezosa y solo se monta para quien puede recibir avisos de
+// logística (spec §9.1; la compañía no). Así no toca el entry de /login ni engorda la barra de quien no la ve.
+const CampanaAvisos = lazy(() => import('./CampanaAvisos'));
+const FUNCIONES_CAMPANA = ['logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar', 'logistica.ruta.ver'];
 
 function iniciales(nombre: string | undefined): string {
   const partes = (nombre ?? '').trim().split(/\s+/).filter(Boolean);
@@ -32,7 +37,7 @@ function iniciales(nombre: string | undefined): string {
 }
 
 export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbierto = false, menuBotonRef }: FlitTopbarProps) {
-  const { user, logout, hasFuncion } = useAuth();
+  const { user, logout, hasFuncion, tipoEnlace } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { visibleItems } = useNavSections();
   const navigate = useNavigate();
@@ -60,6 +65,7 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
   const puedeVerPerfil = hasFuncion('perfil.datos.ver');
   const puedeVerAyuda = visibleItems.some((it) => it.to === '/flito/ayuda');
   const oscuro = resolvedTheme === 'dark';
+  const verCampana = tipoEnlace !== 'compania' && FUNCIONES_CAMPANA.some((f) => hasFuncion(f));
   const nombre = user?.name ?? 'Sesión';
   // Rol · empresa: /auth/me no trae la empresa del usuario; se muestra el nombre de negocio del rol.
   const rol = user?.rolNombre ?? user?.role ?? '—';
@@ -93,6 +99,12 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
 
         <button type="button" className="tema-kit" aria-pressed={oscuro} aria-label="Tema oscuro" data-tip="Preferencias de visualización"
           onClick={() => setTheme(oscuro ? 'light' : 'dark')} />
+
+        {verCampana && (
+          <Suspense fallback={null}>
+            <CampanaAvisos abierto={menu === 'avisos'} onAlternar={() => alternar('avisos')} onCerrar={() => setMenu(null)} />
+          </Suspense>
+        )}
 
         <MenuAncla abierto={menu === 'usuario'}
           boton={

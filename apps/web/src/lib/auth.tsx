@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect, ReactNode } from 'react';
-import { api, permisosApi, setToken, clearToken, SESSION_ENDED_EVENT } from './api';
+import { api, permisosApi, setToken, clearToken, getToken, SESSION_ENDED_EVENT } from './api';
 import { limpiarAvisos } from './conciliacionAviso';
 import { limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
@@ -226,6 +226,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = () => {
+    // Épica #15021 (F8, X5): baja del push de este celular con el token tomado ANTES de borrarlo. Perezosa y
+    // best-effort: nunca bloquea la salida. Solo aquí, en el cierre explícito; un 401 no da de baja.
+    const token = getToken();
+    void import('./push').then((m) => m.darDeBajaAlSalir(token)).catch(() => {});
     clearToken();
     limpiarAvisos(); limpiarFiltrosTorre();
     limpiarConversacionDrFlit();

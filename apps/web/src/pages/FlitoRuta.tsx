@@ -17,6 +17,8 @@ import { iconoComo } from '../components/flit/kit/iconoComo';
 import PanelRecogida from '../components/flito/ruta/PanelRecogida';
 import MisRecogidas from '../components/flito/ruta/MisRecogidas';
 import PasoEntrega, { DevolverViajeModal, type ActaEntrega } from '../components/flito/ruta/PasoEntrega';
+import { LineaAvisos, TarjetaActivarAvisos } from '../components/flito/ruta/ActivarAvisos';
+import { useActivarAvisos } from '../components/flito/ruta/useActivarAvisos';
 
 interface RutaDocumento { id: string; placa: string | null; idFlit: string; numeroLt: string | null }
 interface RutaEntrega extends ActaEntrega { contactoNombre: string | null; documentos: RutaDocumento[] }
@@ -35,6 +37,7 @@ export default function FlitoRuta() {
   const [devolver, setDevolver] = useState<RutaEntrega | null>(null);
   const { count, online, flushing, flush } = usePendingQueue();
   const { hasFuncion, tipoEnlace } = useAuth();
+  const avisos = useActivarAvisos(); // Épica #15021, bloque 5 (spec §12): «Activar avisos».
   const puedeConfirmar = hasFuncion('logistica.recogida.confirmar');
   const esProveedor = tipoEnlace === 'proveedor';
   // Doble cerradura (HU #14353, AC4): el proveedor no firma la llegada aunque le asignen la función.
@@ -87,6 +90,8 @@ export default function FlitoRuta() {
         </div>
       )}
 
+      {vista === 'ruta' && !paso && <TarjetaActivarAvisos avisos={avisos} />}
+
       {vista === 'recogidas' && !paso && <MisRecogidas puedeConfirmar={puedeConfirmar} onVolver={() => setVista('ruta')} onEscanear={() => setVista('ruta')} />}
       {/* Montado siempre: ir a «Mis recogidas» o al paso de entrega no pierde la lista de recogida. */}
       <div hidden={vista === 'recogidas' || !!paso}><PanelRecogida puedeConfirmar={puedeConfirmar} onVerRecogidas={() => setVista('recogidas')} /></div>
@@ -109,6 +114,8 @@ export default function FlitoRuta() {
           />
         </section>
       ) : null}
+
+      {vista === 'ruta' && !paso && <LineaAvisos avisos={avisos} />}
 
       {devolver && (
         <DevolverViajeModal

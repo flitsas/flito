@@ -675,3 +675,13 @@ html { scroll-padding-top: calc(var(--kit-alto-barra) + var(--space-8)); scroll-
    tarjetas (en tarjetas las celdas van transparentes, así que el fondo lo lleva la fila). */
 .tabla-wrap tbody tr[aria-selected="true"] td { background: var(--flit-bg-hover); }
 .tabla-wrap[data-modo="tarjetas"] table:not(.matriz) tbody tr[aria-selected="true"] { background: var(--flit-bg-hover); }
+
+/* Contador de la campana de avisos (Épica #15021, bloque 5; spec §9.1): el `.punto` del kit pinta blanco sobre
+   --kit-naranja (~3,3:1, no cumple). Va con el par del botón «Cerrar sesión»: blanco sobre --kit-naranja-boton (~4,6:1). */
+.icono-btn .punto.punto--accesible { background: var(--kit-naranja-boton); color: var(--kit-sobre-relleno); }
+
+/* El glifo `campana` del kit trae su propio punto naranja de adorno: en la campana de avisos el único punto es el
+   contador, que con 0 no se pinta (§9.1). Sin esto, la campana parece tener avisos sin ver aunque no haya ninguno.
+   Igual en la línea «Avisos activos en este celular» de «Mi ruta». */
+.icono-btn[data-menu="avisos"] .kico svg circle,
+.linea-avisos svg circle { display: none; }
