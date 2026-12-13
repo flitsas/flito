@@ -3,8 +3,9 @@
 // API (`/api/flito/logistica/historial`, router propio montado ANTES del de `/api/flito/logistica`):
 //   POST /buscar → body `BuscarHistorialPlacaCuerpo` (la placa va en el BODY, nunca en la URL: regla 14) → 200
 //                  `HistorialPlacaRespuesta`. `Cache-Control: no-store`.
-//     · Guardas: `authMiddleware` + `soloSinEnlaceOProveedor()` + `exigirFuncion('logistica.documento.ver')` +
-//       `historialPlacaLimiter`. [P-B5-5] El enlace de compañía recibe 403 por la guarda, sin mirar el cuerpo.
+//     · Guardas: `authMiddleware` + `soloSinEnlaceOProveedor()` + `exigirFuncion('logistica.consola.ver')` +
+//       `historialPlacaLimiter`. La función es la de la consola, no `logistica.documento.ver`: esa la tiene también
+//       el mensajero. [P-B5-5] El enlace de compañía recibe 403 por la guarda, sin mirar el cuerpo.
 //     · 400 `ErrorHistorialDto` con `codigo: 'PLACA_INVALIDA'` si la placa, ya normalizada, no cumple
 //       `RE_PLACA_LOGISTICA`. El error no repite lo que llegó.
 //     · 429 del limitador: 10 búsquedas por minuto por usuario (la web lo reconoce por el status).

@@ -99,7 +99,7 @@ export const RUTA_AVISO_LOGISTICA: Readonly<Record<TipoAvisoLogistica, RutaAviso
   alerta_sin_recoger: '/flito/logistica/hoy',
   alerta_ot_abierta: '/flito/logistica/hoy',
   alerta_en_flit: '/flito/logistica/en-flit',
-};   // N2 suma `entrega_anulada: '/flito/ruta'`; quien entre segundo alinea
+};
 
 /** [X1] `GET /api/flito/avisos/conteo`: lo que sondea la campana (sin lista, sin PII, sin `pii_access_log`). */
 export interface ConteoAvisosRespuesta { noVistos: number }
