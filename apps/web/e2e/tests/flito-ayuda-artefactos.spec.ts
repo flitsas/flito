@@ -443,7 +443,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #14121 — estado En FLIT en el filtro de Trámites y en Mis recogidas; 2.2 y 2.1.
   // Bug #15022 — escáner de Mi ruta: cómo apuntar, aviso de código ajeno y número que empieza por LT; ruta 2.10.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.5', fecha: '2026-11-25', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.6', fecha: '2026-12-12', diagrama: 'ciclo-licencia.svg', capturas: [
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
     flito_logistica_ruta: { version: '2.10', fecha: '2026-12-12', diagrama: 'recorrido-mensajero.svg', capturas: [
