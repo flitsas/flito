@@ -47699,27 +47699,7 @@ paths:
                         documentos:
                           type: array
                           items:
-                            type: object
-                            properties:
-                              id:
-                                type: string
-                              placa:
-                                type:
-                                  - string
-                                  - "null"
-                              idFlit:
-                                type:
-                                  - string
-                                  - "null"
-                              numeroLt:
-                                type:
-                                  - string
-                                  - "null"
-                            required:
-                              - id
-                              - placa
-                              - idFlit
-                              - numeroLt
+                            "$ref": "#/components/schemas/Forma-17999bacf3"
                         destino:
                           type: string
                           enum:
@@ -47729,6 +47709,14 @@ paths:
                           type:
                             - string
                             - "null"
+                        origen:
+                          type:
+                            - string
+                            - "null"
+                          enum:
+                            - flit
+                            - organismo
+                            - null
                       required:
                         - actaId
                         - companiaNombre
@@ -47748,6 +47736,36 @@ paths:
                       required:
                         - id
                         - nombre
+                  recogerEnFlit:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        trasladoId:
+                          type: string
+                        actaId:
+                          type: string
+                        companiaNombre:
+                          type:
+                            - string
+                            - "null"
+                        direccionEntrega:
+                          type:
+                            - string
+                            - "null"
+                        programadaEn:
+                          type: string
+                        documentos:
+                          type: array
+                          items:
+                            "$ref": "#/components/schemas/Forma-17999bacf3"
+                      required:
+                        - trasladoId
+                        - actaId
+                        - companiaNombre
+                        - direccionEntrega
+                        - programadaEn
+                        - documentos
                 required:
                   - generadoEn
                   - paradas
@@ -148480,6 +148498,29 @@ components:
         - vencimientoAcuse
         - acusesCount
         - createdAt
+    Forma-17999bacf3:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        placa:
+          type:
+            - string
+            - "null"
+        idFlit:
+          type:
+            - string
+            - "null"
+        numeroLt:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - placa
+        - idFlit
+        - numeroLt
     Forma-18357872da:
       description: Forma que comparten varias operaciones.
       type: object
@@ -148954,133 +148995,6 @@ components:
         - label
         - ctaId
         - step
-    Forma-1c62121a92:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: number
-        name:
-          type: string
-        document:
-          type:
-            - string
-            - "null"
-        documentType:
-          type:
-            - string
-            - "null"
-        phone:
-          type:
-            - string
-            - "null"
-        email:
-          type:
-            - string
-            - "null"
-        address:
-          type:
-            - string
-            - "null"
-        city:
-          type:
-            - string
-            - "null"
-        soatAutogestionable:
-          type: boolean
-        soatSinTramite:
-          type: boolean
-        impuestosAutogestionable:
-          type: boolean
-        logisticaAutogestionable:
-          type: boolean
-        logisticaPermiteParcial:
-          type: boolean
-        active:
-          type: boolean
-        personType:
-          type:
-            - string
-            - "null"
-        idType:
-          type:
-            - string
-            - "null"
-        checkDigit:
-          type:
-            - number
-            - "null"
-        fiscalResponsibilities:
-          type: array
-          items:
-            type: string
-        countryCode:
-          type:
-            - string
-            - "null"
-        stateCode:
-          type:
-            - string
-            - "null"
-        cityCode:
-          type:
-            - string
-            - "null"
-        commercialName:
-          type:
-            - string
-            - "null"
-        branchOffice:
-          type: number
-        contactFirstName:
-          type:
-            - string
-            - "null"
-        contactLastName:
-          type:
-            - string
-            - "null"
-        contactEmail:
-          type:
-            - string
-            - "null"
-        phoneIndicative:
-          type:
-            - string
-            - "null"
-        phoneNumber:
-          type:
-            - string
-            - "null"
-      required:
-        - id
-        - name
-        - document
-        - documentType
-        - phone
-        - email
-        - address
-        - city
-        - soatAutogestionable
-        - soatSinTramite
-        - impuestosAutogestionable
-        - logisticaAutogestionable
-        - logisticaPermiteParcial
-        - active
-        - personType
-        - idType
-        - checkDigit
-        - fiscalResponsibilities
-        - countryCode
-        - stateCode
-        - cityCode
-        - commercialName
-        - branchOffice
-        - contactFirstName
-        - contactLastName
-        - contactEmail
-        - phoneIndicative
-        - phoneNumber
     Forma-1d2ab0988c:
       description: Forma que comparten varias operaciones.
       type: object

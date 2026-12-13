@@ -16,10 +16,10 @@ Todas quedan con la opción por defecto de la tabla. Las marcas `[DECIDIDO-EQUIP
 
 | Marca | Opción por defecto | Dónde pega |
 |---|---|---|
-| `[DECIDIDO-EQUIPO P4]` (D2) | «No llegó» deja el documento `en_ruta` en el grupo de su mensajero, marcado con motivo, hasta otra recepción o hasta que Operaciones devuelva el viaje. No hay recepciones con 0 recibidos | G2, 0366 parte 2 |
+| `[DECIDIDO-EQUIPO P4]` (D2) | «No llegó» deja el documento `en_ruta` en el grupo de su mensajero, marcado con motivo, hasta otra recepción o hasta que Operaciones devuelva el viaje. No hay recepciones con 0 recibidos | G2, 0368 parte 2 |
 | `[DECIDIDO-EQUIPO P7]` | «La transportadora entregó» es una acción de fila en «Actas» sobre el viaje de paquetería en tránsito. Solo Operaciones, con sesión | G8, G11 |
 | `[DECIDIDO-EQUIPO P8]` (D9) | Sin sección «Programadas»: lo programado se ve en «Actas» | G4, G11 |
-| `[DECIDIDO-EQUIPO P13]` | «Anular programación» en el acta, solo antes del despacho. Los documentos vuelven a «En FLIT» y el mensajero recibe el aviso nuevo `entrega_anulada` (campana + push) | G13, §4, 0366 parte 3 (o 0364) |
+| `[DECIDIDO-EQUIPO P13]` | «Anular programación» en el acta, solo antes del despacho. Los documentos vuelven a «En FLIT» y el mensajero recibe el aviso nuevo `entrega_anulada` (campana + push) | G13, §4, 0368 parte 3 (o 0364) |
 | `[DECIDIDO-EQUIPO P14]` | Lo que sale de FLIT lo despacha solo personal de FLIT: `soloSinEnlace()` efectivo en tramos con origen FLIT. Va a `william` | G12 |
 | `[DECIDIDO-EQUIPO C1]` (nuevo) | El modal no pide contacto ni teléfono hasta el bloque 4: `{ libre }` no tiene dónde guardarlos | G6 |
 | `[DECIDIDO-EQUIPO C2]` (nuevo) | «Aplicar tarifa» toma la tarifa vigente **al aplicar**, no la de la fecha del viaje | G9 |
@@ -56,7 +56,7 @@ P1 → G1 · P2 → G4 · P3 → G5 · P5 → G10 (con hueco) · P6 → G9 · P9
 
 ### 0.5 Actualización de S1 (2026-12-13, bloque 5 aprobado, commit b7a09a06 en `EPICA/15021-davidchica-avisos-trazabilidad`)
 
-- **Numeración vigente:** B4-API se queda la 0365 y la 0366 si abre su PR primero. B2a pasa a la 0367 (la renumera S1). N2 toma el **siguiente libre al integrar** (≥ 0368). Todo lo que en §5 dice «0366» para N2 se lee así.
+- **Numeración vigente:** B4-API se queda la 0365 y la 0366 si abre su PR primero. B2a pasa a la 0367 (la renumera S1). N2 toma el **siguiente libre al integrar**: la 0368.
 - **`entrega_anulada` (G13):**
   - clave de dedupe `entrega_anulada:<trasladoId>`;
   - el push lleva el **mismo tag del tramo** que su `entrega_programada`, así lo reemplaza en el celular. Hay que comprobar cómo arma el tag `flito-avisos-push.service.ts`;
@@ -160,11 +160,11 @@ export interface RecepcionDto { recibidos: number; excepciones: number; traslado
 - Recibe las líneas pendientes que no están en `excepciones`: la línea pasa a `entregado` y el documento a `en_flit`, con el evento de bitácora que hoy deja la llegada a FLIT.
 - **Un tramo sin líneas pendientes se cierra:** tramo `entregado`, acta `entregada`, `insertarFirmaSesion(tx, { actaId, rol: 'recibe', ctx })` y `pasarAlProveedorVigente`. Con alguna excepción el tramo sigue `en_ruta`, y su firma llega cuando se cierra.
 - `[DECIDIDO-EQUIPO P4]`:
-  - la excepción deja la línea pendiente y marcada (`no_llego_motivo`, `no_llego_por_id`, `no_llego_en`; 0366 parte 2). El documento sigue `en_ruta` en el grupo de su mensajero;
+  - la excepción deja la línea pendiente y marcada (`no_llego_motivo`, `no_llego_por_id`, `no_llego_en`; 0368 parte 2). El documento sigue `en_ruta` en el grupo de su mensajero;
   - se resuelve con lo que ya existe, sin ruta nueva: otra recepción que lo incluya (la marca queda como historia) o «Devolver el viaje» (`POST /api/flito/logistica/traslados/:id/devolucion`);
   - `recibidos = 0` responde 422 `RECEPCION_VACIA`, y un `documentoId` que no es línea pendiente de esos tramos, 422 `EXCEPCION_FUERA_DE_RECEPCION`;
-  - si David prefiere que vuelva a «Hoy», la excepción llama a la devolución de esas líneas y la parte 2 de la 0366 sobra.
-- **`danny` confirma en F0** que la línea tiene estado propio (la entrega parcial al cliente ya lo usa con `ltsEntregadas` / `ltsDevueltas`). Si no lo tiene, P4 necesita la columna y va a la parte 2 de la 0366.
+  - si David prefiere que vuelva a «Hoy», la excepción llama a la devolución de esas líneas y la parte 2 de la 0368 sobra.
+- **`danny` confirma en F0** que la línea tiene estado propio (la entrega parcial al cliente ya lo usa con `ltsEntregadas` / `ltsDevueltas`). Si no lo tiene, P4 necesita la columna y va a la parte 2 de la 0368.
 - `audit()` con usuario, hora e IP: ids y conteos, sin los motivos.
 - **Ruta:** `POST /recepciones`, con `soloSinEnlace()` + `exigirFuncion('logistica.flit.recibir')` + `trasladoCicloLimiter` + `Idempotency-Key`. Servicio: `recibirDeMensajero()` en `flito-logistica-flit.service.ts`.
 - **Test P1:** `tramos-sesion.test.ts` (el de N1, extendido):
@@ -413,7 +413,8 @@ export interface RecogerEnFlitDto {
 - **Cómo, sin tocar S1:** el handler de `/mi-ruta` (`flito-logistica.routes.ts:152`) responde `completarRutaFlit(await miRuta(ctx), ctx)`. La función vive en `flito-logistica-flit.service.ts`, agrega `recogerEnFlit` y pone el `origen` de cada entrega con una consulta por `trasladoId`. Los dos campos siempre viajan; son opcionales solo en el tipo (§0.4.4).
 - **Caché offline (B2b, S1):** está resuelta en el delta de S1 (l.369). La caché guarda una lista explícita de campos permitidos de `MiRutaDto` (`generadoEn`, `paradas` y `motivosLlegada`), así que `recogerEnFlit` no entra aunque se añada después.
 - **`FlitoRuta.tsx` (acordado con S1 el 2026-12-12):** el montaje de la tarjeta «Recoger en FLIT y entregar», la etiqueta «Desde FLIT» y el vacío nuevo de «Entregas» (§10.2) los hace **B3U**, después de rebasar sobre B2b, que mergea antes. Para entonces el archivo de S1 ya no cambia. Si David atrasa el bloque 2 y B3U sale primero, el montaje lo hace S1 en B2b. B3U entrega el componente (`en-flit/TarjetaRecogerEnFlit.tsx`) y N2 el dato.
-- **Test P1:** `en-flit.test.ts`: `recogerEnFlit` propio, ajeno con `operaAjenas`, y `entregas[].origen`.
+- **PII (AGENTS.md §16):** `companiaNombre` sale de `clients.name` (no hay copia en el acta), así que, con tarjetas, `GET /mi-ruta` registra `registrarAccesoCliente` (`search`, `['name']`, una fila por tarjeta), como R7 y «En camino». La dirección de una tarjeta cuenta en la fila de `logPiiAccess` de B2a (`direccion_entrega`), con `recoger_en_flit=<n>` en el motivo solo si hay; sin tarjetas, el motivo de B2a no cambia.
+- **Test P1:** `en-flit.test.ts`: el handler (`completarRutaFlit(miRuta(ctx), ctx)` y los dos registros) y `completarRutaFlit` real con un `exec` doble (`recogerEnFlit` propio, ajeno con `operaAjenas`, y `entregas[].origen`). En pg (`db/flito-logistica.flit.pg.test.ts`): programar deja la tarjeta en la ruta del mensajero programado y en la de nadie más; despachada, es una entrega con `origen = 'flit'`.
 - **`MiRutaDto` no existe en develop:** lo crea B2a. Regla acordada con S1: **lo cablea el bloque que mergee segundo**.
   - Si B2a ya está en `develop` cuando N2 cierre, G14 va al final de N2.
   - Si no, lo cablean B2a o B2b, leyendo los tramos `registrado` de N2 con el contrato de «De dónde».
@@ -503,14 +504,14 @@ return { body: r.dto };
 - `apps/api/src/modules/flito-avisos/flito-avisos.escritura.ts`:
   - `DESTINATARIOS_AVISO_LOGISTICA.entrega_anulada = { grupos: [], pushExplicitos: true }`;
   - RN-AL3 de la cabecera: «… de `ot_asignada`, `entrega_programada` y `entrega_anulada`».
-- El CHECK `flito_avisos_usuario_tipo_chk`, en la parte 3 de la 0366. Si David decide P13 antes de abrir el PR de la pieza P, va en la 0364 y la parte 3 sobra.
+- El CHECK `flito_avisos_usuario_tipo_chk`, en la parte 3 de la 0368. Si David decide P13 antes de abrir el PR de la pieza P, va en la 0364 y la parte 3 sobra.
 - El texto del push y de la campana por tipo, sin PII («Se anuló una entrega desde FLIT: <compañía>, N documentos»), donde la pieza P los tenga.
 
 ## 5. Migraciones
 
-### 0366 — `0366_flito_logistica_flit.sql` (F0): una sola migración para N2
+### 0368 — `0368_flito_logistica_flit.sql` (F0): una sola migración para N2
 
-**Reserva (coordinador, 2026-12-12):** N2 tiene solo la 0366. B4 conserva la 0367 y la 0368, así que todo lo de N2 va aquí, en tres partes idempotentes. No se crea una 0367 para N2.
+**Reserva:** reservada como 0366, numerada 0368 al integrar. Todo lo de N2 va aquí, en tres partes idempotentes.
 
 **Parte 1 — permisos.** No crea tablas. La función nueva es una sola: **`logistica.flit.recibir`** («Recibir en FLIT»: confirmar con su usuario lo que llega con un mensajero o por correo).
 - **Roles:** solo `admin` (ADR-0022 AC2, diseño §8). El resto lo concede el panel. Ni `proveedor` (la ruta es `soloSinEnlace()`) ni `operaciones` (no existe).
@@ -522,11 +523,11 @@ return { body: r.dto };
 - **Se reusan:** `logistica.consola.ver`, `logistica.traslado.registrar`, `logistica.actas.entregar`, `logistica.actas.despachar`, `logistica.traslado.anular`, `logistica.actas.listar` y `logistica.ruta.ver`.
 - **Tipos:** si los códigos de función están tipados en shared-types, F0 suma el nuevo.
 
-**Partes 2 y 3 (condicionales):** dentro de la misma 0366, idempotentes.
+**Partes 2 y 3 (condicionales):** dentro de la misma 0368, idempotentes.
 - **Parte 2 (P4, si David la mantiene):** `flito_logistica_traslado_lts` gana `no_llego_motivo varchar(300) NULL`, `no_llego_por_id integer NULL → users` y `no_llego_en timestamptz NULL`, con `ADD COLUMN IF NOT EXISTS`. Un CHECK de todo o nada (`ck_flito_log_traslado_lts_no_llego`), en `DO $$ … pg_constraint …`. Drizzle: `apps/api/src/db/schema/flito-logistica-traslados.ts`.
 - **Parte 3 (P13):** solo si David aprueba P13 **después** de abrir el PR de la pieza P. Si lo aprueba antes, `entrega_anulada` entra directamente en la 0364 de P y esta parte no existe. Cambios: `DROP CONSTRAINT IF EXISTS flito_avisos_usuario_tipo_chk`, y luego `ADD … CHECK (tipo IN (<los de hoy>, 'entrega_anulada')) NOT VALID` y `VALIDATE`. Si el CHECK está declarado en Drizzle, también `apps/api/src/db/schema/flito-avisos.ts`.
 
-**Numeración:** la reserva es N1 0362-0363, pieza P 0364, B2a 0365 y N2 0366. El número **definitivo se fija al integrar** (AGENTS.md Modo Feature 10): es el siguiente libre en `develop`. Si N2 mergea antes que B2a, toma el siguiente libre y B2a corre al que sigue. Ninguna migración de N2 depende de que otra se haya aplicado antes: no usa columnas ni tablas de B2a. P6: ese SQL, dos veces, sobre la BD local ya migrada. Revisa `albert`.
+**Numeración:** 0368, el siguiente libre en `develop` al integrar, tras la 0367 de B2a (AGENTS.md Modo Feature 10). Ninguna migración de N2 depende de que otra se haya aplicado antes: no usa columnas ni tablas de B2a. P6: ese SQL, dos veces, sobre la BD local ya migrada. Revisa `albert`.
 
 ## 6. Archivos por bloque
 
@@ -544,7 +545,7 @@ Ningún archivo aparece en `danny` y en `jiwoon` a la vez.
 - `packages/shared-types/src/flito-viajes-logistica.ts`: `LineaTrasladoLogistica` (G10)
 - `packages/shared-types/src/flito-logistica-recogida.ts`: `RecogerEnFlitDto`, `MiRutaDto.recogerEnFlit` y `RutaEntrega.origen` (G14). Solo si B2a ya está en `develop`; si no, lo cablea el bloque que mergee segundo (G14)
 - `packages/shared-types/src/flito-avisos.ts` y `apps/api/src/modules/flito-avisos/flito-avisos.escritura.ts`: `entrega_anulada`. Solo con P13; espera a la pieza P (su `Record` es exhaustivo, sin la entrada no compila)
-- `apps/api/src/db/migrations/0366_flito_logistica_flit.sql` (partes 2 y 3 condicionales), más `apps/api/src/db/schema/flito-logistica-traslados.ts` (P4) y `flito-avisos.ts` (P13, si aplica)
+- `apps/api/src/db/migrations/0368_flito_logistica_flit.sql` (partes 2 y 3 condicionales), más `apps/api/src/db/schema/flito-logistica-traslados.ts` (P4) y `flito-avisos.ts` (P13, si aplica)
 - `…/flito-logistica-traslados.errors.ts` (G15)
 - `…/flito-logistica-flit.routes.ts` (nuevo): Zod, guardas, limitadores, IK y stubs 501
 - `apps/api/src/app.ts`: `app.use('/api/flito/logistica/flit', conAlcance('logistica', flitoLogisticaFlitRoutes))` antes de la línea 356
@@ -590,7 +591,7 @@ Ningún archivo aparece en `danny` y en `jiwoon` a la vez.
 ## 7. Riesgos
 
 - **R1. El sello.** `LineaTrasladoLogistica` es también el tipo del sello de la liquidación. Los campos nuevos son opcionales, `precio` admite `null` y `totalTraslados` suma solo liquidables. El test es bloqueante: un sello viejo se lee igual y el total no cambia (subcobro o sobrecobro silencioso, §13.6).
-- **R2. Recepción parcial (P4).** El tramo queda `en_ruta` con líneas ya `entregado`. La devolución, la entrega al cliente y `pasarAlProveedorVigente` deben ignorar esas líneas; se prueba en `tramos-sesion.test.ts`.
+- **R2. Recepción parcial (P4).** El tramo queda `en_ruta` con líneas ya `entregado`. La devolución y la entrega no tocan el estado, el acta ni el cobro de esas líneas. **Dueño (decisión del equipo, 2026-12-13; ADR-0039 §6.3):** cuando el acta del tramo se cierra, por una recepción (G2) o por una devolución, todo documento cuya línea quede `entregado` (está en FLIT) pasa al proveedor vigente, igual que las devueltas: los dos caminos dan el mismo dueño. `pasarAlProveedorVigente` corre con el acta ya cerrada (abierta, `sinActaAbierta` lo dejaría fuera). Se prueba en `db/flito-logistica.flit.pg.test.ts` (R2 + D2, los dos cierres).
 - **R3. El candado del pool en el correo** compite con el envío y el lote de 1a. El orden del §3.12 es obligatorio (pool → documentos `ORDER BY id`), o hay interbloqueo.
 - **R4. `anularTraslado`** está pensado para tramos que salen del organismo. En uno desde FLIT podría dejar los documentos en un estado que no es `en_flit`.
 - **R5. P14 rompe al proveedor** que hoy despache desde FLIT (403 nuevo). Antes de promover, `tarhos` lo comprueba con una consulta de solo lectura en PDN. Va a `william`.
@@ -610,7 +611,7 @@ Ningún archivo aparece en `danny` y en `jiwoon` a la vez.
 **F0 (salida real pegada en su HANDOFF):**
 1. `npm run build -w packages/shared-types` y `npm run test:shared-types`.
 2. El grep de usos en `apps/web` (regla 7) de `LineaTrasladoLogistica`, `ActaFilaLogistica`, `MiRutaDto`, `RutaEntrega` y `TipoAvisoLogistica`.
-3. La 0366 aplicada dos veces sobre la BD local ya migrada (P6), con la fila de `admin`. Se avisa que se tocó la BD.
+3. La 0368 aplicada dos veces sobre la BD local ya migrada (P6), con la fila de `admin`. Se avisa que se tocó la BD.
 4. `NODE_OPTIONS=--max-old-space-size=8192 npm run build:api`, `npm run typecheck -w apps/web` y `npm run lint`.
 5. **Montaje y guardas** en `en-flit.test.ts`:
    - `GET /api/flito/logistica/flit/en-camino` llega al router nuevo (stub 501), no al general;
@@ -628,7 +629,7 @@ Ningún archivo aparece en `danny` y en `jiwoon` a la vez.
   - la maqueta `docs/ux/maquetas/epica-15021-tramos-en-flit/` es la referencia visual (su `mocks.ts` no es contrato: los tipos son los de F0);
   - `check:bundle` y el servidor de Vite cerrado antes del HANDOFF (P10).
 - **`william`:** rutas nuevas, P14, la firma del tercero y la dirección de la ficha (R5, R7, R8).
-- **`albert`:** la 0366.
+- **`albert`:** la 0368.
 
 ## 9. ADR: no aplica
 

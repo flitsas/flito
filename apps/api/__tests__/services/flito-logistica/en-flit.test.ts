@@ -7,7 +7,9 @@
 // (G11). La lógica va en `tramos-auto.test.ts`, `tramos-sesion.test.ts` y `db/flito-logistica.flit.pg.test.ts`; aquí,
 // además, `leerDocumentosEnFlit` (la regla `>=` de la alerta), R7 con su servicio real y G10 (el desglose de Finanzas:
 // `incluido` y `sin_tarifa` visibles en `vigente`, Σ solo liquidables; un sello anterior se lee igual, R1), la lectura
-// de «En camino» y de `GET /actas` en `pii_access_log` (AGENTS.md §16) y el reparto de la 0368 (solo `admin`).
+// de «En camino» y de `GET /actas` en `pii_access_log` (AGENTS.md §16) y el reparto de la 0368 (solo `admin`). G14:
+// `GET /mi-ruta` responde `completarRutaFlit(miRuta(ctx), ctx)` con sus registros de §16, y `completarRutaFlit` real
+// con un `exec` doble (de quién es cada tarjeta, con y sin `operaAjenas`, y el `origen` de cada entrega).
 //
 // Doble de BD mínimo: la lectura de `users` (sesión y alcance del proveedor) devuelve una fila viva; lo demás, vacío.
 import { randomUUID } from 'node:crypto';
@@ -16,6 +18,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import type { LineaTrasladoLogistica } from '@operaciones/shared-types';
 import { testToken } from '../../helpers/auth.js';
 import { repartoDeSql } from '../../helpers/permisos-seed-sql.js';
@@ -49,9 +53,11 @@ const h = vi.hoisted(() => {
     enCamino: vi.fn(), enFlit: vi.fn(), mensajerosParaProgramar: vi.fn(), recibirDeMensajero: vi.fn(), aplicarTarifa: vi.fn(),
     entregadoPorTransportadora: vi.fn(), registrarLecturaEnFlit: vi.fn(), conTramoDeActa: vi.fn(), exigirDespachoDesdeFlitSinEnlace: vi.fn(),
     recibirPorCorreo: vi.fn(), programarEntrega: vi.fn(), registrarSalidaExterna: vi.fn(), registrarLecturaEnCamino: vi.fn(),
+    completarRutaFlit: vi.fn(),
   };
   return {
     proveedor, db, buscar: vi.fn(), guardar: vi.fn(), svc, parametros: vi.fn(), festivos: vi.fn(), pii: vi.fn(), logPii: vi.fn(),
+    miRuta: vi.fn(),
   };
 });
 
@@ -83,6 +89,11 @@ vi.mock('../../../src/modules/flito-logistica/flito-logistica-flit.service.js', 
   recibirDeMensajero: h.svc.recibirDeMensajero, aplicarTarifa: h.svc.aplicarTarifa, entregadoPorTransportadora: h.svc.entregadoPorTransportadora,
   registrarLecturaEnFlit: h.svc.registrarLecturaEnFlit, conTramoDeActa: h.svc.conTramoDeActa,
   exigirDespachoDesdeFlitSinEnlace: h.svc.exigirDespachoDesdeFlitSinEnlace, registrarLecturaEnCamino: h.svc.registrarLecturaEnCamino,
+  completarRutaFlit: h.svc.completarRutaFlit,
+}));
+// G14: la ruta de S1 (`miRuta`) es un doble; aquí se prueba lo que el handler hace con ella.
+vi.mock('../../../src/modules/flito-logistica/flito-logistica.consulta.js', async (orig) => ({
+  ...await orig<typeof import('../../../src/modules/flito-logistica/flito-logistica.consulta.js')>(), miRuta: h.miRuta,
 }));
 vi.mock('../../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js', () => ({
   recibirPorCorreo: h.svc.recibirPorCorreo, programarEntrega: h.svc.programarEntrega, registrarSalidaExterna: h.svc.registrarSalidaExterna,
@@ -158,7 +169,7 @@ const RESPUESTA: Record<Servicio, unknown> = {
   aplicarTarifa: { aplicadas: 2, sinVigencia: [], omitidas: [] },
   entregadoPorTransportadora: { trasladoId: 't-5', entregadoEn: '2026-12-13T12:00:00.000Z', documentos: 1 },
   registrarLecturaEnFlit: undefined, conTramoDeActa: undefined, exigirDespachoDesdeFlitSinEnlace: undefined,
-  registrarLecturaEnCamino: undefined,
+  registrarLecturaEnCamino: undefined, completarRutaFlit: undefined,
 };
 const nombreDe = (r: Ruta) => `${r.metodo.toUpperCase()} ${r.ruta}`;
 
@@ -327,6 +338,113 @@ describe('GET /actas (G11)', () => {
     h.svc.conTramoDeActa.mockResolvedValueOnce([{ id: 'a-2', trasladoId: 't-2', tramo: { direccionEntrega: null } }]);
     expect((await leer()).status).toBe(200);
     expect(h.logPii).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /mi-ruta (G14)', () => {
+  const doc = { id: 'd-1', placa: 'ABC123', idFlit: 'F-1', numeroLt: 'LT-1' };
+  const rutaS1 = {
+    generadoEn: '2026-12-13T12:00:00.000Z', paradas: [], motivosLlegada: [],
+    entregas: [{ actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', documentos: [doc], destino: 'cliente', trasladoId: 't-1' }],
+  };
+  const tarjeta = (trasladoId: string, direccionEntrega: string | null) => ({
+    trasladoId, actaId: `a-${trasladoId}`, companiaNombre: 'ACME', direccionEntrega, programadaEn: '2026-12-13T11:00:00.000Z', documentos: [doc],
+  });
+  const completa = (recogerEnFlit: unknown[], direccionEntrega: string | null = 'Calle Demo 1') => ({
+    ...rutaS1, entregas: [{ ...rutaS1.entregas[0]!, direccionEntrega, origen: 'flit' }], recogerEnFlit,
+  });
+  const pedir = async () => request(app).get('/api/flito/logistica/mi-ruta')
+    .set('Authorization', `Bearer ${await testToken({ role: 'mensajero', sub: 9 })}`);
+
+  it('responde `completarRutaFlit(miRuta(ctx), ctx)`: viajan `recogerEnFlit` y `entregas[].origen`, con no-store', async () => {
+    const r = completa([tarjeta('t-2', null)]);
+    h.miRuta.mockResolvedValueOnce(rutaS1);
+    h.svc.completarRutaFlit.mockResolvedValueOnce(r);
+    const res = await pedir();
+    expect([res.status, res.headers['cache-control']]).toEqual([200, 'no-store']);
+    expect(res.body).toEqual(r);
+    expect(h.miRuta).toHaveBeenCalledWith(expect.objectContaining({ userId: 9 }));
+    expect(h.svc.completarRutaFlit).toHaveBeenCalledWith(rutaS1, h.miRuta.mock.calls[0]![0]);
+  });
+
+  it('§16: la dirección de una tarjeta cuenta en la misma fila de `logPiiAccess`; el nombre de su compañía, una fila por tarjeta', async () => {
+    h.miRuta.mockResolvedValueOnce(rutaS1);
+    h.svc.completarRutaFlit.mockResolvedValueOnce(completa([tarjeta('t-2', 'Carrera Demo 2'), tarjeta('t-3', null)]));
+    expect((await pedir()).status).toBe(200);
+    expect(h.logPii).toHaveBeenCalledOnce();
+    expect(h.logPii).toHaveBeenCalledWith(expect.anything(), {
+      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['direccion_entrega'], motivo: 'mi-ruta:entregas=1,recoger_en_flit=1',
+    });
+    expect(h.pii).toHaveBeenCalledOnce();
+    expect(h.pii).toHaveBeenCalledWith(expect.anything(), { accion: 'search', campos: ['name'], filas: 2 });
+  });
+
+  it('sin tarjetas queda el registro de B2a; sin direcciones ni tarjetas, ninguna fila', async () => {
+    h.miRuta.mockResolvedValueOnce(rutaS1);
+    h.svc.completarRutaFlit.mockResolvedValueOnce(completa([]));
+    expect((await pedir()).status).toBe(200);
+    expect(h.logPii).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ motivo: 'mi-ruta:entregas=1' }));
+    expect(h.pii).not.toHaveBeenCalled();
+    h.logPii.mockClear();
+    h.miRuta.mockResolvedValueOnce(rutaS1);
+    h.svc.completarRutaFlit.mockResolvedValueOnce(completa([], null));
+    expect((await pedir()).status).toBe(200);
+    expect(h.logPii).not.toHaveBeenCalled();
+    expect(h.pii).not.toHaveBeenCalled();
+  });
+});
+
+describe('`completarRutaFlit` (G14, real): de quién es cada tarjeta y el `origen` de cada entrega', () => {
+  /** `exec` doble: cada `select` resuelve a la siguiente tanda de filas y guarda su `where`. */
+  function exec(...tandas: unknown[][]) {
+    const wheres: unknown[] = [];
+    const doble = {
+      select: () => {
+        const filas = tandas.shift() ?? [];
+        const c: Record<string, unknown> = {};
+        for (const m of ['from', 'innerJoin', 'leftJoin', 'orderBy']) c[m] = () => c;
+        c.where = (w: unknown) => { wheres.push(w); return c; };
+        c.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => Promise.resolve(filas).then(ok, ko);
+        return c;
+      },
+    };
+    return { doble, wheres };
+  }
+  const sqlDe = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
+  const ctxMensajero = { userId: 9, username: 'm', role: 'mensajero', operaAjenas: false, alcance: { enlace: 'ninguno' } };
+  const rutaSin = { generadoEn: '2026-12-13T12:00:00.000Z', paradas: [], motivosLlegada: [], entregas: [] };
+
+  it('propio: tramos `registrado` FLIT → cliente programados, con su acta `generada` del usuario; con `operaAjenas`, sin ese filtro', async () => {
+    const real = await servicioReal();
+    const propio = exec([]);
+    expect(await real.completarRutaFlit(rutaSin as never, ctxMensajero as never, propio.doble as never)).toEqual({ ...rutaSin, recogerEnFlit: [] });
+    const q = sqlDe(propio.wheres[0]);
+    expect(q.sql).toContain('"flito_logistica_actas"."mensajero_id" = $');
+    expect(q.params).toEqual(expect.arrayContaining(['registrado', 'flit', 'entrega_programada', 'generada', 9]));
+    const ajeno = exec([]);
+    await real.completarRutaFlit(rutaSin as never, { ...ctxMensajero, operaAjenas: true } as never, ajeno.doble as never);
+    expect(sqlDe(ajeno.wheres[0]).sql).not.toContain('mensajero_id');
+    expect(propio.wheres).toHaveLength(1); // sin tarjetas ni entregas con tramo, no hay más consultas
+  });
+
+  it('arma cada tarjeta con sus documentos (sin contacto) y pone el `origen` de cada entrega; null sin traslado o sin tramo', async () => {
+    const real = await servicioReal();
+    const registradoEn = new Date('2026-12-13T11:00:00.000Z');
+    const { doble } = exec(
+      [{ trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', registradoEn },
+        { trasladoId: 't-2', actaId: 'a-2', companiaNombre: null, direccionEntrega: null, registradoEn }],
+      [{ trasladoId: 't-1', id: 'd-1', placa: 'AAA111', idFlit: 'F-1', numeroLt: 'LT-1' },
+        { trasladoId: 't-1', id: 'd-2', placa: 'AAA111', idFlit: 'F-1', numeroLt: null }],
+      [{ id: 't-9', origen: 'flit' }],
+    );
+    const entrega = (trasladoId: string | null) => ({ actaId: `a-${trasladoId}`, companiaNombre: 'ACME', direccionEntrega: null, documentos: [], destino: 'cliente', trasladoId });
+    const r = await real.completarRutaFlit({ ...rutaSin, entregas: [entrega('t-9'), entrega(null), entrega('t-8')] } as never, ctxMensajero as never, doble as never);
+    expect(r.entregas.map((e) => e.origen)).toEqual(['flit', null, null]);
+    expect(r.recogerEnFlit).toEqual([
+      { trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', programadaEn: registradoEn.toISOString(),
+        documentos: [{ id: 'd-1', placa: 'AAA111', idFlit: 'F-1', numeroLt: 'LT-1' }, { id: 'd-2', placa: 'AAA111', idFlit: 'F-1', numeroLt: null }] },
+      { trasladoId: 't-2', actaId: 'a-2', companiaNombre: null, direccionEntrega: null, programadaEn: registradoEn.toISOString(), documentos: [] },
+    ]);
   });
 });
 

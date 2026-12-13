@@ -512,7 +512,11 @@ export async function devolverTraslado(
     }
     // §3.10: sale todo el tramo; solo cedería si quedara viva otra línea suya (hoy no puede: no escribe).
     await cederCobro(tx, { trasladoId: t.id, lineas, salen: enRuta, docs, ctx, estadoDe: () => dest });
-    await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
+    // D2 (ADR-0039 §6.3, decisión del equipo 2026-12-13): al cerrarse el acta, lo que ya llegó a FLIT en una recepción
+    // parcial (línea `entregado`) también pasa al proveedor vigente, como en el cierre de G2. Sin tocar su línea, su
+    // estado ni su cobro (R2). Va con el acta ya `devuelta`: abierta, `sinActaAbierta` lo dejaría fuera.
+    const llegadas = lineas.filter((l) => l.estado === 'entregado').map((l) => l.documentoId);
+    await pasarAlProveedorVigente(tx, [...docs.map((d) => d.id), ...llegadas]);
     return { documentos: docs.length, trasladoId: t.id, estado: 'devuelto', devueltos: docs.length };
   });
 }

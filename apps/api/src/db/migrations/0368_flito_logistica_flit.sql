@@ -1,8 +1,8 @@
 -- 0368_flito_logistica_flit.sql
 -- Épica #15021, N2 (delta `docs/diseno/epica-15021-n2-b3u-delta.md` §5) — la API de FLIT (`flito-logistica-flit.routes.ts`).
 -- Una sola migración para N2, en tres partes idempotentes. Solo datos de permisos y dos cambios de esquema que no
--- reescriben filas: sin BEGIN/COMMIT (el runner la aplica en su transacción, `migrations/README.md`). Número
--- provisional (B4 tiene la 0365 y la 0366, B2a la 0367): el definitivo es el siguiente libre al integrar.
+-- reescriben filas: sin BEGIN/COMMIT (el runner la aplica en su transacción, `migrations/README.md`). Reservada como
+-- 0366, numerada 0368 al integrar: la siguiente libre tras la 0365 y la 0366 de B4 y la 0367 de B2a.
 
 -- Las partes 2 y 3 piden ACCESS EXCLUSIVE sobre `flito_logistica_traslado_lts` y `flito_avisos_usuario` (forma de la
 -- 0313/0314/0331): sin un límite, un lock ajeno las dejaría esperando sin ningún error en el log, con las lecturas de

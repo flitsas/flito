@@ -1,6 +1,8 @@
 // Épica #15021, N2 — la API de FLIT contra PostgreSQL de verdad, dentro de una transacción con ROLLBACK (se SALTA sin
 // TEST_DATABASE_URL): las lecturas con SQL propio («En camino», «En FLIT», `leerDocumentosEnFlit`, el tramo de cada
-// acta), la recepción con «No llegó» y su cierre, R2 (la devolución tras una recepción parcial), programar → anular
+// acta), la recepción con «No llegó» y su cierre, R2 + D2 (tras una recepción parcial, el cierre del acta por devolución
+// o por otra recepción: todo pasa al proveedor vigente), G14 (la tarjeta «Recoger en FLIT» del mensajero programado y el
+// `origen` de la entrega despachada), programar → anular
 // (G13: vuelve a «En FLIT», aviso `entrega_anulada` con su push y la patada tras el commit; el push de la programación
 // en cola se cierra), el 409 de hoy tras el despacho, P14, la paquetería con «La transportadora entregó», aplicar tarifa
 // y el CHECK todo o nada de la 0368. R14 tiene su propio pg test (`flito-logistica.mensajero-asignable.pg.test.ts`):
@@ -55,6 +57,7 @@ vi.mock('../../src/db/client.js', () => ({
 const flit = await import('../../src/modules/flito-logistica/flito-logistica-flit.service.js');
 const auto = await import('../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js');
 const ciclo = await import('../../src/modules/flito-logistica/flito-logistica-traslados-ciclo.service.js');
+const consulta = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
 const { crearTramo } = await import('../../src/modules/flito-logistica/flito-logistica-traslados.nucleo.js');
 const { patearDespachoPush } = await import('../../src/modules/flito-avisos/flito-avisos-push.despacho.js');
 const patada = vi.mocked(patearDespachoPush);
@@ -184,34 +187,72 @@ describe.skipIf(!URL_BASE)('API de FLIT (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
-  it('R2: tras una recepción parcial, la devolución solo mueve lo pendiente; lo recibido sigue en FLIT, recibe el cobro y conserva su dueño', async () => {
+  it('R2 + D2: tras una recepción parcial, cerrar el acta (devolución u otra recepción) no toca lo recibido, y todo pasa al proveedor vigente', async () => {
+    for (const cierre of ['devolucion', 'recepcion'] as const) {
+      await conMundo(async (m) => {
+        const { lt, placa } = await tramite(m);
+        const t = await tramoAFlit(m, [lt, placa]);
+        const linea = async (doc: string) => (await m.tx`SELECT estado, concepto_precio, precio, cobra_en_linea_id
+          FROM flito_logistica_traslado_lts WHERE traslado_id = ${t.trasladoId} AND documento_id = ${doc}`)[0];
+        const duenoDe = async (doc: string) => (await m.tx`SELECT proveedor_logistica_id FROM flito_logistica_documentos WHERE id = ${doc}`)[0]!.proveedor_logistica_id as string;
+        const tramo = async () => (await m.tx`SELECT estado FROM flito_logistica_traslados WHERE id = ${t.trasladoId}`)[0]!.estado as string;
+        // Cobra la LT; la placa del mismo trámite cuelga de ella (`incluido`).
+        expect(await linea(lt)).toMatchObject({ estado: 'en_ruta', concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
+        expect(await linea(placa)).toMatchObject({ estado: 'en_ruta', concepto_precio: 'incluido', precio: '0.00' });
+
+        // Llega la placa; la LT (la que cobra) «No llegó». Después, la compañía cambia de proveedor y el acta se cierra.
+        await flit.recibirDeMensajero({
+          mensajeroId: m.mensajero, trasladoIds: [t.trasladoId], excepciones: [{ documentoId: lt, motivo: 'Se quedó en el organismo' }],
+        }, m.ctx as never);
+        expect(await duenoDe(placa)).toBe(m.A); // con el acta abierta, el dueño no cambia
+        const B = await proveedorLogistica(m.tx, { nombre: `Prov N2 B ${sello()}`, nit: `8${sello()}`, contacto: 'Beto', telefono: '3002223344' });
+        await m.tx`UPDATE clients SET flito_proveedor_logistica_id = ${B} WHERE id = ${m.cia}`;
+
+        if (cierre === 'devolucion') {
+          await ciclo.devolverTraslado(t.trasladoId, 'No apareció en el organismo', m.ctx as never);
+          expect(await tramo()).toBe('devuelto');
+          // La recibida no se mueve: `en_flit`, su línea `entregado`, y el cobro pasa a ella (§3.10).
+          expect(await estadoDe(m, placa)).toBe('en_flit');
+          expect(await linea(placa)).toMatchObject({ estado: 'entregado', concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
+          // La pendiente vuelve al organismo, con su precio como historia.
+          expect(await estadoDe(m, lt)).toBe('clasificado');
+          expect(await linea(lt)).toMatchObject({ estado: 'devuelto', concepto_precio: 'logistica_flit', precio: '9000.00' });
+        } else {
+          await flit.recibirDeMensajero({ mensajeroId: m.mensajero, trasladoIds: [t.trasladoId], excepciones: [] }, m.ctx as never);
+          expect(await tramo()).toBe('entregado');
+          expect([await estadoDe(m, placa), await estadoDe(m, lt)]).toEqual(['en_flit', 'en_flit']);
+          expect(await linea(placa)).toMatchObject({ estado: 'entregado', concepto_precio: 'incluido', precio: '0.00' });
+          expect(await linea(lt)).toMatchObject({ estado: 'entregado', concepto_precio: 'logistica_flit', precio: '9000.00' });
+        }
+        // D2: al cerrarse el acta, por los dos caminos, todo pasa al proveedor vigente (ADR-0039 §6.3), también lo recibido antes.
+        expect([await duenoDe(placa), await duenoDe(lt)]).toEqual([B, B]);
+      });
+    }
+  });
+
+  it('G14: programar una entrega deja la tarjeta «Recoger en FLIT» en la ruta del mensajero programado y en la de nadie más; despachada, es una entrega «Desde FLIT»', async () => {
     await conMundo(async (m) => {
-      const { lt, placa } = await tramite(m);
-      const t = await tramoAFlit(m, [lt, placa]);
-      const linea = async (doc: string) => (await m.tx`SELECT estado, concepto_precio, precio, cobra_en_linea_id
-        FROM flito_logistica_traslado_lts WHERE traslado_id = ${t.trasladoId} AND documento_id = ${doc}`)[0];
-      const duenoDe = async (doc: string) => (await m.tx`SELECT proveedor_logistica_id FROM flito_logistica_documentos WHERE id = ${doc}`)[0]!.proveedor_logistica_id as string;
-      // Cobra la LT; la placa del mismo trámite cuelga de ella (`incluido`).
-      expect(await linea(lt)).toMatchObject({ estado: 'en_ruta', concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
-      expect(await linea(placa)).toMatchObject({ estado: 'en_ruta', concepto_precio: 'incluido', precio: '0.00' });
+      const { lt } = await tramite(m, 'en_flit');
+      const prog = await auto.programarEntrega({ companiaId: m.cia, documentoIds: [lt], mensajeroId: m.mensajero, direccion: null }, m.ctx as never);
+      const otro = (await m.tx`INSERT INTO users (username, name, password_hash, role, active)
+        VALUES (${`n2-${sello()}`}, 'Otro mensajero', 'x', 'mensajero', true) RETURNING id`)[0]!.id as number;
+      const ctxDe = (userId: number, operaAjenas: boolean) => ({ userId, username: 'u', role: 'mensajero', operaAjenas, alcance: SIN_ENLACE });
+      const ruta = async (ctx: ReturnType<typeof ctxDe>) => flit.completarRutaFlit(await consulta.miRuta(ctx as never), ctx as never);
+      const tarjetas = async (ctx: ReturnType<typeof ctxDe>) => ((await ruta(ctx)).recogerEnFlit ?? []).filter((x) => x.trasladoId === prog.trasladoId);
 
-      // Llega la placa; la LT (la que cobra) «No llegó». Después, la compañía cambia de proveedor y el viaje se devuelve.
-      await flit.recibirDeMensajero({
-        mensajeroId: m.mensajero, trasladoIds: [t.trasladoId], excepciones: [{ documentoId: lt, motivo: 'Se quedó en el organismo' }],
-      }, m.ctx as never);
-      const B = await proveedorLogistica(m.tx, { nombre: `Prov N2 B ${sello()}`, nit: `8${sello()}`, contacto: 'Beto', telefono: '3002223344' });
-      await m.tx`UPDATE clients SET flito_proveedor_logistica_id = ${B} WHERE id = ${m.cia}`;
-      await ciclo.devolverTraslado(t.trasladoId, 'No apareció en el organismo', m.ctx as never);
+      expect(await tarjetas(ctxDe(m.mensajero, false))).toEqual([{
+        trasladoId: prog.trasladoId, actaId: prog.actaId, companiaNombre: expect.stringMatching(/^Cia N2 /), direccionEntrega: null,
+        programadaEn: expect.any(String), documentos: [expect.objectContaining({ id: lt })],
+      }]);
+      expect(await tarjetas(ctxDe(otro, false))).toEqual([]);
+      expect(await tarjetas(ctxDe(m.op, true))).toHaveLength(1); // `operaAjenas`: todas las de su alcance
 
-      expect((await m.tx`SELECT estado FROM flito_logistica_traslados WHERE id = ${t.trasladoId}`)[0]!.estado).toBe('devuelto');
-      // La recibida no se mueve: `en_flit`, su línea `entregado`, y el cobro pasa a ella (§3.10); su dueño es el de su llegada.
-      expect(await estadoDe(m, placa)).toBe('en_flit');
-      expect(await linea(placa)).toMatchObject({ estado: 'entregado', concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
-      expect(await duenoDe(placa)).toBe(m.A);
-      // La pendiente vuelve al organismo, con su precio como historia, y pasa al proveedor vigente al cerrarse el acta.
-      expect(await estadoDe(m, lt)).toBe('clasificado');
-      expect(await linea(lt)).toMatchObject({ estado: 'devuelto', concepto_precio: 'logistica_flit', precio: '9000.00' });
-      expect(await duenoDe(lt)).toBe(B);
+      await ciclo.despacharTraslado(prog.trasladoId, { mensajeroId: m.mensajero }, m.ctx as never);
+      const despachada = await ruta(ctxDe(m.mensajero, false));
+      expect((despachada.recogerEnFlit ?? []).filter((x) => x.trasladoId === prog.trasladoId)).toEqual([]);
+      expect(despachada.entregas.filter((e) => e.trasladoId === prog.trasladoId)).toEqual([
+        expect.objectContaining({ actaId: prog.actaId, destino: 'cliente', origen: 'flit' }),
+      ]);
     });
   });
 

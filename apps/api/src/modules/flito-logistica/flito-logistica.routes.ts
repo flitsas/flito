@@ -14,7 +14,7 @@ import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-func
 import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, cerradaAlProveedor, soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import { enAlcanceLogistica, exigirPropioLogistica, exigirPropiosLogistica } from './flito-logistica.alcance.js';
-import { conTramoDeActa, exigirDespachoDesdeFlitSinEnlace } from './flito-logistica-flit.service.js';
+import { completarRutaFlit, conTramoDeActa, exigirDespachoDesdeFlitSinEnlace, registrarLecturaRecogerEnFlit } from './flito-logistica-flit.service.js';
 import { consultarVehiculoLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esProyeccionCliente } from '../../shared/alcance-filas.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -158,15 +158,22 @@ router.get('/facetas', oQuienRegistraTraslados(exigirFuncion('logistica.consola.
 // mensajero la necesita para entregar (AC6), así que se entrega y su lectura queda en `pii_access_log`: una fila por
 // respuesta, solo si alguna entrega la trae, con el conteo en el motivo (sin ids ni PII). Paradas, ítems y novedades no
 // proyectan columnas personales. `logPiiAccess` falla abierto.
+// Épica #15021, N2 (G14): `completarRutaFlit` suma las tarjetas «Recoger en FLIT» y el `origen` de cada entrega, sin
+// tocar `miRuta`. La dirección de una tarjeta cuenta en la misma fila (`recoger_en_flit=<n>` en el motivo, solo si hay);
+// el nombre de su compañía (`clients.name`) va a `registrarAccesoCliente`, una fila por tarjeta, como R7.
 router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.ver'), async (req: Request, res: Response) => {
   res.set('Cache-Control', 'no-store');
-  const ruta = await miRuta(await ctxConPropiedad(req));
+  const ctx = await ctxConPropiedad(req);
+  const ruta = await completarRutaFlit(await miRuta(ctx), ctx);
   const conDireccion = ruta.entregas.filter((e) => e.direccionEntrega !== null).length;
-  if (conDireccion > 0) {
+  const recogerConDireccion = (ruta.recogerEnFlit ?? []).filter((r) => r.direccionEntrega !== null).length;
+  if (conDireccion + recogerConDireccion > 0) {
     await logPiiAccess(req, {
-      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['direccion_entrega'], motivo: `mi-ruta:entregas=${conDireccion}`,
+      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['direccion_entrega'],
+      motivo: `mi-ruta:entregas=${conDireccion}${recogerConDireccion ? `,recoger_en_flit=${recogerConDireccion}` : ''}`,
     });
   }
+  await registrarLecturaRecogerEnFlit(req, ruta);
   res.json(ruta);
 });
 

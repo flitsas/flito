@@ -28,8 +28,8 @@ import {
   type AplicarTarifaCuerpo, type AplicarTarifaDto, type DocumentoEnCaminoDto, type DocumentoEnFlitDto,
   type DocumentoPorCorreoDto, type EnCaminoDto, type EnFlitDto, type EntregadoTransportadoraDto, type EstadoTrasladoLogistica,
   type EventoOrigenTramo, type GrupoEnCaminoDto, type GrupoEnFlitDto, type LlegadaEnFlitDto, type MedioTramo,
-  type MensajerosEntregaDto, type RecepcionDto, type RecibirEnFlitCuerpo, type RefOrganismoDto, type RefProveedorDto,
-  type TipoDocumentoRecogida, type TramoDeActaDto,
+  type MensajerosEntregaDto, type MiRutaDto, type RecepcionDto, type RecibirEnFlitCuerpo, type RecogerEnFlitDto,
+  type RefOrganismoDto, type RefProveedorDto, type RutaDocumento, type TipoDocumentoRecogida, type TramoDeActaDto,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
@@ -414,15 +414,15 @@ export async function registrarLecturaEnFlit(req: Request, dto: EnFlitDto): Prom
   if (dto.grupos.length) await registrarAccesoCliente(req, { accion: 'search', campos: CAMPOS_PII_EN_FLIT, filas: dto.grupos.length });
 }
 
-/** «En camino» proyecta el nombre de la compañía de cada documento (`compania.nombre`). */
-const CAMPOS_PII_EN_CAMINO: readonly string[] = [clients.name.name];
+/** «En camino» y «Recoger en FLIT» (G14) proyectan el nombre de la compañía (`clients.name`). */
+const CAMPOS_PII_NOMBRE_COMPANIA: readonly string[] = [clients.name.name];
 
 /** Como R7: con documentos, la lectura de «En camino» queda en `pii_access_log`, una fila por compañía distinta (falla abierto). */
 export async function registrarLecturaEnCamino(req: Request, dto: EnCaminoDto): Promise<void> {
   const companias = new Set([
     ...dto.grupos.flatMap((g) => g.documentos.map((d) => d.compania.id)), ...dto.porCorreo.map((d) => d.compania.id),
   ]);
-  if (companias.size) await registrarAccesoCliente(req, { accion: 'search', campos: CAMPOS_PII_EN_CAMINO, filas: companias.size });
+  if (companias.size) await registrarAccesoCliente(req, { accion: 'search', campos: CAMPOS_PII_NOMBRE_COMPANIA, filas: companias.size });
 }
 
 interface LlegadaLeida { medio: MedioTramo; transportadora: string | null; mensajeroNombre: string }
@@ -614,4 +614,64 @@ export async function exigirDespachoDesdeFlitSinEnlace(
     ? await exec.select({ origen: T.origen }).from(T).where(eq(T.id, id)).limit(1)
     : await exec.select({ origen: T.origen }).from(A).innerJoin(T, eq(T.id, A.trasladoId)).where(eq(A.id, id)).limit(1);
   if (f?.origen === 'flit') throw new DespachoSoloFlitError();
+}
+
+// ── G14: «Recoger en FLIT y entregar» en la ruta del mensajero ──────────────────────────────────────────────────────
+
+/**
+ * G14 (P9): completa el `MiRutaDto` de S1 sin tocar `miRuta`. `recogerEnFlit`: los tramos `registrado` de FLIT al
+ * cliente programados desde FLIT (`evento_origen = 'entrega_programada'`) cuya acta `generada` es del usuario; con
+ * `operaAjenas`, todos los de su alcance, como `entregas`. Sin contacto ni teléfono. `origen` de cada entrega: el de su
+ * tramo, en una consulta por los `trasladoId`; `null` sin traslado. Los dos campos viajan siempre.
+ */
+export async function completarRutaFlit(ruta: MiRutaDto, ctx: LogisticaCtx, exec: DbOrTx = db): Promise<MiRutaDto> {
+  const deProveedor = ctx.alcance?.enlace === 'proveedor';
+  const tramos = await exec.select({
+    trasladoId: T.id, actaId: A.id, companiaNombre: clients.name, direccionEntrega: A.direccionEntrega, registradoEn: T.registradoEn,
+  }).from(T)
+    .innerJoin(A, eq(A.trasladoId, T.id))
+    .leftJoin(clients, eq(clients.id, T.companiaId))
+    .where(and(
+      eq(T.estado, 'registrado'), eq(T.origen, 'flit'), eq(T.eventoOrigen, 'entrega_programada'),
+      eq(A.estado, EstadoActaLogistica.GENERADA),
+      ctx.operaAjenas ? undefined : eq(A.mensajeroId, ctx.userId),
+      deProveedor ? condicionActasLogistica(ctx.alcance) : undefined,
+    ))
+    .orderBy(T.registradoEn, T.id);
+  const documentos = tramos.length
+    ? await enTrozos(tramos.map((t) => t.trasladoId), (trozo) => exec.select({
+      trasladoId: L.trasladoId, id: D.id, placa: vehicles.plate, idFlit: flitoTramites.idFlit, numeroLt: D.numeroLt,
+    }).from(L)
+      .innerJoin(D, eq(D.id, L.documentoId))
+      .leftJoin(flitoTramites, eq(flitoTramites.id, D.tramiteId))
+      .innerJoin(vehicles, eq(vehicles.id, D.vehiculoId))
+      .where(and(inArray(L.trasladoId, trozo), eq(L.estado, 'registrado'), deProveedor ? condicionDocumentosLogistica(ctx.alcance) : undefined)))
+    : [];
+  const documentosDe = new Map<string, RutaDocumento[]>();
+  for (const { trasladoId, ...d } of documentos) documentosDe.set(trasladoId, [...(documentosDe.get(trasladoId) ?? []), d]);
+
+  const conTramo = [...new Set(ruta.entregas.flatMap((e) => (e.trasladoId ? [e.trasladoId] : [])))];
+  const origenes = conTramo.length
+    ? await enTrozos(conTramo, (trozo) => exec.select({ id: T.id, origen: T.origen }).from(T).where(inArray(T.id, trozo)))
+    : [];
+  const origenDe = new Map(origenes.map((o) => [o.id, o.origen as 'organismo' | 'flit']));
+  const recogerEnFlit: RecogerEnFlitDto[] = tramos.map((t) => ({
+    trasladoId: t.trasladoId, actaId: t.actaId, companiaNombre: t.companiaNombre ?? null, direccionEntrega: t.direccionEntrega ?? null,
+    programadaEn: iso(t.registradoEn), documentos: documentosDe.get(t.trasladoId) ?? [],
+  }));
+  return {
+    ...ruta,
+    entregas: ruta.entregas.map((e) => ({ ...e, origen: e.trasladoId ? origenDe.get(e.trasladoId) ?? null : null })),
+    recogerEnFlit,
+  };
+}
+
+/**
+ * G14, AGENTS.md §16: cada tarjeta de «Recoger en FLIT» muestra el nombre de la compañía (`clients.name`). Con tarjetas,
+ * la lectura queda en `pii_access_log` con una fila por tarjeta, como R7 y «En camino» (falla abierto). La dirección la
+ * registra el handler de `/mi-ruta` junto con la de `entregas` (criterio de B2a).
+ */
+export async function registrarLecturaRecogerEnFlit(req: Request, ruta: MiRutaDto): Promise<void> {
+  const filas = ruta.recogerEnFlit?.length ?? 0;
+  if (filas) await registrarAccesoCliente(req, { accion: 'search', campos: CAMPOS_PII_NOMBRE_COMPANIA, filas });
 }
