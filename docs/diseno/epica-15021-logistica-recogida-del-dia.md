@@ -31,6 +31,14 @@
   | 5 | 5a | `EPICA/15021-davidchica-avisos-push-api` | Avisos por evento, cron de alertas, web push, búsqueda por placa |
   | 5 | 5b | `EPICA/15021-davidchica-consola-etapas-ui` | `sw.js`, campana y bitácora, activar avisos, consola por etapas, historial |
 
+- **Entrega en paralelo (RE-CORTE del 2026-12-12, a pedido de David).** La serie de arriba se reemplaza por dos sesiones de Claude en paralelo; lo que aquí dice «RE-CORTE» manda sobre el texto original.
+  - **S1** (sesión principal; única que escribe en ADO, lleva el ledger de migraciones, la M1 y la sesión de evidencias): 1a, 1b, **B2a** (ruta del mensajero, API) y **B2b** (UI), **B5L** (emisores de avisos de logística, cron de alertas, línea de tiempo) y **B5U** (`sw.js`, campana, consola por etapas).
+  - **S2**: **N1** (precio por medio, cobro una vez por trámite, núcleo `crearTramo`, tarifa `logistica_flit_cliente`, `motivos_llegada.clave` con sus semillas), **P** (infraestructura de avisos y web push), **N2** (rutas en FLIT, API, con los eventos automáticos), **B3U** («En camino» y «En FLIT», UI, con `TabMotivosLlegada`) y **B4** (direcciones de entrega).
+  - El evento `cierre_ot` → tramo va en B2a si N1 ya está en `develop` cuando arranque B2a; si no, en B5L.
+  - Migraciones reservadas: 1a 0358-0361 · N1 0362-0363 · P 0364 · B2a 0365 · N2 0366 · B4 0367-0368.
+  - Orden de merge: 1a → N1 → P → 1b → B2a → N2 → B2b → B3U → B4 → B5L → B5U. Cada PR declara en su cuerpo qué pieza es.
+  - Los clientes web de cada pieza van en un archivo propio importado solo por las páginas lazy (`lib/recogidaApi.ts`, `lib/logisticaTramosApi.ts`, `lib/logisticaDireccionesApi.ts`), nunca re-exportados desde `api.ts`: el chunk de entrada de `/login` tiene un presupuesto de 32 KB (`check:bundle`).
+
 ---
 
 ## Cambios tras la ronda con David (2026-12-12)
