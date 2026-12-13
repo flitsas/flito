@@ -43,4 +43,10 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "GET", ruta: "/novedades", roles: ["admin","proveedor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/novedades/:id/resolver", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "GET", ruta: "/ots/:otId/items", roles: ["admin","proveedor"], heredada: false },
+  // Épica #15021, bloque 5
+  // El historial por placa (`flito-logistica-historial.routes.ts`). Sin función nueva ni migración: la guarda es
+  // `logistica.documento.ver`. Un código, un reparto (`catalogo.ts`): la foto lleva el de sus otras tres guardas
+  // (`GET /:id` y las dos líneas de tiempo), el del mundo plano de la 0179. Lo que el proveedor tenga hoy lo decide la
+  // base, no esta foto.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-historial.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","auditor"], heredada: false },
 ];

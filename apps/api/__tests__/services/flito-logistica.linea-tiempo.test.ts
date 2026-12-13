@@ -85,6 +85,10 @@ const hitos = () => [
   { id: 'e-rec', tipo: null, fecha: T0, actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido' },
 ];
 
+// Épica #15021, bloque 5 (§6.2): las tres claves nuevas del hito. En el F0 viajan con su valor neutro; la tanda 2
+// clasifica el hito y arma el contexto.
+const F0_HITO = { clase: 'otro', documentos: ['licencia_transito'], contexto: {} };
+
 describe('HU #14124 — línea de tiempo', () => {
   it('hitos DESC con tipo, fecha, actor, destino y motivo; el mapa interpreta el nulo y en_flit sigue null', async () => {
     encolar([[{ id: DOC, tramiteId: TRAM }], hitos()]);
@@ -95,15 +99,15 @@ describe('HU #14124 — línea de tiempo', () => {
       documentoId: DOC,
       tramiteId: TRAM,
       hitos: [
-        { id: 'e-flit', tipo: null, fecha: T2.toISOString(), actorNombre: 'Ana', destino: 'flit', motivo: 'Ventanilla', estadoNuevo: 'en_flit' },
-        { id: 'e-reversa', tipo: 'reversa', fecha: T2.toISOString(), actorNombre: null, destino: 'cliente', motivo: null, estadoNuevo: 'clasificado' },
-        { id: 'e-anula', tipo: 'anulacion', fecha: T1.toISOString(), actorNombre: 'Luis', destino: null, motivo: 'Traslado interno', estadoNuevo: 'anulado' },
-        { id: 'e-rec', tipo: 'recogida', fecha: T0.toISOString(), actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido' },
+        { id: 'e-flit', tipo: null, fecha: T2.toISOString(), actorNombre: 'Ana', destino: 'flit', motivo: 'Ventanilla', estadoNuevo: 'en_flit', ...F0_HITO },
+        { id: 'e-reversa', tipo: 'reversa', fecha: T2.toISOString(), actorNombre: null, destino: 'cliente', motivo: null, estadoNuevo: 'clasificado', ...F0_HITO },
+        { id: 'e-anula', tipo: 'anulacion', fecha: T1.toISOString(), actorNombre: 'Luis', destino: null, motivo: 'Traslado interno', estadoNuevo: 'anulado', ...F0_HITO },
+        { id: 'e-rec', tipo: 'recogida', fecha: T0.toISOString(), actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido', ...F0_HITO },
       ],
     });
     const crudo = JSON.stringify(r.body);
     expect(crudo).not.toMatch(/NOTA-LIBRE|CEDULA-9|FIRMA-KEY|FOTO-KEY|payload|firma|cedula|lat|lng/);
-    expect(Object.keys(r.body.hitos[0]).sort()).toEqual(['actorNombre', 'destino', 'estadoNuevo', 'fecha', 'id', 'motivo', 'tipo']);
+    expect(Object.keys(r.body.hitos[0]).sort()).toEqual(['actorNombre', 'clase', 'contexto', 'destino', 'documentos', 'estadoNuevo', 'fecha', 'id', 'motivo', 'tipo']);
 
     expect(sqlDe(wheres[0]).params).toEqual([DOC, 'licencia_transito']);
     expect(joins).toEqual([{ table: users, on: expect.anything() }]);

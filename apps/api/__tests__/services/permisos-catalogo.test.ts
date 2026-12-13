@@ -272,7 +272,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['logistica.direcciones.gestionar', 4], ['logistica.direcciones.ver', 2],
       // Épica #15021, bloque 2: +POST /ots/:otId/extras de la ruta del mensajero.
       ['logistica.documento.escanear', 3], ['logistica.documento.resolver_tramite', 3],
-      ['logistica.documento.ver', 3], // HU #14124: GET /:id y las dos líneas de tiempo
+      ['logistica.documento.ver', 4], // HU #14124: GET /:id y las dos líneas de tiempo; Épica #15021, bloque 5: +POST /historial/buscar
       ['logistica.motivos.gestionar', 4], // HU #14119: las 4 rutas del catálogo de motivos
       ['logistica.recogida.confirmar', 6], // Épica #15021, bloque 2: +marcar un ítem y +cerrar la OT
       // Épica #15021 (0360): la recogida del día. `ver` guarda las 6 lecturas (hoy ×2, mensajeros, parámetros, festivos y

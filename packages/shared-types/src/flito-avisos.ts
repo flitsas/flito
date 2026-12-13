@@ -15,8 +15,13 @@
 //
 // API (`/api/flito/avisos`, `authMiddleware`, sin función ni `requireRole`, solo los del usuario del token; las
 // rutas están en `RUTAS_TRANSVERSALES`):
-//   GET  /                → `AvisosUsuarioRespuesta` con los NO vistos (máx. `MAX_AVISOS_USUARIO`, del más reciente al
-//                           más antiguo) y el conteo total de no vistos. Sin query string: ni placa ni filtro en la URL.
+//   GET  /?tipo=<TipoAvisoUsuario>
+//                         → `AvisosUsuarioRespuesta` con los NO vistos (máx. `MAX_AVISOS_USUARIO`, del más reciente al
+//                           más antiguo) y el conteo total de no vistos. [R6] `tipo` es opcional: un enum de
+//                           `TIPOS_AVISO_USUARIO`, sin PII; con él, la lista y el total son de ese tipo. 400 si es
+//                           desconocido o viene repetido. Nada de placa ni datos personales en la URL.
+//   GET  /conteo          → [X1] `ConteoAvisosRespuesta` (`{ noVistos }`): lo que sondea la campana. Sin lista, sin
+//                           `pii_access_log` y sin limitador; la lista (`GET /`) solo se pide al abrir el panel.
 //   POST /visto           → body `MarcarAvisosVistosBody` con la lista EXACTA de ids mostrados (no «todos»: un retiro
 //                           que llegó después de pintar el aviso no se oculta). Idempotente; ids ajenos o inexistentes
 //                           se ignoran sin pistas. 200 `MarcarAvisosVistosRespuesta`.
@@ -69,21 +74,35 @@ export const DIAS_HISTORIAL_AVISOS = 90;
  */
 export const MAX_LARGO_ENDPOINT_PUSH = 2048;
 
+/** Épica #15021, bloque 5 (D-B5-1): las etapas de la consola viven en la URL. Fuente única para la web y los avisos. */
+export const RUTA_CONSOLA_LOGISTICA = '/flito/logistica';
+/** [P-B5-6] Etapas de la consola, en orden. La web arma su mapa de etapas como `Record<EtapaLogistica, …>`. */
+export const ETAPAS_LOGISTICA = ['hoy', 'en-camino', 'en-flit', 'entregas', 'historial'] as const;
+export type EtapaLogistica = (typeof ETAPAS_LOGISTICA)[number];
+/** [X3] «Entregas» con «Cerradas · últimos 30 días» elegido: en la URL no puede ir un filtro, así que es sub-ruta. */
+export const RUTA_ENTREGAS_CERRADAS = '/flito/logistica/entregas/cerradas';
+export type RutaAvisoLogistica = '/flito/ruta' | `/flito/logistica/${EtapaLogistica}` | typeof RUTA_ENTREGAS_CERRADAS;
+
 /**
- * Ruta interna de la SPA que abre cada aviso de logística: la usan la notificación push (payload `ruta`) y la campana.
- * El mensajero va a «Mi ruta»; el resto, a la consola de logística.
+ * [P-B5-6] Ruta interna de la SPA que abre cada aviso de logística: la usan la notificación push (payload `ruta`) y la
+ * campana. El mensajero va a «Mi ruta»; el resto, a la etapa de la consola. Se aplica al leer, así que los avisos
+ * creados antes también llevan a su etapa. `solicitud_retirada` no está: el push nunca la lleva y la campana la
+ * traduce por `concepto`.
  */
-export const RUTA_AVISO_LOGISTICA: Readonly<Record<TipoAvisoLogistica, string>> = {
+export const RUTA_AVISO_LOGISTICA: Readonly<Record<TipoAvisoLogistica, RutaAvisoLogistica>> = {
   ot_asignada: '/flito/ruta',
   entrega_programada: '/flito/ruta',
-  ot_cerrada: '/flito/logistica',
-  novedad_recogida: '/flito/logistica',
-  llegada_flit: '/flito/logistica',
-  entregado: '/flito/logistica',
-  alerta_sin_recoger: '/flito/logistica',
-  alerta_ot_abierta: '/flito/logistica',
-  alerta_en_flit: '/flito/logistica',
-};
+  ot_cerrada: '/flito/logistica/en-camino',
+  novedad_recogida: '/flito/logistica/hoy',
+  llegada_flit: '/flito/logistica/en-flit',
+  entregado: RUTA_ENTREGAS_CERRADAS,
+  alerta_sin_recoger: '/flito/logistica/hoy',
+  alerta_ot_abierta: '/flito/logistica/hoy',
+  alerta_en_flit: '/flito/logistica/en-flit',
+};   // N2 suma `entrega_anulada: '/flito/ruta'`; quien entre segundo alinea
+
+/** [X1] `GET /api/flito/avisos/conteo`: lo que sondea la campana (sin lista, sin PII, sin `pii_access_log`). */
+export interface ConteoAvisosRespuesta { noVistos: number }
 
 interface AvisoUsuarioComunDto {
   /** Id opaco (uuid) del aviso. */

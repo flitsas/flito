@@ -8,7 +8,8 @@
  * Cubre: RN-AV1 (aislamiento entre usuarios), RN-AV2 (solo no vistos, orden, placa y radicado por JOIN, conteo total),
  * RN-AV3 (marcar la lista exacta; ajeno o inexistente ignorado sin pistas; idempotencia), RN-AV4 (purga 90/180 días,
  * frontera inclusiva), la ruta HTTP (sesión obligatoria, usuario del token, body inválido → 400) y, desde la Épica
- * #15021, el registro en `pii_access_log` de las páginas con compañía (regla 16 de AGENTS.md).
+ * #15021, el registro en `pii_access_log` de las páginas con compañía (regla 16 de AGENTS.md). Épica #15021, bloque 5:
+ * el filtro opcional `?tipo=` de la lista [R6] y el conteo de la campana `GET /conteo` [X1].
  * Datos sintéticos: placas «ZQ…», ningún dato real.
  */
 import { randomUUID } from 'node:crypto';
@@ -49,7 +50,7 @@ vi.mock('../../src/shared/pii-audit.js', async (importOriginal) => {
 });
 
 const { logPiiAccess } = await import('../../src/shared/pii-audit.js');
-const { listarAvisosNoVistos, marcarAvisosVistos, purgarAvisos } = await import('../../src/modules/flito-avisos/flito-avisos.service.js');
+const { contarAvisosNoVistos, listarAvisosNoVistos, marcarAvisosVistos, purgarAvisos } = await import('../../src/modules/flito-avisos/flito-avisos.service.js');
 const { default: rutas } = await import('../../src/modules/flito-avisos/flito-avisos.routes.js');
 const { default: rutasPush } = await import('../../src/modules/flito-avisos/flito-avisos-push.routes.js');
 const { guardiaFrontera } = await import('../../src/shared/middleware/frontera-enlace.js');
@@ -118,6 +119,17 @@ describe('ruta — sesión y validación (sin base)', () => {
     expect((await request(app).get('/api/flito/avisos')).status).toBe(401);
     expect((await request(app).post('/api/flito/avisos/visto').send({ ids: [] })).status).toBe(401);
     expect((await request(app).get('/api/flito/avisos/historial')).status).toBe(401);
+    expect((await request(app).get('/api/flito/avisos/conteo')).status).toBe(401); // Épica #15021, bloque 5 [X1]
+  });
+  // Épica #15021, bloque 5
+  it('[R6] `tipo` desconocido, vacío o repetido → 400 en español, sin repetir lo que llegó y sin tocar la base', async () => {
+    for (const q of ['?tipo=ZQX999', '?tipo=', '?tipo=entregado&tipo=entregado', '?tipo=SOLICITUD_RETIRADA']) {
+      const r = await request(app).get(`/api/flito/avisos${q}`).set('x-usuario', '1');
+      expect(r.status).toBe(400);
+      expect(r.body).toEqual({ error: 'Tipo de aviso inválido.' });
+      expect(JSON.stringify(r.body)).not.toMatch(/ZQX999|entregado|SOLICITUD/);
+    }
+    expect(logPiiAccess).not.toHaveBeenCalled();
   });
   it('historial: cursor que no es uuid (o repetido) → 400 sin tocar la base', async () => {
     for (const q of ['?antes=no-es-uuid', '?antes=1&antes=2']) {
@@ -142,6 +154,9 @@ describe('frontera por enlace (sin base): las rutas de avisos son de sesión y n
     expect((await request(appFrontera).post('/api/flito/avisos/visto').set('x-usuario', '901').send({ ids: [] })).status).toBe(400);
     // Épica #15021: historial y web push también son de sesión (el mensajero de un proveedor tiene enlace).
     expect((await request(appFrontera).get('/api/flito/avisos/historial?antes=x').set('x-usuario', '901')).status).toBe(400);
+    // Épica #15021, bloque 5 [R6]: la query de la lista no cambia la ruta transversal (la frontera la compara sin ella).
+    expect((await request(appFrontera).get('/api/flito/avisos?tipo=x').set('x-usuario', '901')).status).toBe(400);
+    expect((await request(appFrontera).post('/api/flito/avisos/conteo').set('x-usuario', '901').send({})).status).toBe(403);
     const clave = await request(appFrontera).get('/api/flito/avisos/push/clave-publica').set('x-usuario', '901');
     expect(clave.status).toBe(200);
     expect(clave.body).toEqual({ clave: null }); // push apagado en este archivo (sin claves VAPID)
@@ -266,6 +281,74 @@ describeDb('avisos por usuario (PostgreSQL)', () => {
     expect(historial.body.avisos.map((a: { id: string }) => a.id)).toEqual([id]);
     expect(logMock.error).toHaveBeenCalledWith(expect.objectContaining({ vista: 'campana' }),
       'avisos: no se pudo registrar la lectura en pii_access_log');
+  });
+
+  // Épica #15021, bloque 5
+  it('[R6] con `tipo`, la lista y el total son de ese tipo, con el mismo tope, orden y registro; sin `tipo`, nada cambia', async () => {
+    const u = await usuario();
+    const otro = await usuario();
+    const [c] = await tx`INSERT INTO clients (name, document) VALUES ('Compañía Prueba R6 15021', 'TPIIR615021') RETURNING id`;
+    // El caso de R6: 51 avisos de logística (con compañía) más recientes que el único retiro no visto.
+    await tx`INSERT INTO flito_avisos_usuario (usuario_id, tipo, clave, compania_id, cantidad, creado_en)
+      SELECT ${u}, 'entregado', 'entregado:' || gen_random_uuid(), ${Number(c!.id)}, 1,
+        TIMESTAMPTZ '2035-03-01T15:00:00Z' - g * INTERVAL '1 minute'
+      FROM generate_series(1, 51) AS g`;
+    const retiro = await aviso({ usuarioId: u, creadoEn: '2030-01-01T15:00:00Z' });
+    await aviso({ usuarioId: u, creadoEn: '2030-01-02T15:00:00Z', vistoEn: '2030-01-03T15:00:00Z' });
+    await aviso({ usuarioId: otro });
+
+    // Sin `tipo`, nada cambia: 50 (los más recientes, todos de logística) y el total de todos los tipos.
+    const todos = await request(app).get('/api/flito/avisos').set('x-usuario', String(u));
+    expect(todos.status).toBe(200);
+    expect(todos.body.avisos).toHaveLength(50);
+    expect(todos.body.avisos.map((a: { id: string }) => a.id)).not.toContain(retiro);
+    expect(todos.body.noVistos).toBe(52);
+
+    const retiros = await request(app).get('/api/flito/avisos?tipo=solicitud_retirada').set('x-usuario', String(u));
+    expect(retiros.status).toBe(200);
+    expect(retiros.headers['cache-control']).toBe('no-store');
+    expect(retiros.body.avisos.map((a: { id: string; tipo: string }) => [a.id, a.tipo])).toEqual([[retiro, 'solicitud_retirada']]);
+    expect(retiros.body.noVistos).toBe(1);
+
+    const entregados = await request(app).get('/api/flito/avisos?tipo=entregado').set('x-usuario', String(u));
+    expect(entregados.body.avisos).toHaveLength(50);
+    expect(entregados.body.noVistos).toBe(51);
+    const fechas = entregados.body.avisos.map((a: { tipo: string; creadoEn: string }) => {
+      expect(a.tipo).toBe('entregado');
+      return a.creadoEn;
+    });
+    expect(fechas).toEqual([...fechas].sort().reverse()); // mismo orden: del más reciente al más antiguo
+
+    expect((await request(app).get('/api/flito/avisos?tipo=ot_asignada').set('x-usuario', String(u))).body)
+      .toEqual({ avisos: [], noVistos: 0 });
+    // Mismo `registrarLecturaCompania`: una fila por página con compañía (sin tipo y `entregado`), ninguna para el retiro.
+    expect(await filasPii(u)).toEqual([
+      { accion: 'read', campos: ['compania_nombre'], motivo: 'Avisos de logística (campana): 50 con compañía' },
+      { accion: 'read', campos: ['compania_nombre'], motivo: 'Avisos de logística (campana): 50 con compañía' },
+    ]);
+  });
+
+  it('[X1] conteo: solo los no vistos PROPIOS, con no-store y sin `pii_access_log`; un usuario con enlace también', async () => {
+    const u = await usuario();
+    const ajeno = await usuario();
+    const [c] = await tx`INSERT INTO clients (name, document) VALUES ('Compañía Prueba X1 15021', 'TPIIX115021') RETURNING id`;
+    await avisoLogistica({ usuarioId: u, companiaId: Number(c!.id) });
+    await avisoLogistica({ usuarioId: u });
+    await aviso({ usuarioId: u });
+    await aviso({ usuarioId: u, vistoEn: '2035-03-02T10:00:00Z' });
+    await aviso({ usuarioId: ajeno });
+    await avisoLogistica({ usuarioId: ajeno, companiaId: Number(c!.id) });
+
+    const r = await request(app).get('/api/flito/avisos/conteo').set('x-usuario', String(u));
+    expect(r.status).toBe(200);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.body).toEqual({ noVistos: 3 });
+    expect(await contarAvisosNoVistos(ajeno)).toEqual({ noVistos: 2 });
+    enlaces.set(u, 'proveedor');
+    const conEnlace = await request(appFrontera).get('/api/flito/avisos/conteo').set('x-usuario', String(u));
+    expect([conEnlace.status, conEnlace.body]).toEqual([200, { noVistos: 3 }]);
+    expect(logPiiAccess).not.toHaveBeenCalled();
+    expect(await filasPii(u)).toEqual([]);
   });
 
   it('RN-AV2: un aviso de SOAT sin trámite toma la placa del vehículo del SOAT', async () => {

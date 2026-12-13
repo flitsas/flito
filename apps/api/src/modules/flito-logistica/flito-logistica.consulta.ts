@@ -572,6 +572,11 @@ async function hitosDe(documentoId: string, alcance: AlcanceResuelto): Promise<H
     destino: r.destino,
     motivo: r.motivo,
     estadoNuevo: r.estadoNuevo,
+    // Épica #15021, bloque 5 (§6.2), F0: valor neutro hasta la tanda 2, que clasifica el hito, fusiona licencia y placa
+    // y arma el contexto. Los dos llamadores leen solo la LT.
+    clase: 'otro',
+    documentos: ['licencia_transito'],
+    contexto: {},
   }));
 }
 
@@ -601,12 +606,14 @@ async function hitosDeCierre(tramiteId: string, alcance: AlcanceResuelto): Promi
     const cierre: HitoLineaTiempoLogistica = {
       id: c.id, tipo: 'cierre_historico', fecha: c.cerradoEn.toISOString(), actorNombre: null, destino: null,
       motivo: c.motivo, estadoNuevo: 'cierre_historico',
+      clase: 'cierre_historico', documentos: [], contexto: {}, // §6.2: hito del trámite, sin documento
     };
     if (!c.revertidoEn) return [cierre];
     return [cierre, {
       id: `${c.id}:reabierto`, tipo: 'cierre_historico_revertido', fecha: c.revertidoEn.toISOString(),
       actorNombre: ajenoAlProveedor(alcance, c.revertidoPorProveedor) ? null : c.revertidoPorNombre,
       destino: null, motivo: c.motivoReversion, estadoNuevo: 'cierre_historico_revertido',
+      clase: 'cierre_historico_revertido', documentos: [], contexto: {},
     }];
   });
 }
