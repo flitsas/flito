@@ -202,8 +202,10 @@ export interface BajaPushRespuesta {
 /**
  * Lo que viaja cifrado en la notificación push (ADR-0062 (f) W1). Se lee con el celular bloqueado: lleva SOLO el
  * tipo, la cantidad, el alias del organismo (o `null`) y la ruta interna. Nunca la compañía (con un cliente persona
- * natural, su nombre es el de una persona), placa, nombres de personas ni direcciones. `tag`: uno por aviso, para que
- * el sistema operativo colapse un duplicado (la entrega es «al menos una vez»).
+ * natural, su nombre es el de una persona), placa, nombres de personas ni direcciones. `tag`: uno por OBJETO
+ * referenciado (`logistica-<ref_id>`; un aviso sin referencia, `aviso-<id>`): el sistema operativo colapsa un
+ * duplicado (la entrega es «al menos una vez») y un aviso nuevo del mismo objeto reemplaza al anterior (la
+ * anulación de una entrega pisa a su programación).
  */
 export interface PayloadPushAviso {
   tipo: TipoAvisoLogistica;

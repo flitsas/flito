@@ -10,7 +10,9 @@
 //   · NO cachea entre aperturas: cada montaje repide el GET.
 
 import { useEffect, useState, type RefObject } from 'react';
-import type { DesgloseViajesLogistica, LineaTrasladoLogistica, ViajeLogisticaSellado } from '@operaciones/shared-types';
+import {
+  esConceptoLineaLiquidable, type DesgloseViajesLogistica, type LineaTrasladoLogistica, type ViajeLogisticaSellado,
+} from '@operaciones/shared-types';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { textoMotivo } from '../../lib/viajesLogistica';
 import {
@@ -100,7 +102,7 @@ export default function PanelViajesLogistica({ tramiteId, idFlit, placa, onClose
  */
 function Cuerpo({ datos }: { datos: DesgloseViajesLogistica }) {
   const items = datos.items ?? [];
-  const traslados = datos.traslados ?? [];
+  const traslados = (datos.traslados ?? []).filter(cobra);
   // Con líneas de traslado la tarifa llega null: el cobro está en las filas, no hay «Viaje 1 incluido».
   const ocultarIncluido = datos.tarifa === null && traslados.length > 0;
   const sinDesglose = datos.origen === 'sin_desglose';
@@ -179,8 +181,17 @@ function rotuloTraslado(linea: LineaTrasladoLogistica): string {
   return linea.precio === 0 ? 'Tramo FLIT → cliente · sin costo' : 'Viaje al cliente';
 }
 
+/**
+ * Épica #15021, N2 (G10): en `vigente` el API manda también las líneas `incluido` y `sin_tarifa` (precio null). Este
+ * panel sigue pintando solo las que cobran, como antes; enseñar las demás es de la UI de B3U.
+ */
+type LineaQueCobra = LineaTrasladoLogistica & { precio: number };
+function cobra(l: LineaTrasladoLogistica): l is LineaQueCobra {
+  return esConceptoLineaLiquidable(l.conceptoPrecio) && l.precio !== null;
+}
+
 /** Línea de traslado que cobra (HU #14118). Sin placa ni documento: solo destino y precio congelado. */
-function FilaTraslado({ linea }: { linea: LineaTrasladoLogistica }) {
+function FilaTraslado({ linea }: { linea: LineaQueCobra }) {
   return (
     <li className="py-3" data-traslado={linea.id}>
       <div className="flex items-baseline justify-between gap-3 text-sm">

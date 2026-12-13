@@ -1,14 +1,18 @@
-// Épica #15021, N2 — paso F0 (contract-first; delta `docs/diseno/epica-15021-n2-b3u-delta.md` §3 y §6) de la API de
-// FLIT, `/api/flito/logistica/flit`, con la app REAL (`createApp()`): el montaje antes del router principal de logística
-// (su `GET /:id` capturaría `/flit`), 401 sin sesión, la frontera por enlace (compañía fuera de todo; proveedor fuera de
-// las rutas `soloSinEnlace()`), la función de cada ruta, el Zod `.strict()` de cada escritura (400 `DATOS_INVALIDOS`
-// con `campo`), los 404 de parámetro y el stub 501 `NO_IMPLEMENTADO`, que la idempotencia NO guarda (es un error: el
-// reintento con la misma clave vuelve a pasar). El paso de servicios cambia aquí los 501 por sus respuestas.
+// Épica #15021, N2 (delta `docs/diseno/epica-15021-n2-b3u-delta.md` §3 y §6) — la API de FLIT,
+// `/api/flito/logistica/flit`, con la app REAL (`createApp()`): el montaje antes del router principal de logística (su
+// `GET /:id` capturaría `/flit`), 401 sin sesión, la frontera por enlace (compañía fuera de todo; proveedor fuera de las
+// rutas `soloSinEnlace()`), la función de cada ruta, el Zod `.strict()` de cada escritura (400 `DATOS_INVALIDOS` con
+// `campo`), los 404 de parámetro y la idempotencia. Los servicios de N2 son dobles: aquí se prueba que cada ruta llama
+// al suyo con el cuerpo validado y el contexto (alcance incluido), el código HTTP, R7, `guardar: true` y `GET /actas`
+// (G11). La lógica va en `tramos-auto.test.ts`, `tramos-sesion.test.ts` y `db/flito-logistica.flit.pg.test.ts`; aquí,
+// además, `leerDocumentosEnFlit` (la regla `>=` de la alerta), R7 con su servicio real y G10 (el desglose de Finanzas:
+// `incluido` y `sin_tarifa` visibles en `vigente`, Σ solo liquidables; un sello anterior se lee igual, R1).
 //
 // Doble de BD mínimo: la lectura de `users` (sesión y alcance del proveedor) devuelve una fila viva; lo demás, vacío.
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
+import type { LineaTrasladoLogistica } from '@operaciones/shared-types';
 import { testToken } from '../../helpers/auth.js';
 
 const h = vi.hoisted(() => {
@@ -36,7 +40,12 @@ const h = vi.hoisted(() => {
     execute: vi.fn(async () => []),
   };
   db.transaction = vi.fn(async (fn: (t: unknown) => unknown) => fn(db));
-  return { proveedor, db, buscar: vi.fn(), guardar: vi.fn() };
+  const svc = {
+    enCamino: vi.fn(), enFlit: vi.fn(), mensajerosParaProgramar: vi.fn(), recibirDeMensajero: vi.fn(), aplicarTarifa: vi.fn(),
+    entregadoPorTransportadora: vi.fn(), registrarLecturaEnFlit: vi.fn(), conTramoDeActa: vi.fn(), exigirDespachoDesdeFlitSinEnlace: vi.fn(),
+    recibirPorCorreo: vi.fn(), programarEntrega: vi.fn(), registrarSalidaExterna: vi.fn(),
+  };
+  return { proveedor, db, buscar: vi.fn(), guardar: vi.fn(), svc, parametros: vi.fn(), festivos: vi.fn(), pii: vi.fn() };
 });
 
 vi.mock('../../../src/db/client.js', () => ({
@@ -61,6 +70,26 @@ vi.mock('../../../src/shared/historial/permisos-intentos-denegados.js', async (i
 vi.mock('../../../src/modules/flito-logistica/flito-logistica.idempotencia.js', () => ({
   buscarIdempotencia: h.buscar, guardarIdempotencia: h.guardar,
 }));
+vi.mock('../../../src/modules/flito-logistica/flito-logistica-flit.service.js', async (orig) => ({
+  ...await orig<typeof import('../../../src/modules/flito-logistica/flito-logistica-flit.service.js')>(),
+  enCamino: h.svc.enCamino, enFlit: h.svc.enFlit, mensajerosParaProgramar: h.svc.mensajerosParaProgramar,
+  recibirDeMensajero: h.svc.recibirDeMensajero, aplicarTarifa: h.svc.aplicarTarifa, entregadoPorTransportadora: h.svc.entregadoPorTransportadora,
+  registrarLecturaEnFlit: h.svc.registrarLecturaEnFlit, conTramoDeActa: h.svc.conTramoDeActa,
+  exigirDespachoDesdeFlitSinEnlace: h.svc.exigirDespachoDesdeFlitSinEnlace,
+}));
+vi.mock('../../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js', () => ({
+  recibirPorCorreo: h.svc.recibirPorCorreo, programarEntrega: h.svc.programarEntrega, registrarSalidaExterna: h.svc.registrarSalidaExterna,
+}));
+// `leerDocumentosEnFlit` real, con el umbral y los festivos como dobles.
+vi.mock('../../../src/modules/flito-logistica/flito-logistica-recogida.service.js', async (orig) => ({
+  ...await orig<typeof import('../../../src/modules/flito-logistica/flito-logistica-recogida.service.js')>(), leerParametros: h.parametros,
+}));
+vi.mock('../../../src/modules/flito-logistica/flito-logistica-recogida.ots.js', async (orig) => ({
+  ...await orig<typeof import('../../../src/modules/flito-logistica/flito-logistica-recogida.ots.js')>(), festivosEntre: h.festivos,
+}));
+vi.mock('../../../src/modules/siigo/siigo.pii.js', async (orig) => ({
+  ...await orig<typeof import('../../../src/modules/siigo/siigo.pii.js')>(), registrarAccesoCliente: h.pii,
+}));
 
 const BASE = '/api/flito/logistica/flit';
 const VER = 'logistica.consola.ver';
@@ -69,7 +98,7 @@ const REGISTRAR = 'logistica.traslado.registrar';
 const ENTREGAR = 'logistica.actas.entregar';
 const U = () => randomUUID();
 
-/** Cuerpos válidos (el stub responde 501 tras validarlos). */
+/** Cuerpos válidos. */
 const VALIDOS = {
   recepcion: () => ({ mensajeroId: 7, trasladoIds: [U()], excepciones: [{ documentoId: U(), motivo: 'Se quedó en el organismo' }] }),
   correo: () => ({
@@ -88,18 +117,38 @@ const VALIDOS = {
   tarifa: () => ({ lineaIds: [U(), U()] }),
 };
 
-type Ruta = { metodo: 'get' | 'post'; ruta: string; cuerpo?: () => object; funcion: string; frontera: 'sinEnlace' | 'sinEnlaceOProveedor' };
+type Servicio = keyof typeof h.svc;
+type Ruta = {
+  metodo: 'get' | 'post'; ruta: string; cuerpo?: () => object; funcion: string; frontera: 'sinEnlace' | 'sinEnlaceOProveedor';
+  servicio: Servicio; status: 200 | 201;
+};
 const RUTAS: Ruta[] = [
-  { metodo: 'get', ruta: '/en-camino', funcion: VER, frontera: 'sinEnlaceOProveedor' },
-  { metodo: 'get', ruta: '/en-flit', funcion: VER, frontera: 'sinEnlaceOProveedor' },
-  { metodo: 'get', ruta: '/companias/5/mensajeros', funcion: REGISTRAR, frontera: 'sinEnlaceOProveedor' },
-  { metodo: 'post', ruta: '/recepciones', cuerpo: VALIDOS.recepcion, funcion: RECIBIR, frontera: 'sinEnlace' },
-  { metodo: 'post', ruta: '/recepciones/correo', cuerpo: VALIDOS.correo, funcion: RECIBIR, frontera: 'sinEnlace' },
-  { metodo: 'post', ruta: '/entregas-programadas', cuerpo: VALIDOS.programar, funcion: REGISTRAR, frontera: 'sinEnlaceOProveedor' },
-  { metodo: 'post', ruta: '/salidas-externas', cuerpo: VALIDOS.paqueteria, funcion: REGISTRAR, frontera: 'sinEnlace' },
-  { metodo: 'post', ruta: '/lineas/aplicar-tarifa', cuerpo: VALIDOS.tarifa, funcion: REGISTRAR, frontera: 'sinEnlace' },
-  { metodo: 'post', ruta: `/traslados/${U()}/entregado-transportadora`, cuerpo: () => ({}), funcion: ENTREGAR, frontera: 'sinEnlace' },
+  { metodo: 'get', ruta: '/en-camino', funcion: VER, frontera: 'sinEnlaceOProveedor', servicio: 'enCamino', status: 200 },
+  { metodo: 'get', ruta: '/en-flit', funcion: VER, frontera: 'sinEnlaceOProveedor', servicio: 'enFlit', status: 200 },
+  { metodo: 'get', ruta: '/companias/5/mensajeros', funcion: REGISTRAR, frontera: 'sinEnlaceOProveedor', servicio: 'mensajerosParaProgramar', status: 200 },
+  { metodo: 'post', ruta: '/recepciones', cuerpo: VALIDOS.recepcion, funcion: RECIBIR, frontera: 'sinEnlace', servicio: 'recibirDeMensajero', status: 200 },
+  { metodo: 'post', ruta: '/recepciones/correo', cuerpo: VALIDOS.correo, funcion: RECIBIR, frontera: 'sinEnlace', servicio: 'recibirPorCorreo', status: 200 },
+  { metodo: 'post', ruta: '/entregas-programadas', cuerpo: VALIDOS.programar, funcion: REGISTRAR, frontera: 'sinEnlaceOProveedor', servicio: 'programarEntrega', status: 201 },
+  { metodo: 'post', ruta: '/salidas-externas', cuerpo: VALIDOS.paqueteria, funcion: REGISTRAR, frontera: 'sinEnlace', servicio: 'registrarSalidaExterna', status: 201 },
+  { metodo: 'post', ruta: '/lineas/aplicar-tarifa', cuerpo: VALIDOS.tarifa, funcion: REGISTRAR, frontera: 'sinEnlace', servicio: 'aplicarTarifa', status: 200 },
+  { metodo: 'post', ruta: `/traslados/${U()}/entregado-transportadora`, cuerpo: () => ({}), funcion: ENTREGAR, frontera: 'sinEnlace', servicio: 'entregadoPorTransportadora', status: 200 },
 ];
+/** El servicio real de FLIT (el doble de arriba solo reemplaza lo que llaman las rutas). */
+const servicioReal = () => vi.importActual<typeof import('../../../src/modules/flito-logistica/flito-logistica-flit.service.js')>(
+  '../../../src/modules/flito-logistica/flito-logistica-flit.service.js');
+/** Lo que responde cada doble: la ruta lo devuelve tal cual. */
+const RESPUESTA: Record<Servicio, unknown> = {
+  enCamino: { generadoEn: '2026-12-13T12:00:00.000Z', grupos: [], porCorreo: [] },
+  enFlit: { generadoEn: '2026-12-13T12:00:00.000Z', umbralAlerta: 3, grupos: [{ compania: { id: 5, nombre: 'ACME' } }] },
+  mensajerosParaProgramar: { companiaId: 5, proveedor: null, mensajeros: [{ id: 9, nombre: 'Mensajero', proveedor: null }] },
+  recibirDeMensajero: { recibidos: 1, excepciones: 1, trasladoIds: ['t-1'] },
+  recibirPorCorreo: { recibidos: 1, excepciones: 0, trasladoIds: ['t-2'] },
+  programarEntrega: { trasladoId: 't-3', actaId: 'a-3', documentos: 1, sinTarifa: false },
+  registrarSalidaExterna: { trasladoId: 't-4', actaId: 'a-4', documentos: 1, sinTarifa: false },
+  aplicarTarifa: { aplicadas: 2, sinVigencia: [], omitidas: [] },
+  entregadoPorTransportadora: { trasladoId: 't-5', entregadoEn: '2026-12-13T12:00:00.000Z', documentos: 1 },
+  registrarLecturaEnFlit: undefined, conTramoDeActa: undefined, exigirDespachoDesdeFlitSinEnlace: undefined,
+};
 const nombreDe = (r: Ruta) => `${r.metodo.toUpperCase()} ${r.ruta}`;
 
 type Quien = 'admin' | 'proveedor' | 'compania' | 'auditor' | 'sinFuncion';
@@ -108,7 +157,7 @@ async function token(quien: Quien): Promise<string> {
   if (!tokens.has(quien)) {
     const todas = [VER, RECIBIR, REGISTRAR, ENTREGAR];
     const opts = {
-      admin: { role: 'admin', sub: 1, funciones: todas },
+      admin: { role: 'admin', sub: 1, funciones: [...todas, 'logistica.direcciones.gestionar'] },
       proveedor: { role: 'proveedor_x', sub: 77, tipoEnlace: 'proveedor', flitoProveedorId: h.proveedor, funciones: todas },
       compania: { role: 'cliente', sub: 88, tipoEnlace: 'compania', funciones: todas },
       auditor: { role: 'auditor', sub: 3 },
@@ -130,6 +179,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.buscar.mockResolvedValue(null);
   h.guardar.mockResolvedValue(undefined);
+  for (const [k, v] of Object.entries(RESPUESTA)) h.svc[k as Servicio].mockResolvedValue(v);
+  h.svc.conTramoDeActa.mockImplementation(async (filas: unknown[]) => filas.map((f) => ({ ...(f as object), tramo: null })));
+  h.pii.mockResolvedValue(undefined);
 });
 
 async function llamar(quien: Quien | null, metodo: 'get' | 'post', ruta: string, cuerpo?: unknown, cabeceras: Record<string, string> = {}) {
@@ -141,19 +193,126 @@ async function llamar(quien: Quien | null, metodo: 'get' | 'post', ruta: string,
 const llamarRuta = (quien: Quien | null, r: Ruta) => llamar(quien, r.metodo, r.ruta, r.cuerpo?.());
 
 describe('montaje (app.ts)', () => {
-  it('GET /en-camino llega al router de FLIT (501 del stub, no-store), no al `GET /:id` del router principal', async () => {
+  it('GET /en-camino llega al router de FLIT (no-store), no al `GET /:id` del router principal', async () => {
     const r = await llamar('admin', 'get', '/en-camino');
-    expect(r.status).toBe(501);
-    expect(r.body).toEqual({ error: 'Esta operación todavía no está disponible', codigo: 'NO_IMPLEMENTADO' });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(RESPUESTA.enCamino);
     expect(r.headers['cache-control']).toBe('no-store');
+    expect(h.svc.enCamino).toHaveBeenCalledWith({ enlace: 'ninguno' });
   });
 
-  it('cada ruta del contrato existe: con sesión de Operaciones y cuerpo válido, 501 del stub', async () => {
+  it('cada ruta llama a SU servicio y responde lo que devuelve, con su código (201 al crear un tramo)', async () => {
     for (const ruta of RUTAS) {
       const r = await llamarRuta('admin', ruta);
-      expect(r.status, nombreDe(ruta)).toBe(501);
-      expect(r.body.codigo, nombreDe(ruta)).toBe('NO_IMPLEMENTADO');
+      expect(r.status, nombreDe(ruta)).toBe(ruta.status);
+      expect(r.body, nombreDe(ruta)).toEqual(RESPUESTA[ruta.servicio]);
+      expect(h.svc[ruta.servicio], nombreDe(ruta)).toHaveBeenCalledOnce();
     }
+  });
+
+  it('las escrituras reciben el cuerpo validado y el contexto de la sesión (sin operar ajenas, alcance resuelto, la petición)', async () => {
+    const cuerpo = VALIDOS.recepcion();
+    await llamar('admin', 'post', '/recepciones', cuerpo);
+    const [recibido, ctx] = h.svc.recibirDeMensajero.mock.calls[0]! as [unknown, Record<string, unknown>];
+    expect(recibido).toEqual(cuerpo);
+    expect(ctx).toMatchObject({ userId: 1, role: 'admin', operaAjenas: false, alcance: { enlace: 'ninguno' } });
+    expect(ctx.req).toBeDefined();
+    const id = U();
+    await llamar('admin', 'post', `/traslados/${id}/entregado-transportadora`, {});
+    expect(h.svc.entregadoPorTransportadora).toHaveBeenCalledWith(id, expect.objectContaining({ userId: 1 }));
+    await llamar('admin', 'get', '/companias/5/mensajeros');
+    expect(h.svc.mensajerosParaProgramar).toHaveBeenCalledWith(5, { enlace: 'ninguno' });
+  });
+
+  it('un error de negocio del servicio sale con su estado y `{ error, codigo, detalle }`; lo demás es 500 sin traza', async () => {
+    const { DocumentoEnOtError } = await import('../../../src/modules/flito-logistica/flito-logistica-traslados.errors.js');
+    const llaves = [{ tramiteId: U(), tipoDocumento: 'licencia_transito' as const }];
+    h.svc.recibirPorCorreo.mockRejectedValueOnce(new DocumentoEnOtError(llaves));
+    const r = await llamar('admin', 'post', '/recepciones/correo', VALIDOS.correo());
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ codigo: 'DOCUMENTO_EN_OT', detalle: { documentos: llaves } });
+    h.svc.enFlit.mockRejectedValueOnce(new Error('select roto: columna x'));
+    const e = await llamar('admin', 'get', '/en-flit');
+    expect(e.status).toBe(500);
+    expect(JSON.stringify(e.body)).not.toContain('columna x');
+  });
+});
+
+describe('R7 y la libreta (B4)', () => {
+  it('GET /en-flit registra la lectura de la ficha (`registrarLecturaEnFlit`) con la respuesta que entrega', async () => {
+    const r = await llamar('admin', 'get', '/en-flit');
+    expect(r.status).toBe(200);
+    expect(h.svc.registrarLecturaEnFlit).toHaveBeenCalledWith(expect.anything(), RESPUESTA.enFlit);
+  });
+
+  it('`registrarLecturaEnFlit` (real): `search` con nombre, dirección y municipio, una fila por compañía; sin grupos no registra', async () => {
+    const real = await servicioReal();
+    const req = {} as never;
+    await real.registrarLecturaEnFlit(req, { generadoEn: '', umbralAlerta: 3, grupos: [{}, {}] as never });
+    expect(h.pii).toHaveBeenCalledWith(req, { accion: 'search', campos: ['name', 'address', 'city'], filas: 2 });
+    h.pii.mockClear();
+    await real.registrarLecturaEnFlit(req, { generadoEn: '', umbralAlerta: 3, grupos: [] });
+    expect(h.pii).not.toHaveBeenCalled();
+  });
+
+  it('`guardar: true` sin `logistica.direcciones.gestionar`: 403 antes del servicio; con la función, 201', async () => {
+    const libre = { direccion: 'Calle 1 # 2-3', municipio: 'Loma Verde', alias: 'Bodega' };
+    const programar = { ...VALIDOS.programar(), direccion: { libre, guardar: true } };
+    const r = await llamar('proveedor', 'post', '/entregas-programadas', programar);
+    expect(r.status).toBe(403);
+    expect(r.body.error).toMatch(/guardar direcciones/);
+    expect(h.svc.programarEntrega).not.toHaveBeenCalled();
+    expect(h.guardar).not.toHaveBeenCalled();
+    // Sin `guardar`, el proveedor programa (lo suyo lo decide el servicio).
+    expect((await llamar('proveedor', 'post', '/entregas-programadas', { ...programar, direccion: { libre, guardar: false } })).status).toBe(201);
+    expect(h.svc.programarEntrega).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ alcance: { enlace: 'proveedor', proveedorId: h.proveedor } }));
+    expect((await llamar('admin', 'post', '/entregas-programadas', programar)).status).toBe(201);
+    expect((await llamar('admin', 'post', '/salidas-externas', { ...VALIDOS.paqueteria(), direccion: { libre, guardar: true } })).status).toBe(201);
+  });
+});
+
+describe('GET /actas (G11)', () => {
+  it('cada fila pasa por `conTramoDeActa` (el tramo de cada acta, una consulta)', async () => {
+    const r = await request(app).get('/api/flito/logistica/actas').set('Authorization', `Bearer ${await token('admin')}`);
+    expect(r.status).toBe(200);
+    expect(h.svc.conTramoDeActa).toHaveBeenCalledOnce();
+    expect(r.body).toEqual([]);
+  });
+});
+
+describe('`leerDocumentosEnFlit` (contrato con S1)', () => {
+  /** Ejecutor con una sola lectura (los documentos), ya con su `llegoEn`. */
+  const exec = (filas: unknown[]) => ({ select: () => ({ from: () => ({ where: () => Promise.resolve(filas) }) }) }) as never;
+  const fila = (documentoId: string, llegoEn: string) => ({
+    documentoId, tramiteId: `t-${documentoId}`, companiaId: 5, proveedorLogisticaId: documentoId === 'martes' ? 'prov-a' : null, llegoEn: new Date(llegoEn),
+  });
+
+  it('días hábiles con la regla de «Hoy» (0 = llegó hoy) y alerta con `>=` el umbral `dias_alerta_en_flit`', async () => {
+    const real = await servicioReal();
+    h.parametros.mockResolvedValue({ diasAlertaEnFlit: 3 });
+    h.festivos.mockResolvedValue(new Set<string>());
+    // Viernes 2026-12-11 en Bogotá. Martes 8 → 3 hábiles; miércoles 9 → 2; hoy → 0.
+    const r = await real.leerDocumentosEnFlit(exec([
+      fila('martes', '2026-12-08T15:00:00Z'), fila('miercoles', '2026-12-09T15:00:00Z'), fila('hoy', '2026-12-11T14:00:00Z'),
+    ]), { alcance: { enlace: 'ninguno' }, hoy: '2026-12-11' });
+    expect(r.umbralAlerta).toBe(3);
+    expect(r.documentos.map((d) => [d.documentoId, d.dias, d.alerta])).toEqual([['martes', 3, true], ['miercoles', 2, false], ['hoy', 0, false]]);
+    expect(r.documentos[0]).toEqual({
+      documentoId: 'martes', tramiteId: 't-martes', companiaId: 5, proveedorLogisticaId: 'prov-a', llegoEn: new Date('2026-12-08T15:00:00Z'), dias: 3, alerta: true,
+    });
+    expect(r.documentos[1]!.proveedorLogisticaId).toBeNull();
+    expect(h.festivos).toHaveBeenCalledWith(expect.anything(), '2026-12-08', '2026-12-11');
+  });
+
+  it('un festivo no cuenta; `companiaIds` vacío no lee nada', async () => {
+    const real = await servicioReal();
+    h.parametros.mockResolvedValue({ diasAlertaEnFlit: 3 });
+    h.festivos.mockResolvedValue(new Set(['2026-12-10']));
+    const r = await real.leerDocumentosEnFlit(exec([fila('martes', '2026-12-08T15:00:00Z')]), { alcance: { enlace: 'ninguno' }, hoy: '2026-12-11' });
+    expect(r.documentos[0]).toMatchObject({ dias: 2, alerta: false });
+    const vacio = await real.leerDocumentosEnFlit({ select: () => { throw new Error('no debía leer'); } } as never,
+      { alcance: { enlace: 'ninguno' }, companiaIds: [] });
+    expect(vacio).toEqual({ umbralAlerta: 3, documentos: [] });
   });
 });
 
@@ -182,17 +341,22 @@ describe('guardas (§3)', () => {
     expect(h.buscar).not.toHaveBeenCalled();
   });
 
-  it('proveedor: pasa la frontera en las rutas `soloSinEnlaceOProveedor()` (lo suyo lo filtra el servicio)', async () => {
+  it('proveedor: pasa la frontera en las rutas `soloSinEnlaceOProveedor()` y el servicio recibe SU alcance', async () => {
     for (const ruta of RUTAS.filter((r) => r.frontera === 'sinEnlaceOProveedor')) {
       const r = await llamarRuta('proveedor', ruta);
-      expect(r.status, nombreDe(ruta)).toBe(501);
+      expect(r.status, nombreDe(ruta)).toBe(ruta.status);
     }
+    const alcance = { enlace: 'proveedor', proveedorId: h.proveedor };
+    expect(h.svc.enCamino).toHaveBeenCalledWith(alcance);
+    expect(h.svc.enFlit).toHaveBeenCalledWith(alcance);
+    expect(h.svc.mensajerosParaProgramar).toHaveBeenCalledWith(5, alcance);
+    expect(h.svc.programarEntrega).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 77, alcance }));
   });
 
   it('auditor (observa): lee «En camino» y «En FLIT» (foto: admin y auditor); no escribe ni ve los mensajeros', async () => {
     for (const ruta of RUTAS) {
       const r = await llamarRuta('auditor', ruta);
-      expect(r.status, nombreDe(ruta)).toBe(ruta.funcion === VER ? 501 : 403);
+      expect(r.status, nombreDe(ruta)).toBe(ruta.funcion === VER ? 200 : 403);
     }
   });
 
@@ -258,7 +422,7 @@ describe('Zod `.strict()`: 400 DATOS_INVALIDOS con `campo`', () => {
     }
   });
 
-  it('las variantes válidas de cada cuerpo pasan Zod (501 del stub)', async () => {
+  it('las variantes válidas de cada cuerpo pasan Zod y llegan al servicio', async () => {
     const variantes: Array<[string, unknown]> = [
       ['/recepciones', { mensajeroId: 7, trasladoIds: [U()], excepciones: [] }],
       ['/recepciones/correo', { ...VALIDOS.correo(), guia: undefined }],
@@ -270,7 +434,7 @@ describe('Zod `.strict()`: 400 DATOS_INVALIDOS con `campo`', () => {
     ];
     for (const [ruta, cuerpo] of variantes) {
       const r = await llamar('admin', 'post', ruta, cuerpo);
-      expect(r.status, `${ruta} ${JSON.stringify(cuerpo)}`).toBe(501);
+      expect(r.status, `${ruta} ${JSON.stringify(cuerpo)}`).toBe(RUTAS.find((x) => x.ruta === ruta)!.status);
     }
   });
 });
@@ -292,14 +456,106 @@ describe('parámetros de ruta', () => {
 });
 
 describe('Idempotency-Key', () => {
-  it('la clave se prefija con el usuario y la ruta, y el 501 del stub no se guarda (el reintento vuelve a pasar)', async () => {
+  it('la clave se prefija con el usuario y la ruta; la respuesta se guarda y la réplica la devuelve sin re-ejecutar', async () => {
     const clave = U();
-    for (let i = 0; i < 2; i++) {
-      const r = await llamar('admin', 'post', '/recepciones', VALIDOS.recepcion(), { 'Idempotency-Key': clave });
-      expect(r.status).toBe(501);
-    }
-    expect(h.buscar).toHaveBeenCalledTimes(2);
-    expect(h.buscar).toHaveBeenNthCalledWith(1, `1:flit-recepciones:${clave}`);
-    expect(h.guardar).not.toHaveBeenCalled();
+    const r = await llamar('admin', 'post', '/entregas-programadas', VALIDOS.programar(), { 'Idempotency-Key': clave });
+    expect(r.status).toBe(201);
+    expect(h.buscar).toHaveBeenCalledWith(`1:flit-entregas-programadas:${clave}`);
+    expect(h.guardar).toHaveBeenCalledWith(`1:flit-entregas-programadas:${clave}`, 201, RESPUESTA.programarEntrega);
+    h.buscar.mockResolvedValueOnce({ status: 201, body: RESPUESTA.programarEntrega });
+    const replica = await llamar('admin', 'post', '/entregas-programadas', VALIDOS.programar(), { 'Idempotency-Key': clave });
+    expect(replica.status).toBe(201);
+    expect(replica.body).toEqual(RESPUESTA.programarEntrega);
+    expect(h.svc.programarEntrega).toHaveBeenCalledOnce();
+  });
+
+  it('un error no se guarda: el reintento con la misma clave vuelve a ejecutar', async () => {
+    const { RecepcionVaciaError } = await import('../../../src/modules/flito-logistica/flito-logistica-traslados.errors.js');
+    h.svc.recibirDeMensajero.mockRejectedValueOnce(new RecepcionVaciaError());
+    const clave = U();
+    expect((await llamar('admin', 'post', '/recepciones', VALIDOS.recepcion(), { 'Idempotency-Key': clave })).status).toBe(422);
+    expect((await llamar('admin', 'post', '/recepciones', VALIDOS.recepcion(), { 'Idempotency-Key': clave })).status).toBe(200);
+    expect(h.guardar).toHaveBeenCalledOnce();
+  });
+});
+
+describe('G10 — desglose de Finanzas: en `vigente` también `incluido` y `sin_tarifa`; Σ solo liquidables (R1)', () => {
+  const BASE = { tramiteId: 'tramite-g10', idFlit: 'FLIT-0001', placa: 'ABC123' };
+  const T0 = '2026-09-15T15:00:00.000Z';
+  const linea = (o: Partial<LineaTrasladoLogistica> = {}): LineaTrasladoLogistica => ({
+    id: 'l1', documentoId: 'd1', trasladoId: 'tr1', destino: 'cliente', conceptoPrecio: 'logistica_cliente', precio: 15000,
+    tarifaVigenciaId: 'vig-1', ...o,
+  });
+  const COBRA = linea();
+  const INCLUIDO = linea({ id: 'l2', documentoId: 'd2', conceptoPrecio: 'incluido', precio: 0, tarifaVigenciaId: null, cobraEnLineaId: 'l1' });
+  const SIN_TARIFA = linea({ id: 'l3', documentoId: 'd3', trasladoId: 'tr2', conceptoPrecio: 'sin_tarifa', precio: null, tarifaVigenciaId: null });
+  /** `.logistica` de `calcular` (vigente) o de `liquidacionDe` (sellado): `traslados` son las que cobran. */
+  const logistica = (o: Record<string, unknown> = {}) => ({
+    valor: 15000, origen: 'Tarifa', bloquea: false, tarifa: 35000, viajes: [], totalViajes: 1, traslados: [COBRA], ...o,
+  }) as never;
+  const finanzas = () => import('../../../src/modules/finanzas/finanzas.viajes-logistica.js');
+
+  it('vigente: `traslados` trae las tres; `totalTraslados` y la regla de cobro cuentan solo la que cobra', async () => {
+    const { desgloseDe } = await finanzas();
+    const d = desgloseDe(BASE, logistica(), null, [COBRA, INCLUIDO, SIN_TARIFA]);
+    expect(d).toMatchObject({ origen: 'vigente', liquidado: false, gestionaLogistica: true, totalLogistica: 15000 });
+    expect(d.traslados).toEqual([COBRA, INCLUIDO, SIN_TARIFA]);
+    expect(d.totalTraslados).toBe(15000);
+    // valor = Σ liquidables + adicionales → la tarifa base no se cobra (no la descuadran `incluido` ni `sin_tarifa`).
+    expect(d.tarifa).toBeNull();
+    expect(d.totalViajes).toBe(0);
+  });
+
+  it('`sumaLiquidable`: `incluido`, `sin_tarifa` y un precio null no suman; los liquidables (costo externo incluido) sí', async () => {
+    const { sumaLiquidable } = await finanzas();
+    expect(sumaLiquidable([COBRA, INCLUIDO, SIN_TARIFA, linea({ id: 'l4', conceptoPrecio: 'costo_externo', precio: 3334.5 })])).toBe(18334.5);
+    expect(sumaLiquidable([INCLUIDO, SIN_TARIFA])).toBe(0);
+  });
+
+  it('R1: un sello anterior (sin los campos de P10) se lee igual, y lo sellado no mira las visibles', async () => {
+    const { desgloseDe } = await finanzas();
+    const viejo = [
+      { id: 'l1', documentoId: 'd1', trasladoId: 'tr1', destino: 'flit', conceptoPrecio: 'logistica_flit', precio: 10000, tarifaVigenciaId: null },
+      { id: 'l2', documentoId: 'd1', trasladoId: 'tr1', destino: 'cliente', conceptoPrecio: 'logistica_cliente', precio: 0, tarifaVigenciaId: 'vig-1' },
+    ] as LineaTrasladoLogistica[];
+    const copia = structuredClone(viejo);
+    const d = desgloseDe(BASE, logistica({ valor: 90000, viajes: [], totalViajes: 1, traslados: viejo }), T0, [COBRA, INCLUIDO, SIN_TARIFA]);
+    expect(d.origen).toBe('sellado');
+    expect(d.traslados).toEqual(copia);
+    expect(d.traslados!.map((l) => Object.keys(l).sort())).toEqual(copia.map((l) => Object.keys(l).sort()));
+    expect(d.totalTraslados).toBe(10000);
+    expect(d.totalLogistica).toBe(90000);
+    // Un sello sin la clave sigue siendo null (no se sabe), no `[]`.
+    expect(desgloseDe(BASE, logistica({ traslados: null }), T0).traslados).toBeNull();
+  });
+
+  it('`lineasVisiblesDe` y `trasladosDe`: visibles = las que cobran + `incluido` y `sin_tarifa` entregadas, con los campos del tramo', async () => {
+    const { lineasVisiblesDe, trasladosDe } = await import('../../../src/modules/flito-logistica/flito-logistica-traslados-liquidacion.js');
+    const T = 'tramite-g10';
+    const fila = (id: string, o: Record<string, unknown> = {}) => ({
+      id, documentoId: `doc-${id}`, trasladoId: 'tr1', destino: 'cliente', estado: 'entregado', conceptoPrecio: 'logistica_cliente',
+      precio: '15000.00', tarifaVigenciaId: 'vig-1', createdAt: '2026-12-01T10:00:00Z', tramiteId: T, legado: false,
+      origen: 'flit', medio: 'paqueteria', transportadora: 'Interrapidísimo', guia: 'G-1', registradoEn: '2026-12-01T10:00:00Z',
+      tipoDocumento: 'licencia_transito', cobraEnLineaId: null, ...o,
+    });
+    const filas = [
+      fila('b-incluido', { conceptoPrecio: 'incluido', precio: '0.00', tipoDocumento: 'placa', cobraEnLineaId: 'a-cobra', createdAt: '2026-12-01T10:00:01Z' }),
+      fila('a-cobra'),
+      fila('c-sin-tarifa', { conceptoPrecio: 'sin_tarifa', precio: null, tarifaVigenciaId: null, createdAt: '2026-12-02T10:00:00Z' }),
+      fila('d-en-ruta', { estado: 'en_ruta' }),
+      fila('e-legado', { legado: true }),
+      fila('f-otro-tramite', { tramiteId: 'otro' }),
+    ];
+    const exec = { select: () => ({ from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: () => ({ orderBy: () => Promise.resolve(filas) }) }) }) }) }) } as never;
+    const visibles = await lineasVisiblesDe(exec, T);
+    expect(visibles.map((l) => [l.id, l.conceptoPrecio, l.precio])).toEqual([
+      ['a-cobra', 'logistica_cliente', 15000], ['b-incluido', 'incluido', 0], ['c-sin-tarifa', 'sin_tarifa', null],
+    ]);
+    expect(visibles[1]).toEqual({
+      id: 'b-incluido', documentoId: 'doc-b-incluido', trasladoId: 'tr1', destino: 'cliente', conceptoPrecio: 'incluido', precio: 0,
+      tarifaVigenciaId: 'vig-1', origen: 'flit', medio: 'paqueteria', transportadora: 'Interrapidísimo', guia: 'G-1',
+      fecha: '2026-12-01T10:00:00.000Z', tipoDocumento: 'placa', cobraEnLineaId: 'a-cobra',
+    });
+    expect((await trasladosDe(exec, T)).map((l) => l.id)).toEqual(['a-cobra']);
   });
 });

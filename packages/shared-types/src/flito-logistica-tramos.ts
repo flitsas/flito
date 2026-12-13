@@ -244,7 +244,10 @@ export interface DocumentoEnFlitDto {
   /** ISO 8601: el cierre de la línea que lo trajo a FLIT. */
   llegoEn: string;
   llegada: LlegadaEnFlitDto | null;
-  /** Días hábiles en FLIT; 1 = llegó hoy. */
+  /**
+   * Días hábiles en FLIT, con la regla de «Hoy» (`diasDesdeEntrada`): 0 = llegó hoy, 1 = un día hábil después (lo que
+   * llega un día no hábil cuenta desde el siguiente hábil). `alerta` = `dias >= umbralAlerta`.
+   */
   dias: number;
   alerta: boolean;
 }

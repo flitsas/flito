@@ -62,4 +62,7 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/salidas-externas", roles: ["admin","mensajero"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/lineas/aplicar-tarifa", roles: ["admin","mensajero"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/traslados/:id/entregado-transportadora", roles: ["admin","mensajero"], heredada: false },
+  // N2 (servicios): `guardar: true` en la dirección decide EN LÍNEA (`tieneFuncion`) con `logistica.direcciones.gestionar`
+  // de la 0366 (admin y proveedor), en `POST /entregas-programadas` y en la paquetería de `POST /salidas-externas`.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/entregas-programadas", condicion: "guardarDireccion", roles: ["admin","proveedor"], heredada: false },
 ];

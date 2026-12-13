@@ -212,7 +212,7 @@ describe('reglas puras: reintentos y payload (sin base)', () => {
 
   it('RN-PU7: payload con claves EXACTAS; `nombre` = alias del organismo o null, NUNCA la compañía', () => {
     const p = push.payloadPushAviso({
-      id: '00000000-0000-4000-8000-0000000000aa', tipo: 'entrega_programada', cantidad: 3, organismoNombre: null,
+      id: '00000000-0000-4000-8000-0000000000aa', tipo: 'entrega_programada', cantidad: 3, organismoNombre: null, refId: null,
     });
     expect(Object.keys(p).sort()).toEqual(['cantidad', 'nombre', 'ruta', 'tag', 'tipo']);
     expect(p).toEqual({
@@ -221,24 +221,46 @@ describe('reglas puras: reintentos y payload (sin base)', () => {
     });
     // Aunque a alguien le llegara el nombre de la compañía (persona natural), no sale en el payload.
     const conCompania = push.payloadPushAviso({
-      id: '00000000-0000-4000-8000-0000000000bb', tipo: 'ot_asignada', cantidad: null, organismoNombre: null,
+      id: '00000000-0000-4000-8000-0000000000bb', tipo: 'ot_asignada', cantidad: null, organismoNombre: null, refId: null,
       companiaNombre: 'Pedro Pérez Prueba',
     } as Parameters<typeof push.payloadPushAviso>[0]);
     expect(conCompania.nombre).toBeNull();
     expect(JSON.stringify(conCompania)).not.toContain('Pérez');
     expect(push.payloadPushAviso({
       id: '00000000-0000-4000-8000-0000000000cc', tipo: 'ot_asignada', cantidad: null, organismoNombre: 'Tránsito de prueba',
+      refId: null,
     }).nombre).toBe('Tránsito de prueba');
+  });
+
+  it('RN-PU7 (Épica #15021, N2): `tag` por objeto referenciado; sin referencia, por aviso', () => {
+    const TRAMO = '00000000-0000-4000-8000-00000000a001';
+    const conRef = push.payloadPushAviso({
+      id: '00000000-0000-4000-8000-0000000000d1', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null, refId: TRAMO,
+    });
+    expect(conRef.tag).toBe(`logistica-${TRAMO}`);
+    expect(push.payloadPushAviso({
+      id: '00000000-0000-4000-8000-0000000000d2', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null, refId: null,
+    }).tag).toBe('aviso-00000000-0000-4000-8000-0000000000d2');
+    // La anulación de una entrega reemplaza a su programación en el celular: mismo tramo, mismo `tag`.
+    const programada = push.payloadPushAviso({
+      id: '00000000-0000-4000-8000-0000000000d3', tipo: 'entrega_programada', cantidad: 2, organismoNombre: null, refId: TRAMO,
+    });
+    const anulada = push.payloadPushAviso({
+      id: '00000000-0000-4000-8000-0000000000d4', tipo: 'entrega_anulada', cantidad: 2, organismoNombre: null, refId: TRAMO,
+    });
+    expect(anulada.tag).toBe(programada.tag);
+    expect(anulada.tag).toBe(`logistica-${TRAMO}`);
+    expect(anulada.ruta).toBe('/flito/ruta');
   });
 
   it('el error de `web-push` (que trae el endpoint) se reduce a su código: 404/410 caducada, el resto fallo', async () => {
     webPush.sendNotification.mockRejectedValueOnce(new webPush.WebPushError('Received unexpected response code', 410, FCM));
     expect(await push.enviarPush({ endpoint: FCM, p256dh: P256, auth: AUTH }, push.payloadPushAviso({
-      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null,
+      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null, refId: null,
     }))).toEqual({ resultado: 'caducada', status: 410 });
     webPush.sendNotification.mockRejectedValueOnce(new Error('socket hang up'));
     expect(await push.enviarPush({ endpoint: FCM, p256dh: P256, auth: AUTH }, push.payloadPushAviso({
-      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null,
+      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null, refId: null,
     }))).toEqual({ resultado: 'fallo', status: null });
   });
 });
@@ -267,12 +289,12 @@ describeDb('despacho y suscripciones (PostgreSQL)', () => {
     return String(s!.id);
   }
   async function avisoPendiente(o: { usuarioId: number; tipo?: string; organismo?: string | null; companiaId?: number | null;
-    cantidad?: number | null; proximoEn?: Date }): Promise<string> {
+    cantidad?: number | null; proximoEn?: Date; refTraslado?: string }): Promise<string> {
     const [a] = await tx`INSERT INTO flito_avisos_usuario (usuario_id, tipo, organismo_codigo, compania_id, cantidad, clave,
-        push_estado, push_proximo_en)
+        push_estado, push_proximo_en, ref_tipo, ref_id)
       VALUES (${o.usuarioId}, ${o.tipo ?? 'ot_asignada'}, ${o.organismo === undefined ? ORG : o.organismo}, ${o.companiaId ?? null},
         ${o.cantidad === undefined ? 3 : o.cantidad}, ${`${o.tipo ?? 'ot_asignada'}:${Math.random()}`}, 'pendiente',
-        ${(o.proximoEn ?? T0).toISOString()})
+        ${(o.proximoEn ?? T0).toISOString()}, ${o.refTraslado ? 'traslado' : null}, ${o.refTraslado ?? null})
       RETURNING id`;
     return String(a!.id);
   }
@@ -331,6 +353,23 @@ describeDb('despacho y suscripciones (PostgreSQL)', () => {
       ruta: '/flito/ruta', tag: `aviso-${soloCompania}` });
     expect(porTag.get(`aviso-${conOrganismo}`)).toMatchObject({ nombre: 'Tránsito de prueba' });
     for (const cuerpo of cuerpos) expect(cuerpo).not.toContain('Pérez');
+  });
+
+  it('RN-PU7 (N2): la toma lee `ref_id`; programación y anulación del mismo tramo comparten `tag`, sin ref es por aviso', async () => {
+    const u = await usuario();
+    await suscripcion(u, FCM);
+    const TRAMO = '00000000-0000-4000-8000-00000000a0f1';
+    const programada = await avisoPendiente({ usuarioId: u, tipo: 'entrega_programada', organismo: null, cantidad: 2, refTraslado: TRAMO });
+    const anulada = await avisoPendiente({ usuarioId: u, tipo: 'entrega_anulada', organismo: null, cantidad: 2, refTraslado: TRAMO });
+    const sinRef = await avisoPendiente({ usuarioId: u, tipo: 'ot_asignada', cantidad: 1 });
+    webPush.sendNotification.mockResolvedValue({ statusCode: 201 });
+    expect((await despacho.despacharLotePush({ ahora: T0 })).enviados).toBe(3);
+    const payloads = webPush.sendNotification.mock.calls.map((llamada) => JSON.parse(llamada[1] as string) as { tipo: string; tag: string });
+    expect(payloads.filter((p) => p.tag === `logistica-${TRAMO}`).map((p) => p.tipo).sort())
+      .toEqual(['entrega_anulada', 'entrega_programada']);
+    expect(payloads.find((p) => p.tipo === 'ot_asignada')?.tag).toBe(`aviso-${sinRef}`);
+    expect(await estado(programada)).toMatchObject({ estado: 'enviado' });
+    expect(await estado(anulada)).toMatchObject({ estado: 'enviado' });
   });
 
   it('410 → la suscripción se borra; sin otra suscripción, el aviso queda `sin_suscripcion`', async () => {

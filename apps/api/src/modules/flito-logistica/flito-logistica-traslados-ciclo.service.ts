@@ -19,6 +19,8 @@ import {
 } from '../../db/schema.js';
 import { uploadEntityDocument } from '../../services/storage.js';
 import { audit } from '../../shared/middleware/audit.js';
+import { patearDespachoPush } from '../flito-avisos/flito-avisos-push.despacho.js';
+import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
 import { bloquearCompania, bufDesdeDataUrl, log, LogisticaError, pasarAlProveedorVigente, transicionar, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
@@ -521,7 +523,7 @@ export async function anularTraslado(
 ): Promise<ResultadoCicloTraslado> {
   const m = motivo?.trim();
   if (!m) throw new LogisticaError('La anulación requiere motivo');
-  return db.transaction(async (tx) => {
+  const r = await db.transaction(async (tx) => {
     const t = await cargarTrasladoQueCierra(tx, trasladoId);
     if (t.estado !== 'registrado') throw new TrasladoEstadoNoAdmisibleError(t.estado, 'anular');
     const acta = await actaOpcionalDeTraslado(tx, t.id);
@@ -541,6 +543,7 @@ export async function anularTraslado(
       }).where(eq(flitoLogisticaActas.id, acta.id));
     }
     await desvincularActa(tx, docs.map((d) => d.id));
+    // Épica #15021, N2 (G13): un tramo que sale de FLIT devuelve sus documentos a `en_flit` («En FLIT»).
     const dest = estadoTrasRegreso(t.origen);
     for (const d of docs) {
       await transicionar(tx, d, dest, ctx, {
@@ -551,8 +554,28 @@ export async function anularTraslado(
     // §3.10: se anulan todas las líneas del tramo; ninguna queda viva para recibir el cobro (no escribe).
     await cederCobro(tx, { trasladoId: t.id, lineas, salen: lineas, docs, ctx, estadoDe: () => dest });
     await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
-    return { documentos: docs.length, trasladoId: t.id, estado: 'anulado' };
+    const pushPendientes = await avisarEntregaAnulada(tx, t, acta, docs.length);
+    return { res: { documentos: docs.length, trasladoId: t.id, estado: 'anulado' as const }, pushPendientes };
   });
+  if (r.pushPendientes > 0) patearDespachoPush();
+  return r.res;
+}
+
+/**
+ * Épica #15021, N2 (G13, `[DECIDIDO-EQUIPO P13]`): anular una entrega PROGRAMADA (antes del despacho) avisa al
+ * mensajero del acta (`entrega_anulada`, campana + push, mismo `tag` que la programación). Dentro de la transacción;
+ * la patada va tras el commit. Proveedor del aviso: el estampado en el acta, el del mensajero programado (decisión N2).
+ */
+async function avisarEntregaAnulada(tx: Tx, t: TrasladoMin, acta: ActaMin | null, cantidad: number): Promise<number> {
+  if (!acta?.mensajeroId) return 0;
+  const [f] = await tx.select({ eventoOrigen: flitoLogisticaTraslados.eventoOrigen }).from(flitoLogisticaTraslados)
+    .where(eq(flitoLogisticaTraslados.id, t.id)).limit(1);
+  if (f?.eventoOrigen !== 'entrega_programada') return 0;
+  const { pushPendientes } = await encolarAvisoLogistica(tx, {
+    tipo: 'entrega_anulada', clave: `entrega_anulada:${t.id}`, proveedorLogisticaId: acta.proveedorId ?? null,
+    ref: { tipo: 'traslado', id: t.id }, companiaId: t.companiaId, cantidad, usuarioIds: [acta.mensajeroId],
+  });
+  return pushPendientes;
 }
 
 /**

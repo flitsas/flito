@@ -380,6 +380,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGF} POST /salidas-externas`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
   op(`${LOGF} POST /lineas/aplicar-tarifa`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
   op(`${LOGF} POST /traslados/:id/entregado-transportadora`, 'logistica.actas.entregar', ...FLIT_ACTAS_ENTREGAR),
+  // N2 (servicios), en línea: `guardar: true` en la dirección (programar y paquetería) agrega a la libreta de la compañía.
+  op(`${LOGF} POST /entregas-programadas [guardarDireccion]`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),

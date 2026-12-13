@@ -268,8 +268,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 3], // HU #14353: +GET /actas/:id/mensajeros; Épica #15021 (N2): +POST /flit/traslados/:id/entregado-transportadora
       ['logistica.consola.ver', 6], // HU #14351: +POST /buscar; Épica #15021, bloque 5: +POST /historial/buscar; Épica #15021 (N2): +GET /flit/en-camino y +GET /flit/en-flit
       // Épica #15021 (0366, B4): la libreta de direcciones. `ver` guarda las 2 lecturas (compañías y la libreta de una
-      // compañía); `gestionar` las 4 escrituras (agregar, editar, marcar la predeterminada y desactivar).
-      ['logistica.direcciones.gestionar', 4], ['logistica.direcciones.ver', 2],
+      // compañía); `gestionar` las 4 escrituras (agregar, editar, marcar la predeterminada y desactivar) y, desde N2
+      // (servicios), `guardar: true` en línea en la API de FLIT (programar y paquetería).
+      ['logistica.direcciones.gestionar', 5], ['logistica.direcciones.ver', 2],
       // Épica #15021, bloque 2: +POST /ots/:otId/extras de la ruta del mensajero.
       ['logistica.documento.escanear', 3], ['logistica.documento.resolver_tramite', 3],
       ['logistica.documento.ver', 3], // HU #14124: GET /:id y las dos líneas de tiempo
@@ -388,6 +389,8 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       'flito-dr-flit/dr-flit.funciones.ts POST * [radicar_soporte]',
       'flito-dr-flit/dr-flit.funciones.ts POST * [usar_ia]',
       'flito-impuestos/flito-impuestos.routes.ts POST /export [incluirPago]',
+      // Épica #15021 (N2, servicios): `guardar: true` agrega a la libreta con `logistica.direcciones.gestionar`, en línea.
+      'flito-logistica/flito-logistica-flit.routes.ts POST /entregas-programadas [guardarDireccion]',
       'flito-logistica/flito-logistica-motivos.routes.ts GET / [listar]',
       // HU #14351 (H3): las facetas pasan también con `traslado.registrar`, en línea.
       'flito-logistica/flito-logistica.routes.ts GET /facetas [registraTraslados]',

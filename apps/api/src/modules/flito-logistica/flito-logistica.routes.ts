@@ -14,6 +14,7 @@ import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-func
 import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, cerradaAlProveedor, soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import { enAlcanceLogistica, exigirPropioLogistica, exigirPropiosLogistica } from './flito-logistica.alcance.js';
+import { conTramoDeActa, exigirDespachoDesdeFlitSinEnlace } from './flito-logistica-flit.service.js';
 import { consultarVehiculoLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esProyeccionCliente } from '../../shared/alcance-filas.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -169,9 +170,10 @@ router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.
   res.json(ruta);
 });
 
-// GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero).
+// GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero). Épica #15021, N2 (G11): cada fila
+// con su tramo (`tramo`, una consulta; `null` sin traslado o del legado), sin contacto ni teléfono.
 router.get('/actas', exigirFuncion('logistica.actas.listar'), async (req: Request, res: Response) => {
-  res.json(await listarActas(await alcanceDe(req)));
+  res.json(await conTramoDeActa(await listarActas(await alcanceDe(req))));
 });
 
 // GET /actas/:id — detalle del acta: documentos + bitácora del despacho (CA-13).
@@ -402,14 +404,19 @@ async function auditarCedulaReceptor(req: Request, firmaId: string | undefined):
 }
 
 // POST /traslados/:id/despachar — HU #14115. Reusa `logistica.actas.despachar`. Firma de Operaciones opcional.
+// Épica #15021, N2 (G12): P14, lo que sale de FLIT lo despacha solo personal de FLIT (403 `DESPACHO_SOLO_FLIT`); P15, con
+// sesión (sin `firmaEntrega`) el `entregaNombre` del cuerpo se descarta y el servicio pone el nombre de la sesión.
 router.post('/traslados/:id/despachar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.actas.despachar'), trasladoCicloLimiter, async (req: Request, res: Response) => {
   const id = uuidParam(req.params.id);
   if (!id.success) { res.status(404).json({ error: 'Viaje no encontrado', codigo: 'TRASLADO_NO_ENCONTRADO' }); return; }
   await exigirPropioLogistica('traslado', id.data, await alcanceDe(req));
   const parsed = despacharTrasladoSchema.safeParse(req.body);
   if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: el mensajero es obligatorio', codigo: 'DATOS_INVALIDOS' }); return; }
+  const { entregaNombre, ...conSesion } = parsed.data;
+  const datos = parsed.data.firmaEntrega ? { ...conSesion, entregaNombre } : conSesion;
   await conIdempotencia(req, res, async () => {
-    const r = await despacharTraslado(id.data, parsed.data, await ctxDe(req));
+    await exigirDespachoDesdeFlitSinEnlace({ trasladoId: id.data }, await alcanceDe(req));
+    const r = await despacharTraslado(id.data, datos, await ctxDe(req));
     await audit(req, { action: 'update', resource: 'flito_logistica_traslado', resourceId: id.data, detail: `Despacho a mensajero ${parsed.data.mensajeroId}` });
     return { body: r };
   }, 'traslados-despachar');
@@ -534,7 +541,10 @@ router.post('/actas/:id/despachar', soloSinEnlaceOProveedor(), exigirFuncion('lo
   const parsed = despacharSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'La firma de quien entrega es obligatoria' }); return; }
   await exigirPropioLogistica('acta', req.params.id, await alcanceDe(req));
-  const r = await ejecutar(res, async () => despachar(req.params.id, parsed.data, await ctxDe(req)));
+  const r = await ejecutar(res, async () => {
+    await exigirDespachoDesdeFlitSinEnlace({ actaId: req.params.id }, await alcanceDe(req)); // N2 (G12, P14)
+    return despachar(req.params.id, parsed.data, await ctxDe(req));
+  });
   if (r === undefined) return;
   await audit(req, { action: 'update', resource: 'flito_logistica_acta', resourceId: req.params.id, detail: `Despacho a mensajero ${parsed.data.mensajeroId}` });
   res.json(r);

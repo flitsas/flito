@@ -5,8 +5,7 @@
 //
 // La ruta valida (Zod `.strict()`) y traduce a HTTP; la lógica vive en los servicios de N2
 // (`flito-logistica-flit.service.ts` y `flito-logistica-tramos-auto.service.ts`). Tipos del contrato:
-// `@operaciones/shared-types` (`flito-logistica-tramos.ts`). F0 (contract-first): cada handler valida y responde 501
-// `NO_IMPLEMENTADO` (`pendiente`); el paso de servicios cambia `pendiente` por su servicio, sin tocar guardas ni Zod.
+// `@operaciones/shared-types` (`flito-logistica-tramos.ts`). Guardas y Zod son los de F0 (contract-first).
 //
 // Montaje (app.ts): `conAlcance('logistica', …)`, ANTES del router principal de logística (su `GET /:id` capturaría
 // `/flit`).
@@ -21,23 +20,31 @@
 // Escrituras: su limitador y `Idempotency-Key` (`conIdempotencia`: la clave se prefija con el usuario y la ruta,
 // ADR-0030 §10; un error no se guarda y el reintento vuelve a validar). Las lecturas responden `Cache-Control: no-store`.
 // PII (reglas 14 y 16): en la URL solo uuid o el id entero interno de la compañía; las llaves y los ids van en el body. La
-// firma del tercero es biométrica: nunca va a logs ni a `audit()`.
+// firma del tercero es biométrica: nunca va a logs ni a `audit()`. «En FLIT» proyecta la dirección de la ficha de la
+// compañía (personal en `clients.pii.ts`): su lectura queda en `pii_access_log` (R7).
+// `guardar: true` en la dirección (programar, paquetería) agrega a la libreta: exige `logistica.direcciones.gestionar`,
+// que se pregunta en el handler (`tieneFuncion`, con su bitácora de denegados), no como guarda de ruta.
 // Errores: `{ error, codigo?, detalle? }` (`ErrorFlitDto`); validación → 400 `DATOS_INVALIDOS` con `campo`.
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   CODIGOS_ERROR_FLIT, LIMITES_TRAMOS_FLIT as L, TIPOS_DOCUMENTO_RECOGIDA,
-  type AplicarTarifaCuerpo, type ProgramarEntregaCuerpo, type RecepcionCorreoCuerpo, type RecibirEnFlitCuerpo,
-  type SalidaExternaCuerpo,
+  type AplicarTarifaCuerpo, type DireccionEntregaCuerpo, type ProgramarEntregaCuerpo, type RecepcionCorreoCuerpo,
+  type RecibirEnFlitCuerpo, type SalidaExternaCuerpo,
 } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
-import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
-import { soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
-import { LogisticaError } from './flito-logistica.base.js';
+import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { alcanceDe, soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
+import { LogisticaError, type LogisticaCtx } from './flito-logistica.base.js';
 import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.idempotencia.js';
 import { FIRMA_MAX_BYTES } from './flito-logistica.imagen.js';
 import { trasladoCicloLimiter, trasladoRegistrarLimiter } from './flito-logistica.limitadores.js';
 import { direccionEntregaCuerpoSchema } from './flito-logistica-direcciones.validacion.js';
+import {
+  aplicarTarifa, enCamino, enFlit, entregadoPorTransportadora, mensajerosParaProgramar, recibirDeMensajero,
+  registrarLecturaEnFlit,
+} from './flito-logistica-flit.service.js';
+import { programarEntrega, recibirPorCorreo, registrarSalidaExterna } from './flito-logistica-tramos-auto.service.js';
 import { CompaniaNoEncontradaTrasladoError, TrasladoNoEncontradoError } from './flito-logistica-traslados.errors.js';
 
 const router = Router();
@@ -45,15 +52,24 @@ router.use(authMiddleware);
 
 // ── Respuestas ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** F0: la operación existe en el contrato y su servicio llega en el paso de servicios de N2. */
-class NoImplementadoError extends LogisticaError {
-  constructor() {
-    super('Esta operación todavía no está disponible', 501, undefined, 'NO_IMPLEMENTADO');
-  }
+/** El contexto de los servicios (el mismo que arma el router general): sin operar ajenas, con el alcance resuelto. */
+async function ctxDe(req: Request): Promise<LogisticaCtx> {
+  const { sub, username, role } = req.user!;
+  return { userId: sub, username, role, operaAjenas: false, alcance: await alcanceDe(req), req };
 }
 
-/** Stub de F0. Es un error: `conIdempotencia` no lo guarda, así que el reintento con la misma clave vuelve a pasar. */
-const pendiente = (): Promise<never> => Promise.reject(new NoImplementadoError());
+/**
+ * Agregar a la libreta al programar (B4, P1): sin `logistica.direcciones.gestionar`, 403 antes de crear nada. Sin
+ * `codigo` (no hay uno de FLIT para esto; la UI usa su copy de permiso): el cuerpo es el `{ error }` del 403 de hoy.
+ */
+class GuardarDireccionNoPermitidoError extends LogisticaError {
+  constructor() { super('No tienes permiso para guardar direcciones en la libreta de la compañía', 403); }
+}
+
+async function exigirGuardarDireccion(req: Request, direccion: DireccionEntregaCuerpo): Promise<void> {
+  if (!direccion || !('libre' in direccion) || !direccion.guardar) return;
+  if (!(await tieneFuncion(req, 'logistica.direcciones.gestionar'))) throw new GuardarDireccionNoPermitidoError();
+}
 
 /** `LogisticaError` → su estado con `{ error, codigo?, detalle? }` (la forma de hoy del módulo). */
 function responderError(res: Response, e: LogisticaError): void {
@@ -258,26 +274,28 @@ const companiaIdParam = z.coerce.number().int().positive().max(INT_MAX);
 // ── Lecturas ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // G1: lo que viene en camino a FLIT, por mensajero, y lo que llega por correo. Al proveedor, solo lo suyo.
-router.get('/en-camino', soloSinEnlaceOProveedor(), exigirFuncion('logistica.consola.ver'), async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/en-camino', soloSinEnlaceOProveedor(), exigirFuncion('logistica.consola.ver'), async (req: Request, res: Response, next: NextFunction) => {
   res.set('Cache-Control', 'no-store');
-  // Servicios: `res.json(await enCamino(alcance))` → `EnCaminoDto` (`flito-logistica-flit.service.ts`).
-  await ejecutar(res, next, pendiente);
+  const dto = await ejecutar(res, next, async () => enCamino(await alcanceDe(req)));
+  if (dto) res.json(dto);
 });
 
 // G4: los documentos en FLIT por compañía. Al proveedor, sin `tarifaFlitCliente` (la clave no viaja).
-router.get('/en-flit', soloSinEnlaceOProveedor(), exigirFuncion('logistica.consola.ver'), async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/en-flit', soloSinEnlaceOProveedor(), exigirFuncion('logistica.consola.ver'), async (req: Request, res: Response, next: NextFunction) => {
   res.set('Cache-Control', 'no-store');
-  // Servicios: `res.json(await enFlit(alcance))` → `EnFlitDto` (`flito-logistica-flit.service.ts`).
-  await ejecutar(res, next, pendiente);
+  const dto = await ejecutar(res, next, async () => enFlit(await alcanceDe(req)));
+  if (!dto) return;
+  await registrarLecturaEnFlit(req, dto); // R7: falla abierto, con el fallo en el log.
+  res.json(dto);
 });
 
 // G5: los mensajeros a los que se puede programar una entrega de esa compañía. `companiaId` es el id entero interno.
 router.get('/companias/:companiaId/mensajeros', soloSinEnlaceOProveedor(), exigirFuncion('logistica.traslado.registrar'), async (req: Request, res: Response, next: NextFunction) => {
   const id = companiaIdParam.safeParse(req.params.companiaId);
   if (!id.success) { responderError(res, new CompaniaNoEncontradaTrasladoError()); return; }
-  // Servicios: `res.json(await mensajerosParaProgramar(id.data, alcance))` → `MensajerosEntregaDto`; 404
-  // `COMPANIA_NO_ENCONTRADA` fuera del alcance del proveedor.
-  await ejecutar(res, next, pendiente);
+  // 404 `COMPANIA_NO_ENCONTRADA` fuera del alcance del proveedor.
+  const dto = await ejecutar(res, next, async () => mensajerosParaProgramar(id.data, await alcanceDe(req)));
+  if (dto) res.json(dto);
 });
 
 // ── Escrituras ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -286,43 +304,50 @@ router.get('/companias/:companiaId/mensajeros', soloSinEnlaceOProveedor(), exigi
 router.post('/recepciones', soloSinEnlace(), exigirFuncion('logistica.flit.recibir'), trasladoCicloLimiter, async (req: Request, res: Response, next: NextFunction) => {
   const cuerpo = recibirSchema.safeParse(req.body);
   if (!cuerpo.success) { responder400(res, cuerpo.error); return; }
-  // Servicios: `recibirDeMensajero(cuerpo.data, ctx)` → 200 `RecepcionDto` (`flito-logistica-flit.service.ts`), aviso
-  // `llegada_flit` en su transacción y `audit()` con ids y conteos, sin los motivos.
-  await conIdempotencia(req, res, next, 'flit-recepciones', pendiente);
+  // Aviso `llegada_flit` en su transacción y `audit()` con ids y conteos, sin los motivos.
+  await conIdempotencia(req, res, next, 'flit-recepciones', async () => ({
+    status: 200, body: await recibirDeMensajero(cuerpo.data, await ctxDe(req)),
+  }));
 });
 
 // G3: recibir en FLIT lo que llegó por correo o transportadora, por compañía. Todo o nada.
 router.post('/recepciones/correo', soloSinEnlace(), exigirFuncion('logistica.flit.recibir'), trasladoRegistrarLimiter, async (req: Request, res: Response, next: NextFunction) => {
   const cuerpo = recepcionCorreoSchema.safeParse(req.body);
   if (!cuerpo.success) { responder400(res, cuerpo.error); return; }
-  // Servicios: `recibirPorCorreo(cuerpo.data, ctx)` → 200 `RecepcionDto` (`flito-logistica-tramos-auto.service.ts`).
-  await conIdempotencia(req, res, next, 'flit-recepciones-correo', pendiente);
+  await conIdempotencia(req, res, next, 'flit-recepciones-correo', async () => ({
+    status: 200, body: await recibirPorCorreo(cuerpo.data, await ctxDe(req)),
+  }));
 });
 
 // G6: programar la entrega de FLIT al cliente con un mensajero (P12: sin tarifa, `sin_tarifa` y 200).
 router.post('/entregas-programadas', soloSinEnlaceOProveedor(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response, next: NextFunction) => {
   const cuerpo = programarSchema.safeParse(req.body);
   if (!cuerpo.success) { responder400(res, cuerpo.error); return; }
-  // Servicios: `programarEntrega(cuerpo.data, ctx)` → 201 `TrasladoCreadoDto` (`flito-logistica-tramos-auto.service.ts`);
-  // `sinTarifa` solo sin enlace; aviso `entrega_programada` con push y la patada tras el commit.
-  await conIdempotencia(req, res, next, 'flit-entregas-programadas', pendiente);
+  // `sinTarifa` solo sin enlace; aviso `entrega_programada` con push y la patada tras el commit (en el servicio).
+  await conIdempotencia(req, res, next, 'flit-entregas-programadas', async () => {
+    await exigirGuardarDireccion(req, cuerpo.data.direccion);
+    return { status: 201, body: await programarEntrega(cuerpo.data, await ctxDe(req)) };
+  });
 });
 
 // G7: salida externa de FLIT: paquetería (en tránsito hasta G8) o lo recoge un tercero (entregado, con firma).
 router.post('/salidas-externas', soloSinEnlace(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response, next: NextFunction) => {
   const cuerpo = salidaExternaSchema.safeParse(req.body);
   if (!cuerpo.success) { responder400(res, cuerpo.error); return; }
-  // Servicios: `registrarSalidaExterna(cuerpo.data, ctx)` → 201 `TrasladoCreadoDto`
-  // (`flito-logistica-tramos-auto.service.ts`). La firma del tercero nunca va a logs ni a `audit()`.
-  await conIdempotencia(req, res, next, 'flit-salidas-externas', pendiente);
+  // La firma del tercero nunca va a logs ni a `audit()`.
+  await conIdempotencia(req, res, next, 'flit-salidas-externas', async () => {
+    if (cuerpo.data.medio === 'paqueteria') await exigirGuardarDireccion(req, cuerpo.data.direccion);
+    return { status: 201, body: await registrarSalidaExterna(cuerpo.data, await ctxDe(req)) };
+  });
 });
 
 // G9: aplicar la tarifa vigente HOY a líneas `sin_tarifa` de trámites sin liquidar (C2).
 router.post('/lineas/aplicar-tarifa', soloSinEnlace(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response, next: NextFunction) => {
   const cuerpo = aplicarTarifaSchema.safeParse(req.body);
   if (!cuerpo.success) { responder400(res, cuerpo.error); return; }
-  // Servicios: `aplicarTarifa(cuerpo.data, ctx)` → 200 `AplicarTarifaDto` (`flito-logistica-flit.service.ts`).
-  await conIdempotencia(req, res, next, 'flit-aplicar-tarifa', pendiente);
+  await conIdempotencia(req, res, next, 'flit-aplicar-tarifa', async () => ({
+    status: 200, body: await aplicarTarifa(cuerpo.data, await ctxDe(req)),
+  }));
 });
 
 // G8: la transportadora entregó el envío de paquetería (P7). Cierra el tramo con la sesión de quien confirma.
@@ -331,9 +356,10 @@ router.post('/traslados/:id/entregado-transportadora', soloSinEnlace(), exigirFu
   if (!id.success) { responderError(res, new TrasladoNoEncontradoError()); return; }
   const cuerpo = entregadoTransportadoraSchema.safeParse(req.body ?? {});
   if (!cuerpo.success) { responder400(res, cuerpo.error); return; }
-  // Servicios: `entregadoPorTransportadora(id.data, ctx)` → 200 `EntregadoTransportadoraDto`
-  // (`flito-logistica-flit.service.ts`); 404 `TRASLADO_NO_ENCONTRADO` y 409 `TRASLADO_NO_EN_TRANSITO`.
-  await conIdempotencia(req, res, next, 'flit-entregado-transportadora', pendiente);
+  // 404 `TRASLADO_NO_ENCONTRADO` y 409 `TRASLADO_NO_EN_TRANSITO`.
+  await conIdempotencia(req, res, next, 'flit-entregado-transportadora', async () => ({
+    status: 200, body: await entregadoPorTransportadora(id.data, await ctxDe(req)),
+  }));
 });
 
 export default router;

@@ -6,7 +6,7 @@
 // renumera al quitar. Nada de esto sale en las actas ni en su PDF: es información de cobro.
 
 import type { TipoDocumentoRecogida } from './flito-logistica-recogida.js';
-import type { ConceptoLineaLiquidable, ConceptoLineaTramo, MedioTramo } from './flito-logistica-tramos.js';
+import type { ConceptoLineaTramo, MedioTramo } from './flito-logistica-tramos.js';
 
 /** Cómo se fijó el precio del viaje. */
 export const MODOS_PRECIO_VIAJE = ['inicial', 'manual'] as const;
@@ -77,9 +77,8 @@ export type CodigoViajeLogistica = (typeof CODIGO_VIAJE_LOGISTICA)[keyof typeof 
 export type ViajeLogisticaSellado = Omit<ViajeLogistica, 'registradoPorId'>;
 
 /**
- * Épica #15021, N2 (G10): los conceptos que el desglose `vigente` puede mostrar (todos menos `legado`). Hoy
- * `LineaTrasladoLogistica.conceptoPrecio` sigue en los liquidables; el paso de servicios de N2 lo ensancha a este tipo
- * (con `incluido` y `sin_tarifa`) junto con la Σ de Finanzas, que debe sumar solo los liquidables.
+ * Épica #15021, N2 (G10): los conceptos que el desglose `vigente` puede mostrar (todos menos `legado`): los liquidables
+ * más `incluido` y `sin_tarifa`. La Σ de Finanzas (`totalTraslados`) suma solo los liquidables.
  */
 export type ConceptoLineaVisible = Exclude<ConceptoLineaTramo, 'legado'>;
 
@@ -98,12 +97,13 @@ export interface LineaTrasladoLogistica {
   /** 'flit' | 'cliente'. Las dos de un mismo documento, si están entregadas, entran las dos. */
   destino: 'flit' | 'cliente';
   /**
-   * Épica #15021: los conceptos que entran a la liquidación (`CONCEPTOS_LINEA_LIQUIDABLES`). Un sello anterior
-   * solo trae `logistica_cliente` o `logistica_flit`.
+   * Épica #15021, N2 (G10): en el sello solo los conceptos que entran a la liquidación (`CONCEPTOS_LINEA_LIQUIDABLES`;
+   * un sello anterior solo trae `logistica_cliente` o `logistica_flit`). En el desglose `vigente` llegan además
+   * `incluido` (su trámite cobra en `cobraEnLineaId`) y `sin_tarifa` (no cobra: falta la tarifa).
    */
-  conceptoPrecio: ConceptoLineaLiquidable;
-  /** Precio congelado. 0 cuenta y suma 0. */
-  precio: number;
+  conceptoPrecio: ConceptoLineaVisible;
+  /** Precio congelado. 0 cuenta y suma 0. null SOLO con `sin_tarifa`: nunca un 0 falso. */
+  precio: number | null;
   tarifaVigenciaId: string | null;
   // Épica #15021, N2 (P10): opcionales, los sellos anteriores no los traen.
   /** Origen del tramo de la línea. */
@@ -152,11 +152,15 @@ export interface DesgloseViajesLogistica {
   /** ORDER BY numero. `[]` si no gestiona o no hay adicionales; null si no se sabe (`sin_desglose`). */
   items: ViajeLogisticaSellado[] | null;
   /**
-   * Líneas de traslado que cobran (HU #14118), en el orden del sello (`created_at`, `id`).
+   * Líneas de traslado entregadas (HU #14118), en el orden del sello (`created_at`, `id`): en `sellado`, las que
+   * cobraron; en `vigente` (Épica #15021, N2), también las `incluido` y `sin_tarifa` del trámite.
    * `[]` si no hay o no se cobra logística; `null` si el sello es anterior y no trae la clave
    * (no se sabe: nunca `[]` inventado ni relleno desde la tabla viva).
    */
   traslados: LineaTrasladoLogistica[] | null;
-  /** Σ `precio` de `traslados`. null cuando `traslados` es null. No es un conteo de líneas. */
+  /**
+   * Σ `precio` de las líneas LIQUIDABLES de `traslados` (`esConceptoLineaLiquidable`): `incluido` y `sin_tarifa` no
+   * suman. null cuando `traslados` es null. No es un conteo de líneas.
+   */
   totalTraslados: number | null;
 }
