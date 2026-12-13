@@ -152,6 +152,9 @@ export * from './permisos-arbol/index.js';
 // Viajes adicionales de logística por trámite (HU #12619): modos de precio, motivos, la fila y el
 // cuerpo del GET, y los códigos de error de sus rutas.
 export * from './flito-viajes-logistica.js';
+// Tramos de logística con medio y cobro una vez por trámite (Épica #15021, ADR-0062): medios, conceptos de
+// línea, eventos de origen y el medio admitido por ruta (mismo predicado que el CHECK de la 0362).
+export * from './flito-logistica-tramos.js';
 // Gastos diarios de Finanzas (HU #12623): serie por día del evento y totales por categoría con GMF
 // estimado; contrato del `GET /api/finanzas/gastos-diarios` y los topes del rango.
 export * from './flito-gastos-diarios.js';

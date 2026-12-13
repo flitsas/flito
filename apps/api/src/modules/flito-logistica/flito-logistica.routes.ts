@@ -8,7 +8,7 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { EstadoDocumentoLogistica, type BuscarLogisticaCuerpo } from '@operaciones/shared-types';
+import { EstadoDocumentoLogistica, MEDIOS_TRAMO, type BuscarLogisticaCuerpo } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
@@ -337,8 +337,10 @@ const trasladoSchema = z.object({
   lts: z.array(trasladoLtSchema).min(1).max(200),
   motivoLlegadaId: z.string().uuid().optional(),
   mensajeroId: z.number().int().positive().optional(),
+  // Épica #15021 (§7.3): el medio del tramo, para corrección. El servicio valida que la ruta lo admita.
+  medio: z.enum(MEDIOS_TRAMO).default('mensajero'),
 });
-router.post('/traslados', soloSinEnlaceOProveedor(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response) => {
+router.post('/traslados',soloSinEnlaceOProveedor(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response) => {
   const parsed = trasladoSchema.safeParse(req.body);
   if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: la compañía, el destino y al menos una LT son obligatorios', codigo: 'DATOS_INVALIDOS' }); return; }
   // §6.4: 403 por lote antes de `LT_NO_ENCONTRADA`, `TRASLADO_COMPANIA_MIXTA` y demás: serían oráculos.

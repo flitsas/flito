@@ -2,7 +2,9 @@
 // Tabla `flito_logistica_motivos_llegada` (0276). HTTP en `flito-logistica-motivos.routes.ts`.
 // Sin DELETE: inactivar conserva el id para el histórico (`flito_logistica_traslado_lts.motivo_llegada_id`).
 // «Destino lejano (transportadora externa)» es SOLO un nombre del catálogo: sin precio, guía ni proveedor.
-import { asc, eq, ne, sql } from 'drizzle-orm';
+// Épica #15021 (0362): un motivo con `clave` es del sistema (los tramos automáticos lo buscan por ella): no se
+// desactiva ni se renombra (409). El orden sí se puede cambiar.
+import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { flitoLogisticaMotivosLlegada } from '../../db/schema.js';
 
@@ -18,7 +20,25 @@ export class MotivoLlegadaDuplicadoError extends Error {
   }
 }
 
+/** Épica #15021: el motivo es del sistema (tiene `clave`). */
+export class MotivoLlegadaDelSistemaError extends Error {
+  readonly codigo = 'MOTIVO_LLEGADA_DEL_SISTEMA';
+  constructor() {
+    super('Este motivo lo usa el sistema: no se puede desactivar ni cambiarle el nombre.');
+    this.name = 'MotivoLlegadaDelSistemaError';
+  }
+}
+
 export type FilaMotivoLlegada = typeof flitoLogisticaMotivosLlegada.$inferSelect;
+
+const M = flitoLogisticaMotivosLlegada;
+
+/** El UPDATE condicionado no tocó la fila: 409 si existe con `clave`, 404 si no existe. */
+async function noActualizado(id: string): Promise<never> {
+  const [m] = await db.select({ clave: M.clave }).from(M).where(eq(M.id, id)).limit(1);
+  if (m?.clave) throw new MotivoLlegadaDelSistemaError();
+  throw new MotivoLlegadaNoEncontradoError();
+}
 
 export function motivoLlegadaDto(m: FilaMotivoLlegada) {
   return { id: m.id, nombre: m.nombre, activo: m.activo, orden: m.orden };
@@ -76,17 +96,20 @@ export async function actualizarMotivoLlegada(
   id: string, d: { nombre?: string; orden?: number },
 ): Promise<FilaMotivoLlegada> {
   if (d.nombre !== undefined && await nombreTomado(d.nombre, id)) throw new MotivoLlegadaDuplicadoError(d.nombre);
-  const [act] = await escribir(() => db.update(flitoLogisticaMotivosLlegada)
+  // Un motivo del sistema no cambia de nombre (el mismo nombre exacto sí: no es renombrar). En el mismo UPDATE.
+  const donde = d.nombre === undefined ? eq(M.id, id) : and(eq(M.id, id), or(isNull(M.clave), eq(M.nombre, d.nombre)));
+  const [act] = await escribir(() => db.update(M)
     .set({ ...d, updatedAt: new Date() })
-    .where(eq(flitoLogisticaMotivosLlegada.id, id)).returning(), d.nombre);
-  if (act === undefined) throw new MotivoLlegadaNoEncontradoError();
+    .where(donde).returning(), d.nombre);
+  if (act === undefined) return noActualizado(id);
   return act;
 }
 
 export async function cambiarEstadoMotivoLlegada(id: string, activo: boolean): Promise<FilaMotivoLlegada> {
-  const [act] = await db.update(flitoLogisticaMotivosLlegada)
+  // Un motivo del sistema no se desactiva (activarlo sí). En el mismo UPDATE: sin carrera entre leer y escribir.
+  const [act] = await db.update(M)
     .set({ activo, updatedAt: new Date() })
-    .where(eq(flitoLogisticaMotivosLlegada.id, id)).returning();
-  if (act === undefined) throw new MotivoLlegadaNoEncontradoError();
+    .where(activo ? eq(M.id, id) : and(eq(M.id, id), isNull(M.clave))).returning();
+  if (act === undefined) return noActualizado(id);
   return act;
 }

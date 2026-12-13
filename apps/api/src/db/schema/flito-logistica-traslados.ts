@@ -30,12 +30,19 @@ export const flitoLogisticaMotivosLlegada = pgTable('flito_logistica_motivos_lle
   nombre: varchar('nombre', { length: 120 }).notNull(),
   activo: boolean('activo').notNull().default(true),
   orden: integer('orden').notNull().default(0),
+  /**
+   * Épica #15021 (§5.2): clave estable de los motivos que usa el sistema (`ruta_por_flit`,
+   * `correo_externo`). NULL en los que crea Operaciones. Un motivo con clave no se desactiva ni
+   * se renombra (409 en el servicio).
+   */
+  clave: varchar('clave', { length: 30 }),
   creadoPorId: integer('creado_por_id').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   // uq_flito_log_motivos_llegada_nombre: UNIQUE sobre lower(nombre), solo en SQL (0276).
   ordenIdx: index('idx_flito_log_motivos_llegada_orden').on(t.activo, t.orden),
+  claveUq: uniqueIndex('uq_flito_log_motivos_llegada_clave').on(t.clave).where(sql`${t.clave} IS NOT NULL`),
 }));
 
 /** Un viaje (organismo→FLIT, organismo→cliente o FLIT→cliente) de LT de UNA compañía. */
@@ -50,17 +57,42 @@ export const flitoLogisticaTraslados = pgTable('flito_logistica_traslados', {
   registradoEn: timestamp('registrado_en', { withTimezone: true }).notNull().defaultNow(),
   /** true = backfill de actas previas a esta HU (sin precio retroactivo). */
   legado: boolean('legado').notNull().default(false),
+  // Épica #15021 (ADR-0062 (b), diseño §5.3, migración 0362): el tramo con su medio y el evento que lo creó.
+  /** 'mensajero' | 'correo_externo' | 'paqueteria' | 'tercero'. Las filas viejas quedan en `mensajero`. */
+  medio: varchar('medio', { length: 15 }).notNull().default('mensajero'),
+  transportadora: varchar('transportadora', { length: 120 }),
+  guia: varchar('guia', { length: 80 }),
+  /** Costo digitado de correo/paquetería (`costo_externo`). NULL en los medios con tarifa. */
+  costo: numeric('costo', { precision: 14, scale: 2 }),
+  /** 'manual' | 'cierre_ot' | 'recepcion_correo' | 'entrega_programada' | 'salida_externa'. */
+  eventoOrigen: varchar('evento_origen', { length: 20 }).notNull().default('manual'),
+  /** Id del evento (OT, recepción…): con `uq_flito_log_traslados_evento`, reintentar no duplica el tramo. */
+  eventoRef: uuid('evento_ref'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   companiaIdx: index('idx_flito_log_traslados_compania').on(t.companiaId, t.estado),
   mensajeroIdx: index('idx_flito_log_traslados_mensajero').on(t.mensajeroId),
   // Soporta la FK compuesta de las líneas (traslado_id, destino).
   idDestinoUq: uniqueIndex('uq_flito_log_traslados_id_destino').on(t.id, t.destino),
+  eventoUq: uniqueIndex('uq_flito_log_traslados_evento').on(t.eventoOrigen, t.eventoRef, t.companiaId, t.destino)
+    .where(sql`${t.eventoRef} IS NOT NULL`),
   destinoCk: check('ck_flito_log_traslados_destino', sql`${t.destino} IN ('flit','cliente')`),
   origenCk: check('ck_flito_log_traslados_origen', sql`${t.origen} IN ('organismo','flit')`),
   estadoCk: check('ck_flito_log_traslados_estado', sql`${t.estado} IN ('registrado','en_ruta','entregado','devuelto','anulado')`),
   // destino='flit' => origen='organismo' (nada vuelve de FLIT a FLIT).
   rutaCk: check('ck_flito_log_traslados_ruta', sql`${t.destino} <> 'flit' OR ${t.origen} = 'organismo'`),
+  medioCk: check('ck_flito_log_traslados_medio', sql`${t.medio} IN ('mensajero','correo_externo','paqueteria','tercero')`),
+  // Medio admitido por ruta (el mismo predicado que `medioAdmitidoEnRuta` de shared-types).
+  medioRutaCk: check('ck_flito_log_traslados_medio_ruta', sql`(${t.origen} = 'organismo' AND ${t.destino} = 'cliente' AND ${t.medio} = 'mensajero')
+    OR (${t.origen} = 'organismo' AND ${t.destino} = 'flit' AND ${t.medio} IN ('mensajero','correo_externo'))
+    OR (${t.origen} = 'flit' AND ${t.destino} = 'cliente' AND ${t.medio} IN ('mensajero','paqueteria','tercero'))`),
+  transportadoraCk: check('ck_flito_log_traslados_transportadora',
+    sql`${t.medio} NOT IN ('correo_externo','paqueteria') OR btrim(coalesce(${t.transportadora},'')) <> ''`),
+  guiaCk: check('ck_flito_log_traslados_guia', sql`${t.medio} <> 'paqueteria' OR btrim(coalesce(${t.guia},'')) <> ''`),
+  costoCk: check('ck_flito_log_traslados_costo', sql`${t.costo} IS NULL OR ${t.costo} >= 0`),
+  costoExternoCk: check('ck_flito_log_traslados_costo_externo', sql`${t.medio} NOT IN ('correo_externo','paqueteria') OR ${t.costo} IS NOT NULL`),
+  eventoOrigenCk: check('ck_flito_log_traslados_evento_origen',
+    sql`${t.eventoOrigen} IN ('manual','cierre_ot','recepcion_correo','entrega_programada','salida_externa')`),
 }));
 
 /** Línea por LT dentro de un traslado, con el precio CONGELADO al registrar. */
@@ -71,11 +103,22 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   destino: varchar('destino', { length: 10 }).notNull(),
   documentoId: uuid('documento_id').notNull().references(() => flitoLogisticaDocumentos.id, { onDelete: 'restrict' }),
   estado: varchar('estado', { length: 12 }).notNull().default('registrado'),
-  /** 'logistica_cliente' | 'logistica_flit' | 'legado'. */
-  conceptoPrecio: varchar('concepto_precio', { length: 20 }),
-  /** NULL solo si `concepto_precio = 'legado'`. Nunca se borra: es el historial de lo cobrado. */
+  /**
+   * `CONCEPTOS_LINEA_TRAMO` (shared-types): 'logistica_cliente' | 'logistica_flit' | 'logistica_flit_cliente' |
+   * 'costo_externo' | 'incluido' | 'sin_cobro' | 'sin_tarifa' | 'legado'. varchar(30) desde la 0362.
+   */
+  conceptoPrecio: varchar('concepto_precio', { length: 30 }),
+  /** NULL solo si `concepto_precio` es 'legado' o 'sin_tarifa'. Nunca se borra: es el historial de lo cobrado. */
   precio: numeric('precio', { precision: 14, scale: 2 }),
   tarifaVigenciaId: uuid('tarifa_vigencia_id').references(() => flitoTarifasVigencias.id, { onDelete: 'restrict' }),
+  /**
+   * Épica #15021 (§3.10, cobro una vez por trámite): en una línea `incluido`, la línea del mismo trámite y tramo que
+   * cobra. FK a la propia tabla SOLO en SQL (0362), como `lotes.traslado_id`.
+   */
+  cobraEnLineaId: uuid('cobra_en_linea_id'),
+  /** Quién y cuándo resolvió una línea `sin_tarifa` («Aplicar tarifa»). */
+  precioFijadoPorId: integer('precio_fijado_por_id').references(() => users.id),
+  precioFijadoEn: timestamp('precio_fijado_en', { withTimezone: true }),
   /** Obligatorio si destino='flit' (CHECK). */
   motivoLlegadaId: uuid('motivo_llegada_id').references(() => flitoLogisticaMotivosLlegada.id, { onDelete: 'restrict' }),
   motivoNota: varchar('motivo_nota', { length: 300 }),
@@ -96,8 +139,16 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   destinoCk: check('ck_flito_log_traslado_lts_destino', sql`${t.destino} IN ('flit','cliente')`),
   estadoCk: check('ck_flito_log_traslado_lts_estado', sql`${t.estado} IN ('registrado','en_ruta','entregado','devuelto','anulado')`),
   precioCk: check('ck_flito_log_traslado_lts_precio', sql`${t.precio} IS NULL OR ${t.precio} >= 0`),
-  precioLegadoCk: check('ck_flito_log_traslado_lts_precio_legado', sql`${t.precio} IS NOT NULL OR ${t.conceptoPrecio} = 'legado'`),
+  // 0362: reemplaza a `precio IS NOT NULL OR concepto_precio = 'legado'` (un evento sin tarifa no falla, ADR-0062 (d)).
+  precioLegadoCk: check('ck_flito_log_traslado_lts_precio_legado', sql`${t.precio} IS NOT NULL OR ${t.conceptoPrecio} IN ('legado','sin_tarifa')`),
   motivoCk: check('ck_flito_log_traslado_lts_motivo', sql`${t.destino} <> 'flit' OR ${t.motivoLlegadaId} IS NOT NULL`),
+  conceptoCk: check('ck_flito_log_traslado_lts_concepto', sql`${t.conceptoPrecio} IS NULL OR ${t.conceptoPrecio} IN
+    ('logistica_cliente','logistica_flit','logistica_flit_cliente','costo_externo','incluido','sin_cobro','sin_tarifa','legado')`),
+  incluidoCk: check('ck_flito_log_traslado_lts_incluido',
+    sql`${t.conceptoPrecio} <> 'incluido' OR (${t.cobraEnLineaId} IS NOT NULL AND ${t.precio} = 0)`),
+  sinTarifaCk: check('ck_flito_log_traslado_lts_sin_tarifa', sql`${t.conceptoPrecio} <> 'sin_tarifa' OR ${t.precio} IS NULL`),
+  // Parcial: solo las `incluido` tienen puntero. Sirve al traslado del cobro (§3.10) y a la FK de la 0362.
+  cobraEnLineaIdx: index('idx_flito_log_traslado_lts_cobra_en').on(t.cobraEnLineaId).where(sql`${t.cobraEnLineaId} IS NOT NULL`),
 }));
 
 /** LT incluida en un acta, por punto. Una acta es de UNA compañía (§17); `compania_id` de la línea = el de la acta. */
@@ -128,16 +179,22 @@ export const flitoLogisticaActaFirmas = pgTable('flito_logistica_acta_firmas', {
   documentoCifrado: text('documento_cifrado'),
   /** Últimos 4 dígitos, para enmascarar sin descifrar. */
   documentoUltimos: varchar('documento_ultimos', { length: 4 }),
-  firmaStorageKey: varchar('firma_storage_key', { length: 400 }).notNull(),
+  /** NULL solo con `modo = 'sesion'` (Épica #15021, 0362): la confirmación con sesión no lleva imagen. */
+  firmaStorageKey: varchar('firma_storage_key', { length: 400 }),
   /** NULL = persona sin sesión (organismo, cliente). El acta de FLIT la firma Operaciones: usuario_id NOT NULL. */
   usuarioId: integer('usuario_id').references(() => users.id),
   firmadoEn: timestamp('firmado_en', { withTimezone: true }).notNull().defaultNow(),
   lat: numeric('lat', { precision: 10, scale: 7 }),
   lng: numeric('lng', { precision: 10, scale: 7 }),
+  /** ADR-0062 (e): 'dibujada' (trazo) | 'sesion' (confirmada con la sesión de `usuario_id`; la IP queda en `audit()`). */
+  modo: varchar('modo', { length: 10 }).notNull().default('dibujada'),
 }, (t) => ({
   actaRolUq: unique('uq_flito_log_acta_firmas_acta_rol').on(t.actaId, t.rol),
   rolCk: check('ck_flito_log_acta_firmas_rol', sql`${t.rol} IN ('entrega','recibe')`),
   ultimosCk: check('ck_flito_log_acta_firmas_ultimos', sql`${t.documentoUltimos} IS NULL OR char_length(${t.documentoUltimos}) <= 4`),
+  modoCk: check('ck_flito_log_acta_firmas_modo', sql`${t.modo} IN ('dibujada','sesion')`),
+  dibujadaCk: check('ck_flito_log_acta_firmas_dibujada', sql`${t.modo} <> 'dibujada' OR ${t.firmaStorageKey} IS NOT NULL`),
+  sesionCk: check('ck_flito_log_acta_firmas_sesion', sql`${t.modo} <> 'sesion' OR ${t.usuarioId} IS NOT NULL`),
 }));
 
 /**

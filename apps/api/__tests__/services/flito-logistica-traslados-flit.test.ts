@@ -265,16 +265,29 @@ describe('AC5 — firmar_flit, no entregar', () => {
 });
 
 describe('AC6 — salida de FLIT vs viaje directo', () => {
-  it('origen flit + LT en_flit: el tramo FLIT→cliente no cobra (precio 0, sin consultar la tarifa de cliente)', async () => {
+  // Épica #15021 (decisión 12, ADR-0062 (b)): en los viajes NUEVOS el tramo FLIT→cliente ya no es $0; cobra su
+  // tarifa `logistica_flit_cliente`. Las líneas $0 ya registradas no se tocan (precio congelado).
+  it('origen flit + LT en_flit: el tramo FLIT→cliente cobra su tarifa `logistica_flit_cliente`', async () => {
     colaCliente([lt(1, 'en_flit')]);
     const r = await registrarTraslado({
       companiaId: 5, destino: 'cliente', origen: 'flit', lts: [{ documentoId: id(1) }],
     }, ctxAdmin);
     expect(r).toMatchObject({ origen: 'flit', destino: 'cliente' });
-    expect(r.lts[0]).toMatchObject({ motivoLlegadaId: null, motivoPorId: null, motivoEn: null });
-    expect(lineasInsertadas()[0]).toMatchObject({ conceptoPrecio: 'logistica_cliente', precio: '0.00', tarifaVigenciaId: null });
+    expect(r.lts[0]).toMatchObject({ precio: 18500, tarifaVigenciaId: VIG, motivoLlegadaId: null, motivoPorId: null, motivoEn: null });
+    expect(lineasInsertadas()[0]).toMatchObject({ conceptoPrecio: 'logistica_flit_cliente', precio: '18500.00', tarifaVigenciaId: VIG });
     expect(lineasInsertadas()[0]).not.toHaveProperty('motivoLlegadaId');
-    expect(tarifaDeMock).not.toHaveBeenCalled();
+    expect(tarifaDeMock).toHaveBeenCalledWith(5, 'logistica_flit_cliente', null, expect.any(Date));
+  });
+
+  it('origen flit sin tarifa FLIT→cliente vigente → 422 PRECIO_TRASLADO_NO_CONFIGURADO que la nombra, y cero filas', async () => {
+    tarifaDeMock.mockResolvedValue({ valor: null, origen: 'generica', vigenciaId: null });
+    colaCliente([lt(1, 'en_flit')]);
+    const e = await registrarTraslado({
+      companiaId: 5, destino: 'cliente', origen: 'flit', lts: [{ documentoId: id(1) }],
+    }, ctxAdmin).catch((x: unknown) => x as { status: number; codigo: string; message: string });
+    expect(e).toMatchObject({ status: 422, codigo: 'PRECIO_TRASLADO_NO_CONFIGURADO' });
+    expect(e.message).toContain('de FLIT a cliente');
+    expect(insertMock).not.toHaveBeenCalled();
   });
 
   it('origen flit + LT clasificado → 409 LT_NO_EN_FLIT y cero filas', async () => {

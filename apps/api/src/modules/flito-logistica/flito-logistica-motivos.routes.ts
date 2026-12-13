@@ -10,7 +10,7 @@ import { exigirFuncion, funcionesConcedidas, tieneFuncion } from '../../shared/m
 import { audit } from '../../shared/middleware/audit.js';
 import { soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import {
-  MotivoLlegadaDuplicadoError, MotivoLlegadaNoEncontradoError,
+  MotivoLlegadaDelSistemaError, MotivoLlegadaDuplicadoError, MotivoLlegadaNoEncontradoError,
   actualizarMotivoLlegada, cambiarEstadoMotivoLlegada, crearMotivoLlegada, listarMotivos, motivoLlegadaDto,
 } from './flito-logistica-motivos.service.js';
 
@@ -87,6 +87,7 @@ router.patch('/:id', soloSinEnlace(), exigirFuncion('logistica.motivos.gestionar
 
 function manejar(e: unknown, res: Response, next: NextFunction): void {
   if (e instanceof MotivoLlegadaDuplicadoError) { res.status(409).json({ error: e.message }); return; }
+  if (e instanceof MotivoLlegadaDelSistemaError) { res.status(409).json({ error: e.message, codigo: e.codigo }); return; }
   if (e instanceof MotivoLlegadaNoEncontradoError) { res.status(404).json({ error: e.message }); return; }
   next(e);
 }
