@@ -22,6 +22,7 @@ import { audit } from '../../shared/middleware/audit.js';
 import {
   AmbitoReglaProveedor,
   CONCEPTOS_TARIFA,
+  DESTINOS_LOGISTICA,
   EstadoImpuesto,
   ModalidadOrganismo,
   ORGANISMOS_TRANSITO,
@@ -31,6 +32,7 @@ import {
   TARIFA_VALOR_MAX,
   tipoTramiteTarifaDe,
   esConceptoLogistica,
+  type DestinoLogistica,
   type ResultadoReconciliacion,
 } from '@operaciones/shared-types';
 import {
@@ -88,6 +90,7 @@ const COLUMNAS_COMPANIA_DTO = {
   logisticaAutogestionable: clients.logisticaAutogestionable,
   flitoProveedorLogisticaId: clients.flitoProveedorLogisticaId,
   logisticaPermiteParcial: clients.logisticaPermiteParcial,
+  logisticaDestino: clients.logisticaDestino,
   flitoCarpetaStorage: clients.flitoCarpetaStorage,
   flitoToleranciaValorImpuesto: clients.flitoToleranciaValorImpuesto,
 } as const;
@@ -121,6 +124,10 @@ function companiaDto(c: FilaCompania) {
     // HU #14104 — proveedor que maneja la logística (uuid de una empresa; `null` = sin asignar).
     proveedorLogisticaId: c.flitoProveedorLogisticaId,
     logisticaPermiteParcial: c.logisticaPermiteParcial,
+    // Épica #15021 (G7) — destino POR DEFECTO de lo que el mensajero recoge al cerrar la OT: `flit` (oficina) o
+    // `cliente` (entrega directa). El cierre lo lee vigente (`FOR SHARE`), así que un cambio rige para las OT
+    // que se cierren desde ese momento (S8). Es parametrización, no dato personal.
+    logisticaDestino: c.logisticaDestino as DestinoLogistica,
     carpetaStorage: c.flitoCarpetaStorage,
     toleranciaValorImpuesto: Number(c.flitoToleranciaValorImpuesto),
   };
@@ -140,6 +147,8 @@ const actualizarCompaniaSchema = z.object({
   // HU #14104: `null` explícito = quitar el proveedor (solo válido con la logística apagada).
   proveedorLogisticaId: z.string().guid().nullable().optional(),
   logisticaPermiteParcial: z.boolean().optional(),
+  // Épica #15021 (G7): fuera del enum → 400 con el mensaje de Zod (sin guarda nueva: viaja con los generales).
+  logisticaDestino: z.enum(DESTINOS_LOGISTICA).optional(),
   carpetaStorage: z.string().max(300).nullable().optional(),
   toleranciaValorImpuesto: z.number().min(0, 'La tolerancia no puede ser negativa').optional(),
   // HU #12078. Sin el prefijo `flito` en el cuerpo, como `carpetaStorage` ↔ `flitoCarpetaStorage`.
@@ -157,7 +166,8 @@ const CAMPOS_SIN_TRAMITE = ['proveedorSoatSinTramiteId'];
 // HU #13967: `soatSinTramite` se IGNORA. No exige operación ni cuenta como campo; un cuerpo que solo
 // la trae pasa la guarda y cae en el 400 «Nada que actualizar» (la web siempre manda las dos claves).
 const CAMPOS_IGNORADOS = ['soatSinTramite'];
-const CAMPOS_GENERALES = ['logisticaPermiteParcial', 'carpetaStorage', 'toleranciaValorImpuesto'];
+// Épica #15021 (G7): `logisticaDestino` es parametrización de la logística como `logisticaPermiteParcial`: misma guarda.
+const CAMPOS_GENERALES = ['logisticaPermiteParcial', 'logisticaDestino', 'carpetaStorage', 'toleranciaValorImpuesto'];
 
 /** `null` = puede; `'vacio'` = el cuerpo no trae ningún grupo; si no, el grupo al que le faltó su operación. */
 async function grupoDenegadoCompania(req: Request): Promise<null | 'vacio' | 'general' | 'autogestion' | 'sinTramite'> {
@@ -213,6 +223,7 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
   if (cambios.logisticaAutogestionable !== undefined) set.logisticaAutogestionable = cambios.logisticaAutogestionable;
   if (cambios.proveedorLogisticaId !== undefined) set.flitoProveedorLogisticaId = cambios.proveedorLogisticaId;
   if (cambios.logisticaPermiteParcial !== undefined) set.logisticaPermiteParcial = cambios.logisticaPermiteParcial;
+  if (cambios.logisticaDestino !== undefined) set.logisticaDestino = cambios.logisticaDestino;
   if (cambios.carpetaStorage !== undefined) set.flitoCarpetaStorage = cambios.carpetaStorage;
   if (cambios.toleranciaValorImpuesto !== undefined) set.flitoToleranciaValorImpuesto = String(cambios.toleranciaValorImpuesto);
   // HU #13967: el proveedor ES el canal — uuid lo abre hacia ese proveedor, `null` lo cierra.

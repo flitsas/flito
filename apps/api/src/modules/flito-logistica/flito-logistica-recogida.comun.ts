@@ -5,10 +5,10 @@
 // `asegurarDocumentos` (`FOR SHARE`) ANTES de los documentos, con la regla «cliente antes que licencias» de
 // `flito-logistica.base.ts`: el PATCH de compañía bloquea el cliente y después actualiza sus LT, así que pedir el
 // cliente con una LT ya bloqueada cerraría el ciclo inverso.
-import { and, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { tipoEventoEfectivo } from '@operaciones/shared-types';
 import {
-  flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaRecogidaExclusiones, flitoLogisticaRecogidaItems,
+  flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaRecogidaExclusiones, flitoLogisticaRecogidaItems, flitoLogisticaRecogidaOts,
 } from '../../db/schema.js';
 import type { LogisticaCtx, Tx } from './flito-logistica.base.js';
 
@@ -39,7 +39,7 @@ export async function bloquearDocumentos(tx: Tx, ids: readonly string[]): Promis
 export interface EstadoRecogida {
   /** documentoId → su exclusión viva (como máximo una, `uq_flito_log_rec_excl_viva`). */
   exclusionViva: Map<string, { id: string; tipo: string }>;
-  /** Documentos con un ítem `esperado` (en una sola OT, `uq_flito_log_rec_items_doc_esperado`). */
+  /** Documentos con un ítem `esperado` (en una sola OT, `uq_flito_log_rec_items_doc_esperado`) o `recogido` en una OT abierta [R2]. */
   enOt: Set<string>;
 }
 
@@ -54,9 +54,13 @@ export async function estadoRecogidaDe(tx: Tx, ids: readonly string[]): Promise<
     .where(and(inArray(E.documentoId, unicos), isNull(E.revertidaEn)));
   const esperados = await tx.select({ documentoId: I.documentoId }).from(I)
     .where(and(inArray(I.documentoId, unicos), sql`${I.estado} = 'esperado'`));
+  // [R2] Épica #15021, bloque 2: el `recogido` de una OT abierta también la ocupa (sigue `generado` hasta el cierre).
+  const recogidos = await tx.select({ documentoId: I.documentoId }).from(I)
+    .innerJoin(flitoLogisticaRecogidaOts, eq(flitoLogisticaRecogidaOts.id, I.recogidaOtId))
+    .where(and(inArray(I.documentoId, unicos), sql`${I.estado} = 'recogido'`, sql`${flitoLogisticaRecogidaOts.estado} IN ('enviada', 'iniciada')`));
   return {
     exclusionViva: new Map(exclusiones.map((e) => [e.documentoId, { id: e.id, tipo: e.tipo }])),
-    enOt: new Set(esperados.map((e) => e.documentoId)),
+    enOt: new Set([...esperados, ...recogidos].map((e) => e.documentoId)),
   };
 }
 

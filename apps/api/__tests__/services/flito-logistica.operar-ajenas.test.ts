@@ -30,6 +30,14 @@ vi.mock('../../src/services/storage.js', () => ({
   presignedGetEntityDocument: vi.fn().mockResolvedValue('http://signed'),
   getEntityDocumentStream: vi.fn().mockResolvedValue([]),
 }));
+// Épica #15021 (B2a): `miRuta` suma las paradas (`paradasDeRuta`) y los motivos elegibles; los prueban los
+// `*.pg.test.ts` de la recogida. Aquí se aíslan para seguir midiendo solo la parte de entregas.
+vi.mock('../../src/modules/flito-logistica/flito-logistica-recogida.ruta.js', async (original) => ({
+  ...(await original<object>()), paradasDeRuta: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../src/modules/flito-logistica/flito-logistica-motivos.service.js', async (original) => ({
+  ...(await original<object>()), listarMotivosElegibles: vi.fn().mockResolvedValue([]),
+}));
 
 const svc = await import('../../src/modules/flito-logistica/flito-logistica.service.js');
 const { default: logisticaRoutes } = await import('../../src/modules/flito-logistica/flito-logistica.routes.js');

@@ -8,7 +8,7 @@ import {
   type ActaFilaLogistica, type CompaniaCerrableLogistica, type EstadoDocumentoLogistica as TEstadoDoc,
   type EstadoLogisticaSimple as TEstadoSimple,
   type HitoLineaTiempoLogistica, type LineaTiempoLogistica, type ListadoTramitesLogistica, type MensajeroDeActa, type TramiteFilaLogistica,
-  type MiRuta, type RutaDocumento, type RutaEntrega,
+  type MiRuta, type MiRutaDto, type RutaDocumento, type RutaEntrega,
 } from '@operaciones/shared-types';
 import { precioTrasladoDe } from './flito-logistica-precios.js';
 import { db } from '../../db/client.js';
@@ -21,6 +21,8 @@ import { condicionActasLogistica, condicionDocumentosLogistica, condicionTramite
 import { LT, LogisticaError, aprobadoSql, type LogisticaCtx } from './flito-logistica.base.js';
 import { mensajerosAsignables, mensajerosParaActa, type MensajeroAsignable } from './flito-logistica.mensajeros.js';
 import { ltPendienteSql, tramiteEnLogisticaSql } from './flito-logistica.elegibilidad.js';
+import { listarMotivosElegibles } from './flito-logistica-motivos.service.js';
+import { paradasDeRuta } from './flito-logistica-recogida.ruta.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 const SIN_ENLACE: AlcanceResuelto = { enlace: 'ninguno' };
@@ -390,7 +392,12 @@ export type { MiRuta, RutaDocumento, RutaEntrega };
  * ocurre escaneando la LT en el organismo (POST /escanear). Un mensajero solo ve SUS actas (CA-11);
  * admin ve todas (seguimiento).
  */
-export async function miRuta(ctx: LogisticaCtx): Promise<MiRuta> {
+/**
+ * Épica #15021, bloque 2 (G1, G3, G10): `MiRutaDto` = las paradas (OT abiertas, `paradasDeRuta`), las entregas de siempre
+ * y los motivos elegibles para «Pasar por FLIT» (sin los del sistema, P7). `generadoEn` es la hora del servidor (P8).
+ */
+export async function miRuta(ctx: LogisticaCtx): Promise<MiRutaDto> {
+  const generadoEn = new Date().toISOString();
   const soloMias = !ctx.operaAjenas;
   const deProveedor = ctx.alcance?.enlace === 'proveedor';
   // HU #14351: `operaAjenas` = todas las de su alcance (AC7). Incluye los viajes a FLIT (R4): `destino` dice cuáles son.
@@ -420,7 +427,8 @@ export async function miRuta(ctx: LogisticaCtx): Promise<MiRuta> {
       destino: a.punto as RutaEntrega['destino'], trasladoId: a.trasladoId ?? null, documentos: docs,
     });
   }
-  return { entregas };
+  const [paradas, motivos] = await Promise.all([paradasDeRuta(ctx), listarMotivosElegibles()]);
+  return { generadoEn, paradas, entregas, motivosLlegada: motivos.map((m) => ({ id: m.id, nombre: m.nombre })) };
 }
 
 // ── Detalle del acta (CA-13: filas del acta + bitácora + firmas) ─────────────

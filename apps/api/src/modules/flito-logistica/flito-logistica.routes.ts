@@ -151,7 +151,10 @@ router.get('/facetas', oQuienRegistraTraslados(exigirFuncion('logistica.consola.
 
 // GET /mi-ruta — ruta del mensajero (PWA): recogidas por organismo + entregas asignadas (CA-11).
 // HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4).
+// Épica #15021, bloque 2 (G1, G3): `MiRutaDto` con las paradas (OT abiertas), las entregas y los motivos elegibles.
+// `no-store`: la ruta guardada en el celular es la de la última respuesta, con su hora (P8).
 router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.ver'), async (req: Request, res: Response) => {
+  res.set('Cache-Control', 'no-store');
   res.json(await miRuta(await ctxConPropiedad(req)));
 });
 
@@ -568,18 +571,19 @@ router.post('/documentos/:id/reversar', cerradaAlProveedor(), exigirFuncion('log
   res.json({ ok: true });
 });
 
-// POST /recogidas/confirmar — confirma la recogida: UN firmante (firma y cédula cifrada, una sola vez) y UNA acta
+// POST /recogidas/confirmar — confirma la recogida: UN firmante (firma y, si viene, cédula cifrada [P3]) y UNA acta
 // de organismo por compañía (HU #14110, ADR-0030 §17.1). Las LT sin trámite llevan la firma y no acta.
 // Ni logs ni auditoría llevan nombre, cédula ni firma. Función propia; las LT ajenas exigen `operar_ajenas`.
 const recogidaSchema = z.object({
   organismoCodigo: z.string().trim().min(1).max(5),
   documentoIds: z.array(z.string().uuid()).min(1).max(200),
-  firmante: z.object({ nombre: z.string().trim().min(1).max(150), documento: z.string().trim().min(4).max(30), firma: z.string().min(1) }),
+  // [P3] Épica #15021, bloque 2: la cédula es opcional; si viene, el servicio exige 4 dígitos útiles (422).
+  firmante: z.object({ nombre: z.string().trim().min(1).max(150), documento: z.string().trim().max(30).optional(), firma: z.string().min(1) }),
   lat: z.string().max(20).optional(), lng: z.string().max(20).optional(),
 });
 router.post('/recogidas/confirmar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.recogida.confirmar'), recogidaConfirmarLimiter, async (req: Request, res: Response) => {
   const parsed = recogidaSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: el organismo, las LT y el nombre, la cédula y la firma del funcionario son obligatorios', codigo: 'DATOS_INVALIDOS' }); return; }
+  if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: el organismo, las LT, el nombre y la firma del funcionario son obligatorios', codigo: 'DATOS_INVALIDOS' }); return; }
   await exigirPropiosLogistica('documento', parsed.data.documentoIds, await alcanceDe(req)); // §6.4: antes de `LT_NO_ENCONTRADA` y `LT_DE_OTRO_ORGANISMO`
   await conIdempotencia(req, res, async () => {
     const r = await confirmarRecogida(parsed.data, await ctxConPropiedad(req));

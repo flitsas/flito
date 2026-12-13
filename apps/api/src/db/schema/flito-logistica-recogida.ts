@@ -241,6 +241,9 @@ export const flitoLogisticaRecogidaLotes = pgTable('flito_logistica_recogida_lot
   destinoDefectoCk: check('ck_flito_log_rec_lotes_destino_defecto', sql`${t.destinoDefecto} IN ('cliente','flit')`),
   soloAFlitCk: check('ck_flito_log_rec_lotes_solo_a_flit', sql`${t.destino} = ${t.destinoDefecto} OR ${t.destino} = 'flit'`),
   motivoFlitCk: check('ck_flito_log_rec_lotes_motivo_flit', sql`${t.destino} <> 'flit' OR ${t.motivoLlegadaId} IS NOT NULL`),
+  // G4: el lote que va al cliente no lleva motivo ni nota.
+  clienteSinMotivoCk: check('ck_flito_log_rec_lotes_cliente_sin_motivo',
+    sql`${t.destino} = 'flit' OR (${t.motivoLlegadaId} IS NULL AND ${t.motivoNota} IS NULL)`),
 }));
 
 /**
@@ -254,7 +257,7 @@ export const flitoLogisticaRecogidaNovedades = pgTable('flito_logistica_recogida
   /** 'duplicado' | 'extra_sin_tramite' | 'extra_reubicado' | 'recogido_excluido'. */
   tipo: varchar('tipo', { length: 20 }).notNull(),
   documentoId: uuid('documento_id').references(() => flitoLogisticaDocumentos.id, { onDelete: 'restrict' }),
-  /** En un duplicado, el documento que ya estaba. */
+  /** En un duplicado, el documento que ya estaba (obligatorio en ese tipo). */
   documentoExistenteId: uuid('documento_existente_id').references(() => flitoLogisticaDocumentos.id, { onDelete: 'restrict' }),
   /** `recogido_excluido`: la exclusión que «lo físico manda» revirtió (de ahí salen `previo` y el contexto). */
   exclusionId: uuid('exclusion_id').references(() => flitoLogisticaRecogidaExclusiones.id, { onDelete: 'restrict' }),
@@ -270,7 +273,11 @@ export const flitoLogisticaRecogidaNovedades = pgTable('flito_logistica_recogida
   resolucion: varchar('resolucion', { length: 20 }),
   notaResolucion: varchar('nota_resolucion', { length: 300 }),
 }, (t) => ({
-  abiertasIdx: index('idx_flito_log_rec_novedades_abiertas').on(t.creadoEn).where(sql`${t.resueltaEn} IS NULL`),
+  // P10: la más vieja primero, `creado_en, id` (desempata las de una misma transacción).
+  abiertasIdx: index('idx_flito_log_rec_novedades_abiertas').on(t.creadoEn, t.id).where(sql`${t.resueltaEn} IS NULL`),
+  // Una sola abierta por documento y tipo: el servicio inserta con ON CONFLICT DO NOTHING sobre este objetivo.
+  documentoAbiertaUq: uniqueIndex('uq_flito_log_rec_novedades_documento_abierta').on(t.documentoId, t.tipo)
+    .where(sql`${t.resueltaEn} IS NULL AND ${t.documentoId} IS NOT NULL`),
   otIdx: index('idx_flito_log_rec_novedades_ot').on(t.recogidaOtId),
   tipoCk: check('ck_flito_log_rec_novedades_tipo', sql`${t.tipo} IN ('duplicado','extra_sin_tramite','extra_reubicado','recogido_excluido')`),
   resolucionCk: check('ck_flito_log_rec_novedades_resolucion', sql`${t.resolucion} IS NULL OR ${t.resolucion} IN ('asignado_tramite','devuelto','descartado','sin_accion')`),
@@ -279,4 +286,5 @@ export const flitoLogisticaRecogidaNovedades = pgTable('flito_logistica_recogida
   notaCk: check('ck_flito_log_rec_novedades_nota', sql`${t.notaResolucion} IS NULL OR ${t.resueltaEn} IS NOT NULL`),
   exclusionCk: check('ck_flito_log_rec_novedades_exclusion', sql`${t.tipo} <> 'recogido_excluido' OR ${t.exclusionId} IS NOT NULL`),
   itemRelacionadoCk: check('ck_flito_log_rec_novedades_item_relacionado', sql`${t.tipo} <> 'extra_reubicado' OR ${t.itemRelacionadoId} IS NOT NULL`),
+  duplicadoCk: check('ck_flito_log_rec_novedades_duplicado', sql`${t.tipo} <> 'duplicado' OR ${t.documentoExistenteId} IS NOT NULL`),
 }));

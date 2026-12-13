@@ -15,6 +15,7 @@ import {
   flitoLogisticaRecogidaFirmantes, flitoTramites, users, vehicles,
 } from '../../db/schema.js';
 import { LT, LogisticaError, aprobadoSql, bloquearCompania, log, transicionar, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
+import { cerrarNovedadesSinTramite } from './flito-logistica-recogida.novedades.js';
 
 export interface CandidatoPendiente {
   tramiteId: string; idFlit: string; companiaId: number; companiaNombre: string | null; organismoCodigo: string | null;
@@ -168,7 +169,9 @@ export async function resolverTramite(documentoId: string, tramiteId: string, ct
       if (doc.estado === EstadoDocumentoLogistica.RECOGIDO) {
         await transicionar(tx, { id: doc.id, estado: doc.estado }, EstadoDocumentoLogistica.CLASIFICADO, ctx, { origen: 'api' });
       }
-      log.info({ documentoId: doc.id, tramiteId, companiaId, conActa: actaId !== null }, 'trámite de LT pendiente resuelto');
+      // Épica #15021, bloque 2 (G5): la novedad `extra_sin_tramite` abierta de esta LT se cierra sola (`asignado_tramite`).
+      const novedadesCerradas = await cerrarNovedadesSinTramite(tx, doc.id, 'asignado_tramite', ctx);
+      log.info({ documentoId: doc.id, tramiteId, companiaId, conActa: actaId !== null, novedadesCerradas }, 'trámite de LT pendiente resuelto');
       return { documentoId: doc.id, tramiteId, companiaId, actaId };
     });
   } catch (e) {

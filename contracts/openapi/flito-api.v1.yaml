@@ -1607,6 +1607,8 @@ paths:
                           type: boolean
                         logisticaAutogestionable:
                           type: boolean
+                        logisticaDestino:
+                          type: string
                         logisticaPermiteParcial:
                           type: boolean
                         personType:
@@ -1686,6 +1688,7 @@ paths:
                         - soatAutogestionable
                         - impuestosAutogestionable
                         - logisticaAutogestionable
+                        - logisticaDestino
                         - logisticaPermiteParcial
                         - personType
                         - idType
@@ -1892,7 +1895,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-1c62121a92"
+                "$ref": "#/components/schemas/Forma-8f131bc120"
         "400":
           description: Petición inválida.
           content:
@@ -2245,7 +2248,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-1c62121a92"
+                "$ref": "#/components/schemas/Forma-8f131bc120"
         "400":
           description: Petición inválida.
           content:
@@ -45934,7 +45937,7 @@ paths:
       tags:
         - flito-logistica
       summary: GET /api/flito/logistica/mi-ruta
-      description: "GET /mi-ruta — ruta del mensajero (PWA): recogidas por organismo + entregas asignadas (CA-11). HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4). Fuente: apps/api/src/modules/flito-logistica/flito-logistica.routes.ts. Exige la función: logistica.ruta.ver."
+      description: "GET /mi-ruta — ruta del mensajero (PWA): recogidas por organismo + entregas asignadas (CA-11). HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4). Épica #15021, bloque 2 (G1, G3): `MiRutaDto` con las paradas (OT abiertas), las entregas y los motivos elegibles. `no-store`: la ruta guardada en el celular es la de la última respuesta, con su hora (P8). Fuente: apps/api/src/modules/flito-logistica/flito-logistica.routes.ts. Exige la función: logistica.ruta.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -45947,6 +45950,162 @@ paths:
               schema:
                 type: object
                 properties:
+                  generadoEn:
+                    type: string
+                  paradas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        otId:
+                          type: string
+                        recogida:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            numero:
+                              type: number
+                            enviadaEn:
+                              type: string
+                          required:
+                            - id
+                            - numero
+                            - enviadaEn
+                        organismo:
+                          type: object
+                          properties:
+                            codigo:
+                              type: string
+                            nombre:
+                              type: string
+                          required:
+                            - codigo
+                            - nombre
+                        estado:
+                          type: string
+                          enum:
+                            - enviada
+                            - iniciada
+                        iniciadaEn:
+                          type:
+                            - string
+                            - "null"
+                        mensajero:
+                          type: object
+                          properties:
+                            id:
+                              type: number
+                            nombre:
+                              type: string
+                          required:
+                            - id
+                            - nombre
+                        documentos:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              itemId:
+                                type: string
+                              tramiteId:
+                                type: string
+                              tipoDocumento:
+                                type: string
+                                enum:
+                                  - licencia_transito
+                                  - placa
+                              placa:
+                                type: string
+                              compania:
+                                type: object
+                                properties:
+                                  id:
+                                    type: number
+                                  nombre:
+                                    type: string
+                                  logisticaDestino:
+                                    type: string
+                                    enum:
+                                      - flit
+                                      - cliente
+                                required:
+                                  - id
+                                  - nombre
+                                  - logisticaDestino
+                              estado:
+                                type: string
+                                enum:
+                                  - recogido
+                                  - esperado
+                                  - no_estaba
+                              origen:
+                                type: string
+                                enum:
+                                  - envio
+                                  - extra
+                              marcadoEn:
+                                type:
+                                  - string
+                                  - "null"
+                            required:
+                              - itemId
+                              - tramiteId
+                              - tipoDocumento
+                              - placa
+                              - compania
+                              - estado
+                              - origen
+                              - marcadoEn
+                        extras:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              resultado:
+                                type: string
+                                enum:
+                                  - duplicado
+                                  - enlazado
+                                  - reubicado
+                                  - pendiente_tramite
+                              previo:
+                                type:
+                                  - string
+                                  - "null"
+                                enum:
+                                  - in_house
+                                  - por_correo
+                                  - otra_parada
+                                  - null
+                              placa:
+                                type: string
+                              itemId:
+                                type:
+                                  - string
+                                  - "null"
+                              novedadId:
+                                type:
+                                  - string
+                                  - "null"
+                              creadoEn:
+                                type: string
+                            required:
+                              - resultado
+                              - previo
+                              - placa
+                              - itemId
+                              - novedadId
+                              - creadoEn
+                      required:
+                        - otId
+                        - recogida
+                        - organismo
+                        - estado
+                        - iniciadaEn
+                        - mensajero
+                        - documentos
+                        - extras
                   entregas:
                     type: array
                     items:
@@ -46007,8 +46166,23 @@ paths:
                         - documentos
                         - destino
                         - trasladoId
+                  motivosLlegada:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        nombre:
+                          type: string
+                      required:
+                        - id
+                        - nombre
                 required:
+                  - generadoEn
+                  - paradas
                   - entregas
+                  - motivosLlegada
         "401":
           description: No autenticado.
           content:
@@ -46090,7 +46264,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-d7af05d1a3"
+                  "$ref": "#/components/schemas/Forma-30e4970b05"
         "401":
           description: No autenticado.
           content:
@@ -46169,7 +46343,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7af05d1a3"
+                "$ref": "#/components/schemas/Forma-30e4970b05"
         "401":
           description: No autenticado.
           content:
@@ -46321,7 +46495,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7af05d1a3"
+                "$ref": "#/components/schemas/Forma-30e4970b05"
         "401":
           description: No autenticado.
           content:
@@ -46483,7 +46657,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-d7af05d1a3"
+                "$ref": "#/components/schemas/Forma-30e4970b05"
         "401":
           description: No autenticado.
           content:
@@ -48045,7 +48219,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - description: "[por verificar] el código la tipa como `unknown`."
+                  - "$ref": "#/components/schemas/Forma-090e93130c"
                   - type: object
                     properties:
                       detalle:
@@ -48056,6 +48230,7 @@ paths:
                         type: string
                     required:
                       - error
+                  - description: "[por verificar] tipo no reconocido (T)."
   /api/flito/logistica/recogida/novedades:
     get:
       operationId: get-api-flito-logistica-recogida-novedades
@@ -48069,7 +48244,13 @@ paths:
         - logistica.recogida.ver
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/Forma-25e9a75f10"
         "401":
           description: No autenticado.
           content:
@@ -48127,21 +48308,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        default:
-          description: Estado calculado en tiempo de ejecución.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  detalle:
-                    type: object
-                  codigo:
-                    type: string
-                  error:
-                    type: string
-                required:
-                  - error
   "/api/flito/logistica/recogida/novedades/{id}/resolver":
     post:
       operationId: post-api-flito-logistica-recogida-novedades-id-resolver
@@ -48179,7 +48345,11 @@ paths:
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-25e9a75f10"
         "400":
           description: Petición inválida.
           content:
@@ -48681,7 +48851,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - description: "[por verificar] el código la tipa como `unknown`."
+                  - "$ref": "#/components/schemas/Forma-090e93130c"
                   - type: object
                     properties:
                       detalle:
@@ -48692,6 +48862,7 @@ paths:
                         type: string
                     required:
                       - error
+                  - description: "[por verificar] tipo no reconocido (T)."
   "/api/flito/logistica/recogida/ots/{otId}/extras":
     post:
       operationId: post-api-flito-logistica-recogida-ots-otId-extras
@@ -48818,7 +48989,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - description: "[por verificar] el código la tipa como `unknown`."
+                  - "$ref": "#/components/schemas/Forma-090e93130c"
                   - type: object
                     properties:
                       detalle:
@@ -48829,6 +49000,7 @@ paths:
                         type: string
                     required:
                       - error
+                  - description: "[por verificar] tipo no reconocido (T)."
   "/api/flito/logistica/recogida/ots/{otId}/items":
     get:
       operationId: get-api-flito-logistica-recogida-ots-otId-items
@@ -48849,7 +49021,51 @@ paths:
             type: string
       responses:
         "200":
-          description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    itemId:
+                      type: string
+                    tramiteId:
+                      type: string
+                    tipoDocumento:
+                      type: string
+                      enum:
+                        - licencia_transito
+                        - placa
+                    placa:
+                      type: string
+                    companiaNombre:
+                      type: string
+                    estado:
+                      type: string
+                      enum:
+                        - recogido
+                        - esperado
+                        - no_estaba
+                    origen:
+                      type: string
+                      enum:
+                        - envio
+                        - extra
+                    marcadoEn:
+                      type:
+                        - string
+                        - "null"
+                  required:
+                    - itemId
+                    - tramiteId
+                    - tipoDocumento
+                    - placa
+                    - companiaNombre
+                    - estado
+                    - origen
+                    - marcadoEn
         "401":
           description: No autenticado.
           content:
@@ -49897,14 +50113,12 @@ paths:
                       maxLength: 150
                     documento:
                       type: string
-                      minLength: 4
                       maxLength: 30
                     firma:
                       type: string
                       minLength: 1
                   required:
                     - nombre
-                    - documento
                     - firma
                 lat:
                   type: string
@@ -52890,6 +53104,11 @@ paths:
                         - "null"
                     logisticaPermiteParcial:
                       type: boolean
+                    logisticaDestino:
+                      type: string
+                      enum:
+                        - flit
+                        - cliente
                     carpetaStorage:
                       type:
                         - string
@@ -52908,6 +53127,7 @@ paths:
                     - logisticaAutogestionable
                     - proveedorLogisticaId
                     - logisticaPermiteParcial
+                    - logisticaDestino
                     - carpetaStorage
                     - toleranciaValorImpuesto
         "401":
@@ -52995,6 +53215,11 @@ paths:
                   format: uuid
                 logisticaPermiteParcial:
                   type: boolean
+                logisticaDestino:
+                  type: string
+                  enum:
+                    - flit
+                    - cliente
                 carpetaStorage:
                   type:
                     - string
@@ -53047,6 +53272,11 @@ paths:
                       - "null"
                   logisticaPermiteParcial:
                     type: boolean
+                  logisticaDestino:
+                    type: string
+                    enum:
+                      - flit
+                      - cliente
                   carpetaStorage:
                     type:
                       - string
@@ -53066,6 +53296,7 @@ paths:
                   - logisticaAutogestionable
                   - proveedorLogisticaId
                   - logisticaPermiteParcial
+                  - logisticaDestino
                   - carpetaStorage
                   - toleranciaValorImpuesto
         "400":
@@ -53111,6 +53342,10 @@ paths:
                                 items:
                                   type: string
                               logisticaPermiteParcial:
+                                type: array
+                                items:
+                                  type: string
+                              logisticaDestino:
                                 type: array
                                 items:
                                   type: string
@@ -146077,6 +146312,22 @@ components:
         - valor
         - origen
         - bloquea
+    Forma-090e93130c:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        itemId:
+          type: string
+        error:
+          type: string
+        codigo:
+          type: string
+        otId:
+          type: string
+      required:
+        - error
+        - codigo
+        - otId
     Forma-0ac9f51513:
       description: Forma que comparten varias operaciones.
       type: object
@@ -146714,6 +146965,28 @@ components:
           type: array
           items:
             type: string
+    Forma-19626b8e80:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tipo:
+          type: string
+          enum:
+            - exclusion_revertida
+        exclusion:
+          type: string
+          enum:
+            - in_house
+            - por_correo
+        creadaPorNombre:
+          type: string
+        creadaEn:
+          type: string
+      required:
+        - tipo
+        - exclusion
+        - creadaPorNombre
+        - creadaEn
     Forma-1a20287a10:
       description: Forma que comparten varias operaciones.
       type: object
@@ -147111,133 +147384,6 @@ components:
         - label
         - ctaId
         - step
-    Forma-1c62121a92:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: number
-        name:
-          type: string
-        document:
-          type:
-            - string
-            - "null"
-        documentType:
-          type:
-            - string
-            - "null"
-        phone:
-          type:
-            - string
-            - "null"
-        email:
-          type:
-            - string
-            - "null"
-        address:
-          type:
-            - string
-            - "null"
-        city:
-          type:
-            - string
-            - "null"
-        soatAutogestionable:
-          type: boolean
-        soatSinTramite:
-          type: boolean
-        impuestosAutogestionable:
-          type: boolean
-        logisticaAutogestionable:
-          type: boolean
-        logisticaPermiteParcial:
-          type: boolean
-        active:
-          type: boolean
-        personType:
-          type:
-            - string
-            - "null"
-        idType:
-          type:
-            - string
-            - "null"
-        checkDigit:
-          type:
-            - number
-            - "null"
-        fiscalResponsibilities:
-          type: array
-          items:
-            type: string
-        countryCode:
-          type:
-            - string
-            - "null"
-        stateCode:
-          type:
-            - string
-            - "null"
-        cityCode:
-          type:
-            - string
-            - "null"
-        commercialName:
-          type:
-            - string
-            - "null"
-        branchOffice:
-          type: number
-        contactFirstName:
-          type:
-            - string
-            - "null"
-        contactLastName:
-          type:
-            - string
-            - "null"
-        contactEmail:
-          type:
-            - string
-            - "null"
-        phoneIndicative:
-          type:
-            - string
-            - "null"
-        phoneNumber:
-          type:
-            - string
-            - "null"
-      required:
-        - id
-        - name
-        - document
-        - documentType
-        - phone
-        - email
-        - address
-        - city
-        - soatAutogestionable
-        - soatSinTramite
-        - impuestosAutogestionable
-        - logisticaAutogestionable
-        - logisticaPermiteParcial
-        - active
-        - personType
-        - idType
-        - checkDigit
-        - fiscalResponsibilities
-        - countryCode
-        - stateCode
-        - cityCode
-        - commercialName
-        - branchOffice
-        - contactFirstName
-        - contactLastName
-        - contactEmail
-        - phoneIndicative
-        - phoneNumber
     Forma-1fdc9fa5ac:
       description: Forma que comparten varias operaciones.
       type: object
@@ -148069,6 +148215,124 @@ components:
         - companiaCobroNombre
         - yaDescontadoEnLiquidacion
         - conciliadaEn
+    Forma-25e9a75f10:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        tipo:
+          type: string
+          enum:
+            - duplicado
+            - extra_sin_tramite
+            - extra_reubicado
+            - recogido_excluido
+        creadaEn:
+          type: string
+        placa:
+          type:
+            - string
+            - "null"
+        tipoDocumento:
+          type:
+            - string
+            - "null"
+          enum:
+            - licencia_transito
+            - placa
+            - null
+        tramite:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            numero:
+              type: string
+            tipo:
+              type: string
+          required:
+            - id
+            - numero
+            - tipo
+        compania:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        organismo:
+          type: object
+          properties:
+            codigo:
+              type: string
+            nombre:
+              type: string
+          required:
+            - codigo
+            - nombre
+        recogida:
+          type: object
+          properties:
+            id:
+              type: string
+            numero:
+              type: number
+            enviadaEn:
+              type: string
+          required:
+            - id
+            - numero
+            - enviadaEn
+        mensajero:
+          type: object
+          properties:
+            id:
+              type: number
+            nombre:
+              type: string
+          required:
+            - id
+            - nombre
+        contexto:
+          anyOf:
+            - "$ref": "#/components/schemas/Forma-b2437a8742"
+            - "$ref": "#/components/schemas/Forma-19626b8e80"
+            - type: object
+              properties:
+                tipo:
+                  type: string
+                  enum:
+                    - ot_origen
+                recogidaNumero:
+                  type: number
+                mensajeroNombre:
+                  type: string
+              required:
+                - tipo
+                - recogidaNumero
+                - mensajeroNombre
+            - type: "null"
+      required:
+        - id
+        - tipo
+        - creadaEn
+        - placa
+        - tipoDocumento
+        - tramite
+        - compania
+        - organismo
+        - recogida
+        - mensajero
+        - contexto
     Forma-2645c01e0d:
       description: Forma que comparten varias operaciones.
       type: object
@@ -148803,6 +149067,26 @@ components:
         - scopeNits
         - resumen
         - iniciadoPor
+    Forma-30e4970b05:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        nombre:
+          type: string
+        activo:
+          type: boolean
+        orden:
+          type: number
+        esSistema:
+          type: boolean
+      required:
+        - id
+        - nombre
+        - activo
+        - orden
+        - esSistema
     Forma-3249eb9564:
       description: Forma que comparten varias operaciones.
       type: object
@@ -154447,6 +154731,136 @@ components:
         - valorNuevo
         - valorContraparte
         - contraparte
+    Forma-8f131bc120:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: number
+        name:
+          type: string
+        document:
+          type:
+            - string
+            - "null"
+        documentType:
+          type:
+            - string
+            - "null"
+        phone:
+          type:
+            - string
+            - "null"
+        email:
+          type:
+            - string
+            - "null"
+        address:
+          type:
+            - string
+            - "null"
+        city:
+          type:
+            - string
+            - "null"
+        soatAutogestionable:
+          type: boolean
+        soatSinTramite:
+          type: boolean
+        impuestosAutogestionable:
+          type: boolean
+        logisticaAutogestionable:
+          type: boolean
+        logisticaPermiteParcial:
+          type: boolean
+        logisticaDestino:
+          type: string
+        active:
+          type: boolean
+        personType:
+          type:
+            - string
+            - "null"
+        idType:
+          type:
+            - string
+            - "null"
+        checkDigit:
+          type:
+            - number
+            - "null"
+        fiscalResponsibilities:
+          type: array
+          items:
+            type: string
+        countryCode:
+          type:
+            - string
+            - "null"
+        stateCode:
+          type:
+            - string
+            - "null"
+        cityCode:
+          type:
+            - string
+            - "null"
+        commercialName:
+          type:
+            - string
+            - "null"
+        branchOffice:
+          type: number
+        contactFirstName:
+          type:
+            - string
+            - "null"
+        contactLastName:
+          type:
+            - string
+            - "null"
+        contactEmail:
+          type:
+            - string
+            - "null"
+        phoneIndicative:
+          type:
+            - string
+            - "null"
+        phoneNumber:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - name
+        - document
+        - documentType
+        - phone
+        - email
+        - address
+        - city
+        - soatAutogestionable
+        - soatSinTramite
+        - impuestosAutogestionable
+        - logisticaAutogestionable
+        - logisticaPermiteParcial
+        - logisticaDestino
+        - active
+        - personType
+        - idType
+        - checkDigit
+        - fiscalResponsibilities
+        - countryCode
+        - stateCode
+        - cityCode
+        - commercialName
+        - branchOffice
+        - contactFirstName
+        - contactLastName
+        - contactEmail
+        - phoneIndicative
+        - phoneNumber
     Forma-8fa01c77c4:
       description: Forma que comparten varias operaciones.
       type: object
@@ -155900,6 +156314,31 @@ components:
           type: array
           items:
             type: string
+    Forma-b2437a8742:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tipo:
+          type: string
+          enum:
+            - recogida_anterior
+        fecha:
+          type:
+            - string
+            - "null"
+        recogidaNumero:
+          type:
+            - number
+            - "null"
+        mensajeroNombre:
+          type:
+            - string
+            - "null"
+      required:
+        - tipo
+        - fecha
+        - recogidaNumero
+        - mensajeroNombre
     Forma-b2a1be9be7:
       description: Forma que comparten varias operaciones.
       type: object
@@ -158502,23 +158941,6 @@ components:
         - notes
         - createdAt
         - updatedAt
-    Forma-d7af05d1a3:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        nombre:
-          type: string
-        activo:
-          type: boolean
-        orden:
-          type: number
-      required:
-        - id
-        - nombre
-        - activo
-        - orden
     Forma-d7c52f9804:
       description: Forma que comparten varias operaciones.
       type: object

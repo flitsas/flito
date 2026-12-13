@@ -17,6 +17,11 @@
 -- Idempotente: CREATE … IF NOT EXISTS (los CHECK y las FK van dentro del CREATE TABLE, precedente 0352 / 0359), ADD
 -- COLUMN IF NOT EXISTS y el CHECK de `clients` en un bloque DO que consulta `pg_constraint`. El runner aplica el fichero
 -- en una transacción: no abre ninguna propia. Número provisional: lo asigna quien integra, en el orden de merge a develop.
+--
+-- El runner no fija `lock_timeout` (0165): el ADD COLUMN sobre `clients` espera su ACCESS EXCLUSIVE detrás de cualquier
+-- transacción larga y encola detrás todas las consultas de compañías. Con el límite falla a los 30 s y queda visible en
+-- el initContainer, como en la 0298 y la 0306.
+SET LOCAL lock_timeout = '30s';
 
 -- 1. Lotes del cierre de la OT (G4).
 CREATE TABLE IF NOT EXISTS flito_logistica_recogida_lotes (
@@ -35,7 +40,10 @@ CREATE TABLE IF NOT EXISTS flito_logistica_recogida_lotes (
   CONSTRAINT ck_flito_log_rec_lotes_destino_defecto CHECK (destino_defecto IN ('cliente','flit')),
   -- Decisión 15: el destino solo se cambia A FLIT.
   CONSTRAINT ck_flito_log_rec_lotes_solo_a_flit CHECK (destino = destino_defecto OR destino = 'flit'),
-  CONSTRAINT ck_flito_log_rec_lotes_motivo_flit CHECK (destino <> 'flit' OR motivo_llegada_id IS NOT NULL)
+  CONSTRAINT ck_flito_log_rec_lotes_motivo_flit CHECK (destino <> 'flit' OR motivo_llegada_id IS NOT NULL),
+  -- G4: el lote que va al cliente no lleva motivo ni nota (solo «Pasar por FLIT» los pide).
+  CONSTRAINT ck_flito_log_rec_lotes_cliente_sin_motivo
+    CHECK (destino = 'flit' OR (motivo_llegada_id IS NULL AND motivo_nota IS NULL))
 );
 -- Un lote por compañía en cada OT.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_log_rec_lotes_ot_compania
@@ -72,11 +80,18 @@ CREATE TABLE IF NOT EXISTS flito_logistica_recogida_novedades (
   CONSTRAINT ck_flito_log_rec_novedades_resuelta_por CHECK ((resuelta_en IS NULL) = (resuelta_por_id IS NULL)),
   CONSTRAINT ck_flito_log_rec_novedades_nota CHECK (nota_resolucion IS NULL OR resuelta_en IS NOT NULL),
   CONSTRAINT ck_flito_log_rec_novedades_exclusion CHECK (tipo <> 'recogido_excluido' OR exclusion_id IS NOT NULL),
-  CONSTRAINT ck_flito_log_rec_novedades_item_relacionado CHECK (tipo <> 'extra_reubicado' OR item_relacionado_id IS NOT NULL)
+  CONSTRAINT ck_flito_log_rec_novedades_item_relacionado CHECK (tipo <> 'extra_reubicado' OR item_relacionado_id IS NOT NULL),
+  -- Un duplicado nace de encontrar el documento que ya estaba: el servicio siempre lo conoce.
+  CONSTRAINT ck_flito_log_rec_novedades_duplicado CHECK (tipo <> 'duplicado' OR documento_existente_id IS NOT NULL)
 );
--- P10: «Novedades de la ruta» lista TODAS las abiertas, la más vieja primero, sin filtro de fecha.
+-- P10: «Novedades de la ruta» lista TODAS las abiertas, la más vieja primero (`creado_en, id`: desempata las que nacen
+-- en una misma transacción), sin filtro de fecha.
 CREATE INDEX IF NOT EXISTS idx_flito_log_rec_novedades_abiertas
-  ON flito_logistica_recogida_novedades (creado_en) WHERE resuelta_en IS NULL;
+  ON flito_logistica_recogida_novedades (creado_en, id) WHERE resuelta_en IS NULL;
+-- Una sola novedad abierta por documento y tipo: un reescaneo no repite la alerta ni el aviso (el servicio inserta con
+-- ON CONFLICT DO NOTHING sobre este objetivo). También sirve al cierre automático de `extra_sin_tramite`.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_log_rec_novedades_documento_abierta
+  ON flito_logistica_recogida_novedades (documento_id, tipo) WHERE resuelta_en IS NULL AND documento_id IS NOT NULL;
 -- Los extras de la parada (`ExtraParadaDto`) y el alcance del proveedor parten de la OT.
 CREATE INDEX IF NOT EXISTS idx_flito_log_rec_novedades_ot ON flito_logistica_recogida_novedades (recogida_ot_id);
 
@@ -91,5 +106,6 @@ BEGIN
     ALTER TABLE clients ADD CONSTRAINT ck_clients_logistica_destino CHECK (logistica_destino IN ('cliente','flit')) NOT VALID;
   END IF;
 END $$;
--- VALIDATE toma SHARE UPDATE EXCLUSIVE (no bloquea escrituras) y no hace nada si la restricción ya está validada.
+-- El patrón NOT VALID + VALIDATE es el del §6, pero aquí no reduce el bloqueo: dentro de la transacción del runner el
+-- ADD COLUMN ya tiene `clients` en ACCESS EXCLUSIVE hasta el COMMIT. VALIDATE no hace nada si ya está validada.
 ALTER TABLE clients VALIDATE CONSTRAINT ck_clients_logistica_destino;

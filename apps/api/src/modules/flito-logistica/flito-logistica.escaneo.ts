@@ -76,6 +76,15 @@ function leer(entrada: string | EntradaManual, numeroLt: string | null): Lectura
   };
 }
 
+/**
+ * Épica #15021, bloque 2 (G2): la lectura del cuerpo de `/escanear` (`EscaneoCuerpo`, ya validado por `escanearSchema`)
+ * para el extra de la ruta. Sin escrituras; los 4xx de lectura son los de `/escanear`.
+ */
+export function leerEscaneo(c: { rawValue?: string; numeroLt?: string; placa?: string; numeroLicencia?: string }): Lectura {
+  if (c.rawValue !== undefined) return leer(c.rawValue, c.numeroLt ?? null);
+  return leer({ placa: c.placa ?? '', numeroLicencia: c.numeroLicencia ?? '', numeroLt: c.numeroLt ?? '' }, null);
+}
+
 /** Único constructor de «no encontrado» (§8.3): identifica lo leído para reintentarlo, sin el nombre del propietario de algo no gestionado (Ley 1581). */
 const noEncontrado = (l: Lectura) => ({
   resultado: 'sin_match' as const, motivo: MENSAJE_LT_NO_ENCONTRADA,
@@ -88,7 +97,8 @@ type FilaTramite = {
   organismoNombre: string | null; marca: string | null; linea: string | null; modelo: number | null;
 };
 
-const dePlaca = (placa: string): SQL => sql`upper(replace(${vehicles.plate}, '-', '')) = ${placa}`;
+/** La placa ya normalizada (`normPlaca`) contra `vehicles.plate`. La reusa el extra de la ruta (Épica #15021, G2). */
+export const dePlaca = (placa: string): SQL => sql`upper(replace(${vehicles.plate}, '-', '')) = ${placa}`;
 
 const esProveedor = (a: AlcanceResuelto): boolean => a.enlace === 'proveedor';
 

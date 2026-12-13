@@ -45,7 +45,8 @@ describe('POST /motivos-llegada', () => {
     const r = await request(await buildApp()).post(URL).set('Authorization', `Bearer ${await adminToken()}`)
       .send({ nombre: 'Destino lejano (transportadora externa)', orden: 20 });
     expect(r.status).toBe(201);
-    expect(r.body).toEqual({ id: ID, nombre: fila.nombre, activo: true, orden: 20 });
+    // Épica #15021 (G6): el DTO dice si el motivo es del sistema (los de la 0363 tienen `clave`; este no).
+    expect(r.body).toEqual({ id: ID, nombre: fila.nombre, activo: true, orden: 20, esSistema: false });
     expect(auditMock).toHaveBeenCalledOnce();
     const args = auditMock.mock.calls[0]![1] as { resourceId: string; detail: string };
     expect(args.resourceId).toBe(ID);
@@ -115,7 +116,7 @@ describe('HU #14123 — ?soloActivos=true también lo abre quien registra el via
     selectMock.mockReturnValue(chain([fila]));
     const ok = await request(app).get(`${URL}?soloActivos=true`).set('Authorization', `Bearer ${token}`);
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual([{ id: ID, nombre: fila.nombre, activo: true, orden: 20 }]);
+    expect(ok.body).toEqual([{ id: ID, nombre: fila.nombre, activo: true, orden: 20, esSistema: false }]);
 
     const sinQuery = await request(app).get(URL).set('Authorization', `Bearer ${token}`);
     expect(sinQuery.status).toBe(403);

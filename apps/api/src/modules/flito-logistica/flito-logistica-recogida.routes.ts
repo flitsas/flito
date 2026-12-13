@@ -1,6 +1,7 @@
 // Épica #15021 (ADR-0062, bloque 1; diseño §7.1 y §8) — La recogida del día: `/api/flito/logistica/recogida`.
 // Bloque 2 (la ruta del mensajero; delta docs/diseno/epica-15021-bloque2-ruta-delta.md, §2 y §7): marcar, extras, cierre
-// de la OT, novedades y avance de la OT, al final del archivo. Nacen en F0 con 501 `RUTA_NO_IMPLEMENTADA`.
+// de la OT, novedades y avance de la OT, al final del archivo (servicios `.ruta.ts`, `.extras.ts`, `.cierre.ts` y
+// `.novedades.ts`).
 //
 // La ruta valida (Zod `.strict()`) y traduce a HTTP; la lógica vive en los servicios del módulo (pool, envío, devolución,
 // lote, asignación y parámetros). Tipos del contrato: `@operaciones/shared-types` (`flito-logistica-recogida.ts`).
@@ -32,17 +33,23 @@ import {
 } from '@operaciones/shared-types';
 import { audit } from '../../shared/middleware/audit.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
-import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { exigirFuncion, funcionesConcedidas } from '../../shared/middleware/exigir-funcion.js';
 import { alcanceDe, soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import { LogisticaError, type LogisticaCtx } from './flito-logistica.base.js';
 import { escanearSchema } from './flito-logistica.escaneo-cuerpo.js';
 import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.idempotencia.js';
 import { escanearLimiter, recogidaConfirmarLimiter, recogidaLoteLimiter, recogidaRutaLimiter } from './flito-logistica.limitadores.js';
+import { FUNCION_OPERAR_AJENAS } from './flito-logistica.mensajeros.js';
 import { aplicarAccionDocumentos } from './flito-logistica-recogida.acciones.js';
 import { cambiarMensajero, mensajerosDeProveedor } from './flito-logistica-recogida.asignacion.js';
 import { devolverDocumentos, liberarOt } from './flito-logistica-recogida.devolucion.js';
 import { enviarRecogida } from './flito-logistica-recogida.envio.js';
 import { poolHoy } from './flito-logistica-recogida.pool.js';
+import { cerrarOt } from './flito-logistica-recogida.cierre.js';
+import { DocumentoYaRecogidoError, ErrorRutaRecogida } from './flito-logistica-recogida.errors.js';
+import { agregarExtra } from './flito-logistica-recogida.extras.js';
+import { listarNovedades, resolverNovedad } from './flito-logistica-recogida.novedades.js';
+import { itemsDeOt, marcarItem, type ResultadoRuta } from './flito-logistica-recogida.ruta.js';
 import {
   borrarFestivo, cambiarOrganismoEnRuta, crearFestivo, guardarParametros, leerParametros, listarFestivos, listarOrganismosRuta,
   reabrirCierreHistorico,
@@ -376,22 +383,44 @@ router.post('/cierres-historicos/:tramiteId/reabrir', soloSinEnlace(), exigirFun
 });
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-// Bloque 2 — La ruta del mensajero (delta §2 y §7). F0 contract-first: cada ruta nace con sus guardas REALES, su Zod, su
-// limitador y, en las escrituras del mensajero, su `Idempotency-Key` (`conIdempotencia`: solo guarda un 2xx bajo la
-// clave, G8). Responde 501 `RUTA_NO_IMPLEMENTADA` hasta que B2a cablee los servicios (`flito-logistica-recogida.ruta.ts`,
-// `.extras.ts`, `.cierre.ts` y `.novedades.ts`). Los errores de la ruta llevan solo ids (`ErrorRutaDto`).
+// Bloque 2 — La ruta del mensajero (delta §2 y §7). Cada ruta con sus guardas, su Zod y su limitador. Las tres escrituras
+// del mensajero llevan `Idempotency-Key`: la clave (usuario, ruta e id) viaja al servicio, que toma su candado consultivo
+// y solo guarda un 2xx bajo ella en la misma transacción (G8, R3). Sus errores llevan solo ids (`ErrorRutaDto`).
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-/** Hasta los servicios de B2a: la ruta existe con su contrato, pero no hace nada. */
-export const CODIGO_RUTA_NO_IMPLEMENTADA = 'RUTA_NO_IMPLEMENTADA';
-
-class RutaNoImplementadaError extends LogisticaError {
-  constructor() { super('Esta parte de la ruta del mensajero aún no está disponible.', 501, undefined, CODIGO_RUTA_NO_IMPLEMENTADA); }
+/** El mensajero: `operaAjenas` con la función de operar ajenas (consulta sin registrar intentos, R9). */
+async function ctxRuta(req: Request): Promise<LogisticaCtx> {
+  const ctx = await ctxDe(req);
+  return { ...ctx, operaAjenas: (await funcionesConcedidas(req, [FUNCION_OPERAR_AJENAS])).has(FUNCION_OPERAR_AJENAS) };
 }
 
-/** El servicio pendiente: pasa por `ejecutar` / `conIdempotencia` igual que pasará el de verdad. */
-async function noImplementada(): Promise<never> {
-  throw new RutaNoImplementadaError();
+/** La clave de idempotencia de una escritura del mensajero (ADR-0030 §10), o null sin cabecera. */
+function claveRuta(req: Request, ruta: string): string | null {
+  const cabecera = req.header('Idempotency-Key');
+  return cabecera ? `${req.user!.sub}:${ruta}:${cabecera}` : null;
+}
+
+/** `ErrorRutaDto`: `{ error, codigo, otId, itemId? }`, solo ids en la raíz (decisión del equipo sobre el F0). */
+function responderErrorRuta(res: Response, e: ErrorRutaRecogida): void {
+  res.status(e.status).json({ error: e.message, codigo: e.codigo, otId: e.otId, ...(e.itemId ? { itemId: e.itemId } : {}) });
+}
+
+/** Escritura del mensajero: la réplica no vuelve a auditar; `AlcanceAjenoError` y lo demás siguen al errorHandler. */
+async function escrituraRuta<T>(
+  res: Response, fn: () => Promise<ResultadoRuta<T>>, auditar: (r: T) => Promise<void>,
+  auditarError?: (e: ErrorRutaRecogida) => Promise<void>,
+): Promise<void> {
+  let r: ResultadoRuta<T>;
+  try {
+    r = await fn();
+  } catch (e) {
+    // Un error de la ruta puede llegar DESPUÉS de confirmar lo escrito (la novedad de `DOCUMENTO_YA_RECOGIDO`): se audita.
+    if (e instanceof ErrorRutaRecogida) { await auditarError?.(e); responderErrorRuta(res, e); return; }
+    if (e instanceof LogisticaError) { responderError(res, e); return; }
+    throw e;
+  }
+  if (!r.replica) await auditar(r.body);
+  res.status(r.status).json(r.body);
 }
 
 // ── Bloque 2: esquemas (Zod) y, tras ellos, las rutas (sin separador propio: el generador del OpenAPI toma como
@@ -470,12 +499,19 @@ const resolverNovedadSchema = z.object({
 // no_estaba` y `recogido ↔ no_estaba` mientras la OT no esté cerrada; marcar lo mismo dos veces es un 200 sin cambios.
 // `Idempotency-Key`: solo un 2xx queda bajo la clave (G8), así «Reintentar» con la misma clave vuelve a ejecutar.
 // 409 `OT_REASIGNADA` (403 a quien no es mensajero del proveedor de la OT), `OT_CERRADA`, `OT_LIBERADA`, `ITEM_DEVUELTO`,
-// `ITEM_REUBICADO` y `DOCUMENTO_YA_RECOGIDO`, con cuerpo `ErrorRutaDto` (solo ids). Responde `ItemParadaDto`.
+// `ITEM_REUBICADO` y `DOCUMENTO_YA_RECOGIDO` (deja confirmada la novedad `duplicado` para Operaciones; el ítem no cambia),
+// con cuerpo `ErrorRutaDto` (solo ids). Responde `ItemParadaDto`.
 router.post('/items/:itemId/marcar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.recogida.confirmar'), recogidaRutaLimiter, async (req: Request, res: Response) => {
   if (!uuidParam.safeParse(req.params.itemId).success) { res.status(404).json({ error: 'El documento no está en la ruta', codigo: 'ITEM_NO_ENCONTRADO' }); return; }
   const parsed = marcarItemSchema.safeParse(req.body);
   if (!parsed.success) { responder400(res, parsed.error); return; }
-  await conIdempotencia(req, res, `recogida-marcar:${req.params.itemId}`, noImplementada);
+  const itemId = req.params.itemId;
+  await escrituraRuta(res, async () => marcarItem(itemId, parsed.data, await ctxRuta(req), claveRuta(req, `recogida-marcar:${itemId}`)),
+    (r) => audit(req, { action: 'update', resource: 'flito_logistica_recogida_item', resourceId: itemId, detail: `Ítem ${itemId} marcado: ${r.estado}` }),
+    async (e) => {
+      if (!(e instanceof DocumentoYaRecogidoError) || !e.novedadCreadaId) return;
+      await audit(req, { action: 'create', resource: 'flito_logistica_recogida_novedad', resourceId: e.novedadCreadaId, detail: `Novedad duplicado al marcar el ítem ${itemId}` });
+    });
 });
 
 // Extra del mensajero (G2, decisión 6): un documento que no venía en la OT, con el escaneo de la licencia o, a mano, solo
@@ -486,7 +522,12 @@ router.post('/ots/:otId/extras', soloSinEnlaceOProveedor(), exigirFuncion('logis
   if (!uuidParam.safeParse(req.params.otId).success) { res.status(404).json({ error: 'La OT no existe', codigo: 'OT_NO_ENCONTRADA' }); return; }
   const parsed = extraSchema.safeParse(req.body);
   if (!parsed.success) { responder400(res, parsed.error); return; }
-  await conIdempotencia(req, res, `recogida-extras:${req.params.otId}`, noImplementada);
+  const otId = req.params.otId;
+  await escrituraRuta(res, async () => agregarExtra(otId, parsed.data, await ctxRuta(req), claveRuta(req, `recogida-extras:${otId}`)),
+    (r) => audit(req, {
+      action: 'create', resource: 'flito_logistica_recogida_ot', resourceId: otId,
+      detail: `Extra en la OT ${otId}: ${r.resultado}${r.item ? ` (ítem ${r.item.itemId})` : ''}${r.novedadId ? ` (novedad ${r.novedadId})` : ''}`,
+    }));
 });
 
 // Cierre de la parada (G4). [P3] Firma de quien entrega en el organismo, obligatoria si hay algún recogido (400
@@ -498,15 +539,21 @@ router.post('/ots/:otId/cerrar', soloSinEnlaceOProveedor(), exigirFuncion('logis
   if (!uuidParam.safeParse(req.params.otId).success) { res.status(404).json({ error: 'La OT no existe', codigo: 'OT_NO_ENCONTRADA' }); return; }
   const parsed = cerrarOtSchema.safeParse(req.body);
   if (!parsed.success) { responder400(res, parsed.error); return; }
-  await conIdempotencia(req, res, `recogida-cerrar:${req.params.otId}`, noImplementada);
+  const otId = req.params.otId;
+  // Solo ids y conteos: sin el nombre ni la firma de quien entrega en el organismo.
+  await escrituraRuta(res, async () => cerrarOt(otId, parsed.data, await ctxRuta(req), claveRuta(req, `recogida-cerrar:${otId}`)),
+    (r) => audit(req, {
+      action: 'update', resource: 'flito_logistica_recogida_ot', resourceId: otId,
+      detail: `OT ${otId} cerrada: ${r.recogidos} recogidos, ${r.noEstaba} no estaban, ${r.lotes.length} lotes (${r.lotes.map((l) => l.trasladoId ?? 'sin tramo').join(', ')})`,
+    }));
 });
 
 // «Novedades de la ruta» en «Hoy» (G5): TODAS las abiertas, la más vieja primero, sin filtro de fecha [P10]. Al
 // proveedor, solo las de OT de su proveedor. Sin datos del titular (sin `logPiiAccess`). `no-store`. Responde
 // `NovedadRecogidaDto[]`.
-router.get('/novedades', soloSinEnlaceOProveedor(), exigirFuncion('logistica.recogida.ver'), async (_req: Request, res: Response) => {
+router.get('/novedades', soloSinEnlaceOProveedor(), exigirFuncion('logistica.recogida.ver'), async (req: Request, res: Response) => {
   res.set('Cache-Control', 'no-store');
-  await ejecutar(res, noImplementada);
+  res.json(await listarNovedades(await alcanceDe(req)));
 });
 
 // Operaciones resuelve una novedad (G5): solo registra; no mueve documentos ni crea tramos. [P4] Resoluciones por tipo;
@@ -516,7 +563,11 @@ router.post('/novedades/:id/resolver', soloSinEnlace(), exigirFuncion('logistica
   if (!uuidParam.safeParse(req.params.id).success) { res.status(404).json({ error: 'La novedad no existe', codigo: 'NOVEDAD_NO_ENCONTRADA' }); return; }
   const parsed = resolverNovedadSchema.safeParse(req.body);
   if (!parsed.success) { responder400(res, parsed.error); return; }
-  await ejecutar(res, noImplementada);
+  const r = await ejecutar(res, async () => resolverNovedad(req.params.id, parsed.data, await ctxDe(req)));
+  if (!r) return;
+  // Sin el texto libre de la nota (puede llevar datos personales): solo el id y la resolución.
+  await audit(req, { action: 'update', resource: 'flito_logistica_recogida_novedad', resourceId: r.id, detail: `Novedad ${r.id} resuelta: ${parsed.data.resolucion}` });
+  res.json(r);
 });
 
 // «Ver documentos» de una OT en «Hoy» (G9) [P11]: el estado de cada documento vivo (recogido, no estaba, por marcar o
@@ -525,7 +576,8 @@ router.post('/novedades/:id/resolver', soloSinEnlace(), exigirFuncion('logistica
 router.get('/ots/:otId/items', soloSinEnlaceOProveedor(), exigirFuncion('logistica.recogida.ver'), async (req: Request, res: Response) => {
   if (!uuidParam.safeParse(req.params.otId).success) { res.status(404).json({ error: 'La OT no existe', codigo: 'OT_NO_ENCONTRADA' }); return; }
   res.set('Cache-Control', 'no-store');
-  await ejecutar(res, noImplementada);
+  const r = await ejecutar(res, async () => itemsDeOt(req.params.otId, await alcanceDe(req)));
+  if (r) res.json(r);
 });
 
 export default router;

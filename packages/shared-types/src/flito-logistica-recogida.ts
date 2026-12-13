@@ -571,12 +571,15 @@ export interface MarcarItemCuerpo {
 /**
  * Códigos de error de la ruta del mensajero, más `OT_CERRADA` y `OT_LIBERADA` del bloque 1. 409: `OT_REASIGNADA` (solo a
  * un mensajero del proveedor de la OT; a cualquier otro, 403), `ITEM_DEVUELTO`, `ITEM_REUBICADO`, `ITEMS_SIN_MARCAR` y
- * `DOCUMENTO_YA_RECOGIDO`. 400: `FIRMA_REQUERIDA`. 422: `MOTIVO_LLEGADA_INVALIDO` y `RESOLUCION_NO_PERMITIDA`. El 409 de
+ * `DOCUMENTO_YA_RECOGIDO`. 400: `FIRMA_REQUERIDA`. 422: `MOTIVO_LLEGADA_INVALIDO`, `RESOLUCION_NO_PERMITIDA` y
+ * `LICENCIA_NO_ENCONTRADA` (el extra no da con la licencia ni con el vehículo). El 409 de
  * un motivo del sistema en el catálogo es `MOTIVO_LLEGADA_DEL_SISTEMA`, de `flito-logistica-motivos.routes.ts` (G6).
  */
 export const CODIGOS_ERROR_RUTA = [
   'OT_REASIGNADA', 'ITEM_DEVUELTO', 'ITEM_REUBICADO', 'ITEMS_SIN_MARCAR', 'DOCUMENTO_YA_RECOGIDO', 'FIRMA_REQUERIDA',
   'MOTIVO_LLEGADA_INVALIDO', 'RESOLUCION_NO_PERMITIDA',
+  // B2a: el extra no resuelve a ninguna licencia ni vehículo de su alcance (422).
+  'LICENCIA_NO_ENCONTRADA',
 ] as const;
 export type CodigoErrorRuta = (typeof CODIGOS_ERROR_RUTA)[number];
 
