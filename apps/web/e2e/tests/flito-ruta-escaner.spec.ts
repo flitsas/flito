@@ -90,6 +90,8 @@ async function preparar(page: Page, camara: Camara, ocr: 'corta' | 'cuelga' = 'c
   });
   await page.goto('/flito/ruta');
   await expect(page.getByRole('heading', { name: 'Mi ruta' })).toBeVisible();
+  // Épica #15021 (bloque 2, P1): «Recoger licencias» queda al final de Mi ruta, plegado en «Recoger sin parada».
+  await page.getByTestId('recoger-sin-parada').click();
   return consola;
 }
 
@@ -118,7 +120,7 @@ async function pdf417DeLaLt(): Promise<string> {
 test.describe('Bug #15022 — escáner de la licencia de tránsito', () => {
   test('un código ajeno avisa y no queda bloqueado; la LT sintética entra con su placa y el ingreso a mano sigue disponible', async ({ page }) => {
     const consola = await preparar(page, { detector: 'falso' });
-    await page.getByRole('button', { name: /Escanear LT/ }).click();
+    await page.getByRole('button', { name: /Escanear licencia/ }).click();
     await expect(page.getByText(/Ubique dentro del recuadro blanco el código de barras/)).toBeVisible();
 
     // (a) Código que no es de una LT: aviso visible, no cuenta como escaneada.
@@ -139,7 +141,7 @@ test.describe('Bug #15022 — escáner de la licencia de tránsito', () => {
     await expect(page.getByRole('alert').filter({ hasText: AVISO_NO_LT })).toBeHidden();
     await page.getByRole('button', { name: 'Listo (1)' }).click();
 
-    await expect(page.getByRole('article', { name: 'LT ABC123' })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Licencia ABC123' })).toBeVisible();
     // (c) El ingreso a mano sigue a mano.
     await page.getByRole('button', { name: 'Ingresar a mano' }).click();
     await expect(page.getByRole('dialog', { name: 'Ingresar a mano' })).toBeVisible();
@@ -149,7 +151,7 @@ test.describe('Bug #15022 — escáner de la licencia de tránsito', () => {
   test('si el lector del número no termina de cargar, hay tiempo límite: la licencia entra y se avisa; sin lecturas, se sugiere qué hacer', async ({ page }) => {
     await page.clock.install();
     await preparar(page, { detector: 'falso' }, 'cuelga');
-    await page.getByRole('button', { name: /Escanear LT/ }).click();
+    await page.getByRole('button', { name: /Escanear licencia/ }).click();
     await expect(page.getByText(/Ubique dentro del recuadro blanco/)).toBeVisible();
     await expect(page.getByText('Abriendo cámara…')).toBeHidden(); // la cámara ya está leyendo
 
@@ -168,7 +170,7 @@ test.describe('Bug #15022 — escáner de la licencia de tránsito', () => {
   test('una lectura a la vez: con un lector lento la siguiente espera a que termine la anterior y la cámara sigue leyendo', async ({ page }) => {
     await preparar(page, { detector: 'falso' });
     await page.evaluate(() => { (window as unknown as Sondas).__lentoMs = 450; });
-    await page.getByRole('button', { name: /Escanear LT/ }).click();
+    await page.getByRole('button', { name: /Escanear licencia/ }).click();
     await expect(page.getByText(/Ubique dentro del recuadro blanco/)).toBeVisible();
 
     await expect.poll(() => llamadas(page), { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
@@ -178,7 +180,7 @@ test.describe('Bug #15022 — escáner de la licencia de tránsito', () => {
   test('vencido el tiempo límite del número, el lector sigue leyendo y la licencia entregada sigue contada', async ({ page }) => {
     await page.clock.install();
     await preparar(page, { detector: 'falso' }, 'cuelga');
-    await page.getByRole('button', { name: /Escanear LT/ }).click();
+    await page.getByRole('button', { name: /Escanear licencia/ }).click();
     await expect(page.getByText(/Ubique dentro del recuadro blanco/)).toBeVisible();
     await expect(page.getByText('Abriendo cámara…')).toBeHidden(); // la cámara ya está leyendo
 
@@ -197,7 +199,7 @@ test.describe('Bug #15022 — escáner de la licencia de tránsito', () => {
 
   test('sin cámara: aviso claro y el ingreso a mano queda disponible', async ({ page }) => {
     await preparar(page, { detector: 'falso', falla: true });
-    await page.getByRole('button', { name: /Escanear LT/ }).click();
+    await page.getByRole('button', { name: /Escanear licencia/ }).click();
     const alerta = page.getByRole('alert').filter({ hasText: 'No se pudo abrir la cámara' });
     await expect(alerta).toBeVisible();
     await expect(alerta).toContainText('Pulse «Cerrar» e ingrese la licencia con «Ingresar a mano».');
@@ -210,11 +212,11 @@ test.describe('Bug #15022 — escáner de la licencia de tránsito', () => {
     test(`sin BarcodeDetector (Chrome/Edge de escritorio, Safari iOS) el lector de respaldo lee el PDF417 de la LT girado ${giro}°`, async ({ page }) => {
       const consola = await preparar(page, { detector: 'ninguno', png: await pdf417DeLaLt(), giro });
       const wasm = page.waitForRequest(/zxing_reader.*\.wasm/);
-      await page.getByRole('button', { name: /Escanear LT/ }).click();
+      await page.getByRole('button', { name: /Escanear licencia/ }).click();
       await wasm; // el lector de respaldo (zxing-wasm) se cargó: no hay detector nativo
       await expect(page.getByRole('status').filter({ hasText: '✓ 1 escaneada(s) · última ABC123' })).toBeVisible({ timeout: 20_000 });
       await page.getByRole('button', { name: 'Listo (1)' }).click();
-      await expect(page.getByRole('article', { name: 'LT ABC123' })).toBeVisible();
+      await expect(page.getByRole('article', { name: 'Licencia ABC123' })).toBeVisible();
       sinDatosPersonales(consola);
     });
   }

@@ -5,6 +5,8 @@ import { useTheme } from '../../lib/theme';
 import { startViewTransition } from '../../lib/viewTransitions';
 import { useNavSections } from '../shell/useNavSections';
 import { Icono } from './kit/Icono';
+import FlitModal from './FlitModal';
+import { flitBtnDanger, flitBtnSecondary } from './flitPageKit';
 
 /**
  * Barra superior del UI Kit 2026 (`header.barra` de index.html de la propuesta-2; SuiteShell de flit develop):
@@ -65,7 +67,18 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
   const rol = user?.rolNombre ?? user?.role ?? '—';
 
   const ir = (to: string) => { setMenu(null); startViewTransition(() => navigate(to)); };
-  const salir = () => { setMenu(null); startViewTransition(() => navigate('/login')); logout(); };
+  const usuarioRef = useRef<HTMLButtonElement>(null);
+  // PT6 (Épica #15021): los cambios de campo del mensajero que siguen sin enviar se borran al cerrar sesión; antes se avisa
+  // con el conteo. Import dinámico: la cola no entra al chunk del shell.
+  const [sinEnviar, setSinEnviar] = useState<number | null>(null);
+  const cerrarSesion = () => { setSinEnviar(null); startViewTransition(() => navigate('/login')); logout(); };
+  const salir = () => {
+    setMenu(null);
+    import('../../lib/offlineQueue')
+      .then((m) => m.contarCambiosSinEnviar())
+      .catch(() => 0)
+      .then((n) => { if (n > 0) setSinEnviar(n); else cerrarSesion(); });
+  };
 
   return (
     <header ref={barraRef} className="barra flit-app" role="banner" data-kit="barra">
@@ -96,7 +109,7 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
 
         <MenuAncla abierto={menu === 'usuario'}
           boton={
-            <button type="button" className="usuario" data-menu="usuario" aria-expanded={menu === 'usuario'} aria-controls={menu === 'usuario' ? 'flit-usuario-menu' : undefined}
+            <button ref={usuarioRef} type="button" className="usuario" data-menu="usuario" aria-expanded={menu === 'usuario'} aria-controls={menu === 'usuario' ? 'flit-usuario-menu' : undefined}
               aria-haspopup="menu" aria-label={`Menú de usuario · ${user?.name ?? 'sesión'}`} onClick={() => alternar('usuario')}>
               <span className="usuario__avatar" aria-hidden="true">{iniciales(user?.name)}</span>
               <span className="usuario__texto"><strong className="max-w-[18ch] truncate">{nombre}</strong><small className="max-w-[22ch] truncate">{rol}</small></span>
@@ -133,6 +146,19 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
           </div>
         </MenuAncla>
       </div>
+      {sinEnviar !== null && (
+        <FlitModal title="¿Cerrar sesión?" onClose={() => setSinEnviar(null)} restoreFocusRef={usuarioRef}>
+          <div className="space-y-4">
+            <p className="mx-0 mt-0 text-base text-[color:var(--color-text-primary)]">
+              {sinEnviar === 1 ? 'Tiene 1 cambio sin enviar. Si cierra sesión, se borra.' : `Tiene ${sinEnviar} cambios sin enviar. Si cierra sesión, se borran.`}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={flitBtnSecondary} onClick={() => setSinEnviar(null)}>Cancelar</button>
+              <button type="button" className={flitBtnDanger} onClick={cerrarSesion}>Cerrar sesión</button>
+            </div>
+          </div>
+        </FlitModal>
+      )}
     </header>
   );
 }

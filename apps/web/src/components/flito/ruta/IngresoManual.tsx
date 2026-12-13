@@ -3,7 +3,7 @@
 // Al escribir la placa se consulta el vehículo (`POST /consultar-vehiculo`, placa en el BODY) y se muestra una
 // tarjeta de solo lectura para confirmar que es el vehículo. Nada de esto va a la URL, consola ni almacenamiento.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { iconoComo } from '../../flit/kit/iconoComo';
 const ChevronLeft = iconoComo('izquierda');
 import { MENSAJE_LT_NO_ENCONTRADA } from '@operaciones/shared-types';
@@ -12,38 +12,21 @@ import ModalPortal from '../../flit/ModalPortal';
 import { FlitField, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitInp } from '../../flit/flitPageKit';
 import { mensajeConsulta, type Candidato, type DatosManual, type RespuestaConsulta } from './recogidaTipos';
 
-type Consulta = { fase: 'inicio' } | { fase: 'cargando' } | { fase: 'sin' } | { fase: 'error'; texto: string } | { fase: 'ok'; candidatos: Candidato[] };
+export type ConsultaVehiculo = { fase: 'inicio' } | { fase: 'cargando' } | { fase: 'sin' } | { fase: 'error'; texto: string } | { fase: 'ok'; candidatos: Candidato[] };
 
-const PLACA_OK = /^[A-Z0-9]{5,7}$/;
-const limpiaPlaca = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
+export const PLACA_OK = /^[A-Z0-9]{5,7}$/;
+export const limpiaPlaca = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
 const sustratoOk = (v: string) => /^LT/i.test(v.trim()) && v.trim().length > 2;
 
-interface Props {
-  /** Registra la LT; devuelve un texto de error (el formulario sigue abierto) o null si salió bien. */
-  onAgregar: (datos: DatosManual, candidato: Candidato | undefined) => Promise<string | null>;
-  onCerrar: () => void;
-}
-
-export default function IngresoManual({ onAgregar, onCerrar }: Props) {
-  const [placa, setPlaca] = useState('');
-  const [licencia, setLicencia] = useState('');
-  const [sustrato, setSustrato] = useState('');
-  const [consulta, setConsulta] = useState<Consulta>({ fase: 'inicio' });
-  const [tocoSustrato, setTocoSustrato] = useState(false);
-  const [enviando, setEnviando] = useState(false);
-  const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
+/**
+ * Consulta del vehículo por placa (`POST /consultar-vehiculo`, placa en el BODY): al dejar de escribir (700 ms) y al salir
+ * del campo. La comparten «Ingresar a mano» y «Agregar a esta parada» (Épica #15021). `activa = false` no consulta (sin señal).
+ */
+export function useConsultaVehiculo(placa: string, activa = true) {
+  const [consulta, setConsulta] = useState<ConsultaVehiculo>({ fase: 'inicio' });
   const ultima = useRef('');
-  const placaRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => { placaRef.current?.focus(); }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCerrar]);
-
-  const consultar = async (p: string) => {
-    if (!PLACA_OK.test(p) || p === ultima.current) return;
+  const consultar = useCallback(async (p: string) => {
+    if (!activa || !PLACA_OK.test(p) || p === ultima.current) return;
     ultima.current = p;
     setConsulta({ fase: 'cargando' });
     try {
@@ -55,13 +38,37 @@ export default function IngresoManual({ onAgregar, onCerrar }: Props) {
       ultima.current = ''; // permite reintentar la misma placa
       setConsulta({ fase: 'error', texto: mensajeConsulta(e) });
     }
-  };
-  // Consulta al dejar de escribir (700 ms) y al salir del campo.
+  }, [activa]);
   useEffect(() => {
-    if (!PLACA_OK.test(placa)) { ultima.current = ''; setConsulta({ fase: 'inicio' }); return; }
+    if (!activa || !PLACA_OK.test(placa)) { ultima.current = ''; setConsulta({ fase: 'inicio' }); return undefined; }
     const t = setTimeout(() => { void consultar(placa); }, 700);
     return () => clearTimeout(t);
-  }, [placa]);
+  }, [placa, activa, consultar]);
+  return { consulta, consultar };
+}
+
+interface Props {
+  /** Registra la LT; devuelve un texto de error (el formulario sigue abierto) o null si salió bien. */
+  onAgregar: (datos: DatosManual, candidato: Candidato | undefined) => Promise<string | null>;
+  onCerrar: () => void;
+}
+
+export default function IngresoManual({ onAgregar, onCerrar }: Props) {
+  const [placa, setPlaca] = useState('');
+  const [licencia, setLicencia] = useState('');
+  const [sustrato, setSustrato] = useState('');
+  const { consulta, consultar } = useConsultaVehiculo(placa);
+  const [tocoSustrato, setTocoSustrato] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
+  const placaRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { placaRef.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCerrar]);
 
   const encontrado = consulta.fase === 'ok';
   const unico = consulta.fase === 'ok' && consulta.candidatos.length === 1 ? consulta.candidatos[0] : null;
@@ -90,7 +97,7 @@ export default function IngresoManual({ onAgregar, onCerrar }: Props) {
           <h2 id="manual-titulo" className="text-lg font-bold" style={{ color: 'var(--color-action)' }}>Ingresar a mano</h2>
         </header>
         <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-          Escribe estos tres datos de la licencia de tránsito. No hace falta el código de barras.
+          Escriba estos tres datos de la licencia de tránsito. No hace falta el código de barras.
         </p>
 
         <div className="space-y-3">
@@ -103,7 +110,7 @@ export default function IngresoManual({ onAgregar, onCerrar }: Props) {
             {consulta.fase === 'sin' && (
               <div role="alert" className="text-sm" style={{ color: 'var(--kit-rojo-texto)' }}>
                 <p>{MENSAJE_LT_NO_ENCONTRADA}</p>
-                <p>Revisa la placa e inténtalo de nuevo.</p>
+                <p>Revise la placa e inténtelo de nuevo.</p>
               </div>
             )}
             {consulta.fase === 'error' && (
@@ -126,7 +133,7 @@ export default function IngresoManual({ onAgregar, onCerrar }: Props) {
                 onChange={(e) => setSustrato(e.target.value.toUpperCase().replace(/\s/g, ''))} onBlur={() => setTocoSustrato(true)} />
             </FlitField>
             <p id="manual-sustrato-ayuda" className="mt-1 text-xs" style={{ color: sustratoError ? 'var(--kit-rojo-texto)' : 'var(--color-text-tertiary)' }}>
-              {sustratoError ? 'El N.º de sustrato empieza siempre por LT. Revísalo en el reverso.' : 'Está en el reverso y empieza por LT.'}
+              {sustratoError ? 'El N.º de sustrato empieza siempre por LT. Revíselo en el reverso.' : 'Está en el reverso y empieza por LT.'}
             </p>
           </div>
         </div>
@@ -136,7 +143,7 @@ export default function IngresoManual({ onAgregar, onCerrar }: Props) {
         <div className="sticky bottom-0 mt-auto pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2" style={{ background: 'var(--color-surface)' }}>
           <button type="button" className={`${flitBtnPrimary} w-full justify-center`} style={{ ...flitBtnPrimaryStyle, minHeight: 48 }}
             disabled={!completo || enviando} onClick={() => void agregar()}>
-            {enviando ? 'Agregando…' : 'Agregar LT'}
+            {enviando ? 'Agregando…' : 'Agregar licencia'}
           </button>
         </div>
       </div>
@@ -145,16 +152,16 @@ export default function IngresoManual({ onAgregar, onCerrar }: Props) {
   );
 }
 
-function TarjetaVehiculo({ candidatos }: { candidatos: Candidato[] }) {
+export function TarjetaVehiculo({ candidatos }: { candidatos: Candidato[] }) {
   const c = candidatos[0];
   const v = c.vehiculo;
   const vehiculo = [v?.marca, v?.linea, v?.modelo].filter((x) => x != null && x !== '').join(' ');
   return (
-    <section aria-label="Confirma que es el vehículo" className="space-y-1 rounded-xl border bg-flit-card p-3.5" style={{ borderColor: 'var(--color-border)' }}>
-      <h3 className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>Confirma que es el vehículo</h3>
+    <section aria-label="Confirme que es el vehículo" className="space-y-1 rounded-xl border bg-flit-card p-3.5" style={{ borderColor: 'var(--color-border)' }}>
+      <h3 className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>Confirme que es el vehículo</h3>
       {candidatos.length > 1 ? (
         <p className="text-sm" style={{ color: 'var(--color-text-primary)' }}>
-          Esta placa tiene {candidatos.length} trámites. Al agregar la LT elegirás a cuál corresponde.
+          Esta placa tiene {candidatos.length} trámites. Al agregar la licencia elegirá a cuál corresponde.
         </p>
       ) : (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">

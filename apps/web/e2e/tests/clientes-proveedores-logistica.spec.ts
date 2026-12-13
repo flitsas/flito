@@ -24,7 +24,7 @@ const PROV_A = { proveedorLogisticaId: LOG_A, proveedorLogisticaNombre: 'Logíst
 const SIN_PROV = { proveedorLogisticaId: null, proveedorLogisticaNombre: null };
 const CLIENTES = [
   base(1, 'Compañía Ejemplo 1', PROV_A), // logística encendida con proveedor
-  base(2, 'Compañía Ejemplo 2', SIN_PROV), // encendida SIN proveedor
+  base(2, 'Compañía Ejemplo 2', { ...SIN_PROV, logisticaDestino: 'cliente' }), // encendida SIN proveedor; recibe directo (Épica #15021, G7)
   base(3, 'Compañía Ejemplo 3', { logisticaAutogestionable: true, ...PROV_A }), // apagada, conserva proveedor
   base(4, 'Compañía Ejemplo 4', { gestorSoatSinTramite: { id: SOAT_1, nombre: 'SURA', activo: true }, ...SIN_PROV }), // encendida sin proveedor
   base(5, 'Compañía Ejemplo 5', { logisticaAutogestionable: true, ...SIN_PROV }), // autogestiona y sin proveedor: NO es «sin proveedor»
@@ -166,5 +166,51 @@ test.describe('HU #14105 · AC6 — 4 estados del selector y de la lista', () =>
     await montar(page, '/clients', { logistica: 'vacio' });
     await page.getByRole('button', { name: 'Editar Compañía Ejemplo 2' }).click();
     await expect(page.getByRole('dialog').getByText(/No hay proveedores de logística activos\. Cree uno en la pestaña Proveedores\./)).toBeVisible();
+  });
+});
+
+// Épica #15021 (bloque 2, G7, spec UX §5.4): «Destino al cerrar la OT». Va después del proveedor, solo con la logística
+// encendida; sin dato es FLIT (Q2). El PATCH lleva solo lo que cambió y el valor se conserva al apagar la logística.
+test.describe('Épica #15021 · G7 — Clientes: destino al cerrar la OT', () => {
+  const AYUDA_FLIT = 'Al cerrar la OT en el organismo, el mensajero lleva a FLIT lo que recogió de esta compañía. Aplica a las OT que se cierren desde ahora.';
+  const AYUDA_CLIENTE = 'Al cerrar la OT en el organismo, el mensajero lleva lo que recogió directo a la compañía. '
+    + 'Si hace falta, puede pasarlo por FLIT diciendo por qué. Aplica a las OT que se cierren desde ahora.';
+
+  test('va después del proveedor, explica cada destino y el PATCH lleva solo el cambio', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const { patchesCompania } = await montar(page, '/clients');
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 1' }).click();
+    const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 1' });
+    const destino = modal.getByLabel(/Destino al cerrar la OT/);
+    await expect(destino).toHaveValue('flit'); // sin dato guardado: FLIT
+    await expect(modal.getByText(AYUDA_FLIT)).toBeVisible();
+    await expect(destino.locator('option')).toHaveText(['FLIT', 'Directo a la compañía']);
+    const yProveedor = (await modal.getByLabel(/Proveedor de logística/).boundingBox())!.y;
+    expect((await destino.boundingBox())!.y).toBeGreaterThan(yProveedor);
+
+    await destino.selectOption('cliente');
+    await expect(modal.getByText(AYUDA_CLIENTE)).toBeVisible();
+    await modal.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(modal).toBeHidden();
+    expect(patchesCompania).toEqual([{ logisticaDestino: 'cliente' }]);
+  });
+
+  test('con la logística apagada no se pide; el destino guardado se conserva al volver a encenderla', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    await montar(page, '/clients');
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 3' }).click();
+    let modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 3' });
+    await expect(modal.getByLabel(/Destino al cerrar la OT/)).toHaveCount(0);
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 2' }).click();
+    modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 2' });
+    await expect(modal.getByLabel(/Destino al cerrar la OT/)).toHaveValue('cliente');
+    await expect(modal.getByText(AYUDA_CLIENTE)).toBeVisible();
+    const interruptor = modal.getByRole('switch', { name: 'FLITO gestiona Logística de Compañía Ejemplo 2' });
+    await interruptor.click();
+    await expect(modal.getByLabel(/Destino al cerrar la OT/)).toHaveCount(0);
+    await interruptor.click();
+    await expect(modal.getByLabel(/Destino al cerrar la OT/)).toHaveValue('cliente');
   });
 });

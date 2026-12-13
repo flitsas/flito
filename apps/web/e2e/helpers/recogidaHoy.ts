@@ -9,11 +9,14 @@
 //   · los festivos se agregan (409 `FESTIVO_DUPLICADO` si el día ya lo es) y se eliminan (404 si ya no estaba).
 // Cada petición de escritura queda registrada para que el spec compruebe el cuerpo que mandó la UI, y se cuentan las
 // lecturas de «Hoy» (`GET /hoy`) para comprobar cuándo la pantalla vuelve a leer.
+// Bloque 2: «Novedades de la ruta» (`GET /novedades`, `POST /novedades/:id/resolver`, 409 si ya no está abierta) y el
+// estado de cada documento de una OT (`GET /ots/:otId/items`). Sin datos, las dos lecturas responden vacías.
 import type { Page, Route } from '@playwright/test';
 import type {
   AccionDocumentosCuerpo, CambiarMensajeroCuerpo, DevolucionCuerpo, DevolucionDto, DocumentoHoyDto, EnvioCuerpo, FestivoCuerpo,
-  FestivoDto, FiltrosHoyCuerpo, HoyRecogidaDto, LlaveDocumento, MensajerosProveedorDto, OrganismoEnRutaCuerpo, OrganismoRutaDto,
-  OtRecogidaDto, ParametrosRecogidaCuerpo, ParametrosRecogidaDto, RecogidaResumenDto,
+  FestivoDto, FiltrosHoyCuerpo, HoyRecogidaDto, ItemOtDto, LlaveDocumento, MensajerosProveedorDto, NovedadRecogidaDto,
+  OrganismoEnRutaCuerpo, OrganismoRutaDto, OtRecogidaDto, ParametrosRecogidaCuerpo, ParametrosRecogidaDto, RecogidaResumenDto,
+  ResolverNovedadCuerpo,
 } from '@operaciones/shared-types';
 
 export interface EstadoRecogidaHoy {
@@ -31,6 +34,10 @@ export interface EstadoRecogidaHoy {
   operador: string;
   /** Hora del próximo envío (ISO). */
   proximoEnvio: string;
+  /** Bloque 2: las novedades abiertas (`GET /novedades`); por defecto, ninguna. */
+  novedades?: NovedadRecogidaDto[];
+  /** Bloque 2: los documentos de cada OT empezada, por id de OT (`GET /ots/:otId/items`). */
+  itemsOt?: Record<string, ItemOtDto[]>;
 }
 
 export interface PeticionesRecogida {
@@ -51,6 +58,10 @@ export interface PeticionesRecogida {
   liberaciones: Array<{ otId: string; cuerpo: { motivo: string } }>;
   /** Cuántas veces se leyó «Hoy» (`GET /hoy`): al montar y en cada recarga. */
   lecturasHoy: number;
+  /** Bloque 2: `POST /novedades/:id/resolver`. */
+  resoluciones: Array<{ id: string; cuerpo: ResolverNovedadCuerpo }>;
+  /** Bloque 2: `GET /ots/:otId/items` (el id de la OT). */
+  lecturasItems: string[];
 }
 
 const llave = (k: LlaveDocumento) => `${k.tramiteId}:${k.tipoDocumento}`;
@@ -93,7 +104,7 @@ export async function servidorRecogida(page: Page, inicial: EstadoRecogidaHoy) {
   const s: EstadoRecogidaHoy = structuredClone(inicial);
   const peticiones: PeticionesRecogida = {
     envios: [], acciones: [], devoluciones: [], busquedas: [], organismos: [], parametros: [], altasFestivo: [], bajasFestivo: [],
-    cambiosMensajero: [], liberaciones: [], lecturasHoy: 0,
+    cambiosMensajero: [], liberaciones: [], lecturasHoy: 0, resoluciones: [], lecturasItems: [],
   };
   const buscar = (k: LlaveDocumento) => s.documentos.find((d) => llave(d) === llave(k));
   const base = /\/api\/flito\/logistica\/recogida/;
@@ -173,7 +184,7 @@ export async function servidorRecogida(page: Page, inicial: EstadoRecogidaHoy) {
         id, recogidaId, recogidaNumero: numero, enviadaEn,
         organismoCodigo: a.organismoCodigo, organismoNombre: docs[0]?.organismoNombre ?? a.organismoCodigo,
         proveedor: lista.proveedor, mensajero, asignadoPorNombre: s.operador, asignadoEn: enviadaEn,
-        estado: 'enviada', iniciadaEn: null, diasAbierta: 0, alerta: false, version: 1,
+        estado: 'enviada', iniciadaEn: null, cerradaEn: null, diasAbierta: 0, alerta: false, version: 1,
         cifras: { esperados: docs.length, recogidos: 0, noEstaba: 0, devueltos: 0 },
       };
     });
@@ -281,6 +292,24 @@ export async function servidorRecogida(page: Page, inicial: EstadoRecogidaHoy) {
       else if (o.enRuta && d.situacion === 'por_correo') d.situacion = 'por_enviar';
     }
     return json(route, { codigo, enRuta: o.enRuta });
+  });
+
+  await page.route(new RegExp(`${base.source}/novedades$`), (route) => json(route, s.novedades ?? []));
+
+  await page.route(new RegExp(`${base.source}/novedades/([^/]+)/resolver$`), (route) => {
+    const id = segmento(route, 1);
+    const cuerpo = route.request().postDataJSON() as ResolverNovedadCuerpo;
+    peticiones.resoluciones.push({ id, cuerpo });
+    const n = s.novedades?.find((x) => x.id === id);
+    if (!n) return json(route, { error: 'La novedad ya está resuelta', codigo: 'NOVEDAD_RESUELTA' }, 409);
+    s.novedades = (s.novedades ?? []).filter((x) => x.id !== id);
+    return json(route, n);
+  });
+
+  await page.route(new RegExp(`${base.source}/ots/([^/]+)/items$`), (route) => {
+    const otId = segmento(route, 1);
+    peticiones.lecturasItems.push(otId);
+    return json(route, s.itemsOt?.[otId] ?? []);
   });
 
   return { estado: s, peticiones };

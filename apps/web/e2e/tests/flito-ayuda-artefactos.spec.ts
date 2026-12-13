@@ -193,7 +193,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   test('HU #13769 AC4 — flito_logistica_ruta cita sus capturas NN-<paso>.png con alt y ≤ 200 KB', () => {
     const md = leer('apps/web/src/content/ayuda/flito_logistica_ruta.md');
     const imgs = [...md.matchAll(/!\[([^\]]+)\]\(\.\/flito_logistica_ruta\/(\d{2}-[a-z0-9-]+\.png)\)/g)];
-    expect(imgs.map((m) => m[2])).toEqual(['04-entregar.png', '05-sin-conexion.png']); // 01-03 dejaron de citarse con la HU #14111
+    // 01-03 dejaron de citarse con la HU #14111; con las paradas (Épica #15021, bloque 2) se citan las cinco.
+    expect(imgs.map((m) => m[2])).toEqual(['01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '04-entregar.png', '05-sin-senal.png']);
     for (const [, alt, archivo] of imgs) {
       expect(alt.trim().length, archivo).toBeGreaterThan(10);
       expect(statSync(resolve(raiz, 'apps/web/public/ayuda/flito_logistica_ruta', archivo)).size, archivo).toBeLessThanOrEqual(200 * 1024);
@@ -339,7 +340,9 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // Épica #14712: pestaña «Envío de soportes» con los correos de la compañía (v3.12; capturas sin cambio:
     // la pestaña solo sale con «Ver la configuración de envíos», que el usuario demo de las capturas no tiene).
     // Épica #14911: «Ver Cliente 360» en el ⋮ de la fila (v3.13; capturas sin cambio: el ⋮ queda fuera del encuadre).
-    clients: { version: '3.13', fecha: '2026-12-11', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #15021, bloque 2: «Destino al cerrar la OT» bajo el proveedor de logística (v3.14; capturas sin cambio: la
+    // compañía del cuadro Editar de 02 tiene la logística apagada).
+    clients: { version: '3.14', fecha: '2026-12-13', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
     // Épica #14782 PR3: los listos se ven en «Entregas a FLIT 2» (v1.9).
@@ -447,14 +450,17 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #15021 — bloque 1a: «Sin recogida», «Lo gestiona el cliente» y el cierre en la línea de tiempo; 3.6.
   // Épica #15021 — bloque 1b: pestaña Hoy (la recogida del día) primero, con sus tres capturas; 3.7.
   // Épica #15021 — pieza N1: «Enviar a cliente» se cobra con la tarifa Entrega de FLIT a cliente; 3.8.
-  // Épica #15021 — pieza B3U-b: pestañas En camino y En FLIT (12, 13 y 14) y «Despachar» con sesión (06); 3.9.
+  // Épica #15021 — bloque 2: Mi ruta por paradas (marcar, cerrar con firma, sin señal, cambios que no se guardaron); ruta 2.11.
+  // Épica #15021 — bloque 2: «Novedades de la ruta» y el avance de cada OT en Hoy, motivos del sistema; 3.9 (07, 09-11 regeneradas).
+  // Épica #15021 — bloque 2, ronda 2: la cola por parada, la firma que pide el cierre y la licencia que cambió de parada; ruta 2.12.
+  // Épica #15021 — pieza B3U-b: pestañas En camino y En FLIT (12, 13 y 14) y «Despachar» con sesión (06); 3.10.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.9', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.10', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png'] },
-    flito_logistica_ruta: { version: '2.10', fecha: '2026-12-12', diagrama: 'recorrido-mensajero.svg', capturas: [
-      '04-entregar.png', '05-sin-conexion.png'] },
+    flito_logistica_ruta: { version: '2.12', fecha: '2026-12-13', diagrama: 'recorrido-mensajero.svg', capturas: [
+      '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '04-entregar.png', '05-sin-senal.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(LOGISTICA_13773)) {

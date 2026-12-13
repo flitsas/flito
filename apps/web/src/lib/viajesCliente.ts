@@ -52,13 +52,6 @@ export function mensajeCargarViajes(e: unknown): { texto: string; reintentar: bo
   return { texto: 'No se pudieron cargar las LT listas para viaje.', reintentar: true };
 }
 
-export function mensajeCargarEntregas(e: unknown): { texto: string; reintentar: boolean } {
-  if (e instanceof ApiError && e.status === 403) {
-    return { texto: 'Tu usuario ya no tiene acceso a las entregas. Pide a Operaciones de FLITO que lo revise.', reintentar: false };
-  }
-  return { texto: 'No se pudieron cargar tus entregas.', reintentar: true };
-}
-
 /** Lo que ve el proveedor si el destino no se puede registrar: sin la palabra «precio» y sin enlace a Tarifas (HU #14353). */
 export const AVISO_VIAJE_NO_REGISTRABLE = 'Este viaje aún no se puede registrar. Avísele a Operaciones de FLITO para que complete la configuración de la compañía.';
 
@@ -108,21 +101,21 @@ export function mensajeLlegadaFlit(e: unknown): string {
 export function mensajeEntregar(e: unknown): string {
   const c = codigoDe(e);
   if (c === 'TRASLADO_ESTADO_NO_ADMISIBLE') {
-    return 'Este viaje ya no se puede entregar. Vuelve a Entregas y recarga.';
+    return 'Este viaje ya no se puede entregar. Vuelva a Entregas y recargue.';
   }
   if (c === 'TRASLADO_LTS_NO_COINCIDEN') {
-    return 'Las LT marcadas no coinciden con este viaje. Recarga y vuelve a marcarlas.';
+    return 'Las licencias marcadas no coinciden con este viaje. Recargue y vuelva a marcarlas.';
   }
   if (c === 'ENTREGA_SIN_ENTREGADAS') {
-    return 'La entrega necesita al menos una LT. Para devolver todas usa Devolver el viaje.';
+    return 'La entrega necesita al menos una licencia. Para devolver todas use Devolver el viaje.';
   }
   if (esRechazoDeAlcance(e)) return MENSAJE_VIAJE_FUERA_DE_RUTA;
-  return 'No se pudo registrar la entrega. Nombre, cédula y firma siguen aquí; vuelve a intentarlo.';
+  return 'No se pudo registrar la entrega. Nombre, cédula y firma siguen aquí; vuelva a intentarlo.';
 }
 
 export function mensajeDevolverViaje(e: unknown): string {
   if (esRechazoDeAlcance(e)) return MENSAJE_VIAJE_FUERA_DE_RUTA;
-  return 'No se pudo devolver el viaje. El motivo sigue aquí; vuelve a intentarlo.';
+  return 'No se pudo devolver el viaje. El motivo sigue aquí; vuelva a intentarlo.';
 }
 
 export const NOMBRE_RECEPTOR_OK = /^[^\d]{3,}$/;
