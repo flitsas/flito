@@ -94,6 +94,19 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — historial por placa: bú
     });
   });
 
+  it('el tope y `truncado` cuentan solo lo del alcance: 21 trámites de B con la placa → A no ve nada y sin truncar', async () => {
+    await conMundo(async (m) => {
+      const p = placaZZ();
+      for (let i = 0; i < 21; i++) {
+        const t = await tramite(m, { cia: m.ciaB });
+        await documento(m, t, { estado: 'en_flit', proveedor: m.B });
+        await conPlaca(m, t, p);
+      }
+      expect((await buscarHistorialPlaca(p, deProveedor(m.B), TODO)).truncado).toBe(true); // precondición: B sí los ve
+      expect(await buscarHistorialPlaca(p, deProveedor(m.A), TODO)).toEqual({ placa: p, tramites: [], truncado: false });
+    });
+  });
+
   it('universo: fuera la compañía autogestionada; un trámite que ya no está «aprobado» entra solo si tiene documentos', async () => {
     await conMundo(async (m) => {
       const p = placaZZ();
