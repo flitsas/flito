@@ -6,7 +6,8 @@
  * caliente (stale-while-revalidate) para no precachear todo el bundle: el offline solo se exige
  * en las rutas del mensajero (§9.8), y el shell + los assets que ya visitó bastan para cargarlas.
  */
-const VERSION = 'flit-sw-v1';
+// v2 (Épica #15021, bloque 5): avisos push del mensajero.
+const VERSION = 'flit-sw-v2';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/pwa-192.png', '/pwa-512.png'];
@@ -53,6 +54,62 @@ self.addEventListener('fetch', (event) => {
         return res;
       }).catch(() => cached);
       return cached || network;
+    }),
+  );
+});
+
+// ── Avisos push del mensajero (Épica #15021, bloque 5; spec §12.4, delta §9.2 y §10) ───────────────────────────────
+// El payload (`PayloadPushAviso`) trae SOLO el tipo, la cantidad, el alias del organismo (o null), la ruta y el tag:
+// nunca la compañía, placas ni datos de personas, porque se lee con el celular bloqueado. El texto se arma aquí; un tipo
+// que este SW no conozca sale con un texto genérico.
+const RUTAS_PUSH = ['/flito/ruta']; // lista fija: un clic en el aviso nunca abre nada fuera de ella (delta §10)
+const RUTA_PUSH_POR_DEFECTO = '/flito/ruta';
+const docsPush = (n) => (n === 1 ? '1 documento' : `${n} documentos`);
+
+function textoPush(p) {
+  const n = typeof p.cantidad === 'number' && p.cantidad > 0 ? p.cantidad : null;
+  const nombre = typeof p.nombre === 'string' && p.nombre.trim() ? p.nombre.trim() : null;
+  switch (p.tipo) {
+    case 'ot_asignada':
+      return { titulo: 'Nueva parada en su ruta', cuerpo: n ? `${nombre ? `${nombre}: ` : 'Tiene '}${docsPush(n)} por recoger.` : 'Ábrala en Mi ruta.' };
+    case 'entrega_programada':
+      return { titulo: 'Nueva entrega en su ruta', cuerpo: n ? `Recoja ${docsPush(n)} en FLIT para entregar.` : 'Recoja los documentos en FLIT. Ábrala en Mi ruta.' };
+    case 'entrega_anulada':
+      return { titulo: 'Se anuló una entrega de su ruta', cuerpo: n ? `Ya no tiene que recoger ${docsPush(n)} en FLIT.` : 'Ya no tiene que recoger los documentos en FLIT.' };
+    default:
+      return { titulo: 'Tiene un aviso nuevo', cuerpo: 'Ábralo en Mi ruta.' };
+  }
+}
+
+/** Solo rutas internas de la lista fija y del mismo origen; cualquier otra cosa abre «Mi ruta». */
+function rutaPush(ruta) {
+  try {
+    const u = new URL(String(ruta || ''), self.location.origin);
+    if (u.origin === self.location.origin && RUTAS_PUSH.includes(u.pathname)) return u.pathname;
+  } catch { /* ruta mal formada */ }
+  return RUTA_PUSH_POR_DEFECTO;
+}
+
+self.addEventListener('push', (event) => {
+  let p = {};
+  try { p = (event.data && event.data.json()) || {}; } catch { p = {}; }
+  const { titulo, cuerpo } = textoPush(p);
+  const tag = typeof p.tag === 'string' && p.tag ? p.tag : null;
+  const opciones = { body: cuerpo, icon: '/pwa-192.png', data: { ruta: rutaPush(p.ruta) } };
+  // Un aviso nuevo de la misma OT o entrega reemplaza al anterior (y vuelve a sonar), no se apila.
+  if (tag) { opciones.tag = tag; opciones.renotify = true; }
+  event.waitUntil(self.registration.showNotification(titulo, opciones));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const ruta = rutaPush(event.notification.data && event.notification.data.ruta);
+  const destino = new URL(ruta, self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+      const abierta = ventanas.find((c) => new URL(c.url).origin === self.location.origin && new URL(c.url).pathname === ruta);
+      if (abierta && 'focus' in abierta) return abierta.focus();
+      return self.clients.openWindow(destino);
     }),
   );
 });

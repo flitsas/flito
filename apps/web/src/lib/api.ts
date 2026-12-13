@@ -1,5 +1,5 @@
 import {
-  CODIGO_TRAMITE_NO_VIGENTE, MOTIVOS_DESCARTE, type AvisosUsuarioRespuesta, type MarcarAvisosVistosRespuesta, type MotivoDescarte,
+  CODIGO_TRAMITE_NO_VIGENTE, MOTIVOS_DESCARTE, type MotivoDescarte,
 } from '@operaciones/shared-types';
 import type {
   BolsaDetalleDto, BolsaResumenDto, CierreBolsaTransitoDto, MovimientoTransitoDto, BuscarBolsasDto, CrearBolsaDto, EditarBolsaDto,
@@ -68,7 +68,7 @@ function topeDeTiempo(pedido?: number): number {
   return Math.min(pedido, TIMEOUT_MAX_MS);
 }
 
-function getToken(): string | null {
+export function getToken(): string | null {
   return localStorage.getItem('token');
 }
 
@@ -366,6 +366,9 @@ async function pedirYLeer<T>(path: string, opts: RequestInit, alRecibir?: Gancho
     if (/^\/users\/\d+\/password$/.test(path) && /contraseña actual/i.test(backendMsg)) {
       throw new ApiError(401, backendMsg);
     }
+    // EXCEPCIÓN 4 (Épica #15021, X5): la baja del push sale DESPUÉS del cierre de sesión explícito, con el token que se
+    // tomó antes de borrarlo. Su 401 no cierra nada: la sesión ya se cerró, y otra que se abra mientras no se toca.
+    if (path === '/flito/avisos/push/suscripciones/baja') throw new ApiError(401, backendMsg);
     // El backend distingue "Sesión invalidada…" (permisos cambiados por admin) del
     // resto (token expirado/ inválido). Mapeamos a un motivo legible para Login.
     endSession(/invalidad/i.test(backendMsg) ? 'invalidated' : 'expired');
@@ -783,16 +786,7 @@ export const impuestosApi = {
       motivo?.trim() ? { motivo: motivo.trim() } : undefined),
 };
 
-/**
- * Avisos del usuario (Épica #14707, módulo `flito-avisos`): las solicitudes de SOAT/impuesto que se retiraron
- * porque FLIT anuló o revocó su trámite. Sin query: el servidor lee el usuario del token (también con enlace).
- * «Marcar visto» manda la lista EXACTA de ids mostrados, no «todos»: un retiro que llegó después de pintar el
- * aviso no se oculta sin haberse visto.
- */
-export const avisosApi = {
-  listar: () => api.get<AvisosUsuarioRespuesta>('/flito/avisos'),
-  marcarVisto: (ids: string[]) => api.post<MarcarAvisosVistosRespuesta>('/flito/avisos/visto', { ids }),
-};
+// Avisos del usuario (Épica #14707 y #15021): `lib/avisosApi.ts` (delta X4), fuera del chunk de /login.
 
 // ── Bolsas: catálogo (HU #13901, contrato de la HU #13900) ─────────────────────
 //

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect, ReactNode } from 'react';
 import {
-  api, permisosApi, setToken, clearToken, completarPurgaCampo, ESPERA_PURGA_AL_ENTRAR_MS, limpiarDatosDeCampo, SESSION_ENDED_EVENT,
+  api, permisosApi, setToken, clearToken, getToken, completarPurgaCampo, ESPERA_PURGA_AL_ENTRAR_MS, limpiarDatosDeCampo, SESSION_ENDED_EVENT,
 } from './api';
 import { limpiarAvisos } from './conciliacionAviso';
 import { limpiarFiltrosTorre } from './torreFiltros';
@@ -240,6 +240,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = () => {
+    // Épica #15021 (F8, X5): baja del push de este celular con el token tomado ANTES de borrarlo. Perezosa y
+    // best-effort: nunca bloquea la salida. Solo aquí, en el cierre explícito; un 401 no da de baja.
+    const token = getToken();
+    void import('./push').then((m) => m.darDeBajaAlSalir(token)).catch(() => {});
     clearToken();
     // Cierre explícito: la ruta guardada, la cola y los conflictos del mensajero (con sus firmas) se borran (PT6).
     limpiarDatosDeCampo(true);

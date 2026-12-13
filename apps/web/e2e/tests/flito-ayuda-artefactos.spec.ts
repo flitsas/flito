@@ -450,16 +450,18 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #15021 — bloque 2: «Novedades de la ruta» y el avance de cada OT en Hoy, motivos del sistema; 3.9 (07, 09-11 regeneradas).
   // Épica #15021 — bloque 2, ronda 2: la cola por parada, la firma que pide el cierre y la licencia que cambió de parada; ruta 2.12.
   // Épica #15021 — pieza B3U-b: pestañas En camino y En FLIT (12, 13 y 14) y «Despachar» con sesión (06); 3.10.
-  // Épica #15021 — pieza B4-UI: el selector de dirección (15 nueva, 14 regenerada) y la pestaña Direcciones de entrega (16);
-  // 3.11. Mi ruta: «Dónde entregar», «Recoger en FLIT y entregar», «Desde FLIT» y el viaje a FLIT sin firma (06 nueva, 04
-  // regenerada); ruta 2.13.
+  // Épica #15021 — pieza B4-UI: el selector de dirección (15 nueva, 14 regenerada) y la libreta de direcciones (16);
+  // Mi ruta: «Dónde entregar», «Recoger en FLIT y entregar», «Desde FLIT» y el viaje a FLIT sin firma (06 nueva, 04
+  // regenerada); 3.11 y ruta 2.13.
+  // Épica #15021 — bloque 5: consola por etapas, Configuración (con «Direcciones de entrega», 16 regenerada), Historial
+  // por placa y campana de avisos (3.12); «Activar avisos» en Mi ruta (ruta 2.14).
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.11', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.12', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '12-en-camino.png', '13-en-flit.png',
       '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '16-direcciones-de-entrega.png'] },
-    flito_logistica_ruta: { version: '2.13', fecha: '2026-12-13', diagrama: 'recorrido-mensajero.svg', capturas: [
+    flito_logistica_ruta: { version: '2.14', fecha: '2026-12-13', diagrama: 'recorrido-mensajero.svg', capturas: [
       '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '06-donde-entregar.png', '04-entregar.png', '05-sin-senal.png'] },
   };
 

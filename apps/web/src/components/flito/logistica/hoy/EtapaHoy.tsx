@@ -22,7 +22,6 @@ import { recogidaApi } from '../../../../lib/recogidaApi';
 import { useAuth } from '../../../../lib/auth';
 import { hasPage } from '../../../../lib/permissions';
 import { codigoDe, nuevaKey } from '../../../../lib/viajesCliente';
-import FlitAcordeon from '../../../flit/FlitAcordeon';
 import GradientButton from '../../../flit/GradientButton';
 import InlineAlert from '../../../flit/InlineAlert';
 import KpiCard from '../../../flit/KpiCard';
@@ -38,16 +37,13 @@ import {
   type Agrupar, type FiltrosHoy as Filtros, type RecogidaVista,
 } from '../../../../lib/recogidaHoy';
 import BarraAccionesLote, { type ConteoLote } from './BarraAccionesLote';
-import FestivosLogistica from './FestivosLogistica';
 import FiltrosHoy from './FiltrosHoy';
 import ListaHoy, { etiquetaVolver, type AccionFila } from './ListaHoy';
 import ModalEnvio, { type ResultadoModalEnvio } from './ModalEnvio';
 import ModalMotivoAccion, { type AccionConMotivo } from './ModalMotivoAccion';
 import NovedadesRecogida from './NovedadesRecogida';
-import OrganismosEnRuta from './OrganismosEnRuta';
 import OtsRecogidas, { selectorTarjeta } from './OtsRecogidas';
 import PanelDocumentosRecogida, { etiquetaDevolver, etiquetaLiberar, otsDelPanel } from './PanelDocumentosRecogida';
-import ParametrosRecogida from './ParametrosRecogida';
 import {
   EsqueletoHoy, FUNCION_RECOGIDA_ASIGNAR, FUNCION_RECOGIDA_OPERAR, H2_HOY, TINTA_1, TINTA_2, accionesDe, objetoDoc, sujetoDoc,
 } from './piezasHoy';
@@ -190,7 +186,6 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
   const [celular] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(max-width: 767px)').matches);
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
-  const [verConfig, setVerConfig] = useState(false);
   const [enfocar, setEnfocar] = useState<string[] | null>(null);
   useEffect(() => {
     if (!enfocar) return;
@@ -611,20 +606,8 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
     : puedeAsignar
       ? 'Puede consultar las recogidas y cambiar su mensajero; mandar a recoger requiere el permiso de Operaciones.'
       : 'Puede consultar las recogidas; mandar a recoger o cambiar el mensajero requiere el permiso de Operaciones.';
-  const tiposSugeridos = [...new Set(datos.documentos.map((d) => d.tipoTramite).filter((t): t is string => !!t))].sort(cmpEs);
-
-  const configuracion = (
-    <FlitAcordeon nivel={2} testId="config-recogida" titulo="Parámetros, organismos y festivos de la recogida" abierto={verConfig}
-      onToggle={() => setVerConfig((x) => !x)}
-      resumen={`Alerta desde ${plural(umbral, 'día hábil', 'días hábiles')} sin recoger. Los festivos no cuentan como días hábiles.`}>
-      <div className="space-y-8">
-        <ParametrosRecogida puedeEditar={puedeOperar} tiposSugeridos={tiposSugeridos} onSinPermiso={sinPermiso} onGuardado={() => { void recargar(); }} />
-        <OrganismosEnRuta puedeEditar={puedeOperar} onSinPermiso={sinPermiso} onCambio={() => { void recargar(); }} />
-        <FestivosLogistica anioActual={Number(datos.hoy.slice(0, 4))} puedeEditar={puedeOperar} onSinPermiso={sinPermiso}
-          onCambio={() => { void recargar(); }} />
-      </div>
-    </FlitAcordeon>
-  );
+  // Épica #15021 (B5U, spec §7.1): el acordeón de parámetros, organismos y festivos pasó a «Configuración › Parámetros y
+  // festivos» (`configuracion/ConfigParametros.tsx`).
 
   // Bloque 2 (spec §5.1): tercera en «Hoy», tras la cabecera y los avisos; se relee con cada lectura de «Hoy».
   const novedades = (
@@ -641,7 +624,14 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
           <Vacio icono="check" texto="No hay documentos por recoger."
             detalle="Cuando se apruebe un trámite de una compañía con logística activa, aparece aquí al momento." />
         </FlitCard>
-        {configuracion}
+        {/* Sin nada que recoger, la tarjeta de licencias pendientes sigue a mano: es su única entrada (spec §4.1). */}
+        {ltPendientes != null && ltPendientes > 0 && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <KpiCard label="Licencias pendientes de trámite" value={ltPendientes}>
+              <button type="button" className={flitBtnSecondarySm} onClick={onVerLtPendientes}>Ver licencias pendientes</button>
+            </KpiCard>
+          </div>
+        )}
       </div>
     );
   }
@@ -679,8 +669,8 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
             )}
           </KpiCard>
           {ltPendientes != null && (
-            <KpiCard label="LT pendientes de trámite" value={ltPendientes}>
-              <button type="button" className={flitBtnSecondarySm} onClick={onVerLtPendientes}>Ver LT pendientes</button>
+            <KpiCard label="Licencias pendientes de trámite" value={ltPendientes}>
+              <button type="button" className={flitBtnSecondarySm} onClick={onVerLtPendientes}>Ver licencias pendientes</button>
             </KpiCard>
           )}
         </div>
@@ -724,8 +714,6 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
             onMarcarTodos={onMarcarTodos} onAccion={onAccionFila} vacio={vacioLista} soloBloques={!!filtros.situacion} />
         )}
       </section>
-
-      {configuracion}
 
       {dlgMotivo && (
         <ModalMotivoAccion accion={dlgMotivo.accion} docs={dlgMotivo.docs} ocupado={guardandoMotivo} error={errorMotivo}

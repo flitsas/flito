@@ -24,13 +24,15 @@ export function CabeceraEtapa({ titulo, linea }: { titulo: string; linea: ReactN
 }
 
 /** Esqueleto de ESTA estructura: cabecera de la etapa y dos grupos con filas y su botón. */
-export function EsqueletoEtapa({ etiqueta }: { etiqueta: string }) {
+export function EsqueletoEtapa({ etiqueta, conCabecera = true }: { etiqueta: string; conCabecera?: boolean }) {
   return (
     <div role="status" aria-busy="true" aria-label={etiqueta} data-kit="esqueleto" className="space-y-4">
-      <div className="card">
-        <div className="kit-esqueleto h-6 w-72 max-w-full" />
-        <div className="kit-esqueleto mt-3 h-3 w-[34rem] max-w-full opacity-60" />
-      </div>
+      {conCabecera && (
+        <div className="card">
+          <div className="kit-esqueleto h-6 w-72 max-w-full" />
+          <div className="kit-esqueleto mt-3 h-3 w-[34rem] max-w-full opacity-60" />
+        </div>
+      )}
       {[0, 1].map((i) => (
         <div key={i} className="card space-y-3">
           <div className="flex items-center gap-4">

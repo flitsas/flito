@@ -38,11 +38,16 @@ function textoRecibido(r: RecepcionDto, mensajero: string): string {
   return `${base} ${r.excepciones === 1 ? 'El que no llegó sigue' : `Los ${r.excepciones} que no llegaron siguen`} en camino con su motivo.`;
 }
 
-export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
+export default function SeccionEnCamino({ onSinAcceso, onCambio, conCabecera = true }: {
   /** 403 al leer: la consola quita la pestaña. */
   onSinAcceso: () => void;
   /** Una recepción cambió otras vistas (actas que se cierran): la consola las refresca. */
   onCambio?: () => void;
+  /**
+   * B5U (spec §7.2): la etapa «En camino» pone su propia cabecera y, debajo, «Recogido, sin viaje»; esta sección va
+   * después, sin la suya. Por defecto la trae, como en B3U-b.
+   */
+  conCabecera?: boolean;
 }) {
   const { hasFuncion, tipoEnlace } = useAuth();
   const esProveedor = tipoEnlace === 'proveedor';
@@ -156,7 +161,7 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
   const recibirVigente = useRef(recibir);
   recibirVigente.current = recibir;
 
-  if (carga === 'cargando') return <EsqueletoEtapa etiqueta="Cargando lo que viene en camino" />;
+  if (carga === 'cargando') return <EsqueletoEtapa etiqueta="Cargando lo que viene en camino" conCabecera={conCabecera} />;
   if (carga === 'error' || !datos) {
     return (
       <FlitCard>
@@ -173,9 +178,9 @@ export default function SeccionEnCamino({ onSinAcceso, onCambio }: {
 
   return (
     <div className="space-y-4">
-      <CabeceraEtapa titulo="En camino a FLIT" linea={esProveedor
+      {conCabecera && <CabeceraEtapa titulo="En camino a FLIT" linea={esProveedor
         ? 'Lo que sus mensajeros llevan a FLIT y lo que se espera por correo. FLIT confirma la recepción cuando se lo entregan.'
-        : 'Lo que los mensajeros traen de los organismos y lo que llega por correo. Cuando le entreguen los documentos, confírmelo aquí: queda registrado con su usuario y la hora, sin firma.'} />
+        : 'Lo que los mensajeros traen de los organismos y lo que llega por correo. Cuando le entreguen los documentos, confírmelo aquí: queda registrado con su usuario y la hora, sin firma.'} />}
       {desactualizado && <AvisoNoActualizado onReintentar={() => cargar(true)} />}
 
       {grupos.length === 0 && porCorreo.length === 0 ? (

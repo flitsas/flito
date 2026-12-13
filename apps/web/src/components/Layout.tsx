@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { RUTA_CONSOLA_LOGISTICA } from '@operaciones/shared-types';
 import AppShell from './flit/AppShell';
 import CommandPalette from './shell/CommandPalette';
 import DrFlitMontaje from './shell/DrFlitMontaje';
@@ -7,10 +8,13 @@ import ErrorBoundary from './ErrorBoundary';
 import { prefetchCoreRoutes } from '../lib/prefetchCoreRoutes';
 import { useRefrescoPermisos } from '../lib/useRefrescoPermisos';
 
-// Las páginas con subpantallas propias (rutas `/*` de App.tsx) no se remontan al navegar entre ellas. Mi ruta (Épica #15021,
-// bloque 2: `/flito/ruta/parada/:otId…`) guarda en memoria la ruta del mensajero, el foco de regreso a cada parada y lo
-// escaneado en «Recoger sin parada»; remontarla en cada paso lo perdería y volvería a pedir la ruta.
-const PAGINAS_CON_SUBPANTALLAS = ['/flito/ruta'];
+// Las páginas con subpantallas propias (rutas `/*` de App.tsx) no se remontan al navegar entre ellas:
+// - Mi ruta (Épica #15021, bloque 2: `/flito/ruta/parada/:otId…`) guarda en memoria la ruta del mensajero, el foco de
+//   regreso a cada parada y lo escaneado en «Recoger sin parada»; remontarla en cada paso lo perdería y volvería a pedir la ruta.
+// - La consola de Logística (Épica #15021, bloque 5) tiene una URL por etapa, y lo ya cargado y la regla 2 (la etapa que
+//   respondió 403 sale de la tira) tienen que sobrevivir al cambio de etapa.
+// El resto de rutas, una clave por ruta, como siempre.
+const PAGINAS_CON_SUBPANTALLAS = [RUTA_CONSOLA_LOGISTICA, '/flito/ruta'];
 const clavePagina = (pathname: string) =>
   PAGINAS_CON_SUBPANTALLAS.find((p) => pathname === p || pathname.startsWith(`${p}/`)) ?? pathname;
 

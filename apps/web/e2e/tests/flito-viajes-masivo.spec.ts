@@ -1,6 +1,7 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, AUDITOR_USER } from '../helpers/auth';
 import { correrAxe, esperarSinViolacionesGraves } from '../helpers/axe';
+import { abrirConfiguracion, RUTA_CONSOLA } from '../helpers/consolaLogistica';
 
 // FLITO — Logística · pestaña «Viajes adicionales»: registro masivo con valor por LT (HU #14128,
 // Feature #14095, Épica 13758). Diseño: `docs/ux/viajes-adicionales-masivo-14128-slim.md`.
@@ -40,8 +41,9 @@ async function mockMasivo(page: Page, responder: Responder) {
 async function abrir(page: Page) {
   await loginAs(page, OPERACIONES_USER);
   await mockBase(page);
-  await page.goto('/flito/logistica');
-  await page.getByRole('tab', { name: 'Viajes adicionales' }).click();
+  // Épica #15021 (bloque 5): la pestaña es ahora una entrada del menú «Configuración».
+  await page.goto(RUTA_CONSOLA);
+  await abrirConfiguracion(page, 'viajes-adicionales');
 }
 
 const pegar = async (page: Page, texto: string) => {
@@ -51,12 +53,14 @@ const pegar = async (page: Page, texto: string) => {
 const elegirMotivo = (page: Page) => page.getByLabel('Motivo del viaje (obligatorio)').selectOption('devolucion');
 
 test.describe('FLITO — Logística · registro masivo de viajes adicionales', () => {
-  test('sin la función registrar la pestaña no se pinta', async ({ page }) => {
+  test('sin la función registrar la entrada no se pinta', async ({ page }) => {
     await loginAs(page, AUDITOR_USER);
     await mockBase(page);
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: 'Trámites' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Viajes adicionales' })).toHaveCount(0);
+    await page.goto(RUTA_CONSOLA);
+    await expect(page.getByRole('heading', { name: 'Logística', level: 1 })).toBeVisible();
+    // El auditor no tiene ninguna entrada de «Configuración»: el botón ni se pinta.
+    await expect(page.getByTestId('configuracion-logistica')).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Viajes adicionales' })).toHaveCount(0);
   });
 
   test('estado vacío: contador 0/200, siguiente paso y sin primaria', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, FUNCIONES_POR_ROL } from '../helpers/auth';
+import { abrirEtapa, abrirTramites } from '../helpers/consolaLogistica';
 
 // FLITO — Logística: viajes adicionales de un trámite desde el detalle de la consola (HU #12620,
 // Feature #12617, Épica #12244). Diseño: `docs/ux/flito-logistica-viajes.md`.
@@ -110,7 +111,8 @@ async function mockViajes(page: Page, estado: EstadoMock = {}) {
 }
 
 async function abrirDetalle(page: Page) {
-  await page.goto('/flito/logistica');
+  // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial › Todos los trámites aprobados».
+  await abrirTramites(page);
   await page.getByRole('row', { name: /XYZ789/ }).getByRole('button', { name: 'Detalle' }).click();
   await expect(page.getByRole('dialog')).toContainText('Trámite FLIT');
 }
@@ -369,8 +371,7 @@ test.describe('FLITO — Logística · viajes adicionales', () => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockViajes(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('row', { name: /Concesionario Norte/ }).getByRole('button', { name: 'Ver' }).click();
     const acta = page.getByRole('dialog');
     await expect(acta).toContainText('Licencias');
@@ -386,8 +387,7 @@ test.describe('FLITO — Logística · viajes adicionales', () => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockViajes(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('row', { name: /Concesionario Norte/ }).getByRole('button', { name: 'Ver' }).click();
     const lineas = page.getByRole('dialog').getByRole('listitem');
     await expect(lineas).toHaveCount(3);

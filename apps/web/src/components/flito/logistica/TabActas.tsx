@@ -4,6 +4,8 @@
 // Épica #15021, B3U-b (UX §10.1, G11–G13): «Despachar» con sesión en las actas con viaje, «Recibir en «En camino»» en
 // lugar de «Firmar llegada» (D4), el subtítulo de origen del tramo, «La transportadora entregó» (P7), «Anular
 // programación» (P13) y, al proveedor, sin «Despachar» en lo que sale de FLIT (P14).
+// Épica #15021 (B5U, delta §9.2): «Entregas» la reutiliza por segmento (por despachar, en ruta y cerradas). Con
+// `segmento`, el h2 y la línea los pone la sección y la tabla lleva su nombre; «Cerradas» suma el PDF.
 import type { ActaFilaLogistica } from '@operaciones/shared-types';
 import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitBtnSecondaryStyle } from '../../flit/flitPageKit';
 import StatusChip from '../../flit/StatusChip';
@@ -37,7 +39,15 @@ interface Props {
   onRecibirEnCamino: (a: ActaFilaLogistica) => void;
   onTransportadoraEntrego: (a: ActaFilaLogistica) => void;
   onAnularProgramacion: (a: ActaFilaLogistica) => void;
+  segmento?: SegmentoActas;
+  /** El PDF en la fila (`logistica.actas.descargar`); «Entregas › Cerradas». */
+  onPdf?: (a: ActaFilaLogistica) => void;
 }
+
+export type SegmentoActas = 'por-despachar' | 'en-ruta' | 'cerradas';
+const NOMBRE_TABLA: Record<SegmentoActas, string> = {
+  'por-despachar': 'Entregas por despachar', 'en-ruta': 'Entregas en ruta', cerradas: 'Entregas cerradas',
+};
 
 const TITULO = <h2 className="mb-3 text-lg font-bold" style={{ color: 'var(--color-action)' }}>Actas</h2>;
 const COLUMNAS = ['w-48', 'w-10', 'w-28', 'w-20', 'w-32'];
@@ -80,13 +90,14 @@ export function subtituloOrigen(a: ActaFilaLogistica, esProveedor: boolean): str
 
 export default function TabActas(p: Props) {
   const desdeLg = useDesdeLg();
+  const titulo = p.segmento ? null : TITULO;
   if (!p.actas && p.fallo) return <TarjetaError texto="No se pudieron cargar las actas. Inténtelo de nuevo." onReintentar={p.onReintentar} />;
   if (!p.actas) {
     return (
       <div role="status" aria-busy="true" aria-label="Cargando actas…">
         {desdeLg ? (
           <FlitCard>
-            {TITULO}
+            {titulo}
             <FlitTable>
               <thead><FlitTr><FlitTh>Empresa</FlitTh><FlitTh>Licencias</FlitTh><FlitTh>Mensajero</FlitTh><FlitTh>Estado</FlitTh><FlitTh>Acciones</FlitTh></FlitTr></thead>
               <tbody>{[0, 1, 2].map((i) => <FlitTr key={i}>{COLUMNAS.map((w) => <td key={w} className="px-4 py-3"><BarraEsqueleto w={w} /></td>)}</FlitTr>)}</tbody>
@@ -100,19 +111,19 @@ export default function TabActas(p: Props) {
     <>
       {p.desactualizado && <AvisoNoActualizado onReintentar={p.onReintentar} />}
       {p.actas.length === 0 ? (
-        <FlitCard>{TITULO}<FlitEmpty>{p.vacio}</FlitEmpty></FlitCard>
+        <FlitCard>{titulo}<FlitEmpty>{p.vacio}</FlitEmpty></FlitCard>
       ) : desdeLg ? <Tabla {...p} actas={p.actas} /> : <Tarjetas {...p} actas={p.actas} />}
     </>
   );
 }
 
 function Tabla({
-  actas, esProveedor, permisos, onVer, onDespachar, onDevolver, onRecibirEnCamino, onTransportadoraEntrego, onAnularProgramacion,
+  actas, esProveedor, permisos, onVer, onDespachar, onDevolver, onRecibirEnCamino, onTransportadoraEntrego, onAnularProgramacion, segmento, onPdf,
 }: Props & { actas: ActaFilaLogistica[] }) {
   return (
     <FlitCard>
-      {TITULO}
-      <FlitTable label="Actas">
+      {segmento ? null : TITULO}
+      <FlitTable label={segmento ? NOMBRE_TABLA[segmento] : 'Actas'}>
         <thead>
           <FlitTr>
             <FlitTh>Empresa</FlitTh><FlitTh>Licencias</FlitTh><FlitTh>Mensajero</FlitTh><FlitTh>Estado</FlitTh>
@@ -137,6 +148,7 @@ function Tabla({
                 <td className="px-4 py-2">
                   <div className="flex flex-wrap gap-1">
                     {permisos.ver && <BotonFila aria={`Ver acta de ${nombre}`} onClick={() => onVer(a)}>Ver</BotonFila>}
+                    {onPdf && <BotonFila aria={`Descargar el PDF del acta de ${nombre}`} onClick={() => onPdf(a)}>PDF</BotonFila>}
                     {puede.despachar && <BotonFila aria={`${textoDespachar(a)} acta de ${nombre}`} onClick={() => onDespachar(a)}>{textoDespachar(a)}</BotonFila>}
                     {puede.recibir && <BotonFila aria={`Recibir en «En camino» el acta de ${nombre}`} onClick={() => onRecibirEnCamino(a)}>Recibir en «En camino»</BotonFila>}
                     {puede.transportadora && <BotonFila aria={`La transportadora entregó el acta de ${nombre}`} onClick={() => onTransportadoraEntrego(a)}>La transportadora entregó</BotonFila>}
@@ -154,7 +166,7 @@ function Tabla({
 }
 
 function Tarjetas({
-  actas, esProveedor, permisos, onVer, onDespachar, onDevolver, onRecibirEnCamino, onTransportadoraEntrego, onAnularProgramacion,
+  actas, esProveedor, permisos, onVer, onDespachar, onDevolver, onRecibirEnCamino, onTransportadoraEntrego, onAnularProgramacion, onPdf,
 }: Props & { actas: ActaFilaLogistica[] }) {
   const sec = { color: 'var(--color-text-secondary)' } as const;
   return (
@@ -179,6 +191,7 @@ function Tarjetas({
                 {puede.recibir && <button type="button" className={`${flitBtnPrimary} w-full justify-center`} style={flitBtnPrimaryStyle} aria-label={`Recibir en «En camino» el acta de ${nombre}`} onClick={() => onRecibirEnCamino(a)}>Recibir en «En camino»</button>}
                 {puede.transportadora && <button type="button" className={`${flitBtnPrimary} w-full justify-center`} style={flitBtnPrimaryStyle} aria-label={`La transportadora entregó el acta de ${nombre}`} onClick={() => onTransportadoraEntrego(a)}>La transportadora entregó</button>}
                 {permisos.ver && <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} aria-label={`Ver acta de ${nombre}`} onClick={() => onVer(a)}>Ver</button>}
+                {onPdf && <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} aria-label={`Descargar el PDF del acta de ${nombre}`} onClick={() => onPdf(a)}>PDF</button>}
                 {puede.anular && <BotonTarjetaPeligro aria={`Anular programación de ${nombre}`} onClick={() => onAnularProgramacion(a)}>Anular programación</BotonTarjetaPeligro>}
                 {puede.devolver && <BotonTarjetaPeligro aria={`Devolver acta de ${nombre}`} onClick={() => onDevolver(a)}>Devolver</BotonTarjetaPeligro>}
               </div>

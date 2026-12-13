@@ -3,8 +3,9 @@
 // Arriba, el selector «Compañía» (`GET …/direcciones/companias`: el proveedor solo ve las suyas y, si tiene una, viene
 // elegida); debajo, la libreta de esa compañía en variante `tabla` (tabla desde `lg`, lista por debajo).
 //
-// TEMPORAL y autónoma a propósito: B5U la mueve al menú «Configuración» junto con «Motivos de llegada». Por eso no
-// depende de nada de `FlitoLogistica.tsx` salvo `esProveedor` y `onSinAcceso` (un 403 al leer quita la pestaña).
+// Autónoma a propósito: B5U la llevó al menú «Configuración › Direcciones de entrega», junto con «Motivos de llegada».
+// No depende de nada de la consola salvo `esProveedor` y `onSinAcceso` (un 403 al leer la quita del menú). Allí la
+// cabecera es la de la sub-vista (`conCabecera={false}`): el nombre y la línea de la entrada.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CompaniaDireccionesDto } from '@operaciones/shared-types';
 import { ApiError } from '../../../../lib/api';
@@ -19,10 +20,12 @@ import { COPY_DIRECCIONES as C, FN_DIRECCIONES } from './direccionesUi';
 
 type Carga = 'cargando' | 'error' | 'ok';
 
-export default function SeccionDirecciones({ esProveedor, onSinAcceso }: {
+export default function SeccionDirecciones({ esProveedor, onSinAcceso, conCabecera = true }: {
   esProveedor: boolean;
-  /** Un 403 al leer (compañías o libreta): la consola quita la pestaña. */
+  /** Un 403 al leer (compañías o libreta): la consola la quita del menú «Configuración». */
   onSinAcceso: () => void;
+  /** `false` en la sub-vista de «Configuración», que ya trae título y línea. */
+  conCabecera?: boolean;
 }) {
   const { hasFuncion } = useAuth();
   const [carga, setCarga] = useState<Carga>('cargando');
@@ -62,11 +65,13 @@ export default function SeccionDirecciones({ esProveedor, onSinAcceso }: {
       : sinCompanias ? (esProveedor ? 'Su empresa aún no tiene compañías asignadas.' : 'Todavía no hay compañías.') : null;
 
   return (
-    <section aria-labelledby="titulo-direcciones-entrega" className="space-y-3">
-      <div>
-        <h2 id="titulo-direcciones-entrega" className="m-0 text-lg font-bold text-[color:var(--color-action)]">Direcciones de entrega</h2>
-        <p className={`mb-0 mt-1 max-w-[80ch] text-sm ${TINTA_2}`}>{esProveedor ? C.consolaProveedor : C.consola}</p>
-      </div>
+    <section aria-labelledby={conCabecera ? 'titulo-direcciones-entrega' : undefined} className="space-y-3">
+      {conCabecera && (
+        <div>
+          <h2 id="titulo-direcciones-entrega" className="m-0 text-lg font-bold text-[color:var(--color-action)]">Direcciones de entrega</h2>
+          <p className={`mb-0 mt-1 max-w-[80ch] text-sm ${TINTA_2}`}>{esProveedor ? C.consolaProveedor : C.consola}</p>
+        </div>
+      )}
       <div className="w-full sm:w-[320px]">
         <FlitSelect label="Compañía" value={cia} onChange={setCia} disabled={carga !== 'ok' || sinCompanias}
           mensaje={mensaje} fallo={carga === 'error'}
