@@ -412,7 +412,14 @@ export interface RecogerEnFlitDto {
 - **De dónde:** tramos `registrado`, con `origen = 'flit'` y `evento_origen = 'entrega_programada'`, cuya acta `generada` tiene como `mensajero_id` al usuario. Con `operaAjenas`, todos los de su alcance, como `entregas`. Sin contacto.
 - **Cómo, sin tocar S1:** el handler de `/mi-ruta` (`flito-logistica.routes.ts:152`) responde `completarRutaFlit(await miRuta(ctx), ctx)`. La función vive en `flito-logistica-flit.service.ts`, agrega `recogerEnFlit` y pone el `origen` de cada entrega con una consulta por `trasladoId`. Los dos campos siempre viajan; son opcionales solo en el tipo (§0.4.4).
 - **Caché offline (B2b, S1):** está resuelta en el delta de S1 (l.369). La caché guarda una lista explícita de campos permitidos de `MiRutaDto` (`generadoEn`, `paradas` y `motivosLlegada`), así que `recogerEnFlit` no entra aunque se añada después.
-- **`FlitoRuta.tsx` (acordado con S1 el 2026-12-12):** el montaje de la tarjeta «Recoger en FLIT y entregar», la etiqueta «Desde FLIT» y el vacío nuevo de «Entregas» (§10.2) los hace **B3U**, después de rebasar sobre B2b, que mergea antes. Para entonces el archivo de S1 ya no cambia. Si David atrasa el bloque 2 y B3U sale primero, el montaje lo hace S1 en B2b. B3U entrega el componente (`en-flit/TarjetaRecogerEnFlit.tsx`) y N2 el dato.
+- **`FlitoRuta.tsx` (reparto del 2026-12-13, S1 ↔ S2, por delegación de David; sustituye al acuerdo del 2026-12-12):** todo el «Mi ruta» del §10.2 lo hace **B4-UI**, sobre B2b y B3U, junto con «Dónde entregar» de B4 (§7 de `docs/ux/logistica-direcciones-15021.md`). Eso incluye:
+  - el componente y el montaje de la tarjeta «Recoger en FLIT y entregar»;
+  - la etiqueta «Desde FLIT»;
+  - el vacío nuevo de «Entregas»;
+  - «Sin dirección»;
+  - `LlegadaFlitForm` fuera del recorrido, con «Esperando confirmación de FLIT».
+
+  Ni B2b ni B3U montan nada de esto. N2 entrega el dato (`recogerEnFlit`, `origen`), y B4-UI amplía el DTO con la copia del acta (municipio, indicaciones, contacto y teléfono), que va en la misma fila de `logPiiAccess`.
 - **PII (AGENTS.md §16):** `companiaNombre` sale de `clients.name` (no hay copia en el acta), así que, con tarjetas, `GET /mi-ruta` registra `registrarAccesoCliente` (`search`, `['name']`, una fila por tarjeta), como R7 y «En camino». La dirección de una tarjeta cuenta en la fila de `logPiiAccess` de B2a (`direccion_entrega`), con `recoger_en_flit=<n>` en el motivo solo si hay; sin tarjetas, el motivo de B2a no cambia.
 - **Test P1:** `en-flit.test.ts`: el handler (`completarRutaFlit(miRuta(ctx), ctx)` y los dos registros) y `completarRutaFlit` real con un `exec` doble (`recogerEnFlit` propio, ajeno con `operaAjenas`, y `entregas[].origen`). En pg (`db/flito-logistica.flit.pg.test.ts`): programar deja la tarjeta en la ruta del mensajero programado y en la de nadie más; despachada, es una entrega con `origen = 'flit'`.
 - **`MiRutaDto` no existe en develop:** lo crea B2a. Regla acordada con S1: **lo cablea el bloque que mergee segundo**.
@@ -570,16 +577,17 @@ Ningún archivo aparece en `danny` y en `jiwoon` a la vez.
   - `apps/web/src/lib/logisticaTramosApi.ts` (nuevo, patrón `lib/informes.ts`). La cabecera `Idempotency-Key`: si `api.ts` no la admite, se exporta **un** helper desde `api.ts`; nunca `export *`
   - `apps/web/src/lib/tramos.ts` (nuevo, puro): copy por `codigo`, chip de días, `componerDireccionLibre` (C1) y conteo por tramo
   - `components/flito/logistica/en-camino/`: `EtapaEnCamino.tsx`, `ModalNoLlego.tsx` y `ModalRecepcionCorreo.tsx`
-  - `components/flito/logistica/en-flit/`: `EtapaEnFlit.tsx`, `ModalProgramarEntrega.tsx`, `ModalSalidaExterna.tsx`, `BloqueDireccion.tsx` y `TarjetaRecogerEnFlit.tsx` (la monta S1, G14)
+  - `components/flito/logistica/en-flit/`: `EtapaEnFlit.tsx`, `ModalProgramarEntrega.tsx`, `ModalSalidaExterna.tsx` y `BloqueDireccion.tsx` (B4-UI lo reemplaza por `SelectorDireccion`). La tarjeta «Recoger en FLIT» pasó a B4-UI (reparto del 2026-12-13).
   - `components/flito/logistica/ModalDespacharActa.tsx`: sin lienzo ni nombre, mensajero programado preseleccionado, «Entrega en» y «Programada» desde `tramo`
   - `components/flito/logistica/TabActas.tsx`: «Despachar», «Recibir en «En camino»» (con un callback que conecta 1b), el subtítulo de origen, «La transportadora entregó» (P7), «Anular programación» (P13) y sin «Despachar» al proveedor en lo que sale de FLIT (P14)
-  - `components/flito/ruta/LlegadaFlit.tsx` y `components/flito/ruta/PasoEntrega.tsx` (§10.2)
-  - `apps/web/src/lib/viajesCliente.ts` (copy del §10.2)
   - `apps/web/src/pages/tarifas/PanelLogistica.tsx` (tercera tarifa; N1 ya tocó `lib/tarifas.ts`: se rebasea, no se reescribe)
   - `apps/web/src/components/finanzas/PanelViajesLogistica.tsx` y `lib/viajesLogisticaReporte.ts` si cuenta viajes (G10)
 - **Espera a 1b:** `apps/web/src/pages/FlitoLogistica.tsx` (pestañas y navegación), la ficha de ayuda de logística (skill `flit-ayuda-flito`) y `apps/web/e2e/tests/flito-logistica-en-flit.spec.ts`.
-- **Tras B2b en `develop`:** `apps/web/src/pages/FlitoRuta.tsx`. Solo tres cambios: el montaje de `TarjetaRecogerEnFlit`, la etiqueta «Desde FLIT» (`entregas[].origen`) y el vacío nuevo de «Entregas» (G14). Si B3U sale antes que B2b, lo monta S1.
-- **No toca:** `components/flito/ruta/*` (salvo los dos), `logistica/hoy/*`, `TabMotivosLlegada.tsx` (G16, lo cambia S1 en B2b) ni `FilaViajeLogistica.tsx` (G10, P5 confirmado por S1: no cambia).
+- **Pasó a B4-UI (reparto del 2026-12-13):**
+  - `apps/web/src/pages/FlitoRuta.tsx`: el montaje de la tarjeta «Recoger en FLIT», la etiqueta «Desde FLIT» (`entregas[].origen`) y el vacío nuevo de «Entregas» (G14);
+  - `components/flito/ruta/LlegadaFlit.tsx` y `components/flito/ruta/PasoEntrega.tsx` (§10.2);
+  - el copy del §10.2 en `apps/web/src/lib/viajesCliente.ts`.
+- **No toca:** `components/flito/ruta/*`, `logistica/hoy/*`, `TabMotivosLlegada.tsx` (G16, lo cambia S1 en B2b) ni `FilaViajeLogistica.tsx` (G10, P5 confirmado por S1: no cambia).
 
 ### Para S1 (fuera de N2 y B3U)
 

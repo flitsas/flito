@@ -5,7 +5,7 @@
 | Modo | **slim**: una sección nueva, la libreta, en dos entradas que ya existen, más dos deltas. El primero cambia el bloque de dirección de «Programar entrega» y «Salida externa». El segundo es el bloque «Dónde entregar» de «Mi ruta». Todo se compone con el kit `components/flit/`, sin componentes de kit ni colores nuevos |
 | Fuentes | Encargo B4 del hilo coordinador. Contrato `docs/diseno/epica-15021-logistica-recogida-del-dia.md`: §5.4, §7.4, §8, §9.4, §13.1 y §14.6. ADR-0062 D1 · `docs/ux/_principios-flito.md` · spec B3U `logistica-tramos-en-flit-15021.md` (§8, §9, §10.2 y §17). Análogas: `logistica/TabMotivosLlegada.tsx`, `clientes/CorreosEnvioSoportes.tsx` y `shell/useDesdeLg.ts` |
 | Maqueta | `docs/ux/maquetas/epica-15021-direcciones/`: descartable, con el shell y el kit reales y datos sintéticos. Vistas y capturas en el §14 |
-| Estado | **Propuesta, pendiente del «ok» de David.** Sin ese «ok», `jiwoon` no codea. Decisiones en el §12 y preguntas de contrato en el §13 |
+| Estado | **Aprobada por el equipo el 2026-12-13, por delegación de David (transmitida por S1).** Es el mismo «ok» de la maqueta del §12; no es un «ok» directo de David. Decisiones en el §12 y preguntas de contrato cerradas en el §13 |
 | Fuera de alcance | Menú «Configuración» de la consola (B5U, sesión S1) · DIVIPOLA · geocodificación o mapa embebido · reactivar una dirección desactivada · teléfono de la compañía cuando la entrega sale sin dirección (es texto de B3U) |
 
 ---
@@ -253,7 +253,7 @@ Las tres piezas de `direcciones/` componen el kit: no hay tokens, HEX ni utilida
 > - **P4.** Se reutiliza el listado de compañías de la consola si ya filtra al proveedor. Si no existe, B4-API añade `GET /api/flito/logistica/direcciones/companias`, con las mismas guardas de `ver`.
 > - **P5.** Sí: POST y PATCH aceptan `predeterminada` y hacen el cambio en la misma transacción. `POST /:id/predeterminada` se mantiene.
 > - **P6.** `GET /companias/:id` → `{ direcciones, ficha: { direccion, municipio } | null }`, con `ficha` tomada de `clients.address` y `clients.city`.
-> - **P7.** El DTO de «Mi ruta» lo amplía B2b (S1) con la copia del acta: municipio, indicaciones, contacto y teléfono. B4-API solo agrega las columnas del acta.
+> - **P7.** El DTO de «Mi ruta» lo amplía **B4-UI** (reparto del 2026-12-13, S1 ↔ S2; antes estaba asignado a B2b) con la copia del acta: municipio, indicaciones, contacto y teléfono. La lectura va en la misma fila de `logPiiAccess` de `GET /mi-ruta`. B4-API solo agrega las columnas del acta.
 > - **Contacto en el acta.** Si la dirección elegida tiene contacto, `contacto_nombre` es ese contacto; si no, queda el nombre de la compañía, como en N1. `contacto_telefono` es el de la dirección o `null`. `contacto_documento` no cambia.
 > - **Cierre de OT «directo al cliente» (contrato para B2a).** Usa la predeterminada de la libreta y, si no hay, la dirección de la ficha (opción A).
 
