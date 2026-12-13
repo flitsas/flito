@@ -7,21 +7,14 @@
 //   · NO se inventa cabecera: una línea de un sello anterior a N2 no trae `origen` ni `medio`, y se pinta como antes.
 import {
   MEDIO_TRAMO_LABEL, TIPO_DOCUMENTO_LOGISTICA_LABEL, esConceptoLineaLiquidable,
-  type ConceptoLineaVisible, type ConceptoTarifa, type LineaTrasladoLogistica,
+  type ConceptoTarifa, type LineaTrasladoLogistica,
 } from '@operaciones/shared-types';
 import { pesos } from './pesos';
 import { fechaCorta, lista, plural } from './recogidaHoy';
 import { etiquetaLlave } from './tarifas';
 
-/**
- * Una línea tal como la manda el desglose `vigente` de N2 (G10): con `incluido` y `sin_tarifa`, y `precio` null solo
- * sin tarifa. Es la forma que `LineaTrasladoLogistica` toma en shared-types con la implementación de N2; aquí se acepta
- * también la de antes (solo liquidables, precio siempre número), así que el panel compila y pinta con las dos.
- */
-export type LineaVisible = Omit<LineaTrasladoLogistica, 'conceptoPrecio' | 'precio'> & {
-  conceptoPrecio: ConceptoLineaVisible;
-  precio: number | null;
-};
+/** Una línea del desglose (G10): con `incluido` y `sin_tarifa`, y `precio` null solo sin tarifa. */
+export type LineaVisible = LineaTrasladoLogistica;
 
 /** Los cinco viajes que el panel nombra (§10.5). */
 export type ClaseTramo = 'a_flit' | 'correo' | 'desde_flit' | 'tercero' | 'al_cliente';

@@ -107,7 +107,7 @@ export default function ModalAnularViaje({ viaje, fechaTexto, programacion, onCl
 
         <FlitField label="Motivo de la anulación (obligatorio)">
           <textarea
-            className={`${flitInp} hover:bg-[var(--kit-hover)]`}
+            className={flitInp}
             rows={3}
             maxLength={MAX_MOTIVO}
             autoFocus

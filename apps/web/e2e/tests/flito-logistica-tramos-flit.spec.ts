@@ -231,6 +231,28 @@ test.describe('«En camino» (G1–G3)', () => {
     expect(reintentos).toBe(1);
   });
 
+  test('cargando: «En camino» anuncia la espera con su esqueleto y pinta los grupos cuando llega la lista', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // La respuesta se retiene hasta `liberar()`: el esqueleto se ve sin depender del tiempo.
+    let liberar = () => {};
+    const gate = new Promise<void>((r) => { liberar = () => r(); });
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, async (r) => {
+      await gate;
+      return r.fulfill(json(EN_CAMINO));
+    });
+    await abrirPestana(page, 'En camino');
+
+    const cargando = page.getByRole('status', { name: 'Cargando lo que viene en camino' });
+    await expect(cargando).toBeVisible();
+    await expect(cargando).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('button', { name: /^Recibí/ })).toHaveCount(0);
+    liberar();
+    await expect(page.getByRole('heading', { name: 'En camino a FLIT' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Recibí todo lo de Ana Prueba (2)' })).toBeVisible();
+    await expect(cargando).toHaveCount(0);
+  });
+
   test('recibir con sesión: un POST por mensajero, sin firma, con su Idempotency-Key', async ({ page }) => {
     await entrar(page);
     await mockConsola(page);
@@ -284,6 +306,39 @@ test.describe('«En camino» (G1–G3)', () => {
     await page.getByRole('button', { name: 'Recibí 1 de Ana Prueba' }).click();
     await expect(page.getByText('Recibido en FLIT: 1 documento de Ana Prueba. El que no llegó sigue en camino con su motivo.')).toBeVisible();
     expect(cuerpo).toEqual({ mensajeroId: 9, trasladoIds: [T_ANA], excepciones: [{ documentoId: 'dc-2', motivo: 'No venía en el sobre' }] });
+  });
+
+  test('«No llegó»: con 301 caracteres el motivo se queda en 300, el tope del campo, y viaja así', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => r.fulfill(json(EN_CAMINO)));
+    const cuerpos: Array<{ excepciones: Array<{ documentoId: string; motivo: string }> }> = [];
+    await page.route(/\/api\/flito\/logistica\/flit\/recepciones$/, (r) => {
+      cuerpos.push(r.request().postDataJSON());
+      return r.fulfill(json({ recibidos: 1, excepciones: 1, trasladoIds: [T_ANA] }));
+    });
+    await abrirPestana(page, 'En camino');
+
+    // 301 caracteres que terminan en letra: el `trim()` al confirmar no recorta nada de los 300 que quedan.
+    const largo = 'No venía en el sobre; '.repeat(14).slice(0, 301);
+    const tope = largo.slice(0, 300);
+    await page.getByRole('button', { name: 'No llegó: Licencia de tránsito ZZB 202' }).click();
+    const modal = page.getByRole('dialog', { name: 'No llegó' });
+    const motivo = modal.getByLabel('Motivo (obligatorio)');
+    await motivo.fill(largo);
+    // El campo no admite el carácter 301: se queda en 300, la cuenta lo dice y la regla sigue a la vista.
+    await expect(motivo).toHaveValue(tope);
+    await expect(modal.getByText('300/300')).toBeVisible();
+    await expect(motivo).toHaveAccessibleDescription(/De 3 a 300 caracteres\./);
+    const confirmar = modal.getByRole('button', { name: 'Marcar «No llegó»' });
+    await expect(confirmar).toBeEnabled();
+    await confirmar.click();
+    await expect(modal).toBeHidden();
+
+    await page.getByRole('button', { name: 'Recibí 1 de Ana Prueba' }).click();
+    await expect(page.getByText('Recibido en FLIT: 1 documento de Ana Prueba. El que no llegó sigue en camino con su motivo.')).toBeVisible();
+    expect(cuerpos).toHaveLength(1);
+    expect(cuerpos[0].excepciones).toEqual([{ documentoId: 'dc-2', motivo: tope }]);
   });
 
   test('recepción por correo: transportadora obligatoria, un costo por compañía y las llaves en el cuerpo', async ({ page }) => {
@@ -347,6 +402,67 @@ test.describe('«En camino» (G1–G3)', () => {
     expect(envios[1].clave).not.toBe(envios[0].clave);
   });
 
+  test('F1: el 422 RECEPCION_VACIA pide deshacer una marca «No llegó», sin «Reintentar» y sin volver a pedir la lista', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // Solo cuentan las lecturas de «En camino» posteriores al 422 (el modo estricto duplica la del montaje).
+    let rechazada = false;
+    let recargas = 0;
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => {
+      if (rechazada) recargas += 1;
+      return r.fulfill(json(EN_CAMINO));
+    });
+    await page.route(/\/api\/flito\/logistica\/flit\/recepciones$/, (r) => {
+      rechazada = true;
+      return r.fulfill(json({ error: 'RECEPCION_VACIA: sin documentos recibibles', codigo: 'RECEPCION_VACIA' }, 422));
+    });
+    await abrirPestana(page, 'En camino');
+    await page.getByRole('button', { name: 'No llegó: Licencia de tránsito ZZB 202' }).click();
+    const modal = page.getByRole('dialog', { name: 'No llegó' });
+    await modal.getByLabel('Motivo (obligatorio)').fill('No venía en el sobre');
+    await modal.getByRole('button', { name: 'Marcar «No llegó»' }).click();
+    await expect(modal).toBeHidden();
+    await page.getByRole('button', { name: 'Recibí 1 de Ana Prueba' }).click();
+
+    const aviso = page.getByRole('alert').filter({
+      hasText: 'No hay nada que recibir: todo está marcado «No llegó». Deshaga alguna marca para confirmar.',
+    });
+    await expect(aviso).toBeVisible();
+    await expect(aviso.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
+    await expect(page.getByText('sin documentos recibibles')).toHaveCount(0);
+    // La marca sigue en pantalla para deshacerla: el 422 no toca la lista.
+    await page.getByRole('button', { name: 'Deshacer «No llegó» de Licencia de tránsito ZZB 202' }).click();
+    await expect(page.getByRole('button', { name: 'Recibí todo lo de Ana Prueba (2)' })).toBeEnabled();
+    // Sin recarga hasta aquí (mutante: `recargar: true` → «En camino» se vuelve a pedir tras el 422).
+    expect(recargas).toBe(0);
+  });
+
+  test('F1: el 409 TRASLADO_NO_EN_RUTA dice que lo del mensajero cambió y vuelve a pedir «En camino»', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // Solo cuentan las lecturas de «En camino» posteriores al 409 (el modo estricto duplica la del montaje).
+    let rechazada = false;
+    let recargas = 0;
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => {
+      if (rechazada) recargas += 1;
+      return r.fulfill(json(EN_CAMINO));
+    });
+    await page.route(/\/api\/flito\/logistica\/flit\/recepciones$/, (r) => {
+      rechazada = true;
+      return r.fulfill(json({ error: 'TRASLADO_NO_EN_RUTA: estado=entregado', codigo: 'TRASLADO_NO_EN_RUTA' }, 409));
+    });
+    await abrirPestana(page, 'En camino');
+    await page.getByRole('button', { name: 'Recibí todo lo de Ana Prueba (2)' }).click();
+
+    const aviso = page.getByRole('alert').filter({
+      hasText: 'Lo de Ana Prueba cambió mientras lo revisaba. Actualizamos la lista; revise y vuelva a confirmar.',
+    });
+    await expect(aviso).toBeVisible();
+    await expect(aviso.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
+    await expect(page.getByText('estado=entregado')).toHaveCount(0);
+    await expect.poll(() => recargas).toBe(1);
+  });
+
   /** Marca las dos llaves del envío, abre la ventana y escribe transportadora y costos. */
   async function prepararCorreo(page: Page) {
     await abrirPestana(page, 'En camino');
@@ -386,6 +502,39 @@ test.describe('«En camino» (G1–G3)', () => {
     expect(envios).toHaveLength(2);
     expect(envios[1].body.porCompania.map((c) => c.companiaId)).toEqual([CONCESIONARIO.id]);
     expect(envios[1].clave).not.toBe(envios[0].clave);
+  });
+
+  test('F2: el 409 DOCUMENTO_NO_PENDIENTE nombra las placas, las saca con su chip y vuelve a pedir «En camino»', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // Solo cuentan las lecturas de «En camino» posteriores al 409 (el modo estricto duplica la del montaje).
+    let rechazada = false;
+    let recargas = 0;
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (r) => {
+      if (rechazada) recargas += 1;
+      return r.fulfill(json(enCaminoCorreo()));
+    });
+    await page.route(/\/api\/flito\/logistica\/flit\/recepciones\/correo$/, (r) => {
+      rechazada = true;
+      return r.fulfill(json({
+        error: 'DOCUMENTO_NO_PENDIENTE: estado=recogido', codigo: 'DOCUMENTO_NO_PENDIENTE', detalle: { documentos: [LLAVE_ZZC, LLAVE_ZZE] },
+      }, 409));
+    });
+    const modal = await prepararCorreo(page);
+
+    await expect(modal.getByText('No se recibió nada.')).toBeVisible();
+    await expect(modal.getByText(
+      'ZZC 314 y ZZE 515 ya no están pendientes: los recogió un mensajero o ya avanzó. Los quitamos de esta recepción; revise y vuelva a confirmar.',
+    )).toBeVisible();
+    await expect(modal.getByText('estado=recogido')).toHaveCount(0);
+    for (const placa of ['ZZC 314', 'ZZE 515']) {
+      const fila = modal.getByRole('listitem').filter({ hasText: placa });
+      await expect(fila.getByText('Ya no está pendiente')).toBeVisible();
+      await expect(fila.getByRole('checkbox')).not.toBeChecked();
+    }
+    // Sin nada dentro no se invita a confirmar.
+    await expect(modal.getByRole('button', { name: 'Recibir 0 documentos' })).toBeDisabled();
+    await expect.poll(() => recargas).toBe(1);
   });
 
   test('recepción por correo: el 422 de proveedor saca a esa compañía con su chip y se confirma el resto', async ({ page }) => {
@@ -528,6 +677,28 @@ test.describe('«En FLIT» (G4–G7)', () => {
     expect(reintentos).toBe(1);
   });
 
+  test('cargando: «En FLIT» anuncia la espera con su esqueleto y pinta los grupos cuando llega la lista', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // La respuesta se retiene hasta `liberar()`: el esqueleto se ve sin depender del tiempo.
+    let liberar = () => {};
+    const gate = new Promise<void>((r) => { liberar = () => r(); });
+    await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, async (r) => {
+      await gate;
+      return r.fulfill(json(EN_FLIT));
+    });
+    await abrirPestana(page, 'En FLIT');
+
+    const cargando = page.getByRole('status', { name: 'Cargando lo que está en FLIT' });
+    await expect(cargando).toBeVisible();
+    await expect(cargando).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('checkbox', { name: /^Seleccionar/ })).toHaveCount(0);
+    liberar();
+    await expect(page.getByRole('heading', { name: 'En FLIT', exact: true })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 107' })).toBeVisible();
+    await expect(cargando).toHaveCount(0);
+  });
+
   test('vacío por filtros, y las alertas del resumen son las de la compañía elegida', async ({ page }) => {
     await abrirEnFlit(page);
     const compania = page.getByRole('combobox', { name: 'Compañía' });
@@ -650,6 +821,31 @@ test.describe('«En FLIT» (G4–G7)', () => {
     await expect(modal.getByRole('button', { name: 'Programar entrega (1)' })).toBeEnabled();
     await expect(modal.getByText('conflicto')).toHaveCount(0);
     expect(intentos).toBe(1);
+  });
+
+  test('F3: el 422 TRASLADO_COMPANIA_MIXTA al programar se lee como cambio de la lista y vuelve a pedir «En FLIT»', async ({ page }) => {
+    await abrirEnFlit(page);
+    // Solo cuentan las lecturas de «En FLIT» posteriores al 422 (el modo estricto duplica la del montaje).
+    let rechazada = false;
+    let recargas = 0;
+    await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, (r) => {
+      if (rechazada) recargas += 1;
+      return r.fulfill(json(EN_FLIT));
+    });
+    await page.route(/\/api\/flito\/logistica\/flit\/entregas-programadas$/, (r) => {
+      rechazada = true;
+      return r.fulfill(json({ error: 'TRASLADO_COMPANIA_MIXTA: companias=5,7', codigo: 'TRASLADO_COMPANIA_MIXTA' }, 422));
+    });
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 107' }).check();
+    await page.getByRole('button', { name: 'Programar entrega (1)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Programar entrega' });
+    await modal.getByRole('combobox', { name: /Mensajero/ }).selectOption({ label: 'Ana Prueba' });
+    await modal.getByRole('button', { name: 'Programar entrega (1)' }).click();
+
+    await expect(modal.getByText('No se programó nada.')).toBeVisible();
+    await expect(modal.getByText('Lo de Ana Prueba cambió mientras lo revisaba. Actualizamos la lista; revise y vuelva a confirmar.')).toBeVisible();
+    await expect(modal.getByText('companias=5,7')).toHaveCount(0);
+    await expect.poll(() => recargas).toBe(1);
   });
 
   test('422 de mensajero no asignable: el error va bajo el select y la lista de mensajeros se recarga', async ({ page }) => {
@@ -875,6 +1071,32 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     expect(envios[0].clave).not.toBe('');
   });
 
+  test('F4 (P14): el 403 DESPACHO_SOLO_FLIT al despachar se lee con su copy y vuelve a pedir «Actas»', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // Solo cuentan las lecturas de «Actas» posteriores al 403 (el modo estricto duplica la del montaje).
+    let rechazado = false;
+    let recargas = 0;
+    await page.route(/\/api\/flito\/logistica\/actas$/, (r) => {
+      if (rechazado) recargas += 1;
+      return r.fulfill(json(ACTAS));
+    });
+    await page.route(/\/api\/flito\/logistica\/actas\/acta-p\/mensajeros$/, (r) => r.fulfill(json(MENSAJEROS_ACTA)));
+    await page.route(/\/api\/flito\/logistica\/traslados\/[^/]+\/despachar$/, (r) => {
+      rechazado = true;
+      return r.fulfill(json({ error: 'DESPACHO_SOLO_FLIT: origen=flit', codigo: 'DESPACHO_SOLO_FLIT' }, 403));
+    });
+    await abrirPestana(page, 'Actas');
+    await page.getByRole('button', { name: 'Despachar acta de Leasing Demo S.A.' }).click();
+    const modal = page.getByRole('dialog', { name: 'Despachar el viaje' });
+    await modal.getByRole('button', { name: 'Despachar a Ana Prueba' }).click();
+
+    await expect(modal.getByRole('alert').filter({ hasText: 'Lo que sale de FLIT lo despacha el personal de FLITO.' })).toBeVisible();
+    await expect(modal.getByText('origen=flit')).toHaveCount(0);
+    await expect(page.getByText('Viaje despachado a Ana Prueba.')).toHaveCount(0);
+    await expect.poll(() => recargas).toBe(1);
+  });
+
   test('«La transportadora entregó» cierra el envío por paquetería en tránsito', async ({ page }) => {
     await entrar(page);
     await mockConsola(page);
@@ -885,9 +1107,9 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     });
     await abrirPestana(page, 'Actas');
     await expect(page.getByRole('button', { name: /La transportadora entregó/ })).toHaveCount(1);
-    // Sin mensajero no hay receptor ausente que devolver: la paquetería en tránsito solo se confirma. El viaje con
-    // mensajero despachado sí conserva «Devolver».
-    await expect(page.getByRole('button', { name: 'Devolver acta de Concesionario Demo S.A.' })).toHaveCount(0);
+    // Decisión del equipo (2026-12-13): la paquetería despachada también ofrece «Devolver», para el paquete que la
+    // transportadora trae de vuelta (el API lo devuelve a «En FLIT»). El viaje con mensajero despachado, igual.
+    await expect(page.getByRole('button', { name: 'Devolver acta de Concesionario Demo S.A.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Devolver acta de Flota Demo S.A.S.' })).toBeVisible();
     await page.getByRole('button', { name: 'La transportadora entregó el acta de Concesionario Demo S.A.' }).click();
     const modal = page.getByRole('dialog', { name: 'La transportadora entregó' });
@@ -897,6 +1119,32 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     expect(pedido?.url).toContain(`/traslados/${T_PAQ}/entregado-transportadora`);
     expect(pedido?.body).toEqual({});
     expect(pedido?.clave).not.toBe('');
+  });
+
+  test('§10.1: el 409 TRASLADO_NO_EN_TRANSITO de «La transportadora entregó» se lee con su copy y vuelve a pedir «Actas»', async ({ page }) => {
+    await entrar(page);
+    await mockConsola(page);
+    // Solo cuentan las lecturas de «Actas» posteriores al 409 (el modo estricto duplica la del montaje).
+    let rechazado = false;
+    let recargas = 0;
+    await page.route(/\/api\/flito\/logistica\/actas$/, (r) => {
+      if (rechazado) recargas += 1;
+      return r.fulfill(json(ACTAS));
+    });
+    await page.route(/\/api\/flito\/logistica\/flit\/traslados\/[^/]+\/entregado-transportadora$/, (r) => {
+      rechazado = true;
+      return r.fulfill(json({ error: 'TRASLADO_NO_EN_TRANSITO: estado=entregado', codigo: 'TRASLADO_NO_EN_TRANSITO' }, 409));
+    });
+    await abrirPestana(page, 'Actas');
+    await page.getByRole('button', { name: 'La transportadora entregó el acta de Concesionario Demo S.A.' }).click();
+    const modal = page.getByRole('dialog', { name: 'La transportadora entregó' });
+    await modal.getByRole('button', { name: 'Confirmar entrega' }).click();
+
+    await expect(modal.getByText('No se confirmó la entrega.')).toBeVisible();
+    await expect(modal.getByText('Este envío ya no está en tránsito: ya se confirmó su entrega o cambió. Revise la lista actualizada.')).toBeVisible();
+    await expect(modal.getByText('estado=entregado')).toHaveCount(0);
+    await expect(page.getByText(/^Entrega confirmada/)).toHaveCount(0);
+    await expect.poll(() => recargas).toBe(1);
   });
 
   test('«Anular programación» con el motivo de la ventana de anular, solo en la entrega programada aún sin despachar', async ({ page }) => {

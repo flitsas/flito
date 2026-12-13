@@ -156,8 +156,9 @@ export default function PanelViajesLogistica({
     if (!vivo.current) return;
     if (r.aplicadas > 0) {
       toastOk(textoTarifaAplicada(r.aplicadas, nuevo?.traslados?.find((l) => l.id === linea.id)), { id: `tarifa-${linea.id}` });
-      onActualizar();
     }
+    // Con `omitidas` la línea cambió por otro lado (ya tenía precio o se liquidó): la «Logística» de la fila también.
+    if (r.aplicadas > 0 || r.omitidas.length > 0) onActualizar();
     focoPendiente.current = linea.id;
     setAplicando(null);
   };
@@ -278,7 +279,7 @@ function Cuerpo({ datos, avisos, accion }: { datos: DesgloseViajesLogistica; avi
             )}
 
             {tramos.length > 0 && (
-              <ul className={LISTA} aria-label="Viajes cobrados">
+              <ul className={LISTA} aria-label="Viajes del trámite">
                 {tramos.map((tramo) => (tramo.titulo === null
                   // Sello anterior a N2: sin `origen` ni `medio`, cada línea como antes y sin cabecera inventada.
                   ? tramo.lineas.map((l) => (

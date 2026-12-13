@@ -3067,7 +3067,7 @@ test.describe('HU #12628 — columna «Viajes» en la ampliada y panel de solo l
 
     await (await botonViajes(page, 'FLIT-2001')).click();
     const panel = panelViajes(page);
-    const lineas = panel.getByRole('list', { name: 'Viajes cobrados' }).getByRole('listitem');
+    const lineas = panel.getByRole('list', { name: 'Viajes del trámite' }).getByRole('listitem');
     await expect(lineas).toHaveCount(2);
     await expect(lineas.nth(0)).toContainText('Viaje a FLIT');
     await expect(lineas.nth(1)).toContainText('Entrega desde FLIT');

@@ -360,9 +360,9 @@ test.describe('Épica #15021 B3U-c — «Viajes de logística» por viaje, con �
     await expect(aviso).toBeVisible();
   });
 
-  test('con `omitidas` lo dice en una frase sin jerga y recarga el desglose', async ({ page }) => {
+  test('con `omitidas` lo dice en una frase sin jerga y recarga el desglose y la fila', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
-    await mockReporte(page);
+    const reporte = await mockReporte(page);
     const desgloses = await mockDesglose(page, MENSAJERO_Q5);
     // Otra persona la aplicó entretanto: el servidor la omite y el GET siguiente ya la trae con precio.
     await mockAplicar(page, [{ cuerpo: { aplicadas: 0, sinVigencia: [], omitidas: [LICENCIA_SIN_TARIFA] } }], () => {
@@ -370,6 +370,7 @@ test.describe('Épica #15021 B3U-c — «Viajes de logística» por viaje, con �
     });
     await abrirPanel(page);
     const getsAntes = desgloses.get;
+    const listasAntes = reporte.lista;
 
     await linea(page, 3).getByRole('button', { name: /^Aplicar tarifa/ }).click();
     await expect(panelViajes(page).locator('[data-aviso="omitidas"]')).toContainText(
@@ -378,6 +379,8 @@ test.describe('Épica #15021 B3U-c — «Viajes de logística» por viaje, con �
     await expect(linea(page, 3)).toContainText('$ 14.000');
     expect(desgloses.get).toBeGreaterThan(getsAntes);
     await expect(page.getByRole('status').filter({ hasText: 'Tarifa aplicada' })).toHaveCount(0);
+    // La línea cambió por otro lado: la celda «Logística» de la fila también (mutante: recargar solo con `aplicadas`).
+    await expect.poll(() => reporte.lista).toBeGreaterThan(listasAntes);
   });
 
   test('un error del API pasa por el copy de FLIT, nunca el texto crudo, y «Reintentar» repite la misma clave', async ({ page }) => {
@@ -429,6 +432,18 @@ test.describe('Épica #15021 B3U-c — «Viajes de logística» por viaje, con �
     expect(viajes.get).toBe(0);
   });
 
+  test('el pie pinta el total del servidor aunque no cuadre con la suma de las líneas', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockReporte(page);
+    // Las líneas suman $ 16.000 (la placa va incluida y la entrega sigue sin tarifa); el servidor dice $ 21.000.
+    await mockDesglose(page, { ...MENSAJERO_Q5, totalLogistica: 21000 });
+    await abrirPanel(page);
+
+    await expect(linea(page, 1)).toContainText('$ 16.000');
+    // mutante: sumar en la web (daría $ 16.000)
+    await expect(panelViajes(page).getByText('Total logística', { exact: true }).locator('..')).toHaveText('Total logística $ 21.000');
+  });
+
   test('un sello viejo sin los campos nuevos se pinta como antes, sin cabeceras inventadas', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockReporte(page);
@@ -445,7 +460,7 @@ test.describe('Épica #15021 B3U-c — «Viajes de logística» por viaje, con �
     await abrirPanel(page);
     const panel = panelViajes(page);
 
-    const filas = panel.getByRole('list', { name: 'Viajes cobrados' }).getByRole('listitem');
+    const filas = panel.getByRole('list', { name: 'Viajes del trámite' }).getByRole('listitem');
     await expect(filas).toHaveCount(2);
     await expect(filas.nth(0)).toContainText('Viaje a FLIT');
     await expect(filas.nth(0)).toContainText('$ 16.000');
