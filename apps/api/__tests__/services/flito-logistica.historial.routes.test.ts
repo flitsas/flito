@@ -1,6 +1,7 @@
 // Épica #15021, bloque 5 (delta §5.2) — `POST /api/flito/logistica/historial/buscar` por HTTP. En el F0 cubre lo que NO
 // depende del servicio (que responde 501 hasta la tanda 2): guardas por enlace y por función ([P-B5-5]: la compañía
-// recibe 403 sin que se mire el cuerpo), Zod con 400 `PLACA_INVALIDA` sin eco y la normalización del servidor
+// recibe 403 sin que se mire el cuerpo; la función es `logistica.consola.ver`, y el mensajero, que solo tiene
+// `logistica.documento.ver` por `accion.mi_ruta.ver`, recibe 403), Zod con 400 `PLACA_INVALIDA` sin eco y la normalización del servidor
 // ([P-B5-2]), el limitador de 10 por minuto por usuario (429 en el 11.º intento), `Cache-Control: no-store` en todas
 // las respuestas y que ningún log lleve la placa. El servicio real y su fila en `pii_access_log` llegan en la tanda 2.
 //
@@ -59,7 +60,10 @@ const { default: historialRoutes } = await import('../../src/modules/flito-logis
 const { errorHandler } = await import('../../src/shared/middleware/errorHandler.js');
 
 const BASE = '/api/flito/logistica/historial';
-const VER = 'logistica.documento.ver';
+/** La guarda de la búsqueda: la de la consola, no la del documento (decisión del equipo sobre el hallazgo de B5L). */
+const CONSOLA = 'logistica.consola.ver';
+/** La acción del mensajero: su ruta (`logistica.ruta.ver`) y, de `apoyo`, `logistica.documento.ver`. Sin la consola. */
+const MI_RUTA = 'accion.mi_ruta.ver';
 const PLACA_INVALIDA = { error: 'Placa inválida', codigo: 'PLACA_INVALIDA' };
 /** Todas las placas que este archivo envía: ninguna puede aparecer en un log. */
 const ENVIADAS = ['ZQX12', 'ZQX123', 'ZQX12D', 'zqx-12d', ' zq x123 ', 'ZQ1', 'ZQX1', 'ZQX12345', 'ZQ#123', 'ZQX 12 3 4 5 6 7 8 9 0 1'];
@@ -71,11 +75,16 @@ app.use(errorHandler);
 
 /** Un `sub` por caso: el limitador cuenta por usuario y su almacén en memoria vive todo el archivo. */
 type Quien = { role: string; sub: number; tipoEnlace?: string; flitoProveedorId?: string; funciones?: string[] };
-const ADMIN = (sub: number): Quien => ({ role: 'admin', sub, funciones: [VER] });
-const PROVEEDOR: Quien = { role: 'proveedor_x', sub: 77, tipoEnlace: 'proveedor', flitoProveedorId: h.proveedor, funciones: [VER] };
-const COMPANIA: Quien = { role: 'cliente', sub: 88, tipoEnlace: 'compania', funciones: [VER] };
-// Un rol sin ninguna función (el auditor SÍ tiene `logistica.documento.ver`: lectura transversal).
+const ADMIN = (sub: number): Quien => ({ role: 'admin', sub, funciones: [CONSOLA] });
+const PROVEEDOR: Quien = { role: 'proveedor_x', sub: 77, tipoEnlace: 'proveedor', flitoProveedorId: h.proveedor, funciones: [CONSOLA] };
+const COMPANIA: Quien = { role: 'cliente', sub: 88, tipoEnlace: 'compania', funciones: [CONSOLA] };
+// Un rol sin ninguna función (el auditor SÍ tiene `logistica.consola.ver`: lectura transversal).
 const SIN_FUNCION: Quien = { role: 'sin_funciones_x', sub: 2 };
+// El mensajero interno de FLITO (sin enlace) y el de un proveedor: tienen el documento por `apoyo`, no la consola.
+const MENSAJERO_FLITO: Quien = { role: 'mensajero', sub: 31, funciones: [MI_RUTA] };
+const MENSAJERO_PROVEEDOR: Quien = {
+  role: 'mensajero_proveedor_x', sub: 32, tipoEnlace: 'proveedor', flitoProveedorId: h.proveedor, funciones: [MI_RUTA],
+};
 
 async function buscar(quien: Quien, cuerpo: unknown) {
   return request(app).post(`${BASE}/buscar`).set('Authorization', `Bearer ${await testToken(quien as never)}`).send(cuerpo as object);
@@ -91,7 +100,7 @@ describe('Épica #15021, bloque 5 — historial por placa: guardas', () => {
     }
   });
 
-  it('sin `logistica.documento.ver` → 403; Operaciones y el proveedor con la función pasan las guardas (501 del stub)', async () => {
+  it('sin `logistica.consola.ver` → 403; Operaciones y el proveedor con la función pasan las guardas (501 del stub)', async () => {
     const sin = await buscar(SIN_FUNCION, { placa: 'ZQX123' });
     expect(sin.status).toBe(403);
     expect(sin.headers['cache-control']).toBe('no-store');
@@ -102,6 +111,20 @@ describe('Épica #15021, bloque 5 — historial por placa: guardas', () => {
       expect(JSON.stringify(r.body)).not.toContain('ZQX123');
     }
     expect(h.piiMock).not.toHaveBeenCalled(); // sin búsqueda (stub), no hay lectura que registrar
+  });
+
+  it('el mensajero, con `logistica.documento.ver` (de `accion.mi_ruta.ver`) pero sin la consola, recibe 403: el de FLITO (sin enlace) y el de un proveedor', async () => {
+    for (const quien of [MENSAJERO_FLITO, MENSAJERO_PROVEEDOR]) {
+      const r = await buscar(quien, { placa: 'ZQX123' });
+      expect([quien.role, r.status]).toEqual([quien.role, 403]);
+      expect(r.body.codigo).not.toBe('PLACA_INVALIDA');
+      expect(JSON.stringify(r.body)).not.toContain('ZQX123');
+      expect(r.headers['cache-control']).toBe('no-store');
+    }
+    // Control: el 403 es por la consola. El mismo mensajero de FLITO, con la consola concedida, pasa las guardas.
+    const conConsola: Quien = { ...MENSAJERO_FLITO, sub: 33, funciones: [MI_RUTA, CONSOLA] };
+    expect((await buscar(conConsola, { placa: 'ZQX123' })).status).toBe(501);
+    expect(h.piiMock).not.toHaveBeenCalled();
   });
 
   it('sin sesión → 401', async () => {

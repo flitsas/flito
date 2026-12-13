@@ -252,7 +252,8 @@ export interface HistorialPlacaRespuesta { placa: string; tramites: HistorialPla
 
 - **Ruta:** `POST /api/flito/logistica/historial/buscar`, en el router nuevo `flito-logistica-historial.routes.ts`.
   - Se monta en `app.ts` con `conAlcance('logistica', …)` **antes** de `app.use('/api/flito/logistica', …)` (`app.ts:360`).
-  - Guardas: `soloSinEnlaceOProveedor()` + `exigirFuncion('logistica.documento.ver')` + `historialPlacaLimiter`. Va con `Cache-Control: no-store`.
+  - Guardas: `soloSinEnlaceOProveedor()` + `exigirFuncion('logistica.consola.ver')` + `historialPlacaLimiter`. Va con `Cache-Control: no-store`.
+  - **Por qué la consola y no el documento** (decisión del equipo, 2026-12-13, sobre un hallazgo de B5L): `logistica.documento.ver` la tiene también el mensajero, por el `apoyo` de `accion.mi_ruta.ver`, y un mensajero interno sin enlace podría buscar cualquier placa de todas las compañías. `logistica.consola.ver` la dan `accion.logistica.ver_consola` (`admin`, `auditor` y `proveedor`) y la fila directa de `admin`: busca quien ya ve la tabla de la consola. Sin función nueva ni migración. El mensajero, sin la consola, recibe 403.
 - **Zod:** `{ placa: z.string().max(20).transform(normalizarPlacaLogistica).pipe(z.string().regex(RE_PLACA_LOGISTICA)) }`, `.strict()`.
   - Con error, 400 `{ error: 'Placa inválida', codigo: 'PLACA_INVALIDA' }`, **sin** repetir lo que llegó.
   - Cubre vacía, menos de 5, más de 7 y otros signos.
@@ -364,7 +365,7 @@ export interface ContextoHitoDto {
   - los umbrales `dias_alerta_sin_recoger` y `dias_alerta_en_flit` existen desde el bloque 1;
   - `withLock` usa `system_locks`;
   - el historial y la línea de tiempo son lecturas.
-  - No hay funciones de permiso nuevas: se usa `logistica.documento.ver`.
+  - No hay funciones de permiso nuevas: la búsqueda por placa usa `logistica.consola.ver` (§5.2).
 - **`albert`:** no aplica. Si al medir en DEV la búsqueda por placa resulta lenta (R12), el índice de expresión sobre `vehicles.plate` va en una migración nueva (`NNNN_…`, número al integrar) y entonces sí pasa por `albert`.
 
 ## 9. Partición y archivos
@@ -396,7 +397,7 @@ Ningún archivo va en dos PR del bloque.
   - `apps/api/__tests__/fixtures/permisos-rutas-reconducidas.ts`;
   - `apps/api/__tests__/services/frontera-enlace.centinela.test.ts`;
   - y los conteos de `apps/api/__tests__/services/permisos-catalogo.test.ts`.
-  - Sin función nueva: la búsqueda va con `logistica.documento.ver` (`admin` y `proveedor`); `conteo` es transversal.
+  - Sin función nueva: la búsqueda va con `logistica.consola.ver` (`admin`, `auditor` y `proveedor`; §5.2); `conteo` es transversal.
 - `contracts/openapi/flito-api.v1.yaml`: regenerado con `npm run contrato:generar`, nunca a mano
 
 **Servicios** (`…/` = `apps/api/src/modules/flito-logistica/`):
@@ -554,7 +555,7 @@ Más `npm run build -w packages/shared-types` y `NODE_OPTIONS=--max-old-space-si
 
 | Dónde | Qué queda | Mitigación |
 |---|---|---|
-| `POST /historial/buscar` | La placa (cuasi-PII) en el **body**. La respuesta trae el nombre de la compañía (persona natural posible) | `logistica.documento.ver` y el alcance de la tabla (`condicionTramitesLogistica`). La compañía queda fuera (P-B5-5). DTO sin propietario, NIT ni VIN. `logPiiAccess` `search` en toda búsqueda. La placa no va en logs, errores ni `motivo`. Limitador de 10 por minuto. No expone nada que la tabla del mismo alcance no muestre ya: el limitador es de carga, y el control es la función, el alcance y el rastro |
+| `POST /historial/buscar` | La placa (cuasi-PII) en el **body**. La respuesta trae el nombre de la compañía (persona natural posible) | Busca quien ve la consola: `logistica.consola.ver` (`admin`, `auditor` y el `proveedor`, este con su alcance), nunca el mensajero (tiene `logistica.documento.ver` por el `apoyo` de «Mi ruta», no la consola: 403). Y el alcance de la tabla (`condicionTramitesLogistica`). La compañía queda fuera (P-B5-5). DTO sin propietario, NIT ni VIN. `logPiiAccess` `search` en toda búsqueda. La placa no va en logs, errores ni `motivo`. Limitador de 10 por minuto. No expone nada que la tabla del mismo alcance no muestre ya: el limitador es de carga, y el control es la función, el alcance y el rastro |
 | `GET /avisos/conteo` | Un número | Transversal, solo del usuario del token, sin PII. Por eso no registra (X1) |
 | `GET /avisos` (lista) | Nombres de compañía | Se pide solo al abrir el panel. El registro de `registrarLecturaCompania` queda en las vistas reales |
 | Línea de tiempo | Nombres de usuarios de FLIT o del proveedor, organismos y compañías | Las reglas de hoy (`ajenoAlProveedor`). Nada del titular. Tramos sin costo |

@@ -46010,11 +46010,11 @@ paths:
       tags:
         - flito-logistica
       summary: POST /api/flito/logistica/historial/buscar
-      description: "Fuente: apps/api/src/modules/flito-logistica/flito-logistica-historial.routes.ts. Exige la función: logistica.documento.ver."
+      description: "Fuente: apps/api/src/modules/flito-logistica/flito-logistica-historial.routes.ts. Exige la función: logistica.consola.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - logistica.documento.ver
+        - logistica.consola.ver
       requestBody:
         content:
           application/json:

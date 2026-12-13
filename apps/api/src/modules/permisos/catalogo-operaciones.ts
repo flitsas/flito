@@ -362,7 +362,7 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGR} POST /novedades/:id/resolver`, 'logistica.recogida.operar', ...REC_OPERAR),
   op(`${LOGR} GET /ots/:otId/items`, 'logistica.recogida.ver', ...REC_VER),
   // Épica #15021, bloque 5: el historial por placa. Misma función (y mismos textos) que las otras lecturas del documento.
-  op(`${LOGH} POST /buscar`, 'logistica.documento.ver', 'Ver un documento en logística', 'Consultar el detalle y el recorrido de un documento.'),
+  op(`${LOGH} POST /buscar`, 'logistica.consola.ver', 'Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),

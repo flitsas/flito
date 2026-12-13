@@ -343,7 +343,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/novedades/:id/resolver', codigo: 'logistica.recogida.operar' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/ots/:otId/items', codigo: 'logistica.recogida.ver' },
   // Épica #15021, bloque 5: el historial por placa (sin función nueva: `logistica.documento.ver`).
-  { fichero: 'flito-logistica/flito-logistica-historial.routes.ts', metodo: 'POST', ruta: '/buscar', codigo: 'logistica.documento.ver' },
+  { fichero: 'flito-logistica/flito-logistica-historial.routes.ts', metodo: 'POST', ruta: '/buscar', codigo: 'logistica.consola.ver' },
   // flito-conciliacion/flito-conciliacion.routes.ts
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'POST', ruta: '/boletas', codigo: 'conciliacion.boleta.cargar' },
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'GET', ruta: '/boletas', codigo: 'conciliacion.boletas.listar' },

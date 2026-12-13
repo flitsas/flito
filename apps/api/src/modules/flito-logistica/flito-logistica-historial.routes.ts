@@ -11,7 +11,10 @@
 // Guardas (la función va EN LA MISMA LÍNEA del `router.<verbo>`: así la lee el inventario de permisos):
 //   · [P-B5-5] `soloSinEnlaceOProveedor()`: el enlace de compañía recibe 403 sin que se mire el cuerpo. Su tabla de
 //     «Historial» ya le muestra sus trámites, y buscar por placa cruzaría los de otra compañía (traspaso).
-//   · `exigirFuncion('logistica.documento.ver')` (`admin` y `proveedor`): sin función nueva.
+//   · `exigirFuncion('logistica.consola.ver')`: la de la CONSOLA, no la del documento. `logistica.documento.ver` la
+//     tiene también el mensajero (el `apoyo` de `accion.mi_ruta.ver`), y un mensajero interno sin enlace buscaría
+//     cualquier placa de todas las compañías. La consola la dan `accion.logistica.ver_consola` (`admin`, `auditor` y
+//     `proveedor`) y la fila directa de `admin`: quien busca es quien ya ve la tabla. Sin función nueva ni migración.
 //   · [P-B5-2] `historialPlacaLimiter`: 10 búsquedas por minuto por usuario → 429.
 // PII (reglas 14 y 16): la placa (cuasi-PII) va en el BODY, nunca en la URL. No va en logs, ni en el motivo de
 // `pii_access_log`, ni en los errores: el 400 no repite lo que llegó. Toda búsqueda que responde, también con 0
@@ -59,7 +62,7 @@ async function registrarBusqueda(req: Request, n: number): Promise<void> {
   }
 }
 
-router.post('/buscar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.documento.ver'), historialPlacaLimiter, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/buscar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.consola.ver'), historialPlacaLimiter, async (req: Request, res: Response, next: NextFunction) => {
   const parsed = buscarSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json(PLACA_INVALIDA);
