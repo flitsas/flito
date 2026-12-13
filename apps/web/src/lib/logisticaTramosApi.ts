@@ -4,10 +4,11 @@
 //
 // Todo pasa por `api.ts` (Bearer, timeout y cierre de sesión): nada de `fetch` suelto. En la URL solo van uuid o el id
 // entero interno de la compañía (AGENTS §14): placas, llaves e ids de documento viajan en el body. Las escrituras llevan
-// `Idempotency-Key` (`api.post` admite cabeceras extra). Lo importan solo componentes lazy de la consola (R10).
+// `Idempotency-Key` (`api.post` admite cabeceras extra). Lo importan solo componentes lazy: la consola y, desde B3U-c, el
+// panel «Viajes de logística» del Reporte de costos (R10).
 import type {
-  EnCaminoDto, EnFlitDto, EntregadoTransportadoraDto, MensajerosEntregaDto, ProgramarEntregaCuerpo, RecepcionCorreoCuerpo,
-  RecepcionDto, RecibirEnFlitCuerpo, SalidaExternaCuerpo, TrasladoCreadoDto,
+  AplicarTarifaCuerpo, AplicarTarifaDto, EnCaminoDto, EnFlitDto, EntregadoTransportadoraDto, MensajerosEntregaDto,
+  ProgramarEntregaCuerpo, RecepcionCorreoCuerpo, RecepcionDto, RecibirEnFlitCuerpo, SalidaExternaCuerpo, TrasladoCreadoDto,
 } from '@operaciones/shared-types';
 import { api, ApiError } from './api';
 import { describirErrorFlit, type AccionFlit, type ContextoErrorFlit, type ErrorFlitUi } from './tramos';
@@ -86,6 +87,14 @@ export function despacharConSesion(trasladoId: string, mensajeroId: number, clav
  */
 export function anularProgramacion(trasladoId: string, motivo: string, clave: string): Promise<unknown> {
   return api.post<unknown>(`${LOGISTICA}/traslados/${enRuta(trasladoId)}/anular`, { motivo }, conClave(clave));
+}
+
+/**
+ * `POST /lineas/aplicar-tarifa` (G9, D7): las líneas `sin_tarifa` toman la tarifa vigente AL APLICAR (C2). La respuesta
+ * dice cuántas se aplicaron, cuáles siguen sin vigencia y cuáles no se tocaron. Solo sin enlace.
+ */
+export function aplicarTarifa(cuerpo: AplicarTarifaCuerpo, clave: string): Promise<AplicarTarifaDto> {
+  return api.post<AplicarTarifaDto>(`${BASE}/lineas/aplicar-tarifa`, cuerpo, conClave(clave));
 }
 
 /** Copy por `codigo` de un error de estas rutas (nunca el texto crudo del servidor). */

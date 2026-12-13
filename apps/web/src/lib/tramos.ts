@@ -18,7 +18,7 @@ import { aLasHora, diaBogota, fechaCorta } from './recogidaHoy';
 // ── Errores ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Qué se estaba haciendo: cambia el texto de red y el «nada se guardó» del aviso. */
-export type AccionFlit = 'recibir' | 'correo' | 'programar' | 'salida' | 'transportadora' | 'anular' | 'despachar';
+export type AccionFlit = 'recibir' | 'correo' | 'programar' | 'salida' | 'transportadora' | 'anular' | 'despachar' | 'tarifa';
 
 const NADA_GUARDADO: Record<AccionFlit, string> = {
   recibir: 'No se recibió nada.',
@@ -28,6 +28,7 @@ const NADA_GUARDADO: Record<AccionFlit, string> = {
   transportadora: 'No se confirmó la entrega.',
   anular: 'No se anuló la programación.',
   despachar: 'No se despachó el viaje.',
+  tarifa: 'No se aplicó la tarifa.',
 };
 
 const TEXTO_RED: Record<AccionFlit, string> = {
@@ -38,6 +39,7 @@ const TEXTO_RED: Record<AccionFlit, string> = {
   transportadora: 'No se pudo confirmar la entrega de la transportadora. Revise la conexión e inténtelo de nuevo.',
   anular: 'No se pudo anular la programación. Revise la conexión e inténtelo de nuevo.',
   despachar: 'No se pudo despachar el viaje. Revise la conexión e inténtelo de nuevo.',
+  tarifa: 'No se pudo aplicar la tarifa. Revise la conexión e inténtelo de nuevo.',
 };
 
 const DE_ESTA: Record<AccionFlit, string> = {
@@ -48,6 +50,7 @@ const DE_ESTA: Record<AccionFlit, string> = {
   transportadora: 'esta confirmación',
   anular: 'esta anulación',
   despachar: 'este despacho',
+  tarifa: 'esta línea',
 };
 
 /** Lo que la vista necesita para nombrar lo que cambió, desde sus propios datos (nunca desde el cuerpo del error). */
@@ -116,6 +119,8 @@ export function nombrarPlacas(placas: readonly string[], respaldo = 'Un document
 
 /** Texto bajo el campo para un 400 `DATOS_INVALIDOS` (la ruta viene en `campo`). */
 export function textoCampoInvalido(campo: string, accion: AccionFlit): string {
+  // «Aplicar tarifa» (G9) no tiene formulario: el único dato es la línea, que sale del desglose.
+  if (accion === 'tarifa') return 'No se reconoció la línea. Actualice el panel e inténtelo de nuevo.';
   if (campo === 'transportadora') {
     return accion === 'correo' ? 'Escriba la transportadora que trajo el envío.' : 'Escriba la transportadora.';
   }
