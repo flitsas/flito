@@ -85,18 +85,6 @@ export function mensajeRegistrarViaje(e: unknown, nombre: string, destino: Desti
   return 'No se pudo registrar el viaje. Las LT siguen aquí; vuelva a intentarlo.';
 }
 
-/** Errores de POST /traslados/:id/entregar cuando el destino es FLIT. En el paso, no en toast. */
-export function mensajeLlegadaFlit(e: unknown): string {
-  const c = codigoDe(e);
-  if (c === 'FIRMA_LLEGADA_REQUERIDA') return 'Falta la firma de quien recibe en FLIT.';
-  if (c === 'DATOS_INVALIDOS') return 'La llegada a FLIT no lleva cédula ni nombre.';
-  if (c === 'TRASLADO_ESTADO_NO_ADMISIBLE' || c === 'ACTA_ESTADO_NO_ADMISIBLE') {
-    return 'Este viaje ya no está en ruta. Vuelva y recargue.';
-  }
-  if (e instanceof ApiError && e.status === 403) return 'Esta llegada no es suya.';
-  return 'No se pudo registrar la llegada. La firma sigue aquí; vuelva a intentarlo.';
-}
-
 /** Errores de POST /actas/:id/entregar → copy en el paso. */
 export function mensajeEntregar(e: unknown): string {
   const c = codigoDe(e);

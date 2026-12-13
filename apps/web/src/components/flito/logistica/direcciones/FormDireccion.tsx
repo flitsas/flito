@@ -18,7 +18,8 @@ import { toastError } from '../../../flit/ToastFlito';
 import { flitBtnPrimary, flitBtnSecondary } from '../../../flit/flitPageKit';
 import { direccionesApi, esAliasRepetido, esDireccionNoEncontrada, esTopeDirecciones } from './direccionesApi';
 import { COPY_DIRECCIONES as C, TOAST_DIRECCIONES, telefonoValido } from './direccionesUi';
-import { AYUDA, Botonera, Campo, Casilla, TINTA_1, TINTA_2 } from './piezasDireccion';
+import { Botonera, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
+import { AYUDA_CAMPO as AYUDA, Campo, Casilla } from '../piezasTramos';
 
 interface Valores {
   alias: string; direccion: string; municipio: string; indicaciones: string; contactoNombre: string; contactoTelefono: string;
@@ -170,7 +171,7 @@ export default function FormDireccion({
           disabled={guardando} placeholder="Ej.: recepción del piso 5, preguntar por Contabilidad" onCambio={(x) => set('indicaciones', x)} />
         <Campo label="Contacto" opcional maxLength={L.contactoNombre} valor={v.contactoNombre}
           onCambio={(x) => set('contactoNombre', x)} disabled={guardando} />
-        <Campo label="Teléfono del contacto" opcional tel maxLength={L.contactoTelefono} valor={v.contactoTelefono}
+        <Campo label="Teléfono del contacto" opcional inputMode="tel" maxLength={L.contactoTelefono} valor={v.contactoTelefono}
           disabled={guardando} error={err.telefono} onCambio={(x) => set('contactoTelefono', x)} />
         <p className={`${AYUDA} !mt-0 sm:col-span-2`}>{C.notaPersonal}</p>
         {!editando?.predeterminada && (

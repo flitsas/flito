@@ -7,6 +7,8 @@ import type { Page, Route } from '@playwright/test';
 import { DATOS_DEMO, EMPRESAS_DEMO, NOMBRES_DEMO } from './datos-demo';
 
 export const CIA_DIRECCIONES = { id: 41, nombre: EMPRESAS_DEMO[0] } as const;
+/** La dirección de la ficha de la compañía demo (`clients.address` + `clients.city`). */
+export const FICHA_DEMO = { direccion: 'Calle 1 # 2-3', municipio: 'Loma Verde' } as const;
 
 export interface DireccionDemo {
   id: string; companiaId: number; alias: string; direccion: string; municipio: string; indicaciones: string | null;
@@ -66,6 +68,13 @@ export interface OpcionesLibreta {
   /** Retiene las cargas hasta `soltarCarga()` (estado «cargando»). */
   retenerCarga?: boolean;
   fallas?: Partial<Record<AccionLibreta, FallaLibreta>>;
+  /** La dirección de la ficha que trae el GET (`null` = la ficha no tiene dirección). Por defecto, una demo. */
+  ficha?: { direccion: string; municipio: string | null } | null;
+  /** `GET /companias` (consola): la lista, o el `status` con que falla (403 quita la pestaña). */
+  companias?: ReadonlyArray<{ id: number; nombre: string }>;
+  companiasFalla?: number;
+  /** El GET de la libreta responde 403 (sin alcance). */
+  cargaSinAcceso?: boolean;
 }
 
 export interface PedidoLibreta { metodo: string; ruta: string; cuerpo: unknown }
@@ -92,11 +101,17 @@ export async function mockLibreta(page: Page, o: OpcionesLibreta = {}) {
     pedidos.push({ metodo, ruta, cuerpo });
 
     const deCompania = `/companias/${CIA_DIRECCIONES.id}`;
+    if (metodo === 'GET' && ruta === '/companias') {
+      if (o.companiasFalla) return json(route, o.companiasFalla, { error: 'Sin acceso' });
+      return json(route, 200, o.companias ?? [CIA_DIRECCIONES]);
+    }
     if (metodo === 'GET' && ruta === deCompania) {
       cargas += 1;
       await retenida;
+      if (o.cargaSinAcceso) return json(route, 403, { error: 'Sin acceso' });
       if (rota) return json(route, 500, { error: 'Error interno del servidor' });
-      return json(route, 200, { direcciones: lista, ficha: { direccion: 'Calle 1 # 2-3', municipio: 'Loma Verde' } });
+      const ficha = o.ficha === undefined ? FICHA_DEMO : o.ficha;
+      return json(route, 200, { direcciones: lista, ficha });
     }
     const m = /^\/([0-9a-f-]{36})(\/predeterminada|\/desactivar)?$/.exec(ruta);
     const accion: AccionLibreta | null = metodo === 'POST' && ruta === deCompania ? 'crear'

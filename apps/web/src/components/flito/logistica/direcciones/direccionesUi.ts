@@ -72,6 +72,27 @@ export const COPY_DIRECCIONES = {
   errorPredeterminada: (alias: string) => `No pudimos marcar «${alias}» como predeterminada. Inténtelo de nuevo.`,
   errorDesactivar: (alias: string) => `No pudimos desactivar «${alias}». Inténtelo de nuevo.`,
   noEncontrada: 'Esa dirección ya no está. Recargamos la lista.',
+  // Selector de los modales (UX §6 y §8)
+  selectorCargando: (cia: string) => `Cargando las direcciones guardadas de ${cia}`,
+  selectorErrorCarga: 'No pudimos cargar las direcciones guardadas.',
+  selectorErrorDetalle: 'Mientras tanto puede escribir la dirección o seguir sin dirección.',
+  selectorElegir: 'Elija una dirección guardada, o cambie a «Otra dirección» o «Sin dirección».',
+  selectorDeLaFicha: 'Tomada de la ficha de la compañía.',
+  selectorSinGuardar: 'Si no la guarda, vale solo para esta entrega.',
+  selectorPrimera: (cia: string) => `${cia} aún no tiene direcciones guardadas: si la guarda, la próxima vez viene elegida.`,
+  selectorLlena: (cia: string) =>
+    `${cia} ya tiene ${TOPE_DIRECCIONES_ACTIVAS} direcciones guardadas, el máximo. Esta vale solo para esta entrega.`,
+  selectorAyudaAlias: 'Así la encuentra la próxima vez. No se repite en la compañía.',
+  selectorFaltaAlias: 'Escriba un alias para guardarla, o desmarque «Guardar para la próxima».',
+  selectorAliasRepetido: (alias: string) =>
+    `Ya existe una dirección guardada con el alias «${alias}». Cambie el alias o desmarque «Guardar para la próxima».`,
+  selectorTope: `Ya hay ${TOPE_DIRECCIONES_ACTIVAS} direcciones guardadas. Desmarque «Guardar para la próxima» para programar con esta dirección.`,
+  selectorSinDireccion: 'La entrega sale sin dirección: el mensajero confirma con la compañía dónde entregar. No hace falta para seguir.',
+  /** Cola del toast de éxito del modal: solo el alias, nunca la dirección, el contacto ni el teléfono (regla 14). */
+  toastGuardada: (alias: string) => `«${alias}» quedó guardada en las direcciones de la compañía.`,
+  // Pestaña de la consola (UX §8)
+  consola: 'Las direcciones de cada compañía. Se eligen al programar una entrega o una salida por paquetería: la predeterminada viene elegida.',
+  consolaProveedor: 'Las direcciones de sus compañías. Se eligen al programar una entrega: la predeterminada viene elegida.',
 } as const;
 
 /** Ids de toast: uno de éxito y uno de error, para que se reemplacen en vez de apilarse. */

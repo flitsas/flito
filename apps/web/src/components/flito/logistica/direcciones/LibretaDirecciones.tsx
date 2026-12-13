@@ -21,9 +21,10 @@ import {
 } from '../../../flit/flitPageKit';
 import { useDesdeLg } from '../../../shell/useDesdeLg';
 import FormDireccion from './FormDireccion';
+import { ApiError } from '../../../../lib/api';
 import { direccionesApi, esDireccionNoEncontrada } from './direccionesApi';
 import { COPY_DIRECCIONES as C, TOAST_DIRECCIONES, ordenarDirecciones, textoContacto } from './direccionesUi';
-import { Botonera, DosLineas, TINTA_1, TINTA_2 } from './piezasDireccion';
+import { Botonera, DosLineas, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
 
 /** `lista` en la ficha de Clientes (modal de 672 px: cinco columnas no caben); `tabla` en la consola: tabla desde `lg`
  *  y lista por debajo. Mismos datos, acciones, textos y estados. */
@@ -53,13 +54,15 @@ function Contacto({ d }: { d: DireccionClienteDto }) {
   return <span className={TINTA_2}>Sin contacto</span>;
 }
 
-export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGestionar, variante = 'lista' }: {
+export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGestionar, variante = 'lista', onSinAcceso }: {
   /** `clients.id` (entero interno, opaco). */
   companiaId: number;
   companiaNombre: string;
   /** `logistica.direcciones.gestionar`. Sin ella la libreta es de solo lectura: ni acciones ni primaria. */
   puedeGestionar: boolean;
   variante?: VarianteLibreta;
+  /** El GET respondió 403: quien la monta quita la entrada (patrón `perder(...)` de la consola). */
+  onSinAcceso?: () => void;
 }) {
   const desdeLg = useDesdeLg();
   const comoTabla = variante === 'tabla' && desdeLg;
@@ -72,6 +75,8 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
   const [marcando, setMarcando] = useState<string | null>(null);
   const [enfocarAgregar, setEnfocarAgregar] = useState(false);
   const pedido = useRef(0);
+  const sinAccesoRef = useRef(onSinAcceso);
+  sinAccesoRef.current = onSinAcceso;
   const agregarRef = useRef<HTMLButtonElement>(null);
   const topeRef = useRef<HTMLDivElement>(null);
   const confirmarRef = useRef<HTMLHeadingElement>(null);
@@ -88,7 +93,11 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
         setLista(ordenarDirecciones(r.direcciones));
         setCarga('ok');
       })
-      .catch(() => { if (n === pedido.current) setCarga('error'); });
+      .catch((e: unknown) => {
+        if (n !== pedido.current) return;
+        if (e instanceof ApiError && e.status === 403 && sinAccesoRef.current) { sinAccesoRef.current(); return; }
+        setCarga('error');
+      });
   }, [companiaId]);
 
   useEffect(() => {
