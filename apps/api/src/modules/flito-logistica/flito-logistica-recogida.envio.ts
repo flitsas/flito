@@ -17,6 +17,10 @@
 //   8. recogida con su número del día y `enviada_en` = UN `clock_timestamp()`, bajo el candado; una OT por par;
 //   9. un ítem por documento (`origen = 'envio'`); 10. un evento `enviado_a_ot` por documento (el `audit()`, en la ruta).
 // Nunca se confía en la validación del cliente: el servidor revalida cada documento contra el proveedor vigente.
+//
+// Épica #15021, bloque 5 (delta §3.1 y §3.2): tras el paso 9, un aviso `ot_asignada` por OT para su mensajero, en esta
+// misma transacción (`encolarAvisoLogistica`); la patada al despacho del push va DESPUÉS del commit y solo si quedó
+// algún push `pendiente`. Sin logs propios: el aviso guarda solo ids y la cantidad (RN-AL5).
 import { inArray, sql } from 'drizzle-orm';
 import type {
   AsignacionOtCuerpo, DocumentoConflictoProveedor, DocumentoNoEnviable, EnvioCuerpo, EnvioRecogidaDto, LlaveDocumento,
@@ -24,6 +28,8 @@ import type {
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoLogisticaRecogidaItems, flitoLogisticaRecogidaOts } from '../../db/schema.js';
+import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
+import { patearDespachoPush } from '../flito-avisos/flito-avisos-push.despacho.js';
 import { bloquearCompaniasDeDocumentos, pasarAlProveedorVigente, type LogisticaCtx } from './flito-logistica.base.js';
 import { asegurarDocumentos, claveDocumento, llavesUnicas } from './flito-logistica.elegibilidad.js';
 import { MensajeroDeOtroProveedorError, proveedoresDeMensajeros } from './flito-logistica.mensajeros.js';
@@ -73,7 +79,7 @@ export async function enviarRecogida(cuerpo: EnvioCuerpo, ctx: LogisticaCtx): Pr
   // 2. R14 antes del candado: un mensajero inexistente, inactivo o ajeno responde el 422 genérico de siempre.
   const proveedorDeMensajero = await proveedoresDeMensajeros(db, cuerpo.asignaciones.map((a) => a.mensajeroId), ctx.alcance);
 
-  return db.transaction(async (tx) => {
+  const { dto, pushPendientes } = await db.transaction(async (tx) => {
     // 3. Candado del pool y clasificación: todo lo pedido debe estar `por_enviar`.
     await tomarCandadoPool(tx);
     const pool = await clasificarLlaves(tx, llaves);
@@ -144,7 +150,10 @@ export async function enviarRecogida(cuerpo: EnvioCuerpo, ctx: LogisticaCtx): Pr
     const ots = await tx.insert(flitoLogisticaRecogidaOts).values([...pares.values()].map((p) => ({
       recogidaId: recogida.id, organismoCodigo: p.organismoCodigo, proveedorLogisticaId: p.proveedorLogisticaId,
       mensajeroId: p.mensajeroId, asignadoPorId: ctx.userId, asignadoEn: enviadaEn, estado: 'enviada',
-    }))).returning({ id: flitoLogisticaRecogidaOts.id, organismoCodigo: flitoLogisticaRecogidaOts.organismoCodigo, proveedorLogisticaId: flitoLogisticaRecogidaOts.proveedorLogisticaId });
+    }))).returning({
+      id: flitoLogisticaRecogidaOts.id, organismoCodigo: flitoLogisticaRecogidaOts.organismoCodigo,
+      proveedorLogisticaId: flitoLogisticaRecogidaOts.proveedorLogisticaId, mensajeroId: flitoLogisticaRecogidaOts.mensajeroId,
+    });
     const otDePar = new Map(ots.map((o) => [`${o.organismoCodigo}|${o.proveedorLogisticaId}`, o.id]));
 
     // 9. Un ítem por documento. `tramite_id` y `tipo_documento` se copian del documento YA bloqueado (N5).
@@ -156,15 +165,37 @@ export async function enviarRecogida(cuerpo: EnvioCuerpo, ctx: LogisticaCtx): Pr
       };
     }));
 
+    // 9b. [§3.2] `ot_asignada` al mensajero de cada OT (RN-AL1, AV1: campana + push). `cantidad` = los documentos vivos
+    //     de la OT, que son todos sus ítems: recién creados en `esperado`. Clave `ot_asignada:<otId>:<mensajeroId>`
+    //     (RN-AL4): una réplica idempotente del envío no vuelve a correr esta transacción, y la clave cubre el resto.
+    const documentosDeOt = new Map<string, number>();
+    for (const d of conPar) {
+      const ot = otDePar.get(`${d.organismoCodigo}|${d.proveedorLogisticaId}`)!;
+      documentosDeOt.set(ot, (documentosDeOt.get(ot) ?? 0) + 1);
+    }
+    let pushPendientes = 0;
+    for (const o of ots) {
+      const r = await encolarAvisoLogistica(tx, {
+        tipo: 'ot_asignada', clave: `ot_asignada:${o.id}:${o.mensajeroId}`, proveedorLogisticaId: o.proveedorLogisticaId,
+        ref: { tipo: 'recogida_ot', id: o.id }, organismoCodigo: o.organismoCodigo, cantidad: documentosDeOt.get(o.id) ?? 0,
+        usuarioIds: [o.mensajeroId],
+      });
+      pushPendientes += r.pushPendientes;
+    }
+
     // 10. Traza: un evento por documento (sin cambio de estado: sigue `generado`).
     await insertarEventosRecogida(tx, conPar.map((d) => ({
       documentoId: d.documentoId, estadoAnterior: 'generado', estadoNuevo: 'generado', tipo: 'enviado_a_ot' as const,
       payload: { recogidaId: recogida.id, otId: otDePar.get(`${d.organismoCodigo}|${d.proveedorLogisticaId}`)! },
     })), ctx);
 
-    return {
+    const respuesta: EnvioRecogidaDto = {
       recogidaId: recogida.id, numero: Number(recogida.numero), enviadaEn: enviadaEn.toISOString(), enviados: conPar.length,
       ots: await otsDto(tx, inArray(flitoLogisticaRecogidaOts.id, ots.map((o) => o.id)), ctx.alcance, enviadaEn),
     };
+    return { dto: respuesta, pushPendientes };
   });
+  // RN-PD5: la patada, DESPUÉS del commit (el despacho no ve lo que aún no se confirmó). Nunca lanza.
+  if (pushPendientes > 0) patearDespachoPush();
+  return dto;
 }

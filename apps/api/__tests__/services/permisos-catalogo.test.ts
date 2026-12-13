@@ -246,7 +246,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['impuestos.clases_bajo_cilindraje.editar', 2], ['impuestos.cola.ver', 3],
       ['impuestos.tramite.certificar', 3],
       ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros
-      ['logistica.consola.ver', 3], // HU #14351: +POST /buscar
+      ['logistica.consola.ver', 4], // HU #14351: +POST /buscar; Épica #15021, bloque 5: +POST /historial/buscar
       // Épica #15021 (0366, B4): la libreta de direcciones. `ver` guarda las 2 lecturas (compañías y la libreta de una
       // compañía); `gestionar` las 4 escrituras (agregar, editar, marcar la predeterminada y desactivar).
       ['logistica.direcciones.gestionar', 4], ['logistica.direcciones.ver', 2],

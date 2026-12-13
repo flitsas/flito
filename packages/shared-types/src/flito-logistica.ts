@@ -9,6 +9,9 @@
 // SOAT+Impuestos). Son enums y tablas separadas y ocurren en momentos distintos.
 
 import type { VigenciaTramite } from './flito-tramite-vigencia.js';
+// Solo de tipo (Épica #15021, bloque 5, §6.2): sin ciclo en tiempo de ejecución.
+import type { TipoDocumentoRecogida } from './flito-logistica-recogida.js';
+import type { MedioTramo } from './flito-logistica-tramos.js';
 
 /**
  * Estado de un documento físico (LT o placa) a lo largo del ciclo logístico:
@@ -427,6 +430,35 @@ export interface MensajeroDeActa {
   proveedorNombre?: string;
 }
 
+/**
+ * Épica #15021, bloque 5 (delta §6.2): qué cuenta un hito de la línea de tiempo. La web arma el texto del §8.2 de la
+ * spec con la clase y el `contexto`; un hito sin `clase` (mock E2E viejo) se pinta como `otro`.
+ */
+export const CLASES_HITO_LINEA = ['entrada', 'envio_ot', 'devuelto_de_ot', 'no_estaba', 'exclusion', 'exclusion_revertida',
+  'recogida', 'lote', 'no_llego', 'tramo', 'recepcion', 'entrega', 'cierre_historico', 'cierre_historico_revertido', 'otro'] as const;
+export type ClaseHitoLinea = (typeof CLASES_HITO_LINEA)[number];
+
+/**
+ * Lo que el texto del §8.2 de la spec necesita. Usuarios de FLIT o del proveedor, organismos y compañías: nunca el
+ * titular. Cada clave es opcional: solo viaja la que aplica a la clase del hito.
+ */
+export interface ContextoHitoDto {
+  organismoNombre?: string | null;
+  recogidaNumero?: number | null;
+  recogidaEnviadaEn?: string | null;
+  /** `null` si es de otro proveedor (ADR-0039 §7.2, `ajenoAlProveedor`). */
+  mensajeroNombre?: string | null;
+  /** `null` para el usuario de un proveedor. */
+  proveedorNombre?: string | null;
+  companiaNombre?: string | null;
+  exclusion?: 'in_house' | 'por_correo' | null;
+  medio?: MedioTramo | null;
+  transportadora?: string | null;
+  guia?: string | null;
+  /** La web lo rotula como hoy en las actas. */
+  actaId?: string | null;
+}
+
 /** Hito de la línea de tiempo (HU #14124). Sin payload, ubicación ni firmas. */
 export interface HitoLineaTiempoLogistica {
   id: string;
@@ -436,6 +468,11 @@ export interface HitoLineaTiempoLogistica {
   destino: string | null; // columna destino, tal cual; no se deduce del estado
   motivo: string | null;
   estadoNuevo: string;
+  /** Épica #15021, bloque 5 (§6.2). Obligatorio: el API es el único que produce el tipo. */
+  clase: ClaseHitoLinea;
+  /** Chip del hito: licencia, placa o «Licencia y placa» (los hitos de los dos documentos se fusionan). */
+  documentos: TipoDocumentoRecogida[];
+  contexto: ContextoHitoDto;
 }
 
 export interface LineaTiempoLogistica {

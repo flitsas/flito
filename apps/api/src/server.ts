@@ -44,6 +44,9 @@ import {
   startLogisticaRetencionCron, stopLogisticaRetencionCron,
 } from './modules/flito-logistica/flito-logistica-retencion.cron.js';
 import { startAvisosPurgaCron, stopAvisosPurgaCron } from './modules/flito-avisos/flito-avisos.cron.js';
+import {
+  startLogisticaAlertasCron, stopLogisticaAlertasCron,
+} from './modules/flito-logistica/flito-logistica-alertas.cron.js';
 import { startDespachoPush, stopDespachoPush } from './modules/flito-avisos/flito-avisos-push.despacho.js';
 import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
 import { startReconciliacionCron, stopReconciliacionCron } from './modules/flito-sync/reconciliar-por-modalidad.cron.js';
@@ -160,6 +163,10 @@ const server = app.listen(env.PORT, () => {
     // Épica #15021 (ADR-0062 (f) W1): despacho del web push de avisos (patada tras el commit + barrido de 60 s, SKIP
     // LOCKED, sin candado). Sin claves VAPID no arranca y el log lo dice; la campana sigue igual.
     startDespachoPush();
+    // Épica #15021, bloque 5 (delta §3.3): alertas diarias de logística (sin recoger, OT abierta) a Operaciones y al
+    // líder del proveedor, una por usuario y tipo por día hábil. 07:00 hora de Colombia; candado `flito-logistica-alertas`.
+    startLogisticaAlertasCron();
+    // ENVIO_SOPORTES_CRON=true. Candado `flito-envio-soportes-encolado` solo en la fase de encolado.
     // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
     // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
     startSoatMasivoCron();
@@ -228,6 +235,7 @@ function shutdown(signal: string) {
   stopLogisticaRetencionCron();
   stopAvisosPurgaCron();
   stopDespachoPush();
+  stopLogisticaAlertasCron();
   stopSoatMasivoCron();
   stopReconciliacionCron();
   stopDrflitPurgaCron();

@@ -76,3 +76,16 @@ export const escanearLimiter = rateLimit({
   message: { error: 'Demasiados escaneos de licencias. Espera unos minutos.' },
   store: makeStore('rl:log-escanear:'),
 });
+
+// Épica #15021, bloque 5
+/**
+ * [P-B5-2] Historial por placa (delta §5.2): cada búsqueda lee por placa los trámites del alcance y deja una fila en
+ * `pii_access_log`. 10 / minuto / usuario, con prefijo propio en Redis; la ventana de 1 minuto sostiene el copy
+ * aprobado de la web («Espere un minuto»), que reconoce el 429 por el status.
+ */
+export const historialPlacaLimiter = rateLimit({
+  windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: userOrIpKey('log-historial-placa:'),
+  message: { error: 'Demasiadas búsquedas por placa. Espera un minuto.' },
+  store: makeStore('rl:log-historial-placa:'),
+});

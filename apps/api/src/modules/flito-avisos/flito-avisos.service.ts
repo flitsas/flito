@@ -26,13 +26,18 @@
 //         vistos, `MAX_AVISOS_HISTORIAL` por página, del más reciente al más antiguo (desempate por id). El cursor es
 //         el id del último aviso de la página anterior; un cursor ajeno o inexistente devuelve una página vacía (no
 //         es un oráculo de pertenencia).
+// RN-AV7  (Épica #15021, bloque 5) [R6] La lectura admite un `tipo` opcional (un enum de `TIPOS_AVISO_USUARIO`, sin
+//         PII): con él, la lista y el total son de ese tipo, con el mismo tope, el mismo orden y el mismo registro en
+//         `pii_access_log` que la ruta hace de la página. Es una condición más en el `where`.
+// RN-AV8  (Épica #15021, bloque 5) [X1] El conteo es el `count` de los no vistos PROPIOS (RN-AV1): lo que sondea la
+//         campana. No proyecta nada del aviso, así que no registra `pii_access_log`.
 //
 // Logs: conteos e ids de usuario; nunca la placa.
 import { and, count, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import {
   DIAS_HISTORIAL_AVISOS, MAX_AVISOS_HISTORIAL, MAX_AVISOS_USUARIO,
-  type AvisoUsuarioDto, type AvisosUsuarioRespuesta, type HistorialAvisosRespuesta, type MotivoDescarte,
-  type RefTipoAviso, type TipoAvisoLogistica,
+  type AvisoUsuarioDto, type AvisosUsuarioRespuesta, type ConteoAvisosRespuesta, type HistorialAvisosRespuesta,
+  type MotivoDescarte, type RefTipoAviso, type TipoAvisoLogistica, type TipoAvisoUsuario,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { clients, flitoAvisosUsuario, flitoTramites, organismosTransitoConfig } from '../../db/schema.js';
@@ -95,14 +100,20 @@ export function avisoADto(f: FilaAviso): AvisoUsuarioDto {
   };
 }
 
-/** RN-AV1/RN-AV2: los avisos no vistos del usuario y su conteo total. */
-export async function listarAvisosNoVistos(usuarioId: number): Promise<AvisosUsuarioRespuesta> {
-  const propiosNoVistos = and(eq(A.usuarioId, usuarioId), isNull(A.vistoEn))!;
+/** RN-AV1/RN-AV2: los avisos no vistos del usuario y su conteo total. [R6] RN-AV7: con `tipo`, solo los de ese tipo. */
+export async function listarAvisosNoVistos(usuarioId: number, tipo?: TipoAvisoUsuario): Promise<AvisosUsuarioRespuesta> {
+  const propiosNoVistos = and(eq(A.usuarioId, usuarioId), isNull(A.vistoEn), tipo ? eq(A.tipo, tipo) : undefined)!;
   const [filas, [total]] = await Promise.all([
     consultaAvisos().where(propiosNoVistos).orderBy(desc(A.creadoEn), desc(A.id)).limit(MAX_AVISOS_USUARIO),
     db.select({ n: count() }).from(A).where(propiosNoVistos),
   ]);
   return { avisos: filas.map(avisoADto), noVistos: Number(total?.n ?? 0) };
+}
+
+/** [X1] RN-AV1/RN-AV8: cuántos avisos no vistos tiene el usuario. Usa el índice único que empieza por `usuario_id`. */
+export async function contarAvisosNoVistos(usuarioId: number): Promise<ConteoAvisosRespuesta> {
+  const [total] = await db.select({ n: count() }).from(A).where(and(eq(A.usuarioId, usuarioId), isNull(A.vistoEn)));
+  return { noVistos: Number(total?.n ?? 0) };
 }
 
 /** RN-AV1/RN-AV6: una página de la bitácora personal. `antes` = cursor (id del último aviso de la página anterior). */

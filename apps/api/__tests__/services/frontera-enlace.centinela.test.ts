@@ -152,6 +152,7 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
       { prefijo: '/api/flito/logistica/motivos-llegada', modulo: 'logistica' }, // HU #14351
       { prefijo: '/api/flito/logistica/recogida', modulo: 'logistica' }, // Épica #15021 (ADR-0062)
       { prefijo: '/api/flito/logistica/direcciones', modulo: 'logistica' }, // Épica #15021 (B4)
+      { prefijo: '/api/flito/logistica/historial', modulo: 'logistica' }, // Épica #15021, bloque 5
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/bolsas', modulo: 'bolsas' },
@@ -438,6 +439,9 @@ const RUTAS_13426: [string, Decision][] = [
   ['PATCH /api/flito/logistica/direcciones/:id',                               'soloSinEnlaceOProveedor'],
   ['POST /api/flito/logistica/direcciones/:id/predeterminada',                 'soloSinEnlaceOProveedor'],
   ['POST /api/flito/logistica/direcciones/:id/desactivar',                     'soloSinEnlaceOProveedor'],
+  // Épica #15021, bloque 5: el historial por placa, montado con `conAlcance` antes del router general. [P-B5-5] La
+  // compañía, fuera; el proveedor entra, solo a lo suyo (en el servicio). La placa va en el body, nunca en la URL.
+  ['POST /api/flito/logistica/historial/buscar',                               'soloSinEnlaceOProveedor'],
   ['GET /api/flito/logistica',                                                 'filtra'],
   ['POST /api/flito/logistica/buscar',                                         'filtra'], // HU #14351
   ['GET /api/flito/logistica/facetas',                                         'filtra'],
