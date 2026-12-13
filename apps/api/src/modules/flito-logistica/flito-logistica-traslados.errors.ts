@@ -10,15 +10,46 @@ export class TrasladoLogisticaError extends LogisticaError {
 
 /** AC2: la compañía no tiene precio vigente para el destino. */
 export class PrecioTrasladoNoConfiguradoError extends TrasladoLogisticaError {
-  /** `paraProveedor` (HU #14351, AC6, D4): el mismo código, con el mensaje genérico. Ni precio ni Tarifas. */
-  constructor(destino: 'cliente' | 'flit', paraProveedor = false) {
-    const etiqueta = destino === 'flit' ? 'FLIT' : 'cliente';
+  /**
+   * `paraProveedor` (HU #14351, AC6, D4): el mismo código, con el mensaje genérico. Ni precio ni Tarifas.
+   * `concepto` (Épica #15021): el tramo FLIT → cliente ya no es $0; su tarifa es `logistica_flit_cliente`.
+   */
+  constructor(destino: 'cliente' | 'flit', paraProveedor = false, concepto?: string) {
+    const ruta = concepto === 'logistica_flit_cliente' ? 'de FLIT a cliente' : `a ${destino === 'flit' ? 'FLIT' : 'cliente'}`;
     super(
       paraProveedor
         ? 'Este viaje aún no se puede registrar. Avísele a Operaciones de FLITO para que complete la configuración de la compañía.'
-        : `La compañía no tiene precio vigente de entrega a ${etiqueta}; configúralo en Tarifas antes de registrar el viaje`,
+        : `La compañía no tiene precio vigente de entrega ${ruta}; configúralo en Tarifas antes de registrar el viaje`,
       422,
       'PRECIO_TRASLADO_NO_CONFIGURADO',
+    );
+  }
+}
+
+const RUTA_LABEL = { organismo: 'el organismo', flit: 'FLIT', cliente: 'el cliente' } as const;
+
+/** Épica #15021 (§5.3): el medio no aplica a la ruta. Mismo predicado que `ck_flito_log_traslados_medio_ruta`. */
+export class MedioTramoNoAdmitidoError extends TrasladoLogisticaError {
+  constructor(medio: string, origen: 'organismo' | 'flit', destino: 'cliente' | 'flit') {
+    super(
+      `Ese medio no aplica a un viaje de ${RUTA_LABEL[origen]} a ${RUTA_LABEL[destino]}`,
+      422,
+      'MEDIO_TRAMO_NO_ADMITIDO',
+      { medio, origen, destino },
+    );
+  }
+}
+
+const CAMPO_MEDIO_LABEL: Record<string, string> = { transportadora: 'la transportadora', guia: 'la guía', costo: 'el costo' };
+
+/** Épica #15021 (§5.3): correo y paquetería exigen transportadora y costo; paquetería, también la guía. */
+export class DatosMedioTramoIncompletosError extends TrasladoLogisticaError {
+  constructor(campos: string[]) {
+    super(
+      `Para ese medio falta ${campos.map((c) => CAMPO_MEDIO_LABEL[c] ?? c).join(', ')}`,
+      422,
+      'DATOS_MEDIO_TRAMO_INCOMPLETOS',
+      { campos },
     );
   }
 }

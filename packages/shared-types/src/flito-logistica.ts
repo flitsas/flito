@@ -251,7 +251,7 @@ export const EventoDocumentoLogisticaTipo = {
    */
   CIERRE_HISTORICO: 'cierre_historico',
   CIERRE_HISTORICO_REVERTIDO: 'cierre_historico_revertido',
-  /** Épica #15021 (§3.10, N1): el cobro del documento pasó a otro tramo. En 1a no lo emite nadie: lo usará N1. */
+  /** Épica #15021 (§3.10, N1): el cobro del trámite pasó a otra línea del mismo tramo. Lo emite `trasladarCobro` (devolución, entrega parcial o reversa). */
   COBRO_TRASLADADO: 'cobro_trasladado',
 } as const;
 

@@ -1,18 +1,22 @@
 // FLITO Logística — «Enviar a cliente» (LT que ya están en FLIT). Registra un viaje con origen FLIT y
-// destino cliente: sin precio (tramo sin costo), sin motivo de llegada. El mensajero se elige al
-// despachar, en Actas. Nunca se mezclan LT de origen organismo en este POST (409 ORIGEN_MIXTO).
+// destino cliente, sin motivo de llegada. El tramo se cobra con la tarifa `logistica_flit_cliente` de la
+// compañía (Épica #15021, N1); sin ella el POST responde 422 PRECIO_TRASLADO_NO_CONFIGURADO. El proveedor
+// no ve precio ni tarifa (ADR-0039 D4). El mensajero se elige al despachar, en Actas. Nunca se mezclan LT
+// de origen organismo en este POST (409 ORIGEN_MIXTO).
 import { useMemo, useRef, useState } from 'react';
 import type { CompaniaCerrableLogistica } from '@operaciones/shared-types';
 import { ApiError, api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { esRechazoDeAlcance, MENSAJE_ESCRITURA_RECHAZADA } from '../../../lib/mensajesLogisticaHttp';
-import { codigoDe, DESTINO_CLIENTE, nombreCompania, nuevaKey } from '../../../lib/viajesCliente';
+import { avisoPrecioNoConfigurado, codigoDe, DESTINO_CLIENTE, nombreCompania, nuevaKey, TRAMO_FLIT_CLIENTE } from '../../../lib/viajesCliente';
 import { toastOk } from '../../flit/ToastFlito';
 import FlitModal from '../../flit/FlitModal';
 import { flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitBtnSecondaryStyle } from '../../flit/flitPageKit';
 
-function mensajeEnviar(e: unknown): string {
-  if (codigoDe(e) === 'LT_DE_OTRO_PROVEEDOR') {
+function mensajeEnviar(e: unknown, nombre: string, sinPrecios: boolean): string {
+  const codigo = codigoDe(e);
+  if (codigo === 'PRECIO_TRASLADO_NO_CONFIGURADO') return avisoPrecioNoConfigurado(nombre, TRAMO_FLIT_CLIENTE, sinPrecios);
+  if (codigo === 'LT_DE_OTRO_PROVEEDOR') {
     return 'Alguna LT ya no es del proveedor actual de la compañía. Se actualizó la lista; revise y vuelva a intentar.';
   }
   if (e instanceof ApiError && e.status === 409) {
@@ -30,6 +34,7 @@ interface Props {
 
 export default function ModalEnviarACliente({ grupo, onClose, onRegistrado }: Props) {
   const { tipoEnlace } = useAuth();
+  const sinPrecios = tipoEnlace === 'proveedor';
   const nombre = nombreCompania(grupo.nombre, grupo.companiaId);
   const lts = useMemo(() => grupo.lts.filter((l) => l.origen === 'flit'), [grupo.lts]);
   const [marcadas, setMarcadas] = useState<Set<string>>(() => new Set(lts.map((l) => l.documentoId)));
@@ -64,7 +69,7 @@ export default function ModalEnviarACliente({ grupo, onClose, onRegistrado }: Pr
       onRegistrado();
     } catch (e) {
       if ((e instanceof ApiError && e.status === 409) || esRechazoDeAlcance(e)) setRecargar(true);
-      setError(mensajeEnviar(e));
+      setError(mensajeEnviar(e, nombre, sinPrecios));
     } finally {
       setBusy(false);
     }
@@ -76,7 +81,11 @@ export default function ModalEnviarACliente({ grupo, onClose, onRegistrado }: Pr
         <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           Estas LT ya están en FLIT. Se enviarán al cliente.
         </p>
-        {tipoEnlace !== 'proveedor' && <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>Este tramo no tiene costo.</p>}
+        {!sinPrecios && (
+          <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
+            Este tramo se cobra con la tarifa «Entrega de FLIT a cliente» de la compañía.
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }} aria-live="polite">

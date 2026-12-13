@@ -9,14 +9,16 @@ import {
   type EstadoDocumentoLogistica,
 } from '@operaciones/shared-types';
 
-// Épica #15021 (ADR-0062, diseño §3.6 y §3.7): la recogida del día y la depuración. Estos eventos no cambian el estado
-// (o lo dejan igual): rotularlos por el estado los confundiría con el paso anterior. Mismo vocabulario que «Hoy».
+// Épica #15021 (ADR-0062, diseño §3.6, §3.7 y §3.10): la recogida del día, la depuración y el traslado del cobro. Estos
+// eventos no cambian el estado (o lo dejan igual): rotularlos por el estado los confundiría con el paso anterior. Mismo
+// vocabulario que «Hoy».
 const ROTULO_RECOGIDA = new Map<string, string>([
   ['enviado_a_ot', 'Mandado a recoger en una OT'],
   ['devuelto_de_ot', 'Salió de la OT y volvió a pendientes'],
   ['exclusion_revertida', 'Volvió a pendientes'],
   ['cierre_historico', ETIQUETA_CIERRE_HISTORICO],
   ['cierre_historico_revertido', 'Se reabrió el cierre de la depuración'],
+  ['cobro_trasladado', 'Traslado del cobro'],
 ]);
 
 function etiquetaDocumento(estado: string): string | null {
