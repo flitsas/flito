@@ -10,9 +10,13 @@
 //   4. Lotes (G4) con `clients.logistica_destino` VIGENTE: el cierre en cola no falla por el destino. El motivo de un
 //      cambio a FLIT se valida por existencia y `clave IS NULL`, no por `activo` (422 `MOTIVO_LLEGADA_INVALIDO`).
 //   5. Los documentos recogidos pasan a `recogido` (evento `recogida`, `payload.otId`) y cada «No estaba» deja su evento
-//      `no_estaba_en_ot` (`payload.otId`), sin cambio de estado. [P3] Firma sin cédula, obligatoria si hay algo recogido
-//      (400 `FIRMA_REQUERIDA`): `registrarFirmanteYActasOrganismo` (un firmante y un acta de organismo por compañía; la
-//      LT pendiente de trámite de un extra lleva la firma, no acta). Sin nada recogido, se cierra sin firma ni lotes (S5).
+//      `no_estaba_en_ot` (`payload.otId`), sin cambio de estado. [P3] Firma sin cédula (400 `FIRMA_REQUERIDA`),
+//      obligatoria solo si hay algo QUE FIRMAR: `registrarFirmanteYActasOrganismo` (un firmante y un acta de organismo
+//      por compañía; la LT pendiente de trámite de un extra lleva la firma, no acta). [N1] Se cuenta después de apartar
+//      los `fuera`: sin nada que firmar no se exige firma y la que llegue no se guarda (un nombre y una imagen sin
+//      documento). [B3] El documento que ya tiene su acta de organismo (o su firmante), p. ej. tras una reversa a
+//      `generado`, va a su lote y a su tramo como los demás, sin otra acta, otra línea ni otro firmante: la firma nueva
+//      cubre solo el resto (el resguardo de `confirmarRecogida`). Sin nada recogido, sin firma ni lotes (S5).
 //   6. Por lote, `crearTramo` (N1, núcleo: solo se llama) con el evento `cierre_ot`, el proveedor y el mensajero de la OT
 //      y `estadoInicial: 'en_ruta'`: el acta nace `despachada` y el lote aparece en «Entregas» de «Mi ruta» (G10).
 //   7. La OT pasa a `cerrada` y se encola el aviso `ot_cerrada:<otId>` (bloque 5); el push, después del commit.
@@ -20,8 +24,8 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { CierreOtDto, DestinoLogistica, LoteCerradoDto } from '@operaciones/shared-types';
 import {
-  clients, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaMotivosLlegada, flitoLogisticaRecogidaItems,
-  flitoLogisticaRecogidaLotes, flitoLogisticaRecogidaNovedades, flitoLogisticaRecogidaOts,
+  clients, flitoLogisticaActaLineas, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaMotivosLlegada,
+  flitoLogisticaRecogidaItems, flitoLogisticaRecogidaLotes, flitoLogisticaRecogidaNovedades, flitoLogisticaRecogidaOts,
 } from '../../db/schema.js';
 import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
 import { log, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
@@ -29,6 +33,8 @@ import { imagenDesdeDataUrl } from './flito-logistica.imagen.js';
 import { registrarFirmanteYActasOrganismo, type DocumentoAFirmar } from './flito-logistica.recogida.js';
 import { idMotivoLlegadaDelSistema } from './flito-logistica-motivos.service.js';
 import { crearTramo, type MotivoDeLinea } from './flito-logistica-traslados.nucleo.js';
+import { direccionPredeterminadaDe } from './flito-logistica.direccion-entrega.js';
+import { ESTADOS_EN_POOL } from './flito-logistica-recogida.comun.js';
 import { FirmaRequeridaError, ItemsSinMarcarError, MotivoLlegadaInvalidoError } from './flito-logistica-recogida.errors.js';
 import { ESTADOS_ITEM_VIVOS, bloquearOtsDeRuta, enTransaccionDeRuta, type OtDeRuta, type ResultadoRuta } from './flito-logistica-recogida.ruta.js';
 
@@ -37,8 +43,6 @@ const D = flitoLogisticaDocumentos;
 const O = flitoLogisticaRecogidaOts;
 const N = flitoLogisticaRecogidaNovedades;
 const M = flitoLogisticaMotivosLlegada;
-
-const ESTADOS_EN_POOL: readonly string[] = ['generado', 'gestion_cliente'];
 
 export interface CerrarOtCuerpoValidado {
   firmante?: { nombre: string; firma: string };
@@ -50,11 +54,12 @@ export interface CerrarOtCuerpoValidado {
 interface CompaniaDelCierre {
   id: number; nombre: string; documento: string | null; direccion: string | null; proveedorId: string | null; destino: DestinoLogistica;
 }
-interface DocumentoDelCierre extends DocumentoAFirmar { tipo: string; itemId: string | null }
+interface DocumentoBloqueado extends DocumentoAFirmar { tipo: string; firmanteId: string | null }
+interface DocumentoDelCierre extends DocumentoBloqueado { itemId: string | null }
 interface Lote { id: string; compania: CompaniaDelCierre; destino: DestinoLogistica; motivo: MotivoDeLinea | null; documentos: DocumentoDelCierre[] }
 
 /** Paso 3: compañías `FOR SHARE` (por id) y luego documentos `FOR UPDATE` (por id). `compania_id` no cambia en una LT con trámite. */
-async function bloquearCompaniasYDocumentos(tx: Tx, ids: readonly string[]): Promise<{ companias: Map<number, CompaniaDelCierre>; docs: Map<string, DocumentoAFirmar & { tipo: string }> }> {
+async function bloquearCompaniasYDocumentos(tx: Tx, ids: readonly string[]): Promise<{ companias: Map<number, CompaniaDelCierre>; docs: Map<string, DocumentoBloqueado> }> {
   if (!ids.length) return { companias: new Map(), docs: new Map() };
   const filas = await tx.select({ companiaId: D.companiaId }).from(D).where(inArray(D.id, [...ids]));
   const companiaIds = [...new Set(filas.flatMap((f) => (f.companiaId === null ? [] : [f.companiaId])))];
@@ -64,11 +69,25 @@ async function bloquearCompaniasYDocumentos(tx: Tx, ids: readonly string[]): Pro
   }).from(clients).where(inArray(clients.id, companiaIds)).orderBy(clients.id).for('share') : [];
   const docs = await tx.select({
     id: D.id, estado: D.estado, companiaId: D.companiaId, tramiteId: D.tramiteId, proveedorId: D.proveedorLogisticaId, tipo: D.tipo,
+    firmanteId: D.recogidaFirmanteId,
   }).from(D).where(inArray(D.id, [...ids])).orderBy(D.id).for('update');
   return {
     companias: new Map(companias.map((c) => [c.id, { ...c, destino: c.destino as DestinoLogistica }])),
     docs: new Map(docs.map((d) => [d.id, d])),
   };
+}
+
+/**
+ * [B3] Los que ya tienen su línea de acta de organismo (`uq_flito_log_acta_linea_organismo`: una por documento) o su
+ * firmante: no se vuelven a firmar. Es el resguardo de `confirmarRecogida` (`LT_YA_EN_ACTA_ORGANISMO`); aquí no es un
+ * error, porque la reversa (RN-08) deja la línea y el firmante y el documento puede volver a una OT.
+ */
+async function yaFirmadosEnOrganismo(tx: Tx, docs: readonly DocumentoBloqueado[]): Promise<Set<string>> {
+  if (!docs.length) return new Set();
+  const L = flitoLogisticaActaLineas;
+  const conLinea = await tx.select({ id: L.documentoId }).from(L)
+    .where(and(inArray(L.documentoId, docs.map((d) => d.id)), eq(L.punto, 'organismo')));
+  return new Set([...conLinea.map((l) => l.id), ...docs.filter((d) => d.firmanteId !== null).map((d) => d.id)]);
 }
 
 /** G4: el motivo de cada cambio a FLIT que aplica debe existir y no ser del sistema (no se mira `activo`). */
@@ -103,9 +122,6 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
     // Las LT pendientes de trámite que dejaron los extras de esta OT y aún no tienen firma.
     const pendientes = await tx.select({ id: D.id }).from(N).innerJoin(D, eq(D.id, N.documentoId))
       .where(and(eq(N.recogidaOtId, ot.id), sql`${N.tipo} = 'extra_sin_tramite'`, isNull(D.recogidaFirmanteId)));
-    const hayRecogidos = recogidos.length + pendientes.length > 0;
-    // [P3] Firma obligatoria si hay algo recogido; sin nada, cierre sin firma ni lotes (S5).
-    if (hayRecogidos && (!c.firmante || !imagen)) throw new FirmaRequeridaError(ot.id);
 
     // 3. Compañías y documentos.
     const { companias, docs } = await bloquearCompaniasYDocumentos(tx, [...recogidos.map((x) => x.documentoId), ...pendientes.map((p) => p.id)]);
@@ -118,6 +134,15 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
     }
     // Otro flujo movió el documento mientras estaba en la parada: queda fuera del lote (el ítem sigue `recogido`).
     if (fuera.length) log.warn({ otId: ot.id, documentoIds: fuera }, 'cierre de OT: documentos recogidos que ya no estaban en el pool');
+    // [P3] [N1] [B3] Lo que firma el organismo: los del cierre y las LT pendientes, sin los que ya tienen su acta de
+    // organismo. La firma se exige (y se guarda) solo si queda algo.
+    const delPendiente = pendientes.flatMap((p) => { const d = docs.get(p.id); return d ? [d] : []; });
+    const yaFirmados = await yaFirmadosEnOrganismo(tx, [...delCierre, ...delPendiente]);
+    const aFirmar: DocumentoAFirmar[] = [
+      ...delCierre.filter((d) => !yaFirmados.has(d.id)).map((d) => ({ ...d, estado: 'recogido' })),
+      ...delPendiente.filter((d) => !yaFirmados.has(d.id)),
+    ];
+    if (aFirmar.length && (!c.firmante || !imagen)) throw new FirmaRequeridaError(ot.id);
 
     // 4. Lotes (G4).
     const porCompania = new Map<number, DocumentoDelCierre[]>();
@@ -158,11 +183,7 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
       })));
     }
     let firmanteId: string | null = null;
-    if (hayRecogidos && c.firmante && imagen) {
-      const aFirmar: DocumentoAFirmar[] = [
-        ...delCierre.map((d) => ({ ...d, estado: 'recogido' })),
-        ...pendientes.flatMap((p) => { const d = docs.get(p.id); return d ? [d] : []; }),
-      ];
+    if (aFirmar.length && c.firmante && imagen) {
       const firma = await registrarFirmanteYActasOrganismo(tx, {
         organismoCodigo: ot.organismoCodigo, documentos: aFirmar, nombre: c.firmante.nombre, documento: null, imagen,
         lat, lng, mensajeroId: ot.mensajeroId, proveedorLogisticaId: ot.proveedorLogisticaId, ahora,
@@ -173,6 +194,11 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
     // 6. Un tramo por lote (N1, evento `cierre_ot`).
     const dto: LoteCerradoDto[] = [];
     for (const lote of lotes) {
+      // B4 (UX §13, opción A): el lote «directo al cliente» lleva la dirección predeterminada de su compañía (la de la
+      // libreta o, si no hay, la de la ficha) y el acta la copia; sin ninguna, el acta queda como en N1. El `companiaId`
+      // sale del lote de ESTA OT, nunca del body, y el alcance ya lo exigió el cierre: la OT pasó `bloquearOtsDeRuta` y
+      // sus compañías son las de sus documentos. `flito-logistica.direccion-entrega.ts` no valida alcance.
+      const direccionEntrega = lote.destino === 'cliente' ? await direccionPredeterminadaDe(tx, lote.compania.id) : null;
       const tramo = await crearTramo(tx, {
         companiaId: lote.compania.id,
         compania: { nombre: lote.compania.nombre, documento: lote.compania.documento, proveedorId: lote.compania.proveedorId },
@@ -183,6 +209,7 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
         evento: { origen: 'cierre_ot', ref: ot.id },
         motivos: lote.motivo ? new Map(lote.documentos.map((d) => [d.id, lote.motivo!])) : undefined,
         direccion: lote.compania.direccion,
+        ...(direccionEntrega ? { direccionEntrega } : {}),
         estadoInicial: 'en_ruta', ahora,
       }, ctx);
       await tx.update(flitoLogisticaRecogidaLotes).set({ trasladoId: tramo.trasladoId }).where(eq(flitoLogisticaRecogidaLotes.id, lote.id));
@@ -200,7 +227,10 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
       tipo: 'ot_cerrada', clave: `ot_cerrada:${ot.id}`, proveedorLogisticaId: ot.proveedorLogisticaId,
       ref: { tipo: 'recogida_ot', id: ot.id }, organismoCodigo: ot.organismoCodigo, cantidad: recogidos.length,
     });
-    log.info({ otId: ot.id, recogidos: recogidos.length, noEstaba: noEstaba.length, lotes: dto.length, pendientes: pendientes.length }, 'OT de recogida cerrada');
+    log.info({
+      otId: ot.id, recogidos: recogidos.length, noEstaba: noEstaba.length, lotes: dto.length, pendientes: pendientes.length,
+      fuera: fuera.length, yaFirmados: yaFirmados.size,
+    }, 'OT de recogida cerrada');
     return {
       status: 200,
       body: { otId: ot.id, cerradaEn: ahora.toISOString(), recogidos: recogidos.length, noEstaba: noEstaba.length, lotes: dto },

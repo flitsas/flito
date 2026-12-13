@@ -7,16 +7,21 @@
 //   · Las tres escrituras del mensajero (marcar, extra y cierre) van en UNA transacción, sin el candado del pool (§7.2),
 //     con el candado consultivo de su `Idempotency-Key` y SOLO los 2xx bajo la clave (G8, R3): `enTransaccionDeRuta`.
 //   · Orden de bloqueo: OT (dos OT, `ORDER BY id`) → ítems → compañías `FOR SHARE` → documentos (ADR-0039 §6.3).
+//   · [N2] La otra OT de un reubicado sale de una lectura sin bloqueo. Si dentro de la transacción la licencia resulta
+//     esperada en una OT que no se bloqueó, se deshace y se repite una vez (`conOtraParadaBloqueada`); si vuelve a
+//     cambiar, 409 `VERSION_OT`. Nunca se reubica el ítem de una OT sin bloquearla.
 //   · R9 / PT5: quien no es el mensajero de la OT ni opera ajenas recibe 409 `OT_REASIGNADA` si es mensajero del
 //     proveedor de la OT (R14), y 403 en cualquier otro caso.
 //   · [P2] Marcar: `esperado → recogido | no_estaba` y `recogido ↔ no_estaba` mientras la OT no esté cerrada; marcar lo
 //     mismo dos veces es un 200 sin cambios. Marcar solo toca el ítem (y la primera escritura pasa la OT a `iniciada`): el
 //     estado del documento cambia en el cierre. [PT7] `→ recogido` aplica las reglas del extra (`clasificarRecogidaFisica`).
+//     [N6] El número de sustrato solo se escribe con `recogido`; `escaneado` solo si lo leído es de ESE documento (su
+//     placa o su n.º de licencia): si no, se marca igual, sin `escaneado` y sin error.
 //   · Sin propietario, cédula ni contacto del titular: placa y compañía, como «Hoy» del bloque 1 (sin `logPiiAccess`).
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
   ExtraParadaDto, ItemOtDto, ItemParadaDto, MarcarItemCuerpo, ParadaRutaDto, PrevioExtra, ResultadoExtra, TipoDocumentoRecogida,
-  DestinoLogistica, EstadoItemParada, OrigenItemRecogida,
+  DestinoLogistica, EscaneoCuerpo, EstadoItemParada, OrigenItemRecogida,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
@@ -26,12 +31,13 @@ import {
 import { AlcanceAjenoError, condicionPorProveedor } from '../../shared/alcance-filas.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { patearDespachoPush } from '../flito-avisos/flito-avisos-push.despacho.js';
-import { LogisticaError, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
+import { LogisticaError, log, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
+import { dePlaca, leerEscaneo, type Lectura } from './flito-logistica.escaneo.js';
 import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.idempotencia.js';
 import { exigirMensajeroDeOt } from './flito-logistica.mensajeros.js';
 import {
   ItemDevueltoError, ItemNoEncontradoError, ItemReubicadoError, OtCerradaEnRutaError, OtLiberadaEnRutaError, OtNoEncontradaError,
-  OtReasignadaError, type ErrorRutaRecogida,
+  OtReasignadaError, OtraParadaSinBloquearError, ParadaCambiadaError, type ErrorRutaRecogida,
 } from './flito-logistica-recogida.errors.js';
 import { nombreParaAlcance } from './flito-logistica-recogida.ots.js';
 // Ciclo de imports a propósito (ruta ↔ extras): solo se usan dentro de funciones, nunca al evaluar el módulo.
@@ -83,6 +89,27 @@ export async function enTransaccionDeRuta<T>(clave: string | null, run: (tx: Tx)
   if (push) patearDespachoPush();
   if (errorTrasCommit) throw errorTrasCommit;
   return r!;
+}
+
+/**
+ * [N2] Una escritura que puede reubicar el ítem de otra OT (marcar `→ recogido` y el extra). Esa OT sale de una lectura
+ * SIN bloqueo, antes de la transacción; si dentro, ya bloqueadas las OT, la licencia resulta esperada en otra
+ * (`OtraParadaSinBloquearError` deshace la transacción), la operación ENTERA (lectura + transacción) se repite una vez.
+ * Si vuelve a pasar, 409 `VERSION_OT` (`ParadaCambiadaError`): los datos cambian más rápido de lo que se registran.
+ */
+export async function conOtraParadaBloqueada<T>(otId: string, operar: () => Promise<T>): Promise<T> {
+  try {
+    return await operar();
+  } catch (e) {
+    if (!(e instanceof OtraParadaSinBloquearError)) throw e;
+    log.info({ otId }, 'ruta: la licencia cambió de parada entre la lectura y el bloqueo; se reintenta una vez');
+  }
+  try {
+    return await operar();
+  } catch (e) {
+    if (e instanceof OtraParadaSinBloquearError) throw new ParadaCambiadaError(otId);
+    throw e;
+  }
 }
 
 // ── La OT de la ruta ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -286,41 +313,64 @@ export async function otDeOtroItemEsperado(exec: DbOrTx, documentoId: string, ot
   return x?.otId ?? null;
 }
 
+/** [N6] ¿Lo escaneado es ESTE documento? Su placa (la del vehículo del documento o de su trámite) o su n.º de licencia. Ilegible = no. */
+async function escaneoDelDocumento(tx: Tx, documentoId: string, escaneo: EscaneoCuerpo): Promise<boolean> {
+  let l: Lectura;
+  try {
+    l = leerEscaneo(escaneo);
+  } catch (e) {
+    if (e instanceof LogisticaError) return false;
+    throw e;
+  }
+  const D = flitoLogisticaDocumentos;
+  const coincide = [l.placa ? dePlaca(l.placa) : null, l.numeroLicencia ? eq(D.numeroLicencia, l.numeroLicencia) : null].filter((x): x is SQL => x !== null);
+  if (!coincide.length) return false;
+  const [x] = await tx.select({ id: D.id }).from(D)
+    .leftJoin(T, eq(T.id, D.tramiteId))
+    .leftJoin(vehicles, sql`${vehicles.id} = coalesce(${D.vehiculoId}, ${T.vehiculoId})`)
+    .where(and(eq(D.id, documentoId), or(...coincide))).limit(1);
+  return x !== undefined;
+}
+
 /**
  * [P2] Marca un documento de la parada. Respuesta `ItemParadaDto`. 404 si el ítem no existe; 403/409 de la OT (R9);
  * 409 `ITEM_DEVUELTO`, `ITEM_REUBICADO` y, en `→ recogido`, `DOCUMENTO_YA_RECOGIDO` (PT7), que deja la novedad
- * `duplicado` confirmada (el ítem no cambia).
+ * `duplicado` confirmada (el ítem no cambia), y `VERSION_OT` si la otra parada cambia dos veces (N2).
  */
 export async function marcarItem(itemId: string, c: MarcarItemCuerpo, ctx: LogisticaCtx, clave: string | null): Promise<ResultadoRuta<ItemParadaDto>> {
-  // Sin bloqueo: la OT del ítem y, para `→ recogido`, la otra OT que hay que bloquear con ella (orden de id).
+  // Sin bloqueo: la OT del ítem (no cambia) y, para `→ recogido`, la otra OT que hay que bloquear con ella (orden de id).
   const [ref] = await db.select({ otId: I.recogidaOtId, documentoId: I.documentoId }).from(I).where(eq(I.id, itemId)).limit(1);
   if (!ref) throw new ItemNoEncontradoError();
-  const otra = c.resultado === 'recogido' ? await otDeOtroItemEsperado(db, ref.documentoId, ref.otId) : null;
-  return enTransaccionDeRuta<ItemParadaDto>(clave, async (tx) => {
-    const { ot } = await bloquearOtsDeRuta(tx, ref.otId, otra ? [otra] : [], ctx);
-    const [item] = await bloquearItems(tx, [itemId]);
-    if (!item) throw new ItemNoEncontradoError();
-    if (item.estado === 'devuelto') throw new ItemDevueltoError(ot.id, item.id);
-    if (item.estado === 'reubicado') throw new ItemReubicadoError(ot.id, item.id);
-    let push = false;
-    if (item.estado !== c.resultado) {
-      // [PT7] El documento pudo salir en otra OT o excluirse mientras estaba `no_estaba`: lo físico manda.
-      if (c.resultado === 'recogido') {
-        const fisica = await recogerFisicamente(tx, ot, item.documentoId, item.id, ctx);
-        if (fisica.yaRecogido) return { error: fisica.yaRecogido, push: fisica.push };
-        push = fisica.push;
+  return conOtraParadaBloqueada(ref.otId, async () => {
+    const otra = c.resultado === 'recogido' ? await otDeOtroItemEsperado(db, ref.documentoId, ref.otId) : null;
+    return enTransaccionDeRuta<ItemParadaDto>(clave, async (tx) => {
+      const { ot, otras } = await bloquearOtsDeRuta(tx, ref.otId, otra ? [otra] : [], ctx);
+      const [item] = await bloquearItems(tx, [itemId]);
+      if (!item) throw new ItemNoEncontradoError();
+      if (item.estado === 'devuelto') throw new ItemDevueltoError(ot.id, item.id);
+      if (item.estado === 'reubicado') throw new ItemReubicadoError(ot.id, item.id);
+      let push = false;
+      if (item.estado !== c.resultado) {
+        // [PT7] El documento pudo salir en otra OT o excluirse mientras estaba `no_estaba`: lo físico manda.
+        if (c.resultado === 'recogido') {
+          const fisica = await recogerFisicamente(tx, ot, item.documentoId, item.id, new Set([ot.id, ...otras.keys()]), ctx);
+          if (fisica.yaRecogido) return { error: fisica.yaRecogido, push: fisica.push };
+          push = fisica.push;
+        }
+        const ahora = new Date();
+        const escaneado = c.escaneo ? await escaneoDelDocumento(tx, item.documentoId, c.escaneo) : false;
+        await tx.update(I).set({
+          estado: c.resultado, marcadoPorId: ctx.userId, marcadoEn: ahora, updatedAt: ahora,
+          ...(escaneado ? { escaneado: true } : {}),
+        }).where(eq(I.id, item.id));
+        // El número de sustrato leído completa el documento solo con `recogido` y solo si estaba vacío; el estado del
+        // documento no cambia hasta el cierre.
+        if (c.resultado === 'recogido' && c.numeroLt) {
+          await tx.update(flitoLogisticaDocumentos).set({ numeroLt: c.numeroLt, updatedAt: ahora })
+            .where(and(eq(flitoLogisticaDocumentos.id, item.documentoId), sql`${flitoLogisticaDocumentos.numeroLt} IS NULL`));
+        }
       }
-      const ahora = new Date();
-      await tx.update(I).set({
-        estado: c.resultado, marcadoPorId: ctx.userId, marcadoEn: ahora, updatedAt: ahora,
-        ...(c.escaneo ? { escaneado: true } : {}),
-      }).where(eq(I.id, item.id));
-      // El número de sustrato leído completa el documento solo si estaba vacío; su estado no cambia hasta el cierre.
-      if (c.numeroLt) {
-        await tx.update(flitoLogisticaDocumentos).set({ numeroLt: c.numeroLt, updatedAt: ahora })
-          .where(and(eq(flitoLogisticaDocumentos.id, item.documentoId), sql`${flitoLogisticaDocumentos.numeroLt} IS NULL`));
-      }
-    }
-    return { status: 200, body: await itemParadaDto(tx, item.id), push };
+      return { status: 200, body: await itemParadaDto(tx, item.id), push };
+    });
   });
 }

@@ -510,15 +510,19 @@ export interface RutaDocumento { id: string; placa: string | null; idFlit: strin
  * Entrega de «Mi ruta» (G10, sin cambios; mudada de `flito-logistica.consulta.ts`, que la re-exporta): un acta `despachada`
  * cuyo punto no es el organismo. Lleva dirección y el nombre del contacto: la ruta guardada en el celular no la incluye (P8).
  */
+/**
+ * Una entrega de «Mi ruta». Sin el contacto del acta desde el bloque 2: con B4 puede ser un dato personal de la libreta
+ * (`pii_access_log`); «Dónde entregar» con contacto llega con B4-UI.
+ */
 export interface RutaEntrega {
   actaId: string; companiaNombre: string | null; direccionEntrega: string | null;
-  contactoNombre: string | null; documentos: RutaDocumento[];
+  documentos: RutaDocumento[];
   /** El `punto` del acta, expuesto como destino. El WHERE ya excluye `organismo`. */
   destino: 'cliente' | 'flit';
   trasladoId: string | null;
 }
 
-/** Forma de `GET /mi-ruta` antes del bloque 2 (solo entregas). Sin cambios: mudada de `flito-logistica.consulta.ts`. */
+/** Forma de `GET /mi-ruta` antes del bloque 2 (solo entregas), mudada de `flito-logistica.consulta.ts`; sin `contactoNombre` desde B2a. */
 export interface MiRuta { entregas: RutaEntrega[] }
 
 /** `GET /api/flito/logistica/mi-ruta` (`no-store`) con el bloque 2: paradas, entregas y motivos elegibles. */
@@ -568,27 +572,66 @@ export interface MarcarItemCuerpo {
   numeroLt?: string;
 }
 
+// ── Catálogo de errores de las rutas del bloque 2 (N7): cada `codigo` que emiten, con la forma de su cuerpo ──────────
+// Tres cuerpos: `ErrorRutaDto` (escrituras del mensajero, con los ids en la raíz), `ErrorModuloRecogidaDto` (el cuerpo
+// del módulo, sin ids de la ruta) y `ErrorLecturaEscaneoDto` (la lectura del escaneo del extra, sin `codigo`). Fuera de
+// catálogo, como en todo el módulo: el 403 `{ error: 'Sin permisos' }` de la frontera y el 429 del limitador.
+
 /**
- * Códigos de error de la ruta del mensajero, más `OT_CERRADA` y `OT_LIBERADA` del bloque 1. 409: `OT_REASIGNADA` (solo a
- * un mensajero del proveedor de la OT; a cualquier otro, 403), `ITEM_DEVUELTO`, `ITEM_REUBICADO`, `ITEMS_SIN_MARCAR` y
- * `DOCUMENTO_YA_RECOGIDO`. 400: `FIRMA_REQUERIDA`. 422: `MOTIVO_LLEGADA_INVALIDO`, `RESOLUCION_NO_PERMITIDA` y
- * `LICENCIA_NO_ENCONTRADA` (el extra no da con la licencia ni con el vehículo). El 409 de
- * un motivo del sistema en el catálogo es `MOTIVO_LLEGADA_DEL_SISTEMA`, de `flito-logistica-motivos.routes.ts` (G6).
+ * Escrituras del mensajero (marcar, extra, cierre), cuerpo `ErrorRutaDto`. 409: `OT_REASIGNADA` (solo a un mensajero del
+ * proveedor de la OT; a cualquier otro, 403), `ITEM_DEVUELTO`, `ITEM_REUBICADO`, `ITEMS_SIN_MARCAR` y
+ * `DOCUMENTO_YA_RECOGIDO`. 400: `FIRMA_REQUERIDA`. 422: `MOTIVO_LLEGADA_INVALIDO` y `LICENCIA_NO_ENCONTRADA` (el extra
+ * no da con la licencia ni con el vehículo en su alcance). Más los del bloque 1 de `CODIGOS_ERROR_OT_EN_RUTA`.
  */
 export const CODIGOS_ERROR_RUTA = [
   'OT_REASIGNADA', 'ITEM_DEVUELTO', 'ITEM_REUBICADO', 'ITEMS_SIN_MARCAR', 'DOCUMENTO_YA_RECOGIDO', 'FIRMA_REQUERIDA',
-  'MOTIVO_LLEGADA_INVALIDO', 'RESOLUCION_NO_PERMITIDA',
-  // B2a: el extra no resuelve a ninguna licencia ni vehículo de su alcance (422).
-  'LICENCIA_NO_ENCONTRADA',
+  'MOTIVO_LLEGADA_INVALIDO', 'LICENCIA_NO_ENCONTRADA',
 ] as const;
 export type CodigoErrorRuta = (typeof CODIGOS_ERROR_RUTA)[number];
+
+/**
+ * Los del bloque 1 que las escrituras del mensajero responden con `ErrorRutaDto` (409): la OT cerrada o liberada, y
+ * `VERSION_OT` cuando la licencia cambió de parada dos veces mientras se marcaba o se agregaba (recargar la ruta).
+ */
+export const CODIGOS_ERROR_OT_EN_RUTA = ['OT_CERRADA', 'OT_LIBERADA', 'VERSION_OT'] as const satisfies readonly CodigoErrorOtRecogida[];
+export type CodigoErrorOtEnRuta = (typeof CODIGOS_ERROR_OT_EN_RUTA)[number];
 
 /** Error de la ruta: solo ids, ni placa ni nombres. El copy sale de lo que la UI ya tiene (o del contexto de la cola). */
 export interface ErrorRutaDto {
   error: string;
-  codigo: CodigoErrorRuta | CodigoErrorOtRecogida;
+  codigo: CodigoErrorRuta | CodigoErrorOtEnRuta;
   otId: string;
   itemId?: string;
+}
+
+/**
+ * Las mismas rutas con el cuerpo del módulo, `ErrorModuloRecogidaDto`. 400 `DATOS_INVALIDOS` (con `campo`: el primero
+ * que no pasa). 404 `OT_NO_ENCONTRADA`, `ITEM_NO_ENCONTRADO` y `NOVEDAD_NO_ENCONTRADA`. 409 `NOVEDAD_RESUELTA` y
+ * `MOTIVO_LLEGADA_DEL_SISTEMA` (catálogo de motivos, G6). 422 `FIRMA_INVALIDA` (la imagen de la firma del cierre) y
+ * `RESOLUCION_NO_PERMITIDA` (resolver una novedad, Operaciones).
+ */
+export const CODIGOS_ERROR_MODULO_RECOGIDA = [
+  'DATOS_INVALIDOS', 'OT_NO_ENCONTRADA', 'ITEM_NO_ENCONTRADO', 'NOVEDAD_NO_ENCONTRADA', 'NOVEDAD_RESUELTA',
+  'MOTIVO_LLEGADA_DEL_SISTEMA', 'FIRMA_INVALIDA', 'RESOLUCION_NO_PERMITIDA',
+] as const;
+export type CodigoErrorModuloRecogida = (typeof CODIGOS_ERROR_MODULO_RECOGIDA)[number];
+
+export interface ErrorModuloRecogidaDto {
+  error: string;
+  codigo: CodigoErrorModuloRecogida;
+  campo?: string;
+}
+
+/**
+ * El extra por escaneo reusa la lectura de «Recoger licencias»: el 422 de un ingreso manual mal formado trae
+ * `detalle.code` y ningún `codigo`; el código ilegible, 400 con solo `error`.
+ */
+export const CODIGOS_LECTURA_ESCANEO = ['NUMERO_LT_SIN_PREFIJO', 'NUMERO_LICENCIA_REQUERIDO'] as const;
+export type CodigoLecturaEscaneo = (typeof CODIGOS_LECTURA_ESCANEO)[number];
+
+export interface ErrorLecturaEscaneoDto {
+  error: string;
+  detalle?: { code: CodigoLecturaEscaneo };
 }
 
 // ── G2: extras ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -692,7 +735,7 @@ export type ResolucionManualNovedad = (typeof RESOLUCIONES_MANUALES_NOVEDAD)[num
 
 /**
  * [P4] Resoluciones manuales permitidas por tipo; fuera de ellas, 422 `RESOLUCION_NO_PERMITIDA`. `extra_sin_tramite` no
- * se resuelve a mano: se cierra solo, en la misma transacción de «Asignar trámite» o «Devolver» de «LT pendientes».
+ * se resuelve a mano: se cierra solo, en la misma transacción de «Asignar trámite» de «LT pendientes».
  */
 export const RESOLUCIONES_POR_TIPO_NOVEDAD: Readonly<Record<TipoNovedadRecogida, readonly ResolucionManualNovedad[]>> = {
   duplicado: ['sin_accion', 'descartado', 'devuelto'],

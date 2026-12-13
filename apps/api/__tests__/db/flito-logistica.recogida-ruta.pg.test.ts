@@ -21,7 +21,7 @@ vi.mock('../../src/services/storage.js', () => ({ uploadEntityDocument: vi.fn().
 vi.mock('../../src/modules/flito-avisos/flito-avisos-push.despacho.js', () => ({ patearDespachoPush: vi.fn() }));
 
 const { HAY_BASE, conMundo, ctxDe, lt, parametros, rechazo, sello, tramite } = await import('../helpers/recogida-mundo.js');
-const { ctxMensajero, eventosDe, mandarARecoger } = await import('../helpers/ruta-mundo.js');
+const { ctxMensajero, eventosDe, mandarARecoger, placaDe } = await import('../helpers/ruta-mundo.js');
 const { marcarItem } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.ruta.js');
 const { cerrarOt } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.cierre.js');
 const { miRuta } = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
@@ -32,8 +32,9 @@ const { aplicarAccionDocumentos } = await import('../../src/modules/flito-logist
 const { AlcanceAjenoError } = await import('../../src/shared/alcance-filas.js');
 
 const ctxA = (m: MundoRecogida) => ctxMensajero(m, m.mensajeroA, m.A);
-const marcar = (m: MundoRecogida, itemId: string, resultado: 'recogido' | 'no_estaba', o: { numeroLt?: string; clave?: string | null; ctx?: ReturnType<typeof ctxA> } = {}) =>
-  marcarItem(itemId, { resultado, ...(o.numeroLt ? { numeroLt: o.numeroLt } : {}) }, o.ctx ?? ctxA(m), o.clave ?? null);
+type EscaneoManual = { placa: string; numeroLicencia: string; numeroLt: string };
+const marcar = (m: MundoRecogida, itemId: string, resultado: 'recogido' | 'no_estaba', o: { numeroLt?: string; escaneo?: EscaneoManual; clave?: string | null; ctx?: ReturnType<typeof ctxA> } = {}) =>
+  marcarItem(itemId, { resultado, ...(o.numeroLt ? { numeroLt: o.numeroLt } : {}), ...(o.escaneo ? { escaneo: o.escaneo } : {}) }, o.ctx ?? ctxA(m), o.clave ?? null);
 
 async function filaItem(m: MundoRecogida, itemId: string) {
   const [f] = await m.tx`SELECT estado, marcado_por_id, marcado_en FROM flito_logistica_recogida_items WHERE id = ${itemId}`;
@@ -107,15 +108,48 @@ describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — marcar un documento [P2]'
       expect((await filaItem(m, item)).marcado_en).toEqual(marcado);
       expect((await filaOt(m, ot.otId)).version).toBe(versionAntes + 1);
 
+      // [N6] «No estaba» no escribe el número leído; «La recogí» lo escribe, solo donde estaba vacío. El estado del
+      // documento no cambia hasta el cierre.
       expect((await marcar(m, item, 'no_estaba', { numeroLt: 'LT-B2A-1' })).body.estado).toBe('no_estaba');
+      expect(await filaDoc(m, doc)).toEqual({ estado: 'generado', numero_lt: null });
       expect((await marcar(m, item, 'recogido', { numeroLt: 'LT-OTRO' })).body.estado).toBe('recogido');
-      // El número completa el documento solo donde estaba vacío; el estado del documento no cambia hasta el cierre.
-      expect(await filaDoc(m, doc)).toEqual({ estado: 'generado', numero_lt: 'LT-B2A-1' });
+      expect((await marcar(m, item, 'no_estaba')).body.estado).toBe('no_estaba');
+      expect((await marcar(m, item, 'recogido', { numeroLt: 'LT-TERCERO' })).body.estado).toBe('recogido');
+      expect(await filaDoc(m, doc)).toEqual({ estado: 'generado', numero_lt: 'LT-OTRO' });
       expect(await eventosDe(m, doc)).toEqual(eventosAntes);
 
       const otro = await tramite(m);
       const ot2 = await mandarARecoger(m, [otro]);
       expect((await marcar(m, ot2.item(otro), 'no_estaba')).body.estado).toBe('no_estaba');
+    });
+  });
+
+  it('[N6] `escaneado` solo si el escaneo es de esa licencia (placa o n.º de licencia); otro escaneo marca igual, sin error', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const [t1, t2, t3, t4] = [await tramite(m), await tramite(m), await tramite(m), await tramite(m)];
+      const ot = await mandarARecoger(m, [t1, t2, t3, t4]);
+      const escaneado = async (itemId: string) =>
+        (await m.tx`SELECT escaneado FROM flito_logistica_recogida_items WHERE id = ${itemId}`)[0]!.escaneado as boolean;
+      const manual = (placa: string, numeroLicencia = `LIC${sello()}`): EscaneoManual => ({ placa, numeroLicencia, numeroLt: `LT${sello()}` });
+
+      // La placa del vehículo de ese documento (con guion: se normaliza igual que en «Recoger licencias»).
+      const p2 = await placaDe(m, t2);
+      const r2 = await marcar(m, ot.item(t2), 'recogido', { escaneo: manual(`${p2.slice(0, 3)}-${p2.slice(3)}`) });
+      expect([r2.status, r2.body.estado, await escaneado(ot.item(t2))]).toEqual([200, 'recogido', true]);
+
+      // El n.º de licencia del documento, con una placa que no es la suya.
+      const lic = `LIC${sello()}`;
+      await m.tx`UPDATE flito_logistica_documentos SET numero_licencia = ${lic} WHERE id = ${ot.documento(t3)}`;
+      const r3 = await marcar(m, ot.item(t3), 'recogido', { escaneo: manual(await placaDe(m, t1), lic) });
+      expect([r3.status, await escaneado(ot.item(t3))]).toEqual([200, true]);
+
+      // El escaneo de otra licencia (la placa de t1) marca el ítem igual, sin `escaneado` ni código nuevo.
+      const r4 = await marcar(m, ot.item(t4), 'recogido', { escaneo: manual(await placaDe(m, t1)) });
+      expect([r4.status, r4.body.estado, await escaneado(ot.item(t4))]).toEqual([200, 'recogido', false]);
+      // Un escaneo ilegible tampoco es un error: cuenta como «no coincide».
+      const r1 = await marcar(m, ot.item(t1), 'no_estaba', { escaneo: { placa: await placaDe(m, t1), numeroLicencia: lic, numeroLt: 'SIN-PREFIJO' } });
+      expect([r1.status, r1.body.estado, await escaneado(ot.item(t1))]).toEqual([200, 'no_estaba', false]);
     });
   });
 

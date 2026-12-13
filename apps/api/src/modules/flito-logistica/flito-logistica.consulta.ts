@@ -408,7 +408,10 @@ export async function miRuta(ctx: LogisticaCtx): Promise<MiRutaDto> {
   );
   const actas = await db.select({
     actaId: flitoLogisticaActas.id, companiaNombre: clients.name,
-    direccionEntrega: flitoLogisticaActas.direccionEntrega, contactoNombre: flitoLogisticaActas.contactoNombre,
+    // Sin el contacto del acta (`contacto_nombre`/`contacto_telefono`, `direccion_municipio`/`direccion_indicaciones`):
+    // desde B4 pueden ser datos personales de la libreta y su lectura iría a `pii_access_log`. «Dónde entregar» con
+    // contacto llega con B4-UI.
+    direccionEntrega: flitoLogisticaActas.direccionEntrega,
     punto: flitoLogisticaActas.punto, trasladoId: flitoLogisticaActas.trasladoId,
   }).from(flitoLogisticaActas)
     .leftJoin(clients, eq(flitoLogisticaActas.companiaId, clients.id))
@@ -423,7 +426,7 @@ export async function miRuta(ctx: LogisticaCtx): Promise<MiRutaDto> {
       .innerJoin(vehicles, eq(flitoLogisticaDocumentos.vehiculoId, vehicles.id))
       .where(and(eq(flitoLogisticaDocumentos.actaId, a.actaId), deProveedor ? condicionDocumentosLogistica(ctx.alcance) : undefined));
     entregas.push({
-      actaId: a.actaId, companiaNombre: a.companiaNombre, direccionEntrega: a.direccionEntrega, contactoNombre: a.contactoNombre,
+      actaId: a.actaId, companiaNombre: a.companiaNombre, direccionEntrega: a.direccionEntrega,
       destino: a.punto as RutaEntrega['destino'], trasladoId: a.trasladoId ?? null, documentos: docs,
     });
   }

@@ -83,3 +83,30 @@ export async function insertarEventosRecogida(tx: Tx, eventos: readonly EventoRe
     tipo: tipoEventoEfectivo(e.tipo, e.estadoNuevo), trasladoId: null, actaId: null, destino: null, payload: e.payload ?? null,
   })));
 }
+
+/** Estados del documento que siguen en el pool de la recogida (aún no salió): `generado` y el in-house (`gestion_cliente`). */
+export const ESTADOS_EN_POOL: readonly string[] = ['generado', 'gestion_cliente'];
+
+/**
+ * Épica #15021, bloque 2 — «Lo físico manda» sobre una exclusión viva (in-house o por correo), con el documento ya
+ * bloqueado: revierte la exclusión y, desde `gestion_cliente`, devuelve el documento a `generado` y a esperar el acta al
+ * organismo (como «Volver a pendientes»), con el evento `exclusion_revertida` (`payload`: la exclusión y lo que pase el
+ * llamador, solo ids y códigos). Lo usan la ruta (con la novedad de su OT) y el escaneo de «Recoger licencias» (sin OT
+ * ni novedad: el flujo viejo no tiene OT).
+ */
+export async function revertirExclusionFisica(tx: Tx, r: {
+  documentoId: string; estado: string; exclusionId: string; exclusionTipo: string; motivo: string; payload: Record<string, unknown>;
+}, ctx: LogisticaCtx): Promise<void> {
+  const E = flitoLogisticaRecogidaExclusiones;
+  const D = flitoLogisticaDocumentos;
+  const ahora = new Date();
+  await tx.update(E).set({ revertidaEn: ahora, revertidaPorId: ctx.userId, motivoReversion: r.motivo })
+    .where(and(eq(E.id, r.exclusionId), isNull(E.revertidaEn)));
+  if (r.estado === 'gestion_cliente') {
+    await tx.update(D).set({ estado: 'generado', actaOrganismoPendiente: true, motivo: r.motivo, updatedAt: ahora }).where(eq(D.id, r.documentoId));
+  }
+  await insertarEventosRecogida(tx, [{
+    documentoId: r.documentoId, estadoAnterior: r.estado, estadoNuevo: 'generado', tipo: 'exclusion_revertida', motivo: r.motivo,
+    payload: { exclusionId: r.exclusionId, tipo: r.exclusionTipo, ...r.payload },
+  }], ctx);
+}

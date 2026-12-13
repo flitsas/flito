@@ -4,13 +4,14 @@
 -- docs/diseno/epica-15021-bloque2-ruta-delta.md §6 (manda el delta para el bloque 2). Esquema Drizzle:
 -- `schema/flito-logistica-recogida.ts` (lotes y novedades) y `schema/nucleo.ts` (`clients.logistica_destino`).
 --
--- 1. `flito_logistica_recogida_lotes` — un lote por compañía con documentos recogidos al cerrar la OT (G4). El servidor
+-- 1. `clients.logistica_destino` (G7) — 'flit' en las compañías existentes (Q2). CHECK `NOT VALID` + `VALIDATE`. Va
+--    primero a propósito (ver el `lock_timeout`).
+-- 2. `flito_logistica_recogida_lotes` — un lote por compañía con documentos recogidos al cerrar la OT (G4). El servidor
 --    lo arma con el defecto VIGENTE de la compañía y los `cambiosAFlit` del mensajero. `traslado_id` = el tramo que lo
 --    materializó (N1, `crearTramo` con evento `cierre_ot`), FK solo SQL y único parcial.
--- 2. `flito_logistica_recogida_novedades` — alerta persistente de duplicados, extras y «lo físico manda» (G2, G5). El
+-- 3. `flito_logistica_recogida_novedades` — alerta persistente de duplicados, extras y «lo físico manda» (G2, G5). El
 --    delta suma `exclusion_id`, `item_relacionado_id` (con un CHECK por tipo cada una) y `nota_resolucion`, y los índices
 --    de abiertas (P10) y por OT.
--- 3. `clients.logistica_destino` (G7) — 'flit' en las compañías existentes (Q2). CHECK `NOT VALID` + `VALIDATE`.
 --
 -- NO toca la `clave` de `flito_logistica_motivos_llegada`, su único parcial ni las semillas `ruta_por_flit` y
 -- `correo_externo`: las creó N1 en la 0363 (G6).
@@ -21,9 +22,27 @@
 -- El runner no fija `lock_timeout` (0165): el ADD COLUMN sobre `clients` espera su ACCESS EXCLUSIVE detrás de cualquier
 -- transacción larga y encola detrás todas las consultas de compañías. Con el límite falla a los 30 s y queda visible en
 -- el initContainer, como en la 0298 y la 0306.
+-- `clients` va primero para tomar ese ACCESS EXCLUSIVE de entrada: después de los CREATE TABLE, la FK de los lotes ya
+-- tendría `clients` en SHARE ROW EXCLUSIVE y subirlo abriría una ventana de deadlock con una transacción de la app que
+-- lea `clients` y escriba en una tabla que las FK nuevas referencian (p. ej. `flito_logistica_recogida_ots`).
 SET LOCAL lock_timeout = '30s';
 
--- 1. Lotes del cierre de la OT (G4).
+-- 1. Destino por defecto del lote de la compañía (G7, Q2). Default constante: en PostgreSQL ≥ 11 es un cambio de
+--    catálogo, sin reescribir `clients`.
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS logistica_destino varchar(10) NOT NULL DEFAULT 'flit';
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'ck_clients_logistica_destino' AND conrelid = 'clients'::regclass
+  ) THEN
+    ALTER TABLE clients ADD CONSTRAINT ck_clients_logistica_destino CHECK (logistica_destino IN ('cliente','flit')) NOT VALID;
+  END IF;
+END $$;
+-- El patrón NOT VALID + VALIDATE es el del §6, pero aquí no reduce el bloqueo: dentro de la transacción del runner el
+-- ADD COLUMN ya tiene `clients` en ACCESS EXCLUSIVE hasta el COMMIT. VALIDATE no hace nada si ya está validada.
+ALTER TABLE clients VALIDATE CONSTRAINT ck_clients_logistica_destino;
+
+-- 2. Lotes del cierre de la OT (G4).
 CREATE TABLE IF NOT EXISTS flito_logistica_recogida_lotes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   recogida_ot_id uuid NOT NULL REFERENCES flito_logistica_recogida_ots(id) ON DELETE RESTRICT,
@@ -52,7 +71,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_log_rec_lotes_ot_compania
 CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_log_rec_lotes_traslado
   ON flito_logistica_recogida_lotes (traslado_id) WHERE traslado_id IS NOT NULL;
 
--- 2. Novedades de la ruta (G2, G5).
+-- 3. Novedades de la ruta (G2, G5).
 CREATE TABLE IF NOT EXISTS flito_logistica_recogida_novedades (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   recogida_ot_id uuid NOT NULL REFERENCES flito_logistica_recogida_ots(id) ON DELETE RESTRICT,
@@ -94,18 +113,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_log_rec_novedades_documento_abierta
   ON flito_logistica_recogida_novedades (documento_id, tipo) WHERE resuelta_en IS NULL AND documento_id IS NOT NULL;
 -- Los extras de la parada (`ExtraParadaDto`) y el alcance del proveedor parten de la OT.
 CREATE INDEX IF NOT EXISTS idx_flito_log_rec_novedades_ot ON flito_logistica_recogida_novedades (recogida_ot_id);
-
--- 3. Destino por defecto del lote de la compañía (G7, Q2). Default constante: en PostgreSQL ≥ 11 es un cambio de
---    catálogo, sin reescribir `clients`.
-ALTER TABLE clients ADD COLUMN IF NOT EXISTS logistica_destino varchar(10) NOT NULL DEFAULT 'flit';
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'ck_clients_logistica_destino' AND conrelid = 'clients'::regclass
-  ) THEN
-    ALTER TABLE clients ADD CONSTRAINT ck_clients_logistica_destino CHECK (logistica_destino IN ('cliente','flit')) NOT VALID;
-  END IF;
-END $$;
--- El patrón NOT VALID + VALIDATE es el del §6, pero aquí no reduce el bloqueo: dentro de la transacción del runner el
--- ADD COLUMN ya tiene `clients` en ACCESS EXCLUSIVE hasta el COMMIT. VALIDATE no hace nada si ya está validada.
-ALTER TABLE clients VALIDATE CONSTRAINT ck_clients_logistica_destino;
+-- Sin índice propio, a propósito: las FK `documento_id`, `documento_existente_id`, `exclusion_id`, `item_relacionado_id`,
+-- `creado_por_id` y `resuelta_por_id` de las novedades, y `compania_id` y `motivo_llegada_id` de los lotes. Son tablas de
+-- excepciones de poco volumen, sus padres no se borran y el acceso por documento lo sirve
+-- `uq_flito_log_rec_novedades_documento_abierta`.

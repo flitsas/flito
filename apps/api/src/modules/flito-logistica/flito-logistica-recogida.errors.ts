@@ -5,7 +5,7 @@
 // ni nombres, ni NIT: la UI pone los nombres con lo que ya tiene en pantalla.
 //
 // Códigos: 409 = los datos cambiaron (recargar); 422 = lo pedido no se puede (`MENSAJERO_*`, en `flito-logistica.mensajeros.ts`).
-import type { DocumentoNoDevolvible, DocumentoNoEnviable } from '@operaciones/shared-types';
+import type { DocumentoNoDevolvible, DocumentoNoEnviable, ErrorRutaDto } from '@operaciones/shared-types';
 import { LogisticaError } from './flito-logistica.base.js';
 
 /** 409 del envío: algún documento ya no está `por_enviar` (todo o nada: no se crea nada). */
@@ -52,7 +52,8 @@ export class OtNoEncontradaError extends LogisticaError {
  * propio de esas rutas, no `responderError`. Solo ids opacos: la UI pone placa y nombres desde su contexto local (§9).
  */
 export class ErrorRutaRecogida extends LogisticaError {
-  constructor(mensaje: string, status: number, codigo: string, readonly otId: string, readonly itemId?: string) {
+  // N7: el código sale del catálogo de `ErrorRutaDto` (shared-types): uno fuera de él no compila.
+  constructor(mensaje: string, status: number, codigo: ErrorRutaDto['codigo'], readonly otId: string, readonly itemId?: string) {
     super(mensaje, status, undefined, codigo);
   }
 }
@@ -102,6 +103,20 @@ export class MotivoLlegadaInvalidoError extends ErrorRutaRecogida {
 /** G2: el extra no da con la licencia (por escaneo o placa) ni con el vehículo, en el alcance de quien la recoge. */
 export class LicenciaNoEncontradaError extends ErrorRutaRecogida {
   constructor(otId: string) { super('No encontramos esa licencia ni el vehículo. Revise la placa o vuelva a escanear.', 422, 'LICENCIA_NO_ENCONTRADA', otId); }
+}
+/**
+ * N2: la licencia volvió a cambiar de parada en el reintento (otro mensajero u Operaciones la movía a la vez). Es el 409
+ * `VERSION_OT` del bloque 1 («los datos cambiaron: recargue»), con los ids de la ruta.
+ */
+export class ParadaCambiadaError extends ErrorRutaRecogida {
+  constructor(otId: string) { super('Otra persona cambió esta licencia de parada mientras la registraba. Recargue la ruta.', 409, 'VERSION_OT', otId); }
+}
+/**
+ * N2, interno (nunca llega al cliente): ya con las OT bloqueadas, la licencia resultó esperada en una OT que la lectura
+ * previa no vio y que por eso no se bloqueó. Aborta la transacción; `conOtraParadaBloqueada` repite la operación una vez.
+ */
+export class OtraParadaSinBloquearError extends Error {
+  constructor() { super('La licencia cambió de parada entre la lectura y el bloqueo'); this.name = 'OtraParadaSinBloquearError'; }
 }
 export class ItemNoEncontradoError extends LogisticaError {
   constructor() { super('El documento no está en la ruta', 404, undefined, 'ITEM_NO_ENCONTRADO'); }

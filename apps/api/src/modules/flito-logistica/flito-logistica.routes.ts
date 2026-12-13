@@ -259,7 +259,7 @@ router.get('/:id', exigirFuncion('logistica.documento.ver'), async (req: Request
 
 // Entrada de la LT (XOR: el código PDF417 o el ingreso manual; la placa SIEMPRE en el body). `manualCampos` y el esquema
 // de `/escanear` viven en `flito-logistica.escaneo-cuerpo.ts`: la ruta del mensajero los reusa (Épica #15021, bloque 2).
-const xorEntrada =(b: { rawValue?: string; placa?: string; numeroLicencia?: string; numeroLt?: string }) => {
+const xorEntrada = (b: { rawValue?: string; placa?: string; numeroLicencia?: string; numeroLt?: string }) => {
   const manual = b.placa !== undefined || b.numeroLicencia !== undefined;
   return b.rawValue !== undefined ? !manual : (b.placa !== undefined && b.numeroLicencia !== undefined && b.numeroLt !== undefined);
 };
@@ -289,7 +289,7 @@ router.post('/consultar-vehiculo', soloSinEnlaceOProveedor(), exigirFuncion('log
   if (r !== undefined) res.json(r);
 });
 
-router.post('/escanear',soloSinEnlaceOProveedor(), exigirFuncion('logistica.documento.escanear'), escanearLimiter, async (req: Request, res: Response) => {
+router.post('/escanear', soloSinEnlaceOProveedor(), exigirFuncion('logistica.documento.escanear'), escanearLimiter, async (req: Request, res: Response) => {
   const parsed = escanearSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos' }); return; }
   // HU #14348 (AC4): dejar pendiente tiene función propia y se exige antes de consultar datos. HU #14352 (AC7, R20): solo Operaciones, aunque el proveedor tenga la función.

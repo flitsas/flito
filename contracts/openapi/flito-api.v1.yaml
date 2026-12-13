@@ -46121,10 +46121,6 @@ paths:
                           type:
                             - string
                             - "null"
-                        contactoNombre:
-                          type:
-                            - string
-                            - "null"
                         documentos:
                           type: array
                           items:
@@ -46162,7 +46158,6 @@ paths:
                         - actaId
                         - companiaNombre
                         - direccionEntrega
-                        - contactoNombre
                         - documentos
                         - destino
                         - trasladoId

@@ -4,6 +4,7 @@
 //   · El tramo de cada lote (N1, `crearTramo`): origen `organismo`, destino del lote, medio `mensajero`, evento
 //     `cierre_ot`, acta `despachada` del mensajero; el lote aparece en «Entregas» de «Mi ruta» (G10).
 //   · Los eventos `recogida` y `no_estaba_en_ot` con `payload.otId` y la hora del servidor; el aviso `ot_cerrada`.
+//   · B4 (UX §13): el lote «directo al cliente» lleva la predeterminada de la libreta, si no la ficha, y si no nada (N1).
 //   · [P3] firma sin cédula, obligatoria si hay recogidos; S5 (sin recogidos, sin firma ni lotes); `ITEMS_SIN_MARCAR`;
 //     motivo del sistema (422) frente a motivo desactivado (vale); cambio de una compañía sin recogidos (se ignora);
 //     `OT_CERRADA` con otra clave y réplica con la misma.
@@ -16,11 +17,16 @@ vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn() }));
 vi.mock('../../src/services/storage.js', () => ({ uploadEntityDocument: vi.fn().mockResolvedValue('storage/firma-ruta') }));
 vi.mock('../../src/modules/flito-avisos/flito-avisos-push.despacho.js', () => ({ patearDespachoPush: vi.fn() }));
 
-const { HAY_BASE, compania, conMundo, parametros, rechazo, sello, tramite } = await import('../helpers/recogida-mundo.js');
+const { HAY_BASE, compania, conMundo, ctxDe, documento, parametros, rechazo, sello, tramite } = await import('../helpers/recogida-mundo.js');
 const { FIRMANTE, ctxMensajero, eventosDe, mandarARecoger } = await import('../helpers/ruta-mundo.js');
 const { marcarItem } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.ruta.js');
 const { cerrarOt } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.cierre.js');
 const { miRuta } = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
+const { agregarExtra } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.extras.js');
+const { registrarFirmanteYActasOrganismo } = await import('../../src/modules/flito-logistica/flito-logistica.recogida.js');
+const { reversar } = await import('../../src/modules/flito-logistica/flito-logistica.service.js');
+const { imagenDesdeDataUrl } = await import('../../src/modules/flito-logistica/flito-logistica.imagen.js');
+const { db } = await import('../../src/db/client.js');
 
 const ctxA = (m: MundoRecogida) => ctxMensajero(m, m.mensajeroA, m.A);
 const recoger = (m: MundoRecogida, itemId: string) => marcarItem(itemId, { resultado: 'recogido' }, ctxA(m), null);
@@ -202,6 +208,155 @@ describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — cierre: validaciones', ()
       expect([otraClave.status, otraClave.codigo]).toEqual([409, 'OT_CERRADA']);
       // Un solo tramo por lote, aunque el cierre se reintente.
       expect(await m.tx`SELECT id FROM flito_logistica_traslados WHERE evento_origen = 'cierre_ot' AND evento_ref = ${ot.otId}`).toHaveLength(1);
+    });
+  });
+});
+
+describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — cierre: la dirección del lote «directo al cliente» (B4, UX §13)', () => {
+  it('predeterminada de la libreta → el acta la copia; sin libreta → la ficha; sin ninguna → el acta queda como en N1', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const [conLibreta, conFicha, sinNada] = [await ciaCon(m, 'cliente'), await ciaCon(m, 'cliente'), await ciaCon(m, 'cliente')];
+      // Datos de relleno, sin personas reales.
+      await m.tx`UPDATE clients SET address = 'Calle de la ficha 1', city = 'Ciudad de la ficha' WHERE id IN (${conLibreta}, ${conFicha})`;
+      await m.tx`UPDATE clients SET address = NULL, city = NULL WHERE id = ${sinNada}`;
+      const [dir] = await m.tx`INSERT INTO flito_cliente_direcciones
+          (compania_id, alias, direccion, municipio, indicaciones, contacto_nombre, contacto_telefono, predeterminada, creado_por_id)
+        VALUES (${conLibreta}, 'Bodega B2a', 'Carrera de la libreta 2', 'Municipio de la libreta', 'Portería 3', 'Contacto de prueba', '0000000000', true, ${m.mensajeroA})
+        RETURNING id`;
+      // Una dirección de la libreta que no es la predeterminada no cuenta: esta compañía sigue con su ficha.
+      await m.tx`INSERT INTO flito_cliente_direcciones (compania_id, alias, direccion, municipio, predeterminada, creado_por_id)
+        VALUES (${conFicha}, 'Otra sede', 'Avenida no predeterminada 4', 'Otro municipio', false, ${m.mensajeroA})`;
+      const ts = [await tramite(m, { cia: conLibreta }), await tramite(m, { cia: conFicha }), await tramite(m, { cia: sinNada })];
+      const ot = await mandarARecoger(m, ts);
+      for (const t of ts) await recoger(m, ot.item(t));
+
+      const r = await cerrarOt(ot.otId, { firmante: FIRMANTE, cambiosAFlit: [], pendientesComoNoEstaba: false }, ctxA(m), null);
+      expect(r.body.lotes.map((l) => l.destino)).toEqual(['cliente', 'cliente', 'cliente']);
+      const tramoDe = new Map(r.body.lotes.map((l) => [l.companiaId, l.trasladoId]));
+      const acta = async (cia: number) => {
+        const [a] = await m.tx`SELECT direccion_entrega, direccion_id, direccion_municipio, direccion_indicaciones, contacto_nombre, contacto_telefono
+          FROM flito_logistica_actas WHERE traslado_id = ${tramoDe.get(cia)!}`;
+        return { ...a! };
+      };
+      const nombre = async (cia: number) => (await m.tx`SELECT name FROM clients WHERE id = ${cia}`)[0]!.name as string;
+
+      expect(await acta(conLibreta)).toEqual({
+        direccion_entrega: 'Carrera de la libreta 2', direccion_id: dir!.id, direccion_municipio: 'Municipio de la libreta',
+        direccion_indicaciones: 'Portería 3', contacto_nombre: 'Contacto de prueba', contacto_telefono: '0000000000',
+      });
+      expect(await acta(conFicha)).toEqual({
+        direccion_entrega: 'Calle de la ficha 1', direccion_id: null, direccion_municipio: 'Ciudad de la ficha',
+        direccion_indicaciones: null, contacto_nombre: await nombre(conFicha), contacto_telefono: null,
+      });
+      expect(await acta(sinNada)).toEqual({
+        direccion_entrega: null, direccion_id: null, direccion_municipio: null,
+        direccion_indicaciones: null, contacto_nombre: await nombre(sinNada), contacto_telefono: null,
+      });
+    });
+  });
+});
+
+async function firmantes(m: MundoRecogida): Promise<number> {
+  const [c] = await m.tx`SELECT count(*)::int AS n FROM flito_logistica_recogida_firmantes`;
+  return c!.n as number;
+}
+async function lineasDeOrganismo(m: MundoRecogida, documentoIds: readonly string[]) {
+  const filas = await m.tx`SELECT l.documento_id, a.firmante_id FROM flito_logistica_acta_lineas l JOIN flito_logistica_actas a ON a.id = l.acta_id
+    WHERE l.punto = 'organismo' AND l.documento_id = ANY(${m.tx.array([...documentoIds])}::uuid[]) ORDER BY l.documento_id`;
+  return filas.map((f) => [f.documento_id as string, f.firmante_id as string]);
+}
+
+describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — cierre: lo que firma el organismo (B3, N1, N10)', () => {
+  it('[B3] una LT ya firmada en el organismo, reversada a `generado` y vuelta a recoger: va en su lote y su tramo con su evento, sin otra línea de organismo ni otro firmante', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const [t, fresco] = [await tramite(m), await tramite(m)];
+      // «Recoger licencias» la firmó en el organismo; Operaciones la reversó a `generado` (la reversa solo limpia `acta_id`).
+      const doc = await documento(m, t, { estado: 'recogido', proveedor: m.A });
+      const anterior = await db.transaction((tx) => registrarFirmanteYActasOrganismo(tx, {
+        organismoCodigo: m.orgRuta, documentos: [{ id: doc, estado: 'recogido', companiaId: m.ciaA, tramiteId: t, proveedorId: m.A }],
+        nombre: 'Firmante anterior', documento: null, imagen: imagenDesdeDataUrl(FIRMANTE.firma), lat: null, lng: null,
+        mensajeroId: m.mensajeroA, proveedorLogisticaId: m.A, ahora: new Date(),
+      }, ctxDe(m)));
+      await reversar(doc, 'generado', 'Prueba: vuelve al pool', ctxDe(m));
+      expect(await lineasDeOrganismo(m, [doc])).toEqual([[doc, anterior.firmanteId]]);
+
+      const ot = await mandarARecoger(m, [t, fresco]);
+      expect(ot.documento(t)).toBe(doc);
+      await recoger(m, ot.item(t));
+      await recoger(m, ot.item(fresco));
+      const r = await cerrarOt(ot.otId, { firmante: FIRMANTE, cambiosAFlit: [], pendientesComoNoEstaba: false }, ctxA(m), null);
+      expect([r.status, r.body.recogidos, r.body.lotes.map((l) => l.documentos)]).toEqual([200, 2, [2]]);
+
+      // La firma nueva cubre solo la fresca; la reversada conserva su línea y su firmante.
+      const [o] = await m.tx`SELECT firmante_id FROM flito_logistica_recogida_ots WHERE id = ${ot.otId}`;
+      const nuevo = o!.firmante_id as string;
+      expect(nuevo).not.toBe(anterior.firmanteId);
+      expect(await lineasDeOrganismo(m, [doc, ot.documento(fresco)])).toEqual(
+        [[doc, anterior.firmanteId], [ot.documento(fresco), nuevo]].sort((x, y) => (x[0]! < y[0]! ? -1 : 1)),
+      );
+      const docs = await m.tx`SELECT id, estado, recogida_firmante_id FROM flito_logistica_documentos WHERE id IN (${doc}, ${ot.documento(fresco)})`;
+      // Las dos salen en el tramo `en_ruta` del lote (`despachado`), cada una con su firmante.
+      expect(Object.fromEntries(docs.map((d) => [d.id, [d.estado, d.recogida_firmante_id]]))).toEqual({
+        [doc]: ['despachado', anterior.firmanteId], [ot.documento(fresco)]: ['despachado', nuevo],
+      });
+      // Su evento de recogida y su tramo, como la fresca.
+      for (const d of [doc, ot.documento(fresco)]) {
+        expect((await eventosDe(m, d)).filter((e) => e.tipo === 'recogida' && e.payload?.otId === ot.otId)).toHaveLength(1);
+      }
+      const enTramo = await m.tx`SELECT tl.documento_id FROM flito_logistica_traslado_lts tl JOIN flito_logistica_traslados tr ON tr.id = tl.traslado_id
+        WHERE tr.evento_origen = 'cierre_ot' AND tr.evento_ref = ${ot.otId}`;
+      expect(enTramo.map((x) => x.documento_id).sort()).toEqual([doc, ot.documento(fresco)].sort());
+    });
+  });
+
+  it('[N1] el recogido que salió del pool no se firma: sin nada más que firmar, cierra sin firma y la que llega no se guarda', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      for (const conFirma of [false, true]) {
+        const t = await tramite(m);
+        const ot = await mandarARecoger(m, [t]);
+        await recoger(m, ot.item(t));
+        // Otro flujo lo sacó del pool mientras estaba en la parada.
+        await reversar(ot.documento(t), 'recogido', 'Prueba: lo movió otro flujo', ctxDe(m));
+        const antes = await firmantes(m);
+
+        const r = await cerrarOt(ot.otId, { ...(conFirma ? { firmante: FIRMANTE } : {}), cambiosAFlit: [], pendientesComoNoEstaba: false }, ctxA(m), null);
+        expect([r.status, r.body.recogidos, r.body.lotes]).toEqual([200, 1, []]);
+        const [o] = await m.tx`SELECT estado, firmante_id FROM flito_logistica_recogida_ots WHERE id = ${ot.otId}`;
+        expect({ ...o }).toEqual({ estado: 'cerrada', firmante_id: null });
+        expect(await firmantes(m)).toBe(antes);
+        expect(await lineasDeOrganismo(m, [ot.documento(t)])).toEqual([]);
+      }
+    });
+  });
+
+  it('[N10] la LT pendiente de un extra exige la firma aunque no haya recogidos; la firma queda en la LT, sin acta', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const t = await tramite(m);
+      const ot = await mandarARecoger(m, [t]);
+      await marcarItem(ot.item(t), { resultado: 'no_estaba' }, ctxA(m), null);
+      const placa = `Q${sello().slice(-6)}`;
+      const [v] = await m.tx`INSERT INTO vehicles (plate) VALUES (${placa}) RETURNING id`;
+      expect((await agregarExtra(ot.otId, { placa }, ctxA(m), null)).body.resultado).toBe('pendiente_tramite');
+      const [pendiente] = await m.tx`SELECT id FROM flito_logistica_documentos WHERE vehiculo_id = ${v!.id} AND tipo = 'licencia_transito'`;
+      const lt = pendiente!.id as string;
+
+      const e = await rechazo(cerrarOt(ot.otId, { cambiosAFlit: [], pendientesComoNoEstaba: false }, ctxA(m), null));
+      expect([e.status, e.codigo]).toEqual([400, 'FIRMA_REQUERIDA']);
+
+      const r = await cerrarOt(ot.otId, { firmante: FIRMANTE, cambiosAFlit: [], pendientesComoNoEstaba: false }, ctxA(m), null);
+      expect([r.status, r.body.recogidos, r.body.noEstaba, r.body.lotes]).toEqual([200, 0, 1, []]);
+      const [o] = await m.tx`SELECT firmante_id FROM flito_logistica_recogida_ots WHERE id = ${ot.otId}`;
+      expect(o!.firmante_id).not.toBeNull();
+      const [d] = await m.tx`SELECT recogida_firmante_id, acta_organismo_pendiente FROM flito_logistica_documentos WHERE id = ${lt}`;
+      expect({ ...d }).toEqual({ recogida_firmante_id: o!.firmante_id, acta_organismo_pendiente: true });
+      expect(await lineasDeOrganismo(m, [lt])).toEqual([]);
+      expect((await eventosDe(m, lt)).filter((x) => x.tipo === 'acta_organismo')).toEqual([expect.objectContaining({
+        payload: expect.objectContaining({ firmanteId: o!.firmante_id, pendienteTramite: true }),
+      })]);
     });
   });
 });

@@ -10,8 +10,9 @@
 //   · [P10] «Novedades de la ruta» lista TODAS las abiertas, sin filtro de fecha ni tope, la más vieja primero
 //     (`creado_en, id`). Al proveedor, solo las de OT de su proveedor.
 //   · [P4] Resoluciones manuales por tipo (`RESOLUCIONES_POR_TIPO_NOVEDAD`, 422 fuera de ellas); `extra_sin_tramite` se
-//     cierra solo, en la transacción de «Asignar trámite» o «Devolver» de «LT pendientes». Las resoluciones solo
-//     registran: no mueven documentos ni crean tramos.
+//     cierra solo, en la transacción de «Asignar trámite» de «LT pendientes» (que no tiene «Devolver»: la rama `devuelto`
+//     de `cerrarNovedadesSinTramite` no tiene llamador hoy). Las resoluciones solo registran: no mueven documentos ni
+//     crean tramos.
 //   · G5, contexto del duplicado: con ítem `recogido` anterior, su `marcado_en`, su recogida y su mensajero; sin ítem
 //     (flujo viejo, «Recoger licencias»), `fecha` = el primer evento del documento que lo dejó en `recogido`
 //     (`flito_logistica_eventos.creado_en`), y recogida y mensajero en null.
@@ -182,8 +183,9 @@ export async function resolverNovedad(
 }
 
 /**
- * Cierre automático de `extra_sin_tramite` (G5): en la transacción de «Asignar trámite» (`asignado_tramite`) o «Devolver»
- * (`devuelto`) de «LT pendientes». Solo las abiertas del documento. Devuelve cuántas cerró.
+ * Cierre automático de `extra_sin_tramite` (G5): en la transacción de «Asignar trámite» (`asignado_tramite`) de «LT
+ * pendientes». `devuelto` no tiene llamador hoy («LT pendientes» no tiene «Devolver»): la rama queda para cuando lo tenga.
+ * Solo las abiertas del documento. Devuelve cuántas cerró.
  */
 export async function cerrarNovedadesSinTramite(tx: Tx, documentoId: string, resolucion: 'asignado_tramite' | 'devuelto', ctx: LogisticaCtx): Promise<number> {
   const cerradas = await tx.update(N).set({ resueltaEn: new Date(), resueltaPorId: ctx.userId, resolucion })
