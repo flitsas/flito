@@ -88,7 +88,7 @@ export interface MiRutaDto {
 - `flito_logistica_recogida_ots` (filtro `otVisibleEnRuta`: su mensajero, o todas las del alcance con `operaAjenas`; estado `enviada` o `iniciada`) ⋈ `flito_logistica_recogidas` (`numero`, `enviada_en`) ⋈ `organismos_transito_config` (nombre) ⋈ `users` (mensajero).
 - `flito_logistica_recogida_items` con `estado IN ('esperado','recogido','no_estaba')`: **fuera** `devuelto` (lo devolvió Operaciones) y `reubicado` (lo recogió otro mensajero) ⋈ `flito_tramites` ⋈ `vehicles.plate` ⋈ `clients` (`name`, `logistica_destino`).
 - Al usuario de un proveedor, la misma condición de alcance que ya usa `miRuta` para las actas (`condicionActasLogistica`), aplicada al `proveedor_logistica_id` de la OT.
-- **Sin propietario, cédula ni contacto** del titular: no proyecta columnas personales, así que no registra `logPiiAccess` (mismo criterio que el DTO de «Hoy» del bloque 1).
+- **Sin propietario, cédula ni contacto** del titular: las paradas no proyectan columnas personales (mismo criterio que el DTO de «Hoy» del bloque 1). Las **entregas** de `MiRutaDto` sí: la dirección de entrega del acta (desde B4, la de la libreta o la ficha de la compañía), que el mensajero necesita para entregar (AC6). Por eso `GET /mi-ruta` registra su lectura con `logPiiAccess`: una fila por respuesta y solo si alguna entrega trae dirección (`flito_logistica_acta`, `read`, `['direccion_entrega']`, motivo `mi-ruta:entregas=<n>`, sin ids ni PII).
 
 **Ruta.** `GET /api/flito/logistica/mi-ruta`, guardas sin cambio (`soloSinEnlaceOProveedor()` + `logistica.ruta.ver`), `Cache-Control: no-store`.
 
@@ -199,7 +199,7 @@ export interface CierreOtDto { otId: string; cerradaEn: string; recogidos: numbe
 - `motivoLlegadaId` se valida por **existencia y `clave IS NULL`**, no por `activo`: un motivo desactivado mientras el cierre estaba en cola no lo tumba. Inexistente o del sistema → 422 `MOTIVO_LLEGADA_INVALIDO`, que solo produce una petición armada a mano.
 - Se cumplen los CHECK del §5.2: `destino = destino_defecto OR destino = 'flit'` y `destino <> 'flit' OR motivo_llegada_id IS NOT NULL`.
 
-**Firma** `[PENDIENTE-DAVID P3]`: obligatoria si al cerrar hay al menos un `recogido`; si no, 400 `FIRMA_REQUERIDA`. Sin recogidos, se cierra sin firma ni lotes (S5). No hay «Cerrar sin firma». `nombre`: `trim`, 3–120, sin dígitos (la regla de la UI, repetida en Zod). `firma`: la validación y el cifrado de hoy, a través de `registrarFirmanteYActasOrganismo` (§9.2).
+**Firma** `[PENDIENTE-DAVID P3]`: obligatoria si al cerrar queda algo que firmar (N1/B3/N10): los recogidos que siguen en el pool sin acta de organismo ni firmante previos, más las LT pendientes de los extras de la OT que aún no tienen firma; si no, 400 `FIRMA_REQUERIDA`. Si no queda nada que firmar (sin recogidos, todos fuera del pool o todos ya firmados en el organismo), se cierra sin firma, y la que llegue se ignora y no se guarda; sin recogidos, tampoco hay lotes (S5). No hay «Cerrar sin firma». `nombre`: `trim`, 3–120, sin dígitos (la regla de la UI, repetida en Zod). `firma`: la validación de hoy, a través de `registrarFirmanteYActasOrganismo` (§9.2): la imagen va al storage (`uploadEntityDocument`), como hoy; lo que se cifra es la cédula, si viene (`protegerDocumento`), y el cierre de OT no la pide.
 
 **`pendientesComoNoEstaba`:** con `false` y algún `esperado`, 409 `ITEMS_SIN_MARCAR`. La UI manda `true` siempre que el mensajero confirmó el diálogo de faltantes, para que un cierre en cola no falle por esto.
 
@@ -559,9 +559,9 @@ Fuera de la lista del encargo: `content/ayuda/flito_logistica.md` (novedades y a
 | IndexedDB `ruta-cache` (P8) | Placas, compañías, organismos y el nombre del propio mensajero. **Sin entregas**, propietario, cédula ni contacto | El día (hora de Bogotá) | Solo la ruta propia (nunca con `operaAjenas`); se purga con 401, cierre de sesión, cambio de día o de usuario |
 | URL | Solo `otId`, `itemId` e id de novedad (uuid) | — | La placa del extra va en el body (regla 14) |
 | Errores 409/422 | `codigo`, `otId` e `itemId` | — | Sin placa ni nombres; el copy sale del `contexto` local |
-| API | La firma, cifrada como hoy (`flito-logistica.cifrado.ts`, vía `registrarFirmanteYActasOrganismo`); el nombre no admite dígitos | — | Sin cédula en el cierre de OT |
+| API | La imagen de la firma va al storage como hoy (`uploadEntityDocument`, vía `registrarFirmanteYActasOrganismo`); lo que se cifra es la cédula, si viene (`protegerDocumento`), y el cierre de OT no la pide; el nombre no admite dígitos | — | Sin cédula en el cierre de OT |
 
-- **`logPiiAccess`:** ni `MiRutaDto`, ni `NovedadRecogidaDto`, ni `ItemOtDto` proyectan columnas personales del titular (la placa no lo es; propietario y cédula no viajan). Es el mismo criterio que «Hoy» en el bloque 1, y `william` lo confirma.
+- **`logPiiAccess`:** las paradas de `MiRutaDto`, `NovedadRecogidaDto` e `ItemOtDto` no proyectan columnas personales del titular (la placa no lo es; propietario y cédula no viajan): es el mismo criterio que «Hoy» en el bloque 1. Las **entregas** de `MiRutaDto` sí proyectan una: la dirección de entrega del acta, que desde B4 copia la de la libreta o la de la ficha de la compañía. Como el mensajero la necesita para entregar (AC6), no se oculta: `GET /mi-ruta` registra su lectura (`flito_logistica_acta`, `read`, `['direccion_entrega']`, motivo `mi-ruta:entregas=<n>`, sin ids ni PII), una fila por respuesta y ninguna si ninguna entrega trae dirección. Así quedó tras el gate de `william` sobre B2a.
 - **Superficie que dispara el gate** (`william` en B2a y en B2b): rutas nuevas, la firma y el almacenamiento local de PII.
 
 ## 10. Riesgos técnicos (no están en la spec)

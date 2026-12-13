@@ -507,12 +507,10 @@ export interface MotivoLlegadaRefDto {
 export interface RutaDocumento { id: string; placa: string | null; idFlit: string | null; numeroLt: string | null }
 
 /**
- * Entrega de «Mi ruta» (G10, sin cambios; mudada de `flito-logistica.consulta.ts`, que la re-exporta): un acta `despachada`
- * cuyo punto no es el organismo. Lleva dirección y el nombre del contacto: la ruta guardada en el celular no la incluye (P8).
- */
-/**
- * Una entrega de «Mi ruta». Sin el contacto del acta desde el bloque 2: con B4 puede ser un dato personal de la libreta
- * (`pii_access_log`); «Dónde entregar» con contacto llega con B4-UI.
+ * Entrega de «Mi ruta» (G10; mudada de `flito-logistica.consulta.ts`, que la re-exporta): un acta `despachada` cuyo punto
+ * no es el organismo. Lleva la dirección de entrega (desde B4, la de la libreta o la ficha de la compañía): es un dato
+ * personal, y `GET /mi-ruta` registra su lectura en `pii_access_log`. Sin el contacto del acta desde el bloque 2. La ruta
+ * guardada en el celular NO incluye la dirección (P8).
  */
 export interface RutaEntrega {
   actaId: string; companiaNombre: string | null; direccionEntrega: string | null;
@@ -691,7 +689,11 @@ export interface CambioAFlitCuerpo {
  * destino. Una compañía de `cambiosAFlit` sin recogidos en la OT se ignora.
  */
 export interface CerrarOtCuerpo {
-  /** [P3] Obligatoria si al cerrar hay algún `recogido` (si no, 400 `FIRMA_REQUERIDA`). Sin cédula. */
+  /**
+   * [P3] [N1/B3/N10] Obligatoria si al cerrar queda algo que firmar (si no, 400 `FIRMA_REQUERIDA`): los recogidos que
+   * siguen en el pool sin acta de organismo ni firmante previos, más las LT pendientes de los extras de la OT que aún no
+   * tienen firma. Si no queda nada que firmar, se ignora y no se guarda. Sin cédula.
+   */
   firmante?: { nombre: string; firma: string };
   /** 0–20, sin `companiaId` repetido. */
   cambiosAFlit: CambioAFlitCuerpo[];

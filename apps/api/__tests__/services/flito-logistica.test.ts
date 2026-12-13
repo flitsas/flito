@@ -36,10 +36,22 @@ const proveedorDeCompaniaMock = vi.fn();
 vi.mock('../../src/modules/flito-parametrizacion/flito-logistica-proveedor-compania.service.js', () => ({
   proveedorDeCompania: (...a: unknown[]) => proveedorDeCompaniaMock(...a),
 }));
+// Épica #15021 (B2a, regla 16): espías que conservan el comportamiento real, para contar en `GET /mi-ruta` la lectura de
+// la dirección de entrega (`logPiiAccess`) y fijar la ruta que devuelve `miRuta` en esos tests.
+vi.mock('../../src/shared/pii-audit.js', async (original) => {
+  const m = await original<typeof import('../../src/shared/pii-audit.js')>();
+  return { ...m, logPiiAccess: vi.fn(m.logPiiAccess) };
+});
+vi.mock('../../src/modules/flito-logistica/flito-logistica.consulta.js', async (original) => {
+  const m = await original<typeof import('../../src/modules/flito-logistica/flito-logistica.consulta.js')>();
+  return { ...m, miRuta: vi.fn(m.miRuta) };
+});
 
 const svc = await import('../../src/modules/flito-logistica/flito-logistica.service.js');
 const { default: logisticaRoutes } = await import('../../src/modules/flito-logistica/flito-logistica.routes.js');
 const { flitoLogisticaTraslados, flitoLogisticaTrasladoLts, flitoLogisticaActas } = await import('../../src/db/schema.js');
+const { logPiiAccess } = await import('../../src/shared/pii-audit.js');
+const consulta = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
 
 const ctx = { userId: 1, username: 'op', role: 'admin', operaAjenas: true, alcance: { enlace: 'ninguno' } as const };
 const txObj = { select: selectMock, insert: insertMock, update: updateMock, delete: deleteMock, execute: vi.fn().mockResolvedValue([]) };
@@ -295,6 +307,41 @@ describe('rutas — lectura admin/auditor; campo admin/mensajero; operaciones so
     const token = await testToken({ role: 'auditor' });
     const res = await request(app).get('/api/flito/logistica/mi-ruta').set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(403);
+  });
+
+  // Épica #15021 (B2a, regla 16): la dirección de entrega del acta es dato personal; su lectura queda en `pii_access_log`.
+  const entrega = (actaId: string, direccionEntrega: string | null) => ({
+    actaId, companiaNombre: 'Compañía de prueba', direccionEntrega, documentos: [], destino: 'cliente' as const, trasladoId: null,
+  });
+  const rutaCon = (entregas: Array<ReturnType<typeof entrega>>) => ({ generadoEn: '2026-12-13T12:00:00.000Z', paradas: [], entregas, motivosLlegada: [] });
+  const pedirRuta = async () => request(app).get('/api/flito/logistica/mi-ruta').set('Authorization', `Bearer ${await testToken({ role: 'mensajero' })}`);
+
+  it('GET /mi-ruta con entregas con dirección: UNA fila de `logPiiAccess` con el conteo, sin ids ni PII; la respuesta no cambia', async () => {
+    const ruta = rutaCon([
+      entrega('00000000-0000-4000-8000-00000000000a', 'Dirección de prueba 1'),
+      entrega('00000000-0000-4000-8000-00000000000b', null),
+      entrega('00000000-0000-4000-8000-00000000000c', 'Dirección de prueba 2'),
+    ]);
+    vi.mocked(consulta.miRuta).mockResolvedValueOnce(ruta);
+    vi.mocked(logPiiAccess).mockClear();
+    const res = await pedirRuta();
+    expect([res.status, res.headers['cache-control']]).toEqual([200, 'no-store']);
+    expect(res.body).toEqual(ruta);
+    expect(logPiiAccess).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logPiiAccess).mock.calls[0]![1]).toEqual({
+      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['direccion_entrega'], motivo: 'mi-ruta:entregas=2',
+    });
+  });
+
+  it('GET /mi-ruta sin dirección en ninguna entrega, o sin entregas: ninguna fila; la respuesta no cambia', async () => {
+    for (const ruta of [rutaCon([entrega('00000000-0000-4000-8000-00000000000d', null)]), rutaCon([])]) {
+      vi.mocked(consulta.miRuta).mockResolvedValueOnce(ruta);
+      vi.mocked(logPiiAccess).mockClear();
+      const res = await pedirRuta();
+      expect([res.status, res.headers['cache-control']]).toEqual([200, 'no-store']);
+      expect(res.body).toEqual(ruta);
+      expect(logPiiAccess).not.toHaveBeenCalled();
+    }
   });
 
   it('idempotencia (RN-06): un reenvío con la misma clave devuelve la respuesta guardada sin re-ejecutar', async () => {

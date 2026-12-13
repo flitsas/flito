@@ -153,6 +153,27 @@ describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — marcar un documento [P2]'
     });
   });
 
+  it('AC3: «No estaba» vuelve a «Hoy» en el acto, por enviar y con su mismo contador; la OT lo cuenta; «La recogí» lo devuelve a «en OT»', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const t = await tramite(m, { aprobado: new Date(Date.now() - 6 * 86_400_000) });
+      const filtro = { companiaIds: [m.ciaA] };
+      const delPool = (h: Awaited<ReturnType<typeof poolHoy>>) =>
+        h.documentos.find((d) => d.tramiteId === t && d.tipoDocumento === 'licencia_transito');
+      const dias = delPool(await poolHoy(filtro))!.dias;
+
+      const ot = await mandarARecoger(m, [t]);
+      expect(delPool(await poolHoy(filtro))?.situacion).toBe('en_ot');
+      await marcar(m, ot.item(t), 'no_estaba');
+      const hoy = await poolHoy(filtro);
+      expect(delPool(hoy)).toMatchObject({ situacion: 'por_enviar', dias });
+      expect(hoy.ots.find((o) => o.id === ot.otId)?.cifras).toMatchObject({ noEstaba: 1 });
+
+      await marcar(m, ot.item(t), 'recogido');
+      expect(delPool(await poolHoy(filtro))?.situacion).toBe('en_ot');
+    });
+  });
+
   it('R2: un documento `recogido` en una OT abierta sigue «en OT» en «Hoy»: no se reenvía ni se excluye', async () => {
     await conMundo(async (m) => {
       await parametros(m);

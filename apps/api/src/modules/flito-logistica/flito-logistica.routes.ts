@@ -153,9 +153,20 @@ router.get('/facetas', oQuienRegistraTraslados(exigirFuncion('logistica.consola.
 // HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4).
 // Épica #15021, bloque 2 (G1, G3): `MiRutaDto` con las paradas (OT abiertas), las entregas y los motivos elegibles.
 // `no-store`: la ruta guardada en el celular es la de la última respuesta, con su hora (P8).
+// Regla 16: la dirección de entrega del acta (desde B4, la de la libreta o la ficha de la compañía) es dato personal y el
+// mensajero la necesita para entregar (AC6), así que se entrega y su lectura queda en `pii_access_log`: una fila por
+// respuesta, solo si alguna entrega la trae, con el conteo en el motivo (sin ids ni PII). Paradas, ítems y novedades no
+// proyectan columnas personales. `logPiiAccess` falla abierto.
 router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.ver'), async (req: Request, res: Response) => {
   res.set('Cache-Control', 'no-store');
-  res.json(await miRuta(await ctxConPropiedad(req)));
+  const ruta = await miRuta(await ctxConPropiedad(req));
+  const conDireccion = ruta.entregas.filter((e) => e.direccionEntrega !== null).length;
+  if (conDireccion > 0) {
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['direccion_entrega'], motivo: `mi-ruta:entregas=${conDireccion}`,
+    });
+  }
+  res.json(ruta);
 });
 
 // GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero).
