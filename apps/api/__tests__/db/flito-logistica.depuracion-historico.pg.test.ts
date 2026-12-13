@@ -75,14 +75,16 @@ describe.skipIf(!HAY_BASE)('Épica #15021 [P-B] — la depuración contra la bas
       await m.tx.unsafe(SQL_0361);
       expect((await listar({ buscar: idFlit })).items.map((f) => [f.tramiteId, f.estadoLabel])).toEqual([[t, 'Cerrado sin recogida (depuración)']]);
       const cerrado = await lineaTiempoTramite(t);
-      expect(cerrado.hitos.map((h) => [h.tipo, h.actorNombre, h.estadoNuevo])).toEqual([['cierre_historico', null, 'cierre_historico']]);
+      // Épica #15021 B5 (§6.2): el trámite lleva además su hito sintético `entrada`; aquí solo se miran los de cierre.
+      const deCierre = (hs: typeof cerrado.hitos) => hs.filter((h) => h.clase !== 'entrada');
+      expect(deCierre(cerrado.hitos).map((h) => [h.tipo, h.actorNombre, h.estadoNuevo])).toEqual([['cierre_historico', null, 'cierre_historico']]);
 
       expect(await reabrirCierreHistorico(t, 'Sí estaba pendiente', ctxDe(m))).toEqual({ reabierto: true });
       expect((await clasificarLlaves(db, [lt(t)])).get(`${t}|licencia_transito`)?.situacion).toBe('por_enviar');
       expect((await listar({ buscar: idFlit })).items[0]!.estadoLabel).toBe('Pendiente de recogida');
       const reabierto = await lineaTiempoTramite(t);
-      expect(reabierto.hitos.map((h) => [h.tipo, h.actorNombre, h.motivo])).toEqual([
-        ['cierre_historico_revertido', 'Operadora', 'Sí estaba pendiente'], ['cierre_historico', null, cerrado.hitos[0]!.motivo],
+      expect(deCierre(reabierto.hitos).map((h) => [h.tipo, h.actorNombre, h.motivo])).toEqual([
+        ['cierre_historico_revertido', 'Operadora', 'Sí estaba pendiente'], ['cierre_historico', null, deCierre(cerrado.hitos)[0]!.motivo],
       ]);
       const otraVez = await rechazo(reabrirCierreHistorico(t, 'Otra vez', ctxDe(m)));
       expect([otraVez.status, otraVez.codigo]).toEqual([404, 'CIERRE_HISTORICO_NO_ENCONTRADO']);

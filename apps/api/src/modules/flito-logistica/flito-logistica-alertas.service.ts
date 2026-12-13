@@ -13,6 +13,9 @@
 //   · Cantidad = la cifra que el usuario ve en «Hoy» con su alcance y en el mismo instante: un `poolHoy({}, alcance,
 //     { ahora })` por grupo (el global con el alcance sin enlace; P con el de su proveedor).
 //       alerta_sin_recoger = `cifras.conAlerta`;  alerta_ot_abierta = OT con `alerta` (`ots[].alerta`).
+//   · `alerta_en_flit`: solo Operaciones (`FUNCION_AVISO_OPERACIONES`) y solo el grupo GLOBAL. Cantidad = los
+//     `documentos` con `alerta` de `leerDocumentosEnFlit` (N2) con el alcance sin enlace: la misma cifra que la pantalla
+//     «En FLIT». La función se importa, nunca se copia: aquí no hay una segunda definición de «días en FLIT».
 //   · Clave (RN-AL4): global `<tipo>:<AAAA-MM-DD>` con `proveedorLogisticaId: null` (ningún usuario de proveedor la
 //     recibe); grupo P `<tipo>:<P>:<AAAA-MM-DD>` con `proveedorLogisticaId: P`. `usuarioIds` = el grupo; sin `ref`,
 //     organismo ni compañía. Las alertas no llevan push (RN-AL3).
@@ -32,23 +35,25 @@ import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import {
   FUNCION_AVISO_LIDER, FUNCION_AVISO_OPERACIONES, encolarAvisoLogistica,
 } from '../flito-avisos/flito-avisos.escritura.js';
+import { leerDocumentosEnFlit } from './flito-logistica-flit.service.js';
 import { poolHoy } from './flito-logistica-recogida.pool.js';
 
-/** Las alertas de la tanda 1 del bloque 5. [tanda 2] suma `alerta_en_flit`. */
-export const TIPOS_ALERTA_LOGISTICA = ['alerta_sin_recoger', 'alerta_ot_abierta'] as const;
+/** Las alertas del bloque 5. */
+export const TIPOS_ALERTA_LOGISTICA = ['alerta_sin_recoger', 'alerta_ot_abierta', 'alerta_en_flit'] as const;
 export type TipoAlertaLogistica = (typeof TIPOS_ALERTA_LOGISTICA)[number];
 
 /** [P-B5-4] Destinatarios por tipo: la unión de quienes tienen cada función. */
 export const FUNCIONES_ALERTA: Readonly<Record<TipoAlertaLogistica, readonly string[]>> = Object.freeze({
   alerta_sin_recoger: [FUNCION_AVISO_OPERACIONES, FUNCION_AVISO_LIDER],
   alerta_ot_abierta: [FUNCION_AVISO_OPERACIONES, FUNCION_AVISO_LIDER],
-  // [tanda 2] alerta_en_flit: [FUNCION_AVISO_OPERACIONES], solo el grupo global. Su cantidad = los `documentos` con
-  // `alerta` de `leerDocumentosEnFlit` de N2 (delta §3.3 paso 3 y §9.1), importada y nunca copiada: aquí no hay una
-  // segunda definición de «días en FLIT».
+  alerta_en_flit: [FUNCION_AVISO_OPERACIONES],
 });
 
-/** [P-B5-4] La misma cifra que muestra «Hoy» con el alcance del grupo. */
-const CANTIDAD_ALERTA: Readonly<Record<TipoAlertaLogistica, (hoy: HoyRecogidaDto) => number>> = {
+/** [P-B5-4] Tipos que solo van al grupo global (Operaciones): sus grupos de proveedor no reciben aviso. */
+const SOLO_GLOBAL: ReadonlySet<TipoAlertaLogistica> = new Set(['alerta_en_flit']);
+
+/** [P-B5-4] La misma cifra que muestra «Hoy» con el alcance del grupo. `alerta_en_flit` se cuenta aparte (N2). */
+const CANTIDAD_ALERTA_HOY: Readonly<Record<Exclude<TipoAlertaLogistica, 'alerta_en_flit'>, (hoy: HoyRecogidaDto) => number>> = {
   alerta_sin_recoger: (hoy) => hoy.cifras.conAlerta,
   alerta_ot_abierta: (hoy) => hoy.ots.filter((o) => o.alerta).length,
 };
@@ -110,8 +115,7 @@ export interface ResultadoAlertas {
 /**
  * [P-B5-4] Calcula y encola las alertas del día de `ahora` (Bogotá). No mira si el día es hábil: eso es del cron.
  * Idempotente por la clave: dos corridas del mismo día dejan un aviso por usuario y tipo.
- * [tanda 2] `alerta_en_flit` entra aquí como un tipo más, solo con el grupo global y con su cantidad leída de
- * `leerDocumentosEnFlit` (N2), no de «Hoy».
+ * `alerta_en_flit` va solo al grupo global, con su cantidad leída de `leerDocumentosEnFlit` (N2), no de «Hoy».
  */
 export async function encolarAlertasLogistica(o: { ahora?: Date } = {}): Promise<ResultadoAlertas> {
   const ahora = o.ahora ?? new Date();
@@ -127,6 +131,15 @@ export async function encolarAlertasLogistica(o: { ahora?: Date } = {}): Promise
     }
     return hoy;
   };
+  // [P-B5-4] «En FLIT» del día con el alcance de Operaciones: los documentos con `alerta` de N2 (P-B5-4: la misma cifra).
+  let enFlitGlobal: Promise<number> | undefined;
+  const cantidadEnFlit = (): Promise<number> => {
+    enFlitGlobal ??= leerDocumentosEnFlit(db, { alcance: ALCANCE_GLOBAL, hoy: dia })
+      .then((r) => r.documentos.filter((d) => d.alerta).length);
+    return enFlitGlobal;
+  };
+  const cantidadDe = async (tipo: TipoAlertaLogistica, g: GrupoAlerta): Promise<number> =>
+    (tipo === 'alerta_en_flit' ? cantidadEnFlit() : CANTIDAD_ALERTA_HOY[tipo](await hoyDe(g)));
   const gruposDe = new Map<string, Promise<GrupoAlerta[]>>();
 
   const porTipo = {} as Record<TipoAlertaLogistica, ConteoAlerta>;
@@ -134,10 +147,10 @@ export async function encolarAlertasLogistica(o: { ahora?: Date } = {}): Promise
     const funciones = FUNCIONES_ALERTA[tipo];
     const k = funciones.join('|');
     if (!gruposDe.has(k)) gruposDe.set(k, gruposDeAlerta(funciones));
-    const grupos = await gruposDe.get(k)!;
+    const grupos = (await gruposDe.get(k)!).filter((g) => !SOLO_GLOBAL.has(tipo) || g.proveedorId === null);
     const conteo: ConteoAlerta = { grupos: grupos.length, conCantidad: 0, creados: 0 };
     for (const g of grupos) {
-      const cantidad = CANTIDAD_ALERTA[tipo](await hoyDe(g));
+      const cantidad = await cantidadDe(tipo, g);
       if (cantidad <= 0) continue;
       conteo.conCantidad += 1;
       const r = await db.transaction((tx) => encolarAvisoLogistica(tx, {

@@ -13,6 +13,9 @@
 
 // ── Llaves y catálogos ──────────────────────────────────────────────────────────────────────────────────────────────
 
+// [P-B5-2] Valor (no solo tipo): `flito-logistica-historial.ts` importa de aquí solo tipos, así que no hay ciclo en ejecución.
+import { RE_PLACA_LOGISTICA } from './flito-logistica-historial.js';
+
 /** Documentos que entran en la recogida: la LT y, si el tipo de trámite lo pide (parámetros, Q1), la placa. */
 export const TIPOS_DOCUMENTO_RECOGIDA = ['licencia_transito', 'placa'] as const;
 export type TipoDocumentoRecogida = (typeof TIPOS_DOCUMENTO_RECOGIDA)[number];
@@ -664,8 +667,11 @@ export type ResultadoExtra = (typeof RESULTADOS_EXTRA)[number];
 export const PREVIOS_EXTRA = ['in_house', 'por_correo', 'otra_parada'] as const;
 export type PrevioExtra = (typeof PREVIOS_EXTRA)[number];
 
-/** [P6] Placa del extra a mano, ya con `trim` y en mayúsculas: 5 a 7 letras o números. Va en el body (regla 14). */
-export const RE_PLACA_EXTRA = /^[A-Z0-9]{5,7}$/;
+/**
+ * [P6] Placa del extra a mano, ya con `trim` y en mayúsculas: 5 a 7 letras o números. Va en el body (regla 14).
+ * [P-B5-2] Una sola regla de placa en logística: es un ALIAS de `RE_PLACA_LOGISTICA` (historial por placa).
+ */
+export const RE_PLACA_EXTRA = RE_PLACA_LOGISTICA;
 
 /** `POST /ots/:otId/extras` (body `.strict()`, `Idempotency-Key`): el escaneo de la licencia o, a mano, solo la placa [P6]. */
 export type ExtraCuerpo = { escaneo: EscaneoCuerpo } | { placa: string };
