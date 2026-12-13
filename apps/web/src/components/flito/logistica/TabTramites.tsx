@@ -1,5 +1,7 @@
 // FLITO Logística — pestaña Trámites (HU #14353): filtros, cuatro estados, tabla desde `lg` y tarjetas por debajo.
 // Al proveedor no le llega el propietario en la lista (H2): la columna no se pinta. Los datos los pide la página.
+// Épica #15021 (B5U, spec §7.5): en «Historial» cada fila con placa suma «Historial», que busca esa placa arriba, en
+// memoria (sin la placa en la URL).
 import { ESTADO_LOGISTICA_SIMPLE_LABEL, type EstadoLogisticaSimple, type ListadoTramitesLogistica, type TramiteFilaLogistica } from '@operaciones/shared-types';
 import {
   FlitCard, FlitEmpty, FlitField, FlitPillButton, FlitPillGroup, FlitTable, FlitTh, FlitTr, flitBtnSecondary, flitBtnSecondaryStyle, flitInp,
@@ -32,6 +34,7 @@ interface Props {
   puedeNovedad: boolean;
   onDetalle: (f: TramiteFilaLogistica) => void;
   onNovedad: (docId: string) => void;
+  onHistorial?: (f: TramiteFilaLogistica) => void;
 }
 
 const COLUMNAS = ['w-20', 'w-40', 'w-48', 'w-28', 'w-24', 'w-16'];
@@ -112,7 +115,7 @@ export default function TabTramites(p: Props) {
 const hayNovedad = (f: TramiteFilaLogistica, puede: boolean) => puede && f.vigenciaTramite === 'vigente' && !!f.docId && f.estadoSimple === 'registrada';
 const chipVigencia = (f: TramiteFilaLogistica) => (f.vigenciaTramite === 'vigente' ? null : <ChipVigenciaTramite vigencia={f.vigenciaTramite} />);
 
-function Tabla({ filas, verPropietario, verDetalle, puedeNovedad, onDetalle, onNovedad }: Props & { filas: TramiteFilaLogistica[] }) {
+function Tabla({ filas, verPropietario, verDetalle, puedeNovedad, onDetalle, onNovedad, onHistorial }: Props & { filas: TramiteFilaLogistica[] }) {
   return (
     <FlitCard>
       <FlitTable label="Trámites">
@@ -143,6 +146,7 @@ function Tabla({ filas, verPropietario, verDetalle, puedeNovedad, onDetalle, onN
                 <td className="px-4 py-2">
                   <div className="flex flex-wrap gap-1">
                     {verDetalle && <BotonFila aria={`Detalle de ${placa}`} onClick={() => onDetalle(f)}>Detalle</BotonFila>}
+                    {onHistorial && f.placa && <BotonFila aria={`Historial de ${placa}`} onClick={() => onHistorial(f)}>Historial</BotonFila>}
                     {hayNovedad(f, puedeNovedad) && <BotonFila peligro aria={`Novedad de ${placa}`} onClick={() => onNovedad(f.docId!)}>Novedad</BotonFila>}
                   </div>
                 </td>
@@ -155,7 +159,7 @@ function Tabla({ filas, verPropietario, verDetalle, puedeNovedad, onDetalle, onN
   );
 }
 
-function Tarjetas({ filas, verPropietario, verDetalle, puedeNovedad, onDetalle, onNovedad }: Props & { filas: TramiteFilaLogistica[] }) {
+function Tarjetas({ filas, verPropietario, verDetalle, puedeNovedad, onDetalle, onNovedad, onHistorial }: Props & { filas: TramiteFilaLogistica[] }) {
   return (
     <ul className="space-y-3">
       {filas.map((f) => {
@@ -176,6 +180,7 @@ function Tarjetas({ filas, verPropietario, verDetalle, puedeNovedad, onDetalle, 
               {f.motivo && <div className="mt-1 text-xs" style={{ color: 'var(--kit-rojo-texto)' }}>{f.motivo}</div>}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 {verDetalle && <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} aria-label={`Detalle de ${placa}`} onClick={() => onDetalle(f)}>Detalle</button>}
+                {onHistorial && f.placa && <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} aria-label={`Historial de ${placa}`} onClick={() => onHistorial(f)}>Historial</button>}
                 {hayNovedad(f, puedeNovedad) && <BotonTarjetaPeligro aria={`Novedad de ${placa}`} onClick={() => onNovedad(f.docId!)}>Novedad</BotonTarjetaPeligro>}
               </div>
             </article>

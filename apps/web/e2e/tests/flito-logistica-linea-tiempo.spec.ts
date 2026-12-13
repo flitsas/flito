@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { abrirTramites } from '../helpers/consolaLogistica';
 import { DATOS_DEMO, EMPRESAS_DEMO, NOMBRES_DEMO, ORGANISMOS_REALES } from '../helpers/datos-demo';
 
 // HU #14126 — Línea de tiempo en el detalle de Logística. Reemplaza la bitácora del modal.
@@ -135,7 +136,8 @@ async function mockConsola(page: Page, filas: ReadonlyArray<typeof TRAMITE> = [T
 }
 
 async function abrirDetalle(page: Page) {
-  await page.goto('/flito/logistica');
+  // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial › Todos los trámites aprobados».
+  await abrirTramites(page);
   await page.getByRole('row', { name: /XYZ789/ }).getByRole('button', { name: 'Detalle' }).click();
   await expect(page.getByRole('dialog')).toContainText('Trámite FLIT');
 }
@@ -150,7 +152,9 @@ async function fechaEnPagina(page: Page, iso: string) {
 }
 
 test.describe('FLITO — Logística · línea de tiempo (HU #14126)', () => {
-  test('la llegada con motivo va arriba y su fecha a la derecha; la placa no va en la URL', async ({ page }) => {
+  // Épica #15021 (bloque 5, spec §8.1): un solo componente con «Historial»; el más reciente va arriba y resaltado, con
+  // la fecha debajo del título como el resto (antes, HU #14126, a la derecha). El motivo va en tinta secundaria.
+  test('la llegada con motivo va arriba, resaltada y con su fecha debajo; la placa no va en la URL', async ({ page }) => {
     mkdirSync(CAPTURAS, { recursive: true });
     await page.setViewportSize({ width: 1366, height: 768 });
     await loginAs(page, OPERACIONES_USER);
@@ -171,15 +175,15 @@ test.describe('FLITO — Logística · línea de tiempo (HU #14126)', () => {
     await expect(reciente).not.toContainText('No Debe Verse');
     await expect(reciente).not.toContainText('sede-oculta');
     const motivo = reciente.getByText('Recibida en ventanilla');
-    await expect(motivo).toHaveAttribute('style', /--color-text-tertiary/);
+    await expect(motivo).toHaveClass(/--color-text-secondary/);
 
     const fechaLlegada = await fechaEnPagina(page, ISO_LLEGADA);
     const cajaRotulo = await reciente.getByText('Llegada a FLIT').boundingBox();
     const cajaFecha = await reciente.locator('time').boundingBox();
     expect(cajaRotulo).not.toBeNull();
     expect(cajaFecha).not.toBeNull();
-    expect(cajaFecha!.x).toBeGreaterThan(cajaRotulo!.x + cajaRotulo!.width / 2);
-    expect(Math.abs(cajaFecha!.y - cajaRotulo!.y)).toBeLessThan(14);
+    expect(cajaFecha!.y).toBeGreaterThan(cajaRotulo!.y + 4);
+    expect(Math.abs(cajaFecha!.x - cajaRotulo!.x)).toBeLessThan(4);
     await expect(reciente.locator('time')).toHaveText(fechaLlegada);
 
     const anterior = s.getByRole('listitem').nth(1);
@@ -210,7 +214,7 @@ test.describe('FLITO — Logística · línea de tiempo (HU #14126)', () => {
     await page.evaluate(() => { localStorage.setItem('aura-theme', 'dark'); });
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.reload();
-    await page.getByRole('row', { name: /XYZ789/ }).getByRole('button', { name: 'Detalle' }).click();
+    await abrirDetalle(page);
     await expect(seccion(page).getByText('Llegada a FLIT')).toBeVisible();
     await page.getByRole('dialog').screenshot({ path: `${CAPTURAS}/desktop-oscuro.png` });
   });
@@ -306,7 +310,7 @@ test.describe('FLITO — Logística · línea de tiempo (HU #14126)', () => {
       peticiones += 1;
       return route.fulfill(json(LINEA_LLENA));
     });
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('row', { name: /XYZ789/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Detalle/ })).toHaveCount(0);
     expect(peticiones).toBe(0);
@@ -333,7 +337,7 @@ test.describe('FLITO — Logística · recogida del día y depuración del hist�
     await page.route(/\/api\/flito\/logistica\/tramites\/tr-demo-1\/linea-tiempo$/, (route) => route.fulfill(json({
       documentoId: 'doc-demo-1', tramiteId: 'tr-demo-1', hitos: HITOS_RECOGIDA.map(({ hito }) => hito),
     })));
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await page.getByRole('row', { name: new RegExp(TRAMITE_SIN_RECOGIDA.placa) }).getByRole('button', { name: 'Detalle' }).click();
     await expect(page.getByRole('dialog')).toContainText('Trámite FLIT');
 
@@ -352,7 +356,7 @@ test.describe('FLITO — Logística · recogida del día y depuración del hist�
   test('Trámites muestra el chip «Sin recogida» y el chip «Lo gestiona el cliente»', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page, [TRAMITE_SIN_RECOGIDA, TRAMITE_GESTION_CLIENTE]);
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
 
     await expect(page.getByRole('row', { name: new RegExp(TRAMITE_SIN_RECOGIDA.placa) })).toContainText('Sin recogida');
     await expect(page.getByRole('row', { name: new RegExp(TRAMITE_GESTION_CLIENTE.placa) })).toContainText('Lo gestiona el cliente');

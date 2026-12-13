@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, funcionesDe, OPERACIONES_USER, AUDITOR_USER, MENSAJERO_USER } from '../helpers/auth';
+import { abrirEtapa } from '../helpers/consolaLogistica';
 
 // HU #14116 + #14123 — pestaña Viajes: registrar a cliente o a FLIT (dos POST si se reparte),
 // 4 estados, precio antes de confirmar, llegada a FLIT sin cédula. POST /cerrar-lote no existe en la UI.
@@ -74,8 +75,7 @@ test.describe('FLITO — Viajes (HU #14116)', () => {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 't1', actaId: 'a1' }) });
     });
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Registrar viaje' }).first().click();
     await page.getByRole('button', { name: 'Confirmar viaje' }).click();
     await expect.poll(() => posts.length).toBe(1);
@@ -93,8 +93,7 @@ test.describe('FLITO — Viajes (HU #14116)', () => {
   test('AC2: precio unitario y total visibles ANTES de confirmar; $0 configurado no apaga la primaria', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Cliente $12.000 por LT')).toBeVisible();
     await expect(page.getByText('FLIT $8.000 por LT')).toBeVisible();
     await expect(page.getByText('Cliente $0 por LT')).toBeVisible();
@@ -110,8 +109,7 @@ test.describe('FLITO — Viajes (HU #14116)', () => {
   test('AC3: sin precio, copy exacto, sin Registrar, Ir a Tarifas si hay página', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Cliente: falta el precio')).toBeVisible();
     await expect(page.getByText('FLIT: falta el precio')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Ir a Tarifas' })).toHaveAttribute('href', '/flito/tarifas/6');
@@ -122,8 +120,7 @@ test.describe('FLITO — Viajes (HU #14116)', () => {
   test('AC3: sin flito_tarifas, frase a Finanzas y sin enlace', async ({ page }) => {
     await loginAs(page, { ...OPERACIONES_USER, allowedPages: ['flito_logistica'] });
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Pídale a Finanzas que fije el precio.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Ir a Tarifas' })).toHaveCount(0);
   });
@@ -131,41 +128,44 @@ test.describe('FLITO — Viajes (HU #14116)', () => {
   test('4 estados: vacío, error con Reintentar, 403 sin Reintentar', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page, VACIAS);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes$/ }).click();
-    await expect(page.getByText(/No hay LT listas para un viaje/)).toBeVisible();
+    // Épica #15021 (spec §13): vacía, la sección «En camino › Recogido, sin viaje» no se pinta; la etapa sigue.
+    await abrirEtapa(page, 'en-camino');
+    await expect(page.getByRole('heading', { name: 'En camino', level: 2 })).toBeVisible();
+    await expect(page.getByTestId('recogido-sin-viaje')).toHaveCount(0);
 
     await page.route(/\/api\/flito\/logistica\/facetas/, (route) =>
       route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
     await page.reload();
-    await page.getByRole('tab', { name: /^Viajes$/ }).click();
-    await expect(page.getByRole('alert').getByText('No se pudieron cargar las LT listas para viaje.')).toBeVisible();
+    await expect(page.getByText('No pudimos cargar lo recogido sin viaje.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+    await expect(page.getByText('boom')).toHaveCount(0);
 
     await page.route(/\/api\/flito\/logistica\/facetas/, (route) =>
       route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'no' }) }));
     await page.reload();
-    // Épica #13758: un 403 con la página abierta quita la pestaña y deja un aviso persistente.
-    await expect(page.getByText('Ya no tiene acceso a esta sección. Vuelva a iniciar sesión si cree que es un error.')).toBeVisible();
-    await expect(page.getByRole('tab', { name: /^Viajes$/ })).toHaveCount(0);
+    // Regla 2: un 403 con la página abierta quita la sección y deja un aviso persistente.
+    await expect(page.getByRole('alert').filter({ hasText: 'Ya no tiene acceso a «Recogido, sin viaje».' })).toBeVisible();
+    await expect(page.getByText('No pudimos cargar lo recogido sin viaje.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
   });
 
-  test('AC7: sin logistica.traslado.registrar la pestaña no existe', async ({ page }) => {
+  test('AC7: sin logistica.traslado.registrar no hay «Recogido, sin viaje»', async ({ page }) => {
     await loginAs(page, AUDITOR_USER);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: /^Viajes(?! adicionales)/ })).toHaveCount(0);
+    await abrirEtapa(page, 'en-camino');
+    await expect(page.getByRole('heading', { name: 'En camino', level: 2 })).toBeVisible();
+    await expect(page.getByTestId('recogido-sin-viaje')).toHaveCount(0);
   });
 
-  test('Actas vacío apunta a Viajes', async ({ page }) => {
+  test('Entregas sin actas: el vacío de la etapa ofrece las cerradas', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     // HU #14353: un error ya no se ve como vacío; el vacío hay que pedirlo.
     await page.route(/\/api\/flito\/logistica\/actas$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
-    await expect(page.getByText(/Vaya a «Viajes» y registre el viaje/)).toBeVisible();
+    // Épica #15021: el vacío es el de «Entregas» (spec §13), no el de la pestaña Actas.
+    await abrirEtapa(page, 'entregas');
+    await expect(page.getByText('No hay entregas en curso.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ver cerradas' })).toBeVisible();
   });
 });
 
@@ -190,8 +190,7 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 't-flit' }) });
     });
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Registrar viaje' }).first().click();
     const modal = page.getByRole('dialog');
     await modal.getByRole('group', { name: 'Destino del viaje' }).getByRole('button', { name: 'FLIT' }).click();
@@ -234,8 +233,7 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: body.destino === 'flit' ? 't-flit' : 't-cli' }) });
     });
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Registrar viaje' }).first().click();
     const modal = page.getByRole('dialog');
     await modal.getByRole('group', { name: 'Destino de QOX858' }).getByRole('button', { name: 'FLIT' }).click();
@@ -277,8 +275,7 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 't-cli' }) });
     });
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Registrar viaje' }).first().click();
     const modal = page.getByRole('dialog');
     await modal.getByRole('group', { name: 'Destino de QOX858' }).getByRole('button', { name: 'FLIT' }).click();
@@ -292,7 +289,7 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
     expect(posts.filter((p) => p.body.destino === 'cliente')).toHaveLength(0);
   });
 
-  test('AC5: la lista en carga anuncia Cargando viajes y a 375 no desborda', async ({ page }) => {
+  test('AC5: «En camino» en carga anuncia su esqueleto y a 375 no desborda', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     let soltarFacetas: () => void = () => {};
     const facetasListas = new Promise<void>((resolve) => { soltarFacetas = resolve; });
@@ -306,9 +303,9 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 50 }) }));
 
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
-    await expect(page.getByRole('status', { name: 'Cargando viajes…' })).toBeVisible();
+    await abrirEtapa(page, 'en-camino');
+    // Épica #15021 (spec §13): «Recogido, sin viaje» carga dentro del esqueleto de la etapa «En camino».
+    await expect(page.getByRole('status', { name: 'Cargando lo que viene en camino' })).toBeVisible();
 
     soltarFacetas();
     const registrar = page.getByRole('button', { name: 'Registrar viaje' }).first();
@@ -411,8 +408,7 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
         }),
       }));
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(1);
     await page.getByRole('button', { name: 'Firmar llegada' }).click();
@@ -427,8 +423,8 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
     await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/actas$/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(actas) }));
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    // Recarga a propósito: las funciones nuevas llegan con la sesión nueva.
+    await page.goto('/flito/logistica/entregas');
     await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(0);
   });

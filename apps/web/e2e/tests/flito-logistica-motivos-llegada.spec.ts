@@ -1,7 +1,9 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { abrirConfiguracion, RUTA_CONSOLA } from '../helpers/consolaLogistica';
 
 // HU #14120 — Motivos de llegada: pestaña gated, GET al entrar, CRUD sin DELETE, 4 estados, 409 en línea.
+// Épica #15021 (bloque 5): la pestaña pasó a ser una entrada del menú «Configuración» de la consola.
 
 const FUNCION = 'logistica.motivos.gestionar';
 const SIN_FUNCION = funcionesDe(OPERACIONES_USER).filter((f) => f !== FUNCION);
@@ -99,36 +101,47 @@ async function mockMotivos(
   return st;
 }
 
+// Recarga la consola (los `loginAs` de un mismo test cambian los mocks) y entra por el menú «Configuración».
 async function entrarAMotivos(page: import('@playwright/test').Page) {
-  await page.goto('/flito/logistica');
-  await page.getByRole('tab', { name: 'Motivos de llegada' }).click();
+  await page.goto(RUTA_CONSOLA);
+  await abrirConfiguracion(page, 'motivos');
 }
 
+const menuConfiguracion = (page: import('@playwright/test').Page) =>
+  page.getByRole('menu', { name: 'Configuración de Logística' });
+
 test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
-  test('AC4: sin la función no hay pestaña ni GET', async ({ page }) => {
+  test('AC4: sin la función no hay entrada en Configuración ni GET', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER, { funciones: SIN_FUNCION });
     await mockConsola(page);
     const st = await mockMotivos(page);
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: /Trámites/ })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Motivos de llegada' })).toHaveCount(0);
+    await page.goto(RUTA_CONSOLA);
+    await expect(page.getByRole('heading', { name: 'Logística', level: 1 })).toBeVisible();
+    // Operaciones conserva «Viajes adicionales»: el menú existe, sin la entrada de motivos.
+    await page.getByTestId('configuracion-logistica').click();
+    await expect(menuConfiguracion(page).getByRole('menuitem', { name: 'Viajes adicionales', exact: true })).toBeVisible();
+    await expect(menuConfiguracion(page).getByRole('menuitem', { name: 'Motivos de llegada', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Nuevo motivo' })).toHaveCount(0);
     expect(st.gets).toBe(0);
   });
 
-  test('AC4/AC1: pestaña al final, GET al entrar y no antes, sin soloActivos', async ({ page }) => {
+  test('AC4/AC1: entrada de Configuración, GET al entrar y no antes, sin soloActivos', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     const st = await mockMotivos(page);
-    await page.goto('/flito/logistica');
-    await expect(page.getByRole('tab', { name: /Trámites/ })).toBeVisible();
+    await page.goto(RUTA_CONSOLA);
+    await expect(page.getByRole('heading', { name: 'Logística', level: 1 })).toBeVisible();
     expect(st.gets).toBe(0);
-    const tabs = page.getByRole('tablist', { name: 'Secciones de Logística' }).getByRole('tab');
-    await expect(tabs.last()).toHaveText('Motivos de llegada');
-    await page.getByRole('tab', { name: 'Motivos de llegada' }).click();
+    await page.getByTestId('configuracion-logistica').click();
+    const entrada = menuConfiguracion(page).getByRole('menuitem', { name: 'Motivos de llegada', exact: true });
+    await expect(entrada).toBeVisible();
+    expect(st.gets).toBe(0);
+    await entrada.click();
+    await expect(page).toHaveURL(/\/flito\/logistica\/configuracion\/motivos$/);
     await expect.poll(() => st.gets).toBeGreaterThanOrEqual(1);
     expect(st.getUrls.every((u) => !u.includes('soloActivos'))).toBe(true);
-    await expect(page.getByRole('heading', { name: 'Motivos de llegada' })).toBeVisible();
+    // La cabecera de la sub-vista y la de la tabla de motivos repiten el nombre (la segunda no cambia en la Épica).
+    await expect(page.getByRole('heading', { name: 'Motivos de llegada' }).first()).toBeVisible();
     await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
     await expect(page.getByText(SEED[0].id)).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Orden' })).toHaveCount(0);

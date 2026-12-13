@@ -22,6 +22,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ADMIN_USER, CLIENTE_CON_CANAL, FUNCIONES_POR_ROL, loginAs, MENSAJERO_USER } from '../helpers/auth';
+import { abrirConfiguracion, abrirEtapa, abrirTodosLosViajes, abrirTramites, tiraEtapas } from '../helpers/consolaLogistica';
 import { elegirTipoInicial } from '../helpers/soat-tipo';
 import { FUNCIONES_BOLSAS, detalleDe, resumenDe } from '../helpers/bolsas';
 import {
@@ -281,6 +282,10 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       [/\/api\/flito\/logistica\/recogidas\/confirmar$/, () => ({
         body: { firmanteId: 'f-demo', actas: [{ actaId: 'a-demo-1', companiaId: 901, documentos: 1 }], pendientesTramite: 0 },
       })],
+      // Épica #15021 (bloque 5): la campana de la barra y la clave de los avisos del celular. Sin clave, la tarjeta
+      // «Activar avisos» no se pinta y las capturas siguen mostrando solo el paso que ilustran.
+      [/\/api\/flito\/avisos\/conteo$/, () => ({ body: { noVistos: 0 } })],
+      [/\/api\/flito\/avisos\/push\/clave-publica$/, () => ({ body: { clave: null } })],
     ]);
     await entrarComoDemo(page, {
       ...MENSAJERO_USER, username: 'mensajero_demo', name: NOMBRE_USUARIO_DEMO,
@@ -405,6 +410,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
         return { body: RECOGIDA_MENSAJEROS_DEMO[id] };
       }],
+      // Épica #15021 (bloque 5): la campana de la barra (con la recogida, el administrador la ve).
+      [/\/api\/flito\/avisos\/conteo$/, () => ({ body: { noVistos: 0 } })],
     ]);
     await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [
       ...FUNCIONES_POR_ROL.admin, 'logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar',
@@ -412,12 +419,12 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
 
     await page.goto('/flito/logistica');
 
-    // Paso 1 — Hoy (primera pestaña): la recogida de ayer sin cerrar y la enviada hoy.
+    // Paso 1 — Hoy (primera etapa): la recogida de ayer sin cerrar y la enviada hoy.
     await expect(page.getByRole('heading', { name: 'Recogidas del miércoles 21 de octubre' })).toBeVisible();
     await expect(page.getByText('Sin cerrar · alerta')).toBeVisible();
-    // La barra flotante tapaba la segunda recogida; la barra de pestañas arriba deja ver las dos.
+    // La barra flotante tapaba la segunda recogida; la tira de etapas arriba deja ver las dos.
     const mostrarBarraHoy = await sinBarraFlotante(page);
-    await page.getByRole('tablist', { name: 'Secciones de Logística' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await tiraEtapas(page).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await sinFoco(page);
     await capturar(page, dir, '09-hoy-recogidas');
 
@@ -441,11 +448,13 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await expect(envio).toBeHidden();
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Limpiar selección' }).click();
 
-    await page.getByRole('tab', { name: /^Trámites/ }).click();
+    // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial › Todos los trámites aprobados».
+    await abrirTramites(page);
     await expect(page.getByText('FLIT-DEMO-302')).toBeVisible();
 
-    // Paso 6 — Trámites: buscador, empresa, los cinco estados y la tabla.
+    // Paso 7 — Todos los trámites aprobados: buscador, empresa, los estados y la tabla.
     const mostrarBarra = await sinBarraFlotante(page);
+    await page.getByTestId('todos-los-tramites').evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -16); });
     await sinFoco(page);
     await capturar(page, dir, '01-tramites');
     await mostrarBarra();
@@ -470,27 +479,20 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await page.keyboard.press('Escape');
     await expect(detalle).toBeHidden();
 
-    // Paso 11 — Viajes: precio de Cliente y de FLIT (HU #14123).
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    // Paso 13 — En camino › Recogido, sin viaje: precio de Cliente y de FLIT (HU #14123).
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText(/Cliente \$12\.000 por LT/)).toBeVisible();
     await expect(page.getByText(/FLIT \$8\.000 por LT/)).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '04-viajes-a-cliente');
 
-    // Paso 12 — Entregas (HU #14125): tabla de seguimiento, sin acciones de destino.
-    await page.getByRole('tab', { name: 'Entregas' }).click();
-    await expect(page.getByRole('columnheader', { name: 'Compañía' })).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'Concesionario Demo Norte' })).toBeVisible();
-    await sinFoco(page);
-    await capturar(page, dir, '08-entregas');
-
-    // Paso 13 — Actas: Generada, Despachada y Entregada con sus acciones.
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    // Paso 15 — Entregas en curso: las actas por despachar y en ruta, con sus acciones.
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '05-actas');
 
-    // Paso 14 — Firmar entrega y despachar: mensajero y firma (sin confirmar).
+    // Paso 16 — Firmar entrega y despachar: mensajero y firma (sin confirmar).
     await page.getByRole('button', { name: 'Firmar y despachar' }).click();
     const despachar = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
     await despachar.locator('select').selectOption('51');
@@ -504,9 +506,21 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await sinFoco(page);
     await capturar(page, dir, '06-firmar-y-despachar', despachar);
     await page.keyboard.press('Escape');
+    await expect(despachar).toBeHidden();
 
-    // Paso 18 — Motivos de llegada (HU #14120): catálogo en orden, sin badge.
-    await page.getByRole('tab', { name: 'Motivos de llegada' }).click();
+    // Paso 14 — Entregas › Todos los viajes (HU #14125): tabla de seguimiento, sin acciones de destino.
+    await abrirTodosLosViajes(page);
+    const viajes = page.getByRole('region', { name: 'Viajes', exact: true });
+    await expect(viajes.getByRole('columnheader', { name: 'Compañía' })).toBeVisible();
+    await expect(viajes.getByRole('cell', { name: 'Concesionario Demo Norte' })).toBeVisible();
+    const mostrarBarraViajes = await sinBarraFlotante(page);
+    await page.getByTestId('todos-los-viajes').evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -16); });
+    await sinFoco(page);
+    await capturar(page, dir, '08-entregas');
+    await mostrarBarraViajes();
+
+    // Paso 20 — Configuración › Motivos de llegada (HU #14120): catálogo en orden, sin badge.
+    await abrirConfiguracion(page, 'motivos');
     await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
     const mostrarBarraMotivos = await sinBarraFlotante(page);
     await sinFoco(page);

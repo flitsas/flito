@@ -1,9 +1,12 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { abrirEtapa, abrirTodosLosViajes, abrirTramites, tiraEtapas } from '../helpers/consolaLogistica';
 
 // HU #14353 — consola de Logística operada por el proveedor (ADR-0039 §6.5, §7.2). Spec:
 // docs/ux/logistica-proveedor-14353-slim.md. El backend está mockeado: lo que se prueba es qué pinta y qué pide la
 // web. El alcance real de los datos (AC2, AC7 y AC8 contra base) lo prueba el backend.
+// Épica #15021 (bloque 5): las pestañas pasaron a etapas (Trámites → «Historial», Viajes → «En camino», Actas y
+// Entregas → «Entregas»); se entra con los helpers de `consolaLogistica`.
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json' as const, body: JSON.stringify(body) });
 
@@ -86,19 +89,18 @@ const firmar = (modal: import('@playwright/test').Locator) => modal.getByLabel('
 });
 const SIN_PRECIOS = /\$|precio|tarifa|costo/i;
 
-test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () => {
-  test('el coordinador ve cuatro pestañas; lo cerrado no aparece aunque le asignen la función', async ({ page }) => {
+test.describe('AC1 y AC4 · etapas y acciones por función y por enlace', () => {
+  test('el coordinador ve cuatro etapas y ninguna Configuración; lo cerrado no aparece aunque le asignen la función', async ({ page }) => {
     await entrarProveedor(page, [...FUN_COORDINADOR, ...FUN_CERRADAS]);
     const espias = await mockConsola(page);
     await page.goto('/flito/logistica');
-    const tabs = page.getByRole('tablist', { name: 'Secciones de Logística' }).getByRole('tab');
-    await expect(tabs).toHaveCount(4);
-    for (const nombre of ['Viajes adicionales', 'LT pendientes', 'Motivos de llegada']) {
-      await expect(page.getByRole('tab', { name: nombre })).toHaveCount(0);
-    }
-    // La doble cerradura alcanza también a la petición: sin pestaña no hay bandeja.
+    // Sin «Hoy»: ni la recogida ni la tarjeta de licencias pendientes son del proveedor.
+    await expect(tiraEtapas(page).getByRole('link')).toHaveText(['En camino', 'En FLIT', 'Entregas', 'Historial']);
+    // Viajes adicionales y Motivos de llegada viven en «Configuración», que el proveedor no ve.
+    await expect(page.getByTestId('configuracion-logistica')).toHaveCount(0);
+    // La doble cerradura alcanza también a la petición: sin la tarjeta no hay bandeja.
     expect(espias.urls.some((u) => u.includes('pendientes-tramite'))).toBe(false);
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('button', { name: /Firmar llegada/ })).toHaveCount(0);
     await expect(page.getByText('A FLIT. Operaciones de FLITO firma la llegada.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Devolver acta de Concesionario Demo Sur/ })).toBeVisible();
@@ -108,7 +110,7 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
   test('el gate ya no es lote.cerrar: sin esa función despacha, devuelve y reporta novedad', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('button', { name: 'Novedad de ZZA101' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Novedad de ZZB202' })).toHaveCount(0);
   });
@@ -117,7 +119,10 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
     await entrarProveedor(page, ['logistica.actas.listar']);
     await mockConsola(page);
     await page.goto('/flito/logistica');
-    await expect(page.getByRole('heading', { name: 'Actas' })).toBeVisible();
+    // Con solo `actas.listar`, su única etapa es «Entregas».
+    await expect(page).toHaveURL(/\/flito\/logistica\/entregas$/);
+    await expect(page.getByRole('heading', { name: 'Entregas', level: 2 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Entregas por despachar' })).toBeVisible();
     for (const nombre of [/^Ver acta/, /Firmar y despachar/, /Devolver acta/]) {
       await expect(page.getByRole('button', { name: nombre })).toHaveCount(0);
     }
@@ -126,8 +131,7 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
   test('D7: el enlace compañía no ve Firmar y despachar aunque tenga la función', async ({ page }) => {
     await loginAs(page, { ...COORDINADOR, tipoEnlace: 'compania' }, { funciones: [...BASE, ...FUN_COORDINADOR] });
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('button', { name: /^Ver acta de Concesionario Demo Norte/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Firmar y despachar/ })).toHaveCount(0);
   });
@@ -135,8 +139,7 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
   test('H3: Viajes depende del permiso, sin exigir consola.filtrar y sin regla por rol', async ({ page }) => {
     await entrarProveedor(page, ['logistica.traslado.registrar', 'logistica.actas.listar']);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Concesionario Demo Norte · 2 LT')).toBeVisible();
   });
 
@@ -147,14 +150,18 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
       actas: [acta({ id: 'acta-2', estado: 'despachada', estadoLabel: 'Despachada', punto: 'flit' })],
       facetas: { ...FACETAS, companiasCerrables: [{ ...COMPANIA, destinos: undefined, precioEntregaCliente: 25000, precioEntregaFlit: 18000 }] },
     });
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('columnheader', { name: 'Propietario' })).toBeVisible();
     await expect(page.getByText('ANA DEMO PRUEBA')).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Viajes adicionales' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Motivos de llegada' })).toBeVisible();
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    // Viajes adicionales y Motivos de llegada: entradas del menú «Configuración».
+    await page.getByTestId('configuracion-logistica').click();
+    const menu = page.getByRole('menu', { name: 'Configuración de Logística' });
+    await expect(menu.getByRole('menuitem', { name: 'Viajes adicionales', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Motivos de llegada', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText(/Cliente \$25\.000 por LT/)).toBeVisible();
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('columnheader', { name: 'Receptor' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Firmar llegada/ })).toBeVisible();
     await expect(page.getByText('Operaciones de FLITO firma la llegada')).toHaveCount(0);
@@ -165,7 +172,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
   test('Trámites sin columna ni dato de propietario, aunque la fila lo traiga', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page, { tramites: [fila({ propietario: 'NO DEBE VERSE' })] });
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('row', { name: /ZZA101/ })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Propietario' })).toHaveCount(0);
     await expect(page.getByText('NO DEBE VERSE')).toHaveCount(0);
@@ -175,7 +182,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
     await entrarProveedor(page, [...FUN_COORDINADOR, 'logistica.viajes.ver']);
     await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/tr-1$/, (r) => r.fulfill(json({ ...DETALLE, propietarioDocumento: '10203040' })));
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await page.getByRole('button', { name: 'Detalle de ZZA101' }).click();
     const modal = page.getByRole('dialog', { name: /Licencia · ZZA101/ });
     await expect(modal.getByText('ANA DEMO PRUEBA')).toBeVisible();
@@ -187,8 +194,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
     await entrarProveedor(page);
     await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/actas\/acta-2$/, (r) => r.fulfill(json(ACTA_DETALLE)));
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: /Ver acta de Concesionario Demo Sur/ }).click();
     const modal = page.getByRole('dialog', { name: /Acta · / });
     await expect(modal.getByRole('columnheader', { name: 'Placa' })).toBeVisible();
@@ -199,8 +205,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
   test('Viajes: ningún precio en la tarjeta ni en el modal; el botón no depende del precio', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).click();
+    await abrirEtapa(page, 'en-camino');
     const tarjeta = page.getByRole('article');
     await expect(tarjeta.getByRole('heading', { name: 'Concesionario Demo Norte · 2 LT' })).toBeVisible();
     await expect(page.getByText('Elija el destino de cada compañía y registre el viaje.')).toBeVisible();
@@ -219,8 +224,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
   test('sin destinos disponibles: aviso sin la palabra precio ni enlace a Tarifas', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page, { facetas: { ...FACETAS, companiasCerrables: [{ ...COMPANIA, destinos: { cliente: false, flit: false } }] } });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Este viaje aún no se puede registrar. Avísele a Operaciones de FLITO para que complete la configuración de la compañía.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Ir a Tarifas' })).toHaveCount(0);
@@ -230,8 +234,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
     await entrarProveedor(page);
     await mockConsola(page, { facetas: { ...FACETAS, companiasCerrables: [{ ...COMPANIA, destinos: undefined }] } });
     await page.route(/\/api\/flito\/logistica\/traslados$/, (r) => r.fulfill(json({ error: 'crudo interno', codigo: 'PRECIO_TRASLADO_NO_CONFIGURADO' }, 422)));
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Registrar viaje' }).click();
     const modal = page.getByRole('dialog', { name: /Registrar viaje a/ });
     await modal.getByRole('button', { name: 'Confirmar viaje' }).click();
@@ -241,8 +244,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
   test('Enviar a cliente sin la línea de precio ni de tarifa del tramo', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page, { facetas: { ...FACETAS, companiasCerrables: [{ ...COMPANIA, lts: [{ ...COMPANIA.lts[0], origen: 'flit' }] }] } });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     await expect(page.getByRole('dialog', { name: /Enviar a cliente/ })).not.toContainText(SIN_PRECIOS);
   });
@@ -252,8 +254,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
     await mockConsola(page, { facetas: { ...FACETAS, companiasCerrables: [{ ...COMPANIA, lts: [{ ...COMPANIA.lts[0], origen: 'flit' }] }] } });
     await page.route(/\/api\/flito\/logistica\/traslados$/, (r) =>
       r.request().method() === 'POST' ? r.fulfill(json({ error: 'crudo interno', codigo: 'PRECIO_TRASLADO_NO_CONFIGURADO' }, 422)) : r.fallback());
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     const modal = page.getByRole('dialog', { name: /Enviar a cliente/ });
     await modal.getByRole('button', { name: 'Enviar a cliente' }).click();
@@ -265,8 +266,7 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
 
 test.describe('AC3 · selector de mensajero', () => {
   const abrir = async (page: Page) => {
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: /Firmar y despachar acta de Concesionario Demo Norte/ }).click();
     return page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
   };
@@ -334,7 +334,7 @@ test.describe('AC5 · búsqueda sin datos en la URL', () => {
     test(`${quien}: placa, VIN y NIT viajan en el cuerpo; ninguna URL los lleva`, async ({ page }) => {
       if (quien === 'proveedor') await entrarProveedor(page); else await loginAs(page, OPERACIONES_USER);
       const espias = await mockConsola(page);
-      await page.goto('/flito/logistica');
+      await abrirTramites(page);
       await expect(page.getByRole('row', { name: /ZZA101/ })).toBeVisible();
       await page.getByRole('textbox', { name: 'Buscar' }).fill('ZZA101');
       await expect.poll(() => espias.buscar.at(-1)).toEqual({ buscar: 'ZZA101' });
@@ -356,7 +356,7 @@ test.describe('AC5 · búsqueda sin datos en la URL', () => {
   test('escribir no pierde el foco ni deshace las filas visibles', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('row', { name: /ZZA101/ })).toBeVisible();
     const buscar = page.getByRole('textbox', { name: 'Buscar' });
     await buscar.pressSequentially('ZZA');
@@ -368,7 +368,7 @@ test.describe('AC5 · búsqueda sin datos en la URL', () => {
   test('con una sola compañía el proveedor no ve el selector de empresa', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page, { facetas: { ...FACETAS, empresas: [FACETAS.empresas[0]] } });
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('row', { name: /ZZA101/ })).toBeVisible();
     await expect(page.getByLabel('Empresa')).toHaveCount(0);
   });
@@ -385,7 +385,7 @@ test.describe('AC9 · cuatro estados y errores sin crudo', () => {
       if (caido) { await espera; return r.fulfill(json({ error: 'SELECT * interno' }, 500)); }
       return r.fulfill(json({ items: [], total: 0, page: 1, pageSize: 50 }));
     });
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('status', { name: 'Cargando trámites…' })).toBeVisible();
     soltar();
     await expect(page.getByRole('alert')).toContainText('No se pudieron cargar los trámites. Inténtelo de nuevo.');
@@ -399,25 +399,25 @@ test.describe('AC9 · cuatro estados y errores sin crudo', () => {
     await expect(page.getByRole('textbox', { name: 'Buscar' })).toHaveValue('');
   });
 
-  test('Actas: un 500 no se ve como vacío; vacío del proveedor sin aviso de corte', async ({ page }) => {
+  test('Entregas: un 500 de las actas no se ve como vacío; el vacío no habla de fecha de corte', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page);
     let caido = true;
     await page.route(/\/api\/flito\/logistica\/actas$/, (r) => (caido ? r.fulfill(json({ error: 'interno' }, 500)) : r.fulfill(json([]))));
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
-    await expect(page.getByRole('alert')).toContainText('No se pudieron cargar las actas. Inténtelo de nuevo.');
-    await expect(page.getByText('Aún no hay actas')).toHaveCount(0);
+    await abrirEtapa(page, 'entregas');
+    // Spec §13 (Épica #15021): el error y el vacío de «Entregas» tienen un solo copy para todos los roles.
+    await expect(page.getByRole('alert')).toContainText('No pudimos cargar las entregas. Revise la conexión e intente de nuevo.');
+    await expect(page.getByText('No hay entregas en curso.')).toHaveCount(0);
     caido = false;
     await page.getByRole('button', { name: 'Reintentar' }).click();
-    await expect(page.getByText('Aún no hay actas. Cuando registre un viaje, su acta aparece aquí. Las de recogida están en Mi ruta › Mis recogidas.')).toBeVisible();
+    await expect(page.getByText('No hay entregas en curso.')).toBeVisible();
     await expect(page.locator('body')).not.toContainText(/fecha de corte|anteriores/i);
   });
 
   test('refresco fallido con datos a la vista: se conservan y se avisa', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('row', { name: /ZZA101/ })).toBeVisible();
     await page.route(/\/api\/flito\/logistica\/buscar$/, (r) => r.fulfill(json({ error: 'x' }, 503)));
     await page.getByRole('button', { name: 'Pendiente' }).click();
@@ -428,8 +428,7 @@ test.describe('AC9 · cuatro estados y errores sin crudo', () => {
   test('Entregas: el vacío depende de traslado.registrar', async ({ page }) => {
     await entrarProveedor(page, ['logistica.consola.ver', 'logistica.actas.listar']);
     await mockConsola(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
+    await abrirTodosLosViajes(page);
     await expect(page.getByText('Aún no hay viajes registrados. Cuando los registren, aparecen aquí.')).toBeVisible();
   });
 
@@ -437,7 +436,7 @@ test.describe('AC9 · cuatro estados y errores sin crudo', () => {
     await entrarProveedor(page);
     const espias = await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/tr-\d$/, (r) => r.fulfill(json({ error: 'El documento 123 es del proveedor ACME' }, 404)));
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     const textos: string[] = [];
     for (const placa of ['ZZA101', 'ZZB202']) {
       const antes = espias.buscar.length;
@@ -459,7 +458,7 @@ test.describe('AC9 · cuatro estados y errores sin crudo', () => {
     await mockConsola(page);
     let estado = 403;
     await page.route(/\/api\/flito\/logistica\/tr-1$/, (r) => r.fulfill(json({ error: 'crudo interno' }, estado)));
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await page.getByRole('button', { name: 'Detalle de ZZA101' }).click();
     const toast = page.getByRole('alert');
     await expect(toast).toContainText('No tiene permiso para ver este detalle.');
@@ -477,8 +476,7 @@ test.describe('AC9 · cuatro estados y errores sin crudo', () => {
     await page.route(/\/api\/flito\/logistica\/actas\/acta-1$/, (r) => r.fulfill(json({ error: 'crudo' }, 404)));
     await page.route(/\/api\/flito\/logistica\/actas\/acta-2$/, (r) => r.fulfill(json(ACTA_DETALLE)));
     await page.route(/\/api\/flito\/logistica\/actas\/acta-2\/pdf$/, (r) => r.fulfill(json({ error: 'crudo' }, 500)));
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: 'Ver acta de Concesionario Demo Norte', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('No encontramos esta acta. Revise la lista actualizada.');
     await page.getByRole('button', { name: 'Ver acta de Concesionario Demo Sur', exact: true }).click();
@@ -491,7 +489,7 @@ test.describe('AC9 · cuatro estados y errores sin crudo', () => {
       await entrarProveedor(page);
       const espias = await mockConsola(page);
       await page.route(/\/api\/flito\/logistica\/documentos\/doc-1\/novedad$/, (r) => r.fulfill(json({ error: 'crudo interno' }, estado)));
-      await page.goto('/flito/logistica');
+      await abrirTramites(page);
       await page.getByRole('button', { name: 'Novedad de ZZA101' }).click();
       const modal = page.getByRole('dialog', { name: 'Reportar novedad' });
       await modal.getByLabel('Motivo (obligatorio)').fill('Dañada');
@@ -516,15 +514,14 @@ test.describe('AC7 y AC8 · flujo de la consola con mocks', () => {
     await page.route(/\/api\/flito\/logistica\/actas\/acta-1\/despachar$/, (r) => { despacho = r.request().postDataJSON(); return r.fulfill(json({ documentos: 2 })); });
     await page.route(/\/api\/flito\/logistica\/traslados\/tv-1\/devolucion$/, (r) => { devolucion = r.request().postDataJSON(); return r.fulfill(json({ ok: true })); });
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Registrar viaje' }).click();
     await page.getByRole('dialog', { name: /Registrar viaje a/ }).getByRole('button', { name: 'Confirmar viaje' }).click();
     await expect.poll(() => traslados.length).toBe(1);
     expect(traslados[0]).toMatchObject({ companiaId: 5, destino: 'cliente' });
     await expect(page.getByRole('status').filter({ hasText: /Viaje a cliente de Concesionario Demo Norte registrado/ })).not.toContainText(SIN_PRECIOS);
 
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: /Firmar y despachar acta de Concesionario Demo Norte/ }).click();
     const modal = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
     await modal.getByRole('combobox').selectOption('1');
@@ -547,8 +544,7 @@ test.describe('AC7 y AC8 · flujo de la consola con mocks', () => {
     await mockConsola(page);
     let cuerpo: unknown = null;
     await page.route(/\/api\/flito\/logistica\/traslados\/tv-1\/devolucion$/, (r) => { cuerpo = r.request().postDataJSON(); return r.fulfill(json({ ok: true })); });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: /Devolver acta de Concesionario Demo Sur/ }).click();
     const dev = page.getByRole('dialog', { name: 'Registrar devolución' });
     await dev.getByLabel('Motivo (obligatorio)').fill('Receptor ausente');
@@ -563,8 +559,7 @@ test.describe('AC7 y AC8 · flujo de la consola con mocks', () => {
     let despacho: Record<string, unknown> | null = null;
     await page.route(/\/api\/flito\/logistica\/actas\/acta-vieja\/mensajeros$/, (r) => r.fulfill(json([{ id: 3, nombre: 'Laura Demo', grupo: 'flito' }])));
     await page.route(/\/api\/flito\/logistica\/actas\/acta-vieja\/despachar$/, (r) => { despacho = r.request().postDataJSON(); return r.fulfill(json({ documentos: 2 })); });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: /Firmar y despachar acta de Concesionario Demo Centro/ }).click();
     const modal = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
     await modal.getByRole('combobox').selectOption('3');

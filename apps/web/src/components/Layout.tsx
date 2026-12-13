@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { RUTA_CONSOLA_LOGISTICA } from '@operaciones/shared-types';
 import AppShell from './flit/AppShell';
 import CommandPalette from './shell/CommandPalette';
 import DrFlitMontaje from './shell/DrFlitMontaje';
 import ErrorBoundary from './ErrorBoundary';
 import { prefetchCoreRoutes } from '../lib/prefetchCoreRoutes';
 import { useRefrescoPermisos } from '../lib/useRefrescoPermisos';
+
+// Páginas con sub-rutas propias: navegar DENTRO de ellas no las remonta. La consola de Logística (Épica #15021) tiene
+// una URL por etapa, y lo ya cargado y la regla 2 (la etapa que respondió 403 sale de la tira) tienen que sobrevivir al
+// cambio de etapa. El resto de rutas, una clave por ruta, como siempre.
+const PAGINAS_CON_SUBRUTAS = [RUTA_CONSOLA_LOGISTICA];
+const claveDePagina = (pathname: string) =>
+  PAGINAS_CON_SUBRUTAS.find((p) => pathname === p || pathname.startsWith(`${p}/`)) ?? pathname;
 
 // Layout FLIT 2026 — AppShell sin sidebar (decisión PO 2026-06-12): topbar +
 // FlitNavBar (dock flotante al pie) en desktop, drawer en mobile. El CommandPalette (⌘K)
@@ -48,11 +56,11 @@ export default function Layout() {
     <>
       <AppShell onOpenPalette={() => setPaletteOpen(true)}>
         <div
-          key={location.pathname}
+          key={claveDePagina(location.pathname)}
           data-vt="page-main"
           className="animate-in fade-in slide-in-from-bottom-2 duration-500 ease-out motion-reduce:animate-none"
         >
-          {/* Keyed por ruta → un crash de página no tumba el shell y se recupera al navegar. */}
+          {/* Keyed por página → un crash de página no tumba el shell y se recupera al navegar a otra. */}
           <ErrorBoundary>
             <Outlet />
           </ErrorBoundary>

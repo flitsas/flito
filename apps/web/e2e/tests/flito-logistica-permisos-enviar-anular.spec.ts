@@ -1,7 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { abrirEtapa, abrirTodosLosViajes, enlaceEtapa, tiraEtapas } from '../helpers/consolaLogistica';
 
-// Épica #13758 — pestañas de Logística según función, «Enviar a cliente» (LT en FLIT) y «Anular viaje».
+// Épica #13758 — pestañas de Logística según función, «Enviar a cliente» (LT en FLIT) y «Anular viaje». Épica #15021
+// (bloque 5): las pestañas son etapas; Viajes es «En camino › Recogido, sin viaje» y Entregas, «Entregas › Todos los viajes».
 // Diseño: docs/ux/logistica-enviar-a-cliente-y-anular-viaje-slim.md
 
 const BASE = funcionesDe(OPERACIONES_USER).filter((f) => !f.startsWith('logistica.'));
@@ -41,9 +43,10 @@ test.describe('Logística — pestañas por función', () => {
     await loginAs(page, OPERACIONES_USER, { funciones: conFunciones('logistica.actas.listar') });
     const pedidos = await mockBase(page);
     await page.goto('/flito/logistica');
-    // Con una sola pestaña visible no se pinta la barra (HU #14353).
-    await expect(page.locator('div.flex.flex-wrap.gap-1.border-b button')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Actas' })).toBeVisible();
+    await expect(page).toHaveURL(/\/flito\/logistica\/entregas$/);
+    // Con una sola etapa visible no se pinta la tira (regla 1; antes, HU #14353).
+    await expect(page.getByRole('heading', { name: 'Entregas', level: 2 })).toBeVisible();
+    await expect(tiraEtapas(page)).toHaveCount(0);
     expect(pedidos.some((p) => p === 'POST /api/flito/logistica/buscar')).toBe(false);
     expect(pedidos.some((p) => p.endsWith('/facetas'))).toBe(false);
     expect(pedidos.some((p) => p.endsWith('/logistica/actas'))).toBe(true);
@@ -61,9 +64,12 @@ test.describe('Logística — pestañas por función', () => {
     await loginAs(page, OPERACIONES_USER, { funciones: conFunciones('logistica.actas.listar', 'logistica.consola.ver') });
     await mockBase(page);
     await page.route(/\/api\/flito\/logistica\/actas$/, (r) => r.fulfill(json({ error: 'Sin permisos' }, 403)));
-    await page.goto('/flito/logistica');
-    await expect(page.getByText('Ya no tiene acceso a esta sección. Vuelva a iniciar sesión si cree que es un error.')).toBeVisible();
-    await expect(page.getByRole('tab', { name: /^Actas/ })).toHaveCount(0);
+    await page.goto('/flito/logistica/entregas');
+    // Regla 2: la etapa sale de la tira, queda el aviso y se llega a la primera etapa que sigue visible.
+    await expect(page.getByRole('alert').filter({ hasText: 'Ya no tiene acceso a «Entregas».' }))
+      .toContainText('Se la quitamos de la barra. Vuelva a iniciar sesión si cree que es un error.');
+    await expect(enlaceEtapa(page, 'entregas')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/flito\/logistica\/en-camino$/);
   });
 });
 
@@ -79,8 +85,7 @@ test.describe('Logística — Enviar a cliente', () => {
       posts.push(r.request().postDataJSON());
       return r.fulfill(json({ id: 'v1' }, 201));
     });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).first().click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Clasificadas (1)')).toBeVisible();
     await expect(page.getByText('En FLIT (2)')).toBeVisible();
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
@@ -100,8 +105,7 @@ test.describe('Logística — Enviar a cliente', () => {
     await mockBase(page);
     await page.route(/\/api\/flito\/logistica\/traslados$/, (r) =>
       r.request().method() === 'POST' ? r.fulfill(json({ error: 'TrasladoOrigenMixtoError interno' }, 409)) : r.fallback());
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).first().click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Enviar a cliente' }).click();
     await expect(page.getByRole('alert')).toContainText('Alguna LT ya no está en FLIT.');
@@ -114,8 +118,7 @@ test.describe('Logística — Enviar a cliente', () => {
     const crudo = 'Una o más LT no son del proveedor actual de la compañía';
     await page.route(/\/api\/flito\/logistica\/traslados$/, (r) =>
       r.request().method() === 'POST' ? r.fulfill(json({ error: crudo, codigo: 'LT_DE_OTRO_PROVEEDOR', detalle: { documentoIds: ['doc-fl-1'] } }, 409)) : r.fallback());
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).first().click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Enviar a cliente' }).click();
     await expect(page.getByRole('alert')).toContainText('Alguna LT ya no es del proveedor actual de la compañía.');
@@ -127,8 +130,7 @@ test.describe('Logística — Enviar a cliente', () => {
     await mockBase(page);
     await page.route(/\/api\/flito\/logistica\/traslados$/, (r) =>
       r.request().method() === 'POST' ? r.fulfill(json({ error: 'crudo interno', codigo: 'PRECIO_TRASLADO_NO_CONFIGURADO' }, 422)) : r.fallback());
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes/ }).first().click();
+    await abrirEtapa(page, 'en-camino');
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     const dlg = page.getByRole('dialog', { name: /Enviar a cliente/ });
     await dlg.getByRole('button', { name: 'Enviar a cliente' }).click();
@@ -143,9 +145,8 @@ test.describe('Logística — Anular viaje', () => {
   test('sin traslado.anular no hay columna Acciones', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER, { funciones: conFunciones(...BASE_FUN) });
     await mockBase(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
-    const tabla = page.getByRole('region', { name: 'Viajes' });
+    await abrirTodosLosViajes(page);
+    const tabla = page.getByRole('region', { name: 'Viajes', exact: true });
     await expect(tabla.getByText('Transportes Andinos')).toBeVisible();
     await expect(tabla.getByRole('columnheader', { name: 'Acciones' })).toHaveCount(0);
   });
@@ -158,9 +159,8 @@ test.describe('Logística — Anular viaje', () => {
       posts.push({ url: r.request().url(), body: r.request().postDataJSON() });
       return r.fulfill(json({ ok: true }));
     });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
-    const tabla = page.getByRole('region', { name: 'Viajes' });
+    await abrirTodosLosViajes(page);
+    const tabla = page.getByRole('region', { name: 'Viajes', exact: true });
     await expect(tabla.getByRole('columnheader', { name: 'Acciones' })).toBeVisible();
     await expect(tabla.getByRole('button', { name: /Anular viaje/ })).toHaveCount(1);
     await tabla.getByRole('button', { name: /Anular viaje de Transportes Andinos, 2 LT/ }).click();
@@ -181,8 +181,7 @@ test.describe('Logística — Anular viaje', () => {
     await loginAs(page, OPERACIONES_USER, { funciones: conFunciones(...BASE_FUN, 'logistica.traslado.anular') });
     await mockBase(page);
     await page.route(/\/api\/flito\/logistica\/traslados\/[^/]+\/anular$/, (r) => r.fulfill(json({ error: 'ESTADO crudo' }, 409)));
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: 'Entregas', exact: true }).click();
+    await abrirTodosLosViajes(page);
     await page.getByRole('button', { name: /Anular viaje de Transportes Andinos/ }).click();
     const dlg = page.getByRole('dialog', { name: 'Anular viaje' });
     await dlg.getByLabel('Motivo de la anulación (obligatorio)').fill('Error');

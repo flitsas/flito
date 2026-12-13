@@ -3,11 +3,14 @@
 // el cuerpo que manda (envío con un mensajero por OT, acciones del lote, devoluciones, cambio de mensajero, «Liberar
 // OT», parámetros, festivos y organismos en ruta), quién ve la pestaña, y que «Hoy» vuelva a leer cuando cambia lo que
 // cuenta sus días (festivos).
+// Bloque 5: los parámetros, organismos y festivos salieron de «Hoy» a «Configuración › Parámetros y festivos»; al
+// volver, «Hoy» lee de nuevo (cada etapa carga lo suyo al entrar).
 import type { Page } from '@playwright/test';
 import type { DocumentoHoyDto, EnvioCuerpo, OtRecogidaDto, TipoEnlace } from '@operaciones/shared-types';
 import { test, expect } from '../helpers/fixtures';
 import { funcionesDe, loginAs, OPERACIONES_USER } from '../helpers/auth';
 import { consolaSinDatos, json, lecturaHoy, servidorRecogida, type EstadoRecogidaHoy } from '../helpers/recogidaHoy';
+import { abrirConfiguracion, enlaceEtapa, tiraEtapas } from '../helpers/consolaLogistica';
 
 const HOY = '2026-12-14';
 const OPERADOR = 'ANA DEMO PRUEBA';
@@ -117,7 +120,7 @@ const cifraAlerta = (page: Page) => kpiAlerta(page).locator('.metrica__cifra');
 test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)', () => {
   test('filtra, agrupa por OT, marca el grupo y lo pasa a «Llegan por correo a FLIT»', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
-    await expect(page.getByRole('tab', { name: 'Hoy' })).toHaveAttribute('aria-selected', 'true');
+    await expect(enlaceEtapa(page, 'hoy')).toHaveAttribute('aria-current', 'page');
     const filtros = page.getByRole('group', { name: 'Filtros de pendientes' });
 
     await filtros.getByRole('button', { name: /^Compañía / }).click();
@@ -284,8 +287,8 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
     falla = false;
     await page.getByRole('button', { name: 'Reintentar' }).click();
     await expect(page.getByText('No hay documentos por recoger.')).toBeVisible();
-    await expect(page.getByTestId('config-recogida')).toBeVisible();
-    await page.getByTestId('config-recogida').click();
+    await expect(page.getByTestId('config-recogida')).toHaveCount(0);
+    await abrirConfiguracion(page, 'parametros');
     await expect(page.getByRole('region', { name: 'Organismos en ruta' }).getByText('No hay organismos de tránsito activos.')).toBeVisible();
   });
 
@@ -303,7 +306,7 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
     await page.goto('/flito/logistica');
     await expect(page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' })).toBeVisible();
 
-    await page.getByTestId('config-recogida').click();
+    await abrirConfiguracion(page, 'parametros');
     const seccion = page.getByRole('region', { name: 'Organismos en ruta' });
     await expect(seccion.getByText('No pudimos cargar los organismos.')).toBeVisible();
     await expect(seccion.getByText('boom')).toHaveCount(0);
@@ -319,9 +322,9 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
     await expect(seccion.getByTestId('organismo-25001')).toContainText('Fuera de ruta');
   });
 
-  test('organismos en ruta: sacar uno de la ruta manda un solo PUT, avisa y lo suyo pasa a «Llegan por correo a FLIT»', async ({ page }) => {
+  test('organismos en ruta: sacar uno de la ruta manda un solo PUT, avisa y, al volver, lo suyo llega por correo a FLIT', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
-    await page.getByTestId('config-recogida').click();
+    await abrirConfiguracion(page, 'parametros');
     const seccion = page.getByRole('region', { name: 'Organismos en ruta' });
     const manizales = seccion.getByRole('switch', { name: 'Secretaría de Movilidad de Manizales en ruta' });
     await expect(manizales).toHaveAttribute('aria-checked', 'true');
@@ -335,7 +338,8 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
     await expect(seccion.getByText('1 organismo en ruta · 2 fuera de ruta')).toBeVisible();
     expect(peticiones.organismos).toEqual([{ codigo: '17001', cuerpo: { enRuta: false } }]);
 
-    // «Hoy» vuelve a leer: lo pendiente de Manizales (ZZA101 con su placa, ZZC303 y ZZD404) llega por correo, sin marca.
+    // Al volver, «Hoy» lee de nuevo: lo pendiente de Manizales (ZZA101 con su placa, ZZC303 y ZZD404) llega por correo.
+    await page.getByRole('link', { name: 'Volver a Hoy' }).click();
     const correo = page.getByTestId('bloque-correo');
     await expect(correo).toContainText('(4)');
     await correo.click();
@@ -351,7 +355,7 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
       intentos += 1;
       return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom', codigo: 'ERROR' }) });
     });
-    await page.getByTestId('config-recogida').click();
+    await abrirConfiguracion(page, 'parametros');
     const seccion = page.getByRole('region', { name: 'Organismos en ruta' });
     const bogota = seccion.getByRole('switch', { name: 'Secretaría de Movilidad de Bogotá en ruta' });
 
@@ -376,8 +380,8 @@ test.describe('FLITO — Logística · Hoy: quién la ve (Épica #15021)', () =>
     const pedidas: string[] = [];
     page.on('request', (r) => { if (r.url().includes('/api/flito/logistica/recogida/')) pedidas.push(`${r.method()} ${new URL(r.url()).pathname}`); });
     await entrarConEnlace(page, 'compania');
-    await expect(page.getByRole('tab', { name: /^Trámites/ })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Hoy' })).toHaveCount(0);
+    await expect(tiraEtapas(page)).toBeVisible();
+    await expect(enlaceEtapa(page, 'hoy')).toHaveCount(0);
     await expect(page.getByTestId('etapa-hoy')).toHaveCount(0);
     expect(pedidas).toEqual([]);
   });
@@ -385,7 +389,7 @@ test.describe('FLITO — Logística · Hoy: quién la ve (Épica #15021)', () =>
   test('el proveedor ve «Hoy» y cambia el mensajero, pero no marca documentos aunque tenga «operar»', async ({ page }) => {
     await entrarConEnlace(page, 'proveedor');
     await expect(page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Hoy' })).toHaveAttribute('aria-selected', 'true');
+    await expect(enlaceEtapa(page, 'hoy')).toHaveAttribute('aria-current', 'page');
     const pendientes = page.getByRole('region', { name: 'Pendientes' });
     await expect(pendientes.getByRole('row', { name: /ZZA 101/ })).toHaveCount(2);
     await expect(pendientes.getByRole('checkbox', { name: /^Seleccionar/ })).toHaveCount(0);
@@ -678,11 +682,11 @@ test.describe('FLITO — Logística · Hoy: el envío y las recogidas enviadas (
   });
 });
 
-// Parámetros y festivos: lo que cambia el conteo de días hábiles hace que «Hoy» vuelva a leer al momento.
+// Parámetros y festivos («Configuración»): lo que cambia el conteo de días hábiles se ve en «Hoy» al volver, que lee de nuevo.
 test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #15021)', () => {
   test('el umbral de alerta se parametriza entre 1 y 30 días hábiles y se guarda con un PUT', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
-    await page.getByTestId('config-recogida').click();
+    await abrirConfiguracion(page, 'parametros');
     const campo = page.getByLabel('Días hábiles para la alerta de lo pendiente');
     const guardar = page.getByRole('button', { name: 'Guardar parámetros' });
     await expect(campo).toHaveValue('3');
@@ -698,10 +702,12 @@ test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #1502
     await guardar.click();
     await expect(page.getByText('Parámetros de la recogida guardados.')).toBeVisible();
     expect(peticiones.parametros).toEqual([{ diasAlertaSinRecoger: 4, diasAlertaEnFlit: 5, tiposTramiteConPlaca: ['Matrícula inicial'] }]);
-    await expect(page.getByText(/Alerta desde 4 días hábiles sin recoger/)).toBeVisible();
+    // El resumen «Alerta desde N días…» se fue con el acordeón de «Hoy» (spec §6.3): lo guardado queda en el campo.
+    await expect(campo).toHaveValue('4');
+    await expect(guardar).toBeDisabled();
   });
 
-  test('agregar y eliminar un festivo vuelve a leer «Hoy» al momento: «Día N · alerta» y «Con alerta» se corrigen', async ({ page }) => {
+  test('agregar y eliminar un festivo: al volver, «Hoy» lee de nuevo y «Día N · alerta» y «Con alerta» se corrigen', async ({ page }) => {
     const { estado, peticiones } = await abrirHoy(page);
     const pendientes = page.getByRole('region', { name: 'Pendientes' });
     const zzb = pendientes.getByRole('row', { name: /ZZB 202/ });
@@ -718,10 +724,9 @@ test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #1502
       if (metodo === 'DELETE') { zzbServidor.dias = 3; zzbServidor.alerta = true; }
       return route.fallback();
     });
-    await page.getByTestId('config-recogida').click();
+    await abrirConfiguracion(page, 'parametros');
     const festivos = page.getByRole('region', { name: 'Festivos' });
     await expect(festivos.getByText('No hay festivos marcados en 2026.')).toBeVisible();
-    const lecturas = peticiones.lecturasHoy;
 
     await festivos.getByLabel('Fecha', { exact: true }).fill('2026-12-11');
     await festivos.getByLabel('Nombre', { exact: true }).fill('Día cívico demo');
@@ -731,32 +736,36 @@ test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #1502
     const lista = festivos.getByRole('list', { name: 'Festivos de 2026' });
     await expect(lista).toContainText('viernes 11 de diciembre');
     await expect(lista).toContainText('Día cívico demo · lo marcó ANA DEMO PRUEBA');
-    // «Hoy» vuelve a leer (una lectura más) y la fila y la cifra se corrigen sin recargar la página.
-    await expect.poll(() => peticiones.lecturasHoy).toBe(lecturas + 1);
+    // Al volver, «Hoy» lee de nuevo y la fila y la cifra se corrigen sin recargar la página.
+    let lecturas = peticiones.lecturasHoy;
+    await page.getByRole('link', { name: 'Volver a Hoy' }).click();
+    await expect.poll(() => peticiones.lecturasHoy).toBeGreaterThan(lecturas);
     await expect(zzb).toContainText('Día 2');
     await expect(zzb).not.toContainText('alerta');
     await expect(cifraAlerta(page)).toHaveText('0');
 
+    await abrirConfiguracion(page, 'parametros');
     await lista.getByRole('button', { name: 'Eliminar el festivo del viernes 11 de diciembre' }).click();
     await expect(page.getByText('Festivo del viernes 11 de diciembre eliminado: ese día vuelve a contar como hábil.')).toBeVisible();
     expect(peticiones.bajasFestivo).toEqual(['2026-12-11']);
     await expect(festivos.getByText('No hay festivos marcados en 2026.')).toBeVisible();
-    await expect.poll(() => peticiones.lecturasHoy).toBe(lecturas + 2);
+    lecturas = peticiones.lecturasHoy;
+    await page.getByRole('link', { name: 'Volver a Hoy' }).click();
+    await expect.poll(() => peticiones.lecturasHoy).toBeGreaterThan(lecturas);
     await expect(zzb).toContainText('Día 3 · alerta');
     await expect(cifraAlerta(page)).toHaveText('1');
   });
 
-  test('un festivo repetido (409) avisa y no relee «Hoy»; si ya se había eliminado (404), se releen la lista y «Hoy»', async ({ page }) => {
+  test('un festivo repetido (409) avisa; si ya se había eliminado (404), se relee la lista y, al volver, «Hoy»', async ({ page }) => {
     const inicial = estadoBase();
     inicial.festivos = [
       { fecha: '2026-12-08', nombre: 'Día de la Inmaculada Concepción', creadoEn: '2026-12-01T15:00:00.000Z', creadoPorNombre: OPERADOR },
     ];
     const { estado, peticiones } = await abrirHoy(page, inicial);
-    await page.getByTestId('config-recogida').click();
+    await abrirConfiguracion(page, 'parametros');
     const festivos = page.getByRole('region', { name: 'Festivos' });
     const lista = festivos.getByRole('list', { name: 'Festivos de 2026' });
     await expect(lista).toContainText('martes 8 de diciembre');
-    const lecturas = peticiones.lecturasHoy;
 
     await festivos.getByLabel('Fecha', { exact: true }).fill('2026-12-08');
     await festivos.getByLabel('Nombre', { exact: true }).fill('Día de la Inmaculada Concepción');
@@ -767,10 +776,11 @@ test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #1502
     estado.festivos = [];
     await lista.getByRole('button', { name: 'Eliminar el festivo del martes 8 de diciembre' }).click();
     await expect(page.getByText('El festivo del martes 8 de diciembre ya se había eliminado.')).toBeVisible();
-    // La lista se relee en un efecto, después de pedir «Hoy»: con la vista vacía, las dos lecturas ya pasaron por el
-    // servidor simulado. Una sola lectura de «Hoy» de más, la del 404 (si el 409 releyera, serían dos).
+    // La lista se relee y, al volver, «Hoy» lee de nuevo con el calendario al día.
     await expect(festivos.getByText('No hay festivos marcados en 2026.')).toBeVisible();
-    await expect.poll(() => peticiones.lecturasHoy).toBe(lecturas + 1);
+    const lecturas = peticiones.lecturasHoy;
+    await page.getByRole('link', { name: 'Volver a Hoy' }).click();
+    await expect.poll(() => peticiones.lecturasHoy).toBeGreaterThan(lecturas);
     expect(peticiones.altasFestivo).toEqual([{ fecha: '2026-12-08', nombre: 'Día de la Inmaculada Concepción' }]);
     expect(peticiones.bajasFestivo).toEqual(['2026-12-08']);
   });

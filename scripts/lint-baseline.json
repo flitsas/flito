@@ -12,7 +12,7 @@
     "no-useless-escape": 3,
     "prefer-const": 8,
     "preserve-caught-error": 3,
-    "react-hooks/exhaustive-deps": 10
+    "react-hooks/exhaustive-deps": 8
   },
   "selladas": [
     "@typescript-eslint/no-require-imports",
