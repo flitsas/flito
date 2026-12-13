@@ -171,7 +171,7 @@ export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada
           <div hidden={paq}>
             <Campo className="mt-4" label="Nombre de quien recoge" obligatorio valor={nombre} disabled={ocupado}
               onCambio={(v) => { setNombre(v); errores.quitar('receptor.nombre'); }}
-              maxLength={L.receptorNombre.max} autoComplete="name" error={err.nombre} />
+              maxLength={L.receptorNombre.max} autoComplete="off" error={err.nombre} />
             <div className="mt-4">
               <span id={`${idFirma}-rotulo`} className={ROTULO}>Firma de quien recoge (obligatorio)</span>
               <div role="group" tabIndex={-1} data-invalido={err.firma ? 'true' : undefined} aria-labelledby={`${idFirma}-rotulo`}

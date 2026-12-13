@@ -52,7 +52,7 @@ export default function BloqueDireccion({ value, onChange, ficha, intento, disab
       </div>
       {escribir ? (
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Campo label="Dirección" obligatorio maxLength={LARGO_DIRECCION_CLIENTE.direccion} autoComplete="street-address" {...campo('direccion')} />
+          <Campo label="Dirección" obligatorio maxLength={LARGO_DIRECCION_CLIENTE.direccion} {...campo('direccion')} />
           <Campo label="Municipio" obligatorio maxLength={LARGO_DIRECCION_CLIENTE.municipio} {...campo('municipio')} />
           <Campo className="sm:col-span-2" label="Indicaciones" opcional maxLength={LARGO_DIRECCION_CLIENTE.indicaciones}
             placeholder="Ej.: recepción del piso 5, preguntar por Contabilidad" {...campo('indicaciones')} />
