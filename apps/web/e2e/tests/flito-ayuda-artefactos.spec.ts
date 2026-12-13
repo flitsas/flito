@@ -446,10 +446,12 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #15021 — bloque 1a: «Sin recogida», «Lo gestiona el cliente» y el cierre en la línea de tiempo; 3.6.
   // Épica #15021 — bloque 1b: pestaña Hoy (la recogida del día) primero, con sus tres capturas; 3.7.
   // Épica #15021 — pieza N1: «Enviar a cliente» se cobra con la tarifa Entrega de FLIT a cliente; 3.8.
+  // Épica #15021 — pieza B3U-b: pestañas En camino y En FLIT (12, 13 y 14) y «Despachar» con sesión (06); 3.9.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.8', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
-      '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
-      '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
+    flito_logistica: { version: '3.9', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
+      '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png',
+      '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
+      '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png'] },
     flito_logistica_ruta: { version: '2.10', fecha: '2026-12-12', diagrama: 'recorrido-mensajero.svg', capturas: [
       '04-entregar.png', '05-sin-conexion.png'] },
   };

@@ -37,6 +37,7 @@ import {
   type ManejadorDemo,
   LOGISTICA_ACTAS_DEMO,
   LOGISTICA_DETALLE_DEMO,
+  LOGISTICA_EN_CAMINO_DEMO, LOGISTICA_EN_FLIT_DEMO,
   LOGISTICA_FACETAS_DEMO, LOGISTICA_MENSAJEROS_DEMO,
   LOGISTICA_TRAMITES_DEMO,
   LOGISTICA_VIAJES_DEMO,
@@ -68,6 +69,7 @@ import {
   GASTOS_DIARIOS_DEMO,
   EMPRESAS_DEMO,
   ASEGURADORAS_DEMO,
+  TRANSPORTADORAS_DEMO,
   BITACORA_DEMO,
   CLIENTES_FICHA_DEMO,
   COMPANIAS_DEMO,
@@ -405,9 +407,14 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
         return { body: RECOGIDA_MENSAJEROS_DEMO[id] };
       }],
+      // Épica #15021 (B3U-b): «En camino» y «En FLIT».
+      [/\/api\/flito\/logistica\/flit\/en-camino$/, () => ({ body: LOGISTICA_EN_CAMINO_DEMO })],
+      [/\/api\/flito\/logistica\/flit\/en-flit$/, () => ({ body: LOGISTICA_EN_FLIT_DEMO })],
     ]);
     await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [
       ...FUNCIONES_POR_ROL.admin, 'logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar',
+      // Épica #15021 (B3U-b): recibir en FLIT y anular la programación (0368 y la de anular: admin).
+      'logistica.flit.recibir', 'logistica.traslado.anular',
     ] });
 
     await page.goto('/flito/logistica');
@@ -440,6 +447,43 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await envio.getByRole('button', { name: 'Cancelar' }).click();
     await expect(envio).toBeHidden();
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Limpiar selección' }).click();
+
+    // Paso 7 — En camino (Épica #15021): el grupo del mensajero con «Recibí todo» y, debajo, lo que llega por correo.
+    await page.getByRole('tab', { name: 'En camino', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Recibí todo lo de Andrés Demo (2)' })).toBeVisible();
+    await expect(page.getByText('Llegan por correo')).toBeVisible();
+    // La cabecera de la pestaña arriba: entran el grupo del mensajero y el comienzo de «Llegan por correo».
+    await page.getByRole('heading', { name: 'En camino a FLIT' }).evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -100); });
+    const mostrarBarraCamino = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '12-en-camino');
+    await mostrarBarraCamino();
+
+    // Paso 9 — En FLIT: dos compañías con sus días y la alerta, y dos documentos marcados en la barra.
+    await page.getByRole('tab', { name: 'En FLIT', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 101' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZB 202' }).check();
+    await expect(page.getByRole('button', { name: 'Programar entrega (2)' })).toBeVisible();
+    await page.getByRole('heading', { name: 'En FLIT', exact: true }).evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -100); });
+    const mostrarBarraFlit = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '13-en-flit');
+    await mostrarBarraFlit();
+
+    // Paso 10 — Salida externa por paquetería: transportadora, guía, costo y la dirección de la ficha (sin registrar).
+    // Ventana más alta solo para esta captura: la ventana entera, con su botón, sin recortar.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: viewport?.width ?? 1280, height: 1180 });
+    await page.getByRole('button', { name: 'Salida externa (2)' }).click();
+    const salida = page.getByRole('dialog', { name: 'Salida externa' });
+    await salida.getByRole('textbox', { name: /^Transportadora/ }).fill(TRANSPORTADORAS_DEMO[1]);
+    await salida.getByRole('textbox', { name: /^Número de guía/ }).fill('DEMO-0001');
+    await salida.getByRole('textbox', { name: /^Costo del envío/ }).fill('18000');
+    await sinFoco(page);
+    await capturar(page, dir, '14-salida-externa', salida);
+    await salida.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(salida).toBeHidden();
+    if (viewport) await page.setViewportSize(viewport);
 
     await page.getByRole('tab', { name: /^Trámites/ }).click();
     await expect(page.getByText('FLIT-DEMO-302')).toBeVisible();
@@ -484,25 +528,19 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await sinFoco(page);
     await capturar(page, dir, '08-entregas');
 
-    // Paso 13 — Actas: Generada, Despachada y Entregada con sus acciones.
+    // Paso 18 — Actas: la entrega programada desde FLIT (Generada), una Despachada y una Entregada con sus acciones.
     await page.getByRole('tab', { name: /^Actas/ }).click();
-    await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Despachar acta de/ })).toBeVisible();
+    await expect(page.getByText('Desde FLIT · entrega programada').first()).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '05-actas');
 
-    // Paso 14 — Firmar entrega y despachar: mensajero y firma (sin confirmar).
-    await page.getByRole('button', { name: 'Firmar y despachar' }).click();
-    const despachar = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
-    await despachar.locator('select').selectOption('51');
-    await despachar.locator('canvas').evaluate((el: HTMLCanvasElement) => {
-      const r = el.getBoundingClientRect();
-      const pe = (type: string, x: number, y: number) =>
-        el.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, bubbles: true, pointerId: 1 }));
-      pe('pointerdown', 20, 40); pe('pointermove', 70, 15); pe('pointermove', 120, 55); pe('pointermove', 170, 20); pe('pointerup', 170, 20);
-    });
-    await expect(despachar.getByRole('button', { name: 'Firmar y despachar' })).toBeEnabled();
+    // Paso 19 — Despachar el viaje (Épica #15021): con la sesión, sin firma, y el mensajero programado elegido (sin confirmar).
+    await page.getByRole('button', { name: /^Despachar acta de/ }).click();
+    const despachar = page.getByRole('dialog', { name: 'Despachar el viaje' });
+    await expect(despachar.getByRole('button', { name: 'Despachar a Mensajero Demo' })).toBeEnabled();
     await sinFoco(page);
-    await capturar(page, dir, '06-firmar-y-despachar', despachar);
+    await capturar(page, dir, '06-despachar', despachar);
     await page.keyboard.press('Escape');
 
     // Paso 18 — Motivos de llegada (HU #14120): catálogo en orden, sin badge.
@@ -515,8 +553,9 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
 
     comprobarCierre(api, dir, [
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
-      '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png', '08-entregas.png',
+      '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '08-entregas.png',
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png',
+      '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png',
     ]);
   });
 

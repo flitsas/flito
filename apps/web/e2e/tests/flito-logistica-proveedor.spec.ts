@@ -87,22 +87,24 @@ const firmar = (modal: import('@playwright/test').Locator) => modal.getByLabel('
 const SIN_PRECIOS = /\$|precio|tarifa|costo/i;
 
 test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () => {
-  test('el coordinador ve cuatro pestañas; lo cerrado no aparece aunque le asignen la función', async ({ page }) => {
+  test('el coordinador ve seis pestañas; lo cerrado no aparece aunque le asignen la función', async ({ page }) => {
     await entrarProveedor(page, [...FUN_COORDINADOR, ...FUN_CERRADAS]);
     const espias = await mockConsola(page);
     await page.goto('/flito/logistica');
     const tabs = page.getByRole('tablist', { name: 'Secciones de Logística' }).getByRole('tab');
-    await expect(tabs).toHaveCount(4);
+    // Épica #15021 (B3U-b): «En camino» y «En FLIT» se suman a las cuatro de la HU #14353.
+    await expect(tabs).toHaveText(['En camino', 'En FLIT', /^Trámites/, /^Viajes/, 'Entregas', /^Actas/]);
     for (const nombre of ['Viajes adicionales', 'LT pendientes', 'Motivos de llegada']) {
       await expect(page.getByRole('tab', { name: nombre })).toHaveCount(0);
     }
     // La doble cerradura alcanza también a la petición: sin pestaña no hay bandeja.
     expect(espias.urls.some((u) => u.includes('pendientes-tramite'))).toBe(false);
     await page.getByRole('tab', { name: /^Actas/ }).click();
-    await expect(page.getByRole('button', { name: /Firmar llegada/ })).toHaveCount(0);
-    await expect(page.getByText('A FLIT. Operaciones de FLITO firma la llegada.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Recibir en «En camino»/ })).toHaveCount(0);
+    await expect(page.getByText('A FLIT. Operaciones de FLITO confirma la recepción.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Devolver acta de Concesionario Demo Sur/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Firmar y despachar acta de Concesionario Demo Norte/ })).toBeVisible();
+    // Épica #15021 (AC8): el acta con viaje se despacha con la sesión, sin lienzo.
+    await expect(page.getByRole('button', { name: /^Despachar acta de Concesionario Demo Norte/ })).toBeVisible();
   });
 
   test('el gate ya no es lote.cerrar: sin esa función despacha, devuelve y reporta novedad', async ({ page }) => {
@@ -118,18 +120,18 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
     await mockConsola(page);
     await page.goto('/flito/logistica');
     await expect(page.getByRole('heading', { name: 'Actas' })).toBeVisible();
-    for (const nombre of [/^Ver acta/, /Firmar y despachar/, /Devolver acta/]) {
+    for (const nombre of [/^Ver acta/, /despachar acta/i, /Devolver acta/]) {
       await expect(page.getByRole('button', { name: nombre })).toHaveCount(0);
     }
   });
 
-  test('D7: el enlace compañía no ve Firmar y despachar aunque tenga la función', async ({ page }) => {
+  test('D7: el enlace compañía no ve «Despachar» aunque tenga la función', async ({ page }) => {
     await loginAs(page, { ...COORDINADOR, tipoEnlace: 'compania' }, { funciones: [...BASE, ...FUN_COORDINADOR] });
     await mockConsola(page);
     await page.goto('/flito/logistica');
     await page.getByRole('tab', { name: /^Actas/ }).click();
     await expect(page.getByRole('button', { name: /^Ver acta de Concesionario Demo Norte/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Firmar y despachar/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /despachar acta/i })).toHaveCount(0);
   });
 
   test('H3: Viajes depende del permiso, sin exigir consola.filtrar y sin regla por rol', async ({ page }) => {
@@ -140,8 +142,9 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
     await expect(page.getByText('Concesionario Demo Norte · 2 LT')).toBeVisible();
   });
 
-  test('Operaciones no pierde nada: columnas, precios, pestañas y Firmar llegada', async ({ page }) => {
-    await loginAs(page, OPERACIONES_USER);
+  test('Operaciones no pierde nada: columnas, precios, pestañas y Recibir en «En camino»', async ({ page }) => {
+    // Épica #15021: «Recibir en «En camino»» reemplaza a «Firmar llegada» y pide `logistica.flit.recibir` (0368: admin).
+    await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), 'logistica.flit.recibir'] });
     await mockConsola(page, {
       tramites: [fila({ propietario: 'ANA DEMO PRUEBA' })],
       actas: [acta({ id: 'acta-2', estado: 'despachada', estadoLabel: 'Despachada', punto: 'flit' })],
@@ -156,8 +159,8 @@ test.describe('AC1 y AC4 · pestañas y acciones por función y por enlace', () 
     await expect(page.getByText(/Cliente \$25\.000 por LT/)).toBeVisible();
     await page.getByRole('tab', { name: /^Actas/ }).click();
     await expect(page.getByRole('columnheader', { name: 'Receptor' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Firmar llegada/ })).toBeVisible();
-    await expect(page.getByText('Operaciones de FLITO firma la llegada')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Recibir en «En camino»/ })).toBeVisible();
+    await expect(page.getByText('Operaciones de FLITO confirma la recepción')).toHaveCount(0);
   });
 });
 
@@ -267,8 +270,8 @@ test.describe('AC3 · selector de mensajero', () => {
   const abrir = async (page: Page) => {
     await page.goto('/flito/logistica');
     await page.getByRole('tab', { name: /^Actas/ }).click();
-    await page.getByRole('button', { name: /Firmar y despachar acta de Concesionario Demo Norte/ }).click();
-    return page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
+    await page.getByRole('button', { name: /^Despachar acta de Concesionario Demo Norte/ }).click();
+    return page.getByRole('dialog', { name: 'Despachar el viaje' });
   };
   const mensajeros = (page: Page, h: (r: Route) => Promise<void>) => page.route(/\/api\/flito\/logistica\/actas\/acta-1\/mensajeros$/, h);
 
@@ -293,7 +296,8 @@ test.describe('AC3 · selector de mensajero', () => {
     const modal = await abrir(page);
     await expect(modal.locator('optgroup[label="Mensajeros de FLITO"] option')).toHaveText(['Laura Demo']);
     await expect(modal.locator('optgroup[label="Mensajeros de Proveedor Demo Uno"] option')).toHaveText(['Mensajero Demo']);
-    await expect(modal.getByLabel('Nombre de quien entrega')).toHaveAttribute('placeholder', 'Opcional: por defecto, su usuario');
+    // Con sesión no hay «Nombre de quien entrega» (D6, P15): queda el usuario de la sesión.
+    await expect(modal.getByLabel('Nombre de quien entrega')).toHaveCount(0);
   });
 
   test('cuatro estados: cargando, error con reintento, vacío por rol con botón deshabilitado, lleno', async ({ page }) => {
@@ -307,7 +311,7 @@ test.describe('AC3 · selector de mensajero', () => {
       return r.fulfill(json([]));
     });
     const modal = await abrir(page);
-    const confirmar = modal.getByRole('button', { name: 'Firmar y despachar' });
+    const confirmar = modal.getByRole('button', { name: 'Despachar', exact: true });
     await expect(modal.locator('option', { hasText: 'Cargando mensajeros…' })).toBeAttached();
     await expect(confirmar).toBeDisabled();
     soltar();
@@ -513,7 +517,8 @@ test.describe('AC7 y AC8 · flujo de la consola con mocks', () => {
     let devolucion: Record<string, unknown> | null = null;
     await page.route(/\/api\/flito\/logistica\/traslados$/, (r) => { traslados.push(r.request().postDataJSON()); return r.fulfill(json({ id: 'tv-9' }, 201)); });
     await page.route(/\/api\/flito\/logistica\/actas\/acta-1\/mensajeros$/, (r) => r.fulfill(json([{ id: 1, nombre: 'Mensajero Demo' }])));
-    await page.route(/\/api\/flito\/logistica\/actas\/acta-1\/despachar$/, (r) => { despacho = r.request().postDataJSON(); return r.fulfill(json({ documentos: 2 })); });
+    // Épica #15021 (AC8): el acta con viaje se despacha por su traslado, con la sesión y sin firma.
+    await page.route(/\/api\/flito\/logistica\/traslados\/tv-1\/despachar$/, (r) => { despacho = r.request().postDataJSON(); return r.fulfill(json({ documentos: 2 })); });
     await page.route(/\/api\/flito\/logistica\/traslados\/tv-1\/devolucion$/, (r) => { devolucion = r.request().postDataJSON(); return r.fulfill(json({ ok: true })); });
 
     await page.goto('/flito/logistica');
@@ -525,13 +530,12 @@ test.describe('AC7 y AC8 · flujo de la consola con mocks', () => {
     await expect(page.getByRole('status').filter({ hasText: /Viaje a cliente de Concesionario Demo Norte registrado/ })).not.toContainText(SIN_PRECIOS);
 
     await page.getByRole('tab', { name: /^Actas/ }).click();
-    await page.getByRole('button', { name: /Firmar y despachar acta de Concesionario Demo Norte/ }).click();
-    const modal = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
+    await page.getByRole('button', { name: /^Despachar acta de Concesionario Demo Norte/ }).click();
+    const modal = page.getByRole('dialog', { name: 'Despachar el viaje' });
     await modal.getByRole('combobox').selectOption('1');
-    await firmar(modal);
-    await modal.getByRole('button', { name: 'Firmar y despachar' }).click();
+    await modal.getByRole('button', { name: 'Despachar a Mensajero Demo' }).click();
     await expect.poll(() => despacho).not.toBeNull();
-    expect(despacho).toMatchObject({ mensajeroId: 1 });
+    expect(despacho).toEqual({ mensajeroId: 1 });
     await expect(page.getByText('Viaje despachado a Mensajero Demo.')).toBeVisible();
 
     await page.getByRole('button', { name: /Devolver acta de Concesionario Demo Sur/ }).click();
@@ -558,7 +562,8 @@ test.describe('AC7 y AC8 · flujo de la consola con mocks', () => {
 
   test('AC8: Operaciones hace el mismo flujo y ve actas que el proveedor no recibe', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
-    const anterior = acta({ id: 'acta-vieja', companiaNombre: 'Concesionario Demo Centro', creadoEn: '2025-01-01T10:00:00Z' });
+    // Sin viaje (la cola vieja), el despacho sigue pidiendo la firma de quien entrega.
+    const anterior = acta({ id: 'acta-vieja', companiaNombre: 'Concesionario Demo Centro', creadoEn: '2025-01-01T10:00:00Z', trasladoId: null });
     await mockConsola(page, { actas: [anterior, ...ACTAS] });
     let despacho: Record<string, unknown> | null = null;
     await page.route(/\/api\/flito\/logistica\/actas\/acta-vieja\/mensajeros$/, (r) => r.fulfill(json([{ id: 3, nombre: 'Laura Demo', grupo: 'flito' }])));
