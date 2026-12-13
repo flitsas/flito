@@ -62,8 +62,15 @@ const REC_OPERAR = ['Enviar y operar la recogida', 'Mandar a recoger con su mens
 const REC_ASIGNAR = ['Cambiar el mensajero de una OT', 'Cambiar el mensajero de una OT ya enviada mientras el mensajero no la haya empezado.'] as const;
 const LOGD = 'flito-logistica/flito-logistica-direcciones.routes.ts'; // Épica #15021 (bloque 4)
 const LOGH = 'flito-logistica/flito-logistica-historial.routes.ts'; // Épica #15021, bloque 5
+const LOGF = 'flito-logistica/flito-logistica-flit.routes.ts'; // Épica #15021 (N2): la API de FLIT
 // Épica #15021 (bloque 4): los textos de las dos funciones de la libreta de direcciones, idénticos a los de la 0366.
 const DIR_VER = ['Ver las direcciones de entrega', 'Consultar la libreta de direcciones de entrega de una compañía para elegir a dónde se lleva una entrega.'] as const;
+// Épica #15021 (N2): el texto de la función nueva, idéntico al de la 0368, y los de las tres que reusa el router de FLIT
+// (los mismos de sus operaciones en `flito-logistica.routes.ts`).
+const FLIT_RECIBIR = ['Recibir en FLIT', 'Confirmar con su usuario lo que llega a FLIT con un mensajero o por correo, y marcar lo que no llegó.'] as const;
+const FLIT_CONSOLA_VER = ['Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'] as const;
+const FLIT_TRASLADO_REGISTRAR = ['Registrar un viaje de logística', 'Registrar el viaje a cliente de las LT de una compañía, con el precio congelado.'] as const;
+const FLIT_ACTAS_ENTREGAR = ['Entregar un acta', 'Registrar la entrega del acta en destino.'] as const;
 const DIR_GESTIONAR = ['Gestionar las direcciones de entrega', 'Agregar, editar y desactivar las direcciones de entrega de una compañía y marcar la predeterminada. Nunca se borran: desactivar conserva lo que ya salió en las actas.'] as const;
 // Épica #15021 (bloque 2): la ruta del mensajero reutiliza la función de «Recoger licencias» (marcar y cerrar la OT) y la
 // del escaneo (el extra). Mismos textos que sus rutas de siempre en `flito-logistica.routes.ts` (sin función nueva).
@@ -363,6 +370,19 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGR} GET /ots/:otId/items`, 'logistica.recogida.ver', ...REC_VER),
   // Épica #15021, bloque 5: el historial por placa. Misma función (y mismos textos) que las otras lecturas del documento.
   op(`${LOGH} POST /buscar`, 'logistica.consola.ver', 'Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'),
+  // Épica #15021 (N2, 0368): la API de FLIT. Solo `logistica.flit.recibir` es nueva; las demás reusan su función.
+  op(`${LOGF} GET /en-camino`, 'logistica.consola.ver', ...FLIT_CONSOLA_VER),
+  op(`${LOGF} GET /en-flit`, 'logistica.consola.ver', ...FLIT_CONSOLA_VER),
+  op(`${LOGF} GET /companias/:companiaId/mensajeros`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /recepciones`, 'logistica.flit.recibir', ...FLIT_RECIBIR),
+  op(`${LOGF} POST /recepciones/correo`, 'logistica.flit.recibir', ...FLIT_RECIBIR),
+  op(`${LOGF} POST /entregas-programadas`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /salidas-externas`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /lineas/aplicar-tarifa`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /traslados/:id/entregado-transportadora`, 'logistica.actas.entregar', ...FLIT_ACTAS_ENTREGAR),
+  // N2 (servicios), en línea: `guardar: true` en la dirección (programar y paquetería) agrega a la libreta de la compañía.
+  op(`${LOGF} POST /entregas-programadas [guardarDireccion]`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGF} POST /salidas-externas [guardarDireccion]`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),

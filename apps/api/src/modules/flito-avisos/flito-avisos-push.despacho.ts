@@ -13,7 +13,8 @@
 // RN-PD3  Por suscripción: éxito → `ultimo_exito_en` y `fallos_consecutivos = 0`; 404/410 → se borra; otro fallo →
 //         `fallos_consecutivos + 1` (la purga diaria borra las de 5 o más, `flito-avisos.cron.ts`).
 // RN-PD4  Varias réplicas: sin candado; SKIP LOCKED + arrendamiento reparten las filas. La entrega es «al menos una
-//         vez»: el `tag` por aviso colapsa un duplicado en el sistema operativo.
+//         vez»: el `tag` (por objeto referenciado, RN-PU7; la toma devuelve `ref_id` para armarlo) colapsa un
+//         duplicado en el sistema operativo.
 // RN-PD5  Dos disparadores: la patada después del commit del negocio (`patearDespachoPush`) y el barrido cada 60 s.
 //         Con el push apagado (RN-PU1) no corre ninguno.
 // RN-PD6  Logs: conteos, ids de aviso y de suscripción y el código HTTP; nunca el endpoint ni el error de `web-push`.
@@ -79,7 +80,7 @@ export function sentenciaTomaPush(e: { limite: number; ahora: Date; hasta: Date 
            push_proximo_en = ${e.hasta.toISOString()}::timestamptz
       FROM candidatas k
      WHERE x.id = k.id
-    RETURNING x.id, x.usuario_id, x.tipo, x.cantidad, x.push_intentos,
+    RETURNING x.id, x.usuario_id, x.tipo, x.cantidad, x.push_intentos, x.ref_id,
       (SELECT COALESCE(o.alias, o.codigo) FROM organismos_transito_config o WHERE o.codigo = x.organismo_codigo)
         AS organismo_nombre`;
 }
@@ -97,6 +98,7 @@ interface AvisoTomado {
   cantidad: number | null;
   intentos: number;
   organismoNombre: string | null;
+  refId: string | null;
 }
 
 const aTexto = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
@@ -131,7 +133,9 @@ async function despacharAviso(a: AvisoTomado, suscripciones: readonly Suscripcio
     await cerrarAviso(a.id, hasta, 'no_aplica', null);
     return;
   }
-  const payload = payloadPushAviso({ id: a.id, tipo: a.tipo, cantidad: a.cantidad, organismoNombre: a.organismoNombre });
+  const payload = payloadPushAviso({
+    id: a.id, tipo: a.tipo, cantidad: a.cantidad, organismoNombre: a.organismoNombre, refId: a.refId,
+  });
   let exitos = 0;
   let fallos = 0;
   for (const s of suscripciones) {
@@ -176,6 +180,7 @@ export async function despacharLotePush(o: { ahora?: Date; limite?: number } = {
     cantidad: f.cantidad === null || f.cantidad === undefined ? null : Number(f.cantidad),
     intentos: Number(f.push_intentos) || 1,
     organismoNombre: aTexto(f.organismo_nombre),
+    refId: aTexto(f.ref_id),
   }));
   r.tomados = tomados.length;
   if (tomados.length === 0) return r;

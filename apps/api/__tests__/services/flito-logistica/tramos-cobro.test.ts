@@ -2,6 +2,8 @@
 // con otra viva del mismo trámite en el tramo, el cobro pasa a esa (mismo precio, concepto y vigencia; sin recálculo).
 // Cada traslado deja un `cobro_trasladado` en la bitácora de los dos documentos, sin cambio de estado y con payload solo
 // de ids (`{ trasladoId, de, a }`).
+// N2 (C3 = A, delta §0.1): el costo de un envío por correo o paquetería se reparte entre sus trámites, en pesos enteros,
+// con el residuo (y los centavos) en el primero: la suma da exacta.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { chain } from '../../helpers/db.js';
 
@@ -20,7 +22,7 @@ vi.mock('../../../src/services/storage.js', () => ({
 }));
 vi.mock('../../../src/modules/flito-logistica/flito-logistica.acta-pdf.js', () => ({ generarActaPdf: vi.fn().mockResolvedValue('pdf') }));
 
-const { planDeCobro, trasladarCobro, TIPOS_DOCUMENTO_TRAMO } = await import('../../../src/modules/flito-logistica/flito-logistica-traslados.nucleo.js');
+const { planDeCobro, repartirCostoEnvio, trasladarCobro, TIPOS_DOCUMENTO_TRAMO } = await import('../../../src/modules/flito-logistica/flito-logistica-traslados.nucleo.js');
 const ciclo = await import('../../../src/modules/flito-logistica/flito-logistica-traslados-ciclo.service.js');
 const { flitoLogisticaTrasladoLts, flitoLogisticaEventos } = await import('../../../src/db/schema.js');
 
@@ -87,6 +89,48 @@ describe('cobro una vez por trámite (planDeCobro)', () => {
     const plan = planDeCobro([doc('a', 'licencia_transito', 't1'), doc('b', 'placa', 't1')], null, nuevoId);
     expect(plan.get('a')).toMatchObject({ concepto: 'sin_tarifa', precio: null, tarifaVigenciaId: null });
     expect(plan.get('b')).toMatchObject({ concepto: 'incluido', precio: 0, cobraEnLineaId: plan.get('a')!.id });
+  });
+});
+
+describe('C3 — el costo del envío se reparte entre sus trámites (repartirCostoEnvio, planDeCobro)', () => {
+  const suma = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
+
+  it('pesos enteros por trámite; el residuo va a la primera parte y la suma es exacta', () => {
+    expect(repartirCostoEnvio(10000, 3)).toEqual([3334, 3333, 3333]);
+    expect(repartirCostoEnvio(9000, 3)).toEqual([3000, 3000, 3000]);
+    expect(repartirCostoEnvio(1, 3)).toEqual([1, 0, 0]);
+    expect(repartirCostoEnvio(15000, 1)).toEqual([15000]);
+    expect(repartirCostoEnvio(0, 2)).toEqual([0, 0]);
+    for (const [total, partes] of [[10000, 3], [12345.67, 7], [99999.99, 4], [1, 3], [0.3, 2]] as const) {
+      const r = repartirCostoEnvio(total, partes);
+      expect(r, `${total}/${partes}`).toHaveLength(partes);
+      expect(suma(r), `${total}/${partes}`).toBe(total);
+      expect(r.slice(1).every((x) => Number.isInteger(x) && x === r[1]), `${total}/${partes}`).toBe(true);
+    }
+  });
+
+  it('los centavos del costo van con el residuo a la primera parte (sin error de coma flotante)', () => {
+    expect(repartirCostoEnvio(12000.5, 2)).toEqual([6000.5, 6000]);
+    expect(repartirCostoEnvio(0.3, 2)).toEqual([0.3, 0]);
+    expect(repartirCostoEnvio(100.1, 3)).toEqual([34.1, 33, 33]);
+  });
+
+  it('sin partes no reparte', () => {
+    expect(repartirCostoEnvio(1000, 0)).toEqual([]);
+  });
+
+  it('planDeCobro con `costo_externo`: una parte por trámite (en el orden de llegada), las demás líneas `incluido`; una tarifa no se reparte', () => {
+    const costo = { concepto: 'costo_externo' as const, valor: 10000, vigenciaId: null };
+    const plan = planDeCobro([
+      doc('1', 'placa', 't1'), doc('2', 'licencia_transito', 't1'), doc('3', 'licencia_transito', 't2'), doc('4', 'placa', null),
+    ], costo, nuevoId);
+    expect(plan.get('2')).toMatchObject({ concepto: 'costo_externo', precio: 3334, tarifaVigenciaId: null, cobraEnLineaId: null });
+    expect(plan.get('1')).toMatchObject({ concepto: 'incluido', precio: 0, cobraEnLineaId: plan.get('2')!.id });
+    expect(plan.get('3')).toMatchObject({ concepto: 'costo_externo', precio: 3333 });
+    expect(plan.get('4')).toMatchObject({ concepto: 'costo_externo', precio: 3333 });
+    expect(suma([...plan.values()].map((l) => l.precio ?? 0))).toBe(10000);
+    const tarifa = planDeCobro([doc('a', 'licencia_transito', 't1'), doc('b', 'licencia_transito', 't2')], PRECIO, nuevoId);
+    expect([...tarifa.values()].map((l) => l.precio)).toEqual([9000, 9000]);
   });
 });
 

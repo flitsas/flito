@@ -46,6 +46,13 @@ vi.mock('../../src/modules/flito-logistica/flito-logistica.consulta.js', async (
   const m = await original<typeof import('../../src/modules/flito-logistica/flito-logistica.consulta.js')>();
   return { ...m, miRuta: vi.fn(m.miRuta) };
 });
+// Épica #15021, N2 (G14): `completarRutaFlit` lee la BD (tarjetas «Recoger en FLIT» y el origen de cada entrega). Aquí
+// devuelve la ruta tal cual, para que estos tests sigan fijando la salida de `miRuta` y el registro de B2a. G14 se
+// prueba en `flito-logistica/en-flit.test.ts` y en `db/flito-logistica.flit.pg.test.ts`.
+vi.mock('../../src/modules/flito-logistica/flito-logistica-flit.service.js', async (original) => {
+  const m = await original<typeof import('../../src/modules/flito-logistica/flito-logistica-flit.service.js')>();
+  return { ...m, completarRutaFlit: vi.fn(async (ruta: unknown) => ruta) };
+});
 
 const svc = await import('../../src/modules/flito-logistica/flito-logistica.service.js');
 const { default: logisticaRoutes } = await import('../../src/modules/flito-logistica/flito-logistica.routes.js');

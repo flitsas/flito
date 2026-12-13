@@ -125,6 +125,15 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   motivoNota: varchar('motivo_nota', { length: 300 }),
   motivoPorId: integer('motivo_por_id').references(() => users.id),
   motivoEn: timestamp('motivo_en', { withTimezone: true }),
+  /**
+   * Épica #15021, N2 (`[DECIDIDO-EQUIPO P4]`, 0368): «No llegó» en una recepción en FLIT. La línea sigue pendiente y
+   * marcada (el documento, en el grupo de su mensajero); las tres van juntas o ninguna (`noLlegoCk`). El motivo no va
+   * a logs ni a `audit()`.
+   */
+  noLlegoMotivo: varchar('no_llego_motivo', { length: 300 }),
+  // Sin `onDelete` a propósito (NO ACTION): un `set null` rompería el CHECK todo o nada (`noLlegoCk`).
+  noLlegoPorId: integer('no_llego_por_id').references(() => users.id),
+  noLlegoEn: timestamp('no_llego_en', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   trasladoFk: foreignKey({
@@ -148,6 +157,10 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   incluidoCk: check('ck_flito_log_traslado_lts_incluido',
     sql`${t.conceptoPrecio} <> 'incluido' OR (${t.cobraEnLineaId} IS NOT NULL AND ${t.precio} = 0)`),
   sinTarifaCk: check('ck_flito_log_traslado_lts_sin_tarifa', sql`${t.conceptoPrecio} <> 'sin_tarifa' OR ${t.precio} IS NULL`),
+  // 0368 (P4): «No llegó», todo o nada (y el motivo no en blanco).
+  noLlegoCk: check('ck_flito_log_traslado_lts_no_llego',
+    sql`(${t.noLlegoMotivo} IS NULL AND ${t.noLlegoPorId} IS NULL AND ${t.noLlegoEn} IS NULL)
+    OR (btrim(coalesce(${t.noLlegoMotivo}, '')) <> '' AND ${t.noLlegoPorId} IS NOT NULL AND ${t.noLlegoEn} IS NOT NULL)`),
   // 0363, el par de `incluidoCk`: el puntero de cobro solo en una `incluido` y nunca a sí misma. coalesce: un CHECK
   // que da NULL (concepto NULL) deja pasar la fila.
   cobraEnCk: check('ck_flito_log_traslado_lts_cobra_en',

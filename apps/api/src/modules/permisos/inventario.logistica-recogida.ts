@@ -1,10 +1,11 @@
 // Épica #15021 (ADR-0062) — Continuación de la foto `inventario.generado.ts`: las guardas de la recogida del día
-// (`flito-logistica-recogida.routes.ts`) y, desde el bloque 4, las de la libreta de direcciones
-// (`flito-logistica-direcciones.routes.ts`, 0366). Van aparte por el mismo motivo que `inventario.informes.ts`: la foto
-// está en el techo de 800 líneas (`max-lines`, AGENTS §19) y ese techo no se sube.
+// (`flito-logistica-recogida.routes.ts`), desde el bloque 4 las de la libreta de direcciones
+// (`flito-logistica-direcciones.routes.ts`, 0366) y desde N2 las de la API de FLIT (`flito-logistica-flit.routes.ts`,
+// 0368). Van aparte por el mismo motivo que `inventario.informes.ts`: la foto está en el techo de 800 líneas
+// (`max-lines`, AGENTS §19) y ese techo no se sube.
 //
 // Mismas reglas que el original: SE EDITA A MANO SOLO para añadir funciones nuevas JUNTO CON SU MIGRACIÓN (aquí, la
-// 0360 y la 0366). `GUARDAS_MEDIDAS` las incluye con un spread al final del array, en este mismo orden.
+// 0360, la 0366 y la 0368). `GUARDAS_MEDIDAS` las incluye con un spread al final del array, en este mismo orden.
 import type { GuardaLeida } from './inventario-guardas.js';
 
 export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
@@ -49,4 +50,20 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   // Un código, un reparto (`catalogo.ts`): la foto lleva el de sus otras tres guardas (`GET /`, `POST /buscar` y
   // `POST /traslados/buscar`), el del mundo plano de la 0179. Lo que el proveedor tenga hoy lo decide la base, no esta foto.
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-historial.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","auditor"], heredada: false },
+  // Épica #15021 (N2): la API de FLIT (`flito-logistica-flit.routes.ts`). La 0368 siembra `logistica.flit.recibir`
+  // SOLO a `admin`; las demás rutas reusan `logistica.consola.ver`, `logistica.traslado.registrar` y
+  // `logistica.actas.entregar`, con los roles de sus guardas en `flito-logistica.routes.ts`.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "GET", ruta: "/en-camino", roles: ["admin","auditor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "GET", ruta: "/en-flit", roles: ["admin","auditor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "GET", ruta: "/companias/:companiaId/mensajeros", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/recepciones", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/recepciones/correo", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/entregas-programadas", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/salidas-externas", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/lineas/aplicar-tarifa", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/traslados/:id/entregado-transportadora", roles: ["admin","mensajero"], heredada: false },
+  // N2 (servicios): `guardar: true` en la dirección decide EN LÍNEA (`tieneFuncion`) con `logistica.direcciones.gestionar`
+  // de la 0366 (admin y proveedor), en `POST /entregas-programadas` y en la paquetería de `POST /salidas-externas`.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/entregas-programadas", condicion: "guardarDireccion", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/salidas-externas", condicion: "guardarDireccion", roles: ["admin","proveedor"], heredada: false },
 ];

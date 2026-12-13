@@ -5,7 +5,7 @@
 // radicado se resuelven con JOIN al leer (Ley 1581).
 //
 // Épica #15021 (ADR-0062 (f) W1 e (i) AV1; diseño §5.5, §7.5 y §11): avisos de LOGÍSTICA (OT asignada o cerrada,
-// novedad, llegada a FLIT, entrega programada, entregado y alertas), con web push al mensajero y una bitácora
+// novedad, llegada a FLIT, entrega programada o anulada, entregado y alertas), con web push al mensajero y una bitácora
 // personal de 90 días. También solo referencias (`refTipo` + `refId`, organismo, compañía, cantidad): los nombres del
 // organismo y de la compañía se resuelven con JOIN al leer; ninguno lleva datos del titular.
 //
@@ -36,10 +36,14 @@
 //                                       endpoint va en el body, nunca en el path. Igual respuesta si no existía.
 import type { MotivoDescarte } from './flito-tramite-vigencia.js';
 
-/** Épica #15021: los tipos de logística (diseño §5.5). */
+/**
+ * Épica #15021: los tipos de logística (diseño §5.5). `entrega_anulada` (N2, `[DECIDIDO-EQUIPO P13]`): se anuló una
+ * entrega programada desde FLIT antes del despacho; le llega al mensajero del acta (campana + push). Mismo CHECK
+ * `flito_avisos_usuario_tipo_chk` (0368).
+ */
 export const TIPOS_AVISO_LOGISTICA = [
   'ot_asignada', 'ot_cerrada', 'novedad_recogida', 'llegada_flit', 'entrega_programada', 'entregado',
-  'alerta_sin_recoger', 'alerta_ot_abierta', 'alerta_en_flit',
+  'alerta_sin_recoger', 'alerta_ot_abierta', 'alerta_en_flit', 'entrega_anulada',
 ] as const;
 export type TipoAvisoLogistica = (typeof TIPOS_AVISO_LOGISTICA)[number];
 
@@ -92,6 +96,7 @@ export type RutaAvisoLogistica = '/flito/ruta' | `/flito/logistica/${EtapaLogist
 export const RUTA_AVISO_LOGISTICA: Readonly<Record<TipoAvisoLogistica, RutaAvisoLogistica>> = {
   ot_asignada: '/flito/ruta',
   entrega_programada: '/flito/ruta',
+  entrega_anulada: '/flito/ruta',
   ot_cerrada: '/flito/logistica/en-camino',
   novedad_recogida: '/flito/logistica/hoy',
   llegada_flit: '/flito/logistica/en-flit',
@@ -197,8 +202,10 @@ export interface BajaPushRespuesta {
 /**
  * Lo que viaja cifrado en la notificación push (ADR-0062 (f) W1). Se lee con el celular bloqueado: lleva SOLO el
  * tipo, la cantidad, el alias del organismo (o `null`) y la ruta interna. Nunca la compañía (con un cliente persona
- * natural, su nombre es el de una persona), placa, nombres de personas ni direcciones. `tag`: uno por aviso, para que
- * el sistema operativo colapse un duplicado (la entrega es «al menos una vez»).
+ * natural, su nombre es el de una persona), placa, nombres de personas ni direcciones. `tag`: uno por OBJETO
+ * referenciado (`logistica-<ref_id>`; un aviso sin referencia, `aviso-<id>`): el sistema operativo colapsa un
+ * duplicado (la entrega es «al menos una vez») y un aviso nuevo del mismo objeto reemplaza al anterior (la
+ * anulación de una entrega pisa a su programación).
  */
 export interface PayloadPushAviso {
   tipo: TipoAvisoLogistica;

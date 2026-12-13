@@ -23,7 +23,7 @@
 
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import {
-  type ConceptoBolsaTransito, ConceptoCosto, esConceptoBolsaTransito, EstadoImpuesto, EstadoSoat,
+  type ConceptoBolsaTransito, ConceptoCosto, esConceptoBolsaTransito, esConceptoLineaLiquidable, EstadoImpuesto, EstadoSoat,
   flitoGestionaImpuesto, type ItemServicioSellado, type LineaTrasladoLogistica, ModalidadOrganismo,
   type ViajeLogisticaSellado,
 } from '@operaciones/shared-types';
@@ -522,7 +522,8 @@ export function conceptoLogistica(
   const totalViajes = 1 + viajes.length;
   if (base.bloquea) return { ...base, valor: null, tarifa: null, viajes, totalViajes, traslados };
   const tarifa = base.valor as number;
-  const sumaLineas = traslados.reduce((a, t) => a + t.precio, 0);
+  // `trasladosDe` ya filtró las que cobran; el filtro repite la regla porque `precio` admite null (G10).
+  const sumaLineas = traslados.reduce((a, t) => (esConceptoLineaLiquidable(t.conceptoPrecio) && t.precio !== null ? a + t.precio : a), 0);
   const sumaAdicionales = viajes.reduce((a, v) => a + v.valor, 0);
   // Regla de cobro: con líneas de traslado que cobran, la tarifa base (viaje 1 del modelo antiguo)
   // NO se suma —ya está en el precio de cada línea—; sin líneas, se mantiene el legado.
