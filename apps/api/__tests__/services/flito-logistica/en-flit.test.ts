@@ -343,12 +343,19 @@ describe('GET /actas (G11)', () => {
 
 describe('GET /mi-ruta (G14)', () => {
   const doc = { id: 'd-1', placa: 'ABC123', idFlit: 'F-1', numeroLt: 'LT-1' };
+  /** B4-UI: «Dónde entregar» (copia del acta) de una entrega; `null` salvo lo que se pase. */
+  type Donde = Partial<Record<'direccionEntrega' | 'direccionMunicipio' | 'direccionIndicaciones' | 'contactoNombre' | 'contactoTelefono', string>>;
+  const entrega = (actaId: string, donde: Donde = {}) => ({
+    actaId, companiaNombre: 'ACME', direccionEntrega: null, direccionMunicipio: null, direccionIndicaciones: null,
+    contactoNombre: null, contactoTelefono: null, ...donde, documentos: [doc], destino: 'cliente', trasladoId: null, origen: null,
+  });
   const rutaS1 = {
     generadoEn: '2026-12-13T12:00:00.000Z', paradas: [], motivosLlegada: [],
-    entregas: [{ actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', documentos: [doc], destino: 'cliente', trasladoId: 't-1' }],
+    entregas: [{ ...entrega('a-1', { direccionEntrega: 'Calle Demo 1' }), trasladoId: 't-1' }],
   };
-  const tarjeta = (trasladoId: string, direccionEntrega: string | null) => ({
-    trasladoId, actaId: `a-${trasladoId}`, companiaNombre: 'ACME', direccionEntrega, programadaEn: '2026-12-13T11:00:00.000Z', documentos: [doc],
+  const tarjeta = (trasladoId: string, direccionEntrega: string | null, direccionMunicipio: string | null = null) => ({
+    trasladoId, actaId: `a-${trasladoId}`, companiaNombre: 'ACME', direccionEntrega, direccionMunicipio,
+    programadaEn: '2026-12-13T11:00:00.000Z', documentos: [doc],
   });
   const completa = (recogerEnFlit: unknown[], direccionEntrega: string | null = 'Calle Demo 1') => ({
     ...rutaS1, entregas: [{ ...rutaS1.entregas[0]!, direccionEntrega, origen: 'flit' }], recogerEnFlit,
@@ -392,14 +399,89 @@ describe('GET /mi-ruta (G14)', () => {
     expect(h.logPii).not.toHaveBeenCalled();
     expect(h.pii).not.toHaveBeenCalled();
   });
+
+  it('B4-UI §16 (a): «Dónde entregar» de las entregas y el municipio de una tarjeta van en UNA fila, columnas en orden fijo', async () => {
+    const r = {
+      ...rutaS1,
+      entregas: [entrega('a-1', { direccionEntrega: 'Calle Demo 1', contactoNombre: 'Contacto Demo', contactoTelefono: '3000000000' }), entrega('a-2')],
+      recogerEnFlit: [tarjeta('t-2', null, 'Loma Verde'), tarjeta('t-3', null)],
+    };
+    h.miRuta.mockResolvedValueOnce(rutaS1);
+    h.svc.completarRutaFlit.mockResolvedValueOnce(r);
+    const res = await pedir();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(r); // la respuesta lleva la copia del acta tal cual
+    expect(h.logPii).toHaveBeenCalledOnce();
+    expect(h.logPii).toHaveBeenCalledWith(expect.anything(), {
+      resourceTipo: 'flito_logistica_acta', accion: 'read',
+      camposAccedidos: ['direccion_entrega', 'direccion_municipio', 'contacto_nombre', 'contacto_telefono'],
+      motivo: 'mi-ruta:entregas=1,recoger_en_flit=1',
+    });
+    expect(h.pii).toHaveBeenCalledWith(expect.anything(), { accion: 'search', campos: ['name'], filas: 2 }); // sin cambios
+  });
+
+  it('B4-UI §16 (b): solo teléfono o contacto, sin dirección, también deja la fila (antes de B4-UI no la dejaba)', async () => {
+    h.miRuta.mockResolvedValueOnce(rutaS1);
+    h.svc.completarRutaFlit.mockResolvedValueOnce({
+      ...rutaS1, entregas: [entrega('a-1', { contactoTelefono: '3000000000' }), entrega('a-2', { contactoNombre: 'Contacto Demo' })], recogerEnFlit: [],
+    });
+    expect((await pedir()).status).toBe(200);
+    expect(h.logPii).toHaveBeenCalledOnce();
+    expect(h.logPii).toHaveBeenCalledWith(expect.anything(), {
+      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['contacto_nombre', 'contacto_telefono'], motivo: 'mi-ruta:entregas=2',
+    });
+  });
+
+  it('B4-UI §16 (c): nada personal (entregas todo `null`, tarjeta sin dirección ni municipio): ninguna fila de `logPiiAccess`', async () => {
+    h.miRuta.mockResolvedValueOnce(rutaS1);
+    h.svc.completarRutaFlit.mockResolvedValueOnce({ ...rutaS1, entregas: [entrega('a-1'), entrega('a-2')], recogerEnFlit: [tarjeta('t-2', null)] });
+    expect((await pedir()).status).toBe(200);
+    expect(h.logPii).not.toHaveBeenCalled();
+    expect(h.pii).toHaveBeenCalledOnce(); // el nombre de la compañía de la tarjeta sigue en `registrarAccesoCliente`
+  });
+});
+
+describe('`filaPiiMiRuta` (B4-UI, real): la única fila de `pii_access_log` de `GET /mi-ruta`', () => {
+  const base = { generadoEn: '2026-12-13T12:00:00.000Z', paradas: [], motivosLlegada: [] };
+  const vacia = { actaId: 'a-0', companiaNombre: 'ACME', direccionEntrega: null, documentos: [], destino: 'cliente', trasladoId: null };
+
+  it('las cinco columnas salen en orden fijo, sin importar en qué entrega o tarjeta llegaron; el motivo solo cuenta', async () => {
+    const { filaPiiMiRuta } = await servicioReal();
+    const fila = filaPiiMiRuta({
+      ...base,
+      entregas: [
+        { ...vacia, contactoTelefono: '3000000000' }, { ...vacia, direccionIndicaciones: 'Portería norte' },
+        { ...vacia, direccionMunicipio: 'Loma Verde', contactoNombre: 'Contacto Demo' }, vacia,
+      ],
+      recogerEnFlit: [{ trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', direccionMunicipio: null, programadaEn: '', documentos: [] }],
+    } as never);
+    expect(fila).toEqual({
+      resourceTipo: 'flito_logistica_acta', accion: 'read',
+      camposAccedidos: ['direccion_entrega', 'direccion_municipio', 'direccion_indicaciones', 'contacto_nombre', 'contacto_telefono'],
+      motivo: 'mi-ruta:entregas=3,recoger_en_flit=1',
+    });
+    expect(fila!.motivo).not.toMatch(/a-\d|t-\d|Calle|Loma|Contacto|3000/); // sin ids ni PII
+  });
+
+  it('solo tarjetas: `entregas=0`; sin nada personal (o una ruta de antes de B4-UI sin las claves), `null`', async () => {
+    const { filaPiiMiRuta } = await servicioReal();
+    const tarjeta = { trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: null, direccionMunicipio: 'Loma Verde', programadaEn: '', documentos: [] };
+    expect(filaPiiMiRuta({ ...base, entregas: [vacia], recogerEnFlit: [tarjeta] } as never)).toEqual({
+      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['direccion_municipio'], motivo: 'mi-ruta:entregas=0,recoger_en_flit=1',
+    });
+    expect(filaPiiMiRuta({ ...base, entregas: [vacia], recogerEnFlit: [{ ...tarjeta, direccionMunicipio: null }] } as never)).toBeNull();
+    expect(filaPiiMiRuta({ ...base, entregas: [] } as never)).toBeNull();
+  });
 });
 
 describe('`completarRutaFlit` (G14, real): de quién es cada tarjeta y el `origen` de cada entrega', () => {
-  /** `exec` doble: cada `select` resuelve a la siguiente tanda de filas y guarda su `where`. */
+  /** `exec` doble: cada `select` resuelve a la siguiente tanda de filas y guarda sus campos y su `where`. */
   function exec(...tandas: unknown[][]) {
     const wheres: unknown[] = [];
+    const campos: string[][] = [];
     const doble = {
-      select: () => {
+      select: (sel?: Record<string, unknown>) => {
+        campos.push(Object.keys(sel ?? {}));
         const filas = tandas.shift() ?? [];
         const c: Record<string, unknown> = {};
         for (const m of ['from', 'innerJoin', 'leftJoin', 'orderBy']) c[m] = () => c;
@@ -408,7 +490,7 @@ describe('`completarRutaFlit` (G14, real): de quién es cada tarjeta y el `orige
         return c;
       },
     };
-    return { doble, wheres };
+    return { doble, wheres, campos };
   }
   const sqlDe = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
   const ctxMensajero = { userId: 9, username: 'm', role: 'mensajero', operaAjenas: false, alcance: { enlace: 'ninguno' } };
@@ -427,12 +509,12 @@ describe('`completarRutaFlit` (G14, real): de quién es cada tarjeta y el `orige
     expect(propio.wheres).toHaveLength(1); // sin tarjetas ni entregas con tramo, no hay más consultas
   });
 
-  it('arma cada tarjeta con sus documentos (sin contacto) y pone el `origen` de cada entrega; null sin traslado o sin tramo', async () => {
+  it('arma cada tarjeta con sus documentos, la dirección y el municipio del acta (B4-UI; sin contacto ni teléfono) y pone el `origen` de cada entrega; null sin traslado o sin tramo', async () => {
     const real = await servicioReal();
     const registradoEn = new Date('2026-12-13T11:00:00.000Z');
-    const { doble } = exec(
-      [{ trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', registradoEn },
-        { trasladoId: 't-2', actaId: 'a-2', companiaNombre: null, direccionEntrega: null, registradoEn }],
+    const { doble, campos } = exec(
+      [{ trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', direccionMunicipio: 'Loma Verde', registradoEn },
+        { trasladoId: 't-2', actaId: 'a-2', companiaNombre: null, direccionEntrega: null, direccionMunicipio: null, registradoEn }],
       [{ trasladoId: 't-1', id: 'd-1', placa: 'AAA111', idFlit: 'F-1', numeroLt: 'LT-1' },
         { trasladoId: 't-1', id: 'd-2', placa: 'AAA111', idFlit: 'F-1', numeroLt: null }],
       [{ id: 't-9', origen: 'flit' }],
@@ -441,10 +523,14 @@ describe('`completarRutaFlit` (G14, real): de quién es cada tarjeta y el `orige
     const r = await real.completarRutaFlit({ ...rutaSin, entregas: [entrega('t-9'), entrega(null), entrega('t-8')] } as never, ctxMensajero as never, doble as never);
     expect(r.entregas.map((e) => e.origen)).toEqual(['flit', null, null]);
     expect(r.recogerEnFlit).toEqual([
-      { trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', programadaEn: registradoEn.toISOString(),
+      { trasladoId: 't-1', actaId: 'a-1', companiaNombre: 'ACME', direccionEntrega: 'Calle Demo 1', direccionMunicipio: 'Loma Verde',
+        programadaEn: registradoEn.toISOString(),
         documentos: [{ id: 'd-1', placa: 'AAA111', idFlit: 'F-1', numeroLt: 'LT-1' }, { id: 'd-2', placa: 'AAA111', idFlit: 'F-1', numeroLt: null }] },
-      { trasladoId: 't-2', actaId: 'a-2', companiaNombre: null, direccionEntrega: null, programadaEn: registradoEn.toISOString(), documentos: [] },
+      { trasladoId: 't-2', actaId: 'a-2', companiaNombre: null, direccionEntrega: null, direccionMunicipio: null, programadaEn: registradoEn.toISOString(), documentos: [] },
     ]);
+    // La consulta de las tarjetas proyecta dirección y municipio del acta; ni contacto, ni teléfono, ni indicaciones, ni cédula.
+    expect(campos[0]).toEqual(expect.arrayContaining(['direccionEntrega', 'direccionMunicipio']));
+    for (const k of ['contactoNombre', 'contactoTelefono', 'contactoDocumento', 'direccionIndicaciones']) expect(campos[0]).not.toContain(k);
   });
 });
 

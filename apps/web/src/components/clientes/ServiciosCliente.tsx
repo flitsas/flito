@@ -39,6 +39,8 @@ import TorreClienteEnlace from './TorreClienteEnlace';
 import CorreosEnvioSoportes from './CorreosEnvioSoportes';
 import { useAuth } from '../../lib/auth';
 import { FN_ENVIOS } from '../flito/envios/enviosUi';
+import LibretaDirecciones from '../flito/logistica/direcciones/LibretaDirecciones';
+import { FN_DIRECCIONES } from '../flito/logistica/direcciones/direccionesUi';
 import { useProveedoresSelector, type CatalogoSelector } from './proveedoresDatos';
 
 export interface Client {
@@ -146,7 +148,7 @@ export function ChipsServicios({ c, nombreProveedorLogistica, editaSinTramite, p
 
 // ───────────────────────────── Modal de edición ─────────────────────────────
 
-type Pestana = 'servicios' | 'fiscales' | 'tarifas' | 'torre' | 'envios';
+type Pestana = 'servicios' | 'fiscales' | 'tarifas' | 'torre' | 'envios' | 'direcciones';
 
 function FilaServicio({ titulo, etiqueta, checked, onToggle, disabled, children }: {
   titulo: string; etiqueta: string; checked: boolean; onToggle: (v: boolean) => void; disabled: boolean; children?: ReactNode;
@@ -179,6 +181,8 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
   // Épica #14712: correos de la compañía para el envío de soportes (ver con `config.ver`, editar con `editar_correos`).
   const { hasFuncion } = useAuth();
   const veCorreosEnvio = hasFuncion(FN_ENVIOS.configVer);
+  // Épica #15021 (B4): libreta de direcciones de entrega; se pinta con `.ver` y sin `.gestionar` es de solo lectura.
+  const veDirecciones = hasFuncion(FN_DIRECCIONES.ver);
   const [soat, setSoat] = useState(!cliente.soatAutogestionable);
   const [impuestos, setImpuestos] = useState(!cliente.impuestosAutogestionable);
   const [logistica, setLogistica] = useState(!cliente.logisticaAutogestionable);
@@ -278,6 +282,7 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
           {veTarifas && <FlitPillButton active={pestana === 'tarifas'} pressed={pestana === 'tarifas'} onClick={() => setPestana('tarifas')}><span style={{ textTransform: 'none' }}>Tarifas</span></FlitPillButton>}
           {gestionaTorre && <FlitPillButton active={pestana === 'torre'} pressed={pestana === 'torre'} onClick={() => setPestana('torre')}><span style={{ textTransform: 'none' }}>Torre de control</span></FlitPillButton>}
           {veCorreosEnvio && <FlitPillButton active={pestana === 'envios'} pressed={pestana === 'envios'} onClick={() => setPestana('envios')}><span style={{ textTransform: 'none' }}>Envío de soportes</span></FlitPillButton>}
+          {veDirecciones && <FlitPillButton active={pestana === 'direcciones'} pressed={pestana === 'direcciones'} onClick={() => setPestana('direcciones')}><span style={{ textTransform: 'none' }}>Direcciones de entrega</span></FlitPillButton>}
         </FlitPillGroup>
 
         {pestana === 'fiscales' && (
@@ -298,6 +303,15 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
 
         {pestana === 'envios' && veCorreosEnvio && (
           <CorreosEnvioSoportes clienteId={cliente.id} clienteNombre={cliente.name} editable={hasFuncion(FN_ENVIOS.correosEditar)} />
+        )}
+
+        {/* Guarda sola, dirección por dirección (como «Envío de soportes»): no pasa por el «Guardar» de «Datos y servicios». */}
+        {pestana === 'direcciones' && veDirecciones && (
+          <section aria-labelledby={`${idAviso}-dir`} className="space-y-3">
+            <h3 id={`${idAviso}-dir`} className="m-0 text-sm font-semibold text-[color:var(--color-text-primary)]">Direcciones de entrega</h3>
+            <LibretaDirecciones companiaId={cliente.id} companiaNombre={cliente.name} variante="lista"
+              puedeGestionar={hasFuncion(FN_DIRECCIONES.gestionar)} />
+          </section>
         )}
 
         {pestana === 'servicios' && (

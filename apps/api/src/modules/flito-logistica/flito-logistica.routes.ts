@@ -14,7 +14,7 @@ import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-func
 import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, cerradaAlProveedor, soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import { enAlcanceLogistica, exigirPropioLogistica, exigirPropiosLogistica } from './flito-logistica.alcance.js';
-import { completarRutaFlit, conTramoDeActa, exigirDespachoDesdeFlitSinEnlace, registrarLecturaRecogerEnFlit } from './flito-logistica-flit.service.js';
+import { completarRutaFlit, conTramoDeActa, exigirDespachoDesdeFlitSinEnlace, filaPiiMiRuta, registrarLecturaRecogerEnFlit } from './flito-logistica-flit.service.js';
 import { consultarVehiculoLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esProyeccionCliente } from '../../shared/alcance-filas.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -154,25 +154,21 @@ router.get('/facetas', oQuienRegistraTraslados(exigirFuncion('logistica.consola.
 // HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4).
 // Épica #15021, bloque 2 (G1, G3): `MiRutaDto` con las paradas (OT abiertas), las entregas y los motivos elegibles.
 // `no-store`: la ruta guardada en el celular es la de la última respuesta, con su hora (P8).
-// Regla 16: la dirección de entrega del acta (desde B4, la de la libreta o la ficha de la compañía) es dato personal y el
-// mensajero la necesita para entregar (AC6), así que se entrega y su lectura queda en `pii_access_log`: una fila por
-// respuesta, solo si alguna entrega la trae, con el conteo en el motivo (sin ids ni PII). Paradas, ítems y novedades no
-// proyectan columnas personales. `logPiiAccess` falla abierto.
+// Regla 16, B4-UI («Dónde entregar»): cada entrega trae la copia del acta (dirección, municipio, indicaciones, nombre y
+// teléfono del contacto; desde B4, de la libreta o la ficha de la compañía) y el mensajero la necesita para entregar.
+// Son datos personales: su lectura queda en UNA fila de `pii_access_log` por respuesta (`filaPiiMiRuta`), solo si alguna
+// entrega trae alguno o alguna tarjeta trae dirección o municipio; `camposAccedidos` = las columnas que vinieron con
+// valor, y el motivo, los conteos (sin ids ni PII). Paradas, ítems y novedades no proyectan columnas personales.
+// `logPiiAccess` falla abierto.
 // Épica #15021, N2 (G14): `completarRutaFlit` suma las tarjetas «Recoger en FLIT» y el `origen` de cada entrega, sin
-// tocar `miRuta`. La dirección de una tarjeta cuenta en la misma fila (`recoger_en_flit=<n>` en el motivo, solo si hay);
-// el nombre de su compañía (`clients.name`) va a `registrarAccesoCliente`, una fila por tarjeta, como R7.
+// tocar `miRuta`. La dirección y el municipio de una tarjeta cuentan en la misma fila (`recoger_en_flit=<m>` en el motivo,
+// solo si hay); el nombre de su compañía (`clients.name`) va a `registrarAccesoCliente`, una fila por tarjeta, como R7.
 router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.ver'), async (req: Request, res: Response) => {
   res.set('Cache-Control', 'no-store');
   const ctx = await ctxConPropiedad(req);
   const ruta = await completarRutaFlit(await miRuta(ctx), ctx);
-  const conDireccion = ruta.entregas.filter((e) => e.direccionEntrega !== null).length;
-  const recogerConDireccion = (ruta.recogerEnFlit ?? []).filter((r) => r.direccionEntrega !== null).length;
-  if (conDireccion + recogerConDireccion > 0) {
-    await logPiiAccess(req, {
-      resourceTipo: 'flito_logistica_acta', accion: 'read', camposAccedidos: ['direccion_entrega'],
-      motivo: `mi-ruta:entregas=${conDireccion}${recogerConDireccion ? `,recoger_en_flit=${recogerConDireccion}` : ''}`,
-    });
-  }
+  const filaPii = filaPiiMiRuta(ruta);
+  if (filaPii) await logPiiAccess(req, filaPii);
   await registrarLecturaRecogerEnFlit(req, ruta);
   res.json(ruta);
 });

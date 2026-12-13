@@ -42,6 +42,8 @@ import { FUNCION_RECOGIDA_VER } from '../components/flito/logistica/hoy/piezasHo
 // Épica #15021, B3U-b: «En camino» y «En FLIT», autónomas (cargan lo suyo y traen sus cuatro estados), en el mismo chunk.
 import SeccionEnCamino, { FUNCION_FLIT_RECIBIR } from '../components/flito/logistica/en-camino/SeccionEnCamino';
 import SeccionEnFlit from '../components/flito/logistica/en-flit/SeccionEnFlit';
+import SeccionDirecciones from '../components/flito/logistica/direcciones/SeccionDirecciones';
+import { FN_DIRECCIONES } from '../components/flito/logistica/direcciones/direccionesUi';
 
 type ActaFila = ActaFilaLogistica;
 interface Facetas {
@@ -51,7 +53,7 @@ interface Facetas {
 }
 type Listado = ListadoTramitesLogistica;
 
-type Tab = 'hoy' | 'en-camino' | 'en-flit' | 'tramites' | 'viajes-cliente' | 'entregas' | 'actas' | 'viajes' | 'pendientes' | 'motivos-llegada';
+type Tab = 'hoy' | 'en-camino' | 'en-flit' | 'tramites' | 'viajes-cliente' | 'entregas' | 'actas' | 'viajes' | 'pendientes' | 'motivos-llegada' | 'direcciones';
 type CargaFacetas = 'cargando' | 'ok' | 'error' | 'error403';
 
 const DEBOUNCE_BUSCAR_MS = 400;
@@ -104,6 +106,8 @@ export default function FlitoLogistica() {
   // es solo sin enlace (`logistica.flit.recibir`).
   const puedeVerFlit = hasFuncion('logistica.consola.ver') && (!conEnlace || esProveedor);
   const puedeRecibirEnFlit = hasFuncion(FUNCION_FLIT_RECIBIR) && !conEnlace;
+  // Épica #15021, B4-UI (D2, temporal hasta B5U): la libreta de direcciones, sin enlace o proveedor (`soloSinEnlaceOProveedor`).
+  const puedeVerDirecciones = hasFuncion(FN_DIRECCIONES.ver) && (!conEnlace || esProveedor);
 
   const [tabSel, setTab] = useState<Tab | null>(null);
   // Pestañas cuyo endpoint respondió 403 con la página abierta: se quitan de la barra.
@@ -253,12 +257,13 @@ export default function FlitoLogistica() {
     ...(puedeViajesAdicionales ? [{ key: 'viajes' as const, label: 'Viajes adicionales' }] : []),
     ...(puedeResolverLt ? [{ key: 'pendientes' as Tab, label: 'LT pendientes', badge: ltPend.error ? undefined : (ltPend.items?.length || undefined) }] : []),
     ...(puedeGestionarMotivos ? [{ key: 'motivos-llegada' as const, label: 'Motivos de llegada' }] : []),
+    ...(puedeVerDirecciones ? [{ key: 'direcciones' as const, label: 'Direcciones de entrega' }] : []),
   ];
   const TABS = TABS_TODAS.filter((t) => !perdidas.has(t.key));
   // Pestaña inicial = la primera visible; si la elegida desaparece (403), pasa a la primera visible. Épica #15021
   // (decisión B3U-b): «En camino» y «En FLIT» no cambian la pestaña de entrada; con «Hoy» se entra a «Hoy» y sin ella,
   // a la de siempre. Solo si son las únicas, se entra a la primera de ellas.
-  const entrada = TABS.find((t) => t.key !== 'en-camino' && t.key !== 'en-flit') ?? TABS[0];
+  const entrada = TABS.find((t) => t.key !== 'en-camino' && t.key !== 'en-flit' && t.key !== 'direcciones') ?? TABS[0];
   const tab: Tab | null = TABS.some((t) => t.key === tabSel) ? tabSel : (entrada?.key ?? null);
 
   // Refresco silencioso al volver a Viajes o Trámites (sin esqueleto; no se borra lo ya visto).
@@ -407,6 +412,11 @@ export default function FlitoLogistica() {
 
       {/* ── Pestaña: Motivos de llegada (HU #14120). GET al entrar, no al montar la consola. ── */}
       {tab === 'motivos-llegada' && puedeGestionarMotivos && <TabMotivosLlegada />}
+
+      {/* ── Pestaña: Direcciones de entrega (Épica #15021, B4-UI; B5U la lleva a «Configuración»). ── */}
+      {tab === 'direcciones' && puedeVerDirecciones && (
+        <SeccionDirecciones esProveedor={esProveedor} onSinAcceso={() => perder('direcciones')} />
+      )}
 
       {detalle && <DetalleModal doc={detalle} onClose={() => setDetalle(null)} />}
       {actaDetalle && <ActaDetalleModal detalle={actaDetalle} onClose={() => setActaDetalle(null)} onPdf={puedePdf ? () => descargarPdf(actaDetalle.acta.id) : undefined} />}
