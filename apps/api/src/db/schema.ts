@@ -1,6 +1,6 @@
 // Barril del esquema Drizzle: solo re-exporta. Toda tabla nueva va en `./schema/<dominio>.ts` (HU #13984).
 // Lo que un archivo de `schema/` evalúa al cargar y usan dos o más (enums, `bytea`) va en `./schema/_comunes.ts`.
-export { flitoModalidadEnum, vehicleTypeEnum, fuelTypeEnum, docEstadoEnum } from './schema/_comunes.js'; // `bytea` es interno.
+export { flitoModalidadEnum, vehicleTypeEnum, fuelTypeEnum, docEstadoEnum, flitoLogisticaTipoDocEnum } from './schema/_comunes.js'; // `bytea` es interno.
 export * from './schema/nucleo.js';
 export * from './schema/flota.js';
 export * from './schema/mantenimiento.js';
@@ -53,3 +53,5 @@ export * from './schema/flito-envio-soportes.js';
 export * from './schema/flito-informes.js';
 // Épica #14911 (ADR-0061, PR b): «Su día en Operaciones» de la ficha Cliente 360 (filas manuales).
 export * from './schema/flito-clientes-360.js';
+// Épica #15021 (ADR-0062, bloque 1): la recogida del día (envíos, OT, ítems, exclusiones, parámetros, festivos, cierres).
+export * from './schema/flito-logistica-recogida.js';

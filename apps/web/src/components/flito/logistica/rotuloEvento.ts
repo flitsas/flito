@@ -4,9 +4,20 @@
 import {
   ESTADO_DOCUMENTO_LOGISTICA_LABEL,
   ESTADO_LOGISTICA_SIMPLE_LABEL,
+  ETIQUETA_CIERRE_HISTORICO,
   simplificarEstadoLogistica,
   type EstadoDocumentoLogistica,
 } from '@operaciones/shared-types';
+
+// Épica #15021 (ADR-0062, diseño §3.6 y §3.7): la recogida del día y la depuración. Estos eventos no cambian el estado
+// (o lo dejan igual): rotularlos por el estado los confundiría con el paso anterior. Mismo vocabulario que «Hoy».
+const ROTULO_RECOGIDA = new Map<string, string>([
+  ['enviado_a_ot', 'Mandado a recoger en una OT'],
+  ['devuelto_de_ot', 'Salió de la OT y volvió a pendientes'],
+  ['exclusion_revertida', 'Volvió a pendientes'],
+  ['cierre_historico', ETIQUETA_CIERRE_HISTORICO],
+  ['cierre_historico_revertido', 'Se reabrió el cierre de la depuración'],
+]);
 
 function etiquetaDocumento(estado: string): string | null {
   if (!Object.prototype.hasOwnProperty.call(ESTADO_DOCUMENTO_LOGISTICA_LABEL, estado)) return null;
@@ -22,6 +33,12 @@ export function rotuloEvento(evento: { tipo: string | null; estadoNuevo: string 
   if (evento.tipo === 'destino_registrado') return 'Destino registrado';
   if (evento.tipo === 'acta_flit') return 'Acta hacia FLIT';
   if (evento.tipo === 'acta_cliente') return 'Acta a cliente generada';
+  // «Lo gestiona el cliente» deja el documento en `gestion_cliente`; «Llega por correo a FLIT» no le cambia el estado.
+  if (evento.tipo === 'exclusion_creada') {
+    return evento.estadoNuevo === 'gestion_cliente' ? ESTADO_DOCUMENTO_LOGISTICA_LABEL.gestion_cliente : 'Llega por correo a FLIT';
+  }
+  const deLaRecogida = evento.tipo ? ROTULO_RECOGIDA.get(evento.tipo) : undefined;
+  if (deLaRecogida) return deLaRecogida;
   if (evento.estadoNuevo === 'anulado' || evento.tipo === 'anulacion') return 'Anulado';
   return etiquetaDocumento(evento.estadoNuevo)
     ?? ESTADO_LOGISTICA_SIMPLE_LABEL[simplificarEstadoLogistica(evento.estadoNuevo)];

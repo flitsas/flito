@@ -268,6 +268,8 @@ describe('AC6 — anular tras despachar → 409', () => {
 describe('AC7 — reversa de LT entregada: línea anulado + evento tipificado', () => {
   it('marca la línea anulado, conserva precio y deja tipo reversa', async () => {
     selectMock.mockReturnValueOnce(chain([{ id: D1, estado: 'entregado', companiaId: null }]));
+    // Épica #15021, decisión A: relectura del estado con el documento bloqueado (`gestion_cliente` no se revierte).
+    selectMock.mockReturnValueOnce(chain([{ estado: 'entregado' }]));
     selectMock.mockReturnValueOnce(chain([{ id: 'lin-1', trasladoId: TR, estado: 'entregado', precio: '18500.00' }]));
     selectMock.mockReturnValueOnce(chain([{ id: D1, estado: 'entregado' }]));
     await reversar(D1, 'clasificado', 'error de entrega', ctxAdmin);

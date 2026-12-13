@@ -49,10 +49,12 @@ function ultimoEvento() {
 }
 
 describe('AC1 — catálogo canónico (la acción, no el estado)', () => {
-  it('expone los tipos de AC1 más tramite_resuelto, llegada y acta_flit (HU #14122)', () => {
+  it('expone los tipos de AC1 más tramite_resuelto, llegada, acta_flit (HU #14122) y los de la Épica #15021 (recogida, cierre histórico y traslado del cobro de N1)', () => {
     expect(Object.values(EventoDocumentoLogisticaTipo)).toEqual([
       'recogida', 'acta_organismo', 'destino_registrado', 'salida', 'entrega',
       'acta_cliente', 'acta_flit', 'llegada', 'devolucion', 'anulacion', 'novedad', 'reversa', 'tramite_resuelto',
+      'enviado_a_ot', 'devuelto_de_ot', 'exclusion_creada', 'exclusion_revertida',
+      'cierre_historico', 'cierre_historico_revertido', 'cobro_trasladado',
     ]);
   });
 });

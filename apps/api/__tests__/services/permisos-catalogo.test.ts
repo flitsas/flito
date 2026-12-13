@@ -271,6 +271,10 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['logistica.documento.ver', 3], // HU #14124: GET /:id y las dos líneas de tiempo
       ['logistica.motivos.gestionar', 4], // HU #14119: las 4 rutas del catálogo de motivos
       ['logistica.recogida.confirmar', 4],
+      // Épica #15021 (0360): la recogida del día. `ver` guarda las 6 lecturas (hoy ×2, mensajeros, parámetros, festivos y
+      // organismos en ruta); `operar` las 9 operaciones (lote, envío, devolución, liberar OT, parámetros, festivos ×2,
+      // organismo en ruta y reabrir).
+      ['logistica.recogida.operar', 9], ['logistica.recogida.ver', 6],
       ['logistica.traslado.registrar', 2], // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]
       ['logistica.viajes.registrar', 2],
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).

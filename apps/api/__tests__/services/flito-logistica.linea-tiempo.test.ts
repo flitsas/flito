@@ -164,7 +164,8 @@ describe('HU #14124 — línea de tiempo', () => {
     expect(vacio.status).toBe(200);
     expect(vacio.headers['cache-control']).toBe('no-store');
     expect(vacio.body).toEqual({ documentoId: null, tramiteId: TRAM, hitos: [] });
-    expect(selectMock).toHaveBeenCalledTimes(1);
+    // El trámite y, Épica #15021, sus cierres históricos (sin filas: ningún hito).
+    expect(selectMock).toHaveBeenCalledTimes(2);
     expect(sqlDe(joins[0].on).params).toContain('licencia_transito');
     expect(sqlDe(wheres[0]).params).toEqual([TRAM]);
 

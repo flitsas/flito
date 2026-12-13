@@ -151,6 +151,7 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
       { prefijo: '/api/flito/tramites', modulo: 'tramites' },
       { prefijo: '/api/flito/tablero', modulo: 'tablero' },
       { prefijo: '/api/flito/logistica/motivos-llegada', modulo: 'logistica' }, // HU #14351
+      { prefijo: '/api/flito/logistica/recogida', modulo: 'logistica' }, // Épica #15021 (ADR-0062)
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/bolsas', modulo: 'bolsas' },
@@ -408,6 +409,24 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/logistica/motivos-llegada',                                'soloSinEnlace'],
   ['PATCH /api/flito/logistica/motivos-llegada/:id/estado',                    'soloSinEnlace'],
   ['PATCH /api/flito/logistica/motivos-llegada/:id',                           'soloSinEnlace'],
+  // Épica #15021 (ADR-0062 §8): la recogida del día, montada con `conAlcance` antes del router general. La compañía,
+  // fuera; el proveedor entra a las lecturas y al cambio de mensajero (solo lo suyo, en el servicio). Sin PII en la query.
+  ['GET /api/flito/logistica/recogida/hoy',                                    'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/hoy/buscar',                            'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/documentos/acciones',                   'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/proveedores/:proveedorId/mensajeros',    'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/envios',                                'soloSinEnlace'],
+  ['PUT /api/flito/logistica/recogida/ots/:otId/mensajero',                    'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/devoluciones',                          'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/liberar',                     'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/parametros',                             'soloSinEnlaceOProveedor'],
+  ['PUT /api/flito/logistica/recogida/parametros',                             'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/festivos',                               'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/festivos',                              'soloSinEnlace'],
+  ['DELETE /api/flito/logistica/recogida/festivos/:fecha',                     'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/organismos',                             'soloSinEnlaceOProveedor'], // lectura de «Organismos en ruta»
+  ['PUT /api/flito/logistica/recogida/organismos/:codigo/en-ruta',             'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/cierres-historicos/:tramiteId/reabrir', 'soloSinEnlace'],
   ['GET /api/flito/logistica',                                                 'filtra'],
   ['POST /api/flito/logistica/buscar',                                         'filtra'], // HU #14351
   ['GET /api/flito/logistica/facetas',                                         'filtra'],

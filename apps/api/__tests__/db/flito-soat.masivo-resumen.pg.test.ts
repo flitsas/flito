@@ -18,6 +18,11 @@ vi.mock('../../src/db/client.js', async () => {
 });
 const { piiMock } = vi.hoisted(() => ({ piiMock: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../src/shared/pii-audit.js', () => ({ logPiiAccess: piiMock }));
+// El grafo de la ruta de cliente llega a rateLimiter/auth y de ahí a shared/redis.js: sin este mock, ioredis intenta
+// conectar en CI y deja «Unhandled Rejection MaxRetriesPerRequestError» que tumba el shard (mismo arreglo que e2d3c424).
+vi.mock('../../src/shared/redis.js', () => ({
+  getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
+}));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SQL_0272 = readFileSync(path.resolve(__dirname, '../../src/db/migrations/0272_flito_soat_masivo_descarga_rechazadas.sql'), 'utf8');

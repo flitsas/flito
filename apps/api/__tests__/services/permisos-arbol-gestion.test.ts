@@ -396,6 +396,8 @@ describe('Opcionales (PO, 2026-10-13): ni grupo, ni expansión, ni retiro', () =
       'logistica.documento.dejar_pendiente', // HU #14348: opcional de accion.mi_ruta.escanear (dejar una LT pendiente de trámite)
       'logistica.traslado.anular', // HU #14115: opcional de accion.logistica.reversar_paso (anular viaje registrado)
       'logistica.motivos.gestionar', // HU #14119: opcional de accion.logistica.ver_consola (catálogo de motivos de llegada)
+      // Épica #15021 (0360): la recogida del día, opcionales de accion.logistica.ver_consola (molde de motivos).
+      'logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar',
       'logistica.actas.firmar_flit', // HU #14122: opcional de accion.logistica.despachar_entregar_devolver (firma de llegada a FLIT)
     ].sort());
   });
