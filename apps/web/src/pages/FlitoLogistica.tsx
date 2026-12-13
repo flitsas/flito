@@ -75,6 +75,8 @@ export default function FlitoLogistica() {
     // D7: `POST /actas/:id/despachar` da 403 al enlace compañía, aunque tenga la función.
     despachar: hasFuncion('logistica.actas.despachar') && tipoEnlace !== 'compania',
     devolver: hasFuncion('logistica.actas.devolver'),
+    // Épica #15021: el acta de paquetería no tiene mensajero, así que el API solo deja devolverla con esta función.
+    operarAjenas: hasFuncion('logistica.actas.operar_ajenas'),
     // Épica #15021 (P7, P13): con sesión y solo sin enlace la primera; la segunda, también el proveedor (como la ruta).
     entregarTransportadora: hasFuncion('logistica.actas.entregar') && !conEnlace,
     anularProgramacion: hasFuncion('logistica.traslado.anular') && tipoEnlace !== 'compania',

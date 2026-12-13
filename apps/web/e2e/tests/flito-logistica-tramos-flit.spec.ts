@@ -9,9 +9,10 @@ import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json' as const, body: JSON.stringify(body) });
 
+// Operaciones de FLITO con las funciones de los tramos y `operar_ajenas`, que la siembra (0228) da a `admin`.
 const OPERACIONES_FLIT = [
   ...funcionesDe(OPERACIONES_USER),
-  'logistica.flit.recibir', 'logistica.actas.entregar', 'logistica.traslado.anular',
+  'logistica.flit.recibir', 'logistica.actas.entregar', 'logistica.traslado.anular', 'logistica.actas.operar_ajenas',
 ];
 
 const LEASING = { id: 5, nombre: 'Leasing Demo S.A.' };
@@ -1108,7 +1109,8 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     await abrirPestana(page, 'Actas');
     await expect(page.getByRole('button', { name: /La transportadora entregó/ })).toHaveCount(1);
     // Decisión del equipo (2026-12-13): la paquetería despachada también ofrece «Devolver», para el paquete que la
-    // transportadora trae de vuelta (el API lo devuelve a «En FLIT»). El viaje con mensajero despachado, igual.
+    // transportadora trae de vuelta (el API lo devuelve a «En FLIT»), a quien opera viajes ajenos, como esta sesión.
+    // El viaje con mensajero despachado, igual.
     await expect(page.getByRole('button', { name: 'Devolver acta de Concesionario Demo S.A.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Devolver acta de Flota Demo S.A.S.' })).toBeVisible();
     await page.getByRole('button', { name: 'La transportadora entregó el acta de Concesionario Demo S.A.' }).click();
@@ -1119,6 +1121,21 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     expect(pedido?.url).toContain(`/traslados/${T_PAQ}/entregado-transportadora`);
     expect(pedido?.body).toEqual({});
     expect(pedido?.clave).not.toBe('');
+  });
+
+  test('sin «operar actas ajenas», la paquetería despachada no ofrece «Devolver» y el acta con mensajero sí', async ({ page }) => {
+    // Con `logistica.actas.devolver` pero sin `operar_ajenas`: el acta de paquetería no tiene mensajero y el API
+    // (`exigirPropia`) respondería 403. El acta con mensajero conserva su «Devolver».
+    const sinAjenas = OPERACIONES_FLIT.filter((f) => f !== 'logistica.actas.operar_ajenas');
+    expect(sinAjenas).toContain('logistica.actas.devolver');
+    await entrar(page, sinAjenas);
+    await mockConsola(page);
+    await abrirPestana(page, 'Actas');
+
+    const paqueteria = page.getByRole('row', { name: /Concesionario Demo S\.A\./ });
+    await expect(paqueteria.getByRole('button', { name: 'La transportadora entregó el acta de Concesionario Demo S.A.' })).toBeVisible();
+    await expect(paqueteria.getByRole('button', { name: /^Devolver/ })).toHaveCount(0);
+    await expect(page.getByRole('row', { name: /Flota Demo/ }).getByRole('button', { name: 'Devolver acta de Flota Demo S.A.S.' })).toBeVisible();
   });
 
   test('§10.1: el 409 TRASLADO_NO_EN_TRANSITO de «La transportadora entregó» se lee con su copy y vuelve a pedir «Actas»', async ({ page }) => {

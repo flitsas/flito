@@ -13,6 +13,8 @@ export interface PermisosActas {
   ver: boolean;
   despachar: boolean;
   devolver: boolean;
+  /** `logistica.actas.operar_ajenas`: opera viajes de otros mensajeros. El API la exige para devolver la paquetería. */
+  operarAjenas: boolean;
   /** «Recibir en «En camino»» (D4): lleva a esa pestaña. Sustituye a «Firmar llegada». */
   recibirEnCamino: boolean;
   /** «La transportadora entregó» (P7): solo Operaciones. */
@@ -50,7 +52,8 @@ const accionesDe = (a: ActaFilaLogistica, p: PermisosActas, esProveedor: boolean
     transportadora: p.entregarTransportadora && !!a.trasladoId && t?.medio === 'paqueteria' && t.estado === 'en_ruta',
     anular: p.anularProgramacion && a.estado === 'generada' && !!a.trasladoId
       && t?.eventoOrigen === 'entrega_programada' && t.estado === 'registrado',
-    devolver: p.devolver && a.estado === 'despachada',
+    // La paquetería no tiene mensajero: el API (`exigirPropia`) solo deja devolverla a quien opera viajes ajenos.
+    devolver: p.devolver && a.estado === 'despachada' && (t?.medio !== 'paqueteria' || p.operarAjenas),
   };
 };
 /** Con viaje se despacha con sesión (sin firma); el acta vieja, sin viaje, sigue firmándose. */
