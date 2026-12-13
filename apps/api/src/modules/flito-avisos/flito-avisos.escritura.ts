@@ -21,8 +21,9 @@
 //         → solo si es el proveedor del evento (`proveedorLogisticaId`; con `null` no recibe ningún usuario de
 //         proveedor); enlace a compañía u organismo → nunca (logística es `soloSinEnlaceOProveedor`). Solo usuarios
 //         activos y sin baja lógica.
-// RN-AL3  Push: `pendiente` solo para los destinatarios explícitos de `ot_asignada` y `entrega_programada` (el
-//         mensajero, AV1) y con el push encendido (RN-PU1); en otro caso `no_aplica`.
+// RN-AL3  Push: `pendiente` solo para los destinatarios explícitos de `ot_asignada`, `entrega_programada` y
+//         `entrega_anulada` (el mensajero, AV1; N2 `[DECIDIDO-EQUIPO P13]`) y con el push encendido (RN-PU1); en otro
+//         caso `no_aplica`.
 // RN-AL4  Idempotencia por usuario: `clave` = `<tipo>:<seg>(:<seg>)*` (máx. 160), único `(usuario_id, clave)` con
 //         `ON CONFLICT DO NOTHING`. Repetir el evento no duplica avisos ni pushes. Cada `<seg>` es un uuid, una fecha
 //         `AAAA-MM-DD` o un entero positivo sin ceros a la izquierda (hasta 10 dígitos): nunca entra una placa ni un
@@ -82,6 +83,8 @@ export interface ReglaDestinatariosAviso {
  * RN-AL1: tipo → destinatarios (diseño §3.11, columna «Avisos»; ADR-0062 (i) AV1).
  *   · `ot_asignada`: el mensajero (envío de la OT y reasignación), campana + push.
  *   · `entrega_programada`: el mensajero de la entrega, campana + push.
+ *   · `entrega_anulada` (N2, P13): el mensajero del acta cuya entrega desde FLIT se anuló antes del despacho, campana +
+ *     push. Clave `entrega_anulada:<trasladoId>`.
  *   · `ot_cerrada` (cerrar OT): Operaciones y líder.
  *   · `novedad_recogida`: Operaciones y líder (decisión de S1, diseño §«Cerrar OT» y novedades).
  *   · `llegada_flit` (recibir en FLIT y por correo): Operaciones y el proveedor del evento (por correo no hay
@@ -92,6 +95,7 @@ export interface ReglaDestinatariosAviso {
 export const DESTINATARIOS_AVISO_LOGISTICA: Readonly<Record<TipoAvisoLogistica, ReglaDestinatariosAviso>> = Object.freeze({
   ot_asignada: { grupos: [], pushExplicitos: true },
   entrega_programada: { grupos: [], pushExplicitos: true },
+  entrega_anulada: { grupos: [], pushExplicitos: true },
   ot_cerrada: { grupos: ['operaciones', 'lider'], pushExplicitos: false },
   novedad_recogida: { grupos: ['operaciones', 'lider'], pushExplicitos: false },
   llegada_flit: { grupos: ['operaciones', 'proveedor'], pushExplicitos: false },

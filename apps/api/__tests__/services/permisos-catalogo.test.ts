@@ -265,14 +265,15 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['informes.informe.enviar', 2],
       ['informes.informe.generar', 3], ['informes.informe.ver', 4], ['informes.modelos.gestionar', 3],
       ['informes.programaciones.gestionar', 5],
-      ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros
-      ['logistica.consola.ver', 4], // HU #14351: +POST /buscar; Épica #15021, bloque 5: +POST /historial/buscar
+      ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 3], // HU #14353: +GET /actas/:id/mensajeros; Épica #15021 (N2): +POST /flit/traslados/:id/entregado-transportadora
+      ['logistica.consola.ver', 6], // HU #14351: +POST /buscar; Épica #15021, bloque 5: +POST /historial/buscar; Épica #15021 (N2): +GET /flit/en-camino y +GET /flit/en-flit
       // Épica #15021 (0366, B4): la libreta de direcciones. `ver` guarda las 2 lecturas (compañías y la libreta de una
       // compañía); `gestionar` las 4 escrituras (agregar, editar, marcar la predeterminada y desactivar).
       ['logistica.direcciones.gestionar', 4], ['logistica.direcciones.ver', 2],
       // Épica #15021, bloque 2: +POST /ots/:otId/extras de la ruta del mensajero.
       ['logistica.documento.escanear', 3], ['logistica.documento.resolver_tramite', 3],
       ['logistica.documento.ver', 3], // HU #14124: GET /:id y las dos líneas de tiempo
+      ['logistica.flit.recibir', 2], // Épica #15021 (N2, 0368): POST /flit/recepciones y POST /flit/recepciones/correo
       ['logistica.motivos.gestionar', 4], // HU #14119: las 4 rutas del catálogo de motivos
       ['logistica.recogida.confirmar', 6], // Épica #15021, bloque 2: +marcar un ítem y +cerrar la OT
       // Épica #15021 (0360): la recogida del día. `ver` guarda las 6 lecturas (hoy ×2, mensajeros, parámetros, festivos y
@@ -280,7 +281,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // organismo en ruta y reabrir). Bloque 2 (la ruta del mensajero): `ver` +2 (novedades y avance de la OT) y
       // `operar` +1 (resolver una novedad).
       ['logistica.recogida.operar', 10], ['logistica.recogida.ver', 8],
-      ['logistica.traslado.registrar', 2], // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]
+      // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]. Épica #15021 (N2): + los mensajeros
+      // para programar, programar entrega, salida externa y aplicar tarifa, del router de FLIT.
+      ['logistica.traslado.registrar', 6],
       ['logistica.viajes.registrar', 2],
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).
       // HU #14332–#14335: la gestión unificada entra y las escrituras viejas salen; `crear` y `eliminar` quedan con una guarda.

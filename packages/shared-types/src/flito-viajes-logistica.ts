@@ -5,7 +5,8 @@
 // instante (snapshot inmutable), `manual` fija el precio a mano. La numeración arranca en 2 y no se
 // renumera al quitar. Nada de esto sale en las actas ni en su PDF: es información de cobro.
 
-import type { ConceptoLineaLiquidable } from './flito-logistica-tramos.js';
+import type { TipoDocumentoRecogida } from './flito-logistica-recogida.js';
+import type { ConceptoLineaLiquidable, ConceptoLineaTramo, MedioTramo } from './flito-logistica-tramos.js';
 
 /** Cómo se fijó el precio del viaje. */
 export const MODOS_PRECIO_VIAJE = ['inicial', 'manual'] as const;
@@ -76,8 +77,18 @@ export type CodigoViajeLogistica = (typeof CODIGO_VIAJE_LOGISTICA)[keyof typeof 
 export type ViajeLogisticaSellado = Omit<ViajeLogistica, 'registradoPorId'>;
 
 /**
+ * Épica #15021, N2 (G10): los conceptos que el desglose `vigente` puede mostrar (todos menos `legado`). Hoy
+ * `LineaTrasladoLogistica.conceptoPrecio` sigue en los liquidables; el paso de servicios de N2 lo ensancha a este tipo
+ * (con `incluido` y `sin_tarifa`) junto con la Σ de Finanzas, que debe sumar solo los liquidables.
+ */
+export type ConceptoLineaVisible = Exclude<ConceptoLineaTramo, 'legado'>;
+
+/**
  * Línea de traslado cobrada en la liquidación (HU #14118). El precio es el congelado al
  * registrar la línea; no se recalcula. Sin PII: ni cédula, ni nombre, ni placa.
+ *
+ * R1 (Épica #15021): es también el tipo del SELLO de la liquidación. Los campos de N2 (P10) son OPCIONALES porque los
+ * sellos anteriores no los traen, y un sello viejo se lee igual.
  */
 export interface LineaTrasladoLogistica {
   /** Id de la línea (`flito_logistica_traslado_lts`). */
@@ -94,6 +105,18 @@ export interface LineaTrasladoLogistica {
   /** Precio congelado. 0 cuenta y suma 0. */
   precio: number;
   tarifaVigenciaId: string | null;
+  // Épica #15021, N2 (P10): opcionales, los sellos anteriores no los traen.
+  /** Origen del tramo de la línea. */
+  origen?: 'organismo' | 'flit';
+  medio?: MedioTramo;
+  /** Solo correo y paquetería. */
+  transportadora?: string | null;
+  guia?: string | null;
+  /** ISO 8601: el registro del tramo. */
+  fecha?: string;
+  tipoDocumento?: TipoDocumentoRecogida;
+  /** La línea del mismo trámite que cobra por esta (solo `incluido`). */
+  cobraEnLineaId?: string | null;
 }
 
 /**

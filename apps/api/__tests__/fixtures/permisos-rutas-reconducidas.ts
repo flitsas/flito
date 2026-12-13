@@ -344,6 +344,16 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/ots/:otId/items', codigo: 'logistica.recogida.ver' },
   // Épica #15021, bloque 5: el historial por placa (sin función nueva: `logistica.documento.ver`).
   { fichero: 'flito-logistica/flito-logistica-historial.routes.ts', metodo: 'POST', ruta: '/buscar', codigo: 'logistica.consola.ver' },
+  // Épica #15021 (N2, 0368): la API de FLIT.
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'GET', ruta: '/en-camino', codigo: 'logistica.consola.ver' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'GET', ruta: '/en-flit', codigo: 'logistica.consola.ver' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId/mensajeros', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/recepciones', codigo: 'logistica.flit.recibir' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/recepciones/correo', codigo: 'logistica.flit.recibir' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/entregas-programadas', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/salidas-externas', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/lineas/aplicar-tarifa', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/traslados/:id/entregado-transportadora', codigo: 'logistica.actas.entregar' },
   // flito-conciliacion/flito-conciliacion.routes.ts
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'POST', ruta: '/boletas', codigo: 'conciliacion.boleta.cargar' },
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'GET', ruta: '/boletas', codigo: 'conciliacion.boletas.listar' },

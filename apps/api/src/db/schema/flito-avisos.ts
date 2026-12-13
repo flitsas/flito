@@ -57,8 +57,10 @@ export const flitoAvisosUsuario = pgTable('flito_avisos_usuario', {
   pushPendiente: index('idx_flito_avisos_usuario_push_pendiente').on(t.pushProximoEn)
     .where(sql`${t.pushEstado} = 'pendiente'`),
   historial: index('idx_flito_avisos_usuario_historial').on(t.usuarioId, t.creadoEn.desc(), t.id.desc()),
+  // Épica #15021, N2 (0368, P13): + `entrega_anulada`.
   tipoChk: check('flito_avisos_usuario_tipo_chk', sql`${t.tipo} IN ('solicitud_retirada','ot_asignada','ot_cerrada',
-    'novedad_recogida','llegada_flit','entrega_programada','entregado','alerta_sin_recoger','alerta_ot_abierta','alerta_en_flit')`),
+    'novedad_recogida','llegada_flit','entrega_programada','entregado','alerta_sin_recoger','alerta_ot_abierta','alerta_en_flit',
+    'entrega_anulada')`),
   conceptoChk: check('flito_avisos_usuario_concepto_chk', sql`${t.concepto} IS NULL OR ${t.concepto} IN ('soat','impuesto')`),
   motivoChk: check('flito_avisos_usuario_motivo_chk',
     sql`${t.motivo} IS NULL OR ${t.motivo} IN ('anulado','abortado','revocado')`),
