@@ -151,7 +151,6 @@ const SEGMENTO_CLAVE = '(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
   + '|[1-9]\\d{0,9})';
 const RE_REFERENCIA_CLAVE = new RegExp(`^${SEGMENTO_CLAVE}(?::${SEGMENTO_CLAVE})*$`, 'i');
 
-/** RN-AL4: `<tipo>:<seg>(:<seg>)*`, máx. `MAX_LARGO_CLAVE_AVISO`. Pura. */
 /**
  * RN-AL3: cierra sin enviar (`no_aplica`, sin próximo intento) los push `pendiente` de un aviso de logística superado,
  * por tipo, objeto referenciado y usuarios. En la transacción del negocio; una fila que un despachador tiene tomada
@@ -169,6 +168,7 @@ export async function descartarPushPendientes(
   return cerrados.length;
 }
 
+/** RN-AL4: `<tipo>:<seg>(:<seg>)*`, máx. `MAX_LARGO_CLAVE_AVISO`. Pura. */
 export function claveAvisoValida(tipo: TipoAvisoLogistica, clave: string): boolean {
   if (clave.length > MAX_LARGO_CLAVE_AVISO || !clave.startsWith(`${tipo}:`)) return false;
   return RE_REFERENCIA_CLAVE.test(clave.slice(tipo.length + 1));
