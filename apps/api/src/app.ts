@@ -41,6 +41,7 @@ import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vis
 import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito-vistas-columnas.montaje.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
+import flitoAvisosPushRoutes from './modules/flito-avisos/flito-avisos-push.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
@@ -317,6 +318,9 @@ export function createApp() {
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
+  // Épica #15021 (ADR-0062 (f) W1): el web push va ANTES del router general, que si no correría su `authMiddleware`
+  // también para `/push/*`. Mismas reglas: personal, sin `conAlcance`, rutas en `RUTAS_TRANSVERSALES`.
+  app.use('/api/flito/avisos/push', flitoAvisosPushRoutes);
   app.use('/api/flito/avisos', flitoAvisosRoutes);
   // Épica #14821 (ADR-0054): jerarquía de compañías de concesión, SOLO LECTURA. SIN `conAlcance`: cerrada a todo enlace
   // (`guardiaFrontera`); cada ruta exige `clients.clientes.ver`.

@@ -74,6 +74,12 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM_NAME: z.string().default('FLIT Operaciones'),
+  // Épica #15021 (ADR-0062 (f) W1): web push con VAPID. Las tres son OPCIONALES y no se validan aquí a propósito:
+  // sin las tres, o con una mal escrita, el push queda APAGADO (clave pública `null`, el log de arranque lo dice) y
+  // la campana sigue igual; nunca tumban el arranque. `WEB_PUSH_SUBJECT`: `mailto:` o URL https. Nunca se loguean.
+  WEB_PUSH_VAPID_PUBLIC_KEY: z.preprocess(vacioComoAusente, z.string().optional()),
+  WEB_PUSH_VAPID_PRIVATE_KEY: z.preprocess(vacioComoAusente, z.string().optional()),
+  WEB_PUSH_SUBJECT: z.preprocess(vacioComoAusente, z.string().optional()),
   // Si el envío de email de validación falla (o SMTP sin configurar), NO bloquear
   // el trámite: devolver el enlace al admin para envío manual. Default true.
   // (z.coerce.boolean trataría "false" como true → usamos transform explícito.)

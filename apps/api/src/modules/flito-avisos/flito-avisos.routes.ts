@@ -2,28 +2,74 @@
 //
 // Bandeja PERSONAL: `authMiddleware` en todo el router y SIN `requireRole` ni función de permiso, porque cada usuario
 // solo lee y marca lo suyo (el `usuario_id` sale del token, nunca de la petición — RN-AV1). Sin PII en la URL: la
-// lectura no lleva query string y el «visto» lleva los ids (opacos) en el BODY. Las dos rutas están en
-// `RUTAS_TRANSVERSALES` (frontera por enlace): un usuario con enlace (compañía, proveedor, organismo) también ve los
-// SUYOS (decisión del humano, 2026-11-26).
+// lectura no lleva query string, el historial solo lleva un cursor opaco (uuid) y el «visto» lleva los ids (opacos)
+// en el BODY. Las rutas están en `RUTAS_TRANSVERSALES` (frontera por enlace): un usuario con enlace (compañía,
+// proveedor, organismo) también ve los SUYOS (decisión del humano, 2026-11-26; el mensajero de un proveedor tiene
+// enlace, Épica #15021).
 //
-//   GET  /        → `AvisosUsuarioRespuesta` (no vistos, máx. 50, + conteo total). `Cache-Control: no-store`.
-//   POST /visto   → body `{ ids: uuid[] }` (1..200) → 200 `{ marcados }`. Ajenos/inexistentes: ignorados (RN-AV3).
+//   GET  /                        → `AvisosUsuarioRespuesta` (no vistos, máx. 50, + conteo total). `Cache-Control: no-store`.
+//   GET  /historial?antes=<uuid>  → `HistorialAvisosRespuesta` (Épica #15021, RN-AV6): 90 días, 50 por página, cursor
+//                                   opaco. 400 si `antes` no es un uuid. `Cache-Control: no-store`.
+//   POST /visto                   → body `{ ids: uuid[] }` (1..200) → 200 `{ marcados }`. Ajenos/inexistentes: ignorados (RN-AV3).
+// El web push (`/push/*`) es otro router (`flito-avisos-push.routes.ts`), montado ANTES que este en `app.ts`.
 //
-// La respuesta proyecta la placa (cuasi-PII, la misma que el usuario ya veía en su cola) y el radicado; ningún dato
-// del titular. Sin registro en `pii_access_log` (ADR-0049 §8; lo confirma `security-agent`). Logs y auditoría: solo
-// conteos.
+// `pii_access_log` (regla 16 de AGENTS.md):
+//   · `solicitud_retirada` proyecta la placa (cuasi-PII, la misma que el usuario ya veía en su cola) y el radicado, y
+//     sigue EXENTA (ADR-0049 §8).
+//   · Los avisos de logística proyectan `companiaNombre` (`clients.name`), que con un cliente persona natural es su
+//     nombre: GET / y GET /historial registran la lectura, UNA fila por petición y solo si la página trae al menos un
+//     aviso con compañía. Falla abierto (es una bandeja): si el registro no se escribe, la campana responde igual.
+// Logs y auditoría: solo conteos.
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { MAX_IDS_AVISOS_VISTOS, type MarcarAvisosVistosRespuesta } from '@operaciones/shared-types';
+import { MAX_IDS_AVISOS_VISTOS, type AvisoUsuarioDto, type MarcarAvisosVistosRespuesta } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { audit } from '../../shared/middleware/audit.js';
-import { listarAvisosNoVistos, marcarAvisosVistos } from './flito-avisos.service.js';
+import { loggerFor } from '../../shared/logger.js';
+import { logPiiAccess } from '../../shared/pii-audit.js';
+import { listarAvisosNoVistos, listarHistorialAvisos, marcarAvisosVistos } from './flito-avisos.service.js';
 
 const router = Router();
 router.use(authMiddleware);
 
+const log = loggerFor('flito-avisos');
+const nombreDeError = (e: unknown): string => (e instanceof Error && e.name ? e.name : 'error');
+
+/**
+ * Regla 16: una fila en `pii_access_log` por petición si la página proyecta al menos un `companiaNombre`. Va como
+ * última instrucción antes de responder; falla abierto (`logPiiAccess` ya atrapa su error; esto cubre lo que escape).
+ */
+async function registrarLecturaCompania(req: Request, avisos: readonly AvisoUsuarioDto[], vista: string): Promise<void> {
+  const conCompania = avisos.filter((a) => a.companiaNombre !== null).length;
+  if (conCompania === 0) return;
+  try {
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_avisos_usuario', accion: 'read', camposAccedidos: ['compania_nombre'],
+      motivo: `Avisos de logística (${vista}): ${conCompania} con compañía`,
+    });
+  } catch (e) {
+    log.error({ err: nombreDeError(e), vista }, 'avisos: no se pudo registrar la lectura en pii_access_log');
+  }
+}
+
 router.get('/', async (req: Request, res: Response) => {
   const r = await listarAvisosNoVistos(req.user!.sub);
+  await registrarLecturaCompania(req, r.avisos, 'campana');
+  res.set('Cache-Control', 'no-store');
+  res.json(r);
+});
+
+// Un `antes` repetido llega como arreglo y no pasa `z.string()`: 400.
+const historialSchema = z.object({ antes: z.string().guid().optional() });
+
+router.get('/historial', async (req: Request, res: Response) => {
+  const parsed = historialSchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Cursor de historial inválido.' });
+    return;
+  }
+  const r = await listarHistorialAvisos(req.user!.sub, parsed.data.antes);
+  await registrarLecturaCompania(req, r.avisos, 'historial');
   res.set('Cache-Control', 'no-store');
   res.json(r);
 });
