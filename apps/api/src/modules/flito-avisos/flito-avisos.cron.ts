@@ -7,12 +7,16 @@
 //   · Sin puerta por variable de entorno (a diferencia de la retención de archivos del SOAT): el aviso solo guarda
 //     referencias, la política 90/180 días es la del ADR y no hay archivo ni dato del titular que perder.
 //
-// Logs: conteos, host, día y nombre del error. Ningún identificador de persona ni placa.
+// Épica #15021 (RN-PU6): la misma corrida purga las suscripciones de web push con 5 o más fallos consecutivos y las de
+// usuarios inactivos o con baja lógica.
+//
+// Logs: conteos, host, día y nombre del error. Ningún identificador de persona ni placa (ni endpoint de push).
 import os from 'os';
 import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
 import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import { DIAS_PURGA_NO_VISTOS, DIAS_PURGA_VISTOS, purgarAvisos } from './flito-avisos.service.js';
+import { MAX_FALLOS_SUSCRIPCION_PUSH, purgarSuscripcionesPush } from './flito-avisos-push.service.js';
 
 const log = loggerFor('flito-avisos-purga-cron');
 const HOST_ID = `${os.hostname()}-${process.pid}`;
@@ -44,7 +48,10 @@ export async function latidoPurgaAvisos(ahora: Date = new Date()): Promise<Resul
 
   enVuelo = true;
   try {
-    const r = await withLock(NOMBRE_LOCK_PURGA_AVISOS, LOCK_TTL_PURGA_AVISOS_MS, () => purgarAvisos({ ahora }));
+    const r = await withLock(NOMBRE_LOCK_PURGA_AVISOS, LOCK_TTL_PURGA_AVISOS_MS, async () => {
+      const avisos = await purgarAvisos({ ahora });
+      return { ...avisos, suscripcionesPush: await purgarSuscripcionesPush() };
+    });
     ultimoDia = dia;
     if (r === null) {
       log.info({ host: HOST_ID, dia, lock: NOMBRE_LOCK_PURGA_AVISOS }, 'otra instancia tiene la purga de avisos: esta no borra nada');
@@ -65,8 +72,8 @@ let timer: NodeJS.Timeout | null = null;
 
 export function startAvisosPurgaCron(): void {
   if (timer) return;
-  log.info({ host: HOST_ID, hora: HORA_PURGA_AVISOS, vistos: DIAS_PURGA_VISTOS, noVistos: DIAS_PURGA_NO_VISTOS },
-    'purga de avisos por usuario ACTIVA');
+  log.info({ host: HOST_ID, hora: HORA_PURGA_AVISOS, vistos: DIAS_PURGA_VISTOS, noVistos: DIAS_PURGA_NO_VISTOS,
+    fallosSuscripcionPush: MAX_FALLOS_SUSCRIPCION_PUSH }, 'purga de avisos por usuario ACTIVA');
   timer = setInterval(() => {
     void latidoPurgaAvisos().catch((e) => log.error({ host: HOST_ID, err: nombreDeError(e) }, 'latido de la purga de avisos'));
   }, LATIDO_PURGA_AVISOS_MS);
