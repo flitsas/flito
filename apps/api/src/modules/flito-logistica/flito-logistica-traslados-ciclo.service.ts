@@ -201,7 +201,9 @@ export async function despacharTraslado(
     const docs = await docsDe(tx, lineas.map((l) => l.documentoId));
     exigirDocumentosVivos(docs); // Épica #14707 (T): ninguna LT de un trámite muerto avanza (409)
     const ahora = new Date();
-    const nombre = datos.entregaNombre?.trim() || ctx.username;
+    // Con trazo, el nombre acompaña la imagen dibujada. Sin trazo la entrega es de la sesión: el nombre es el del
+    // usuario, nunca el del body (nada lo respalda) — el acta y la firma `modo = 'sesion'` dicen lo mismo.
+    const nombre = firmaKey ? (datos.entregaNombre?.trim() || ctx.username) : ctx.username;
     if (firmaKey) {
       await tx.insert(flitoLogisticaActaFirmas).values({
         id: randomUUID(), actaId: acta.id, rol: 'entrega', nombre,

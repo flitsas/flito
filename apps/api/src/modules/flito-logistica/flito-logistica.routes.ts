@@ -8,7 +8,7 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { EstadoDocumentoLogistica, MEDIOS_TRAMO, type BuscarLogisticaCuerpo } from '@operaciones/shared-types';
+import { EstadoDocumentoLogistica, type BuscarLogisticaCuerpo } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
@@ -325,6 +325,8 @@ router.post('/documentos/:id/novedad', exigirFuncion('logistica.documento.report
 });
 
 // POST /traslados — HU #14114 / #14122. `origen` solo se honra si destino = cliente.
+const MEDIO_TRASLADO_MANUAL_NO_ADMITIDO =
+  'El traslado manual solo admite mensajero: el correo y la paquetería se registran por la recepción por correo y las salidas externas';
 const trasladoLtSchema = z.object({
   documentoId: z.string().uuid(),
   motivoLlegadaId: z.string().uuid().optional(),
@@ -337,12 +339,17 @@ const trasladoSchema = z.object({
   lts: z.array(trasladoLtSchema).min(1).max(200),
   motivoLlegadaId: z.string().uuid().optional(),
   mensajeroId: z.number().int().positive().optional(),
-  // Épica #15021 (§7.3): el medio del tramo, para corrección. El servicio valida que la ruta lo admita.
-  medio: z.enum(MEDIOS_TRAMO).default('mensajero'),
+  // Épica #15021 (§7.3, decisión S1): el viaje manual solo va con mensajero. El servicio y el núcleo siguen
+  // admitiendo todos los medios para los tramos automáticos (recepción por correo, salidas externas).
+  medio: z.literal('mensajero', { error: MEDIO_TRASLADO_MANUAL_NO_ADMITIDO }).default('mensajero'),
 });
-router.post('/traslados',soloSinEnlaceOProveedor(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response) => {
+router.post('/traslados', soloSinEnlaceOProveedor(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response) => {
   const parsed = trasladoSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: la compañía, el destino y al menos una LT son obligatorios', codigo: 'DATOS_INVALIDOS' }); return; }
+  if (!parsed.success) {
+    // Otro medio es 400 con su propio mensaje; el resto de datos inválidos sigue en 422, como siempre.
+    if (parsed.error.issues.some((i) => i.path[0] === 'medio')) { res.status(400).json({ error: MEDIO_TRASLADO_MANUAL_NO_ADMITIDO, codigo: 'DATOS_INVALIDOS' }); return; }
+    res.status(422).json({ error: 'Datos inválidos: la compañía, el destino y al menos una LT son obligatorios', codigo: 'DATOS_INVALIDOS' }); return;
+  }
   // §6.4: 403 por lote antes de `LT_NO_ENCONTRADA`, `TRASLADO_COMPANIA_MIXTA` y demás: serían oráculos.
   const alcance = await alcanceDe(req);
   await exigirPropiosLogistica('documento', parsed.data.lts.map((l) => l.documentoId), alcance);

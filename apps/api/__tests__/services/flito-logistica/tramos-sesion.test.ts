@@ -31,7 +31,7 @@ vi.mock('../../../src/modules/flito-logistica/flito-logistica.mensajeros.js', as
 const ciclo = await import('../../../src/modules/flito-logistica/flito-logistica-traslados-ciclo.service.js');
 const { generarActaPdf } = await import('../../../src/modules/flito-logistica/flito-logistica.acta-pdf.js');
 const { default: logisticaRoutes } = await import('../../../src/modules/flito-logistica/flito-logistica.routes.js');
-const { flitoLogisticaActaFirmas } = await import('../../../src/db/schema.js');
+const { flitoLogisticaActaFirmas, flitoLogisticaActas } = await import('../../../src/db/schema.js');
 
 const TR = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const ACTA = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
@@ -40,15 +40,20 @@ const ctx = { userId: 7, username: 'op.sesion', role: 'admin', operaAjenas: true
 
 type Op = { tabla: unknown; valores: Record<string, unknown> };
 let inserts: Op[];
+let sets: Op[];
 const firmas = () => inserts.filter((i) => i.tabla === flitoLogisticaActaFirmas).map((i) => i.valores);
+const actaEscrita = () => sets.find((s) => s.tabla === flitoLogisticaActas)?.valores;
 
 beforeEach(() => {
   inserts = [];
+  sets = [];
   selectMock.mockReset().mockReturnValue(chain([]));
   insertMock.mockReset().mockImplementation((tabla: unknown) => ({
     values: (valores: Record<string, unknown>) => { inserts.push({ tabla, valores }); return chain([]); },
   }));
-  updateMock.mockReset().mockImplementation(() => ({ set: () => chain([]) }));
+  updateMock.mockReset().mockImplementation((tabla: unknown) => ({
+    set: (valores: Record<string, unknown>) => { sets.push({ tabla, valores }); return chain([]); },
+  }));
   transactionMock.mockReset().mockImplementation(async (fn: (t: unknown) => unknown) => fn({ select: selectMock, insert: insertMock, update: updateMock }));
   auditMock.mockReset().mockResolvedValue(undefined);
   uploadMock.mockReset().mockResolvedValue('storage/firma.png');
@@ -101,6 +106,27 @@ describe('AC8 — despacho sin trazo', () => {
     expect(entrada).toMatchObject({ action: 'update', resource: 'flito_logistica_traslado', resourceId: TR });
     expect(req.headers['x-forwarded-for']).toBe('203.0.113.9');
     expect(req.user?.sub).toBe(7);
+  });
+
+  it('HTTP (Nota N2 de william): sin trazo, un `entregaNombre` en el body no cuenta; el acta y la firma llevan el usuario de la sesión', async () => {
+    colaDespacho();
+    const app = express();
+    app.use(express.json());
+    app.use('/api/flito/logistica', logisticaRoutes);
+    const res = await request(app).post(`/api/flito/logistica/traslados/${TR}/despachar`)
+      .set('Authorization', `Bearer ${await testToken({ role: 'admin', sub: 7, username: 'op.sesion' })}`)
+      .send({ mensajeroId: 9, entregaNombre: 'Otra Persona' });
+    expect(res.status).toBe(200);
+    expect(actaEscrita()).toMatchObject({ entregaNombre: 'op.sesion', firmaEntregaStorageKey: null });
+    expect(firmas()).toEqual([expect.objectContaining({ rol: 'entrega', modo: 'sesion', nombre: 'op.sesion', usuarioId: 7 })]);
+    expect(JSON.stringify([actaEscrita(), firmas()])).not.toContain('Otra Persona');
+  });
+
+  it('con trazo no cambia: el nombre del body acompaña la firma dibujada, en el acta y en la firma', async () => {
+    colaDespacho();
+    await ciclo.despacharTraslado(TR, { mensajeroId: 9, firmaEntrega: 'iVBORw0KGgo=', entregaNombre: 'Otra Persona' }, ctx);
+    expect(actaEscrita()).toMatchObject({ entregaNombre: 'Otra Persona', firmaEntregaStorageKey: 'storage/firma.png' });
+    expect(firmas()).toEqual([expect.objectContaining({ rol: 'entrega', nombre: 'Otra Persona', firmaStorageKey: 'storage/firma.png' })]);
   });
 });
 

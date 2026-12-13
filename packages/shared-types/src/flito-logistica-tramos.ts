@@ -65,3 +65,10 @@ export const esConceptoLineaLiquidable = (v: unknown): v is ConceptoLineaLiquida
 /** Evento que creó el tramo. CHECK `ck_flito_log_traslados_evento_origen`. `manual` = «Registrar viaje». */
 export const EVENTOS_ORIGEN_TRAMO = ['manual', 'cierre_ot', 'recepcion_correo', 'entrega_programada', 'salida_externa'] as const;
 export type EventoOrigenTramo = (typeof EVENTOS_ORIGEN_TRAMO)[number];
+
+/**
+ * Claves de los motivos de llegada a FLIT que usa el sistema (`flito_logistica_motivos_llegada.clave`). La 0362
+ * garantiza las dos, activas. Los tramos automáticos buscan su motivo por clave, nunca por nombre.
+ */
+export const CLAVES_MOTIVO_LLEGADA_SISTEMA = ['ruta_por_flit', 'correo_externo'] as const;
+export type ClaveMotivoLlegadaSistema = (typeof CLAVES_MOTIVO_LLEGADA_SISTEMA)[number];

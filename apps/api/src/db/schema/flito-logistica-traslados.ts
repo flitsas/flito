@@ -113,7 +113,8 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   tarifaVigenciaId: uuid('tarifa_vigencia_id').references(() => flitoTarifasVigencias.id, { onDelete: 'restrict' }),
   /**
    * Épica #15021 (§3.10, cobro una vez por trámite): en una línea `incluido`, la línea del mismo trámite y tramo que
-   * cobra. FK a la propia tabla SOLO en SQL (0362), como `lotes.traslado_id`.
+   * cobra. La FK a la propia tabla (`cobraEnLineaFk`) y el CHECK `cobraEnCk` están abajo, en la config de la tabla,
+   * igual que en la 0362: una auto-referencia no se declara en la columna.
    */
   cobraEnLineaId: uuid('cobra_en_linea_id'),
   /** Quién y cuándo resolvió una línea `sin_tarifa` («Aplicar tarifa»). */
@@ -147,6 +148,13 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   incluidoCk: check('ck_flito_log_traslado_lts_incluido',
     sql`${t.conceptoPrecio} <> 'incluido' OR (${t.cobraEnLineaId} IS NOT NULL AND ${t.precio} = 0)`),
   sinTarifaCk: check('ck_flito_log_traslado_lts_sin_tarifa', sql`${t.conceptoPrecio} <> 'sin_tarifa' OR ${t.precio} IS NULL`),
+  // 0362, el par de `incluidoCk`: el puntero de cobro solo en una `incluido` y nunca a sí misma. coalesce: un CHECK
+  // que da NULL (concepto NULL) deja pasar la fila.
+  cobraEnCk: check('ck_flito_log_traslado_lts_cobra_en',
+    sql`${t.cobraEnLineaId} IS NULL OR (coalesce(${t.conceptoPrecio}, '') = 'incluido' AND ${t.cobraEnLineaId} <> ${t.id})`),
+  cobraEnLineaFk: foreignKey({
+    columns: [t.cobraEnLineaId], foreignColumns: [t.id], name: 'fk_flito_log_traslado_lts_cobra_en_linea',
+  }).onDelete('restrict'),
   // Parcial: solo las `incluido` tienen puntero. Sirve al traslado del cobro (§3.10) y a la FK de la 0362.
   cobraEnLineaIdx: index('idx_flito_log_traslado_lts_cobra_en').on(t.cobraEnLineaId).where(sql`${t.cobraEnLineaId} IS NOT NULL`),
 }));

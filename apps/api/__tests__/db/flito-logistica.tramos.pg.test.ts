@@ -166,11 +166,46 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
     await conMundo(async (m) => {
       const sistema = await m.tx`SELECT id, nombre, activo FROM flito_logistica_motivos_llegada WHERE clave IN ('ruta_por_flit', 'correo_externo') ORDER BY clave`;
       expect(sistema).toHaveLength(2);
+      expect(sistema.map((s) => s.activo)).toEqual([true, true]); // la 0362 los deja activos
       for (const s of sistema) {
         expect((await rechazo(motivosSvc.cambiarEstadoMotivoLlegada(s.id as string, false))).name).toBe('MotivoLlegadaDelSistemaError');
         expect((await rechazo(motivosSvc.actualizarMotivoLlegada(s.id as string, { nombre: `Otro ${sello()}` }))).name).toBe('MotivoLlegadaDelSistemaError');
       }
       expect(await m.tx`SELECT id, nombre, activo FROM flito_logistica_motivos_llegada WHERE clave IN ('ruta_por_flit', 'correo_externo') ORDER BY clave`).toEqual(sistema);
+    });
+  });
+
+  it('idMotivoLlegadaDelSistema: el id de cada clave, también con el motivo inactivo (no filtra por `activo`)', async () => {
+    await conMundo(async (m) => {
+      const sistema = await m.tx`SELECT id, clave FROM flito_logistica_motivos_llegada WHERE clave IN ('ruta_por_flit', 'correo_externo') ORDER BY clave`;
+      expect(sistema).toHaveLength(2);
+      await m.tx`UPDATE flito_logistica_motivos_llegada SET activo = false WHERE clave IN ('ruta_por_flit', 'correo_externo')`;
+      for (const s of sistema) {
+        expect(await motivosSvc.idMotivoLlegadaDelSistema(actual.db as never, s.clave as 'ruta_por_flit' | 'correo_externo')).toBe(s.id);
+      }
+    });
+  });
+
+  it('CHECK `cobra_en` de la 0362: el puntero de cobro solo en una `incluido`, nunca a sí misma, y con concepto NULL tampoco', async () => {
+    await conMundo(async (m) => {
+      await tarifa(m, 'logistica_flit', 9000);
+      const { lt, placa } = await tramite(m);
+      const reg = await svc.registrarTraslado({ companiaId: m.cia, destino: 'flit', lts: [{ documentoId: lt }, { documentoId: placa }], motivoLlegadaId: m.motivo }, m.ctx);
+      const incluida = linea(await lineas(m, reg.id), placa).id as string;
+      const fallo = async (q: Promise<unknown>) => { try { await q; return null; } catch (e) { return (e as { constraint_name?: string }).constraint_name ?? null; } };
+      await m.tx`SAVEPOINT c`;
+      expect(await fallo(m.tx`UPDATE flito_logistica_traslado_lts SET concepto_precio = 'logistica_flit', precio = 9000 WHERE id = ${incluida}`))
+        .toBe('ck_flito_log_traslado_lts_cobra_en');
+      await m.tx`ROLLBACK TO SAVEPOINT c`;
+      expect(await fallo(m.tx`UPDATE flito_logistica_traslado_lts SET cobra_en_linea_id = id WHERE id = ${incluida}`))
+        .toBe('ck_flito_log_traslado_lts_cobra_en');
+      await m.tx`ROLLBACK TO SAVEPOINT c`;
+      expect(await fallo(m.tx`UPDATE flito_logistica_traslado_lts SET concepto_precio = NULL WHERE id = ${incluida}`))
+        .toBe('ck_flito_log_traslado_lts_cobra_en');
+      await m.tx`ROLLBACK TO SAVEPOINT c`;
+      // Lo que hace el traslado del cobro, en UNA sentencia: deja de ser `incluido` y suelta el puntero. Pasa.
+      await m.tx`UPDATE flito_logistica_traslado_lts SET concepto_precio = 'logistica_flit', precio = 9000, cobra_en_linea_id = NULL WHERE id = ${incluida}`;
+      expect(linea(await lineas(m, reg.id), placa)).toMatchObject({ concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
     });
   });
 

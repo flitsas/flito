@@ -17,7 +17,7 @@ vi.mock('../../../src/db/client.js', () => ({
 vi.mock('../../../src/shared/middleware/audit.js', () => ({ audit: auditMock }));
 vi.mock('../../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
-const { cambiarEstadoMotivoLlegada, actualizarMotivoLlegada } = await import('../../../src/modules/flito-logistica/flito-logistica-motivos.service.js');
+const { cambiarEstadoMotivoLlegada, actualizarMotivoLlegada, idMotivoLlegadaDelSistema } = await import('../../../src/modules/flito-logistica/flito-logistica-motivos.service.js');
 const { default: router } = await import('../../../src/modules/flito-logistica/flito-logistica-motivos.routes.js');
 
 const URL = '/api/flito/logistica/motivos-llegada';
@@ -56,9 +56,28 @@ describe('motivo del sistema', () => {
     expect(orden.body).toMatchObject({ id: ID, orden: 5 });
   });
 
-  it('activarlo sí se puede (la 0362 adopta por nombre un motivo inactivo sin reactivarlo)', async () => {
+  it('activarlo sí se puede', async () => {
     updateMock.mockReturnValueOnce(chain([SISTEMA]));
     await expect(cambiarEstadoMotivoLlegada(ID, true)).resolves.toMatchObject({ activo: true });
+  });
+});
+
+describe('idMotivoLlegadaDelSistema (B2a, N2)', () => {
+  // Que no filtre por `activo` se prueba contra la base, con el motivo inactivo, en `db/flito-logistica.tramos.pg.test.ts`.
+  it('devuelve el id de la clave con la transacción del llamador, no con `db`', async () => {
+    const txSelect = vi.fn().mockReturnValue(chain([{ id: ID }]));
+    await expect(idMotivoLlegadaDelSistema({ select: txSelect } as never, 'correo_externo')).resolves.toBe(ID);
+    expect(txSelect).toHaveBeenCalledOnce();
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('clave que no existe → error de invariante (la 0362 crea las dos), no un error de negocio', async () => {
+    const e = await idMotivoLlegadaDelSistema({ select: vi.fn().mockReturnValue(chain([])) } as never, 'ruta_por_flit')
+      .catch((x: unknown) => x as Error & { status?: number; codigo?: string });
+    expect(e).toBeInstanceOf(Error);
+    expect(e.message).toMatch(/^Invariante rota: .*'ruta_por_flit'/);
+    expect(e).not.toHaveProperty('status');
+    expect(e).not.toHaveProperty('codigo');
   });
 });
 
@@ -87,6 +106,16 @@ describe('semilla de la 0362 (estático)', () => {
     expect(limpio).toMatch(/ON CONFLICT DO NOTHING/);
     expect(limpio).toMatch(/RAISE EXCEPTION/);
     expect(limpio).toMatch(/CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_log_motivos_llegada_clave/);
+  });
+
+  it('los dos motivos del sistema quedan activos, también el adoptado que estaba inactivo (idempotente)', () => {
+    expect(limpio).toMatch(/SET activo = true, updated_at = now\(\)\s+WHERE clave IN \('ruta_por_flit', 'correo_externo'\) AND activo = false;/);
+  });
+
+  it('el puntero de cobro solo en una línea `incluido` y nunca a sí misma: CHECK con nombre, NOT VALID y luego VALIDATE', () => {
+    expect(limpio).toMatch(/DROP CONSTRAINT IF EXISTS ck_flito_log_traslado_lts_cobra_en;/);
+    expect(limpio).toMatch(/ADD CONSTRAINT ck_flito_log_traslado_lts_cobra_en\s+CHECK \(cobra_en_linea_id IS NULL OR \(coalesce\(concepto_precio, ''\) = 'incluido' AND cobra_en_linea_id <> id\)\) NOT VALID;/);
+    expect(limpio).toMatch(/VALIDATE CONSTRAINT ck_flito_log_traslado_lts_cobra_en;/);
   });
 
   it('sin control de transacción (lo pone el runner) y con su número sin colisión', async () => {

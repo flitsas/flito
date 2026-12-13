@@ -371,3 +371,36 @@ describe('AC9 — transportadora externa no agrega guía, proveedor ni precio', 
     expect(otro).not.toHaveProperty('guia');
   });
 });
+
+// Épica #15021 (§7.3, decisión de S1): «Registrar viaje» solo va con mensajero. El correo y la paquetería entran por
+// la recepción por correo y las salidas externas; el servicio y el núcleo los siguen admitiendo para esos caminos.
+describe('Épica #15021 — el traslado manual solo admite mensajero', () => {
+  const cuerpo = { companiaId: 5, destino: 'flit', motivoLlegadaId: MOT_OTRO, lts: [{ documentoId: id(1) }] };
+
+  it.each(['correo_externo', 'paqueteria', 'tercero'])('HTTP: medio %s → 400 con el motivo en español, sin consultar ni crear nada', async (medio) => {
+    const res = await post('/traslados', { ...cuerpo, medio }, await testToken({ role: 'admin', sub: 1 }));
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: 'El traslado manual solo admite mensajero: el correo y la paquetería se registran por la recepción por correo y las salidas externas',
+      codigo: 'DATOS_INVALIDOS',
+    });
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('HTTP: un medio inválido junto a otro dato inválido sigue siendo el 400 del medio; sin medio inválido, el 422 de siempre', async () => {
+    const token = await testToken({ role: 'admin', sub: 1 });
+    const ambos = await post('/traslados', { ...cuerpo, lts: [], medio: 'correo_externo' }, token);
+    expect([ambos.status, ambos.body.codigo]).toEqual([400, 'DATOS_INVALIDOS']);
+    const soloLts = await post('/traslados', { ...cuerpo, lts: [] }, token);
+    expect([soloLts.status, soloLts.body.codigo]).toEqual([422, 'DATOS_INVALIDOS']);
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it.each([{ medio: 'mensajero' }, {}])('HTTP: %j registra el viaje con medio mensajero', async (extra) => {
+    colaFlit([lt(1)]);
+    const res = await post('/traslados', { ...cuerpo, ...extra }, await testToken({ role: 'admin', sub: 1 }));
+    expect(res.status).toBe(200); // `conIdempotencia` responde 200, como siempre
+    expect(inserciones.find((i) => i.tabla === flitoLogisticaTraslados)?.valores).toMatchObject({ medio: 'mensajero' });
+  });
+});

@@ -8,12 +8,13 @@
 --      (medio válido por ruta incluido) y el único `uq_flito_log_traslados_evento`, que hace idempotente el tramo de
 --      un evento. Las filas viejas quedan en `medio = 'mensajero'` y `evento_origen = 'manual'`, que es lo correcto.
 --   2. Líneas: `concepto_precio` pasa a varchar(30) (`logistica_flit_cliente` tiene 22 caracteres; ampliar un varchar
---      no reescribe la tabla), `cobra_en_linea_id` (FK a la propia tabla, solo en SQL), `precio_fijado_por_id/en`, y
---      los CHECK de concepto, precio (reemplaza `precio_legado`), `incluido` y `sin_tarifa`.
+--      no reescribe la tabla), `cobra_en_linea_id` (FK a la propia tabla), `precio_fijado_por_id/en`, y los CHECK de
+--      concepto, precio (reemplaza `precio_legado`), `incluido`, puntero de cobro (`cobra_en`) y `sin_tarifa`.
 --   3. Firmas: `modo` ('dibujada' | 'sesion'); `firma_storage_key` admite NULL; CHECK dibujada ⇒ imagen y
 --      sesión ⇒ usuario.
 --   4. Motivos de llegada: `clave` con único parcial y las semillas del sistema `ruta_por_flit` y `correo_externo`.
 --      Si ya existe un motivo con ese nombre y sin clave (lo creó Operaciones), se le pone la clave en vez de duplicarlo.
+--      Los dos quedan activos: un motivo del sistema no se puede desactivar desde la UI (409).
 --
 -- Reglas:
 --   - Sin BEGIN/COMMIT: el runner envuelve el archivo.
@@ -114,6 +115,14 @@ ALTER TABLE flito_logistica_traslado_lts ADD CONSTRAINT ck_flito_log_traslado_lt
   CHECK (concepto_precio <> 'incluido' OR (cobra_en_linea_id IS NOT NULL AND precio = 0)) NOT VALID;
 ALTER TABLE flito_logistica_traslado_lts VALIDATE CONSTRAINT ck_flito_log_traslado_lts_incluido;
 
+-- El par de `incluido`: el puntero de cobro solo en una línea `incluido`, y nunca a sí misma. El traslado del cobro
+-- cambia `concepto_precio` y pone el puntero en NULL en la MISMA sentencia (el CHECK se evalúa por fila, al escribirla).
+-- coalesce: con `concepto_precio` NULL la comparación daría NULL, y un CHECK que da NULL deja pasar la fila.
+ALTER TABLE flito_logistica_traslado_lts DROP CONSTRAINT IF EXISTS ck_flito_log_traslado_lts_cobra_en;
+ALTER TABLE flito_logistica_traslado_lts ADD CONSTRAINT ck_flito_log_traslado_lts_cobra_en
+  CHECK (cobra_en_linea_id IS NULL OR (coalesce(concepto_precio, '') = 'incluido' AND cobra_en_linea_id <> id)) NOT VALID;
+ALTER TABLE flito_logistica_traslado_lts VALIDATE CONSTRAINT ck_flito_log_traslado_lts_cobra_en;
+
 ALTER TABLE flito_logistica_traslado_lts DROP CONSTRAINT IF EXISTS ck_flito_log_traslado_lts_sin_tarifa;
 ALTER TABLE flito_logistica_traslado_lts ADD CONSTRAINT ck_flito_log_traslado_lts_sin_tarifa
   CHECK (concepto_precio <> 'sin_tarifa' OR precio IS NULL) NOT VALID;
@@ -165,6 +174,10 @@ BEGIN
      AND m.clave IS NULL
      AND NOT EXISTS (SELECT 1 FROM flito_logistica_motivos_llegada x WHERE x.clave = s.clave);
   GET DIAGNOSTICS adoptados = ROW_COUNT;
+  -- El adoptado pudo estar inactivo. Un motivo del sistema no se desactiva desde la UI (409): nunca queda inactivo.
+  UPDATE flito_logistica_motivos_llegada
+     SET activo = true, updated_at = now()
+   WHERE clave IN ('ruta_por_flit', 'correo_externo') AND activo = false;
   SELECT 2 - count(*) INTO faltan FROM flito_logistica_motivos_llegada WHERE clave IN ('ruta_por_flit', 'correo_externo');
   IF faltan > 0 THEN
     RAISE EXCEPTION '0362: faltan % motivo(s) del sistema (ruta_por_flit / correo_externo)', faltan;

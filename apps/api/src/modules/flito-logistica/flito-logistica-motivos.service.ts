@@ -5,8 +5,10 @@
 // Épica #15021 (0362): un motivo con `clave` es del sistema (los tramos automáticos lo buscan por ella): no se
 // desactiva ni se renombra (409). El orden sí se puede cambiar.
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import type { ClaveMotivoLlegadaSistema } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoLogisticaMotivosLlegada } from '../../db/schema.js';
+import type { DbOrTx } from './flito-logistica.base.js';
 
 export const INDICE_MOTIVO_LLEGADA_NOMBRE = 'uq_flito_log_motivos_llegada_nombre';
 
@@ -80,6 +82,18 @@ export async function listarMotivos(opts: { soloActivos?: boolean } = {}): Promi
 /** Para el viaje a FLIT (HU #14122): no montar GET público. */
 export async function listarMotivosActivos(): Promise<FilaMotivoLlegada[]> {
   return listarMotivos({ soloActivos: true });
+}
+
+/**
+ * Épica #15021 (B2a, N2): id del motivo del sistema con esa `clave`, para los tramos automáticos. Va en la
+ * transacción del llamador. No filtra por `activo`: el motivo del sistema no se desactiva (409) y la 0362 lo deja
+ * activo; aun así, un tramo automático no depende de ese flag. Si la clave no existe es una invariante rota (la 0362
+ * crea las dos): error interno, no de negocio.
+ */
+export async function idMotivoLlegadaDelSistema(tx: DbOrTx, clave: ClaveMotivoLlegadaSistema): Promise<string> {
+  const [m] = await tx.select({ id: M.id }).from(M).where(eq(M.clave, clave)).limit(1);
+  if (m === undefined) throw new Error(`Invariante rota: no existe el motivo de llegada del sistema con clave '${clave}' (lo crea la migración 0362)`);
+  return m.id;
 }
 
 export async function crearMotivoLlegada(d: {
