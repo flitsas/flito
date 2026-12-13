@@ -64,6 +64,10 @@ const LOGD = 'flito-logistica/flito-logistica-direcciones.routes.ts'; // Épica 
 // Épica #15021 (bloque 4): los textos de las dos funciones de la libreta de direcciones, idénticos a los de la 0366.
 const DIR_VER = ['Ver las direcciones de entrega', 'Consultar la libreta de direcciones de entrega de una compañía para elegir a dónde se lleva una entrega.'] as const;
 const DIR_GESTIONAR = ['Gestionar las direcciones de entrega', 'Agregar, editar y desactivar las direcciones de entrega de una compañía y marcar la predeterminada. Nunca se borran: desactivar conserva lo que ya salió en las actas.'] as const;
+// Épica #15021 (bloque 2): la ruta del mensajero reutiliza la función de «Recoger licencias» (marcar y cerrar la OT) y la
+// del escaneo (el extra). Mismos textos que sus rutas de siempre en `flito-logistica.routes.ts` (sin función nueva).
+const REC_CONFIRMAR = ['Confirmar la recogida con la firma del organismo', 'Registrar la firma del funcionario del organismo y generar un acta de organismo por compañía y consultar mis recogidas.'] as const;
+const DOC_ESCANEAR = ['Escanear un documento en campo', 'Registrar el paso de un documento leyendo su código de barras.'] as const;
 const BOL = 'flito-bolsas/flito-bolsas.routes.ts';
 const BCAT = 'flito-bolsas/flito-bolsas.catalogo.routes.ts'; // HU #13900
 const BCTR = 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts'; // HU #13907
@@ -348,6 +352,14 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGD} PATCH /:id`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
   op(`${LOGD} POST /:id/predeterminada`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
   op(`${LOGD} POST /:id/desactivar`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  // Épica #15021, bloque 2 (la ruta del mensajero): marcar y cerrar → `confirmar`; el extra → `escanear`; novedades y
+  // avance de la OT → `ver`; resolver una novedad → `operar`. Sin función nueva ni siembra.
+  op(`${LOGR} POST /items/:itemId/marcar`, 'logistica.recogida.confirmar', ...REC_CONFIRMAR),
+  op(`${LOGR} POST /ots/:otId/extras`, 'logistica.documento.escanear', ...DOC_ESCANEAR),
+  op(`${LOGR} POST /ots/:otId/cerrar`, 'logistica.recogida.confirmar', ...REC_CONFIRMAR),
+  op(`${LOGR} GET /novedades`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /novedades/:id/resolver`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /ots/:otId/items`, 'logistica.recogida.ver', ...REC_VER),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),

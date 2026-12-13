@@ -5,7 +5,7 @@
 // Épica #15021 (0363): un motivo con `clave` es del sistema (los tramos automáticos lo buscan por ella): no se
 // desactiva ni se renombra (409). El orden sí se puede cambiar.
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
-import type { ClaveMotivoLlegadaSistema } from '@operaciones/shared-types';
+import type { ClaveMotivoLlegadaSistema, MotivoLlegadaDto } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoLogisticaMotivosLlegada } from '../../db/schema.js';
 import type { DbOrTx } from './flito-logistica.base.js';
@@ -42,8 +42,10 @@ async function noActualizado(id: string): Promise<never> {
   throw new MotivoLlegadaNoEncontradoError();
 }
 
-export function motivoLlegadaDto(m: FilaMotivoLlegada) {
-  return { id: m.id, nombre: m.nombre, activo: m.activo, orden: m.orden };
+/** G6 (Épica #15021, bloque 2): `esSistema` = tiene `clave` (los crea la 0363); la `clave` no viaja en el DTO. */
+export function motivoLlegadaDto(m: FilaMotivoLlegada): MotivoLlegadaDto {
+  // `typeof` y no `!== null`: una proyección que no trae `clave` no debe volver «del sistema» a todos los motivos.
+  return { id: m.id, nombre: m.nombre, activo: m.activo, orden: m.orden, esSistema: typeof m.clave === 'string' };
 }
 
 function esDuplicadoNombre(e: unknown): boolean {
@@ -82,6 +84,14 @@ export async function listarMotivos(opts: { soloActivos?: boolean } = {}): Promi
 /** Para el viaje a FLIT (HU #14122): no montar GET público. */
 export async function listarMotivosActivos(): Promise<FilaMotivoLlegada[]> {
   return listarMotivos({ soloActivos: true });
+}
+
+/**
+ * G3 / [P7] (Épica #15021, bloque 2): los que se eligen a mano — activos y SIN `clave`, por `orden`. El motivo del
+ * sistema no se elige en ningún lado: ni en «Pasar por FLIT» de la ruta ni en «Registrar viaje a FLIT».
+ */
+export async function listarMotivosElegibles(): Promise<FilaMotivoLlegada[]> {
+  return db.select().from(M).where(and(eq(M.activo, true), isNull(M.clave))).orderBy(asc(M.orden), asc(M.nombre));
 }
 
 /**

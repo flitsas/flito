@@ -246,6 +246,11 @@ export const EventoDocumentoLogisticaTipo = {
   /** «Volver a pendientes»: se revierte la exclusión viva (payload: `tipo`). */
   EXCLUSION_REVERTIDA: 'exclusion_revertida',
   /**
+   * Bloque 2 (la ruta del mensajero, delta §5 paso 7): «No estaba» al cerrar la OT, uno por ítem (payload: `recogidaId`,
+   * `otId`, `itemId`). Sin cambio de estado: el documento sigue en pendientes. «La recogí» deja `recogida` (con `otId`).
+   */
+  NO_ESTABA_EN_OT: 'no_estaba_en_ot',
+  /**
    * Hitos SINTÉTICOS de la línea de tiempo del trámite (no se guardan como eventos): el cierre de la depuración del
    * histórico («Cerrado sin recogida (depuración)», migración 0361) y su reapertura (`POST …/cierres-historicos/:id/reabrir`).
    */

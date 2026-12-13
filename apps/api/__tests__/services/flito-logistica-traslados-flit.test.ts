@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { chain } from '../helpers/db.js';
 import { registrarUsuarioDePrueba, soloEstas, testToken } from '../helpers/auth.js';
 
@@ -172,6 +174,24 @@ describe('AC2 — sin motivo, inexistente o inactivo: 422 y cero INSERT', () => 
       companiaId: 5, destino: 'flit', lts: [{ documentoId: id(1), motivoLlegadaId: MOT_OFF }],
     }, ctxAdmin)).rejects.toMatchObject({ status: 422, codigo: 'MOTIVO_LLEGADA_REQUERIDO' });
     expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  // Épica #15021 [P7]: «Registrar viaje a FLIT» valida contra `listarMotivosElegibles`, que excluye en la consulta el
+  // motivo del sistema (con `clave`) aunque esté activo. Con el SELECT mockeado se fija ese filtro y el 422 de su id.
+  it('motivo del sistema (activo, con `clave`): no es elegible a mano → 422 y cero INSERT', async () => {
+    const MOT_SISTEMA = '99999999-9999-4999-8999-999999999999';
+    let filtro: unknown;
+    const elegibles = chain([{ id: MOT_OTRO, activo: true }]);
+    const conFiltro = { ...elegibles, from: () => conFiltro, where: (w: unknown) => { filtro = w; return elegibles; } };
+    cola([compania], [lt(1)], [], []);
+    selectMock.mockReturnValueOnce(conFiltro);
+    await expect(registrarTraslado({
+      companiaId: 5, destino: 'flit', lts: [{ documentoId: id(1), motivoLlegadaId: MOT_SISTEMA }],
+    }, ctxAdmin)).rejects.toMatchObject({ status: 422, codigo: 'MOTIVO_LLEGADA_REQUERIDO' });
+    expect(insertMock).not.toHaveBeenCalled();
+    const { sql: consulta } = new PgDialect().sqlToQuery(filtro as SQL);
+    expect(consulta).toMatch(/"activo" = \$1/);
+    expect(consulta).toMatch(/"clave" is null/);
   });
 });
 

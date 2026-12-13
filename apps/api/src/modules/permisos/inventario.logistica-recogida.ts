@@ -34,4 +34,13 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "PATCH", ruta: "/:id", roles: ["admin","proveedor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "POST", ruta: "/:id/predeterminada", roles: ["admin","proveedor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "POST", ruta: "/:id/desactivar", roles: ["admin","proveedor"], heredada: false },
+  // Bloque 2 (la ruta del mensajero): reutiliza funciones ya sembradas, sin migración de permisos. `logistica.recogida.confirmar`
+  // y `logistica.documento.escanear` las tienen `admin` y `mensajero` (como `/recogidas/confirmar` y `/escanear`); `ver`,
+  // `admin` y `proveedor`; `operar`, solo `admin` (0360).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/items/:itemId/marcar", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/ots/:otId/extras", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/ots/:otId/cerrar", roles: ["admin","mensajero"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "GET", ruta: "/novedades", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/novedades/:id/resolver", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "GET", ruta: "/ots/:otId/items", roles: ["admin","proveedor"], heredada: false },
 ];

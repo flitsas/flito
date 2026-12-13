@@ -1,15 +1,19 @@
-// Épica #15021 (ADR-0062) — Logística administrada: la recogida del día (bloque 1). Diseño:
-// docs/diseno/epica-15021-logistica-recogida-del-dia.md §5.1. Migración: 0359_flito_logistica_recogida.sql.
+// Épica #15021 (ADR-0062) — Logística administrada: la recogida del día (bloques 1 y 2). Diseño:
+// docs/diseno/epica-15021-logistica-recogida-del-dia.md §5.1 y §5.2 (con el delta del bloque 2,
+// docs/diseno/epica-15021-bloque2-ruta-delta.md §6). Migraciones: 0359_flito_logistica_recogida.sql (bloque 1) y
+// 0367_flito_logistica_ruta_mensajero.sql (bloque 2).
 //
-// Siete tablas: recogidas (una fila por ENVÍO), OT (organismo × proveedor dentro de un envío), ítems (un documento
-// por fila), exclusiones (in-house / por correo), parámetros (una fila), festivos y cierres históricos (depuración).
+// Bloque 1, siete tablas: recogidas (una fila por ENVÍO), OT (organismo × proveedor dentro de un envío), ítems (un
+// documento por fila), exclusiones (in-house / por correo), parámetros (una fila), festivos y cierres históricos.
+// Bloque 2 (la ruta del mensajero), dos más: lotes (uno por compañía al cerrar la OT) y novedades de la ruta.
 //
 // **Una recogida es un envío.** Ninguna tabla asume una recogida por fecha: no hay columna de fecha en la recogida y
 // ningún único limita cuántas hay en un día. `numero` es el número del día en hora de Bogotá («Recogida 3»): solo
 // ordena, cuenta las anuladas y no se reutiliza; su único (`uq_flito_log_recogidas_dia_numero`) es red de seguridad.
 //
 // CHECKs declarados AQUÍ y en la migración (lección 0157: un CHECK que solo vive en la base sorprende al primer INSERT
-// con 23514). FK solo SQL: `flito_logistica_recogida_ots.firmante_id` → `flito_logistica_recogida_firmantes`.
+// con 23514). FK solo SQL: `flito_logistica_recogida_ots.firmante_id` → `flito_logistica_recogida_firmantes` y
+// `flito_logistica_recogida_lotes.traslado_id` → `flito_logistica_traslados`.
 //
 // PII (Ley 1581): ninguna columna lleva datos del titular; solo ids, estados y motivos operativos escritos por
 // Operaciones o el mensajero.
@@ -20,7 +24,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import {
-  users, organismosTransitoConfig, flitoTramites, flitoProveedoresLogistica, flitoLogisticaDocumentos,
+  users, clients, organismosTransitoConfig, flitoTramites, flitoProveedoresLogistica, flitoLogisticaDocumentos,
+  flitoLogisticaMotivosLlegada,
 } from '../schema.js';
 import { flitoLogisticaTipoDocEnum } from './_comunes.js';
 
@@ -205,4 +210,81 @@ export const flitoLogisticaCierresHistoricos = pgTable('flito_logistica_cierres_
   vivoUq: uniqueIndex('uq_flito_log_cierres_hist_vivo').on(t.tramiteId).where(sql`${t.revertidoEn} IS NULL`),
   loteIdx: index('idx_flito_log_cierres_hist_lote').on(t.lote),
   revertidoCk: check('ck_flito_log_cierres_hist_revertido', sql`(${t.revertidoEn} IS NULL) = (${t.motivoReversion} IS NULL)`),
+}));
+
+// ── Bloque 2: la ruta del mensajero (0367) ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * Lote del cierre de una OT (G4): uno por compañía con al menos un ítem `recogido`. El servidor lo arma con el defecto
+ * VIGENTE de la compañía (`clients.logistica_destino`, leído `FOR SHARE` al cerrar) y los `cambiosAFlit` del mensajero:
+ * el cierre en cola no puede fallar por el destino.
+ */
+export const flitoLogisticaRecogidaLotes = pgTable('flito_logistica_recogida_lotes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  recogidaOtId: uuid('recogida_ot_id').notNull().references(() => flitoLogisticaRecogidaOts.id, { onDelete: 'restrict' }),
+  companiaId: integer('compania_id').notNull().references(() => clients.id, { onDelete: 'restrict' }),
+  /** 'cliente' | 'flit'. Solo se cambia A FLIT (decisión 15). */
+  destino: varchar('destino', { length: 10 }).notNull(),
+  /** Copia de `clients.logistica_destino` vigente al cerrar. */
+  destinoDefecto: varchar('destino_defecto', { length: 10 }).notNull(),
+  /** Obligatorio si va a FLIT: el que eligió el mensajero o el del sistema `ruta_por_flit` (G6). */
+  motivoLlegadaId: uuid('motivo_llegada_id').references(() => flitoLogisticaMotivosLlegada.id, { onDelete: 'restrict' }),
+  motivoNota: varchar('motivo_nota', { length: 300 }),
+  /** FK SOLO SQL a `flito_logistica_traslados` (import circular): el tramo del cierre (N1, evento `cierre_ot`). */
+  trasladoId: uuid('traslado_id'),
+  creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  otCompaniaUq: uniqueIndex('uq_flito_log_rec_lotes_ot_compania').on(t.recogidaOtId, t.companiaId),
+  // Un tramo materializa a lo sumo un lote.
+  trasladoUq: uniqueIndex('uq_flito_log_rec_lotes_traslado').on(t.trasladoId).where(sql`${t.trasladoId} IS NOT NULL`),
+  destinoCk: check('ck_flito_log_rec_lotes_destino', sql`${t.destino} IN ('cliente','flit')`),
+  destinoDefectoCk: check('ck_flito_log_rec_lotes_destino_defecto', sql`${t.destinoDefecto} IN ('cliente','flit')`),
+  soloAFlitCk: check('ck_flito_log_rec_lotes_solo_a_flit', sql`${t.destino} = ${t.destinoDefecto} OR ${t.destino} = 'flit'`),
+  motivoFlitCk: check('ck_flito_log_rec_lotes_motivo_flit', sql`${t.destino} <> 'flit' OR ${t.motivoLlegadaId} IS NOT NULL`),
+  // G4: el lote que va al cliente no lleva motivo ni nota.
+  clienteSinMotivoCk: check('ck_flito_log_rec_lotes_cliente_sin_motivo',
+    sql`${t.destino} = 'flit' OR (${t.motivoLlegadaId} IS NULL AND ${t.motivoNota} IS NULL)`),
+}));
+
+/**
+ * Novedad de la ruta (G2, G5): alerta persistente para Operaciones de un duplicado, un extra sin trámite, un extra que
+ * se llevó el documento de otra OT o «lo físico manda» sobre un excluido. Las resoluciones solo registran: no mueven
+ * documentos ni crean tramos. Las abiertas (`resuelta_en IS NULL`) se listan todas, la más vieja primero (P10).
+ */
+export const flitoLogisticaRecogidaNovedades = pgTable('flito_logistica_recogida_novedades', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  recogidaOtId: uuid('recogida_ot_id').notNull().references(() => flitoLogisticaRecogidaOts.id, { onDelete: 'restrict' }),
+  /** 'duplicado' | 'extra_sin_tramite' | 'extra_reubicado' | 'recogido_excluido'. */
+  tipo: varchar('tipo', { length: 20 }).notNull(),
+  documentoId: uuid('documento_id').references(() => flitoLogisticaDocumentos.id, { onDelete: 'restrict' }),
+  /** En un duplicado, el documento que ya estaba (obligatorio en ese tipo). */
+  documentoExistenteId: uuid('documento_existente_id').references(() => flitoLogisticaDocumentos.id, { onDelete: 'restrict' }),
+  /** `recogido_excluido`: la exclusión que «lo físico manda» revirtió (de ahí salen `previo` y el contexto). */
+  exclusionId: uuid('exclusion_id').references(() => flitoLogisticaRecogidaExclusiones.id, { onDelete: 'restrict' }),
+  /** `extra_reubicado`: el ítem que quedó `reubicado` en la otra OT. `duplicado`: el ítem `recogido` anterior, si hay. */
+  itemRelacionadoId: uuid('item_relacionado_id').references(() => flitoLogisticaRecogidaItems.id, { onDelete: 'restrict' }),
+  /** El mensajero que la generó. */
+  creadoPorId: integer('creado_por_id').notNull().references(() => users.id),
+  creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  resueltaEn: timestamp('resuelta_en', { withTimezone: true }),
+  /** Siempre hay persona: la resolución manual o la automática de «Asignar trámite» / «Devolver». */
+  resueltaPorId: integer('resuelta_por_id').references(() => users.id),
+  /** 'asignado_tramite' | 'devuelto' | 'descartado' | 'sin_accion'. */
+  resolucion: varchar('resolucion', { length: 20 }),
+  notaResolucion: varchar('nota_resolucion', { length: 300 }),
+}, (t) => ({
+  // P10: la más vieja primero, `creado_en, id` (desempata las de una misma transacción).
+  abiertasIdx: index('idx_flito_log_rec_novedades_abiertas').on(t.creadoEn, t.id).where(sql`${t.resueltaEn} IS NULL`),
+  // Una sola abierta por documento y tipo: el servicio inserta con ON CONFLICT DO NOTHING sobre este objetivo.
+  documentoAbiertaUq: uniqueIndex('uq_flito_log_rec_novedades_documento_abierta').on(t.documentoId, t.tipo)
+    .where(sql`${t.resueltaEn} IS NULL AND ${t.documentoId} IS NOT NULL`),
+  otIdx: index('idx_flito_log_rec_novedades_ot').on(t.recogidaOtId),
+  tipoCk: check('ck_flito_log_rec_novedades_tipo', sql`${t.tipo} IN ('duplicado','extra_sin_tramite','extra_reubicado','recogido_excluido')`),
+  resolucionCk: check('ck_flito_log_rec_novedades_resolucion', sql`${t.resolucion} IS NULL OR ${t.resolucion} IN ('asignado_tramite','devuelto','descartado','sin_accion')`),
+  resueltaCk: check('ck_flito_log_rec_novedades_resuelta', sql`(${t.resueltaEn} IS NULL) = (${t.resolucion} IS NULL)`),
+  resueltaPorCk: check('ck_flito_log_rec_novedades_resuelta_por', sql`(${t.resueltaEn} IS NULL) = (${t.resueltaPorId} IS NULL)`),
+  notaCk: check('ck_flito_log_rec_novedades_nota', sql`${t.notaResolucion} IS NULL OR ${t.resueltaEn} IS NOT NULL`),
+  exclusionCk: check('ck_flito_log_rec_novedades_exclusion', sql`${t.tipo} <> 'recogido_excluido' OR ${t.exclusionId} IS NOT NULL`),
+  itemRelacionadoCk: check('ck_flito_log_rec_novedades_item_relacionado', sql`${t.tipo} <> 'extra_reubicado' OR ${t.itemRelacionadoId} IS NOT NULL`),
+  duplicadoCk: check('ck_flito_log_rec_novedades_duplicado', sql`${t.tipo} <> 'duplicado' OR ${t.documentoExistenteId} IS NOT NULL`),
 }));
