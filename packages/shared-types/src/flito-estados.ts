@@ -58,7 +58,7 @@ export const CONCEPTO_TARIFA_LABEL: Record<ConceptoTarifa, string> = {
   logistica: 'Negociación logística',
   logistica_cliente: 'Logística: entrega a cliente',
   logistica_flit: 'Logística: entrega a FLIT',
-  logistica_flit_cliente: 'FLIT → cliente',
+  logistica_flit_cliente: 'Logística: entrega de FLIT a cliente',
 };
 
 /** Conceptos de logística (sin tipo de trámite): el legado `logistica`, los dos de la HU #14106 y el de la Épica #15021. */

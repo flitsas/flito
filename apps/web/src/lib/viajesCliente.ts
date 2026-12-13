@@ -22,9 +22,15 @@ export function textoPrecioDestino(etiqueta: 'Cliente' | 'FLIT', precio: number 
   return `${etiqueta} ${formatoPrecio(precio)} por LT`;
 }
 
-export function avisoSinPrecio(nombre: string, destino: DestinoViaje = DESTINO_CLIENTE): string {
-  const cual = destino === DESTINO_FLIT ? 'a FLIT' : 'a cliente';
-  return `La compañía ${nombre} no tiene precio de entrega ${cual}.`;
+/** Tramo FLIT → cliente («Enviar a cliente»): se cobra con la tarifa `logistica_flit_cliente` (Épica #15021, N1). */
+export const TRAMO_FLIT_CLIENTE = 'flit_cliente' as const;
+/** El tramo al que le falta el precio: el destino de un viaje que sale del organismo, o FLIT → cliente. */
+export type TramoViaje = DestinoViaje | typeof TRAMO_FLIT_CLIENTE;
+
+const ENTREGA_DEL_TRAMO: Record<TramoViaje, string> = { cliente: 'a cliente', flit: 'a FLIT', flit_cliente: 'de FLIT a cliente' };
+
+export function avisoSinPrecio(nombre: string, tramo: TramoViaje = DESTINO_CLIENTE): string {
+  return `La compañía ${nombre} no tiene precio de entrega ${ENTREGA_DEL_TRAMO[tramo]}.`;
 }
 
 export function nuevaKey(): string {
@@ -56,10 +62,15 @@ export function mensajeCargarEntregas(e: unknown): { texto: string; reintentar: 
 /** Lo que ve el proveedor si el destino no se puede registrar: sin la palabra «precio» y sin enlace a Tarifas (HU #14353). */
 export const AVISO_VIAJE_NO_REGISTRABLE = 'Este viaje aún no se puede registrar. Avísele a Operaciones de FLITO para que complete la configuración de la compañía.';
 
+/** 422 PRECIO_TRASLADO_NO_CONFIGURADO: Operaciones ve qué precio falta; el proveedor, el aviso sin «precio» (ADR-0039 D4). */
+export function avisoPrecioNoConfigurado(nombre: string, tramo: TramoViaje, sinPrecios: boolean): string {
+  return sinPrecios ? AVISO_VIAJE_NO_REGISTRABLE : avisoSinPrecio(nombre, tramo);
+}
+
 /** Errores de POST /traslados → copy en el modal. Nunca el mensaje crudo. `destino` es el POST que falló. */
 export function mensajeRegistrarViaje(e: unknown, nombre: string, destino: DestinoViaje = DESTINO_CLIENTE, sinPrecios = false): string {
   const c = codigoDe(e);
-  if (c === 'PRECIO_TRASLADO_NO_CONFIGURADO') return sinPrecios ? AVISO_VIAJE_NO_REGISTRABLE : avisoSinPrecio(nombre, destino);
+  if (c === 'PRECIO_TRASLADO_NO_CONFIGURADO') return avisoPrecioNoConfigurado(nombre, destino, sinPrecios);
   if (c === 'MOTIVO_LLEGADA_REQUERIDO' || c === 'MOTIVO_LLEGADA_INACTIVO' || c === 'MOTIVO_LLEGADA_NO_EXISTE') {
     return 'Elija el motivo de llegada.';
   }
