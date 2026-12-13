@@ -44,6 +44,9 @@ import {
   startLogisticaRetencionCron, stopLogisticaRetencionCron,
 } from './modules/flito-logistica/flito-logistica-retencion.cron.js';
 import { startAvisosPurgaCron, stopAvisosPurgaCron } from './modules/flito-avisos/flito-avisos.cron.js';
+import {
+  startLogisticaAlertasCron, stopLogisticaAlertasCron,
+} from './modules/flito-logistica/flito-logistica-alertas.cron.js';
 import { startDespachoPush, stopDespachoPush } from './modules/flito-avisos/flito-avisos-push.despacho.js';
 import {
   startEnvioSoportesCron, stopEnvioSoportesCron,
@@ -165,6 +168,9 @@ const server = app.listen(env.PORT, () => {
     // Épica #15021 (ADR-0062 (f) W1): despacho del web push de avisos (patada tras el commit + barrido de 60 s, SKIP
     // LOCKED, sin candado). Sin claves VAPID no arranca y el log lo dice; la campana sigue igual.
     startDespachoPush();
+    // Épica #15021, bloque 5 (delta §3.3): alertas diarias de logística (sin recoger, OT abierta) a Operaciones y al
+    // líder del proveedor, una por usuario y tipo por día hábil. 07:00 hora de Colombia; candado `flito-logistica-alertas`.
+    startLogisticaAlertasCron();
     // Épica #14712 (ADR-0060): envío de soportes por correo — latido multi-hora Bogotá. Apagado salvo
     // ENVIO_SOPORTES_CRON=true. Candado `flito-envio-soportes-encolado` solo en la fase de encolado.
     startEnvioSoportesCron();
@@ -239,6 +245,7 @@ function shutdown(signal: string) {
   stopLogisticaRetencionCron();
   stopAvisosPurgaCron();
   stopDespachoPush();
+  stopLogisticaAlertasCron();
   stopEnvioSoportesCron();
   stopInformesCron();
   stopSoatMasivoCron();

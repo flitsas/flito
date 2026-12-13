@@ -69,6 +69,8 @@ export * from './flito-logistica.js';
 export * from './flito-logistica-barcode.js';
 // Épica #15021 (ADR-0062): la recogida del día (contrato de `/api/flito/logistica/recogida`).
 export * from './flito-logistica-recogida.js';
+// Épica #15021, bloque 5: historial por placa (contrato de `POST /api/flito/logistica/historial/buscar`).
+export * from './flito-logistica-historial.js';
 // Campos OCR (SOAT / impuesto / factura de venta) con confianza por campo y motivos de revisión.
 export * from './flito-ocr.js';
 // Canal Cliente del SOAT: de dónde salió cada dato del propietario (factura / RUNT / manual).

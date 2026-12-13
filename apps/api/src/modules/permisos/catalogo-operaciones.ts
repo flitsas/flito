@@ -61,6 +61,7 @@ const REC_VER = ['Ver la recogida', 'Consultar la recogida del día: los documen
 const REC_OPERAR = ['Enviar y operar la recogida', 'Mandar a recoger con su mensajero, marcar documentos en lote, devolverlos a pendientes, liberar una OT y ajustar parámetros, festivos, organismos en ruta y cierres históricos.'] as const;
 const REC_ASIGNAR = ['Cambiar el mensajero de una OT', 'Cambiar el mensajero de una OT ya enviada mientras el mensajero no la haya empezado.'] as const;
 const LOGD = 'flito-logistica/flito-logistica-direcciones.routes.ts'; // Épica #15021 (bloque 4)
+const LOGH = 'flito-logistica/flito-logistica-historial.routes.ts'; // Épica #15021, bloque 5
 // Épica #15021 (bloque 4): los textos de las dos funciones de la libreta de direcciones, idénticos a los de la 0366.
 const DIR_VER = ['Ver las direcciones de entrega', 'Consultar la libreta de direcciones de entrega de una compañía para elegir a dónde se lleva una entrega.'] as const;
 const DIR_GESTIONAR = ['Gestionar las direcciones de entrega', 'Agregar, editar y desactivar las direcciones de entrega de una compañía y marcar la predeterminada. Nunca se borran: desactivar conserva lo que ya salió en las actas.'] as const;
@@ -360,6 +361,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGR} GET /novedades`, 'logistica.recogida.ver', ...REC_VER),
   op(`${LOGR} POST /novedades/:id/resolver`, 'logistica.recogida.operar', ...REC_OPERAR),
   op(`${LOGR} GET /ots/:otId/items`, 'logistica.recogida.ver', ...REC_VER),
+  // Épica #15021, bloque 5: el historial por placa. Misma función (y mismos textos) que las otras lecturas del documento.
+  op(`${LOGH} POST /buscar`, 'logistica.consola.ver', 'Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),
