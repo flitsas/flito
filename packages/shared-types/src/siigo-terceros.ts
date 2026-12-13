@@ -186,6 +186,9 @@ export const CLIENTS_COLUMNAS_SIN_PII = [
   // Épica #15021 (0359): fecha en que la compañía encendió la logística. Es configuración operativa de
   // la compañía, no un dato del titular.
   'logisticaHabilitadaEn',
+  // Épica #15021 (bloque 2, 0367, G7): a dónde va por defecto el lote de la compañía al cerrar una OT
+  // ('cliente' | 'flit'). Parametrización, como sus vecinas: no identifica a nadie.
+  'logisticaDestino',
 ] as const;
 
 /**

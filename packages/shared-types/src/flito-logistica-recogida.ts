@@ -1,6 +1,7 @@
 // Épica #15021 (ADR-0062) — Logística administrada: la recogida del día. Contrato de `/api/flito/logistica/recogida`
-// (diseño §7.1 y §11). Bloque 1: «Hoy», envíos con su mensajero, OT, devoluciones, lote, parámetros y festivos. El
-// bloque 2 («Mi ruta») suma aquí sus DTO cuando llegue su F0.
+// (diseño §7.1 y §11). Bloque 1: «Hoy», envíos con su mensajero, OT, devoluciones, lote, parámetros y festivos.
+// Bloque 2 (la ruta del mensajero, al final del archivo): paradas de «Mi ruta», marcar, extras, cierre de la OT con sus
+// lotes, novedades y avance de la OT (delta docs/diseno/epica-15021-bloque2-ruta-delta.md, G1–G9).
 //
 // Módulo PURO (sin zod ni side-effects): lo consumen API y web. Los esquemas Zod viven en la ruta.
 //
@@ -160,6 +161,8 @@ export interface OtRecogidaDto {
   asignadoEn: string;
   estado: EstadoOtRecogida;
   iniciadaEn: string | null;
+  /** Bloque 2 (G9) [P11]: cuándo el mensajero cerró la OT. Con `estado`, `iniciadaEn` y `cifras` arma el avance de «Hoy». */
+  cerradaEn: string | null;
   diasAbierta: number;
   alerta: boolean;
   /** Concurrencia optimista: se manda en `CambiarMensajeroCuerpo`. */
@@ -429,4 +432,378 @@ export interface ReabrirCierreHistoricoCuerpo {
 
 export interface ReabrirCierreHistoricoDto {
   reabierto: true;
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// Bloque 2 — La ruta del mensajero (delta docs/diseno/epica-15021-bloque2-ruta-delta.md, G1–G9).
+//
+// Rutas relativas a `/api/flito/logistica/recogida`, salvo `GET /api/flito/logistica/mi-ruta`. Ningún DTO de este bloque
+// lleva propietario, cédula ni contacto del titular (no registran `logPiiAccess`, mismo criterio que «Hoy»); la placa
+// viaja en el cuerpo, nunca en una URL. Las etiquetas `[Pn]` marcan la decisión cerrada de la que depende cada regla
+// (delta §0), para ajustarlas con un grep.
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+// ── Catálogos del bloque 2 ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** Estados VIVOS de un ítem en la parada: fuera `devuelto` (lo devolvió Operaciones) y `reubicado` (otro mensajero). */
+export const ESTADOS_ITEM_PARADA = ['esperado', 'recogido', 'no_estaba'] as const;
+export type EstadoItemParada = (typeof ESTADOS_ITEM_PARADA)[number];
+
+/** Destino de un lote al cerrar la OT (G7). El defecto de cada compañía es `clients.logistica_destino` ('flit' al nacer). */
+export const DESTINOS_LOGISTICA = ['cliente', 'flit'] as const;
+export type DestinoLogistica = (typeof DESTINOS_LOGISTICA)[number];
+
+/** De dónde salió el ítem: el envío de Operaciones o un extra del mensajero (G2). */
+export const ORIGENES_ITEM_RECOGIDA = ['envio', 'extra'] as const;
+export type OrigenItemRecogida = (typeof ORIGENES_ITEM_RECOGIDA)[number];
+
+// ── G1 + G3: «Mi ruta» con paradas ──────────────────────────────────────────────────────────────────────────────────
+
+/** La compañía de un documento de la parada, con su destino por defecto VIGENTE (G7). */
+export interface CompaniaParadaDto {
+  id: number;
+  nombre: string;
+  logisticaDestino: DestinoLogistica;
+}
+
+/** Un documento de la parada. Es también la respuesta de `POST /items/:itemId/marcar`. */
+export interface ItemParadaDto {
+  itemId: string;
+  tramiteId: string;
+  tipoDocumento: TipoDocumentoRecogida;
+  placa: string;
+  compania: CompaniaParadaDto;
+  estado: EstadoItemParada;
+  origen: OrigenItemRecogida;
+  marcadoEn: string | null;
+}
+
+/**
+ * Una parada = una OT `enviada` o `iniciada` que el usuario ve (`otVisibleEnRuta`: las suyas; todas las del alcance si
+ * opera ajenas). Dos OT del mismo organismo, de recogidas distintas, son dos paradas.
+ */
+export interface ParadaRutaDto {
+  otId: string;
+  recogida: { id: string; numero: number; enviadaEn: string };
+  organismo: { codigo: string; nombre: string };
+  /** Solo lo que deja ver `otVisibleEnRuta`. */
+  estado: Extract<EstadoOtRecogida, 'enviada' | 'iniciada'>;
+  iniciadaEn: string | null;
+  /** La UI lo pinta solo a quien opera ajenas (S9). */
+  mensajero: MensajeroRefDto;
+  /** Ítems vivos, del envío y extras. */
+  documentos: ItemParadaDto[];
+  /** G2: los resultados de los extras de esta OT. */
+  extras: ExtraParadaDto[];
+}
+
+/** Motivo elegible para «Pasar por FLIT» (G3): activo y sin `clave`. El del sistema no se elige a mano [P7]. */
+export interface MotivoLlegadaRefDto {
+  id: string;
+  nombre: string;
+}
+
+/** Documento de una entrega de «Mi ruta». Sin cambios: mudado de `flito-logistica.consulta.ts` (que lo re-exporta). */
+export interface RutaDocumento { id: string; placa: string | null; idFlit: string | null; numeroLt: string | null }
+
+/**
+ * Entrega de «Mi ruta» (G10; mudada de `flito-logistica.consulta.ts`, que la re-exporta): un acta `despachada` cuyo punto
+ * no es el organismo. Lleva la dirección de entrega (desde B4, la de la libreta o la ficha de la compañía): es un dato
+ * personal, y `GET /mi-ruta` registra su lectura en `pii_access_log`. Sin el contacto del acta desde el bloque 2. La ruta
+ * guardada en el celular NO incluye la dirección (P8).
+ */
+export interface RutaEntrega {
+  actaId: string; companiaNombre: string | null; direccionEntrega: string | null;
+  documentos: RutaDocumento[];
+  /** El `punto` del acta, expuesto como destino. El WHERE ya excluye `organismo`. */
+  destino: 'cliente' | 'flit';
+  trasladoId: string | null;
+}
+
+/** Forma de `GET /mi-ruta` antes del bloque 2 (solo entregas), mudada de `flito-logistica.consulta.ts`; sin `contactoNombre` desde B2a. */
+export interface MiRuta { entregas: RutaEntrega[] }
+
+/** `GET /api/flito/logistica/mi-ruta` (`no-store`) con el bloque 2: paradas, entregas y motivos elegibles. */
+export interface MiRutaDto {
+  /** [P8] «Su ruta de las …»: la hora que muestra la ruta guardada en el celular. */
+  generadoEn: string;
+  paradas: ParadaRutaDto[];
+  /** Sin cambios (G10). */
+  entregas: RutaEntrega[];
+  /** G3. */
+  motivosLlegada: MotivoLlegadaRefDto[];
+}
+
+// ── G1: marcar un documento ─────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Cuerpo de `POST /api/flito/logistica/escanear` (HU #14142, ADR-0039 §8), sin cambios: el código PDF417 (`rawValue`) o
+ * el ingreso manual (`placa` + `numeroLicencia` + `numeroLt`), excluyentes. El Zod es `escanearSchema`
+ * (`flito-logistica.escaneo-cuerpo.ts` en la API). La ruta del mensajero lo reusa en `MarcarItemCuerpo` y `ExtraCuerpo`.
+ */
+export interface EscaneoCuerpo {
+  rawValue?: string;
+  numeroLt?: string;
+  lat?: string;
+  lng?: string;
+  placa?: string;
+  numeroLicencia?: string;
+  /** Elige entre candidatos; excluyente con `dejarPendiente`. */
+  tramiteId?: string;
+  dejarPendiente?: boolean;
+  /** Solo aplica a la LT que se deja pendiente de trámite. */
+  organismoCodigo?: string;
+}
+
+/** Lo que el mensajero marca en un documento de su parada. */
+export const RESULTADOS_MARCA_ITEM = ['recogido', 'no_estaba'] as const;
+export type ResultadoMarcaItem = (typeof RESULTADOS_MARCA_ITEM)[number];
+
+/**
+ * `POST /items/:itemId/marcar` (body `.strict()`, `Idempotency-Key`) → `ItemParadaDto`. Por ítem: no hay lote [D-UX-1].
+ * [P2] `esperado → recogido | no_estaba` y `recogido ↔ no_estaba` mientras la OT no esté cerrada; marcar lo mismo dos
+ * veces es un 200 sin cambios. Marcar solo toca el ítem (y la primera escritura pasa la OT a `iniciada`).
+ */
+export interface MarcarItemCuerpo {
+  resultado: ResultadoMarcaItem;
+  escaneo?: EscaneoCuerpo;
+  numeroLt?: string;
+}
+
+// ── Catálogo de errores de las rutas del bloque 2 (N7): cada `codigo` que emiten, con la forma de su cuerpo ──────────
+// Tres cuerpos: `ErrorRutaDto` (escrituras del mensajero, con los ids en la raíz), `ErrorModuloRecogidaDto` (el cuerpo
+// del módulo, sin ids de la ruta) y `ErrorLecturaEscaneoDto` (la lectura del escaneo del extra, sin `codigo`). Fuera de
+// catálogo, como en todo el módulo: el 403 `{ error: 'Sin permisos' }` de la frontera y el 429 del limitador.
+
+/**
+ * Escrituras del mensajero (marcar, extra, cierre), cuerpo `ErrorRutaDto`. 409: `OT_REASIGNADA` (solo a un mensajero del
+ * proveedor de la OT; a cualquier otro, 403), `ITEM_DEVUELTO`, `ITEM_REUBICADO`, `ITEMS_SIN_MARCAR` y
+ * `DOCUMENTO_YA_RECOGIDO`. 400: `FIRMA_REQUERIDA`. 422: `MOTIVO_LLEGADA_INVALIDO` y `LICENCIA_NO_ENCONTRADA` (el extra
+ * no da con la licencia ni con el vehículo en su alcance). Más los del bloque 1 de `CODIGOS_ERROR_OT_EN_RUTA`.
+ */
+export const CODIGOS_ERROR_RUTA = [
+  'OT_REASIGNADA', 'ITEM_DEVUELTO', 'ITEM_REUBICADO', 'ITEMS_SIN_MARCAR', 'DOCUMENTO_YA_RECOGIDO', 'FIRMA_REQUERIDA',
+  'MOTIVO_LLEGADA_INVALIDO', 'LICENCIA_NO_ENCONTRADA',
+] as const;
+export type CodigoErrorRuta = (typeof CODIGOS_ERROR_RUTA)[number];
+
+/**
+ * Los del bloque 1 que las escrituras del mensajero responden con `ErrorRutaDto` (409): la OT cerrada o liberada, y
+ * `VERSION_OT` cuando la licencia cambió de parada dos veces mientras se marcaba o se agregaba (recargar la ruta).
+ */
+export const CODIGOS_ERROR_OT_EN_RUTA = ['OT_CERRADA', 'OT_LIBERADA', 'VERSION_OT'] as const satisfies readonly CodigoErrorOtRecogida[];
+export type CodigoErrorOtEnRuta = (typeof CODIGOS_ERROR_OT_EN_RUTA)[number];
+
+/** Error de la ruta: solo ids, ni placa ni nombres. El copy sale de lo que la UI ya tiene (o del contexto de la cola). */
+export interface ErrorRutaDto {
+  error: string;
+  codigo: CodigoErrorRuta | CodigoErrorOtEnRuta;
+  otId: string;
+  itemId?: string;
+}
+
+/**
+ * Las mismas rutas con el cuerpo del módulo, `ErrorModuloRecogidaDto`. 400 `DATOS_INVALIDOS` (con `campo`: el primero
+ * que no pasa). 404 `OT_NO_ENCONTRADA`, `ITEM_NO_ENCONTRADO` y `NOVEDAD_NO_ENCONTRADA`. 409 `NOVEDAD_RESUELTA` y
+ * `MOTIVO_LLEGADA_DEL_SISTEMA` (catálogo de motivos, G6). 422 `FIRMA_INVALIDA` (la imagen de la firma del cierre) y
+ * `RESOLUCION_NO_PERMITIDA` (resolver una novedad, Operaciones).
+ */
+export const CODIGOS_ERROR_MODULO_RECOGIDA = [
+  'DATOS_INVALIDOS', 'OT_NO_ENCONTRADA', 'ITEM_NO_ENCONTRADO', 'NOVEDAD_NO_ENCONTRADA', 'NOVEDAD_RESUELTA',
+  'MOTIVO_LLEGADA_DEL_SISTEMA', 'FIRMA_INVALIDA', 'RESOLUCION_NO_PERMITIDA',
+] as const;
+export type CodigoErrorModuloRecogida = (typeof CODIGOS_ERROR_MODULO_RECOGIDA)[number];
+
+export interface ErrorModuloRecogidaDto {
+  error: string;
+  codigo: CodigoErrorModuloRecogida;
+  campo?: string;
+}
+
+/**
+ * El extra por escaneo reusa la lectura de «Recoger licencias»: el 422 de un ingreso manual mal formado trae
+ * `detalle.code` y ningún `codigo`; el código ilegible, 400 con solo `error`.
+ */
+export const CODIGOS_LECTURA_ESCANEO = ['NUMERO_LT_SIN_PREFIJO', 'NUMERO_LICENCIA_REQUERIDO'] as const;
+export type CodigoLecturaEscaneo = (typeof CODIGOS_LECTURA_ESCANEO)[number];
+
+export interface ErrorLecturaEscaneoDto {
+  error: string;
+  detalle?: { code: CodigoLecturaEscaneo };
+}
+
+// ── G2: extras ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Resultado de un extra (decisión 6). */
+export const RESULTADOS_EXTRA = ['enlazado', 'reubicado', 'pendiente_tramite', 'duplicado'] as const;
+export type ResultadoExtra = (typeof RESULTADOS_EXTRA)[number];
+
+/** De dónde venía el documento: una exclusión revertida por «lo físico manda» o un ítem esperado en otra parada. */
+export const PREVIOS_EXTRA = ['in_house', 'por_correo', 'otra_parada'] as const;
+export type PrevioExtra = (typeof PREVIOS_EXTRA)[number];
+
+/** [P6] Placa del extra a mano, ya con `trim` y en mayúsculas: 5 a 7 letras o números. Va en el body (regla 14). */
+export const RE_PLACA_EXTRA = /^[A-Z0-9]{5,7}$/;
+
+/** `POST /ots/:otId/extras` (body `.strict()`, `Idempotency-Key`): el escaneo de la licencia o, a mano, solo la placa [P6]. */
+export type ExtraCuerpo = { escaneo: EscaneoCuerpo } | { placa: string };
+
+/** 200 del extra. */
+export interface ExtraResultadoDto {
+  resultado: ResultadoExtra;
+  /** `null` = el texto genérico de «enlazado». */
+  previo: PrevioExtra | null;
+  /** Con `enlazado` y `reubicado`. */
+  item: ItemParadaDto | null;
+  novedadId: string | null;
+}
+
+/** Un extra tal como lo relee la parada tras recargar (ítems `origen = 'extra'` + novedades del mensajero en la OT). */
+export interface ExtraParadaDto {
+  resultado: ResultadoExtra;
+  previo: PrevioExtra | null;
+  placa: string;
+  itemId: string | null;
+  novedadId: string | null;
+  creadoEn: string;
+}
+
+// ── G4: cierre de la OT ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Tope de compañías que el mensajero pasa a FLIT en un cierre. */
+export const MAX_CAMBIOS_A_FLIT = 20;
+/** Nombre de quien firma en el organismo: `trim`, 3–120, sin dígitos (la UI repite la regla). */
+export const MIN_NOMBRE_FIRMANTE_CIERRE = 3;
+export const MAX_NOMBRE_FIRMANTE_CIERRE = 120;
+
+/** Una compañía que el mensajero pasó a FLIT. `motivoNota`: `trim`, hasta 300. */
+export interface CambioAFlitCuerpo {
+  companiaId: number;
+  motivoLlegadaId: string;
+  motivoNota?: string;
+}
+
+/**
+ * `POST /ots/:otId/cerrar` (body `.strict()`, `Idempotency-Key`) → `CierreOtDto`. El cliente manda SOLO las compañías que
+ * pasó a FLIT; el servidor arma todos los lotes con el defecto VIGENTE al cerrar, así el cierre en cola no falla por el
+ * destino. Una compañía de `cambiosAFlit` sin recogidos en la OT se ignora.
+ */
+export interface CerrarOtCuerpo {
+  /**
+   * [P3] [N1/B3/N10] Obligatoria si al cerrar queda algo que firmar (si no, 400 `FIRMA_REQUERIDA`): los recogidos que
+   * siguen en el pool sin acta de organismo ni firmante previos, más las LT pendientes de los extras de la OT que aún no
+   * tienen firma. Si no queda nada que firmar, se ignora y no se guarda. Sin cédula.
+   */
+  firmante?: { nombre: string; firma: string };
+  /** 0–20, sin `companiaId` repetido. */
+  cambiosAFlit: CambioAFlitCuerpo[];
+  /** `false` con algún `esperado` → 409 `ITEMS_SIN_MARCAR`. La UI manda `true` si el mensajero confirmó los faltantes. */
+  pendientesComoNoEstaba: boolean;
+  /** S10: opcionales, como en «Recoger licencias». */
+  lat?: number;
+  lng?: number;
+}
+
+/** Un lote del cierre: una compañía con documentos recogidos y a dónde van. */
+export interface LoteCerradoDto {
+  companiaId: number;
+  companiaNombre: string;
+  destino: DestinoLogistica;
+  destinoDefecto: DestinoLogistica;
+  documentos: number;
+  /** El tramo que lo materializó (N1, evento `cierre_ot`); `null` si no se creó. */
+  trasladoId: string | null;
+}
+
+export interface CierreOtDto {
+  otId: string;
+  cerradaEn: string;
+  recogidos: number;
+  noEstaba: number;
+  lotes: LoteCerradoDto[];
+}
+
+// ── G5: novedades de la ruta ────────────────────────────────────────────────────────────────────────────────────────
+
+export const TIPOS_NOVEDAD_RECOGIDA = ['duplicado', 'extra_sin_tramite', 'extra_reubicado', 'recogido_excluido'] as const;
+export type TipoNovedadRecogida = (typeof TIPOS_NOVEDAD_RECOGIDA)[number];
+
+export const RESOLUCIONES_NOVEDAD = ['asignado_tramite', 'devuelto', 'descartado', 'sin_accion'] as const;
+export type ResolucionNovedad = (typeof RESOLUCIONES_NOVEDAD)[number];
+
+/** Las que Operaciones elige a mano en «Resolver». `asignado_tramite` solo la pone «Asignar trámite» de «LT pendientes». */
+export const RESOLUCIONES_MANUALES_NOVEDAD = ['sin_accion', 'descartado', 'devuelto'] as const satisfies readonly ResolucionNovedad[];
+export type ResolucionManualNovedad = (typeof RESOLUCIONES_MANUALES_NOVEDAD)[number];
+
+/**
+ * [P4] Resoluciones manuales permitidas por tipo; fuera de ellas, 422 `RESOLUCION_NO_PERMITIDA`. `extra_sin_tramite` no
+ * se resuelve a mano: se cierra solo, en la misma transacción de «Asignar trámite» de «LT pendientes».
+ */
+export const RESOLUCIONES_POR_TIPO_NOVEDAD: Readonly<Record<TipoNovedadRecogida, readonly ResolucionManualNovedad[]>> = {
+  duplicado: ['sin_accion', 'descartado', 'devuelto'],
+  recogido_excluido: ['sin_accion'],
+  extra_reubicado: ['sin_accion'],
+  extra_sin_tramite: [],
+};
+
+/** Contexto de la novedad para la tarjeta de Operaciones; `null` en `extra_sin_tramite`. */
+export type ContextoNovedadDto =
+  /** `duplicado`: la recogida anterior. Por el flujo viejo («Recoger licencias», sin ítem), número y mensajero en `null`. */
+  | { tipo: 'recogida_anterior'; fecha: string | null; recogidaNumero: number | null; mensajeroNombre: string | null }
+  /** `recogido_excluido`: la exclusión que «lo físico manda» revirtió. */
+  | { tipo: 'exclusion_revertida'; exclusion: TipoExclusionRecogida; creadaPorNombre: string; creadaEn: string }
+  /** `extra_reubicado`: la OT de la que salió el documento. */
+  | { tipo: 'ot_origen'; recogidaNumero: number; mensajeroNombre: string };
+
+/** `GET /novedades` → `NovedadRecogidaDto[]` (`no-store`): todas las abiertas, la más vieja primero, sin filtro de fecha [P10]. */
+export interface NovedadRecogidaDto {
+  id: string;
+  tipo: TipoNovedadRecogida;
+  creadaEn: string;
+  placa: string | null;
+  tipoDocumento: TipoDocumentoRecogida | null;
+  /** `null` en «sin trámite». */
+  tramite: { id: string; numero: string; tipo: string } | null;
+  compania: { id: number; nombre: string } | null;
+  organismo: { codigo: string; nombre: string };
+  recogida: { id: string; numero: number; enviadaEn: string };
+  /** Quien la generó. */
+  mensajero: MensajeroRefDto;
+  contexto: ContextoNovedadDto | null;
+}
+
+/** `POST /novedades/:id/resolver` (body `.strict()`) → `NovedadRecogidaDto`. 409 si ya está resuelta. `nota`: `trim`, hasta 300. */
+export interface ResolverNovedadCuerpo {
+  resolucion: ResolucionManualNovedad;
+  nota?: string;
+}
+
+// ── G6: motivos de llegada del sistema ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Motivo de llegada a FLIT tal como lo devuelve el catálogo (`/api/flito/logistica/motivos-llegada`). `esSistema` = tiene
+ * `clave` (N1, 0363): no se renombra ni se desactiva (409 `MOTIVO_LLEGADA_DEL_SISTEMA`) y se lista al final. La `clave`
+ * no viaja.
+ */
+export interface MotivoLlegadaDto {
+  id: string;
+  nombre: string;
+  activo: boolean;
+  orden: number;
+  esSistema: boolean;
+}
+
+// ── G9: avance de la OT en «Hoy» [P11] ──────────────────────────────────────────────────────────────────────────────
+
+/** `GET /ots/:otId/items` → `ItemOtDto[]` (`no-store`): el estado de cada documento vivo de la OT («Ver documentos»). */
+export interface ItemOtDto {
+  itemId: string;
+  tramiteId: string;
+  tipoDocumento: TipoDocumentoRecogida;
+  placa: string;
+  companiaNombre: string;
+  /** Vivos: esperado | recogido | no_estaba. */
+  estado: EstadoItemParada;
+  origen: OrigenItemRecogida;
+  marcadoEn: string | null;
 }

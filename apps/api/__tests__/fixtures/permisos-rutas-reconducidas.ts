@@ -335,6 +335,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'PATCH', ruta: '/:id', codigo: 'logistica.direcciones.gestionar' },
   { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/:id/predeterminada', codigo: 'logistica.direcciones.gestionar' },
   { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/:id/desactivar', codigo: 'logistica.direcciones.gestionar' },
+  // Épica #15021, bloque 2: la ruta del mensajero (sin función nueva).
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/items/:itemId/marcar', codigo: 'logistica.recogida.confirmar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/ots/:otId/extras', codigo: 'logistica.documento.escanear' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/ots/:otId/cerrar', codigo: 'logistica.recogida.confirmar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/novedades', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/novedades/:id/resolver', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/ots/:otId/items', codigo: 'logistica.recogida.ver' },
   // flito-conciliacion/flito-conciliacion.routes.ts
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'POST', ruta: '/boletas', codigo: 'conciliacion.boleta.cargar' },
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'GET', ruta: '/boletas', codigo: 'conciliacion.boletas.listar' },

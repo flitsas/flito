@@ -11,7 +11,7 @@ import { audit } from '../../shared/middleware/audit.js';
 import { soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import {
   MotivoLlegadaDelSistemaError, MotivoLlegadaDuplicadoError, MotivoLlegadaNoEncontradoError,
-  actualizarMotivoLlegada, cambiarEstadoMotivoLlegada, crearMotivoLlegada, listarMotivos, motivoLlegadaDto,
+  actualizarMotivoLlegada, cambiarEstadoMotivoLlegada, crearMotivoLlegada, listarMotivos, listarMotivosElegibles, motivoLlegadaDto,
 } from './flito-logistica-motivos.service.js';
 
 const router = Router();
@@ -40,7 +40,8 @@ router.get('/', soloSinEnlaceOProveedor(), async (req: Request, res: Response) =
   if (!req.user) { res.status(401).json({ error: 'Token requerido' }); return; }
   const soloActivos = req.query.soloActivos === 'true';
   if (soloActivos && (await funcionesConcedidas(req, ['logistica.traslado.registrar', 'logistica.motivos.gestionar'])).size > 0) {
-    res.json((await listarMotivos({ soloActivos: true })).map(motivoLlegadaDto));
+    // [P7] El select de «Registrar viaje a FLIT»: sin los motivos del sistema (Épica #15021, G3).
+    res.json((await listarMotivosElegibles()).map(motivoLlegadaDto));
     return;
   }
   if (!(await tieneFuncion(req, 'logistica.motivos.gestionar'))) {

@@ -162,7 +162,9 @@ export async function documentosDelPool(exec: DbOrTx, o: { tramiteIds?: string[]
     proveedorLogisticaId: O.proveedorLogisticaId, proveedorNombre: flitoProveedores.nombre,
   }).from(I).innerJoin(O, eq(O.id, I.recogidaOtId)).innerJoin(R, eq(R.id, O.recogidaId))
     .innerJoin(users, eq(users.id, O.mensajeroId)).leftJoin(flitoProveedores, eq(flitoProveedores.id, O.proveedorLogisticaId))
-    .where(and(inArray(I.documentoId, ids), sql`${I.estado} = 'esperado'`, sql`${O.estado} IN ('enviada', 'iniciada')`)));
+    // [R2] Épica #15021, bloque 2: un ítem `recogido` en una OT abierta también es `en_ot` (el documento sigue `generado`
+    // hasta el cierre y el mensajero ya lo tiene en la mano): no vuelve a `por_enviar`.
+    .where(and(inArray(I.documentoId, ids), sql`${I.estado} IN ('esperado', 'recogido')`, sql`${O.estado} IN ('enviada', 'iniciada')`)));
   const codigos = [...new Set(bases.flatMap((b) => (b.organismoCodigo ? [b.organismoCodigo] : [])))];
   const organismos = codigos.length
     ? await exec.select({ codigo: organismosTransitoConfig.codigo, nombre: organismosTransitoConfig.alias, enRuta: organismosTransitoConfig.logisticaEnRuta })

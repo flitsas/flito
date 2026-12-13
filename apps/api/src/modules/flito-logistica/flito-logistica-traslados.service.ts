@@ -13,7 +13,7 @@ import { EstadoDocumentoLogistica, type MedioTramo } from '@operaciones/shared-t
 import { db } from '../../db/client.js';
 import { clients, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaTrasladoLts } from '../../db/schema.js';
 import { exigirTramiteResuelto, log, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
-import { listarMotivosActivos } from './flito-logistica-motivos.service.js';
+import { listarMotivosElegibles } from './flito-logistica-motivos.service.js';
 import type { DestinoTraslado } from './flito-logistica-precios.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
@@ -196,7 +196,8 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
 
       const motivos = new Map<string, { id: string; nota: string | null }>();
       if (destino === 'flit') {
-        const activos = new Set((await listarMotivosActivos()).map((m) => m.id));
+        // [P7] Épica #15021 (G3): el motivo del sistema no se elige a mano.
+        const activos = new Set((await listarMotivosElegibles()).map((m) => m.id));
         for (const id of ids) {
           const entrada = porEntrada.get(id);
           const motivoId = entrada?.motivoLlegadaId ?? input.motivoLlegadaId;

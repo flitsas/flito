@@ -421,6 +421,14 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/logistica/recogida/organismos',                             'soloSinEnlaceOProveedor'], // lectura de «Organismos en ruta»
   ['PUT /api/flito/logistica/recogida/organismos/:codigo/en-ruta',             'soloSinEnlace'],
   ['POST /api/flito/logistica/recogida/cierres-historicos/:tramiteId/reabrir', 'soloSinEnlace'],
+  // Épica #15021, bloque 2 (la ruta del mensajero): el proveedor marca, agrega extras y cierra SUS OT y lee novedades y
+  // avance de lo suyo (alcance en el servicio); resolver una novedad es solo de Operaciones. Ids opacos en el path.
+  ['POST /api/flito/logistica/recogida/items/:itemId/marcar',                  'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/extras',                      'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/cerrar',                      'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/recogida/novedades',                              'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/novedades/:id/resolver',                'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/ots/:otId/items',                        'soloSinEnlaceOProveedor'],
   // Épica #15021 (B4, diseño §8): la libreta de direcciones de entrega, montada con `conAlcance` antes del router general.
   // La compañía, fuera; el proveedor entra a todo, pero solo a las compañías cuya logística presta (en el servicio).
   // Sin PII en la URL: solo ids.
