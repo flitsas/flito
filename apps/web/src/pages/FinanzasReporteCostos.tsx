@@ -607,14 +607,15 @@ export default function FinanzasReporteCostos() {
         />
       )}
 
-      {/* Solo lectura: no recibe `recarga` ni `onCambio` porque no escribe. Al cerrar, el kit devuelve
-          el foco al botón «Viajes» que lo abrió; el título es el respaldo si esa fila ya no está
-          (404 → «Actualizar el reporte»). */}
+      {/* Solo lectura salvo «Aplicar tarifa» (Épica #15021, D7): tras aplicar, `onActualizar` refresca la fila
+          (su «Logística» cambia), igual que el 404 («Actualizar el reporte»). Al cerrar, el kit devuelve el foco
+          al botón «Viajes» que lo abrió; el título es el respaldo si esa fila ya no está. */}
       {viajesDe && (
         <PanelViajesLogistica
           tramiteId={viajesDe.tramiteId}
           idFlit={viajesDe.idFlit}
           placa={viajesDe.placa}
+          empresa={viajesDe.empresa}
           onClose={() => setViajesDe(null)}
           onActualizar={refrescar}
           restoreFocusRef={tituloRef}

@@ -22,13 +22,14 @@ import Pestanas from '../components/flit/Pestanas';
 import { FlitCard } from '../components/flit/flitPageKit';
 import { toastError } from '../components/flit/ToastFlito';
 import ViajesACliente from '../components/flito/logistica/ViajesACliente';
-import { LlegadaFlitModal } from '../components/flito/ruta/LlegadaFlit';
 import ViajesMasivo from '../components/flito/logistica/ViajesMasivo';
 import TabMotivosLlegada from '../components/flito/logistica/TabMotivosLlegada';
 import TabEntregas from '../components/flito/logistica/TabEntregas';
 import TabTramites from '../components/flito/logistica/TabTramites';
 import TabActas from '../components/flito/logistica/TabActas';
 import ModalDespacharActa from '../components/flito/logistica/ModalDespacharActa';
+import ModalAnularViaje from '../components/flito/logistica/ModalAnularViaje';
+import ModalTransportadoraEntrego from '../components/flito/logistica/ModalTransportadoraEntrego';
 import { ActaDetalleModal, DetalleModal, MotivoModal } from '../components/flito/logistica/ModalesConsola';
 import { AvisoNoActualizado, type ActaDetalle, type TramiteDetalle } from '../components/flito/logistica/consolaLogistica';
 import BandejaLtPendientes from '../components/flito/logistica/bandeja/BandejaLtPendientes';
@@ -38,6 +39,9 @@ import { FUNCION_RESOLVER_TRAMITE } from '../components/flito/logistica/bandeja/
 // Épica #15021: «Hoy» va en el chunk de Logística (esta página ya es `lazy()` en App.tsx), no en el de /login.
 import EtapaHoy from '../components/flito/logistica/hoy/EtapaHoy';
 import { FUNCION_RECOGIDA_VER } from '../components/flito/logistica/hoy/piezasHoy';
+// Épica #15021, B3U-b: «En camino» y «En FLIT», autónomas (cargan lo suyo y traen sus cuatro estados), en el mismo chunk.
+import SeccionEnCamino, { FUNCION_FLIT_RECIBIR } from '../components/flito/logistica/en-camino/SeccionEnCamino';
+import SeccionEnFlit from '../components/flito/logistica/en-flit/SeccionEnFlit';
 
 type ActaFila = ActaFilaLogistica;
 interface Facetas {
@@ -47,7 +51,7 @@ interface Facetas {
 }
 type Listado = ListadoTramitesLogistica;
 
-type Tab = 'hoy' | 'tramites' | 'viajes-cliente' | 'entregas' | 'actas' | 'viajes' | 'pendientes' | 'motivos-llegada';
+type Tab = 'hoy' | 'en-camino' | 'en-flit' | 'tramites' | 'viajes-cliente' | 'entregas' | 'actas' | 'viajes' | 'pendientes' | 'motivos-llegada';
 type CargaFacetas = 'cargando' | 'ok' | 'error' | 'error403';
 
 const DEBOUNCE_BUSCAR_MS = 400;
@@ -71,7 +75,11 @@ export default function FlitoLogistica() {
     // D7: `POST /actas/:id/despachar` da 403 al enlace compañía, aunque tenga la función.
     despachar: hasFuncion('logistica.actas.despachar') && tipoEnlace !== 'compania',
     devolver: hasFuncion('logistica.actas.devolver'),
-    firmarLlegada: hasFuncion('logistica.actas.firmar_flit') && !esProveedor,
+    // Épica #15021: el acta de paquetería no tiene mensajero, así que el API solo deja devolverla con esta función.
+    operarAjenas: hasFuncion('logistica.actas.operar_ajenas'),
+    // Épica #15021 (P7, P13): con sesión y solo sin enlace la primera; la segunda, también el proveedor (como la ruta).
+    entregarTransportadora: hasFuncion('logistica.actas.entregar') && !conEnlace,
+    anularProgramacion: hasFuncion('logistica.traslado.anular') && tipoEnlace !== 'compania',
   };
   const puedeNovedad = hasFuncion('logistica.documento.reportar_novedad');
   const puedeVerDocumento = hasFuncion('logistica.documento.ver');
@@ -92,6 +100,10 @@ export default function FlitoLogistica() {
   const puedeFiltrar = hasFuncion('logistica.consola.filtrar');
   // Épica #15021: la recogida del día. El API la sirve a usuarios sin enlace y al proveedor (`soloSinEnlaceOProveedor`).
   const puedeVerRecogida = hasFuncion(FUNCION_RECOGIDA_VER) && (!conEnlace || esProveedor);
+  // Épica #15021, B3U-b: «En camino» y «En FLIT» (`soloSinEnlaceOProveedor` + `logistica.consola.ver`). Recibir en FLIT
+  // es solo sin enlace (`logistica.flit.recibir`).
+  const puedeVerFlit = hasFuncion('logistica.consola.ver') && (!conEnlace || esProveedor);
+  const puedeRecibirEnFlit = hasFuncion(FUNCION_FLIT_RECIBIR) && !conEnlace;
 
   const [tabSel, setTab] = useState<Tab | null>(null);
   // Pestañas cuyo endpoint respondió 403 con la página abierta: se quitan de la barra.
@@ -122,7 +134,8 @@ export default function FlitoLogistica() {
   const [motivoModal, setMotivoModal] = useState<{ tipo: 'novedad' | 'devolucion'; id: string; trasladoId?: string; llave?: string } | null>(null);
   const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
   const [despacharActa, setDespacharActa] = useState<ActaFila | null>(null);
-  const [llegadaFlit, setLlegadaFlit] = useState<ActaFila | null>(null);
+  const [transportadoraActa, setTransportadoraActa] = useState<ActaFila | null>(null);
+  const [anularActa, setAnularActa] = useState<ActaFila | null>(null);
   const [actaDetalle, setActaDetalle] = useState<ActaDetalle | null>(null);
 
   useEffect(() => {
@@ -232,6 +245,7 @@ export default function FlitoLogistica() {
 
   const TABS_TODAS: Array<{ key: Tab; label: string; badge?: number }> = [
     ...(puedeVerRecogida ? [{ key: 'hoy' as const, label: 'Hoy' }] : []),
+    ...(puedeVerFlit ? [{ key: 'en-camino' as const, label: 'En camino' }, { key: 'en-flit' as const, label: 'En FLIT' }] : []),
     ...(puedeVerTramites ? [{ key: 'tramites' as const, label: 'Trámites', badge: data?.total }] : []),
     ...(puedeRegistrarViaje ? [{ key: 'viajes-cliente' as const, label: 'Viajes', badge: registradas || undefined }] : []),
     ...(puedeVerEntregas ? [{ key: 'entregas' as const, label: 'Entregas' }] : []),
@@ -241,8 +255,11 @@ export default function FlitoLogistica() {
     ...(puedeGestionarMotivos ? [{ key: 'motivos-llegada' as const, label: 'Motivos de llegada' }] : []),
   ];
   const TABS = TABS_TODAS.filter((t) => !perdidas.has(t.key));
-  // Pestaña inicial = la primera visible; si la elegida desaparece (403), pasa a la primera visible.
-  const tab: Tab | null = TABS.some((t) => t.key === tabSel) ? tabSel : (TABS[0]?.key ?? null);
+  // Pestaña inicial = la primera visible; si la elegida desaparece (403), pasa a la primera visible. Épica #15021
+  // (decisión B3U-b): «En camino» y «En FLIT» no cambian la pestaña de entrada; con «Hoy» se entra a «Hoy» y sin ella,
+  // a la de siempre. Solo si son las únicas, se entra a la primera de ellas.
+  const entrada = TABS.find((t) => t.key !== 'en-camino' && t.key !== 'en-flit') ?? TABS[0];
+  const tab: Tab | null = TABS.some((t) => t.key === tabSel) ? tabSel : (entrada?.key ?? null);
 
   // Refresco silencioso al volver a Viajes o Trámites (sin esqueleto; no se borra lo ya visto).
   const montado = useRef(false);
@@ -308,6 +325,9 @@ export default function FlitoLogistica() {
           onVerLtPendientes={() => setTab('pendientes')} onSinAcceso={() => perder('hoy')} />
       )}
 
+      {tab === 'en-camino' && puedeVerFlit && <SeccionEnCamino onSinAcceso={() => perder('en-camino')} onCambio={cargarActas} />}
+      {tab === 'en-flit' && puedeVerFlit && <SeccionEnFlit onSinAcceso={() => perder('en-flit')} onCambio={cargarActas} />}
+
       {tab === 'viajes' && puedeViajesAdicionales && <ViajesMasivo />}
 
       {/* ── Pestaña 1: Trámites (tabla general) ── */}
@@ -366,7 +386,8 @@ export default function FlitoLogistica() {
           vacio={conEnlace
             ? 'Aún no hay actas. Cuando registre un viaje, su acta aparece aquí. Las de recogida están en Mi ruta › Mis recogidas.'
             : 'Aún no hay actas. Vaya a «Viajes» y registre el viaje de una compañía con LT clasificadas.'}
-          permisos={permisosActas}
+          // «Recibir en «En camino»» lleva a esa pestaña (D4): solo si quien la ve puede recibir y la pestaña sigue.
+          permisos={{ ...permisosActas, recibirEnCamino: puedeRecibirEnFlit && TABS.some((t) => t.key === 'en-camino') }}
           onVer={(a) => verActa(a.id)}
           onDespachar={setDespacharActa}
           onDevolver={(a) => {
@@ -375,7 +396,9 @@ export default function FlitoLogistica() {
             const porTraslado = esProveedor && a.punto === 'flit' && a.trasladoId;
             setMotivoModal({ tipo: 'devolucion', id: a.id, ...(porTraslado ? { trasladoId: a.trasladoId as string, llave: nuevaKey() } : {}) });
           }}
-          onFirmarLlegada={setLlegadaFlit}
+          onRecibirEnCamino={() => setTab('en-camino')}
+          onTransportadoraEntrego={setTransportadoraActa}
+          onAnularProgramacion={setAnularActa}
         />
       )}
 
@@ -390,13 +413,22 @@ export default function FlitoLogistica() {
       {motivoModal && (
         <MotivoModal tipo={motivoModal.tipo} busy={busy} error={errorMotivo} onClose={() => setMotivoModal(null)} onConfirmar={(motivo) => void confirmarMotivo(motivo)} />
       )}
-      {llegadaFlit?.trasladoId && (
-        <LlegadaFlitModal
-          actaId={llegadaFlit.id}
-          companiaNombre={llegadaFlit.companiaNombre}
-          trasladoId={llegadaFlit.trasladoId}
-          onClose={() => setLlegadaFlit(null)}
-          onListo={() => { setLlegadaFlit(null); cargar(); }}
+      {transportadoraActa && (
+        <ModalTransportadoraEntrego
+          acta={transportadoraActa}
+          onCerrar={() => setTransportadoraActa(null)}
+          onConfirmada={() => { setTransportadoraActa(null); cargar(); }}
+          onListaVieja={cargar}
+        />
+      )}
+      {anularActa?.trasladoId && (
+        <ModalAnularViaje
+          programacion={{
+            trasladoId: anularActa.trasladoId, companiaNombre: anularActa.companiaNombre ?? 'Sin compañía',
+            mensajeroNombre: anularActa.mensajeroNombre, documentos: anularActa.documentos,
+          }}
+          onClose={() => setAnularActa(null)}
+          onTermino={(r) => { setAnularActa(null); if (r.anulado || r.recargar || r.sinPermiso) cargar(); }}
         />
       )}
       {despacharActa && (
