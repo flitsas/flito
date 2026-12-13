@@ -5,6 +5,8 @@
 // instante (snapshot inmutable), `manual` fija el precio a mano. La numeración arranca en 2 y no se
 // renumera al quitar. Nada de esto sale en las actas ni en su PDF: es información de cobro.
 
+import type { ConceptoLineaLiquidable } from './flito-logistica-tramos.js';
+
 /** Cómo se fijó el precio del viaje. */
 export const MODOS_PRECIO_VIAJE = ['inicial', 'manual'] as const;
 export type ModoPrecioViaje = (typeof MODOS_PRECIO_VIAJE)[number];
@@ -84,7 +86,11 @@ export interface LineaTrasladoLogistica {
   trasladoId: string;
   /** 'flit' | 'cliente'. Las dos de un mismo documento, si están entregadas, entran las dos. */
   destino: 'flit' | 'cliente';
-  conceptoPrecio: 'logistica_cliente' | 'logistica_flit';
+  /**
+   * Épica #15021: los conceptos que entran a la liquidación (`CONCEPTOS_LINEA_LIQUIDABLES`). Un sello anterior
+   * solo trae `logistica_cliente` o `logistica_flit`.
+   */
+  conceptoPrecio: ConceptoLineaLiquidable;
   /** Precio congelado. 0 cuenta y suma 0. */
   precio: number;
   tarifaVigenciaId: string | null;

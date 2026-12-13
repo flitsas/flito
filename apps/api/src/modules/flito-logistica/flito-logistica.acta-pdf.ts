@@ -1,10 +1,14 @@
 // FLITO Logística — PDF del acta (tabla + dos firmas) (HU #14108 / #14112, ADR-0030 §9 y §11).
 // La cédula del firmante se imprime COMPLETA (Q6b). Se descifra solo aquí; los DTO no la llevan.
 // Cada generación con cédula y cada descarga registran `logPiiAccess` (NQ4).
+// Épica #15021 (ADR-0062 (e), §13.6): la firma confirmada con la sesión se imprime «Confirmado en FLITO por
+// <usuario>, <fecha>»; cada fila dice su tipo de documento y la placa no deja vacíos N.º licencia / N.º LT.
 
 import { and, eq } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Request } from 'express';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import type { TipoDocumentoLogistica } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
   clients, flitoLogisticaActaFirmas, flitoLogisticaActas, flitoLogisticaDocumentos,
@@ -56,7 +60,21 @@ async function cedulaDelFirmante(cab: {
   return { documento: claro || null, nombreOrganismo: null };
 }
 
-/** Genera el PDF del acta (empresa, tabla de LT, dos firmas), lo sube y fija pdfStorageKey (CA-13). */
+/** Rótulo corto de la columna «Documento» (el de shared-types no cabe en la tabla). */
+const TIPO_CORTO: Record<TipoDocumentoLogistica, string> = { licencia_transito: 'Licencia', placa: 'Placa', otro: 'Otro' };
+
+const fechaActa = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
+
+/** ADR-0062 (e): la firma de la sesión no lleva imagen; lo que la respalda es quién y cuándo (la IP, en `audit()`). */
+function confirmadaConSesion(modo: string | null, nombre: string | null, firmadoEn: Date | null): string | null {
+  if (modo !== 'sesion') return null;
+  const quien = nombre?.trim() || '—';
+  return `Confirmado en FLITO por ${quien.length > 40 ? `${quien.slice(0, 39)}…` : quien}${firmadoEn ? `, ${fechaActa(firmadoEn)}` : ''}`;
+}
+
+const firmaEntregaTabla = alias(flitoLogisticaActaFirmas, 'firma_entrega');
+
+/** Genera el PDF del acta (empresa, tabla de documentos, dos firmas), lo sube y fija pdfStorageKey (CA-13). */
 export async function generarActaPdf(actaId: string, req?: Request): Promise<string> {
   const [cab] = await db.select({
     companiaNombre: clients.name, direccion: flitoLogisticaActas.direccionEntrega,
@@ -67,12 +85,17 @@ export async function generarActaPdf(actaId: string, req?: Request): Promise<str
     punto: flitoLogisticaActas.punto, firmanteId: flitoLogisticaActas.firmanteId,
     recibeCifrado: flitoLogisticaActaFirmas.documentoCifrado, recibeFirmaId: flitoLogisticaActaFirmas.id,
     recibeNombre: flitoLogisticaActaFirmas.nombre,
+    recibeModo: flitoLogisticaActaFirmas.modo, recibeFirmadoEn: flitoLogisticaActaFirmas.firmadoEn,
+    entregaModo: firmaEntregaTabla.modo, entregaFirmaNombre: firmaEntregaTabla.nombre,
+    entregaFirmadoEn: firmaEntregaTabla.firmadoEn,
   }).from(flitoLogisticaActas)
     .leftJoin(clients, eq(flitoLogisticaActas.companiaId, clients.id))
     .leftJoin(flitoLogisticaActaFirmas, and(
       eq(flitoLogisticaActaFirmas.actaId, flitoLogisticaActas.id),
       eq(flitoLogisticaActaFirmas.rol, 'recibe'),
     ))
+    // Una firma por (acta, rol) (`uq_flito_log_acta_firmas_acta_rol`): el join no multiplica la fila.
+    .leftJoin(firmaEntregaTabla, and(eq(firmaEntregaTabla.actaId, flitoLogisticaActas.id), eq(firmaEntregaTabla.rol, 'entrega')))
     .where(eq(flitoLogisticaActas.id, actaId)).limit(1);
   if (!cab) throw new LogisticaError('Acta no encontrada', 404);
   const firmante = await cedulaDelFirmante(cab);
@@ -86,7 +109,7 @@ export async function generarActaPdf(actaId: string, req?: Request): Promise<str
   const docs = await db.select({
     placa: vehicles.plate, secretaria: organismosTransitoConfig.alias, organismoCodigo: flitoLogisticaDocumentos.organismoCodigo,
     propietario: flitoLogisticaDocumentos.propietarioNombre, numeroLicencia: flitoLogisticaDocumentos.numeroLicencia,
-    numeroLt: flitoLogisticaDocumentos.numeroLt,
+    numeroLt: flitoLogisticaDocumentos.numeroLt, tipo: flitoLogisticaDocumentos.tipo,
   }).from(flitoLogisticaDocumentos)
     .innerJoin(vehicles, eq(flitoLogisticaDocumentos.vehiculoId, vehicles.id))
     .leftJoin(organismosTransitoConfig, eq(flitoLogisticaDocumentos.organismoCodigo, organismosTransitoConfig.codigo))
@@ -105,19 +128,23 @@ export async function generarActaPdf(actaId: string, req?: Request): Promise<str
   };
   const clip = (s: string | null, max: number) => { const v = s ?? '—'; return v.length > max ? `${v.slice(0, max - 1)}…` : v; };
 
-  linea('Acta de entrega de licencias de tránsito', { size: 16, negrita: true });
+  // §13.6: con placas (u otros) el acta ya no es solo de licencias. Un acta solo de LT se imprime como siempre.
+  const soloLicencias = docs.every((d) => (d.tipo ?? 'licencia_transito') === 'licencia_transito');
+  const unidad = soloLicencias ? 'licencia(s)' : 'documento(s)';
+  linea(soloLicencias ? 'Acta de entrega de licencias de tránsito' : 'Acta de entrega de documentos de tránsito', { size: 16, negrita: true });
   linea(`Para: ${cab.companiaNombre ?? '—'}`, { size: 12, negrita: true });
   if (cab.direccion) linea(`Dirección de entrega: ${cab.direccion}`, { size: 9 });
   linea(`Acta N.º ${actaId}`, { size: 8, color: gris });
-  linea(`Generada: ${cab.creadoEn.toISOString().slice(0, 16).replace('T', ' ')}  ·  ${docs.length} licencia(s)`, { size: 8, color: gris });
+  linea(`Generada: ${fechaActa(cab.creadoEn)}  ·  ${docs.length} ${unidad}`, { size: 8, color: gris });
   y -= 6;
-  linea(`Placas: ${clip(docs.map((d) => d.placa ?? '—').join(', '), 110)}`, { size: 9 });
+  // La LT y la placa del mismo vehículo comparten placa: se nombra una vez.
+  linea(`Placas: ${clip([...new Set(docs.map((d) => d.placa ?? '—'))].join(', '), 110)}`, { size: 9 });
   y -= 6;
 
-  // Tabla: Placa | Secretaría | Propietario | N.º licencia | N.º LT.
+  // Tabla: Placa | Documento | Secretaría | Propietario | N.º licencia | N.º LT.
   const cols = [
-    { t: 'Placa', x: 40, w: 60 }, { t: 'Secretaría', x: 100, w: 110 }, { t: 'Propietario', x: 210, w: 150 },
-    { t: 'N.º licencia', x: 360, w: 100 }, { t: 'N.º LT', x: 460, w: 95 },
+    { t: 'Placa', x: 40, w: 55 }, { t: 'Documento', x: 95, w: 55 }, { t: 'Secretaría', x: 150, w: 95 },
+    { t: 'Propietario', x: 245, w: 125 }, { t: 'N.º licencia', x: 370, w: 95 }, { t: 'N.º LT', x: 465, w: 90 },
   ];
   const filaAlto = 16;
   const dibujarEncabezado = () => {
@@ -128,12 +155,18 @@ export async function generarActaPdf(actaId: string, req?: Request): Promise<str
   dibujarEncabezado();
   const maxFilas = Math.max(0, Math.floor((y - 150) / filaAlto));
   docs.slice(0, maxFilas).forEach((d) => {
-    const vals = [clip(d.placa, 10), clip(d.secretaria ?? d.organismoCodigo, 18), clip(d.propietario, 26), clip(d.numeroLicencia, 15), clip(d.numeroLt, 14)];
+    const tipo = (d.tipo ?? 'licencia_transito') as TipoDocumentoLogistica;
+    // La placa no tiene número de licencia ni de LT: «No aplica», no una celda vacía.
+    const esLicencia = tipo === 'licencia_transito';
+    const vals = [
+      clip(d.placa, 10), TIPO_CORTO[tipo] ?? clip(d.tipo, 10), clip(d.secretaria ?? d.organismoCodigo, 16), clip(d.propietario, 22),
+      esLicencia ? clip(d.numeroLicencia, 15) : 'No aplica', esLicencia ? clip(d.numeroLt, 14) : 'No aplica',
+    ];
     vals.forEach((v, i) => page.drawText(v, { x: cols[i].x + 2, y, size: 8, font, color: azul }));
     page.drawLine({ start: { x: 38, y: y - 3 }, end: { x: 557, y: y - 3 }, thickness: 0.3, color: rgb(0.85, 0.87, 0.9) });
     y -= filaAlto;
   });
-  if (docs.length > maxFilas) linea(`… y ${docs.length - maxFilas} licencia(s) más (ver detalle en la consola)`, { x: 40, size: 8, color: gris });
+  if (docs.length > maxFilas) linea(`… y ${docs.length - maxFilas} ${unidad} más (ver detalle en la consola)`, { x: 40, size: 8, color: gris });
 
   // Dos firmas: ENTREGA (Operaciones, en consola) y RECIBE (receptor, en campo).
   const firmaEntrega = cab.firmaEntregaKey ? await embeberFirma(pdf, cab.firmaEntregaKey) : null;
@@ -145,15 +178,18 @@ export async function generarActaPdf(actaId: string, req?: Request): Promise<str
     page.drawText(l1, { x, y: 64, size: 8, font, color: azul });
     if (l2) page.drawText(l2, { x, y: 52, size: 8, font, color: gris });
   };
+  const entregaSesion = confirmadaConSesion(cab.entregaModo, cab.entregaFirmaNombre, cab.entregaFirmadoEn);
   await bloqueFirma('Entrega (Operaciones)', 40, firmaEntrega,
-    cab.entregaNombre ?? '—', firmaEntrega ? '' : 'Pendiente de firma');
+    cab.entregaNombre ?? '—', entregaSesion ?? (firmaEntrega ? '' : 'Pendiente de firma'));
+  const recibeSesion = confirmadaConSesion(cab.recibeModo, cab.recibeNombre, cab.recibeFirmadoEn);
   const nombreRecibe = firmante.nombreOrganismo ?? cab.recibeNombre ?? cab.receptorNombre;
+  // Con la sesión no hay cédula (es la de un usuario de FLITO): no se imprime «C.C. —».
   const lineaRecibe = nombreRecibe
-    ? `${nombreRecibe}  C.C. ${firmante.documento ?? '—'}`
+    ? (recibeSesion ? nombreRecibe : `${nombreRecibe}  C.C. ${firmante.documento ?? '—'}`)
     : '—';
   await bloqueFirma('Recibe (cliente)', 320, firmaRecibe,
     lineaRecibe,
-    cab.entregadoEn ? `Recibido: ${cab.entregadoEn.toISOString().slice(0, 16).replace('T', ' ')}` : (firmaRecibe ? '' : 'Pendiente de firma'));
+    recibeSesion ?? (cab.entregadoEn ? `Recibido: ${fechaActa(cab.entregadoEn)}` : (firmaRecibe ? '' : 'Pendiente de firma')));
 
   const bytes = await pdf.save();
   const key = await uploadEntityDocument('flito-logistica-actas', actaId, `acta-${actaId}.pdf`, Buffer.from(bytes), 'application/pdf');

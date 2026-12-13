@@ -96,6 +96,7 @@ export function normalizarVista(v: VistaTarifasCompania): VistaTarifasCompania {
 /** «Matrícula», «Traspaso», «Otros», «Logística»: de los catálogos, nunca escrito a mano. */
 export function etiquetaLlave(k: { concepto: ConceptoTarifa; tipoTramite: TipoTramiteTarifa | null }): string {
   if (k.concepto === 'logistica_flit') return 'Entrega a FLIT';
+  if (k.concepto === 'logistica_flit_cliente') return 'Entrega de FLIT a cliente';
   if (esConceptoLogistica(k.concepto)) return 'Entrega a cliente';
   return TIPO_TRAMITE_TARIFA_LABEL[k.tipoTramite ?? 'OTROS'];
 }

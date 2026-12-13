@@ -70,7 +70,7 @@ test.describe('Logística — pestañas por función', () => {
 test.describe('Logística — Enviar a cliente', () => {
   const FUN = conFunciones('logistica.consola.ver', 'logistica.consola.filtrar', 'logistica.actas.listar', 'logistica.traslado.registrar');
 
-  test('LT en FLIT: bloques, modal sin costo y POST solo con origen flit', async ({ page }) => {
+  test('LT en FLIT: bloques, modal con la tarifa del tramo y POST solo con origen flit', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER, { funciones: FUN });
     await mockBase(page);
     const posts: Array<Record<string, unknown>> = [];
@@ -85,7 +85,8 @@ test.describe('Logística — Enviar a cliente', () => {
     await expect(page.getByText('En FLIT (2)')).toBeVisible();
     await page.getByRole('button', { name: 'Enviar a cliente' }).click();
     const dlg = page.getByRole('dialog', { name: /Enviar a cliente/ });
-    await expect(dlg.getByText('Este tramo no tiene costo.')).toBeVisible();
+    // Épica #15021, N1: el tramo FLIT → cliente ya no es $0; se cobra con su tarifa.
+    await expect(dlg.getByText('Este tramo se cobra con la tarifa «Entrega de FLIT a cliente» de la compañía.')).toBeVisible();
     await expect(dlg.getByLabel(/FLI222/)).toBeChecked();
     await expect(dlg.getByLabel(/ORG111/)).toHaveCount(0);
     await dlg.getByLabel(/FLI333/).uncheck();
@@ -119,6 +120,20 @@ test.describe('Logística — Enviar a cliente', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Enviar a cliente' }).click();
     await expect(page.getByRole('alert')).toContainText('Alguna LT ya no es del proveedor actual de la compañía.');
     await expect(page.getByText(crudo)).toHaveCount(0);
+  });
+
+  test('422 PRECIO_TRASLADO_NO_CONFIGURADO (Épica #15021, N1): dice qué precio falta, nunca el texto del API', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER, { funciones: FUN });
+    await mockBase(page);
+    await page.route(/\/api\/flito\/logistica\/traslados$/, (r) =>
+      r.request().method() === 'POST' ? r.fulfill(json({ error: 'crudo interno', codigo: 'PRECIO_TRASLADO_NO_CONFIGURADO' }, 422)) : r.fallback());
+    await page.goto('/flito/logistica');
+    await page.getByRole('tab', { name: /^Viajes/ }).first().click();
+    await page.getByRole('button', { name: 'Enviar a cliente' }).click();
+    const dlg = page.getByRole('dialog', { name: /Enviar a cliente/ });
+    await dlg.getByRole('button', { name: 'Enviar a cliente' }).click();
+    await expect(dlg.getByRole('alert')).toHaveText('La compañía Transportes Andinos no tiene precio de entrega de FLIT a cliente.');
+    await expect(page.getByText('crudo interno')).toHaveCount(0);
   });
 });
 

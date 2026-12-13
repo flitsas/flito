@@ -5,6 +5,9 @@
 //
 // PII: la cédula del receptor de CLIENTE se cifra en `acta_firmas` rol `recibe` (`protegerDocumento`).
 // La llegada a FLIT no llama `protegerDocumento` ni `logPiiAccess`: `documento_cifrado` queda null.
+// Épica #15021 (N1, ADR-0062 (e)): despacho sin trazo = firma de la sesión (`modo = 'sesion'`, AC8); la llegada a
+// FLIT también admite la sesión (`confirmarLlegadaFlitConSesion`). Si sale la línea que cobra de un trámite y queda
+// viva otra del mismo tramo, el cobro pasa a esa (`trasladarCobro`, §3.10).
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -15,10 +18,14 @@ import {
   flitoLogisticaTrasladoLts, flitoLogisticaTraslados,
 } from '../../db/schema.js';
 import { uploadEntityDocument } from '../../services/storage.js';
+import { audit } from '../../shared/middleware/audit.js';
 import { bloquearCompania, bufDesdeDataUrl, log, LogisticaError, pasarAlProveedorVigente, transicionar, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
 import { protegerDocumento } from './flito-logistica.cifrado.js';
+import {
+  incluidasVivasDe, insertarFirmaSesion, TIENE_INCLUIDAS_VIVAS, trasladarCobro, type DocumentoCobro,
+} from './flito-logistica-traslados.nucleo.js';
 import {
   DatosInvalidosTrasladoError, EntregaSinEntregadasError, FirmaLlegadaRequeridaError,
   TrasladoActaNoEncontradaError, TrasladoEstadoNoAdmisibleError, TrasladoLtsNoCoincidenError,
@@ -43,6 +50,9 @@ export interface LlegadaFlitInput {
   ltsEntregadas?: string[];
 }
 
+/** Épica #15021 (ADR-0062 (e)): la llegada confirmada con la sesión, sin trazo. */
+export type LlegadaFlitSesionInput = Omit<LlegadaFlitInput, 'firma'>;
+
 export interface ResultadoCicloTraslado {
   documentos: number;
   trasladoId: string;
@@ -58,7 +68,11 @@ interface TrasladoMin {
 interface ActaMin { id: string; estado: string; mensajeroId: number | null; proveedorId: string | null }
 interface LineaMin {
   id: string; documentoId: string; estado: string; precio: string | null; motivoLlegadaId: string | null;
+  conceptoPrecio: string | null; tarifaVigenciaId: string | null; cobraEnLineaId: string | null;
 }
+interface DocMin { id: string; estado: string; tipo?: string | null; tramiteEstado?: string | null }
+
+const ESTADOS_LINEA_VIVOS = new Set(['registrado', 'en_ruta', 'entregado']);
 
 function estadoTrasRegreso(origen: string): TEstadoDoc {
   return origen === 'flit' ? EstadoDocumentoLogistica.EN_FLIT : EstadoDocumentoLogistica.CLASIFICADO;
@@ -112,14 +126,20 @@ async function lineasDe(exec: DbOrTx, trasladoId: string): Promise<LineaMin[]> {
     id: flitoLogisticaTrasladoLts.id, documentoId: flitoLogisticaTrasladoLts.documentoId,
     estado: flitoLogisticaTrasladoLts.estado, precio: flitoLogisticaTrasladoLts.precio,
     motivoLlegadaId: flitoLogisticaTrasladoLts.motivoLlegadaId,
+    conceptoPrecio: flitoLogisticaTrasladoLts.conceptoPrecio, tarifaVigenciaId: flitoLogisticaTrasladoLts.tarifaVigenciaId,
+    cobraEnLineaId: flitoLogisticaTrasladoLts.cobraEnLineaId,
   }).from(flitoLogisticaTrasladoLts).where(eq(flitoLogisticaTrasladoLts.trasladoId, trasladoId))
     .orderBy(flitoLogisticaTrasladoLts.documentoId).for('update');
 }
 
-async function docsDe(exec: DbOrTx, ids: string[]): Promise<Array<{ id: string; estado: string; tramiteEstado?: string | null }>> {
+async function docsDe(exec: DbOrTx, ids: string[]): Promise<DocMin[]> {
   if (!ids.length) return [];
   // Épica #14707: con el estado del trámite de cada LT (`exigirDocumentosVivos`), sin otra lectura.
-  return exec.select({ id: flitoLogisticaDocumentos.id, estado: flitoLogisticaDocumentos.estado, ...COLUMNAS_TRAMITE_DE_DOCUMENTO })
+  // Épica #15021: y el tipo (orden del traslado del cobro).
+  return exec.select({
+    id: flitoLogisticaDocumentos.id, estado: flitoLogisticaDocumentos.estado, tipo: flitoLogisticaDocumentos.tipo,
+    ...COLUMNAS_TRAMITE_DE_DOCUMENTO,
+  })
     .from(flitoLogisticaDocumentos).where(inArray(flitoLogisticaDocumentos.id, ids))
     .orderBy(flitoLogisticaDocumentos.id).for('update');
 }
@@ -143,6 +163,34 @@ async function regenerarPdf(actaId: string, que: string, ctx: LogisticaCtx): Pro
 }
 
 /**
+ * §3.10: las líneas que salen ceden su cobro a las `incluido` vivas del mismo tramo. `estadoDe`: el estado de cada
+ * documento de `docs` DESPUÉS del movimiento (va en la bitácora `cobro_trasladado`). Sin `incluido` vivas no escribe.
+ */
+async function cederCobro(
+  tx: DbOrTx, d: {
+    trasladoId: string; lineas: LineaMin[]; salen: LineaMin[]; docs: DocMin[];
+    estadoDe: (documentoId: string) => string; ctx: LogisticaCtx;
+  },
+): Promise<void> {
+  const salen = new Set(d.salen.map((l) => l.id));
+  const vivas = d.lineas.filter((l) => !salen.has(l.id) && ESTADOS_LINEA_VIVOS.has(l.estado));
+  if (!vivas.some((l) => l.cobraEnLineaId && salen.has(l.cobraEnLineaId))) return;
+  const documentos = new Map<string, DocumentoCobro>(
+    d.docs.map((doc) => [doc.id, { tipo: doc.tipo, estado: d.estadoDe(doc.id) }]),
+  );
+  // Una viva que el llamador no cargó (la devolución solo lee las `en_ruta`) no se movió en esta operación: su tipo
+  // ordena el traslado y su estado actual es el de la base. Lectura sin bloqueo: el evento no cambia el documento.
+  const faltan = vivas.map((l) => l.documentoId).filter((id) => !documentos.has(id));
+  if (faltan.length) {
+    const leidos = await tx.select({
+      id: flitoLogisticaDocumentos.id, estado: flitoLogisticaDocumentos.estado, tipo: flitoLogisticaDocumentos.tipo,
+    }).from(flitoLogisticaDocumentos).where(inArray(flitoLogisticaDocumentos.id, faltan));
+    for (const doc of leidos) documentos.set(doc.id, { tipo: doc.tipo, estado: doc.estado });
+  }
+  await trasladarCobro(tx, { trasladoId: d.trasladoId, salen: d.salen, vivas, documentos, ctx: d.ctx });
+}
+
+/**
  * `registrado` → `en_ruta`. Firma de Operaciones opcional (sin cédula). Reusa el permiso
  * `logistica.actas.despachar`.
  */
@@ -162,12 +210,18 @@ export async function despacharTraslado(
     const docs = await docsDe(tx, lineas.map((l) => l.documentoId));
     exigirDocumentosVivos(docs); // Épica #14707 (T): ninguna LT de un trámite muerto avanza (409)
     const ahora = new Date();
-    const nombre = datos.entregaNombre?.trim() || ctx.username;
+    // Con trazo, el nombre acompaña la imagen dibujada. Sin trazo la entrega es de la sesión: el nombre es el del
+    // usuario, nunca el del body (nada lo respalda) — el acta y la firma `modo = 'sesion'` dicen lo mismo.
+    const nombre = firmaKey ? (datos.entregaNombre?.trim() || ctx.username) : ctx.username;
     if (firmaKey) {
       await tx.insert(flitoLogisticaActaFirmas).values({
         id: randomUUID(), actaId: acta.id, rol: 'entrega', nombre,
         documentoCifrado: null, documentoUltimos: null, firmaStorageKey: firmaKey, usuarioId: ctx.userId,
       });
+    } else {
+      // Épica #15021 (AC8, ADR-0062 (e)): sin trazo, la entrega queda confirmada con la sesión. La IP y la hora
+      // las guarda el `audit()` de la ruta.
+      await insertarFirmaSesion(tx, { actaId: acta.id, rol: 'entrega', ctx });
     }
     await tx.update(flitoLogisticaActas).set({
       estado: EstadoActaLogistica.DESPACHADA, mensajeroId: datos.mensajeroId,
@@ -293,6 +347,11 @@ export async function entregarTraslado(
         });
       }
     }
+    const idsDevSet = new Set(idsDev);
+    await cederCobro(tx, {
+      trasladoId: t.id, lineas, salen: devueltas, docs, ctx,
+      estadoDe: (id) => (idsDevSet.has(id) ? destDev : EstadoDocumentoLogistica.ENTREGADO),
+    });
     await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return {
       documentos: docs.length, trasladoId: t.id, estado: estadoTraslado, actaId: acta.id,
@@ -317,6 +376,31 @@ export async function firmarLlegadaFlit(
   const firmaKey = await uploadEntityDocument(
     'flito-logistica-firmas-llegada', trasladoId, 'firma-llegada.png', bufDesdeDataUrl(firma), 'image/png',
   );
+  return cerrarLlegadaFlit(trasladoId, datos, ctx, firmaKey);
+}
+
+/**
+ * Épica #15021 (ADR-0062 (e)): la llegada a FLIT confirmada con la sesión, sin trazo (firma `recibe`,
+ * `modo = 'sesion'`). Mismo ciclo que `firmarLlegadaFlit`. Deja `audit()` (usuario, hora e IP) si llega la
+ * petición en `ctx.req`: la ruta que la consuma no audita otra vez.
+ */
+export async function confirmarLlegadaFlitConSesion(
+  trasladoId: string, datos: LlegadaFlitSesionInput, ctx: LogisticaCtx,
+): Promise<ResultadoCicloTraslado> {
+  const res = await cerrarLlegadaFlit(trasladoId, datos, ctx, null);
+  if (ctx.req) {
+    await audit(ctx.req, {
+      action: 'update', resource: 'flito_logistica_traslado', resourceId: trasladoId,
+      detail: `Llegada a FLIT confirmada con la sesión: ${res.entregados ?? 0} entregada(s), ${res.devueltos ?? 0} devuelta(s)`,
+    });
+  }
+  return res;
+}
+
+/** Cierre de la llegada a FLIT. `firmaKey` null = confirmada con la sesión. */
+async function cerrarLlegadaFlit(
+  trasladoId: string, datos: LlegadaFlitSesionInput, ctx: LogisticaCtx, firmaKey: string | null,
+): Promise<ResultadoCicloTraslado> {
   const res = await db.transaction(async (tx) => {
     const t = await cargarTrasladoQueCierra(tx, trasladoId);
     if (t.destino !== 'flit') throw new DatosInvalidosTrasladoError();
@@ -330,12 +414,17 @@ export async function firmarLlegadaFlit(
     exigirDocumentosVivos(docs); // Épica #14707 (T): ninguna LT de un trámite muerto avanza (409)
     const porId = new Map(docs.map((d) => [d.id, d]));
     const ahora = new Date();
-    const firmaId = randomUUID();
-    await tx.insert(flitoLogisticaActaFirmas).values({
-      id: firmaId, actaId: acta.id, rol: 'recibe', nombre: ctx.username,
-      documentoCifrado: null, documentoUltimos: null, firmaStorageKey: firmaKey, usuarioId: ctx.userId,
-      lat: datos.lat ?? null, lng: datos.lng ?? null,
-    });
+    let firmaId: string;
+    if (firmaKey) {
+      firmaId = randomUUID();
+      await tx.insert(flitoLogisticaActaFirmas).values({
+        id: firmaId, actaId: acta.id, rol: 'recibe', nombre: ctx.username,
+        documentoCifrado: null, documentoUltimos: null, firmaStorageKey: firmaKey, usuarioId: ctx.userId,
+        lat: datos.lat ?? null, lng: datos.lng ?? null,
+      });
+    } else {
+      firmaId = await insertarFirmaSesion(tx, { actaId: acta.id, rol: 'recibe', ctx, lat: datos.lat, lng: datos.lng });
+    }
     await tx.update(flitoLogisticaActas).set({
       estado: EstadoActaLogistica.ENTREGADA, firmaStorageKey: firmaKey,
       entregadoLat: datos.lat ?? null, entregadoLng: datos.lng ?? null, entregadoEn: ahora, updatedAt: ahora,
@@ -360,7 +449,8 @@ export async function firmarLlegadaFlit(
         });
       }
     }
-    await desvincularActa(tx, devueltas.map((l) => l.documentoId));
+    const idsDev = new Set(devueltas.map((l) => l.documentoId));
+    await desvincularActa(tx, [...idsDev]);
     const destDev = estadoTrasRegreso(t.origen);
     for (const l of devueltas) {
       const d = porId.get(l.documentoId);
@@ -371,6 +461,10 @@ export async function firmarLlegadaFlit(
         });
       }
     }
+    await cederCobro(tx, {
+      trasladoId: t.id, lineas, salen: devueltas, docs, ctx,
+      estadoDe: (id) => (idsDev.has(id) ? destDev : EstadoDocumentoLogistica.EN_FLIT),
+    });
     await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return {
       documentos: docs.length, trasladoId: t.id, estado: 'entregado' as const, actaId: acta.id,
@@ -414,6 +508,8 @@ export async function devolverTraslado(
         payload: { trasladoId: t.id, actaId: acta.id },
       });
     }
+    // §3.10: sale todo el tramo; solo cedería si quedara viva otra línea suya (hoy no puede: no escribe).
+    await cederCobro(tx, { trasladoId: t.id, lineas, salen: enRuta, docs, ctx, estadoDe: () => dest });
     await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return { documentos: docs.length, trasladoId: t.id, estado: 'devuelto', devueltos: docs.length };
   });
@@ -452,6 +548,8 @@ export async function anularTraslado(
         payload: { trasladoId: t.id, actaId: acta?.id },
       });
     }
+    // §3.10: se anulan todas las líneas del tramo; ninguna queda viva para recibir el cobro (no escribe).
+    await cederCobro(tx, { trasladoId: t.id, lineas, salen: lineas, docs, ctx, estadoDe: () => dest });
     await pasarAlProveedorVigente(tx, docs.map((d) => d.id));
     return { documentos: docs.length, trasladoId: t.id, estado: 'anulado' };
   });
@@ -467,6 +565,9 @@ export async function anularLineaEntregadaSiHay(
   const [linea] = await exec.select({
     id: flitoLogisticaTrasladoLts.id, trasladoId: flitoLogisticaTrasladoLts.trasladoId,
     estado: flitoLogisticaTrasladoLts.estado, precio: flitoLogisticaTrasladoLts.precio,
+    // Épica #15021 (§3.10): lo que se cede si la línea cobra por su trámite y quedan `incluido` vivas.
+    conceptoPrecio: flitoLogisticaTrasladoLts.conceptoPrecio, tarifaVigenciaId: flitoLogisticaTrasladoLts.tarifaVigenciaId,
+    tieneIncluidas: TIENE_INCLUIDAS_VIVAS,
   }).from(flitoLogisticaTrasladoLts)
     .where(and(
       eq(flitoLogisticaTrasladoLts.documentoId, documentoId),
@@ -481,6 +582,16 @@ export async function anularLineaEntregadaSiHay(
     await transicionar(exec, d, estadoDestino, ctx, {
       tipo: 'reversa', motivo, origen: 'usuario', trasladoId: linea.trasladoId,
       payload: { trasladoId: linea.trasladoId, lineaId: linea.id },
+    });
+  }
+  if (linea.tieneIncluidas) {
+    const vivas = await incluidasVivasDe(exec, linea.id);
+    const documentos = new Map<string, DocumentoCobro>([
+      [documentoId, { tipo: null, estado: estadoDestino }],
+      ...vivas.map((v): [string, DocumentoCobro] => [v.documentoId, { tipo: v.tipo, estado: v.estadoDocumento }]),
+    ]);
+    await trasladarCobro(exec, {
+      trasladoId: linea.trasladoId, salen: [{ ...linea, documentoId }], vivas, documentos, ctx,
     });
   }
   return true;

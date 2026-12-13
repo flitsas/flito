@@ -45,7 +45,9 @@ import {
   selectCostosProveedorConsolidado, sinJit, type CostosProveedorConsolidado, type CostosProveedorDeFila,
 } from './finanzas.costos-proveedor.js';
 import { EXPR_DOC_LG, EXPR_DOC_TD } from '../flito-comprobantes/flito-comprobantes.expr.js';
-import { vigenciaTramite, type SiigoEstadoReporte, type SiigoResumenReporte, type VigenciaTramite } from '@operaciones/shared-types';
+import {
+  CONCEPTOS_LINEA_LIQUIDABLES, vigenciaTramite, type SiigoEstadoReporte, type SiigoResumenReporte, type VigenciaTramite,
+} from '@operaciones/shared-types';
 import { TRAMITE_SUMA_EN_FINANZAS } from '../../shared/tramite-vigente.js';
 import { soporteVigenteEn } from '../../shared/soportes/soporte-vigente.js';
 
@@ -277,13 +279,20 @@ const DOC_LOG = flitoLogisticaDocumentos;
 const TRS = flitoLogisticaTraslados;
 
 /**
+ * Épica #15021: los conceptos de línea que cobran, la MISMA lista de `trasladosDe`
+ * (`CONCEPTOS_LINEA_LIQUIDABLES`). Constantes del código (no entrada de usuario): van como literales,
+ * sin `$n` (Bug #12058). `incluido` y `sin_tarifa` no están: no cobran aquí.
+ */
+const CONCEPTOS_QUE_COBRAN = sql.raw(CONCEPTOS_LINEA_LIQUIDABLES.map((c) => `'${c}'`).join(', '));
+
+/**
  * Σ de las líneas de traslado que cobran (HU #14118), el mismo predicado que `trasladosDe`:
- * entregada, destino flit o cliente, concepto con precio, precio no nulo, viaje no legado.
+ * entregada, destino flit o cliente, concepto que cobra, precio no nulo, viaje no legado.
  * Subconsulta correlacionada: un join multiplicaría la fila del trámite. Literales en el SQL,
  * sin `$n` (Bug #12058). SIN `COALESCE` por dentro: sin líneas da NULL, y eso es lo que decide
- * la regla de cobro de abajo (un tramo FLIT→cliente con precio 0 sí cuenta como línea).
+ * la regla de cobro de abajo (un tramo con precio 0 —FLIT→cliente legado, `sin_cobro`— sí cuenta como línea).
  */
-const SUMA_TRASLADOS_QUE_COBRAN = sql`(SELECT SUM(${LTS.precio}) FROM ${LTS} INNER JOIN ${DOC_LOG} ON ${DOC_LOG.id} = ${LTS.documentoId} INNER JOIN ${TRS} ON ${TRS.id} = ${LTS.trasladoId} WHERE ${DOC_LOG.tramiteId} = ${flitoTramites.id} AND ${LTS.estado} = 'entregado' AND ${LTS.destino} IN ('flit', 'cliente') AND ${LTS.conceptoPrecio} IN ('logistica_cliente', 'logistica_flit') AND ${LTS.precio} IS NOT NULL AND ${TRS.legado} = false)`;
+const SUMA_TRASLADOS_QUE_COBRAN = sql`(SELECT SUM(${LTS.precio}) FROM ${LTS} INNER JOIN ${DOC_LOG} ON ${DOC_LOG.id} = ${LTS.documentoId} INNER JOIN ${TRS} ON ${TRS.id} = ${LTS.trasladoId} WHERE ${DOC_LOG.tramiteId} = ${flitoTramites.id} AND ${LTS.estado} = 'entregado' AND ${LTS.destino} IN ('flit', 'cliente') AND ${LTS.conceptoPrecio} IN (${CONCEPTOS_QUE_COBRAN}) AND ${LTS.precio} IS NOT NULL AND ${TRS.legado} = false)`;
 
 // Logística = la misma regla de `conceptoLogistica` (HU #14118): con líneas de traslado que cobran,
 // `Σ líneas + Σ adicionales` y la tarifa base (viaje 1) NO se suma; sin líneas, el legado
