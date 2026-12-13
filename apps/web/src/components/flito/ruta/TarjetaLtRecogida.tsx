@@ -33,19 +33,21 @@ export default function TarjetaLtRecogida({ fila, onChangeLt, onBorrar, onReinte
   const sinTramite = fila.estado === 'sin_tramite';
   // El servidor decide qué motivo ve cada quien (específico a Operaciones; al proveedor, el mensaje único de AC6 o
   // «Sin trámite pendiente», AC5 de HU #14352): la web lo pinta tal cual y no añade variantes que confirmen existencia.
-  const texto = sinTramite ? fila.motivo || MENSAJE_LT_NO_ENCONTRADA : fila.estado === 'error' ? fila.motivo : TEXTO_ESTADO[fila.estado];
+  // B2a: el `duplicado` de una LT que está en una recogida asignada (`en_ot`) trae su motivo: va en vez de «ya fue recogida».
+  const conMotivo = fila.estado === 'error' || (fila.estado === 'ya_registrada' && !!fila.motivo);
+  const texto = sinTramite ? fila.motivo || MENSAJE_LT_NO_ENCONTRADA : conMotivo ? fila.motivo : TEXTO_ESTADO[fila.estado];
   const propietario = esProveedor ? null : fila.propietario;
   const hayDatos = !!(fila.vin || propietario || fila.numeroLicencia || fila.combustible);
 
   return (
-    <article className="rounded-xl border bg-flit-card p-3.5" style={{ borderColor: 'var(--color-border)' }} aria-label={`LT ${fila.placa}`}>
+    <article className="rounded-xl border bg-flit-card p-3.5" style={{ borderColor: 'var(--color-border)' }} aria-label={`Licencia ${fila.placa}`}>
       <div className="flex items-start justify-between gap-2">
         <span className="text-lg font-bold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>{fila.placa}</span>
         <div className="flex flex-wrap items-center justify-end gap-1.5" aria-live="polite">
           {fila.manual && <StatusChip tone="draft">A mano</StatusChip>}
           <StatusChip tone={chip.tono}>{chip.texto}</StatusChip>
           {!bloqueado && (
-            <button type="button" aria-label={`Quitar LT ${fila.placa}`} title="Quitar LT" onClick={onBorrar}
+            <button type="button" aria-label={`Quitar la licencia ${fila.placa}`} title="Quitar la licencia" onClick={onBorrar}
               className="flit-focus -mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors hover:bg-[var(--kit-hover)]"
               style={{ color: 'var(--color-text-secondary)' }}>
               <X size={16} aria-hidden="true" />
@@ -57,7 +59,7 @@ export default function TarjetaLtRecogida({ fila, onChangeLt, onBorrar, onReinte
       <div className="mt-2">
         {editable ? (
           <div>
-            <label htmlFor={`${ayudaId}-lt`} className="mb-1 block text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>N.º de LT</label>
+            <label htmlFor={`${ayudaId}-lt`} className="mb-1 block text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>N.º de la licencia</label>
             <div className="flex items-stretch">
               <span aria-hidden="true" className="inline-flex select-none items-center rounded-l-[10px] border border-r-0 px-3 text-sm font-semibold tabular-nums"
                 style={{ borderColor: 'var(--color-border-control)', background: 'var(--color-surface)', color: 'var(--color-text-secondary)' }}>LT</span>
@@ -67,18 +69,18 @@ export default function TarjetaLtRecogida({ fila, onChangeLt, onBorrar, onReinte
             </div>
             <p id={`${ayudaId}-lt-ayuda`} className="mt-1 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
               {faltan > 0 ? <span className="font-semibold">Faltan {faltan} {faltan === 1 ? 'dígito' : 'dígitos'}. </span> : null}
-              Escribe solo los {LT_DIGITOS} dígitos que van después de «LT».
+              Escriba solo los {LT_DIGITOS} dígitos que van después de «LT».
             </p>
           </div>
         ) : (
           <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            N.º de LT <span className="font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>{fila.numeroLt || '—'}</span>
+            N.º de la licencia <span className="font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>{fila.numeroLt || '—'}</span>
           </p>
         )}
       </div>
 
       {texto && <p className="mt-1.5 text-xs" style={{ color: sinTramite || fila.estado === 'error' ? 'var(--kit-rojo-texto)' : 'var(--color-text-secondary)' }}>{texto}</p>}
-      {sinTramite && <p className="mt-0.5 text-xs" style={{ color: 'var(--color-text-secondary)' }}>Revisa los datos o quita esta LT.</p>}
+      {sinTramite && <p className="mt-0.5 text-xs" style={{ color: 'var(--color-text-secondary)' }}>Revise los datos o quite esta licencia.</p>}
       {fila.companiaNombre && !sinTramite && <p className="mt-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{fila.companiaNombre}</p>}
 
       {(fila.estado === 'error' || fila.registro === 'error') && (

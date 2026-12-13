@@ -32,7 +32,7 @@ function BotonEscanear({ primaria, otra, onClick }: { primaria: boolean; otra: b
   return (
     <button type="button" onClick={onClick} className={`${primaria ? flitBtnPrimary : flitBtnSecondary} w-full justify-center`}
       style={{ ...(primaria ? flitBtnPrimaryStyle : {}), minHeight: 48 }}>
-      <Camera size={18} aria-hidden="true" /> {otra ? 'Escanear otra LT' : 'Escanear LT'}
+      <Camera size={18} aria-hidden="true" /> {otra ? 'Escanear otra licencia' : 'Escanear licencia'}
     </button>
   );
 }
@@ -175,11 +175,11 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
         if (r === 'error') errores += 1;
       }
       setRegistrando(false);
-      if (errores) { setAviso({ tipo: 'alert', texto: 'No pudimos registrar las LT. Revisa la señal e inténtalo de nuevo.' }); return; }
-      if (encoladas) { setAviso({ tipo: 'status', texto: 'Sin señal: las LT quedan guardadas. Se necesita señal para confirmar la recogida.' }); return; }
+      if (errores) { setAviso({ tipo: 'alert', texto: 'No pudimos registrar las licencias. Revise la señal e inténtelo de nuevo.' }); return; }
+      if (encoladas) { setAviso({ tipo: 'status', texto: 'Sin señal: las licencias quedan guardadas. Se necesita señal para confirmar la recogida.' }); return; }
     }
-    if (!puedeConfirmar) { setAviso({ tipo: 'status', texto: 'Guardamos tus LT escaneadas. Tu usuario no puede confirmar recogidas: pide a Operaciones de FLITO que lo haga.' }); return; }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { setAviso({ tipo: 'status', texto: 'Sin señal: las LT quedan guardadas. Se necesita señal para confirmar la recogida.' }); return; }
+    if (!puedeConfirmar) { setAviso({ tipo: 'status', texto: 'Guardamos sus licencias escaneadas. Su usuario no puede confirmar recogidas: pídale a Operaciones de FLITO que lo haga.' }); return; }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { setAviso({ tipo: 'status', texto: 'Sin señal: las licencias quedan guardadas. Se necesita señal para confirmar la recogida.' }); return; }
     setVista('firma');
   };
 
@@ -198,13 +198,13 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
   const vacia = filas.length === 0;
   const camara = escaneoDisponible();
   const hayRegistradasSinFirma = sinFirma && firmables.length > 0;
-  const etiqueta = !puedeConfirmar ? 'Guardar LT escaneadas' : sinFirma && sinRegistrar.length === 0 && firmables.length > 0 ? 'Firmar acta' : 'Continuar a la firma';
+  const etiqueta = !puedeConfirmar ? 'Guardar licencias escaneadas' : sinFirma && sinRegistrar.length === 0 && firmables.length > 0 ? 'Firmar acta' : 'Continuar a la firma';
   const abrir = (setter: (v: boolean) => void) => (e: React.MouseEvent) => { disparador.current = e.currentTarget as HTMLElement; setter(true); };
 
   return (
-    <section className="space-y-3" aria-labelledby="recoger-titulo">
+    <section className="space-y-3" aria-labelledby="recoger-sin-parada-titulo">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="recoger-titulo" className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>Recoger licencias</h2>
+        <h3 id="recoger-sin-parada-titulo" className="mx-0 mt-0 text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>Recoger licencias</h3>
         {!vacia && <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{filas.length} {filas.length === 1 ? 'escaneada' : 'escaneadas'}</span>}
       </div>
 
@@ -216,11 +216,11 @@ export default function PanelRecogida({ puedeConfirmar, onVerRecogidas }: { pued
         </button>
       </div>
 
-      {vacia && <FlitEmpty>Aún no has escaneado licencias. Pulsa {camara ? 'Escanear LT y apunta al código de barras del reverso' : 'Ingresar a mano y escribe los datos de la licencia'}.</FlitEmpty>}
+      {vacia && <FlitEmpty>Aún no ha escaneado licencias. Pulse {camara ? 'Escanear licencia y apunte al código de barras del reverso' : 'Ingresar a mano y escriba los datos de la licencia'}.</FlitEmpty>}
 
       {hayRegistradasSinFirma && (
         <p role="status" className="rounded-[9px] border px-3 py-2 text-sm" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)', color: 'var(--kit-naranja-texto)' }}>
-          {firmables.length} {firmables.length === 1 ? 'LT escaneada' : 'LT escaneadas'} con el acta pendiente de firma. Pulsa Firmar acta cuando el funcionario pueda firmar.
+          {firmables.length} {firmables.length === 1 ? 'licencia escaneada' : 'licencias escaneadas'} con el acta pendiente de firma. Pulse Firmar acta cuando el funcionario pueda firmar.
         </p>
       )}
 
@@ -267,12 +267,12 @@ function PantallaConfirmada({ r, onListo, onVer }: { r: ResumenRecogida; onListo
       </p>
       <ul className="space-y-1 text-sm">
         {r.companias.map((c) => (
-          <li key={c.nombre} className="flex justify-between gap-2" style={{ color: 'var(--color-text-secondary)' }}><span>{c.nombre}</span><span className="shrink-0 tabular-nums">{c.lt} LT</span></li>
+          <li key={c.nombre} className="flex justify-between gap-2" style={{ color: 'var(--color-text-secondary)' }}><span>{c.nombre}</span><span className="shrink-0 tabular-nums">{c.lt} {c.lt === 1 ? 'licencia' : 'licencias'}</span></li>
         ))}
       </ul>
       {r.pendientes > 0 && (
         <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          {r.pendientes} {r.pendientes === 1 ? 'LT pendiente' : 'LT pendientes'} de trámite: quedó firmada, sin acta. Operaciones de FLITO elegirá el trámite.
+          {r.pendientes} {r.pendientes === 1 ? 'licencia pendiente' : 'licencias pendientes'} de trámite: quedó firmada, sin acta. Operaciones de FLITO elegirá el trámite.
         </p>
       )}
       <div className="flex flex-col gap-2">

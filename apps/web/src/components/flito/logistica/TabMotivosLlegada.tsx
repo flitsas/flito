@@ -1,13 +1,21 @@
 // FLITO Logística — pestaña Motivos de llegada (HU #14120). Catálogo admin-only.
 // GET al montar ESTA pestaña, nunca al montar la consola. Sin DELETE. Tono: usted.
+//
+// Épica #15021 (bloque 2, G6, spec UX §5.5): los motivos del sistema (`esSistema`) van al final y sin flechas, con el
+// chip «Del sistema» y «Protegido» en lugar de «Editar» y del ⋮: no se renombran ni se desactivan. Si el API responde
+// 409 `MOTIVO_LLEGADA_DEL_SISTEMA` (pantalla desactualizada), toast y la lista se relee.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CodigoErrorModuloRecogida, MotivoLlegadaDto } from '@operaciones/shared-types';
 import { iconoComo } from '../../flit/kit/iconoComo';
 const ArrowDown = iconoComo('abajo');
 const ArrowUp = iconoComo('arriba');
+const Candado = iconoComo('candado');
 import { api, ApiError } from '../../../lib/api';
+import { codigoDe } from '../../../lib/viajesCliente';
 import { toastError, toastOk } from '../../flit/ToastFlito';
 import FlitModal from '../../flit/FlitModal';
 import { MenuFila } from '../../flit/MenuFila';
+import StatusChip from '../../flit/StatusChip';
 import {
   FlitCard, FlitTable, FlitTh, FlitTr, FlitEmpty, FlitField, flitInp,
   flitBtnDanger, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitBtnSecondaryStyle,
@@ -17,13 +25,8 @@ import {
   FiltroEstadoPills, ChipEstado, PieConteo, filtrarPorEstado, type FiltroEstado,
 } from '../../clientes/EstadoRegistro';
 
-/** DTO de HU #14119. Local: shared-types no lo exporta aún. */
-export interface MotivoLlegada {
-  id: string;
-  nombre: string;
-  activo: boolean;
-  orden: number;
-}
+/** DTO de HU #14119 con `esSistema` (bloque 2, G6). */
+export type MotivoLlegada = MotivoLlegadaDto;
 
 const COPY_409 =
   'Ya existe un motivo de llegada con ese nombre. Cambie el nombre o edite el que ya está en la lista.';
@@ -35,6 +38,15 @@ const COPY_404 = 'Ese motivo ya no está. Recargamos la lista.';
 const COPY_CARGA = 'No pudimos cargar los motivos de llegada.';
 const COPY_403 = 'No tiene permiso para gestionar los motivos de llegada.';
 const COPY_LISTA_VACIA = 'No hay motivos de llegada. Cree el primero con «Nuevo motivo».';
+const COPY_SISTEMA = 'Ese motivo es del sistema: no se puede renombrar ni desactivar.';
+const CODIGO_SISTEMA = 'MOTIVO_LLEGADA_DEL_SISTEMA' satisfies CodigoErrorModuloRecogida;
+/**
+ * La línea de un motivo del sistema. El DTO no trae su `clave`; el nombre de un motivo del sistema no se puede cambiar,
+ * así que «Ruta por FLIT» (`ruta_por_flit`, el del cierre de la OT) se reconoce por él. Los demás llevan la línea general.
+ */
+const ayudaSistema = (m: MotivoLlegada) => (m.nombre === 'Ruta por FLIT'
+  ? 'FLITO lo pone solo cuando una compañía va a FLIT al cerrar la OT. No se puede renombrar ni desactivar.'
+  : 'FLITO lo pone solo: nadie lo elige a mano. No se puede renombrar ni desactivar.');
 
 const MAX_NOMBRE = 120;
 const PASO_ORDEN = 10;
@@ -57,8 +69,10 @@ function validarNombre(raw: string): string | null {
   return null;
 }
 
+/** Los del sistema al final: nadie los elige a mano, así que su orden no se ve en ninguna lista (P7). */
 function ordenadosDe(motivos: MotivoLlegada[]): MotivoLlegada[] {
-  return [...motivos].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'));
+  return [...motivos].sort((a, b) => Number(!!a.esSistema) - Number(!!b.esSistema)
+    || a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'));
 }
 
 export default function TabMotivosLlegada() {
@@ -99,6 +113,8 @@ export default function TabMotivosLlegada() {
   }, [errorNombre]);
 
   const ordenados = ordenadosDe(motivos);
+  /** Los que se mueven con las flechas: sin los del sistema. */
+  const ordenables = ordenados.filter((m) => !m.esSistema);
   const visibles = filtrarPorEstado(ordenados, filtro, (m) => m.activo);
 
   const abrirCrear = () => {
@@ -130,6 +146,16 @@ export default function TabMotivosLlegada() {
     cargar();
   };
 
+  /** 409 de un motivo del sistema (la pantalla estaba desactualizada): aviso y lista al día. */
+  const esDelSistema = (e: unknown) => {
+    if (codigoDe(e) !== CODIGO_SISTEMA) return false;
+    toastError(COPY_SISTEMA, undefined, { id: TOAST_ERR_ID });
+    cerrarModal();
+    setDialogo(null);
+    cargar();
+    return true;
+  };
+
   const guardarModal = async () => {
     const fallo = validarNombre(nombre);
     if (fallo) {
@@ -157,6 +183,7 @@ export default function TabMotivosLlegada() {
       }
     } catch (e) {
       const { status, message } = errorHttp(e);
+      if (esDelSistema(e)) return;
       if (status === 409) {
         setErrorNombre(COPY_409);
       } else if (status === 422) {
@@ -172,8 +199,8 @@ export default function TabMotivosLlegada() {
   };
 
   const mover = async (motivo: MotivoLlegada, dir: -1 | 1) => {
-    const idx = ordenados.findIndex((m) => m.id === motivo.id);
-    const vecino = ordenados[idx + dir];
+    const idx = ordenables.findIndex((m) => m.id === motivo.id);
+    const vecino = ordenables[idx + dir];
     if (!vecino) return;
     setReordenando(motivo.id);
     try {
@@ -183,6 +210,7 @@ export default function TabMotivosLlegada() {
       cargar();
     } catch (e) {
       const { status } = errorHttp(e);
+      if (esDelSistema(e)) return;
       if (status === 404) recargarPor404();
       else toastError(COPY_GUARDAR, undefined, { id: TOAST_ERR_ID });
     } finally {
@@ -208,6 +236,7 @@ export default function TabMotivosLlegada() {
       cargar();
     } catch (e) {
       const { status } = errorHttp(e);
+      if (esDelSistema(e)) return;
       if (status === 404) recargarPor404();
       else setErrorDialogo(COPY_ESTADO);
     } finally {
@@ -221,7 +250,7 @@ export default function TabMotivosLlegada() {
         <div>
           <h2 className="text-lg font-bold" style={{ color: 'var(--color-action)' }}>Motivos de llegada</h2>
           <p className="mt-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-            Motivos por los que un organismo llega a las instalaciones de FLIT. El orden de esta lista es el que verá al registrar un viaje a FLIT.
+            Motivos por los que un organismo llega a las instalaciones de FLIT. El orden de esta lista es el que verá al registrar un viaje a FLIT y el que ve el mensajero cuando pasa por FLIT lo que iba directo a la compañía.
           </p>
         </div>
         <button
@@ -310,15 +339,33 @@ export default function TabMotivosLlegada() {
                 </thead>
                 <tbody>
                   {visibles.map((m) => {
-                    const idxCompleto = ordenados.findIndex((x) => x.id === m.id);
+                    const idxCompleto = ordenables.findIndex((x) => x.id === m.id);
                     const esPrimero = idxCompleto === 0;
-                    const esUltimo = idxCompleto === ordenados.length - 1;
+                    const esUltimo = idxCompleto === ordenables.length - 1;
                     const ocupado = reordenando === m.id;
+                    const idAyuda = `motivo-sistema-ayuda-${m.id}`;
                     return (
                       <FlitTr key={m.id}>
-                        <td className="px-4 py-2.5 text-sm" style={{ color: 'var(--color-text-primary)' }}>{m.nombre}</td>
+                        <td className="px-4 py-2.5 text-sm" style={{ color: 'var(--color-text-primary)' }}>
+                          {m.esSistema ? (<>
+                            <span className="inline-flex flex-wrap items-center gap-2">
+                              {m.nombre}
+                              <StatusChip tone="neutral" icono={<Candado size={14} aria-hidden="true" />}>Del sistema</StatusChip>
+                            </span>
+                            <p id={idAyuda} className="mb-0 mt-1 max-w-[34rem] text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                              {ayudaSistema(m)}
+                            </p>
+                          </>) : m.nombre}
+                        </td>
                         <td className="px-4 py-2.5"><ChipEstado activo={m.activo} /></td>
                         <td className="px-4 py-2.5">
+                          {m.esSistema ? (
+                            // Texto, no botón: no hay nada que hacer con él (spec §5.5).
+                            <span className="inline-flex items-center gap-1.5 px-2 py-1.5 text-[0.8125rem]" style={{ color: 'var(--color-text-secondary)' }}
+                              aria-describedby={idAyuda}>
+                              <Candado size={14} aria-hidden="true" />Protegido
+                            </span>
+                          ) : (
                           <div className="flex flex-wrap items-center gap-1">
                             <button
                               type="button"
@@ -361,6 +408,7 @@ export default function TabMotivosLlegada() {
                               ]}
                             />
                           </div>
+                          )}
                         </td>
                       </FlitTr>
                     );

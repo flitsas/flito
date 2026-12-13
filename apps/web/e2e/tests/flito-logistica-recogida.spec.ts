@@ -4,7 +4,7 @@
 // OT», parámetros, festivos y organismos en ruta), quién ve la pestaña, y que «Hoy» vuelva a leer cuando cambia lo que
 // cuenta sus días (festivos).
 import type { Page } from '@playwright/test';
-import type { DocumentoHoyDto, EnvioCuerpo, OtRecogidaDto, TipoEnlace } from '@operaciones/shared-types';
+import type { DocumentoHoyDto, EnvioCuerpo, ItemOtDto, NovedadRecogidaDto, OtRecogidaDto, TipoEnlace } from '@operaciones/shared-types';
 import { test, expect } from '../helpers/fixtures';
 import { funcionesDe, loginAs, OPERACIONES_USER } from '../helpers/auth';
 import { consolaSinDatos, json, lecturaHoy, servidorRecogida, type EstadoRecogidaHoy } from '../helpers/recogidaHoy';
@@ -39,8 +39,13 @@ function doc(n: number, placa: string, cia: Cia, prov: Ref, org: Org, extra: Par
 const OT_1: OtRecogidaDto = {
   id: 'ot-e2e-1', recogidaId: 'rec-e2e-1', recogidaNumero: 1, enviadaEn: ENVIADA_1, ...BOGOTA, proveedor: NORTE,
   mensajero: { id: 52, nombre: 'Andrés Demo' }, asignadoPorNombre: OPERADOR, asignadoEn: ENVIADA_1, estado: 'enviada',
-  iniciadaEn: null, diasAbierta: 0, alerta: false, version: 1, cifras: { esperados: 2, recogidos: 0, noEstaba: 0, devueltos: 0 },
+  iniciadaEn: null, cerradaEn: null, diasAbierta: 0, alerta: false, version: 1, cifras: { esperados: 2, recogidos: 0, noEstaba: 0, devueltos: 0 },
 };
+/** Bloque 2 [P11]: un documento de una OT empezada, como lo da `GET /ots/:otId/items`. */
+const item = (n: number, placa: string, estado: ItemOtDto['estado'], origen: ItemOtDto['origen']): ItemOtDto => ({
+  itemId: `item-e2e-${n}`, tramiteId: `tr-e2e-${n}`, tipoDocumento: 'licencia_transito', placa, companiaNombre: CIA_CENTRO.companiaNombre,
+  estado, origen, marcadoEn: estado === 'esperado' ? null : `${HOY}T14:50:00.000Z`,
+});
 const enOt1 = (): Partial<DocumentoHoyDto> => ({
   situacion: 'en_ot',
   ot: { id: OT_1.id, recogidaId: OT_1.recogidaId, recogidaNumero: 1, enviadaEn: ENVIADA_1, estado: 'enviada', mensajeroNombre: 'Andrés Demo' },
@@ -83,10 +88,10 @@ function estadoBase(): EstadoRecogidaHoy {
   };
 }
 
-async function abrirHoy(page: Page, estado = estadoBase()) {
+async function abrirHoy(page: Page, estado = estadoBase(), otrasFunciones: string[] = []) {
   await consolaSinDatos(page);
   const servidor = await servidorRecogida(page, estado);
-  await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), ...FUNCIONES_RECOGIDA] });
+  await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), ...FUNCIONES_RECOGIDA, ...otrasFunciones] });
   await page.goto('/flito/logistica');
   await expect(page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' })).toBeVisible();
   return servidor;
@@ -636,23 +641,33 @@ test.describe('FLITO — Logística · Hoy: el envío y las recogidas enviadas (
     await expect(mensajeros).not.toContainText('Andrés Demo');
   });
 
-  test('con la OT ya iniciada no hay «Cambiar mensajero», «Devolver» ni «Liberar»', async ({ page }) => {
+  test('con la OT ya iniciada no hay «Cambiar mensajero», «Devolver» ni «Liberar»; cada documento dice en qué va', async ({ page }) => {
     const estado = estadoBase();
-    estado.ots = [{ ...OT_1, estado: 'iniciada', iniciadaEn: `${HOY}T14:40:00.000Z` }];
+    // Bloque 2 [P11]: ZZE505 ya se recogió (sale del pool de «Hoy») y el mensajero agregó ZZG707 en la parada.
+    estado.ots = [{ ...OT_1, estado: 'iniciada', iniciadaEn: `${HOY}T14:40:00.000Z`, cifras: { esperados: 1, recogidos: 2, noEstaba: 0, devueltos: 0 } }];
+    estado.documentos = estado.documentos.filter((d) => d.tramiteId !== 'tr-e2e-5');
     for (const d of estado.documentos) {
       if (d.ot) d.ot = { ...d.ot, estado: 'iniciada' };
     }
-    await abrirHoy(page, estado);
+    estado.itemsOt = { [OT_1.id]: [item(5, 'ZZE505', 'recogido', 'envio'), item(6, 'ZZF606', 'esperado', 'envio'), item(7, 'ZZG707', 'recogido', 'extra')] };
+    const { peticiones } = await abrirHoy(page, estado);
     const enviadas = page.getByTestId('recogidas-enviadas');
+    await expect(enviadas.getByTestId(`avance-ot-${OT_1.id}`)).toContainText('En curso · 2 de 3');
     const ver = enviadas.getByRole('button', { name: 'Ver los documentos de la recogida 1' });
     await expect(ver).toBeVisible();
     await expect(enviadas.getByRole('button', { name: 'Cambiar el mensajero de la recogida 1' })).toHaveCount(0);
 
     await ver.click();
     const panel = page.getByRole('dialog', { name: /^Recogida 1/ });
-    await expect(panel.getByLabel(/^Documentos de la OT/)).toBeVisible();
+    await expect(panel.getByText('El mensajero empezó a las 9:40 a. m.: ya no se puede devolver ni liberar.')).toBeVisible();
+    const lista = panel.getByLabel(/^Documentos de la OT/);
+    await expect(lista).toBeVisible();
+    await expect(lista.getByRole('listitem').filter({ hasText: 'ZZE 505' })).toContainText('Recogido');
+    await expect(lista.getByRole('listitem').filter({ hasText: 'ZZF 606' })).toContainText('Por marcar');
+    await expect(lista.getByRole('listitem').filter({ hasText: 'ZZG 707' })).toContainText('Agregado por el mensajero');
     await expect(panel.getByRole('button', { name: /^Devolver a pendientes/ })).toHaveCount(0);
     await expect(panel.getByRole('button', { name: /^Liberar la OT/ })).toHaveCount(0);
+    expect(peticiones.lecturasItems).toContain(OT_1.id);
   });
 
   test('«Liberar OT» exige motivo, lo manda recortado y la recogida que se queda vacía pasa a «Anulada»', async ({ page }) => {
@@ -773,5 +788,246 @@ test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #1502
     await expect.poll(() => peticiones.lecturasHoy).toBe(lecturas + 1);
     expect(peticiones.altasFestivo).toEqual([{ fecha: '2026-12-08', nombre: 'Día de la Inmaculada Concepción' }]);
     expect(peticiones.bajasFestivo).toEqual(['2026-12-08']);
+  });
+});
+
+// ── Bloque 2 (Épica #15021): «Novedades de la ruta» y el avance de cada OT (spec UX §5.1–§5.3) ──────────────────────
+
+const DONDE = { organismo: { codigo: BOGOTA.organismoCodigo, nombre: BOGOTA.organismoNombre }, recogida: { id: 'rec-e2e-1', numero: 1, enviadaEn: ENVIADA_1 }, mensajero: { id: 52, nombre: 'Andrés Demo' } };
+const TRAMITE = { tipoDocumento: 'licencia_transito' as const, compania: { id: 903, nombre: CIA_CENTRO.companiaNombre } };
+/** Las cuatro clases de novedad. La más vieja es de un día anterior (P10). */
+const NOVEDADES: NovedadRecogidaDto[] = [
+  { ...DONDE, ...TRAMITE, id: 'nov-e2e-1', tipo: 'duplicado', creadaEn: '2026-12-11T15:41:00.000Z', placa: 'ZZC290',
+    tramite: { id: 'tr-n-1', numero: '48186', tipo: 'Traspaso' },
+    contexto: { tipo: 'recogida_anterior', fecha: '2026-12-11', recogidaNumero: 2, mensajeroNombre: 'Mensajero Demo' } },
+  { ...DONDE, ...TRAMITE, id: 'nov-e2e-2', tipo: 'recogido_excluido', creadaEn: `${HOY}T15:05:00.000Z`, placa: 'ZZC340',
+    tramite: { id: 'tr-n-2', numero: '48190', tipo: 'Matrícula inicial' },
+    contexto: { tipo: 'exclusion_revertida', exclusion: 'in_house', creadaPorNombre: OPERADOR, creadaEn: '2026-12-11T16:00:00.000Z' } },
+  { ...DONDE, id: 'nov-e2e-3', tipo: 'extra_sin_tramite', creadaEn: `${HOY}T15:10:00.000Z`, placa: 'ZZK901', tipoDocumento: null,
+    tramite: null, compania: null, contexto: null },
+  { ...DONDE, ...TRAMITE, id: 'nov-e2e-4', tipo: 'extra_reubicado', creadaEn: `${HOY}T15:20:00.000Z`, placa: 'ZZC305',
+    tramite: { id: 'tr-n-4', numero: '48195', tipo: 'Traspaso' },
+    contexto: { tipo: 'ot_origen', recogidaNumero: 2, mensajeroNombre: 'Mensajero Demo' } },
+];
+
+/** «Hoy» con las novedades abiertas (desordenadas: la pantalla pone la más vieja primero). */
+/** Con «LT pendientes» (`logistica.documento.resolver_tramite`): la novedad «Sin trámite» lleva allá. */
+async function abrirConNovedades(page: Page, novedades: NovedadRecogidaDto[] = [NOVEDADES[2], NOVEDADES[0], NOVEDADES[3], NOVEDADES[1]]) {
+  const estado = estadoBase();
+  estado.novedades = structuredClone(novedades);
+  return abrirHoy(page, estado, ['logistica.documento.resolver_tramite']);
+}
+
+const seccionNovedades = (page: Page) => page.getByTestId('novedades-ruta');
+
+test.describe('FLITO — Logística · Hoy: novedades de la ruta (Épica #15021, bloque 2)', () => {
+  test('van terceras, la más vieja primero, cada una dice qué pasó; «Entendido» la resuelve y el foco sigue', async ({ page }) => {
+    const { peticiones } = await abrirConNovedades(page);
+    const seccion = seccionNovedades(page);
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 4' })).toBeVisible();
+    await expect(seccion.getByText('Lo que el mensajero encontró distinto a su lista. Cada una dice qué pasó y, si le toca algo, qué.')).toBeVisible();
+    // Tercera: después de la cabecera y antes de las recogidas enviadas.
+    const yNovedades = (await seccion.boundingBox())!.y;
+    expect(yNovedades).toBeGreaterThan((await page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' }).boundingBox())!.y);
+    expect(yNovedades).toBeLessThan((await page.getByTestId('recogidas-enviadas').boundingBox())!.y);
+
+    const filas = seccion.getByRole('row');
+    await expect(filas).toHaveCount(5); // encabezado + 4
+    await expect(filas.nth(1)).toContainText('Duplicado');
+    await expect(filas.nth(1)).toContainText('Ya se había recogido el 11 dic. (recogida 2, Mensajero Demo). No entró a la OT: revise si es un papel repetido.');
+    await expect(filas.nth(1)).toContainText('Andrés Demo · 11 dic., 10:41 a. m.'); // de otro día: con la fecha
+    await expect(filas.nth(1)).toContainText('Licencia de tránsito · Traspaso 48186');
+    await expect(filas.nth(2)).toContainText('Estaba excluido');
+    await expect(filas.nth(2)).toContainText(`Estaba en «Lo gestiona el cliente» (${OPERADOR}, 11 dic.). Como el mensajero la recogió, salió de ahí y va en su OT.`);
+    await expect(filas.nth(2)).toContainText('Andrés Demo · 10:05 a. m.'); // de hoy: solo la hora
+    await expect(filas.nth(3)).toContainText('Sin trámite aprobado');
+    await expect(filas.nth(3)).toContainText('No tiene un trámite aprobado. Quedó en «LT pendientes» para asignarle uno.');
+    await expect(filas.nth(4)).toContainText('Cambió de OT');
+    await expect(filas.nth(4)).toContainText('Estaba en la OT de Mensajero Demo (recogida 2). Andrés Demo la recogió primero y pasó a su OT.');
+
+    await seccion.getByRole('button', { name: 'Entendido: Estaba excluido de ZZC 340' }).click();
+    await expect(page.getByText('Novedad resuelta.')).toBeVisible();
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 3' })).toBeVisible();
+    expect(peticiones.resoluciones).toEqual([{ id: 'nov-e2e-2', cuerpo: { resolucion: 'sin_accion' } }]);
+    await expect(seccion.getByRole('button', { name: 'Ir a LT pendientes: Sin trámite de ZZK 901' })).toBeFocused();
+
+    // La última: el foco pasa al título de la sección que sigue y la sección se va.
+    await seccion.getByRole('button', { name: 'Entendido: Cambió de OT de ZZC 305' }).click();
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 2' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Recogidas enviadas hoy/ })).toBeFocused();
+
+    // «Ir a LT pendientes» lleva a la pestaña.
+    await seccion.getByRole('button', { name: 'Ir a LT pendientes: Sin trámite de ZZK 901' }).click();
+    await expect(page.getByRole('tab', { name: /LT pendientes/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('«Resolver…» de un duplicado pide qué pasó con el papel, manda la nota recortada y quita la fila', async ({ page }) => {
+    const { peticiones } = await abrirConNovedades(page, [NOVEDADES[0], NOVEDADES[1]]);
+    const seccion = seccionNovedades(page);
+    const resolver = seccion.getByRole('button', { name: 'Resolver: Duplicado de ZZC 290' });
+    await resolver.click();
+    let dialogo = page.getByRole('dialog', { name: 'Resolver la novedad' });
+    await expect(dialogo.getByText('Duplicado · ZZC 290')).toBeVisible();
+    await expect(dialogo.getByText('Andrés Demo registró en Secretaría de Movilidad de Bogotá una licencia que ya se había recogido el 11 dic. ¿Qué pasó con ese papel?')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toBeHidden();
+    await expect(resolver).toBeFocused();
+
+    await resolver.click();
+    dialogo = page.getByRole('dialog', { name: 'Resolver la novedad' });
+    await dialogo.getByRole('button', { name: 'Marcar como resuelta' }).click();
+    await expect(dialogo.getByRole('alert').filter({ hasText: 'Elija qué pasó con el papel.' })).toBeVisible();
+    await expect(dialogo.getByRole('radio', { name: 'Era la misma licencia, registrada dos veces: no hay nada que hacer' })).toBeFocused();
+    expect(peticiones.resoluciones).toHaveLength(0);
+
+    await dialogo.getByRole('radio', { name: 'Era un papel repetido: se descartó' }).check();
+    await dialogo.getByLabel('Nota (opcional)').fill('  Se rompió al llegar  ');
+    await dialogo.getByRole('button', { name: 'Marcar como resuelta' }).click();
+    await expect(dialogo).toBeHidden();
+    await expect(page.getByText('Novedad resuelta.')).toBeVisible();
+    expect(peticiones.resoluciones).toEqual([{ id: 'nov-e2e-1', cuerpo: { resolucion: 'descartado', nota: 'Se rompió al llegar' } }]);
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
+    await expect(seccion.getByRole('button', { name: 'Entendido: Estaba excluido de ZZC 340' })).toBeFocused();
+  });
+
+  test('si otra persona ya la resolvió (409) se cierra con su aviso; otro error se queda en el diálogo', async ({ page }) => {
+    const { estado } = await abrirConNovedades(page, [NOVEDADES[0], NOVEDADES[1]]);
+    const seccion = seccionNovedades(page);
+
+    let fallar = true;
+    await page.route(/\/api\/flito\/logistica\/recogida\/novedades\/[^/]+\/resolver$/, (route) =>
+      (fallar ? json(route, { error: 'detalle interno de prueba' }, 500) : route.fallback()));
+    await seccion.getByRole('button', { name: 'Resolver: Duplicado de ZZC 290' }).click();
+    const dialogo = page.getByRole('dialog', { name: 'Resolver la novedad' });
+    await dialogo.getByRole('radio', { name: 'El papel se devolvió al organismo o a la compañía' }).check();
+    await dialogo.getByRole('button', { name: 'Marcar como resuelta' }).click();
+    await expect(dialogo.getByText('No se pudo guardar. Inténtelo de nuevo.')).toBeVisible();
+    await expect(page.getByText('detalle interno de prueba')).toHaveCount(0);
+
+    // Mientras tanto, otra persona la resuelve: el servidor simulado ya no la tiene abierta.
+    fallar = false;
+    estado.novedades = (estado.novedades ?? []).filter((n) => n.id !== 'nov-e2e-1');
+    await dialogo.getByRole('button', { name: 'Marcar como resuelta' }).click();
+    await expect(dialogo).toBeHidden();
+    await expect(page.getByText('Otra persona ya resolvió esta novedad.')).toBeVisible();
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
+  });
+
+  test('en solo consulta no hay columna de acción; sin abiertas la sección no se pinta', async ({ page }) => {
+    const estado = estadoBase();
+    estado.novedades = structuredClone(NOVEDADES);
+    await consolaSinDatos(page);
+    const { estado: vivo } = await servidorRecogida(page, estado);
+    await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), 'logistica.recogida.ver'] });
+    await page.goto('/flito/logistica');
+    const seccion = seccionNovedades(page);
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 4' })).toBeVisible();
+    await expect(seccion.getByRole('button')).toHaveCount(0);
+    await expect(seccion.getByRole('columnheader')).toHaveCount(4);
+
+    vivo.novedades = [];
+    const leida = page.waitForResponse(/\/recogida\/novedades$/);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' })).toBeVisible();
+    await leida;
+    await expect(seccionNovedades(page)).toHaveCount(0);
+  });
+
+  test('si no cargan se ve el error con «Reintentar» y luego la tabla', async ({ page }) => {
+    const estado = estadoBase();
+    estado.novedades = [structuredClone(NOVEDADES[1])];
+    await consolaSinDatos(page);
+    await servidorRecogida(page, estado);
+    // Registrada después del servidor simulado: responde primero (Playwright prueba las rutas al revés). Cae hasta que
+    // se ve el error (en desarrollo React puede leer dos veces al montar).
+    let caida = true;
+    await page.route(/\/api\/flito\/logistica\/recogida\/novedades$/, (route) =>
+      (caida ? json(route, { error: 'detalle interno de prueba' }, 500) : route.fallback()));
+    await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), ...FUNCIONES_RECOGIDA] });
+    await page.goto('/flito/logistica');
+    const seccion = seccionNovedades(page);
+    await expect(seccion.getByText('No pudimos cargar las novedades.')).toBeVisible();
+    await expect(page.getByText('detalle interno de prueba')).toHaveCount(0);
+    caida = false;
+    await seccion.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
+    await expect(seccion.getByRole('button', { name: 'Entendido: Estaba excluido de ZZC 340' })).toBeVisible();
+  });
+
+  test('mientras las novedades no responden, su sección dice «Cargando…» y luego pinta la tabla', async ({ page }) => {
+    const estado = estadoBase();
+    estado.novedades = [structuredClone(NOVEDADES[1])];
+    await consolaSinDatos(page);
+    await servidorRecogida(page, estado);
+    let soltar = (): void => undefined;
+    const respondida = new Promise<void>((resolve) => { soltar = () => resolve(); });
+    // Registrada después del servidor simulado: la retiene hasta `soltar()` y luego responde él.
+    await page.route(/\/api\/flito\/logistica\/recogida\/novedades$/, async (route) => { await respondida; await route.fallback(); });
+    await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), ...FUNCIONES_RECOGIDA] });
+    await page.goto('/flito/logistica');
+    await expect(page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' })).toBeVisible();
+
+    const seccion = seccionNovedades(page);
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta', exact: true })).toBeVisible(); // sin cifra mientras carga
+    const cargando = seccion.getByRole('status').filter({ hasText: 'Cargando…' });
+    await expect(cargando).toBeVisible();
+    soltar();
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
+    await expect(cargando).toHaveCount(0);
+    await expect(seccion.getByRole('button', { name: 'Entendido: Estaba excluido de ZZC 340' })).toBeVisible();
+  });
+
+  test('mientras se guarda la resolución, «Guardando…» queda deshabilitado y el diálogo no se cierra', async ({ page }) => {
+    const { peticiones } = await abrirConNovedades(page, [NOVEDADES[0], NOVEDADES[1]]);
+    const seccion = seccionNovedades(page);
+    let soltar = (): void => undefined;
+    const respondida = new Promise<void>((resolve) => { soltar = () => resolve(); });
+    await page.route(/\/api\/flito\/logistica\/recogida\/novedades\/[^/]+\/resolver$/, async (route) => { await respondida; await route.fallback(); });
+
+    await seccion.getByRole('button', { name: 'Resolver: Duplicado de ZZC 290' }).click();
+    const dialogo = page.getByRole('dialog', { name: 'Resolver la novedad' });
+    await dialogo.getByRole('radio', { name: 'Era un papel repetido: se descartó' }).check();
+    await dialogo.getByRole('button', { name: 'Marcar como resuelta' }).click();
+    const guardando = dialogo.getByRole('button', { name: 'Guardando…' });
+    await expect(guardando).toBeDisabled();
+    await expect(guardando).toHaveAttribute('aria-busy', 'true');
+    await expect(dialogo.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    await expect(dialogo.getByRole('radio', { name: 'Era un papel repetido: se descartó' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toBeVisible();
+
+    soltar();
+    await expect(dialogo).toBeHidden();
+    await expect(page.getByText('Novedad resuelta.')).toBeVisible();
+    expect(peticiones.resoluciones).toMatchObject([{ id: 'nov-e2e-1', cuerpo: { resolucion: 'descartado' } }]);
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
+  });
+});
+
+test.describe('FLITO — Logística · Hoy: en qué va cada OT (Épica #15021, bloque 2, P11)', () => {
+  test('cada OT de la recogida dice si está por empezar, en curso o cerrada', async ({ page }) => {
+    const estado = estadoBase();
+    const ot = (id: string, org: Org, estadoOt: OtRecogidaDto['estado'], cifras: OtRecogidaDto['cifras'], extra: Partial<OtRecogidaDto> = {}): OtRecogidaDto => ({
+      ...OT_1, ...org, id, estado: estadoOt, cifras, ...extra,
+    });
+    estado.ots = [
+      OT_1,
+      ot('ot-e2e-2', MANIZALES, 'iniciada', { esperados: 1, recogidos: 3, noEstaba: 1, devueltos: 0 }, { iniciadaEn: `${HOY}T15:05:00.000Z` }),
+      ot('ot-e2e-3', { organismoCodigo: '05001', organismoNombre: 'Secretaría de Movilidad de Medellín' }, 'cerrada',
+        { esperados: 0, recogidos: 5, noEstaba: 2, devueltos: 0 }, { iniciadaEn: `${HOY}T14:30:00.000Z`, cerradaEn: `${HOY}T15:30:00.000Z` }),
+      ot('ot-e2e-4', { organismoCodigo: '76001', organismoNombre: 'Secretaría de Movilidad de Cali' }, 'cerrada',
+        { esperados: 0, recogidos: 1, noEstaba: 0, devueltos: 0 }, { iniciadaEn: `${HOY}T14:30:00.000Z`, cerradaEn: `${HOY}T15:40:00.000Z` }),
+    ];
+    estado.recogidas[0] = { ...estado.recogidas[0], documentos: 15, ots: 4 };
+    await abrirHoy(page, estado);
+    const enviadas = page.getByTestId('recogidas-enviadas');
+    await expect(enviadas.getByTestId('avance-ot-ot-e2e-1')).toContainText('Secretaría de Movilidad de Bogotá');
+    await expect(enviadas.getByTestId('avance-ot-ot-e2e-1')).toContainText('Por empezar · 2');
+    await expect(enviadas.getByTestId('avance-ot-ot-e2e-2')).toContainText('En curso · 4 de 5');
+    await expect(enviadas.getByTestId('avance-ot-ot-e2e-3')).toContainText('Cerrada · 5 recogidos, 2 no estaban');
+    await expect(enviadas.getByTestId('avance-ot-ot-e2e-4')).toContainText('Cerrada · 1 recogido');
+    await expect(enviadas.getByTestId('avance-ot-ot-e2e-4')).not.toContainText('no estaba');
+    // Queda una OT sin empezar: se puede cambiar su mensajero.
+    await expect(enviadas.getByRole('button', { name: 'Cambiar el mensajero de la recogida 1' })).toBeVisible();
   });
 });

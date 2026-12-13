@@ -28,11 +28,11 @@ export default function HojaElegirTramite({ placa, candidatos, puedeDejarPendien
         <div aria-hidden="true" className="mx-auto mb-3 h-1.5 w-10 rounded-full lg:hidden" style={{ background: 'var(--color-border-control)' }} />
         <h2 id="hoja-tramite-titulo" tabIndex={-1} className="mb-3 text-[1.375rem] font-bold leading-tight" style={{ color: 'var(--color-action)' }}>{placa} tiene varios trámites</h2>
       <div className="space-y-3">
-        <p className="text-sm" style={{ color: 'var(--color-text-primary)' }}>¿A cuál corresponde esta LT?</p>
+        <p className="text-sm" style={{ color: 'var(--color-text-primary)' }}>¿A cuál corresponde esta licencia?</p>
         <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
           {puedeDejarPendiente
-            ? 'Si no sabes cuál es, deja la LT pendiente: Operaciones de FLITO la asigna después y la firma ya queda tomada.'
-            : 'Si no sabes cuál es, quita esta LT y consúltalo antes de seguir.'}
+            ? 'Si no sabe cuál es, deje la licencia pendiente: Operaciones de FLITO la asigna después y la firma ya queda tomada.'
+            : 'Si no sabe cuál es, quite esta licencia y consúltelo antes de seguir.'}
         </p>
         <ul className="space-y-2">
           {candidatos.map((c) => (
@@ -58,7 +58,7 @@ export default function HojaElegirTramite({ placa, candidatos, puedeDejarPendien
         <button type="button" onClick={onCancelar}
           className="flit-focus mx-auto block rounded px-2 py-2 text-sm font-medium underline-offset-2 transition-colors hover:underline"
           style={{ color: 'var(--color-text-secondary)', minHeight: 44 }}>
-          Cancelar (quitar esta LT)
+          Cancelar (quitar esta licencia)
         </button>
       </div>
       </div>
