@@ -436,9 +436,12 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #14116 — pestaña Viajes a cliente y paso de entrega; version 2.0 (cambio de fondo).
   // HU #14120 — pestaña Motivos de llegada; version 2.1.
   // HU #14121 — estado En FLIT en el filtro de Trámites y en Mis recogidas; 2.2 y 2.1.
+  // Bug #15022 — escáner de Mi ruta: cómo apuntar, aviso de código ajeno y número que empieza por LT; ruta 2.10.
+  // Épica #15021 — bloque 1a: «Sin recogida», «Lo gestiona el cliente» y el cierre en la línea de tiempo; 3.6.
+  // Épica #15021 — bloque 1b: pestaña Hoy (la recogida del día) primero, con sus tres capturas; 3.7.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.6', fecha: '2026-12-12', diagrama: 'ciclo-licencia.svg', capturas: [
-      '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
+    flito_logistica: { version: '3.7', fecha: '2026-12-12', diagrama: 'ciclo-licencia.svg', capturas: [
+      '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
     flito_logistica_ruta: { version: '2.9', fecha: '2026-11-25', diagrama: 'recorrido-mensajero.svg', capturas: [
       '04-entregar.png', '05-sin-conexion.png'] },
