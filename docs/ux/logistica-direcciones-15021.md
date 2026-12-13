@@ -45,6 +45,7 @@
 - **Tope.** Máximo **50 activas**. Con 50, «Agregar dirección» y «Guardar para la próxima» se deshabilitan, y el motivo queda a la vista.
 - **Predeterminada.** Hay a lo sumo una. Marcar otra reemplaza la anterior, y se dice antes de guardar («Reemplaza a «X».»).
 - **Desactivar.** Nunca se borra: se **desactiva**. En esta pieza no hay deshacer; si la vuelve a necesitar, se agrega otra vez.
+  - Al desactivarla se borran el nombre y el teléfono del contacto (Ley 1581, minimización). Lo que ya salió en las actas no cambia.
 - **Copia al acta.** Al programar, la dirección se **copia** al acta, así que editar o desactivar no cambia lo que ya salió. El formulario y la confirmación lo dicen.
 - **Sin dirección.** El vacío siempre se permite (AC6): «Sin dirección» nunca bloquea.
 - **Ficha.** Se propone la dirección de la ficha (`clients.address` + `city`) cuando no hay libreta, cuando falta `.ver` o cuando la libreta no cargó.

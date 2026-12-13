@@ -3,7 +3,8 @@
 //
 // Una dirección nunca se borra: se desactiva. Al programar una entrega se COPIA al acta, así que editarla o desactivarla
 // no cambia lo que ya salió. `contactoNombre` y `contactoTelefono` son datos personales (regla 16): nunca van en URL,
-// toast, log ni aviso; los toasts nombran solo el alias.
+// toast, log ni aviso; los toasts nombran solo el alias. Al desactivar una dirección se borran su nombre y su teléfono de
+// contacto (minimización, `docs/privacy/retencion-flito-logistica.md`); la copia del acta no cambia.
 
 /** Máximo de direcciones ACTIVAS por compañía (UX §3, P2). Al llegar, el alta responde 409 `DIRECCIONES_TOPE`. */
 export const TOPE_DIRECCIONES_ACTIVAS = 50;

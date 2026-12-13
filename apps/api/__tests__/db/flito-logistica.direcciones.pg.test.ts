@@ -112,10 +112,10 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
     });
   });
 
-  it('servicio: la primera queda predeterminada, la marca se mueve, alias repetido 409, desactivar quita la marca y no borra', async () => {
+  it('servicio: la primera queda predeterminada, la marca se mueve, alias repetido 409, desactivar quita la marca y el contacto y no borra', async () => {
     await conMundo(async (m) => {
-      const a = await svc.crearDireccion(m.cia, { datos: datos('Bodega') }, admin(m));
-      expect(a).toMatchObject({ predeterminada: true, activa: true }); // D7: sin predeterminada activa
+      const a = await svc.crearDireccion(m.cia, { datos: datos('Bodega', { contactoNombre: 'Contacto Demo', contactoTelefono: '3000000101' }) }, admin(m));
+      expect(a).toMatchObject({ predeterminada: true, activa: true, contactoTelefono: '3000000101' }); // D7: sin predeterminada activa
       const b = await svc.crearDireccion(m.cia, { datos: datos('Sede') }, admin(m));
       expect(b.predeterminada).toBe(false);
       await svc.crearDireccion(m.cia, { datos: datos('Oficina'), predeterminada: true }, admin(m));
@@ -128,8 +128,10 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
       expect(await marcas(m)).toEqual(['Bodega:true', 'Oficina:false', 'SEDE:false']);
 
       await expect(svc.desactivarDireccion(a.id, m.op)).resolves.toMatchObject({ activa: false, predeterminada: false });
-      const [fila] = await m.tx`SELECT activa, predeterminada, actualizado_por_id FROM flito_cliente_direcciones WHERE id = ${a.id}`;
-      expect(fila).toEqual({ activa: false, predeterminada: false, actualizado_por_id: m.op });
+      // Minimización (Ley 1581, docs/privacy/retencion-flito-logistica.md): la desactivada pierde el contacto.
+      const [fila] = await m.tx`SELECT activa, predeterminada, actualizado_por_id, contacto_nombre, contacto_telefono
+        FROM flito_cliente_direcciones WHERE id = ${a.id}`;
+      expect(fila).toEqual({ activa: false, predeterminada: false, actualizado_por_id: m.op, contacto_nombre: null, contacto_telefono: null });
       await expect(svc.desactivarDireccion(a.id, m.op)).rejects.toMatchObject({ status: 404, codigo: 'DIRECCION_NO_ENCONTRADA' });
       await expect(svc.actualizarDireccion(a.id, { alias: 'Otra' }, m.op)).rejects.toMatchObject({ status: 404 });
 
@@ -138,6 +140,10 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
       const libreta = await svc.direccionesDeCompania(m.cia, { enlace: 'ninguno' });
       expect(libreta.direcciones.map((d) => `${d.alias}:${d.predeterminada}`)).toEqual(['bodega:true', 'Oficina:false', 'SEDE:false']);
       expect(libreta.ficha).toEqual({ direccion: 'Carrera 50 # 10-20', municipio: 'Medellín' });
+      // UX §3: la predeterminada primero, aunque no sea la primera por alias.
+      await svc.actualizarDireccion(b.id, { predeterminada: true }, m.op);
+      const reordenada = await svc.direccionesDeCompania(m.cia, { enlace: 'ninguno' });
+      expect(reordenada.direcciones.map((d) => `${d.alias}:${d.predeterminada}`)).toEqual(['SEDE:true', 'bodega:false', 'Oficina:false']);
     });
   });
 

@@ -5,6 +5,8 @@
 // Reglas:
 //   · nunca se borra: se desactiva. Desactivar la predeterminada le quita la marca en el mismo UPDATE (P3; CHECK
 //     `NOT predeterminada OR activa`). Una dirección inactiva no se edita ni se marca: 404, «ya no está» (UX §5);
+//   · desactivar borra también el nombre y el teléfono del contacto, en el mismo UPDATE (minimización, Ley 1581): la
+//     copia del acta no cambia (`docs/privacy/retencion-flito-logistica.md`);
 //   · a lo sumo una predeterminada activa (único parcial): marcar otra quita la anterior en la misma transacción (P5).
 //     Omitida en el alta, queda predeterminada solo si la compañía no tiene una activa (D7, P1);
 //   · alias único entre las activas sin distinguir mayúsculas (único parcial sobre `lower(alias)`) → 409
@@ -231,7 +233,7 @@ export async function insertarEnLibreta(tx: DbOrTx, d: {
   const predeterminada = d.predeterminada ?? !hayPredeterminada;
   if (predeterminada && hayPredeterminada) await quitarPredeterminada(tx, d.companiaId, d.usuarioId);
   const [fila] = await escribir(() => tx.insert(D).values({
-    companiaId: d.companiaId, ...d.datos, predeterminada, activa: true, creadoPorId: d.usuarioId,
+    ...d.datos, companiaId: d.companiaId, predeterminada, activa: true, creadoPorId: d.usuarioId,
   }).returning(COLUMNAS_DIRECCION), d.datos.alias);
   return fila!;
 }
@@ -271,13 +273,19 @@ export async function actualizarDireccion(id: string, cambios: CambiosDireccion,
   });
 }
 
-/** `POST /:id/desactivar`: nunca se borra. Si era la predeterminada, pierde la marca en el mismo UPDATE (P3). */
+/**
+ * `POST /:id/desactivar`: nunca se borra. En el mismo UPDATE pierde la marca si era la predeterminada (P3) y pierde el
+ * contacto, nombre y teléfono (minimización, Ley 1581). La copia del acta no cambia.
+ */
 export async function desactivarDireccion(id: string, usuarioId: number): Promise<FilaDireccion> {
   return db.transaction(async (tx) => {
     const companiaId = await companiaDeDireccionActiva(tx, id);
     await bloquearLibreta(tx, companiaId);
     const [fila] = await tx.update(D)
-      .set({ activa: false, predeterminada: false, actualizadoPorId: usuarioId, actualizadoEn: new Date() })
+      .set({
+        activa: false, predeterminada: false, contactoNombre: null, contactoTelefono: null,
+        actualizadoPorId: usuarioId, actualizadoEn: new Date(),
+      })
       .where(and(eq(D.id, id), eq(D.activa, true))).returning(COLUMNAS_DIRECCION);
     if (!fila) throw new DireccionNoEncontradaError();
     return fila;

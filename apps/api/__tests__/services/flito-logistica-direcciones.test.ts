@@ -449,14 +449,16 @@ describe('PATCH /:id, predeterminada y desactivar', () => {
     expect(h.transaction).toHaveBeenCalledOnce();
   });
 
-  it('desactivar la predeterminada (P3): UN UPDATE que la desactiva y le quita la marca; nunca DELETE', async () => {
+  it('desactivar la predeterminada (P3): UN UPDATE que la desactiva y le quita la marca y el contacto; nunca DELETE', async () => {
     leer(D, [{ companiaId: 5 }]);
     devolver(D, [{ ...FILA, activa: false, predeterminada: false }]);
     const r = await llamar('admin', ['post', `/${ID}/desactivar`]);
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ id: ID, activa: false, predeterminada: false });
     expect(escrituras()).toHaveLength(1);
-    expect(escrituras('update')[0]!.valores).toMatchObject({ activa: false, predeterminada: false, actualizadoPorId: 1 });
+    expect(escrituras('update')[0]!.valores).toMatchObject({
+      activa: false, predeterminada: false, contactoNombre: null, contactoTelefono: null, actualizadoPorId: 1,
+    });
     const audit = h.auditMock.mock.calls[0]![1] as { action: string; detail: string };
     expect(audit.action).toBe('update');
     expect(audit.detail).toContain('desactivada');
