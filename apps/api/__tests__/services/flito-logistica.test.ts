@@ -317,8 +317,10 @@ describe('rutas — lectura admin/auditor; campo admin/mensajero; operaciones so
   });
 
   // Épica #15021 (B2a, regla 16): la dirección de entrega del acta es dato personal; su lectura queda en `pii_access_log`.
+  // B4-UI: el resto de «Dónde entregar» viaja siempre (aquí `null`); los casos con contacto o municipio, en `en-flit.test.ts`.
   const entrega = (actaId: string, direccionEntrega: string | null) => ({
-    actaId, companiaNombre: 'Compañía de prueba', direccionEntrega, documentos: [], destino: 'cliente' as const, trasladoId: null,
+    actaId, companiaNombre: 'Compañía de prueba', direccionEntrega, direccionMunicipio: null, direccionIndicaciones: null,
+    contactoNombre: null, contactoTelefono: null, documentos: [], destino: 'cliente' as const, trasladoId: null,
   });
   const rutaCon = (entregas: Array<ReturnType<typeof entrega>>) => ({ generadoEn: '2026-12-13T12:00:00.000Z', paradas: [], entregas, motivosLlegada: [] });
   const pedirRuta = async () => request(app).get('/api/flito/logistica/mi-ruta').set('Authorization', `Bearer ${await testToken({ role: 'mensajero' })}`);

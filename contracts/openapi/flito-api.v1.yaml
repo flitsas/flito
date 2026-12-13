@@ -47934,7 +47934,7 @@ paths:
       tags:
         - flito-logistica
       summary: GET /api/flito/logistica/mi-ruta
-      description: "GET /mi-ruta — ruta del mensajero (PWA): recogidas por organismo + entregas asignadas (CA-11). HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4). Épica #15021, bloque 2 (G1, G3): `MiRutaDto` con las paradas (OT abiertas), las entregas y los motivos elegibles. `no-store`: la ruta guardada en el celular es la de la última respuesta, con su hora (P8). Regla 16: la dirección de entrega del acta (desde B4, la de la libreta o la ficha de l Fuente: apps/api/src/modules/flito-logistica/flito-logistica.routes.ts. Exige la función: logistica.ruta.ver."
+      description: "GET /mi-ruta — ruta del mensajero (PWA): recogidas por organismo + entregas asignadas (CA-11). HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4). Épica #15021, bloque 2 (G1, G3): `MiRutaDto` con las paradas (OT abiertas), las entregas y los motivos elegibles. `no-store`: la ruta guardada en el celular es la de la última respuesta, con su hora (P8). Regla 16, B4-UI («Dónde entregar»): cada entrega trae la copia del acta (dirección, mu Fuente: apps/api/src/modules/flito-logistica/flito-logistica.routes.ts. Exige la función: logistica.ruta.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -48118,6 +48118,22 @@ paths:
                           type:
                             - string
                             - "null"
+                        direccionMunicipio:
+                          type:
+                            - string
+                            - "null"
+                        direccionIndicaciones:
+                          type:
+                            - string
+                            - "null"
+                        contactoNombre:
+                          type:
+                            - string
+                            - "null"
+                        contactoTelefono:
+                          type:
+                            - string
+                            - "null"
                         documentos:
                           type: array
                           items:
@@ -48143,6 +48159,10 @@ paths:
                         - actaId
                         - companiaNombre
                         - direccionEntrega
+                        - direccionMunicipio
+                        - direccionIndicaciones
+                        - contactoNombre
+                        - contactoTelefono
                         - documentos
                         - destino
                         - trasladoId
@@ -48175,6 +48195,10 @@ paths:
                           type:
                             - string
                             - "null"
+                        direccionMunicipio:
+                          type:
+                            - string
+                            - "null"
                         programadaEn:
                           type: string
                         documentos:
@@ -48186,6 +48210,7 @@ paths:
                         - actaId
                         - companiaNombre
                         - direccionEntrega
+                        - direccionMunicipio
                         - programadaEn
                         - documentos
                 required:

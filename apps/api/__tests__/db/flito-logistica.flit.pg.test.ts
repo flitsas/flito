@@ -242,7 +242,7 @@ describe.skipIf(!URL_BASE)('API de FLIT (PostgreSQL, tx con ROLLBACK)', () => {
 
       expect(await tarjetas(ctxDe(m.mensajero, false))).toEqual([{
         trasladoId: prog.trasladoId, actaId: prog.actaId, companiaNombre: expect.stringMatching(/^Cia N2 /), direccionEntrega: null,
-        programadaEn: expect.any(String), documentos: [expect.objectContaining({ id: lt })],
+        direccionMunicipio: null, programadaEn: expect.any(String), documentos: [expect.objectContaining({ id: lt })],
       }]);
       expect(await tarjetas(ctxDe(otro, false))).toEqual([]);
       expect(await tarjetas(ctxDe(m.op, true))).toHaveLength(1); // `operaAjenas`: todas las de su alcance

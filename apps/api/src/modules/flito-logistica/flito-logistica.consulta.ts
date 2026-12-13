@@ -400,6 +400,7 @@ export type { MiRuta, RutaDocumento, RutaEntrega };
 /**
  * Épica #15021, bloque 2 (G1, G3, G10): `MiRutaDto` = las paradas (OT abiertas, `paradasDeRuta`), las entregas de siempre
  * y los motivos elegibles para «Pasar por FLIT» (sin los del sistema, P7). `generadoEn` es la hora del servidor (P8).
+ * B4-UI: cada entrega trae «Dónde entregar» (dirección, municipio, indicaciones, contacto y teléfono de la copia del acta).
  */
 export async function miRuta(ctx: LogisticaCtx): Promise<MiRutaDto> {
   const generadoEn = new Date().toISOString();
@@ -413,10 +414,11 @@ export async function miRuta(ctx: LogisticaCtx): Promise<MiRutaDto> {
   );
   const actas = await db.select({
     actaId: flitoLogisticaActas.id, companiaNombre: clients.name,
-    // Sin el contacto del acta (`contacto_nombre`/`contacto_telefono`, `direccion_municipio`/`direccion_indicaciones`):
-    // desde B4 pueden ser datos personales de la libreta y su lectura iría a `pii_access_log`. «Dónde entregar» con
-    // contacto llega con B4-UI.
-    direccionEntrega: flitoLogisticaActas.direccionEntrega,
+    // B4-UI («Dónde entregar»): la copia del acta, nunca la libreta; sin `contacto_documento` (cédula). Son datos
+    // personales: su lectura va en la fila de `pii_access_log` de `GET /mi-ruta` (`filaPiiMiRuta`).
+    direccionEntrega: flitoLogisticaActas.direccionEntrega, direccionMunicipio: flitoLogisticaActas.direccionMunicipio,
+    direccionIndicaciones: flitoLogisticaActas.direccionIndicaciones,
+    contactoNombre: flitoLogisticaActas.contactoNombre, contactoTelefono: flitoLogisticaActas.contactoTelefono,
     punto: flitoLogisticaActas.punto, trasladoId: flitoLogisticaActas.trasladoId,
   }).from(flitoLogisticaActas)
     .leftJoin(clients, eq(flitoLogisticaActas.companiaId, clients.id))
@@ -432,6 +434,8 @@ export async function miRuta(ctx: LogisticaCtx): Promise<MiRutaDto> {
       .where(and(eq(flitoLogisticaDocumentos.actaId, a.actaId), deProveedor ? condicionDocumentosLogistica(ctx.alcance) : undefined));
     entregas.push({
       actaId: a.actaId, companiaNombre: a.companiaNombre, direccionEntrega: a.direccionEntrega,
+      direccionMunicipio: a.direccionMunicipio ?? null, direccionIndicaciones: a.direccionIndicaciones ?? null,
+      contactoNombre: a.contactoNombre ?? null, contactoTelefono: a.contactoTelefono ?? null,
       destino: a.punto as RutaEntrega['destino'], trasladoId: a.trasladoId ?? null, documentos: docs,
     });
   }
