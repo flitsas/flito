@@ -348,7 +348,9 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
     await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(0);
   });
 
-  test('AC4: la llegada a FLIT firma el viaje sin cédula ni nombre', async ({ page }) => {
+  // Épica #15021, B4-UI: el viaje a FLIT ya no se firma en Mi ruta; la llegada la confirma la recepción de FLIT (UX de
+  // B3U §10.2). La firma de llegada desde «Actas» sigue en el test de abajo hasta la fase 2.
+  test('AC4: con firmar_flit, el viaje a FLIT espera la confirmación de FLIT y no se firma en Mi ruta', async ({ page }) => {
     await loginAs(page, { ...MENSAJERO_USER, funciones: [...funcionesDe(MENSAJERO_USER), 'logistica.actas.firmar_flit'] });
     await page.route(/\/api\/flito\/logistica\/mi-ruta/, (route) =>
       route.fulfill({
@@ -361,34 +363,20 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
           }],
         }),
       }));
-    let body: Record<string, unknown> | null = null;
-    let path = '';
-    await page.route(new RegExp(`/api/flito/logistica/traslados/${TRASLADO_FLIT}/entregar$`), async (route) => {
-      path = new URL(route.request().url()).pathname;
-      body = route.request().postDataJSON() as Record<string, unknown>;
+    let llegada = false;
+    await page.route(new RegExp(`/api/flito/logistica/traslados/${TRASLADO_FLIT}/entregar$`), (route) => {
+      llegada = true;
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: TRASLADO_FLIT }) });
     });
 
     await page.goto('/flito/ruta');
-    await page.getByRole('button', { name: 'Firmar llegada' }).click();
-    await expect(page.getByText('Llegada a FLIT · 1 LT')).toBeVisible();
-    await expect(page.getByText('Su nombre queda el de esta sesión.')).toBeVisible();
-    await expect(page.getByLabel('Cédula de quien recibe')).toHaveCount(0);
-    await expect(page.getByLabel('Nombre de quien recibe')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Confirmar llegada' }).click();
-    await expect(page.getByText('Falta la firma de quien recibe en FLIT.')).toBeVisible();
-    expect(body).toBeNull();
-
-    await firmar(page.getByLabel(/Firma de quien recibe en FLIT/));
-    await page.getByRole('button', { name: 'Confirmar llegada' }).click();
-    await expect.poll(() => body).not.toBeNull();
-    expect(path).toBe(`/api/flito/logistica/traslados/${TRASLADO_FLIT}/entregar`);
-    expect(typeof body!.firma).toBe('string');
-    expect(body).not.toHaveProperty('receptorNombre');
-    expect(body).not.toHaveProperty('receptorDocumento');
-    expect(body).not.toHaveProperty('firmante');
-    expect(body).not.toHaveProperty('foto');
-    await expect(page.getByRole('status').filter({ hasText: 'Llegada a FLIT registrada.' })).toBeVisible();
+    const tarjeta = page.getByRole('article').filter({ hasText: 'Transportes Andes' });
+    await expect(tarjeta.getByText('Esperando confirmación de FLIT', { exact: true })).toBeVisible();
+    await expect(tarjeta.getByText('Entréguelas en la recepción de FLIT. Allí confirman que llegaron: usted no tiene que firmar nada.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(0);
+    await expect(tarjeta.getByRole('button')).toHaveCount(1);
+    await expect(tarjeta.getByRole('button', { name: 'Devolver el viaje' })).toBeVisible();
+    expect(llegada).toBe(false);
   });
 
   // Épica #15021 (B3U-b, D4): «Firmar llegada» se retiró de «Actas». La llegada a FLIT se confirma en «En camino», con
@@ -472,7 +460,7 @@ test.describe('FLITO — Mi ruta · Entregas (HU #14116)', () => {
       ltsDevueltas: ['doc-1', 'doc-2'],
     });
     expect(typeof body!.firma).toBe('string');
-    await expect(page.getByRole('status').filter({ hasText: 'Entrega registrada: 8 LT entregadas, 2 devueltas.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Entrega registrada: 8 licencias entregadas, 2 devueltas.' })).toBeVisible();
   });
 
   test('AC5: marcar 10/10 deshabilita Confirmar y empuja a Devolver el viaje', async ({ page }) => {
@@ -494,7 +482,7 @@ test.describe('FLITO — Mi ruta · Entregas (HU #14116)', () => {
       await page.getByRole('checkbox', { name: new RegExp(d.placa) }).check();
     }
     await expect(page.getByRole('button', { name: 'Confirmar entrega' })).toBeDisabled();
-    await expect(page.getByText(/Para devolver las 10 LT usa Devolver el viaje/)).toBeVisible();
+    await expect(page.getByText('Para devolver las 10 licencias use «Devolver el viaje», no esta entrega.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Devolver el viaje' }).click();
     const modal = page.getByRole('dialog', { name: /Devolver el viaje/ });
     await expect(modal.getByLabel('Motivo (obligatorio)')).toBeVisible();

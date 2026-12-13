@@ -1,6 +1,6 @@
 // FLITO Logística — copy y helpers de viajes (HU #14116, destino HU #14123).
 // El precio `null` no se formatea (nunca `$0` por ausencia). `0` sí es un precio configurado.
-// La pestaña Viajes y la llegada a FLIT hablan de usted. La entrega a cliente sigue tuteando.
+// La pestaña Viajes, la llegada a FLIT y la entrega a cliente hablan de usted (UX de B3U §10.2).
 import { ApiError } from './api';
 import { esRechazoDeAlcance, MENSAJE_ESCRITURA_RECHAZADA, MENSAJE_VIAJE_FUERA_DE_RUTA } from './mensajesLogisticaHttp';
 
@@ -107,7 +107,7 @@ export function mensajeEntregar(e: unknown): string {
     return 'Las licencias marcadas no coinciden con este viaje. Recargue y vuelva a marcarlas.';
   }
   if (c === 'ENTREGA_SIN_ENTREGADAS') {
-    return 'La entrega necesita al menos una licencia. Para devolver todas use Devolver el viaje.';
+    return 'La entrega necesita al menos una licencia. Para devolver todas, use «Devolver el viaje».';
   }
   if (esRechazoDeAlcance(e)) return MENSAJE_VIAJE_FUERA_DE_RUTA;
   return 'No se pudo registrar la entrega. Nombre, cédula y firma siguen aquí; vuelva a intentarlo.';

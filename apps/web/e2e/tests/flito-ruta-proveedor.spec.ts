@@ -33,7 +33,9 @@ test.describe('H1 · viaje a FLIT', () => {
     await expect(page.getByRole('heading', { name: 'Entregas · 2' })).toBeVisible();
     const tarjeta = page.getByRole('article').filter({ hasText: 'Concesionario Demo Sur' });
     await expect(tarjeta.getByText('A FLIT', { exact: true })).toBeVisible();
-    await expect(tarjeta.getByText('Lleve estas licencias a FLIT. Allí firman la llegada.')).toBeVisible();
+    // Épica #15021, B4-UI: el viaje a FLIT espera la confirmación de la recepción (UX de B3U §10.2).
+    await expect(tarjeta.getByText('Esperando confirmación de FLIT', { exact: true })).toBeVisible();
+    await expect(tarjeta.getByText('Entréguelas en la recepción de FLIT. Allí confirman que llegaron: usted no tiene que firmar nada.')).toBeVisible();
     await expect(tarjeta.getByRole('button')).toHaveCount(1);
     await expect(tarjeta.getByRole('button', { name: 'Devolver el viaje' })).toBeVisible();
     await expect(page.getByRole('article').filter({ hasText: 'Concesionario Demo Norte' }).getByRole('button', { name: 'Entregar' })).toBeVisible();
@@ -43,16 +45,17 @@ test.describe('H1 · viaje a FLIT', () => {
     await entrar(page, [...FUN, 'logistica.actas.firmar_flit']);
     await mockRuta(page, [VIAJE_FLIT]);
     await page.goto('/flito/ruta');
-    await expect(page.getByText('Lleve estas licencias a FLIT.')).toBeVisible();
+    await expect(page.getByText('Esperando confirmación de FLIT', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(0);
   });
 
-  test('un mensajero de FLITO con firmar_flit conserva Firmar llegada', async ({ page }) => {
+  test('un mensajero de FLITO con firmar_flit tampoco firma: espera la confirmación de FLIT', async ({ page }) => {
     await entrar(page, [...FUN, 'logistica.actas.firmar_flit'], MENSAJERO_USER);
     await mockRuta(page, [VIAJE_FLIT]);
     await page.goto('/flito/ruta');
-    await expect(page.getByRole('button', { name: 'Firmar llegada' })).toBeVisible();
-    await expect(page.getByText('Lleve estas licencias a FLIT.')).toHaveCount(0);
+    await expect(page.getByText('Esperando confirmación de FLIT', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Devolver el viaje' })).toBeVisible();
   });
 });
 
@@ -97,7 +100,7 @@ test.describe('AC9 · cuatro estados de Entregas', () => {
     await expect(page.getByRole('alert')).toContainText('No pudimos cargar su ruta.');
     caido = false;
     await page.getByRole('button', { name: 'Reintentar' }).click();
-    await expect(page.getByText('No tiene viajes para entregar. Cuando cierre una parada o le despachen un viaje, aparece aquí.')).toBeVisible();
+    await expect(page.getByText('No tiene viajes para entregar. Cuando le despachen un viaje o le programen una entrega desde FLIT, aparece aquí.')).toBeVisible();
   });
 
   test('403: copy honesto y sin reintento', async ({ page }) => {
