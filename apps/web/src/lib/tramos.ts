@@ -225,6 +225,10 @@ export function describirErrorFlit(status: number, cuerpo: unknown, accion: Acci
       return { ...base, campo: 'direccion', texto: 'Ya hay una dirección guardada con ese nombre. Use otro.' };
     case 'DIRECCIONES_TOPE':
       return { ...base, campo: 'direccion', texto: 'La compañía llegó al tope de direcciones guardadas. Use la dirección sin guardarla.' };
+    case 'FIRMA_INVALIDA':
+      // G7, lo recoge un tercero: la firma llegó, pero no es una imagen válida. Va bajo el lienzo y SIN recargar: la
+      // lista no cambió, y el nombre y lo demás de la ventana se conservan; solo hay que volver a firmar.
+      return { ...base, campo: 'receptor.firma', texto: 'No pudimos leer la firma. Pulse «Limpiar» y pídale a quien recoge que firme de nuevo.' };
     case 'TRASLADO_NO_EN_TRANSITO':
       return { ...base, recargar: true, texto: 'Este envío ya no está en tránsito: ya se confirmó su entrega o cambió. Revise la lista actualizada.' };
     case 'TRASLADO_ESTADO_NO_ADMISIBLE':

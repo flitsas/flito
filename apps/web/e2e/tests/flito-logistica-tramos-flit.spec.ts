@@ -754,6 +754,57 @@ test.describe('«En FLIT» (G4–G7)', () => {
     expect(cuerpo?.receptor?.firma).toMatch(/^data:image\/png;base64,/);
     expect(Object.keys(cuerpo ?? {})).not.toContain('direccion');
   });
+
+  test('salida externa a un tercero: el 422 FIRMA_INVALIDA va bajo la firma, sin recargar, y se vuelve a firmar', async ({ page }) => {
+    await abrirEnFlit(page);
+    // Solo cuentan las lecturas de «En FLIT» posteriores al 422 (el modo estricto duplica la del montaje).
+    let rechazada = false;
+    let recargas = 0;
+    let envios = 0;
+    await page.route(/\/api\/flito\/logistica\/flit\/en-flit$/, (r) => {
+      if (rechazada) recargas += 1;
+      return r.fulfill(json(EN_FLIT));
+    });
+    await page.route(/\/api\/flito\/logistica\/flit\/salidas-externas$/, (r) => {
+      envios += 1;
+      if (envios === 1) {
+        rechazada = true;
+        return r.fulfill(json({ error: 'receptor.firma: no es una imagen PNG válida', codigo: 'FIRMA_INVALIDA' }, 422));
+      }
+      return r.fulfill(json({ trasladoId: T_PAQ, actaId: 'acta-t', documentos: 1 }));
+    });
+    await page.getByRole('checkbox', { name: 'Seleccionar Licencia de tránsito ZZA 112' }).check();
+    await page.getByRole('button', { name: 'Salida externa (1)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Salida externa' });
+    await modal.getByRole('radio', { name: /Lo recoge un tercero/ }).check();
+    const nombre = modal.getByRole('textbox', { name: 'Nombre de quien recoge (obligatorio)' });
+    await nombre.fill('Marta Ejemplo');
+    await trazar(modal.getByRole('img', { name: /Firma de quien recoge/ }));
+    await modal.getByRole('button', { name: 'Entregar a Marta Ejemplo' }).click();
+
+    // El copy va bajo el lienzo, como descripción del grupo de la firma: ni el texto crudo ni «La lista cambió…».
+    const COPY = 'No pudimos leer la firma. Pulse «Limpiar» y pídale a quien recoge que firme de nuevo.';
+    const grupoFirma = modal.getByRole('group', { name: 'Firma de quien recoge (obligatorio)' });
+    await expect(grupoFirma).toHaveAccessibleDescription(COPY);
+    await expect(grupoFirma).toHaveAttribute('data-invalido', 'true');
+    await expect(modal.getByText('receptor.firma: no es una imagen PNG válida')).toHaveCount(0);
+    await expect(modal.getByText(/La lista cambió/)).toHaveCount(0);
+    // La ventana sigue abierta con lo escrito: el tercero elegido, el nombre y la firma, todavía capturada.
+    await expect(modal.getByRole('radio', { name: /Lo recoge un tercero/ })).toBeChecked();
+    await expect(nombre).toHaveValue('Marta Ejemplo');
+    await expect(modal.getByRole('img', { name: 'Firma de quien recoge, capturada' })).toBeVisible();
+
+    // «Limpiar» quita el error; se firma de nuevo y se entrega con el mismo nombre.
+    await modal.getByRole('button', { name: 'Limpiar' }).click();
+    await expect(modal.getByText(COPY)).toHaveCount(0);
+    // Sin recarga hasta aquí: la lista no cambió (mutante: `recargar: true` → «En FLIT» se vuelve a pedir tras el 422).
+    expect(recargas).toBe(0);
+    await trazar(modal.getByRole('img', { name: /Firma de quien recoge/ }));
+    await modal.getByRole('button', { name: 'Entregar a Marta Ejemplo' }).click();
+    await expect(page.getByText('Entregados a Marta Ejemplo: 1 documento de Leasing Demo S.A.')).toBeVisible();
+    expect(envios).toBe(2);
+  });
+
   test('coordinador del proveedor: lo de sus compañías, sin tarifa ni «Salida externa», con sus mensajeros', async ({ page }) => {
     await entrarComoCoordinador(page);
     await mockConsola(page);
