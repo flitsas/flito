@@ -2,7 +2,8 @@
 // 07:00 (hora de Bogotá), solo en día hábil (fin de semana y festivo de Operaciones, fuera), una vez al día por proceso
 // (`ya_corrio_hoy`, `en_vuelo`) y dentro del candado (`otra_instancia` sin él). El cálculo va simulado: lo mide
 // `__tests__/db/flito-logistica.alertas.pg.test.ts`. Sin BD ni Redis.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const withLockMock = vi.fn();
 vi.mock('../../../src/shared/utils/lock.js', () => ({ withLock: (...a: unknown[]) => withLockMock(...a) }));
@@ -32,7 +33,10 @@ const SABADO_0730 = new Date('2026-12-19T12:30:00Z');
 
 const RESULTADO = {
   dia: '2026-12-16',
-  porTipo: { alerta_sin_recoger: { grupos: 2, conCantidad: 2, creados: 5 }, alerta_ot_abierta: { grupos: 2, conCantidad: 1, creados: 3 } },
+  porTipo: {
+    alerta_sin_recoger: { grupos: 2, conCantidad: 2, creados: 5 }, alerta_ot_abierta: { grupos: 2, conCantidad: 1, creados: 3 },
+    alerta_en_flit: { grupos: 1, conCantidad: 1, creados: 2 },
+  },
 };
 
 beforeEach(() => {
@@ -62,8 +66,9 @@ describe('Épica #15021, bloque 5 — latido de las alertas de logística', () =
     expect(encolarMock).toHaveBeenCalledWith({ ahora: MIERCOLES_0730 });
     // El log: conteos por tipo, el día y el host. Nada más.
     const [campos] = logMock.info.mock.calls.at(-1)!;
-    expect(campos).toMatchObject({ dia: '2026-12-16', 'alerta_sin_recoger.creados': 5, 'alerta_ot_abierta.conCantidad': 1 });
+    expect(campos).toMatchObject({ dia: '2026-12-16', 'alerta_sin_recoger.creados': 5, 'alerta_ot_abierta.conCantidad': 1, 'alerta_en_flit.creados': 2 });
     expect(Object.keys(campos as object).sort()).toEqual([
+      'alerta_en_flit.conCantidad', 'alerta_en_flit.creados', 'alerta_en_flit.grupos',
       'alerta_ot_abierta.conCantidad', 'alerta_ot_abierta.creados', 'alerta_ot_abierta.grupos',
       'alerta_sin_recoger.conCantidad', 'alerta_sin_recoger.creados', 'alerta_sin_recoger.grupos', 'dia', 'host',
     ]);
@@ -126,5 +131,42 @@ describe('Épica #15021, bloque 5 — latido de las alertas de logística', () =
     festivosMock.mockRejectedValueOnce(new Error('sin base'));
     expect(await cron.latidoAlertas(MIERCOLES_0730)).toBe('fallo');
     expect(await cron.latidoAlertas(MIERCOLES_0755)).toBe('corrida');
+  });
+});
+
+// Nota N2 de `max` (tanda 1): el latido de 5 minutos y su arranque y parada en `server.ts`, sin levantar el servidor.
+describe('Épica #15021, bloque 5 — programación del cron de alertas (setInterval y server.ts)', () => {
+  afterEach(() => {
+    cron.stopLogisticaAlertasCron();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('`startLogisticaAlertasCron` programa UN latido cada 5 minutos (idempotente); `stop` lo limpia y el latido corre `latidoAlertas`', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-16T11:50:00Z') }); // 06:50 Bogotá: el primer latido (06:55) cae fuera de la ventana
+    const programar = vi.spyOn(globalThis, 'setInterval');
+    const limpiar = vi.spyOn(globalThis, 'clearInterval');
+    cron.startLogisticaAlertasCron();
+    cron.startLogisticaAlertasCron(); // segundo arranque: no programa otro
+    expect(programar).toHaveBeenCalledTimes(1);
+    expect(programar.mock.calls[0]![1]).toBe(5 * 60_000);
+    expect(cron.LATIDO_ALERTAS_LOGISTICA_MS).toBe(5 * 60_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(festivosMock).not.toHaveBeenCalled(); // 06:55: fuera de la ventana, ni siquiera lee festivos
+    vi.setSystemTime(MIERCOLES_0730);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(encolarMock).toHaveBeenCalledTimes(1);
+    cron.stopLogisticaAlertasCron();
+    expect(limpiar).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(encolarMock).toHaveBeenCalledTimes(1); // detenido: ningún latido más
+  });
+
+  it('`server.ts` lo arranca al escuchar y lo detiene en el apagado', () => {
+    const fuente = readFileSync(new URL('../../../src/server.ts', import.meta.url), 'utf8');
+    expect(fuente).toMatch(/import \{[^}]*startLogisticaAlertasCron, stopLogisticaAlertasCron,?[^}]*\} from '\.\/modules\/flito-logistica\/flito-logistica-alertas\.cron\.js'/);
+    expect(fuente.match(/^\s*startLogisticaAlertasCron\(\);/gm)).toHaveLength(1);
+    expect(fuente.match(/^\s*stopLogisticaAlertasCron\(\);/gm)).toHaveLength(1);
+    expect(fuente.indexOf('startLogisticaAlertasCron();')).toBeLessThan(fuente.indexOf('stopLogisticaAlertasCron();'));
   });
 });

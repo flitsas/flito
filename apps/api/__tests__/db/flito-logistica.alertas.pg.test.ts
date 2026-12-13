@@ -6,14 +6,19 @@
 //     proveedor con solo `ver` no recibe nada, ni un usuario con enlace a compañía, ni uno inactivo; los avisos no
 //     llevan compañía, organismo ni referencia, ni push;
 //   · con cantidad 0, ningún aviso; dos corridas dejan un aviso por usuario y tipo.
-// `alerta_en_flit` es de la tanda 2 (depende de la lectura de «En FLIT» de N2). Datos sintéticos.
+//   · `alerta_en_flit` (tanda 2): solo a Operaciones (el grupo global), con la cifra de la lectura de «En FLIT» de N2
+//     (`leerDocumentosEnFlit`, los `documentos` con `alerta`) en el alcance sin enlace; el líder del proveedor dueño del
+//     documento no la recibe aunque su alcance lo cuente.
+// Datos sintéticos.
 import { describe, it, expect, vi } from 'vitest';
 import type { MundoRecogida } from '../helpers/recogida-mundo.js';
 
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 vi.mock('../../src/db/client.js', async () => (await import('../helpers/recogida-mundo.js')).clienteDbDePrueba);
 
-const { HAY_BASE, OPERACIONES, conMundo, ctxDe, lt, parametros, sello, tramite } = await import('../helpers/recogida-mundo.js');
+const { HAY_BASE, OPERACIONES, conMundo, ctxDe, documento, lt, parametros, sello, tramite } = await import('../helpers/recogida-mundo.js');
+const { db } = await import('../../src/db/client.js');
+const { leerDocumentosEnFlit } = await import('../../src/modules/flito-logistica/flito-logistica-flit.service.js');
 const { enviarRecogida } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.envio.js');
 const { poolHoy } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.pool.js');
 const { relojBogota } = await import('../../src/shared/utils/reloj-bogota.js');
@@ -73,7 +78,13 @@ async function poolConAlertas(m: MundoRecogida): Promise<void> {
   await tramite(m);
   await tramite(m, { cia: m.ciaB });
   await enviarRecogida({ documentos: [lt(await tramite(m))], asignaciones: [{ organismoCodigo: m.orgRuta, proveedorLogisticaId: m.A, mensajeroId: m.mensajeroA }] }, ctxDe(m));
+  // «En FLIT»: una licencia de A que llegó hoy (sin línea viva); una semana después pasa `dias_alerta_en_flit` (3).
+  await documento(m, await tramite(m), { estado: 'en_flit', proveedor: m.A });
 }
+
+/** La cifra de la pantalla «En FLIT» (N2) en ese instante y alcance: los documentos con `alerta`. */
+const enFlitConAlerta = async (alcance: { enlace: 'ninguno' } | { enlace: 'proveedor'; proveedorId: string }, dia: string): Promise<number> =>
+  (await leerDocumentosEnFlit(db, { alcance, hoy: dia })).documentos.filter((d) => d.alerta).length;
 
 describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — alertas diarias: grupos por alcance [P-B5-4]', () => {
   it('el admin con `operar` y `asignar` cae una vez, en el global; el líder, en el grupo de su proveedor; fuera quien solo ve, la compañía y el inactivo', async () => {
@@ -121,7 +132,13 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — alertas diarias: cantida
       expect(otsConAlerta(hoyB)).toBe(0);
 
       const sinNada = { organismo_codigo: null, compania_id: null, ref_tipo: null, ref_id: null, push_estado: 'no_aplica' };
+      // [P-B5-4] `alerta_en_flit`: la misma cifra que «En FLIT» con el alcance de Operaciones. A también la vería en su
+      // alcance (su documento): si el grupo de A la recibiera, su líder lo notaría.
+      const enFlitGlobal = await enFlitConAlerta(OPERACIONES, dia);
+      expect(enFlitGlobal).toBeGreaterThan(0);
+      expect(await enFlitConAlerta(deProveedor(m.A), dia)).toBeGreaterThan(0);
       expect(await alertasDe(m, m.operador)).toEqual([
+        { tipo: 'alerta_en_flit', clave: `alerta_en_flit:${dia}`, cantidad: enFlitGlobal, ...sinNada },
         { tipo: 'alerta_ot_abierta', clave: `alerta_ot_abierta:${dia}`, cantidad: otsConAlerta(hoyGlobal), ...sinNada },
         { tipo: 'alerta_sin_recoger', clave: `alerta_sin_recoger:${dia}`, cantidad: hoyGlobal.cifras.conAlerta, ...sinNada },
       ]);
@@ -139,10 +156,34 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — alertas diarias: cantida
 
       // Segunda corrida del mismo día: nada nuevo (la clave es idempotente).
       const r2 = await encolarAlertasLogistica({ ahora });
-      expect([r2.porTipo.alerta_sin_recoger.creados, r2.porTipo.alerta_ot_abierta.creados]).toEqual([0, 0]);
-      expect(await alertasDe(m, m.operador)).toHaveLength(2);
+      expect([r2.porTipo.alerta_sin_recoger.creados, r2.porTipo.alerta_ot_abierta.creados, r2.porTipo.alerta_en_flit.creados]).toEqual([0, 0, 0]);
+      // `alerta_en_flit`: un grupo y una cifra en esta corrida. Que el grupo de un proveedor no la reciba aunque su
+      // usuario tenga la función de Operaciones lo prueba el caso siguiente.
+      expect([r1.porTipo.alerta_en_flit.grupos, r1.porTipo.alerta_en_flit.conCantidad]).toEqual([1, 1]);
+      expect(await alertasDe(m, m.operador)).toHaveLength(3);
       expect(await alertasDe(m, e.liderA)).toHaveLength(2);
       expect(await alertasDe(m, e.liderB)).toHaveLength(1);
+    });
+  });
+
+  it('`alerta_en_flit` es solo del grupo global: un usuario de proveedor con la función de Operaciones (rol mal configurado) no la recibe', async () => {
+    await conMundo(async (m) => {
+      // Un rol con enlace `proveedor` que copia TODAS las funciones del operador (incluida `logistica.recogida.operar`).
+      const [{ role: base }] = await m.tx`SELECT role FROM users WHERE id = ${m.operador}` as unknown as [{ role: string }];
+      const rol = `e15021p_${sello()}`;
+      await m.tx`INSERT INTO permisos_roles (codigo, nombre, tipo_enlace, tipo_principal, es_sistema, activo)
+        VALUES (${rol}, ${rol}, 'proveedor', 'interno', false, true)`;
+      await m.tx`INSERT INTO permisos_rol_funcion (rol_codigo, funcion_codigo)
+        SELECT ${rol}, funcion_codigo FROM permisos_rol_funcion WHERE rol_codigo = ${base}`;
+      const [u] = await m.tx`INSERT INTO users (username, name, password_hash, role, active, flito_proveedor_id)
+        VALUES (${`e15021p-${sello()}`}, 'Usuario proveedor con operar', 'x', ${rol}, true, ${m.A}) RETURNING id`;
+      await parametros(m, { dias: 1 });
+      await documento(m, await tramite(m), { estado: 'en_flit', proveedor: m.A });
+
+      const r = await encolarAlertasLogistica({ ahora: new Date(Date.now() + UNA_SEMANA_MS) });
+      expect(r.porTipo.alerta_en_flit.grupos).toBe(1);
+      expect(await m.tx`SELECT tipo FROM flito_avisos_usuario WHERE usuario_id = ${u!.id} AND tipo = 'alerta_en_flit'`).toHaveLength(0);
+      expect(await m.tx`SELECT tipo FROM flito_avisos_usuario WHERE usuario_id = ${m.operador} AND tipo = 'alerta_en_flit'`).toHaveLength(1);
     });
   });
 
