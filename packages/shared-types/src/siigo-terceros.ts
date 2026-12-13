@@ -186,6 +186,9 @@ export const CLIENTS_COLUMNAS_SIN_PII = [
   // HU #13952 (0257): baja lógica del cliente —cuándo y qué usuario—, como `cityConfirmadaPor/En`. No identifica
   // a nadie, y borrarla en un derecho al olvido devolvería a la vida un cliente dado de baja.
   'deletedAt', 'deletedBy',
+  // Épica #15021 (0359): fecha en que la compañía encendió la logística. Es configuración operativa de
+  // la compañía, no un dato del titular.
+  'logisticaHabilitadaEn',
 ] as const;
 
 /**

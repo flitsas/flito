@@ -325,6 +325,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/festivos', codigo: 'logistica.recogida.ver' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/festivos', codigo: 'logistica.recogida.operar' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'DELETE', ruta: '/festivos/:fecha', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/organismos', codigo: 'logistica.recogida.ver' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'PUT', ruta: '/organismos/:codigo/en-ruta', codigo: 'logistica.recogida.operar' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/cierres-historicos/:tramiteId/reabrir', codigo: 'logistica.recogida.operar' },
   // flito-conciliacion/flito-conciliacion.routes.ts
