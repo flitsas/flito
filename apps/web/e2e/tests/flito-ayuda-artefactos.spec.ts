@@ -249,7 +249,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     flito_servicios_adicionales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-tipo.svg', capturas: [
       '02-editar.png', '03-nuevo-tipo.png', '04-dados-de-baja.png', '01-catalogo.png'] },
     // Épica #13763: rediseño (Columnas, Más filtros, chips, acción + menú ⋮) y costo de proveedor (v2.0).
-    finanzas_reporte_costos: { version: '2.9', fecha: '2026-12-01', diagrama: 'tres-verbos.svg', capturas: [
+    // Épica #15021 — B3U-c: panel «Viajes» por viaje con «Aplicar tarifa» (v3.2). Sin captura nueva: ninguna muestra el panel.
+    finanzas_reporte_costos: { version: '3.2', fecha: '2026-12-13', diagrama: 'tres-verbos.svg', capturas: [
       '01-filtros-y-periodo.png', '02-mas-filtros.png', '03-tabla.png', '04-columnas.png',
       '05-costo-de-proveedor.png', '06-acciones-de-fila.png', '07-consolidado.png'] },
     finanzas_gastos_diarios: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: [
@@ -445,10 +446,12 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #15021 — bloque 2: Mi ruta por paradas (marcar, cerrar con firma, sin señal, cambios que no se guardaron); ruta 2.11.
   // Épica #15021 — bloque 2: «Novedades de la ruta» y el avance de cada OT en Hoy, motivos del sistema; 3.9 (07, 09-11 regeneradas).
   // Épica #15021 — bloque 2, ronda 2: la cola por parada, la firma que pide el cierre y la licencia que cambió de parada; ruta 2.12.
+  // Épica #15021 — pieza B3U-b: pestañas En camino y En FLIT (12, 13 y 14) y «Despachar» con sesión (06); 3.10.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.9', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
-      '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
-      '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
+    flito_logistica: { version: '3.10', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
+      '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png',
+      '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
+      '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png'] },
     flito_logistica_ruta: { version: '2.12', fecha: '2026-12-13', diagrama: 'recorrido-mensajero.svg', capturas: [
       '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '04-entregar.png', '05-sin-senal.png'] },
   };
