@@ -30,10 +30,10 @@ test.describe('H1 · viaje a FLIT', () => {
     await entrar(page);
     await mockRuta(page, [VIAJE_CLIENTE, VIAJE_FLIT]);
     await page.goto('/flito/ruta');
-    await expect(page.getByRole('heading', { name: 'Entregas (2)' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Entregas · 2' })).toBeVisible();
     const tarjeta = page.getByRole('article').filter({ hasText: 'Concesionario Demo Sur' });
     await expect(tarjeta.getByText('A FLIT', { exact: true })).toBeVisible();
-    await expect(tarjeta.getByText('Lleva estas LT a FLIT. Allí firman la llegada.')).toBeVisible();
+    await expect(tarjeta.getByText('Lleve estas licencias a FLIT. Allí firman la llegada.')).toBeVisible();
     await expect(tarjeta.getByRole('button')).toHaveCount(1);
     await expect(tarjeta.getByRole('button', { name: 'Devolver el viaje' })).toBeVisible();
     await expect(page.getByRole('article').filter({ hasText: 'Concesionario Demo Norte' }).getByRole('button', { name: 'Entregar' })).toBeVisible();
@@ -43,7 +43,7 @@ test.describe('H1 · viaje a FLIT', () => {
     await entrar(page, [...FUN, 'logistica.actas.firmar_flit']);
     await mockRuta(page, [VIAJE_FLIT]);
     await page.goto('/flito/ruta');
-    await expect(page.getByText('Lleva estas LT a FLIT.')).toBeVisible();
+    await expect(page.getByText('Lleve estas licencias a FLIT.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(0);
   });
 
@@ -52,7 +52,7 @@ test.describe('H1 · viaje a FLIT', () => {
     await mockRuta(page, [VIAJE_FLIT]);
     await page.goto('/flito/ruta');
     await expect(page.getByRole('button', { name: 'Firmar llegada' })).toBeVisible();
-    await expect(page.getByText('Lleva estas LT a FLIT.')).toHaveCount(0);
+    await expect(page.getByText('Lleve estas licencias a FLIT.')).toHaveCount(0);
   });
 });
 
@@ -78,12 +78,13 @@ test('AC5 de HU #14352: «Sin trámite pendiente» del servidor se pinta tal cua
   await page.route(/\/api\/flito\/logistica\/consultar-vehiculo$/, (r) => r.fulfill(json({ encontrado: true, candidatos: [{ tramiteId: 't-1', idFlit: 'FLIT-DEMO-1', companiaNombre: null, organismoCodigo: '17001' }] })));
   await page.route(/\/api\/flito\/logistica\/escanear$/, (r) => r.fulfill(json({ resultado: 'sin_match', motivo: 'Sin trámite pendiente', placa: 'ZZD404', vin: '', numeroLicencia: '1' })));
   await page.goto('/flito/ruta');
+  await page.getByTestId('recoger-sin-parada').click();
   await page.getByRole('button', { name: 'Ingresar a mano' }).click();
   await page.getByLabel('Placa').fill('ZZD404');
   await page.getByLabel('N.º de licencia de tránsito (frente)').fill('100404');
   await page.getByLabel('N.º de sustrato (reverso)').fill('LT90000000404');
-  await page.getByRole('button', { name: 'Agregar LT' }).click();
-  await expect(page.getByRole('article', { name: 'LT ZZD404' }).getByText('Sin trámite pendiente')).toBeVisible();
+  await page.getByRole('button', { name: 'Agregar licencia' }).click();
+  await expect(page.getByRole('article', { name: 'Licencia ZZD404' }).getByText('Sin trámite pendiente')).toBeVisible();
 });
 
 test.describe('AC9 · cuatro estados de Entregas', () => {
@@ -92,17 +93,18 @@ test.describe('AC9 · cuatro estados de Entregas', () => {
     let caido = true;
     await page.route(/\/api\/flito\/logistica\/mi-ruta/, (r) => (caido ? r.fulfill(json({ error: 'interno' }, 500)) : r.fulfill(json({ entregas: [] }))));
     await page.goto('/flito/ruta');
-    await expect(page.getByRole('alert')).toContainText('No se pudieron cargar tus entregas.');
+    // §6 de la spec del bloque 2: el error de carga es de toda la página (paradas y entregas salen del mismo GET).
+    await expect(page.getByRole('alert')).toContainText('No pudimos cargar su ruta.');
     caido = false;
     await page.getByRole('button', { name: 'Reintentar' }).click();
-    await expect(page.getByText('No tienes viajes despachados para entregar. Cuando te despachen un viaje, aparece aquí.')).toBeVisible();
+    await expect(page.getByText('No tiene viajes para entregar. Cuando cierre una parada o le despachen un viaje, aparece aquí.')).toBeVisible();
   });
 
   test('403: copy honesto y sin reintento', async ({ page }) => {
     await entrar(page);
     await page.route(/\/api\/flito\/logistica\/mi-ruta/, (r) => r.fulfill(json({ error: 'Sin permisos' }, 403)));
     await page.goto('/flito/ruta');
-    await expect(page.getByRole('alert')).toHaveText('Tu usuario ya no tiene acceso a las entregas. Pide a Operaciones de FLITO que lo revise.');
+    await expect(page.getByRole('alert')).toHaveText('Su usuario ya no tiene acceso a Mi ruta. Pídale a Operaciones de FLITO que lo revise.');
     await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
   });
 
@@ -118,7 +120,7 @@ test.describe('AC9 · cuatro estados de Entregas', () => {
       await modal.getByLabel('Motivo (obligatorio)').fill('Receptor ausente');
       const antes = cargas;
       await modal.getByRole('button', { name: 'Devolver el viaje' }).click();
-      await expect(page.getByRole('alert').filter({ hasText: 'Este viaje ya no está en tu ruta. Revisa la lista actualizada.' })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'Este viaje ya no está en su ruta. Revise la lista actualizada.' })).toBeVisible();
       await expect(modal).toHaveCount(0);
       await expect.poll(() => cargas).toBeGreaterThan(antes);
       await expect(page.getByText('crudo interno')).toHaveCount(0);
@@ -128,6 +130,8 @@ test.describe('AC9 · cuatro estados de Entregas', () => {
 
 test.describe('AC6 y AC4 · recogida', () => {
   const agregarManual = async (page: Page, placa: string) => {
+    // Épica #15021 (bloque 2, P1): «Recoger licencias» queda plegado al final de Mi ruta.
+    await page.getByTestId('recoger-sin-parada').click();
     await page.getByRole('button', { name: 'Ingresar a mano' }).click();
     await page.getByLabel('Placa').fill(placa);
   };
@@ -140,7 +144,7 @@ test.describe('AC6 y AC4 · recogida', () => {
     await agregarManual(page, 'ZZD404');
     const alerta = page.getByRole('alert');
     await expect(alerta).toContainText(MENSAJE_LT_NO_ENCONTRADA);
-    await expect(alerta).toContainText('Revisa la placa e inténtalo de nuevo.');
+    await expect(alerta).toContainText('Revise la placa e inténtelo de nuevo.');
   });
 
   test('AC6 en la tarjeta: mensaje único, sin compañía aunque llegue, y sin propietario en Ver datos', async ({ page }) => {
@@ -157,11 +161,11 @@ test.describe('AC6 y AC4 · recogida', () => {
     await agregarManual(page, 'ZZD404');
     await page.getByLabel('N.º de licencia de tránsito (frente)').fill('100404');
     await page.getByLabel('N.º de sustrato (reverso)').fill('LT90000000404');
-    await page.getByRole('button', { name: 'Agregar LT' }).click();
+    await page.getByRole('button', { name: 'Agregar licencia' }).click();
 
-    const tarjeta = page.getByRole('article', { name: 'LT ZZD404' });
+    const tarjeta = page.getByRole('article', { name: 'Licencia ZZD404' });
     await expect(tarjeta.getByText(MENSAJE_LT_NO_ENCONTRADA)).toBeVisible();
-    await expect(tarjeta.getByText('Revisa los datos o quita esta LT.')).toBeVisible();
+    await expect(tarjeta.getByText('Revise los datos o quite esta licencia.')).toBeVisible();
     await expect(tarjeta).not.toContainText('Compañía Que No Debe Verse');
     await tarjeta.getByRole('button', { name: 'Ver datos' }).click();
     await expect(tarjeta.getByText('VINDEMO0000000004')).toBeVisible();
@@ -179,9 +183,9 @@ test.describe('AC6 y AC4 · recogida', () => {
     await agregarManual(page, 'ZZA101');
     await page.getByLabel('N.º de licencia de tránsito (frente)').fill('100381');
     await page.getByLabel('N.º de sustrato (reverso)').fill('LT90000000101');
-    await page.getByRole('button', { name: 'Agregar LT' }).click();
+    await page.getByRole('button', { name: 'Agregar licencia' }).click();
     const hoja = page.getByTestId('hoja-tramite');
-    await expect(hoja.getByText('Si no sabes cuál es, quita esta LT y consúltalo antes de seguir.')).toBeVisible();
+    await expect(hoja.getByText('Si no sabe cuál es, quite esta licencia y consúltelo antes de seguir.')).toBeVisible();
     await expect(hoja.getByRole('button', { name: /dejar pendiente/ })).toHaveCount(0);
     await expect(hoja.getByRole('button', { name: /FLIT-DEMO-1/ })).toBeVisible();
   });
@@ -204,7 +208,7 @@ test.describe('AC7 · entrega del mensajero con mocks', () => {
     });
     await page.getByRole('button', { name: 'Confirmar entrega' }).click();
     await expect(page.getByText('Entrega registrada.')).toBeVisible();
-    await expect(page.getByText('No tienes viajes despachados para entregar.')).toBeVisible();
+    await expect(page.getByText('No tiene viajes para entregar.')).toBeVisible();
     expect(page.url()).not.toContain('1020304');
   });
 
@@ -222,7 +226,7 @@ test.describe('AC7 · entrega del mensajero con mocks', () => {
       pe('pointerdown', 20, 20); pe('pointermove', 90, 60); pe('pointerup', 90, 60);
     });
     await page.getByRole('button', { name: 'Confirmar entrega' }).click();
-    await expect(page.getByText('Este viaje ya no está en tu ruta. Revisa la lista actualizada.')).toBeVisible();
+    await expect(page.getByText('Este viaje ya no está en su ruta. Revise la lista actualizada.')).toBeVisible();
     await expect(page.getByRole('heading', { name: /^Entregas/ })).toBeVisible();
     await expect(page.getByText('crudo interno')).toHaveCount(0);
   });

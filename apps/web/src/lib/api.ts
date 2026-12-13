@@ -98,12 +98,29 @@ export type SessionEndReason = 'invalidated' | 'expired';
 
 function endSession(reason: SessionEndReason): void {
   clearToken();
+  limpiarDatosDeCampo(false);
   try {
     sessionStorage.setItem('auth:end-reason', reason);
     const current = window.location.pathname + window.location.search;
     if (!current.startsWith('/login')) sessionStorage.setItem('auth:redirect', current);
   } catch { /* sessionStorage no disponible */ }
   window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
+}
+
+/**
+ * Datos de campo del mensajero en el celular (Épica #15021, P8 y PT6). Con el 401 solo se borra la ruta guardada: la cola
+ * y los conflictos son del mismo usuario y se envían cuando vuelva a entrar. Al cerrar sesión se borra todo, firmas
+ * incluidas. Import dinámico: `offlineQueue` no entra al chunk de /login.
+ */
+export function limpiarDatosDeCampo(cierreExplicito: boolean): void {
+  import('./offlineQueue')
+    .then((m) => (cierreExplicito ? m.purgarDatosDeCampo() : m.borrarRutaGuardada()))
+    .catch(() => { /* sin IndexedDB no hay nada que borrar */ });
+}
+
+/** «Iniciar sesión» del aviso de cambios sin enviar (PT2): la sesión ya venció; se cierra como un 401. */
+export function cerrarSesionVencida(): void {
+  endSession('expired');
 }
 
 /** Lee y limpia el motivo de fin de sesión (consumido una vez por Login). */

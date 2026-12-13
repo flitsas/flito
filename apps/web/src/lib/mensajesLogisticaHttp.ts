@@ -40,5 +40,5 @@ export function mensajeEscrituraLogistica(e: unknown): string {
   return esRechazoDeAlcance(e) ? MENSAJE_ESCRITURA_RECHAZADA : 'No se pudo guardar el cambio. Inténtelo de nuevo.';
 }
 
-/** Mi ruta (tú): entregar o devolver un viaje que dejó de ser del mensajero. Recarga la lista. */
-export const MENSAJE_VIAJE_FUERA_DE_RUTA = 'Este viaje ya no está en tu ruta. Revisa la lista actualizada.';
+/** Mi ruta (usted, P9 de la Épica #15021): entregar o devolver un viaje que dejó de ser del mensajero. Recarga la lista. */
+export const MENSAJE_VIAJE_FUERA_DE_RUTA = 'Este viaje ya no está en su ruta. Revise la lista actualizada.';

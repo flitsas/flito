@@ -1,0 +1,808 @@
+// Épica #15021 (bloque 2) — Mi ruta del mensajero: las paradas. El API de la ruta (B2a) se simula con `page.route`, como
+// «Hoy» del bloque 1b, contra el contrato F0 (`@operaciones/shared-types`). Se verifica el cableado de la UI: la lista y su
+// orden (§4.1), marcar (§4.2), los faltantes (§4.3), los extras (§4.4), el cierre con lotes, «Pasar por FLIT» y firma
+// (§4.5–§4.7), sin señal (§4.8), «Cambios que no se guardaron» (§4.9), la ruta guardada en el celular (P8) y el aviso de
+// cambios sin enviar al cerrar sesión (PT6). La placa nunca va en la URL; nombres, placas y compañías son de prueba.
+
+import type { Page, Route } from '@playwright/test';
+import type {
+  CerrarOtCuerpo, CierreOtDto, CompaniaParadaDto, DestinoLogistica, ExtraCuerpo, ExtraResultadoDto, ItemParadaDto, MarcarItemCuerpo,
+  MiRutaDto, ParadaRutaDto, PrevioExtra, ResultadoExtra,
+} from '@operaciones/shared-types';
+import { test, expect } from '../helpers/fixtures';
+import { loginAs, MENSAJERO_USER } from '../helpers/auth';
+import { correrAxe, esperarSinViolacionesGraves } from '../helpers/axe';
+import { json } from '../helpers/recogidaHoy';
+
+const VER = 'logistica.ruta.ver';
+const CONFIRMAR = 'logistica.recogida.confirmar';
+const FUNCIONES = [VER, CONFIRMAR];
+const RAW = 'detalle interno de prueba';
+
+const CIA_DIRECTO: CompaniaParadaDto = { id: 501, nombre: 'Concesionario Demo Centro', logisticaDestino: 'cliente' };
+const CIA_FLIT: CompaniaParadaDto = { id: 502, nombre: 'Transportes Prueba Norte', logisticaDestino: 'flit' };
+const BOGOTA = { codigo: '11001', nombre: 'Secretaría de Movilidad de Bogotá' };
+const MANIZALES = { codigo: '17001', nombre: 'Secretaría de Movilidad de Manizales' };
+const MEDELLIN = { codigo: '05001', nombre: 'Secretaría de Movilidad de Medellín' };
+const PALMIRA = { codigo: '76520', nombre: 'Secretaría de Tránsito de Palmira' };
+const YO = { id: MENSAJERO_USER.id, nombre: MENSAJERO_USER.name };
+const MOTIVOS = [{ id: 'mot-1', nombre: 'Lo pidió la compañía' }, { id: 'mot-2', nombre: 'Falta un papel' }];
+const MARCADO = '2026-12-14T15:10:00.000Z';
+/** Un punto público del centro de Bogotá: la ubicación del cierre (RN-07). */
+const GEO = { latitude: 4.5981, longitude: -74.0761 };
+
+const doc = (itemId: string, placa: string, compania: CompaniaParadaDto, extra: Partial<ItemParadaDto> = {}): ItemParadaDto => ({
+  itemId, tramiteId: `t-${itemId}`, tipoDocumento: 'licencia_transito', placa, compania, estado: 'esperado', origen: 'envio', marcadoEn: null, ...extra,
+});
+
+function parada(otId: string, numero: number, organismo: ParadaRutaDto['organismo'], documentos: ItemParadaDto[], extra: Partial<ParadaRutaDto> = {}): ParadaRutaDto {
+  const iniciada = documentos.some((d) => d.estado !== 'esperado');
+  return {
+    otId, recogida: { id: `rec-${numero}`, numero, enviadaEn: '2026-12-14T14:40:00.000Z' }, organismo,
+    estado: iniciada ? 'iniciada' : 'enviada', iniciadaEn: iniciada ? MARCADO : null,
+    mensajero: YO, documentos, extras: [], ...extra,
+  };
+}
+
+/** Bogotá por empezar (la lista viene desordenada a propósito), Manizales en curso y Medellín con todo marcado. */
+const paradaBogota = () => parada('ot-bog', 3, BOGOTA, [doc('i-411', 'ZZD411', CIA_DIRECTO), doc('i-402', 'ZZD402', CIA_DIRECTO), doc('i-407', 'ZZD407', CIA_FLIT)]);
+const rutaBase = (): MiRutaDto => ({
+  generadoEn: '2026-12-14T15:30:00.000Z',
+  paradas: [
+    paradaBogota(),
+    parada('ot-mzl', 2, MANIZALES, [doc('i-501', 'ZZE501', CIA_DIRECTO, { estado: 'recogido', marcadoEn: MARCADO }), doc('i-502', 'ZZE502', CIA_FLIT)]),
+    parada('ot-med', 4, MEDELLIN, [
+      doc('i-601', 'ZZF601', CIA_DIRECTO, { estado: 'recogido', marcadoEn: MARCADO }),
+      doc('i-602', 'ZZF602', CIA_DIRECTO, { estado: 'no_estaba', marcadoEn: MARCADO }),
+      doc('i-603', 'ZZF603', CIA_FLIT, { estado: 'recogido', marcadoEn: MARCADO }),
+    ]),
+  ],
+  entregas: [],
+  motivosLlegada: MOTIVOS,
+});
+
+interface Peticion<T> { cuerpo: T; clave: string | undefined }
+interface ServidorRuta {
+  ruta: MiRutaDto;
+  /** Resultado del extra por placa (por defecto «enlazado», sin previo). */
+  extras: Record<string, { resultado: ResultadoExtra; previo?: PrevioExtra | null }>;
+  /** Destino vigente de una compañía al cerrar, si cambió desde que se leyó la ruta (R7). */
+  destinos: Record<number, DestinoLogistica>;
+  marcas: Array<Peticion<MarcarItemCuerpo> & { itemId: string }>;
+  agregados: Array<Peticion<ExtraCuerpo> & { otId: string }>;
+  cierres: Array<Peticion<CerrarOtCuerpo> & { otId: string }>;
+}
+
+/** El id del segmento anterior al último (`/items/:itemId/marcar`, `/ots/:otId/cerrar`). */
+const idDe = (route: Route) => decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
+const claveDe = (route: Route) => route.request().headers()['idempotency-key'];
+
+/** El API de la ruta en memoria: lo que se marca, agrega o cierra cambia lo que devuelve la siguiente lectura. */
+async function servidorRuta(page: Page, ruta: MiRutaDto): Promise<ServidorRuta> {
+  const s: ServidorRuta = { ruta, extras: {}, destinos: {}, marcas: [], agregados: [], cierres: [] };
+  const paradaDe = (otId: string) => s.ruta.paradas.find((p) => p.otId === otId);
+  await page.route(/\/api\/flito\/logistica\/mi-ruta$/, (route) => json(route, s.ruta));
+  await page.route(/\/api\/flito\/logistica\/consultar-vehiculo$/, (route) => json(route, { encontrado: false }));
+  await page.route(/\/api\/flito\/logistica\/recogida\/items\/[^/]+\/marcar$/, (route) => {
+    const itemId = idDe(route);
+    const cuerpo = route.request().postDataJSON() as MarcarItemCuerpo;
+    s.marcas.push({ itemId, cuerpo, clave: claveDe(route) });
+    for (const p of s.ruta.paradas) {
+      const d = p.documentos.find((x) => x.itemId === itemId);
+      if (!d) continue;
+      d.estado = cuerpo.resultado;
+      d.marcadoEn = new Date().toISOString();
+      if (p.estado === 'enviada') { p.estado = 'iniciada'; p.iniciadaEn = d.marcadoEn; }
+      return json(route, d);
+    }
+    return json(route, { error: RAW, codigo: 'ITEM_DEVUELTO', otId: '', itemId }, 409);
+  });
+  await page.route(/\/api\/flito\/logistica\/recogida\/ots\/[^/]+\/extras$/, (route) => {
+    const otId = idDe(route);
+    const cuerpo = route.request().postDataJSON() as ExtraCuerpo;
+    s.agregados.push({ otId, cuerpo, clave: claveDe(route) });
+    const p = paradaDe(otId);
+    if (!p) return json(route, { error: RAW, codigo: 'OT_LIBERADA', otId }, 409);
+    const placa = 'placa' in cuerpo ? cuerpo.placa : 'ZZS000';
+    const { resultado, previo = null } = s.extras[placa] ?? { resultado: 'enlazado' as const };
+    const conItem = resultado === 'enlazado' || resultado === 'reubicado';
+    const item = conItem ? doc(`x-${placa}`, placa, CIA_DIRECTO, { estado: 'recogido', origen: 'extra', marcadoEn: new Date().toISOString() }) : null;
+    const novedadId = resultado === 'enlazado' && !previo ? null : `nov-${placa}`;
+    if (item) p.documentos.push(item);
+    p.extras.push({ resultado, previo, placa, itemId: item?.itemId ?? null, novedadId, creadoEn: new Date().toISOString() });
+    return json(route, { resultado, previo, item, novedadId } satisfies ExtraResultadoDto, 201);
+  });
+  await page.route(/\/api\/flito\/logistica\/recogida\/ots\/[^/]+\/cerrar$/, (route) => {
+    const otId = idDe(route);
+    const cuerpo = route.request().postDataJSON() as CerrarOtCuerpo;
+    s.cierres.push({ otId, cuerpo, clave: claveDe(route) });
+    const p = paradaDe(otId);
+    if (!p) return json(route, { error: RAW, codigo: 'OT_CERRADA', otId }, 409);
+    const recogidos = p.documentos.filter((d) => d.estado === 'recogido');
+    const lotes = new Map<number, CierreOtDto['lotes'][number]>();
+    for (const d of recogidos) {
+      const defecto = s.destinos[d.compania.id] ?? d.compania.logisticaDestino;
+      const aFlit = cuerpo.cambiosAFlit.some((c) => c.companiaId === d.compania.id);
+      const lote = lotes.get(d.compania.id)
+        ?? { companiaId: d.compania.id, companiaNombre: d.compania.nombre, destino: aFlit ? 'flit' : defecto, destinoDefecto: defecto, documentos: 0, trasladoId: null };
+      lote.documentos += 1;
+      lotes.set(d.compania.id, lote);
+    }
+    s.ruta.paradas = s.ruta.paradas.filter((x) => x.otId !== otId);
+    return json(route, {
+      otId, cerradaEn: new Date().toISOString(), recogidos: recogidos.length,
+      noEstaba: p.documentos.filter((d) => d.origen === 'envio' && d.estado !== 'recogido').length, lotes: [...lotes.values()],
+    } satisfies CierreOtDto);
+  });
+  return s;
+}
+
+async function entrar(page: Page, { funciones = FUNCIONES, ruta = rutaBase() }: { funciones?: string[]; ruta?: MiRutaDto } = {}) {
+  await loginAs(page, MENSAJERO_USER, { funciones });
+  const s = await servidorRuta(page, ruta);
+  await page.goto('/flito/ruta');
+  await expect(page.getByRole('heading', { name: /^Para recoger · \d+$/ })).toBeVisible();
+  return s;
+}
+
+const tarjeta = (page: Page, organismo: string) => page.getByRole('button', { name: new RegExp(`^${organismo}`) });
+const tituloRuta = (page: Page) => page.getByRole('heading', { level: 2, name: /^Para recoger/ });
+const grupo = (page: Page, placa: string) => page.getByRole('group', { name: `${placa}, licencia de tránsito` });
+const marcar = (page: Page, placa: string, marca: 'La recogí' | 'No estaba') => grupo(page, placa).getByRole('button', { name: marca }).click();
+const anunciado = (page: Page, texto: string) => expect(page.locator('p[aria-live="polite"]', { hasText: texto })).toHaveCount(1);
+const aviso = (page: Page) => page.getByRole('status').filter({ hasText: /Sin señal|por enviar/ });
+
+async function abrir(page: Page, organismo: string) {
+  await tarjeta(page, organismo).click();
+  await expect(page.getByRole('heading', { level: 2, name: organismo })).toBeFocused();
+}
+
+async function firmar(page: Page) {
+  await page.getByRole('img', { name: 'Firma de quien entrega, vacía' }).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const pe = (type: string, x: number, y: number) =>
+      el.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, bubbles: true, pointerId: 1 }));
+    pe('pointerdown', 20, 20); pe('pointermove', 90, 60); pe('pointermove', 140, 30); pe('pointerup', 140, 30);
+  });
+  await expect(page.getByRole('img', { name: 'Firma de quien entrega, capturada' })).toBeVisible();
+}
+
+/** Cuántos registros guarda el celular en un almacén de la BD de campo (IndexedDB). */
+const enCelular = (page: Page, almacen: 'campo-pending' | 'campo-conflictos' | 'ruta-cache') => page.evaluate((nombre) =>
+  new Promise<number>((resolve, reject) => {
+    const req = indexedDB.open('flito-offline');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(nombre)) { db.close(); resolve(0); return; }
+      const c = db.transaction(nombre, 'readonly').objectStore(nombre).count();
+      c.onsuccess = () => { resolve(c.result); db.close(); };
+      c.onerror = () => { reject(c.error); db.close(); };
+    };
+  }), almacen);
+
+test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque 2)', () => {
+  // El cierre manda la ubicación del momento (RN-07, best-effort): con el permiso dado la respuesta es inmediata y se verifica.
+  test.use({ geolocation: GEO, permissions: ['geolocation'] });
+
+  test('«Para recoger» ordena por lo que falta; la parada marca sin escanear y «Mi ruta» vuelve con el foco en su tarjeta', async ({ page }) => {
+    const s = await entrar(page);
+    const lista = page.getByRole('region', { name: 'Para recoger · 3' }).getByRole('listitem');
+    await expect(lista).toHaveCount(3);
+    await expect(lista.nth(0)).toContainText(MEDELLIN.nombre);
+    await expect(lista.nth(0)).toContainText('Recogida 4 · 9:40 a. m.');
+    await expect(lista.nth(0)).toContainText('Falta cerrarla · 3 de 3 marcados');
+    await expect(lista.nth(1)).toContainText(MANIZALES.nombre);
+    await expect(lista.nth(1)).toContainText('En curso · 1 de 2 marcados');
+    await expect(lista.nth(2)).toContainText(BOGOTA.nombre);
+    await expect(lista.nth(2)).toContainText('Por empezar · 3 documentos');
+    await expect(lista.nth(2)).not.toContainText(MENSAJERO_USER.name); // S9: su propia ruta no repite el mensajero
+    await expect(page.getByRole('heading', { name: 'Entregas · 0' })).toBeVisible();
+
+    await abrir(page, BOGOTA.nombre);
+    await expect(page).toHaveURL(/\/flito\/ruta\/parada\/ot-bog$/);
+    await expect(page.getByText('Recogida 3 · 9:40 a. m. · 3 documentos')).toBeVisible();
+    // S3: orden fijo por placa, aunque la lista llegue desordenada.
+    const docs = page.getByRole('list', { name: `Documentos de ${BOGOTA.nombre}` }).getByRole('listitem');
+    await expect(docs.nth(0)).toContainText('ZZD 402');
+    await expect(docs.nth(1)).toContainText('ZZD 407');
+    await expect(docs.nth(2)).toContainText('ZZD 411');
+    await expect(docs.nth(1)).toContainText('Licencia de tránsito · Transportes Prueba Norte');
+    await expect(page.getByText('Faltan 3 por marcar.')).toBeVisible();
+    await expect(page.getByLabel('Buscar placa')).toHaveCount(0); // la búsqueda aparece desde 9 documentos
+
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect(grupo(page, 'ZZD 402').getByRole('button', { name: 'La recogí' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(docs.nth(0)).toContainText('Recogida');
+    await anunciado(page, 'ZZD 402: recogida.');
+    await expect.poll(() => s.marcas.length).toBe(1);
+    expect(s.marcas[0]).toMatchObject({ itemId: 'i-402', cuerpo: { resultado: 'recogido' } });
+    expect(s.marcas[0].clave).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(page.getByText('Faltan 2 por marcar.')).toBeVisible();
+
+    // Cambiar de idea reemplaza la marca; tocar la que ya está no manda nada (no hay «desmarcar»).
+    await marcar(page, 'ZZD 402', 'No estaba');
+    await anunciado(page, 'ZZD 402: no estaba. Vuelve a pendientes.');
+    await expect(docs.nth(0)).toContainText('No estaba');
+    await expect.poll(() => s.marcas.length).toBe(2);
+    expect(s.marcas[1].cuerpo).toEqual({ resultado: 'no_estaba' });
+    expect(s.marcas[1].clave).not.toBe(s.marcas[0].clave);
+    await marcar(page, 'ZZD 402', 'No estaba');
+    await expect(grupo(page, 'ZZD 402').getByRole('button', { name: 'No estaba' })).toHaveAttribute('aria-pressed', 'true');
+    expect(s.marcas).toHaveLength(2);
+
+    await page.getByRole('button', { name: 'Mi ruta', exact: true }).click();
+    await expect(page).toHaveURL(/\/flito\/ruta$/);
+    await expect(tarjeta(page, BOGOTA.nombre)).toBeFocused();
+    await expect(tarjeta(page, BOGOTA.nombre)).toContainText('En curso · 1 de 3 marcados');
+    // El «atrás» del celular hace lo mismo.
+    await abrir(page, MANIZALES.nombre);
+    await expect(page.getByText('Falta 1 por marcar.')).toBeVisible();
+    await page.goBack();
+    await expect(tarjeta(page, MANIZALES.nombre)).toBeFocused();
+    expect(page.url()).not.toMatch(/ZZ[DEF]/);
+  });
+
+  test('con documentos sin marcar, «Continuar al cierre» pregunta antes y el cierre los manda como «No estaba»', async ({ page }) => {
+    const s = await entrar(page);
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect.poll(() => s.marcas.length).toBe(1);
+    const continuar = page.getByRole('button', { name: 'Continuar al cierre' });
+    await continuar.click();
+    let dialogo = page.getByRole('dialog', { name: '¿No estaban los 2 que faltan?' });
+    await expect(dialogo).toContainText('Si sigue, quedan como «No estaba» y vuelven a pendientes para otra recogida: ZZD 407 y ZZD 411.');
+    await dialogo.getByRole('button', { name: 'Volver a marcar' }).click();
+    await expect(dialogo).toBeHidden();
+    await expect(continuar).toBeFocused();
+
+    await continuar.click();
+    dialogo = page.getByRole('dialog', { name: '¿No estaban los 2 que faltan?' });
+    await dialogo.getByRole('button', { name: 'Sí, no estaban' }).click();
+    await expect(page).toHaveURL(/\/flito\/ruta\/parada\/ot-bog\/cerrar$/);
+    await expect(page.getByRole('heading', { name: 'Cerrar la parada' })).toBeFocused();
+    await expect(page.getByText('1 recogido · 2 no estaban')).toBeVisible();
+    const lote = page.locator('[data-lote="501"]');
+    await expect(lote).toContainText('Concesionario Demo Centro');
+    await expect(lote).toContainText('1 documento');
+    await expect(lote).toContainText('Va directo a la compañía');
+    await expect(page.getByText('Los 2 que no estaban vuelven a pendientes.')).toBeVisible();
+    await expect(page.getByText('Con esta firma queda el acta de la compañía.')).toBeVisible();
+    await expect(page.getByLabel('Cédula')).toHaveCount(0); // sin cédula (contrato)
+
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    await expect(page.getByRole('heading', { name: 'Parada cerrada' })).toBeFocused();
+    expect(s.cierres).toHaveLength(1);
+    expect(s.cierres[0]).toMatchObject({ otId: 'ot-bog', cuerpo: { pendientesComoNoEstaba: true, cambiosAFlit: [], firmante: { nombre: 'Ana Prueba' } } });
+    const cerrada = page.getByRole('region', { name: 'Parada cerrada' });
+    await expect(cerrada).toContainText(`${BOGOTA.nombre} · Recogida 3`);
+    await expect(cerrada).toContainText('1 recogido:');
+    await expect(cerrada.getByRole('listitem')).toHaveText(['1 de Concesionario Demo Centro va directo a la compañía.']);
+    await expect(cerrada).toContainText('2 no estaban: vuelven a pendientes.');
+    await expect(cerrada).toContainText('Ya están en «Entregas» para que los lleve.');
+
+    await cerrada.getByRole('button', { name: 'Volver a Mi ruta' }).click();
+    await expect(page).toHaveURL(/\/flito\/ruta$/);
+    await expect(page.getByRole('heading', { name: 'Para recoger · 2' })).toBeFocused();
+    await expect(tarjeta(page, BOGOTA.nombre)).toHaveCount(0);
+  });
+
+  test('el cierre arma un lote por compañía, «Pasar por FLIT» pide motivo y la firma exige nombre sin dígitos', async ({ page }) => {
+    const consola: string[] = [];
+    page.on('console', (m) => consola.push(m.text()));
+    const s = await entrar(page);
+    await abrir(page, MEDELLIN.nombre);
+    await expect(page.getByText('Todos marcados.')).toBeVisible();
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click(); // nada por marcar: sin diálogo
+    await expect(page.getByRole('heading', { name: 'Cerrar la parada' })).toBeFocused();
+    await expect(page.getByText('2 recogidos · 1 no estaba')).toBeVisible();
+    const directo = page.locator('[data-lote="501"]');
+    const aFlit = page.locator('[data-lote="502"]');
+    await expect(directo).toContainText('Va directo a la compañía');
+    await expect(aFlit).toContainText('Va a FLIT');
+    await expect(aFlit.getByRole('button')).toHaveCount(0); // defecto FLIT: sin acción
+    await expect(page.getByText('Una firma sirve para las 2 actas: una por compañía. No se pide cédula.')).toBeVisible();
+    await expect(page.getByText('El que no estaba vuelve a pendientes.')).toBeVisible();
+
+    // «Pasar por FLIT»: sin motivo no sigue; con motivo el lote cambia y «Llevarlos directo» lo deshace.
+    await directo.getByRole('button', { name: 'Pasarlos por FLIT' }).click();
+    let dialogo = page.getByRole('dialog', { name: 'Pasar por FLIT' });
+    await expect(dialogo).toContainText('Concesionario Demo Centro · 1 documento');
+    await expect(dialogo).toContainText('Esta compañía recibe sus documentos directo. Si los lleva a FLIT, diga por qué.');
+    await dialogo.getByRole('button', { name: 'Pasar por FLIT' }).click();
+    await expect(dialogo.getByRole('alert').filter({ hasText: 'Elija un motivo.' })).toBeVisible();
+    await expect(dialogo.getByRole('combobox', { name: /Motivo/ })).toBeFocused();
+    await dialogo.getByRole('combobox', { name: /Motivo/ }).selectOption({ label: 'Lo pidió la compañía' });
+    await dialogo.getByRole('button', { name: 'Pasar por FLIT' }).click();
+    await expect(dialogo).toBeHidden();
+    await expect(directo).toContainText('Pasa por FLIT');
+    await expect(directo).toContainText('Motivo: Lo pidió la compañía');
+    await expect(directo.getByRole('button', { name: 'Llevarlos directo' })).toBeFocused();
+    await directo.getByRole('button', { name: 'Llevarlos directo' }).click();
+    await expect(directo).toContainText('Va directo a la compañía');
+    await expect(directo.getByRole('button', { name: 'Pasarlos por FLIT' })).toBeFocused();
+
+    await directo.getByRole('button', { name: 'Pasarlos por FLIT' }).click();
+    dialogo = page.getByRole('dialog', { name: 'Pasar por FLIT' });
+    await dialogo.getByRole('combobox', { name: /Motivo/ }).selectOption({ label: 'Falta un papel' });
+    await dialogo.getByLabel('Nota (opcional)').fill('  Pidió revisión  ');
+    await dialogo.getByRole('button', { name: 'Pasar por FLIT' }).click();
+    await expect(directo).toContainText('Motivo: Falta un papel. Pidió revisión');
+
+    // La firma: los errores van bajo cada campo y el foco al primero.
+    const cerrar = page.getByRole('button', { name: 'Cerrar la parada' });
+    const nombre = page.getByLabel('Nombre completo');
+    await cerrar.click();
+    await expect(page.getByText('Escriba el nombre completo de quien entrega.')).toBeVisible();
+    await expect(nombre).toBeFocused();
+    await nombre.fill('Ana 52123');
+    await cerrar.click();
+    await expect(page.getByText('Escriba el nombre completo de quien entrega.')).toBeVisible();
+    await nombre.fill('Ana Prueba');
+    await cerrar.click();
+    await expect(page.getByText('Falta la firma de quien entrega.')).toBeVisible();
+    expect(s.cierres).toHaveLength(0);
+    await firmar(page);
+    await cerrar.click();
+
+    await expect(page.getByRole('heading', { name: 'Parada cerrada' })).toBeFocused();
+    expect(s.cierres).toHaveLength(1);
+    const cuerpo = s.cierres[0].cuerpo;
+    expect(cuerpo).toMatchObject({
+      pendientesComoNoEstaba: false,
+      cambiosAFlit: [{ companiaId: 501, motivoLlegadaId: 'mot-2', motivoNota: 'Pidió revisión' }],
+      firmante: { nombre: 'Ana Prueba' },
+    });
+    expect(cuerpo.firmante?.firma).toMatch(/^data:image\//);
+    expect(s.cierres[0].clave).toMatch(/^[0-9a-f-]{36}$/);
+    const cerrada = page.getByRole('region', { name: 'Parada cerrada' });
+    await expect(cerrada.getByRole('listitem')).toHaveText([
+      '1 de Concesionario Demo Centro pasa por FLIT.',
+      '1 de Transportes Prueba Norte va a FLIT.',
+    ]);
+    await expect(cerrada).toContainText('1 no estaba: vuelve a pendientes.');
+    await expect(cerrada).not.toContainText('Mientras no había señal');
+    // Nada del firmante ni de las placas va a la consola ni a la URL.
+    expect(consola.filter((t) => /Ana Prueba|ZZF|data:image/.test(t))).toEqual([]);
+    expect(page.url()).not.toMatch(/ZZF/);
+  });
+
+  test('los rechazos del cierre se dicen en la pantalla y la parada reasignada vuelve a Mi ruta con su tarjeta', async ({ page }) => {
+    const s = await entrar(page);
+    const fallas: Array<[number, Record<string, unknown>]> = [
+      [422, { error: RAW, codigo: 'FIRMA_REQUERIDA', otId: 'ot-mzl' }],
+      [409, { error: RAW, codigo: 'ITEMS_SIN_MARCAR', otId: 'ot-mzl' }],
+      [403, { error: RAW }],
+      [429, { error: RAW }],
+      [422, { error: RAW, codigo: 'MOTIVO_LLEGADA_INVALIDO', otId: 'ot-mzl' }],
+      [409, { error: RAW, codigo: 'OT_REASIGNADA', otId: 'ot-mzl' }],
+    ];
+    await page.route(/\/recogida\/ots\/ot-mzl\/cerrar$/, (route) => {
+      const falla = fallas.shift();
+      if (!falla) return route.fallback();
+      // Reasignada: la siguiente lectura ya no la trae.
+      if (falla[1].codigo === 'OT_REASIGNADA') s.ruta.paradas = s.ruta.paradas.filter((p) => p.otId !== 'ot-mzl');
+      return json(route, falla[1], falla[0]);
+    });
+    await abrir(page, MANIZALES.nombre);
+    await marcar(page, 'ZZE 502', 'La recogí');
+    await expect(page.getByText('Todos marcados.')).toBeVisible();
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await expect(page.getByText('2 recogidos', { exact: true })).toBeVisible(); // sin «0 no estaban»
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    const cerrar = page.getByRole('button', { name: 'Cerrar la parada' });
+
+    await cerrar.click();
+    await expect(page.getByText('Falta la firma de quien entrega.')).toBeVisible();
+    await cerrar.click();
+    await expect(page.getByText('Faltan documentos por marcar. Vuelva a la parada.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Volver a la parada' })).toHaveCount(2); // el de arriba y el del aviso
+    await cerrar.click();
+    await expect(page.getByText('No tiene permiso para cerrar paradas. Pídaselo a Operaciones.')).toBeVisible();
+    await cerrar.click();
+    await expect(page.getByText('Hizo muchos intentos seguidos. Espere un minuto e inténtelo de nuevo.')).toBeVisible();
+
+    // El motivo ya no sirve: el lote vuelve a su destino y se elige otro.
+    const directo = page.locator('[data-lote="501"]');
+    await directo.getByRole('button', { name: 'Pasarlos por FLIT' }).click();
+    const dialogo = page.getByRole('dialog', { name: 'Pasar por FLIT' });
+    await dialogo.getByRole('combobox', { name: /Motivo/ }).selectOption({ label: 'Falta un papel' });
+    await dialogo.getByRole('button', { name: 'Pasar por FLIT' }).click();
+    await expect(directo).toContainText('Pasa por FLIT');
+    await cerrar.click();
+    await expect(page.getByText('El motivo que eligió para pasar por FLIT ya no se puede usar. Elija otro y cierre de nuevo.')).toBeVisible();
+    await expect(directo).toContainText('Va directo a la compañía');
+    await expect(page.getByText(RAW)).toHaveCount(0);
+
+    // Operaciones se la pasó a otro mensajero: vuelve a Mi ruta y la tarjeta lo explica.
+    await cerrar.click();
+    await expect(page).toHaveURL(/\/flito\/ruta$/);
+    const tarjetas = page.getByRole('region', { name: /^Cambios que no se guardaron/ });
+    await expect(tarjetas.getByRole('heading', { level: 2, name: 'Cambios que no se guardaron · 1' })).toBeVisible();
+    await expect(tarjetas).toContainText(`${MANIZALES.nombre} ya no está en su ruta`);
+    await expect(tarjetas).toContainText('Operaciones le pasó la recogida 2 de ese organismo a otro mensajero antes de que llegaran sus marcas. No se guardaron: el cierre de la parada.');
+    await expect(tarjetas).toContainText('Si tiene esas licencias en la mano, llame a Operaciones antes de entregarlas.');
+    await expect(tarjetas).toContainText('«Reintentar» sirve si Operaciones se la devuelve.');
+    await expect(page.getByRole('heading', { name: 'Para recoger · 2' })).toBeVisible();
+    await tarjetas.getByRole('button', { name: 'Entendido' }).click();
+    await expect(tarjetas).toHaveCount(0);
+    await expect(tituloRuta(page)).toBeFocused();
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(0);
+  });
+
+  test('sin recoger nada, la parada se cierra sin firma', async ({ page }) => {
+    const s = await entrar(page);
+    await abrir(page, BOGOTA.nombre);
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    const dialogo = page.getByRole('dialog', { name: '¿No estaba ninguno?' });
+    await expect(dialogo).toContainText('Si sigue, los 3 vuelven a pendientes. La parada se cierra sin firma.');
+    await dialogo.getByRole('button', { name: 'Sí, no estaba ninguno' }).click();
+    await expect(page.getByText('No recogió nada en esta parada. Los 3 vuelven a pendientes y la parada se cierra sin firma.')).toBeVisible();
+    await expect(page.getByLabel('Nombre completo')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'A dónde va cada compañía' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    await expect(page.getByRole('heading', { name: 'Parada cerrada' })).toBeVisible();
+    expect(s.cierres[0].cuerpo).toEqual({ cambiosAFlit: [], pendientesComoNoEstaba: true, lat: GEO.latitude, lng: GEO.longitude });
+    await expect(page.getByRole('region', { name: 'Parada cerrada' })).toContainText('3 no estaban: vuelven a pendientes.');
+  });
+
+  test('agregar a la parada: la búsqueda lleva a agregar la placa que no está, sin ponerla en la URL', async ({ page }) => {
+    const ruta = rutaBase();
+    ruta.paradas = [parada('ot-pal', 5, PALMIRA, Array.from({ length: 9 }, (_, i) => doc(`g-${i + 1}`, `ZZG90${i + 1}`, CIA_DIRECTO)))];
+    const s = await entrar(page, { ruta });
+    s.extras.ZZY777 = { resultado: 'duplicado' };
+    s.extras.ZZY779 = { resultado: 'enlazado', previo: 'in_house' };
+    await abrir(page, PALMIRA.nombre);
+    const docs = page.getByRole('list', { name: `Documentos de ${PALMIRA.nombre}` }).getByRole('listitem');
+    await expect(docs).toHaveCount(9);
+    const buscar = page.getByLabel('Buscar placa');
+    await buscar.fill('zzg-905');
+    await expect(docs).toHaveCount(1);
+    await expect(docs.first()).toContainText('ZZG 905');
+    await buscar.fill('ZZX999');
+    await expect(page.getByText('ZZX 999 no está en la lista de esta parada.')).toBeVisible();
+    await page.getByRole('button', { name: 'Agregar ZZX 999' }).click();
+
+    await expect(page).toHaveURL(/\/flito\/ruta\/parada\/ot-pal\/agregar$/);
+    await expect(page.getByRole('heading', { name: 'Agregar a esta parada' })).toBeFocused();
+    await expect(page.getByText(`${PALMIRA.nombre} · Recogida 5`)).toBeVisible();
+    await expect(page.getByLabel('Placa', { exact: true })).toHaveValue('ZZX999');
+    await page.getByRole('button', { name: 'Agregar a la parada' }).click();
+    await expect(page).toHaveURL(/\/flito\/ruta\/parada\/ot-pal$/);
+    expect(s.agregados).toEqual([{ otId: 'ot-pal', cuerpo: { placa: 'ZZX999' }, clave: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    const agregados = page.getByRole('region', { name: /^Agregados en esta parada/ });
+    await expect(agregados.getByRole('heading', { name: 'Agregados en esta parada · 1' })).toBeVisible();
+    await expect(agregados.getByRole('listitem').first()).toBeFocused();
+    await expect(agregados).toContainText('Queda como recogida en esta parada.');
+    await anunciado(page, 'ZZX 999 agregada: queda como recogida.');
+
+    // Volver sin agregar deja el foco en «Agregar uno…»; sin placa válida no se puede agregar.
+    const agregarOtro = page.getByRole('button', { name: 'Agregar uno que no está en la lista' });
+    await agregarOtro.click();
+    await expect(page.getByRole('button', { name: 'Agregar a la parada' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Volver a la parada' }).click();
+    await expect(agregarOtro).toBeFocused();
+
+    // Un duplicado no entra; uno que estaba excluido entra y Operaciones queda avisada.
+    await agregarOtro.click();
+    await page.getByLabel('Placa', { exact: true }).fill('zzy777');
+    await page.getByRole('button', { name: 'Agregar a la parada' }).click();
+    await expect(agregados.getByRole('heading', { name: 'Agregados en esta parada · 2' })).toBeVisible();
+    await expect(agregados.getByRole('listitem').nth(1)).toContainText('No entró');
+    await expect(agregados.getByRole('listitem').nth(1)).toContainText('Esta licencia ya se había recogido antes. No entra a esta parada y Operaciones queda avisada. Guárdela aparte y llévela a FLIT.');
+    await agregarOtro.click();
+    await page.getByLabel('Placa', { exact: true }).fill('ZZY779');
+    await page.getByRole('button', { name: 'Agregar a la parada' }).click();
+    await expect(agregados.getByRole('listitem').nth(2)).toContainText('Estaba marcada como «Lo gestiona el cliente». Como usted la recogió, entra a esta parada y Operaciones queda avisada.');
+
+    // Sin permiso, la pantalla se queda con su aviso (nunca el texto crudo del API).
+    await page.route(/\/recogida\/ots\/ot-pal\/extras$/, (route) => json(route, { error: RAW }, 403));
+    await agregarOtro.click();
+    await page.getByLabel('Placa', { exact: true }).fill('ZZY778');
+    await page.getByRole('button', { name: 'Agregar a la parada' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'No tiene permiso para agregar documentos. Pídaselo a Operaciones.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Agregar a esta parada' })).toBeVisible();
+    await expect(page.getByText(RAW)).toHaveCount(0);
+    expect(page.url()).not.toMatch(/ZZ[XY]/);
+  });
+
+  test('sin señal: marcas y cierre se guardan en el celular y se envían solos al volver la señal', async ({ page, context }) => {
+    const s = await entrar(page);
+    await context.setOffline(true);
+    await expect(aviso(page)).toContainText('Sin señal. Lo que marque se guarda en el celular.');
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    const docs = page.getByRole('list', { name: `Documentos de ${BOGOTA.nombre}` }).getByRole('listitem');
+    await expect(docs.nth(0)).toContainText('Recogida');
+    await expect(docs.nth(0)).toContainText('Sin enviar: se envía al recuperar la señal.');
+    await expect(aviso(page)).toContainText('Sin señal · 1 cambio por enviar. Se envían solos al recuperar la señal.');
+    await marcar(page, 'ZZD 407', 'No estaba');
+    await marcar(page, 'ZZD 411', 'La recogí');
+    await expect(page.getByText('Todos marcados.')).toBeVisible();
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+
+    const cerrada = page.getByRole('region', { name: 'Cierre guardado en el celular' });
+    await expect(cerrada).toContainText('Se envía solo al recuperar la señal. Mientras tanto la parada sigue en su ruta como «Cierre sin enviar» y sus entregas aparecen cuando se envíe. Puede seguir con la siguiente.');
+    await expect(cerrada.getByRole('listitem')).toHaveText(['2 de Concesionario Demo Centro van directo a la compañía.']);
+    expect(s.marcas).toHaveLength(0);
+    expect(s.cierres).toHaveLength(0);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(4);
+    await cerrada.getByRole('button', { name: 'Volver a Mi ruta' }).click();
+    const sinEnviar = page.getByRole('article', { name: `${BOGOTA.nombre}, recogida 3: cierre sin enviar` });
+    await expect(sinEnviar).toContainText('La cerró sin señal. Se envía sola al recuperarla.');
+    await expect(page.getByRole('region', { name: 'Para recoger · 3' }).getByRole('listitem').last()).toContainText(BOGOTA.nombre);
+    await expect(aviso(page)).toContainText('Sin señal · 4 cambios por enviar.');
+
+    await context.setOffline(false);
+    await expect.poll(() => s.cierres.length).toBe(1);
+    expect(s.marcas.map((m) => [m.itemId, m.cuerpo.resultado])).toEqual([['i-402', 'recogido'], ['i-407', 'no_estaba'], ['i-411', 'recogido']]);
+    expect(new Set([...s.marcas, ...s.cierres].map((p) => p.clave)).size).toBe(4);
+    expect(s.cierres[0].cuerpo).toMatchObject({ pendientesComoNoEstaba: false, cambiosAFlit: [], firmante: { nombre: 'Ana Prueba' } });
+    await expect(page.getByRole('heading', { name: 'Para recoger · 2' })).toBeVisible();
+    await expect(sinEnviar).toHaveCount(0);
+    await expect(aviso(page)).toHaveCount(0);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+  });
+
+  test('con el servidor caído la marca queda por enviar y «Enviar ahora» la manda con la misma clave', async ({ page }) => {
+    const s = await entrar(page);
+    const intentos: Array<string | undefined> = [];
+    let caido = true;
+    await page.route(/\/recogida\/items\/i-402\/marcar$/, (route) => {
+      if (!caido) return route.fallback();
+      intentos.push(claveDe(route));
+      return json(route, { error: RAW }, 503);
+    });
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    const docs = page.getByRole('list', { name: `Documentos de ${BOGOTA.nombre}` }).getByRole('listitem');
+    await expect(docs.nth(0)).toContainText('Sin enviar: se envía al recuperar la señal.');
+    await expect(aviso(page)).toContainText('1 cambio por enviar.');
+    await expect(page.getByText(RAW)).toHaveCount(0);
+
+    caido = false;
+    await aviso(page).getByRole('button', { name: 'Enviar ahora' }).click();
+    await expect.poll(() => s.marcas.length).toBe(1);
+    expect(s.marcas[0].clave).toBe(intentos[0]); // G8: el reintento reusa la clave
+    await expect(aviso(page)).toHaveCount(0);
+    await expect(docs.nth(0)).not.toContainText('Sin enviar');
+  });
+
+  test('con señal, lo que el servidor rechaza queda en «Cambios que no se guardaron» con su texto (PT2)', async ({ page }) => {
+    const s = await entrar(page);
+    const rechazos: Record<string, string> = { 'i-402': 'ITEM_REUBICADO', 'i-407': 'DOCUMENTO_YA_RECOGIDO', 'i-411': 'ITEM_DEVUELTO' };
+    await page.route(/\/recogida\/items\/i-4\d\d\/marcar$/, (route) => {
+      const itemId = idDe(route);
+      return json(route, { error: RAW, codigo: rechazos[itemId], otId: 'ot-bog', itemId }, 409);
+    });
+    await abrir(page, BOGOTA.nombre);
+    // Otro se la llevó y aquí dijo «No estaba»: es coherente, no deja tarjeta.
+    await marcar(page, 'ZZD 402', 'No estaba');
+    await expect(grupo(page, 'ZZD 402').getByRole('button', { name: 'No estaba' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('region', { name: /^Cambios que no se guardaron/ })).toHaveCount(0);
+
+    await marcar(page, 'ZZD 402', 'La recogí');
+    const tarjetas = page.getByRole('region', { name: /^Cambios que no se guardaron/ });
+    await expect(tarjetas.getByRole('heading', { level: 3, name: 'Cambios que no se guardaron · 1' })).toBeVisible();
+    await expect(grupo(page, 'ZZD 402').getByRole('button', { name: 'La recogí' })).toHaveAttribute('aria-pressed', 'false');
+    await marcar(page, 'ZZD 407', 'La recogí');
+    await marcar(page, 'ZZD 411', 'La recogí');
+    await expect(tarjetas.getByRole('heading', { level: 3, name: 'Cambios que no se guardaron · 3' })).toBeVisible();
+    await expect(tarjetas).toContainText('Operaciones cambió algo de su ruta antes de que llegaran. Revise cada uno.');
+    const reubicada = tarjetas.getByRole('listitem').filter({ hasText: 'ZZD 402 la registró otro mensajero' });
+    await expect(reubicada).toContainText('Otro mensajero registró esta licencia en otra parada.');
+    await expect(reubicada).toContainText('Si usted la tiene, guárdela aparte y avise a Operaciones.');
+    const yaRecogida = tarjetas.getByRole('listitem').filter({ hasText: 'ZZD 407 ya se había recogido' });
+    await expect(yaRecogida).toContainText('Esta licencia ya salió en otra recogida.');
+    await expect(yaRecogida).toContainText('Si la tiene en la mano, llévela a FLIT: Operaciones verá la novedad.');
+    const devuelta = tarjetas.getByRole('listitem').filter({ hasText: 'ZZD 411 salió de su lista' });
+    await expect(devuelta).toContainText(`Operaciones la devolvió a pendientes antes de que llegara su «La recogí» en ${BOGOTA.nombre}.`);
+    await expect(devuelta).toContainText('Si la tiene en la mano, agréguela a la parada: queda como recogida.');
+    await expect(page.getByText(RAW)).toHaveCount(0);
+
+    // En Mi ruta la misma sección va con h2.
+    await page.getByRole('button', { name: 'Mi ruta', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Cambios que no se guardaron · 3' })).toBeVisible();
+    await abrir(page, BOGOTA.nombre);
+
+    // «Agregarla a la parada» la manda como extra con su placa y la tarjeta se va.
+    await devuelta.getByRole('button', { name: 'Agregarla a la parada' }).click();
+    await expect.poll(() => s.agregados.length).toBe(1);
+    expect(s.agregados[0]).toMatchObject({ otId: 'ot-bog', cuerpo: { placa: 'ZZD411' } });
+    await expect(tarjetas.getByRole('heading', { name: 'Cambios que no se guardaron · 2' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Agregados en esta parada · 1' })).toBeVisible();
+
+    // «Entendido» las descarta; el foco pasa a la siguiente y, con la última, al título de la parada.
+    await reubicada.getByRole('button', { name: 'Entendido' }).click();
+    await expect(tarjetas.getByRole('heading', { name: 'ZZD 407 ya se había recogido' })).toBeFocused();
+    await yaRecogida.getByRole('button', { name: 'Entendido' }).click();
+    await expect(tarjetas).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 2, name: BOGOTA.nombre })).toBeFocused();
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(0);
+  });
+
+  test('lo que llega tarde a una parada reasignada se agrupa; «Reintentar» reusa las claves y la firma (G8, PT1)', async ({ page, context }) => {
+    const s = await entrar(page);
+    await abrir(page, BOGOTA.nombre);
+    await context.setOffline(true);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await marcar(page, 'ZZD 407', 'No estaba');
+    await marcar(page, 'ZZD 411', 'La recogí');
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    await expect(page.getByRole('heading', { name: 'Cierre guardado en el celular' })).toBeVisible();
+    await page.getByRole('button', { name: 'Volver a Mi ruta' }).click();
+
+    // Mientras tanto, Operaciones se la pasó a otro mensajero.
+    let reasignada = true;
+    const intentos: Array<string | undefined> = [];
+    await page.route(/\/recogida\/(items\/i-4\d\d\/marcar|ots\/ot-bog\/cerrar)$/, (route) => {
+      if (!reasignada) return route.fallback();
+      intentos.push(claveDe(route));
+      return json(route, { error: RAW, codigo: 'OT_REASIGNADA', otId: 'ot-bog' }, 409);
+    });
+    s.ruta.paradas = s.ruta.paradas.filter((p) => p.otId !== 'ot-bog');
+    await context.setOffline(false);
+
+    const tarjetas = page.getByRole('region', { name: /^Cambios que no se guardaron/ });
+    await expect(tarjetas.getByRole('heading', { level: 2, name: 'Cambios que no se guardaron · 1' })).toBeVisible();
+    await expect(tarjetas).toContainText(`${BOGOTA.nombre} ya no está en su ruta`);
+    await expect(tarjetas).toContainText('Operaciones le pasó la recogida 3 de ese organismo a otro mensajero antes de que llegaran sus marcas. '
+      + 'No se guardaron: 2 recogidas (ZZD 402 y ZZD 411), 1 que no estaba (ZZD 407) y el cierre de la parada.');
+    await expect(page.getByRole('heading', { name: 'Para recoger · 2' })).toBeVisible();
+    expect(intentos).toHaveLength(4);
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(4);
+
+    // Operaciones se la devuelve: «Reintentar» manda lo mismo con las mismas claves, firma incluida.
+    reasignada = false;
+    s.ruta.paradas = [...s.ruta.paradas, paradaBogota()];
+    await tarjetas.getByRole('button', { name: 'Reintentar' }).click();
+    await expect.poll(() => s.cierres.length).toBe(1);
+    expect([...s.marcas, ...s.cierres].map((p) => p.clave)).toEqual(intentos);
+    expect(s.cierres[0].cuerpo.firmante?.nombre).toBe('Ana Prueba');
+    expect(s.cierres[0].cuerpo.firmante?.firma).toMatch(/^data:image\//);
+    await expect(tarjetas).toHaveCount(0);
+    await expect(tituloRuta(page)).toBeFocused();
+    await expect(tarjeta(page, BOGOTA.nombre)).toHaveCount(0);
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(0);
+  });
+
+  test('sin señal al abrir, se ve la ruta guardada de hoy; si el destino cambió mientras tanto, el cierre lo dice (P8, R7)', async ({ page }) => {
+    const s = await entrar(page);
+    await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(1);
+    await page.route(/\/api\/flito\/logistica\/mi-ruta$/, (route) => route.abort('internetdisconnected'));
+    s.destinos[CIA_DIRECTO.id] = 'flit';
+    await page.reload();
+
+    await expect(page.getByText('Es su ruta de las 10:30 a. m., guardada en el celular. Se actualiza sola al recuperar la señal.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Para recoger · 3' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Entregas' })).toBeVisible();
+    await expect(page.getByText('Las entregas se ven con señal.')).toBeVisible();
+
+    await abrir(page, MEDELLIN.nombre);
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await expect(page.locator('[data-lote="501"]')).toContainText('Va directo a la compañía');
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    const cerrada = page.getByRole('region', { name: 'Parada cerrada' });
+    await expect(cerrada).toContainText('Mientras no había señal cambió el destino de Concesionario Demo Centro: ahora va a FLIT.');
+    await expect(cerrada.getByRole('listitem')).toHaveText([
+      '1 de Concesionario Demo Centro va a FLIT.',
+      '1 de Transportes Prueba Norte va a FLIT.',
+    ]);
+  });
+
+  test('sin el permiso de confirmar ve sus paradas pero no las marca ni las cierra (S11)', async ({ page }) => {
+    await entrar(page, { funciones: [VER] });
+    await expect(page.getByText('Puede ver sus paradas, pero no marcarlas ni cerrarlas: le falta el permiso para confirmar recogidas. Pídaselo a Operaciones.')).toBeVisible();
+    await abrir(page, BOGOTA.nombre);
+    await expect(page.getByRole('button', { name: 'La recogí' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Continuar al cierre' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Agregar uno que no está en la lista' })).toHaveCount(0);
+    await page.goto('/flito/ruta/parada/ot-bog/cerrar');
+    await expect(page).toHaveURL(/\/flito\/ruta\/parada\/ot-bog$/);
+    await expect(page.getByRole('heading', { name: 'Cerrar la parada' })).toHaveCount(0);
+  });
+
+  test('quien opera paradas ajenas ve el mensajero de cada una y su ruta no queda guardada en el equipo (S9, P8)', async ({ page }) => {
+    const ruta = rutaBase();
+    ruta.paradas[1] = { ...ruta.paradas[1], mensajero: { id: 77, nombre: 'Mensajero Demo Dos' } };
+    await entrar(page, { funciones: [...FUNCIONES, 'logistica.actas.operar_ajenas'], ruta });
+    await expect(tarjeta(page, MANIZALES.nombre)).toContainText('Recogida 2 · 9:40 a. m. · Mensajero Demo Dos');
+    await expect(tarjeta(page, BOGOTA.nombre)).toContainText(`Recogida 3 · 9:40 a. m. · ${MENSAJERO_USER.name}`);
+    // Negativo: se da un margen a la escritura (asíncrona) que no debe ocurrir.
+    await page.waitForTimeout(500);
+    expect(await enCelular(page, 'ruta-cache')).toBe(0);
+  });
+
+  test('los cuatro estados de Mi ruta: cargando, error con «Reintentar» y sin paradas', async ({ page }) => {
+    const ruta = rutaBase();
+    ruta.paradas = [];
+    await loginAs(page, MENSAJERO_USER, { funciones: FUNCIONES });
+    await servidorRuta(page, ruta);
+    // Cae hasta que se ve el error (en desarrollo React puede leer dos veces al montar).
+    let soltar: () => void = () => {};
+    const espera = new Promise<void>((r) => { soltar = r; });
+    let caida = true;
+    await page.route(/\/api\/flito\/logistica\/mi-ruta$/, async (route) => {
+      if (!caida) return route.fallback();
+      await espera;
+      return json(route, { error: RAW }, 500);
+    });
+    await page.goto('/flito/ruta');
+    await expect(page.getByRole('status', { name: 'Cargando su ruta…' })).toBeVisible();
+    soltar();
+    await expect(page.getByText('No pudimos cargar su ruta.')).toBeVisible();
+    await expect(page.getByText('Revise la señal e inténtelo de nuevo. Lo que ya marcó en el celular no se pierde.')).toBeVisible();
+    await expect(page.getByText(RAW)).toHaveCount(0);
+    caida = false;
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByRole('heading', { name: 'Para recoger · 0' })).toBeVisible();
+    await expect(page.getByText('No tiene paradas por recoger. Cuando Operaciones le mande una recogida, aparece aquí.')).toBeVisible();
+  });
+
+  test('la sesión vencida no pierde los cambios: el aviso pide iniciar sesión para enviarlos', async ({ page }) => {
+    const s = await entrar(page);
+    await page.route(/\/recogida\/items\/i-402\/marcar$/, (route) => json(route, { error: RAW }, 401));
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect(page.getByText('Su sesión se cerró. Tiene 1 cambio sin enviar: inicie sesión para enviarlo.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
+    await expect(aviso(page)).toHaveCount(0);
+    expect(s.marcas).toHaveLength(0);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(1);
+  });
+
+  test('a11y (axe): Mi ruta, la parada, agregar y cerrar', async ({ page }) => {
+    test.skip(!process.env.QA_AXE_CDN && !process.env.QA_AXE_PATH, 'axe requiere QA_AXE_CDN=1 o QA_AXE_PATH');
+    await entrar(page);
+    esperarSinViolacionesGraves(await correrAxe(page), 'Mi ruta · Para recoger');
+    await abrir(page, MEDELLIN.nombre);
+    esperarSinViolacionesGraves(await correrAxe(page), 'Mi ruta · la parada');
+    await page.getByRole('button', { name: 'Agregar uno que no está en la lista' }).click();
+    await page.getByLabel('Placa', { exact: true }).fill('ZZX999');
+    esperarSinViolacionesGraves(await correrAxe(page), 'Mi ruta · agregar a esta parada');
+    await page.getByRole('button', { name: 'Volver a la parada' }).click();
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await page.locator('[data-lote="501"]').getByRole('button', { name: 'Pasarlos por FLIT' }).click();
+    esperarSinViolacionesGraves(await correrAxe(page), 'Mi ruta · pasar por FLIT');
+    await page.getByRole('dialog', { name: 'Pasar por FLIT' }).getByRole('button', { name: 'Cancelar' }).click();
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    esperarSinViolacionesGraves(await correrAxe(page), 'Mi ruta · cerrar la parada (con errores)');
+  });
+
+  test('cerrar sesión con cambios sin enviar avisa antes; al confirmar se borran del celular (PT6)', async ({ page }) => {
+    await entrar(page);
+    await page.route(/\/recogida\/items\/i-402\/marcar$/, (route) => json(route, { error: RAW }, 503));
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect(aviso(page)).toContainText('1 cambio por enviar.');
+
+    const usuario = page.getByRole('button', { name: /^Menú de usuario/ });
+    await usuario.click();
+    await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+    let dialogo = page.getByRole('dialog', { name: '¿Cerrar sesión?' });
+    await expect(dialogo).toContainText('Tiene 1 cambio sin enviar. Si cierra sesión, se borra.');
+    await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(dialogo).toBeHidden();
+    await expect(usuario).toBeFocused();
+    await expect(page).toHaveURL(/\/flito\/ruta\/parada\/ot-bog$/);
+
+    await usuario.click();
+    await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+    dialogo = page.getByRole('dialog', { name: '¿Cerrar sesión?' });
+    await dialogo.getByRole('button', { name: 'Cerrar sesión' }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+    await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(0);
+  });
+});

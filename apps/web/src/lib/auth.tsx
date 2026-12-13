@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect, ReactNode } from 'react';
-import { api, permisosApi, setToken, clearToken, SESSION_ENDED_EVENT } from './api';
+import { api, permisosApi, setToken, clearToken, limpiarDatosDeCampo, SESSION_ENDED_EVENT } from './api';
 import { limpiarAvisos } from './conciliacionAviso';
 import { limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
@@ -227,6 +227,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     clearToken();
+    // Cierre explícito: la ruta guardada, la cola y los conflictos del mensajero (con sus firmas) se borran (PT6).
+    limpiarDatosDeCampo(true);
     limpiarAvisos(); limpiarFiltrosTorre();
     limpiarConversacionDrFlit();
     setUser(null);

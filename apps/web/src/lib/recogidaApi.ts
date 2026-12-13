@@ -8,8 +8,9 @@
 // (una por intento, reutilizada al reintentar el mismo cuerpo).
 import type {
   AccionDocumentosCuerpo, AccionDocumentosRespuesta, CambiarMensajeroCuerpo, DevolucionCuerpo, DevolucionDto, EnvioCuerpo,
-  EnvioRecogidaDto, FestivoCuerpo, FestivoDto, FiltrosHoyCuerpo, HoyRecogidaDto, MensajerosProveedorDto, OrganismoEnRutaCuerpo,
-  OrganismoEnRutaDto, OrganismoRutaDto, OtRecogidaDto, ParametrosRecogidaCuerpo, ParametrosRecogidaDto,
+  EnvioRecogidaDto, FestivoCuerpo, FestivoDto, FiltrosHoyCuerpo, HoyRecogidaDto, ItemOtDto, MensajerosProveedorDto,
+  NovedadRecogidaDto, OrganismoEnRutaCuerpo, OrganismoEnRutaDto, OrganismoRutaDto, OtRecogidaDto, ParametrosRecogidaCuerpo,
+  ParametrosRecogidaDto, ResolverNovedadCuerpo,
 } from '@operaciones/shared-types';
 import { api } from './api';
 
@@ -36,4 +37,9 @@ export const recogidaApi = {
   organismos: () => api.get<OrganismoRutaDto[]>(`${RECOGIDA}/organismos`),
   cambiarOrganismoEnRuta: (codigo: string, cuerpo: OrganismoEnRutaCuerpo) =>
     api.put<OrganismoEnRutaDto>(`${RECOGIDA}/organismos/${encodeURIComponent(codigo)}/en-ruta`, cuerpo),
+  // Bloque 2 (delta G5 y G9): «Novedades de la ruta» y el estado de cada documento de una OT («Ver documentos»).
+  novedades: () => api.get<NovedadRecogidaDto[]>(`${RECOGIDA}/novedades`),
+  resolverNovedad: (id: string, cuerpo: ResolverNovedadCuerpo) =>
+    api.post<NovedadRecogidaDto>(`${RECOGIDA}/novedades/${encodeURIComponent(id)}/resolver`, cuerpo),
+  itemsDeOt: (otId: string) => api.get<ItemOtDto[]>(`${RECOGIDA}/ots/${encodeURIComponent(otId)}/items`),
 };

@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 import GradientButton from '../flit/GradientButton';
 
-export default function FirmaCanvas({ onChange, label = 'Firma del receptor' }: { onChange: (dataUrl: string | null) => void; label?: string }) {
+/** `grande`: la leyenda y «Limpiar» a 16 px y a la altura de control del kit, para Mi ruta (Épica #15021, §8). */
+export default function FirmaCanvas({ onChange, label = 'Firma del receptor', grande = false }: { onChange: (dataUrl: string | null) => void; label?: string; grande?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const dibujando = useRef(false);
   const tieneTrazo = useRef(false); // ref, no estado: `end` lo lee sin cierre obsoleto
@@ -76,8 +77,8 @@ export default function FirmaCanvas({ onChange, label = 'Firma del receptor' }: 
         onPointerLeave={end}
       />
       <div className="mt-1 flex items-center justify-between gap-2">
-        <span className="text-xs text-[color:var(--color-text-tertiary)]">{vacia ? 'Firme aquí' : 'Firmado'}</span>
-        <GradientButton type="button" variant="ghost" size="sm" onClick={limpiar}>Limpiar</GradientButton>
+        <span className={`${grande ? 'text-base text-[color:var(--color-text-secondary)]' : 'text-xs text-[color:var(--color-text-tertiary)]'}`}>{vacia ? 'Firme aquí' : 'Firmado'}</span>
+        <GradientButton type="button" variant="ghost" size={grande ? 'md' : 'sm'} className={grande ? 'text-base' : undefined} onClick={limpiar}>Limpiar</GradientButton>
       </div>
     </div>
   );
