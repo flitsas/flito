@@ -55,6 +55,11 @@ const TAB = 'flito-tablero/flito-tablero.routes.ts';
 const BIT = 'flito-bitacora/flito-bitacora.routes.ts';
 const LOG = 'flito-logistica/flito-logistica.routes.ts';
 const LOGM = 'flito-logistica/flito-logistica-motivos.routes.ts'; // HU #14119
+const LOGR = 'flito-logistica/flito-logistica-recogida.routes.ts'; // Épica #15021 (ADR-0062)
+// Épica #15021: los textos de las tres funciones de la recogida del día, idénticos a los de la 0360.
+const REC_VER = ['Ver la recogida', 'Consultar la recogida del día: los documentos por recoger, las recogidas enviadas, los mensajeros de cada proveedor, los parámetros y los festivos.'] as const;
+const REC_OPERAR = ['Enviar y operar la recogida', 'Mandar a recoger con su mensajero, marcar documentos en lote, devolverlos a pendientes, liberar una OT y ajustar parámetros, festivos, organismos en ruta y cierres históricos.'] as const;
+const REC_ASIGNAR = ['Cambiar el mensajero de una OT', 'Cambiar el mensajero de una OT ya enviada mientras el mensajero no la haya empezado.'] as const;
 const BOL = 'flito-bolsas/flito-bolsas.routes.ts';
 const BCAT = 'flito-bolsas/flito-bolsas.catalogo.routes.ts'; // HU #13900
 const BCTR = 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts'; // HU #13907
@@ -315,6 +320,22 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGM} POST /`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
   op(`${LOGM} PATCH /:id`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
   op(`${LOGM} PATCH /:id/estado`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
+  // Épica #15021 (ADR-0062, §7.1): la recogida del día. Lectura → `ver`; Operaciones → `operar`; cambio de mensajero → `asignar`.
+  op(`${LOGR} GET /hoy`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /hoy/buscar`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /documentos/acciones`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /proveedores/:proveedorId/mensajeros`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /envios`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} PUT /ots/:otId/mensajero`, 'logistica.recogida.asignar', ...REC_ASIGNAR),
+  op(`${LOGR} POST /devoluciones`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} POST /ots/:otId/liberar`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /parametros`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} PUT /parametros`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /festivos`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /festivos`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} DELETE /festivos/:fecha`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} PUT /organismos/:codigo/en-ruta`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} POST /cierres-historicos/:tramiteId/reabrir`, 'logistica.recogida.operar', ...REC_OPERAR),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),

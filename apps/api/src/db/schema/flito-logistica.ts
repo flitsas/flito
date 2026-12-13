@@ -12,7 +12,7 @@ import { organismosTransitoConfig, flitoTramites } from './tramites.js';
 // Trazabilidad del documento físico (LT/placa) del organismo al cliente. La unidad es el
 // DOCUMENTO individual (RN-01); actas y rutas son agrupaciones sobre él. Los literales de estos
 // enums coinciden con packages/shared-types/src/flito-logistica.ts (fuente única del dominio).
-export const flitoLogisticaDocEstadoEnum = pgEnum('flito_logistica_doc_estado', ['generado', 'recogido', 'clasificado', 'en_acta', 'despachado', 'entregado', 'novedad', 'devuelto', 'en_flit']); // 'en_flit': 0275 (HU #14109)
+export const flitoLogisticaDocEstadoEnum = pgEnum('flito_logistica_doc_estado', ['generado', 'recogido', 'clasificado', 'en_acta', 'despachado', 'entregado', 'novedad', 'devuelto', 'en_flit', 'gestion_cliente']); // 'en_flit': 0275 (HU #14109); 'gestion_cliente': 0358 (Épica #15021, in-house)
 export const flitoLogisticaActaEstadoEnum = pgEnum('flito_logistica_acta_estado', ['generada', 'despachada', 'entregada', 'devuelta']);
 export const flitoLogisticaTipoDocEnum = pgEnum('flito_logistica_tipo_doc', ['licencia_transito', 'placa', 'otro']);
 

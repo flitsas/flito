@@ -111,6 +111,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0354_permisos_informes.sql', // Épica #14911 (ADR-0061, PR b): «Informes» y «Modelos de informe» bajo Operaciones; reparto solo a `admin` (molde de la 0351)
   '0355_permisos_clientes_360_rutina.sql', // Épica #14911 (ADR-0061, PR b): «Editar la rutina del cliente» en «Cliente 360»; repite el bloque de la 0351 + la acción nueva, solo a `admin`
   '0357_permisos_informes_envio.sql', // Épica #14911 (ADR-0061, PR c1): «Enviar informes al cliente» y «Programar informes» en «FLITO — Informes»; repite el área `informes` de la 0354 + las dos acciones nuevas, solo a `admin`
+  '0360_permisos_logistica_recogida.sql', // Épica #15021 (ADR-0062): «Ver la recogida», «Enviar y operar la recogida» y «Cambiar el mensajero de una OT», opcionales de `accion.logistica.ver_consola`; admin las tres, proveedor `ver` y `asignar` (molde de la 0285 + la 0299)
 ] as const;
 
 /**
@@ -121,7 +122,7 @@ export const MIGRACIONES_CON_REPARTO = [
  */
 // HU #14110: la 0281 también entra aquí, pero por ALTA: `logistica.actas.ver_documento_firmante` es una operación con guarda en la
 // foto (`inventario.generado.ts`), así que el catálogo plano la trae y el pliegue plano tiene que sembrarla para cuadrar.
-const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0297_flito_logistica_permiso_dejar_pendiente.sql', '0294_flito_proveedores_permiso_historial.sql', '0243_permisos_retirar_sync_lanzar.sql', '0341_permisos_retiro_entregar_compuerta.sql', '0281_flito_logistica_permiso_ver_documento_firmante.sql', '0282_flito_logistica_permiso_resolver_tramite.sql', '0283_flito_logistica_permiso_traslado_registrar.sql', '0284_flito_logistica_permiso_traslado_anular.sql', '0285_flito_logistica_motivos_permiso.sql', '0286_flito_logistica_permiso_firmar_flit.sql']);
+const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0297_flito_logistica_permiso_dejar_pendiente.sql', '0294_flito_proveedores_permiso_historial.sql', '0243_permisos_retirar_sync_lanzar.sql', '0341_permisos_retiro_entregar_compuerta.sql', '0281_flito_logistica_permiso_ver_documento_firmante.sql', '0282_flito_logistica_permiso_resolver_tramite.sql', '0283_flito_logistica_permiso_traslado_registrar.sql', '0284_flito_logistica_permiso_traslado_anular.sql', '0285_flito_logistica_motivos_permiso.sql', '0286_flito_logistica_permiso_firmar_flit.sql', '0360_permisos_logistica_recogida.sql']);
 
 /**
  * HU #12873 — Las migraciones del mundo PLANO (antes del árbol, ≤ 0231, más `RETIROS_DEL_MUNDO_PLANO`). Los tests de cada migración

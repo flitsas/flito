@@ -40,6 +40,8 @@ const ESTADOS_INTERNOS_POR_SIMPLE: Record<TEstadoSimple, TEstadoDoc[]> = {
   despachada: [EstadoDocumentoLogistica.DESPACHADO],
   entregada: [EstadoDocumentoLogistica.ENTREGADO],
   novedad: [EstadoDocumentoLogistica.NOVEDAD, EstadoDocumentoLogistica.DEVUELTO],
+  // Épica #15021 (ADR-0062 IH1): «Lo gestiona el cliente» es un estado propio también en la consola.
+  gestion_cliente: [EstadoDocumentoLogistica.GESTION_CLIENTE],
 };
 
 // ── Listado de la consola: trámites APROBADOS + su estado logístico ──────────

@@ -25,6 +25,8 @@ import type { VigenciaTramite } from './flito-tramite-vigencia.js';
  * - Entregado:   recibido y firmado por el cliente. Estado TERMINAL.
  * - Novedad:     faltante, dañado o inconsistente. Motivo obligatorio; bloquea el avance (RN-04).
  * - Devuelto:    el receptor no estaba o rechazó. Motivo obligatorio; se reprograma (CA-10).
+ * - Lo gestiona el cliente (`gestion_cliente`, Épica #15021, ADR-0062 IH1): in-house. Sale del pendiente con una
+ *                exclusión `in_house` viva y `acta_organismo_pendiente = false`; reversible a `generado`.
  */
 export const EstadoDocumentoLogistica = {
   GENERADO: 'generado',
@@ -36,6 +38,7 @@ export const EstadoDocumentoLogistica = {
   ENTREGADO: 'entregado',
   NOVEDAD: 'novedad',
   DEVUELTO: 'devuelto',
+  GESTION_CLIENTE: 'gestion_cliente',
 } as const;
 
 export type EstadoDocumentoLogistica = (typeof EstadoDocumentoLogistica)[keyof typeof EstadoDocumentoLogistica];
@@ -50,7 +53,31 @@ export const ESTADO_DOCUMENTO_LOGISTICA_LABEL: Record<EstadoDocumentoLogistica, 
   entregado: 'Entregado',
   novedad: 'Novedad',
   devuelto: 'Devuelto',
+  gestion_cliente: 'Lo gestiona el cliente',
 };
+
+/**
+ * Épica #15021 (ADR-0062 IH1, diseño §3.2) — las transiciones del documento que introduce la recogida del día. No hay
+ * una máquina de estados global del documento (cada servicio comprueba su origen bajo `FOR UPDATE`, §3.12): aquí viven
+ * solo las nuevas, para que API y tests las lean de un único sitio. Materializar un documento no es una transición:
+ * la fila nace en `generado`.
+ *   · `lo_gestiona_el_cliente`: generado → gestion_cliente (exclusión `in_house`; apaga `acta_organismo_pendiente`).
+ *   · `volver_a_pendientes`:    gestion_cliente → generado (sin límite de tiempo; enciende `acta_organismo_pendiente`).
+ *   · `recepcion_correo`:       generado → en_flit, SOLO por la recepción por correo (bloque 3). Un in-house que llega
+ *                               por correo hace gestion_cliente → generado → en_flit en la misma transacción.
+ */
+export const TRANSICIONES_DOCUMENTO_RECOGIDA = [
+  { evento: 'lo_gestiona_el_cliente', desde: 'generado', hacia: 'gestion_cliente' },
+  { evento: 'volver_a_pendientes', desde: 'gestion_cliente', hacia: 'generado' },
+  { evento: 'recepcion_correo', desde: 'generado', hacia: 'en_flit' },
+] as const satisfies ReadonlyArray<{ evento: string; desde: EstadoDocumentoLogistica; hacia: EstadoDocumentoLogistica }>;
+
+export type EventoTransicionRecogida = (typeof TRANSICIONES_DOCUMENTO_RECOGIDA)[number]['evento'];
+
+/** ¿`desde → hacia` es la transición nueva de ese evento? (Puro; el servicio igual comprueba el origen bajo bloqueo.) */
+export function transicionRecogidaPermitida(evento: EventoTransicionRecogida, desde: string, hacia: string): boolean {
+  return TRANSICIONES_DOCUMENTO_RECOGIDA.some((t) => t.evento === evento && t.desde === desde && t.hacia === hacia);
+}
 
 /** Estado terminal del documento: no admite más avance. */
 export const ESTADOS_DOCUMENTO_LOGISTICA_TERMINALES: readonly EstadoDocumentoLogistica[] = [
@@ -72,11 +99,11 @@ export const ESTADOS_LOGISTICA_BLOQUEAN_ACTA: readonly EstadoDocumentoLogistica[
 
 // ── Estado SIMPLIFICADO (vista de negocio) ───────────────────────────────────
 // El ciclo interno tiene más matices (recogido/clasificado/en_acta…), pero la operación y el cliente
-// razonan con 6 estados de vocabulario. Este es el que se muestra en la consola, el tracking y la ruta.
+// razonan con 7 estados de vocabulario. Este es el que se muestra en la consola, el tracking y la ruta.
 // El estado interno del documento sigue siendo el de arriba; aquí solo se COLAPSA para presentar.
 //
 //   Pendiente de recogida → Registrada → Despachada → Entregada
-//        (Con novedad y En FLIT viven fuera de esa línea de 4 pasos)
+//        (Con novedad, En FLIT y Lo gestiona el cliente viven fuera de esa línea de 4 pasos)
 //
 // - Pendiente de recogida: el trámite está aprobado pero el mensajero aún no escaneó la LT.
 // - Registrada:  el mensajero la recogió y quedó clasificada a su trámite. Lista para armar el acta.
@@ -84,6 +111,7 @@ export const ESTADOS_LOGISTICA_BLOQUEAN_ACTA: readonly EstadoDocumentoLogistica[
 // - Despachada:  se generó el acta y el mensajero salió a entregarla (ya lleva la firma de Operaciones).
 // - Entregada:   el mensajero la entregó y el receptor firmó. Estado TERMINAL.
 // - Con novedad: hubo una novedad (o devolución) en cualquier punto del ciclo.
+// - Lo gestiona el cliente (Épica #15021, ADR-0062 IH1): in-house; estado propio, fuera del pendiente. Reversible.
 export const EstadoLogisticaSimple = {
   PENDIENTE: 'pendiente',
   REGISTRADA: 'registrada',
@@ -91,6 +119,7 @@ export const EstadoLogisticaSimple = {
   DESPACHADA: 'despachada',
   ENTREGADA: 'entregada',
   NOVEDAD: 'novedad',
+  GESTION_CLIENTE: 'gestion_cliente',
 } as const;
 
 export type EstadoLogisticaSimple = (typeof EstadoLogisticaSimple)[keyof typeof EstadoLogisticaSimple];
@@ -102,6 +131,7 @@ export const ESTADO_LOGISTICA_SIMPLE_LABEL: Record<EstadoLogisticaSimple, string
   despachada: 'Despachada',
   entregada: 'Entregada',
   novedad: 'Con novedad',
+  gestion_cliente: 'Lo gestiona el cliente',
 };
 
 /** Pasos lineales del tracking (la novedad NO va en la línea: es un desvío lateral). */
@@ -110,13 +140,16 @@ export const ESTADOS_LOGISTICA_SIMPLE_ORDEN: readonly EstadoLogisticaSimple[] = 
 ];
 
 /**
- * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 6 estados.
+ * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 7 estados.
  * `generado` y ausencia de documento = «Pendiente de recogida»; `recogido`/`clasificado`/`en_acta` =
  * «Registrada»; `en_flit` se conserva como «En FLIT» (no se colapsa en Registrada); `despachado` =
- * «Despachada»; `entregado` = «Entregada»; `novedad`/`devuelto` = «Con novedad».
+ * «Despachada»; `entregado` = «Entregada»; `novedad`/`devuelto` = «Con novedad»; `gestion_cliente` se conserva
+ * como «Lo gestiona el cliente» (Épica #15021): NO es pendiente.
  */
 export function simplificarEstadoLogistica(interno: string | null | undefined): EstadoLogisticaSimple {
   switch (interno) {
+    case 'gestion_cliente':
+      return 'gestion_cliente';
     case 'recogido':
     case 'clasificado':
     case 'en_acta':

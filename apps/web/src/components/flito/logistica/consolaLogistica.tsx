@@ -14,6 +14,7 @@ export interface ActaDetalle { acta: ActaFilaLogistica; tienePdf: boolean; firma
 
 export const TONO_SIMPLE: Record<EstadoLogisticaSimple, ChipTone> = {
   pendiente: 'neutral', registrada: 'active', en_flit: 'active', despachada: 'warning', entregada: 'success', novedad: 'danger',
+  gestion_cliente: 'neutral', // Épica #15021 (ADR-0062 IH1): sale de FLITO; ni avance ni novedad
 };
 export const TONO_ACTA: Record<string, ChipTone> = { generada: 'neutral', despachada: 'warning', entregada: 'success', devuelta: 'danger' };
 

@@ -163,6 +163,9 @@ export const clients = pgTable('clients', {
   // (`logistica_autogestionable = false`) el PATCH de compañías exige proveedor (422). Sin default: las encendidas hoy
   // quedan en NULL. `ON DELETE RESTRICT` (como la FK SOAT). En la misma línea: el techo congelado de schema.ts no admite crecer.
   logisticaAutogestionable: boolean('logistica_autogestionable').notNull().default(true), flitoProveedorLogisticaId: uuid('flito_proveedor_logistica_id').references((): any => flitoProveedoresLogistica.id, { onDelete: 'restrict' }),
+  // Épica #15021 (ADR-0062, 0359) [P-C]: cuándo se encendió la logística de la compañía (`logistica_autogestionable`
+  // pasa a `false`). NULL en las compañías existentes. Lo escribe el PATCH de compañías (PR 1a).
+  logisticaHabilitadaEn: timestamp('logistica_habilitada_en', { withTimezone: true }),
   // FLITO Logística: si acepta entregas parciales (CA-08/09). Si es false, el acta se retiene
   // hasta tener todos los documentos de la empresa (Solo completo).
   logisticaPermiteParcial: boolean('logistica_permite_parcial').notNull().default(false),

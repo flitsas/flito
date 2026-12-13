@@ -102,6 +102,7 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #12619: viajes adicionales de logística; fichero hermano bajo /api/flito/logistica.
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-viajes.routes.ts' },
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-motivos.routes.ts' }, // HU #14119
+  { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-recogida.routes.ts' }, // Épica #15021 (ADR-0062): la recogida del día
   // HU #13061: el acceso de FLITO a FLIT 2; fichero hermano bajo /api/flito/sync, funciones del módulo tramites.
   { modulo: 'tramites', fichero: 'flito-sync/flit2.routes.ts' },
   // HU #13237: interruptor por fuente (PUT); el GET, que reutiliza el código, vive en
