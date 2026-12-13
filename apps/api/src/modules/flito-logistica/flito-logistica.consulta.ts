@@ -7,17 +7,19 @@ import {
   simplificarEstadoLogistica, tipoEventoEfectivo, vigenciaTramite,
   type ActaFilaLogistica, type CompaniaCerrableLogistica, type EstadoDocumentoLogistica as TEstadoDoc,
   type EstadoLogisticaSimple as TEstadoSimple,
-  type HitoLineaTiempoLogistica, type LineaTiempoLogistica, type ListadoTramitesLogistica, type MensajeroDeActa, type TramiteFilaLogistica,
+  type ListadoTramitesLogistica, type MensajeroDeActa, type TramiteFilaLogistica,
   type MiRuta, type MiRutaDto, type RutaDocumento, type RutaEntrega,
 } from '@operaciones/shared-types';
 import { precioTrasladoDe } from './flito-logistica-precios.js';
 import { db } from '../../db/client.js';
 import {
   clients, flitoCompradores, flitoLogisticaActas, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaEventos,
-  flitoLogisticaMotivosLlegada, flitoTramites, organismosTransitoConfig, users, vehicles,
+  flitoTramites, organismosTransitoConfig, users, vehicles,
 } from '../../db/schema.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
-import { condicionActasLogistica, condicionDocumentosLogistica, condicionTramitesLogistica } from './flito-logistica.alcance.js';
+import {
+  ajenoAlProveedor, condicionActasLogistica, condicionDocumentosLogistica, condicionTramitesLogistica,
+} from './flito-logistica.alcance.js';
 import { LT, LogisticaError, aprobadoSql, type LogisticaCtx } from './flito-logistica.base.js';
 import { mensajerosAsignables, mensajerosParaActa, type MensajeroAsignable } from './flito-logistica.mensajeros.js';
 import { ltPendienteSql, tramiteEnLogisticaSql } from './flito-logistica.elegibilidad.js';
@@ -26,13 +28,6 @@ import { paradasDeRuta } from './flito-logistica-recogida.ruta.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 const SIN_ENLACE: AlcanceResuelto = { enlace: 'ninguno' };
-
-/**
- * ADR-0039 §7.2: el nombre de un actor ajeno al proveedor llega nulo, con la misma forma. El que tiene su proveedor sí sale.
- * Operaciones y compañía, sin cambio: `sinActor` de la ruta sigue cubriendo a la compañía.
- */
-const ajenoAlProveedor = (a: AlcanceResuelto, actorProveedorId: string | null | undefined): boolean =>
-  a.enlace === 'proveedor' && (a.proveedorId === null || actorProveedorId !== a.proveedorId);
 
 const ESTADO_PENDIENTE = 'pendiente'; // trámite aprobado aún sin LT escaneada (estado sintético de la consola)
 // Estados internos que agrupa cada estado SIMPLE (para traducir filtros de la consola). Los filtros 'pendiente' y
@@ -188,6 +183,16 @@ export async function listar(filtros: FiltrosLogistica = {}, alcance: AlcanceRes
   const rows = await proyeccionTramites().where(and(...conds))
     .orderBy(desc(flitoTramites.fechaAprobacion), desc(flitoTramites.createdAt)).limit(pageSize).offset((page - 1) * pageSize);
   return { items: await filasPara(rows, alcance), total, page, pageSize };
+}
+
+/**
+ * Épica #15021, bloque 5 (§5.2): las filas de la tabla de estos trámites, con el mismo `estadoSimple` y la misma vigencia
+ * que la consola (`proyeccionTramites` + `filasPara`) y el mismo alcance que `listar`. El orden lo pone quien llama.
+ */
+export async function filasDeTramites(ids: readonly string[], alcance: AlcanceResuelto = SIN_ENLACE): Promise<TramiteFila[]> {
+  if (!ids.length) return [];
+  const rows = await proyeccionTramites().where(and(inArray(flitoTramites.id, [...ids]), condicionTramitesLogistica(alcance)));
+  return filasPara(rows, alcance);
 }
 
 export interface EventoDocumento {
@@ -526,116 +531,5 @@ export async function mensajerosDeActa(actaId: string, alcance: AlcanceResuelto)
 }
 
 // ── Línea de tiempo (HU #14124) ──────────────────────────────────────────────
-// Lectura del recorrido de UNA LT. No toca `tipoEventoEfectivo` ni el mapa de estados.
-// El payload solo se lee aquí, para resolver `motivoLlegadaId`; no sale en el DTO.
-
-const UUID_TEXTO = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
-
-/**
- * Motivo del hito: la columna `motivo` si trae texto. Si viene vacía y `payload.motivoLlegadaId`
- * es un uuid del catálogo, el nombre (aunque el motivo esté inactivo). Id que no resuelve → null.
- * El cast va detrás del formato: un jsonb sucio no puede convertirse en 22P02. La nota libre no sale.
- */
-function motivoDeHito(): SQL<string | null> {
-  const idTexto = sql`${flitoLogisticaEventos.payload}->>'motivoLlegadaId'`;
-  const idUuid = sql`CASE WHEN (${idTexto}) ~ ${UUID_TEXTO} THEN (${idTexto})::uuid ELSE NULL END`;
-  return sql<string | null>`CASE
-    WHEN btrim(coalesce(${flitoLogisticaEventos.motivo}, '')) <> '' THEN ${flitoLogisticaEventos.motivo}
-    ELSE (
-      SELECT ${flitoLogisticaMotivosLlegada.nombre}
-      FROM ${flitoLogisticaMotivosLlegada}
-      WHERE ${flitoLogisticaMotivosLlegada.id} = (${idUuid})
-      LIMIT 1
-    )
-  END`;
-}
-
-async function hitosDe(documentoId: string, alcance: AlcanceResuelto): Promise<HitoLineaTiempoLogistica[]> {
-  const rows = await db.select({
-    actorProveedorId: users.flitoProveedorId,
-    id: flitoLogisticaEventos.id,
-    tipo: flitoLogisticaEventos.tipo,
-    fecha: flitoLogisticaEventos.createdAt,
-    actorNombre: users.name,
-    destino: flitoLogisticaEventos.destino,
-    motivo: motivoDeHito(),
-    estadoNuevo: flitoLogisticaEventos.estadoNuevo,
-  }).from(flitoLogisticaEventos)
-    .leftJoin(users, eq(flitoLogisticaEventos.actorId, users.id))
-    .where(eq(flitoLogisticaEventos.documentoId, documentoId))
-    .orderBy(desc(flitoLogisticaEventos.createdAt));
-  return rows.map((r) => ({
-    id: r.id,
-    tipo: tipoEventoEfectivo(r.tipo, r.estadoNuevo),
-    fecha: r.fecha.toISOString(),
-    actorNombre: ajenoAlProveedor(alcance, r.actorProveedorId) ? null : r.actorNombre, // §6.5: solo si el actor es de P
-    destino: r.destino,
-    motivo: r.motivo,
-    estadoNuevo: r.estadoNuevo,
-    // Épica #15021, bloque 5 (§6.2), F0: valor neutro hasta la tanda 2, que clasifica el hito, fusiona licencia y placa
-    // y arma el contexto. Los dos llamadores leen solo la LT.
-    clase: 'otro',
-    documentos: ['licencia_transito'],
-    contexto: {},
-  }));
-}
-
-/** Eventos de esa LT, también si sigue pendiente de trámite (`tramiteId` null). */
-export async function lineaTiempoDocumento(documentoId: string, alcance: AlcanceResuelto = SIN_ENLACE): Promise<LineaTiempoLogistica> {
-  const [doc] = await db.select({
-    id: flitoLogisticaDocumentos.id,
-    tramiteId: flitoLogisticaDocumentos.tramiteId,
-  }).from(flitoLogisticaDocumentos)
-    .where(and(eq(flitoLogisticaDocumentos.id, documentoId), eq(flitoLogisticaDocumentos.tipo, LT)))
-    .limit(1);
-  if (!doc) throw new LogisticaError('La LT no existe', 404);
-  return { documentoId: doc.id, tramiteId: doc.tramiteId, hitos: await hitosDe(doc.id, alcance) };
-}
-
-/**
- * Épica #15021 (§9.1): el cierre histórico de la depuración y su reapertura, como hitos del TRÁMITE (no son eventos de
- * un documento: el trámite puede no tener LT). La depuración no tiene actor; el de la reapertura sigue ADR-0039 §7.2.
- */
-async function hitosDeCierre(tramiteId: string, alcance: AlcanceResuelto): Promise<HitoLineaTiempoLogistica[]> {
-  const H = flitoLogisticaCierresHistoricos;
-  const filas = await db.select({
-    id: H.id, cerradoEn: H.cerradoEn, motivo: H.motivo, revertidoEn: H.revertidoEn, motivoReversion: H.motivoReversion,
-    revertidoPorNombre: users.name, revertidoPorProveedor: users.flitoProveedorId,
-  }).from(H).leftJoin(users, eq(users.id, H.revertidoPorId)).where(eq(H.tramiteId, tramiteId));
-  return filas.flatMap((c) => {
-    const cierre: HitoLineaTiempoLogistica = {
-      id: c.id, tipo: 'cierre_historico', fecha: c.cerradoEn.toISOString(), actorNombre: null, destino: null,
-      motivo: c.motivo, estadoNuevo: 'cierre_historico',
-      clase: 'cierre_historico', documentos: [], contexto: {}, // §6.2: hito del trámite, sin documento
-    };
-    if (!c.revertidoEn) return [cierre];
-    return [cierre, {
-      id: `${c.id}:reabierto`, tipo: 'cierre_historico_revertido', fecha: c.revertidoEn.toISOString(),
-      actorNombre: ajenoAlProveedor(alcance, c.revertidoPorProveedor) ? null : c.revertidoPorNombre,
-      destino: null, motivo: c.motivoReversion, estadoNuevo: 'cierre_historico_revertido',
-      clase: 'cierre_historico_revertido', documentos: [], contexto: {},
-    }];
-  });
-}
-
-/** Más reciente primero, como `hitosDe`. */
-const porFechaDesc = (hitos: HitoLineaTiempoLogistica[]): HitoLineaTiempoLogistica[] =>
-  hitos.sort((a, b) => b.fecha.localeCompare(a.fecha));
-
-/** La LT `licencia_transito` de ese trámite, con los hitos de su cierre histórico. Sin LT ni cierre: 200 con hitos vacíos. */
-export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResuelto = SIN_ENLACE): Promise<LineaTiempoLogistica> {
-  const [row] = await db.select({
-    tramiteId: flitoTramites.id,
-    documentoId: flitoLogisticaDocumentos.id,
-  }).from(flitoTramites)
-    .leftJoin(flitoLogisticaDocumentos, and(
-      eq(flitoLogisticaDocumentos.tramiteId, flitoTramites.id),
-      eq(flitoLogisticaDocumentos.tipo, LT),
-    ))
-    .where(eq(flitoTramites.id, tramiteId))
-    .limit(1);
-  if (!row) throw new LogisticaError('El trámite no existe', 404);
-  const cierres = await hitosDeCierre(row.tramiteId, alcance);
-  if (!row.documentoId) return { documentoId: null, tramiteId: row.tramiteId, hitos: porFechaDesc(cierres) };
-  return { documentoId: row.documentoId, tramiteId: row.tramiteId, hitos: porFechaDesc([...await hitosDe(row.documentoId, alcance), ...cierres]) };
-}
+// Épica #15021, bloque 5 (delta §6.1): vive en `flito-logistica.linea-tiempo.ts`; se re-exporta para las rutas.
+export { lineaTiempoDocumento, lineaTiempoTramite } from './flito-logistica.linea-tiempo.js';

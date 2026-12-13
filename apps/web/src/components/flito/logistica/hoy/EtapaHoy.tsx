@@ -41,6 +41,7 @@ import FiltrosHoy from './FiltrosHoy';
 import ListaHoy, { etiquetaVolver, type AccionFila } from './ListaHoy';
 import ModalEnvio, { type ResultadoModalEnvio } from './ModalEnvio';
 import ModalMotivoAccion, { type AccionConMotivo } from './ModalMotivoAccion';
+import NovedadesRecogida from './NovedadesRecogida';
 import OtsRecogidas, { selectorTarjeta } from './OtsRecogidas';
 import PanelDocumentosRecogida, { etiquetaDevolver, etiquetaLiberar, otsDelPanel } from './PanelDocumentosRecogida';
 import {
@@ -608,10 +609,17 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
   // Épica #15021 (B5U, spec §7.1): el acordeón de parámetros, organismos y festivos pasó a «Configuración › Parámetros y
   // festivos» (`configuracion/ConfigParametros.tsx`).
 
+  // Bloque 2 (spec §5.1): tercera en «Hoy», tras la cabecera y los avisos; se relee con cada lectura de «Hoy».
+  const novedades = (
+    <NovedadesRecogida hoy={datos.hoy} clave={datos} puedeOperar={puedeOperar}
+      onVerLtPendientes={ltPendientes != null ? onVerLtPendientes : undefined} onSinPermiso={sinPermiso} />
+  );
+
   if (sinNada) {
     return (
       <div className="space-y-6">
         {noActualizado && <AvisoNoActualizado onReintentar={() => { void recargar(); }} />}
+        {novedades}
         <FlitCard>
           <Vacio icono="check" texto="No hay documentos por recoger."
             detalle="Cuando se apruebe un trámite de una compañía con logística activa, aparece aquí al momento." />
@@ -643,6 +651,8 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
           </InlineAlert>
         )}
       </div>
+
+      {novedades}
 
       <OtsRecogidas anteriores={anteriores} deHoy={deHoy} puedeOperar={puedeOperar} puedeAsignar={puedeAsignar} ocupado={ocupadoGlobal}
         onVer={(v) => setPanelId(v.recogida.id)} onCambiar={abrirCambio} />

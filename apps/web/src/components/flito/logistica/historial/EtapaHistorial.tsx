@@ -13,7 +13,7 @@ import Placa, { formatoPlaca } from '../../../flit/Placa';
 import { ErrorVista, Vacio } from '../../../flit/Cargador';
 import { FlitCard, flitBtnSecondarySm, flitInp } from '../../../flit/flitPageKit';
 import TabTramites from '../TabTramites';
-import { CabeceraEtapa } from '../etapas/piezasEtapas';
+import { CabeceraEtapa } from '../piezasTramos';
 import type { ConsolaLogistica } from '../etapas/useConsolaLogistica';
 import TarjetaTramiteHistorial from './TarjetaTramiteHistorial';
 import { AVISO_LIMITE, type HistorialPlaca } from './useHistorialPlaca';

@@ -4,7 +4,6 @@
 // Cada aviso de la campana tiene una frase de qué pasó (título) y una de qué sigue (cuerpo), en usted. Sin datos del
 // titular: cantidad, alias del organismo y nombre de la compañía; las partes opcionales se caen solas. Exhaustivo sobre
 // `TipoAvisoUsuario`; un tipo que el API mande y esta web aún no conozca sale con un texto genérico y lleva a la consola.
-// entrega_anulada: llega con N2
 import {
   RUTA_AVISO_LOGISTICA, RUTA_CONSOLA_LOGISTICA, RUTA_ENTREGAS_CERRADAS,
   type AvisoUsuarioDto, type TipoAvisoUsuario,
@@ -33,6 +32,14 @@ export function textoAviso(a: AvisoUsuarioDto): TextoAviso {
         titulo: 'Entrega por recoger en FLIT',
         cuerpo: `${cia}${n ? `${docs(n)}. ` : ''}${n === 1 ? 'Recójalo' : 'Recójalos'} en FLIT; la entrega está en «Mi ruta».`,
       };
+    // N2 (B3U P13 = A): Operaciones anuló la entrega programada desde FLIT antes del despacho; le llega al mensajero.
+    case 'entrega_anulada': {
+      const documentos = n ? (n === 1 ? 'el documento' : `los ${n} documentos`) : 'los documentos';
+      return {
+        titulo: 'Se anuló una entrega de su ruta',
+        cuerpo: `Ya no tiene que recoger en FLIT ${documentos}${a.companiaNombre ? ` de ${a.companiaNombre}` : ''}.`,
+      };
+    }
     case 'ot_cerrada':
       return {
         titulo: a.organismoNombre ? `Se cerró la OT de ${a.organismoNombre}` : 'Se cerró una OT',
@@ -108,6 +115,7 @@ export function destinoAviso(a: AvisoUsuarioDto): DestinoAviso {
 const ICONO_AVISO: Record<TipoAvisoUsuario, NombreIcono> = {
   ot_asignada: 'ruta',
   entrega_programada: 'ruta',
+  entrega_anulada: 'devolucion',
   ot_cerrada: 'doble-check',
   novedad_recogida: 'exclamacion',
   llegada_flit: 'check',

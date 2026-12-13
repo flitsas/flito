@@ -105,6 +105,13 @@ export const condicionDireccionesLogistica = (a: AlcanceResuelto): SQL | undefin
     AND c.flito_proveedor_logistica_id = ${a.proveedorId} AND c.logistica_autogestionable = false AND c.deleted_at IS NULL)`;
 };
 
+/**
+ * ADR-0039 §7.2: el nombre de un actor ajeno al proveedor llega nulo, con la misma forma. El que tiene su proveedor sí sale.
+ * Operaciones y compañía, sin cambio. Lo comparten la consola (`flito-logistica.consulta.ts`) y la línea de tiempo.
+ */
+export const ajenoAlProveedor = (a: AlcanceResuelto, actorProveedorId: string | null | undefined): boolean =>
+  a.enlace === 'proveedor' && (a.proveedorId === null || actorProveedorId !== a.proveedorId);
+
 type Recurso = 'acta' | 'documento' | 'tramite' | 'traslado' | 'firmante' | 'direccion';
 
 const TABLA = {

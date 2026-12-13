@@ -13,6 +13,9 @@
 
 // ── Llaves y catálogos ──────────────────────────────────────────────────────────────────────────────────────────────
 
+// [P-B5-2] Valor (no solo tipo): `flito-logistica-historial.ts` importa de aquí solo tipos, así que no hay ciclo en ejecución.
+import { RE_PLACA_LOGISTICA } from './flito-logistica-historial.js';
+
 /** Documentos que entran en la recogida: la LT y, si el tipo de trámite lo pide (parámetros, Q1), la placa. */
 export const TIPOS_DOCUMENTO_RECOGIDA = ['licencia_transito', 'placa'] as const;
 export type TipoDocumentoRecogida = (typeof TIPOS_DOCUMENTO_RECOGIDA)[number];
@@ -518,6 +521,11 @@ export interface RutaEntrega {
   /** El `punto` del acta, expuesto como destino. El WHERE ya excluye `organismo`. */
   destino: 'cliente' | 'flit';
   trasladoId: string | null;
+  /**
+   * Épica #15021, N2 (G14): de dónde sale el tramo de la entrega («Desde FLIT» = `'flit'`); `null` = acta sin traslado.
+   * Opcional solo en el tipo (el código de S1 compila sin él): `GET /mi-ruta` lo manda siempre (`completarRutaFlit`).
+   */
+  origen?: 'organismo' | 'flit' | null;
 }
 
 /** Forma de `GET /mi-ruta` antes del bloque 2 (solo entregas), mudada de `flito-logistica.consulta.ts`; sin `contactoNombre` desde B2a. */
@@ -532,6 +540,23 @@ export interface MiRutaDto {
   entregas: RutaEntrega[];
   /** G3. */
   motivosLlegada: MotivoLlegadaRefDto[];
+  /**
+   * Épica #15021, N2 (G14): «Recoger en FLIT y entregar», lista aparte (`entregas` sigue saliendo de actas `despachada`).
+   * Opcional solo en el tipo: `GET /mi-ruta` la manda siempre. La caché offline de B2b no la guarda (lista explícita).
+   */
+  recogerEnFlit?: RecogerEnFlitDto[];
+}
+
+/**
+ * Épica #15021, N2 (G14): una tarjeta «Recoger en FLIT y entregar». Un tramo `registrado` de FLIT al cliente programado
+ * desde FLIT (`evento_origen = 'entrega_programada'`) cuya acta `generada` tiene al mensajero. Sin contacto ni teléfono.
+ * `companiaNombre` sale de `clients.name` y la dirección es la del acta: `GET /mi-ruta` registra las dos lecturas
+ * (AGENTS.md §16). `programadaEn`: ISO 8601, el registro del tramo.
+ */
+export interface RecogerEnFlitDto {
+  trasladoId: string; actaId: string; companiaNombre: string | null;
+  direccionEntrega: string | null; programadaEn: string;
+  documentos: RutaDocumento[];
 }
 
 // ── G1: marcar un documento ─────────────────────────────────────────────────────────────────────────────────────────
@@ -642,8 +667,11 @@ export type ResultadoExtra = (typeof RESULTADOS_EXTRA)[number];
 export const PREVIOS_EXTRA = ['in_house', 'por_correo', 'otra_parada'] as const;
 export type PrevioExtra = (typeof PREVIOS_EXTRA)[number];
 
-/** [P6] Placa del extra a mano, ya con `trim` y en mayúsculas: 5 a 7 letras o números. Va en el body (regla 14). */
-export const RE_PLACA_EXTRA = /^[A-Z0-9]{5,7}$/;
+/**
+ * [P6] Placa del extra a mano, ya con `trim` y en mayúsculas: 5 a 7 letras o números. Va en el body (regla 14).
+ * [P-B5-2] Una sola regla de placa en logística: es un ALIAS de `RE_PLACA_LOGISTICA` (historial por placa).
+ */
+export const RE_PLACA_EXTRA = RE_PLACA_LOGISTICA;
 
 /** `POST /ots/:otId/extras` (body `.strict()`, `Idempotency-Key`): el escaneo de la licencia o, a mano, solo la placa [P6]. */
 export type ExtraCuerpo = { escaneo: EscaneoCuerpo } | { placa: string };

@@ -62,7 +62,6 @@ self.addEventListener('fetch', (event) => {
 // El payload (`PayloadPushAviso`) trae SOLO el tipo, la cantidad, el alias del organismo (o null), la ruta y el tag:
 // nunca la compañía, placas ni datos de personas, porque se lee con el celular bloqueado. El texto se arma aquí; un tipo
 // que este SW no conozca sale con un texto genérico.
-// entrega_anulada: llega con N2 (su texto ya está aquí).
 const RUTAS_PUSH = ['/flito/ruta']; // lista fija: un clic en el aviso nunca abre nada fuera de ella (delta §10)
 const RUTA_PUSH_POR_DEFECTO = '/flito/ruta';
 const docsPush = (n) => (n === 1 ? '1 documento' : `${n} documentos`);

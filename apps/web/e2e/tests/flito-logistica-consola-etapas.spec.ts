@@ -290,6 +290,12 @@ const LINEA: LineaTiempoLogistica = {
       clase: 'recepcion', documentos: ['licencia_transito'], contexto: { mensajeroNombre: 'Andrés Demo', medio: 'mensajero' },
     },
     {
+      // B3U P4 (#965): «No llegó» es la marca de la línea del tramo, no un evento (`tipo` null); los dos documentos fusionados.
+      id: 'h-nl:no_llego', tipo: null, fecha: '2026-12-10T16:00:00.000Z', actorNombre: 'ANA DEMO PRUEBA', destino: null,
+      motivo: 'No venía en el sobre', estadoNuevo: 'no_llego',
+      clase: 'no_llego', documentos: ['licencia_transito', 'placa'], contexto: { mensajeroNombre: 'Andrés Demo' },
+    },
+    {
       id: 'h2', tipo: null, fecha: '2026-12-10T14:05:00.000Z', actorNombre: 'Andrés Demo', destino: null, motivo: null, estadoNuevo: 'recogido',
       clase: 'recogida', documentos: ['licencia_transito'], contexto: { organismoNombre: 'Secretaría de Movilidad de Manizales', recogidaNumero: 2 },
     },
@@ -361,9 +367,13 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
 
     // La línea de tiempo: abierta en la primera tarjeta, del más reciente al más antiguo.
     const linea = tarjeta.getByRole('list', { name: 'Línea de tiempo, del más reciente al más antiguo' });
-    await expect(linea.getByRole('listitem')).toHaveCount(3);
+    await expect(linea.getByRole('listitem')).toHaveCount(4);
     await expect(linea.getByRole('listitem').first()).toContainText('Recibido en FLIT');
-    await expect(linea.getByRole('listitem').nth(1)).toContainText('Recogida en Secretaría de Movilidad de Manizales');
+    // §8.2: «No llegó a FLIT», con quien lo marcó y el mensajero, y el chip de los dos documentos.
+    await expect(linea.getByRole('listitem').nth(1)).toContainText('No llegó a FLIT');
+    await expect(linea.getByRole('listitem').nth(1)).toContainText('Lo marcó ANA DEMO PRUEBA al recibir lo de Andrés Demo.');
+    await expect(linea.getByRole('listitem').nth(1)).toContainText('Licencia y placa');
+    await expect(linea.getByRole('listitem').nth(2)).toContainText('Recogida en Secretaría de Movilidad de Manizales');
     await expect(linea.getByRole('listitem').last()).toContainText('Entró a la logística');
     expect(lineas).toHaveLength(1);
 
@@ -388,6 +398,49 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
     await page.getByRole('button', { name: 'Limpiar búsqueda' }).first().click();
     await expect(page.getByLabel('Placa', { exact: true })).toHaveValue('');
     await expect(page.getByLabel('Placa', { exact: true })).toBeFocused();
+  });
+
+  test('la línea de tiempo con los hitos de la API real: nombres en null sin huecos, cierre histórico y su reapertura', async ({ page }) => {
+    await entrar(page, OPERACIONES, { ruta: '/flito/logistica/historial' });
+    // Sin `actas.listar` ni la función de viajes, el API manda `actas` y `viajes` en null: sus secciones no se pintan.
+    await mockHistorial(page, () => ({ status: 200, body: respuesta([{ ...TRAMITE, actas: null, viajes: null }]) }));
+    const conNulos: LineaTiempoLogistica = { documentoId: 'doc-h1', tramiteId: 'tr-h1', hitos: [
+      { id: 'c1:reabierto', tipo: 'cierre_historico_revertido', fecha: '2026-12-11T20:00:00.000Z', actorNombre: 'ANA DEMO PRUEBA',
+        destino: null, motivo: 'Revisión de la depuración', estadoNuevo: 'cierre_historico_revertido',
+        clase: 'cierre_historico_revertido', documentos: [], contexto: {} },
+      { id: 'c1', tipo: 'cierre_historico', fecha: '2026-12-11T10:00:00.000Z', actorNombre: null, destino: null,
+        motivo: 'Depuración', estadoNuevo: 'cierre_historico', clase: 'cierre_historico', documentos: [], contexto: {} },
+      // Quien marcó es de otro proveedor (null): queda la parte del mensajero.
+      { id: 'n1:no_llego', tipo: null, fecha: '2026-12-10T16:00:00.000Z', actorNombre: null, destino: null, motivo: 'No venía',
+        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['placa'], contexto: { mensajeroNombre: 'Andrés Demo' } },
+      // Ni quien marcó ni el mensajero: solo el título.
+      { id: 'n2:no_llego', tipo: null, fecha: '2026-12-10T15:00:00.000Z', actorNombre: null, destino: null, motivo: 'No venía',
+        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['licencia_transito'], contexto: { mensajeroNombre: null } },
+      { id: 'tr-h1:entrada', tipo: null, fecha: '2026-12-01T15:00:00.000Z', actorNombre: null, destino: null, motivo: null,
+        estadoNuevo: 'entrada', clase: 'entrada', documentos: ['licencia_transito'], contexto: {} },
+    ] } as LineaTiempoLogistica;
+    await page.route(/\/api\/flito\/logistica\/tramites\/([^/]+)\/linea-tiempo$/, (r) => json(r, conNulos));
+    await buscarPlaca(page, 'ZZA101');
+
+    const items = page.getByRole('list', { name: 'Línea de tiempo, del más reciente al más antiguo' }).getByRole('listitem');
+    await expect(items).toHaveCount(5);
+    await expect(items.nth(0)).toContainText('Se reabrió el cierre de la depuración');
+    await expect(items.nth(0)).toContainText('Motivo: «Revisión de la depuración». Lo reabrió ANA DEMO PRUEBA.');
+    await expect(items.nth(1)).toContainText('Cierre histórico');
+    await expect(items.nth(1)).toContainText('Salió de los pendientes en la depuración inicial de la logística');
+    await expect(items.nth(2)).toContainText('No llegó a FLIT');
+    await expect(items.nth(2)).toContainText('Al recibir lo de Andrés Demo.');
+    await expect(items.nth(2)).not.toContainText('Lo marcó');
+    await expect(items.nth(2)).toContainText('Placa');
+    await expect(items.nth(3)).toContainText('No llegó a FLIT');
+    await expect(items.nth(3)).not.toContainText('Lo marcó');
+    await expect(items.nth(3)).not.toContainText('al recibir');
+    await expect(items.nth(4)).toContainText('Trámite aprobado. Este tipo de trámite no incluye placa.');
+    // Nada de «null» ni dobles espacios en el texto pintado.
+    await expect(items.filter({ hasText: /null|undefined| {2}/ })).toHaveCount(0);
+    const tarjeta = page.getByRole('article', { name: 'Traspaso · Trámite FLIT-DEMO-9' });
+    await expect(tarjeta.getByRole('button', { name: /^Actas/ })).toHaveCount(0);
+    await expect(tarjeta.getByRole('button', { name: /^Viajes/ })).toHaveCount(0);
   });
 
   test('cargando, vacío, error con reintento, límite (429) y placa inválida del servidor (400)', async ({ page }) => {

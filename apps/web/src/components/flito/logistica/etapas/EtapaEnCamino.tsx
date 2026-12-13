@@ -1,20 +1,22 @@
 // «En camino» (Épica #15021, bloque 5; spec §7.2, D-B5-2). Primera sección: «Recogido, sin viaje», la pestaña Viajes de
 // antes (`ViajesACliente`, sin cambios) en un `FlitAcordeon` de nivel 2, solo si hay algo y con
-// `logistica.traslado.registrar`. Debajo van «Con mensajero» y «Llegan por correo», que trae `SeccionEnCamino` de B3U-b.
+// `logistica.traslado.registrar`. Debajo van «Con mensajero» y «Llegan por correo»: `SeccionEnCamino` de B3U-b tal cual
+// (carga lo suyo y trae sus cuatro estados), sin su cabecera porque la pone la etapa.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import FlitAcordeon from '../../../flit/FlitAcordeon';
 import { ErrorVista } from '../../../flit/Cargador';
 import ViajesACliente from '../ViajesACliente';
 import { AvisoNoActualizado, EsqueletoTarjetas } from '../consolaLogistica';
-import { CabeceraEtapa } from './piezasEtapas';
+import { CabeceraEtapa } from '../piezasTramos';
+import SeccionEnCamino from '../en-camino/SeccionEnCamino';
 import type { ConsolaLogistica } from './useConsolaLogistica';
 
 const LINEA_OPERACIONES = 'Lo que ya salió del organismo: lo recogido que aún no tiene viaje, lo que los mensajeros traen a FLIT y lo que llega por correo. Cuando le entreguen los documentos, confírmelo aquí: queda registrado con su usuario y la hora, sin firma.';
-const LINEA_PROVEEDOR = 'Lo que sus mensajeros ya recogieron: lo que aún no tiene viaje y lo que llevan a FLIT. FLIT confirma la recepción cuando se lo entregan.';
+const LINEA_PROVEEDOR = 'Lo que sus mensajeros ya recogieron: lo que aún no tiene viaje, lo que llevan a FLIT y lo que se espera por correo. FLIT confirma la recepción cuando se lo entregan.';
 
 export default function EtapaEnCamino({ consola }: { consola: ConsolaLogistica }) {
-  const { c, facetas: f, refrescarTodo } = consola;
+  const { c, facetas: f, refrescarTodo, perder, cargar } = consola;
   const navigate = useNavigate();
   const [abierto, setAbierto] = useState(true);
   const { asegurarFacetas } = f;
@@ -55,8 +57,8 @@ export default function EtapaEnCamino({ consola }: { consola: ConsolaLogistica }
         </>
       )}
 
-      {/* B3U-b: <SeccionEnCamino onSinAcceso={() => consola.perder('en-camino')} onCambio={refrescarTodo} />, con sus
-          cuatro estados («Con mensajero» y «Llegan por correo»). Hasta el rebase, la etapa es la cabecera y esta sección. */}
+      {/* B3U-b: «Con mensajero» y «Llegan por correo». Una recepción cierra actas: se refresca lo ya pedido (`cargar`). */}
+      {c.puedeVerFlit && <SeccionEnCamino conCabecera={false} onSinAcceso={() => perder('en-camino')} onCambio={cargar} />}
     </div>
   );
 }

@@ -65,11 +65,14 @@ describe('validación del evento (sin base): errores del emisor, antes de tocar 
     await expect(encolarAvisoLogistica({} as never, { ...base, ...cambio })).rejects.toBeInstanceOf(AvisoLogisticaInvalidoError);
   });
 
-  it('la tabla declarativa cubre los nueve tipos de logística, con push solo al mensajero de OT asignada y entrega', () => {
+  it('la tabla declarativa cubre los diez tipos de logística, con push solo al mensajero de OT asignada y entrega', () => {
     const t = escritura.DESTINATARIOS_AVISO_LOGISTICA;
-    expect(Object.keys(t).sort()).toEqual(['alerta_en_flit', 'alerta_ot_abierta', 'alerta_sin_recoger', 'entrega_programada',
-      'entregado', 'llegada_flit', 'novedad_recogida', 'ot_asignada', 'ot_cerrada']);
-    expect(Object.entries(t).filter(([, r]) => r.pushExplicitos).map(([k]) => k).sort()).toEqual(['entrega_programada', 'ot_asignada']);
+    // Épica #15021, N2 (P13): `entrega_anulada`, al mensajero del acta y con push, como `entrega_programada`.
+    expect(Object.keys(t).sort()).toEqual(['alerta_en_flit', 'alerta_ot_abierta', 'alerta_sin_recoger', 'entrega_anulada',
+      'entrega_programada', 'entregado', 'llegada_flit', 'novedad_recogida', 'ot_asignada', 'ot_cerrada']);
+    expect(Object.entries(t).filter(([, r]) => r.pushExplicitos).map(([k]) => k).sort())
+      .toEqual(['entrega_anulada', 'entrega_programada', 'ot_asignada']);
+    expect(t.entrega_anulada.grupos).toEqual([]);
     expect(t.ot_cerrada.grupos).toEqual(['operaciones', 'lider']);
     // Decisión de S1 (diseño §«Cerrar OT» y novedades): la novedad va a Operaciones y al líder.
     expect(t.novedad_recogida.grupos).toEqual(['operaciones', 'lider']);

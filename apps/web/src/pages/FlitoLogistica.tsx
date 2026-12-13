@@ -17,8 +17,9 @@ import NoAccess from '../components/NoAccess';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import Pestanas from '../components/flit/Pestanas';
 import InlineAlert from '../components/flit/InlineAlert';
-import { LlegadaFlitModal } from '../components/flito/ruta/LlegadaFlit';
 import ModalDespacharActa from '../components/flito/logistica/ModalDespacharActa';
+import ModalAnularViaje from '../components/flito/logistica/ModalAnularViaje';
+import ModalTransportadoraEntrego from '../components/flito/logistica/ModalTransportadoraEntrego';
 import { ActaDetalleModal, DetalleModal, MotivoModal } from '../components/flito/logistica/ModalesConsola';
 // Épica #15021: «Hoy» va en el chunk de Logística (esta página ya es `lazy()` en App.tsx), no en el de /login.
 import EtapaHoy from '../components/flito/logistica/hoy/EtapaHoy';
@@ -27,7 +28,8 @@ import {
 } from '../components/flito/logistica/etapas/etapasLogistica';
 import { useConsolaLogistica, type AvisoAcceso } from '../components/flito/logistica/etapas/useConsolaLogistica';
 import EtapaEnCamino from '../components/flito/logistica/etapas/EtapaEnCamino';
-import EtapaEnFlit from '../components/flito/logistica/etapas/EtapaEnFlit';
+// Épica #15021, B3U-b: «En FLIT», autónoma (carga lo suyo y trae su cabecera y sus cuatro estados), en el mismo chunk.
+import SeccionEnFlit from '../components/flito/logistica/en-flit/SeccionEnFlit';
 import EtapaEntregas from '../components/flito/logistica/etapas/EtapaEntregas';
 import LicenciasPendientes from '../components/flito/logistica/etapas/LicenciasPendientes';
 import EtapaHistorial from '../components/flito/logistica/historial/EtapaHistorial';
@@ -135,7 +137,7 @@ export default function FlitoLogistica() {
           ? <LicenciasPendientes ltPend={ltPend} conVolver={c.puedeVerRecogida} />
           : sinAcceso({ nombre: 'Licencias pendientes de trámite', enBarra: false }))} />
         <Route path="en-camino" element={conEtapa('en-camino', <EtapaEnCamino consola={consola} />)} />
-        <Route path="en-flit" element={conEtapa('en-flit', <EtapaEnFlit />)} />
+        <Route path="en-flit" element={conEtapa('en-flit', <SeccionEnFlit onSinAcceso={() => perder('en-flit')} onCambio={consola.cargar} />)} />
         <Route path="entregas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="entregas/cerradas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="historial" element={conEtapa('historial', <EtapaHistorial consola={consola} historial={historial} />)} />
@@ -153,13 +155,22 @@ export default function FlitoLogistica() {
         <MotivoModal tipo={m.motivoModal.tipo} busy={m.busy} error={m.errorMotivo} onClose={() => m.setMotivoModal(null)}
           onConfirmar={(motivo) => void m.confirmarMotivo(motivo)} />
       )}
-      {m.llegadaFlit?.trasladoId && (
-        <LlegadaFlitModal
-          actaId={m.llegadaFlit.id}
-          companiaNombre={m.llegadaFlit.companiaNombre}
-          trasladoId={m.llegadaFlit.trasladoId}
-          onClose={() => m.setLlegadaFlit(null)}
-          onListo={() => { m.setLlegadaFlit(null); consola.cargar(); }}
+      {m.transportadoraActa && (
+        <ModalTransportadoraEntrego
+          acta={m.transportadoraActa}
+          onCerrar={() => m.setTransportadoraActa(null)}
+          onConfirmada={() => { m.setTransportadoraActa(null); consola.cargar(); }}
+          onListaVieja={consola.cargar}
+        />
+      )}
+      {m.anularActa?.trasladoId && (
+        <ModalAnularViaje
+          programacion={{
+            trasladoId: m.anularActa.trasladoId, companiaNombre: m.anularActa.companiaNombre ?? 'Sin compañía',
+            mensajeroNombre: m.anularActa.mensajeroNombre, documentos: m.anularActa.documentos,
+          }}
+          onClose={() => m.setAnularActa(null)}
+          onTermino={(r) => { m.setAnularActa(null); if (r.anulado || r.recargar || r.sinPermiso) consola.cargar(); }}
         />
       )}
       {m.despacharActa && (

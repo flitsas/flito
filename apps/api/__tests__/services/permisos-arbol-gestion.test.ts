@@ -401,6 +401,7 @@ describe('Opcionales (PO, 2026-10-13): ni grupo, ni expansión, ni retiro', () =
       // Épica #15021 (0366): la libreta de direcciones, opcionales de accion.logistica.ver_consola.
       'logistica.direcciones.ver', 'logistica.direcciones.gestionar',
       'logistica.actas.firmar_flit', // HU #14122: opcional de accion.logistica.despachar_entregar_devolver (firma de llegada a FLIT)
+      'logistica.flit.recibir', // Épica #15021 (N2, 0368): opcional de accion.logistica.despachar_entregar_devolver (recibir en FLIT)
     ].sort());
   });
 

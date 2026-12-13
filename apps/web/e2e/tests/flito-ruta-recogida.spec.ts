@@ -29,8 +29,13 @@ const CANDIDATOS: Record<string, unknown[]> = {
   NOM000: [cand({ tramiteId: 't-v', idFlit: 'FLIT-10', companiaNombre: 'Compañía Que No Debe Verse' })],
   // Igual, pero Operaciones recibe del servidor el motivo específico.
   ESP000: [cand({ tramiteId: 't-e', idFlit: 'FLIT-11', companiaNombre: 'Compañía Que No Debe Verse' })],
+  // B2a: la LT ya está en una recogida asignada (`en_ot`): el servidor responde duplicado con su motivo.
+  ENT000: [cand({ tramiteId: 't-o', idFlit: 'FLIT-12' })],
+  // B2a: la LT seguía en el pool (`generado` o excluida): el escaneo la adopta como una recogida normal (aquí, VIN distinto).
+  GEN000: [cand({ tramiteId: 't-g', idFlit: 'FLIT-13' })],
 };
 const MOTIVO_ESPECIFICO = 'El trámite de esta placa aún no tiene compañía FLITO asignada.';
+const MOTIVO_EN_OT = 'Esta licencia está en una recogida asignada: se marca desde su parada en Mi ruta.';
 
 interface Espias { escanear: Array<Record<string, unknown>>; confirmar: Array<Record<string, unknown>>; claves: Array<string | undefined>; consola: string[]; rechazarPendiente: boolean }
 
@@ -61,6 +66,12 @@ async function preparar(page: Page, funciones: readonly string[] = FUNCIONES): P
     if (b.placa === 'ESP000') {
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ resultado: 'sin_match', motivo: MOTIVO_ESPECIFICO, idFlit: 'FLIT-11', placa: b.placa, vin: '' }) });
     }
+    if (b.placa === 'ENT000') {
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...base, resultado: 'duplicado', motivo: MOTIVO_EN_OT }) });
+    }
+    if (b.placa === 'GEN000') {
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...base, resultado: 'novedad', documentoId: `doc-${n}` }) });
+    }
     const multiple = b.placa === 'MUL111' && !b.tramiteId && !b.dejarPendiente;
     const body = multiple
       ? { ...base, resultado: 'elegir_tramite', candidatos: CANDIDATOS.MUL111 }
@@ -75,16 +86,18 @@ async function preparar(page: Page, funciones: readonly string[] = FUNCIONES): P
   });
   await page.goto('/flito/ruta');
   await expect(page.getByRole('heading', { name: 'Mi ruta' })).toBeVisible();
+  // Épica #15021 (bloque 2, P1): el flujo de esta HU queda al final de Mi ruta, plegado en «Recoger sin parada».
+  await page.getByTestId('recoger-sin-parada').click();
   return espias;
 }
 
 async function agregarManual(page: Page, placa: string, licencia: string, lt: string) {
   await page.getByRole('button', { name: 'Ingresar a mano' }).click();
   await page.getByLabel('Placa', { exact: true }).fill(placa);
-  await expect(page.getByText('Confirma que es el vehículo')).toBeVisible();
+  await expect(page.getByText('Confirme que es el vehículo')).toBeVisible();
   await page.getByLabel(/licencia de tránsito/).fill(licencia);
   await page.getByLabel(/sustrato/).fill(lt);
-  await page.getByRole('button', { name: 'Agregar LT' }).click();
+  await page.getByRole('button', { name: 'Agregar licencia' }).click();
   await expect(page.getByRole('dialog', { name: 'Ingresar a mano' })).toBeHidden();
 }
 
@@ -105,12 +118,12 @@ async function llenarFuncionario(page: Page) {
 test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () => {
   test('AC1/AC2: LT de dos compañías → una firma, resumen por compañía, cédula fuera de URL y consola', async ({ page }) => {
     const e = await preparar(page);
-    await expect(page.getByText(/Aún no has escaneado licencias/)).toBeVisible(); // vacío con siguiente paso
+    await expect(page.getByText(/Aún no ha escaneado licencias/)).toBeVisible(); // vacío con siguiente paso
     await agregarManual(page, 'ABC123', '10038156339', 'LT10000848803');
     await agregarManual(page, 'DEF456', '10038156340', 'LT10000848804');
 
-    await expect(page.getByRole('article', { name: 'LT ABC123' }).getByText('A mano')).toBeVisible();
-    await expect(page.getByRole('article', { name: 'LT ABC123' }).getByText('Lista', { exact: true })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Licencia ABC123' }).getByText('A mano')).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Licencia ABC123' }).getByText('Lista', { exact: true })).toBeVisible();
     expect(e.escanear[0]).toMatchObject({ placa: 'ABC123', numeroLicencia: '10038156339', numeroLt: 'LT10000848803', tramiteId: 't-a' });
 
     await page.getByRole('button', { name: /Continuar a la firma \(2\)/ }).click();
@@ -119,7 +132,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
 
     // Validación en línea (sin llamar al API).
     await page.getByRole('button', { name: 'Confirmar recogida' }).click();
-    await expect(page.getByText('Escribe el nombre completo del funcionario')).toBeVisible();
+    await expect(page.getByText('Escriba el nombre completo del funcionario')).toBeVisible();
     await expect(page.getByText('La cédula debe tener solo números (5 a 12 dígitos)')).toBeVisible();
     await expect(page.getByText('Falta la firma del funcionario')).toBeVisible();
     expect(e.confirmar).toHaveLength(0);
@@ -138,7 +151,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain(CEDULA);
 
     await page.getByRole('button', { name: 'Listo' }).click();
-    await expect(page.getByText(/Aún no has escaneado licencias/)).toBeVisible();
+    await expect(page.getByText(/Aún no ha escaneado licencias/)).toBeVisible();
   });
 
   test('AC3/AC4: la hoja muestra lo que devuelve la API; con la función, «No sé cuál» deja la LT pendiente', async ({ page }) => {
@@ -149,7 +162,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     await expect(page.getByText(/Esta placa tiene 3 trámites/)).toBeVisible();
     await page.getByLabel(/licencia de tránsito/).fill('10038156341');
     await page.getByLabel(/sustrato/).fill('LT10000848805');
-    await page.getByRole('button', { name: 'Agregar LT' }).click();
+    await page.getByRole('button', { name: 'Agregar licencia' }).click();
 
     const hoja = page.getByRole('dialog', { name: /MUL111 tiene varios trámites/ });
     await expect(hoja).toBeVisible();
@@ -164,7 +177,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     await expect(hoja.getByText(/No la recoge FLITO/)).toHaveCount(0);
     await hoja.getByRole('button', { name: 'No sé cuál: dejar pendiente' }).click();
 
-    await expect(page.getByRole('article', { name: 'LT MUL111' }).getByText('Pendiente de trámite').first()).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Licencia MUL111' }).getByText('Pendiente de trámite').first()).toBeVisible();
     await expect.poll(() => e.escanear.length).toBe(2);
     expect(e.escanear.at(-1)).toMatchObject({ placa: 'MUL111', dejarPendiente: true, organismoCodigo: '11001' });
     await page.getByRole('button', { name: /Continuar a la firma \(1\)/ }).click();
@@ -178,9 +191,9 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     await expect(page.getByText(/Esta placa tiene 3 trámites/)).toBeVisible();
     await page.getByLabel(/licencia de tránsito/).fill('10038156341');
     await page.getByLabel(/sustrato/).fill('LT10000848805');
-    await page.getByRole('button', { name: 'Agregar LT' }).click();
-    await page.getByRole('button', { name: 'Cancelar (quitar esta LT)' }).click();
-    await expect(page.getByRole('article', { name: 'LT MUL111' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Agregar licencia' }).click();
+    await page.getByRole('button', { name: 'Cancelar (quitar esta licencia)' }).click();
+    await expect(page.getByRole('article', { name: 'Licencia MUL111' })).toHaveCount(0);
   });
 
   test('AC3: confirmar sin firma NO confirma; las LT quedan con acta pendiente y luego se firma con el mismo endpoint', async ({ page }) => {
@@ -257,12 +270,12 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     const e = await preparar(page);
     await page.getByRole('button', { name: 'Ingresar a mano' }).click();
     await page.getByLabel('Placa', { exact: true }).fill('ABC123');
-    await expect(page.getByText('Confirma que es el vehículo')).toBeVisible();
+    await expect(page.getByText('Confirme que es el vehículo')).toBeVisible();
     await page.getByLabel(/licencia de tránsito/).fill('10038156339');
     await page.getByLabel(/sustrato/).fill('LT10000848803');
     await context.setOffline(true);
-    await page.getByRole('button', { name: 'Agregar LT' }).click();
-    await expect(page.getByRole('article', { name: 'LT ABC123' }).getByText('En cola')).toBeVisible();
+    await page.getByRole('button', { name: 'Agregar licencia' }).click();
+    await expect(page.getByRole('article', { name: 'Licencia ABC123' }).getByText('En cola')).toBeVisible();
     expect(e.escanear).toHaveLength(0);
     await page.getByRole('button', { name: /Continuar a la firma/ }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Sin señal' })).toBeVisible();
@@ -275,7 +288,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     const e = await preparar(page, SIN_CONFIRMAR);
     await expect(page.getByRole('button', { name: /Mis recogidas/ })).toHaveCount(0);
     await agregarManual(page, 'ABC123', '10038156339', 'LT10000848803');
-    await expect(page.getByRole('button', { name: /Guardar LT escaneadas \(1\)/ })).toBeDisabled(); // ya quedó guardada al agregarla
+    await expect(page.getByRole('button', { name: /Guardar licencias escaneadas \(1\)/ })).toBeDisabled(); // ya quedó guardada al agregarla
     expect(e.escanear).toHaveLength(1);
     await expect(page.getByLabel('Cédula', { exact: true })).toHaveCount(0);
   });
@@ -290,13 +303,13 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     const hoja = page.getByRole('dialog', { name: /MUL111 tiene varios trámites/ });
     await hoja.getByRole('button', { name: /FLIT-32/ }).click();
     await expect.poll(() => e.escanear.at(-1)?.tramiteId).toBe('t-m2');
-    await expect(page.getByRole('article', { name: 'LT MUL111' }).getByText('Lista')).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Licencia MUL111' }).getByText('Lista')).toBeVisible();
   });
 
   test('AC1/AC2: sin resultado pinta la constante, sin nombre de compañía ni estado no gestionable', async ({ page }) => {
     await preparar(page);
     await agregarManual(page, 'NOC000', '10038156341', 'LT10000848805');
-    const tarjeta = page.getByRole('article', { name: 'LT NOC000' });
+    const tarjeta = page.getByRole('article', { name: 'Licencia NOC000' });
     await expect(tarjeta.getByText('Sin trámite')).toBeVisible();
     await expect(tarjeta.getByText(MENSAJE_LT_NO_ENCONTRADA, { exact: true })).toBeVisible();
     await expect(tarjeta.getByText('Compañía Que No Debe Verse')).toHaveCount(0);
@@ -304,7 +317,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
 
     // Si el servidor no manda motivo, la tarjeta cae a la constante en vez de quedar sin explicación.
     await agregarManual(page, 'NOM000', '10038156342', 'LT10000848806');
-    const sinMotivo = page.getByRole('article', { name: 'LT NOM000' });
+    const sinMotivo = page.getByRole('article', { name: 'Licencia NOM000' });
     await expect(sinMotivo.getByText('Sin trámite')).toBeVisible();
     await expect(sinMotivo.getByText(MENSAJE_LT_NO_ENCONTRADA, { exact: true })).toBeVisible();
   });
@@ -312,11 +325,32 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
   test('AC1/AC2: con motivo específico del servidor pinta ese texto y no la constante', async ({ page }) => {
     await preparar(page);
     await agregarManual(page, 'ESP000', '10038156341', 'LT10000848805');
-    const tarjeta = page.getByRole('article', { name: 'LT ESP000' });
+    const tarjeta = page.getByRole('article', { name: 'Licencia ESP000' });
     await expect(tarjeta.getByText('Sin trámite')).toBeVisible();
     await expect(tarjeta.getByText(MOTIVO_ESPECIFICO, { exact: true })).toBeVisible();
     await expect(tarjeta.getByText(MENSAJE_LT_NO_ENCONTRADA, { exact: true })).toHaveCount(0);
     await expect(tarjeta.getByText('Compañía Que No Debe Verse')).toHaveCount(0);
+  });
+
+  test('B2a: la LT de una recogida asignada (`en_ot`) queda «Ya registrada» con el motivo del servidor, no «ya fue recogida»', async ({ page }) => {
+    const e = await preparar(page);
+    await agregarManual(page, 'ENT000', '10038156343', 'LT10000848807');
+    const tarjeta = page.getByRole('article', { name: 'Licencia ENT000' });
+    await expect(tarjeta.getByText('Ya registrada')).toBeVisible();
+    await expect(tarjeta.getByText(MOTIVO_EN_OT, { exact: true })).toBeVisible();
+    await expect(tarjeta.getByText('Esta licencia ya fue recogida. No se incluye de nuevo.')).toHaveCount(0);
+    expect(e.escanear.at(-1)).toMatchObject({ placa: 'ENT000' });
+  });
+
+  test('B2a: la LT que seguía en el pool (`generado` o excluida) se adopta: llega `novedad` y entra al acta, no «Ya registrada»', async ({ page }) => {
+    const e = await preparar(page);
+    await agregarManual(page, 'GEN000', '10038156344', 'LT10000848808');
+    const tarjeta = page.getByRole('article', { name: 'Licencia GEN000' });
+    await expect(tarjeta.getByText('Con novedad')).toBeVisible();
+    await expect(tarjeta.getByText(/El VIN no coincide con el del vehículo/)).toBeVisible();
+    await expect(tarjeta.getByText('Ya registrada')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Continuar a la firma \(1\)/ })).toBeVisible();
+    expect(e.escanear.at(-1)).toMatchObject({ placa: 'GEN000' });
   });
 
   test('AC4: sin la función no se ofrece dejar pendiente', async ({ page }) => {
@@ -325,7 +359,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     const hoja = page.getByRole('dialog', { name: /MUL111 tiene varios trámites/ });
     await expect(hoja.getByRole('button', { name: /FLIT-31/ })).toBeEnabled();
     await expect(hoja.getByRole('button', { name: /dejar pendiente/ })).toHaveCount(0);
-    await expect(hoja.getByText(/deja la LT pendiente/)).toHaveCount(0);
+    await expect(hoja.getByText(/deje la licencia pendiente/)).toHaveCount(0);
     expect(e.escanear.every((b) => !b.dejarPendiente)).toBe(true);
   });
 
@@ -335,14 +369,14 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     await agregarManual(page, 'MUL111', '10038156341', 'LT10000848805');
     await page.getByRole('dialog', { name: /MUL111 tiene varios trámites/ }).getByRole('button', { name: /dejar pendiente/ }).click();
 
-    await expect(page.getByRole('status').filter({ hasText: /no puede dejar pendiente la LT MUL111/ })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /no puede dejar pendiente la licencia MUL111/ })).toBeVisible();
     await expect(page.getByText('Sin permisos')).toHaveCount(0);
-    const tarjeta = page.getByRole('article', { name: 'LT MUL111' });
-    await expect(tarjeta.getByText('Elige trámite')).toBeVisible();
+    const tarjeta = page.getByRole('article', { name: 'Licencia MUL111' });
+    await expect(tarjeta.getByText('Elija trámite')).toBeVisible();
 
     // Sigue trabajando: otra LT entra, y la rechazada se resuelve eligiendo el trámite.
     await agregarManual(page, 'ABC123', '10038156341', 'LT10000848805');
-    await expect(page.getByRole('article', { name: 'LT ABC123' }).getByText('Lista')).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Licencia ABC123' }).getByText('Lista')).toBeVisible();
     await tarjeta.getByRole('button', { name: 'Elegir trámite' }).click();
     await page.getByRole('dialog', { name: /MUL111 tiene varios trámites/ }).getByRole('button', { name: /FLIT-31/ }).click();
     await expect.poll(() => e.escanear.at(-1)).toMatchObject({ placa: 'MUL111', tramiteId: 't-m1' });
@@ -351,7 +385,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
   test('formulario manual: sin trámite, con trámite, prefijo LT y límite de consultas', async ({ page }) => {
     await preparar(page);
     await page.getByRole('button', { name: 'Ingresar a mano' }).click();
-    const agregar = page.getByRole('button', { name: 'Agregar LT' });
+    const agregar = page.getByRole('button', { name: 'Agregar licencia' });
     await expect(agregar).toBeDisabled();
 
     // Sin trámite.
@@ -363,7 +397,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
 
     // Con trámite: tarjeta de solo lectura; Agregar se activa solo con los 3 campos.
     await page.getByLabel('Placa', { exact: true }).fill('ABC123');
-    await expect(page.getByText('Confirma que es el vehículo')).toBeVisible();
+    await expect(page.getByText('Confirme que es el vehículo')).toBeVisible();
     await expect(page.getByText('VIN0000000000001')).toBeVisible();
     await expect(page.getByText('Renault Duster 2024')).toBeVisible();
     await expect(agregar).toBeEnabled();
@@ -397,9 +431,9 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
       actas: [{ actaId: 'a-1', companiaId: 1, companiaNombre: 'Transportes del Norte S.A.S.', documentoIds: ['d1', 'd2'] }], pendientesTramite: ['d3'] }) }));
 
     await page.getByRole('button', { name: /Mis recogidas/ }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'No pudimos cargar tus recogidas.' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'No pudimos cargar sus recogidas.' })).toBeVisible();
     await page.getByRole('button', { name: 'Reintentar' }).click();
-    await expect(page.getByText('2 actas · 1 LT pendiente')).toBeVisible();
+    await expect(page.getByText('2 actas · 1 licencia pendiente')).toBeVisible();
     await page.getByRole('button', { name: /Org\. 11001/ }).click();
     await expect(page.getByText('••••3456')).toBeVisible();
     await expect(page.getByText('Acta 1 · Transportes del Norte S.A.S.')).toBeVisible();
@@ -412,7 +446,7 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     await page.unroute(/\/api\/flito\/logistica\/recogidas\/mias$/);
     await page.route(/\/api\/flito\/logistica\/recogidas\/mias$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ recogidas: [], pendientesFirma: 0 }) }));
     await page.getByRole('button', { name: /Mis recogidas/ }).click();
-    await expect(page.getByText(/Todavía no has confirmado recogidas/)).toBeVisible();
+    await expect(page.getByText(/Todavía no ha confirmado recogidas/)).toBeVisible();
     await page.getByRole('button', { name: 'Ir a escanear' }).click();
     await expect(page.getByRole('heading', { name: 'Recoger licencias' })).toBeVisible();
   });
@@ -444,16 +478,16 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     expect(colorFila[0]).toBe(tinta); // token de advertencia, no el gris neutro
     // Selección: desmarcar una LT cambia el botón y lo que se firma; sin ninguna, el botón se deshabilita.
     await page.getByRole('checkbox', { name: /DEF456/ }).uncheck();
-    await expect(page.getByRole('button', { name: 'Firmar 1 LT' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Firmar 1 licencia' })).toBeEnabled();
     await page.getByRole('checkbox', { name: /ABC123/ }).uncheck();
-    await expect(page.getByRole('button', { name: 'Elige LT para firmar' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Elija licencias para firmar' })).toBeDisabled();
     await page.getByRole('checkbox', { name: /ABC123/ }).check();
-    await page.getByRole('button', { name: 'Firmar 1 LT' }).click();
+    await page.getByRole('button', { name: 'Firmar 1 licencia' }).click();
     await expect(page.getByRole('heading', { name: 'Confirmar recogida' })).toBeVisible();
     await llenarFuncionario(page);
     firmadas = true;
     await page.getByRole('button', { name: 'Confirmar recogida' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Firmaste' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Firmó' })).toBeVisible();
     expect(espias.confirmar).toHaveLength(1);
     expect(espias.confirmar[0].documentoIds).toEqual(['p-1']); // solo la seleccionada, no las dos
     await expect(page.getByText('Falta firma · 2')).toHaveCount(0);
@@ -477,11 +511,11 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     await preparar(page);
     await page.getByRole('button', { name: 'Ingresar a mano' }).click();
     await page.getByLabel('Placa', { exact: true }).fill('ABC123');
-    await expect(page.getByText('Confirma que es el vehículo')).toBeVisible();
+    await expect(page.getByText('Confirme que es el vehículo')).toBeVisible();
     esperarSinViolacionesGraves(await correrAxe(page), 'formulario manual');
     await page.getByLabel(/licencia de tránsito/).fill('10038156339');
     await page.getByLabel(/sustrato/).fill('LT10000848803');
-    await page.getByRole('button', { name: 'Agregar LT' }).click();
+    await page.getByRole('button', { name: 'Agregar licencia' }).click();
     await page.getByRole('button', { name: /Continuar a la firma/ }).click();
     await expect(page.getByRole('button', { name: 'Confirmar recogida' })).toBeVisible();
     esperarSinViolacionesGraves(await correrAxe(page), 'paso de firma');

@@ -31,11 +31,16 @@ interface Props {
   nivel?: 2 | 3;
   /** `data-testid` del botón disparador. */
   testId?: string;
+  /**
+   * Al plegar, el contenido queda montado y oculto (`hidden`: fuera del orden de tabulación igual) en vez de desmontarse.
+   * Para paneles con trabajo en curso que no se debe perder al plegar (Mi ruta, «Recoger sin parada»; Épica #15021).
+   */
+  mantenerMontado?: boolean;
   children: ReactNode;
 }
 
 export default function FlitAcordeon({
-  titulo, cantidad, abierto, onToggle, accion, descripcion, resumen, nivel, testId, children,
+  titulo, cantidad, abierto, onToggle, accion, descripcion, resumen, nivel, testId, mantenerMontado = false, children,
 }: Props) {
   const idPanel = useId();
   const idBoton = useId();
@@ -91,9 +96,10 @@ export default function FlitAcordeon({
 
       {/* Desmontado y no solo oculto: el contenido de cada acordeón trae sus propias tarjetas y
           dejarlas en el DOM las pondría en el orden de tabulación de una sección que no se ve. */}
-      {abierto && (
+      {(abierto || mantenerMontado) && (
         <div
           id={idPanel}
+          hidden={!abierto}
           role="region"
           aria-labelledby={resumen !== undefined ? idTitulo : idBoton}
           className="border-t border-[color:var(--color-divider)] px-5 py-4"

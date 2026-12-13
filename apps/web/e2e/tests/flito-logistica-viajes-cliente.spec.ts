@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, funcionesDe, OPERACIONES_USER, AUDITOR_USER, MENSAJERO_USER } from '../helpers/auth';
-import { abrirEtapa } from '../helpers/consolaLogistica';
+import { abrirEtapa, enlaceEtapa } from '../helpers/consolaLogistica';
 
 // HU #14116 + #14123 — pestaña Viajes: registrar a cliente o a FLIT (dos POST si se reparte),
 // 4 estados, precio antes de confirmar, llegada a FLIT sin cédula. POST /cerrar-lote no existe en la UI.
@@ -388,45 +388,39 @@ test.describe('FLITO — destino del viaje y llegada a FLIT (HU #14123)', () => 
     await expect(page.getByRole('status').filter({ hasText: 'Llegada a FLIT registrada.' })).toBeVisible();
   });
 
-  test('AC4: Firmar llegada solo en el acta despachada a FLIT y solo con la función', async ({ page }) => {
+  // Épica #15021 (B3U-b, D4): «Firmar llegada» se retiró de «Actas». La llegada a FLIT se confirma en «En camino», con
+  // la sesión y sin firma; el acta despachada a FLIT lleva allí con «Recibir en «En camino»», que pide recibir en FLIT.
+  test('AC4: el acta despachada a FLIT se recibe en «En camino», y solo con la función de recibir', async ({ page }) => {
     const actas = [
       { id: 'acta-gen', companiaId: 5, companiaNombre: 'Generada SA', estado: 'generada', estadoLabel: 'Generada', mensajeroId: null, mensajeroNombre: null, documentos: 1, receptorNombre: null, entregadoEn: null, creadoEn: '2026-10-01T00:00:00Z', punto: 'flit', trasladoId: '22222222-2222-4222-8222-222222222222' },
       { id: 'acta-flit', companiaId: 5, companiaNombre: 'Transportes Andes', estado: 'despachada', estadoLabel: 'Despachada', mensajeroId: 9, mensajeroNombre: 'Ana Ríos', documentos: 1, receptorNombre: null, entregadoEn: null, creadoEn: '2026-10-02T00:00:00Z', punto: 'flit', trasladoId: TRASLADO_FLIT },
       { id: 'acta-cli', companiaId: 6, companiaNombre: 'Rápido del Valle', estado: 'despachada', estadoLabel: 'Despachada', mensajeroId: 9, mensajeroNombre: 'Ana Ríos', documentos: 1, receptorNombre: null, entregadoEn: null, creadoEn: '2026-10-03T00:00:00Z', punto: 'cliente', trasladoId: '33333333-3333-4333-8333-333333333333' },
     ];
-    await loginAs(page, OPERACIONES_USER);
+    const sinNadaEnCamino = { status: 200, contentType: 'application/json', body: JSON.stringify({ generadoEn: '2026-10-02T00:00:00Z', grupos: [], porCorreo: [] }) };
+    await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), 'logistica.flit.recibir'] });
     await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/actas$/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(actas) }));
-    await page.route(/\/api\/flito\/logistica\/actas\/acta-flit$/, (route) =>
-      route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify({
-          acta: actas[1], tienePdf: false, firmaEntrega: false, firmaRecibe: false, entregaNombre: null,
-          documentos: [{ id: 'doc-a', placa: 'QOX858', numeroLt: '10038156339', secretaria: null, propietario: null, numeroLicencia: null, estado: 'despachado', estadoLabel: 'Despachada', idFlit: 'FLIT-1' }],
-          bitacora: [],
-        }),
-      }));
+    await page.route(/\/api\/flito\/logistica\/flit\/en-camino$/, (route) => route.fulfill(sinNadaEnCamino));
 
+    // B5U: las actas viven en «Entregas»; «Recibir en «En camino»» lleva a esa etapa.
     await abrirEtapa(page, 'entregas');
-    await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(1);
-    await page.getByRole('button', { name: 'Firmar llegada' }).click();
-    const modal = page.getByRole('dialog', { name: 'Transportes Andes' });
-    await expect(modal.getByText('QOX858 · LT 10038156339')).toBeVisible();
-    await expect(modal.getByLabel('Cédula de quien recibe')).toHaveCount(0);
-    await expect(modal.getByText('Su nombre queda el de esta sesión.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Despachar acta de/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Recibir en «En camino»/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Firmar llegada/ })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Recibir en «En camino»/ }).click();
+    await expect(page).toHaveURL(/\/flito\/logistica\/en-camino$/);
+    await expect(enlaceEtapa(page, 'en-camino')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText('Nada en camino a FLIT.')).toBeVisible();
 
-    await loginAs(page, OPERACIONES_USER, {
-      funciones: funcionesDe(OPERACIONES_USER).filter((f) => f !== 'logistica.actas.firmar_flit'),
-    });
+    await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await page.route(/\/api\/flito\/logistica\/actas$/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(actas) }));
     // Recarga a propósito: las funciones nuevas llegan con la sesión nueva.
     await page.goto('/flito/logistica/entregas');
-    await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Firmar llegada' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Despachar acta de/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Recibir en «En camino»/ })).toHaveCount(0);
   });
 });
 

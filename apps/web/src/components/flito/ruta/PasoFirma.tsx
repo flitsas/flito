@@ -1,8 +1,9 @@
 // FLITO Logística — paso «Confirmar recogida» con la firma del funcionario (HU #14111, ADR-0030 §17).
 // Una sola firma sirve para todas las actas (una por compañía). Nombre, cédula y firma viven SOLO en el
 // estado de este componente: nunca en URL, consola, localStorage ni estado del router.
+// `BloqueFirma` es el bloque de nombre, cédula (opcional) y firma; el cierre de la parada (Épica #15021) lo usa sin cédula.
 
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { iconoComo } from '../../flit/kit/iconoComo';
 const ChevronLeft = iconoComo('izquierda');
 import { api } from '../../../lib/api';
@@ -16,7 +17,69 @@ export interface ResumenRecogida { actas: number; companias: Array<{ nombre: str
 
 const NOMBRE_OK = /^[^\d]{3,}$/;
 const CEDULA_OK = /^\d{5,12}$/;
-const MAX_FIRMA = 1_000_000;
+/** Tope de la imagen de la firma (bytes del PNG decodificado). */
+export const MAX_FIRMA = 1_000_000;
+export const firmaPesada = (firma: string) => firma.length * 0.75 > MAX_FIRMA;
+export const ERROR_FIRMA_PESADA = 'La firma es muy pesada. Bórrela y vuelva a firmar con trazos más cortos.';
+
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+
+interface BloqueFirmaProps {
+  leyenda: string;
+  etiquetaNombre: string;
+  /** Nombre accesible del lienzo: «… , vacía» / «… , capturada». */
+  quien: string;
+  nombre: string;
+  onNombre: (v: string) => void;
+  /** Sin `onCedula` no se pide cédula (cierre de la parada). */
+  cedula?: string;
+  onCedula?: (v: string) => void;
+  firma: string | null;
+  onFirma: (v: string | null) => void;
+  errores: { nombre: string | null; cedula?: string | null; firma: string | null };
+  deshabilitado: boolean;
+  /** Mi ruta (Épica #15021): leyenda y errores a 16 px. */
+  grande?: boolean;
+  refNombre?: RefObject<HTMLInputElement>;
+  /** Texto bajo la firma, dentro del mismo grupo (p. ej. cuántas actas salen de ella). */
+  pie?: ReactNode;
+}
+
+/** Nombre, cédula (opcional) y firma de quien firma. Los errores van bajo cada campo, unidos con `aria-describedby`. */
+export function BloqueFirma({
+  leyenda, etiquetaNombre, quien, nombre, onNombre, cedula, onCedula, firma, onFirma, errores, deshabilitado, grande = false, refNombre, pie,
+}: BloqueFirmaProps) {
+  const id = useId();
+  const txtError = grande ? 'text-base' : 'text-xs';
+  return (
+    <fieldset className="space-y-3 border-t pt-4" style={{ borderColor: 'var(--color-border)' }} disabled={deshabilitado}>
+      <legend className={grande ? 'text-lg font-bold' : 'text-[11px] font-bold uppercase tracking-wide'}
+        style={{ color: grande ? 'var(--color-heading)' : 'var(--color-text-secondary)' }}>{leyenda}</legend>
+      <FlitField label={etiquetaNombre}>
+        <input ref={refNombre} className={flitInp} value={nombre} autoComplete="off" aria-invalid={!!errores.nombre}
+          aria-describedby={errores.nombre ? `${id}-nombre` : undefined} onChange={(e) => onNombre(e.target.value)} />
+      </FlitField>
+      {errores.nombre && <p id={`${id}-nombre`} className={txtError} style={{ color: 'var(--kit-rojo-texto)' }}>{errores.nombre}</p>}
+      {onCedula && (
+        <>
+          <FlitField label="Cédula">
+            <input className={`${flitInp} tabular-nums`} value={cedula ?? ''} inputMode="numeric" autoComplete="off" aria-invalid={!!errores.cedula}
+              aria-describedby={errores.cedula ? `${id}-cedula` : undefined} onChange={(e) => onCedula(e.target.value.replace(/\D/g, '').slice(0, 12))} />
+          </FlitField>
+          {errores.cedula && <p id={`${id}-cedula`} className={txtError} style={{ color: 'var(--kit-rojo-texto)' }}>{errores.cedula}</p>}
+        </>
+      )}
+      <div>
+        <span className={`mb-1 block font-semibold ${grande ? 'text-base' : 'text-[11px]'}`} style={{ color: 'var(--color-text-primary)' }}>Firma</span>
+        <div className={deshabilitado ? 'pointer-events-none opacity-60' : ''}>
+          <FirmaCanvas onChange={onFirma} grande={grande} label={firma ? `${quien}, capturada` : `${quien}, vacía`} />
+        </div>
+        {errores.firma && <p role="alert" className={`mt-1 ${txtError}`} style={{ color: 'var(--kit-rojo-texto)' }}>{errores.firma}</p>}
+      </div>
+      {pie}
+    </fieldset>
+  );
+}
 
 interface Props {
   filas: FilaLt[]; // ya registradas (con documentoId) y que entran a la recogida
@@ -47,13 +110,13 @@ export default function PasoFirma({ filas, onAtras, onConfirmado, onSinFirma }: 
   }, [filas]);
 
   const total = filas.length - sinOrganismo.length;
-  const errNombre = intento && !NOMBRE_OK.test(nombre.trim()) ? 'Escribe el nombre completo del funcionario' : null;
+  const errNombre = intento && !NOMBRE_OK.test(nombre.trim()) ? 'Escriba el nombre completo del funcionario' : null;
   const errCedula = intento && !CEDULA_OK.test(cedula) ? 'La cédula debe tener solo números (5 a 12 dígitos)' : null;
-  const errFirma = intento && !firma ? 'Falta la firma del funcionario' : intento && firma && firma.length * 0.75 > MAX_FIRMA ? 'La firma es muy pesada. Bórrala y vuelve a firmar con trazos más cortos.' : null;
+  const errFirma = intento && !firma ? 'Falta la firma del funcionario' : intento && firma && firmaPesada(firma) ? ERROR_FIRMA_PESADA : null;
 
   const confirmar = async () => {
     setIntento(true); setError(null);
-    if (!NOMBRE_OK.test(nombre.trim()) || !CEDULA_OK.test(cedula) || !firma || firma.length * 0.75 > MAX_FIRMA) return;
+    if (!NOMBRE_OK.test(nombre.trim()) || !CEDULA_OK.test(cedula) || !firma || firmaPesada(firma)) return;
     setEnviando(true);
     try {
       const geo = await obtenerUbicacion(); // RN-07: solo en el evento de confirmar
@@ -72,14 +135,14 @@ export default function PasoFirma({ filas, onAtras, onConfirmado, onSinFirma }: 
     finally { setEnviando(false); }
   };
 
-  const resumen = `${total} LT · ${grupos.length} ${grupos.length === 1 ? 'compañía' : 'compañías'}${pendientes.length ? ` · ${pendientes.length} ${pendientes.length === 1 ? 'pendiente' : 'pendientes'}` : ''}`;
+  const resumen = `${plural(total, 'licencia', 'licencias')} · ${grupos.length} ${grupos.length === 1 ? 'compañía' : 'compañías'}${pendientes.length ? ` · ${pendientes.length} ${pendientes.length === 1 ? 'pendiente' : 'pendientes'}` : ''}`;
 
   if (total === 0) {
     return (
       <section className="space-y-3" aria-labelledby="firma-titulo">
         <h2 id="firma-titulo" className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>Confirmar recogida</h2>
         <p className="rounded-xl border border-dashed p-6 text-center text-sm" style={{ borderColor: 'var(--color-border-control)', color: 'var(--color-text-tertiary)' }}>
-          Ninguna de las LT escaneadas se puede recoger. Vuelve atrás y escanea otras.
+          Ninguna de las licencias escaneadas se puede recoger. Vuelva atrás y escanee otras.
         </p>
         <button type="button" className={`${flitBtnSecondary} w-full justify-center`} style={{ minHeight: 48 }} onClick={onAtras}>Atrás</button>
       </section>
@@ -102,39 +165,22 @@ export default function PasoFirma({ filas, onAtras, onConfirmado, onSinFirma }: 
 
       <div className="space-y-2">
         {grupos.map(([nombreCia, fs], i) => (
-          <GrupoLt key={nombreCia} titulo={nombreCia} detalle={`${fs.length} LT → acta ${i + 1}`} filas={fs} />
+          <GrupoLt key={nombreCia} titulo={nombreCia} detalle={`${plural(fs.length, 'licencia', 'licencias')} → acta ${i + 1}`} filas={fs} />
         ))}
         {pendientes.length > 0 && (
-          <GrupoLt titulo="Pendientes de trámite" detalle={`${pendientes.length} LT (sin acta)`} filas={pendientes}
+          <GrupoLt titulo="Pendientes de trámite" detalle={`${plural(pendientes.length, 'licencia', 'licencias')} (sin acta)`} filas={pendientes}
             nota="Quedan con la firma, sin acta, hasta que Operaciones de FLITO elija el trámite." />
         )}
       </div>
       {sinOrganismo.length > 0 && (
         <p role="status" className="rounded-[9px] border px-3 py-2 text-xs" style={{ borderColor: 'var(--color-border)', color: 'var(--kit-naranja-texto)' }}>
-          {sinOrganismo.length} LT no se incluyen porque no pudimos identificar su organismo. Quítala y vuelve a escanearla, o ingrésala a mano.
+          {plural(sinOrganismo.length, 'licencia no se incluye', 'licencias no se incluyen')} porque no pudimos identificar su organismo. Quítela y vuelva a escanearla, o ingrésela a mano.
         </p>
       )}
 
-      <fieldset className="space-y-3 border-t pt-4" style={{ borderColor: 'var(--color-border)' }} disabled={enviando}>
-        <legend className="text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>Funcionario del organismo</legend>
-        <FlitField label="Nombre">
-          <input className={flitInp} value={nombre} autoComplete="off" aria-invalid={!!errNombre} aria-describedby={errNombre ? 'err-nombre' : undefined}
-            onChange={(e) => setNombre(e.target.value)} />
-        </FlitField>
-        {errNombre && <p id="err-nombre" className="text-xs" style={{ color: 'var(--kit-rojo-texto)' }}>{errNombre}</p>}
-        <FlitField label="Cédula">
-          <input className={`${flitInp} tabular-nums`} value={cedula} inputMode="numeric" autoComplete="off" aria-invalid={!!errCedula}
-            aria-describedby={errCedula ? 'err-cedula' : undefined} onChange={(e) => setCedula(e.target.value.replace(/\D/g, '').slice(0, 12))} />
-        </FlitField>
-        {errCedula && <p id="err-cedula" className="text-xs" style={{ color: 'var(--kit-rojo-texto)' }}>{errCedula}</p>}
-        <div>
-          <span className="mb-1 block text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>Firma</span>
-          <div className={enviando ? 'pointer-events-none opacity-60' : ''}>
-            <FirmaCanvas onChange={setFirma} label={firma ? 'Firma del funcionario, capturada' : 'Firma del funcionario, vacía'} />
-          </div>
-          {errFirma && <p role="alert" className="mt-1 text-xs" style={{ color: 'var(--kit-rojo-texto)' }}>{errFirma}</p>}
-        </div>
-      </fieldset>
+      <BloqueFirma leyenda="Funcionario del organismo" etiquetaNombre="Nombre" quien="Firma del funcionario"
+        nombre={nombre} onNombre={setNombre} cedula={cedula} onCedula={setCedula} firma={firma} onFirma={setFirma}
+        errores={{ nombre: errNombre, cedula: errCedula, firma: errFirma }} deshabilitado={enviando} />
 
       <div className="sticky bottom-3 z-10 lg:bottom-24 space-y-2 rounded-xl p-1" style={{ background: 'var(--color-surface)' }}>
         {error && (
@@ -157,7 +203,7 @@ export default function PasoFirma({ filas, onAtras, onConfirmado, onSinFirma }: 
         <FlitModal title="Confirmar sin firma" onClose={() => setDialogoSinFirma(false)}>
           <div className="space-y-4">
             <p className="text-sm" style={{ color: 'var(--color-text-primary)' }}>
-              Sin firma la recogida no se confirma: las LT quedan escaneadas con el acta pendiente de firma. Podrás firmarla después desde esta pantalla.
+              Sin firma la recogida no se confirma: las licencias quedan escaneadas con el acta pendiente de firma. Podrá firmarla después desde esta pantalla.
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className={flitBtnSecondary} onClick={() => setDialogoSinFirma(false)}>Volver</button>

@@ -172,9 +172,25 @@ export function compararParaCobro(
 }
 
 /**
+ * C3 = A (Épica #15021, N2; delta §0.1): el costo de un envío por correo o paquetería es del ENVÍO, no de cada trámite.
+ * Se reparte entre `partes` trámites en COP enteros y el residuo (con los centavos, si el costo los trae) va a la
+ * PRIMERA parte, así la suma da exacta. Trabaja en centavos: sin errores de coma flotante.
+ */
+export function repartirCostoEnvio(total: number, partes: number): number[] {
+  if (!Number.isInteger(partes) || partes <= 0) return [];
+  const centavos = Math.round(total * 100);
+  const parte = Math.floor(centavos / (partes * 100)) * 100;
+  return [centavos - parte * (partes - 1), ...Array<number>(partes - 1).fill(parte)].map((c) => c / 100);
+}
+
+/**
  * Cobro una vez por trámite (§3.10, ADR-0062 C1): por cada trámite, la primera línea (en `compararParaCobro`) lleva
  * el precio; las demás van `incluido`, precio 0 y `cobra_en_linea_id` a la que cobra. Sin precio (`null`), la que
  * cobra queda `sin_tarifa`. Devuelve el plan por documento; los ids de línea se fijan aquí para el puntero.
+ *
+ * `costo_externo` (correo y paquetería, C3 = A): el costo del envío se reparte entre los trámites con
+ * `repartirCostoEnvio`, en el orden de las líneas: el de los documentos que llegan (`crearTramo` los ordena por id),
+ * así que el residuo va al trámite del primer documento. Una tarifa (`logistica_*`) sigue cobrándose entera por trámite.
  */
 export function planDeCobro(
   documentos: ReadonlyArray<Pick<DocumentoDeTramo, 'id' | 'tipo' | 'tramiteId'>>,
@@ -186,15 +202,17 @@ export function planDeCobro(
     const llave = d.tramiteId ?? `documento:${d.id}`;
     porTramite.set(llave, [...(porTramite.get(llave) ?? []), d]);
   }
+  const grupos = [...porTramite.values()];
+  const reparto = precio?.concepto === 'costo_externo' ? repartirCostoEnvio(precio.valor, grupos.length) : null;
   const plan = new Map<string, LineaDeTramo>();
-  for (const grupo of porTramite.values()) {
+  for (const [k, grupo] of grupos.entries()) {
     const [primero, ...resto] = [...grupo].sort((a, b) =>
       compararParaCobro({ tipo: a.tipo, documentoId: a.id }, { tipo: b.tipo, documentoId: b.id }));
     if (!primero) continue;
     const cobraId = nuevoId();
     plan.set(primero.id, {
       id: cobraId, documentoId: primero.id, concepto: precio?.concepto ?? 'sin_tarifa',
-      precio: precio?.valor ?? null, tarifaVigenciaId: precio?.vigenciaId ?? null, cobraEnLineaId: null,
+      precio: reparto ? reparto[k] : (precio?.valor ?? null), tarifaVigenciaId: precio?.vigenciaId ?? null, cobraEnLineaId: null,
     });
     for (const d of resto) {
       plan.set(d.id, { id: nuevoId(), documentoId: d.id, concepto: 'incluido', precio: 0, tarifaVigenciaId: null, cobraEnLineaId: cobraId });

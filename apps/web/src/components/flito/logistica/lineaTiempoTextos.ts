@@ -1,7 +1,8 @@
 // Texto de cada hito de la línea de tiempo del trámite (Épica #15021, bloque 5; spec §8.2, delta §6). Se arma con la
 // `clase` y el `contexto` que manda el API. Los nombres son de usuarios de FLIT y del proveedor (como hoy en el detalle):
 // nunca del titular. Un dato que falta no inventa otro: la frase se acorta. Las clases que el §8.2 no rotula
-// (`devuelto_de_ot`, `exclusion_revertida`, `cierre_historico_revertido`) y `otro` usan `rotuloEvento`, como hoy.
+// (`devuelto_de_ot`, `exclusion_revertida`) y `otro` usan `rotuloEvento`, como hoy; `cierre_historico_revertido` lleva
+// su rótulo de siempre con el motivo y quien lo reabrió, como la exclusión.
 import type { HitoLineaTiempoLogistica, TipoDocumentoRecogida } from '@operaciones/shared-types';
 import { rotuloEvento } from './rotuloEvento';
 
@@ -90,11 +91,15 @@ export function textoHito(h: HitoLineaTiempoLogistica): TextoHito {
         };
       }
       return compania ? { titulo: `Va directo a ${compania}`, detalle: null } : generico;
-    case 'no_llego':
-      return {
-        titulo: 'No llegó a FLIT',
-        detalle: usuario ? `Lo marcó ${usuario}${mensajero ? ` al recibir lo de ${mensajero}` : ''}.` : null,
-      };
+    case 'no_llego': {
+      // «Lo marcó {usuario} al recibir lo de {mensajero}.» (§8.2). Un nombre en null (ya no está, o es de otro proveedor)
+      // quita su parte sin dejar hueco: «Lo marcó Laura Demo.» · «Al recibir lo de Andrés Demo.» · sin ninguno, nada.
+      const deMensajero = mensajero ? `al recibir lo de ${mensajero}` : null;
+      const detalle = usuario
+        ? `Lo marcó ${usuario}${deMensajero ? ` ${deMensajero}` : ''}.`
+        : deMensajero ? `${deMensajero.charAt(0).toUpperCase()}${deMensajero.slice(1)}.` : null;
+      return { titulo: 'No llegó a FLIT', detalle };
+    }
     case 'tramo': {
       const transportadora = limpio(cx.transportadora);
       const guia = limpio(cx.guia);
@@ -129,6 +134,10 @@ export function textoHito(h: HitoLineaTiempoLogistica): TextoHito {
         titulo: 'Cierre histórico',
         detalle: 'Salió de los pendientes en la depuración inicial de la logística: el trámite se aprobó antes de la fecha de corte y no tiene recorrido en FLITO.',
       };
+    case 'cierre_historico_revertido': {
+      const partes = [motivo ? `Motivo: «${motivo}».` : null, usuario ? `Lo reabrió ${usuario}.` : null].filter(Boolean);
+      return { titulo: rotuloEvento(h), detalle: partes.length ? partes.join(' ') : null };
+    }
     default:
       return generico;
   }

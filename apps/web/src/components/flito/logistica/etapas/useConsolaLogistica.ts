@@ -101,7 +101,7 @@ export function useConsolaLogistica() {
     else setTramitesActivos(true);
   }, []);
 
-  // ── Actas («Entregas» y, mientras llega B3U-b, la llegada a FLIT de «En camino») ──
+  // ── Actas («Entregas»; la recepción en FLIT es de «En camino», `SeccionEnCamino` de B3U-b) ──
   const [actas, setActas] = useState<ActaFilaLogistica[] | null>(null);
   const [falloActas, setFalloActas] = useState(false);
   const [actasDesactualizadas, setActasDesactualizadas] = useState(false);
@@ -169,7 +169,8 @@ export function useConsolaLogistica() {
   const [motivoModal, setMotivoModal] = useState<MotivoPendiente | null>(null);
   const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
   const [despacharActa, setDespacharActa] = useState<ActaFilaLogistica | null>(null);
-  const [llegadaFlit, setLlegadaFlit] = useState<ActaFilaLogistica | null>(null);
+  const [transportadoraActa, setTransportadoraActa] = useState<ActaFilaLogistica | null>(null);
+  const [anularActa, setAnularActa] = useState<ActaFilaLogistica | null>(null);
   const [actaDetalle, setActaDetalle] = useState<ActaDetalle | null>(null);
 
   const confirmarMotivo = async (motivo: string) => {
@@ -229,7 +230,8 @@ export function useConsolaLogistica() {
     cargar, refrescarTodo,
     modales: {
       busy, detalle, setDetalle, motivoModal, setMotivoModal, errorMotivo, confirmarMotivo,
-      despacharActa, setDespacharActa, llegadaFlit, setLlegadaFlit, actaDetalle, setActaDetalle,
+      despacharActa, setDespacharActa, transportadoraActa, setTransportadoraActa, anularActa, setAnularActa,
+      actaDetalle, setActaDetalle,
     },
     verDetalle, verActa, descargarPdf, pedirNovedad, pedirDevolucion,
   };

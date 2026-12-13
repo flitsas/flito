@@ -29,7 +29,9 @@
 //         borra en el acto (despacho).
 // RN-PU7  Payload (ADR-0062 (f) W1): tipo, cantidad, alias del organismo (o `null`), ruta interna y `tag`. Nunca el
 //         nombre de la compañía: con un cliente persona natural, `clients.name` es su nombre completo y saldría en la
-//         pantalla bloqueada del mensajero. Con `null`, el service worker pinta un texto genérico.
+//         pantalla bloqueada del mensajero. Con `null`, el service worker pinta un texto genérico. El `tag` es por
+//         OBJETO referenciado (`logistica-<ref_id>`; sin referencia, `aviso-<id>`): dos avisos del mismo objeto se
+//         reemplazan en el celular (Épica #15021: `entrega_anulada` pisa a `entrega_programada` del mismo tramo).
 import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { sendNotification, setVapidDetails } from 'web-push';
 import {
@@ -250,13 +252,17 @@ export interface DatosPayloadPush {
   tipo: TipoAvisoLogistica;
   cantidad: number | null;
   organismoNombre: string | null;
+  /** `ref_id` del aviso (uuid del objeto referenciado) o `null`. */
+  refId: string | null;
 }
 
 /**
  * RN-PU7: payload de la notificación (ADR-0062 (f) W1): tipo, cantidad, alias del organismo o `null` y la ruta
- * interna, más un `tag` por aviso. Nada más: nunca el nombre de la compañía (con un cliente persona natural es su
- * nombre completo, en la pantalla bloqueada), ni placa, ni personas, ni direcciones. Con `nombre: null` el service
- * worker pinta un texto genérico.
+ * interna, más un `tag` por objeto referenciado: `logistica-<refId>` si el aviso referencia uno, si no `aviso-<id>`.
+ * Así dos avisos del mismo objeto se reemplazan en el sistema operativo (la anulación de una entrega pisa a su
+ * programación) y un duplicado del «al menos una vez» se colapsa igual. Nada más: nunca el nombre de la compañía
+ * (con un cliente persona natural es su nombre completo, en la pantalla bloqueada), ni placa, ni personas, ni
+ * direcciones. Con `nombre: null` el service worker pinta un texto genérico.
  */
 export function payloadPushAviso(a: DatosPayloadPush): PayloadPushAviso {
   return {
@@ -264,7 +270,7 @@ export function payloadPushAviso(a: DatosPayloadPush): PayloadPushAviso {
     cantidad: a.cantidad,
     nombre: a.organismoNombre ?? null,
     ruta: RUTA_AVISO_LOGISTICA[a.tipo],
-    tag: `aviso-${a.id}`,
+    tag: a.refId ? `logistica-${a.refId}` : `aviso-${a.id}`,
   };
 }
 

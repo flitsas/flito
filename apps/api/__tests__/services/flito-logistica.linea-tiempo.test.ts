@@ -17,7 +17,7 @@ vi.mock('../../src/db/client.js', () => ({
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn() }));
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
-const { users } = await import('../../src/db/schema.js');
+const { organismosTransitoConfig, users } = await import('../../src/db/schema.js');
 
 const DOC = '11111111-1111-4111-8111-111111111111';
 const TRAM = '66666666-6666-4666-8666-666666666666';
@@ -85,9 +85,13 @@ const hitos = () => [
   { id: 'e-rec', tipo: null, fecha: T0, actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido' },
 ];
 
-// Épica #15021, bloque 5 (§6.2): las tres claves nuevas del hito. En el F0 viajan con su valor neutro; la tanda 2
-// clasifica el hito y arma el contexto.
-const F0_HITO = { clase: 'otro', documentos: ['licencia_transito'], contexto: {} };
+// Épica #15021, bloque 5 (§6.2): las tres claves nuevas del hito. Sin un tipo de la tabla del §6.3 la clase es `otro`,
+// sin contexto; la recogida vieja (sin OT) es `recogida` con su organismo. La clasificación fila por fila está en
+// `flito-logistica/linea-tiempo-clase.test.ts`, y la fusión con BD real en `db/flito-logistica.linea-tiempo-tramite.pg.test.ts`.
+const OTRO = { clase: 'otro', documentos: ['licencia_transito'], contexto: {} };
+const RECOGIDA_SIN_OT = {
+  clase: 'recogida', documentos: ['licencia_transito'], contexto: { organismoNombre: null, recogidaNumero: null, recogidaEnviadaEn: null },
+};
 
 describe('HU #14124 — línea de tiempo', () => {
   it('hitos DESC con tipo, fecha, actor, destino y motivo; el mapa interpreta el nulo y en_flit sigue null', async () => {
@@ -99,10 +103,10 @@ describe('HU #14124 — línea de tiempo', () => {
       documentoId: DOC,
       tramiteId: TRAM,
       hitos: [
-        { id: 'e-flit', tipo: null, fecha: T2.toISOString(), actorNombre: 'Ana', destino: 'flit', motivo: 'Ventanilla', estadoNuevo: 'en_flit', ...F0_HITO },
-        { id: 'e-reversa', tipo: 'reversa', fecha: T2.toISOString(), actorNombre: null, destino: 'cliente', motivo: null, estadoNuevo: 'clasificado', ...F0_HITO },
-        { id: 'e-anula', tipo: 'anulacion', fecha: T1.toISOString(), actorNombre: 'Luis', destino: null, motivo: 'Traslado interno', estadoNuevo: 'anulado', ...F0_HITO },
-        { id: 'e-rec', tipo: 'recogida', fecha: T0.toISOString(), actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido', ...F0_HITO },
+        { id: 'e-flit', tipo: null, fecha: T2.toISOString(), actorNombre: 'Ana', destino: 'flit', motivo: 'Ventanilla', estadoNuevo: 'en_flit', ...OTRO },
+        { id: 'e-reversa', tipo: 'reversa', fecha: T2.toISOString(), actorNombre: null, destino: 'cliente', motivo: null, estadoNuevo: 'clasificado', ...OTRO },
+        { id: 'e-anula', tipo: 'anulacion', fecha: T1.toISOString(), actorNombre: 'Luis', destino: null, motivo: 'Traslado interno', estadoNuevo: 'anulado', ...OTRO },
+        { id: 'e-rec', tipo: 'recogida', fecha: T0.toISOString(), actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido', ...RECOGIDA_SIN_OT },
       ],
     });
     const crudo = JSON.stringify(r.body);
@@ -110,9 +114,11 @@ describe('HU #14124 — línea de tiempo', () => {
     expect(Object.keys(r.body.hitos[0]).sort()).toEqual(['actorNombre', 'clase', 'contexto', 'destino', 'documentos', 'estadoNuevo', 'fecha', 'id', 'motivo', 'tipo']);
 
     expect(sqlDe(wheres[0]).params).toEqual([DOC, 'licencia_transito']);
-    expect(joins).toEqual([{ table: users, on: expect.anything() }]);
+    // Sin `payload.otId` ni `traslado_id`: ninguna lectura de OT ni de tramo. El actor y el organismo del documento.
+    expect(joins).toEqual([{ table: users, on: expect.anything() }, { table: organismosTransitoConfig, on: expect.anything() }]);
+    expect(selectMock).toHaveBeenCalledTimes(2);
     expect(orders).toHaveLength(1);
-    expect(orders[0]).toHaveLength(1);
+    expect(orders[0]).toHaveLength(3); // created_at DESC, la licencia antes que la placa, id
     expect(sqlDe(orders[0][0]).sql.toLowerCase()).toContain('created_at');
     expect(sqlDe(orders[0][0]).sql.toLowerCase()).toContain('desc');
 
@@ -161,17 +167,32 @@ describe('HU #14124 — línea de tiempo', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
-  it('trámite sin LT → hitos vacíos; trámite inexistente o id inválido → 404', async () => {
-    encolar([[{ tramiteId: TRAM, documentoId: null }]]);
+  it('trámite sin documentos → solo su entrada (con o sin placa); sin fecha de entrada, vacío; inexistente o id inválido → 404', async () => {
+    // El trámite, sus documentos (ninguno), sus cierres históricos (ninguno) y los tipos de trámite con placa.
+    encolar([[{ id: TRAM, tipoTramite: 'TRASPASO', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }]]);
     const token = await ver();
-    const vacio = await get(`/tramites/${TRAM}/linea-tiempo`, token);
-    expect(vacio.status).toBe(200);
-    expect(vacio.headers['cache-control']).toBe('no-store');
-    expect(vacio.body).toEqual({ documentoId: null, tramiteId: TRAM, hitos: [] });
-    // El trámite y, Épica #15021, sus cierres históricos (sin filas: ningún hito).
-    expect(selectMock).toHaveBeenCalledTimes(2);
-    expect(sqlDe(joins[0].on).params).toContain('licencia_transito');
+    const conPlaca = await get(`/tramites/${TRAM}/linea-tiempo`, token);
+    expect(conPlaca.status).toBe(200);
+    expect(conPlaca.headers['cache-control']).toBe('no-store');
+    expect(conPlaca.body).toEqual({
+      documentoId: null, tramiteId: TRAM,
+      hitos: [{
+        id: `${TRAM}:entrada`, tipo: null, fecha: T1.toISOString(), actorNombre: null, destino: null, motivo: null,
+        estadoNuevo: 'entrada', clase: 'entrada', documentos: ['licencia_transito', 'placa'], contexto: {},
+      }],
+    });
+    expect(selectMock).toHaveBeenCalledTimes(4);
     expect(sqlDe(wheres[0]).params).toEqual([TRAM]);
+    expect(sqlDe(capturas[0].entrada).sql).toMatch(/GREATEST\(COALESCE/); // `fechaEntradaSql` [P-C]
+    expect(sqlDe(wheres[1]).params).toEqual([TRAM, 'licencia_transito', 'placa']); // licencia y placa: una sola línea
+
+    encolar([[{ id: TRAM, tipoTramite: 'MATRICULA', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }]]);
+    const sinPlaca = await get(`/tramites/${TRAM}/linea-tiempo`, token);
+    expect(sinPlaca.body.hitos.map((h: { clase: string; documentos: string[] }) => [h.clase, h.documentos])).toEqual([['entrada', ['licencia_transito']]]);
+
+    encolar([[{ id: TRAM, tipoTramite: null, entrada: null }], [], [], []]);
+    const vacio = await get(`/tramites/${TRAM}/linea-tiempo`, token);
+    expect(vacio.body).toEqual({ documentoId: null, tramiteId: TRAM, hitos: [] });
 
     encolar([[]]);
     const no = await get(`/tramites/${TRAM}/linea-tiempo`, token);

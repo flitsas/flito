@@ -4,6 +4,7 @@
 import { ETAPAS_LOGISTICA, RUTA_CONSOLA_LOGISTICA, type EtapaLogistica, type TipoEnlace } from '@operaciones/shared-types';
 import { FUNCION_RESOLVER_TRAMITE } from '../bandeja/tipos';
 import { FUNCION_RECOGIDA_VER } from '../hoy/piezasHoy';
+import { FUNCION_FLIT_RECIBIR } from '../en-camino/SeccionEnCamino';
 import type { PermisosActas } from '../TabActas';
 
 export interface CapacidadesLogistica {
@@ -55,7 +56,14 @@ export function capacidadesLogistica(hasFuncion: (f: string) => boolean, tipoEnl
       // D7: `POST /actas/:id/despachar` da 403 al enlace compañía, aunque tenga la función.
       despachar: hasFuncion('logistica.actas.despachar') && tipoEnlace !== 'compania',
       devolver: hasFuncion('logistica.actas.devolver'),
-      firmarLlegada: hasFuncion('logistica.actas.firmar_flit') && !esProveedor,
+      // Épica #15021: el acta de paquetería no tiene mensajero, así que el API solo deja devolverla con esta función.
+      operarAjenas: hasFuncion('logistica.actas.operar_ajenas'),
+      // B3U D4: «Recibir en «En camino»» lleva a esa etapa (sustituye a «Firmar llegada»). Recibir en FLIT es solo sin
+      // enlace; la etapa, además, tiene que verse (lo comprueba «Entregas» con las etapas perdidas por 403).
+      recibirEnCamino: hasFuncion(FUNCION_FLIT_RECIBIR) && !conEnlace && consolaVer,
+      // Épica #15021 (P7, P13): con sesión y solo sin enlace la primera; la segunda, también el proveedor (como la ruta).
+      entregarTransportadora: hasFuncion('logistica.actas.entregar') && !conEnlace,
+      anularProgramacion: hasFuncion('logistica.traslado.anular') && tipoEnlace !== 'compania',
     },
     puedeNovedad: hasFuncion('logistica.documento.reportar_novedad'),
     puedeVerDocumento: hasFuncion('logistica.documento.ver'),

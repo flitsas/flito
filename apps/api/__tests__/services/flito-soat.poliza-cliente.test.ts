@@ -296,7 +296,9 @@ describe('AC2 · B — `GET /:id/soportes` con el token del cliente', () => {
       // Épica #14707 (ADR-0049 §7): avisos personales del propio usuario (`sub`), nada del montaje SOAT.
       'GET /api/flito/avisos', 'POST /api/flito/avisos/visto',
       // Épica #15021 (ADR-0062): historial y web push del propio usuario (`sub`), nada del montaje SOAT.
-      'GET /api/flito/avisos/historial', 'GET /api/flito/avisos/push/clave-publica',
+      'GET /api/flito/avisos/historial',
+      'GET /api/flito/avisos/conteo', // Épica #15021, bloque 5: el número de SUS avisos no vistos (`sub`).
+      'GET /api/flito/avisos/push/clave-publica',
       'POST /api/flito/avisos/push/suscripciones', 'POST /api/flito/avisos/push/suscripciones/baja',
       // Épica #14706 (ADR-0059): autogestión del doble factor del propio usuario (`sub`), nada del montaje SOAT.
       'GET /api/auth/mfa', 'POST /api/auth/mfa/vincular', 'POST /api/auth/mfa/vincular/confirmar',

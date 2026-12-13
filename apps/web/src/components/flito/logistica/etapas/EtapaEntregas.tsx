@@ -4,8 +4,8 @@
 // (`TabActas`, por segmento) y cada acción conserva su función. Debajo, «Todos los viajes» (`TabEntregas` tal cual),
 // plegado: solo pide sus datos al abrirlo.
 //
-// Hasta el rebase sobre B3U-b las tablas llevan las columnas de `TabActas` de hoy: el mensajero, la dirección, la hora
-// programada, «Va con» y «La transportadora entregó» llegan con lo programado de B3U-b (B3U D9/P7/P8).
+// Las acciones de cada fila son las de `TabActas` de B3U-b: «Despachar» con sesión, «Recibir en «En camino»» (lleva a esa
+// etapa, D4), «La transportadora entregó» (P7) y «Anular programación» (P13).
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
 import { RUTA_ENTREGAS_CERRADAS, type ActaFilaLogistica } from '@operaciones/shared-types';
@@ -16,7 +16,7 @@ import { FlitCard, flitBtnSecondarySm } from '../../../flit/flitPageKit';
 import TabActas, { type SegmentoActas } from '../TabActas';
 import TabEntregas from '../TabEntregas';
 import { AvisoNoActualizado } from '../consolaLogistica';
-import { CabeceraEtapa } from './piezasEtapas';
+import { CabeceraEtapa } from '../piezasTramos';
 import { rutaEtapa } from './etapasLogistica';
 import type { ConsolaLogistica } from './useConsolaLogistica';
 
@@ -78,14 +78,17 @@ export default function EtapaEntregas({ consola }: { consola: ConsolaLogistica }
     if (s) por[s].push(a);
   }
   const enCurso = por['por-despachar'].length + por['en-ruta'].length;
+  // «Recibir en «En camino»» solo si esa etapa sigue en la tira (no respondió 403).
+  const permisos = { ...c.permisosActas, recibirEnCamino: c.permisosActas.recibirEnCamino && !consola.perdidas.has('en-camino') };
   const irA = (v: Vista) => navigate(v === 'cerradas' ? RUTA_ENTREGAS_CERRADAS : rutaEtapa('entregas'));
 
   const tabla = (segmento: SegmentoActas) => (
     <TabActas
       actas={por[segmento]} fallo={false} desactualizado={false} onReintentar={ac.cargarActas}
-      esProveedor={c.esProveedor} vacio="" permisos={c.permisosActas} segmento={segmento}
+      esProveedor={c.esProveedor} vacio="" permisos={permisos} segmento={segmento}
       onVer={(a) => consola.verActa(a.id)} onDespachar={consola.modales.setDespacharActa}
-      onDevolver={consola.pedirDevolucion} onFirmarLlegada={consola.modales.setLlegadaFlit}
+      onDevolver={consola.pedirDevolucion} onRecibirEnCamino={() => navigate(rutaEtapa('en-camino'))}
+      onTransportadoraEntrego={consola.modales.setTransportadoraActa} onAnularProgramacion={consola.modales.setAnularActa}
       onPdf={segmento === 'cerradas' && c.puedePdf ? (a) => consola.descargarPdf(a.id) : undefined}
     />
   );
