@@ -21,8 +21,8 @@ import type { MedioTramo } from './flito-logistica-tramos.js';
 import type { VigenciaTramite } from './flito-tramite-vigencia.js';
 
 /**
- * [P-B5-2] La misma regla que `RE_PLACA_EXTRA` (B2a): placas de carro, de moto (`ABC12D`, `ABC12`) y especiales
- * (`R12345`, `CD1234`). Quien entre segundo deja una sola: `RE_PLACA_EXTRA = RE_PLACA_LOGISTICA`.
+ * [P-B5-2] La ÚNICA regla de placa de logística: placas de carro, de moto (`ABC12D`, `ABC12`) y especiales (`R12345`,
+ * `CD1234`). `RE_PLACA_EXTRA` (B2a, `flito-logistica-recogida.ts`) es su alias. Este archivo importa de allá solo tipos.
  */
 export const RE_PLACA_LOGISTICA = /^[A-Z0-9]{5,7}$/;
 /**

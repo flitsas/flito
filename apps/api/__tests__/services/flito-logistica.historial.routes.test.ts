@@ -1,16 +1,19 @@
-// Épica #15021, bloque 5 (delta §5.2) — `POST /api/flito/logistica/historial/buscar` por HTTP. En el F0 cubre lo que NO
-// depende del servicio (que responde 501 hasta la tanda 2): guardas por enlace y por función ([P-B5-5]: la compañía
-// recibe 403 sin que se mire el cuerpo; la función es `logistica.consola.ver`, y el mensajero, que solo tiene
-// `logistica.documento.ver` por `accion.mi_ruta.ver`, recibe 403), Zod con 400 `PLACA_INVALIDA` sin eco y la normalización del servidor
-// ([P-B5-2]), el limitador de 10 por minuto por usuario (429 en el 11.º intento), `Cache-Control: no-store` en todas
-// las respuestas y que ningún log lleve la placa. El servicio real y su fila en `pii_access_log` llegan en la tanda 2.
+// Épica #15021, bloque 5 (delta §5.2) — `POST /api/flito/logistica/historial/buscar` por HTTP, contra la `app` REAL
+// (`createApp()`: prueba que el montaje de `/api/flito/logistica/historial` va antes del de `/api/flito/logistica`; nota
+// N4 de `max`). Cubre guardas por enlace y por función ([P-B5-5]: la compañía recibe 403 sin que se mire el cuerpo; la
+// función es `logistica.consola.ver`, y el mensajero, que solo tiene `logistica.documento.ver` por `accion.mi_ruta.ver`,
+// recibe 403), Zod con 400 `PLACA_INVALIDA` sin eco y la normalización del servidor ([P-B5-2]), el limitador de 10 por
+// minuto por usuario (429 en el 11.º intento), `Cache-Control: no-store` en todas las respuestas, las capacidades que
+// la ruta pasa al servicio (§5.1: actas y viajes), la fila de `pii_access_log` (`search`) en TODA búsqueda que responde
+// —también con 0 trámites— sin la placa en el motivo, y que ningún log lleve la placa.
+// La búsqueda en sí (universo, orden, DTO) se mide con BD real en `db/flito-logistica.historial-placa.pg.test.ts`: aquí el
+// servicio es un doble.
 //
 // Doble de BD mínimo: la única lectura es la de `users` (sesión y alcance del proveedor). Datos sintéticos: placas «ZQ…».
 import 'express-async-errors';
-import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
-import express from 'express';
-import { conAlcance } from '../helpers/frontera.js';
 import { testToken } from '../helpers/auth.js';
 
 const h = vi.hoisted(() => {
@@ -38,7 +41,7 @@ const h = vi.hoisted(() => {
   const log: Record<string, ReturnType<typeof vi.fn>> = {};
   for (const nivel of ['trace', 'debug', 'info', 'warn', 'error', 'fatal']) log[nivel] = vi.fn();
   log.child = vi.fn(() => log);
-  return { proveedor, tablas, select, log, piiMock: vi.fn(), auditMock: vi.fn() };
+  return { proveedor, tablas, select, log, piiMock: vi.fn(), auditMock: vi.fn(), buscarMock: vi.fn() };
 });
 
 vi.mock('../../src/db/client.js', () => ({
@@ -52,12 +55,14 @@ vi.mock('../../src/shared/logger.js', async (importOriginal) => ({
 }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: h.auditMock }));
 vi.mock('../../src/shared/pii-audit.js', () => ({ logPiiAccess: h.piiMock }));
+vi.mock('../../src/modules/flito-logistica/flito-logistica-historial.service.js', () => ({
+  RECURSO_HISTORIAL_PLACA: 'flito_logistica_historial_placa', buscarHistorialPlaca: h.buscarMock,
+}));
 vi.mock('../../src/shared/historial/permisos-intentos-denegados.js', () => ({
   registrarIntentoDenegado: vi.fn().mockResolvedValue(undefined), ventanaActual: () => new Date(), VENTANA_DEDUP_MS: 3_600_000,
 }));
 
-const { default: historialRoutes } = await import('../../src/modules/flito-logistica/flito-logistica-historial.routes.js');
-const { errorHandler } = await import('../../src/shared/middleware/errorHandler.js');
+const { createApp } = await import('../../src/app.js');
 
 const BASE = '/api/flito/logistica/historial';
 /** La guarda de la búsqueda: la de la consola, no la del documento (decisión del equipo sobre el hallazgo de B5L). */
@@ -68,10 +73,16 @@ const PLACA_INVALIDA = { error: 'Placa inválida', codigo: 'PLACA_INVALIDA' };
 /** Todas las placas que este archivo envía: ninguna puede aparecer en un log. */
 const ENVIADAS = ['ZQX12', 'ZQX123', 'ZQX12D', 'zqx-12d', ' zq x123 ', 'ZQ1', 'ZQX1', 'ZQX12345', 'ZQ#123', 'ZQX 12 3 4 5 6 7 8 9 0 1'];
 
-const app = express();
-app.use(express.json());
-app.use(BASE, conAlcance('logistica', historialRoutes));
-app.use(errorHandler);
+const app = createApp();
+/** Lo que el doble del servicio responde: `n` trámites (solo cuenta el largo: la ruta registra `n` en el motivo). */
+const respuesta = (placa: string, n: number) => ({ placa, tramites: Array.from({ length: n }, (_, i) => ({ tramiteId: `t${i}` })), truncado: false });
+
+beforeEach(() => {
+  h.buscarMock.mockReset();
+  h.buscarMock.mockImplementation(async (placa: string) => respuesta(placa, 0));
+  h.piiMock.mockReset();
+  h.piiMock.mockResolvedValue(undefined);
+});
 
 /** Un `sub` por caso: el limitador cuenta por usuario y su almacén en memoria vive todo el archivo. */
 type Quien = { role: string; sub: number; tipoEnlace?: string; flitoProveedorId?: string; funciones?: string[] };
@@ -100,17 +111,21 @@ describe('Épica #15021, bloque 5 — historial por placa: guardas', () => {
     }
   });
 
-  it('sin `logistica.consola.ver` → 403; Operaciones y el proveedor con la función pasan las guardas (501 del stub)', async () => {
+  it('sin `logistica.consola.ver` → 403 sin buscar; Operaciones y el proveedor con la función buscan (200, con su alcance)', async () => {
     const sin = await buscar(SIN_FUNCION, { placa: 'ZQX123' });
     expect(sin.status).toBe(403);
     expect(sin.headers['cache-control']).toBe('no-store');
+    expect(h.buscarMock).not.toHaveBeenCalled();
+    expect(h.piiMock).not.toHaveBeenCalled(); // sin búsqueda, no hay lectura que registrar
     for (const quien of [ADMIN(21), PROVEEDOR]) {
       const r = await buscar(quien, { placa: 'ZQX123' });
-      expect(r.status).toBe(501);
+      expect(r.status).toBe(200);
       expect(r.headers['cache-control']).toBe('no-store');
-      expect(JSON.stringify(r.body)).not.toContain('ZQX123');
+      expect(r.body).toEqual({ placa: 'ZQX123', tramites: [], truncado: false });
     }
-    expect(h.piiMock).not.toHaveBeenCalled(); // sin búsqueda (stub), no hay lectura que registrar
+    expect(h.buscarMock.mock.calls.map((c) => c[1])).toEqual([
+      { enlace: 'ninguno' }, expect.objectContaining({ enlace: 'proveedor', proveedorId: h.proveedor }),
+    ]);
   });
 
   it('el mensajero, con `logistica.documento.ver` (de `accion.mi_ruta.ver`) pero sin la consola, recibe 403: el de FLITO (sin enlace) y el de un proveedor', async () => {
@@ -121,10 +136,11 @@ describe('Épica #15021, bloque 5 — historial por placa: guardas', () => {
       expect(JSON.stringify(r.body)).not.toContain('ZQX123');
       expect(r.headers['cache-control']).toBe('no-store');
     }
+    expect(h.buscarMock).not.toHaveBeenCalled();
+    expect(h.piiMock).not.toHaveBeenCalled();
     // Control: el 403 es por la consola. El mismo mensajero de FLITO, con la consola concedida, pasa las guardas.
     const conConsola: Quien = { ...MENSAJERO_FLITO, sub: 33, funciones: [MI_RUTA, CONSOLA] };
-    expect((await buscar(conConsola, { placa: 'ZQX123' })).status).toBe(501);
-    expect(h.piiMock).not.toHaveBeenCalled();
+    expect((await buscar(conConsola, { placa: 'ZQX123' })).status).toBe(200);
   });
 
   it('sin sesión → 401', async () => {
@@ -145,11 +161,19 @@ describe('Épica #15021, bloque 5 — historial por placa: validación [P-B5-2]'
     }
   });
 
-  it('el servidor normaliza antes de validar: minúsculas, espacios y guion pasan; moto y especiales también (501 del stub)', async () => {
+  it('el servidor normaliza antes de validar: minúsculas, espacios y guion pasan; moto y especiales también', async () => {
     for (const placa of ['zqx-12d', ' zq x123 ', 'ZQX12', 'ZQX12D']) {
       const r = await buscar(ADMIN(23), { placa });
-      expect([placa, r.status]).toEqual([placa, 501]);
+      expect([placa, r.status]).toEqual([placa, 200]);
     }
+    // El servicio recibe la placa ya normalizada (la misma expresión de la consola, §5.2).
+    expect(h.buscarMock.mock.calls.map((c) => c[0])).toEqual(['ZQX12D', 'ZQX123', 'ZQX12', 'ZQX12D']);
+  });
+
+  it('una placa inválida no llega al servicio ni a `pii_access_log`', async () => {
+    expect((await buscar(ADMIN(26), { placa: 'ZQ#123' })).status).toBe(400);
+    expect(h.buscarMock).not.toHaveBeenCalled();
+    expect(h.piiMock).not.toHaveBeenCalled();
   });
 });
 
@@ -157,19 +181,59 @@ describe('Épica #15021, bloque 5 — historial por placa: limitador [P-B5-2]', 
   it('10 búsquedas por minuto por usuario: el 11.º intento → 429 con `{ error }`; otro usuario no comparte la cuenta', async () => {
     for (let i = 1; i <= 10; i++) {
       const r = await buscar(ADMIN(24), { placa: 'ZQX123' });
-      expect([i, r.status]).toEqual([i, 501]);
+      expect([i, r.status]).toEqual([i, 200]);
     }
     const once = await buscar(ADMIN(24), { placa: 'ZQX123' });
     expect(once.status).toBe(429);
     expect(typeof once.body.error).toBe('string');
     expect(JSON.stringify(once.body)).not.toContain('ZQX123');
     expect(once.headers['cache-control']).toBe('no-store');
-    expect((await buscar(ADMIN(25), { placa: 'ZQX123' })).status).toBe(501);
+    expect((await buscar(ADMIN(25), { placa: 'ZQX123' })).status).toBe(200);
+  });
+});
+
+describe('Épica #15021, bloque 5 — historial por placa: capacidades, `pii_access_log` y montaje', () => {
+  it('§5.1: la ruta pasa al servicio qué puede ver: viajes con la consola; actas solo con `logistica.actas.listar`', async () => {
+    // Roles sintéticos con solo lo que se les concede (el `admin` trae del catálogo también `logistica.actas.listar`).
+    await buscar({ role: 'solo_consola_x', sub: 41, funciones: [CONSOLA] }, { placa: 'ZQX123' });
+    await buscar({ role: 'consola_y_actas_x', sub: 42, funciones: [CONSOLA, 'logistica.actas.listar'] }, { placa: 'ZQX123' });
+    expect(h.buscarMock.mock.calls.map((c) => c[2])).toEqual([{ actas: false, viajes: true }, { actas: true, viajes: true }]);
+  });
+
+  it('regla 16: una fila `search` por búsqueda que responde, también con 0 trámites; el motivo lleva el conteo y no la placa', async () => {
+    h.buscarMock.mockImplementationOnce(async (placa: string) => respuesta(placa, 0))
+      .mockImplementationOnce(async (placa: string) => respuesta(placa, 3));
+    expect((await buscar(ADMIN(43), { placa: 'ZQX12D' })).status).toBe(200);
+    expect((await buscar(ADMIN(43), { placa: 'ZQX123' })).status).toBe(200);
+    expect(h.piiMock).toHaveBeenCalledTimes(2);
+    expect(h.piiMock.mock.calls.map((c) => c[1])).toEqual([
+      { resourceTipo: 'flito_logistica_historial_placa', accion: 'search', camposAccedidos: ['placa', 'compania_nombre'], motivo: 'Historial por placa: 0 trámites' },
+      { resourceTipo: 'flito_logistica_historial_placa', accion: 'search', camposAccedidos: ['placa', 'compania_nombre'], motivo: 'Historial por placa: 3 trámites' },
+    ]);
+    expect(JSON.stringify(h.piiMock.mock.calls.map((c) => c[1]))).not.toMatch(/ZQX/);
+  });
+
+  it('falla abierto: si `pii_access_log` falla, la búsqueda responde y el log lleva solo el nombre del error, sin la placa', async () => {
+    h.piiMock.mockRejectedValueOnce(Object.assign(new Error('ZQX123 detalle'), { name: 'ErrorPii' }));
+    const r = await buscar(ADMIN(44), { placa: 'ZQX123' });
+    expect(r.status).toBe(200);
+    expect(h.log.error).toHaveBeenCalledWith({ err: 'ErrorPii' }, expect.any(String));
+  });
+
+  it('N4: el router del historial se monta en `app.ts` ANTES del de `/api/flito/logistica` (el POST llega a su handler)', async () => {
+    const r = await buscar(ADMIN(45), { placa: 'ZQX123' });
+    expect(r.status).toBe(200);
+    expect(h.buscarMock).toHaveBeenCalledTimes(1);
+    const fuente = readFileSync(new URL('../../src/app.ts', import.meta.url), 'utf8');
+    const historial = fuente.indexOf("app.use('/api/flito/logistica/historial'");
+    const principal = fuente.indexOf("app.use('/api/flito/logistica',");
+    expect(historial).toBeGreaterThan(0);
+    expect(historial).toBeLessThan(principal);
   });
 });
 
 describe('Épica #15021, bloque 5 — historial por placa: ninguna placa en logs', () => {
-  it('después de todos los casos de este archivo (400, 403, 429 y 501), ningún log ni auditoría lleva una placa enviada', () => {
+  it('después de todos los casos de este archivo (200, 400, 403 y 429), ningún log ni auditoría lleva una placa enviada', () => {
     const escrito = JSON.stringify([
       ...Object.values(h.log).flatMap((f) => f.mock.calls),
       h.auditMock.mock.calls, h.piiMock.mock.calls,

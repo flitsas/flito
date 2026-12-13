@@ -1,8 +1,9 @@
 // FLITO Logística — historial por placa (Épica #15021, bloque 5; delta §5.2): `/api/flito/logistica/historial`.
 //
-// La ruta valida (Zod `.strict()`) y traduce a HTTP; la búsqueda vive en `flito-logistica-historial.service.ts` (en el
-// F0, un stub que responde 501 hasta la tanda 2). Tipos del contrato: `@operaciones/shared-types`
-// (`flito-logistica-historial.ts`).
+// La ruta valida (Zod `.strict()`) y traduce a HTTP; la búsqueda vive en `flito-logistica-historial.service.ts`. Tipos
+// del contrato: `@operaciones/shared-types` (`flito-logistica-historial.ts`). [§5.1 permisos] Las capacidades del
+// usuario (`logistica.actas.listar` → `actas`; `logistica.consola.ver` → `viajes`) las resuelve la ruta con el motor de
+// permisos (`funcionesConcedidas`, sin registrar intento denegado) y el servicio deja en `null` lo que no puede ver.
 //
 //   POST /buscar → body `{ placa }` → 200 `HistorialPlacaRespuesta`. 400 `{ error, codigo: 'PLACA_INVALIDA' }`.
 //
@@ -26,7 +27,7 @@ import {
   RE_PLACA_LOGISTICA, normalizarPlacaLogistica, type ErrorHistorialDto, type HistorialPlacaRespuesta,
 } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
-import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
+import { exigirFuncion, funcionesConcedidas } from '../../shared/middleware/exigir-funcion.js';
 import { alcanceDe, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import { loggerFor } from '../../shared/logger.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -40,6 +41,8 @@ router.use(authMiddleware);
 router.use((_req: Request, res: Response, next: NextFunction) => { res.set('Cache-Control', 'no-store'); next(); });
 
 const log = loggerFor('flito-logistica-historial');
+const FUNCION_ACTAS = 'logistica.actas.listar';
+const FUNCION_VIAJES = 'logistica.consola.ver';
 const nombreDeError = (e: unknown): string => (e instanceof Error && e.name ? e.name : 'error');
 
 /** [P-B5-2] El servidor normaliza (mayúsculas, sin espacios ni guion) y valida: de 5 a 7 letras y números. */
@@ -69,7 +72,9 @@ router.post('/buscar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.conso
     return;
   }
   try {
-    const cuerpo: HistorialPlacaRespuesta = await buscarHistorialPlaca(parsed.data.placa, await alcanceDe(req));
+    const concedidas = await funcionesConcedidas(req, [FUNCION_ACTAS, FUNCION_VIAJES]);
+    const puede = { actas: concedidas.has(FUNCION_ACTAS), viajes: concedidas.has(FUNCION_VIAJES) };
+    const cuerpo: HistorialPlacaRespuesta = await buscarHistorialPlaca(parsed.data.placa, await alcanceDe(req), puede);
     await registrarBusqueda(req, cuerpo.tramites.length);
     res.json(cuerpo);
   } catch (e) {
