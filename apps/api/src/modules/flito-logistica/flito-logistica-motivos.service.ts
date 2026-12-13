@@ -2,7 +2,7 @@
 // Tabla `flito_logistica_motivos_llegada` (0276). HTTP en `flito-logistica-motivos.routes.ts`.
 // Sin DELETE: inactivar conserva el id para el histórico (`flito_logistica_traslado_lts.motivo_llegada_id`).
 // «Destino lejano (transportadora externa)» es SOLO un nombre del catálogo: sin precio, guía ni proveedor.
-// Épica #15021 (0362): un motivo con `clave` es del sistema (los tramos automáticos lo buscan por ella): no se
+// Épica #15021 (0363): un motivo con `clave` es del sistema (los tramos automáticos lo buscan por ella): no se
 // desactiva ni se renombra (409). El orden sí se puede cambiar.
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import type { ClaveMotivoLlegadaSistema } from '@operaciones/shared-types';
@@ -86,13 +86,13 @@ export async function listarMotivosActivos(): Promise<FilaMotivoLlegada[]> {
 
 /**
  * Épica #15021 (B2a, N2): id del motivo del sistema con esa `clave`, para los tramos automáticos. Va en la
- * transacción del llamador. No filtra por `activo`: el motivo del sistema no se desactiva (409) y la 0362 lo deja
- * activo; aun así, un tramo automático no depende de ese flag. Si la clave no existe es una invariante rota (la 0362
+ * transacción del llamador. No filtra por `activo`: el motivo del sistema no se desactiva (409) y la 0363 lo deja
+ * activo; aun así, un tramo automático no depende de ese flag. Si la clave no existe es una invariante rota (la 0363
  * crea las dos): error interno, no de negocio.
  */
 export async function idMotivoLlegadaDelSistema(tx: DbOrTx, clave: ClaveMotivoLlegadaSistema): Promise<string> {
   const [m] = await tx.select({ id: M.id }).from(M).where(eq(M.clave, clave)).limit(1);
-  if (m === undefined) throw new Error(`Invariante rota: no existe el motivo de llegada del sistema con clave '${clave}' (lo crea la migración 0362)`);
+  if (m === undefined) throw new Error(`Invariante rota: no existe el motivo de llegada del sistema con clave '${clave}' (lo crea la migración 0363)`);
   return m.id;
 }
 

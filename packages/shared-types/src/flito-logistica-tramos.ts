@@ -1,7 +1,7 @@
 // FLITO Logística — tramos con medio y cobro una vez por trámite (Épica #15021, ADR-0062 (b) y (d)).
 //
 // Un tramo es un viaje (`flito_logistica_traslados`) con su MEDIO. Cada línea congela el concepto con que se fijó
-// su precio (`concepto_precio`). Las listas de aquí son las mismas que los CHECK de la migración 0362: si cambia
+// su precio (`concepto_precio`). Las listas de aquí son las mismas que los CHECK de la migración 0363: si cambia
 // una, cambia la otra.
 
 /** Cómo viaja un tramo. Las filas viejas quedan en `mensajero`. CHECK `ck_flito_log_traslados_medio`. */
@@ -67,7 +67,7 @@ export const EVENTOS_ORIGEN_TRAMO = ['manual', 'cierre_ot', 'recepcion_correo', 
 export type EventoOrigenTramo = (typeof EVENTOS_ORIGEN_TRAMO)[number];
 
 /**
- * Claves de los motivos de llegada a FLIT que usa el sistema (`flito_logistica_motivos_llegada.clave`). La 0362
+ * Claves de los motivos de llegada a FLIT que usa el sistema (`flito_logistica_motivos_llegada.clave`). La 0363
  * garantiza las dos, activas. Los tramos automáticos buscan su motivo por clave, nunca por nombre.
  */
 export const CLAVES_MOTIVO_LLEGADA_SISTEMA = ['ruta_por_flit', 'correo_externo'] as const;

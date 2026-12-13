@@ -1,4 +1,4 @@
--- 0362_flito_logistica_tramos_medio.sql
+-- 0363_flito_logistica_tramos_medio.sql
 -- Épica #15021 (pieza N1) — ADR-0062 (b), (d) y (e); diseño docs/diseno/epica-15021-logistica-recogida-del-dia.md
 --   §5.2 (clave de motivos) y §5.3 (tramos, líneas y firmas).
 -- Autor: equipo FLITO.
@@ -77,14 +77,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_log_traslados_evento
 -- ---------------------------------------------------------------------------
 -- 2. Líneas: concepto ampliado, cobro una vez por trámite y resolución de `sin_tarifa`
 -- ---------------------------------------------------------------------------
-DO $concepto_0362$
+DO $concepto_0363$
 BEGIN
   IF (SELECT character_maximum_length FROM information_schema.columns
        WHERE table_schema = current_schema() AND table_name = 'flito_logistica_traslado_lts'
          AND column_name = 'concepto_precio') < 30 THEN
     ALTER TABLE flito_logistica_traslado_lts ALTER COLUMN concepto_precio TYPE varchar(30);
   END IF;
-END $concepto_0362$;
+END $concepto_0363$;
 
 ALTER TABLE flito_logistica_traslado_lts ADD COLUMN IF NOT EXISTS cobra_en_linea_id uuid;
 ALTER TABLE flito_logistica_traslado_lts ADD COLUMN IF NOT EXISTS precio_fijado_por_id integer REFERENCES users(id);
@@ -161,7 +161,7 @@ INSERT INTO flito_logistica_motivos_llegada (nombre, clave, orden) VALUES
   ('Llega por correo / externo', 'correo_externo', 50)
 ON CONFLICT DO NOTHING;
 
-DO $motivos_0362$
+DO $motivos_0363$
 DECLARE
   adoptados int;
   faltan int;
@@ -180,7 +180,7 @@ BEGIN
    WHERE clave IN ('ruta_por_flit', 'correo_externo') AND activo = false;
   SELECT 2 - count(*) INTO faltan FROM flito_logistica_motivos_llegada WHERE clave IN ('ruta_por_flit', 'correo_externo');
   IF faltan > 0 THEN
-    RAISE EXCEPTION '0362: faltan % motivo(s) del sistema (ruta_por_flit / correo_externo)', faltan;
+    RAISE EXCEPTION '0363: faltan % motivo(s) del sistema (ruta_por_flit / correo_externo)', faltan;
   END IF;
-  RAISE NOTICE '0362: motivos del sistema listos; % adoptado(s) por nombre', adoptados;
-END $motivos_0362$;
+  RAISE NOTICE '0363: motivos del sistema listos; % adoptado(s) por nombre', adoptados;
+END $motivos_0363$;

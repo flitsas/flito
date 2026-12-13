@@ -13005,7 +13005,7 @@ paths:
                       - array
                       - "null"
                     items:
-                      "$ref": "#/components/schemas/Forma-581f9028e2"
+                      "$ref": "#/components/schemas/Forma-fe98182696"
                   totalTraslados:
                     type:
                       - number
@@ -42021,7 +42021,7 @@ paths:
                       sellada:
                         type: boolean
                       liquidacion:
-                        "$ref": "#/components/schemas/Forma-ab30ba5a4c"
+                        "$ref": "#/components/schemas/Forma-b013fb2e10"
                     required:
                       - sellada
                       - liquidacion
@@ -42045,7 +42045,7 @@ paths:
                           tramiteDigital:
                             "$ref": "#/components/schemas/Forma-79b9a31bc8"
                           logistica:
-                            "$ref": "#/components/schemas/Forma-c36baa4fc4"
+                            "$ref": "#/components/schemas/Forma-7e5c23c960"
                           serviciosAdicionales:
                             "$ref": "#/components/schemas/Forma-6cb54c2c7f"
                           baseGmf:
@@ -42290,7 +42290,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-ab30ba5a4c"
+                "$ref": "#/components/schemas/Forma-b013fb2e10"
         "400":
           description: Petición inválida.
           content:
@@ -42408,7 +42408,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-ab30ba5a4c"
+                "$ref": "#/components/schemas/Forma-b013fb2e10"
         "400":
           description: Petición inválida.
           content:
@@ -45556,12 +45556,22 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
         "422":
           description: No se puede procesar.
           content:
@@ -45698,12 +45708,22 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
         "422":
           description: No se puede procesar.
           content:
@@ -45850,12 +45870,22 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                required:
-                  - error
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
         "422":
           description: No se puede procesar.
           content:
@@ -49360,6 +49390,10 @@ paths:
                 mensajeroId:
                   type: integer
                   exclusiveMinimum: 0
+                medio:
+                  type: string
+                  enum:
+                    - mensajero
               required:
                 - companiaId
                 - destino
@@ -49368,6 +49402,20 @@ paths:
       responses:
         "200":
           description: "[por verificar] Respuesta exitosa: la forma no se pudo derivar del código."
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                required:
+                  - error
+                  - codigo
         "401":
           description: No autenticado.
           content:
@@ -55257,7 +55305,7 @@ paths:
               schema:
                 type: array
                 items:
-                  "$ref": "#/components/schemas/Forma-fc4a9e77a3"
+                  "$ref": "#/components/schemas/Forma-e7ace3daf8"
         "401":
           description: No autenticado.
           content:
@@ -55333,6 +55381,7 @@ paths:
                     - logistica
                     - logistica_cliente
                     - logistica_flit
+                    - logistica_flit_cliente
                     - tramite_digital
                 tipoTramite:
                   type:
@@ -55354,7 +55403,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-fc4a9e77a3"
+                "$ref": "#/components/schemas/Forma-e7ace3daf8"
         "400":
           description: Petición inválida.
           content:
@@ -56429,6 +56478,7 @@ paths:
                       - logistica
                       - logistica_cliente
                       - logistica_flit
+                      - logistica_flit_cliente
                       - tramite_digital
                   tipoTramite:
                     type:
@@ -56603,6 +56653,7 @@ paths:
                             - logistica
                             - logistica_cliente
                             - logistica_flit
+                            - logistica_flit_cliente
                             - tramite_digital
                         tipoTramite:
                           type:
@@ -56778,6 +56829,7 @@ paths:
               - logistica
               - logistica_cliente
               - logistica_flit
+              - logistica_flit_cliente
               - tramite_digital
           description: "Parámetro concepto, validado con el esquema de Zod de la ruta."
         - name: tipoTramite
@@ -56816,6 +56868,7 @@ paths:
                         - logistica
                         - logistica_cliente
                         - logistica_flit
+                        - logistica_flit_cliente
                         - tramite_digital
                     tipoTramite:
                       type:
@@ -149507,40 +149560,6 @@ components:
         - nombreArchivo
         - url
         - subidoEn
-    Forma-581f9028e2:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        documentoId:
-          type: string
-        trasladoId:
-          type: string
-        destino:
-          type: string
-          enum:
-            - flit
-            - cliente
-        conceptoPrecio:
-          type: string
-          enum:
-            - logistica_cliente
-            - logistica_flit
-        precio:
-          type: number
-        tarifaVigenciaId:
-          type:
-            - string
-            - "null"
-      required:
-        - id
-        - documentoId
-        - trasladoId
-        - destino
-        - conceptoPrecio
-        - precio
-        - tarifaVigenciaId
     Forma-59ce6c5983:
       description: Forma que comparten varias operaciones.
       type: object
@@ -151864,6 +151883,72 @@ components:
         - confianza
         - confiable
         - nivel
+    Forma-7e5c23c960:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tarifa:
+          type:
+            - number
+            - "null"
+        viajes:
+          type:
+            - array
+            - "null"
+          items:
+            "$ref": "#/components/schemas/Forma-db2e3b2f1b"
+        totalViajes:
+          type:
+            - number
+            - "null"
+        traslados:
+          type:
+            - array
+            - "null"
+          items:
+            "$ref": "#/components/schemas/Forma-fe98182696"
+        origenValor:
+          type:
+            - string
+            - "null"
+          enum:
+            - documental
+            - tarifa
+            - catalogo
+            - null
+        diferencia:
+          type:
+            - object
+            - "null"
+          properties:
+            comprobanteId:
+              type: string
+            importe:
+              type: number
+            aceptada:
+              type: boolean
+          required:
+            - comprobanteId
+            - importe
+            - aceptada
+        valor:
+          type:
+            - number
+            - "null"
+        origen:
+          type: string
+        bloquea:
+          type: boolean
+      required:
+        - tarifa
+        - viajes
+        - totalViajes
+        - traslados
+        - origenValor
+        - diferencia
+        - valor
+        - origen
+        - bloquea
     Forma-7ea07854bf:
       description: Forma que comparten varias operaciones.
       type: object
@@ -153843,69 +153928,6 @@ components:
         - string
         - types
         - columns
-    Forma-ab30ba5a4c:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        estado:
-          type: string
-          enum:
-            - liquidado
-            - facturado
-        liquidadoEn:
-          type: string
-        facturadoEn:
-          type:
-            - string
-            - "null"
-        tramiteId:
-          type: string
-        idFlit:
-          type: string
-        soat:
-          "$ref": "#/components/schemas/Forma-08e08aea66"
-        impuesto:
-          "$ref": "#/components/schemas/Forma-08e08aea66"
-        derecho:
-          "$ref": "#/components/schemas/Forma-08e08aea66"
-        tramiteDigital:
-          "$ref": "#/components/schemas/Forma-79b9a31bc8"
-        logistica:
-          "$ref": "#/components/schemas/Forma-c36baa4fc4"
-        serviciosAdicionales:
-          "$ref": "#/components/schemas/Forma-6cb54c2c7f"
-        baseGmf:
-          type: number
-        tasaGmf:
-          type: number
-        valorGmf:
-          type: number
-        total:
-          type: number
-        faltantes:
-          type: array
-          items:
-            type: string
-      required:
-        - id
-        - estado
-        - liquidadoEn
-        - facturadoEn
-        - tramiteId
-        - idFlit
-        - soat
-        - impuesto
-        - derecho
-        - tramiteDigital
-        - logistica
-        - serviciosAdicionales
-        - baseGmf
-        - tasaGmf
-        - valorGmf
-        - total
-        - faltantes
     Forma-ab3a37abca:
       description: Forma que comparten varias operaciones.
       type: object
@@ -154182,6 +154204,69 @@ components:
         - sha256
         - solicitadoAt
         - firmadoAt
+    Forma-b013fb2e10:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        estado:
+          type: string
+          enum:
+            - liquidado
+            - facturado
+        liquidadoEn:
+          type: string
+        facturadoEn:
+          type:
+            - string
+            - "null"
+        tramiteId:
+          type: string
+        idFlit:
+          type: string
+        soat:
+          "$ref": "#/components/schemas/Forma-08e08aea66"
+        impuesto:
+          "$ref": "#/components/schemas/Forma-08e08aea66"
+        derecho:
+          "$ref": "#/components/schemas/Forma-08e08aea66"
+        tramiteDigital:
+          "$ref": "#/components/schemas/Forma-79b9a31bc8"
+        logistica:
+          "$ref": "#/components/schemas/Forma-7e5c23c960"
+        serviciosAdicionales:
+          "$ref": "#/components/schemas/Forma-6cb54c2c7f"
+        baseGmf:
+          type: number
+        tasaGmf:
+          type: number
+        valorGmf:
+          type: number
+        total:
+          type: number
+        faltantes:
+          type: array
+          items:
+            type: string
+      required:
+        - id
+        - estado
+        - liquidadoEn
+        - facturadoEn
+        - tramiteId
+        - idFlit
+        - soat
+        - impuesto
+        - derecho
+        - tramiteDigital
+        - logistica
+        - serviciosAdicionales
+        - baseGmf
+        - tasaGmf
+        - valorGmf
+        - total
+        - faltantes
     Forma-b0d0eb5019:
       description: Forma que comparten varias operaciones.
       type: object
@@ -155554,72 +155639,6 @@ components:
         - activo
         - creadoEn
         - actualizadoEn
-    Forma-c36baa4fc4:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        tarifa:
-          type:
-            - number
-            - "null"
-        viajes:
-          type:
-            - array
-            - "null"
-          items:
-            "$ref": "#/components/schemas/Forma-db2e3b2f1b"
-        totalViajes:
-          type:
-            - number
-            - "null"
-        traslados:
-          type:
-            - array
-            - "null"
-          items:
-            "$ref": "#/components/schemas/Forma-581f9028e2"
-        origenValor:
-          type:
-            - string
-            - "null"
-          enum:
-            - documental
-            - tarifa
-            - catalogo
-            - null
-        diferencia:
-          type:
-            - object
-            - "null"
-          properties:
-            comprobanteId:
-              type: string
-            importe:
-              type: number
-            aceptada:
-              type: boolean
-          required:
-            - comprobanteId
-            - importe
-            - aceptada
-        valor:
-          type:
-            - number
-            - "null"
-        origen:
-          type: string
-        bloquea:
-          type: boolean
-      required:
-        - tarifa
-        - viajes
-        - totalViajes
-        - traslados
-        - origenValor
-        - diferencia
-        - valor
-        - origen
-        - bloquea
     Forma-c500c88217:
       description: Forma que comparten varias operaciones.
       type: object
@@ -157974,6 +157993,48 @@ components:
         - tiposTramiteConPlaca
         - actualizadoEn
         - actualizadoPorNombre
+    Forma-e7ace3daf8:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        companiaId:
+          type: number
+        companiaNombre:
+          type:
+            - string
+            - "null"
+        concepto:
+          type: string
+          enum:
+            - logistica
+            - logistica_cliente
+            - logistica_flit
+            - logistica_flit_cliente
+            - tramite_digital
+        tipoTramite:
+          type:
+            - string
+            - "null"
+        valor:
+          type: number
+        activo:
+          type: boolean
+        actualizadoEn:
+          type: string
+        vigenteDesde:
+          type: string
+      required:
+        - id
+        - companiaId
+        - companiaNombre
+        - concepto
+        - tipoTramite
+        - valor
+        - activo
+        - actualizadoEn
+        - vigenteDesde
     Forma-e80edef4f0:
       description: Forma que comparten varias operaciones.
       type: object
@@ -158677,47 +158738,6 @@ components:
         - optimisticV
         - createdAt
         - updatedAt
-    Forma-fc4a9e77a3:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        companiaId:
-          type: number
-        companiaNombre:
-          type:
-            - string
-            - "null"
-        concepto:
-          type: string
-          enum:
-            - logistica
-            - logistica_cliente
-            - logistica_flit
-            - tramite_digital
-        tipoTramite:
-          type:
-            - string
-            - "null"
-        valor:
-          type: number
-        activo:
-          type: boolean
-        actualizadoEn:
-          type: string
-        vigenteDesde:
-          type: string
-      required:
-        - id
-        - companiaId
-        - companiaNombre
-        - concepto
-        - tipoTramite
-        - valor
-        - activo
-        - actualizadoEn
-        - vigenteDesde
     Forma-fcb55c0d84:
       description: Forma que comparten varias operaciones.
       type: object
@@ -159052,6 +159072,43 @@ components:
         - evidenciaStorageKey
         - estado
         - createdAt
+    Forma-fe98182696:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        documentoId:
+          type: string
+        trasladoId:
+          type: string
+        destino:
+          type: string
+          enum:
+            - flit
+            - cliente
+        conceptoPrecio:
+          type: string
+          enum:
+            - logistica_cliente
+            - logistica_flit
+            - logistica_flit_cliente
+            - costo_externo
+            - sin_cobro
+        precio:
+          type: number
+        tarifaVigenciaId:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - documentoId
+        - trasladoId
+        - destino
+        - conceptoPrecio
+        - precio
+        - tarifaVigenciaId
     Forma-fee7e39b31:
       description: Forma que comparten varias operaciones.
       type: object

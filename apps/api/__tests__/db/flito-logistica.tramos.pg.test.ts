@@ -162,11 +162,11 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
-  it('motivos del sistema sembrados por la 0362: 409 al desactivar o renombrar, y siguen igual', async () => {
+  it('motivos del sistema sembrados por la 0363: 409 al desactivar o renombrar, y siguen igual', async () => {
     await conMundo(async (m) => {
       const sistema = await m.tx`SELECT id, nombre, activo FROM flito_logistica_motivos_llegada WHERE clave IN ('ruta_por_flit', 'correo_externo') ORDER BY clave`;
       expect(sistema).toHaveLength(2);
-      expect(sistema.map((s) => s.activo)).toEqual([true, true]); // la 0362 los deja activos
+      expect(sistema.map((s) => s.activo)).toEqual([true, true]); // la 0363 los deja activos
       for (const s of sistema) {
         expect((await rechazo(motivosSvc.cambiarEstadoMotivoLlegada(s.id as string, false))).name).toBe('MotivoLlegadaDelSistemaError');
         expect((await rechazo(motivosSvc.actualizarMotivoLlegada(s.id as string, { nombre: `Otro ${sello()}` }))).name).toBe('MotivoLlegadaDelSistemaError');
@@ -186,7 +186,7 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
-  it('CHECK `cobra_en` de la 0362: el puntero de cobro solo en una `incluido`, nunca a sí misma, y con concepto NULL tampoco', async () => {
+  it('CHECK `cobra_en` de la 0363: el puntero de cobro solo en una `incluido`, nunca a sí misma, y con concepto NULL tampoco', async () => {
     await conMundo(async (m) => {
       await tarifa(m, 'logistica_flit', 9000);
       const { lt, placa } = await tramite(m);
@@ -209,7 +209,7 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
-  it('CHECK de la 0362: medio fuera de su ruta y firma de sesión sin usuario los rechaza la base', async () => {
+  it('CHECK de la 0363: medio fuera de su ruta y firma de sesión sin usuario los rechaza la base', async () => {
     await conMundo(async (m) => {
       const fallo = async (q: Promise<unknown>) => { try { await q; return null; } catch (e) { return (e as { constraint_name?: string }).constraint_name ?? null; } };
       await m.tx`SAVEPOINT a`;

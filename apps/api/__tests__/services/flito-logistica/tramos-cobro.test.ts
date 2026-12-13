@@ -1,6 +1,7 @@
 // Épica #15021 (N1, ADR-0062 C1, diseño §3.10 y §13.6) — el cobro va una vez por trámite y, si sale la línea que cobra
 // con otra viva del mismo trámite en el tramo, el cobro pasa a esa (mismo precio, concepto y vigencia; sin recálculo).
-// La bitácora `cobro_trasladado` NO se aserta: llega con otra rama (marcador [COBRO-TRASLADADO] en el núcleo).
+// Cada traslado deja un `cobro_trasladado` en la bitácora de los dos documentos, sin cambio de estado y con payload solo
+// de ids (`{ trasladoId, de, a }`).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { chain } from '../../helpers/db.js';
 
@@ -21,7 +22,7 @@ vi.mock('../../../src/modules/flito-logistica/flito-logistica.acta-pdf.js', () =
 
 const { planDeCobro, trasladarCobro, TIPOS_DOCUMENTO_TRAMO } = await import('../../../src/modules/flito-logistica/flito-logistica-traslados.nucleo.js');
 const ciclo = await import('../../../src/modules/flito-logistica/flito-logistica-traslados-ciclo.service.js');
-const { flitoLogisticaTrasladoLts } = await import('../../../src/db/schema.js');
+const { flitoLogisticaTrasladoLts, flitoLogisticaEventos } = await import('../../../src/db/schema.js');
 
 const ctx = { userId: 1, username: 'op', role: 'admin', operaAjenas: true };
 const TR = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -32,12 +33,23 @@ const nuevoId = () => `linea-${n++}`;
 
 type SetOp = { tabla: unknown; valores: Record<string, unknown> };
 let sets: SetOp[];
+let inserts: SetOp[];
 const cobrosEscritos = () => sets.filter((s) => s.tabla === flitoLogisticaTrasladoLts && 'conceptoPrecio' in s.valores).map((s) => s.valores);
+const eventosCobro = () => inserts
+  .filter((i) => i.tabla === flitoLogisticaEventos && i.valores.tipo === 'cobro_trasladado').map((i) => i.valores);
+/** Payload del traslado LT → placa: solo ids. */
+const PAYLOAD = { trasladoId: TR, de: { lineaId: 'l-lt', documentoId: 'd-lt' }, a: { lineaId: 'l-placa', documentoId: 'd-placa' } };
+/** Exactamente un `cobro_trasladado` por documento, en este orden (el que deja de cobrar, el que pasa a cobrar). */
+const eventoCobro = (documentoId: string, estado: string) => expect.objectContaining({
+  documentoId, estadoAnterior: estado, estadoNuevo: estado, tipo: 'cobro_trasladado', trasladoId: TR, actorId: 1, payload: PAYLOAD,
+});
 
 beforeEach(() => {
-  n = 0; sets = [];
+  n = 0; sets = []; inserts = [];
   selectMock.mockReset().mockReturnValue(chain([]));
-  insertMock.mockReset().mockImplementation(() => ({ values: () => chain([]) }));
+  insertMock.mockReset().mockImplementation((tabla: unknown) => ({
+    values: (valores: Record<string, unknown>) => { inserts.push({ tabla, valores }); return chain([]); },
+  }));
   updateMock.mockReset().mockImplementation((tabla: unknown) => ({
     set: (valores: Record<string, unknown>) => { sets.push({ tabla, valores }); return chain([]); },
   }));
@@ -86,13 +98,15 @@ describe('traslado del cobro (trasladarCobro)', () => {
     ['d-lt', { tipo: 'licencia_transito', estado: 'clasificado' }], ['d-placa', { tipo: 'placa', estado: 'en_flit' }],
     ['d-a-otro', { tipo: 'otro', estado: 'en_flit' }],
   ]);
-  const exec = { update: updateMock } as never;
+  const exec = { update: updateMock, insert: insertMock } as never;
 
   it('sale la que cobra: la placa (antes que «otro», aunque su id sea mayor) recibe precio, concepto y vigencia; «otro» pasa a colgar de ella', async () => {
     const hechos = await trasladarCobro(exec, { trasladoId: TR, salen: [cobra], vivas: [otro, placa], documentos, ctx });
     expect(cobrosEscritos()).toEqual([{ conceptoPrecio: 'logistica_flit', precio: '9000.00', tarifaVigenciaId: 'vig-flit', cobraEnLineaId: null }]);
     expect(sets.filter((s) => s.tabla === flitoLogisticaTrasladoLts).map((s) => s.valores)).toContainEqual({ cobraEnLineaId: 'l-placa' });
     expect(hechos).toEqual([{ de: { lineaId: 'l-lt', documentoId: 'd-lt' }, a: { lineaId: 'l-placa', documentoId: 'd-placa' }, concepto: 'logistica_flit', precio: 9000 }]);
+    // «otro» solo cambia de puntero: no cobra, no lleva evento.
+    expect(eventosCobro()).toEqual([eventoCobro('d-lt', 'clasificado'), eventoCobro('d-placa', 'en_flit')]);
   });
 
   it('sin precio (`sin_tarifa`) se traslada igual: concepto `sin_tarifa`, precio null', async () => {
@@ -104,6 +118,15 @@ describe('traslado del cobro (trasladarCobro)', () => {
     expect(await trasladarCobro(exec, { trasladoId: TR, salen: [placa], vivas: [cobra], documentos, ctx })).toEqual([]);
     expect(await trasladarCobro(exec, { trasladoId: TR, salen: [cobra], vivas: [], documentos, ctx })).toEqual([]);
     expect(sets).toEqual([]);
+    expect(inserts).toEqual([]);
+  });
+
+  it('sin el estado de uno de los dos documentos: error de invariante antes de escribir (no inventa un estado)', async () => {
+    const sinPlaca = new Map([...documentos].filter(([id]) => id !== 'd-placa'));
+    await expect(trasladarCobro(exec, { trasladoId: TR, salen: [cobra], vivas: [placa], documentos: sinPlaca, ctx }))
+      .rejects.toThrow(/Invariante rota.*d-placa/);
+    expect(sets).toEqual([]);
+    expect(inserts).toEqual([]);
   });
 });
 
@@ -124,27 +147,41 @@ describe('el ciclo llama al traslado del cobro', () => {
     const r = await ciclo.firmarLlegadaFlit(TR, { firma: 'iVBORw0KGgo=', ltsDevueltas: ['d-lt'] }, ctx);
     expect(r).toMatchObject({ entregados: 1, devueltos: 1 });
     expect(cobrosEscritos()).toEqual([{ conceptoPrecio: 'logistica_flit', precio: '9000.00', tarifaVigenciaId: 'vig-flit', cobraEnLineaId: null }]);
+    // La LT vuelve a `clasificado` (origen organismo) y la placa queda `en_flit`: cada una con su estado tras el cierre.
+    expect(eventosCobro()).toEqual([eventoCobro('d-lt', 'clasificado'), eventoCobro('d-placa', 'en_flit')]);
   });
 
   it('entrega completa: nada sale, nada se traslada (la placa sigue `incluido`)', async () => {
     colaCierre([LIN_LT, LIN_PLACA], DOCS);
     await ciclo.firmarLlegadaFlit(TR, { firma: 'iVBORw0KGgo=' }, ctx);
     expect(cobrosEscritos()).toEqual([]);
+    expect(eventosCobro()).toEqual([]);
   });
 
   it('devolver todo el viaje: salen las dos, ninguna queda viva para recibir el cobro (precio intacto)', async () => {
     colaCierre([LIN_LT, LIN_PLACA], DOCS);
     await ciclo.devolverTraslado(TR, 'no estaba', ctx);
     expect(cobrosEscritos()).toEqual([]);
+    expect(eventosCobro()).toEqual([]);
+  });
+
+  it('devolver con otra línea viva del trámite en el tramo (fuera de ruta): la placa recibe el cobro y queda `cobro_trasladado` en los dos documentos', async () => {
+    // Solo sale la LT (`en_ruta`); la devolución no carga el documento de la placa y el traslado lo lee con su estado.
+    colaCierre([LIN_LT, { ...LIN_PLACA, estado: 'registrado' }], [DOCS[0]]);
+    selectMock.mockReturnValueOnce(chain([{ id: 'd-placa', estado: 'en_acta', tipo: 'placa' }]));
+    await ciclo.devolverTraslado(TR, 'no estaba', ctx);
+    expect(cobrosEscritos()).toEqual([{ conceptoPrecio: 'logistica_flit', precio: '9000.00', tarifaVigenciaId: 'vig-flit', cobraEnLineaId: null }]);
+    expect(eventosCobro()).toEqual([eventoCobro('d-lt', 'clasificado'), eventoCobro('d-placa', 'en_acta')]);
   });
 
   it('anular el viaje registrado: todas sus líneas se anulan, no hay a quién trasladar', async () => {
     colaCierre([{ ...LIN_LT, estado: 'registrado' }, { ...LIN_PLACA, estado: 'registrado' }], DOCS, { estado: 'registrado' });
     await ciclo.anularTraslado(TR, 'error', ctx);
     expect(cobrosEscritos()).toEqual([]);
+    expect(eventosCobro()).toEqual([]);
   });
 
-  it('reversa de la LT entregada (anularLineaEntregadaSiHay) con la placa entregada viva: la placa recibe el cobro', async () => {
+  it('reversa de la LT entregada (anularLineaEntregadaSiHay) con la placa entregada viva: la placa recibe el cobro y queda `cobro_trasladado` en los dos documentos', async () => {
     selectMock
       .mockReturnValueOnce(chain([{ id: 'l-lt', trasladoId: TR, estado: 'entregado', precio: '9000.00', conceptoPrecio: 'logistica_flit', tarifaVigenciaId: 'vig-flit', tieneIncluidas: true }]))
       .mockReturnValueOnce(chain([{ id: 'd-lt', estado: 'en_flit' }]))
@@ -152,9 +189,12 @@ describe('el ciclo llama al traslado del cobro', () => {
     const exec = { select: selectMock, insert: insertMock, update: updateMock } as never;
     expect(await ciclo.anularLineaEntregadaSiHay(exec, 'd-lt', ctx, 'reversa', 'clasificado' as never)).toBe(true);
     expect(cobrosEscritos()).toEqual([{ conceptoPrecio: 'logistica_flit', precio: '9000.00', tarifaVigenciaId: 'vig-flit', cobraEnLineaId: null }]);
+    // §3.10: se anula la línea que cobra y queda viva otra del trámite en el tramo. La LT con el estado al que la lleva la
+    // reversa (`clasificado`); la placa, con el suyo (`en_flit`).
+    expect(eventosCobro()).toEqual([eventoCobro('d-lt', 'clasificado'), eventoCobro('d-placa', 'en_flit')]);
   });
 
-  it('reversa de una línea sin `incluido` vivas: ni busca dependientes ni escribe cobro', async () => {
+  it('reversa de una línea sin `incluido` vivas: ni busca dependientes ni escribe cobro, ni `cobro_trasladado`', async () => {
     selectMock
       .mockReturnValueOnce(chain([{ id: 'l-lt', trasladoId: TR, estado: 'entregado', precio: '9000.00', conceptoPrecio: 'logistica_flit', tarifaVigenciaId: 'vig-flit', tieneIncluidas: false }]))
       .mockReturnValueOnce(chain([{ id: 'd-lt', estado: 'en_flit' }]));
@@ -162,5 +202,6 @@ describe('el ciclo llama al traslado del cobro', () => {
     await ciclo.anularLineaEntregadaSiHay(exec, 'd-lt', ctx, 'reversa', 'clasificado' as never);
     expect(selectMock).toHaveBeenCalledTimes(2);
     expect(cobrosEscritos()).toEqual([]);
+    expect(eventosCobro()).toEqual([]);
   });
 });

@@ -141,7 +141,10 @@ describe('AC1 — despachar viaje registrado: LT despachado, líneas y traslado 
     txCiclo();
     const r = await despacharTraslado(TR, { mensajeroId: 9 }, ctxAdmin);
     expect(r.estado).toBe('en_ruta');
-    expect(firmasDe('entrega')).toHaveLength(0);
+    // Épica #15021 (ADR-0062 (e)): sin imagen, el despacho graba la firma de la sesión de quien despacha.
+    const firmas = firmasDe('entrega');
+    expect(firmas).toHaveLength(1);
+    expect(firmas[0].valores).toMatchObject({ rol: 'entrega', modo: 'sesion', firmaStorageKey: null, usuarioId: 1, nombre: 'op' });
   });
 });
 

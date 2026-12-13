@@ -1,6 +1,6 @@
-// Épica #15021 (N1, 0362) — los motivos de llegada del sistema (`clave`: `ruta_por_flit`, `correo_externo`) no se
+// Épica #15021 (N1, 0363) — los motivos de llegada del sistema (`clave`: `ruta_por_flit`, `correo_externo`) no se
 // desactivan ni se renombran: 409 `MOTIVO_LLEGADA_DEL_SISTEMA`. El orden sí cambia. Los demás motivos, como siempre.
-// La semilla de la 0362 se comprueba contra el SQL (estático); contra la base, en `db/flito-logistica.tramos.pg.test.ts`.
+// La semilla de la 0363 se comprueba contra el SQL (estático); contra la base, en `db/flito-logistica.tramos.pg.test.ts`.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
@@ -71,7 +71,7 @@ describe('idMotivoLlegadaDelSistema (B2a, N2)', () => {
     expect(selectMock).not.toHaveBeenCalled();
   });
 
-  it('clave que no existe → error de invariante (la 0362 crea las dos), no un error de negocio', async () => {
+  it('clave que no existe → error de invariante (la 0363 crea las dos), no un error de negocio', async () => {
     const e = await idMotivoLlegadaDelSistema({ select: vi.fn().mockReturnValue(chain([])) } as never, 'ruta_por_flit')
       .catch((x: unknown) => x as Error & { status?: number; codigo?: string });
     expect(e).toBeInstanceOf(Error);
@@ -96,8 +96,8 @@ describe('motivo sin clave y motivo inexistente: como antes', () => {
   });
 });
 
-describe('semilla de la 0362 (estático)', () => {
-  const sql = leerMigracion('0362_flito_logistica_tramos_medio.sql');
+describe('semilla de la 0363 (estático)', () => {
+  const sql = leerMigracion('0363_flito_logistica_tramos_medio.sql');
   const limpio = sql.replace(/--[^\n]*/g, '');
 
   it('siembra las dos claves con ON CONFLICT DO NOTHING, adopta por nombre y falla si faltan', () => {
@@ -119,14 +119,14 @@ describe('semilla de la 0362 (estático)', () => {
   });
 
   it('sin control de transacción (lo pone el runner) y con su número sin colisión', async () => {
-    expect(scanForTxControl('0362_flito_logistica_tramos_medio.sql', sql)).toEqual([]);
+    expect(scanForTxControl('0363_flito_logistica_tramos_medio.sql', sql)).toEqual([]);
     const { readdirSync } = await import('node:fs');
     const path = await import('node:path');
     const { fileURLToPath } = await import('node:url');
     const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/db/migrations');
     const archivos = readdirSync(dir);
-    expect(archivos.filter((f) => f.startsWith('0362_'))).toEqual(['0362_flito_logistica_tramos_medio.sql']);
-    expect(archivos.filter((f) => f.startsWith('0363_'))).toEqual(['0363_flito_tarifas_logistica_flit_cliente.sql']);
-    expect(scanForTxControl('0363_flito_tarifas_logistica_flit_cliente.sql', leerMigracion('0363_flito_tarifas_logistica_flit_cliente.sql'))).toEqual([]);
+    expect(archivos.filter((f) => f.startsWith('0363_'))).toEqual(['0363_flito_logistica_tramos_medio.sql']);
+    expect(archivos.filter((f) => f.startsWith('0364_'))).toEqual(['0364_flito_tarifas_logistica_flit_cliente.sql']);
+    expect(scanForTxControl('0364_flito_tarifas_logistica_flit_cliente.sql', leerMigracion('0364_flito_tarifas_logistica_flit_cliente.sql'))).toEqual([]);
   });
 });

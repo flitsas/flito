@@ -163,8 +163,8 @@ async function regenerarPdf(actaId: string, que: string, ctx: LogisticaCtx): Pro
 }
 
 /**
- * §3.10: las líneas que salen ceden su cobro a las `incluido` vivas del mismo tramo. `estadoDe`: el estado del
- * documento DESPUÉS del movimiento (lo usará la bitácora del traslado del cobro). Sin `incluido` vivas no escribe.
+ * §3.10: las líneas que salen ceden su cobro a las `incluido` vivas del mismo tramo. `estadoDe`: el estado de cada
+ * documento de `docs` DESPUÉS del movimiento (va en la bitácora `cobro_trasladado`). Sin `incluido` vivas no escribe.
  */
 async function cederCobro(
   tx: DbOrTx, d: {
@@ -178,6 +178,15 @@ async function cederCobro(
   const documentos = new Map<string, DocumentoCobro>(
     d.docs.map((doc) => [doc.id, { tipo: doc.tipo, estado: d.estadoDe(doc.id) }]),
   );
+  // Una viva que el llamador no cargó (la devolución solo lee las `en_ruta`) no se movió en esta operación: su tipo
+  // ordena el traslado y su estado actual es el de la base. Lectura sin bloqueo: el evento no cambia el documento.
+  const faltan = vivas.map((l) => l.documentoId).filter((id) => !documentos.has(id));
+  if (faltan.length) {
+    const leidos = await tx.select({
+      id: flitoLogisticaDocumentos.id, estado: flitoLogisticaDocumentos.estado, tipo: flitoLogisticaDocumentos.tipo,
+    }).from(flitoLogisticaDocumentos).where(inArray(flitoLogisticaDocumentos.id, faltan));
+    for (const doc of leidos) documentos.set(doc.id, { tipo: doc.tipo, estado: doc.estado });
+  }
   await trasladarCobro(tx, { trasladoId: d.trasladoId, salen: d.salen, vivas, documentos, ctx: d.ctx });
 }
 

@@ -30,7 +30,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
-  EstadoActaLogistica, EstadoDocumentoLogistica, MEDIOS_TRAMO_EXTERNOS, TipoDocumentoLogistica, medioAdmitidoEnRuta,
+  EstadoActaLogistica, EstadoDocumentoLogistica, EventoDocumentoLogisticaTipo, MEDIOS_TRAMO_EXTERNOS, TipoDocumentoLogistica,
+  medioAdmitidoEnRuta,
   type ConceptoLineaTramo, type EventoOrigenTramo, type MedioTramo,
 } from '@operaciones/shared-types';
 import {
@@ -184,7 +185,7 @@ export function planDeCobro(
   return plan;
 }
 
-/** Ruta y datos del medio: el mismo predicado que los CHECK de la 0362, antes de cualquier INSERT. */
+/** Ruta y datos del medio: el mismo predicado que los CHECK de la 0363, antes de cualquier INSERT. */
 function exigirMedio(i: CrearTramoInput): void {
   if (!medioAdmitidoEnRuta(i.origen, i.destino, i.medio)) throw new MedioTramoNoAdmitidoError(i.medio, i.origen, i.destino);
   if (!(MEDIOS_TRAMO_EXTERNOS as readonly string[]).includes(i.medio)) return;
@@ -388,7 +389,8 @@ export interface CobroTrasladado {
  * `vivas`: las que siguen vivas en el MISMO tramo. Si sale la línea que cobra y queda viva una `incluido` suya, la
  * primera de ellas (LT antes que placa, luego documento) recibe el mismo precio, concepto y vigencia y deja de ser
  * `incluido`; las demás `incluido` vivas pasan a colgar de ella. Las que salen conservan su precio (historial).
- * Sin `incluido` vivas no escribe nada.
+ * Cada traslado deja un `cobro_trasladado` en la bitácora de los dos documentos. Sin `incluido` vivas no escribe nada.
+ * `documentos` trae el tipo y el estado actual de los dos documentos de cada traslado.
  */
 export async function trasladarCobro(
   tx: DbOrTx,
@@ -397,12 +399,19 @@ export async function trasladarCobro(
     salen: ReadonlyArray<LineaCobro>;
     vivas: ReadonlyArray<LineaCobro>;
     documentos: ReadonlyMap<string, DocumentoCobro>;
-    /** Para la bitácora del traslado (ver [COBRO-TRASLADADO]). */
+    /** Actor de la bitácora `cobro_trasladado`. */
     ctx: LogisticaCtx;
   },
 ): Promise<CobroTrasladado[]> {
   const hechos: CobroTrasladado[] = [];
   const tipoDe = (id: string) => d.documentos.get(id)?.tipo;
+  const estadoActual = (id: string): string => {
+    const estado = d.documentos.get(id)?.estado;
+    if (estado === undefined) {
+      throw new Error(`Invariante rota: el traslado del cobro del tramo ${d.trasladoId} no trae el estado del documento ${id}`);
+    }
+    return estado;
+  };
   for (const s of d.salen) {
     if (s.conceptoPrecio === 'incluido') continue;
     const [nueva, ...resto] = d.vivas
@@ -411,23 +420,27 @@ export async function trasladarCobro(
         { tipo: tipoDe(a.documentoId), documentoId: a.documentoId }, { tipo: tipoDe(b.documentoId), documentoId: b.documentoId },
       ));
     if (!nueva) continue;
+    // El que deja de cobrar y el que pasa a cobrar, con su estado actual: se resuelve antes de escribir nada.
+    const bitacora = [s.documentoId, nueva.documentoId].map((id) => ({ id, estado: estadoActual(id) }));
     const precio = numeroONulo(s.precio);
     await tx.update(L).set({
       conceptoPrecio: s.conceptoPrecio ?? null, precio: precio == null ? null : aNumeric(precio),
       tarifaVigenciaId: s.tarifaVigenciaId ?? null, cobraEnLineaId: null,
     }).where(eq(L.id, nueva.id));
     if (resto.length) await tx.update(L).set({ cobraEnLineaId: nueva.id }).where(inArray(L.id, resto.map((r) => r.id)));
-    hechos.push({
+    const hecho: CobroTrasladado = {
       de: { lineaId: s.id, documentoId: s.documentoId }, a: { lineaId: nueva.id, documentoId: nueva.documentoId },
       concepto: s.conceptoPrecio ?? null, precio,
-    });
-    // [COBRO-TRASLADADO] §3.10 — punto único de la bitácora del traslado del cobro. Esta pieza NO lo escribe (el tipo
-    // `cobro_trasladado` llega con otra rama). Va aquí, una sola llamada en los dos documentos:
-    //   for (const id of [s.documentoId, nueva.documentoId]) {
-    //     const estado = d.documentos.get(id)!.estado;
-    //     await insertarEvento(tx, { id, estado }, estado, d.ctx, { tipo: 'cobro_trasladado', trasladoId: d.trasladoId,
-    //       payload: { trasladoId: d.trasladoId, de: hechos.at(-1)!.de, a: hechos.at(-1)!.a } });
-    //   }
+    };
+    hechos.push(hecho);
+    // §3.10 — punto único de la bitácora del traslado del cobro: un `cobro_trasladado` en cada uno de los dos
+    // documentos. No cambia el estado (anterior = nuevo = el actual) y el payload lleva solo ids.
+    const payload = { trasladoId: d.trasladoId, de: hecho.de, a: hecho.a };
+    for (const doc of bitacora) {
+      await insertarEvento(tx, doc, doc.estado, d.ctx, {
+        tipo: EventoDocumentoLogisticaTipo.COBRO_TRASLADADO, trasladoId: d.trasladoId, payload,
+      });
+    }
   }
   if (hechos.length) log.info({ trasladoId: d.trasladoId, trasladados: hechos.length }, 'cobro trasladado');
   return hechos;

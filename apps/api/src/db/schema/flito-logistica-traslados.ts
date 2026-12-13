@@ -57,7 +57,7 @@ export const flitoLogisticaTraslados = pgTable('flito_logistica_traslados', {
   registradoEn: timestamp('registrado_en', { withTimezone: true }).notNull().defaultNow(),
   /** true = backfill de actas previas a esta HU (sin precio retroactivo). */
   legado: boolean('legado').notNull().default(false),
-  // Épica #15021 (ADR-0062 (b), diseño §5.3, migración 0362): el tramo con su medio y el evento que lo creó.
+  // Épica #15021 (ADR-0062 (b), diseño §5.3, migración 0363): el tramo con su medio y el evento que lo creó.
   /** 'mensajero' | 'correo_externo' | 'paqueteria' | 'tercero'. Las filas viejas quedan en `mensajero`. */
   medio: varchar('medio', { length: 15 }).notNull().default('mensajero'),
   transportadora: varchar('transportadora', { length: 120 }),
@@ -105,7 +105,7 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   estado: varchar('estado', { length: 12 }).notNull().default('registrado'),
   /**
    * `CONCEPTOS_LINEA_TRAMO` (shared-types): 'logistica_cliente' | 'logistica_flit' | 'logistica_flit_cliente' |
-   * 'costo_externo' | 'incluido' | 'sin_cobro' | 'sin_tarifa' | 'legado'. varchar(30) desde la 0362.
+   * 'costo_externo' | 'incluido' | 'sin_cobro' | 'sin_tarifa' | 'legado'. varchar(30) desde la 0363.
    */
   conceptoPrecio: varchar('concepto_precio', { length: 30 }),
   /** NULL solo si `concepto_precio` es 'legado' o 'sin_tarifa'. Nunca se borra: es el historial de lo cobrado. */
@@ -114,7 +114,7 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   /**
    * Épica #15021 (§3.10, cobro una vez por trámite): en una línea `incluido`, la línea del mismo trámite y tramo que
    * cobra. La FK a la propia tabla (`cobraEnLineaFk`) y el CHECK `cobraEnCk` están abajo, en la config de la tabla,
-   * igual que en la 0362: una auto-referencia no se declara en la columna.
+   * igual que en la 0363: una auto-referencia no se declara en la columna.
    */
   cobraEnLineaId: uuid('cobra_en_linea_id'),
   /** Quién y cuándo resolvió una línea `sin_tarifa` («Aplicar tarifa»). */
@@ -140,7 +140,7 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   destinoCk: check('ck_flito_log_traslado_lts_destino', sql`${t.destino} IN ('flit','cliente')`),
   estadoCk: check('ck_flito_log_traslado_lts_estado', sql`${t.estado} IN ('registrado','en_ruta','entregado','devuelto','anulado')`),
   precioCk: check('ck_flito_log_traslado_lts_precio', sql`${t.precio} IS NULL OR ${t.precio} >= 0`),
-  // 0362: reemplaza a `precio IS NOT NULL OR concepto_precio = 'legado'` (un evento sin tarifa no falla, ADR-0062 (d)).
+  // 0363: reemplaza a `precio IS NOT NULL OR concepto_precio = 'legado'` (un evento sin tarifa no falla, ADR-0062 (d)).
   precioLegadoCk: check('ck_flito_log_traslado_lts_precio_legado', sql`${t.precio} IS NOT NULL OR ${t.conceptoPrecio} IN ('legado','sin_tarifa')`),
   motivoCk: check('ck_flito_log_traslado_lts_motivo', sql`${t.destino} <> 'flit' OR ${t.motivoLlegadaId} IS NOT NULL`),
   conceptoCk: check('ck_flito_log_traslado_lts_concepto', sql`${t.conceptoPrecio} IS NULL OR ${t.conceptoPrecio} IN
@@ -148,14 +148,14 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
   incluidoCk: check('ck_flito_log_traslado_lts_incluido',
     sql`${t.conceptoPrecio} <> 'incluido' OR (${t.cobraEnLineaId} IS NOT NULL AND ${t.precio} = 0)`),
   sinTarifaCk: check('ck_flito_log_traslado_lts_sin_tarifa', sql`${t.conceptoPrecio} <> 'sin_tarifa' OR ${t.precio} IS NULL`),
-  // 0362, el par de `incluidoCk`: el puntero de cobro solo en una `incluido` y nunca a sí misma. coalesce: un CHECK
+  // 0363, el par de `incluidoCk`: el puntero de cobro solo en una `incluido` y nunca a sí misma. coalesce: un CHECK
   // que da NULL (concepto NULL) deja pasar la fila.
   cobraEnCk: check('ck_flito_log_traslado_lts_cobra_en',
     sql`${t.cobraEnLineaId} IS NULL OR (coalesce(${t.conceptoPrecio}, '') = 'incluido' AND ${t.cobraEnLineaId} <> ${t.id})`),
   cobraEnLineaFk: foreignKey({
     columns: [t.cobraEnLineaId], foreignColumns: [t.id], name: 'fk_flito_log_traslado_lts_cobra_en_linea',
   }).onDelete('restrict'),
-  // Parcial: solo las `incluido` tienen puntero. Sirve al traslado del cobro (§3.10) y a la FK de la 0362.
+  // Parcial: solo las `incluido` tienen puntero. Sirve al traslado del cobro (§3.10) y a la FK de la 0363.
   cobraEnLineaIdx: index('idx_flito_log_traslado_lts_cobra_en').on(t.cobraEnLineaId).where(sql`${t.cobraEnLineaId} IS NOT NULL`),
 }));
 
@@ -187,7 +187,7 @@ export const flitoLogisticaActaFirmas = pgTable('flito_logistica_acta_firmas', {
   documentoCifrado: text('documento_cifrado'),
   /** Últimos 4 dígitos, para enmascarar sin descifrar. */
   documentoUltimos: varchar('documento_ultimos', { length: 4 }),
-  /** NULL solo con `modo = 'sesion'` (Épica #15021, 0362): la confirmación con sesión no lleva imagen. */
+  /** NULL solo con `modo = 'sesion'` (Épica #15021, 0363): la confirmación con sesión no lleva imagen. */
   firmaStorageKey: varchar('firma_storage_key', { length: 400 }),
   /** NULL = persona sin sesión (organismo, cliente). El acta de FLIT la firma Operaciones: usuario_id NOT NULL. */
   usuarioId: integer('usuario_id').references(() => users.id),

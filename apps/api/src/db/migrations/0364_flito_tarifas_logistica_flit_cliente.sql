@@ -1,4 +1,4 @@
--- 0363_flito_tarifas_logistica_flit_cliente.sql
+-- 0364_flito_tarifas_logistica_flit_cliente.sql
 -- Épica #15021 (pieza N1) — ADR-0062 (b); diseño docs/diseno/epica-15021-logistica-recogida-del-dia.md §3.9 y §5.3.
 -- Autor: equipo FLITO.
 --
@@ -7,7 +7,7 @@
 -- otros conceptos de logística. La EXCLUDE de la 0182 ya separa por concepto. Sin filas nuevas: las tarifas las
 -- carga Financiera antes del uso real.
 --
--- Va aparte de la 0362 porque es dominio de finanzas (facilita la revisión).
+-- Va aparte de la 0363 porque es dominio de finanzas (facilita la revisión).
 --
 -- Reglas:
 --   - Sin BEGIN/COMMIT: el runner envuelve el archivo.
