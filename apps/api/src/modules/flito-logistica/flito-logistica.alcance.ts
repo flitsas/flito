@@ -6,11 +6,12 @@
 // HU #14349 y #14351 (ADR-0039 §6.3 y §6.4): también a `proveedor`, por el dueño estampado en cada fila, nunca por la
 // compañía: al cambiar de proveedor, el nuevo no ve las LT que entregó el anterior. Las actas exigen además la fecha de
 // corte (R17). La condición va SIEMPRE en el WHERE.
+// Épica #15021 (B4): también las compañías y las direcciones de la libreta (`condicionCompaniasLogistica`, recurso `direccion`).
 import { and, eq, inArray, ne, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
-  flitoLogisticaActas, flitoLogisticaCorteProveedor, flitoLogisticaDocumentos, flitoLogisticaRecogidaFirmantes,
-  flitoLogisticaTraslados, flitoTramites,
+  clients, flitoClienteDirecciones, flitoLogisticaActas, flitoLogisticaCorteProveedor, flitoLogisticaDocumentos,
+  flitoLogisticaRecogidaFirmantes, flitoLogisticaTraslados, flitoTramites,
 } from '../../db/schema.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { AlcanceAjenoError, condicionPorCompania, condicionPorProveedor } from '../../shared/alcance-filas.js';
@@ -84,11 +85,31 @@ export const condicionFirmantesLogistica = (a: AlcanceResuelto): SQL | undefined
   return and(condicionPorProveedor(flitoLogisticaRecogidaFirmantes.proveedorLogisticaId, a), desdeElCorte(flitoLogisticaRecogidaFirmantes.firmadoEn));
 };
 
-type Recurso = 'acta' | 'documento' | 'tramite' | 'traslado' | 'firmante';
+/**
+ * Épica #15021 (B4): compañías de la libreta de direcciones. El proveedor alcanza las compañías GESTIONADAS y vigentes cuya
+ * logística presta hoy (`clients.flito_proveedor_logistica_id`, el vigente de ADR-0039; `logistica_autogestionable = false`,
+ * el mismo predicado que `tramitesDelProveedor`). Sin enlace, sin acotar; otro enlace, cero filas (las rutas de la libreta
+ * ya lo cierran con `soloSinEnlaceOProveedor`).
+ */
+export const condicionCompaniasLogistica = (a: AlcanceResuelto): SQL | undefined => {
+  if (a.enlace === 'ninguno') return undefined;
+  if (a.enlace !== 'proveedor' || !a.proveedorId) return NINGUNA_FILA;
+  return and(eq(clients.flitoProveedorLogisticaId, a.proveedorId), eq(clients.logisticaAutogestionable, false))!;
+};
+
+/** B4: direcciones de la libreta, por su compañía (la misma condición de `condicionCompaniasLogistica`). */
+export const condicionDireccionesLogistica = (a: AlcanceResuelto): SQL | undefined => {
+  if (a.enlace === 'ninguno') return undefined;
+  if (a.enlace !== 'proveedor' || !a.proveedorId) return NINGUNA_FILA;
+  return sql`EXISTS (SELECT 1 FROM clients c WHERE c.id = ${flitoClienteDirecciones.companiaId}
+    AND c.flito_proveedor_logistica_id = ${a.proveedorId} AND c.logistica_autogestionable = false AND c.deleted_at IS NULL)`;
+};
+
+type Recurso = 'acta' | 'documento' | 'tramite' | 'traslado' | 'firmante' | 'direccion';
 
 const TABLA = {
   acta: flitoLogisticaActas, documento: flitoLogisticaDocumentos, tramite: flitoTramites,
-  traslado: flitoLogisticaTraslados, firmante: flitoLogisticaRecogidaFirmantes,
+  traslado: flitoLogisticaTraslados, firmante: flitoLogisticaRecogidaFirmantes, direccion: flitoClienteDirecciones,
 } as const;
 
 /** Cuántos de estos ids alcanza la condición. Una consulta, con el alcance EN EL WHERE. */
@@ -101,7 +122,7 @@ async function contarPropios(recurso: Recurso, ids: string[], cond: SQL): Promis
 
 const CONDICION: Record<Recurso, (a: AlcanceResuelto) => SQL | undefined> = {
   acta: condicionActasLogistica, documento: condicionDocumentosLogistica, tramite: condicionTramitesLogistica,
-  traslado: condicionTrasladosLogistica, firmante: condicionFirmantesLogistica,
+  traslado: condicionTrasladosLogistica, firmante: condicionFirmantesLogistica, direccion: condicionDireccionesLogistica,
 };
 
 /** ¿Está el recurso dentro del alcance? Sin enlace, sí sin consultar. */

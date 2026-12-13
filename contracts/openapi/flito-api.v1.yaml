@@ -44354,6 +44354,699 @@ paths:
                     type: string
                 required:
                   - error
+  "/api/flito/logistica/direcciones/{id}":
+    patch:
+      operationId: patch-api-flito-logistica-direcciones-id
+      tags:
+        - flito-logistica
+      summary: "PATCH /api/flito/logistica/direcciones/:id"
+      description: "Fuente: apps/api/src/modules/flito-logistica/flito-logistica-direcciones.routes.ts. Exige la función: logistica.direcciones.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - logistica.direcciones.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                alias:
+                  type: string
+                direccion:
+                  type: string
+                municipio:
+                  type: string
+                indicaciones:
+                  type:
+                    - string
+                    - "null"
+                contactoNombre:
+                  type:
+                    - string
+                    - "null"
+                contactoTelefono:
+                  type:
+                    - string
+                    - "null"
+                predeterminada:
+                  type: boolean
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-73079f20a3"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  campo:
+                    type: string
+                required:
+                  - error
+                  - codigo
+                  - campo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  codigo:
+                    type: string
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/logistica/direcciones/{id}/desactivar":
+    post:
+      operationId: post-api-flito-logistica-direcciones-id-desactivar
+      tags:
+        - flito-logistica
+      summary: "POST /api/flito/logistica/direcciones/:id/desactivar"
+      description: "Fuente: apps/api/src/modules/flito-logistica/flito-logistica-direcciones.routes.ts. Exige la función: logistica.direcciones.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - logistica.direcciones.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-73079f20a3"
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  codigo:
+                    type: string
+                  error:
+                    type: string
+                required:
+                  - error
+  "/api/flito/logistica/direcciones/{id}/predeterminada":
+    post:
+      operationId: post-api-flito-logistica-direcciones-id-predeterminada
+      tags:
+        - flito-logistica
+      summary: "POST /api/flito/logistica/direcciones/:id/predeterminada"
+      description: "Fuente: apps/api/src/modules/flito-logistica/flito-logistica-direcciones.routes.ts. Exige la función: logistica.direcciones.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - logistica.direcciones.gestionar
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parámetro id de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-73079f20a3"
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  codigo:
+                    type: string
+                  error:
+                    type: string
+                required:
+                  - error
+  /api/flito/logistica/direcciones/companias:
+    get:
+      operationId: get-api-flito-logistica-direcciones-companias
+      tags:
+        - flito-logistica
+      summary: GET /api/flito/logistica/direcciones/companias
+      description: "── Lectura ────────────────────────────────────────────────────────────────────────────────────────────────────────── P4: la consola no tenía un listado de compañías filtrado al proveedor. Fuente: apps/api/src/modules/flito-logistica/flito-logistica-direcciones.routes.ts. Exige la función: logistica.direcciones.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - logistica.direcciones.ver
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: number
+                    nombre:
+                      type: string
+                  required:
+                    - id
+                    - nombre
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/api/flito/logistica/direcciones/companias/{companiaId}":
+    get:
+      operationId: get-api-flito-logistica-direcciones-companias-companiaId
+      tags:
+        - flito-logistica
+      summary: "GET /api/flito/logistica/direcciones/companias/:companiaId"
+      description: "Fuente: apps/api/src/modules/flito-logistica/flito-logistica-direcciones.routes.ts. Exige la función: logistica.direcciones.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - logistica.direcciones.ver
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  direcciones:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Forma-73079f20a3"
+                  ficha:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      direccion:
+                        type: string
+                      municipio:
+                        type:
+                          - string
+                          - "null"
+                    required:
+                      - direccion
+                      - municipio
+                required:
+                  - direcciones
+                  - ficha
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
+                  - type: object
+                    properties:
+                      codigo:
+                        type: string
+                      error:
+                        type: string
+                    required:
+                      - error
+    post:
+      operationId: post-api-flito-logistica-direcciones-companias-companiaId
+      tags:
+        - flito-logistica
+      summary: "POST /api/flito/logistica/direcciones/companias/:companiaId"
+      description: "── Escritura ──────────────────────────────────────────────────────────────────────────────────────────────────────── Fuente: apps/api/src/modules/flito-logistica/flito-logistica-direcciones.routes.ts. Exige la función: logistica.direcciones.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - logistica.direcciones.gestionar
+      parameters:
+        - name: companiaId
+          in: path
+          required: true
+          description: Parámetro companiaId de la ruta.
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                predeterminada:
+                  type: boolean
+                alias:
+                  type: string
+                direccion:
+                  type: string
+                municipio:
+                  type: string
+                indicaciones:
+                  type:
+                    - string
+                    - "null"
+                contactoNombre:
+                  type:
+                    - string
+                    - "null"
+                contactoTelefono:
+                  type:
+                    - string
+                    - "null"
+              required:
+                - alias
+                - direccion
+                - municipio
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "201":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-73079f20a3"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                  campo:
+                    type: string
+                required:
+                  - error
+                  - codigo
+                  - campo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
+                  - type: object
+                    properties:
+                      codigo:
+                        type: string
+                      error:
+                        type: string
+                    required:
+                      - error
   "/api/flito/logistica/documentos/{id}/candidatos-tramite":
     get:
       operationId: get-api-flito-logistica-documentos-id-candidatos-tramite
@@ -151035,6 +151728,50 @@ components:
         - anio
         - color
         - cilindrada
+    Forma-73079f20a3:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        companiaId:
+          type: number
+        alias:
+          type: string
+        direccion:
+          type: string
+        municipio:
+          type: string
+        indicaciones:
+          type:
+            - string
+            - "null"
+        contactoNombre:
+          type:
+            - string
+            - "null"
+        contactoTelefono:
+          type:
+            - string
+            - "null"
+        predeterminada:
+          type: boolean
+        activa:
+          type: boolean
+        actualizadoEn:
+          type: string
+      required:
+        - id
+        - companiaId
+        - alias
+        - direccion
+        - municipio
+        - indicaciones
+        - contactoNombre
+        - contactoTelefono
+        - predeterminada
+        - activa
+        - actualizadoEn
     Forma-74afb1a101:
       description: Forma que comparten varias operaciones.
       type: object

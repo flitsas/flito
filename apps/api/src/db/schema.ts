@@ -55,3 +55,5 @@ export * from './schema/flito-informes.js';
 export * from './schema/flito-clientes-360.js';
 // Épica #15021 (ADR-0062, bloque 1): la recogida del día (envíos, OT, ítems, exclusiones, parámetros, festivos, cierres).
 export * from './schema/flito-logistica-recogida.js';
+// Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía (0365).
+export * from './schema/flito-logistica-direcciones.js';
