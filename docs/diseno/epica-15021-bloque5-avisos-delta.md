@@ -409,7 +409,23 @@ Ningún archivo va en dos PR del bloque.
 - `…/flito-logistica.consulta.ts`: sale la línea de tiempo (re-export) y entra `filasDeTramites(ids, alcance)`
 - `apps/api/src/modules/flito-avisos/flito-avisos.service.ts`: `contarAvisosNoVistos`
 - `apps/api/src/modules/flito-avisos/flito-avisos-push.service.ts`: el `tag` por referencia (X2), y la toma del despacho lee `ref_id` si no lo hacía
-- **De N2:** la función de lectura de «En FLIT» se **importa**, no se copia. Su nombre se confirma al rebasear
+- **De N2:** la lectura de «En FLIT» se **importa**, no se copia. Contrato fijado por S2 el 2026-12-13; lo implementa el paso de servicios de N2:
+  ```ts
+  // apps/api/src/modules/flito-logistica/flito-logistica-flit.service.ts
+  export interface DocumentoEnFlitLeido {
+    documentoId: string; tramiteId: string; companiaId: number; proveedorLogisticaId: number | null;
+    llegoEn: Date; dias: number; alerta: boolean;
+  }
+  export async function leerDocumentosEnFlit(
+    tx: DbOrTx,
+    opciones: { alcance: AlcanceResuelto; hoy?: string /* AAAA-MM-DD Bogotá */; companiaIds?: number[] },
+  ): Promise<{ umbralAlerta: number; documentos: DocumentoEnFlitLeido[] }>
+  ```
+  - Entran los documentos `en_flit` sin línea viva en un tramo `registrado` o `en_ruta` (lo programado no cuenta).
+  - `dias` = `diasDesdeEntrada(llegoEn, hoy, festivos)` de 1a.
+  - `alerta` = `dias >= diasAlertaEnFlit`, la misma regla `>=` que «sin recoger».
+  - `GET /en-flit` de N2 arma su DTO con esta misma función. Por eso `alerta_en_flit` cuenta los `documentos` con `alerta` en el alcance de Operaciones, y la cifra coincide con la que se ve en «En FLIT» (P-B5-4).
+  - Si N2 la cambia en sus servicios, S2 avisa antes de abrir su PR.
 
 **Tests P1** (lista explícita, nunca el directorio). Se siguen las convenciones del bloque 1: `__tests__/db/*.pg.test.ts` para lo que necesita BD y `__tests__/services/*` para guardas y programación. `…` = `apps/api/__tests__`.
 - `…/db/flito-logistica.recogida-avisos.pg.test.ts` (nuevo): un `ot_asignada` por OT del envío y a su mensajero, con su `cantidad`, organismo y clave; el push `pendiente` solo con el push encendido; en el cambio, el aviso es para el nuevo y no para el anterior; A → B → A crea un aviso nuevo para A; la réplica idempotente no duplica
