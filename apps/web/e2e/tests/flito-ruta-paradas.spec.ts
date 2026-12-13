@@ -8,7 +8,7 @@ import type { Page, Route } from '@playwright/test';
 import {
   MENSAJE_LT_NO_ENCONTRADA,
   type CerrarOtCuerpo, type CierreOtDto, type CompaniaParadaDto, type DestinoLogistica, type ExtraCuerpo, type ExtraResultadoDto,
-  type ItemParadaDto, type MarcarItemCuerpo, type MiRutaDto, type ParadaRutaDto, type PrevioExtra, type ResultadoExtra,
+  type ItemParadaDto, type MarcarItemCuerpo, type MiRutaDto, type ParadaRutaDto, type PrevioExtra, type ResultadoExtra, type RutaEntrega,
 } from '@operaciones/shared-types';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, MENSAJERO_USER } from '../helpers/auth';
@@ -182,22 +182,34 @@ const enCelular = (page: Page, almacen: 'campo-pending' | 'campo-conflictos' | '
     };
   }), almacen);
 
-/** Los conflictos guardados en el celular: su código y los campos de su body (sin leer la firma), para ver qué conservó. */
-const conflictosEnCelular = (page: Page) => page.evaluate(() =>
-  new Promise<Array<{ codigo: string | null; campos: string[] }>>((resolve, reject) => {
+/** Los registros de un almacén de la BD de campo tal como quedaron (datos de prueba), en el orden de su clave. */
+const leerAlmacen = <T>(page: Page, almacen: 'campo-pending' | 'campo-conflictos' | 'ruta-cache') => page.evaluate((nombre) =>
+  new Promise<unknown[]>((resolve, reject) => {
     const req = indexedDB.open('flito-offline');
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
       const db = req.result;
-      const g = db.transaction('campo-conflictos', 'readonly').objectStore('campo-conflictos').getAll();
-      g.onsuccess = () => {
-        const todos = g.result as Array<{ codigo: string | null; body: Record<string, unknown> | null }>;
-        resolve(todos.map((c) => ({ codigo: c.codigo, campos: Object.keys(c.body ?? {}).sort() })));
-        db.close();
-      };
+      const g = db.transaction(nombre, 'readonly').objectStore(nombre).getAll();
+      g.onsuccess = () => { resolve(g.result); db.close(); };
       g.onerror = () => { reject(g.error); db.close(); };
     };
-  }));
+  }), almacen) as Promise<T[]>;
+
+/** Los conflictos guardados en el celular: su código y los campos de su body (sin leer la firma), para ver qué conservó. */
+const conflictosEnCelular = async (page: Page) =>
+  (await leerAlmacen<{ codigo: string | null; body: Record<string, unknown> | null }>(page, 'campo-conflictos'))
+    .map((c) => ({ codigo: c.codigo, campos: Object.keys(c.body ?? {}).sort() }));
+
+/** Un cierre que chocó con OT_REASIGNADA y conserva la firma (PT1), como lo deja la cola en el celular (datos de prueba). */
+const cierreReasignado = (key: string, detectadoEn: number, userId: number) => ({
+  key, path: '/flito/logistica/recogida/ots/ot-x/cerrar', label: 'Cierre', createdAt: detectadoEn, detectadoEn,
+  userId, status: 409, codigo: 'OT_REASIGNADA',
+  body: { firmante: { nombre: 'Firmante De Prueba', firma: 'data:image/png;base64,AAAA' }, cambiosAFlit: [], pendientesComoNoEstaba: false },
+  contexto: { accion: 'cerrar', otId: 'ot-x', organismoNombre: 'Organismo de prueba', recogidaNumero: 9 },
+});
+
+/** Un token con el id del usuario en el payload, como los del API (el de `loginAs` no lo trae). Sin firma válida: es de prueba. */
+const jwtDe = (id: number) => `e2e.${Buffer.from(JSON.stringify({ id })).toString('base64url')}.firma`;
 
 /** Deja un registro en la BD de campo tal como lo habría dejado otra sesión del celular (datos de prueba). */
 const sembrar = (page: Page, almacen: 'campo-pending' | 'campo-conflictos', registro: Record<string, unknown>) => page.evaluate(
@@ -814,8 +826,11 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
     esperarSinViolacionesGraves(await correrAxe(page), 'Mi ruta · cerrar la parada (con errores)');
   });
 
-  test('cerrar sesión con cambios sin enviar avisa antes; al confirmar se borran del celular (PT6)', async ({ page }) => {
+  test('cerrar sesión con cambios sin enviar avisa antes; al confirmar se borran del celular, también los conflictos con su firma (PT6)', async ({ page }) => {
     await entrar(page);
+    // Un conflicto anterior que conserva la firma (OT_REASIGNADA, PT1): el cierre de sesión también lo borra.
+    await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-hoy', Date.now(), MENSAJERO_USER.id));
+    expect(await enCelular(page, 'campo-conflictos')).toBe(1);
     await page.route(/\/recogida\/items\/i-402\/marcar$/, (route) => json(route, { error: RAW }, 503));
     await abrir(page, BOGOTA.nombre);
     await marcar(page, 'ZZD 402', 'La recogí');
@@ -837,7 +852,10 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
     await dialogo.getByRole('button', { name: 'Cerrar sesión' }).click();
     await expect(page).toHaveURL(/\/login/);
     await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(0);
     await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(0);
+    // N3: el borrado terminó bien, así que no deja la marca de borrado pendiente.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('purgaCampoPendiente'))).toBeNull();
   });
 
   // ── Ronda 2 (B1–B5, N6, delta de contrato de B2a) ──────────────────────────────────────────────────────────────
@@ -1056,12 +1074,7 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
   test('B3 y B4: la entrega en cola que el servidor rechaza se borra sin conflicto, y la firma de otro día se quita aunque sea de otro usuario', async ({ page }) => {
     await entrar(page);
     const ayer = Date.now() - 36 * 3600 * 1000;
-    await sembrar(page, 'campo-conflictos', {
-      key: 'k-reasignada-ayer', path: '/flito/logistica/recogida/ots/ot-x/cerrar', label: 'Cierre', createdAt: ayer, detectadoEn: ayer,
-      userId: 999_999, status: 409, codigo: 'OT_REASIGNADA',
-      body: { firmante: { nombre: 'Firmante De Prueba', firma: 'data:image/png;base64,AAAA' }, cambiosAFlit: [], pendientesComoNoEstaba: false },
-      contexto: { accion: 'cerrar', otId: 'ot-x', organismoNombre: 'Organismo de prueba', recogidaNumero: 9 },
-    });
+    await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-ayer', ayer, 999_999));
     await sembrar(page, 'campo-pending', {
       key: 'k-entrega', path: '/flito/logistica/actas/acta-demo/entregar', label: 'Entrega', createdAt: Date.now(),
       body: { receptorNombre: 'Receptor De Prueba', receptorDocumento: '1234567', firma: 'data:image/png;base64,AAAA' },
@@ -1112,5 +1125,222 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
     await page.waitForTimeout(500); // lo que la cola haría tras la respuesta (una transacción) ya pasó
     expect(await enCelular(page, 'campo-conflictos')).toBe(0);
     expect(await enCelular(page, 'campo-pending')).toBe(0);
+  });
+
+  // ── Ronda 3 (gate QA B-1 a B-4; Notas de william N1, N2a, N3 y N6) ─────────────────────────────────────────────
+
+  test('P8 (N6): la ruta guardada va por lista blanca: ni las entregas ni un campo raíz nuevo llegan al celular', async ({ page }) => {
+    // Una entrega con dirección y el contacto que mandaba un API anterior al bloque 2 (datos de prueba).
+    const entrega: RutaEntrega & { contactoNombre: string } = {
+      actaId: 'acta-demo-1', companiaNombre: CIA_DIRECTO.nombre, direccionEntrega: 'Calle de Prueba 12-34, oficina 5', destino: 'cliente',
+      trasladoId: null, documentos: [{ id: 'doc-demo-1', placa: 'ZZH801', idFlit: 'FLIT-E2E-801', numeroLt: null }],
+      contactoNombre: 'Contacto De Prueba',
+    };
+    const ruta = { ...rutaBase(), entregas: [entrega], extraRaiz: 'x' };
+    await entrar(page, { ruta });
+    await expect(page.getByRole('heading', { name: 'Entregas · 1' })).toBeVisible();
+    await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(1);
+
+    const [guardada] = await leerAlmacen<{ userId: number; dto: Record<string, unknown> }>(page, 'ruta-cache');
+    expect(guardada.userId).toBe(MENSAJERO_USER.id);
+    expect(guardada.dto).not.toHaveProperty('entregas');
+    expect(Object.keys(guardada.dto).sort()).toEqual(['generadoEn', 'motivosLlegada', 'paradas']);
+    const texto = JSON.stringify(guardada);
+    for (const dato of ['extraRaiz', 'Calle de Prueba', 'Contacto De Prueba', 'acta-demo-1', 'ZZH801']) expect(texto).not.toContain(dato);
+  });
+
+  test('§4.8 (R6): sin señal, el extra agregado sin ningún «La recogí» queda «Por revisar» y el cierre en cola lleva la firma', async ({ page, context }) => {
+    const s = await entrar(page);
+    await abrir(page, BOGOTA.nombre);
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Agregar uno que no está en la lista' }).click();
+    await page.getByLabel('Placa', { exact: true }).fill('ZZX999');
+    await page.getByRole('button', { name: 'Agregar a la parada' }).click();
+    await expect(page).toHaveURL(/\/flito\/ruta\/parada\/ot-bog$/);
+    const agregados = page.getByRole('region', { name: /^Agregados en esta parada/ });
+    await expect(agregados.getByRole('heading', { name: 'Agregados en esta parada · 1' })).toBeVisible();
+    const fila = agregados.getByRole('listitem').first();
+    await expect(fila).toContainText('ZZX 999');
+    await expect(fila).toContainText('Por revisar');
+    await expect(fila).toContainText('Sin señal: la revisamos al recuperar la señal.');
+
+    // Nada marcado como recogido, pero el extra puede resultar recogido o sin trámite: el cierre pide la firma.
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await page.getByRole('dialog', { name: '¿No estaban los 3 que faltan?' }).getByRole('button', { name: 'Sí, no estaban' }).click();
+    await expect(page.getByText('0 recogidos · 3 no estaban · 1 por revisar')).toBeVisible();
+    await expect(page.getByText('No recogió nada en esta parada. Los 3 vuelven a pendientes y la parada se cierra con la firma de quien entrega.')).toBeVisible();
+    const cerrar = page.getByRole('button', { name: 'Cerrar la parada' });
+    await cerrar.click();
+    await expect(page.getByText('Escriba el nombre completo de quien entrega.')).toBeVisible();
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await cerrar.click();
+    await expect(page.getByRole('heading', { name: 'Cierre guardado en el celular' })).toBeVisible();
+
+    // En la cola, en orden: el extra y, detrás, el cierre con la firma.
+    const cola = (await leerAlmacen<{ path: string; createdAt: number; body: Record<string, unknown> }>(page, 'campo-pending'))
+      .sort((a, b) => a.createdAt - b.createdAt);
+    expect(cola.map((op) => op.path)).toEqual(['/flito/logistica/recogida/ots/ot-bog/extras', '/flito/logistica/recogida/ots/ot-bog/cerrar']);
+    expect(cola[1].body).toMatchObject({ pendientesComoNoEstaba: true, firmante: { nombre: 'Ana Prueba' } });
+    expect(s.agregados).toHaveLength(0);
+    expect(s.cierres).toHaveLength(0);
+
+    // Al volver la señal sale todo en orden, y el cierre con su firma.
+    await context.setOffline(false);
+    await expect.poll(() => s.cierres.length).toBe(1);
+    expect(s.agregados).toEqual([{ otId: 'ot-bog', cuerpo: { placa: 'ZZX999' }, clave: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    expect(s.cierres[0].cuerpo).toMatchObject({ pendientesComoNoEstaba: true, firmante: { nombre: 'Ana Prueba' } });
+    expect(s.cierres[0].cuerpo.firmante?.firma).toMatch(/^data:image\//);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+  });
+
+  test('agregar (§6): el vehículo dice que lo busca, si falló, si no está, cómo es cuando lo encuentra y que sin señal no se puede', async ({ page, context }) => {
+    await entrar(page);
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => { soltar = r; });
+    const consultas: string[] = [];
+    await page.route(/\/api\/flito\/logistica\/consultar-vehiculo$/, async (route) => {
+      const { placa } = route.request().postDataJSON() as { placa: string };
+      consultas.push(placa);
+      if (placa === 'ZZX991') {
+        await retenida;
+        return json(route, {
+          encontrado: true,
+          candidatos: [{ tramiteId: 't-demo-991', idFlit: 'FLIT-E2E-991', companiaNombre: CIA_DIRECTO.nombre, organismoCodigo: BOGOTA.codigo,
+            organismoNombre: BOGOTA.nombre, vin: 'VINPRUEBA00000991', vehiculo: { marca: 'MARCA DEMO', linea: 'LINEA DEMO', modelo: 2024 } }],
+        });
+      }
+      if (placa === 'ZZX992') return json(route, { error: RAW }, 500);
+      return route.fallback(); // el servidor simulado: `{ encontrado: false }`
+    });
+    await abrir(page, BOGOTA.nombre);
+    await page.getByRole('button', { name: 'Agregar uno que no está en la lista' }).click();
+    const placa = page.getByLabel('Placa', { exact: true });
+    const vehiculo = page.locator('#extra-vehiculo');
+
+    await placa.fill('ZZX991');
+    await expect(vehiculo).toHaveText('Buscando el vehículo…');
+    soltar();
+    const ficha = vehiculo.getByRole('region', { name: 'Confirme que es el vehículo' });
+    await expect(ficha).toContainText('VINPRUEBA00000991');
+    await expect(ficha).toContainText(BOGOTA.nombre);
+    await expect(ficha).toContainText('MARCA DEMO LINEA DEMO 2024');
+
+    await placa.fill('ZZX992');
+    await expect(vehiculo).toHaveText('No pudimos buscar el vehículo. Puede agregarla igual.');
+    await expect(page.getByText(RAW)).toHaveCount(0);
+
+    await placa.fill('ZZX993');
+    await expect(vehiculo).toHaveText(`${MENSAJE_LT_NO_ENCONTRADA}. Puede agregarla igual.`);
+
+    await context.setOffline(true);
+    await expect(vehiculo).toHaveText('Sin señal: no podemos mostrar el vehículo. Revise bien la placa.');
+    await expect(page.getByRole('button', { name: 'Agregar a la parada' })).toBeEnabled(); // se puede agregar igual
+    expect(consultas).toEqual(['ZZX991', 'ZZX992', 'ZZX993']); // la placa va en el body, nunca en la URL
+    expect(page.url()).not.toMatch(/ZZX/);
+  });
+
+  test('la parada abierta por la URL espera la ruta con su esqueleto y, si ya no está en la ruta, vuelve a Mi ruta (§6)', async ({ page }) => {
+    await loginAs(page, MENSAJERO_USER, { funciones: FUNCIONES });
+    await servidorRuta(page, rutaBase());
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => { soltar = r; });
+    await page.route(/\/api\/flito\/logistica\/mi-ruta$/, async (route) => { await retenida; return route.fallback(); });
+    await page.goto('/flito/ruta/parada/ot-bog');
+    const esqueleto = page.getByRole('status', { name: 'Cargando su ruta…' });
+    await expect(esqueleto).toBeVisible();
+    soltar();
+    await expect(page.getByRole('heading', { level: 2, name: BOGOTA.nombre })).toBeVisible();
+    await expect(esqueleto).toHaveCount(0);
+
+    // La parada ya no está en su ruta (se cerró o se la pasaron a otro mensajero): lleva a Mi ruta.
+    await page.goto('/flito/ruta/parada/ot-ya-no-esta');
+    await expect(page).toHaveURL(/\/flito\/ruta$/);
+    await expect(page.getByRole('heading', { name: 'Para recoger · 3' })).toBeVisible();
+  });
+
+  test('N2a: la marca que espera el turno de su parada no sale con la sesión de otro usuario: queda en la cola de su dueño', async ({ page }) => {
+    const s = await entrar(page);
+    await page.evaluate((t) => localStorage.setItem('token', t), jwtDe(MENSAJERO_USER.id));
+    const enviadas: Array<[string, string | undefined]> = [];
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((r) => { soltar = r; });
+    await page.route(/\/recogida\/items\/[^/]+\/marcar$/, async (route) => {
+      enviadas.push([idDe(route), route.request().headers().authorization]);
+      if (idDe(route) === 'i-402') await retenida;
+      return route.fallback();
+    });
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí'); // queda en vuelo
+    await expect.poll(() => enviadas.length).toBe(1);
+    await marcar(page, 'ZZD 407', 'La recogí'); // espera su turno detrás de la anterior
+    await expect(grupo(page, 'ZZD 407').getByRole('button', { name: 'La recogí' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Mientras tanto entra otro usuario en el celular; luego responde la primera.
+    await page.evaluate((t) => localStorage.setItem('token', t), jwtDe(77));
+    soltar();
+    await expect.poll(() => s.marcas.length).toBe(1);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(1);
+    const [enCola] = await leerAlmacen<{ path: string; userId?: number }>(page, 'campo-pending');
+    expect(enCola).toMatchObject({ path: '/flito/logistica/recogida/items/i-407/marcar', userId: MENSAJERO_USER.id });
+    expect(enviadas).toEqual([['i-402', `Bearer ${jwtDe(MENSAJERO_USER.id)}`]]);
+  });
+
+  test('N1: lo leído del escaneo de un extra rechazado solo queda con OT_REASIGNADA, y se borra al pasar el día', async ({ page }) => {
+    await entrar(page);
+    const ahora = Date.now();
+    const ayer = ahora - 36 * 3600 * 1000;
+    // Extras escaneados que quedaron en cola sin señal (sin dueño: la sesión de prueba no trae id). Datos de prueba.
+    const extraEscaneado = (key: string, otId: string, createdAt: number) => ({
+      key, path: `/flito/logistica/recogida/ots/${otId}/extras`, label: 'Extra', createdAt,
+      body: { escaneo: { rawValue: 'PDF417 DE PRUEBA · TITULAR FICTICIO', numeroLt: '10012345' } },
+      contexto: { accion: 'extra', otId, organismoNombre: 'Organismo de prueba', recogidaNumero: 9, placa: 'ZZX999' },
+    });
+    await page.route(/\/recogida\/ots\/ot-bog\/extras$/, (route) => json(route, { error: RAW, codigo: 'OT_CERRADA', otId: 'ot-bog' }, 409));
+    await page.route(/\/recogida\/ots\/ot-reasignada\/extras$/, (route) =>
+      json(route, { error: RAW, codigo: 'OT_REASIGNADA', otId: 'ot-reasignada' }, 409));
+    await sembrar(page, 'campo-pending', extraEscaneado('k-extra-cerrada', 'ot-bog', ahora));
+    await sembrar(page, 'campo-pending', extraEscaneado('k-extra-reasignada', 'ot-reasignada', ahora + 1));
+    await sembrar(page, 'campo-conflictos', {
+      ...extraEscaneado('k-extra-ayer', 'ot-x', ayer), userId: 999_999, detectadoEn: ayer, status: 409, codigo: 'OT_REASIGNADA',
+    });
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /^Para recoger · \d+$/ })).toBeVisible();
+
+    // Mi ruta manda la cola al abrir con señal: los dos extras chocan y pasan a conflictos.
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+    const leidoPorConflicto = async () => Object.fromEntries(
+      (await leerAlmacen<{ key: string; body: { escaneo?: Record<string, unknown> } }>(page, 'campo-conflictos'))
+        .map((c) => [c.key, Object.keys(c.body.escaneo ?? {}).sort()]),
+    );
+    await expect.poll(leidoPorConflicto).toEqual({
+      'k-extra-cerrada': ['numeroLt'], // otro código: se quita en el mismo `put`
+      'k-extra-reasignada': ['numeroLt', 'rawValue'], // OT_REASIGNADA: se conserva para «Reintentar»
+      'k-extra-ayer': ['numeroLt'], // de otro día: se quita aunque sea de otro usuario
+    });
+  });
+
+  test('N3: si el cierre de sesión no terminó de borrar el celular, se termina al abrir la app sin sesión', async ({ page, context }) => {
+    await entrar(page);
+    await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(1);
+    await sembrar(page, 'campo-pending', {
+      key: 'k-marca', path: '/flito/logistica/recogida/items/i-402/marcar', label: 'Marca', createdAt: Date.now(), userId: MENSAJERO_USER.id,
+      body: { resultado: 'recogido' },
+      contexto: { accion: 'marcar', otId: 'ot-bog', itemId: 'i-402', organismoNombre: BOGOTA.nombre, recogidaNumero: 3, placa: 'ZZD402', resultado: 'recogido' },
+    });
+    await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-hoy', Date.now(), MENSAJERO_USER.id));
+    // Lo que deja un cierre de sesión cuyo borrado falló (el import o la BD): sin token, con la marca y con todo guardado.
+    await page.evaluate(() => { localStorage.removeItem('token'); localStorage.setItem('purgaCampoPendiente', '1'); });
+    await page.goto('about:blank');
+
+    // La app se abre de nuevo, sin sesión: una pestaña nueva no trae el token que siembra `loginAs`.
+    const app = await context.newPage();
+    await app.route('**/api/**', (route) => json(route, []));
+    await app.goto('/login');
+    for (const almacen of ['campo-pending', 'campo-conflictos', 'ruta-cache'] as const) {
+      await expect.poll(() => enCelular(app, almacen)).toBe(0);
+    }
+    await expect.poll(() => app.evaluate(() => localStorage.getItem('purgaCampoPendiente'))).toBeNull();
+    await app.close();
   });
 });

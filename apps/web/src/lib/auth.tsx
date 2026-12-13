@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect, ReactNode } from 'react';
-import { api, permisosApi, setToken, clearToken, limpiarDatosDeCampo, SESSION_ENDED_EVENT } from './api';
+import { api, permisosApi, setToken, clearToken, hayPurgaCampoPendiente, limpiarDatosDeCampo, SESSION_ENDED_EVENT } from './api';
 import { limpiarAvisos } from './conciliacionAviso';
 import { limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
@@ -165,6 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // el evento `storage`. Sin token no hay sesión cuyo aviso convenga preservar.
       limpiarAvisos(); limpiarFiltrosTorre();
       limpiarConversacionDrFlit();
+      // N3 (Épica #15021): un cierre de sesión que no terminó de borrar los datos de campo (falló el import o la BD) se
+      // termina aquí. Solo sin sesión: con una abierta borraría la cola de quien entró después; su cierre lo borra todo.
+      if (hayPurgaCampoPendiente()) limpiarDatosDeCampo(true);
       setFunciones(null);
       setTipoEnlace(null);
       setLoading(false);

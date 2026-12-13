@@ -15,10 +15,13 @@
 //   conflictos, salvo las escrituras sin contexto de parada (entrega, devolución), que se borran como en la v1.
 // - Nada de una OT se adelanta a su cola: con algo de la OT en cola, lo nuevo se encola detrás y la cola sale en orden de
 //   `createdAt`; el cierre envía antes la cola de su OT y solo sale directo si quedó vacía.
-// - PII en el dispositivo (para william): la firma de quien entrega vive solo en el body del cierre en cola. En un
-//   conflicto se borra en el mismo `put`, salvo OT_REASIGNADA (PT1), que la conserva hasta «Reintentar» con éxito,
+// - PII en el dispositivo (para william): la firma de quien entrega vive solo en el body del cierre en cola, y lo leído del
+//   código de la licencia (`escaneo.rawValue`, datos del titular) solo en el del extra escaneado (N1). En un conflicto
+//   ambos se borran en el mismo `put`, salvo OT_REASIGNADA (PT1), que los conserva hasta «Reintentar» con éxito,
 //   «Entendido», el cierre de sesión o el fin del día en Bogotá (sobre todos los conflictos del celular, también al abrir
-//   la BD). El cierre de sesión sube una generación: lo que seguía en curso ya no escribe. Nada va a la consola ni a la URL.
+//   la BD). El cierre de sesión sube una generación: lo que seguía en curso ya no escribe; si el borrado no termina, la
+//   marca de `api.ts` lo repite al arrancar la app (N3). La ruta guardada va por lista blanca (N6). Nada va a la consola
+//   ni a la URL.
 // Sin dependencias: IndexedDB a mano.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -78,20 +81,31 @@ const FORMATO_DIA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota
 /** `AAAA-MM-DD` en hora de Bogotá. */
 export const diaBogota = (fecha: Date | number = new Date()) => FORMATO_DIA.format(fecha);
 
-// ── Firma del cierre en un conflicto (PT1) ─────────────────────────────────────────────────────────────────
-const tieneFirma = (body: unknown): boolean => !!body && typeof body === 'object' && 'firmante' in body;
+// ── Datos sensibles del cuerpo en un conflicto (PT1, N1) ───────────────────────────────────────────────────
+// La firma del cierre (`firmante`) y lo leído del código de la licencia en un extra escaneado (`escaneo.rawValue`: el
+// PDF417 trae datos del titular). Nada los lee en un conflicto: la tarjeta usa `contexto.placa` y «Agregarla a la parada»
+// manda `{ placa }`.
+const esObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
 
-/** Quita la firma del cierre (PT1): devuelve el body sin `firmante`. */
-function sinFirma(body: unknown): unknown {
-  if (!tieneFirma(body)) return body;
+const tieneDatosSensibles = (body: unknown): boolean =>
+  esObjeto(body) && ('firmante' in body || (esObjeto(body.escaneo) && 'rawValue' in body.escaneo));
+
+/** Devuelve el body sin `firmante` ni `escaneo.rawValue` (PT1, N1); lo demás queda igual. */
+function sinDatosSensibles(body: unknown): unknown {
+  if (!tieneDatosSensibles(body)) return body;
   const { firmante: _firmante, ...resto } = body as Record<string, unknown>;
+  const escaneo = resto.escaneo;
+  if (esObjeto(escaneo)) {
+    const { rawValue: _rawValue, ...sinLeido } = escaneo;
+    resto.escaneo = sinLeido;
+  }
   return resto;
 }
 
 /**
- * B4: el tope del día de la firma conservada se aplica a TODOS los conflictos del celular, no solo a los del usuario en
- * sesión: al pasar el día en Bogotá la firma se borra. Lee y escribe en la misma transacción, así nada revive tras una
- * purga. Devuelve la lectura ya limpia.
+ * B4: el tope del día de los datos sensibles conservados (la firma y lo leído del escaneo) se aplica a TODOS los
+ * conflictos del celular, no solo a los del usuario en sesión: al pasar el día en Bogotá se borran. Lee y escribe en la
+ * misma transacción, así nada revive tras una purga. Devuelve la lectura ya limpia.
  */
 function caducarFirmas(tx: IDBTransaction): IDBRequest<ConflictoCampo[]> {
   const almacen = tx.objectStore(CONFLICTOS);
@@ -99,7 +113,7 @@ function caducarFirmas(tx: IDBTransaction): IDBRequest<ConflictoCampo[]> {
   req.onsuccess = () => {
     const hoy = diaBogota();
     for (const c of req.result) {
-      if (tieneFirma(c.body) && diaBogota(c.detectadoEn) !== hoy) { c.body = sinFirma(c.body); almacen.put(c); }
+      if (tieneDatosSensibles(c.body) && diaBogota(c.detectadoEn) !== hoy) { c.body = sinDatosSensibles(c.body); almacen.put(c); }
     }
   };
   return req;
@@ -204,11 +218,14 @@ export const listaPendientes = async (userId: number | null = idUsuarioSesion())
 /** B1: ¿queda algo de esa OT en la cola del usuario en sesión? Mientras quede, nada nuevo de la OT sale directo. */
 const hayPendientesDeOt = async (otId: string) => (await listaPendientes()).some((op) => op.contexto?.otId === otId);
 
-/** PT1: solo `OT_REASIGNADA` conserva la firma del cierre (es el único que «Reintentar» puede sacar adelante). */
+/**
+ * PT1 y N1: solo `OT_REASIGNADA` conserva la firma del cierre y lo leído del escaneo de un extra (es el único que
+ * «Reintentar» puede sacar adelante).
+ */
 const conservaFirma = (codigo: string | null) => codigo === ('OT_REASIGNADA' satisfies CodigoErrorRuta);
 
 function aConflicto(op: PendingOp, status: number, codigo: string | null): ConflictoCampo {
-  const body = conservaFirma(codigo) ? op.body : sinFirma(op.body);
+  const body = conservaFirma(codigo) ? op.body : sinDatosSensibles(op.body);
   return { ...op, body, status, codigo, detectadoEn: Date.now() };
 }
 
@@ -313,6 +330,10 @@ function enTurnoDeOt<T>(otId: string | undefined, fn: () => Promise<T>): Promise
  * propaga (`HttpError`), salvo un 5xx con `encolarSiFallaServidor`.
  *
  * B1: si su OT tiene algo en cola, no sale directo: se encola detrás y se envía la cola en orden (`createdAt`).
+ *
+ * N2a: la sesión queda fija al empezar, como en el envío de la cola (B5). El turno de la OT o la cola del cierre pueden
+ * tardar 10–20 s; si en ese rato se cerró sesión o entró otro usuario, no sale directo con la sesión de otro: queda en la
+ * cola de su dueño, y con la purga hecha no se escribe (`DatosPurgadosError`).
  */
 export async function submitCampo(
   path: string,
@@ -322,17 +343,20 @@ export async function submitCampo(
   opciones: OpcionesCampo = {},
 ): Promise<{ queued: boolean; result?: unknown; key: string }> {
   const gen = generacion;
+  const token = localStorage.getItem('token');
+  const userId = idUsuarioSesion();
   const key = crypto.randomUUID();
-  const op: PendingOp = { key, path, body, label, createdAt: Date.now(), userId: idUsuarioSesion() ?? undefined, contexto };
+  const op: PendingOp = { key, path, body, label, createdAt: Date.now(), userId: userId ?? undefined, contexto };
   const otId = contexto?.otId;
   if (opciones.enviarColaDeOtAntes && otId && navigator.onLine && (await hayPendientesDeOt(otId))) {
     await conTope(flushQueue(), opciones.timeoutMs);
   }
   return enTurnoDeOt(otId, async () => {
     const detrasDeLaCola = !!otId && (await hayPendientesDeOt(otId));
-    if (navigator.onLine && !detrasDeLaCola) {
+    const mismaSesion = gen === generacion && idUsuarioSesion() === userId;
+    if (navigator.onLine && !detrasDeLaCola && mismaSesion) {
       try {
-        const result = await postWithKey(path, body, key, opciones.timeoutMs);
+        const result = await postWithKey(path, body, key, opciones.timeoutMs, token);
         return { queued: false, result, key };
       } catch (e) {
         if (e instanceof HttpError) {
@@ -467,13 +491,16 @@ export async function descartarConflictosDeOt(otId: string): Promise<void> {
 }
 
 // ── P8: la última ruta en el celular ───────────────────────────────────────────────────────────────────────
-/** Lo que se guarda: la ruta sin entregas (llevan dirección y el nombre de una persona). */
-export type RutaParaGuardar = Omit<MiRutaDto, 'entregas'>;
+/**
+ * Lo que se guarda, por lista blanca (N6): lo que la ruta sin señal necesita. Las entregas no (llevan dirección y el nombre
+ * de una persona), y un campo raíz nuevo de `MiRutaDto` tampoco, hasta que alguien decida aquí que va al celular.
+ */
+export type RutaParaGuardar = Pick<MiRutaDto, 'generadoEn' | 'paradas' | 'motivosLlegada'>;
 interface RutaGuardada { userId: number; diaBogota: string; guardadaEn: number; dto: RutaParaGuardar }
 
 /** Guarda la ruta del mensajero (una sola en el celular: la de otro usuario se borra). Quien opera ajenas no la guarda: lo decide el llamador. */
 export async function guardarRutaEnCelular(userId: number, ruta: MiRutaDto): Promise<void> {
-  const { entregas: _entregas, ...dto } = ruta;
+  const dto: RutaParaGuardar = { generadoEn: ruta.generadoEn, paradas: ruta.paradas, motivosLlegada: ruta.motivosLlegada };
   const registro: RutaGuardada = { userId, diaBogota: diaBogota(), guardadaEn: Date.now(), dto };
   await transaccion<void>([RUTA], 'readwrite', (tx) => {
     // B5: si la sesión se cerró mientras llegaba la ruta, no se guarda (el cierre ya borró el token y purga detrás).

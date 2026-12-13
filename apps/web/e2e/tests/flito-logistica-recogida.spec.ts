@@ -953,6 +953,55 @@ test.describe('FLITO — Logística · Hoy: novedades de la ruta (Épica #15021,
     await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
     await expect(seccion.getByRole('button', { name: 'Entendido: Estaba excluido de ZZC 340' })).toBeVisible();
   });
+
+  test('mientras las novedades no responden, su sección dice «Cargando…» y luego pinta la tabla', async ({ page }) => {
+    const estado = estadoBase();
+    estado.novedades = [structuredClone(NOVEDADES[1])];
+    await consolaSinDatos(page);
+    await servidorRecogida(page, estado);
+    let soltar = (): void => undefined;
+    const respondida = new Promise<void>((resolve) => { soltar = () => resolve(); });
+    // Registrada después del servidor simulado: la retiene hasta `soltar()` y luego responde él.
+    await page.route(/\/api\/flito\/logistica\/recogida\/novedades$/, async (route) => { await respondida; await route.fallback(); });
+    await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), ...FUNCIONES_RECOGIDA] });
+    await page.goto('/flito/logistica');
+    await expect(page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' })).toBeVisible();
+
+    const seccion = seccionNovedades(page);
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta', exact: true })).toBeVisible(); // sin cifra mientras carga
+    const cargando = seccion.getByRole('status').filter({ hasText: 'Cargando…' });
+    await expect(cargando).toBeVisible();
+    soltar();
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
+    await expect(cargando).toHaveCount(0);
+    await expect(seccion.getByRole('button', { name: 'Entendido: Estaba excluido de ZZC 340' })).toBeVisible();
+  });
+
+  test('mientras se guarda la resolución, «Guardando…» queda deshabilitado y el diálogo no se cierra', async ({ page }) => {
+    const { peticiones } = await abrirConNovedades(page, [NOVEDADES[0], NOVEDADES[1]]);
+    const seccion = seccionNovedades(page);
+    let soltar = (): void => undefined;
+    const respondida = new Promise<void>((resolve) => { soltar = () => resolve(); });
+    await page.route(/\/api\/flito\/logistica\/recogida\/novedades\/[^/]+\/resolver$/, async (route) => { await respondida; await route.fallback(); });
+
+    await seccion.getByRole('button', { name: 'Resolver: Duplicado de ZZC 290' }).click();
+    const dialogo = page.getByRole('dialog', { name: 'Resolver la novedad' });
+    await dialogo.getByRole('radio', { name: 'Era un papel repetido: se descartó' }).check();
+    await dialogo.getByRole('button', { name: 'Marcar como resuelta' }).click();
+    const guardando = dialogo.getByRole('button', { name: 'Guardando…' });
+    await expect(guardando).toBeDisabled();
+    await expect(guardando).toHaveAttribute('aria-busy', 'true');
+    await expect(dialogo.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    await expect(dialogo.getByRole('radio', { name: 'Era un papel repetido: se descartó' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toBeVisible();
+
+    soltar();
+    await expect(dialogo).toBeHidden();
+    await expect(page.getByText('Novedad resuelta.')).toBeVisible();
+    expect(peticiones.resoluciones).toMatchObject([{ id: 'nov-e2e-1', cuerpo: { resolucion: 'descartado' } }]);
+    await expect(seccion.getByRole('heading', { name: 'Novedades de la ruta · 1' })).toBeVisible();
+  });
 });
 
 test.describe('FLITO — Logística · Hoy: en qué va cada OT (Épica #15021, bloque 2, P11)', () => {

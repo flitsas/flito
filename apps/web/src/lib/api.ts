@@ -107,15 +107,38 @@ function endSession(reason: SessionEndReason): void {
   window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
 }
 
+/** N3: marca de «el borrado de los datos de campo de un cierre de sesión no terminó». */
+const PURGA_CAMPO_PENDIENTE = 'purgaCampoPendiente';
+
+function marcarPurgaCampo(pendiente: boolean): void {
+  try {
+    if (pendiente) localStorage.setItem(PURGA_CAMPO_PENDIENTE, '1');
+    else localStorage.removeItem(PURGA_CAMPO_PENDIENTE);
+  } catch { /* localStorage no disponible */ }
+}
+
 /**
  * Datos de campo del mensajero en el celular (Épica #15021, P8 y PT6). Con el 401 solo se borra la ruta guardada: la cola
  * y los conflictos son del mismo usuario y se envían cuando vuelva a entrar. Al cerrar sesión se borra todo, firmas
  * incluidas. Import dinámico: `offlineQueue` no entra al chunk de /login.
+ *
+ * N3: el borrado del cierre de sesión deja una marca ANTES de empezar y la quita solo al terminar bien. Si el import o la
+ * BD fallan, la marca queda y `AuthProvider` lo repite al arrancar la app sin sesión (`hayPurgaCampoPendiente`).
  */
 export function limpiarDatosDeCampo(cierreExplicito: boolean): void {
+  if (cierreExplicito) marcarPurgaCampo(true);
   import('./offlineQueue')
-    .then((m) => (cierreExplicito ? m.purgarDatosDeCampo() : m.borrarRutaGuardada()))
-    .catch(() => { /* sin IndexedDB no hay nada que borrar */ });
+    .then((m) => (cierreExplicito ? m.purgarDatosDeCampo().then(() => marcarPurgaCampo(false)) : m.borrarRutaGuardada()))
+    .catch(() => { /* sin IndexedDB no hay nada que borrar; con la marca puesta se intenta de nuevo al arrancar */ });
+}
+
+/** N3: ¿quedó a medias el borrado de los datos de campo de un cierre de sesión? */
+export function hayPurgaCampoPendiente(): boolean {
+  try {
+    return localStorage.getItem(PURGA_CAMPO_PENDIENTE) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** «Iniciar sesión» del aviso de cambios sin enviar (PT2): la sesión ya venció; se cierra como un 401. */
