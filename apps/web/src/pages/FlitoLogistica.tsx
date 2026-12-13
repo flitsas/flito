@@ -35,6 +35,9 @@ import BandejaLtPendientes from '../components/flito/logistica/bandeja/BandejaLt
 import { nuevaKey } from '../lib/viajesCliente';
 import { useLtPendientes } from '../components/flito/logistica/bandeja/useLtPendientes';
 import { FUNCION_RESOLVER_TRAMITE } from '../components/flito/logistica/bandeja/tipos';
+// Épica #15021: «Hoy» va en el chunk de Logística (esta página ya es `lazy()` en App.tsx), no en el de /login.
+import EtapaHoy from '../components/flito/logistica/hoy/EtapaHoy';
+import { FUNCION_RECOGIDA_VER } from '../components/flito/logistica/hoy/piezasHoy';
 
 type ActaFila = ActaFilaLogistica;
 interface Facetas {
@@ -44,7 +47,7 @@ interface Facetas {
 }
 type Listado = ListadoTramitesLogistica;
 
-type Tab = 'tramites' | 'viajes-cliente' | 'entregas' | 'actas' | 'viajes' | 'pendientes' | 'motivos-llegada';
+type Tab = 'hoy' | 'tramites' | 'viajes-cliente' | 'entregas' | 'actas' | 'viajes' | 'pendientes' | 'motivos-llegada';
 type CargaFacetas = 'cargando' | 'ok' | 'error' | 'error403';
 
 const DEBOUNCE_BUSCAR_MS = 400;
@@ -87,6 +90,8 @@ export default function FlitoLogistica() {
   const puedeVerTramites = hasFuncion('logistica.consola.ver');
   const puedeListarActas = hasFuncion('logistica.actas.listar');
   const puedeFiltrar = hasFuncion('logistica.consola.filtrar');
+  // Épica #15021: la recogida del día. El API la sirve a usuarios sin enlace y al proveedor (`soloSinEnlaceOProveedor`).
+  const puedeVerRecogida = hasFuncion(FUNCION_RECOGIDA_VER) && (!conEnlace || esProveedor);
 
   const [tabSel, setTab] = useState<Tab | null>(null);
   // Pestañas cuyo endpoint respondió 403 con la página abierta: se quitan de la barra.
@@ -226,6 +231,7 @@ export default function FlitoLogistica() {
   const actasPendientes = (actas ?? []).filter((a) => a.estado === 'generada').length;
 
   const TABS_TODAS: Array<{ key: Tab; label: string; badge?: number }> = [
+    ...(puedeVerRecogida ? [{ key: 'hoy' as const, label: 'Hoy' }] : []),
     ...(puedeVerTramites ? [{ key: 'tramites' as const, label: 'Trámites', badge: data?.total }] : []),
     ...(puedeRegistrarViaje ? [{ key: 'viajes-cliente' as const, label: 'Viajes', badge: registradas || undefined }] : []),
     ...(puedeVerEntregas ? [{ key: 'entregas' as const, label: 'Entregas' }] : []),
@@ -295,6 +301,11 @@ export default function FlitoLogistica() {
             Ya no tiene acceso a esta sección. Vuelva a iniciar sesión si cree que es un error.
           </p>
         </FlitCard>
+      )}
+
+      {tab === 'hoy' && puedeVerRecogida && (
+        <EtapaHoy ltPendientes={puedeResolverLt && !ltPend.error ? (ltPend.items?.length ?? 0) : null}
+          onVerLtPendientes={() => setTab('pendientes')} onSinAcceso={() => perder('hoy')} />
       )}
 
       {tab === 'viajes' && puedeViajesAdicionales && <ViajesMasivo />}

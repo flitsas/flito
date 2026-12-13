@@ -1,0 +1,216 @@
+// Épica #15021 (bloque 1) — servidor simulado de `/api/flito/logistica/recogida` para los E2E de la pestaña «Hoy».
+// Guarda el estado en memoria y lo cambia como el servicio real (diseño §3.5–§3.7):
+//   · el envío crea la recogida numerada del día y una OT por asignación (organismo × proveedor);
+//   · las acciones del lote mueven documentos entre pendientes, correo y cliente (con su motivo);
+//   · la devolución saca documentos de su OT: la OT que se queda vacía se libera y la recogida sin OT se anula;
+//   · sacar un organismo de la ruta pasa lo suyo de «por enviar» a correo (sin exclusión), y volverlo a la ruta, al revés.
+// Cada petición de escritura queda registrada para que el spec compruebe el cuerpo que mandó la UI.
+import type { Page, Route } from '@playwright/test';
+import type {
+  AccionDocumentosCuerpo, DevolucionCuerpo, DocumentoHoyDto, EnvioCuerpo, FestivoDto, FiltrosHoyCuerpo, HoyRecogidaDto,
+  LlaveDocumento, MensajerosProveedorDto, OrganismoEnRutaCuerpo, OrganismoRutaDto, OtRecogidaDto, ParametrosRecogidaDto,
+  RecogidaResumenDto,
+} from '@operaciones/shared-types';
+
+export interface EstadoRecogidaHoy {
+  hoy: string;
+  documentos: DocumentoHoyDto[];
+  recogidas: RecogidaResumenDto[];
+  ots: OtRecogidaDto[];
+  /** Por id de proveedor. */
+  mensajeros: Record<string, MensajerosProveedorDto>;
+  parametros: ParametrosRecogidaDto;
+  festivos: FestivoDto[];
+  /** `GET /organismos` (por defecto, ninguno). */
+  organismos?: OrganismoRutaDto[];
+  /** Quien opera en la sesión (`enviadaPorNombre`, `creadaPorNombre`). */
+  operador: string;
+  /** Hora del próximo envío (ISO). */
+  proximoEnvio: string;
+}
+
+export interface PeticionesRecogida {
+  envios: Array<{ cuerpo: EnvioCuerpo; idempotencia: string | undefined }>;
+  acciones: AccionDocumentosCuerpo[];
+  devoluciones: DevolucionCuerpo[];
+  busquedas: FiltrosHoyCuerpo[];
+  organismos: Array<{ codigo: string; cuerpo: OrganismoEnRutaCuerpo }>;
+}
+
+const llave = (k: LlaveDocumento) => `${k.tramiteId}:${k.tipoDocumento}`;
+const json = (route: Route, body: unknown, status = 200) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+/** `GET /hoy` (o `POST /hoy/buscar` con `documentos` ya filtrados) a partir del estado. */
+export function lecturaHoy(s: EstadoRecogidaHoy, documentos: DocumentoHoyDto[] = s.documentos): HoyRecogidaDto {
+  const cuantos = (situacion: DocumentoHoyDto['situacion']) => s.documentos.filter((d) => d.situacion === situacion).length;
+  return {
+    hoy: s.hoy,
+    esDiaHabil: true,
+    generadoEn: `${s.hoy}T15:00:00.000Z`,
+    truncado: false,
+    total: documentos.length,
+    cifras: {
+      porEnviar: cuantos('por_enviar'),
+      enOt: cuantos('en_ot'),
+      porCorreo: cuantos('por_correo'),
+      inHouse: cuantos('in_house'),
+      bloqueados: cuantos('bloqueado'),
+      conAlerta: s.documentos.filter((d) => d.alerta).length,
+      otsAbiertas: s.ots.filter((o) => o.estado === 'enviada' || o.estado === 'iniciada').length,
+      recogidasHoy: s.recogidas.filter((r) => r.estado === 'enviada' && r.enviadaEn.startsWith(s.hoy)).length,
+    },
+    documentos,
+    recogidas: s.recogidas,
+    ots: s.ots,
+    facetas: { companias: [], pares: [], ots: [], organismos: [], tiposDocumento: [] },
+    parametros: s.parametros,
+  };
+}
+
+/** Registra las rutas del módulo sobre `page` con una copia de `inicial`. Devuelve el estado vivo y las peticiones. */
+export async function servidorRecogida(page: Page, inicial: EstadoRecogidaHoy) {
+  const s: EstadoRecogidaHoy = structuredClone(inicial);
+  const peticiones: PeticionesRecogida = { envios: [], acciones: [], devoluciones: [], busquedas: [], organismos: [] };
+  const buscar = (k: LlaveDocumento) => s.documentos.find((d) => llave(d) === llave(k));
+  const base = /\/api\/flito\/logistica\/recogida/;
+
+  await page.route(new RegExp(`${base.source}/hoy$`), (route) => json(route, lecturaHoy(s)));
+
+  await page.route(new RegExp(`${base.source}/hoy/buscar$`), (route) => {
+    const filtros = route.request().postDataJSON() as FiltrosHoyCuerpo;
+    peticiones.busquedas.push(filtros);
+    const docs = filtros.situaciones?.length ? s.documentos.filter((d) => filtros.situaciones?.includes(d.situacion)) : s.documentos;
+    return json(route, lecturaHoy(s, docs));
+  });
+
+  await page.route(new RegExp(`${base.source}/proveedores/([^/]+)/mensajeros$`), (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
+    const lista = s.mensajeros[id];
+    return lista ? json(route, lista) : json(route, { error: 'Proveedor no encontrado', codigo: 'NO_ENCONTRADO' }, 404);
+  });
+
+  await page.route(new RegExp(`${base.source}/envios$`), (route) => {
+    const cuerpo = route.request().postDataJSON() as EnvioCuerpo;
+    peticiones.envios.push({ cuerpo, idempotencia: route.request().headers()['idempotency-key'] });
+    const delDia = s.recogidas.filter((r) => r.enviadaEn.startsWith(s.hoy));
+    const numero = delDia.reduce((max, r) => Math.max(max, r.numero), 0) + 1;
+    const recogidaId = `rec-e2e-${s.recogidas.length + 1}`;
+    const enviadaEn = s.proximoEnvio;
+    const ots: OtRecogidaDto[] = cuerpo.asignaciones.map((a, i) => {
+      const lista = s.mensajeros[a.proveedorLogisticaId];
+      const mensajero = lista.mensajeros.find((m) => m.id === a.mensajeroId) ?? lista.mensajeros[0];
+      const docs = cuerpo.documentos.map(buscar).filter((d): d is DocumentoHoyDto =>
+        !!d && d.organismoCodigo === a.organismoCodigo && d.proveedorLogisticaId === a.proveedorLogisticaId);
+      const id = `${recogidaId}-ot-${i + 1}`;
+      for (const d of docs) {
+        d.situacion = 'en_ot';
+        d.ot = { id, recogidaId, recogidaNumero: numero, enviadaEn, estado: 'enviada', mensajeroNombre: mensajero.nombre };
+      }
+      lista.ultimo = { id: mensajero.id, usadoEn: enviadaEn };
+      return {
+        id, recogidaId, recogidaNumero: numero, enviadaEn,
+        organismoCodigo: a.organismoCodigo, organismoNombre: docs[0]?.organismoNombre ?? a.organismoCodigo,
+        proveedor: lista.proveedor, mensajero, asignadoPorNombre: s.operador, asignadoEn: enviadaEn,
+        estado: 'enviada', iniciadaEn: null, diasAbierta: 0, alerta: false, version: 1,
+        cifras: { esperados: docs.length, recogidos: 0, noEstaba: 0, devueltos: 0 },
+      };
+    });
+    s.recogidas.push({
+      id: recogidaId, numero, estado: 'enviada', enviadaEn, enviadaPorNombre: s.operador,
+      documentos: cuerpo.documentos.length, devueltos: 0, ots: ots.length,
+    });
+    s.ots.push(...ots);
+    return json(route, { recogidaId, numero, enviadaEn, enviados: cuerpo.documentos.length, ots }, 201);
+  });
+
+  await page.route(new RegExp(`${base.source}/documentos/acciones$`), (route) => {
+    const cuerpo = route.request().postDataJSON() as AccionDocumentosCuerpo;
+    peticiones.acciones.push(cuerpo);
+    let aplicados = 0;
+    const omitidos: Array<LlaveDocumento & { motivo: string }> = [];
+    for (const k of cuerpo.documentos) {
+      const d = buscar(k);
+      if (cuerpo.accion === 'volver_a_pendientes') {
+        if (d?.exclusion) { d.situacion = 'por_enviar'; delete d.exclusion; aplicados += 1; } else omitidos.push({ ...k, motivo: 'sin_exclusion' });
+      } else if (d && (d.situacion === 'por_enviar' || (d.situacion === 'bloqueado' && d.bloqueo === 'sin_proveedor'))) {
+        d.situacion = cuerpo.accion;
+        d.exclusion = { tipo: cuerpo.accion, motivo: cuerpo.motivo ?? '', creadaEn: s.proximoEnvio, creadaPorNombre: s.operador };
+        aplicados += 1;
+      } else {
+        omitidos.push({ ...k, motivo: 'no_pendiente' });
+      }
+    }
+    return json(route, { aplicados, omitidos });
+  });
+
+  await page.route(new RegExp(`${base.source}/devoluciones$`), (route) => {
+    const cuerpo = route.request().postDataJSON() as DevolucionCuerpo;
+    peticiones.devoluciones.push(cuerpo);
+    const tocadas = new Set<string>();
+    let devueltos = 0;
+    for (const k of cuerpo.documentos) {
+      const d = buscar(k);
+      if (!d?.ot) continue;
+      const ot = s.ots.find((o) => o.id === d.ot?.id);
+      const r = s.recogidas.find((x) => x.id === d.ot?.recogidaId);
+      if (ot) { ot.cifras.devueltos += 1; ot.version += 1; tocadas.add(ot.id); }
+      if (r) { r.documentos -= 1; r.devueltos += 1; }
+      d.situacion = 'por_enviar';
+      delete d.ot;
+      devueltos += 1;
+    }
+    const otsLiberadas: string[] = [];
+    const recogidasAnuladas: string[] = [];
+    for (const id of tocadas) {
+      if (s.documentos.some((d) => d.ot?.id === id)) continue;
+      const ot = s.ots.find((o) => o.id === id);
+      if (!ot) continue;
+      ot.estado = 'liberada';
+      otsLiberadas.push(id);
+      const r = s.recogidas.find((x) => x.id === ot.recogidaId);
+      if (r && !s.ots.some((o) => o.recogidaId === r.id && o.estado !== 'liberada')) {
+        r.estado = 'anulada';
+        recogidasAnuladas.push(r.id);
+      }
+    }
+    return json(route, { devueltos, otsLiberadas, recogidasAnuladas });
+  });
+
+  await page.route(new RegExp(`${base.source}/parametros$`), (route) => {
+    if (route.request().method() === 'PUT') {
+      s.parametros = { ...s.parametros, ...(route.request().postDataJSON() as object), actualizadoEn: s.proximoEnvio, actualizadoPorNombre: s.operador };
+    }
+    return json(route, s.parametros);
+  });
+
+  await page.route(new RegExp(`${base.source}/festivos(\\?.*)?$`), (route) => json(route, s.festivos));
+
+  await page.route(new RegExp(`${base.source}/organismos$`), (route) => json(route, s.organismos ?? []));
+
+  await page.route(new RegExp(`${base.source}/organismos/([^/]+)/en-ruta$`), (route) => {
+    const codigo = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
+    const cuerpo = route.request().postDataJSON() as OrganismoEnRutaCuerpo;
+    peticiones.organismos.push({ codigo, cuerpo });
+    const o = s.organismos?.find((x) => x.codigo === codigo);
+    if (!o) return json(route, { error: 'El organismo no existe', codigo: 'ORGANISMO_NO_ENCONTRADO' }, 404);
+    o.enRuta = cuerpo.enRuta;
+    for (const d of s.documentos) {
+      if (d.organismoCodigo !== codigo || d.exclusion || d.ot || d.bloqueo) continue;
+      if (!o.enRuta && d.situacion === 'por_enviar') d.situacion = 'por_correo';
+      else if (o.enRuta && d.situacion === 'por_correo') d.situacion = 'por_enviar';
+    }
+    return json(route, { codigo, enRuta: o.enRuta });
+  });
+
+  return { estado: s, peticiones };
+}
+
+/** Lo que la consola pide al montar, con respuestas válidas y vacías: «Hoy» es lo que se prueba. */
+export async function consolaSinDatos(page: Page) {
+  await page.route(/\/api\/flito\/logistica\/buscar$/, (route) => json(route, { items: [], total: 0, page: 1, pageSize: 50 }));
+  await page.route(/\/api\/flito\/logistica\/actas$/, (route) => json(route, []));
+  await page.route(/\/api\/flito\/logistica\/facetas$/, (route) =>
+    json(route, { estados: [], empresas: [], organismos: [], companiasCerrables: [], mensajeros: [] }));
+  await page.route(/\/api\/flito\/logistica\/pendientes-tramite$/, (route) => json(route, { pendientes: [] }));
+}

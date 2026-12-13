@@ -51,6 +51,10 @@ export const EMPRESAS_DEMO = ['Concesionario Demo Norte', 'Concesionario Demo Su
  *  Facturación recorren `EMPRESAS_DEMO` entera y sus capturas ya están tomadas. */
 export const ASEGURADORAS_DEMO = ['Aseguradora Demo Uno', 'Aseguradora Demo Dos'] as const;
 
+/** Proveedores de logística ficticios (Épica #15021): el `nombre` del proveedor de una OT y de sus mensajeros. Lista
+ *  aparte, como las aseguradoras, para no cambiar los fixtures que recorren `EMPRESAS_DEMO`. */
+export const TRANSPORTADORAS_DEMO = ['Transportes Demo Norte', 'Mensajería Demo Sur'] as const;
+
 /** Organismos de tránsito: nombre real permitido (entidad pública). */
 export const ORGANISMOS_REALES = ['Secretaría de Movilidad de Manizales', 'Secretaría de Movilidad de Bogotá'] as const;
 
@@ -62,9 +66,9 @@ export const DATOS_DEMO = {
   correos: ['mensajero@ejemplo.test', 'norte@ejemplo.test', 'sur@ejemplo.test', 'ana.demo@ejemplo.test', 'carlos.demo@ejemplo.test', 'laura.demo@ejemplo.test', 'cuenta-servicio-demo@ejemplo.test'],
   vins: ['9ZZDEMO0000000101', '9ZZDEMO0000000202', '9ZZDEMO0000000303', '9ZZDEMO0000000404'],
   nombres: NOMBRES_DEMO as readonly string[],
-  empresas: [...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO] as readonly string[],
+  empresas: [...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO, ...TRANSPORTADORAS_DEMO] as readonly string[],
   /** `nombre`/`name` en las respuestas de clientes es el de una compañía o el de una persona: ambos demo. */
-  nombresOEmpresas: [...NOMBRES_DEMO, ...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO] as readonly string[],
+  nombresOEmpresas: [...NOMBRES_DEMO, ...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO, ...TRANSPORTADORAS_DEMO] as readonly string[],
   /** Actor de la Bitácora: una persona demo o el actor automático `sistema` (no es un dato personal). */
   actores: [...NOMBRES_DEMO, 'sistema'] as readonly string[],
   /** `documento` de un tercero: cédula si es persona, NIT si es compañía. Ambos del registro. */
@@ -145,6 +149,12 @@ export const CLAVES_SENSIBLES: Record<string, keyof typeof DATOS_DEMO> = {
   userAgent: 'agentesUsuario',
   cuentaServicio: 'correos',
   cedulaDemo: 'cedulas',
+  // Logística: la recogida del día (Épica #15021)
+  enviadaPorNombre: 'nombres',
+  asignadoPorNombre: 'nombres',
+  creadaPorNombre: 'nombres',
+  actualizadoPorNombre: 'nombres',
+  proveedorNombre: 'empresas',
 };
 
 // ── Licencia de tránsito (PDF417) ficticia ───────────────────────────────────
@@ -578,7 +588,7 @@ const SIN_DOCUMENTAL = {
  * Costo de proveedor de un concepto (Épica #13763): lo que FLITO le paga al proveedor. Nombres de
  * proveedor demo: la aseguradora del catálogo demo y una transportadora «Demo».
  */
-const TRANSPORTADORA_DEMO = 'Transportes Demo Norte';
+const TRANSPORTADORA_DEMO = TRANSPORTADORAS_DEMO[0];
 function costoDemo(proveedor: string | null, valor: number | null, estado = 'costo', extra: Record<string, unknown> = {}) {
   return {
     estado, proveedorId: proveedor ? 'prov-demo-1' : null, proveedor, vigenciaId: null, valor, fechaReferencia: null,
@@ -1118,7 +1128,7 @@ export const DERECHOS_DRIVE_REGISTRO_DEMO = [
 const ORG_LOGISTICA = { organismoCodigo: '17001', organismoNombre: ORGANISMOS_REALES[0] };
 
 const filaLogistica = (i: 0 | 1 | 2 | 3, estadoSimple: string, estadoSimpleLabel: string, estado: string, conLt: boolean, empresa: 0 | 1 | 2) => ({
-  tramiteId: `tram-log-demo-${i + 1}`, idFlit: `FLIT-DEMO-30${i + 1}`,
+  tramiteId: `tram-log-demo-${i + 1}`, idFlit: `FLIT-DEMO-30${i + 1}`, vigenciaTramite: 'vigente',
   placa: DATOS_DEMO.placas[i], vin: DATOS_DEMO.vins[i], propietario: NOMBRES_DEMO[i % 2],
   companiaId: 901 + empresa, companiaNombre: EMPRESAS_DEMO[empresa], companiaNit: DATOS_DEMO.nits[empresa],
   ...ORG_LOGISTICA,
@@ -1191,6 +1201,93 @@ export const LOGISTICA_VIAJES_DEMO = {
       motivoDetalle: null, registradoPorId: 7, registradoPorNombre: NOMBRES_DEMO[2], registradoEn: '2026-10-21T15:00:00.000Z' },
   ],
   totalViajes: 2, totalAdicionales: 25000,
+};
+
+// ── Logística: la recogida del día, pestaña «Hoy» (Épica #15021) ──────────────
+// El miércoles demo: la recogida 1 de hoy (la licencia y la placa de ZZA 101), la de ayer con su OT sin cerrar y con
+// alerta, y lo pendiente de tres compañías; la tercera no tiene proveedor de logística (bloqueada). Sin propietario:
+// el contrato de «Hoy» no lo trae.
+const PROVEEDORES_RECOGIDA_DEMO = [
+  { id: 'prov-log-demo-1', nombre: TRANSPORTADORAS_DEMO[0] },
+  { id: 'prov-log-demo-2', nombre: TRANSPORTADORAS_DEMO[1] },
+] as const;
+const ORGANISMO_BOGOTA_DEMO = { organismoCodigo: '11001', organismoNombre: ORGANISMOS_REALES[1] };
+const RECOGIDA_HOY_EN = '2026-10-21T14:10:00.000Z';
+const RECOGIDA_AYER_EN = '2026-10-20T21:05:00.000Z';
+
+const docRecogidaDemo = (
+  tramite: 1 | 2 | 3 | 4, tipoDocumento: 'licencia_transito' | 'placa', empresa: 0 | 1 | 2, proveedor: 0 | 1 | null,
+  extra: Record<string, unknown> = {},
+) => ({
+  tramiteId: `tram-rec-demo-${tramite}`, tipoDocumento, documentoId: null, idFlit: `FLIT-DEMO-40${tramite}`,
+  placa: DATOS_DEMO.placas[tramite - 1], tipoTramite: tramite === 4 ? 'Traspaso' : 'Matrícula inicial',
+  companiaId: 901 + empresa, companiaNombre: EMPRESAS_DEMO[empresa],
+  ...(tramite % 2 ? ORG_LOGISTICA : ORGANISMO_BOGOTA_DEMO),
+  proveedorLogisticaId: proveedor == null ? null : PROVEEDORES_RECOGIDA_DEMO[proveedor].id,
+  proveedorNombre: proveedor == null ? null : PROVEEDORES_RECOGIDA_DEMO[proveedor].nombre,
+  tramiteCreadoEn: '2026-10-14T14:00:00.000Z', entroEn: '2026-10-16T14:00:00.000Z',
+  dias: 1, alerta: false, situacion: 'por_enviar', ...extra,
+});
+
+const OT_RECOGIDA_HOY = {
+  id: 'ot-log-demo-2', recogidaId: 'rec-log-demo-2', recogidaNumero: 1, enviadaEn: RECOGIDA_HOY_EN, ...ORG_LOGISTICA,
+  proveedor: PROVEEDORES_RECOGIDA_DEMO[0], mensajero: { id: 51, nombre: NOMBRES_DEMO[4] },
+  asignadoPorNombre: NOMBRES_DEMO[2], asignadoEn: RECOGIDA_HOY_EN, estado: 'enviada', iniciadaEn: null,
+  diasAbierta: 0, alerta: false, version: 1, cifras: { esperados: 2, recogidos: 0, noEstaba: 0, devueltos: 0 },
+};
+const enOtHoy = () => ({
+  situacion: 'en_ot',
+  ot: { id: OT_RECOGIDA_HOY.id, recogidaId: OT_RECOGIDA_HOY.recogidaId, recogidaNumero: 1, enviadaEn: RECOGIDA_HOY_EN, estado: 'enviada', mensajeroNombre: NOMBRES_DEMO[4] },
+});
+
+/** `GET /api/flito/logistica/recogida/hoy` del día demo. */
+export const RECOGIDA_HOY_DEMO = {
+  hoy: '2026-10-21', esDiaHabil: true, generadoEn: '2026-10-21T15:00:00.000Z', truncado: false, total: 8,
+  cifras: { porEnviar: 3, enOt: 2, porCorreo: 1, inHouse: 0, bloqueados: 1, conAlerta: 3, otsAbiertas: 2, recogidasHoy: 1 },
+  documentos: [
+    docRecogidaDemo(1, 'licencia_transito', 0, 0, enOtHoy()),
+    docRecogidaDemo(1, 'placa', 0, 0, enOtHoy()),
+    docRecogidaDemo(2, 'licencia_transito', 0, 0, { dias: 3, alerta: true }),
+    docRecogidaDemo(2, 'placa', 0, 0, { dias: 3, alerta: true }),
+    docRecogidaDemo(3, 'licencia_transito', 1, 1, { dias: 2 }),
+    docRecogidaDemo(3, 'placa', 1, 1, {
+      dias: 2, situacion: 'por_correo',
+      exclusion: { tipo: 'por_correo', motivo: 'El organismo la envía por correo certificado', creadaEn: '2026-10-21T13:20:00.000Z', creadaPorNombre: NOMBRES_DEMO[2] },
+    }),
+    docRecogidaDemo(4, 'licencia_transito', 2, null, { dias: 4, alerta: true, situacion: 'bloqueado', bloqueo: 'sin_proveedor' }),
+  ],
+  recogidas: [
+    { id: 'rec-log-demo-1', numero: 2, estado: 'enviada', enviadaEn: RECOGIDA_AYER_EN, enviadaPorNombre: NOMBRES_DEMO[2], documentos: 2, devueltos: 0, ots: 1 },
+    { id: 'rec-log-demo-2', numero: 1, estado: 'enviada', enviadaEn: RECOGIDA_HOY_EN, enviadaPorNombre: NOMBRES_DEMO[2], documentos: 2, devueltos: 0, ots: 1 },
+  ],
+  ots: [
+    {
+      id: 'ot-log-demo-1', recogidaId: 'rec-log-demo-1', recogidaNumero: 2, enviadaEn: RECOGIDA_AYER_EN, ...ORG_LOGISTICA,
+      proveedor: PROVEEDORES_RECOGIDA_DEMO[1], mensajero: { id: 61, nombre: NOMBRES_DEMO[3] },
+      asignadoPorNombre: NOMBRES_DEMO[2], asignadoEn: RECOGIDA_AYER_EN, estado: 'iniciada', iniciadaEn: '2026-10-21T13:00:00.000Z',
+      diasAbierta: 1, alerta: true, version: 2, cifras: { esperados: 2, recogidos: 2, noEstaba: 0, devueltos: 0 },
+    },
+    OT_RECOGIDA_HOY,
+  ],
+  facetas: { companias: [], pares: [], ots: [], organismos: [], tiposDocumento: [] },
+  parametros: {
+    diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5, tiposTramiteConPlaca: ['Matrícula inicial'],
+    actualizadoEn: '2026-10-01T15:00:00.000Z', actualizadoPorNombre: NOMBRES_DEMO[2],
+  },
+};
+
+/** `GET /api/flito/logistica/recogida/proveedores/:id/mensajeros`, por proveedor (el último usado se preselecciona). */
+export const RECOGIDA_MENSAJEROS_DEMO: Record<string, unknown> = {
+  [PROVEEDORES_RECOGIDA_DEMO[0].id]: {
+    proveedor: PROVEEDORES_RECOGIDA_DEMO[0],
+    mensajeros: [{ id: 51, nombre: NOMBRES_DEMO[4] }, { id: 52, nombre: NOMBRES_DEMO[1] }],
+    ultimo: { id: 51, usadoEn: RECOGIDA_HOY_EN },
+  },
+  [PROVEEDORES_RECOGIDA_DEMO[1].id]: {
+    proveedor: PROVEEDORES_RECOGIDA_DEMO[1],
+    mensajeros: [{ id: 61, nombre: NOMBRES_DEMO[3] }],
+    ultimo: { id: 61, usadoEn: RECOGIDA_AYER_EN },
+  },
 };
 
 // ── Área Super Admin (HU #13774) ────────────────────────────────────────────
@@ -1769,6 +1866,9 @@ export const FIXTURES_DEMO: Record<string, unknown> = {
   LOGISTICA_ACTAS_DEMO,
   LOGISTICA_DETALLE_DEMO,
   LOGISTICA_VIAJES_DEMO,
+  // ── Logística: la recogida del día (Épica #15021) ──
+  RECOGIDA_HOY_DEMO,
+  RECOGIDA_MENSAJEROS_DEMO,
   // ── Área Super Admin (HU #13774) ──
   USUARIOS_DEMO,
   // `titular` y `actor` del historial son objetos: se recorren sus campos (`username`, `email`) bajo otra clave.
