@@ -20,3 +20,7 @@ export const flitoModalidadEnum = pgEnum('flito_modalidad_organismo', ['requiere
 export const vehicleTypeEnum = pgEnum('vehicle_type', ['tractomula', 'camion', 'buseta', 'camioneta', 'automovil', 'motocicleta', 'otro']);
 export const fuelTypeEnum = pgEnum('fuel_type', ['acpm', 'gasolina', 'gas', 'electrico', 'hibrido']);
 export const docEstadoEnum = pgEnum('doc_estado', ['vigente', 'por_vencer', 'vencido', 'archivado']);
+
+// Lo evalúan al cargar `flito-logistica.ts` (documentos) y `flito-logistica-recogida.ts` (ítems, Épica #15021).
+// Espejo de dominio: `TipoDocumentoLogistica` en packages/shared-types/src/flito-logistica.ts (fuente única).
+export const flitoLogisticaTipoDocEnum = pgEnum('flito_logistica_tipo_doc', ['licencia_transito', 'placa', 'otro']);

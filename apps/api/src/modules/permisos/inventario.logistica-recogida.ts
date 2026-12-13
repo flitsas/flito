@@ -22,6 +22,7 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "GET", ruta: "/festivos", roles: ["admin","proveedor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/festivos", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "DELETE", ruta: "/festivos/:fecha", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "GET", ruta: "/organismos", roles: ["admin","proveedor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "PUT", ruta: "/organismos/:codigo/en-ruta", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/cierres-historicos/:tramiteId/reabrir", roles: ["admin"], heredada: false },
 ];

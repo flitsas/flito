@@ -99,11 +99,11 @@ export const ESTADOS_LOGISTICA_BLOQUEAN_ACTA: readonly EstadoDocumentoLogistica[
 
 // ── Estado SIMPLIFICADO (vista de negocio) ───────────────────────────────────
 // El ciclo interno tiene más matices (recogido/clasificado/en_acta…), pero la operación y el cliente
-// razonan con 7 estados de vocabulario. Este es el que se muestra en la consola, el tracking y la ruta.
+// razonan con 8 estados de vocabulario. Este es el que se muestra en la consola, el tracking y la ruta.
 // El estado interno del documento sigue siendo el de arriba; aquí solo se COLAPSA para presentar.
 //
 //   Pendiente de recogida → Registrada → Despachada → Entregada
-//        (Con novedad, En FLIT y Lo gestiona el cliente viven fuera de esa línea de 4 pasos)
+//        (Con novedad, En FLIT, Lo gestiona el cliente y Sin recogida viven fuera de esa línea de 4 pasos)
 //
 // - Pendiente de recogida: el trámite está aprobado pero el mensajero aún no escaneó la LT.
 // - Registrada:  el mensajero la recogió y quedó clasificada a su trámite. Lista para armar el acta.
@@ -112,6 +112,9 @@ export const ESTADOS_LOGISTICA_BLOQUEAN_ACTA: readonly EstadoDocumentoLogistica[
 // - Entregada:   el mensajero la entregó y el receptor firmó. Estado TERMINAL.
 // - Con novedad: hubo una novedad (o devolución) en cualquier punto del ciclo.
 // - Lo gestiona el cliente (Épica #15021, ADR-0062 IH1): in-house; estado propio, fuera del pendiente. Reversible.
+// - Sin recogida (Épica #15021, §3.3): la LT sigue en `generado` (o no existe), pero el trámite no entra a la recogida
+//   (`tramiteEnLogisticaSql`): cierre histórico, aprobado antes de encender la logística [P-C] o trámite anulado. Necesita
+//   el trámite, así que lo decide la consulta de la consola y no `simplificarEstadoLogistica`.
 export const EstadoLogisticaSimple = {
   PENDIENTE: 'pendiente',
   REGISTRADA: 'registrada',
@@ -120,6 +123,7 @@ export const EstadoLogisticaSimple = {
   ENTREGADA: 'entregada',
   NOVEDAD: 'novedad',
   GESTION_CLIENTE: 'gestion_cliente',
+  SIN_RECOGIDA: 'sin_recogida',
 } as const;
 
 export type EstadoLogisticaSimple = (typeof EstadoLogisticaSimple)[keyof typeof EstadoLogisticaSimple];
@@ -132,7 +136,14 @@ export const ESTADO_LOGISTICA_SIMPLE_LABEL: Record<EstadoLogisticaSimple, string
   entregada: 'Entregada',
   novedad: 'Con novedad',
   gestion_cliente: 'Lo gestiona el cliente',
+  sin_recogida: 'Sin recogida',
 };
+
+/**
+ * Épica #15021 (P-B, migración 0361): etiqueta del trámite viejo que la depuración sacó del pendiente sin recoger su LT.
+ * La consola la pone en `estadoLabel` de esas filas (estado simple `sin_recogida`); la web la importa de aquí.
+ */
+export const ETIQUETA_CIERRE_HISTORICO = 'Cerrado sin recogida (depuración)';
 
 /** Pasos lineales del tracking (la novedad NO va en la línea: es un desvío lateral). */
 export const ESTADOS_LOGISTICA_SIMPLE_ORDEN: readonly EstadoLogisticaSimple[] = [
@@ -140,11 +151,12 @@ export const ESTADOS_LOGISTICA_SIMPLE_ORDEN: readonly EstadoLogisticaSimple[] = 
 ];
 
 /**
- * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 7 estados.
+ * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 8 estados.
  * `generado` y ausencia de documento = «Pendiente de recogida»; `recogido`/`clasificado`/`en_acta` =
  * «Registrada»; `en_flit` se conserva como «En FLIT» (no se colapsa en Registrada); `despachado` =
  * «Despachada»; `entregado` = «Entregada»; `novedad`/`devuelto` = «Con novedad»; `gestion_cliente` se conserva
- * como «Lo gestiona el cliente» (Épica #15021): NO es pendiente.
+ * como «Lo gestiona el cliente» (Épica #15021): NO es pendiente. «Sin recogida» nunca sale de aquí: necesita el
+ * trámite, y lo decide la consulta de la consola (`flito-logistica.consulta.ts`) sobre lo que aquí da «pendiente».
  */
 export function simplificarEstadoLogistica(interno: string | null | undefined): EstadoLogisticaSimple {
   switch (interno) {
@@ -224,6 +236,23 @@ export const EventoDocumentoLogisticaTipo = {
   NOVEDAD: 'novedad',
   REVERSA: 'reversa',
   TRAMITE_RESUELTO: 'tramite_resuelto',
+  // Épica #15021 (ADR-0062, diseño §3.6 y §3.7): eventos de la recogida. Ninguno infiere ni cambia el estado por sí solo.
+  /** El documento salió en un envío, en una OT nueva (payload: `recogidaId`, `otId`). */
+  ENVIADO_A_OT: 'enviado_a_ot',
+  /** Operaciones lo devolvió a pendientes desde una OT `enviada`, suelto o con «Liberar OT» (D2). */
+  DEVUELTO_DE_OT: 'devuelto_de_ot',
+  /** «Lo gestiona el cliente» o «Llega por correo a FLIT» (payload: `tipo`; el motivo va en `motivo`). */
+  EXCLUSION_CREADA: 'exclusion_creada',
+  /** «Volver a pendientes»: se revierte la exclusión viva (payload: `tipo`). */
+  EXCLUSION_REVERTIDA: 'exclusion_revertida',
+  /**
+   * Hitos SINTÉTICOS de la línea de tiempo del trámite (no se guardan como eventos): el cierre de la depuración del
+   * histórico («Cerrado sin recogida (depuración)», migración 0361) y su reapertura (`POST …/cierres-historicos/:id/reabrir`).
+   */
+  CIERRE_HISTORICO: 'cierre_historico',
+  CIERRE_HISTORICO_REVERTIDO: 'cierre_historico_revertido',
+  /** Épica #15021 (§3.10, N1): el cobro del documento pasó a otro tramo. En 1a no lo emite nadie: lo usará N1. */
+  COBRO_TRASLADADO: 'cobro_trasladado',
 } as const;
 
 export type EventoDocumentoLogisticaTipo =

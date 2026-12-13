@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { vehicles } from './flota.js';
 import { users, clients } from './nucleo.js';
 import { organismosTransitoConfig, flitoTramites } from './tramites.js';
+import { flitoLogisticaTipoDocEnum } from './_comunes.js';
 
 // ── FLITO Logística (Fase 1) ────────────────────────────────────────────────
 // Trazabilidad del documento físico (LT/placa) del organismo al cliente. La unidad es el
@@ -14,7 +15,6 @@ import { organismosTransitoConfig, flitoTramites } from './tramites.js';
 // enums coinciden con packages/shared-types/src/flito-logistica.ts (fuente única del dominio).
 export const flitoLogisticaDocEstadoEnum = pgEnum('flito_logistica_doc_estado', ['generado', 'recogido', 'clasificado', 'en_acta', 'despachado', 'entregado', 'novedad', 'devuelto', 'en_flit', 'gestion_cliente']); // 'en_flit': 0275 (HU #14109); 'gestion_cliente': 0358 (Épica #15021, in-house)
 export const flitoLogisticaActaEstadoEnum = pgEnum('flito_logistica_acta_estado', ['generada', 'despachada', 'entregada', 'devuelta']);
-export const flitoLogisticaTipoDocEnum = pgEnum('flito_logistica_tipo_doc', ['licencia_transito', 'placa', 'otro']);
 
 // Perfil logístico del proveedor (ADR-0039): los datos generales viven en `flito_proveedores`, con el mismo UUID.
 // Las columnas viejas `nombre`, `estrategia`, `activo`, `nit`, `contacto`, `telefono` y sus índices se retiraron de la BD

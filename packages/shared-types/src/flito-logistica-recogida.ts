@@ -410,6 +410,18 @@ export interface OrganismoEnRutaDto {
   enRuta: boolean;
 }
 
+/**
+ * `GET /organismos`: los organismos ACTIVOS de `organismos_transito_config` con su bandera «en ruta de recogida», por
+ * nombre (los que no tienen, al final, por código). Es la lectura de la pantalla de parámetros que cambia la bandera
+ * con `PUT /organismos/:codigo/en-ruta`. Sin PII: códigos y nombres de organismos.
+ */
+export interface OrganismoRutaDto {
+  codigo: string;
+  /** El alias del organismo (`null` si no lo tiene: la UI muestra el código). */
+  nombre: string | null;
+  enRuta: boolean;
+}
+
 /** `POST /cierres-historicos/:tramiteId/reabrir`: el motivo es obligatorio (queda en `motivo_reversion`). */
 export interface ReabrirCierreHistoricoCuerpo {
   motivo: string;

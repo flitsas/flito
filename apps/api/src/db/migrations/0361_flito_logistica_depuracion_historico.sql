@@ -27,8 +27,8 @@
 
 DO $$
 DECLARE
-  -- P-B (decisión de David): fecha fija = despliegue en DEV del PR 1a − 15 días; el hilo la ajusta al integrar
-  desde CONSTANT timestamptz := TIMESTAMPTZ '2026-11-29 00:00:00-05'; -- [P-B]
+  -- P-B (decisión de David): fecha fija = despliegue en DEV del PR 1a (2026-12-12) − 15 días; fijada al integrar
+  desde CONSTANT timestamptz := TIMESTAMPTZ '2026-11-27 00:00:00-05'; -- [P-B]
   n integer;
 BEGIN
   INSERT INTO flito_logistica_cierres_historicos (tramite_id, lote, motivo, criterio)

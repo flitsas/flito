@@ -176,8 +176,6 @@ ALTER TABLE organismos_transito_config ADD COLUMN IF NOT EXISTS logistica_en_rut
 -- [P-C] Cuándo se encendió la logística de la compañía. NULL en las existentes (sin backfill).
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS logistica_habilitada_en timestamptz;
 
--- 9. Índice del pool (§5.1): PENDIENTE de la decisión de `albert` con EXPLAIN sobre el volumen de DEV. No se crea en
---    F0. Si lo aprueba, se descomenta aquí antes de aplicar esta migración en cualquier ambiente:
--- CREATE INDEX IF NOT EXISTS idx_flito_tramites_aprobados_logistica
---   ON flito_tramites (compania_id)
---   WHERE lower(flit_estado) = 'aprobado' AND NOT retenido;
+-- 9. Índice del pool (§5.1): NO se crea (gate db de `albert`, bloque 1). `lower(flit_estado) = 'aprobado' AND NOT
+--    retenido` cubre el 79,4 % de flito_tramites en la BD local (6.850 de 8.625) y crece con el histórico (los cierres no
+--    lo sacan): el pool seguiría en Seq Scan (14 ms). El filtro por compañía ya lo sirve idx_flito_tramites_compania_creado.

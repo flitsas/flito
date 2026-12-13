@@ -76,7 +76,8 @@ describe('AC1 — encender sin proveedor → 422', () => {
     escenario({ logisticaAutogestionable: true, proveedorLogisticaId: null });
     const r = await patch({ logisticaAutogestionable: false, proveedorLogisticaId: PROV });
     expect(r.status).toBe(200);
-    expect(setEscrito()).toEqual({ logisticaAutogestionable: false, flitoProveedorLogisticaId: PROV });
+    // Épica #15021 [P-C]: al encender la logística (autogestionada → administrada) se fija `logistica_habilitada_en = now()`.
+    expect(setEscrito()).toEqual({ logisticaAutogestionable: false, flitoProveedorLogisticaId: PROV, logisticaHabilitadaEn: expect.anything() });
     expect(r.body.proveedorLogisticaId).toBe(PROV);
   });
 

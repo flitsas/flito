@@ -137,6 +137,7 @@ const IDX_SIMPLE: Record<EstadoLogisticaSimple, { idx: number; danger: boolean }
   despachada: { idx: 2, danger: false }, entregada: { idx: 3, danger: false },
   novedad: { idx: 1, danger: true }, // se pinta en rojo sobre el paso de recogida
   gestion_cliente: { idx: 0, danger: false }, // Épica #15021: sale de FLITO sin avanzar; el rótulo lo dice
+  sin_recogida: { idx: 0, danger: false }, // Épica #15021 (§3.3): mismo trato que gestion_cliente; lo decide la consulta, no `simplificarEstadoLogistica`
 };
 
 export function TrackingLogistica({ estado }: { estado: string | null }) {

@@ -21,8 +21,8 @@ import {
 import { sql } from 'drizzle-orm';
 import {
   users, organismosTransitoConfig, flitoTramites, flitoProveedoresLogistica, flitoLogisticaDocumentos,
-  flitoLogisticaTipoDocEnum,
 } from '../schema.js';
+import { flitoLogisticaTipoDocEnum } from './_comunes.js';
 
 /** Un envío de Operaciones («Mandar a recoger»). Puede haber varios al día. */
 export const flitoLogisticaRecogidas = pgTable('flito_logistica_recogidas', {

@@ -424,6 +424,7 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/logistica/recogida/festivos',                               'soloSinEnlaceOProveedor'],
   ['POST /api/flito/logistica/recogida/festivos',                              'soloSinEnlace'],
   ['DELETE /api/flito/logistica/recogida/festivos/:fecha',                     'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/organismos',                             'soloSinEnlaceOProveedor'], // lectura de «Organismos en ruta»
   ['PUT /api/flito/logistica/recogida/organismos/:codigo/en-ruta',             'soloSinEnlace'],
   ['POST /api/flito/logistica/recogida/cierres-historicos/:tramiteId/reabrir', 'soloSinEnlace'],
   ['GET /api/flito/logistica',                                                 'filtra'],

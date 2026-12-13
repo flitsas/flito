@@ -257,12 +257,17 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
       // interbloqueo con el lote en vuelo que el retiro espera).
       const [antes] = await tx.select({
         soatAutogestionable: clients.soatAutogestionable, impuestosAutogestionable: clients.impuestosAutogestionable,
+        logisticaAutogestionable: clients.logisticaAutogestionable,
       }).from(clients).where(and(eq(clients.id, id), clienteVigente())).for('no key update');
       if (cambiaGestor) await exigirProveedorSoatUsable(tx, cambios.proveedorSoatSinTramiteId!);
       if (cambiaProveedorLogistica) await exigirProveedorLogisticaUsable(tx, cambios.proveedorLogisticaId!);
       // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus LT pasan en esta transacción.
       if (destinoLicencias != null) licenciasReasignadas = await reasignarLicenciasDeCompania(tx, id, destinoLicencias);
-      const filas = await tx.update(clients).set(set).where(and(eq(clients.id, id), clienteVigente()))
+      // [P-C] Épica #15021: al encender la logística administrada (autogestionable true → false, leído bajo el bloqueo), la
+      // entrada a «Hoy» cuenta desde ahora: lo aprobado mientras la compañía se autogestionaba no entra a la recogida.
+      const habilitaLogistica = cambios.logisticaAutogestionable === false && antes?.logisticaAutogestionable === true;
+      const filas = await tx.update(clients).set(habilitaLogistica ? { ...set, logisticaHabilitadaEn: sql`now()` } : set)
+        .where(and(eq(clients.id, id), clienteVigente()))
         .returning(COLUMNAS_COMPANIA_DTO);
       // Épica #14713: después de escribir la configuración nueva (el retiro de SOAT la lee para `compartido`).
       if (antes && filas[0]) {

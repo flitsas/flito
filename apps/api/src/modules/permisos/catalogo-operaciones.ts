@@ -334,6 +334,7 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGR} GET /festivos`, 'logistica.recogida.ver', ...REC_VER),
   op(`${LOGR} POST /festivos`, 'logistica.recogida.operar', ...REC_OPERAR),
   op(`${LOGR} DELETE /festivos/:fecha`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /organismos`, 'logistica.recogida.ver', ...REC_VER),
   op(`${LOGR} PUT /organismos/:codigo/en-ruta`, 'logistica.recogida.operar', ...REC_OPERAR),
   op(`${LOGR} POST /cierres-historicos/:tramiteId/reabrir`, 'logistica.recogida.operar', ...REC_OPERAR),
 

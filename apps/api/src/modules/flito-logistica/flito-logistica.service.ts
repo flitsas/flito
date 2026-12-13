@@ -22,6 +22,7 @@ import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
 import { exigirCompaniaRegistrable, idsClasificadosDe, registrarTraslado } from './flito-logistica-traslados.service.js';
 import { SinLtClasificadasError } from './flito-logistica-traslados.errors.js';
+import { ReversaGestionClienteError } from './flito-logistica-recogida.errors.js';
 import {
   anularLineaEntregadaSiHay, devolverTraslado, despacharTraslado, entregarTraslado, trasladoIdDeActaCliente, trasladoIdDeActaViaje,
 } from './flito-logistica-traslados-ciclo.service.js';
@@ -203,14 +204,24 @@ export async function registrarDevolucion(actaId: string, motivo: string, ctx: L
   });
 }
 
-/** Reversa (RN-08). Si la LT tiene línea entregada, la anula (precio intacto) y tipifica el evento. */
+/**
+ * Reversa (RN-08). Si la LT tiene línea entregada, la anula (precio intacto) y tipifica el evento.
+ * Épica #15021, decisión A: `gestion_cliente` no es origen ni destino de la reversa (409 `REVERSA_GESTION_CLIENTE`). A
+ * ese estado se entra y se sale solo por las acciones de la recogida, que llevan su exclusión y su traza.
+ */
 export async function reversar(documentoId: string, estadoDestino: TEstadoDoc, motivo: string, ctx: LogisticaCtx): Promise<void> {
   const m = motivo?.trim();
   if (!m) throw new LogisticaError('La reversa requiere justificación (RN-08)');
+  if (estadoDestino === EstadoDocumentoLogistica.GESTION_CLIENTE) throw new ReversaGestionClienteError();
   await db.transaction(async (tx) => {
     const d = await cargarDocumento(tx, documentoId);
     if (!d) throw new LogisticaError('Documento no encontrado', 404);
+    if (d.estado === EstadoDocumentoLogistica.GESTION_CLIENTE) throw new ReversaGestionClienteError();
     if (d.companiaId !== null) await bloquearCompania(tx, d.companiaId); // ADR-0039 §6.3: cliente antes que licencias
+    // Decisión A bajo bloqueo (compañía → documento, el orden del lote): el lote pudo marcarlo in-house mientras tanto.
+    const [vivo] = await tx.select({ estado: flitoLogisticaDocumentos.estado }).from(flitoLogisticaDocumentos)
+      .where(eq(flitoLogisticaDocumentos.id, documentoId)).for('update');
+    if (vivo?.estado === EstadoDocumentoLogistica.GESTION_CLIENTE) throw new ReversaGestionClienteError();
     await tx.update(flitoLogisticaDocumentos).set({ actaId: null, updatedAt: new Date() }).where(eq(flitoLogisticaDocumentos.id, documentoId));
     const anulo = await anularLineaEntregadaSiHay(tx, documentoId, ctx, m, estadoDestino);
     if (!anulo) await transicionar(tx, d, estadoDestino, ctx, { motivo: m, origen: 'usuario', tipo: 'reversa' });
