@@ -35,6 +35,9 @@ import { resumenReconciliacion } from '../flito/resumenReconciliacion';
 import { useArranquesReconciliacion } from '../flito/useArranquesReconciliacion';
 import BloqueConcesion from './BloqueConcesion';
 import FichaFiscal from './FichaFiscal';
+import { useAuth } from '../../lib/auth';
+import LibretaDirecciones from '../flito/logistica/direcciones/LibretaDirecciones';
+import { FN_DIRECCIONES } from '../flito/logistica/direcciones/direccionesUi';
 import { useProveedoresSelector, type CatalogoSelector } from './proveedoresDatos';
 
 export interface Client {
@@ -142,7 +145,7 @@ export function ChipsServicios({ c, nombreProveedorLogistica, editaSinTramite, p
 
 // ───────────────────────────── Modal de edición ─────────────────────────────
 
-type Pestana = 'servicios' | 'fiscales' | 'tarifas';
+type Pestana = 'servicios' | 'fiscales' | 'tarifas' | 'direcciones';
 
 function FilaServicio({ titulo, etiqueta, checked, onToggle, disabled, children }: {
   titulo: string; etiqueta: string; checked: boolean; onToggle: (v: boolean) => void; disabled: boolean; children?: ReactNode;
@@ -170,6 +173,9 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
 }) {
   const idAviso = useId();
   const [pestana, setPestana] = useState<Pestana>('servicios');
+  const { hasFuncion } = useAuth();
+  // Épica #15021 (B4): libreta de direcciones de entrega; se pinta con `.ver` y sin `.gestionar` es de solo lectura.
+  const veDirecciones = hasFuncion(FN_DIRECCIONES.ver);
   const [soat, setSoat] = useState(!cliente.soatAutogestionable);
   const [impuestos, setImpuestos] = useState(!cliente.impuestosAutogestionable);
   const [logistica, setLogistica] = useState(!cliente.logisticaAutogestionable);
@@ -267,6 +273,7 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
           <FlitPillButton active={pestana === 'servicios'} pressed={pestana === 'servicios'} onClick={() => setPestana('servicios')}><span style={{ textTransform: 'none' }}>Datos y servicios</span></FlitPillButton>
           <FlitPillButton active={pestana === 'fiscales'} pressed={pestana === 'fiscales'} onClick={() => setPestana('fiscales')}><span style={{ textTransform: 'none' }}>Datos fiscales</span></FlitPillButton>
           {veTarifas && <FlitPillButton active={pestana === 'tarifas'} pressed={pestana === 'tarifas'} onClick={() => setPestana('tarifas')}><span style={{ textTransform: 'none' }}>Tarifas</span></FlitPillButton>}
+          {veDirecciones && <FlitPillButton active={pestana === 'direcciones'} pressed={pestana === 'direcciones'} onClick={() => setPestana('direcciones')}><span style={{ textTransform: 'none' }}>Direcciones de entrega</span></FlitPillButton>}
         </FlitPillGroup>
 
         {pestana === 'fiscales' && (
@@ -281,6 +288,14 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
           </div>
         )}
 
+        {/* Guarda sola, dirección por dirección: no pasa por el «Guardar» de «Datos y servicios». */}
+        {pestana === 'direcciones' && veDirecciones && (
+          <section aria-labelledby={`${idAviso}-dir`} className="space-y-3">
+            <h3 id={`${idAviso}-dir`} className="m-0 text-sm font-semibold text-[color:var(--color-text-primary)]">Direcciones de entrega</h3>
+            <LibretaDirecciones companiaId={cliente.id} companiaNombre={cliente.name} variante="lista"
+              puedeGestionar={hasFuncion(FN_DIRECCIONES.gestionar)} />
+          </section>
+        )}
         {pestana === 'servicios' && (
           <form onSubmit={guardar} className="space-y-4" noValidate>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">

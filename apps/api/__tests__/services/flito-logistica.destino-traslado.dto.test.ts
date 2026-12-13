@@ -71,13 +71,15 @@ describe('GET /actas — ActaFila gana punto y trasladoId', () => {
 });
 
 describe('GET /mi-ruta — destino y trasladoId', () => {
-  it('expone el punto como destino y trasladoId (incluido null); no trae punto, cédula ni el contacto del acta (B4)', async () => {
+  it('expone el punto como destino, trasladoId (incluido null) y «Dónde entregar» de la copia del acta (B4-UI); sin punto ni cédula', async () => {
     selectMock
       .mockReturnValueOnce(chain([
         {
-          actaId: ACTA, companiaNombre: 'ACME', direccionEntrega: 'Calle 1',
+          actaId: ACTA, companiaNombre: 'ACME', direccionEntrega: 'Calle 1', direccionMunicipio: 'Loma Verde',
+          direccionIndicaciones: 'Portería norte', contactoNombre: 'Contacto Demo', contactoTelefono: '3000000000',
           punto: 'flit', trasladoId: TRASLADO,
         },
+        // Sin las columnas de B4: el push las normaliza a `null` (viajan siempre).
         {
           actaId: ACTA2, companiaNombre: 'Beta', direccionEntrega: null,
           punto: 'cliente', trasladoId: null,
@@ -88,16 +90,21 @@ describe('GET /mi-ruta — destino y trasladoId', () => {
 
     const ruta = await miRuta(CTX);
     expect(clavesDeSelect()).toEqual(expect.arrayContaining(['punto', 'trasladoId']));
-    expect(clavesDeSelect()).not.toEqual(expect.arrayContaining(['receptorDocumento', 'contactoDocumento', 'receptorNombre']));
-    // Épica #15021 (B2a, nota de B4): el contacto y la dirección detallada del acta pueden ser datos personales de la
-    // libreta; «Mi ruta» no los lee (sin `pii_access_log` en `MiRutaDto`, delta §9).
-    for (const k of ['contactoNombre', 'contactoTelefono', 'direccionMunicipio', 'direccionIndicaciones']) expect(clavesDeSelect()).not.toContain(k);
-    expect(ruta.entregas[0]).not.toHaveProperty('contactoNombre');
-    expect(ruta.entregas[0]).toMatchObject({ actaId: ACTA, destino: 'flit', trasladoId: TRASLADO });
+    // Épica #15021, B4-UI: la copia del acta (dirección, municipio, indicaciones, contacto y teléfono); su lectura va en la
+    // fila de `pii_access_log` de `GET /mi-ruta`. Nunca la cédula del contacto ni la referencia a la libreta.
+    expect(clavesDeSelect()).toEqual(expect.arrayContaining([
+      'direccionEntrega', 'direccionMunicipio', 'direccionIndicaciones', 'contactoNombre', 'contactoTelefono',
+    ]));
+    for (const k of ['receptorDocumento', 'contactoDocumento', 'receptorNombre', 'direccionId']) expect(clavesDeSelect()).not.toContain(k);
+    expect(ruta.entregas[0]).toMatchObject({
+      actaId: ACTA, destino: 'flit', trasladoId: TRASLADO, direccionEntrega: 'Calle 1', direccionMunicipio: 'Loma Verde',
+      direccionIndicaciones: 'Portería norte', contactoNombre: 'Contacto Demo', contactoTelefono: '3000000000',
+    });
     expect(ruta.entregas[0]).not.toHaveProperty('punto');
     expect(ruta.entregas[1]).toMatchObject({ actaId: ACTA2, destino: 'cliente', trasladoId: null });
     expect(JSON.stringify(ruta.entregas[1])).toContain('"trasladoId":null');
-    expect(JSON.stringify(ruta.entregas)).not.toMatch(/cedula|cédula|receptorDocumento|punto/);
+    for (const k of ['direccionMunicipio', 'direccionIndicaciones', 'contactoNombre', 'contactoTelefono']) expect(ruta.entregas[1]).toHaveProperty(k, null);
+    expect(JSON.stringify(ruta.entregas)).not.toMatch(/cedula|cédula|receptorDocumento|contactoDocumento|direccionId|punto/);
   });
 });
 

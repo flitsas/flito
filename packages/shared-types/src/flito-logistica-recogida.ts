@@ -511,12 +511,17 @@ export interface RutaDocumento { id: string; placa: string | null; idFlit: strin
 
 /**
  * Entrega de «Mi ruta» (G10; mudada de `flito-logistica.consulta.ts`, que la re-exporta): un acta `despachada` cuyo punto
- * no es el organismo. Lleva la dirección de entrega (desde B4, la de la libreta o la ficha de la compañía): es un dato
- * personal, y `GET /mi-ruta` registra su lectura en `pii_access_log`. Sin el contacto del acta desde el bloque 2. La ruta
- * guardada en el celular NO incluye la dirección (P8).
+ * no es el organismo. Épica #15021, B4-UI («Dónde entregar», UX B4 §7): dirección, municipio, indicaciones, nombre y
+ * teléfono del contacto son la COPIA DEL ACTA (desde B4, la de la libreta o la ficha de la compañía al despachar), nunca la
+ * libreta viva; ni el alias ni la cédula del contacto viajan. Son datos personales: `GET /mi-ruta` registra su lectura en
+ * UNA fila de `pii_access_log` (las columnas que vinieron con valor, en `camposAccedidos`). El API los manda siempre
+ * (`null` = el acta no lo tiene). La ruta guardada en el celular NO incluye las entregas, así que estos campos no quedan
+ * en el almacenamiento del navegador (P8).
  */
 export interface RutaEntrega {
   actaId: string; companiaNombre: string | null; direccionEntrega: string | null;
+  direccionMunicipio: string | null; direccionIndicaciones: string | null;
+  contactoNombre: string | null; contactoTelefono: string | null;
   documentos: RutaDocumento[];
   /** El `punto` del acta, expuesto como destino. El WHERE ya excluye `organismo`. */
   destino: 'cliente' | 'flit';
@@ -528,7 +533,10 @@ export interface RutaEntrega {
   origen?: 'organismo' | 'flit' | null;
 }
 
-/** Forma de `GET /mi-ruta` antes del bloque 2 (solo entregas), mudada de `flito-logistica.consulta.ts`; sin `contactoNombre` desde B2a. */
+/**
+ * Forma de `GET /mi-ruta` antes del bloque 2 (solo entregas), mudada de `flito-logistica.consulta.ts`. B2a quitó
+ * `contactoNombre`; desde B4-UI vuelve en `RutaEntrega` con el resto de la copia del acta.
+ */
 export interface MiRuta { entregas: RutaEntrega[] }
 
 /** `GET /api/flito/logistica/mi-ruta` (`no-store`) con el bloque 2: paradas, entregas y motivos elegibles. */
@@ -550,12 +558,13 @@ export interface MiRutaDto {
 /**
  * Épica #15021, N2 (G14): una tarjeta «Recoger en FLIT y entregar». Un tramo `registrado` de FLIT al cliente programado
  * desde FLIT (`evento_origen = 'entrega_programada'`) cuya acta `generada` tiene al mensajero. Sin contacto ni teléfono.
- * `companiaNombre` sale de `clients.name` y la dirección es la del acta: `GET /mi-ruta` registra las dos lecturas
- * (AGENTS.md §16). `programadaEn`: ISO 8601, el registro del tramo.
+ * `companiaNombre` sale de `clients.name`; la dirección y el municipio (B4-UI, UX B4 §2) son la copia del acta:
+ * `GET /mi-ruta` registra las dos lecturas (AGENTS.md §16; dirección y municipio, en la misma fila que `entregas`). El
+ * API los manda siempre (`null` = el acta no lo tiene). `programadaEn`: ISO 8601, el registro del tramo.
  */
 export interface RecogerEnFlitDto {
   trasladoId: string; actaId: string; companiaNombre: string | null;
-  direccionEntrega: string | null; programadaEn: string;
+  direccionEntrega: string | null; direccionMunicipio: string | null; programadaEn: string;
   documentos: RutaDocumento[];
 }
 

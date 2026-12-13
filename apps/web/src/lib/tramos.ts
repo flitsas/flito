@@ -9,7 +9,7 @@
 // Sin E/S ni estado: lo usan solo componentes lazy de la consola (R10).
 import {
   CODIGOS_ERROR_FLIT, LARGO_DIRECCION_CLIENTE, LIMITES_TRAMOS_FLIT, PATRON_TELEFONO_DIRECCION,
-  type CodigoErrorFlit, type DireccionEntregaCuerpo, type DireccionEntregaLibre, type DireccionFichaDto,
+  type CodigoErrorFlit, type DireccionEntregaCuerpo, type DireccionEntregaLibre,
   type DocumentoEnCaminoDto, type ErrorFlitDto, type GrupoEnFlitDto, type LlaveDocumento, type RecibirEnFlitCuerpo,
 } from '@operaciones/shared-types';
 import { MENSAJE_ESCRITURA_RECHAZADA } from './mensajesLogisticaHttp';
@@ -130,7 +130,7 @@ export function textoCampoInvalido(campo: string, accion: AccionFlit): string {
   if (campo === 'receptor.nombre') return 'Escriba el nombre de quien recoge.';
   if (campo === 'receptor.firma') return 'Falta la firma de quien recoge.';
   if (campo === 'mensajeroId') return 'Elija el mensajero.';
-  if (campo.startsWith('direccion')) return 'Revise la dirección: escriba la dirección y el municipio, o elija «Sin dirección por ahora».';
+  if (campo.startsWith('direccion')) return 'Revise la dirección: escriba la dirección y el municipio, o elija «Sin dirección».';
   if (/^excepciones\.\d+\.motivo$/.test(campo)) {
     const { min, max } = LIMITES_TRAMOS_FLIT.motivoNoLlego;
     return `Escriba el motivo, de ${min} a ${max} caracteres.`;
@@ -218,13 +218,13 @@ export function describirErrorFlit(status: number, cuerpo: unknown, accion: Acci
         texto: `${ctx.mensajero ?? 'El mensajero'} ya no está disponible para entregas. Elija otro mensajero.`,
       };
     case 'DIRECCION_ENTREGA_INCOMPLETA':
-      return { ...base, campo: 'direccion', texto: 'La dirección está incompleta. Escriba la dirección y el municipio, o elija «Sin dirección por ahora».' };
+      return { ...base, campo: 'direccion', texto: 'La dirección está incompleta. Escriba la dirección y el municipio, o elija «Sin dirección».' };
     case 'DIRECCION_ENTREGA_NO_DISPONIBLE':
-      return { ...base, campo: 'direccion', texto: 'La dirección elegida ya no está disponible. Escriba la dirección o elija «Sin dirección por ahora».' };
+      return { ...base, campo: 'direccion', texto: 'La dirección elegida ya no está disponible. Elija otra de la lista, escriba la dirección o elija «Sin dirección».' };
     case 'DIRECCION_ALIAS_REPETIDO':
       return { ...base, campo: 'direccion', texto: 'Ya hay una dirección guardada con ese nombre. Use otro.' };
     case 'DIRECCIONES_TOPE':
-      return { ...base, campo: 'direccion', texto: 'La compañía llegó al tope de direcciones guardadas. Use la dirección sin guardarla.' };
+      return { ...base, campo: 'direccion', texto: 'Ya hay 50 direcciones guardadas. Desmarque «Guardar para la próxima» para programar con esta dirección.' };
     case 'FIRMA_INVALIDA':
       // G7, lo recoge un tercero: la firma llegó, pero no es una imagen válida. Va bajo el lienzo y SIN recargar: la
       // lista no cambió, y el nombre y lo demás de la ventana se conservan; solo hay que volver a firmar.
@@ -374,13 +374,6 @@ export type DireccionEscrita = Required<Pick<DireccionEntregaLibre, 'direccion' 
 
 export const DIRECCION_VACIA: DireccionEscrita = { direccion: '', municipio: '', indicaciones: '', contactoNombre: '', contactoTelefono: '' };
 
-/** Prellenado con la ficha de la compañía. Sin dirección en la ficha, la entrega abre en «Sin dirección por ahora». */
-export function direccionDesdeFicha(ficha: DireccionFichaDto | null | undefined): DireccionEntregaCuerpo {
-  const direccion = ficha?.direccion?.trim() ?? '';
-  if (!direccion) return null;
-  return { libre: { direccion, municipio: ficha?.municipio?.trim() ?? '' }, guardar: false };
-}
-
 /** La forma editable de un valor del contrato (para pintar los campos). */
 export function escritaDe(valor: DireccionEntregaCuerpo): DireccionEscrita {
   if (!valor || !('libre' in valor)) return { ...DIRECCION_VACIA };
@@ -407,16 +400,16 @@ export function cuerpoDeEscrita(e: DireccionEscrita): DireccionEntregaCuerpo {
 export type CampoDireccion = keyof DireccionEscrita;
 export type ErroresDireccion = Partial<Record<CampoDireccion, string>>;
 
-/** Validación en cliente del bloque (el servidor repite con su Zod). `null` = «Sin dirección por ahora»: siempre vale. */
+/** Validación en cliente del bloque (el servidor repite con su Zod). `null` = «Sin dirección»: siempre vale (AC6). Copy del selector (UX §8). */
 export function validarDireccion(valor: DireccionEntregaCuerpo): ErroresDireccion {
   if (!valor || !('libre' in valor)) return {};
   const e = escritaDe(valor);
   const errores: ErroresDireccion = {};
-  if (!e.direccion.trim()) errores.direccion = 'Escriba la dirección, o elija «Sin dirección por ahora».';
+  if (!e.direccion.trim()) errores.direccion = 'Escriba la dirección, o elija «Sin dirección».';
   else if (e.direccion.trim().length > LARGO_DIRECCION_CLIENTE.direccion) {
     errores.direccion = `La dirección admite hasta ${LARGO_DIRECCION_CLIENTE.direccion} caracteres.`;
   }
-  if (!e.municipio.trim()) errores.municipio = 'Escriba el municipio, o elija «Sin dirección por ahora».';
+  if (!e.municipio.trim()) errores.municipio = 'Escriba el municipio.';
   const tel = e.contactoTelefono.trim();
   if (tel && (!PATRON_TELEFONO_DIRECCION.test(tel) || !/\d/.test(tel))) {
     errores.contactoTelefono = 'Escriba el teléfono solo con números, espacios y + ( ) - . (una extensión va en las indicaciones).';

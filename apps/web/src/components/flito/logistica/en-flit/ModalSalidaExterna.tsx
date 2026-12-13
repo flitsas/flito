@@ -1,5 +1,5 @@
 // Épica #15021, B3U-b — «Salida externa» (UX §4 F4 y §9; `POST …/flit/salidas-externas`, G7). Solo Operaciones.
-//   · Paquetería: transportadora, guía y costo obligatorios; dirección de la ficha, escrita o «Sin dirección por ahora».
+//   · Paquetería: transportadora, guía y costo obligatorios; dirección de entrega con `SelectorDireccion` (B4-UI).
 //     Los documentos quedan «En tránsito» hasta que Operaciones confirma la entrega en «Actas» (Q4).
 //   · Lo recoge un tercero: nombre y firma DIBUJADA aquí (el tercero no tiene sesión; D8: sin cédula ni dirección).
 //     Sin cobro. Quedan entregados al confirmar.
@@ -7,7 +7,7 @@
 // monta la primera vez que se elige, porque el lienzo de la firma toma su tamaño al montarse y oculto mediría cero.
 import { useEffect, useId, useRef, useState } from 'react';
 import type {
-  DireccionEntregaCuerpo, DocumentoEnFlitDto, GrupoEnFlitDto, SalidaExternaCuerpo, TrasladoCreadoDto,
+  DocumentoEnFlitDto, GrupoEnFlitDto, SalidaExternaCuerpo, TrasladoCreadoDto,
 } from '@operaciones/shared-types';
 import { LIMITES_TRAMOS_FLIT } from '@operaciones/shared-types';
 import FlitModal from '../../../flit/FlitModal';
@@ -17,12 +17,13 @@ import { flitBtnPrimary, flitBtnSecondary } from '../../../flit/flitPageKit';
 import FirmaCanvas from '../../FirmaCanvas';
 import { crearClaveIdempotente, errorFlit, registrarSalidaExterna } from '../../../../lib/logisticaTramosApi';
 import { plural } from '../../../../lib/recogidaHoy';
-import { direccionDesdeFicha, parsearPesos, textoCampoInvalido, validarDireccion } from '../../../../lib/tramos';
+import { parsearPesos, textoCampoInvalido } from '../../../../lib/tramos';
 import { Botonera, ROTULO, TINTA_2 } from '../hoy/piezasHoy';
 import { Campo, ChipDias, ERROR_CAMPO, ListaDocs, Opcion, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
-import BloqueDireccion from './BloqueDireccion';
+import SelectorDireccion, { useSelectorDireccion } from '../direcciones/SelectorDireccion';
 
-export type SalidaRegistrada = { medio: 'paqueteria'; guia: string } | { medio: 'tercero'; receptor: string };
+/** `aliasGuardado`: la dirección escrita quedó guardada en la libreta con ese alias (cola del toast). */
+export type SalidaRegistrada = { medio: 'paqueteria'; guia: string; aliasGuardado: string | null } | { medio: 'tercero'; receptor: string };
 type Medio = SalidaRegistrada['medio'];
 
 const L = LIMITES_TRAMOS_FLIT;
@@ -41,7 +42,7 @@ export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada
   const [transportadora, setTransportadora] = useState('');
   const [guia, setGuia] = useState('');
   const [costo, setCosto] = useState('');
-  const [direccion, setDireccion] = useState<DireccionEntregaCuerpo>(() => direccionDesdeFicha(grupo.direccionFicha));
+  const selector = useSelectorDireccion(cia.id, grupo.direccionFicha);
   const [nombre, setNombre] = useState('');
   const [firma, setFirma] = useState<string | null>(null);
   const [fuera, setFuera] = useState<ReadonlySet<string>>(() => new Set());
@@ -96,12 +97,13 @@ export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada
     const entre = (n: number, l: { min: number; max: number }) => n >= l.min && n <= l.max;
     const valido = paq
       ? entre(t.length, L.transportadora) && entre(g.length, L.guia) && valorCosto !== null
-        && Object.keys(validarDireccion(direccion)).length === 0
+        && selector.valida()
       : entre(nom.length, L.receptorNombre) && !!firma;
     if (!valido || dentro.length === 0) { setFoco((f) => f + 1); return; }
     const base = { companiaId: cia.id, documentoIds: dentro.map((d) => d.documentoId) };
+    const alias = paq ? selector.aliasGuardado() : null;
     const cuerpo: SalidaExternaCuerpo = paq
-      ? { ...base, medio: 'paqueteria', transportadora: t, guia: g, costo: valorCosto ?? 0, direccion }
+      ? { ...base, medio: 'paqueteria', transportadora: t, guia: g, costo: valorCosto ?? 0, direccion: selector.cuerpo() }
       : { ...base, medio: 'tercero', receptor: { nombre: nom, firma: firma ?? '' } };
     const k = clave.current.para(cuerpo);
     setOcupado(true);
@@ -109,7 +111,7 @@ export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada
     try {
       const r = await registrarSalidaExterna(cuerpo, k);
       clave.current.olvidar();
-      onRegistrada(r, paq ? { medio: 'paqueteria', guia: g } : { medio: 'tercero', receptor: nom });
+      onRegistrada(r, paq ? { medio: 'paqueteria', guia: g, aliasGuardado: alias } : { medio: 'tercero', receptor: nom });
     } catch (e) {
       const er = errorFlit(e, 'salida', {
         placaDeDocumento: (id) => { const d = docs.find((x) => x.documentoId === id); return d ? formatoPlaca(d.placa) : undefined; },
@@ -117,7 +119,8 @@ export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada
       if (!er.reintentable) clave.current.olvidar();
       if (!vivo.current) return;
       if (er.documentoIds.length > 0) setFuera((f) => new Set([...f, ...er.documentoIds]));
-      if (er.campo && pintado(er.campo)) { errores.poner({ campo: er.campo, texto: er.texto }); setFoco((f) => f + 1); }
+      if (paq && selector.tomarError(er.codigo, er.texto)) setFoco((f) => f + 1);
+      else if (er.campo && pintado(er.campo)) { errores.poner({ campo: er.campo, texto: er.texto }); setFoco((f) => f + 1); }
       else setAviso({ titulo: er.titulo, texto: er.texto });
       if (er.recargar) onListaVieja();
     } finally {
@@ -159,9 +162,10 @@ export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada
               onCambio={(v) => { setCosto(v); errores.quitar('costo'); }}
               disabled={ocupado} error={err.costo} ayuda="Se le cobra a la compañía." />
           </div>
-          <BloqueDireccion value={direccion} onChange={(v) => { setDireccion(v); errores.quitar(esDireccion); }}
-            ficha={grupo.direccionFicha} intento={intento && paq}
-            disabled={ocupado} errorServidor={errDireccion} />
+          <div onChangeCapture={() => errores.quitar(esDireccion)}>
+            <SelectorDireccion ctl={selector} companiaNombre={cia.nombre} intento={intento && paq}
+              disabled={ocupado} errorServidor={errDireccion} />
+          </div>
           <p className={`mb-0 mt-4 text-sm ${TINTA_2}`}>
             Quedan «En tránsito» hasta que usted confirme que la transportadora los entregó. Queda registrado con su usuario y la hora.
           </p>
@@ -188,7 +192,7 @@ export default function ModalSalidaExterna({ grupo, docs, onCerrar, onRegistrada
 
         <Botonera>
           <button type="button" className={`${flitBtnSecondary} w-full sm:w-auto`} disabled={ocupado} onClick={onCerrar}>Cancelar</button>
-          <button type="button" className={`${flitBtnPrimary} w-full sm:w-auto`} disabled={ocupado || dentro.length === 0}
+          <button type="button" className={`${flitBtnPrimary} w-full sm:w-auto`} disabled={ocupado || dentro.length === 0 || (paq && !selector.listo)}
             aria-busy={ocupado || undefined} onClick={() => void confirmar()}>
             {primaria}
           </button>

@@ -13,7 +13,7 @@ import { Navigate, Route, Routes, useLocation, useMatch, useNavigate, useParams 
 import {
   MENSAJE_LT_NO_ENCONTRADA,
   type CerrarOtCuerpo, type CierreOtDto, type ExtraCuerpo, type ExtraParadaDto, type ExtraResultadoDto, type ItemParadaDto,
-  type MarcarItemCuerpo, type RutaEntrega,
+  type MarcarItemCuerpo, type RecogerEnFlitDto, type RutaEntrega,
 } from '@operaciones/shared-types';
 import { cerrarSesionVencida } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -25,10 +25,11 @@ import FlitAcordeon from '../components/flit/FlitAcordeon';
 import InlineAlert from '../components/flit/InlineAlert';
 import PageHeaderCard from '../components/flit/PageHeaderCard';
 import { formatoPlaca } from '../components/flit/Placa';
-import StatusChip from '../components/flit/StatusChip';
 import PanelRecogida from '../components/flito/ruta/PanelRecogida';
 import MisRecogidas from '../components/flito/ruta/MisRecogidas';
 import PasoEntrega, { DevolverViajeModal } from '../components/flito/ruta/PasoEntrega';
+import TarjetaRecogerEnFlit, { CabeceraEntrega } from '../components/flito/ruta/TarjetaRecogerEnFlit';
+import { LineaDireccion } from '../components/flito/ruta/DondeEntregar';
 import ListaParadas from '../components/flito/ruta/ListaParadas';
 import ConflictosRuta from '../components/flito/ruta/ConflictosRuta';
 import ParadaOt from '../components/flito/ruta/ParadaOt';
@@ -96,7 +97,9 @@ export default function FlitoRuta() {
   }, []);
 
   // Sin `firmar_flit` el viaje a FLIT no se lista, salvo al mensajero de proveedor: lo lleva él y lo ve sin firma (H1).
+  // Desde B4-UI nadie lo firma en Mi ruta: espera la confirmación de FLIT (UX de B3U §10.2).
   const entregasVisibles = (ruta?.entregas ?? []).filter((e) => e.destino !== 'flit' || puedeFirmarFlit || esProveedor);
+  const recogerEnFlit = ruta?.recogerEnFlit ?? [];
   const cola = useMemo(() => colaDeParadas(ops), [ops]);
   const paradas = useMemo(() => (ruta ? ordenarParadas(ruta.paradas.map((p) => paradaVista(p, cola))) : null), [ruta, cola]);
   const tarjetas = useMemo(() => tarjetasDeConflictos(conflictos), [conflictos]);
@@ -390,7 +393,7 @@ export default function FlitoRuta() {
               refTarjeta={refTarjeta} refTitulo={tituloParadas} />
             <section className="space-y-3" aria-labelledby="entregas-titulo">
               <h2 id="entregas-titulo" className={`mx-0 mt-0 text-xl font-bold ${T_TITULO}`}>
-                Entregas{carga === 'ok' && !guardadaDe ? ` · ${entregasVisibles.length}` : ''}
+                Entregas{carga === 'ok' && !guardadaDe ? ` · ${entregasVisibles.length + recogerEnFlit.length}` : ''}
               </h2>
               {guardadaDe ? (
                 <p className={`card mx-0 mt-0 p-4 text-base ${T_SECUNDARIO}`}>Las entregas se ven con señal.</p>
@@ -400,7 +403,7 @@ export default function FlitoRuta() {
                   entregas={entregasVisibles}
                   onEntregar={setPaso}
                   onDevolver={setDevolver}
-                  puedeFirmarFlit={puedeFirmarFlit}
+                  recoger={recogerEnFlit}
                 />
               )}
             </section>
@@ -453,12 +456,13 @@ function ErrorRuta({ carga, onReintentar }: { carga: Extract<CargaRuta, 'error' 
 }
 
 /** El error de carga ya no es de este bloque: es el de la página (§6). */
-function BloqueEntregas({ cargando, entregas, onEntregar, onDevolver, puedeFirmarFlit }: {
+function BloqueEntregas({ cargando, entregas, onEntregar, onDevolver, recoger }: {
   cargando: boolean;
   entregas: RutaEntrega[];
   onEntregar: (a: RutaEntrega) => void;
   onDevolver: (a: RutaEntrega) => void;
-  puedeFirmarFlit: boolean;
+  /** «Recoger en FLIT y entregar» (N2): van después de lo que el mensajero ya lleva. */
+  recoger: RecogerEnFlitDto[];
 }) {
   if (cargando) {
     // Solo visual: la carga la anuncia la región de «Para recoger» (una sola, §6).
@@ -474,10 +478,10 @@ function BloqueEntregas({ cargando, entregas, onEntregar, onDevolver, puedeFirma
       </div>
     );
   }
-  if (entregas.length === 0) {
+  if (entregas.length === 0 && recoger.length === 0) {
     return (
       <p className="text-base" style={{ color: 'var(--color-text-secondary)' }}>
-        No tiene viajes para entregar. Cuando cierre una parada o le despachen un viaje, aparece aquí.
+        No tiene viajes para entregar. Cuando le despachen un viaje o le programen una entrega desde FLIT, aparece aquí.
       </p>
     );
   }
@@ -485,10 +489,13 @@ function BloqueEntregas({ cargando, entregas, onEntregar, onDevolver, puedeFirma
     <ul className="space-y-3">
       {entregas.map((acta) => (
         <li key={acta.actaId}>
-          {acta.destino === 'flit' && !puedeFirmarFlit
+          {acta.destino === 'flit'
             ? <TarjetaViajeAFlit acta={acta} onDevolver={() => onDevolver(acta)} />
             : <TarjetaEntrega acta={acta} onEntregar={() => onEntregar(acta)} onDevolver={() => onDevolver(acta)} />}
         </li>
+      ))}
+      {recoger.map((r) => (
+        <li key={`recoger-${r.trasladoId}`}><TarjetaRecogerEnFlit recoger={r} /></li>
       ))}
     </ul>
   );
@@ -504,37 +511,33 @@ function BotonDevolver({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** H1 de HU #14353: el mensajero de proveedor lleva el viaje a FLIT, pero la llegada la firma Operaciones de FLITO. Sin primaria. */
+/**
+ * El viaje a FLIT va sin firma (UX de B3U §10.2): la recepción de FLIT confirma la llegada en «En camino». Sin primaria.
+ * H1 de HU #14353 sigue igual: el mensajero de proveedor tampoco firma.
+ */
 function TarjetaViajeAFlit({ acta, onDevolver }: { acta: RutaEntrega; onDevolver: () => void }) {
-  const placas = acta.documentos.map((d) => d.placa).filter(Boolean).join(', ');
   return (
-    <article className="card p-4">
-      <div className="flex items-start justify-between gap-2">
-        <span className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{acta.companiaNombre ?? 'Empresa'}</span>
-        <StatusChip tone="active"><span className="normal-case">A FLIT</span></StatusChip>
-      </div>
-      {placas && <div className="mt-1 text-sm tabular-nums" style={{ color: 'var(--color-text-secondary)' }}>{placas}</div>}
-      <p className="mt-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>Lleve estas licencias a FLIT. Allí firman la llegada.</p>
-      <div className="mt-2 flex justify-end"><BotonDevolver onClick={onDevolver} /></div>
+    <article className="card p-4" aria-label={`${acta.companiaNombre ?? 'Empresa'}, a FLIT, esperando confirmación`}>
+      <CabeceraEntrega compania={acta.companiaNombre} etiqueta="A FLIT" documentos={acta.documentos} />
+      <p className={`mx-0 mb-0 mt-3 text-base font-semibold ${T_PRIMARIO}`}>Esperando confirmación de FLIT</p>
+      <p className={`m-0 text-base ${T_SECUNDARIO}`}>Entréguelas en la recepción de FLIT. Allí confirman que llegaron: usted no tiene que firmar nada.</p>
+      <div className="mt-3 flex justify-end"><BotonDevolver onClick={onDevolver} /></div>
     </article>
   );
 }
 
+/** Entrega a cliente: «Desde FLIT» si el tramo sale de FLIT (N2), y la línea de dirección o «Sin dirección…». */
 function TarjetaEntrega({ acta, onEntregar, onDevolver }: {
   acta: RutaEntrega;
   onEntregar: () => void;
   onDevolver: () => void;
 }) {
-  const placas = acta.documentos.map((d) => d.placa).filter(Boolean).join(', ');
   return (
-    <article className="card p-4">
-      <div className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{acta.companiaNombre ?? 'Empresa'}</div>
-      {acta.direccionEntrega && <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{acta.direccionEntrega}</div>}
-      {placas && <div className="mt-1 text-sm tabular-nums" style={{ color: 'var(--color-text-secondary)' }}>{placas}</div>}
+    <article className="card p-4" aria-label={`${acta.companiaNombre ?? 'Empresa'}, para entregar`}>
+      <CabeceraEntrega compania={acta.companiaNombre} etiqueta={acta.origen === 'flit' ? 'Desde FLIT' : null} documentos={acta.documentos} />
+      <LineaDireccion direccion={acta.direccionEntrega} municipio={acta.direccionMunicipio} />
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={`${btn} flex-1`} onClick={onEntregar}>
-          {acta.destino === 'flit' ? 'Firmar llegada' : 'Entregar'}
-        </button>
+        <button type="button" className={`${btn} flex-1`} onClick={onEntregar}>Entregar</button>
         <BotonDevolver onClick={onDevolver} />
       </div>
     </article>

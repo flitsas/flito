@@ -38,6 +38,7 @@ import {
   LOGISTICA_ACTAS_DEMO,
   LOGISTICA_DETALLE_DEMO,
   LOGISTICA_EN_CAMINO_DEMO, LOGISTICA_EN_FLIT_DEMO,
+  LOGISTICA_DIRECCIONES_COMPANIAS_DEMO, LOGISTICA_DIRECCIONES_DEMO, LOGISTICA_MENSAJEROS_ENTREGA_DEMO,
   LOGISTICA_FACETAS_DEMO, LOGISTICA_MENSAJEROS_DEMO,
   LOGISTICA_TRAMITES_DEMO,
   LOGISTICA_VIAJES_DEMO,
@@ -319,6 +320,12 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // Paso 4 — Entregar (HU #14116): el paso sustituye el listado; sin confirmar (pide ubicación).
     await page.getByRole('button', { name: 'Entregar', exact: true }).click();
     await expect(page.getByText('Licencias de este viaje')).toBeVisible();
+    // Épica #15021 (B4-UI): arriba del paso, «Dónde entregar» con «Abrir en mapas» y «Llamar al …».
+    await expect(page.getByRole('link', { name: /^Abrir en mapas/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: `Llamar al ${DATOS_DEMO.telefonos[2]}` })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await sinFoco(page);
+    await capturar(page, dir, '06-donde-entregar');
     await page.getByLabel('Nombre de quien recibe').fill(RECEPTOR_DEMO.nombre);
     await page.getByLabel('Cédula de quien recibe').fill(RECEPTOR_DEMO.documento);
     await page.getByRole('img', { name: 'Firma de quien recibe, vacía' }).evaluate((el: HTMLCanvasElement) => {
@@ -354,6 +361,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       '03-cerrar-parada.png',
       '04-entregar.png',
       '05-sin-senal.png',
+      '06-donde-entregar.png',
     ]);
   });
 
@@ -406,11 +414,17 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       // Épica #15021 (B3U-b): «En camino» y «En FLIT».
       [/\/api\/flito\/logistica\/flit\/en-camino$/, () => ({ body: LOGISTICA_EN_CAMINO_DEMO })],
       [/\/api\/flito\/logistica\/flit\/en-flit$/, () => ({ body: LOGISTICA_EN_FLIT_DEMO })],
+      // Épica #15021 (B4-UI): el mensajero y la dirección de entrega de los modales, y la pestaña «Direcciones de entrega».
+      [/\/api\/flito\/logistica\/flit\/companias\/\d+\/mensajeros$/, () => ({ body: LOGISTICA_MENSAJEROS_ENTREGA_DEMO })],
+      [/\/api\/flito\/logistica\/direcciones\/companias$/, () => ({ body: LOGISTICA_DIRECCIONES_COMPANIAS_DEMO })],
+      [/\/api\/flito\/logistica\/direcciones\/companias\/\d+$/, () => ({ body: LOGISTICA_DIRECCIONES_DEMO })],
     ]);
     await entrarComoAdminDemo(page, { ...ADMIN_DEMO, funciones: [
       ...FUNCIONES_POR_ROL.admin, 'logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar',
       // Épica #15021 (B3U-b): recibir en FLIT y anular la programación (0368 y la de anular: admin).
       'logistica.flit.recibir', 'logistica.traslado.anular',
+      // Épica #15021 (B4-UI): la libreta de direcciones de entrega (decisión 19: admin y proveedor de logística).
+      'logistica.direcciones.ver', 'logistica.direcciones.gestionar',
     ] });
 
     await page.goto('/flito/logistica');
@@ -466,15 +480,28 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await capturar(page, dir, '13-en-flit');
     await mostrarBarraFlit();
 
-    // Paso 10 — Salida externa por paquetería: transportadora, guía, costo y la dirección de la ficha (sin registrar).
-    // Ventana más alta solo para esta captura: la ventana entera, con su botón, sin recortar.
+    // Ventanas más altas solo para estas capturas: la ventana entera, con su botón, sin recortar.
     const viewport = page.viewportSize();
     await page.setViewportSize({ width: viewport?.width ?? 1280, height: 1180 });
+
+    // Paso 10 — Programar entrega (B4-UI): el mensajero y la dirección guardada predeterminada con su resumen (sin programar).
+    await page.getByRole('button', { name: 'Programar entrega (2)' }).click();
+    const programar = page.getByRole('dialog', { name: 'Programar entrega' });
+    await programar.getByRole('combobox', { name: /Mensajero/ }).selectOption({ label: NOMBRES_DEMO[3] });
+    await expect(programar.getByRole('radio', { name: 'Una guardada', exact: true })).toBeChecked();
+    await expect(programar.getByText('Recepción del piso 5, preguntar por Contabilidad')).toBeVisible();
+    await sinFoco(page);
+    await capturar(page, dir, '15-programar-entrega', programar);
+    await programar.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(programar).toBeHidden();
+
+    // Paso 11 — Salida externa por paquetería: transportadora, guía, costo y la dirección guardada (sin registrar).
     await page.getByRole('button', { name: 'Salida externa (2)' }).click();
     const salida = page.getByRole('dialog', { name: 'Salida externa' });
     await salida.getByRole('textbox', { name: /^Transportadora/ }).fill(TRANSPORTADORAS_DEMO[1]);
     await salida.getByRole('textbox', { name: /^Número de guía/ }).fill('DEMO-0001');
     await salida.getByRole('textbox', { name: /^Costo del envío/ }).fill('18000');
+    await expect(salida.getByRole('radio', { name: 'Una guardada', exact: true })).toBeChecked();
     await sinFoco(page);
     await capturar(page, dir, '14-salida-externa', salida);
     await salida.getByRole('button', { name: 'Cancelar' }).click();
@@ -547,11 +574,22 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await capturar(page, dir, '07-motivos-de-llegada');
     await mostrarBarraMotivos();
 
+    // Paso 25 — Direcciones de entrega (Épica #15021, B4-UI): la compañía elegida y su tabla, la predeterminada arriba.
+    await page.getByRole('tab', { name: 'Direcciones de entrega' }).click();
+    await page.getByRole('combobox', { name: 'Compañía' }).selectOption({ label: EMPRESAS_DEMO[0] });
+    await expect(page.getByRole('region', { name: `Direcciones de entrega de ${EMPRESAS_DEMO[0]}` }).getByRole('table')).toBeVisible();
+    await page.getByRole('heading', { name: 'Direcciones de entrega', exact: true }).evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -100); });
+    const mostrarBarraDirecciones = await sinBarraFlotante(page);
+    await sinFoco(page);
+    await capturar(page, dir, '16-direcciones-de-entrega');
+    await mostrarBarraDirecciones();
+
     comprobarCierre(api, dir, [
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '08-entregas.png',
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png',
-      '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png',
+      '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png', '15-programar-entrega.png',
+      '16-direcciones-de-entrega.png',
     ]);
   });
 
