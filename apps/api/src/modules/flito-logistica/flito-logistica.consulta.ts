@@ -2,7 +2,7 @@
 
 import { and, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
-  EstadoActaLogistica, EstadoDocumentoLogistica, ESTADO_ACTA_LOGISTICA_LABEL,
+  EstadoActaLogistica, EstadoDocumentoLogistica, ESTADO_ACTA_LOGISTICA_LABEL, ETIQUETA_CIERRE_HISTORICO,
   ESTADO_DOCUMENTO_LOGISTICA_LABEL, ESTADO_LOGISTICA_SIMPLE_LABEL, EstadoLogisticaSimple,
   simplificarEstadoLogistica, tipoEventoEfectivo, vigenciaTramite,
   type ActaFilaLogistica, type CompaniaCerrableLogistica, type EstadoDocumentoLogistica as TEstadoDoc,
@@ -12,13 +12,14 @@ import {
 import { precioTrasladoDe } from './flito-logistica-precios.js';
 import { db } from '../../db/client.js';
 import {
-  clients, flitoCompradores, flitoLogisticaActas, flitoLogisticaDocumentos, flitoLogisticaEventos,
+  clients, flitoCompradores, flitoLogisticaActas, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaEventos,
   flitoLogisticaMotivosLlegada, flitoTramites, organismosTransitoConfig, users, vehicles,
 } from '../../db/schema.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { condicionActasLogistica, condicionDocumentosLogistica, condicionTramitesLogistica } from './flito-logistica.alcance.js';
 import { LT, LogisticaError, aprobadoSql, type LogisticaCtx } from './flito-logistica.base.js';
 import { mensajerosAsignables, mensajerosParaActa, type MensajeroAsignable } from './flito-logistica.mensajeros.js';
+import { ltPendienteSql, tramiteEnLogisticaSql } from './flito-logistica.elegibilidad.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 
 const SIN_ENLACE: AlcanceResuelto = { enlace: 'ninguno' };
@@ -31,8 +32,8 @@ const ajenoAlProveedor = (a: AlcanceResuelto, actorProveedorId: string | null | 
   a.enlace === 'proveedor' && (a.proveedorId === null || actorProveedorId !== a.proveedorId);
 
 const ESTADO_PENDIENTE = 'pendiente'; // trámite aprobado aún sin LT escaneada (estado sintético de la consola)
-// Estados internos que agrupa cada estado SIMPLE (para traducir filtros de la consola). 'pendiente' se
-// resuelve aparte (documento nulo o 'generado'), por eso no aparece aquí.
+// Estados internos que agrupa cada estado SIMPLE (para traducir filtros de la consola). Los filtros 'pendiente' y
+// 'sin_recogida' no usan su entrada: se resuelven aparte, con el predicado de «Hoy» (`construirCondiciones`).
 const ESTADOS_INTERNOS_POR_SIMPLE: Record<TEstadoSimple, TEstadoDoc[]> = {
   pendiente: [EstadoDocumentoLogistica.GENERADO],
   registrada: [EstadoDocumentoLogistica.RECOGIDO, EstadoDocumentoLogistica.CLASIFICADO, EstadoDocumentoLogistica.EN_ACTA],
@@ -40,6 +41,10 @@ const ESTADOS_INTERNOS_POR_SIMPLE: Record<TEstadoSimple, TEstadoDoc[]> = {
   despachada: [EstadoDocumentoLogistica.DESPACHADO],
   entregada: [EstadoDocumentoLogistica.ENTREGADO],
   novedad: [EstadoDocumentoLogistica.NOVEDAD, EstadoDocumentoLogistica.DEVUELTO],
+  // Épica #15021 (ADR-0062 IH1): «Lo gestiona el cliente» es un estado propio también en la consola.
+  gestion_cliente: [EstadoDocumentoLogistica.GESTION_CLIENTE],
+  // Épica #15021 (§3.3): lo decide el trámite, no el estado interno. Vacío a propósito: el filtro va aparte.
+  sin_recogida: [],
 };
 
 // ── Listado de la consola: trámites APROBADOS + su estado logístico ──────────
@@ -64,6 +69,11 @@ function proyeccionTramites() {
     propietarioLt: flitoLogisticaDocumentos.propietarioNombre,
     actaId: flitoLogisticaDocumentos.actaId, motivo: flitoLogisticaDocumentos.motivo,
     actualizadoEn: flitoLogisticaDocumentos.updatedAt,
+    // Épica #15021: cierre histórico vivo (predicado literal del único parcial `uq_flito_log_cierres_hist_vivo`).
+    cierreHistorico: sql<boolean>`EXISTS (SELECT 1 FROM ${flitoLogisticaCierresHistoricos} h
+      WHERE h.tramite_id = ${flitoTramites.id} AND h.revertido_en IS NULL)`,
+    // Épica #15021 (§3.3): la fila cuenta como «Pendiente», igual que en «Hoy». `IS TRUE`: nunca NULL.
+    enLogistica: sql<boolean>`((${tramiteEnLogisticaSql()} AND ${ltPendienteSql()}) IS TRUE)`,
   }).from(flitoTramites)
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .leftJoin(clients, eq(flitoTramites.companiaId, clients.id))
@@ -91,12 +101,19 @@ function construirCondiciones(f: FiltrosLogistica): SQL[] {
   if (f.estados?.length) {
     // Los filtros llegan en el vocabulario SIMPLE (5 estados); se traducen a los estados internos.
     const parts: SQL[] = [];
-    // «Pendiente de recogida» = sin documento (aún no escaneada) o documento en 'generado'.
+    // «Pendiente de recogida» = el predicado de «Hoy» (Épica #15021, §3.3): trámite en logística y LT sin recoger. Frente
+    // al filtro anterior pierde los cierres históricos, lo aprobado antes de `logistica_habilitada_en` [P-C] y el trámite
+    // anulado con la LT en `generado` (decisión del hilo, 2026-12-12: un trámite muerto no es trabajo de recogida).
     if (f.estados.includes(EstadoLogisticaSimple.PENDIENTE)) {
-      parts.push(or(sql`${flitoLogisticaDocumentos.id} is null`, eq(flitoLogisticaDocumentos.estado, EstadoDocumentoLogistica.GENERADO))!);
+      parts.push(sql`(${tramiteEnLogisticaSql()} AND ${ltPendienteSql()})`);
+    }
+    // «Sin recogida» (decisión del hilo, 2026-12-12): el complemento EXACTO de «Pendiente» dentro de las filas con la LT
+    // en `generado` o sin LT. `IS NOT TRUE` (no `NOT`): un NULL del predicado no deja la fila fuera de los dos filtros.
+    if (f.estados.includes(EstadoLogisticaSimple.SIN_RECOGIDA)) {
+      parts.push(sql`(${ltPendienteSql()} AND (${tramiteEnLogisticaSql()}) IS NOT TRUE)`);
     }
     const internos = f.estados
-      .filter((e) => e !== EstadoLogisticaSimple.PENDIENTE)
+      .filter((e) => e !== EstadoLogisticaSimple.PENDIENTE && e !== EstadoLogisticaSimple.SIN_RECOGIDA)
       .flatMap((e) => ESTADOS_INTERNOS_POR_SIMPLE[e as TEstadoSimple] ?? []);
     if (internos.length) parts.push(inArray(flitoLogisticaDocumentos.estado, internos));
     if (parts.length) conds.push(parts.length === 1 ? parts[0] : or(...parts)!);
@@ -111,14 +128,19 @@ function construirCondiciones(f: FiltrosLogistica): SQL[] {
 
 function aFila(f: FilaCruda): TramiteFila {
   const estado = f.estadoDoc ?? ESTADO_PENDIENTE;
-  const estadoSimple = simplificarEstadoLogistica(f.estadoDoc);
+  // Épica #15021 (§3.3): lo que la LT deja «pendiente» pero el trámite no entra a la recogida (cierre histórico, [P-C] o
+  // anulado) es «Sin recogida». Mismo corte que los filtros: el chip coincide con el filtro que trae la fila.
+  const simple = simplificarEstadoLogistica(f.estadoDoc);
+  const sinRecogida = simple === EstadoLogisticaSimple.PENDIENTE && !f.enLogistica;
+  const estadoSimple = sinRecogida ? EstadoLogisticaSimple.SIN_RECOGIDA : simple;
   return {
     tramiteId: f.tramiteId, idFlit: f.idFlit, vigenciaTramite: vigenciaTramite(f.estadoTramite, f.flitEstado),
     placa: f.placa, vin: f.vin, propietario: f.propietarioLt ?? f.propietarioTramite,
     companiaId: f.companiaId, companiaNombre: f.companiaNombre, companiaNit: f.companiaNit,
     organismoCodigo: f.organismoCodigo, organismoNombre: f.organismoNombre,
     docId: f.docId, estado,
-    estadoLabel: f.estadoDoc ? (ESTADO_DOCUMENTO_LOGISTICA_LABEL[f.estadoDoc as TEstadoDoc] ?? f.estadoDoc) : 'Pendiente de recogida',
+    estadoLabel: sinRecogida ? (f.cierreHistorico ? ETIQUETA_CIERRE_HISTORICO : ESTADO_LOGISTICA_SIMPLE_LABEL.sin_recogida)
+      : f.estadoDoc ? (ESTADO_DOCUMENTO_LOGISTICA_LABEL[f.estadoDoc as TEstadoDoc] ?? f.estadoDoc) : 'Pendiente de recogida',
     estadoSimple, estadoSimpleLabel: ESTADO_LOGISTICA_SIMPLE_LABEL[estadoSimple],
     numeroLicencia: f.numeroLicencia, numeroLt: f.numeroLt,
     actaId: f.actaId, motivo: f.motivo,
@@ -559,7 +581,35 @@ export async function lineaTiempoDocumento(documentoId: string, alcance: Alcance
   return { documentoId: doc.id, tramiteId: doc.tramiteId, hitos: await hitosDe(doc.id, alcance) };
 }
 
-/** La LT `licencia_transito` de ese trámite. Sin LT todavía: 200 con hitos vacíos. */
+/**
+ * Épica #15021 (§9.1): el cierre histórico de la depuración y su reapertura, como hitos del TRÁMITE (no son eventos de
+ * un documento: el trámite puede no tener LT). La depuración no tiene actor; el de la reapertura sigue ADR-0039 §7.2.
+ */
+async function hitosDeCierre(tramiteId: string, alcance: AlcanceResuelto): Promise<HitoLineaTiempoLogistica[]> {
+  const H = flitoLogisticaCierresHistoricos;
+  const filas = await db.select({
+    id: H.id, cerradoEn: H.cerradoEn, motivo: H.motivo, revertidoEn: H.revertidoEn, motivoReversion: H.motivoReversion,
+    revertidoPorNombre: users.name, revertidoPorProveedor: users.flitoProveedorId,
+  }).from(H).leftJoin(users, eq(users.id, H.revertidoPorId)).where(eq(H.tramiteId, tramiteId));
+  return filas.flatMap((c) => {
+    const cierre: HitoLineaTiempoLogistica = {
+      id: c.id, tipo: 'cierre_historico', fecha: c.cerradoEn.toISOString(), actorNombre: null, destino: null,
+      motivo: c.motivo, estadoNuevo: 'cierre_historico',
+    };
+    if (!c.revertidoEn) return [cierre];
+    return [cierre, {
+      id: `${c.id}:reabierto`, tipo: 'cierre_historico_revertido', fecha: c.revertidoEn.toISOString(),
+      actorNombre: ajenoAlProveedor(alcance, c.revertidoPorProveedor) ? null : c.revertidoPorNombre,
+      destino: null, motivo: c.motivoReversion, estadoNuevo: 'cierre_historico_revertido',
+    }];
+  });
+}
+
+/** Más reciente primero, como `hitosDe`. */
+const porFechaDesc = (hitos: HitoLineaTiempoLogistica[]): HitoLineaTiempoLogistica[] =>
+  hitos.sort((a, b) => b.fecha.localeCompare(a.fecha));
+
+/** La LT `licencia_transito` de ese trámite, con los hitos de su cierre histórico. Sin LT ni cierre: 200 con hitos vacíos. */
 export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResuelto = SIN_ENLACE): Promise<LineaTiempoLogistica> {
   const [row] = await db.select({
     tramiteId: flitoTramites.id,
@@ -572,6 +622,7 @@ export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResu
     .where(eq(flitoTramites.id, tramiteId))
     .limit(1);
   if (!row) throw new LogisticaError('El trámite no existe', 404);
-  if (!row.documentoId) return { documentoId: null, tramiteId: row.tramiteId, hitos: [] };
-  return { documentoId: row.documentoId, tramiteId: row.tramiteId, hitos: await hitosDe(row.documentoId, alcance) };
+  const cierres = await hitosDeCierre(row.tramiteId, alcance);
+  if (!row.documentoId) return { documentoId: null, tramiteId: row.tramiteId, hitos: porFechaDesc(cierres) };
+  return { documentoId: row.documentoId, tramiteId: row.tramiteId, hitos: porFechaDesc([...await hitosDe(row.documentoId, alcance), ...cierres]) };
 }

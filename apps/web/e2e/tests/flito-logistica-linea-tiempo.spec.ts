@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, funcionesDe } from '../helpers/auth';
+import { DATOS_DEMO, EMPRESAS_DEMO, NOMBRES_DEMO, ORGANISMOS_REALES } from '../helpers/datos-demo';
 
 // HU #14126 — Línea de tiempo en el detalle de Logística. Reemplaza la bitácora del modal.
 // La placa va en el título del modal (como antes) y nunca en la URL del GET.
@@ -51,8 +52,64 @@ const LINEA_LLENA = {
   ],
 };
 
+// Épica #15021 — filas de la consola con los estados simples nuevos y la línea de tiempo con los hitos de la recogida
+// del día y de la depuración del histórico. Solo datos demo (placas ZZ, nombres de NOMBRES_DEMO).
+const TRAMITE_SIN_RECOGIDA = {
+  tramiteId: 'tr-demo-1', idFlit: 'FLIT-DEMO-1', placa: DATOS_DEMO.placas[0], vin: DATOS_DEMO.vins[0], propietario: NOMBRES_DEMO[0],
+  companiaId: 71, companiaNombre: EMPRESAS_DEMO[0], companiaNit: DATOS_DEMO.nits[0], organismoCodigo: '17001', organismoNombre: ORGANISMOS_REALES[0],
+  docId: 'doc-demo-1', estado: 'generado', estadoLabel: 'Cerrado sin recogida (depuración)', estadoSimple: 'sin_recogida', estadoSimpleLabel: 'Sin recogida',
+  numeroLicencia: '90000000101', numeroLt: 'LT90000000101', actaId: null, motivo: null, actualizadoEn: '2026-12-12T11:00:00Z',
+  vigenciaTramite: 'vigente',
+};
+
+const TRAMITE_GESTION_CLIENTE = {
+  tramiteId: 'tr-demo-2', idFlit: 'FLIT-DEMO-2', placa: DATOS_DEMO.placas[1], vin: DATOS_DEMO.vins[1], propietario: NOMBRES_DEMO[1],
+  companiaId: 72, companiaNombre: EMPRESAS_DEMO[1], companiaNit: DATOS_DEMO.nits[1], organismoCodigo: '11001', organismoNombre: ORGANISMOS_REALES[1],
+  docId: 'doc-demo-2', estado: 'gestion_cliente', estadoLabel: 'Lo gestiona el cliente', estadoSimple: 'gestion_cliente', estadoSimpleLabel: 'Lo gestiona el cliente',
+  numeroLicencia: '90000000202', numeroLt: 'LT90000000202', actaId: null, motivo: null, actualizadoEn: '2026-12-11T15:00:00Z',
+  vigenciaTramite: 'vigente',
+};
+
+// Del más reciente al más antiguo, como los entrega la API. Cada hito con el rótulo que debe verse en su fila.
+const HITOS_RECOGIDA = [
+  {
+    hito: { id: 'h-cierre', tipo: 'cierre_historico', fecha: '2026-12-12T11:00:00.000Z', actorNombre: null, destino: null,
+      motivo: 'Depuración del histórico de trámites aprobados', estadoNuevo: 'cierre_historico' },
+    rotulo: 'Cerrado sin recogida (depuración)',
+  },
+  {
+    hito: { id: 'h-reabierto', tipo: 'cierre_historico_revertido', fecha: '2026-12-11T20:00:00.000Z', actorNombre: NOMBRES_DEMO[3],
+      destino: null, motivo: 'Revisión de la depuración', estadoNuevo: 'cierre_historico_revertido' },
+    rotulo: 'Se reabrió el cierre de la depuración',
+  },
+  {
+    hito: { id: 'h-revertida', tipo: 'exclusion_revertida', fecha: '2026-12-11T15:00:00.000Z', actorNombre: NOMBRES_DEMO[2],
+      destino: null, motivo: null, estadoNuevo: 'generado' },
+    rotulo: 'Volvió a pendientes',
+  },
+  {
+    hito: { id: 'h-cliente', tipo: 'exclusion_creada', fecha: '2026-12-11T10:00:00.000Z', actorNombre: NOMBRES_DEMO[2],
+      destino: null, motivo: null, estadoNuevo: 'gestion_cliente' },
+    rotulo: 'Lo gestiona el cliente',
+  },
+  {
+    hito: { id: 'h-correo', tipo: 'exclusion_creada', fecha: '2026-12-10T16:00:00.000Z', actorNombre: NOMBRES_DEMO[2],
+      destino: null, motivo: null, estadoNuevo: 'generado' },
+    rotulo: 'Llega por correo a FLIT',
+  },
+  {
+    hito: { id: 'h-devuelto', tipo: 'devuelto_de_ot', fecha: '2026-12-10T12:00:00.000Z', actorNombre: NOMBRES_DEMO[4],
+      destino: null, motivo: null, estadoNuevo: 'generado' },
+    rotulo: 'Salió de la OT y volvió a pendientes',
+  },
+  {
+    hito: { id: 'h-enviado', tipo: 'enviado_a_ot', fecha: '2026-12-09T14:00:00.000Z', actorNombre: NOMBRES_DEMO[2],
+      destino: null, motivo: null, estadoNuevo: 'generado' },
+    rotulo: 'Mandado a recoger en una OT',
+  },
+];
+
 const RUTA_LINEA = /\/api\/flito\/logistica\/tramites\/tr-2\/linea-tiempo$/;
-const RUTA_VIAJES = /\/api\/flito\/logistica\/tramites\/tr-2\/viajes$/;
 
 const CAPTURAS = '/tmp/hu14126-linea-tiempo';
 
@@ -60,16 +117,21 @@ function json(body: unknown, status = 200) {
   return { status, contentType: 'application/json' as const, body: JSON.stringify(body) };
 }
 
-async function mockConsola(page: Page) {
+async function mockConsola(page: Page, filas: ReadonlyArray<typeof TRAMITE> = [TRAMITE]) {
   await page.route(/\/api\/flito\/logistica\/facetas/, (route) => route.fulfill(json(FACETAS)));
   await page.route(/\/api\/flito\/logistica\/actas$/, (route) => route.fulfill(json([])));
   await page.route(/\/api\/flito\/logistica\/buscar$/, (route) =>
-    route.fulfill(json({ items: [TRAMITE], total: 1, page: 1, pageSize: 50 })));
-  await page.route(/\/api\/flito\/logistica\/tr-2$/, (route) => route.fulfill(json(DETALLE)));
-  await page.route(RUTA_VIAJES, (route) => route.fulfill(json({
-    tramiteId: 'tr-2', idFlit: 'FLIT-2002', gestionaLogistica: true, liquidado: false,
-    tarifaVigente: 45000, items: [], totalViajes: 1, totalAdicionales: 0,
-  })));
+    route.fulfill(json({ items: filas, total: filas.length, page: 1, pageSize: 50 })));
+  for (const fila of filas) {
+    const detalle = fila === TRAMITE
+      ? DETALLE
+      : { ...fila, propietarioDocumento: null, combustible: null, tieneFoto: false, eventos: [] };
+    await page.route(new RegExp(`/api/flito/logistica/${fila.tramiteId}$`), (route) => route.fulfill(json(detalle)));
+    await page.route(new RegExp(`/api/flito/logistica/tramites/${fila.tramiteId}/viajes$`), (route) => route.fulfill(json({
+      tramiteId: fila.tramiteId, idFlit: fila.idFlit, gestionaLogistica: true, liquidado: false,
+      tarifaVigente: 45000, items: [], totalViajes: 1, totalAdicionales: 0,
+    })));
+  }
 }
 
 async function abrirDetalle(page: Page) {
@@ -261,5 +323,38 @@ test.describe('FLITO — Logística · línea de tiempo (HU #14126)', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toContainText('Trámite FLIT');
     await expect(page.getByRole('heading', { name: 'Viajes adicionales' })).toBeVisible();
+  });
+});
+
+test.describe('FLITO — Logística · recogida del día y depuración del histórico (Épica #15021)', () => {
+  test('la línea de tiempo rotula por tipo los hitos de la OT, de las exclusiones y del cierre de la depuración', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page, [TRAMITE_SIN_RECOGIDA]);
+    await page.route(/\/api\/flito\/logistica\/tramites\/tr-demo-1\/linea-tiempo$/, (route) => route.fulfill(json({
+      documentoId: 'doc-demo-1', tramiteId: 'tr-demo-1', hitos: HITOS_RECOGIDA.map(({ hito }) => hito),
+    })));
+    await page.goto('/flito/logistica');
+    await page.getByRole('row', { name: new RegExp(TRAMITE_SIN_RECOGIDA.placa) }).getByRole('button', { name: 'Detalle' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Trámite FLIT');
+
+    const s = seccion(page);
+    const filas = s.getByRole('listitem');
+    await expect(filas).toHaveCount(HITOS_RECOGIDA.length);
+    for (const [i, { rotulo }] of HITOS_RECOGIDA.entries()) {
+      await expect(filas.nth(i).getByText(rotulo, { exact: true })).toBeVisible();
+    }
+    // Sin el rótulo por tipo, el cierre caía al estado simple («Pendiente de recogida») y la OT al estado del documento.
+    await expect(s).not.toContainText('Pendiente de recogida');
+    await expect(s).not.toContainText('Generado');
+    await expect(s).not.toContainText('cierre_historico');
+  });
+
+  test('Trámites muestra el chip «Sin recogida» y el chip «Lo gestiona el cliente»', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page, [TRAMITE_SIN_RECOGIDA, TRAMITE_GESTION_CLIENTE]);
+    await page.goto('/flito/logistica');
+
+    await expect(page.getByRole('row', { name: new RegExp(TRAMITE_SIN_RECOGIDA.placa) })).toContainText('Sin recogida');
+    await expect(page.getByRole('row', { name: new RegExp(TRAMITE_GESTION_CLIENTE.placa) })).toContainText('Lo gestiona el cliente');
   });
 });

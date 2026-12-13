@@ -11,6 +11,17 @@ export const recogidaConfirmarLimiter = rateLimit({
   store: makeStore('rl:log-recogida:'),
 });
 
+/**
+ * Épica #15021 (ADR-0062, §7.1): envío, acciones en lote, devolución y «Liberar OT» de la recogida del día. Cada
+ * petición mueve hasta 500 documentos bajo el candado del pool. Cuenta compartida entre las cuatro. 60 / 15 min / usuario.
+ */
+export const recogidaLoteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: userOrIpKey('log-recogida-lote:'),
+  message: { error: 'Demasiadas operaciones sobre la recogida del día. Espera unos minutos.' },
+  store: makeStore('rl:log-recogida-lote:'),
+});
+
 /** Registrar un traslado (viaje): escribe cabecera, líneas y acta. 60 / 15 min / usuario. */
 export const trasladoRegistrarLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
