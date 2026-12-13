@@ -319,3 +319,63 @@ test.describe('FLITO — Logística · Motivos de llegada (HU #14120)', () => {
     await expect(modal.getByLabel(/Nombre/)).toBeFocused();
   });
 });
+
+// Épica #15021 (bloque 2, G6, spec UX §5.5): los motivos del sistema (`esSistema`) los pone FLITO solo. Van al final, sin
+// flechas, «Editar» ni menú, con el chip «Del sistema» y la línea que lo explica. Si el servidor responde 409
+// `MOTIVO_LLEGADA_DEL_SISTEMA` (otra pestaña con la lista vieja), se avisa con un toast y se recarga.
+test.describe('FLITO — Logística · Motivos de llegada: los del sistema (Épica #15021, bloque 2, G6)', () => {
+  const SISTEMA = [
+    { id: '55555555-5555-4555-8555-555555555555', nombre: 'Ruta por FLIT', activo: true, orden: 1, esSistema: true },
+    { id: '66666666-6666-4666-8666-666666666666', nombre: 'Llega por correo / externo', activo: true, orden: 2, esSistema: true },
+  ];
+  const CON_SISTEMA = [...SISTEMA, ...SEED.map((m) => ({ ...m, esSistema: false }))] as typeof SEED;
+
+  test('van al final, sin flechas ni editar, con su chip y la explicación', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    await mockMotivos(page, CON_SISTEMA);
+    await entrarAMotivos(page);
+    await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
+    const filas = page.getByRole('row');
+    await expect(filas).toHaveCount(6); // encabezado + 3 propios + 2 del sistema
+    await expect(filas.nth(1)).toContainText('Sin dirección de entrega al recoger');
+    await expect(filas.nth(3)).toContainText('Otro');
+    await expect(filas.nth(4)).toContainText('Ruta por FLIT');
+    await expect(filas.nth(5)).toContainText('Llega por correo / externo');
+
+    const ruta = filas.nth(4);
+    await expect(ruta).toContainText('Del sistema');
+    await expect(ruta).toContainText('FLITO lo pone solo cuando una compañía va a FLIT al cerrar la OT. No se puede renombrar ni desactivar.');
+    await expect(ruta).toContainText('Protegido');
+    await expect(ruta.getByRole('button')).toHaveCount(0);
+    await expect(filas.nth(5)).toContainText('FLITO lo pone solo: nadie lo elige a mano. No se puede renombrar ni desactivar.');
+    await expect(filas.nth(5).getByRole('button')).toHaveCount(0);
+    // El último propio no baja: los del sistema no se ordenan.
+    await expect(page.getByRole('button', { name: 'Bajar Otro' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Subir Sin dirección de entrega al recoger' })).toBeDisabled();
+  });
+
+  test('un 409 «del sistema» avisa con un toast cerrable, cierra el diálogo y recarga la lista', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    const st = await mockMotivos(page, SEED);
+    await page.route(/\/api\/flito\/logistica\/motivos-llegada\/33333333-3333-4333-8333-333333333333$/, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      return route.fulfill(json({ error: 'detalle interno de prueba', codigo: 'MOTIVO_LLEGADA_DEL_SISTEMA' }, 409));
+    });
+    await entrarAMotivos(page);
+    await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
+    const lecturas = st.gets;
+
+    await page.getByRole('button', { name: 'Editar Otro' }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByLabel(/Nombre/).fill('Otro motivo');
+    await modal.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(page.getByText('Ese motivo es del sistema: no se puede renombrar ni desactivar.')).toBeVisible();
+    await expect(modal).toBeHidden();
+    await expect.poll(() => st.gets).toBeGreaterThan(lecturas);
+    await expect(page.getByText('detalle interno de prueba')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cerrar aviso' }).click();
+    await expect(page.getByText('Ese motivo es del sistema: no se puede renombrar ni desactivar.')).toHaveCount(0);
+  });
+});

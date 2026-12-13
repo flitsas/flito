@@ -11,8 +11,12 @@
 // «SOAT sin trámite» (#13968): solo el selector de proveedor, y solo con la función
 // `parametrizacion.companias.soat_sin_tramite`; sin ella no aparece nada de eso (ni en el chip).
 // «Parcial» ya no se muestra ni se envía (`logisticaPermiteParcial` no se toca).
+//
+// Épica #15021 (bloque 2, G7, spec UX §5.4): con Logística encendida, «Destino al cerrar la OT» (FLIT o directo a la
+// compañía), justo después del proveedor. Al apagarla el valor se conserva. Aplica a las OT que se cierren desde ahora.
 
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import type { DestinoLogistica } from '@operaciones/shared-types';
 import { Link } from 'react-router-dom';
 import { toastOk } from '../flit/ToastFlito';
 import { api, ApiError } from '../../lib/api';
@@ -54,6 +58,8 @@ export interface Client {
   /** HU #14162: proveedor de logística que entrega `GET /clients` (también con la logística apagada). `null` = sin proveedor. */
   proveedorLogisticaId?: string | null;
   proveedorLogisticaNombre?: string | null;
+  /** Épica #15021 (bloque 2, G7): a dónde va por defecto lo recogido al cerrar la OT. Sin el campo, `flit` (Q2). */
+  logisticaDestino?: DestinoLogistica;
 }
 
 /** Logística encendida (FLITO gestiona) y con proveedor CONOCIDAMENTE vacío. */
@@ -82,6 +88,15 @@ const toastSinProveedor = (compania: string) =>
 const LOG_LABEL = 'Proveedor de logística';
 const LOG_REQUERIDO = 'Elija el proveedor que atenderá los viajes de esta compañía.';
 const LOG_AYUDA_APAGADA = 'Sin logística de FLITO, la compañía se encarga de sus viajes y no tendrá viajes en FLITO.';
+const DESTINO_LABEL = 'Destino al cerrar la OT';
+const DESTINO_OPCIONES: { valor: DestinoLogistica; etiqueta: string }[] = [
+  { valor: 'flit', etiqueta: 'FLIT' }, { valor: 'cliente', etiqueta: 'Directo a la compañía' },
+];
+const DESTINO_AYUDA: Record<DestinoLogistica, string> = {
+  flit: 'Al cerrar la OT en el organismo, el mensajero lleva a FLIT lo que recogió de esta compañía. Aplica a las OT que se cierren desde ahora.',
+  cliente: 'Al cerrar la OT en el organismo, el mensajero lleva lo que recogió directo a la compañía. Si hace falta, puede pasarlo por FLIT diciendo por qué. Aplica a las OT que se cierren desde ahora.',
+};
+const esDestino = (v: string): v is DestinoLogistica => v === 'flit' || v === 'cliente';
 const LOG_VACIO_PUEDE = 'No hay proveedores de logística activos. Cree uno en la pestaña Proveedores.';
 const LOG_VACIO_NO_PUEDE = 'No hay proveedores de logística activos. Pida a un administrador que cree uno.';
 const LOG_ERROR = 'No pudimos cargar los proveedores de logística.';
@@ -169,6 +184,8 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
   const [logistica, setLogistica] = useState(!cliente.logisticaAutogestionable);
   const actualLog = cliente.proveedorLogisticaId ?? '';
   const [provLog, setProvLog] = useState(actualLog);
+  const actualDestino: DestinoLogistica = cliente.logisticaDestino ?? 'flit';
+  const [destino, setDestino] = useState<DestinoLogistica>(actualDestino);
   const actualSin = cliente.gestorSoatSinTramite?.id ?? '';
   const [provSin, setProvSin] = useState(actualSin);
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
@@ -214,9 +231,10 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
     if (impuestos !== !cliente.impuestosAutogestionable) b.impuestosAutogestionable = !impuestos;
     if (logistica !== !cliente.logisticaAutogestionable) b.logisticaAutogestionable = !logistica;
     if (provLog !== actualLog && provLog) b.proveedorLogisticaId = provLog;
+    if (destino !== actualDestino) b.logisticaDestino = destino;
     if (editaSinTramite && provSin !== actualSin) b.proveedorSoatSinTramiteId = provSin || null;
     return b;
-  }, [soat, impuestos, logistica, provLog, provSin, cliente, actualLog, actualSin, editaSinTramite]);
+  }, [soat, impuestos, logistica, provLog, destino, provSin, cliente, actualLog, actualDestino, actualSin, editaSinTramite]);
 
   const guardar = async (e: FormEvent) => {
     e.preventDefault();
@@ -316,7 +334,7 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
               </FilaServicio>
               <FilaServicio titulo="Impuestos" etiqueta={`FLITO gestiona Impuestos de ${cliente.name}`} checked={impuestos} onToggle={setImpuestos} disabled={sololectura} />
               <FilaServicio titulo="Logística" etiqueta={`FLITO gestiona Logística de ${cliente.name}`} checked={logistica} onToggle={setLogistica} disabled={sololectura}>
-                {logistica ? (
+                {logistica ? (<>
                   <FlitSelect
                     label={LOG_LABEL} required value={provLog}
                     onChange={(v) => { setProvLog(v); setErrorServidor(null); }}
@@ -325,7 +343,12 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
                     onReintentar={log.error ? log.recargar : undefined} textoReintento={PROVEEDOR_REINTENTO}
                     error={faltaProveedor && !logInutil ? LOG_REQUERIDO : null}
                   />
-                ) : (<>
+                  <FlitSelect
+                    label={DESTINO_LABEL} required value={destino} opciones={DESTINO_OPCIONES} disabled={sololectura}
+                    onChange={(v) => { if (esDestino(v)) setDestino(v); setErrorServidor(null); }}
+                    ayuda={DESTINO_AYUDA[destino]}
+                  />
+                </>) : (<>
                   <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{LOG_AYUDA_APAGADA}</p>
                   {provLog && (
                     <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>

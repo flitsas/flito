@@ -187,7 +187,38 @@ export const LT_DEMO = {
 
 // ── Fixtures por pantalla ────────────────────────────────────────────────────
 
+// Mi ruta con paradas (Épica #15021, bloque 2): dos OT del mensajero demo. Manizales va en curso (una licencia ya
+// recogida, de una compañía que recibe directo) y Bogotá está por empezar. Organismos con su nombre real (entidad pública).
+const MARCADA_EN_DEMO = '2026-10-21T15:20:00.000Z';
+const ciaRuta = (k: 0 | 1 | 2, logisticaDestino: 'flit' | 'cliente') => ({ id: 901 + k, nombre: EMPRESAS_DEMO[k], logisticaDestino });
+const docRuta = (i: number, placa: 0 | 1 | 2 | 3, compania: ReturnType<typeof ciaRuta>, tipoDocumento: 'licencia_transito' | 'placa', recogido = false) => ({
+  itemId: `item-ruta-demo-${i}`, tramiteId: `tram-ruta-demo-${placa + 1}`, tipoDocumento, placa: DATOS_DEMO.placas[placa], compania,
+  estado: recogido ? 'recogido' : 'esperado', origen: 'envio', marcadoEn: recogido ? MARCADA_EN_DEMO : null,
+});
+
 export const MI_RUTA_DEMO = {
+  generadoEn: '2026-10-21T15:30:00.000Z',
+  paradas: [
+    {
+      otId: 'ot-ruta-demo-1', recogida: { id: 'rec-ruta-demo-1', numero: 2, enviadaEn: '2026-10-21T14:10:00.000Z' },
+      organismo: { codigo: '17001', nombre: ORGANISMOS_REALES[0] }, estado: 'iniciada', iniciadaEn: MARCADA_EN_DEMO,
+      mensajero: { id: 51, nombre: NOMBRES_DEMO[4] },
+      documentos: [
+        docRuta(1, 0, ciaRuta(0, 'cliente'), 'licencia_transito', true),
+        docRuta(2, 1, ciaRuta(1, 'flit'), 'licencia_transito'),
+        docRuta(3, 1, ciaRuta(1, 'flit'), 'placa'),
+      ],
+      extras: [],
+    },
+    {
+      otId: 'ot-ruta-demo-2', recogida: { id: 'rec-ruta-demo-2', numero: 3, enviadaEn: '2026-10-21T14:40:00.000Z' },
+      organismo: { codigo: '11001', nombre: ORGANISMOS_REALES[1] }, estado: 'enviada', iniciadaEn: null,
+      mensajero: { id: 51, nombre: NOMBRES_DEMO[4] },
+      documentos: [docRuta(4, 2, ciaRuta(0, 'cliente'), 'licencia_transito'), docRuta(5, 3, ciaRuta(2, 'flit'), 'licencia_transito')],
+      extras: [],
+    },
+  ],
+  motivosLlegada: [{ id: 'mot-demo-1', nombre: 'Lo pidió la compañía' }, { id: 'mot-demo-2', nombre: 'Falta un papel' }],
   entregas: [
     {
       actaId: 'acta-demo-1',
@@ -1269,7 +1300,9 @@ export const RECOGIDA_HOY_DEMO = {
       id: 'ot-log-demo-1', recogidaId: 'rec-log-demo-1', recogidaNumero: 2, enviadaEn: RECOGIDA_AYER_EN, ...ORG_LOGISTICA,
       proveedor: PROVEEDORES_RECOGIDA_DEMO[1], mensajero: { id: 61, nombre: NOMBRES_DEMO[3] },
       asignadoPorNombre: NOMBRES_DEMO[2], asignadoEn: RECOGIDA_AYER_EN, estado: 'iniciada', iniciadaEn: '2026-10-21T13:00:00.000Z',
-      diasAbierta: 1, alerta: true, version: 2, cifras: { esperados: 2, recogidos: 2, noEstaba: 0, devueltos: 0 },
+      diasAbierta: 1, alerta: true, version: 2,
+      // Bloque 2 [P11]: ya empezada, `esperados` cuenta solo lo que falta por marcar (una de las dos licencias).
+      cifras: { esperados: 1, recogidos: 1, noEstaba: 0, devueltos: 0 },
     },
     OT_RECOGIDA_HOY,
   ],
@@ -1785,7 +1818,12 @@ export const TORRE_METRICA_DEMO = {
 };
 
 export const FIXTURES_DEMO: Record<string, unknown> = {
-  MI_RUTA_DEMO,
+  // `nombre` de un organismo (nombre real permitido) y de un motivo de llegada (un rótulo): se recorren con otra clave.
+  MI_RUTA_DEMO: {
+    ...MI_RUTA_DEMO,
+    paradas: MI_RUTA_DEMO.paradas.map(({ organismo: { nombre, ...o }, ...p }) => ({ ...p, organismo: { ...o, organismoNombre: nombre } })),
+    motivosLlegada: MI_RUTA_DEMO.motivosLlegada.map(({ nombre, ...m }) => ({ ...m, motivo: nombre })),
+  },
   LT_DEMO,
   RECEPTOR_DEMO: { receptorNombre: RECEPTOR_DEMO.nombre, receptorDocumento: RECEPTOR_DEMO.documento },
   CLIENTES_DEMO,

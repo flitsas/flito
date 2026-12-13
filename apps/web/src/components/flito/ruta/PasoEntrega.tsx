@@ -16,7 +16,8 @@ import { FlitField, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitB
 import FirmaCanvas from '../FirmaCanvas';
 import { LlegadaFlitForm } from './LlegadaFlit';
 
-export interface DocumentoEntrega { id: string; placa: string | null; idFlit: string; numeroLt: string | null }
+/** Misma forma que `RutaDocumento` de shared-types (el `idFlit` puede faltar). */
+export interface DocumentoEntrega { id: string; placa: string | null; idFlit: string | null; numeroLt: string | null }
 export interface ActaEntrega {
   actaId: string;
   companiaNombre: string | null;
@@ -68,12 +69,12 @@ function PasoEntregaCliente({ acta, onAtras, onListo }: Props) {
   const nEnt = total - nDev;
   const todasDevueltas = total > 0 && nDev === total;
 
-  const errNombre = intento && !NOMBRE_RECEPTOR_OK.test(nombre.trim()) ? 'Escribe el nombre completo de quien recibe' : null;
+  const errNombre = intento && !NOMBRE_RECEPTOR_OK.test(nombre.trim()) ? 'Escriba el nombre completo de quien recibe' : null;
   const errCedula = intento && !CEDULA_RECEPTOR_OK.test(cedula) ? 'La cédula debe tener solo números (5 a 12 dígitos)' : null;
   const errFirma = intento && !firma
     ? 'Falta la firma de quien recibe'
     : intento && firma && firma.length * 0.75 > MAX_FIRMA
-      ? 'La firma es muy pesada. Bórrala y vuelve a firmar con trazos más cortos.'
+      ? 'La firma es muy pesada. Bórrela y vuelva a firmar con trazos más cortos.'
       : null;
 
   const toggle = (id: string) => {
@@ -110,7 +111,7 @@ function PasoEntregaCliente({ acta, onAtras, onListo }: Props) {
     const path = `/flito/logistica/actas/${acta.actaId}/entregar`;
     const toast = nDev === 0
       ? 'Entrega registrada.'
-      : `Entrega registrada: ${nEnt} LT entregadas, ${nDev} ${nDev === 1 ? 'devuelta' : 'devueltas'}.`;
+      : `Entrega registrada: ${nEnt} ${nEnt === 1 ? 'licencia entregada' : 'licencias entregadas'}, ${nDev} ${nDev === 1 ? 'devuelta' : 'devueltas'}.`;
     try {
       if (navigator.onLine) {
         await api.post(path, body, { 'Idempotency-Key': keyRef.current });
@@ -154,12 +155,12 @@ function PasoEntregaCliente({ acta, onAtras, onListo }: Props) {
         {acta.direccionEntrega && (
           <p className="text-sm" style={{ color: 'var(--color-text-tertiary)' }}>{acta.direccionEntrega}</p>
         )}
-        <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{total} LT · destino Cliente</p>
+        <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{total} {total === 1 ? 'licencia' : 'licencias'} · destino Cliente</p>
       </div>
 
       <fieldset className="space-y-1" disabled={enviando}>
-        <legend className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>LT de este viaje</legend>
-        <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Marca las que NO entregas. Las demás quedan entregadas.</p>
+        <legend className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Licencias de este viaje</legend>
+        <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Marque las que NO entrega. Las demás quedan entregadas.</p>
         <ul className="mt-2 space-y-1">
           {acta.documentos.map((d) => {
             const placa = d.placa ?? d.idFlit;
@@ -175,7 +176,7 @@ function PasoEntregaCliente({ acta, onAtras, onListo }: Props) {
                     style={{ accentColor: 'var(--color-action)' }}
                   />
                   <span className="text-sm tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
-                    {placa}{d.numeroLt ? ` · LT ${d.numeroLt}` : ''}
+                    {placa}{d.numeroLt ? ` · licencia ${d.numeroLt}` : ''}
                     <span className="sr-only">. No se entregó {placa}</span>
                   </span>
                 </label>
@@ -185,7 +186,7 @@ function PasoEntregaCliente({ acta, onAtras, onListo }: Props) {
         </ul>
         <p role="status" aria-live="polite" className="pt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           {todasDevueltas
-            ? `Para devolver las ${total} LT usa Devolver el viaje, no esta entrega.`
+            ? `Para devolver las ${total} licencias use Devolver el viaje, no esta entrega.`
             : `Se entregarán ${nEnt} de ${total}.${nDev > 0 ? ` ${nDev} se marca${nDev === 1 ? '' : 'n'} como ${nDev === 1 ? 'devuelta' : 'devueltas'}.` : ''}`}
         </p>
       </fieldset>

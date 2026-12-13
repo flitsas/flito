@@ -345,6 +345,13 @@ export interface ConflictoCampo extends PendingOp { status: number; codigo: stri
 | 401 | Se detiene y conserva todo. La UI pide iniciar sesión para enviar N cambios |
 | 429, 5xx, error de red | Se detiene y conserva todo; reintenta después |
 
+   Reglas de la cola (así quedó en B2b):
+   - **Orden por OT (B1).** Lo nuevo de una OT con algo en cola no sale directo: se encola detrás y se lanza `flushQueue()`. Las escrituras directas de una misma OT salen de a una. El cierre envía antes la cola de su OT (máx. 20 s) y sale directo solo si esa cola quedó vacía; si no, se encola detrás.
+   - **Tope por envío (B2).** Cada envío desde la cola tiene un tope de 20 s (`ESPERA_ENVIO_COLA_MS`). Vencido, cuenta como error de red: la cola y sus claves se conservan.
+   - **Otra vuelta (N2).** Un `flushQueue()` pedido durante un envío corre una vuelta más al terminar.
+   - **Sin contexto de parada (B3).** Un 4xx de una escritura sin contexto de parada (entrega, devolución, «Recoger sin parada») se borra como en la v1, sin pasar a conflictos.
+   - **Dueño fijo y purga (B5).** Token y usuario quedan fijos al empezar el envío. La purga sube una generación que cada escritura comprueba al crear su transacción.
+
 4. **La `Idempotency-Key` no se pierde.** El conflicto conserva la `key` original y «Reintentar» la reusa: devuelve el conflicto a `campo-pending` con su `createdAt` y vuelve a enviar. Es seguro porque el API no guarda los 4xx bajo la clave (G8, regla de B2a): un 409 no aplicó nada, y el reintento ejecuta de verdad. **Nunca** se genera una clave nueva para un reintento. Una acción distinta sí lleva clave nueva: «Agregarla a la parada» sobre un `ITEM_DEVUELTO` es un extra `{ placa }` nuevo, y descarta el conflicto.
 5. **Un solo envío a la vez.** `flushQueue` guarda una promesa en curso a nivel de módulo: el evento `online`, el botón y la recarga no la duplican. Hoy pueden correr dos a la vez y mandar la misma clave en paralelo (riesgo R3).
 6. **API para la UI:**
@@ -356,7 +363,7 @@ export interface ConflictoCampo extends PendingOp { status: number; codigo: stri
 8. **El cierre en cola con conflicto.** Su `body` lleva `firmante.nombre` y `firmante.firma`. Propuesta (PT1, para `william`):
    - en `OT_REASIGNADA`, el único conflicto que se puede reintentar con éxito, la firma se conserva hasta «Reintentar» con éxito, «Entendido», cerrar sesión o el fin del día (hora de Bogotá), lo primero que ocurra;
    - en cualquier otro conflicto se borra `firmante` del `body` en el mismo `put` que lo mueve.
-9. **Firma con extras pendientes** (riesgo R6). Si la parada tiene un extra «por revisar» en cola, la UI pide la firma aunque no vea recogidos: ese extra puede resultar recogido al sincronizar, y entonces el cierre sin firma recibiría 400 `FIRMA_REQUERIDA`.
+9. **Firma con extras pendientes** (riesgo R6). Si la parada tiene un extra «por revisar» en cola, la UI pide la firma aunque no vea recogidos: ese extra puede resultar recogido al sincronizar, y entonces el cierre sin firma recibiría 400 `FIRMA_REQUERIDA`. Regla completa (así quedó en B2b): la firma se pide si hay algún recogido, algún extra `pendiente_tramite` (N10) o algún extra «por revisar» en cola (R6). Un 400 `FIRMA_REQUERIDA` muestra el bloque de firma con el foco en «Nombre completo», y se mantiene hasta cerrar.
 10. **Logs:** ningún `console.*` con `body`, `contexto` ni firma (hoy no hay; se mantiene).
 
 ## 4. P8 — la última ruta en el celular `[PENDIENTE-DAVID P8]`
@@ -555,7 +562,7 @@ Fuera de la lista del encargo: `content/ayuda/flito_logistica.md` (novedades y a
 | Dónde | Qué queda | Hasta cuándo | Mitigación |
 |---|---|---|---|
 | IndexedDB `campo-pending` | El cierre con `firmante.nombre`, `firmante.firma` y `lat`/`lng`; extras con `{ placa }` o el escaneo (el PDF417 trae datos del titular, como hoy en «Recoger licencias») | Hasta el 2xx | Dueño por `userId`; nunca se reenvía con el token de otro; se purga en el cierre de sesión explícito; ningún `console.*` del `body` |
-| IndexedDB `campo-conflictos` | Lo mismo que la operación que falló | Hasta «Entendido» o «Reintentar» con éxito | Firma: solo en `OT_REASIGNADA`, con tope en el fin del día; en los demás conflictos se borra al moverla (PT1) |
+| IndexedDB `campo-conflictos` | Lo mismo que la operación que falló | Hasta «Entendido» o «Reintentar» con éxito | Firma: solo en `OT_REASIGNADA`, con tope en el fin del día; en los demás conflictos se borra al moverla (PT1). El tope del día se aplica a todos los conflictos del celular, al abrir la BD y al listar (B4) |
 | IndexedDB `ruta-cache` (P8) | Placas, compañías, organismos y el nombre del propio mensajero. **Sin entregas**, propietario, cédula ni contacto | El día (hora de Bogotá) | Solo la ruta propia (nunca con `operaAjenas`); se purga con 401, cierre de sesión, cambio de día o de usuario |
 | URL | Solo `otId`, `itemId` e id de novedad (uuid) | — | La placa del extra va en el body (regla 14) |
 | Errores 409/422 | `codigo`, `otId` e `itemId` | — | Sin placa ni nombres; el copy sale del `contexto` local |
