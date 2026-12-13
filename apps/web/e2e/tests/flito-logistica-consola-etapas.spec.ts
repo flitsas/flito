@@ -421,12 +421,15 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
         estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['licencia_transito'], contexto: { mensajeroNombre: null } },
       { id: 'tr-h1:entrada', tipo: null, fecha: '2026-12-01T15:00:00.000Z', actorNombre: null, destino: null, motivo: null,
         estadoNuevo: 'entrada', clase: 'entrada', documentos: ['licencia_transito'], contexto: {} },
+      // Quien marcó, sí; el mensajero en null: «Lo marcó Laura Demo.», sin la parte del mensajero ni un hueco.
+      { id: 'n3:no_llego', tipo: null, fecha: '2026-11-30T15:00:00.000Z', actorNombre: 'Laura Demo', destino: null, motivo: 'No venía',
+        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['placa'], contexto: { mensajeroNombre: null } },
     ] } as LineaTiempoLogistica;
     await page.route(/\/api\/flito\/logistica\/tramites\/([^/]+)\/linea-tiempo$/, (r) => json(r, conNulos));
     await buscarPlaca(page, 'ZZA101');
 
     const items = page.getByRole('list', { name: 'Línea de tiempo, del más reciente al más antiguo' }).getByRole('listitem');
-    await expect(items).toHaveCount(5);
+    await expect(items).toHaveCount(6);
     await expect(items.nth(0)).toContainText('Se reabrió el cierre de la depuración');
     await expect(items.nth(0)).toContainText('Motivo: «Revisión de la depuración». Lo reabrió ANA DEMO PRUEBA.');
     await expect(items.nth(1)).toContainText('Cierre histórico');
@@ -439,6 +442,9 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
     await expect(items.nth(3)).not.toContainText('Lo marcó');
     await expect(items.nth(3)).not.toContainText('al recibir');
     await expect(items.nth(4)).toContainText('Trámite aprobado. Este tipo de trámite no incluye placa.');
+    await expect(items.nth(5)).toContainText('No llegó a FLIT');
+    await expect(items.nth(5)).toContainText('Lo marcó Laura Demo.');
+    await expect(items.nth(5)).not.toContainText('al recibir');
     // Nada de «null» ni dobles espacios en el texto pintado.
     await expect(items.filter({ hasText: /null|undefined| {2}/ })).toHaveCount(0);
     const tarjeta = page.getByRole('article', { name: 'Traspaso · Trámite FLIT-DEMO-9' });

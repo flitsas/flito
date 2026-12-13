@@ -341,8 +341,12 @@ test.describe('Épica #15021 · B4-UI — selector de dirección en «Salida ext
 
 // ── Consola: «Configuración › Direcciones de entrega» (D2) ──────────────────────────────────────────────────────────────────
 
-async function abrirConsola(page: Page, o: OpcionesLibreta & { funciones?: string[]; proveedor?: boolean } = {}) {
-  if (o.proveedor) {
+async function abrirConsola(page: Page, o: OpcionesLibreta & { funciones?: string[]; proveedor?: boolean; compania?: boolean } = {}) {
+  if (o.compania) {
+    // Enlace de compañía: la libreta es solo sin enlace o del proveedor (`soloSinEnlaceOProveedor`), aunque tenga `.ver`.
+    const compania = { ...OPERACIONES_USER, id: 41, username: 'e2e_cia', name: 'Compañía Demo', tipoEnlace: 'compania' as const };
+    await loginAs(page, compania, { funciones: o.funciones ?? [...PERMISOS.soloVer] });
+  } else if (o.proveedor) {
     const coordinador = {
       id: 40, username: 'e2e_coord', name: 'Coordinador Demo', role: 'proveedor' as const, tipoEnlace: 'proveedor',
       allowedPages: ['flito_logistica', 'flito_logistica_ruta'],
@@ -402,6 +406,21 @@ test.describe('Épica #15021 · B4-UI — «Configuración › Direcciones de en
   test('sin `.ver`: no está en «Configuración», su URL lleva a una etapa con el aviso y no se piden las compañías', async ({ page }) => {
     const api = await abrirConsola(page, { funciones: [...PERMISOS.ninguno] });
     await expect(tiraEtapas(page).getByRole('link').first()).toBeVisible();
+    const boton = page.getByTestId('configuracion-logistica');
+    if (await boton.isVisible()) {
+      await boton.click();
+      await expect(menuConfiguracion(page).getByRole('menuitem', { name: /Direcciones de entrega/ })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+    await page.goto('/flito/logistica/configuracion/direcciones');
+    await expect(page.getByText('Ya no tiene acceso a «Direcciones de entrega».')).toBeVisible();
+    await expect(page).not.toHaveURL(RUTA_DIRECCIONES);
+    expect(api.pedidos.filter((p) => p.ruta === '/companias')).toHaveLength(0);
+  });
+
+  test('enlace de compañía con `.ver`: no está en «Configuración», su URL lleva a una etapa con el aviso y no se piden las compañías', async ({ page }) => {
+    const api = await abrirConsola(page, { compania: true, direcciones: LIBRETA_DEMO, companias: [CIA] });
+    await expect(page).toHaveURL(/\/flito\/logistica\/(hoy|en-camino|en-flit|entregas|historial)$/);
     const boton = page.getByTestId('configuracion-logistica');
     if (await boton.isVisible()) {
       await boton.click();

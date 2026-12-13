@@ -144,6 +144,7 @@ test.describe('Épica #15021 · campana de avisos', () => {
         ? json(r, { avisos: [
           aviso({ id: 'av-9', tipo: 'entregado', companiaNombre: 'Concesionario Demo Norte', creadoEn: '2026-11-02T15:00:00.000Z', vistoEn: '2026-11-02T16:00:00.000Z' }),
           aviso({ id: 'av-10', tipo: 'entrega_anulada', cantidad: 4, companiaNombre: 'Concesionario Demo Norte', creadoEn: '2026-11-02T14:00:00.000Z', vistoEn: '2026-11-02T16:00:00.000Z' }),
+          aviso({ id: 'av-11', tipo: 'entrega_anulada', cantidad: 1, companiaNombre: 'Concesionario Demo Sur', creadoEn: '2026-11-02T13:00:00.000Z', vistoEn: '2026-11-02T16:00:00.000Z' }),
         ], siguiente: null })
         : json(r, { avisos: [LLEGADA, { ...OT_CERRADA, vistoEn: haceMin(30) }], siguiente: CURSOR });
     });
@@ -159,6 +160,8 @@ test.describe('Épica #15021 · campana de avisos', () => {
     // `entrega_anulada` (N2) ya tiene su texto tipado: título y cuerpo con la cantidad y la compañía.
     await expect(lateral).toContainText('Se anuló una entrega de su ruta');
     await expect(lateral).toContainText('Ya no tiene que recoger en FLIT los 4 documentos de Concesionario Demo Norte.');
+    // Con uno solo, en singular: «el documento».
+    await expect(lateral).toContainText('Ya no tiene que recoger en FLIT el documento de Concesionario Demo Sur.');
     await expect(lateral.getByRole('button', { name: 'Ver más' })).toHaveCount(0);
     // Solo el cursor opaco viaja en la URL. (En desarrollo, StrictMode monta el panel dos veces: la primera página puede
     // pedirse dos; «Ver más», una.)
