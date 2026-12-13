@@ -12,6 +12,7 @@ import InlineAlert from '../../../flit/InlineAlert';
 import { Cargador, ErrorVista } from '../../../flit/Cargador';
 import { toastOk } from '../../../flit/ToastFlito';
 import { flitBtnPrimary, flitBtnSecondary, flitInp } from '../../../flit/flitPageKit';
+import { Icono } from '../../../flit/kit/Icono';
 import { diaBogota, fechaCorta, horaBogota } from '../../../../lib/recogidaHoy';
 import { ROTULO, TINTA_1, TINTA_2 } from './piezasHoy';
 
@@ -125,17 +126,17 @@ export default function ParametrosRecogida({ puedeEditar, tiposSugeridos, onSinP
           <p className={`m-0 text-sm ${TINTA_2}`}>Ninguno: solo se recogen licencias de tránsito.</p>
         ) : (
           <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Tipos de trámite con placa">
-            {borrador.tipos.map((t) => (
-              <li key={t} className={`inline-flex h-8 items-center gap-2 rounded-full border border-[color:var(--color-border)] pl-3 pr-1 text-[0.8125rem] ${TINTA_1}`}>
-                {t}
-                {puedeEditar && (
-                  <button type="button" className="inline-grid h-6 w-6 place-items-center rounded-full transition-colors hover:bg-[var(--kit-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--color-action)]"
-                    disabled={guardando} aria-label={`Sacar «${t}» de la lista`} onClick={() => cambiar({ tipos: borrador.tipos.filter((x) => x !== t) })}>
-                    <span aria-hidden="true">×</span>
-                  </button>
-                )}
+            {borrador.tipos.map((t) => (puedeEditar ? (
+              // Chip-botón del kit para quitar un elemento (`PanelFiltros`): todo el chip es el control.
+              <li key={t} className="flex">
+                <button className="filtro-activo" type="button" disabled={guardando} aria-label={`Sacar «${t}» de la lista`}
+                  onClick={() => cambiar({ tipos: borrador.tipos.filter((x) => x !== t) })}>
+                  <span>{t}</span><Icono nombre="cerrar" size={14} />
+                </button>
               </li>
-            ))}
+            ) : (
+              <li key={t} className={`inline-flex h-8 items-center rounded-full border border-[color:var(--color-border)] px-3 text-[0.8125rem] ${TINTA_1}`}>{t}</li>
+            )))}
           </ul>
         )}
         {puedeEditar && (

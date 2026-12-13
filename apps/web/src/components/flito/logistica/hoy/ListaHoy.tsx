@@ -137,7 +137,7 @@ export default function ListaHoy({
     const todos = llaves.every((k) => marcados.has(k));
     return (
       <span className="inline-flex h-8 w-8 items-center justify-center lg:hidden">
-        <input type="checkbox" className="h-4 w-4 accent-[var(--kit-azul)]" checked={todos}
+        <input type="checkbox" className="size-4 accent-[var(--kit-azul)]" checked={todos}
           aria-label={`Seleccionar los ${docs.length} documentos de ${titulo}`} onChange={() => onMarcarTodos(llaves, !todos)} />
       </span>
     );

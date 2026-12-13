@@ -288,7 +288,7 @@ export default function ModalEnvio({
               <div className="flex items-center gap-2">
                 {puedeDesmarcar && (
                   <span className="inline-flex h-8 w-8 flex-none items-center justify-center lg:hidden">
-                    <input type="checkbox" className="h-4 w-4 accent-[var(--kit-azul)]" checked={marcadosG.length === docsG.length}
+                    <input type="checkbox" className="size-4 accent-[var(--kit-azul)]" checked={marcadosG.length === docsG.length}
                       aria-label={`Seleccionar los ${docsG.length} documentos de ${g.proveedorNombre}`}
                       onChange={() => marcar(llavesG, marcadosG.length !== docsG.length)} />
                   </span>
