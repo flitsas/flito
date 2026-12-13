@@ -12,16 +12,20 @@
 // - Cada operación lleva dueño (`userId`) y el contexto que necesita el copy de «Cambios que no se guardaron».
 // - Un solo envío a la vez, con el token y el usuario fijados al empezar, y solo con las operaciones de ese usuario.
 //   401, 429, 5xx, red y la espera cortada (20 s por envío) detienen el envío y conservan todo; los demás 4xx pasan a
-//   conflictos, salvo las escrituras sin contexto de parada (entrega, devolución), que se borran como en la v1.
+//   conflictos, salvo las escrituras sin contexto de parada (entrega, devolución, «Recoger sin parada»), que se borran
+//   como en la v1.
 // - Nada de una OT se adelanta a su cola: con algo de la OT en cola, lo nuevo se encola detrás y la cola sale en orden de
 //   `createdAt`; el cierre envía antes la cola de su OT y solo sale directo si quedó vacía.
-// - PII en el dispositivo (para william): la firma de quien entrega vive solo en el body del cierre en cola, y lo leído del
-//   código de la licencia (`escaneo.rawValue`, datos del titular) solo en el del extra escaneado (N1). En un conflicto
-//   ambos se borran en el mismo `put`, salvo OT_REASIGNADA (PT1), que los conserva hasta «Reintentar» con éxito,
-//   «Entendido», el cierre de sesión o el fin del día en Bogotá (sobre todos los conflictos del celular, también al abrir
-//   la BD). El cierre de sesión sube una generación: lo que seguía en curso ya no escribe; si el borrado no termina, la
-//   marca de `api.ts` lo repite al arrancar la app (N3). La ruta guardada va por lista blanca (N6). Nada va a la consola
-//   ni a la URL.
+// - PII en el dispositivo (para william): la firma de quien entrega vive solo en el body del cierre en cola. Lo leído del
+//   código de la licencia (`rawValue`, datos del titular) va en dos escrituras (N9): el extra escaneado
+//   (`escaneo.rawValue`, N1) y la v1 `/flito/logistica/escanear` de «Recoger sin parada» (`PanelRecogida`), esta en la
+//   raíz del body y junto a `lat`/`lng`. La v1 no lleva contexto: si el servidor la rechaza, se borra de la cola (B3) y
+//   nunca pasa a conflictos. En un conflicto la firma y `escaneo.rawValue` se borran en el mismo `put`, salvo
+//   OT_REASIGNADA (PT1), que los conserva hasta «Reintentar» con éxito, «Entendido», el cierre de sesión o el fin del día
+//   en Bogotá (sobre todos los conflictos del celular, también al abrir la BD). El cierre de sesión sube una generación:
+//   lo que seguía en curso ya no escribe. Si su borrado no termina, la marca de `api.ts` guarda la hora del cierre y el
+//   borrado se completa al arrancar sin sesión o al iniciar sesión, solo con lo creado hasta esa hora (N3, N7). La
+//   ruta guardada va por lista blanca (N6). Nada va a la consola ni a la URL.
 // Sin dependencias: IndexedDB a mano.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -253,9 +257,12 @@ export async function listaConflictos(): Promise<ConflictoCampo[]> {
 }
 
 // ── Envío HTTP con clave de idempotencia ───────────────────────────────────────────────────────────────────
-/** `token`: el de la sesión al llamar, salvo que el envío de la cola lo haya fijado al empezar (B5). */
+/**
+ * `token`: el que quien llama fijó al empezar (B5, N2a), sin valor por defecto (N11): leerlo aquí, tras las esperas de la
+ * cola o del turno de la OT, podría tomar el de otra sesión.
+ */
 async function postWithKey(
-  path: string, body: unknown, key: string, timeoutMs?: number, token: string | null = localStorage.getItem('token'),
+  path: string, body: unknown, key: string, timeoutMs: number | undefined, token: string | null,
 ): Promise<unknown> {
   const ctrl = timeoutMs ? new AbortController() : null;
   const reloj = ctrl ? window.setTimeout(() => ctrl.abort(), timeoutMs) : 0;
@@ -544,6 +551,48 @@ export async function purgarDatosDeCampo(): Promise<void> {
     tx.objectStore(RUTA).clear();
   });
   notify();
+}
+
+/** Borra los registros con `campo` hasta `hasta` inclusive, o sin él (un registro sin hora no es de una sesión posterior). */
+function borrarHasta(almacen: IDBObjectStore, campo: 'createdAt' | 'guardadaEn', hasta: number): void {
+  const req = almacen.openCursor();
+  req.onsuccess = () => {
+    const cursor = req.result;
+    if (!cursor) return;
+    const hora = (cursor.value as Record<string, unknown>)[campo];
+    if (!(typeof hora === 'number' && hora > hasta)) cursor.delete();
+    cursor.continue();
+  };
+}
+
+/**
+ * N3 y N7: termina el borrado que dejó a medias un cierre de sesión. `hasta` es la hora de ese cierre (la guarda la marca
+ * de `api.ts`): borra lo que la cola y los conflictos crearon hasta entonces (`createdAt`) y la ruta guardada hasta
+ * entonces (`guardadaEn`). Lo de una sesión que entró después es posterior y queda, aunque esa sesión ya terminara: la
+ * cola que conserva un 401 es justo lo que no se puede perder (R3).
+ *
+ * Solo sin sesión: si al tener la BD ya hay token, no crea su transacción, no borra nada y resuelve `false` (la marca
+ * queda). Entre esa comprobación y crear la transacción no hay `await`, así que si la sesión aún no entró, su transacción
+ * queda creada antes que cualquier escritura de esa sesión. Al iniciar sesión el token se pone al terminar la espera de
+ * `completarPurgaCampo`, o al cortarla: una purga que llega tarde lo encuentra y no borra.
+ *
+ * No sube `generacion`, a diferencia del cierre: lo que siga en curso es de una sesión posterior (la del cierre quedó
+ * cortada con su propia subida) y tiene que poder escribir. Rechaza si la BD o la transacción fallan.
+ */
+export async function completarPurgaPendiente(hasta: number): Promise<boolean> {
+  const db = await openDB();
+  if (localStorage.getItem('token') !== null) return false;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([PENDIENTES, CONFLICTOS, RUTA], 'readwrite');
+    borrarHasta(tx.objectStore(PENDIENTES), 'createdAt', hasta);
+    borrarHasta(tx.objectStore(CONFLICTOS), 'createdAt', hasta);
+    borrarHasta(tx.objectStore(RUTA), 'guardadaEn', hasta);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  notify();
+  return true;
 }
 
 // ── Envío automático: al recuperar la señal y al volver a la app ───────────────────────────────────────────

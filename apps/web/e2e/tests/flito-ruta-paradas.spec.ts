@@ -4,16 +4,17 @@
 // (§4.5–§4.7), sin señal (§4.8), «Cambios que no se guardaron» (§4.9), la ruta guardada en el celular (P8) y el aviso de
 // cambios sin enviar al cerrar sesión (PT6). La placa nunca va en la URL; nombres, placas y compañías son de prueba.
 
-import type { Page, Route } from '@playwright/test';
+import type { BrowserContext, Page, Route } from '@playwright/test';
 import {
   MENSAJE_LT_NO_ENCONTRADA,
   type CerrarOtCuerpo, type CierreOtDto, type CompaniaParadaDto, type DestinoLogistica, type ExtraCuerpo, type ExtraResultadoDto,
   type ItemParadaDto, type MarcarItemCuerpo, type MiRutaDto, type ParadaRutaDto, type PrevioExtra, type ResultadoExtra, type RutaEntrega,
 } from '@operaciones/shared-types';
 import { test, expect } from '../helpers/fixtures';
-import { loginAs, MENSAJERO_USER } from '../helpers/auth';
+import { loginAs, MENSAJERO_USER, sobreDeMe, sobreDeMios } from '../helpers/auth';
 import { correrAxe, esperarSinViolacionesGraves } from '../helpers/axe';
 import { json } from '../helpers/recogidaHoy';
+import { LoginPage } from '../pages/LoginPage';
 
 const VER = 'logistica.ruta.ver';
 const CONFIRMAR = 'logistica.recogida.confirmar';
@@ -226,6 +227,94 @@ const sembrar = (page: Page, almacen: 'campo-pending' | 'campo-conflictos', regi
   }),
   { nombre: almacen, r: registro },
 );
+
+// ── N7: la purga que un cierre de sesión dejó a medias (ronda 4) ─────────────────────────────────────────────────────
+
+/** Otro mensajero que recibe el mismo celular (datos de prueba). */
+const OTRO = { ...MENSAJERO_USER, id: 77, username: 'e2e_mensajero_otro', name: 'Mensajero Otro E2E' };
+
+/** Una marca de la parada de Bogotá que quedó en la cola sin señal, de ese usuario y a esa hora (datos de prueba). */
+const marcaEnCola = (key: string, createdAt: number, userId: number, itemId = 'i-402', placa = 'ZZD402') => ({
+  key, path: `/flito/logistica/recogida/items/${itemId}/marcar`, label: 'Marca', createdAt, userId, body: { resultado: 'recogido' },
+  contexto: { accion: 'marcar', otId: 'ot-bog', itemId, organismoNombre: BOGOTA.nombre, recogidaNumero: 3, placa, resultado: 'recogido' },
+});
+
+type VentanaE2e = { e2eBorradoRoto?: boolean; e2eFallosBorrado?: number };
+
+/**
+ * Hace que borrar en la BD de campo pueda fallar a voluntad: con `e2eBorradoRoto` puesto, `clear` (el cierre de sesión) y
+ * `openCursor` (la purga pendiente) lanzan y cuentan el fallo. Va como init script, antes de que cargue la app.
+ */
+const instalarBorradoRompible = (page: Page) => page.addInitScript(() => {
+  const w = window as unknown as VentanaE2e;
+  for (const metodo of ['clear', 'openCursor'] as const) {
+    const original = IDBObjectStore.prototype[metodo] as (this: IDBObjectStore, ...args: unknown[]) => IDBRequest;
+    (IDBObjectStore.prototype as unknown as Record<string, unknown>)[metodo] = function (this: IDBObjectStore, ...args: unknown[]) {
+      if (w.e2eBorradoRoto) {
+        w.e2eFallosBorrado = (w.e2eFallosBorrado ?? 0) + 1;
+        throw new DOMException('Fallo de prueba', 'UnknownError');
+      }
+      return original.apply(this, args);
+    };
+  }
+});
+const romperBorrado = (page: Page, roto: boolean) => page.evaluate((r) => { (window as unknown as VentanaE2e).e2eBorradoRoto = r; }, roto);
+const fallosDeBorrado = (page: Page) => page.evaluate(() => (window as unknown as VentanaE2e).e2eFallosBorrado ?? 0);
+const marcaDePurga = (page: Page) => page.evaluate(() => localStorage.getItem('purgaCampoPendiente'));
+
+/** Cierra sesión desde el menú; con cambios sin enviar, confirma el aviso (PT6). */
+async function cerrarSesion(page: Page) {
+  await page.getByRole('button', { name: /^Menú de usuario/ }).click();
+  await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+  await page.getByRole('dialog', { name: '¿Cerrar sesión?' }).getByRole('button', { name: 'Cerrar sesión' }).click();
+  await expect(page).toHaveURL(/\/login/);
+}
+
+/** `OTRO` entra por el formulario de /login de la pestaña, sin recargarla (quien recibe el celular). */
+async function entrarComoOtro(page: Page) {
+  await page.route('**/api/auth/login', (route) => json(route, { estado: 'sesion', token: jwtDe(OTRO.id), user: sobreDeMe(OTRO) }));
+  await page.route('**/api/auth/me', (route) => json(route, sobreDeMe(OTRO)));
+  await new LoginPage(page).login(OTRO.username, 'clave-de-prueba');
+}
+
+/** El login terminó: la sesión de `OTRO` está abierta (su menú de usuario en la barra). */
+const sesionDeOtro = (page: Page) => page.getByRole('button', { name: `Menú de usuario · ${OTRO.name}` });
+
+/** Va a «Mi ruta» por la navegación principal, sin recargar (el login lleva al Tablero). */
+const irAMiRuta = (page: Page) =>
+  page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Mi ruta' }).click();
+
+/** La ruta de `OTRO`: las mismas paradas, a su nombre (es suya, así que se guarda en el celular, P8). */
+const rutaDeOtro = (): MiRutaDto => {
+  const ruta = rutaBase();
+  ruta.paradas = ruta.paradas.map((p) => ({ ...p, mensajero: { id: OTRO.id, nombre: OTRO.name } }));
+  return ruta;
+};
+
+/** Sirve la ruta de `OTRO` retenida hasta `soltar()`: deja mirar el celular antes de que la pantalla escriba nada en él. */
+async function rutaDeOtroRetenida(page: Page) {
+  let soltar: () => void = () => {};
+  const retenida = new Promise<void>((r) => { soltar = r; });
+  await page.route(/\/api\/flito\/logistica\/mi-ruta$/, async (route) => { await retenida; return json(route, rutaDeOtro()); });
+  return () => soltar();
+}
+
+/** La sesión termina por un 401 al enviar la cola: el aviso pide iniciar sesión y la cola se conserva a propósito. */
+async function terminarSesionPor401(page: Page, context: BrowserContext) {
+  await page.route(/\/recogida\/items\/[^/]+\/marcar$/, (route) => json(route, { error: RAW }, 401));
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+  await expect(page).toHaveURL(/\/login/);
+}
+
+/** La app abierta de nuevo en una pestaña sin sesión (la nueva no trae el token que siembra `loginAs`). */
+async function abrirSinSesion(context: BrowserContext) {
+  const app = await context.newPage();
+  await app.route('**/api/**', (route) => json(route, []));
+  await app.goto('/login');
+  await expect(new LoginPage(app).username).toBeVisible();
+  return app;
+}
 
 test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque 2)', () => {
   // El cierre manda la ubicación del momento (RN-07, best-effort): con el permiso dado la respuesta es inmediata y se verifica.
@@ -1001,7 +1090,10 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
     await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(0);
     await expect(page.getByText(RAW)).toHaveCount(0);
     await expect(pie.getByRole('button')).toHaveCount(0); // una frase, sin botón: se va con la siguiente marca
+    // La marca con señal tiene que terminar antes de quitar la señal: si sigue en vuelo, cae a la cola y el aviso cuenta 2.
+    const marcada411 = page.waitForResponse(/\/recogida\/items\/i-411\/marcar$/);
     await marcar(page, 'ZZD 411', 'La recogí');
+    await marcada411;
     await expect(pie).toHaveCount(0);
 
     // Sin señal la marca va a la cola; al volver la señal el VERSION_OT deja su tarjeta, con su copy.
@@ -1329,8 +1421,9 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
       contexto: { accion: 'marcar', otId: 'ot-bog', itemId: 'i-402', organismoNombre: BOGOTA.nombre, recogidaNumero: 3, placa: 'ZZD402', resultado: 'recogido' },
     });
     await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-hoy', Date.now(), MENSAJERO_USER.id));
-    // Lo que deja un cierre de sesión cuyo borrado falló (el import o la BD): sin token, con la marca y con todo guardado.
-    await page.evaluate(() => { localStorage.removeItem('token'); localStorage.setItem('purgaCampoPendiente', '1'); });
+    // Lo que deja un cierre de sesión cuyo borrado falló (el import o la BD): sin token, con la marca (la hora del cierre, N7)
+    // y con todo guardado.
+    await page.evaluate(() => { localStorage.removeItem('token'); localStorage.setItem('purgaCampoPendiente', String(Date.now())); });
     await page.goto('about:blank');
 
     // La app se abre de nuevo, sin sesión: una pestaña nueva no trae el token que siembra `loginAs`.
@@ -1341,6 +1434,171 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
       await expect.poll(() => enCelular(app, almacen)).toBe(0);
     }
     await expect.poll(() => app.evaluate(() => localStorage.getItem('purgaCampoPendiente'))).toBeNull();
+    await app.close();
+  });
+
+  // ── Ronda 4 (N7, R3): la purga que un cierre de sesión dejó a medias, también al iniciar sesión ──────────────────
+
+  test('R3: con el borrado del cierre a medias, quien entra por /login lo termina antes de escribir nada, y su cola sobrevive al 401 y a recargar', async ({ page, context }) => {
+    await instalarBorradoRompible(page);
+    await entrar(page);
+    await page.evaluate((t) => localStorage.setItem('token', t), jwtDe(MENSAJERO_USER.id));
+    await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(1);
+    await sembrar(page, 'campo-pending', marcaEnCola('k-de-a', Date.now(), MENSAJERO_USER.id));
+    await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-de-a', Date.now(), MENSAJERO_USER.id));
+
+    // 1. El cierre de sesión de A no termina de borrar: la marca queda y el celular conserva lo de A.
+    await romperBorrado(page, true);
+    await cerrarSesion(page);
+    await expect.poll(() => fallosDeBorrado(page)).toBe(1);
+    await romperBorrado(page, false);
+    expect(await marcaDePurga(page)).toMatch(/^\d+$/);
+    expect(await enCelular(page, 'campo-pending')).toBe(1);
+
+    // 2. B entra sin recargar. El login termina el borrado antes de poner la sesión: con su ruta aún retenida (nada escrito),
+    // el celular ya está vacío y sin marca.
+    const soltarRuta = await rutaDeOtroRetenida(page);
+    await entrarComoOtro(page);
+    await expect(sesionDeOtro(page)).toBeVisible();
+    for (const almacen of ['campo-pending', 'campo-conflictos', 'ruta-cache'] as const) expect(await enCelular(page, almacen)).toBe(0);
+    expect(await marcaDePurga(page)).toBeNull();
+    soltarRuta();
+
+    // 3. B trabaja sin señal: su marca queda en la cola.
+    await irAMiRuta(page);
+    await expect(tituloRuta(page)).toBeVisible();
+    await context.setOffline(true);
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(1);
+
+    // 4 a 6. La sesión de B termina por 401 y la app se abre de nuevo sin sesión: el cambio de B sigue en la cola.
+    await terminarSesionPor401(page, context);
+    const app = await abrirSinSesion(context);
+    expect(await leerAlmacen<{ path: string; userId?: number }>(app, 'campo-pending'))
+      .toEqual([expect.objectContaining({ path: '/flito/logistica/recogida/items/i-402/marcar', userId: OTRO.id })]);
+    expect(await marcaDePurga(app)).toBeNull();
+    await app.close();
+  });
+
+  test('N7: si el borrado vuelve a fallar al iniciar sesión, se entra igual y la marca queda; lo de la sesión nueva no lo borra ni esa purga ni la que la termina después', async ({ page, context }) => {
+    await instalarBorradoRompible(page);
+    await entrar(page);
+    await page.evaluate((t) => localStorage.setItem('token', t), jwtDe(MENSAJERO_USER.id));
+    await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(1);
+    await sembrar(page, 'campo-pending', marcaEnCola('k-de-a', Date.now(), MENSAJERO_USER.id));
+    await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-de-a', Date.now(), MENSAJERO_USER.id));
+
+    // El borrado falla al cerrar sesión A y otra vez en el login de B: B entra igual, la marca queda y no se borró nada.
+    await romperBorrado(page, true);
+    await cerrarSesion(page);
+    await expect.poll(() => fallosDeBorrado(page)).toBe(1);
+    const marca = await marcaDePurga(page);
+    const soltarRuta = await rutaDeOtroRetenida(page);
+    await entrarComoOtro(page);
+    await expect(sesionDeOtro(page)).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('token'))).toBe(jwtDe(OTRO.id));
+    expect(await fallosDeBorrado(page)).toBe(2); // la purga del login lo intentó y falló
+    expect(await marcaDePurga(page)).toBe(marca);
+    for (const almacen of ['campo-pending', 'campo-conflictos', 'ruta-cache'] as const) expect(await enCelular(page, almacen)).toBe(1);
+    await romperBorrado(page, false);
+    soltarRuta();
+
+    // B trabaja sin señal: su cambio queda en la cola, junto al de A.
+    await irAMiRuta(page);
+    await expect(tituloRuta(page)).toBeVisible();
+    await context.setOffline(true);
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 407', 'La recogí');
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(2);
+
+    // Su sesión termina por 401 y la app se abre sin sesión: la purga pendiente termina por fin, pero solo con lo que había
+    // al cerrar sesión A. El cambio de B queda.
+    await terminarSesionPor401(page, context);
+    const app = await abrirSinSesion(context);
+    await expect.poll(() => marcaDePurga(app)).toBeNull();
+    expect(await leerAlmacen<{ path: string; userId?: number }>(app, 'campo-pending'))
+      .toEqual([expect.objectContaining({ path: '/flito/logistica/recogida/items/i-407/marcar', userId: OTRO.id })]);
+    expect(await enCelular(app, 'campo-conflictos')).toBe(0);
+    await app.close();
+  });
+
+  test('C-4 (rama negativa): con la sesión abierta, recargar no termina la purga pendiente: la cola del usuario y la marca siguen', async ({ page }) => {
+    await entrar(page);
+    // En cada carga la sesión es la del dueño del cambio. Si el cambio se envía al recargar, el servidor caído lo deja en la
+    // cola: lo único que podría sacarlo de ahí es un borrado.
+    await page.addInitScript((t) => localStorage.setItem('token', t), jwtDe(MENSAJERO_USER.id));
+    await page.route(/\/recogida\/items\/[^/]+\/marcar$/, (route) => json(route, { error: RAW }, 503));
+    await sembrar(page, 'campo-pending', marcaEnCola('k-propia', Date.now() - 60_000, MENSAJERO_USER.id));
+    const marca = String(Date.now());
+    await page.evaluate((m) => localStorage.setItem('purgaCampoPendiente', m), marca);
+    await page.reload();
+    await expect(aviso(page)).toContainText('1 cambio por enviar.');
+    expect(await leerAlmacen<{ key: string }>(page, 'campo-pending')).toEqual([expect.objectContaining({ key: 'k-propia' })]);
+    expect(await marcaDePurga(page)).toBe(marca);
+  });
+
+  for (const status of [401, 502] as const) {
+    test(`N7: arrancar con un token que ya no sirve (/auth/me ${status}) termina la purga pendiente, solo con lo de hasta el cierre, y quita la marca`, async ({ page, context }) => {
+      await entrar(page);
+      await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(1);
+      const cierre = Date.now();
+      await sembrar(page, 'campo-pending', marcaEnCola('k-de-a', cierre - 60_000, MENSAJERO_USER.id));
+      await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-de-a', cierre - 60_000, MENSAJERO_USER.id));
+      // Lo de una sesión que entró después de ese cierre (su cola la conservó un 401) no es de la purga: se queda.
+      await sembrar(page, 'campo-pending', marcaEnCola('k-de-otro', cierre + 60_000, OTRO.id, 'i-407', 'ZZD407'));
+      await page.evaluate((m) => {
+        localStorage.setItem('purgaCampoPendiente', m);
+        localStorage.setItem('token', 'token-que-ya-no-sirve.e2e');
+      }, String(cierre));
+      await page.goto('about:blank');
+
+      const app = await context.newPage();
+      await app.route('**/api/**', (route) => json(route, []));
+      await app.route('**/api/auth/me', (route) => json(route, { error: RAW }, status));
+      await app.goto('/');
+      await expect(app).toHaveURL(/\/login/);
+      await expect.poll(() => marcaDePurga(app)).toBeNull();
+      expect(await leerAlmacen<{ key: string }>(app, 'campo-pending')).toEqual([expect.objectContaining({ key: 'k-de-otro' })]);
+      expect(await enCelular(app, 'campo-conflictos')).toBe(0);
+      expect(await enCelular(app, 'ruta-cache')).toBe(0);
+      expect(await app.evaluate(() => localStorage.getItem('token'))).toBeNull();
+      await app.close();
+    });
+  }
+
+  test('N7: si la purga no responde al iniciar sesión, se entra al cumplirse el tope y la que llega tarde ya no borra: la marca queda', async ({ page, context }) => {
+    await entrar(page);
+    await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(1);
+    const cierre = Date.now();
+    await sembrar(page, 'campo-pending', marcaEnCola('k-de-a', cierre - 60_000, MENSAJERO_USER.id));
+    await sembrar(page, 'campo-conflictos', cierreReasignado('k-reasignada-de-a', cierre - 60_000, MENSAJERO_USER.id));
+    await page.evaluate((m) => { localStorage.removeItem('token'); localStorage.setItem('purgaCampoPendiente', m); }, String(cierre));
+    await page.goto('about:blank');
+
+    // Una pestaña nueva, sin sesión, donde el módulo de la cola no llega (red lenta): la purga del arranque se queda esperando.
+    const app = await context.newPage();
+    let soltarModulo: () => void = () => {};
+    const retenido = new Promise<void>((r) => { soltarModulo = r; });
+    await app.route(/\/src\/lib\/offlineQueue\.ts/, async (route) => { await retenido; await route.continue(); });
+    await app.route('**/api/**', (route) => json(route, []));
+    await app.route(/\/api\/permisos\/mios$/, (route) => json(route, sobreDeMios(OTRO, FUNCIONES)));
+    await servidorRuta(app, rutaDeOtro());
+    await app.goto('/login');
+    const inicio = Date.now();
+    await entrarComoOtro(app);
+    await expect(sesionDeOtro(app)).toBeVisible({ timeout: 10_000 });
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(3_000); // esperó el tope de la purga y entró
+    expect(await app.evaluate(() => localStorage.getItem('token'))).toBe(jwtDe(OTRO.id));
+
+    // Llega el módulo: la purga del arranque y la del login encuentran la sesión y no borran nada; la marca queda. Cuando la
+    // ruta de B ya está guardada, las dos pasaron por la BD (abrieron antes que esa escritura).
+    soltarModulo();
+    await irAMiRuta(app);
+    await expect.poll(async () => (await leerAlmacen<{ userId: number }>(app, 'ruta-cache')).map((r) => r.userId)).toEqual([OTRO.id]);
+    expect(await enCelular(app, 'campo-pending')).toBe(1);
+    expect(await enCelular(app, 'campo-conflictos')).toBe(1);
+    expect(await marcaDePurga(app)).toBe(String(cierre));
     await app.close();
   });
 });

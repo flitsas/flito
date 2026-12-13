@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect, ReactNode } from 'react';
-import { api, permisosApi, setToken, clearToken, hayPurgaCampoPendiente, limpiarDatosDeCampo, SESSION_ENDED_EVENT } from './api';
+import {
+  api, permisosApi, setToken, clearToken, completarPurgaCampo, ESPERA_PURGA_AL_ENTRAR_MS, limpiarDatosDeCampo, SESSION_ENDED_EVENT,
+} from './api';
 import { limpiarAvisos } from './conciliacionAviso';
 import { limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
@@ -165,9 +167,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // el evento `storage`. Sin token no hay sesión cuyo aviso convenga preservar.
       limpiarAvisos(); limpiarFiltrosTorre();
       limpiarConversacionDrFlit();
-      // N3 (Épica #15021): un cierre de sesión que no terminó de borrar los datos de campo (falló el import o la BD) se
-      // termina aquí. Solo sin sesión: con una abierta borraría la cola de quien entró después; su cierre lo borra todo.
-      if (hayPurgaCampoPendiente()) limpiarDatosDeCampo(true);
+      // N3 y N7 (Épica #15021): el borrado de los datos de campo que un cierre de sesión dejó a medias (falló el import o la
+      // BD) se termina aquí, sin esperarlo. Borra solo lo creado hasta ese cierre: la cola que un 401 posterior conservó
+      // queda. Con una sesión abierta no se hace (el arranque con token no llega aquí, y la purga no borra si ya hay
+      // token); también se termina al arrancar con un token que ya no sirve y al iniciar sesión (`aplicarSesion`).
+      void completarPurgaCampo();
       setFunciones(null);
       setTipoEnlace(null);
       setLoading(false);
@@ -182,7 +186,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // arranca con un token que ya no sirve, y la sesión anterior no llegó a cerrarse por ninguno de
       // esos dos caminos —el 401 emite el evento, pero un 502 del proxy o la API caída no—. Sin esto,
       // los avisos de conciliación (importes y saldos de bolsa) se quedan en la pestaña.
-      .catch(() => { clearToken(); limpiarAvisos(); limpiarFiltrosTorre(); limpiarConversacionDrFlit(); setFunciones(null); })
+      .catch(() => {
+        clearToken(); limpiarAvisos(); limpiarFiltrosTorre(); limpiarConversacionDrFlit(); setFunciones(null);
+        // N7: arrancar con un token que ya no sirve es arrancar sin sesión: se termina la purga pendiente, como sin token.
+        void completarPurgaCampo();
+      })
       .finally(() => setLoading(false));
   }, [cargarMios]);
 
@@ -209,6 +217,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const aplicarSesion = useCallback(async (res: RespuestaSesion<User>) => {
+    // N7: lo que un cierre de sesión dejó sin borrar se borra ANTES de poner el token, así no alcanza nada de esta sesión.
+    // La espera tiene tope y nunca falla: si vence o falla, se entra igual, la marca queda y la purga tardía ya no borra.
+    await completarPurgaCampo(ESPERA_PURGA_AL_ENTRAR_MS);
     setToken(res.token);
     setUser(res.user);
     // Fail-closed hasta que llegue `/mios`: no reutilizar funciones de otra sesión.
