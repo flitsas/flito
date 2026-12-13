@@ -8,6 +8,7 @@ import {
   type ActaFilaLogistica, type CompaniaCerrableLogistica, type EstadoDocumentoLogistica as TEstadoDoc,
   type EstadoLogisticaSimple as TEstadoSimple,
   type HitoLineaTiempoLogistica, type LineaTiempoLogistica, type ListadoTramitesLogistica, type MensajeroDeActa, type TramiteFilaLogistica,
+  type MiRuta, type RutaDocumento, type RutaEntrega,
 } from '@operaciones/shared-types';
 import { precioTrasladoDe } from './flito-logistica-precios.js';
 import { db } from '../../db/client.js';
@@ -380,15 +381,9 @@ export async function listarActas(alcance: AlcanceResuelto = SIN_ENLACE): Promis
 
 // ── Ruta del mensajero (PWA de campo, CA-11) ─────────────────────────────────
 
-export interface RutaDocumento { id: string; placa: string | null; idFlit: string | null; numeroLt: string | null }
-export interface RutaEntrega {
-  actaId: string; companiaNombre: string | null; direccionEntrega: string | null;
-  contactoNombre: string | null; documentos: RutaDocumento[];
-  /** El `punto` del acta, expuesto como destino. El WHERE ya excluye `organismo`. */
-  destino: 'cliente' | 'flit';
-  trasladoId: string | null;
-}
-export interface MiRuta { entregas: RutaEntrega[] }
+// Épica #15021 (bloque 2, G1): `MiRuta`, `RutaEntrega` y `RutaDocumento` viven en `@operaciones/shared-types` (sin cambiar
+// su forma); se re-exportan como tipo para no romper importaciones.
+export type { MiRuta, RutaDocumento, RutaEntrega };
 
 /**
  * Ruta del mensajero: entregas (actas 'despachada'). La RECOGIDA ya no es una lista pre-cargada:

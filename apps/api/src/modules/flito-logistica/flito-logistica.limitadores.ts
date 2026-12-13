@@ -22,6 +22,21 @@ export const recogidaLoteLimiter = rateLimit({
   store: makeStore('rl:log-recogida-lote:'),
 });
 
+/**
+ * Épica #15021 (bloque 2, delta G1): «La recogí» / «No estaba» del mensajero, una petición por documento (no hay lote,
+ * D-UX-1). Cada una toca un ítem y bloquea su OT: es barata. El tope tiene que dejar pasar la ráfaga de un reenvío de la
+ * cola offline sin tocar la red: una OT trae como máximo 500 documentos (tope del envío), y quien marcó una parada
+ * grande sin señal la manda entera al recuperarla, con alguna corrección `recogido ↔ no_estaba` [P2] encima. 600 / 15 min
+ * / usuario cubre esa ráfaga y aun así frena un bucle del cliente (40 / min sostenidas). Cuenta propia: no se comparte
+ * con el escaneo ni con el cierre.
+ */
+export const recogidaRutaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 600, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: userOrIpKey('log-recogida-ruta:'),
+  message: { error: 'Demasiadas marcas en la ruta. Espere unos minutos y vuelva a intentarlo.' }, // [P9] Mi ruta, en usted
+  store: makeStore('rl:log-recogida-ruta:'),
+});
+
 /** Registrar un traslado (viaje): escribe cabecera, líneas y acta. 60 / 15 min / usuario. */
 export const trasladoRegistrarLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,

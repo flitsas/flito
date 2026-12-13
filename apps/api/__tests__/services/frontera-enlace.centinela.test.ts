@@ -437,6 +437,14 @@ const RUTAS_13426: [string, Decision][] = [
   ['PATCH /api/flito/logistica/direcciones/:id',                               'soloSinEnlaceOProveedor'],
   ['POST /api/flito/logistica/direcciones/:id/predeterminada',                 'soloSinEnlaceOProveedor'],
   ['POST /api/flito/logistica/direcciones/:id/desactivar',                     'soloSinEnlaceOProveedor'],
+  // Épica #15021, bloque 2 (la ruta del mensajero): el proveedor marca, agrega extras y cierra SUS OT y lee novedades y
+  // avance de lo suyo (alcance en el servicio); resolver una novedad es solo de Operaciones. Ids opacos en el path.
+  ['POST /api/flito/logistica/recogida/items/:itemId/marcar',                  'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/extras',                      'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/ots/:otId/cerrar',                      'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/recogida/novedades',                              'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/recogida/novedades/:id/resolver',                'soloSinEnlace'],
+  ['GET /api/flito/logistica/recogida/ots/:otId/items',                        'soloSinEnlaceOProveedor'],
   ['GET /api/flito/logistica',                                                 'filtra'],
   ['POST /api/flito/logistica/buscar',                                         'filtra'], // HU #14351
   ['GET /api/flito/logistica/facetas',                                         'filtra'],

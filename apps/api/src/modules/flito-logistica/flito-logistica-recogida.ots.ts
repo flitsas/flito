@@ -83,6 +83,7 @@ export async function otsDto(exec: DbOrTx, donde: SQL, alcance: AlcanceResuelto,
       asignadoPorNombre: nombreParaAlcance(alcance, f.asignadoPorNombre, f.asignadoPorProveedor),
       asignadoEn: f.asignadoEn.toISOString(),
       estado: f.estado as EstadoOtRecogida, iniciadaEn: f.iniciadaEn ? f.iniciadaEn.toISOString() : null,
+      cerradaEn: f.cerradaEn ? f.cerradaEn.toISOString() : null, // Épica #15021, bloque 2 (G9) [P11]: avance de la OT en «Hoy»
       diasAbierta, alerta: abierta && diasAbierta >= 1, version: f.version,
       cifras: { esperados: cifra(f.id, 'esperado'), recogidos: cifra(f.id, 'recogido'), noEstaba: cifra(f.id, 'no_estaba'), devueltos: cifra(f.id, 'devuelto') },
     };

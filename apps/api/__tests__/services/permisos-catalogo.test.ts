@@ -270,14 +270,16 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // Épica #15021 (0366, B4): la libreta de direcciones. `ver` guarda las 2 lecturas (compañías y la libreta de una
       // compañía); `gestionar` las 4 escrituras (agregar, editar, marcar la predeterminada y desactivar).
       ['logistica.direcciones.gestionar', 4], ['logistica.direcciones.ver', 2],
-      ['logistica.documento.escanear', 2], ['logistica.documento.resolver_tramite', 3],
+      // Épica #15021, bloque 2: +POST /ots/:otId/extras de la ruta del mensajero.
+      ['logistica.documento.escanear', 3], ['logistica.documento.resolver_tramite', 3],
       ['logistica.documento.ver', 3], // HU #14124: GET /:id y las dos líneas de tiempo
       ['logistica.motivos.gestionar', 4], // HU #14119: las 4 rutas del catálogo de motivos
-      ['logistica.recogida.confirmar', 4],
+      ['logistica.recogida.confirmar', 6], // Épica #15021, bloque 2: +marcar un ítem y +cerrar la OT
       // Épica #15021 (0360): la recogida del día. `ver` guarda las 6 lecturas (hoy ×2, mensajeros, parámetros, festivos y
       // organismos en ruta); `operar` las 9 operaciones (lote, envío, devolución, liberar OT, parámetros, festivos ×2,
-      // organismo en ruta y reabrir).
-      ['logistica.recogida.operar', 9], ['logistica.recogida.ver', 6],
+      // organismo en ruta y reabrir). Bloque 2 (la ruta del mensajero): `ver` +2 (novedades y avance de la OT) y
+      // `operar` +1 (resolver una novedad).
+      ['logistica.recogida.operar', 10], ['logistica.recogida.ver', 8],
       ['logistica.traslado.registrar', 2], // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]
       ['logistica.viajes.registrar', 2],
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).

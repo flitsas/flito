@@ -22,6 +22,7 @@ import { candidatosDe, listarPendientes, resolverTramite } from './flito-logisti
 import { contarPendientesFirma, ltPendientesFirma } from './flito-logistica.pendientes-firma.js';
 import { misRecogidas, recogidaDetalle, revelarDocumentoFirmante } from './flito-logistica.firmante.js';
 import { escanearLimiter, recogidaConfirmarLimiter, revelarDocumentoLimiter, trasladoCicloLimiter, trasladoRegistrarLimiter, validarLtLimiter } from './flito-logistica.limitadores.js';
+import { escanearSchema, manualCampos } from './flito-logistica.escaneo-cuerpo.js';
 import {
   actaDetalle, anularTraslado, buscarIdempotencia, cerrarLote, despachar, despacharTraslado,
   destinoDeTraslado, devolverTraslado, entregar, entregarTraslado, firmarLlegadaFlit, consultarVehiculo, escanearLt, facetas,
@@ -253,10 +254,9 @@ router.get('/:id', exigirFuncion('logistica.documento.ver'), async (req: Request
   res.json(esProyeccionCliente(alcance) ? { ...r, eventos: sinActor(r.eventos) } : r); // ídem acta
 });
 
-// Entrada de la LT: o el código PDF417 (`rawValue`) o el ingreso manual (placa + n.º de licencia del frente +
-// n.º de sustrato «LT…» del reverso). XOR. La placa va SIEMPRE en el body (PII), nunca en URL/query ni en logs.
-const manualCampos = { placa: z.string().trim().min(1).max(10), numeroLicencia: z.string().trim().min(1).max(40), numeroLt: z.string().trim().min(1).max(40) };
-const xorEntrada = (b: { rawValue?: string; placa?: string; numeroLicencia?: string; numeroLt?: string }) => {
+// Entrada de la LT (XOR: el código PDF417 o el ingreso manual; la placa SIEMPRE en el body). `manualCampos` y el esquema
+// de `/escanear` viven en `flito-logistica.escaneo-cuerpo.ts`: la ruta del mensajero los reusa (Épica #15021, bloque 2).
+const xorEntrada =(b: { rawValue?: string; placa?: string; numeroLicencia?: string; numeroLt?: string }) => {
   const manual = b.placa !== undefined || b.numeroLicencia !== undefined;
   return b.rawValue !== undefined ? !manual : (b.placa !== undefined && b.numeroLicencia !== undefined && b.numeroLt !== undefined);
 };
@@ -286,16 +286,7 @@ router.post('/consultar-vehiculo', soloSinEnlaceOProveedor(), exigirFuncion('log
   if (r !== undefined) res.json(r);
 });
 
-// POST /escanear — recogida de una LT desde su código PDF417 o ingresada a mano (match placa → recogida/novedad).
-// HU #14142: `tramiteId` (elige entre candidatos) y `dejarPendiente` son excluyentes; `organismoCodigo` solo aplica al pendiente.
-const escanearSchema = z.object({
-  rawValue: z.string().min(1).optional(), numeroLt: z.string().optional(), lat: z.string().optional(), lng: z.string().optional(),
-  placa: manualCampos.placa.optional(), numeroLicencia: manualCampos.numeroLicencia.optional(),
-  tramiteId: z.string().uuid().optional(), dejarPendiente: z.boolean().optional(), organismoCodigo: z.string().min(1).max(5).optional(),
-}).strict()
-  .refine((b) => b.rawValue !== undefined ? (b.placa === undefined && b.numeroLicencia === undefined) : (b.placa !== undefined && b.numeroLicencia !== undefined && b.numeroLt !== undefined), { message: 'rawValue o (placa, numeroLicencia, numeroLt)' })
-  .refine((b) => !(b.tramiteId && b.dejarPendiente), { message: 'tramiteId y dejarPendiente son excluyentes' });
-router.post('/escanear', soloSinEnlaceOProveedor(), exigirFuncion('logistica.documento.escanear'), escanearLimiter, async (req: Request, res: Response) => {
+router.post('/escanear',soloSinEnlaceOProveedor(), exigirFuncion('logistica.documento.escanear'), escanearLimiter, async (req: Request, res: Response) => {
   const parsed = escanearSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos' }); return; }
   // HU #14348 (AC4): dejar pendiente tiene función propia y se exige antes de consultar datos. HU #14352 (AC7, R20): solo Operaciones, aunque el proveedor tenga la función.
