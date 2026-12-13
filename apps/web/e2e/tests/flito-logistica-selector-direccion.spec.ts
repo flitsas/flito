@@ -415,6 +415,42 @@ test.describe('Épica #15021 · B4-UI — pestaña «Direcciones de entrega» de
     await expect(pestanaDirecciones(page)).toHaveCount(0);
   });
 
+  test('cargando las compañías: esqueleto con `role="status"`; al llegar, el selector «Compañía» con sus opciones', async ({ page }) => {
+    let soltar: () => void = () => {};
+    const retenida = new Promise<void>((res) => { soltar = res; });
+    await abrirConsola(page, { direcciones: LIBRETA_DEMO });
+    // Registrada después que la de `mockLibreta`: gana y retiene el GET hasta `soltar()`.
+    await page.route(/\/api\/flito\/logistica\/direcciones\/companias$/, async (r) => {
+      await retenida;
+      await json(r, 200, [CIA, OTRA_CIA]);
+    });
+    await pestanaDirecciones(page).click();
+    const cargando = page.getByRole('status', { name: 'Cargando las compañías' });
+    await expect(cargando).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Compañía' })).toBeDisabled();
+    soltar();
+    await expect(cargando).toHaveCount(0);
+    const selector = page.getByRole('combobox', { name: 'Compañía' });
+    await expect(selector).toBeEnabled();
+    await expect(selector.getByRole('option')).toHaveText(['Elija una compañía…', CIA.nombre, OTRA_CIA.nombre]);
+  });
+
+  test('sin compañías (sin enlace): «Todavía no hay compañías.» y el selector deshabilitado', async ({ page }) => {
+    await abrirConsola(page, { companias: [] });
+    await pestanaDirecciones(page).click();
+    await expect(page.getByText('Todavía no hay compañías.', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Compañía' })).toBeDisabled();
+    await expect(page.getByText('Su empresa aún no tiene compañías asignadas.')).toHaveCount(0);
+  });
+
+  test('proveedor sin compañías: «Su empresa aún no tiene compañías asignadas.»', async ({ page }) => {
+    await abrirConsola(page, { proveedor: true, companias: [] });
+    await pestanaDirecciones(page).click();
+    await expect(page.getByText('Su empresa aún no tiene compañías asignadas.', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Compañía' })).toBeDisabled();
+    await expect(page.getByText('Todavía no hay compañías.')).toHaveCount(0);
+  });
+
   test('error al leer las compañías: copy pulido y «Reintentar»', async ({ page }) => {
     let fallar = true;
     await abrirConsola(page, { direcciones: LIBRETA_DEMO });
