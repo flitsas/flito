@@ -6,7 +6,7 @@ ADR-0030 C8b / Q6 / N6. Regla `RN-RET1` en la cabecera de
 
 ## Base legal
 
-Ley 1581 de 2012 (Habeas Data), art. 4 lit. d (finalidad) y art. 11 (supresión); Decreto 1377
+Ley 1581 de 2012 (Habeas Data), art. 4 lit. b (finalidad) y art. 11 (supresión); Decreto 1377
 de 2013, art. 11: los datos personales se conservan solo el tiempo necesario para la finalidad que
 justificó su tratamiento.
 
@@ -45,7 +45,7 @@ Referencias:
 
 El contacto de una dirección de entrega es un dato personal de un empleado de la compañía cliente. Consta de nombre y teléfono, y los dos son opcionales.
 
-Tiene una sola **finalidad** (Ley 1581, art. 4 lit. b y d): coordinar la entrega de los documentos en esa dirección, es decir, que el mensajero sepa por quién preguntar y a quién llamar.
+Tiene una sola **finalidad** (Ley 1581, art. 4 lit. b; Decreto 1377 de 2013, art. 11): coordinar la entrega de los documentos en esa dirección, es decir, que el mensajero sepa por quién preguntar y a quién llamar.
 
 | Qué | Regla |
 |---|---|
