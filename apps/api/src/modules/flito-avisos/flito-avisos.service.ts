@@ -18,7 +18,10 @@
 // RN-AV5  (Épica #15021) DTO UNIÓN por `tipo`, con la misma forma en las dos variantes: `solicitud_retirada` lleva
 //         concepto, motivo, radicado y placa (lo de siempre) y `null` en lo de logística; un aviso de logística lleva
 //         sus referencias, el alias del organismo y el nombre de la compañía (JOIN al leer, ADR-0049 §7) y `null` en
-//         concepto, motivo, radicado y placa: ningún dato del titular.
+//         concepto, motivo, radicado y placa: ningún dato del titular del trámite.
+//         `pii_access_log` (lo registra la ruta, que es quien responde): `solicitud_retirada` sigue exenta (placa y
+//         radicado, ADR-0049 §8); una página con avisos de logística CON compañía se registra (regla 16 de AGENTS.md:
+//         con un cliente persona natural, `clients.name` es su nombre). Este servicio solo devuelve la página.
 // RN-AV6  (Épica #15021) Historial: la bitácora personal de los últimos `DIAS_HISTORIAL_AVISOS` días, vistos y no
 //         vistos, `MAX_AVISOS_HISTORIAL` por página, del más reciente al más antiguo (desempate por id). El cursor es
 //         el id del último aviso de la página anterior; un cursor ajeno o inexistente devuelve una página vacía (no

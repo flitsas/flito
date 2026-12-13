@@ -15,14 +15,18 @@
 //         los usuarios de una alerta agregada por un cron), sin duplicados.
 //           · Operaciones = quien tiene `logistica.recogida.operar`; líder = `logistica.recogida.asignar`;
 //           · «proveedor» = quien tiene `logistica.recogida.ver` Y enlace al proveedor del evento (no el personal FLIT).
+//           · `ot_cerrada` y `novedad_recogida` van a Operaciones y al líder (decisión de S1, diseño §«Cerrar OT» y
+//             novedades): el líder con enlace solo si es del proveedor del evento (RN-AL2).
 // RN-AL2  Alcance (falla cerrado), para TODO destinatario, explícito o no: sin enlace → recibe; enlace a un proveedor
 //         → solo si es el proveedor del evento (`proveedorLogisticaId`; con `null` no recibe ningún usuario de
 //         proveedor); enlace a compañía u organismo → nunca (logística es `soloSinEnlaceOProveedor`). Solo usuarios
 //         activos y sin baja lógica.
 // RN-AL3  Push: `pendiente` solo para los destinatarios explícitos de `ot_asignada` y `entrega_programada` (el
 //         mensajero, AV1) y con el push encendido (RN-PU1); en otro caso `no_aplica`.
-// RN-AL4  Idempotencia por usuario: `clave` = `<tipo>:<referencia>` (máx. 160), único `(usuario_id, clave)` con
-//         `ON CONFLICT DO NOTHING`. Repetir el evento no duplica avisos ni pushes.
+// RN-AL4  Idempotencia por usuario: `clave` = `<tipo>:<seg>(:<seg>)*` (máx. 160), único `(usuario_id, clave)` con
+//         `ON CONFLICT DO NOTHING`. Repetir el evento no duplica avisos ni pushes. Cada `<seg>` es un uuid, una fecha
+//         `AAAA-MM-DD` o un entero positivo sin ceros a la izquierda (hasta 10 dígitos): nunca entra una placa ni un
+//         nombre (RN-AL5).
 // RN-AL5  Solo referencias (ADR-0049 §7): `ref_tipo` + `ref_id`, organismo, compañía y cantidad. Nunca placa, nombres
 //         ni direcciones.
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -80,7 +84,7 @@ export interface ReglaDestinatariosAviso {
  *   · `ot_asignada`: el mensajero (envío de la OT y reasignación), campana + push.
  *   · `entrega_programada`: el mensajero de la entrega, campana + push.
  *   · `ot_cerrada` (cerrar OT): Operaciones y líder.
- *   · `novedad_recogida`: Operaciones, que resuelve las novedades (§8: `operar`).
+ *   · `novedad_recogida`: Operaciones y líder (decisión de S1, diseño §«Cerrar OT» y novedades).
  *   · `llegada_flit` (recibir en FLIT y por correo): Operaciones y el proveedor del evento (por correo no hay
  *     proveedor: solo Operaciones).
  *   · `entregado` (al cliente o a un tercero): Operaciones.
@@ -90,7 +94,7 @@ export const DESTINATARIOS_AVISO_LOGISTICA: Readonly<Record<TipoAvisoLogistica, 
   ot_asignada: { grupos: [], pushExplicitos: true },
   entrega_programada: { grupos: [], pushExplicitos: true },
   ot_cerrada: { grupos: ['operaciones', 'lider'], pushExplicitos: false },
-  novedad_recogida: { grupos: ['operaciones'], pushExplicitos: false },
+  novedad_recogida: { grupos: ['operaciones', 'lider'], pushExplicitos: false },
   llegada_flit: { grupos: ['operaciones', 'proveedor'], pushExplicitos: false },
   entregado: { grupos: ['operaciones'], pushExplicitos: false },
   alerta_sin_recoger: { grupos: [], pushExplicitos: false },
@@ -102,7 +106,10 @@ export const MAX_LARGO_CLAVE_AVISO = 160;
 
 export interface EventoAvisoLogistica {
   tipo: TipoAvisoLogistica;
-  /** RN-AL4: `<tipo>:<referencia>`, p. ej. `ot_asignada:<otId>:<mensajeroId>` o `alerta_sin_recoger:<AAAA-MM-DD>`. */
+  /**
+   * RN-AL4: `<tipo>:<seg>(:<seg>)*` con segmentos uuid, `AAAA-MM-DD` o entero positivo, p. ej.
+   * `ot_asignada:<otId>:<mensajeroId>` o `alerta_sin_recoger:<AAAA-MM-DD>`.
+   */
   clave: string;
   /**
    * RN-AL2: proveedor logístico del evento (el de la OT, o el de la compañía en los tramos FLIT → cliente). `null` =
@@ -133,12 +140,22 @@ export class AvisoLogisticaInvalidoError extends Error {
 
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** RN-AL4: un segmento es un uuid, una fecha `AAAA-MM-DD` o un entero positivo (≤ 10 dígitos, sin 0 a la izquierda). */
+const SEGMENTO_CLAVE = '(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+  + '|\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])'
+  + '|[1-9]\\d{0,9})';
+const RE_REFERENCIA_CLAVE = new RegExp(`^${SEGMENTO_CLAVE}(?::${SEGMENTO_CLAVE})*$`, 'i');
+
+/** RN-AL4: `<tipo>:<seg>(:<seg>)*`, máx. `MAX_LARGO_CLAVE_AVISO`. Pura. */
+export function claveAvisoValida(tipo: TipoAvisoLogistica, clave: string): boolean {
+  if (clave.length > MAX_LARGO_CLAVE_AVISO || !clave.startsWith(`${tipo}:`)) return false;
+  return RE_REFERENCIA_CLAVE.test(clave.slice(tipo.length + 1));
+}
+
 /** Errores de programación del emisor: se lanzan para que su transacción no siga con un aviso mal formado. */
-function validarEvento(e: EventoAvisoLogistica): void {
+export function validarEventoAvisoLogistica(e: EventoAvisoLogistica): void {
   if (!(TIPOS_AVISO_LOGISTICA as readonly string[]).includes(e.tipo)) throw new AvisoLogisticaInvalidoError('tipo');
-  if (!e.clave.startsWith(`${e.tipo}:`) || e.clave.length <= e.tipo.length + 1 || e.clave.length > MAX_LARGO_CLAVE_AVISO) {
-    throw new AvisoLogisticaInvalidoError('clave');
-  }
+  if (!claveAvisoValida(e.tipo, e.clave)) throw new AvisoLogisticaInvalidoError('clave');
   if (e.proveedorLogisticaId !== null && !RE_UUID.test(e.proveedorLogisticaId)) {
     throw new AvisoLogisticaInvalidoError('proveedorLogisticaId');
   }
@@ -154,7 +171,7 @@ function validarEvento(e: EventoAvisoLogistica): void {
  * la patada al despacho después del commit.
  */
 export async function encolarAvisoLogistica(tx: Tx, evento: EventoAvisoLogistica): Promise<ResultadoEncolarAviso> {
-  validarEvento(evento);
+  validarEventoAvisoLogistica(evento);
   const regla = DESTINATARIOS_AVISO_LOGISTICA[evento.tipo];
   const explicitos = [...new Set(evento.usuarioIds ?? [])];
   const porGrupo = await Promise.all(regla.grupos.map(async (grupo) => ({

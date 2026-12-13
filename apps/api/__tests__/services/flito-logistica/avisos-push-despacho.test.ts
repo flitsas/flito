@@ -11,6 +11,8 @@
  * con `ahora` en 2001, así que ninguna fila real (con fechas de hoy) entra en la toma.
  * Datos sintéticos: endpoints y claves de mentira, ningún dato real.
  */
+// Como `app.ts`: un rechazo en una ruta async llega al `errorHandler` (debe cargarse antes de crear los routers).
+import 'express-async-errors';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import express from 'express';
 import request from 'supertest';
@@ -51,14 +53,26 @@ vi.mock('../../../src/shared/middleware/auth.js', () => ({
     next();
   },
 }));
+// Alta y baja envueltas (por defecto, las reales) para simular un fallo de base que trae la capacidad (RN-PU5).
+vi.mock('../../../src/modules/flito-avisos/flito-avisos-push.service.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/modules/flito-avisos/flito-avisos-push.service.js')>();
+  return { ...real, suscribirPush: vi.fn(real.suscribirPush), darDeBajaPush: vi.fn(real.darDeBajaPush) };
+});
 
 const push = await import('../../../src/modules/flito-avisos/flito-avisos-push.service.js');
 const despacho = await import('../../../src/modules/flito-avisos/flito-avisos-push.despacho.js');
 const { default: rutasPush } = await import('../../../src/modules/flito-avisos/flito-avisos-push.routes.js');
+const { errorHandler } = await import('../../../src/shared/middleware/errorHandler.js');
 
 const app = express();
 app.use(express.json());
 app.use('/api/flito/avisos/push', rutasPush);
+
+/** Con el `errorHandler` real detrás: lo que registra un 500 (mensaje y stack) pasa por el `logMock`. */
+const appConManejador = express();
+appConManejador.use(express.json());
+appConManejador.use('/api/flito/avisos/push', rutasPush);
+appConManejador.use(errorHandler);
 
 const FCM = 'https://fcm.googleapis.com/fcm/send/prueba-endpoint-fcm-0001';
 const MOZ = 'https://updates.push.services.mozilla.com/wpush/v2/prueba-endpoint-moz-0002';
@@ -124,6 +138,63 @@ describe('anti-SSRF del endpoint (RN-PU2, sin base)', () => {
     expect(r.headers['cache-control']).toBe('no-store');
     expect(r.body).toEqual({ clave: 'clave-publica-de-prueba' });
   });
+
+  it('forma canónica (`URL.href`): host en minúsculas, sin `:443`, sin tabuladores; largo y host medidos sobre ella', () => {
+    const canonico = 'https://fcm.googleapis.com/fcm/send/prueba-canonica-0004';
+    expect(push.endpointPushCanonico('https://FCM.GoogleAPIs.COM/fcm/send/prueba-canonica-0004')).toBe(canonico);
+    expect(push.endpointPushCanonico('https://fcm.googleapis.com:443/fcm/send/prueba-canonica-0004')).toBe(canonico);
+    // El parser de URL quita tabuladores y saltos de línea: el host queda `evil.com.push.apple.com`, de la zona de Apple,
+    // y la petición iría exactamente a ese host (no hay otro a dónde pueda ir). Se acepta: es lo seguro.
+    expect(push.endpointPushCanonico('https://evil.com\t.push.apple.com/a')).toBe('https://evil.com.push.apple.com/a');
+    expect(push.endpointPushCanonico('https://evil.com\n.example/.push.apple.com/a')).toBeNull();
+    // Multibyte: el `href` va en ASCII (percent-encoding) y el tope se mide sobre él, no sobre lo que llegó.
+    const corto = push.endpointPushCanonico(`https://fcm.googleapis.com/fcm/send/${'é'.repeat(300)}`);
+    expect(corto).toMatch(/^[\x21-\x7e]+$/);
+    expect(corto!.length).toBeLessThanOrEqual(2048);
+    expect(push.endpointPushCanonico(`https://fcm.googleapis.com/fcm/send/${'é'.repeat(400)}`)).toBeNull();
+  });
+
+  it('multibyte que canónico pasa el tope → 400; la baja valida igual (lo que no es de un servicio de push → 400)', async () => {
+    const r = await request(app).post('/api/flito/avisos/push/suscripciones').set('x-usuario', '7')
+      .send({ endpoint: `https://fcm.googleapis.com/fcm/send/${'ñ'.repeat(400)}`, keys: { p256dh: P256, auth: AUTH } });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe('ENDPOINT_PUSH_NO_PERMITIDO');
+    // Sin transacción abierta, tocar la base respondería 500: el 400 prueba que la baja no llegó a ella.
+    for (const endpoint of ['no-es-una-url', 'https://evil.example.com/push', `https://fcm.googleapis.com/${'ñ'.repeat(400)}`]) {
+      const b = await request(app).post('/api/flito/avisos/push/suscripciones/baja').set('x-usuario', '7').send({ endpoint });
+      expect(b.status).toBe(400);
+      expect(b.body.code).toBe('ENDPOINT_PUSH_NO_PERMITIDO');
+    }
+  });
+});
+
+describe('fallo de base en el alta y la baja (RN-PU5, sin base): el 500 no lleva la capacidad', () => {
+  /** Como el `DrizzleQueryError` real: el SQL y sus `params` (endpoint y claves) en el mensaje y en la causa. */
+  const errorDeBase = (): Error => Object.assign(
+    new Error(`Failed query: insert into "flito_push_suscripciones" ("usuario_id", "endpoint", "p256dh", "auth") values `
+      + `($1, $2, $3, $4)\nparams: 7,${FCM},${P256},${AUTH}`),
+    { name: 'DrizzleQueryError', cause: new Error(`Key (endpoint)=(${FCM}) violates something`) },
+  );
+
+  it.each([
+    ['alta', '/api/flito/avisos/push/suscripciones', { endpoint: FCM, keys: { p256dh: P256, auth: AUTH } },
+      () => vi.mocked(push.suscribirPush).mockRejectedValueOnce(errorDeBase())],
+    ['baja', '/api/flito/avisos/push/suscripciones/baja', { endpoint: FCM },
+      () => vi.mocked(push.darDeBajaPush).mockRejectedValueOnce(errorDeBase())],
+  ])('%s: 500 genérico; el logger solo ve «push: fallo de BD (DrizzleQueryError)»', async (_op, ruta, cuerpo, fallar) => {
+    for (const f of Object.values(logMock)) f.mockClear();
+    auditMock.mockClear();
+    fallar();
+    const r = await request(appConManejador).post(ruta).set('x-usuario', '7').send(cuerpo);
+    expect(r.status).toBe(500);
+    expect(r.body).toEqual({ error: 'Error interno del servidor' });
+    const registrado = JSON.stringify([logMock.info.mock.calls, logMock.warn.mock.calls, logMock.error.mock.calls,
+      logMock.debug.mock.calls]);
+    expect(registrado).toContain('push: fallo de BD (DrizzleQueryError)');
+    for (const secreto of [FCM, 'prueba-endpoint', P256, AUTH, 'Failed query']) expect(registrado).not.toContain(secreto);
+    expect(JSON.stringify(r.body)).not.toContain('prueba-endpoint');
+    expect(auditMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('reglas puras: reintentos y payload (sin base)', () => {
@@ -139,30 +210,35 @@ describe('reglas puras: reintentos y payload (sin base)', () => {
     expect(despacho.ARRENDAMIENTO_PUSH_MS).toBe(2 * MIN);
   });
 
-  it('payload: claves EXACTAS (tipo, cantidad, nombre, ruta, tag); el organismo manda sobre la compañía', () => {
+  it('RN-PU7: payload con claves EXACTAS; `nombre` = alias del organismo o null, NUNCA la compañía', () => {
     const p = push.payloadPushAviso({
-      id: '00000000-0000-4000-8000-0000000000aa', tipo: 'entrega_programada', cantidad: 3,
-      organismoNombre: null, companiaNombre: 'Concesionario Prueba',
+      id: '00000000-0000-4000-8000-0000000000aa', tipo: 'entrega_programada', cantidad: 3, organismoNombre: null,
     });
     expect(Object.keys(p).sort()).toEqual(['cantidad', 'nombre', 'ruta', 'tag', 'tipo']);
     expect(p).toEqual({
-      tipo: 'entrega_programada', cantidad: 3, nombre: 'Concesionario Prueba', ruta: '/flito/ruta',
+      tipo: 'entrega_programada', cantidad: 3, nombre: null, ruta: '/flito/ruta',
       tag: 'aviso-00000000-0000-4000-8000-0000000000aa',
     });
+    // Aunque a alguien le llegara el nombre de la compañía (persona natural), no sale en el payload.
+    const conCompania = push.payloadPushAviso({
+      id: '00000000-0000-4000-8000-0000000000bb', tipo: 'ot_asignada', cantidad: null, organismoNombre: null,
+      companiaNombre: 'Pedro Pérez Prueba',
+    } as Parameters<typeof push.payloadPushAviso>[0]);
+    expect(conCompania.nombre).toBeNull();
+    expect(JSON.stringify(conCompania)).not.toContain('Pérez');
     expect(push.payloadPushAviso({
-      id: '00000000-0000-4000-8000-0000000000bb', tipo: 'ot_asignada', cantidad: null,
-      organismoNombre: 'Tránsito de prueba', companiaNombre: 'Concesionario Prueba',
+      id: '00000000-0000-4000-8000-0000000000cc', tipo: 'ot_asignada', cantidad: null, organismoNombre: 'Tránsito de prueba',
     }).nombre).toBe('Tránsito de prueba');
   });
 
   it('el error de `web-push` (que trae el endpoint) se reduce a su código: 404/410 caducada, el resto fallo', async () => {
     webPush.sendNotification.mockRejectedValueOnce(new webPush.WebPushError('Received unexpected response code', 410, FCM));
     expect(await push.enviarPush({ endpoint: FCM, p256dh: P256, auth: AUTH }, push.payloadPushAviso({
-      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null, companiaNombre: null,
+      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null,
     }))).toEqual({ resultado: 'caducada', status: 410 });
     webPush.sendNotification.mockRejectedValueOnce(new Error('socket hang up'));
     expect(await push.enviarPush({ endpoint: FCM, p256dh: P256, auth: AUTH }, push.payloadPushAviso({
-      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null, companiaNombre: null,
+      id: 'x', tipo: 'ot_asignada', cantidad: 1, organismoNombre: null,
     }))).toEqual({ resultado: 'fallo', status: null });
   });
 });
@@ -237,15 +313,24 @@ describeDb('despacho y suscripciones (PostgreSQL)', () => {
     expect((await despacho.despacharLotePush({ ahora: new Date(T0.getTime() + 60 * MIN) })).tomados).toBe(0);
   });
 
-  it('payload con compañía: su nombre (JOIN al leer); nunca la placa ni personas', async () => {
+  it('RN-PU7: con solo compañía, `nombre` es null (puede ser una persona natural); con organismo, su alias', async () => {
     const u = await usuario();
     await suscripcion(u, FCM);
-    const [c] = await tx`INSERT INTO clients (name, document) VALUES ('Concesionario Prueba 15021', 'T15021') RETURNING id`;
-    const a = await avisoPendiente({ usuarioId: u, tipo: 'entrega_programada', organismo: null, companiaId: Number(c!.id), cantidad: 2 });
+    const [c] = await tx`INSERT INTO clients (name, document) VALUES ('Pedro Pérez Prueba 15021', 'T15021') RETURNING id`;
+    const soloCompania = await avisoPendiente({ usuarioId: u, tipo: 'entrega_programada', organismo: null,
+      companiaId: Number(c!.id), cantidad: 2 });
+    const conOrganismo = await avisoPendiente({ usuarioId: u, tipo: 'entrega_programada', companiaId: Number(c!.id), cantidad: 1 });
     webPush.sendNotification.mockResolvedValue({ statusCode: 201 });
     await despacho.despacharLotePush({ ahora: T0 });
-    const cuerpo = JSON.parse(webPush.sendNotification.mock.calls[0]![1] as string);
-    expect(cuerpo).toEqual({ tipo: 'entrega_programada', cantidad: 2, nombre: 'Concesionario Prueba 15021', ruta: '/flito/ruta', tag: `aviso-${a}` });
+    const cuerpos = webPush.sendNotification.mock.calls.map((llamada) => llamada[1] as string);
+    const porTag = new Map(cuerpos.map((cuerpo) => {
+      const p = JSON.parse(cuerpo) as { tag: string };
+      return [p.tag, p] as const;
+    }));
+    expect(porTag.get(`aviso-${soloCompania}`)).toEqual({ tipo: 'entrega_programada', cantidad: 2, nombre: null,
+      ruta: '/flito/ruta', tag: `aviso-${soloCompania}` });
+    expect(porTag.get(`aviso-${conOrganismo}`)).toMatchObject({ nombre: 'Tránsito de prueba' });
+    for (const cuerpo of cuerpos) expect(cuerpo).not.toContain('Pérez');
   });
 
   it('410 → la suscripción se borra; sin otra suscripción, el aviso queda `sin_suscripcion`', async () => {
@@ -369,6 +454,35 @@ describeDb('despacho y suscripciones (PostgreSQL)', () => {
     expect((await tx`SELECT 1 FROM flito_push_suscripciones WHERE endpoint = ${FCM}`).length).toBe(0);
   });
 
+  it('RN-PU2: el endpoint se guarda canónico; otra grafía es la misma fila y la baja con ella la borra', async () => {
+    const u = await usuario();
+    const canonico = 'https://fcm.googleapis.com/fcm/send/prueba-canonica-0004';
+    const alta = (endpoint: string) => request(app).post('/api/flito/avisos/push/suscripciones').set('x-usuario', String(u))
+      .send({ endpoint, keys: { p256dh: P256, auth: AUTH } });
+    const endpointsDe = async () => (await tx`SELECT endpoint FROM flito_push_suscripciones WHERE usuario_id = ${u}
+      ORDER BY endpoint`).map((f) => String(f.endpoint));
+
+    expect((await alta('https://FCM.GOOGLEAPIS.COM/fcm/send/prueba-canonica-0004')).status).toBe(201);
+    expect((await alta('https://fcm.googleapis.com:443/fcm/send/prueba-canonica-0004')).status).toBe(201);
+    expect(await endpointsDe()).toEqual([canonico]); // una fila por dispositivo
+    const baja = await request(app).post('/api/flito/avisos/push/suscripciones/baja').set('x-usuario', String(u))
+      .send({ endpoint: 'https://Fcm.GoogleApis.com:443/fcm/send/prueba-canonica-0004' });
+    expect(baja.status).toBe(200);
+    expect(await endpointsDe()).toEqual([]);
+
+    // Tabulador en el host: se guarda lo que el parser entiende (y a donde iría la petición).
+    expect((await alta('https://evil.com\t.push.apple.com/a')).status).toBe(201);
+    expect(await endpointsDe()).toEqual(['https://evil.com.push.apple.com/a']);
+
+    // Multibyte: queda en ASCII y dentro del tope (cabe en el btree del índice único).
+    const multibyte = `https://fcm.googleapis.com/fcm/send/prueba-ñandú-€-${'é'.repeat(300)}`;
+    expect((await alta(multibyte)).status).toBe(201);
+    const guardado = (await endpointsDe()).find((e) => e.startsWith('https://fcm.googleapis.com/'))!;
+    expect(guardado).toBe(new URL(multibyte).href);
+    expect(guardado).toMatch(/^[\x21-\x7e]+$/);
+    expect(guardado.length).toBeLessThanOrEqual(2048);
+  });
+
   it('tope de suscripciones por usuario: al pasarlo sale la más vieja', async () => {
     const u = await usuario();
     const ids: string[] = [];
@@ -385,8 +499,26 @@ describeDb('despacho y suscripciones (PostgreSQL)', () => {
     const u = await usuario();
     const cuatro = await suscripcion(u, `${FCM}-cuatro`, { fallos: 4 });
     const cinco = await suscripcion(u, `${FCM}-cinco`, { fallos: 5 });
-    expect(await push.purgarSuscripcionesFallidas()).toBeGreaterThanOrEqual(1);
+    expect((await push.purgarSuscripcionesPush()).fallidas).toBeGreaterThanOrEqual(1);
     expect(await sus(cinco)).toBeNull();
     expect(await sus(cuatro)).not.toBeNull();
+  });
+
+  it('RN-PU6: la purga borra también las de usuarios inactivos o con baja lógica, en lotes acotados', async () => {
+    const activo = await usuario();
+    const inactivo = await usuario();
+    const conBaja = await usuario();
+    await tx`UPDATE users SET active = false WHERE id = ${inactivo}`;
+    await tx`UPDATE users SET deleted_at = now() WHERE id = ${conBaja}`;
+    const deActivo = await suscripcion(activo, `${FCM}-activo`);
+    const deInactivo = await suscripcion(inactivo, `${FCM}-inactivo`);
+    const deConBaja = await suscripcion(conBaja, `${FCM}-con-baja`);
+
+    // Lote de 1: una sentencia nunca borra más que su lote (hay al menos dos candidatas).
+    expect((await push.purgarSuscripcionesPush({ lote: 1 })).usuariosInactivos).toBe(1);
+    await push.purgarSuscripcionesPush();
+    expect(await sus(deInactivo)).toBeNull();
+    expect(await sus(deConBaja)).toBeNull();
+    expect(await sus(deActivo)).not.toBeNull();
   });
 });

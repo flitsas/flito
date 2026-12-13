@@ -37,6 +37,7 @@ const { listarAvisosNoVistos, listarHistorialAvisos } = await import('../../../s
 const { encolarAvisoLogistica, AvisoLogisticaInvalidoError, FUNCION_AVISO_OPERACIONES: OPERAR,
   FUNCION_AVISO_LIDER: ASIGNAR, FUNCION_AVISO_PROVEEDOR: VER } = escritura;
 type Evento = Parameters<typeof encolarAvisoLogistica>[1];
+type Tipo = Evento['tipo'];
 
 const encolar = (e: Evento) => db.transaction((t) => encolarAvisoLogistica(t, e));
 const ORG = 'ZQ902';
@@ -70,8 +71,44 @@ describe('validación del evento (sin base): errores del emisor, antes de tocar 
       'entregado', 'llegada_flit', 'novedad_recogida', 'ot_asignada', 'ot_cerrada']);
     expect(Object.entries(t).filter(([, r]) => r.pushExplicitos).map(([k]) => k).sort()).toEqual(['entrega_programada', 'ot_asignada']);
     expect(t.ot_cerrada.grupos).toEqual(['operaciones', 'lider']);
+    // Decisión de S1 (diseño §«Cerrar OT» y novedades): la novedad va a Operaciones y al líder.
+    expect(t.novedad_recogida.grupos).toEqual(['operaciones', 'lider']);
     expect(t.llegada_flit.grupos).toEqual(['operaciones', 'proveedor']);
     expect(t.entregado.grupos).toEqual(['operaciones']);
+  });
+
+  it('códigos de función LITERALES: los que siembra la migración de permisos de la recogida', () => {
+    expect(OPERAR).toBe('logistica.recogida.operar');
+    expect(ASIGNAR).toBe('logistica.recogida.asignar');
+    expect(VER).toBe('logistica.recogida.ver');
+  });
+
+  it.each<[Tipo, string]>([
+    ['ot_cerrada', `ot_cerrada:${OT}`],
+    ['novedad_recogida', `novedad_recogida:${OT}`],
+    ['ot_asignada', `ot_asignada:${OT}:4821`],
+    ['alerta_sin_recoger', 'alerta_sin_recoger:2026-12-12'],
+    ['alerta_sin_recoger', 'alerta_sin_recoger:4821:2026-12-12'],
+  ])('RN-AL4: la forma de los emisores pasa (%s · %s)', (tipo, clave) => {
+    expect(escritura.claveAvisoValida(tipo, clave)).toBe(true);
+    expect(() => escritura.validarEventoAvisoLogistica({ tipo, clave, proveedorLogisticaId: null })).not.toThrow();
+  });
+
+  it.each<[string, string]>([
+    ['una placa', 'ot_cerrada:ABC123'],
+    ['la referencia vacía', 'ot_cerrada:'],
+    ['un segmento vacío al final', `ot_cerrada:${OT}:`],
+    ['un segmento vacío en medio', `ot_cerrada:${OT}::7`],
+    ['un nombre con espacios', 'ot_cerrada:Juan Pérez Gómez'],
+    ['un entero con cero a la izquierda', 'ot_cerrada:0482'],
+    ['un entero de 11 dígitos', 'ot_cerrada:12345678901'],
+    ['una fecha imposible', 'ot_cerrada:2026-13-40'],
+    ['forma válida pero más de 160', `ot_cerrada:${[OT, OT, OT, OT, OT].join(':')}`],
+  ])('RN-AL4: clave con %s → AvisoLogisticaInvalidoError(clave)', async (_caso, clave) => {
+    const e: Evento = { tipo: 'ot_cerrada', clave, proveedorLogisticaId: null };
+    expect(escritura.claveAvisoValida('ot_cerrada', clave)).toBe(false);
+    expect(() => escritura.validarEventoAvisoLogistica(e)).toThrow(AvisoLogisticaInvalidoError);
+    await expect(encolarAvisoLogistica({} as never, e)).rejects.toThrow(/inválido: clave$/);
   });
 });
 
@@ -141,15 +178,27 @@ describeDb('encolarAvisoLogistica y lectura (PostgreSQL)', () => {
       ref_id: OT, organismo_codigo: ORG, compania_id: null, cantidad: 4, concepto: null, registro_id: null, motivo: null });
   });
 
+  it('novedad_recogida: Operaciones + líder; el líder del proveedor del evento recibe y el de otro proveedor no', async () => {
+    // Líderes que SOLO tienen `asignar` (no `operar`): si reciben, es por el grupo «líder».
+    const liderProvA = await usuario('proveedor', { proveedor: provA });
+    const liderProvB = await usuario('proveedor', { proveedor: provB });
+    funciones.set(ASIGNAR, [...(funciones.get(ASIGNAR) ?? []), liderProvA, liderProvB]);
+    const clave = `novedad_recogida:${OT}`;
+    const r = await encolar({ tipo: 'novedad_recogida', clave, proveedorLogisticaId: provA, ref: { tipo: 'novedad', id: OT } });
+    // Operaciones en alcance: interno y deProvA. Líder: lider (FLIT, sin enlace), deProvA y liderProvA; nunca liderProvB.
+    expect(await destinatariosDe(clave)).toEqual([interno, lider, deProvA, liderProvA].sort((x, y) => x - y));
+    expect(r).toEqual({ creados: 4, pushPendientes: 0 });
+  });
+
   it('llegada_flit: el grupo «proveedor» es SOLO gente del proveedor del evento (no el personal FLIT con `ver`)', async () => {
-    const clave = 'llegada_flit:recepcion-1';
+    const clave = `llegada_flit:${OT}:1`;
     await encolar({ tipo: 'llegada_flit', clave, proveedorLogisticaId: provB });
     // Operaciones en alcance: interno y deProvB (el de A no). Proveedor: deProvB (soloVer e interno no entran por `ver`).
     expect(await destinatariosDe(clave)).toEqual([interno, deProvB].sort((x, y) => x - y));
   });
 
   it('llegada_flit por correo (sin proveedor): solo Operaciones sin enlace; ningún usuario de proveedor', async () => {
-    const clave = 'llegada_flit:correo-1';
+    const clave = `llegada_flit:${OT}:2`;
     await encolar({ tipo: 'llegada_flit', clave, proveedorLogisticaId: null });
     expect(await destinatariosDe(clave)).toEqual([interno]);
   });
@@ -166,7 +215,7 @@ describeDb('encolarAvisoLogistica y lectura (PostgreSQL)', () => {
   });
 
   it('alcance de los explícitos: el mensajero de OTRO proveedor no recibe; el del proveedor de la OT sí', async () => {
-    const clave = `ot_asignada:${OT}:prov`;
+    const clave = `ot_asignada:${OT}:${mensajeroProvA}`;
     const r = await encolar({ tipo: 'ot_asignada', clave, proveedorLogisticaId: provA.toUpperCase(),
       usuarioIds: [mensajeroProvA, mensajeroProvB, deCompania] });
     expect(r).toEqual({ creados: 1, pushPendientes: 1 });
@@ -174,20 +223,20 @@ describeDb('encolarAvisoLogistica y lectura (PostgreSQL)', () => {
   });
 
   it('explícito que además está en un grupo: un solo aviso; sin push fuera de OT asignada y entrega', async () => {
-    const clave = `ot_cerrada:${OT}:dup`;
+    const clave = `ot_cerrada:${OT}:2`;
     const r = await encolar({ tipo: 'ot_cerrada', clave, proveedorLogisticaId: null, usuarioIds: [interno, mensajero] });
     expect(await destinatariosDe(clave)).toEqual([interno, lider, mensajero].sort((x, y) => x - y));
     expect(r).toEqual({ creados: 3, pushPendientes: 0 });
   });
 
   it('clave idempotente: repetir el evento no crea avisos ni pushes nuevos', async () => {
-    const e: Evento = { tipo: 'entrega_programada', clave: 'entrega_programada:traslado-9', proveedorLogisticaId: null,
+    const e: Evento = { tipo: 'entrega_programada', clave: `entrega_programada:${OT}:9`, proveedorLogisticaId: null,
       usuarioIds: [mensajero], cantidad: 2 };
     expect(await encolar(e)).toEqual({ creados: 1, pushPendientes: 1 });
     expect(await encolar(e)).toEqual({ creados: 0, pushPendientes: 0 });
     expect(await avisosDe(mensajero)).toHaveLength(1);
     // Otra clave del mismo tipo sí es otro aviso.
-    expect(await encolar({ ...e, clave: 'entrega_programada:traslado-10' })).toEqual({ creados: 1, pushPendientes: 1 });
+    expect(await encolar({ ...e, clave: `entrega_programada:${OT}:10` })).toEqual({ creados: 1, pushPendientes: 1 });
   });
 
   it('push APAGADO (sin claves VAPID): el mensajero recibe la campana con `no_aplica`', async () => {
@@ -195,7 +244,7 @@ describeDb('encolarAvisoLogistica y lectura (PostgreSQL)', () => {
     env.WEB_PUSH_VAPID_PUBLIC_KEY = undefined;
     reiniciarConfigPush();
     try {
-      const r = await encolar({ tipo: 'entrega_programada', clave: 'entrega_programada:apagado', proveedorLogisticaId: null,
+      const r = await encolar({ tipo: 'entrega_programada', clave: `entrega_programada:${OT}:1`, proveedorLogisticaId: null,
         usuarioIds: [mensajero] });
       expect(r).toEqual({ creados: 1, pushPendientes: 0 });
       const [fila] = await avisosDe(mensajero);
@@ -217,7 +266,7 @@ describeDb('encolarAvisoLogistica y lectura (PostgreSQL)', () => {
     const companiaId = await compania('Concesionario Unión 15021');
     const [sol] = await tx`INSERT INTO flito_avisos_usuario (usuario_id, tipo, concepto, registro_id, motivo, creado_en)
       VALUES (${interno}, 'solicitud_retirada', 'impuesto', gen_random_uuid(), 'anulado', '2035-03-01T10:00:00Z') RETURNING id`;
-    await encolar({ tipo: 'entregado', clave: 'entregado:traslado-1', proveedorLogisticaId: null, organismoCodigo: ORG, companiaId,
+    await encolar({ tipo: 'entregado', clave: `entregado:${OT}`, proveedorLogisticaId: null, organismoCodigo: ORG, companiaId,
       cantidad: 3, ref: { tipo: 'traslado', id: OT } });
 
     const r = await listarAvisosNoVistos(interno);

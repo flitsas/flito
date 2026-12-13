@@ -63,7 +63,10 @@ export const MAX_IDS_AVISOS_VISTOS = 200;
 /** Bitácora personal: avisos por página y ventana en días (vistos y no vistos). */
 export const MAX_AVISOS_HISTORIAL = 50;
 export const DIAS_HISTORIAL_AVISOS = 90;
-/** Largo máximo aceptado de un `endpoint` de push (cabe en el índice único). */
+/**
+ * Largo máximo aceptado de un `endpoint` de push, medido sobre su forma canónica (`new URL(endpoint).href`, ASCII):
+ * cabe holgado en el índice único (límite de 2704 bytes del btree).
+ */
 export const MAX_LARGO_ENDPOINT_PUSH = 2048;
 
 /**
@@ -174,13 +177,14 @@ export interface BajaPushRespuesta {
 
 /**
  * Lo que viaja cifrado en la notificación push (ADR-0062 (f) W1). Se lee con el celular bloqueado: lleva SOLO el
- * tipo, la cantidad, el alias del organismo o el nombre de la compañía y la ruta interna. Nunca placa, nombres de
- * personas ni direcciones. `tag`: uno por aviso, para que el sistema operativo colapse un duplicado (la entrega es
- * «al menos una vez»).
+ * tipo, la cantidad, el alias del organismo (o `null`) y la ruta interna. Nunca la compañía (con un cliente persona
+ * natural, su nombre es el de una persona), placa, nombres de personas ni direcciones. `tag`: uno por aviso, para que
+ * el sistema operativo colapse un duplicado (la entrega es «al menos una vez»).
  */
 export interface PayloadPushAviso {
   tipo: TipoAvisoLogistica;
   cantidad: number | null;
+  /** Alias del organismo o `null` (el service worker pinta un texto genérico); nunca la compañía ni personas. */
   nombre: string | null;
   ruta: string;
   tag: string;

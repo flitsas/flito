@@ -9,16 +9,28 @@
 //         tumba (`env.ts` no las valida a propósito).
 // RN-PU2  Anti-SSRF: el servidor hace POST al `endpoint` que entrega el cliente, así que solo se acepta https, sin
 //         usuario ni puerto propio, con host de un servicio de push: `fcm.googleapis.com`,
-//         `*.push.services.mozilla.com`, `*.push.apple.com` o `*.notify.windows.com`. Si no, 400.
+//         `*.push.services.mozilla.com`, `*.push.apple.com` o `*.notify.windows.com`. Si no, 400. El endpoint se
+//         guarda y se compara en su forma CANÓNICA (`new URL(endpoint).href`: host en minúsculas y punycode, sin el
+//         `:443`, sin tabuladores ni saltos de línea, ASCII) y el largo y el host se validan sobre ella: una fila por
+//         dispositivo aunque cambie la grafía, la baja encuentra la fila guardada y un endpoint multibyte no rompe el
+//         límite de 2704 bytes del btree del índice único.
 // RN-PU3  Suscribir es un upsert por `endpoint`: si otro usuario se suscribe desde el mismo navegador, la fila cambia de
 //         dueño (sus fallos vuelven a 0 y su último éxito se olvida). Tope de `MAX_SUSCRIPCIONES_PUSH_POR_USUARIO` por
 //         usuario: al pasarlo sale la más vieja (cada aviso se envía a todas las suscripciones de su usuario).
-// RN-PU4  Baja: solo las propias, con el endpoint en el body. La respuesta es la misma exista o no (no es un oráculo).
+// RN-PU4  Baja: solo las propias, con el endpoint en el body, canónico y validado como en el alta (si no es un endpoint
+//         permitido, 400). La respuesta es la misma exista o no (no es un oráculo).
 // RN-PU5  El endpoint y las claves son una CAPACIDAD: nunca se loguean ni se devuelven. Los logs llevan conteos, ids y
-//         el código HTTP del servicio de push, nunca el error de `web-push` entero (trae el endpoint).
-// RN-PU6  Purga (cron diario de avisos): se borran las suscripciones con `MAX_FALLOS_SUSCRIPCION_PUSH` o más fallos
-//         consecutivos. Un 404/410 del servicio de push la borra en el acto (despacho).
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+//         el código HTTP del servicio de push, nunca el error de `web-push` entero (trae el endpoint). Un fallo de BD
+//         en el alta o la baja sale de la ruta como un error genérico con solo el nombre del error: el
+//         `DrizzleQueryError` trae el endpoint y las claves en `params`.
+// RN-PU6  Purga (cron diario de avisos), en lotes acotados: se borran las suscripciones con
+//         `MAX_FALLOS_SUSCRIPCION_PUSH` o más fallos consecutivos y las de usuarios inactivos (`active = false`) o con
+//         baja lógica (`deleted_at`): sin usuario vigente no hay a quién avisar. Un 404/410 del servicio de push la
+//         borra en el acto (despacho).
+// RN-PU7  Payload (ADR-0062 (f) W1): tipo, cantidad, alias del organismo (o `null`), ruta interna y `tag`. Nunca el
+//         nombre de la compañía: con un cliente persona natural, `clients.name` es su nombre completo y saldría en la
+//         pantalla bloqueada del mensajero. Con `null`, el service worker pinta un texto genérico.
+import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { sendNotification, setVapidDetails } from 'web-push';
 import {
   MAX_LARGO_ENDPOINT_PUSH, RUTA_AVISO_LOGISTICA,
@@ -26,7 +38,7 @@ import {
 } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
-import { flitoPushSuscripciones } from '../../db/schema.js';
+import { flitoPushSuscripciones, users } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 
 const S = flitoPushSuscripciones;
@@ -114,28 +126,40 @@ export function reiniciarConfigPush(): void {
 
 // ── Anti-SSRF (RN-PU2) ──────────────────────────────────────────────────────────────────────────────
 
-export function endpointPushPermitido(endpoint: string): boolean {
-  if (endpoint.length > MAX_LARGO_ENDPOINT_PUSH) return false;
+/**
+ * RN-PU2: la forma canónica del endpoint (`URL.href`, ASCII) si es de un servicio de push permitido; si no, `null`.
+ * El largo y el host se validan sobre el `href`, que es lo que se guarda y se compara.
+ */
+export function endpointPushCanonico(endpoint: string): string | null {
   let u: URL;
   try {
     u = new URL(endpoint);
   } catch {
-    return false;
+    return null;
   }
+  const href = u.href;
+  if (href.length > MAX_LARGO_ENDPOINT_PUSH) return null;
   // `port` es '' con el 443 implícito o explícito; cualquier otro puerto se rechaza.
-  if (u.protocol !== 'https:' || u.username !== '' || u.password !== '' || u.port !== '') return false;
+  if (u.protocol !== 'https:' || u.username !== '' || u.password !== '' || u.port !== '') return null;
   const host = u.hostname.toLowerCase();
-  return HOSTS_PUSH_EXACTOS.has(host) || SUFIJOS_HOST_PUSH.some((s) => host.length > s.length && host.endsWith(s));
+  const permitido = HOSTS_PUSH_EXACTOS.has(host)
+    || SUFIJOS_HOST_PUSH.some((s) => host.length > s.length && host.endsWith(s));
+  return permitido ? href : null;
+}
+
+export function endpointPushPermitido(endpoint: string): boolean {
+  return endpointPushCanonico(endpoint) !== null;
 }
 
 // ── Suscripciones (RN-PU3, RN-PU4, RN-PU6) ──────────────────────────────────────────────────────────
 
-/** Alta o cambio de dueño por `endpoint`. Lanza `EndpointPushNoPermitidoError` (→ 400) fuera de la lista. */
+/** Alta o cambio de dueño por `endpoint` canónico. Lanza `EndpointPushNoPermitidoError` (→ 400) fuera de la lista. */
 export async function suscribirPush(usuarioId: number, c: SuscripcionPushCuerpo): Promise<void> {
-  if (!endpointPushPermitido(c.endpoint)) throw new EndpointPushNoPermitidoError();
+  const endpoint = endpointPushCanonico(c.endpoint);
+  if (endpoint === null) throw new EndpointPushNoPermitidoError();
   const plataforma = c.plataforma ?? null;
   await db.transaction(async (tx) => {
-    await tx.insert(S).values({ usuarioId, endpoint: c.endpoint, p256dh: c.keys.p256dh, auth: c.keys.auth, plataforma })
+    await tx.insert(S).values({ usuarioId, endpoint, p256dh: c.keys.p256dh, auth: c.keys.auth, plataforma })
       .onConflictDoUpdate({
         target: S.endpoint,
         // En el SET, `usuario_id` sin calificar es el dueño ANTERIOR (Postgres evalúa contra la fila vieja).
@@ -151,9 +175,14 @@ export async function suscribirPush(usuarioId: number, c: SuscripcionPushCuerpo)
   });
 }
 
-/** Baja de una suscripción PROPIA. Devuelve cuántas borró (0 o 1); la ruta responde igual en los dos casos. */
+/**
+ * Baja de una suscripción PROPIA por su endpoint canónico (RN-PU2, RN-PU4). Devuelve cuántas borró (0 o 1); la ruta
+ * responde igual en los dos casos. Lanza `EndpointPushNoPermitidoError` (→ 400) si no es un endpoint permitido.
+ */
 export async function darDeBajaPush(usuarioId: number, endpoint: string): Promise<number> {
-  const filas = await db.delete(S).where(and(eq(S.usuarioId, usuarioId), eq(S.endpoint, endpoint)))
+  const canonico = endpointPushCanonico(endpoint);
+  if (canonico === null) throw new EndpointPushNoPermitidoError();
+  const filas = await db.delete(S).where(and(eq(S.usuarioId, usuarioId), eq(S.endpoint, canonico)))
     .returning({ id: S.id });
   return filas.length;
 }
@@ -193,12 +222,25 @@ export async function borrarSuscripcion(id: string): Promise<void> {
   await db.delete(S).where(eq(S.id, id));
 }
 
-/** RN-PU6: una corrida de la purga de suscripciones con demasiados fallos seguidos. */
-export async function purgarSuscripcionesFallidas(o: { lote?: number } = {}): Promise<number> {
-  const ids = db.select({ id: S.id }).from(S)
-    .where(gte(S.fallosConsecutivos, MAX_FALLOS_SUSCRIPCION_PUSH)).limit(o.lote ?? LOTE_PURGA_SUSCRIPCIONES);
-  const filas = await db.delete(S).where(inArray(S.id, ids)).returning({ id: S.id });
-  return filas.length;
+export interface ResultadoPurgaSuscripcionesPush {
+  /** Con `MAX_FALLOS_SUSCRIPCION_PUSH` o más fallos consecutivos. */
+  fallidas: number;
+  /** De usuarios inactivos o con baja lógica. */
+  usuariosInactivos: number;
+}
+
+/** RN-PU6: una corrida de la purga de suscripciones. Cada sentencia borra como mucho `lote` filas. */
+export async function purgarSuscripcionesPush(o: { lote?: number } = {}): Promise<ResultadoPurgaSuscripcionesPush> {
+  const lote = o.lote ?? LOTE_PURGA_SUSCRIPCIONES;
+  const idsFallidas = db.select({ id: S.id }).from(S)
+    .where(gte(S.fallosConsecutivos, MAX_FALLOS_SUSCRIPCION_PUSH)).limit(lote);
+  const fallidas = await db.delete(S).where(inArray(S.id, idsFallidas)).returning({ id: S.id });
+
+  const idsInactivos = db.select({ id: S.id }).from(S).innerJoin(users, eq(users.id, S.usuarioId))
+    .where(or(eq(users.active, false), isNotNull(users.deletedAt))).limit(lote);
+  const inactivas = await db.delete(S).where(inArray(S.id, idsInactivos)).returning({ id: S.id });
+
+  return { fallidas: fallidas.length, usuariosInactivos: inactivas.length };
 }
 
 // ── Envío (RN-PU5) ──────────────────────────────────────────────────────────────────────────────────
@@ -208,19 +250,19 @@ export interface DatosPayloadPush {
   tipo: TipoAvisoLogistica;
   cantidad: number | null;
   organismoNombre: string | null;
-  companiaNombre: string | null;
 }
 
 /**
- * Payload de la notificación (ADR-0062 (f) W1): tipo, cantidad, alias del organismo o nombre de la compañía (el del
- * organismo si el aviso tiene los dos) y la ruta interna, más un `tag` por aviso. Nada más: ni placa, ni personas, ni
- * direcciones.
+ * RN-PU7: payload de la notificación (ADR-0062 (f) W1): tipo, cantidad, alias del organismo o `null` y la ruta
+ * interna, más un `tag` por aviso. Nada más: nunca el nombre de la compañía (con un cliente persona natural es su
+ * nombre completo, en la pantalla bloqueada), ni placa, ni personas, ni direcciones. Con `nombre: null` el service
+ * worker pinta un texto genérico.
  */
 export function payloadPushAviso(a: DatosPayloadPush): PayloadPushAviso {
   return {
     tipo: a.tipo,
     cantidad: a.cantidad,
-    nombre: a.organismoNombre ?? a.companiaNombre ?? null,
+    nombre: a.organismoNombre ?? null,
     ruta: RUTA_AVISO_LOGISTICA[a.tipo],
     tag: `aviso-${a.id}`,
   };

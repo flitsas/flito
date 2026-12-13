@@ -7,9 +7,11 @@
  *
  * Cubre: RN-AV1 (aislamiento entre usuarios), RN-AV2 (solo no vistos, orden, placa y radicado por JOIN, conteo total),
  * RN-AV3 (marcar la lista exacta; ajeno o inexistente ignorado sin pistas; idempotencia), RN-AV4 (purga 90/180 días,
- * frontera inclusiva) y la ruta HTTP (sesión obligatoria, usuario del token, body inválido → 400).
+ * frontera inclusiva), la ruta HTTP (sesión obligatoria, usuario del token, body inválido → 400) y, desde la Épica
+ * #15021, el registro en `pii_access_log` de las páginas con compañía (regla 16 de AGENTS.md).
  * Datos sintéticos: placas «ZQ…», ningún dato real.
  */
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import express from 'express';
 import request from 'supertest';
@@ -40,6 +42,13 @@ vi.mock('../../src/shared/permisos-efectivos.js', async (importOriginal) => ({
   }),
 }));
 
+// `logPiiAccess` envuelto (por defecto, el real, que escribe en la transacción de prueba) para simular su fallo.
+vi.mock('../../src/shared/pii-audit.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/shared/pii-audit.js')>();
+  return { ...real, logPiiAccess: vi.fn(real.logPiiAccess) };
+});
+
+const { logPiiAccess } = await import('../../src/shared/pii-audit.js');
 const { listarAvisosNoVistos, marcarAvisosVistos, purgarAvisos } = await import('../../src/modules/flito-avisos/flito-avisos.service.js');
 const { default: rutas } = await import('../../src/modules/flito-avisos/flito-avisos.routes.js');
 const { default: rutasPush } = await import('../../src/modules/flito-avisos/flito-avisos-push.routes.js');
@@ -83,6 +92,20 @@ async function aviso(o: { usuarioId: number; tramiteId?: string | null; concepto
   return String(a!.id);
 }
 
+/** Épica #15021: un aviso de logística (por SQL, sin la escritura), con o sin compañía; reciente (entra al historial). */
+async function avisoLogistica(o: { usuarioId: number; companiaId?: number | null }): Promise<string> {
+  const [a] = await tx`INSERT INTO flito_avisos_usuario (usuario_id, tipo, clave, compania_id, cantidad)
+    VALUES (${o.usuarioId}, 'entregado', ${`entregado:${randomUUID()}`}, ${o.companiaId ?? null}, 1) RETURNING id`;
+  return String(a!.id);
+}
+
+/** Filas de `pii_access_log` de la campana para ese usuario. */
+async function filasPii(usuarioId: number): Promise<Array<{ accion: string; campos: string[]; motivo: string }>> {
+  const filas = await tx`SELECT accion, campos_accedidos, motivo FROM pii_access_log
+    WHERE user_id = ${usuarioId} AND resource_tipo = 'flito_avisos_usuario' ORDER BY id`;
+  return filas.map((f) => ({ accion: String(f.accion), campos: f.campos_accedidos as string[], motivo: String(f.motivo) }));
+}
+
 async function vistoEn(id: string): Promise<string | null> {
   const [f] = await tx`SELECT visto_en FROM flito_avisos_usuario WHERE id = ${id}`;
   return f ? (f.visto_en ? new Date(f.visto_en as string).toISOString() : null) : 'BORRADO';
@@ -119,7 +142,9 @@ describe('frontera por enlace (sin base): las rutas de avisos son de sesión y n
     expect((await request(appFrontera).post('/api/flito/avisos/visto').set('x-usuario', '901').send({ ids: [] })).status).toBe(400);
     // Épica #15021: historial y web push también son de sesión (el mensajero de un proveedor tiene enlace).
     expect((await request(appFrontera).get('/api/flito/avisos/historial?antes=x').set('x-usuario', '901')).status).toBe(400);
-    expect((await request(appFrontera).get('/api/flito/avisos/push/clave-publica').set('x-usuario', '901')).status).toBe(200);
+    const clave = await request(appFrontera).get('/api/flito/avisos/push/clave-publica').set('x-usuario', '901');
+    expect(clave.status).toBe(200);
+    expect(clave.body).toEqual({ clave: null }); // push apagado en este archivo (sin claves VAPID)
     expect((await request(appFrontera).post('/api/flito/avisos/push/suscripciones').set('x-usuario', '901').send({})).status).toBe(400);
     expect((await request(appFrontera).post('/api/flito/avisos/push/suscripciones/baja').set('x-usuario', '901').send({})).status).toBe(400);
     expect((await request(appFrontera).get('/api/flito/avisos/push/suscripciones').set('x-usuario', '901')).status).toBe(403);
@@ -129,7 +154,7 @@ describe('frontera por enlace (sin base): las rutas de avisos son de sesión y n
 });
 
 describeDb('avisos por usuario (PostgreSQL)', () => {
-  beforeEach(async () => { tx = await abrirTx(); auditMock.mockClear(); });
+  beforeEach(async () => { tx = await abrirTx(); auditMock.mockClear(); vi.mocked(logPiiAccess).mockClear(); logMock.error.mockClear(); });
   afterEach(async () => { await cerrarTx(); });
 
   it('RN-AV1/AV2: cada usuario ve SOLO sus no vistos, del más reciente, con placa y radicado por JOIN y el conteo', async () => {
@@ -190,6 +215,57 @@ describeDb('avisos por usuario (PostgreSQL)', () => {
     expect(v.body).toEqual({ marcados: 1 });
     expect(await vistoEn(ajeno)).toBeNull();
     expect(await vistoEn(delProveedor)).toBeNull();
+  });
+
+  it('regla 16: una página con avisos de compañía escribe UNA fila por petición (campana e historial), sin el nombre', async () => {
+    const u = await usuario();
+    const [c] = await tx`INSERT INTO clients (name, document) VALUES ('Pedro Pérez Prueba 15021', 'TPII15021') RETURNING id`;
+    await avisoLogistica({ usuarioId: u, companiaId: Number(c!.id) });
+    await avisoLogistica({ usuarioId: u, companiaId: Number(c!.id) });
+    await avisoLogistica({ usuarioId: u });
+    await aviso({ usuarioId: u });
+
+    const campana = await request(app).get('/api/flito/avisos').set('x-usuario', String(u));
+    expect(campana.status).toBe(200);
+    expect(campana.body.avisos.filter((a: { companiaNombre: string | null }) => a.companiaNombre !== null)).toHaveLength(2);
+    expect(await filasPii(u)).toEqual([
+      { accion: 'read', campos: ['compania_nombre'], motivo: 'Avisos de logística (campana): 2 con compañía' },
+    ]);
+    const historial = await request(app).get('/api/flito/avisos/historial').set('x-usuario', String(u));
+    expect(historial.status).toBe(200);
+    const filas = await filasPii(u);
+    expect(filas).toHaveLength(2);
+    expect(filas[1]!.motivo).toBe('Avisos de logística (historial): 2 con compañía');
+    expect(JSON.stringify(filas)).not.toContain('Pérez');
+  });
+
+  it('regla 16: solo `solicitud_retirada` (exenta, ADR-0049 §8) o logística sin compañía → 0 filas', async () => {
+    const soloRetiro = await usuario();
+    const sinCompania = await usuario();
+    await aviso({ usuarioId: soloRetiro });
+    await avisoLogistica({ usuarioId: sinCompania });
+    for (const u of [soloRetiro, sinCompania]) {
+      expect((await request(app).get('/api/flito/avisos').set('x-usuario', String(u))).status).toBe(200);
+      expect((await request(app).get('/api/flito/avisos/historial').set('x-usuario', String(u))).status).toBe(200);
+      expect(await filasPii(u)).toEqual([]);
+    }
+    expect(logPiiAccess).not.toHaveBeenCalled();
+  });
+
+  it('regla 16: si `logPiiAccess` falla, la campana y el historial responden 200 igual (falla abierto)', async () => {
+    const u = await usuario();
+    const [c] = await tx`INSERT INTO clients (name, document) VALUES ('Compañía Prueba Falla 15021', 'TPIIF15021') RETURNING id`;
+    const id = await avisoLogistica({ usuarioId: u, companiaId: Number(c!.id) });
+    vi.mocked(logPiiAccess).mockRejectedValueOnce(new Error('pii_access_log no disponible'))
+      .mockRejectedValueOnce(new Error('pii_access_log no disponible'));
+    const campana = await request(app).get('/api/flito/avisos').set('x-usuario', String(u));
+    expect(campana.status).toBe(200);
+    expect(campana.body.avisos.map((a: { id: string }) => a.id)).toEqual([id]);
+    const historial = await request(app).get('/api/flito/avisos/historial').set('x-usuario', String(u));
+    expect(historial.status).toBe(200);
+    expect(historial.body.avisos.map((a: { id: string }) => a.id)).toEqual([id]);
+    expect(logMock.error).toHaveBeenCalledWith(expect.objectContaining({ vista: 'campana' }),
+      'avisos: no se pudo registrar la lectura en pii_access_log');
   });
 
   it('RN-AV2: un aviso de SOAT sin trámite toma la placa del vehículo del SOAT', async () => {

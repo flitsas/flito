@@ -17,6 +17,8 @@
 // RN-PD5  Dos disparadores: la patada después del commit del negocio (`patearDespachoPush`) y el barrido cada 60 s.
 //         Con el push apagado (RN-PU1) no corre ninguno.
 // RN-PD6  Logs: conteos, ids de aviso y de suscripción y el código HTTP; nunca el endpoint ni el error de `web-push`.
+// RN-PD7  La toma resuelve para el payload solo el alias del organismo (RN-PU7): nunca el nombre de la compañía, que
+//         con un cliente persona natural es su nombre completo y saldría en la pantalla bloqueada del mensajero.
 import os from 'os';
 import { and, eq, sql } from 'drizzle-orm';
 import { TIPOS_AVISO_LOGISTICA, type EstadoPushAviso, type TipoAvisoLogistica } from '@operaciones/shared-types';
@@ -79,8 +81,7 @@ export function sentenciaTomaPush(e: { limite: number; ahora: Date; hasta: Date 
      WHERE x.id = k.id
     RETURNING x.id, x.usuario_id, x.tipo, x.cantidad, x.push_intentos,
       (SELECT COALESCE(o.alias, o.codigo) FROM organismos_transito_config o WHERE o.codigo = x.organismo_codigo)
-        AS organismo_nombre,
-      (SELECT c.name FROM clients c WHERE c.id = x.compania_id) AS compania_nombre`;
+        AS organismo_nombre`;
 }
 
 function filasDe(r: unknown): Array<Record<string, unknown>> {
@@ -96,7 +97,6 @@ interface AvisoTomado {
   cantidad: number | null;
   intentos: number;
   organismoNombre: string | null;
-  companiaNombre: string | null;
 }
 
 const aTexto = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
@@ -131,9 +131,7 @@ async function despacharAviso(a: AvisoTomado, suscripciones: readonly Suscripcio
     await cerrarAviso(a.id, hasta, 'no_aplica', null);
     return;
   }
-  const payload = payloadPushAviso({
-    id: a.id, tipo: a.tipo, cantidad: a.cantidad, organismoNombre: a.organismoNombre, companiaNombre: a.companiaNombre,
-  });
+  const payload = payloadPushAviso({ id: a.id, tipo: a.tipo, cantidad: a.cantidad, organismoNombre: a.organismoNombre });
   let exitos = 0;
   let fallos = 0;
   for (const s of suscripciones) {
@@ -178,7 +176,6 @@ export async function despacharLotePush(o: { ahora?: Date; limite?: number } = {
     cantidad: f.cantidad === null || f.cantidad === undefined ? null : Number(f.cantidad),
     intentos: Number(f.push_intentos) || 1,
     organismoNombre: aTexto(f.organismo_nombre),
-    companiaNombre: aTexto(f.compania_nombre),
   }));
   r.tomados = tomados.length;
   if (tomados.length === 0) return r;

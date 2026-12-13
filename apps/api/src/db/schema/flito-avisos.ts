@@ -10,6 +10,7 @@
 //   · Referencias tipadas (`ref_tipo` + `ref_id`, `organismo_codigo`, `compania_id`, `cantidad`): ningún dato del
 //     titular; los nombres del organismo y de la compañía se resuelven con JOIN al leer (ADR-0049 §7).
 //   · `clave`: idempotencia del evento por usuario (único parcial `(usuario_id, clave)`).
+//   · Índice del historial `(usuario_id, creado_en DESC, id DESC)`: paginación por cursor (RN-AV6).
 //   · La fila del aviso es la cola del web push (ADR-0062 (f) W1): `push_estado`, `push_intentos` y
 //     `push_proximo_en` (que también hace de arrendamiento mientras un despachador envía).
 //
@@ -39,7 +40,7 @@ export const flitoAvisosUsuario = pgTable('flito_avisos_usuario', {
     .references(() => organismosTransitoConfig.codigo, { onDelete: 'set null' }),
   companiaId: integer('compania_id').references(() => clients.id, { onDelete: 'set null' }),
   cantidad: integer('cantidad'),
-  /** Idempotencia del evento por usuario: `<tipo>:<referencia>` (único parcial con `usuario_id`). */
+  /** Idempotencia del evento por usuario: `<tipo>:<seg>(:<seg>)*` (RN-AL4; único parcial con `usuario_id`). */
   clave: varchar('clave', { length: 160 }),
   pushEstado: varchar('push_estado', { length: 16 }).notNull().default('no_aplica')
     .$type<'no_aplica' | 'pendiente' | 'enviado' | 'sin_suscripcion' | 'fallido'>(),
@@ -55,6 +56,7 @@ export const flitoAvisosUsuario = pgTable('flito_avisos_usuario', {
   noVistos: index('idx_flito_avisos_usuario_no_vistos').on(t.usuarioId, t.creadoEn).where(sql`${t.vistoEn} IS NULL`),
   pushPendiente: index('idx_flito_avisos_usuario_push_pendiente').on(t.pushProximoEn)
     .where(sql`${t.pushEstado} = 'pendiente'`),
+  historial: index('idx_flito_avisos_usuario_historial').on(t.usuarioId, t.creadoEn.desc(), t.id.desc()),
   tipoChk: check('flito_avisos_usuario_tipo_chk', sql`${t.tipo} IN ('solicitud_retirada','ot_asignada','ot_cerrada',
     'novedad_recogida','llegada_flit','entrega_programada','entregado','alerta_sin_recoger','alerta_ot_abierta','alerta_en_flit')`),
   conceptoChk: check('flito_avisos_usuario_concepto_chk', sql`${t.concepto} IS NULL OR ${t.concepto} IN ('soat','impuesto')`),

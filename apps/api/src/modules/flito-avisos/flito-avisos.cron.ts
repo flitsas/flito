@@ -7,7 +7,8 @@
 //   · Sin puerta por variable de entorno (a diferencia de la retención de archivos del SOAT): el aviso solo guarda
 //     referencias, la política 90/180 días es la del ADR y no hay archivo ni dato del titular que perder.
 //
-// Épica #15021 (RN-PU6): la misma corrida purga las suscripciones de web push con 5 o más fallos consecutivos.
+// Épica #15021 (RN-PU6): la misma corrida purga las suscripciones de web push con 5 o más fallos consecutivos y las de
+// usuarios inactivos o con baja lógica.
 //
 // Logs: conteos, host, día y nombre del error. Ningún identificador de persona ni placa (ni endpoint de push).
 import os from 'os';
@@ -15,7 +16,7 @@ import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
 import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import { DIAS_PURGA_NO_VISTOS, DIAS_PURGA_VISTOS, purgarAvisos } from './flito-avisos.service.js';
-import { MAX_FALLOS_SUSCRIPCION_PUSH, purgarSuscripcionesFallidas } from './flito-avisos-push.service.js';
+import { MAX_FALLOS_SUSCRIPCION_PUSH, purgarSuscripcionesPush } from './flito-avisos-push.service.js';
 
 const log = loggerFor('flito-avisos-purga-cron');
 const HOST_ID = `${os.hostname()}-${process.pid}`;
@@ -49,7 +50,7 @@ export async function latidoPurgaAvisos(ahora: Date = new Date()): Promise<Resul
   try {
     const r = await withLock(NOMBRE_LOCK_PURGA_AVISOS, LOCK_TTL_PURGA_AVISOS_MS, async () => {
       const avisos = await purgarAvisos({ ahora });
-      return { ...avisos, suscripcionesPush: await purgarSuscripcionesFallidas() };
+      return { ...avisos, suscripcionesPush: await purgarSuscripcionesPush() };
     });
     ultimoDia = dia;
     if (r === null) {

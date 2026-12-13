@@ -13,21 +13,48 @@
 //   POST /visto                   → body `{ ids: uuid[] }` (1..200) → 200 `{ marcados }`. Ajenos/inexistentes: ignorados (RN-AV3).
 // El web push (`/push/*`) es otro router (`flito-avisos-push.routes.ts`), montado ANTES que este en `app.ts`.
 //
-// La respuesta proyecta la placa (cuasi-PII, la misma que el usuario ya veía en su cola) y el radicado solo en
-// `solicitud_retirada`; los avisos de logística no llevan datos del titular. Sin registro en `pii_access_log`
-// (ADR-0049 §8; lo confirma `security-agent`). Logs y auditoría: solo conteos.
+// `pii_access_log` (regla 16 de AGENTS.md):
+//   · `solicitud_retirada` proyecta la placa (cuasi-PII, la misma que el usuario ya veía en su cola) y el radicado, y
+//     sigue EXENTA (ADR-0049 §8).
+//   · Los avisos de logística proyectan `companiaNombre` (`clients.name`), que con un cliente persona natural es su
+//     nombre: GET / y GET /historial registran la lectura, UNA fila por petición y solo si la página trae al menos un
+//     aviso con compañía. Falla abierto (es una bandeja): si el registro no se escribe, la campana responde igual.
+// Logs y auditoría: solo conteos.
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { MAX_IDS_AVISOS_VISTOS, type MarcarAvisosVistosRespuesta } from '@operaciones/shared-types';
+import { MAX_IDS_AVISOS_VISTOS, type AvisoUsuarioDto, type MarcarAvisosVistosRespuesta } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { audit } from '../../shared/middleware/audit.js';
+import { loggerFor } from '../../shared/logger.js';
+import { logPiiAccess } from '../../shared/pii-audit.js';
 import { listarAvisosNoVistos, listarHistorialAvisos, marcarAvisosVistos } from './flito-avisos.service.js';
 
 const router = Router();
 router.use(authMiddleware);
 
+const log = loggerFor('flito-avisos');
+const nombreDeError = (e: unknown): string => (e instanceof Error && e.name ? e.name : 'error');
+
+/**
+ * Regla 16: una fila en `pii_access_log` por petición si la página proyecta al menos un `companiaNombre`. Va como
+ * última instrucción antes de responder; falla abierto (`logPiiAccess` ya atrapa su error; esto cubre lo que escape).
+ */
+async function registrarLecturaCompania(req: Request, avisos: readonly AvisoUsuarioDto[], vista: string): Promise<void> {
+  const conCompania = avisos.filter((a) => a.companiaNombre !== null).length;
+  if (conCompania === 0) return;
+  try {
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_avisos_usuario', accion: 'read', camposAccedidos: ['compania_nombre'],
+      motivo: `Avisos de logística (${vista}): ${conCompania} con compañía`,
+    });
+  } catch (e) {
+    log.error({ err: nombreDeError(e), vista }, 'avisos: no se pudo registrar la lectura en pii_access_log');
+  }
+}
+
 router.get('/', async (req: Request, res: Response) => {
   const r = await listarAvisosNoVistos(req.user!.sub);
+  await registrarLecturaCompania(req, r.avisos, 'campana');
   res.set('Cache-Control', 'no-store');
   res.json(r);
 });
@@ -42,6 +69,7 @@ router.get('/historial', async (req: Request, res: Response) => {
     return;
   }
   const r = await listarHistorialAvisos(req.user!.sub, parsed.data.antes);
+  await registrarLecturaCompania(req, r.avisos, 'historial');
   res.set('Cache-Control', 'no-store');
   res.json(r);
 });

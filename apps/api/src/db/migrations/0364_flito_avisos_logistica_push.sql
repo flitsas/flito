@@ -13,6 +13,8 @@
 --      `NOT VALID` + `VALIDATE`: las filas existentes (solo `solicitud_retirada`, completas) cumplen.
 --   4. Índices: único parcial `(usuario_id, clave)` (los NULL no chocan: el único viejo
 --      `(usuario_id, tipo, concepto, registro_id)` se queda) e índice parcial de la cola del push.
+--      Historial RN-AV6: paginación por cursor, `(usuario_id, creado_en DESC, id DESC)` (el orden de la página y la
+--      comparación fila contra fila del cursor).
 --   5. Tabla `flito_push_suscripciones`: el `endpoint` es una capacidad (único; nunca se loguea ni se devuelve).
 -- Sin BEGIN/COMMIT propio: el runner envuelve el archivo en una transacción (README de migraciones). Idempotente:
 -- IF NOT EXISTS, DROP CONSTRAINT IF EXISTS + ADD; la 2.ª corrida no cambia nada.
@@ -76,6 +78,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_flito_avisos_usuario_clave
   ON flito_avisos_usuario (usuario_id, clave) WHERE clave IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_flito_avisos_usuario_push_pendiente
   ON flito_avisos_usuario (push_proximo_en) WHERE push_estado = 'pendiente';
+CREATE INDEX IF NOT EXISTS idx_flito_avisos_usuario_historial
+  ON flito_avisos_usuario (usuario_id, creado_en DESC, id DESC);
 
 -- 5. Suscripciones de web push ───────────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS flito_push_suscripciones (
