@@ -1,4 +1,4 @@
--- 0364_flito_avisos_logistica_push.sql
+-- 0362_flito_avisos_logistica_push.sql
 -- Épica #15021 «Logística: la recogida del día», bloque 5 (avisos de logística y web push) — ADR-0062 (f) W1 e (i) AV1,
 -- diseño docs/diseno/epica-15021-logistica-recogida-del-dia.md §5.5. Autor: equipo FLITO.
 --

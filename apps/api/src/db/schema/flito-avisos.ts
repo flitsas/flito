@@ -4,7 +4,7 @@
 // del titular (Ley 1581). `varchar` + CHECK y no `pgEnum`, como `flito_soat.origen` (sin la trampa 55P04).
 // Lo crea la migración 0318; la API de lectura y la purga (90/180 días) llegan en el Bloque 2.
 //
-// Épica #15021 (ADR-0062 (i) AV1, diseño §5.5; migración 0364): se generaliza a los avisos de logística.
+// Épica #15021 (ADR-0062 (i) AV1, diseño §5.5; migración 0362): se generaliza a los avisos de logística.
 //   · `concepto`, `registro_id` y `motivo` admiten NULL; `flito_avisos_usuario_solicitud_chk` los sigue exigiendo
 //     en `solicitud_retirada`, así que lo existente no cambia.
 //   · Referencias tipadas (`ref_tipo` + `ref_id`, `organismo_codigo`, `compania_id`, `cantidad`): ningún dato del

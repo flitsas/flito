@@ -11191,10 +11191,10 @@ paths:
                                 - rechazado
                                 - en_proceso
                                 - aceptado
+                                - fallido
                                 - no_enviado
                                 - encolado
                                 - emitido
-                                - fallido
                             facturaNumero:
                               type:
                                 - string
@@ -11816,10 +11816,10 @@ paths:
                     - rechazado
                     - en_proceso
                     - aceptado
+                    - fallido
                     - no_enviado
                     - encolado
                     - emitido
-                    - fallido
                 periodo:
                   type: string
                   enum:
@@ -11984,10 +11984,10 @@ paths:
                     - rechazado
                     - en_proceso
                     - aceptado
+                    - fallido
                     - no_enviado
                     - encolado
                     - emitido
-                    - fallido
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -12227,23 +12227,23 @@ paths:
                         type: number
                       aceptado:
                         type: number
+                      fallido:
+                        type: number
                       no_enviado:
                         type: number
                       encolado:
                         type: number
                       emitido:
                         type: number
-                      fallido:
-                        type: number
                     required:
                       - anulado
                       - rechazado
                       - en_proceso
                       - aceptado
+                      - fallido
                       - no_enviado
                       - encolado
                       - emitido
-                      - fallido
                   - type: object
                     properties:
                       total:
@@ -15730,53 +15730,312 @@ paths:
                   avisos:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        id:
-                          type: string
-                        tipo:
-                          type: string
-                          enum:
-                            - solicitud_retirada
-                        concepto:
-                          type: string
-                          enum:
-                            - soat
-                            - impuesto
-                        motivo:
-                          type: string
-                          enum:
-                            - anulado
-                            - abortado
-                            - revocado
-                        idFlit:
-                          type:
-                            - string
-                            - "null"
-                        placa:
-                          type:
-                            - string
-                            - "null"
-                        creadoEn:
-                          type: string
-                        vistoEn:
-                          type:
-                            - string
-                            - "null"
-                      required:
-                        - id
-                        - tipo
-                        - concepto
-                        - motivo
-                        - idFlit
-                        - placa
-                        - creadoEn
-                        - vistoEn
+                      anyOf:
+                        - "$ref": "#/components/schemas/Forma-48f280748f"
+                        - "$ref": "#/components/schemas/Forma-44dd770d92"
                   noVistos:
                     type: number
                 required:
                   - avisos
                   - noVistos
+        "401":
+          description: "Token ausente, inválido o revocado."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/avisos/historial:
+    get:
+      operationId: get-api-flito-avisos-historial
+      tags:
+        - flito-avisos
+      summary: GET /api/flito/avisos/historial
+      description: "Fuente: apps/api/src/modules/flito-avisos/flito-avisos.routes.ts."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: antes
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: "Parámetro antes, validado con el esquema de Zod de la ruta."
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  avisos:
+                    type: array
+                    items:
+                      anyOf:
+                        - "$ref": "#/components/schemas/Forma-48f280748f"
+                        - "$ref": "#/components/schemas/Forma-44dd770d92"
+                  siguiente:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - avisos
+                  - siguiente
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "401":
+          description: "Token ausente, inválido o revocado."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/avisos/push/clave-publica:
+    get:
+      operationId: get-api-flito-avisos-push-clave-publica
+      tags:
+        - flito-avisos
+      summary: GET /api/flito/avisos/push/clave-publica
+      description: "Fuente: apps/api/src/modules/flito-avisos/flito-avisos-push.routes.ts."
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clave:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - clave
+        "401":
+          description: "Token ausente, inválido o revocado."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/avisos/push/suscripciones:
+    post:
+      operationId: post-api-flito-avisos-push-suscripciones
+      tags:
+        - flito-avisos
+      summary: POST /api/flito/avisos/push/suscripciones
+      description: "Fuente: apps/api/src/modules/flito-avisos/flito-avisos-push.routes.ts."
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  minLength: 1
+                keys:
+                  type: object
+                  properties:
+                    p256dh:
+                      type: string
+                      minLength: 1
+                      maxLength: 200
+                    auth:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                  required:
+                    - p256dh
+                    - auth
+                plataforma:
+                  type: string
+                  enum:
+                    - otro
+                    - ios_pwa
+                    - android
+                    - escritorio
+                expirationTime:
+                  type:
+                    - number
+                    - "null"
+              required:
+                - endpoint
+                - keys
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "201":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                required:
+                  - ok
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
+        "401":
+          description: "Token ausente, inválido o revocado."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/flito/avisos/push/suscripciones/baja:
+    post:
+      operationId: post-api-flito-avisos-push-suscripciones-baja
+      tags:
+        - flito-avisos
+      summary: POST /api/flito/avisos/push/suscripciones/baja
+      description: "Fuente: apps/api/src/modules/flito-avisos/flito-avisos-push.routes.ts."
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  minLength: 1
+              required:
+                - endpoint
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                required:
+                  - ok
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      code:
+                        type: string
+                    required:
+                      - error
+                      - code
         "401":
           description: "Token ausente, inválido o revocado."
           content:
@@ -124081,10 +124340,10 @@ paths:
                             - rechazado
                             - en_proceso
                             - aceptado
+                            - fallido
                             - no_enviado
                             - encolado
                             - emitido
-                            - fallido
                         estadoDian:
                           type:
                             - string
@@ -148096,6 +148355,78 @@ components:
         - creados
         - aprobados
         - enCursoHoy
+    Forma-44dd770d92:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tipo:
+          type: string
+          enum:
+            - entregado
+            - ot_asignada
+            - ot_cerrada
+            - novedad_recogida
+            - llegada_flit
+            - entrega_programada
+            - alerta_sin_recoger
+            - alerta_ot_abierta
+            - alerta_en_flit
+        concepto:
+          type: "null"
+        motivo:
+          type: "null"
+        idFlit:
+          type: "null"
+        placa:
+          type: "null"
+        refTipo:
+          type:
+            - string
+            - "null"
+          enum:
+            - traslado
+            - novedad
+            - recogida
+            - recogida_ot
+            - null
+        refId:
+          type:
+            - string
+            - "null"
+        organismoNombre:
+          type:
+            - string
+            - "null"
+        companiaNombre:
+          type:
+            - string
+            - "null"
+        cantidad:
+          type:
+            - number
+            - "null"
+        id:
+          type: string
+        creadoEn:
+          type: string
+        vistoEn:
+          type:
+            - string
+            - "null"
+      required:
+        - tipo
+        - concepto
+        - motivo
+        - idFlit
+        - placa
+        - refTipo
+        - refId
+        - organismoNombre
+        - companiaNombre
+        - cantidad
+        - id
+        - creadoEn
+        - vistoEn
     Forma-45e9dc9384:
       description: Forma que comparten varias operaciones.
       type: object
@@ -148602,6 +148933,65 @@ components:
         - generadoEn
         - generadoPor
         - enviadoEn
+    Forma-48f280748f:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tipo:
+          type: string
+          enum:
+            - solicitud_retirada
+        concepto:
+          type: string
+          enum:
+            - soat
+            - impuesto
+        motivo:
+          type: string
+          enum:
+            - anulado
+            - abortado
+            - revocado
+        idFlit:
+          type:
+            - string
+            - "null"
+        placa:
+          type:
+            - string
+            - "null"
+        refTipo:
+          type: "null"
+        refId:
+          type: "null"
+        organismoNombre:
+          type: "null"
+        companiaNombre:
+          type: "null"
+        cantidad:
+          type: "null"
+        id:
+          type: string
+        creadoEn:
+          type: string
+        vistoEn:
+          type:
+            - string
+            - "null"
+      required:
+        - tipo
+        - concepto
+        - motivo
+        - idFlit
+        - placa
+        - refTipo
+        - refId
+        - organismoNombre
+        - companiaNombre
+        - cantidad
+        - id
+        - creadoEn
+        - vistoEn
     Forma-490012a02b:
       description: Forma que comparten varias operaciones.
       type: object
