@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import FlitModal from '../../flit/FlitModal';
+import InlineAlert from '../../flit/InlineAlert';
 import { formatoPlaca } from '../../flit/Placa';
 import { FlitField, flitInp } from '../../flit/flitPageKit';
 import { lista, plural } from '../../../lib/recogidaHoy';
@@ -23,6 +24,11 @@ interface Props {
   focoExtra: string | null;
   /** Al volver de «Agregar» sin agregar, el foco va a «Agregar uno que no está en la lista». */
   focoAgregar: boolean;
+  /**
+   * Una frase tras un 409 `VERSION_OT` al marcar (la ruta ya se recargó). Va en el pie, junto a la acción, sin botón: se
+   * va con la siguiente marca o al salir de la parada.
+   */
+  aviso: string | null;
   onVolver: () => void;
   onMarcar: (item: DocumentoVista, m: Marca) => void;
   onAgregar: (placa?: string) => void;
@@ -32,7 +38,8 @@ interface Props {
 }
 
 export default function ParadaOt({
-  p, puedeMarcar, tarjetas, abiertas, focoExtra, focoAgregar, onVolver, onMarcar, onAgregar, onCerrar, onAbrirParada, onAgregarDesdeConflicto,
+  p, puedeMarcar, tarjetas, abiertas, focoExtra, focoAgregar, aviso, onVolver, onMarcar, onAgregar, onCerrar, onAbrirParada,
+  onAgregarDesdeConflicto,
 }: Props) {
   const [busca, setBusca] = useState('');
   const [faltan, setFaltan] = useState<DocumentoVista[] | null>(null);
@@ -104,6 +111,9 @@ export default function ParadaOt({
             <Mas size={20} aria-hidden="true" className="shrink-0" />Agregar uno que no está en la lista
           </button>
           <PieFijo>
+            {aviso && (
+              <InlineAlert tono="warn"><p className="mx-0 mt-0 text-base">{aviso}</p></InlineAlert>
+            )}
             <p className={`mx-0 mt-0 text-base font-semibold ${T_PRIMARIO}`}>{quedan === 0 ? 'Todos marcados.' : quedan === 1 ? 'Falta 1 por marcar.' : `Faltan ${quedan} por marcar.`}</p>
             <button ref={continuar} type="button" className={btnPrimarioAncho} onClick={alContinuar}>Continuar al cierre</button>
           </PieFijo>

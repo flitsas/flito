@@ -7,12 +7,18 @@
 
 import {
   MIN_NOMBRE_FIRMANTE_CIERRE,
+  type CodigoErrorModuloRecogida, type CodigoErrorOtEnRuta, type CodigoErrorRuta,
   type CompaniaParadaDto, type ExtraParadaDto, type ItemParadaDto, type MarcarItemCuerpo, type ParadaRutaDto, type PrevioExtra,
   type ResultadoExtra, type TipoDocumentoRecogida,
 } from '@operaciones/shared-types';
 import type { ConflictoCampo, ContextoCampo, PendingOp } from '../../../lib/offlineQueue';
 
 export type Marca = MarcarItemCuerpo['resultado'];
+
+/** Los códigos de error que la ruta compara, tipados contra los catálogos del contrato (N7): uno mal escrito no compila. */
+export type CodigoRuta = CodigoErrorRuta | CodigoErrorOtEnRuta | CodigoErrorModuloRecogida;
+export const esCodigo = (codigo: string | null | undefined, ...esperados: readonly CodigoRuta[]): boolean =>
+  !!codigo && (esperados as readonly string[]).includes(codigo);
 
 /** Rutas del API de la ruta del mensajero (todas con `Idempotency-Key`, vía la cola de campo). */
 export const RUTA_RECOGIDA = '/flito/logistica/recogida';
@@ -143,7 +149,11 @@ export interface ResumenCierre {
   sinTramite: number;
   porRevisar: number;
   lotes: LoteVista[];
-  /** S5 + R6: sin recogidos, sin trámite ni extras por revisar se cierra sin firma. */
+  /**
+   * La regla de la API (N1/N10): firma si hay algún `recogido` o algún extra `pendiente_tramite`. Más R6 (§3.9): un extra
+   * «por revisar» en cola puede resultar recogido o sin trámite, y el cierre en cola sin firma caería en 400. Si la API pide
+   * la firma igual (400 `FIRMA_REQUERIDA`), el cierre la muestra (B1).
+   */
   firmaRequerida: boolean;
 }
 
@@ -173,7 +183,7 @@ export const nombreFirmanteValido = (nombre: string) =>
 // ── Cambios que no se guardaron (§4.9) ──────────────────────────────────────────────────────────────────────────────
 
 export type TipoTarjetaConflicto =
-  | 'reasignada' | 'liberada' | 'cerrada' | 'devuelto' | 'reubicado' | 'ya_recogido' | 'cierre_motivo' | 'otro';
+  | 'reasignada' | 'liberada' | 'cerrada' | 'devuelto' | 'reubicado' | 'ya_recogido' | 'version' | 'cierre_motivo' | 'otro';
 
 export interface TarjetaConflicto {
   id: string;
@@ -190,13 +200,16 @@ export interface TarjetaConflicto {
   claves: string[];
 }
 
-const POR_OT: Partial<Record<string, TipoTarjetaConflicto>> = { OT_REASIGNADA: 'reasignada', OT_LIBERADA: 'liberada', OT_CERRADA: 'cerrada' };
-const POR_DOCUMENTO: Partial<Record<string, TipoTarjetaConflicto>> = { ITEM_DEVUELTO: 'devuelto', ITEM_REUBICADO: 'reubicado', DOCUMENTO_YA_RECOGIDO: 'ya_recogido' };
+const POR_OT: Partial<Record<CodigoRuta, TipoTarjetaConflicto>> = { OT_REASIGNADA: 'reasignada', OT_LIBERADA: 'liberada', OT_CERRADA: 'cerrada' };
+/** `VERSION_OT` (en cola): la licencia cambió de parada dos veces mientras llegaba la marca o el extra. Una por placa. */
+const POR_DOCUMENTO: Partial<Record<CodigoRuta, TipoTarjetaConflicto>> = {
+  ITEM_DEVUELTO: 'devuelto', ITEM_REUBICADO: 'reubicado', DOCUMENTO_YA_RECOGIDO: 'ya_recogido', VERSION_OT: 'version',
+};
 
 function tipoDe(c: ConflictoCampo): TipoTarjetaConflicto {
-  const porOt = c.codigo ? POR_OT[c.codigo] : undefined;
+  const porOt = c.codigo ? POR_OT[c.codigo as CodigoRuta] : undefined;
   if (porOt) return porOt;
-  const porDoc = c.codigo ? POR_DOCUMENTO[c.codigo] : undefined;
+  const porDoc = c.codigo ? POR_DOCUMENTO[c.codigo as CodigoRuta] : undefined;
   if (porDoc) return porDoc;
   if (c.status === 422 && c.contexto?.accion === 'cerrar') return 'cierre_motivo';
   return 'otro';
@@ -209,7 +222,7 @@ export function tarjetasDeConflictos(conflictos: readonly ConflictoCampo[]): Tar
     const tipo = tipoDe(c);
     const ctx = c.contexto;
     const otId = ctx?.otId ?? null;
-    const porDocumento = tipo === 'devuelto' || tipo === 'reubicado' || tipo === 'ya_recogido';
+    const porDocumento = tipo === 'devuelto' || tipo === 'reubicado' || tipo === 'ya_recogido' || tipo === 'version';
     const id = porDocumento ? c.key : `${tipo}:${otId ?? c.key}`;
     const t = tarjetas.get(id) ?? {
       id, tipo, otId, organismo: ctx?.organismoNombre ?? 'esta parada', recogida: ctx?.recogidaNumero ?? null,
@@ -223,9 +236,12 @@ export function tarjetasDeConflictos(conflictos: readonly ConflictoCampo[]): Tar
   return [...tarjetas.values()];
 }
 
-/** Un rechazo con señal que la pantalla también deja en «Cambios que no se guardaron». */
+/**
+ * Un rechazo con señal que la pantalla también deja en «Cambios que no se guardaron». No pasan: el ítem que otro se llevó
+ * y aquí se marcó «No estaba» (coherente) ni `VERSION_OT`, que con señal recarga la ruta con un aviso.
+ */
 export const esConflictoDeMarca = (marca: Marca) => (_status: number, codigo: string | null) =>
-  !(codigo === 'ITEM_REUBICADO' && marca === 'no_estaba'); // otro se la llevó y aquí dijo «No estaba»: coherente, sin tarjeta
+  !esCodigo(codigo, 'VERSION_OT') && !(esCodigo(codigo, 'ITEM_REUBICADO') && marca === 'no_estaba');
 /** Al cerrar con señal solo pasan a tarjeta los que sacan la parada de la ruta; el resto se dice en la pantalla (§7). */
 export const esConflictoDeCierre = (_status: number, codigo: string | null) =>
-  codigo === 'OT_REASIGNADA' || codigo === 'OT_LIBERADA' || codigo === 'OT_CERRADA';
+  esCodigo(codigo, 'OT_REASIGNADA', 'OT_LIBERADA', 'OT_CERRADA');

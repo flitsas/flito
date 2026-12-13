@@ -10,8 +10,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
-import type {
-  CerrarOtCuerpo, CierreOtDto, ExtraCuerpo, ExtraParadaDto, ExtraResultadoDto, ItemParadaDto, MarcarItemCuerpo, RutaEntrega,
+import {
+  MENSAJE_LT_NO_ENCONTRADA,
+  type CerrarOtCuerpo, type CierreOtDto, type ExtraCuerpo, type ExtraParadaDto, type ExtraResultadoDto, type ItemParadaDto,
+  type MarcarItemCuerpo, type RutaEntrega,
 } from '@operaciones/shared-types';
 import { cerrarSesionVencida } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -36,7 +38,7 @@ import CierreOt, {
 } from '../components/flito/ruta/CierreOt';
 import { anuncioExtra } from '../components/flito/ruta/ItemParada';
 import {
-  ESPERA_CIERRE_MS, ESPERA_MARCA_MS, colaDeParadas, contextoDe, esConflictoDeCierre, esConflictoDeMarca, ordenarParadas, paradaVista,
+  ESPERA_CIERRE_MS, ESPERA_MARCA_MS, colaDeParadas, contextoDe, esCodigo, esConflictoDeCierre, esConflictoDeMarca, ordenarParadas, paradaVista,
   pathCerrar, pathExtra, pathMarcar, placaLimpia, resumenCierre, tarjetasDeConflictos,
   type DocumentoVista, type Marca, type ParadaVista, type TarjetaConflicto,
 } from '../components/flito/ruta/paradas';
@@ -80,6 +82,8 @@ export default function FlitoRuta() {
   const [vista, setVista] = useState<'ruta' | 'recogidas'>('ruta');
   const [sinParadaAbierto, setSinParadaAbierto] = useState(false);
   const [foco, setFoco] = useState<{ extra: string | null; agregar: boolean } | null>(null);
+  /** 409 `VERSION_OT` con señal al marcar: la parada lo dice en una frase hasta la siguiente marca o hasta salir de ella. */
+  const [avisoParada, setAvisoParada] = useState<{ otId: string; texto: string } | null>(null);
   const [anuncio, setAnuncio] = useState('');
   const tituloParadas = useRef<HTMLHeadingElement>(null);
   const tarjetasRef = useRef(new Map<string, HTMLButtonElement>());
@@ -148,10 +152,12 @@ export default function FlitoRuta() {
   const irAParada = (otId: string) => {
     volverAFoco.current = otId;
     setFoco(null);
+    setAvisoParada(null);
     navigate(urlParada(otId), { state: { desde: 'lista' } satisfies EstadoNav });
   };
   const irALista = () => {
     setFoco(null);
+    setAvisoParada(null);
     if (nav.desde === 'lista') navigate(-1); else navigate(BASE, { replace: true });
   };
   /** Desde «Agregar», «Cerrar» o «Parada cerrada» directo a Mi ruta. */
@@ -165,6 +171,7 @@ export default function FlitoRuta() {
   };
   const hijo = (p: ParadaVista, destino: 'agregar' | 'cerrar', extra: EstadoNav) => {
     setFoco(null);
+    setAvisoParada(null);
     navigate(`${urlParada(p.dto.otId)}/${destino}`, { state: { desde: 'parada', paradaDesdeLista: nav.desde === 'lista', ...extra } satisfies EstadoNav });
   };
 
@@ -172,16 +179,22 @@ export default function FlitoRuta() {
   const marcar = async (p: ParadaVista, item: DocumentoVista, m: Marca) => {
     const original: ItemParadaDto = p.dto.documentos.find((d) => d.itemId === item.itemId) ?? item;
     const placa = formatoPlaca(item.placa);
+    setAvisoParada(null);
     ponerItem(p.dto.otId, { ...original, estado: m });
     anunciar(m === 'recogido' ? `${placa}: recogida.` : `${placa}: no estaba. Vuelve a pendientes.`);
     try {
+      // Si la parada tiene algo en cola, la marca va detrás (B1): queda «Sin enviar» hasta que salga en orden.
       const r = await submitCampo(pathMarcar(item.itemId), { resultado: m } satisfies MarcarItemCuerpo, 'Marca',
         contextoDe(p.dto, { accion: 'marcar', itemId: item.itemId, placa: item.placa, resultado: m }),
         { timeoutMs: ESPERA_MARCA_MS, encolarSiFallaServidor: true, conflictoSi: esConflictoDeMarca(m) });
       if (!r.queued && r.result) ponerItem(p.dto.otId, r.result as ItemParadaDto);
-    } catch {
+    } catch (e) {
       // Rechazada: vuelve a como estaba y se recarga. Si quedó en «Cambios que no se guardaron», la tarjeta lo explica.
       ponerItem(p.dto.otId, original);
+      // 409 `VERSION_OT`: la licencia cambió de parada dos veces mientras se marcaba. No es tarjeta: aviso de una frase.
+      if (e instanceof HttpError && esCodigo(e.codigo, 'VERSION_OT')) {
+        setAvisoParada({ otId: p.dto.otId, texto: `${placa} cambió de parada mientras la marcaba: revise cómo quedó.` });
+      }
       void cargar();
     }
   };
@@ -214,9 +227,17 @@ export default function FlitoRuta() {
       volverAParada(p.dto.otId);
       return null;
     } catch (e) {
+      if (!(e instanceof HttpError)) return 'No pudimos agregarla. Revise la placa e inténtelo de nuevo.';
       // La parada ya no es suya o se cerró: la recarga la saca y su tarjeta lo explica en Mi ruta.
-      if (e instanceof HttpError && esConflictoDeCierre(e.status, e.codigo)) { void cargar(); return null; }
-      if (e instanceof HttpError && e.status === 403) return 'No tiene permiso para agregar documentos. Pídaselo a Operaciones.';
+      if (esConflictoDeCierre(e.status, e.codigo)) { void cargar(); return null; }
+      // 409 `VERSION_OT`: la licencia cambió de parada dos veces mientras se agregaba. Se recarga y se dice en una frase.
+      if (esCodigo(e.codigo, 'VERSION_OT')) {
+        void cargar();
+        return 'Esa licencia cambió de parada mientras la agregaba: revise la parada e inténtelo de nuevo.';
+      }
+      // 422 `LICENCIA_NO_ENCONTRADA`, también con el vehículo de otro proveedor: el mensaje único no dice si existe (AC6).
+      if (esCodigo(e.codigo, 'LICENCIA_NO_ENCONTRADA')) return `${MENSAJE_LT_NO_ENCONTRADA}. Revise la placa y, si la tiene en la mano, avise a Operaciones.`;
+      if (e.status === 403) return 'No tiene permiso para agregar documentos. Pídaselo a Operaciones.';
       return 'No pudimos agregarla. Revise la placa e inténtelo de nuevo.';
     }
   };
@@ -244,8 +265,10 @@ export default function FlitoRuta() {
       ...(geo.lat && geo.lng && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
     };
     try {
-      const r = await submitCampo(pathCerrar(p.dto.otId), cuerpo, 'Cierre', contextoDe(p.dto, { accion: 'cerrar' }),
-        { timeoutMs: ESPERA_CIERRE_MS, encolarSiFallaServidor: true, avisarLimite: true, conflictoSi: esConflictoDeCierre });
+      // B1: antes sale lo que la parada tiene en cola; si algo sigue sin poder enviarse, el cierre se encola detrás.
+      const r = await submitCampo(pathCerrar(p.dto.otId), cuerpo, 'Cierre', contextoDe(p.dto, { accion: 'cerrar' }), {
+        timeoutMs: ESPERA_CIERRE_MS, encolarSiFallaServidor: true, avisarLimite: true, conflictoSi: esConflictoDeCierre, enviarColaDeOtAntes: true,
+      });
       const cerrada: EstadoParadaCerrada = {
         otId: p.dto.otId, organismo: p.dto.organismo.nombre, recogida: p.dto.recogida.numero,
         recogidos: resumen.recogidos, noEstaban: resumen.noEstaban, lotes,
@@ -257,9 +280,10 @@ export default function FlitoRuta() {
       return null;
     } catch (e) {
       if (!(e instanceof HttpError)) return 'otro';
-      if (e.codigo === 'FIRMA_REQUERIDA') return 'firma';
-      if (e.codigo === 'ITEMS_SIN_MARCAR') { void cargar(); return 'sin_marcar'; }
-      if (e.codigo === 'MOTIVO_LLEGADA_INVALIDO') { void cargar(); return 'motivo'; }
+      // 400: la API tiene algo que firmar que la pantalla no veía. El cierre muestra la firma y la ruta se recarga.
+      if (esCodigo(e.codigo, 'FIRMA_REQUERIDA')) { void cargar(); return 'firma'; }
+      if (esCodigo(e.codigo, 'ITEMS_SIN_MARCAR')) { void cargar(); return 'sin_marcar'; }
+      if (esCodigo(e.codigo, 'MOTIVO_LLEGADA_INVALIDO')) { void cargar(); return 'motivo'; }
       if (esConflictoDeCierre(e.status, e.codigo)) { void cargar(); irAListaDesdeHijo(); return null; }
       if (e.status === 403) return 'permiso';
       if (e.status === 429) return 'limite';
@@ -309,6 +333,7 @@ export default function FlitoRuta() {
             {(p) => (
               <ParadaOt p={p} puedeMarcar={puedeConfirmar} tarjetas={tarjetas.filter((t) => t.otId === p.dto.otId)} abiertas={abiertas}
                 focoExtra={foco?.extra ?? null} focoAgregar={foco?.agregar ?? false}
+                aviso={avisoParada?.otId === p.dto.otId ? avisoParada.texto : null}
                 onVolver={irALista}
                 onMarcar={(item, m) => { void marcar(p, item, m); }}
                 onAgregar={(placa) => hijo(p, 'agregar', { placa })}

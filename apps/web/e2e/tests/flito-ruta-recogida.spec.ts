@@ -29,8 +29,13 @@ const CANDIDATOS: Record<string, unknown[]> = {
   NOM000: [cand({ tramiteId: 't-v', idFlit: 'FLIT-10', companiaNombre: 'Compañía Que No Debe Verse' })],
   // Igual, pero Operaciones recibe del servidor el motivo específico.
   ESP000: [cand({ tramiteId: 't-e', idFlit: 'FLIT-11', companiaNombre: 'Compañía Que No Debe Verse' })],
+  // B2a: la LT ya está en una recogida asignada (`en_ot`): el servidor responde duplicado con su motivo.
+  ENT000: [cand({ tramiteId: 't-o', idFlit: 'FLIT-12' })],
+  // B2a: la LT seguía en el pool (`generado` o excluida): el escaneo la adopta como una recogida normal (aquí, VIN distinto).
+  GEN000: [cand({ tramiteId: 't-g', idFlit: 'FLIT-13' })],
 };
 const MOTIVO_ESPECIFICO = 'El trámite de esta placa aún no tiene compañía FLITO asignada.';
+const MOTIVO_EN_OT = 'Esta licencia está en una recogida asignada: se marca desde su parada en Mi ruta.';
 
 interface Espias { escanear: Array<Record<string, unknown>>; confirmar: Array<Record<string, unknown>>; claves: Array<string | undefined>; consola: string[]; rechazarPendiente: boolean }
 
@@ -60,6 +65,12 @@ async function preparar(page: Page, funciones: readonly string[] = FUNCIONES): P
     }
     if (b.placa === 'ESP000') {
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ resultado: 'sin_match', motivo: MOTIVO_ESPECIFICO, idFlit: 'FLIT-11', placa: b.placa, vin: '' }) });
+    }
+    if (b.placa === 'ENT000') {
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...base, resultado: 'duplicado', motivo: MOTIVO_EN_OT }) });
+    }
+    if (b.placa === 'GEN000') {
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...base, resultado: 'novedad', documentoId: `doc-${n}` }) });
     }
     const multiple = b.placa === 'MUL111' && !b.tramiteId && !b.dejarPendiente;
     const body = multiple
@@ -321,13 +332,34 @@ test.describe('HU #14111 — Confirmar recogida con firma del funcionario', () =
     await expect(tarjeta.getByText('Compañía Que No Debe Verse')).toHaveCount(0);
   });
 
+  test('B2a: la LT de una recogida asignada (`en_ot`) queda «Ya registrada» con el motivo del servidor, no «ya fue recogida»', async ({ page }) => {
+    const e = await preparar(page);
+    await agregarManual(page, 'ENT000', '10038156343', 'LT10000848807');
+    const tarjeta = page.getByRole('article', { name: 'Licencia ENT000' });
+    await expect(tarjeta.getByText('Ya registrada')).toBeVisible();
+    await expect(tarjeta.getByText(MOTIVO_EN_OT, { exact: true })).toBeVisible();
+    await expect(tarjeta.getByText('Esta licencia ya fue recogida. No se incluye de nuevo.')).toHaveCount(0);
+    expect(e.escanear.at(-1)).toMatchObject({ placa: 'ENT000' });
+  });
+
+  test('B2a: la LT que seguía en el pool (`generado` o excluida) se adopta: llega `novedad` y entra al acta, no «Ya registrada»', async ({ page }) => {
+    const e = await preparar(page);
+    await agregarManual(page, 'GEN000', '10038156344', 'LT10000848808');
+    const tarjeta = page.getByRole('article', { name: 'Licencia GEN000' });
+    await expect(tarjeta.getByText('Con novedad')).toBeVisible();
+    await expect(tarjeta.getByText(/El VIN no coincide con el del vehículo/)).toBeVisible();
+    await expect(tarjeta.getByText('Ya registrada')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Continuar a la firma \(1\)/ })).toBeVisible();
+    expect(e.escanear.at(-1)).toMatchObject({ placa: 'GEN000' });
+  });
+
   test('AC4: sin la función no se ofrece dejar pendiente', async ({ page }) => {
     const e = await preparar(page);
     await agregarManual(page, 'MUL111', '10038156341', 'LT10000848805');
     const hoja = page.getByRole('dialog', { name: /MUL111 tiene varios trámites/ });
     await expect(hoja.getByRole('button', { name: /FLIT-31/ })).toBeEnabled();
     await expect(hoja.getByRole('button', { name: /dejar pendiente/ })).toHaveCount(0);
-    await expect(hoja.getByText(/deja la licencia pendiente/)).toHaveCount(0);
+    await expect(hoja.getByText(/deje la licencia pendiente/)).toHaveCount(0);
     expect(e.escanear.every((b) => !b.dejarPendiente)).toBe(true);
   });
 

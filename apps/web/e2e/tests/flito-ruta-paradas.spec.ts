@@ -5,9 +5,10 @@
 // cambios sin enviar al cerrar sesión (PT6). La placa nunca va en la URL; nombres, placas y compañías son de prueba.
 
 import type { Page, Route } from '@playwright/test';
-import type {
-  CerrarOtCuerpo, CierreOtDto, CompaniaParadaDto, DestinoLogistica, ExtraCuerpo, ExtraResultadoDto, ItemParadaDto, MarcarItemCuerpo,
-  MiRutaDto, ParadaRutaDto, PrevioExtra, ResultadoExtra,
+import {
+  MENSAJE_LT_NO_ENCONTRADA,
+  type CerrarOtCuerpo, type CierreOtDto, type CompaniaParadaDto, type DestinoLogistica, type ExtraCuerpo, type ExtraResultadoDto,
+  type ItemParadaDto, type MarcarItemCuerpo, type MiRutaDto, type ParadaRutaDto, type PrevioExtra, type ResultadoExtra,
 } from '@operaciones/shared-types';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, MENSAJERO_USER } from '../helpers/auth';
@@ -180,6 +181,39 @@ const enCelular = (page: Page, almacen: 'campo-pending' | 'campo-conflictos' | '
       c.onerror = () => { reject(c.error); db.close(); };
     };
   }), almacen);
+
+/** Los conflictos guardados en el celular: su código y los campos de su body (sin leer la firma), para ver qué conservó. */
+const conflictosEnCelular = (page: Page) => page.evaluate(() =>
+  new Promise<Array<{ codigo: string | null; campos: string[] }>>((resolve, reject) => {
+    const req = indexedDB.open('flito-offline');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const g = db.transaction('campo-conflictos', 'readonly').objectStore('campo-conflictos').getAll();
+      g.onsuccess = () => {
+        const todos = g.result as Array<{ codigo: string | null; body: Record<string, unknown> | null }>;
+        resolve(todos.map((c) => ({ codigo: c.codigo, campos: Object.keys(c.body ?? {}).sort() })));
+        db.close();
+      };
+      g.onerror = () => { reject(g.error); db.close(); };
+    };
+  }));
+
+/** Deja un registro en la BD de campo tal como lo habría dejado otra sesión del celular (datos de prueba). */
+const sembrar = (page: Page, almacen: 'campo-pending' | 'campo-conflictos', registro: Record<string, unknown>) => page.evaluate(
+  ({ nombre, r }) => new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open('flito-offline');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(nombre, 'readwrite');
+      tx.objectStore(nombre).put(r);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  }),
+  { nombre: almacen, r: registro },
+);
 
 test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque 2)', () => {
   // El cierre manda la ubicación del momento (RN-07, best-effort): con el permiso dado la respuesta es inmediata y se verifica.
@@ -372,7 +406,7 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
   test('los rechazos del cierre se dicen en la pantalla y la parada reasignada vuelve a Mi ruta con su tarjeta', async ({ page }) => {
     const s = await entrar(page);
     const fallas: Array<[number, Record<string, unknown>]> = [
-      [422, { error: RAW, codigo: 'FIRMA_REQUERIDA', otId: 'ot-mzl' }],
+      [400, { error: RAW, codigo: 'FIRMA_REQUERIDA', otId: 'ot-mzl' }],
       [409, { error: RAW, codigo: 'ITEMS_SIN_MARCAR', otId: 'ot-mzl' }],
       [403, { error: RAW }],
       [429, { error: RAW }],
@@ -804,5 +838,279 @@ test.describe('FLITO — Mi ruta · paradas del mensajero (Épica #15021, bloque
     await expect(page).toHaveURL(/\/login/);
     await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
     await expect.poll(() => enCelular(page, 'ruta-cache')).toBe(0);
+  });
+
+  // ── Ronda 2 (B1–B5, N6, delta de contrato de B2a) ──────────────────────────────────────────────────────────────
+
+  test('B1: con algo de la parada en cola, la corrección sale detrás en orden y el cierre manda antes esa cola', async ({ page }) => {
+    const s = await entrar(page);
+    const orden: string[] = [];
+    await page.route(/\/recogida\/(items\/[^/]+\/marcar|ots\/[^/]+\/cerrar)$/, (route) => {
+      orden.push(`${route.request().url().endsWith('/cerrar') ? 'cerrar' : 'marcar'}:${idDe(route)}`);
+      return route.fallback();
+    });
+    const caido = { 'i-402': true, 'i-407': true } as Record<string, boolean>;
+    const intentos: Array<string | undefined> = [];
+    await page.route(/\/recogida\/items\/i-40[27]\/marcar$/, (route) => {
+      const itemId = idDe(route);
+      if (!caido[itemId]) return route.fallback();
+      if (itemId === 'i-402') intentos.push(claveDe(route));
+      return json(route, { error: RAW }, 503);
+    });
+    await abrir(page, BOGOTA.nombre);
+    const docs = page.getByRole('list', { name: `Documentos de ${BOGOTA.nombre}` }).getByRole('listitem');
+
+    // El servidor no responde: «La recogí» queda en el celular.
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect(docs.nth(0)).toContainText('Sin enviar: se envía al recuperar la señal.');
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(1);
+
+    // Ya responde, pero nadie pulsó «Enviar ahora»: la corrección no se adelanta a la marca vieja, sale detrás.
+    caido['i-402'] = false;
+    await marcar(page, 'ZZD 402', 'No estaba');
+    await expect.poll(() => s.marcas.length).toBe(2);
+    expect(s.marcas.map((m) => [m.itemId, m.cuerpo.resultado])).toEqual([['i-402', 'recogido'], ['i-402', 'no_estaba']]);
+    expect(s.marcas[0].clave).toBe(intentos[0]); // la vieja, con su misma clave (G8)
+    expect(s.ruta.paradas.find((p) => p.otId === 'ot-bog')?.documentos.find((d) => d.itemId === 'i-402')?.estado).toBe('no_estaba');
+    await expect(aviso(page)).toHaveCount(0);
+    await expect(grupo(page, 'ZZD 402').getByRole('button', { name: 'No estaba' })).toHaveAttribute('aria-pressed', 'true');
+
+    // El cierre manda antes lo que la parada tiene en cola: la marca llega antes que el cierre y el cierre sale con señal.
+    await marcar(page, 'ZZD 411', 'La recogí');
+    await expect.poll(() => s.marcas.length).toBe(3);
+    await marcar(page, 'ZZD 407', 'La recogí');
+    await expect(docs.filter({ hasText: 'ZZD 407' })).toContainText('Sin enviar: se envía al recuperar la señal.');
+    caido['i-407'] = false;
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    await expect(page.getByRole('heading', { name: 'Parada cerrada' })).toBeVisible();
+    expect(orden).toEqual(['marcar:i-402', 'marcar:i-402', 'marcar:i-411', 'marcar:i-407', 'cerrar:ot-bog']);
+    expect(s.cierres[0].cuerpo).toMatchObject({ pendientesComoNoEstaba: false, firmante: { nombre: 'Ana Prueba' } });
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+  });
+
+  test('N6: si la API pide la firma (400 FIRMA_REQUERIDA) que la pantalla no mostraba, aparece el bloque de firma', async ({ page }) => {
+    const s = await entrar(page);
+    let pedirFirma = true;
+    await page.route(/\/recogida\/ots\/ot-bog\/cerrar$/, (route) => {
+      if (!pedirFirma) return route.fallback();
+      pedirFirma = false;
+      return json(route, { error: RAW, codigo: 'FIRMA_REQUERIDA', otId: 'ot-bog' }, 400);
+    });
+    await abrir(page, BOGOTA.nombre);
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await page.getByRole('dialog', { name: '¿No estaba ninguno?' }).getByRole('button', { name: 'Sí, no estaba ninguno' }).click();
+    await expect(page.getByText('No recogió nada en esta parada. Los 3 vuelven a pendientes y la parada se cierra sin firma.')).toBeVisible();
+    await expect(page.getByLabel('Nombre completo')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    // La API tiene algo que firmar (p. ej. un recogido que tapaba un «No estaba» en cola): el bloque aparece con el foco.
+    await expect(page.getByLabel('Nombre completo')).toBeFocused();
+    await expect(page.getByText('Falta la firma de quien entrega.')).toBeVisible();
+    await expect(page.getByText('No recogió nada en esta parada. Los 3 vuelven a pendientes y la parada se cierra con la firma de quien entrega.')).toBeVisible();
+    await expect(page.getByText(RAW)).toHaveCount(0);
+    expect(s.cierres).toHaveLength(0);
+
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    await expect(page.getByRole('heading', { name: 'Parada cerrada' })).toBeVisible();
+    expect(s.cierres[0].cuerpo).toMatchObject({ pendientesComoNoEstaba: true, firmante: { nombre: 'Ana Prueba' } });
+  });
+
+  test('B2a (N10): sin recogidos pero con una licencia «Sin trámite» agregada, el cierre pide la firma', async ({ page }) => {
+    const ruta = rutaBase();
+    ruta.paradas[0].extras = [{ resultado: 'pendiente_tramite', previo: null, placa: 'ZZX999', itemId: null, novedadId: 'nov-ZZX999', creadoEn: MARCADO }];
+    const s = await entrar(page, { ruta });
+    await abrir(page, BOGOTA.nombre);
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    const dialogo = page.getByRole('dialog', { name: '¿No estaban los 3 que faltan?' });
+    await expect(dialogo).not.toContainText('sin firma');
+    await dialogo.getByRole('button', { name: 'Sí, no estaban' }).click();
+    await expect(page.getByText('0 recogidos · 3 no estaban · 1 sin trámite')).toBeVisible();
+    await expect(page.getByLabel('Nombre completo')).toBeVisible();
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    await expect(page.getByRole('heading', { name: 'Parada cerrada' })).toBeVisible();
+    expect(s.cierres[0].cuerpo).toMatchObject({ pendientesComoNoEstaba: true, firmante: { nombre: 'Ana Prueba' } });
+  });
+
+  test('N6 (PT1): el cierre en cola que choca con un código distinto de OT_REASIGNADA queda en conflictos sin la firma', async ({ page, context }) => {
+    const s = await entrar(page);
+    await abrir(page, BOGOTA.nombre);
+    await context.setOffline(true);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await marcar(page, 'ZZD 407', 'La recogí');
+    await marcar(page, 'ZZD 411', 'No estaba');
+    await page.getByRole('button', { name: 'Continuar al cierre' }).click();
+    await page.getByLabel('Nombre completo').fill('Ana Prueba');
+    await firmar(page);
+    await page.getByRole('button', { name: 'Cerrar la parada' }).click();
+    await expect(page.getByRole('heading', { name: 'Cierre guardado en el celular' })).toBeVisible();
+    await page.getByRole('button', { name: 'Volver a Mi ruta' }).click();
+
+    // Mientras tanto Operaciones cerró la parada: las marcas entran y el cierre choca con OT_CERRADA.
+    await page.route(/\/recogida\/ots\/ot-bog\/cerrar$/, (route) => json(route, { error: RAW, codigo: 'OT_CERRADA', otId: 'ot-bog' }, 409));
+    await context.setOffline(false);
+    const tarjetas = page.getByRole('region', { name: /^Cambios que no se guardaron/ });
+    await expect(tarjetas).toContainText(`La parada de ${BOGOTA.nombre} ya estaba cerrada`);
+    await expect(tarjetas).toContainText('Su cierre llegó cuando la parada ya estaba cerrada y no se guardó de nuevo.');
+    expect(s.marcas).toHaveLength(3);
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(1);
+    const [guardado] = await conflictosEnCelular(page);
+    expect(guardado.codigo).toBe('OT_CERRADA');
+    expect(guardado.campos).toEqual(expect.arrayContaining(['cambiosAFlit', 'pendientesComoNoEstaba']));
+    expect(guardado.campos).not.toContain('firmante');
+  });
+
+  test('VERSION_OT: con señal la marca vuelve atrás y el pie lo dice en una frase hasta la siguiente marca; desde la cola, tarjeta propia', async ({ page, context }) => {
+    await entrar(page);
+    let lecturas = 0;
+    await page.route(/\/api\/flito\/logistica\/mi-ruta$/, (route) => { lecturas += 1; return route.fallback(); });
+    await page.route(/\/recogida\/items\/i-402\/marcar$/, (route) =>
+      json(route, { error: RAW, codigo: 'VERSION_OT', otId: 'ot-bog', itemId: 'i-402' }, 409));
+    await abrir(page, BOGOTA.nombre);
+    const antes = lecturas;
+    await marcar(page, 'ZZD 402', 'La recogí');
+    const pie = page.getByRole('alert').filter({ hasText: 'cambió de parada' });
+    await expect(pie).toContainText('ZZD 402 cambió de parada mientras la marcaba: revise cómo quedó.');
+    await expect(grupo(page, 'ZZD 402').getByRole('button', { name: 'La recogí' })).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => lecturas).toBeGreaterThan(antes);
+    await expect(page.getByRole('region', { name: /^Cambios que no se guardaron/ })).toHaveCount(0);
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(0);
+    await expect(page.getByText(RAW)).toHaveCount(0);
+    await expect(pie.getByRole('button')).toHaveCount(0); // una frase, sin botón: se va con la siguiente marca
+    await marcar(page, 'ZZD 411', 'La recogí');
+    await expect(pie).toHaveCount(0);
+
+    // Sin señal la marca va a la cola; al volver la señal el VERSION_OT deja su tarjeta, con su copy.
+    await context.setOffline(true);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect(aviso(page)).toContainText('Sin señal · 1 cambio por enviar.');
+    await context.setOffline(false);
+    const tarjetas = page.getByRole('region', { name: /^Cambios que no se guardaron/ });
+    const movida = tarjetas.getByRole('listitem').filter({ hasText: 'ZZD 402 cambió de parada mientras se guardaba' });
+    await expect(movida).toContainText(`Su cambio en ${BOGOTA.nombre} no se guardó porque la licencia se movió mientras llegaba.`);
+    await expect(movida).toContainText('Revise la parada: si la licencia sigue en su lista, márquela de nuevo.');
+    await expect(pie).toHaveCount(0);
+    await movida.getByRole('button', { name: 'Entendido' }).click();
+    await expect(tarjetas).toHaveCount(0);
+    await expect.poll(() => enCelular(page, 'campo-conflictos')).toBe(0);
+  });
+
+  test('agregar: VERSION_OT lo dice en una frase y LICENCIA_NO_ENCONTRADA da el mensaje único (también otro proveedor)', async ({ page }) => {
+    const s = await entrar(page);
+    const respuestas: Array<[number, Record<string, unknown>]> = [
+      [409, { error: RAW, codigo: 'VERSION_OT', otId: 'ot-bog' }],
+      [422, { error: RAW, codigo: 'LICENCIA_NO_ENCONTRADA', otId: 'ot-bog' }],
+    ];
+    await page.route(/\/recogida\/ots\/ot-bog\/extras$/, (route) => {
+      const r = respuestas.shift();
+      return r ? json(route, r[1], r[0]) : route.fallback();
+    });
+    await abrir(page, BOGOTA.nombre);
+    await page.getByRole('button', { name: 'Agregar uno que no está en la lista' }).click();
+    await page.getByLabel('Placa', { exact: true }).fill('ZZX999');
+    const agregar = page.getByRole('button', { name: 'Agregar a la parada' });
+    await agregar.click();
+    await expect(page.getByRole('alert').filter({ hasText: 'cambió de parada' }))
+      .toHaveText('Esa licencia cambió de parada mientras la agregaba: revise la parada e inténtelo de nuevo.');
+    await agregar.click();
+    await expect(page.getByRole('alert').filter({ hasText: MENSAJE_LT_NO_ENCONTRADA }))
+      .toHaveText(`${MENSAJE_LT_NO_ENCONTRADA}. Revise la placa y, si la tiene en la mano, avise a Operaciones.`);
+    await expect(page.getByText(RAW)).toHaveCount(0);
+    expect(s.agregados).toHaveLength(0);
+    await agregar.click();
+    await expect(page.getByRole('heading', { name: 'Agregados en esta parada · 1' })).toBeVisible();
+  });
+
+  test('B2: un envío de la cola que no responde se corta a los 20 s y la cola queda para «Enviar ahora»', async ({ page }) => {
+    await page.clock.install();
+    const s = await entrar(page);
+    let servidor: 'caido' | 'colgado' | 'bien' = 'caido';
+    await page.route(/\/recogida\/items\/i-402\/marcar$/, (route) => {
+      if (servidor === 'bien') return route.fallback();
+      if (servidor === 'caido') return json(route, { error: RAW }, 503);
+      return undefined; // colgado: no responde; solo el tope de la cola lo corta
+    });
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect(aviso(page)).toContainText('1 cambio por enviar.');
+
+    servidor = 'colgado';
+    await aviso(page).getByRole('button', { name: 'Enviar ahora' }).click();
+    await expect(aviso(page).getByRole('button', { name: 'Enviando…' })).toBeDisabled();
+    await page.clock.fastForward(21_000);
+    await expect(aviso(page).getByRole('button', { name: 'Enviar ahora' })).toBeEnabled();
+    expect(await enCelular(page, 'campo-pending')).toBe(1);
+
+    servidor = 'bien';
+    await aviso(page).getByRole('button', { name: 'Enviar ahora' }).click();
+    await expect.poll(() => s.marcas.length).toBe(1);
+    await expect(aviso(page)).toHaveCount(0);
+  });
+
+  test('B3 y B4: la entrega en cola que el servidor rechaza se borra sin conflicto, y la firma de otro día se quita aunque sea de otro usuario', async ({ page }) => {
+    await entrar(page);
+    const ayer = Date.now() - 36 * 3600 * 1000;
+    await sembrar(page, 'campo-conflictos', {
+      key: 'k-reasignada-ayer', path: '/flito/logistica/recogida/ots/ot-x/cerrar', label: 'Cierre', createdAt: ayer, detectadoEn: ayer,
+      userId: 999_999, status: 409, codigo: 'OT_REASIGNADA',
+      body: { firmante: { nombre: 'Firmante De Prueba', firma: 'data:image/png;base64,AAAA' }, cambiosAFlit: [], pendientesComoNoEstaba: false },
+      contexto: { accion: 'cerrar', otId: 'ot-x', organismoNombre: 'Organismo de prueba', recogidaNumero: 9 },
+    });
+    await sembrar(page, 'campo-pending', {
+      key: 'k-entrega', path: '/flito/logistica/actas/acta-demo/entregar', label: 'Entrega', createdAt: Date.now(),
+      body: { receptorNombre: 'Receptor De Prueba', receptorDocumento: '1234567', firma: 'data:image/png;base64,AAAA' },
+    });
+    let entregas = 0;
+    await page.route(/\/api\/flito\/logistica\/actas\/acta-demo\/entregar$/, (route) => {
+      entregas += 1;
+      return json(route, { error: RAW, codigo: 'DATOS_INVALIDOS' }, 422);
+    });
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /^Para recoger · \d+$/ })).toBeVisible();
+    // Mi ruta manda la cola al abrir con señal.
+    await expect.poll(() => entregas).toBe(1);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+    await expect(aviso(page)).toHaveCount(0);
+    // B3: la entrega no pasó a conflictos. B4: el conflicto de otro usuario sigue, pero sin la firma del día anterior.
+    await expect.poll(async () => (await conflictosEnCelular(page)).map((c) => [c.codigo, c.campos]))
+      .toEqual([['OT_REASIGNADA', ['cambiosAFlit', 'pendientesComoNoEstaba']]]);
+    await expect(page.getByRole('region', { name: /^Cambios que no se guardaron/ })).toHaveCount(0);
+  });
+
+  test('B5: si cierra sesión mientras la cola se envía, la respuesta que llega después ya no escribe en el celular', async ({ page }) => {
+    await entrar(page);
+    const enVuelo: { ruta?: Route } = {};
+    let caido = true;
+    await page.route(/\/recogida\/items\/i-402\/marcar$/, (route) => {
+      if (caido) return json(route, { error: RAW }, 503);
+      enVuelo.ruta = route; // queda en vuelo hasta que el test la suelte
+      return undefined;
+    });
+    await abrir(page, BOGOTA.nombre);
+    await marcar(page, 'ZZD 402', 'La recogí');
+    await expect(aviso(page)).toContainText('1 cambio por enviar.');
+    caido = false;
+    await aviso(page).getByRole('button', { name: 'Enviar ahora' }).click();
+    await expect.poll(() => enVuelo.ruta !== undefined).toBe(true);
+
+    await page.getByRole('button', { name: /^Menú de usuario/ }).click();
+    await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+    await page.getByRole('dialog', { name: '¿Cerrar sesión?' }).getByRole('button', { name: 'Cerrar sesión' }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await expect.poll(() => enCelular(page, 'campo-pending')).toBe(0);
+
+    // Llega un rechazo que antes iba a conflictos: con la purga hecha, no se vuelve a guardar nada.
+    const respuesta = page.waitForResponse(/\/recogida\/items\/i-402\/marcar$/);
+    await json(enVuelo.ruta!, { error: RAW, codigo: 'ITEM_DEVUELTO', otId: 'ot-bog', itemId: 'i-402' }, 409);
+    await respuesta;
+    await page.waitForTimeout(500); // lo que la cola haría tras la respuesta (una transacción) ya pasó
+    expect(await enCelular(page, 'campo-conflictos')).toBe(0);
+    expect(await enCelular(page, 'campo-pending')).toBe(0);
   });
 });

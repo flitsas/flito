@@ -451,11 +451,12 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #15021 — pieza N1: «Enviar a cliente» se cobra con la tarifa Entrega de FLIT a cliente; 3.8.
   // Épica #15021 — bloque 2: Mi ruta por paradas (marcar, cerrar con firma, sin señal, cambios que no se guardaron); ruta 2.11.
   // Épica #15021 — bloque 2: «Novedades de la ruta» y el avance de cada OT en Hoy, motivos del sistema; 3.9 (07, 09-11 regeneradas).
+  // Épica #15021 — bloque 2, ronda 2: la cola por parada, la firma que pide el cierre y la licencia que cambió de parada; ruta 2.12.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
     flito_logistica: { version: '3.9', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
-    flito_logistica_ruta: { version: '2.11', fecha: '2026-12-13', diagrama: 'recorrido-mensajero.svg', capturas: [
+    flito_logistica_ruta: { version: '2.12', fecha: '2026-12-13', diagrama: 'recorrido-mensajero.svg', capturas: [
       '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '04-entregar.png', '05-sin-senal.png'] },
   };
 

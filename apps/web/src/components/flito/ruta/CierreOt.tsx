@@ -67,14 +67,25 @@ export default function CierreOt({ p, motivos, onVolver, onCerrar }: Props) {
   const [intento, setIntento] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<ErrorCierre | null>(null);
+  // B1: la API pidió la firma (400 `FIRMA_REQUERIDA`) aunque la pantalla no la viera necesaria, p. ej. un «No estaba» en
+  // cola tapaba un recogido ya guardado. El bloque aparece y se queda hasta cerrar.
+  const [firmaPedida, setFirmaPedida] = useState(false);
+  const pideFirma = r.firmaRequerida || firmaPedida;
   const refNombre = useRef<HTMLInputElement>(null);
   const refFirma = useRef<HTMLDivElement>(null);
   const vivo = useRef(true);
   // Se vuelve a poner en `true` al montar: en desarrollo (StrictMode) el efecto se desmonta y se monta otra vez.
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+  // El bloque que acaba de aparecer por el 400 recibe el foco: es lo siguiente que hay que hacer. Se centra para que el
+  // pie fijo no tape el error del nombre.
+  useEffect(() => {
+    if (!firmaPedida) return;
+    refNombre.current?.focus({ preventScroll: true });
+    refNombre.current?.scrollIntoView({ block: 'center' });
+  }, [firmaPedida]);
 
-  const errNombre = intento && r.firmaRequerida && !nombreFirmanteValido(nombre) ? ERROR_NOMBRE : null;
-  const errFirma = !r.firmaRequerida ? null
+  const errNombre = intento && pideFirma && !nombreFirmanteValido(nombre) ? ERROR_NOMBRE : null;
+  const errFirma = !pideFirma ? null
     : (intento && !firma) || error === 'firma' ? ERROR_SIN_FIRMA
       : intento && firma && firmaPesada(firma) ? ERROR_FIRMA_PESADA : null;
 
@@ -94,12 +105,12 @@ export default function CierreOt({ p, motivos, onVolver, onCerrar }: Props) {
   const cerrar = async () => {
     setIntento(true);
     if (error === 'firma') setError(null);
-    if (r.firmaRequerida && !nombreFirmanteValido(nombre)) { refNombre.current?.focus(); return; }
-    if (r.firmaRequerida && (!firma || firmaPesada(firma))) { refFirma.current?.scrollIntoView({ block: 'center' }); return; }
+    if (pideFirma && !nombreFirmanteValido(nombre)) { refNombre.current?.focus(); return; }
+    if (pideFirma && (!firma || firmaPesada(firma))) { refFirma.current?.scrollIntoView({ block: 'center' }); return; }
     setEnviando(true);
     setError(null);
     const resultado = await onCerrar({
-      firmante: r.firmaRequerida && firma ? { nombre: nombre.trim(), firma } : null,
+      firmante: pideFirma && firma ? { nombre: nombre.trim(), firma } : null,
       cambiosAFlit: cambiosVigentes.map((l) => {
         const c = cambios.get(l.compania.id) as CambioLote;
         return { companiaId: l.compania.id, motivoLlegadaId: c.motivoId, ...(c.nota ? { motivoNota: c.nota } : {}) };
@@ -108,6 +119,7 @@ export default function CierreOt({ p, motivos, onVolver, onCerrar }: Props) {
     if (!vivo.current) return;
     setEnviando(false);
     setError(resultado);
+    if (resultado === 'firma') setFirmaPedida(true);
     // El motivo ya no sirve: los lotes vuelven a su defecto y se elige de nuevo.
     if (resultado === 'motivo') setCambios(new Map());
   };
@@ -136,7 +148,7 @@ export default function CierreOt({ p, motivos, onVolver, onCerrar }: Props) {
 
       {sinRecogidos ? (
         <p className={`card mx-0 mt-0 p-4 text-base ${T_PRIMARIO}`}>
-          No recogió nada en esta parada. {r.noEstaban === 1 ? 'El que no estaba vuelve' : `Los ${r.noEstaban} vuelven`} a pendientes y la parada se cierra {r.firmaRequerida ? 'con la firma de quien entrega.' : 'sin firma.'}
+          No recogió nada en esta parada. {r.noEstaban === 1 ? 'El que no estaba vuelve' : `Los ${r.noEstaban} vuelven`} a pendientes y la parada se cierra {pideFirma ? 'con la firma de quien entrega.' : 'sin firma.'}
         </p>
       ) : (
         <>
@@ -149,7 +161,7 @@ export default function CierreOt({ p, motivos, onVolver, onCerrar }: Props) {
         </>
       )}
 
-      {r.firmaRequerida && (
+      {pideFirma && (
         <div ref={refFirma}>
           <BloqueFirma grande leyenda="Firma de quien entrega en el organismo" etiquetaNombre="Nombre completo" quien="Firma de quien entrega"
             nombre={nombre} onNombre={(v) => setNombre(v.slice(0, MAX_NOMBRE_FIRMANTE_CIERRE))}

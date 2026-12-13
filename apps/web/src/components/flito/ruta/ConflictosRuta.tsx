@@ -5,7 +5,7 @@
 // Las tarjetas salen de la cola del celular (`campo-conflictos`): lo que el servidor rechazó al sincronizar, o con señal
 // al marcar. «Reintentar» reusa la misma Idempotency-Key (G8); «Entendido» / «No la tengo» descartan.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { formatoPlaca } from '../../flit/Placa';
 import { descartarConflicto, reintentarConflictos } from '../../../lib/offlineQueue';
 import { lista, plural } from '../../../lib/recogidaHoy';
@@ -44,6 +44,8 @@ function Texto({ children, fuerte = false }: { children: ReactNode; fuerte?: boo
 
 export default function ConflictosRuta({ tarjetas, nivel, abiertas, onAbrir, onAgregar, onVacio }: Props) {
   const [ocupada, setOcupada] = useState<string | null>(null);
+  // N3: la sección se pinta en Mi ruta y en la parada (que queda montada debajo): un id fijo se repetiría.
+  const tituloId = useId();
   const titulos = useRef(new Map<string, HTMLHeadingElement>());
   const focoPendiente = useRef<number | null>(null);
   const ids = tarjetas.map((t) => t.id).join('|');
@@ -78,8 +80,8 @@ export default function ConflictosRuta({ tarjetas, nivel, abiertas, onAbrir, onA
   const H = nivel === 2 ? 'h2' : 'h3';
   const Ht = nivel === 2 ? 'h3' : 'h4';
   return (
-    <section aria-labelledby="conflictos-titulo" className="space-y-3">
-      <H id="conflictos-titulo" className={`mx-0 mt-0 ${nivel === 2 ? 'text-xl' : 'text-lg'} font-bold ${T_TITULO}`}>
+    <section aria-labelledby={tituloId} className="space-y-3">
+      <H id={tituloId} className={`mx-0 mt-0 ${nivel === 2 ? 'text-xl' : 'text-lg'} font-bold ${T_TITULO}`}>
         Cambios que no se guardaron · {tarjetas.length}
       </H>
       <p className={`mx-0 mt-0 text-base ${T_SECUNDARIO}`}>Operaciones cambió algo de su ruta antes de que llegaran. Revise cada uno.</p>
@@ -145,6 +147,17 @@ export default function ConflictosRuta({ tarjetas, nivel, abiertas, onAbrir, onA
                 </>
               );
               botones = boton('Entendido', () => descartar(t));
+              break;
+            case 'version':
+              // 409 `VERSION_OT` al sincronizar: la licencia cambió de parada dos veces mientras llegaba la marca o el extra.
+              titulo = `${placa} cambió de parada mientras se guardaba`;
+              cuerpo = (
+                <>
+                  <Texto>Su cambio en {t.organismo} no se guardó porque la licencia se movió mientras llegaba.</Texto>
+                  <Texto fuerte>{abierta ? 'Revise la parada: si la licencia sigue en su lista, márquela de nuevo.' : 'Si la tiene en la mano, avise a Operaciones.'}</Texto>
+                </>
+              );
+              botones = <>{abierta && boton('Abrir la parada', () => descartar(t).then(abrir))}{boton('Entendido', () => descartar(t))}</>;
               break;
             case 'cerrada':
               titulo = `La parada de ${t.organismo} ya estaba cerrada`;

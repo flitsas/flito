@@ -33,7 +33,9 @@ export default function TarjetaLtRecogida({ fila, onChangeLt, onBorrar, onReinte
   const sinTramite = fila.estado === 'sin_tramite';
   // El servidor decide qué motivo ve cada quien (específico a Operaciones; al proveedor, el mensaje único de AC6 o
   // «Sin trámite pendiente», AC5 de HU #14352): la web lo pinta tal cual y no añade variantes que confirmen existencia.
-  const texto = sinTramite ? fila.motivo || MENSAJE_LT_NO_ENCONTRADA : fila.estado === 'error' ? fila.motivo : TEXTO_ESTADO[fila.estado];
+  // B2a: el `duplicado` de una LT que está en una recogida asignada (`en_ot`) trae su motivo: va en vez de «ya fue recogida».
+  const conMotivo = fila.estado === 'error' || (fila.estado === 'ya_registrada' && !!fila.motivo);
+  const texto = sinTramite ? fila.motivo || MENSAJE_LT_NO_ENCONTRADA : conMotivo ? fila.motivo : TEXTO_ESTADO[fila.estado];
   const propietario = esProveedor ? null : fila.propietario;
   const hayDatos = !!(fila.vin || propietario || fila.numeroLicencia || fila.combustible);
 

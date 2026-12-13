@@ -1,7 +1,7 @@
 // Épica #15021 (bloque 1) — copy de los resultados de las acciones de «Hoy» (spec UX §8 y §9). Los toasts y avisos nunca
 // llevan el error crudo del API: las listas de los 409/422 solo traen ids y los nombres salen de lo que hay en pantalla.
 import type {
-  AccionDocumentosRecogida, DocumentoHoyDto, EnvioRecogidaDto, MotivoNoDevolvible, OtRecogidaDto,
+  AccionDocumentosRecogida, CodigoErrorOtRecogida, DocumentoHoyDto, EnvioRecogidaDto, MotivoNoDevolvible, OtRecogidaDto,
 } from '@operaciones/shared-types';
 import { etiquetaRecogida, nombreOt, plural, type RecogidaVista } from '../../../../lib/recogidaHoy';
 import { objetoDoc, sujetoDoc } from './piezasHoy';
@@ -55,7 +55,8 @@ export function textoEnviada(r: EnvioRecogidaDto): string {
 /** Los 409 de una OT (bloque 2, D2): qué pasó, en negocio. `null` si el código no es de OT. */
 export function textoOtNoEditable(codigo: string | null, ot: OtRecogidaDto, v: RecogidaVista, que: 'cambiar' | 'liberar'): string | null {
   const nombre = nombreOt(ot.organismoNombre, ot.proveedor.nombre);
-  switch (codigo) {
+  // Los casos se comprueban contra el catálogo del bloque 1 (N7): uno mal escrito no compila. Otro código cae en `default`.
+  switch (codigo as CodigoErrorOtRecogida | null) {
     case 'OT_INICIADA':
       return que === 'liberar'
         ? `${ot.mensajero.nombre} ya empezó la OT ${nombre}: ya no se puede liberar.`

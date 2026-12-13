@@ -12,11 +12,11 @@ const MENSAJERO_PROVEEDOR = { ...MENSAJERO_USER, tipoEnlace: 'proveedor' };
 const BASE = funcionesDe(MENSAJERO_USER).filter((f) => !f.startsWith('logistica.'));
 
 const VIAJE_CLIENTE = {
-  actaId: 'acta-c', companiaNombre: 'Concesionario Demo Norte', direccionEntrega: 'Calle Demo 1 # 2-3', contactoNombre: null, destino: 'cliente', trasladoId: 'tv-1',
+  actaId: 'acta-c', companiaNombre: 'Concesionario Demo Norte', direccionEntrega: 'Calle Demo 1 # 2-3', destino: 'cliente', trasladoId: 'tv-1',
   documentos: [{ id: 'd1', placa: 'ZZA101', idFlit: 'FLIT-DEMO-1', numeroLt: 'LT90000000101' }, { id: 'd2', placa: 'ZZB202', idFlit: 'FLIT-DEMO-2', numeroLt: 'LT90000000202' }],
 };
 const VIAJE_FLIT = {
-  actaId: 'acta-f', companiaNombre: 'Concesionario Demo Sur', direccionEntrega: null, contactoNombre: null, destino: 'flit', trasladoId: 'tv-2',
+  actaId: 'acta-f', companiaNombre: 'Concesionario Demo Sur', direccionEntrega: null, destino: 'flit', trasladoId: 'tv-2',
   documentos: [{ id: 'd3', placa: 'ZZC303', idFlit: 'FLIT-DEMO-3', numeroLt: 'LT90000000303' }],
 };
 

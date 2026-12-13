@@ -10,15 +10,19 @@
 // - BD v2: `campo-pending`, `campo-conflictos` (lo que el servidor rechazó al sincronizar, con su misma clave) y
 //   `ruta-cache` (la última ruta del mensajero, P8: por userId y día de Bogotá, sin entregas).
 // - Cada operación lleva dueño (`userId`) y el contexto que necesita el copy de «Cambios que no se guardaron».
-// - Un solo envío a la vez y solo con las operaciones del usuario en sesión. 401, 429, 5xx y red detienen el
-//   envío y conservan todo; los demás 4xx pasan a conflictos.
+// - Un solo envío a la vez, con el token y el usuario fijados al empezar, y solo con las operaciones de ese usuario.
+//   401, 429, 5xx, red y la espera cortada (20 s por envío) detienen el envío y conservan todo; los demás 4xx pasan a
+//   conflictos, salvo las escrituras sin contexto de parada (entrega, devolución), que se borran como en la v1.
+// - Nada de una OT se adelanta a su cola: con algo de la OT en cola, lo nuevo se encola detrás y la cola sale en orden de
+//   `createdAt`; el cierre envía antes la cola de su OT y solo sale directo si quedó vacía.
 // - PII en el dispositivo (para william): la firma de quien entrega vive solo en el body del cierre en cola. En un
 //   conflicto se borra en el mismo `put`, salvo OT_REASIGNADA (PT1), que la conserva hasta «Reintentar» con éxito,
-//   «Entendido», el cierre de sesión o el fin del día en Bogotá. Nada de esto va a la consola ni a la URL.
+//   «Entendido», el cierre de sesión o el fin del día en Bogotá (sobre todos los conflictos del celular, también al abrir
+//   la BD). El cierre de sesión sube una generación: lo que seguía en curso ya no escribe. Nada va a la consola ni a la URL.
 // Sin dependencias: IndexedDB a mano.
 
 import { useCallback, useEffect, useState } from 'react';
-import type { MiRutaDto } from '@operaciones/shared-types';
+import type { CodigoErrorRuta, MiRutaDto } from '@operaciones/shared-types';
 
 const DB_NAME = 'flito-offline';
 const DB_VERSION = 2;
@@ -74,13 +78,50 @@ const FORMATO_DIA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota
 /** `AAAA-MM-DD` en hora de Bogotá. */
 export const diaBogota = (fecha: Date | number = new Date()) => FORMATO_DIA.format(fecha);
 
+// ── Firma del cierre en un conflicto (PT1) ─────────────────────────────────────────────────────────────────
+const tieneFirma = (body: unknown): boolean => !!body && typeof body === 'object' && 'firmante' in body;
+
+/** Quita la firma del cierre (PT1): devuelve el body sin `firmante`. */
+function sinFirma(body: unknown): unknown {
+  if (!tieneFirma(body)) return body;
+  const { firmante: _firmante, ...resto } = body as Record<string, unknown>;
+  return resto;
+}
+
+/**
+ * B4: el tope del día de la firma conservada se aplica a TODOS los conflictos del celular, no solo a los del usuario en
+ * sesión: al pasar el día en Bogotá la firma se borra. Lee y escribe en la misma transacción, así nada revive tras una
+ * purga. Devuelve la lectura ya limpia.
+ */
+function caducarFirmas(tx: IDBTransaction): IDBRequest<ConflictoCampo[]> {
+  const almacen = tx.objectStore(CONFLICTOS);
+  const req = almacen.getAll() as IDBRequest<ConflictoCampo[]>;
+  req.onsuccess = () => {
+    const hoy = diaBogota();
+    for (const c of req.result) {
+      if (tieneFirma(c.body) && diaBogota(c.detectadoEn) !== hoy) { c.body = sinFirma(c.body); almacen.put(c); }
+    }
+  };
+  return req;
+}
+
 // ── IndexedDB ──────────────────────────────────────────────────────────────────────────────────────────────
 let conexion: Promise<IDBDatabase> | null = null;
+
+/**
+ * Generación de los datos de campo (B5). La purga del cierre de sesión la sube ANTES de abrir su transacción; una escritura
+ * que empezó antes la compara al abrir la suya, sin `await` en medio: o va antes del borrado (y se borra) o no escribe.
+ */
+let generacion = 0;
+
+/** Se cerró sesión (purga) mientras la operación seguía en curso: no se escribe nada más con ella. */
+class DatosPurgadosError extends Error {}
 
 function openDB(): Promise<IDBDatabase> {
   if (conexion) return conexion;
   conexion = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let bloqueada = false;
     req.onupgradeneeded = () => {
       // v1 → v2: crea lo que falte y conserva las operaciones que ya estaban en cola.
       const db = req.result;
@@ -88,11 +129,18 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(CONFLICTOS)) db.createObjectStore(CONFLICTOS, { keyPath: 'key' });
       if (!db.objectStoreNames.contains(RUTA)) db.createObjectStore(RUTA, { keyPath: 'userId' });
     };
+    // N1: una pestaña con la v1 abierta no suelta la BD. Se rechaza en vez de colgar las promesas; la próxima petición
+    // vuelve a abrir (la cola sigue en la BD: nada se pierde).
+    req.onblocked = () => { bloqueada = true; conexion = null; reject(new Error('BD de campo bloqueada por otra pestaña')); };
     req.onsuccess = () => {
       const db = req.result;
+      // Se abrió cuando ya se había rechazado por el bloqueo: se suelta para no dejar una conexión huérfana.
+      if (bloqueada) { db.close(); return; }
       // Otra pestaña con una versión nueva pide la BD: se suelta para no bloquearla.
       db.onversionchange = () => { db.close(); conexion = null; };
       db.onclose = () => { conexion = null; };
+      // B4: el tope del día de la firma conservada también se aplica al abrir la BD, sin esperar a que alguien abra Mi ruta.
+      try { caducarFirmas(db.transaction([CONFLICTOS], 'readwrite')); } catch { /* se aplica de nuevo al listar */ }
       resolve(db);
     };
     req.onerror = () => { conexion = null; reject(req.error); };
@@ -100,10 +148,16 @@ function openDB(): Promise<IDBDatabase> {
   return conexion;
 }
 
-/** Transacción sobre uno o varios almacenes; resuelve al confirmarse (no al pedirse). */
-async function transaccion<T>(almacenes: Almacen[], mode: IDBTransactionMode, fn: (tx: IDBTransaction) => IDBRequest | void): Promise<T> {
+/**
+ * Transacción sobre uno o varios almacenes; resuelve al confirmarse (no al pedirse). Con `gen`, rechaza sin escribir si
+ * hubo una purga desde que empezó la operación (B5).
+ */
+async function transaccion<T>(
+  almacenes: Almacen[], mode: IDBTransactionMode, fn: (tx: IDBTransaction) => IDBRequest | void, gen?: number,
+): Promise<T> {
   const db = await openDB();
   return new Promise<T>((resolve, reject) => {
+    if (gen !== undefined && gen !== generacion) { reject(new DatosPurgadosError('purga')); return; }
     const tx = db.transaction(almacenes, mode);
     const r = fn(tx);
     tx.oncomplete = () => resolve((r ? r.result : undefined) as T);
@@ -141,55 +195,51 @@ let sincronizaciones = 0;
 let sesionRequerida = false;
 function notify() { listeners.forEach((l) => l()); }
 
-export const listaPendientes = async (): Promise<PendingOp[]> => {
-  const userId = idUsuarioSesion();
+/** Lo que sigue en cola de ese usuario (el de la sesión, si no se dice), en el orden en que se hizo. */
+export const listaPendientes = async (userId: number | null = idUsuarioSesion()): Promise<PendingOp[]> => {
   const ops = await todos<PendingOp>(PENDIENTES);
   return ops.filter((op) => esDelUsuario(op, userId)).sort((a, b) => a.createdAt - b.createdAt);
 };
 
-/** Quita la firma del cierre (PT1): devuelve el body sin `firmante`. */
-function sinFirma(body: unknown): unknown {
-  if (!body || typeof body !== 'object' || !('firmante' in body)) return body;
-  const { firmante: _firmante, ...resto } = body as Record<string, unknown>;
-  return resto;
-}
+/** B1: ¿queda algo de esa OT en la cola del usuario en sesión? Mientras quede, nada nuevo de la OT sale directo. */
+const hayPendientesDeOt = async (otId: string) => (await listaPendientes()).some((op) => op.contexto?.otId === otId);
 
-const conservaFirma = (codigo: string | null) => codigo === 'OT_REASIGNADA';
+/** PT1: solo `OT_REASIGNADA` conserva la firma del cierre (es el único que «Reintentar» puede sacar adelante). */
+const conservaFirma = (codigo: string | null) => codigo === ('OT_REASIGNADA' satisfies CodigoErrorRuta);
 
 function aConflicto(op: PendingOp, status: number, codigo: string | null): ConflictoCampo {
   const body = conservaFirma(codigo) ? op.body : sinFirma(op.body);
   return { ...op, body, status, codigo, detectadoEn: Date.now() };
 }
 
-/** Mueve la operación de la cola a conflictos en un solo `put`, con la misma clave. */
-async function moverAConflicto(op: PendingOp, status: number, codigo: string | null): Promise<void> {
+/** Mueve la operación de la cola a conflictos en un solo `put`, con la misma clave. No escribe si hubo purga (B5). */
+async function moverAConflicto(op: PendingOp, status: number, codigo: string | null, gen: number): Promise<void> {
   const conflicto = aConflicto(op, status, codigo);
   await transaccion<void>([PENDIENTES, CONFLICTOS], 'readwrite', (tx) => {
     tx.objectStore(PENDIENTES).delete(op.key);
     tx.objectStore(CONFLICTOS).put(conflicto);
-  });
+  }, gen);
 }
 
-/** Un ítem que otro mensajero se llevó, marcado aquí como «No estaba», es coherente: se descarta sin tarjeta. */
-const descartableSinTarjeta = (op: PendingOp, codigo: string | null) => codigo === 'ITEM_REUBICADO' && op.contexto?.resultado === 'no_estaba';
+const quitarDeLaCola = (key: string, gen: number) =>
+  transaccion<void>([PENDIENTES], 'readwrite', (tx) => { tx.objectStore(PENDIENTES).delete(key); }, gen);
 
-/** Los conflictos del usuario en sesión. Al pasar el día en Bogotá, la firma conservada (PT1) se borra. */
+/** Un ítem que otro mensajero se llevó, marcado aquí como «No estaba», es coherente: se descarta sin tarjeta. */
+const descartableSinTarjeta = (op: PendingOp, codigo: string | null) =>
+  codigo === ('ITEM_REUBICADO' satisfies CodigoErrorRuta) && op.contexto?.resultado === 'no_estaba';
+
+/** Los conflictos del usuario en sesión, con el tope del día de la firma ya aplicado a todos los del celular (B4). */
 export async function listaConflictos(): Promise<ConflictoCampo[]> {
   const userId = idUsuarioSesion();
-  const hoy = diaBogota();
-  const conflictos = (await todos<ConflictoCampo>(CONFLICTOS)).filter((c) => esDelUsuario(c, userId));
-  const vencidos = conflictos.filter((c) => c.body !== sinFirma(c.body) && diaBogota(c.detectadoEn) !== hoy);
-  if (vencidos.length > 0) {
-    await transaccion<void>([CONFLICTOS], 'readwrite', (tx) => {
-      vencidos.forEach((c) => { c.body = sinFirma(c.body); tx.objectStore(CONFLICTOS).put(c); });
-    });
-  }
-  return conflictos.sort((a, b) => a.createdAt - b.createdAt);
+  const conflictos = await transaccion<ConflictoCampo[]>([CONFLICTOS], 'readwrite', caducarFirmas);
+  return conflictos.filter((c) => esDelUsuario(c, userId)).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 // ── Envío HTTP con clave de idempotencia ───────────────────────────────────────────────────────────────────
-async function postWithKey(path: string, body: unknown, key: string, timeoutMs?: number): Promise<unknown> {
-  const token = localStorage.getItem('token');
+/** `token`: el de la sesión al llamar, salvo que el envío de la cola lo haya fijado al empezar (B5). */
+async function postWithKey(
+  path: string, body: unknown, key: string, timeoutMs?: number, token: string | null = localStorage.getItem('token'),
+): Promise<unknown> {
   const ctrl = timeoutMs ? new AbortController() : null;
   const reloj = ctrl ? window.setTimeout(() => ctrl.abort(), timeoutMs) : 0;
   let res: Response;
@@ -227,12 +277,42 @@ export interface OpcionesCampo {
   avisarLimite?: boolean;
   /** Un rechazo inmediato que cumple esto queda también en «Cambios que no se guardaron» antes de propagarse. */
   conflictoSi?: (status: number, codigo: string | null) => boolean;
+  /**
+   * B1 (el cierre): antes de enviarse, manda lo que su OT tiene en cola, con `timeoutMs` como tope de espera. Solo sale
+   * directo si la cola de la OT quedó vacía; si no, se encola detrás. Así ninguna marca llega después del cierre.
+   */
+  enviarColaDeOtAntes?: boolean;
+}
+
+/** Espera la promesa, como mucho `ms` (sin tope si no se da). No rechaza: quien llama decide con lo que quedó en la cola. */
+function conTope(p: Promise<unknown>, ms?: number): Promise<void> {
+  const fin = p.then(() => undefined, () => undefined);
+  if (!ms) return fin;
+  let reloj = 0;
+  const corte = new Promise<void>((resolve) => { reloj = window.setTimeout(resolve, ms); });
+  return Promise.race([fin, corte]).finally(() => window.clearTimeout(reloj));
+}
+
+/**
+ * B1: una escritura de campo a la vez por OT. La siguiente de la misma OT espera a que la anterior se resuelva (o quede en
+ * cola, con su `createdAt` anterior), así una corrección enviada mientras la marca vieja sigue en vuelo no la adelanta.
+ */
+const turnos = new Map<string, Promise<void>>();
+function enTurnoDeOt<T>(otId: string | undefined, fn: () => Promise<T>): Promise<T> {
+  if (!otId) return fn();
+  const actual = (turnos.get(otId) ?? Promise.resolve()).then(fn);
+  const fin = actual.then(() => undefined, () => undefined);
+  turnos.set(otId, fin);
+  void fin.then(() => { if (turnos.get(otId) === fin) turnos.delete(otId); });
+  return actual;
 }
 
 /**
  * Envía una escritura de campo. Con señal la manda directo y devuelve la respuesta en `result`; sin señal, con
  * la red caída o con la espera cortada, la encola para reenviarla luego con la misma clave. Un error HTTP SÍ se
  * propaga (`HttpError`), salvo un 5xx con `encolarSiFallaServidor`.
+ *
+ * B1: si su OT tiene algo en cola, no sale directo: se encola detrás y se envía la cola en orden (`createdAt`).
  */
 export async function submitCampo(
   path: string,
@@ -241,31 +321,40 @@ export async function submitCampo(
   contexto?: ContextoCampo,
   opciones: OpcionesCampo = {},
 ): Promise<{ queued: boolean; result?: unknown; key: string }> {
+  const gen = generacion;
   const key = crypto.randomUUID();
   const op: PendingOp = { key, path, body, label, createdAt: Date.now(), userId: idUsuarioSesion() ?? undefined, contexto };
-  if (navigator.onLine) {
-    try {
-      const result = await postWithKey(path, body, key, opciones.timeoutMs);
-      return { queued: false, result, key };
-    } catch (e) {
-      if (e instanceof HttpError) {
-        const encolable = !!opciones.encolarSiFallaServidor && esReintentable(e.status) && !(e.status === 429 && opciones.avisarLimite);
-        if (encolable && e.status === 401) sesionRequerida = true;
-        if (!encolable) {
-          if (!esReintentable(e.status) && opciones.conflictoSi?.(e.status, e.codigo)) {
-            await transaccion<void>([CONFLICTOS], 'readwrite', (tx) => { tx.objectStore(CONFLICTOS).put(aConflicto(op, e.status, e.codigo)); });
-            sincronizaciones += 1;
-            notify();
-          }
-          throw e;
-        }
-      }
-      // red, espera cortada, servidor caído u ocupado, o sesión vencida → a la cola
-    }
+  const otId = contexto?.otId;
+  if (opciones.enviarColaDeOtAntes && otId && navigator.onLine && (await hayPendientesDeOt(otId))) {
+    await conTope(flushQueue(), opciones.timeoutMs);
   }
-  await transaccion<void>([PENDIENTES], 'readwrite', (tx) => { tx.objectStore(PENDIENTES).put(op); });
-  notify();
-  return { queued: true, key };
+  return enTurnoDeOt(otId, async () => {
+    const detrasDeLaCola = !!otId && (await hayPendientesDeOt(otId));
+    if (navigator.onLine && !detrasDeLaCola) {
+      try {
+        const result = await postWithKey(path, body, key, opciones.timeoutMs);
+        return { queued: false, result, key };
+      } catch (e) {
+        if (e instanceof HttpError) {
+          const encolable = !!opciones.encolarSiFallaServidor && esReintentable(e.status) && !(e.status === 429 && opciones.avisarLimite);
+          if (encolable && e.status === 401) sesionRequerida = true;
+          if (!encolable) {
+            if (!esReintentable(e.status) && opciones.conflictoSi?.(e.status, e.codigo)) {
+              await transaccion<void>([CONFLICTOS], 'readwrite', (tx) => { tx.objectStore(CONFLICTOS).put(aConflicto(op, e.status, e.codigo)); }, gen);
+              sincronizaciones += 1;
+              notify();
+            }
+            throw e;
+          }
+        }
+        // red, espera cortada, servidor caído u ocupado, o sesión vencida → a la cola
+      }
+    }
+    await transaccion<void>([PENDIENTES], 'readwrite', (tx) => { tx.objectStore(PENDIENTES).put(op); }, gen);
+    notify();
+    if (detrasDeLaCola && navigator.onLine) flushQueue().catch(() => { /* se reintenta luego */ });
+    return { queued: true, key };
+  });
 }
 
 export interface ResultadoEnvio {
@@ -276,40 +365,68 @@ export interface ResultadoEnvio {
   requiereSesion: boolean;
 }
 
+/** B2: tope de cada envío de la cola (el del cierre, S16). Un `fetch` colgado no deja el envío tomado: el corte es de red. */
+const ESPERA_ENVIO_COLA_MS = 20_000;
+
 let envioEnCurso: Promise<ResultadoEnvio> | null = null;
+/** N2: lo que se pide durante un envío (un «Reintentar», una marca detrás de la cola) sale en una vuelta más, con la lista nueva. */
+let otraVuelta: Promise<ResultadoEnvio> | null = null;
 
 async function enviarCola(): Promise<ResultadoEnvio> {
-  const ops = await listaPendientes();
+  // B5: la sesión con la que se envía queda fija al empezar. Si cambia el usuario o llega la purga, se corta.
+  const gen = generacion;
+  const token = localStorage.getItem('token');
+  const userId = idUsuarioSesion();
+  const ops = await listaPendientes(userId);
   let enviados = 0;
   let conflictos = 0;
+  let descartados = 0;
   let requiereSesion = false;
-  if (ops.length > 0 && !localStorage.getItem('token')) requiereSesion = true;
+  if (ops.length > 0 && !token) requiereSesion = true;
   else {
     for (const op of ops) {
+      if (gen !== generacion || idUsuarioSesion() !== userId) break; // cerró sesión o entró otro usuario
+      let rechazo: HttpError | null = null;
       try {
-        await postWithKey(op.path, op.body, op.key);
-        await transaccion<void>([PENDIENTES], 'readwrite', (tx) => { tx.objectStore(PENDIENTES).delete(op.key); });
-        enviados += 1;
+        await postWithKey(op.path, op.body, op.key, ESPERA_ENVIO_COLA_MS, token);
       } catch (e) {
-        if (!(e instanceof HttpError)) break; // red: se reintenta después
+        if (!(e instanceof HttpError)) break; // red o espera cortada: se reintenta después, con la misma clave
         if (esReintentable(e.status)) { requiereSesion = e.status === 401; break; } // sesión, límite o servidor: se conserva todo
-        if (descartableSinTarjeta(op, e.codigo)) {
-          await transaccion<void>([PENDIENTES], 'readwrite', (tx) => { tx.objectStore(PENDIENTES).delete(op.key); });
+        rechazo = e;
+      }
+      try {
+        if (!rechazo) {
+          await quitarDeLaCola(op.key, gen);
+          enviados += 1;
+        } else if (!op.contexto || descartableSinTarjeta(op, rechazo.codigo)) {
+          // B3: las escrituras sin contexto de parada (entrega, devolución, «Recoger sin parada») se borran como en la v1:
+          // su body lleva datos de quien recibe, firma o foto, y no tienen tarjeta en «Cambios que no se guardaron».
+          await quitarDeLaCola(op.key, gen);
+          descartados += 1;
         } else {
-          await moverAConflicto(op, e.status, e.codigo);
+          await moverAConflicto(op, rechazo.status, rechazo.codigo, gen);
           conflictos += 1;
         }
+      } catch (e) {
+        if (e instanceof DatosPurgadosError) break; // se cerró sesión durante el envío: no se escribe nada más
+        throw e;
       }
       notify();
     }
   }
-  if (enviados + conflictos > 0) sincronizaciones += 1;
+  if (enviados + conflictos + descartados > 0) sincronizaciones += 1;
   return { enviados, conflictos, pendientes: (await listaPendientes()).length, requiereSesion };
 }
 
-/** Reenvía la cola del usuario en sesión, en el orden en que se hizo. Un solo envío a la vez. */
+/**
+ * Reenvía la cola del usuario en sesión, en el orden en que se hizo. Un solo envío a la vez; lo que se pide mientras
+ * tanto sale en una vuelta más al terminar (N2), y esa es la promesa que recibe quien lo pidió.
+ */
 export function flushQueue(): Promise<ResultadoEnvio> {
-  if (envioEnCurso) return envioEnCurso;
+  if (envioEnCurso) {
+    otraVuelta ??= envioEnCurso.then(() => undefined, () => undefined).then(() => { otraVuelta = null; return flushQueue(); });
+    return otraVuelta;
+  }
   enviando = true;
   notify();
   envioEnCurso = enviarCola()
@@ -325,13 +442,14 @@ export function flushQueue(): Promise<ResultadoEnvio> {
 // ── Conflictos: reintentar y descartar ─────────────────────────────────────────────────────────────────────
 /** «Reintentar»: devuelve a la cola los conflictos de esa OT con su clave y su `createdAt`, y envía. */
 export async function reintentarConflictos(otId: string): Promise<ResultadoEnvio> {
+  const gen = generacion;
   const deLaOt = (await listaConflictos()).filter((c) => c.contexto?.otId === otId);
   await transaccion<void>([PENDIENTES, CONFLICTOS], 'readwrite', (tx) => {
     deLaOt.forEach(({ status: _s, codigo: _c, detectadoEn: _d, ...op }) => {
       tx.objectStore(CONFLICTOS).delete(op.key);
       tx.objectStore(PENDIENTES).put(op);
     });
-  });
+  }, gen);
   notify();
   return flushQueue();
 }
@@ -357,7 +475,12 @@ interface RutaGuardada { userId: number; diaBogota: string; guardadaEn: number; 
 export async function guardarRutaEnCelular(userId: number, ruta: MiRutaDto): Promise<void> {
   const { entregas: _entregas, ...dto } = ruta;
   const registro: RutaGuardada = { userId, diaBogota: diaBogota(), guardadaEn: Date.now(), dto };
-  await transaccion<void>([RUTA], 'readwrite', (tx) => { tx.objectStore(RUTA).clear(); tx.objectStore(RUTA).put(registro); });
+  await transaccion<void>([RUTA], 'readwrite', (tx) => {
+    // B5: si la sesión se cerró mientras llegaba la ruta, no se guarda (el cierre ya borró el token y purga detrás).
+    if (!localStorage.getItem('token')) return;
+    tx.objectStore(RUTA).clear();
+    tx.objectStore(RUTA).put(registro);
+  });
 }
 
 /** La ruta guardada de hoy para ese usuario. La de otro día o de otro usuario se borra al leerla. */
@@ -382,8 +505,12 @@ export async function contarCambiosSinEnviar(): Promise<number> {
   return (await listaPendientes()).length;
 }
 
-/** Cierre de sesión explícito: borra la ruta guardada, la cola y los conflictos (con sus firmas). */
+/**
+ * Cierre de sesión explícito: borra la ruta guardada, la cola y los conflictos (con sus firmas). B5: sube la generación
+ * antes de abrir su transacción, así un envío o una escritura que seguía en curso ya no vuelve a guardar nada.
+ */
 export async function purgarDatosDeCampo(): Promise<void> {
+  generacion += 1;
   await transaccion<void>([PENDIENTES, CONFLICTOS, RUTA], 'readwrite', (tx) => {
     tx.objectStore(PENDIENTES).clear();
     tx.objectStore(CONFLICTOS).clear();

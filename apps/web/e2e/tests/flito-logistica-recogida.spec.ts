@@ -841,7 +841,7 @@ test.describe('FLITO — Logística · Hoy: novedades de la ruta (Épica #15021,
     await expect(filas.nth(2)).toContainText(`Estaba en «Lo gestiona el cliente» (${OPERADOR}, 11 dic.). Como el mensajero la recogió, salió de ahí y va en su OT.`);
     await expect(filas.nth(2)).toContainText('Andrés Demo · 10:05 a. m.'); // de hoy: solo la hora
     await expect(filas.nth(3)).toContainText('Sin trámite aprobado');
-    await expect(filas.nth(3)).toContainText('No tiene un trámite aprobado. Quedó en «LT pendientes» para asignarle uno o devolverla.');
+    await expect(filas.nth(3)).toContainText('No tiene un trámite aprobado. Quedó en «LT pendientes» para asignarle uno.');
     await expect(filas.nth(4)).toContainText('Cambió de OT');
     await expect(filas.nth(4)).toContainText('Estaba en la OT de Mensajero Demo (recogida 2). Andrés Demo la recogió primero y pasó a su OT.');
 

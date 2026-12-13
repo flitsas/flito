@@ -5,7 +5,7 @@
 // chip «Del sistema» y «Protegido» en lugar de «Editar» y del ⋮: no se renombran ni se desactivan. Si el API responde
 // 409 `MOTIVO_LLEGADA_DEL_SISTEMA` (pantalla desactualizada), toast y la lista se relee.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MotivoLlegadaDto } from '@operaciones/shared-types';
+import type { CodigoErrorModuloRecogida, MotivoLlegadaDto } from '@operaciones/shared-types';
 import { iconoComo } from '../../flit/kit/iconoComo';
 const ArrowDown = iconoComo('abajo');
 const ArrowUp = iconoComo('arriba');
@@ -39,7 +39,7 @@ const COPY_CARGA = 'No pudimos cargar los motivos de llegada.';
 const COPY_403 = 'No tiene permiso para gestionar los motivos de llegada.';
 const COPY_LISTA_VACIA = 'No hay motivos de llegada. Cree el primero con «Nuevo motivo».';
 const COPY_SISTEMA = 'Ese motivo es del sistema: no se puede renombrar ni desactivar.';
-const CODIGO_SISTEMA = 'MOTIVO_LLEGADA_DEL_SISTEMA';
+const CODIGO_SISTEMA = 'MOTIVO_LLEGADA_DEL_SISTEMA' satisfies CodigoErrorModuloRecogida;
 /**
  * La línea de un motivo del sistema. El DTO no trae su `clave`; el nombre de un motivo del sistema no se puede cambiar,
  * así que «Ruta por FLIT» (`ruta_por_flit`, el del cierre de la OT) se reconoce por él. Los demás llevan la línea general.
