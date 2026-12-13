@@ -36,7 +36,6 @@ import {
 import { flitoAvisosUsuario, permisosRoles, users } from '../../db/schema.js';
 import type { db } from '../../db/client.js';
 import { usuariosConFuncion } from '../../shared/permisos-efectivos.js';
-import { pushEncendido } from './flito-avisos-push.service.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -206,6 +205,9 @@ export async function encolarAvisoLogistica(tx: Tx, evento: EventoAvisoLogistica
   }
   if (destinatarios.size === 0) return { creados: 0, pushPendientes: 0 };
 
+  // Import diferido: esta escritura la importan los servicios de SOAT, impuestos y trámites (vía el descarte), y el
+  // servicio de push carga `web-push`. Solo hace falta aquí, cuando un aviso llega a crearse; Node lo cachea.
+  const { pushEncendido } = await import('./flito-avisos-push.service.js');
   const push = pushEncendido();
   const ahora = new Date();
   // Orden fijo por usuario: dos transacciones con el mismo evento toman el índice único en el mismo orden.

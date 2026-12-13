@@ -1,7 +1,7 @@
 // Épica #14821 (ADR-0054 enmienda): «Concesión» en los listados (SOAT, Impuestos, Trámites, Costos).
 // Pruebas puras: el predicado, la columna del catálogo, el Excel y el pliegue del consolidado. La ruta 400 y las
 // facetas por alcance necesitan BD o HTTP y se cubren en los tests de rutas del módulo y en el E2E.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SoatCtx } from '../../src/modules/flito-soat/flito-soat.service.js';
 import { condicionesCola } from '../../src/modules/flito-soat/flito-soat.service.js';
 import { construirCondiciones } from '../../src/modules/flito-tramites/flito-tramites.service.js';
@@ -12,6 +12,12 @@ import {
 import { plegarConsolidado, type GrupoConsolidado } from '../../src/modules/finanzas/finanzas.consolidado.js';
 import { TABLAS_VISTAS } from '../../src/modules/flito-vistas-columnas/flito-vistas-columnas.catalogo.js';
 import { FiltroConcesionInvalidoError, parseFiltroConcesion } from '../../src/modules/flito-jerarquia/flito-jerarquia.concesion-sql.js';
+
+// `finanzas.service` llega a `cola-flito-excel` → `rateLimiter` → `shared/redis.js`: sin este mock, ioredis intenta
+// conectar en CI y deja «Unhandled Rejection MaxRetriesPerRequestError» que tumba el shard (mismo arreglo que e2d3c424).
+vi.mock('../../src/shared/redis.js', () => ({
+  getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
+}));
 
 // Contexto de cola con alcance «compañía» por enlace: el nombre del rol no decide nada (se decide por el alcance).
 const ctxCompania = {
