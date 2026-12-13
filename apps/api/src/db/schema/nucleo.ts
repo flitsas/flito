@@ -165,7 +165,7 @@ export const clients = pgTable('clients', {
   logisticaAutogestionable: boolean('logistica_autogestionable').notNull().default(true), flitoProveedorLogisticaId: uuid('flito_proveedor_logistica_id').references((): any => flitoProveedoresLogistica.id, { onDelete: 'restrict' }),
   // Épica #15021 (ADR-0062, 0359) [P-C]: cuándo se encendió la logística de la compañía (`logistica_autogestionable`
   // pasa a `false`). NULL en las compañías existentes. Lo escribe el PATCH de compañías (PR 1a).
-  // Épica #15021 (bloque 2, 0365, G7): a dónde va por defecto el lote de la compañía al cerrar una OT ('cliente' | 'flit';
+  // Épica #15021 (bloque 2, 0367, G7): a dónde va por defecto el lote de la compañía al cerrar una OT ('cliente' | 'flit';
   // las existentes quedan en 'flit', Q2). El cierre lee el VIGENTE (G4). Misma línea: techo de max-lines del archivo.
   logisticaHabilitadaEn: timestamp('logistica_habilitada_en', { withTimezone: true }), logisticaDestino: varchar('logistica_destino', { length: 10 }).notNull().default('flit'),
   // FLITO Logística: si acepta entregas parciales (CA-08/09). Si es false, el acta se retiene
@@ -214,7 +214,7 @@ export const clients = pgTable('clients', {
   // Misma línea: techo de max-lines del archivo.
   documentBranchIdx: index('idx_clients_document_branch').on(t.document, t.branchOffice), documentBranchVivoUq: uniqueIndex('uq_clients_document_branch_vivo').on(sql`upper(btrim(${t.document}))`, t.branchOffice).where(sql`deleted_at IS NULL AND document IS NOT NULL AND btrim(document) <> ''`),
   proveedorSoatSinTramiteIdx: index('idx_clients_flito_proveedor_soat_sin_tramite').on(t.flitoProveedorSoatSinTramiteId), proveedorLogisticaIdx: index('idx_clients_flito_proveedor_logistica').on(t.flitoProveedorLogisticaId), // HU #13971 (0264) / #14104 (0275)
-  // Épica #14712 (0345) / Épica #15021 (0365, G7). Misma línea: techo de max-lines del archivo.
+  // Épica #14712 (0345) / Épica #15021 (0367, G7). Misma línea: techo de max-lines del archivo.
   correosEnvioSoportesCk: check('ck_clients_correos_envio_soportes', sql`cardinality(${t.correosEnvioSoportes}) <= 10`), logisticaDestinoCk: check('ck_clients_logistica_destino', sql`${t.logisticaDestino} IN ('cliente','flit')`),
 }));
 

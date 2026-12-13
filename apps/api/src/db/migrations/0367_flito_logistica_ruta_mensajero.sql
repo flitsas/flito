@@ -1,4 +1,4 @@
--- 0365_flito_logistica_ruta_mensajero.sql
+-- 0367_flito_logistica_ruta_mensajero.sql
 -- Épica #15021 (ADR-0062, bloque 2, B2a) — La ruta del mensajero. Contract-first (F0).
 -- Diseño: docs/diseno/epica-15021-logistica-recogida-del-dia.md §5.2, con el delta
 -- docs/diseno/epica-15021-bloque2-ruta-delta.md §6 (manda el delta para el bloque 2). Esquema Drizzle:

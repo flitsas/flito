@@ -428,7 +428,7 @@ Si algo de esto lanzara, el cierre en cola fallaría y se perdería la firma tom
 
 ## 6. Migración `NNNN_flito_logistica_ruta_mensajero.sql` (B2a, F0)
 
-Es la del §9.2. **No hay número reservado:** el hilo S1 lo asigna al integrar, en el orden en que los PRs entran a `develop`, porque el runner aplica las pendientes en orden alfabético (`apps/api/src/db/migrations/README.md`). Hoy el siguiente libre es 0365, pero solo vale si nadie integra antes. Es idempotente (`IF NOT EXISTS`, constraints en `DO $$ … pg_constraint …`, CHECK `NOT VALID` + `VALIDATE` sobre `clients`). P6: ese SQL, dos veces, sobre la BD local ya migrada.
+Es la del §9.2. **No hay número reservado:** el hilo S1 lo asigna al integrar, en el orden en que los PRs entran a `develop`, porque el runner aplica las pendientes en orden alfabético (`apps/api/src/db/migrations/README.md`). Al integrar quedó como **0367**: B4-API tomó la 0365 y la 0366. Es idempotente (`IF NOT EXISTS`, constraints en `DO $$ … pg_constraint …`, CHECK `NOT VALID` + `VALIDATE` sobre `clients`). P6: ese SQL, dos veces, sobre la BD local ya migrada.
 
 **Igual que el §5.2:**
 - la tabla `flito_logistica_recogida_lotes`;

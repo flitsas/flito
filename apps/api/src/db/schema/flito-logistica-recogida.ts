@@ -1,7 +1,7 @@
 // Épica #15021 (ADR-0062) — Logística administrada: la recogida del día (bloques 1 y 2). Diseño:
 // docs/diseno/epica-15021-logistica-recogida-del-dia.md §5.1 y §5.2 (con el delta del bloque 2,
 // docs/diseno/epica-15021-bloque2-ruta-delta.md §6). Migraciones: 0359_flito_logistica_recogida.sql (bloque 1) y
-// 0365_flito_logistica_ruta_mensajero.sql (bloque 2).
+// 0367_flito_logistica_ruta_mensajero.sql (bloque 2).
 //
 // Bloque 1, siete tablas: recogidas (una fila por ENVÍO), OT (organismo × proveedor dentro de un envío), ítems (un
 // documento por fila), exclusiones (in-house / por correo), parámetros (una fila), festivos y cierres históricos.
@@ -212,7 +212,7 @@ export const flitoLogisticaCierresHistoricos = pgTable('flito_logistica_cierres_
   revertidoCk: check('ck_flito_log_cierres_hist_revertido', sql`(${t.revertidoEn} IS NULL) = (${t.motivoReversion} IS NULL)`),
 }));
 
-// ── Bloque 2: la ruta del mensajero (0365) ──────────────────────────────────────────────────────────────────────────
+// ── Bloque 2: la ruta del mensajero (0367) ──────────────────────────────────────────────────────────────────────────
 
 /**
  * Lote del cierre de una OT (G4): uno por compañía con al menos un ítem `recogido`. El servidor lo arma con el defecto
