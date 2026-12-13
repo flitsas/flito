@@ -59,6 +59,7 @@ import flitoLogisticaRoutes from './modules/flito-logistica/flito-logistica.rout
 import flitoLogisticaViajesRoutes from './modules/flito-logistica/flito-logistica-viajes.routes.js';
 import flitoLogisticaMotivosRoutes from './modules/flito-logistica/flito-logistica-motivos.routes.js';
 import flitoLogisticaRecogidaRoutes from './modules/flito-logistica/flito-logistica-recogida.routes.js';
+import flitoLogisticaDireccionesRoutes from './modules/flito-logistica/flito-logistica-direcciones.routes.js';
 import flitoBolsasRoutes from './modules/flito-bolsas/flito-bolsas.routes.js';
 import flitoBolsasDocumentosRoutes from './modules/flito-bolsas-documentos/flito-bolsas-documentos.routes.js';
 import flitoComparendosRoutes from './modules/flito-comparendos/flito-comparendos.routes.js';
@@ -357,6 +358,8 @@ export function createApp() {
   // Épica #15021 (ADR-0062): la recogida del día, en SINGULAR. ANTES del router con `GET /:id`; casa por segmento
   // completo, así que no intercepta las rutas `/recogidas/…` del router principal.
   app.use('/api/flito/logistica/recogida', conAlcance('logistica', flitoLogisticaRecogidaRoutes));
+  // Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía. ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/direcciones', conAlcance('logistica', flitoLogisticaDireccionesRoutes));
   app.use('/api/flito/logistica', conAlcance('logistica', flitoLogisticaRoutes));
   // Viajes adicionales de logística por trámite (HU #12619): misma URL base, fichero hermano
   // (`/tramites/:tramiteId/viajes` no choca con el `GET /:id` del router legado).

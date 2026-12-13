@@ -39,6 +39,10 @@ export const flitoLogisticaActas = pgTable('flito_logistica_actas', {
   permiteParcial: boolean('permite_parcial').notNull().default(false),
   direccionEntrega: varchar('direccion_entrega', { length: 300 }),
   contactoNombre: varchar('contacto_nombre', { length: 150 }), contactoDocumento: varchar('contacto_documento', { length: 30 }),
+  // Épica #15021 (B4, 0365): copia de la dirección elegida en la libreta. `direccion_id` es informativa: FK solo SQL a
+  // `flito_cliente_direcciones` con ON DELETE SET NULL (índice parcial también solo SQL). `contacto_telefono` es PII.
+  direccionId: uuid('direccion_id'), direccionMunicipio: varchar('direccion_municipio', { length: 120 }),
+  direccionIndicaciones: varchar('direccion_indicaciones', { length: 300 }), contactoTelefono: varchar('contacto_telefono', { length: 30 }),
   // Artefacto y evidencia de la entrega (Fase 2: firma digital + evidencia estructurada, RN-03/9.5).
   pdfStorageKey: varchar('pdf_storage_key', { length: 400 }),
   // Firma de quien ENTREGA (Operaciones), capturada en la consola al despachar el acta.

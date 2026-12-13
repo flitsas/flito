@@ -1,9 +1,10 @@
 // Épica #15021 (ADR-0062) — Continuación de la foto `inventario.generado.ts`: las guardas de la recogida del día
-// (`flito-logistica-recogida.routes.ts`). Van aparte por el mismo motivo que `inventario.informes.ts`: la foto está en
-// el techo de 800 líneas (`max-lines`, AGENTS §19) y ese techo no se sube.
+// (`flito-logistica-recogida.routes.ts`) y, desde el bloque 4, las de la libreta de direcciones
+// (`flito-logistica-direcciones.routes.ts`, 0366). Van aparte por el mismo motivo que `inventario.informes.ts`: la foto
+// está en el techo de 800 líneas (`max-lines`, AGENTS §19) y ese techo no se sube.
 //
 // Mismas reglas que el original: SE EDITA A MANO SOLO para añadir funciones nuevas JUNTO CON SU MIGRACIÓN (aquí, la
-// 0360). `GUARDAS_MEDIDAS` las incluye con un spread al final del array, en este mismo orden.
+// 0360 y la 0366). `GUARDAS_MEDIDAS` las incluye con un spread al final del array, en este mismo orden.
 import type { GuardaLeida } from './inventario-guardas.js';
 
 export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
@@ -25,4 +26,12 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "GET", ruta: "/organismos", roles: ["admin","proveedor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "PUT", ruta: "/organismos/:codigo/en-ruta", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/cierres-historicos/:tramiteId/reabrir", roles: ["admin"], heredada: false },
+  // Épica #15021 (bloque 4): la libreta de direcciones (`flito-logistica-direcciones.routes.ts`). La 0366 siembra
+  // `logistica.direcciones.ver` y `logistica.direcciones.gestionar` a `admin` y `proveedor` (decisión 19).
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "GET", ruta: "/companias", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "GET", ruta: "/companias/:companiaId", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "POST", ruta: "/companias/:companiaId", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "PATCH", ruta: "/:id", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "POST", ruta: "/:id/predeterminada", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-direcciones.routes.ts", metodo: "POST", ruta: "/:id/desactivar", roles: ["admin","proveedor"], heredada: false },
 ];
