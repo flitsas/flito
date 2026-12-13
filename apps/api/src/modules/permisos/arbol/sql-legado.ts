@@ -62,6 +62,9 @@ export const NACIDOS_DESPUES_DE_0239: ReadonlySet<string> = new Set([
   'logistica.recogida.ver',
   'logistica.recogida.operar',
   'logistica.recogida.asignar',
+  // Épica #15021 (bloque 4): opcionales de `accion.logistica.ver_consola`; su `padre_codigo` lo siembra la 0366.
+  'logistica.direcciones.ver',
+  'logistica.direcciones.gestionar',
 ]);
 
 /** Operación de ítem antiguo → ítem, ordenado (lo que lee la 0239 y el pliegue del test). */

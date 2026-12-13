@@ -3,6 +3,8 @@
 // Cada generación con cédula y cada descarga registran `logPiiAccess` (NQ4).
 // Épica #15021 (ADR-0062 (e), §13.6): la firma confirmada con la sesión se imprime «Confirmado en FLITO por
 // <usuario>, <fecha>»; cada fila dice su tipo de documento y la placa no deja vacíos N.º licencia / N.º LT.
+// Épica #15021 (B4): «Dirección de entrega» imprime la copia completa del acta (dirección, municipio e indicaciones),
+// partida al ancho de la página. El teléfono del contacto NO se imprime.
 
 import { and, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -17,6 +19,7 @@ import {
 import { getEntityDocumentStream, presignedGetEntityDocument, uploadEntityDocument } from '../../services/storage.js';
 import { piiDecryptFailuresTotal } from '../../shared/metrics.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
+import { sanWinAnsi } from '../tramites/docs/pdf-utils.js';
 import { revelarDocumento } from './flito-logistica.cifrado.js';
 import { LogisticaError } from './flito-logistica.base.js';
 
@@ -65,6 +68,30 @@ const TIPO_CORTO: Record<TipoDocumentoLogistica, string> = { licencia_transito: 
 
 const fechaActa = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
 
+/** Texto libre (la libreta) para Helvetica: WinAnsi (`sanWinAnsi`) y sin controles ni saltos de línea. */
+const esControl = (ch: string) => { const c = ch.charCodeAt(0); return c < 0x20 || (c >= 0x7f && c <= 0x9f); };
+const textoPdf = (s: string) => Array.from(sanWinAnsi(s), (ch) => (esControl(ch) ? ' ' : ch)).join('').replace(/\s+/g, ' ').trim();
+
+/** Parte `texto` en líneas de hasta `ancho` puntos, por palabras (una palabra más ancha que la línea se corta). */
+export function partirEnLineas(texto: string, ancho: number, medir: (s: string) => number): string[] {
+  const lineas: string[] = [];
+  let actual = '';
+  for (const palabra of texto.split(' ').filter(Boolean)) {
+    const candidata = actual ? `${actual} ${palabra}` : palabra;
+    if (medir(candidata) <= ancho) { actual = candidata; continue; }
+    if (actual) lineas.push(actual);
+    actual = palabra;
+    while (actual.length > 1 && medir(actual) > ancho) {
+      let corte = actual.length - 1;
+      while (corte > 1 && medir(actual.slice(0, corte)) > ancho) corte--;
+      lineas.push(actual.slice(0, corte));
+      actual = actual.slice(corte);
+    }
+  }
+  if (actual) lineas.push(actual);
+  return lineas;
+}
+
 /** ADR-0062 (e): la firma de la sesión no lleva imagen; lo que la respalda es quién y cuándo (la IP, en `audit()`). */
 function confirmadaConSesion(modo: string | null, nombre: string | null, firmadoEn: Date | null): string | null {
   if (modo !== 'sesion') return null;
@@ -78,6 +105,7 @@ const firmaEntregaTabla = alias(flitoLogisticaActaFirmas, 'firma_entrega');
 export async function generarActaPdf(actaId: string, req?: Request): Promise<string> {
   const [cab] = await db.select({
     companiaNombre: clients.name, direccion: flitoLogisticaActas.direccionEntrega,
+    municipio: flitoLogisticaActas.direccionMunicipio, indicaciones: flitoLogisticaActas.direccionIndicaciones,
     contactoNombre: flitoLogisticaActas.contactoNombre, creadoEn: flitoLogisticaActas.createdAt,
     firmaEntregaKey: flitoLogisticaActas.firmaEntregaStorageKey, entregaNombre: flitoLogisticaActas.entregaNombre,
     firmaRecibeKey: flitoLogisticaActas.firmaStorageKey, receptorNombre: flitoLogisticaActas.receptorNombre,
@@ -133,7 +161,14 @@ export async function generarActaPdf(actaId: string, req?: Request): Promise<str
   const unidad = soloLicencias ? 'licencia(s)' : 'documento(s)';
   linea(soloLicencias ? 'Acta de entrega de licencias de tránsito' : 'Acta de entrega de documentos de tránsito', { size: 16, negrita: true });
   linea(`Para: ${cab.companiaNombre ?? '—'}`, { size: 12, negrita: true });
-  if (cab.direccion) linea(`Dirección de entrega: ${cab.direccion}`, { size: 9 });
+  if (cab.direccion) {
+    // B4: la copia completa del acta, al ancho útil de la página (A4 menos los márgenes de 40). Sin teléfono.
+    const medir = (t: string) => font.widthOfTextAtSize(t, 9);
+    const lugar = [cab.direccion, cab.municipio].map((t) => (t ? textoPdf(t) : '')).filter(Boolean).join(', ');
+    for (const l of partirEnLineas(`Dirección de entrega: ${lugar}`, 515, medir)) linea(l, { size: 9 });
+    const indicaciones = cab.indicaciones ? textoPdf(cab.indicaciones) : '';
+    if (indicaciones) for (const l of partirEnLineas(`Indicaciones: ${indicaciones}`, 515, medir)) linea(l, { size: 9 });
+  }
   linea(`Acta N.º ${actaId}`, { size: 8, color: gris });
   linea(`Generada: ${fechaActa(cab.creadoEn)}  ·  ${docs.length} ${unidad}`, { size: 8, color: gris });
   y -= 6;

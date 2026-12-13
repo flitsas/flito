@@ -1,0 +1,11 @@
+{
+  "//": "Solo para comprobar tipos de la maqueta descartable: npx tsc --noEmit -p docs/ux/maquetas/epica-15021-direcciones/tsconfig.json",
+  "extends": "../../../../apps/web/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["../../../../apps/web/src/*"],
+      "@operaciones/shared-types": ["../../../../packages/shared-types/src/index.ts"]
+    }
+  },
+  "include": ["./*.ts", "./*.tsx", "../../../../apps/web/src/vite-env.d.ts"]
+}

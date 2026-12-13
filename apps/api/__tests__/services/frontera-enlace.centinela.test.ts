@@ -151,6 +151,7 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
       { prefijo: '/api/flito/tablero', modulo: 'tablero' },
       { prefijo: '/api/flito/logistica/motivos-llegada', modulo: 'logistica' }, // HU #14351
       { prefijo: '/api/flito/logistica/recogida', modulo: 'logistica' }, // Épica #15021 (ADR-0062)
+      { prefijo: '/api/flito/logistica/direcciones', modulo: 'logistica' }, // Épica #15021 (B4)
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/bolsas', modulo: 'bolsas' },
@@ -420,6 +421,15 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/logistica/recogida/organismos',                             'soloSinEnlaceOProveedor'], // lectura de «Organismos en ruta»
   ['PUT /api/flito/logistica/recogida/organismos/:codigo/en-ruta',             'soloSinEnlace'],
   ['POST /api/flito/logistica/recogida/cierres-historicos/:tramiteId/reabrir', 'soloSinEnlace'],
+  // Épica #15021 (B4, diseño §8): la libreta de direcciones de entrega, montada con `conAlcance` antes del router general.
+  // La compañía, fuera; el proveedor entra a todo, pero solo a las compañías cuya logística presta (en el servicio).
+  // Sin PII en la URL: solo ids.
+  ['GET /api/flito/logistica/direcciones/companias',                           'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/direcciones/companias/:companiaId',               'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/direcciones/companias/:companiaId',              'soloSinEnlaceOProveedor'],
+  ['PATCH /api/flito/logistica/direcciones/:id',                               'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/direcciones/:id/predeterminada',                 'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/direcciones/:id/desactivar',                     'soloSinEnlaceOProveedor'],
   ['GET /api/flito/logistica',                                                 'filtra'],
   ['POST /api/flito/logistica/buscar',                                         'filtra'], // HU #14351
   ['GET /api/flito/logistica/facetas',                                         'filtra'],

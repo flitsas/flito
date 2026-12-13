@@ -155,6 +155,9 @@ export * from './flito-viajes-logistica.js';
 // Tramos de logística con medio y cobro una vez por trámite (Épica #15021, ADR-0062): medios, conceptos de
 // línea, eventos de origen y el medio admitido por ruta (mismo predicado que el CHECK de la 0363).
 export * from './flito-logistica-tramos.js';
+// Libreta de direcciones de entrega por compañía (Épica #15021, bloque 4): DTO, cuerpos, la dirección de una entrega
+// (`DireccionEntregaCuerpo`, tres formas) y lo que se copia al acta.
+export * from './flito-logistica-direcciones.js';
 // Gastos diarios de Finanzas (HU #12623): serie por día del evento y totales por categoría con GMF
 // estimado; contrato del `GET /api/finanzas/gastos-diarios` y los topes del rango.
 export * from './flito-gastos-diarios.js';

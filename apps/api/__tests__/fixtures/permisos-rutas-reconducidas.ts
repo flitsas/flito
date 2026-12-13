@@ -328,6 +328,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/organismos', codigo: 'logistica.recogida.ver' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'PUT', ruta: '/organismos/:codigo/en-ruta', codigo: 'logistica.recogida.operar' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/cierres-historicos/:tramiteId/reabrir', codigo: 'logistica.recogida.operar' },
+  // Épica #15021 (bloque 4, 0366): la libreta de direcciones de entrega por compañía.
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'GET', ruta: '/companias', codigo: 'logistica.direcciones.ver' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId', codigo: 'logistica.direcciones.ver' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/companias/:companiaId', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'PATCH', ruta: '/:id', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/:id/predeterminada', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/:id/desactivar', codigo: 'logistica.direcciones.gestionar' },
   // flito-conciliacion/flito-conciliacion.routes.ts
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'POST', ruta: '/boletas', codigo: 'conciliacion.boleta.cargar' },
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'GET', ruta: '/boletas', codigo: 'conciliacion.boletas.listar' },

@@ -4,7 +4,8 @@
 //   1. congela el precio (§3.9) y aplica el cobro una vez por trámite (§3.10);
 //   2. estampa el proveedor: el que pasa el llamador (`proveedorLogisticaId`, el de la OT en el cierre) o, sin él,
 //      el vigente de la compañía, validando que los documentos sean suyos (ADR-0039 §6.3);
-//   3. crea el traslado, sus líneas, el acta (punto = destino) y las líneas del acta;
+//   3. crea el traslado, sus líneas, el acta (punto = destino) y las líneas del acta; con `direccionEntrega` (B4), el
+//      acta copia la dirección elegida y su contacto;
 //   4. mueve los documentos;
 //   5. escribe la bitácora.
 //
@@ -32,7 +33,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   EstadoActaLogistica, EstadoDocumentoLogistica, EventoDocumentoLogisticaTipo, MEDIOS_TRAMO_EXTERNOS, TipoDocumentoLogistica,
   medioAdmitidoEnRuta,
-  type ConceptoLineaTramo, type EventoOrigenTramo, type MedioTramo,
+  type ConceptoLineaTramo, type DireccionResuelta, type EventoOrigenTramo, type MedioTramo,
 } from '@operaciones/shared-types';
 import {
   flitoLogisticaActaFirmas, flitoLogisticaActaLineas, flitoLogisticaActas, flitoLogisticaDocumentos,
@@ -97,8 +98,15 @@ export interface CrearTramoInput {
   evento: { origen: EventoOrigenTramo; ref: string | null };
   /** Destino FLIT: motivo de llegada por documento (el CHECK lo exige). */
   motivos?: ReadonlyMap<string, MotivoDeLinea>;
-  /** Dirección de entrega del acta. */
+  /** Dirección de entrega del acta (N1). Si llega `direccionEntrega`, manda esa. */
   direccion: string | null;
+  /**
+   * B4 (Épica #15021, UX §13): la dirección resuelta (`resolverDireccionEntrega` o `direccionPredeterminadaDe`). Con ella
+   * el acta COPIA dirección, municipio, indicaciones y `direccion_id` (informativa), y el contacto: el de la dirección
+   * si lo tiene; si no, el nombre de la compañía, como en N1. El teléfono, el de la dirección o `null`. Sin ella, el acta
+   * queda exactamente como en N1 (`direccion` y el nombre de la compañía). `contacto_documento` no cambia.
+   */
+  direccionEntrega?: DireccionResuelta;
   /** Correo y paquetería: costo digitado (`costo_externo`). */
   costo?: number | null;
   transportadora?: string | null;
@@ -129,6 +137,16 @@ export interface TramoCreado {
   creado: boolean;
   mensajeroId: number | null;
   lineas: LineaDeTramo[];
+}
+
+/** B4: la copia de la dirección y del contacto en el acta. Sin `direccionEntrega`, las mismas dos columnas de N1. */
+function direccionDelActa(i: CrearTramoInput) {
+  const d = i.direccionEntrega;
+  if (!d) return { direccionEntrega: i.direccion, contactoNombre: i.compania.nombre };
+  return {
+    direccionEntrega: d.direccion, direccionMunicipio: d.municipio, direccionIndicaciones: d.indicaciones,
+    direccionId: d.direccionId, contactoNombre: d.contactoNombre ?? i.compania.nombre, contactoTelefono: d.contactoTelefono,
+  };
 }
 
 function aNumeric(n: number): string {
@@ -321,7 +339,7 @@ export async function crearTramo(tx: Tx, entrada: CrearTramoInput, ctx: Logistic
   const [acta] = await tx.insert(flitoLogisticaActas).values({
     companiaId: i.companiaId, punto, estado: ESTADO_ACTA_INICIAL[i.estadoInicial],
     permiteParcial: true, proveedorLogisticaId: proveedorId, trasladoId: traslado.id,
-    mensajeroId, direccionEntrega: i.direccion, contactoNombre: i.compania.nombre,
+    mensajeroId, ...direccionDelActa(i),
     contactoDocumento: i.compania.documento,
     ...(i.estadoInicial === 'entregado' ? { entregadoEn: ahora } : {}),
   }).returning({ id: flitoLogisticaActas.id });

@@ -60,6 +60,10 @@ const LOGR = 'flito-logistica/flito-logistica-recogida.routes.ts'; // Épica #15
 const REC_VER = ['Ver la recogida', 'Consultar la recogida del día: los documentos por recoger, las recogidas enviadas, los mensajeros de cada proveedor, los parámetros y los festivos.'] as const;
 const REC_OPERAR = ['Enviar y operar la recogida', 'Mandar a recoger con su mensajero, marcar documentos en lote, devolverlos a pendientes, liberar una OT y ajustar parámetros, festivos, organismos en ruta y cierres históricos.'] as const;
 const REC_ASIGNAR = ['Cambiar el mensajero de una OT', 'Cambiar el mensajero de una OT ya enviada mientras el mensajero no la haya empezado.'] as const;
+const LOGD = 'flito-logistica/flito-logistica-direcciones.routes.ts'; // Épica #15021 (bloque 4)
+// Épica #15021 (bloque 4): los textos de las dos funciones de la libreta de direcciones, idénticos a los de la 0366.
+const DIR_VER = ['Ver las direcciones de entrega', 'Consultar la libreta de direcciones de entrega de una compañía para elegir a dónde se lleva una entrega.'] as const;
+const DIR_GESTIONAR = ['Gestionar las direcciones de entrega', 'Agregar, editar y desactivar las direcciones de entrega de una compañía y marcar la predeterminada. Nunca se borran: desactivar conserva lo que ya salió en las actas.'] as const;
 const BOL = 'flito-bolsas/flito-bolsas.routes.ts';
 const BCAT = 'flito-bolsas/flito-bolsas.catalogo.routes.ts'; // HU #13900
 const BCTR = 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts'; // HU #13907
@@ -332,6 +336,13 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGR} GET /organismos`, 'logistica.recogida.ver', ...REC_VER),
   op(`${LOGR} PUT /organismos/:codigo/en-ruta`, 'logistica.recogida.operar', ...REC_OPERAR),
   op(`${LOGR} POST /cierres-historicos/:tramiteId/reabrir`, 'logistica.recogida.operar', ...REC_OPERAR),
+  // Épica #15021 (bloque 4, 0366): la libreta de direcciones de entrega por compañía.
+  op(`${LOGD} GET /companias`, 'logistica.direcciones.ver', ...DIR_VER),
+  op(`${LOGD} GET /companias/:companiaId`, 'logistica.direcciones.ver', ...DIR_VER),
+  op(`${LOGD} POST /companias/:companiaId`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGD} PATCH /:id`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGD} POST /:id/predeterminada`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGD} POST /:id/desactivar`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),
