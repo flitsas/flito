@@ -32,7 +32,7 @@ import { FlitCard, flitBtnSecondarySm } from '../../../flit/flitPageKit';
 import type { OpcionFiltro } from '../../../flit/CampoFiltro';
 import { AvisoNoActualizado } from '../consolaLogistica';
 import {
-  FILTROS_HOY_VACIOS, agruparHoy, aplica, bloqueDe, cifrasPendientes, conAlerta, cuantosFiltros, cuerpoBuscarHoy, esBloqueado,
+  FILTROS_HOY_VACIOS, agruparHoy, aplica, bloqueDe, cifrasPendientes, conAlerta, cuantosFiltros, cuerpoBuscarHoy, cuerpoDelEnvio, esBloqueado,
   etiquetaRecogida, fechaLarga, filtrarHoy, lista, llaveDe, llaveDocumento, nombreOt, parDe, piePendientes, pieAlerta, plural,
   principalDe, recogidasDelDia, siguienteNumero, textoLineaLista, textoOmitidos, textoOtroEnvio, cuandoRecogida,
   type Agrupar, type FiltrosHoy as Filtros, type RecogidaVista,
@@ -363,11 +363,7 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
   };
   const confirmarEnvio = async ({ ots }: ResultadoModalEnvio) => {
     if (envio?.modo !== 'enviar') return;
-    const conDocs = ots.filter((o) => o.marcados.length > 0 && o.mensajeroId != null);
-    const cuerpo = {
-      documentos: conDocs.flatMap((o) => o.marcados.map(llaveDocumento)),
-      asignaciones: conDocs.map((o) => ({ organismoCodigo: o.organismoCodigo, proveedorLogisticaId: o.proveedorId, mensajeroId: o.mensajeroId as number })),
-    };
+    const cuerpo = cuerpoDelEnvio(ots);
     // Una Idempotency-Key por intento: se reutiliza al reintentar el MISMO cuerpo (N11).
     const json = JSON.stringify(cuerpo);
     if (idem.current?.cuerpo !== json) idem.current = { cuerpo: json, key: nuevaKey() };
@@ -623,7 +619,8 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
       <div className="space-y-8">
         <ParametrosRecogida puedeEditar={puedeOperar} tiposSugeridos={tiposSugeridos} onSinPermiso={sinPermiso} onGuardado={() => { void recargar(); }} />
         <OrganismosEnRuta puedeEditar={puedeOperar} onSinPermiso={sinPermiso} onCambio={() => { void recargar(); }} />
-        <FestivosLogistica anioActual={Number(datos.hoy.slice(0, 4))} puedeEditar={puedeOperar} onSinPermiso={sinPermiso} />
+        <FestivosLogistica anioActual={Number(datos.hoy.slice(0, 4))} puedeEditar={puedeOperar} onSinPermiso={sinPermiso}
+          onCambio={() => { void recargar(); }} />
       </div>
     </FlitAcordeon>
   );

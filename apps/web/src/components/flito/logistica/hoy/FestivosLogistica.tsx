@@ -1,6 +1,7 @@
 // Épica #15021 (bloque 1, D4) — festivos de la recogida: los días que Operaciones marca como no hábiles. El contador de
-// días de lo pendiente (y su alerta) se los salta; marcar o borrar uno corrige todos los contadores en la siguiente
-// lectura (diseño §3.4). Consulta con `logistica.recogida.ver`; agregar y eliminar con `…operar`.
+// días de lo pendiente (y su alerta) se los salta; marcar o borrar uno corrige todos los contadores (diseño §3.4), y
+// la pantalla «Hoy» vuelve a leer al momento (`onCambio`, como Parámetros y Organismos en ruta): «Día N», la alerta y
+// «Con alerta» no quedan viejos. Consulta con `logistica.recogida.ver`; agregar y eliminar con `…operar`.
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { FestivoDto } from '@operaciones/shared-types';
 import { ApiError } from '../../../../lib/api';
@@ -17,11 +18,13 @@ const MAX_NOMBRE = 120;
 /** «martes 8 de diciembre». */
 const nombreDia = (fecha: string) => fechaLarga(fecha);
 
-export default function FestivosLogistica({ anioActual, puedeEditar, onSinPermiso }: {
+export default function FestivosLogistica({ anioActual, puedeEditar, onSinPermiso, onCambio }: {
   /** Año de «hoy» en Bogotá. */
   anioActual: number;
   puedeEditar: boolean;
   onSinPermiso: () => void;
+  /** Los festivos cambiaron (alta, baja, o la baja ya estaba hecha): «Hoy» vuelve a leer. No se llama si falla. */
+  onCambio: () => void;
 }) {
   const id = useId();
   const [anio, setAnio] = useState(anioActual);
@@ -57,6 +60,7 @@ export default function FestivosLogistica({ anioActual, puedeEditar, onSinPermis
       setFecha('');
       setNombre('');
       if (f.fecha.slice(0, 4) === String(anio)) setFestivos((prev) => [...(prev ?? []), f].sort((a, b) => a.fecha.localeCompare(b.fecha)));
+      onCambio();
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) { onSinPermiso(); return; }
       setErrorForm(e instanceof ApiError && e.status === 409
@@ -73,10 +77,13 @@ export default function FestivosLogistica({ anioActual, puedeEditar, onSinPermis
       await recogidaApi.borrarFestivo(f.fecha);
       setFestivos((prev) => (prev ?? []).filter((x) => x.fecha !== f.fecha));
       toastOk(`Festivo del ${nombreDia(f.fecha)} eliminado: ese día vuelve a contar como hábil.`);
+      onCambio();
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) { onSinPermiso(); return; }
       if (e instanceof ApiError && e.status === 404) {
+        // Ya se había borrado (otra pestaña u otra persona): la lista y «Hoy» se releen.
         recargar();
+        onCambio();
         toastOk(`El festivo del ${nombreDia(f.fecha)} ya se había eliminado.`);
         return;
       }
