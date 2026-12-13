@@ -11,7 +11,7 @@
 import type { VigenciaTramite } from './flito-tramite-vigencia.js';
 // Solo de tipo (Épica #15021, bloque 5, §6.2): sin ciclo en tiempo de ejecución.
 import type { TipoDocumentoRecogida } from './flito-logistica-recogida.js';
-import type { MedioTramo } from './flito-logistica-tramos.js';
+import type { EventoOrigenTramo, MedioTramo } from './flito-logistica-tramos.js';
 
 /**
  * Estado de un documento físico (LT o placa) a lo largo del ciclo logístico:
@@ -417,6 +417,26 @@ export interface ActaFilaLogistica {
   /** Viaje que originó el acta. Null en actas anteriores al viaje. No se omite. */
   trasladoId: string | null;
   proveedorLogisticaId?: string | null;
+  /**
+   * Épica #15021, N2 (G11, P11, D9): el tramo del acta, que completa el handler de `GET /actas`. Opcional en el tipo
+   * (el listado de S1 compila sin él) y siempre presente en la respuesta: `null` = acta sin traslado o viaje viejo.
+   * El mensajero programado es el `mensajeroId` / `mensajeroNombre` del acta `generada`: no se duplica aquí.
+   */
+  tramo?: TramoDeActaDto | null;
+}
+
+/** Épica #15021, N2 (G11): el tramo de una fila de «Actas». Aquí, y no en tramos, para no ciclar con el estado. */
+export interface TramoDeActaDto {
+  origen: 'organismo' | 'flit';
+  medio: MedioTramo;
+  estado: EstadoTrasladoLogistica;
+  eventoOrigen: EventoOrigenTramo;
+  /** ISO 8601: el registro del tramo, solo si `eventoOrigen = 'entrega_programada'`. */
+  programadaEn: string | null;
+  /** La dirección del acta; `null` = «Sin dirección». */
+  direccionEntrega: string | null;
+  transportadora: string | null;
+  guia: string | null;
 }
 
 /**

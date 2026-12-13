@@ -1,5 +1,8 @@
 // HU #14114 (Feature C2 #14092, Épica #13758, ADR-0030 §5) — errores de dominio del registro de traslado.
 // Extienden `LogisticaError` para que `ejecutar` / `conIdempotencia` de la ruta los traduzcan.
+// Épica #15021, N2 (G15): al final, los de la API de FLIT. Su `codigo` sale de `CODIGOS_ERROR_FLIT` (shared-types), y el
+// `extra` (solo ids y llaves) viaja en `detalle`.
+import { CODIGOS_ERROR_FLIT, type LlaveDocumento } from '@operaciones/shared-types';
 import { LogisticaError } from './flito-logistica.base.js';
 
 export class TrasladoLogisticaError extends LogisticaError {
@@ -72,8 +75,10 @@ export { ProveedorLogisticaRequeridoError as ProveedorLogisticaNoAsignadoError }
 
 /** AC4: las LT no son todas de la compañía del cuerpo. */
 export class TrasladoCompaniaMixtaError extends TrasladoLogisticaError {
-  constructor(documentoIds: string[]) {
-    super('Las LT de un viaje deben ser de una sola compañía', 422, 'TRASLADO_COMPANIA_MIXTA', { documentoIds });
+  /** `documentos`: las llaves, cuando el documento puede no estar materializado (G3, recepción por correo). */
+  constructor(documentoIds: string[], documentos?: LlaveDocumento[]) {
+    super('Las LT de un viaje deben ser de una sola compañía', 422, 'TRASLADO_COMPANIA_MIXTA',
+      documentos ? { documentoIds, documentos } : { documentoIds });
   }
 }
 
@@ -208,5 +213,71 @@ export class TrasladoLtsNoCoincidenError extends TrasladoLogisticaError {
 export class LtDeOtroProveedorError extends LogisticaError {
   constructor(documentoIds: string[]) {
     super('Una o más LT no son del proveedor actual de la compañía', 409, { documentoIds }, 'LT_DE_OTRO_PROVEEDOR');
+  }
+}
+
+// ── Épica #15021, N2 (G15): la API de FLIT (`flito-logistica-flit.routes.ts`) ──────────────────────────────────────────
+
+/** G3: el documento ya se recogió o va más adelante; no entra a la recepción por correo. */
+export class DocumentoNoPendienteError extends TrasladoLogisticaError {
+  constructor(documentos: LlaveDocumento[]) {
+    super(
+      'Uno o más documentos ya no están pendientes de recoger',
+      409,
+      CODIGOS_ERROR_FLIT.DOCUMENTO_NO_PENDIENTE,
+      { documentos },
+    );
+  }
+}
+
+/** G3: el documento está en una OT abierta; se recibe cuando su OT cierre. */
+export class DocumentoEnOtError extends TrasladoLogisticaError {
+  constructor(documentos: LlaveDocumento[]) {
+    super('Uno o más documentos están en una OT abierta', 409, CODIGOS_ERROR_FLIT.DOCUMENTO_EN_OT, { documentos });
+  }
+}
+
+/** G2: un tramo de la recepción ya no está en ruta a FLIT con ese mensajero (ajeno, ya recibido o cambió). */
+export class TrasladoNoEnRutaError extends TrasladoLogisticaError {
+  constructor(trasladoIds: string[]) {
+    super(
+      'Lo que trae este mensajero cambió; recargue y vuelva a intentarlo',
+      409,
+      CODIGOS_ERROR_FLIT.TRASLADO_NO_EN_RUTA,
+      { trasladoIds },
+    );
+  }
+}
+
+/** G2: con las excepciones no queda nada por recibir (no hay recepciones con 0 recibidos, P4). */
+export class RecepcionVaciaError extends TrasladoLogisticaError {
+  constructor() {
+    super('No hay documentos por recibir: todos quedaron como «No llegó»', 422, CODIGOS_ERROR_FLIT.RECEPCION_VACIA);
+  }
+}
+
+/** G2: un «No llegó» de un documento que no es línea pendiente de esos tramos. */
+export class ExcepcionFueraDeRecepcionError extends TrasladoLogisticaError {
+  constructor(documentoIds: string[]) {
+    super(
+      'Uno o más documentos marcados como «No llegó» no son de esta recepción',
+      422,
+      CODIGOS_ERROR_FLIT.EXCEPCION_FUERA_DE_RECEPCION,
+      { documentoIds },
+    );
+  }
+}
+
+/** G8: «La transportadora entregó» solo aplica a un tramo de paquetería en tránsito. */
+export class TrasladoNoEnTransitoError extends TrasladoLogisticaError {
+  constructor() {
+    super('Este envío no está en tránsito con una transportadora', 409, CODIGOS_ERROR_FLIT.TRASLADO_NO_EN_TRANSITO);
+  }
+}
+
+/** G12 `[DECIDIDO-EQUIPO P14]`: lo que sale de FLIT lo despacha solo personal de FLIT (sin enlace). */
+export class DespachoSoloFlitError extends TrasladoLogisticaError {
+  constructor() {
+    super('Lo que sale de FLIT lo despacha el personal de FLIT', 403, CODIGOS_ERROR_FLIT.DESPACHO_SOLO_FLIT);
   }
 }

@@ -115,6 +115,7 @@ describe('TC-09b — el script solo LEE y los montajes salen del fuente de app.t
       { prefijo: '/api/flito/logistica/recogida', modulo: 'logistica' }, // Épica #15021 (ADR-0062)
       { prefijo: '/api/flito/logistica/direcciones', modulo: 'logistica' }, // Épica #15021 (B4): la libreta de direcciones
       { prefijo: '/api/flito/logistica/historial', modulo: 'logistica' }, // Épica #15021, bloque 5: el historial por placa
+      { prefijo: '/api/flito/logistica/flit', modulo: 'logistica' }, // Épica #15021 (N2): la API de FLIT
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/bolsas', modulo: 'bolsas' },

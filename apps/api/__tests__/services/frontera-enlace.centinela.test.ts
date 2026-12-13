@@ -79,6 +79,7 @@ let app: express.Express;
 let capas: Capa[];
 let auth: string;
 
+// Importar la app entera en frío (todos los routers) ya supera los 10 s por defecto del hook.
 beforeAll(async () => {
   const { createApp } = await import('../../src/app.js');
   app = createApp();
@@ -88,7 +89,7 @@ beforeAll(async () => {
   await registrarUsuarioDePrueba(77001, {
     rol: 'aseguradora_x', tipoEnlace: 'compania', funcionesDelRol: catalogoCompleto().map((f) => f.codigo), excepciones: [],
   });
-});
+}, 60_000);
 
 const montajes = () => capas
   .filter((c) => !c.route)
@@ -153,6 +154,7 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
       { prefijo: '/api/flito/logistica/recogida', modulo: 'logistica' }, // Épica #15021 (ADR-0062)
       { prefijo: '/api/flito/logistica/direcciones', modulo: 'logistica' }, // Épica #15021 (B4)
       { prefijo: '/api/flito/logistica/historial', modulo: 'logistica' }, // Épica #15021, bloque 5
+      { prefijo: '/api/flito/logistica/flit', modulo: 'logistica' }, // Épica #15021 (N2)
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/logistica', modulo: 'logistica' },
       { prefijo: '/api/flito/bolsas', modulo: 'bolsas' },
@@ -442,6 +444,18 @@ const RUTAS_13426: [string, Decision][] = [
   // Épica #15021, bloque 5: el historial por placa, montado con `conAlcance` antes del router general. [P-B5-5] La
   // compañía, fuera; el proveedor entra, solo a lo suyo (en el servicio). La placa va en el body, nunca en la URL.
   ['POST /api/flito/logistica/historial/buscar',                               'soloSinEnlaceOProveedor'],
+  // Épica #15021 (N2, delta §3): la API de FLIT, montada con `conAlcance` antes del router general. La compañía, fuera.
+  // El proveedor lee «En camino», «En FLIT» y los mensajeros, y programa (solo lo suyo, en el servicio); lo demás es
+  // del personal de FLIT. Sin PII en la URL: solo uuid o el id entero interno de la compañía.
+  ['GET /api/flito/logistica/flit/en-camino',                                  'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/flit/en-flit',                                    'soloSinEnlaceOProveedor'],
+  ['GET /api/flito/logistica/flit/companias/:companiaId/mensajeros',           'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/flit/recepciones',                               'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/recepciones/correo',                        'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/entregas-programadas',                      'soloSinEnlaceOProveedor'],
+  ['POST /api/flito/logistica/flit/salidas-externas',                          'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/lineas/aplicar-tarifa',                     'soloSinEnlace'],
+  ['POST /api/flito/logistica/flit/traslados/:id/entregado-transportadora',    'soloSinEnlace'],
   ['GET /api/flito/logistica',                                                 'filtra'],
   ['POST /api/flito/logistica/buscar',                                         'filtra'], // HU #14351
   ['GET /api/flito/logistica/facetas',                                         'filtra'],

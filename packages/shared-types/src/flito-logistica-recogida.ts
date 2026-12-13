@@ -518,6 +518,11 @@ export interface RutaEntrega {
   /** El `punto` del acta, expuesto como destino. El WHERE ya excluye `organismo`. */
   destino: 'cliente' | 'flit';
   trasladoId: string | null;
+  /**
+   * Épica #15021, N2 (G14): de dónde sale el tramo de la entrega («Desde FLIT» = `'flit'`); `null` = acta sin traslado.
+   * Opcional solo en el tipo (el código de S1 compila sin él): `GET /mi-ruta` lo manda siempre (`completarRutaFlit`).
+   */
+  origen?: 'organismo' | 'flit' | null;
 }
 
 /** Forma de `GET /mi-ruta` antes del bloque 2 (solo entregas), mudada de `flito-logistica.consulta.ts`; sin `contactoNombre` desde B2a. */
@@ -532,6 +537,23 @@ export interface MiRutaDto {
   entregas: RutaEntrega[];
   /** G3. */
   motivosLlegada: MotivoLlegadaRefDto[];
+  /**
+   * Épica #15021, N2 (G14): «Recoger en FLIT y entregar», lista aparte (`entregas` sigue saliendo de actas `despachada`).
+   * Opcional solo en el tipo: `GET /mi-ruta` la manda siempre. La caché offline de B2b no la guarda (lista explícita).
+   */
+  recogerEnFlit?: RecogerEnFlitDto[];
+}
+
+/**
+ * Épica #15021, N2 (G14): una tarjeta «Recoger en FLIT y entregar». Un tramo `registrado` de FLIT al cliente programado
+ * desde FLIT (`evento_origen = 'entrega_programada'`) cuya acta `generada` tiene al mensajero. Sin contacto ni teléfono.
+ * `companiaNombre` sale de `clients.name` y la dirección es la del acta: `GET /mi-ruta` registra las dos lecturas
+ * (AGENTS.md §16). `programadaEn`: ISO 8601, el registro del tramo.
+ */
+export interface RecogerEnFlitDto {
+  trasladoId: string; actaId: string; companiaNombre: string | null;
+  direccionEntrega: string | null; programadaEn: string;
+  documentos: RutaDocumento[];
 }
 
 // ── G1: marcar un documento ─────────────────────────────────────────────────────────────────────────────────────────
