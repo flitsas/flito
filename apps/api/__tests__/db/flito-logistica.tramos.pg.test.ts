@@ -137,9 +137,9 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
-  it('reversa de la LT entregada con la placa entregada: el EXISTS la ve y la placa queda cobrando', async () => {
+  it('reversa de la LT entregada con la placa entregada: el EXISTS la ve y la placa queda cobrando (con la vigencia de la LT)', async () => {
     await conMundo(async (m) => {
-      await tarifa(m, 'logistica_flit', 9000);
+      const vig = await tarifa(m, 'logistica_flit', 9000);
       const { lt, placa } = await tramite(m);
       const reg = await svc.registrarTraslado({ companiaId: m.cia, destino: 'flit', lts: [{ documentoId: lt }, { documentoId: placa }], motivoLlegadaId: m.motivo }, m.ctx);
       await svc.despacharTraslado(reg.id, { mensajeroId: m.mensajero }, m.ctx);
@@ -147,7 +147,7 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
       expect(await svc.anularLineaEntregadaSiHay(actual.db as never, lt, m.ctx, 'reversa', 'clasificado' as never)).toBe(true);
       const ls = await lineas(m, reg.id);
       expect(linea(ls, lt)).toMatchObject({ estado: 'anulado', precio: '9000.00' });
-      expect(linea(ls, placa)).toMatchObject({ estado: 'entregado', concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
+      expect(linea(ls, placa)).toMatchObject({ estado: 'entregado', concepto_precio: 'logistica_flit', precio: '9000.00', tarifa_vigencia_id: vig, cobra_en_linea_id: null });
     });
   });
 
@@ -186,12 +186,14 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
-  it('CHECK `cobra_en` de la 0363: el puntero de cobro solo en una `incluido`, nunca a sí misma, y con concepto NULL tampoco', async () => {
+  it('CHECK `cobra_en` de la 0363: el puntero de cobro solo en una `incluido`, nunca a sí misma, y con concepto NULL tampoco; la FK no deja borrar la que cobra', async () => {
     await conMundo(async (m) => {
       await tarifa(m, 'logistica_flit', 9000);
       const { lt, placa } = await tramite(m);
       const reg = await svc.registrarTraslado({ companiaId: m.cia, destino: 'flit', lts: [{ documentoId: lt }, { documentoId: placa }], motivoLlegadaId: m.motivo }, m.ctx);
-      const incluida = linea(await lineas(m, reg.id), placa).id as string;
+      const ls = await lineas(m, reg.id);
+      const incluida = linea(ls, placa).id as string;
+      const cobra = linea(ls, lt).id as string;
       const fallo = async (q: Promise<unknown>) => { try { await q; return null; } catch (e) { return (e as { constraint_name?: string }).constraint_name ?? null; } };
       await m.tx`SAVEPOINT c`;
       expect(await fallo(m.tx`UPDATE flito_logistica_traslado_lts SET concepto_precio = 'logistica_flit', precio = 9000 WHERE id = ${incluida}`))
@@ -202,6 +204,11 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
       await m.tx`ROLLBACK TO SAVEPOINT c`;
       expect(await fallo(m.tx`UPDATE flito_logistica_traslado_lts SET concepto_precio = NULL WHERE id = ${incluida}`))
         .toBe('ck_flito_log_traslado_lts_cobra_en');
+      await m.tx`ROLLBACK TO SAVEPOINT c`;
+      // FK `cobra_en_linea_id` (ON DELETE RESTRICT): la línea que cobra no se borra mientras una `incluido` apunte a ella.
+      const fk = await m.tx`DELETE FROM flito_logistica_traslado_lts WHERE id = ${cobra}`
+        .then(() => null, (e: { code?: string; constraint_name?: string }) => [e.code, e.constraint_name]);
+      expect(fk).toEqual(['23503', 'fk_flito_log_traslado_lts_cobra_en_linea']);
       await m.tx`ROLLBACK TO SAVEPOINT c`;
       // Lo que hace el traslado del cobro, en UNA sentencia: deja de ser `incluido` y suelta el puntero. Pasa.
       await m.tx`UPDATE flito_logistica_traslado_lts SET concepto_precio = 'logistica_flit', precio = 9000, cobra_en_linea_id = NULL WHERE id = ${incluida}`;

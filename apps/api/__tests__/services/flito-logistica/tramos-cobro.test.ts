@@ -140,6 +140,9 @@ function colaCierre(lineas: unknown[], docs: unknown[], traslado: Record<string,
 const LIN_LT = { id: 'l-lt', documentoId: 'd-lt', estado: 'en_ruta', precio: '9000.00', motivoLlegadaId: 'm', conceptoPrecio: 'logistica_flit', tarifaVigenciaId: 'vig-flit', cobraEnLineaId: null };
 const LIN_PLACA = { id: 'l-placa', documentoId: 'd-placa', estado: 'en_ruta', precio: '0.00', motivoLlegadaId: 'm', conceptoPrecio: 'incluido', tarifaVigenciaId: null, cobraEnLineaId: 'l-lt' };
 const DOCS = [{ id: 'd-lt', estado: 'despachado', tipo: 'licencia_transito' }, { id: 'd-placa', estado: 'despachado', tipo: 'placa' }];
+/** Como Drizzle: `select({...})` devuelve solo las columnas que pide; la que deja de pedir llega `undefined`. */
+const soloLoPedido = (fila: Record<string, unknown>) => (campos: Record<string, unknown>) =>
+  chain([Object.fromEntries(Object.keys(campos).map((k) => [k, fila[k]]))]);
 
 describe('el ciclo llama al traslado del cobro', () => {
   it('entrega parcial (llegada a FLIT): la LT vuelve y la placa llega → la placa queda cobrando lo de la LT', async () => {
@@ -182,8 +185,9 @@ describe('el ciclo llama al traslado del cobro', () => {
   });
 
   it('reversa de la LT entregada (anularLineaEntregadaSiHay) con la placa entregada viva: la placa recibe el cobro y queda `cobro_trasladado` en los dos documentos', async () => {
+    // La línea sale por `soloLoPedido`: si el SELECT deja de pedir `tarifaVigenciaId`, la placa no hereda la vigencia y cae.
     selectMock
-      .mockReturnValueOnce(chain([{ id: 'l-lt', trasladoId: TR, estado: 'entregado', precio: '9000.00', conceptoPrecio: 'logistica_flit', tarifaVigenciaId: 'vig-flit', tieneIncluidas: true }]))
+      .mockImplementationOnce(soloLoPedido({ id: 'l-lt', trasladoId: TR, estado: 'entregado', precio: '9000.00', conceptoPrecio: 'logistica_flit', tarifaVigenciaId: 'vig-flit', tieneIncluidas: true }))
       .mockReturnValueOnce(chain([{ id: 'd-lt', estado: 'en_flit' }]))
       .mockReturnValueOnce(chain([{ id: 'l-placa', documentoId: 'd-placa', conceptoPrecio: 'incluido', cobraEnLineaId: 'l-lt', tipo: 'placa', estadoDocumento: 'en_flit' }]));
     const exec = { select: selectMock, insert: insertMock, update: updateMock } as never;
