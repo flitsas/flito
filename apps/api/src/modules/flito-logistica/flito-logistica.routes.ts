@@ -171,9 +171,18 @@ router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.
 });
 
 // GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero). Épica #15021, N2 (G11): cada fila
-// con su tramo (`tramo`, una consulta; `null` sin traslado o del legado), sin contacto ni teléfono.
+// con su tramo (`tramo`, una consulta; `null` sin traslado o del legado), sin contacto ni teléfono. La dirección de
+// entrega del tramo es dato personal (AGENTS.md §16): si alguna fila la trae, la lectura queda en `pii_access_log`
+// para todo alcance (falla abierto, con el fallo en el log).
 router.get('/actas', exigirFuncion('logistica.actas.listar'), async (req: Request, res: Response) => {
-  res.json(await conTramoDeActa(await listarActas(await alcanceDe(req))));
+  const filas = await conTramoDeActa(await listarActas(await alcanceDe(req)));
+  const conDireccion = filas.filter((f) => f.tramo?.direccionEntrega).length;
+  if (conDireccion) {
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_logistica_acta', accion: 'search', camposAccedidos: ['direccion_entrega'], motivo: `filas=${conDireccion}`,
+    });
+  }
+  res.json(filas);
 });
 
 // GET /actas/:id — detalle del acta: documentos + bitácora del despacho (CA-13).

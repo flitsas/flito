@@ -4,7 +4,12 @@
 -- reescriben filas: sin BEGIN/COMMIT (el runner la aplica en su transacción, `migrations/README.md`). Número
 -- provisional (B4 tiene la 0365 y la 0366, B2a la 0367): el definitivo es el siguiente libre al integrar.
 
--- ── Parte 1: la función «Recibir en FLIT» ─────────────────────────────────────────────────────────────────────────
+-- Las partes 2 y 3 piden ACCESS EXCLUSIVE sobre `flito_logistica_traslado_lts` y `flito_avisos_usuario` (forma de la
+-- 0313/0314/0331): sin un límite, un lock ajeno las dejaría esperando sin ningún error en el log, con las lecturas de
+-- esas tablas encoladas detrás. Así falla a los 5 s y queda visible en el initContainer.
+SET LOCAL lock_timeout = '5s';
+
+-- ── Parte 1: la función «Recibir en FLIT»─────────────────────────────────────────────────────────────────────────
 -- `logistica.flit.recibir`: confirmar con su usuario lo que llega a FLIT con un mensajero (con «No llegó» por
 -- documento) o por correo (`POST /recepciones` y `POST /recepciones/correo`). Las demás rutas de N2 reusan funciones
 -- que ya existen (`logistica.consola.ver`, `logistica.traslado.registrar`, `logistica.actas.entregar`).
@@ -40,6 +45,7 @@ ON CONFLICT (rol_codigo, funcion_codigo) DO NOTHING;
 -- `audit()`.
 ALTER TABLE flito_logistica_traslado_lts
   ADD COLUMN IF NOT EXISTS no_llego_motivo VARCHAR(300),
+  -- Sin ON DELETE a propósito (NO ACTION): un SET NULL rompería el CHECK todo o nada de abajo.
   ADD COLUMN IF NOT EXISTS no_llego_por_id INTEGER REFERENCES users(id),
   ADD COLUMN IF NOT EXISTS no_llego_en TIMESTAMPTZ;
 

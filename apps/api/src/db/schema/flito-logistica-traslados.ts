@@ -131,6 +131,7 @@ export const flitoLogisticaTrasladoLts = pgTable('flito_logistica_traslado_lts',
    * a logs ni a `audit()`.
    */
   noLlegoMotivo: varchar('no_llego_motivo', { length: 300 }),
+  // Sin `onDelete` a propósito (NO ACTION): un `set null` rompería el CHECK todo o nada (`noLlegoCk`).
   noLlegoPorId: integer('no_llego_por_id').references(() => users.id),
   noLlegoEn: timestamp('no_llego_en', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

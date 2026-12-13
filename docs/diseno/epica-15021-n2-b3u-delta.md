@@ -65,7 +65,7 @@ P1 → G1 · P2 → G4 · P3 → G5 · P5 → G10 (con hueco) · P6 → G9 · P9
   - **Contrato fijado con S1 el 2026-12-13.** Lo implementa el paso de servicios, no F0. Va en `flito-logistica-flit.service.ts`:
     ```ts
     export interface DocumentoEnFlitLeido {
-      documentoId: string; tramiteId: string; companiaId: number; proveedorLogisticaId: number | null;
+      documentoId: string; tramiteId: string; companiaId: number; proveedorLogisticaId: string | null;
       llegoEn: Date; dias: number; alerta: boolean;
     }
     export async function leerDocumentosEnFlit(
@@ -189,10 +189,12 @@ export interface RecepcionCorreoCuerpo {
 - **Todo o nada.** Toma el candado del pool (1a) antes de los bloqueos del §3.12 y llama a `asegurarDocumentos` (1a). Por documento:
   - `generado`, con o sin exclusión `por_correo`: entra. Si no tenía la exclusión, se crea con el motivo «Recibido por correo en FLIT»;
   - in-house: lo físico manda. Se revierte la exclusión, se crea la de `por_correo` y el documento hace `gestion_cliente → generado → en_flit`, con bitácora;
+  - todo lo recibido queda con `acta_organismo_pendiente = false` (en la reversión in-house no se enciende en ningún momento): lo que llega por correo no tiene firma del organismo que recoger y no entra en «pendientes de firma» (decisión del equipo, 2026-12-13);
+  - con los documentos bloqueados, un trámite muerto: 409 (`exigirDocumentosVivos`, como G2, G6, G7 y G8);
   - en una OT abierta: 409 `DOCUMENTO_EN_OT`;
   - ya recogido o más adelante: 409 `DOCUMENTO_NO_PENDIENTE`;
   - compañía sin proveedor: 422, el de `ProveedorLogisticaRequeridoError`;
-  - llave de otra compañía en la sección: 422 `TRASLADO_COMPANIA_MIXTA`.
+  - llave de otra compañía en la sección: 422 `TRASLADO_COMPANIA_MIXTA`, con `documentoIds` y las llaves (`documentos: LlaveDocumento[]`): sin materializar no hay id.
 - **Por compañía:** `crearTramo(tx, { origen: 'organismo', destino: 'flit', medio: 'correo_externo', costo, transportadora, guia, mensajeroId: null, direccion: null, evento: { origen: 'recepcion_correo', ref }, motivos: <motivo del sistema correo_externo por documento>, estadoInicial: 'entregado' })`, más `insertarFirmaSesion(rol 'recibe')`. `ref` es un uuid por petición: agrupa los tramos de la recepción, y el reintento lo cubre la `Idempotency-Key`.
 - Los 409 llevan `documentos: LlaveDocumento[]`, para que la UI desmarque sin comparar textos (G15).
 - **Ruta:** `POST /recepciones/correo`, con `soloSinEnlace()` + `logistica.flit.recibir` + `trasladoRegistrarLimiter` + `Idempotency-Key`. Servicio: `recibirPorCorreo()` en `flito-logistica-tramos-auto.service.ts`.
@@ -208,7 +210,7 @@ export interface DocumentoEnFlitDto {
   documentoId: string; tramiteId: string; idFlit: string; tipoTramite: string;
   tipoDocumento: TipoDocumentoRecogida; placa: string;
   llegoEn: string; llegada: LlegadaEnFlitDto | null;   // null: llegó a FLIT antes de los tramos
-  dias: number; alerta: boolean;                       // días hábiles; 1 = llegó hoy
+  dias: number; alerta: boolean;                       // días hábiles; 0 = llegó hoy
 }
 export interface DireccionFichaDto { direccion: string | null; municipio: string | null }   // interina hasta el bloque 4
 export interface GrupoEnFlitDto {
@@ -257,7 +259,7 @@ export interface TrasladoCreadoDto { trasladoId: string; actaId: string; documen
   - todos de `companiaId` (422 `TRASLADO_COMPANIA_MIXTA`);
   - `exigirMensajeroAsignable(tx, mensajeroId, alcance, proveedorDeLaCompania)` (422 de `MensajeroNoAsignableError`);
   - `crearTramo(tx, { origen: 'flit', destino: 'cliente', medio: 'mensajero', documentos, mensajeroId, direccion: libre ?? null, evento: { origen: 'entrega_programada', ref: null }, estadoInicial: 'registrado' })`. Deja el acta `generada` con `mensajero_id`, que es el mensajero programado (G11), y los documentos `en_acta`.
-- **P12:** es camino automático. Sin vigencia, la línea queda `sin_tarifa` y responde 200, sin 422.
+- **P12:** es camino automático. Sin vigencia, la línea queda `sin_tarifa` y responde 201, sin 422.
 - `[DECIDIDO-EQUIPO C1]`: contacto y teléfono.
   - `{ libre }` no tiene dónde ponerlos, y meterlos en el texto guardaría el nombre y el teléfono de una persona en la dirección del acta, que viaja a «Mi ruta».
   - Por defecto el modal **no** los pide hasta el bloque 4. `libre` = «dirección, municipio», más « · indicaciones» si las hay; lo compone `lib/tramos.ts`.
@@ -265,7 +267,7 @@ export interface TrasladoCreadoDto { trasladoId: string; actaId: string; documen
 - **Ruta:** `POST /entregas-programadas`, con `soloSinEnlaceOProveedor()` + `logistica.traslado.registrar` + `trasladoRegistrarLimiter` + `Idempotency-Key`. Aviso: §4. Servicio: `programarEntrega()` en `tramos-auto`.
 - **Test P1:** `tramos-auto.test.ts`:
   - con tarifa: `logistica_flit_cliente` y cobro una vez por trámite;
-  - sin tarifa: `sin_tarifa` y 200;
+  - sin tarifa: `sin_tarifa` y 201;
   - R14: 422; el mensajero de FLITO se admite;
   - los 409, el 422 de compañía mixta y el aviso con `push_estado = 'pendiente'`;
   - el proveedor recibe la respuesta sin `sinTarifa`.
@@ -388,6 +390,7 @@ export interface TramoDeActaDto {
 - **Delta:**
   1. en un tramo `origen = 'flit'`, los documentos vuelven a `en_flit`. `danny` verifica `anularTraslado`: si hoy los deja en otro estado, se corrige ahí;
   2. aviso `entrega_anulada` al mensajero del acta, dentro de la transacción y con push; `patearDespachoPush()` tras el commit (§4).
+  3. en la misma transacción, el push de `entrega_programada` del mismo tramo y mensajero que siga `pendiente` (p. ej. en reintento) se cierra sin enviar con `no_aplica`, el cierre terminal del despacho para lo que no se manda (`descartarPushPendientes`): si saliera después, su `tag` taparía al de la anulación (decisión del equipo, 2026-12-13).
 - Si `anularTraslado` vive en un archivo de S1, el aviso va en el handler, con su propia transacción después del commit (falla abierto, con el fallo en el log).
 - **UI:** «Anular programación» en la fila del acta `generada` con `tramo.eventoOrigen = 'entrega_programada'`, con el modal de motivo de `ModalAnularViaje.tsx`.
 - **Test P1:** `en-flit.test.ts`: anular devuelve los documentos a «En FLIT», crea el aviso con push, y tras el despacho responde el 409 de hoy.

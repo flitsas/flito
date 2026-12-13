@@ -109,8 +109,11 @@ export async function enCamino(alcance: AlcanceResuelto, o: { ahora?: Date; exec
     tipoTramite: flitoTramites.tipoTramite, tipoDocumento: D.tipo, placa: vehicles.plate,
     companiaId: clients.id, companiaNombre: clients.name,
     organismoCodigo: sql<string | null>`CASE WHEN ${esCierreOt} THEN ${OT.organismoCodigo} ELSE ${D.organismoCodigo} END`,
+    // Cada documento del tramo deja su propia `salida` (núcleo y despacho): correlacionar también por documento usa
+    // `idx_flito_log_eventos_documento` en vez de recorrer los eventos por `traslado_id`, que no tiene índice.
     salioEn: sql<Date>`COALESCE(CASE WHEN ${esCierreOt} THEN ${OT.cerradaEn} END,
-      (SELECT max(e.created_at) FROM flito_logistica_documento_eventos e WHERE e.traslado_id = ${T.id} AND e.tipo = 'salida'),
+      (SELECT max(e.created_at) FROM flito_logistica_documento_eventos e
+        WHERE e.documento_id = ${D.id} AND e.traslado_id = ${T.id} AND e.tipo = 'salida'),
       ${T.registradoEn})`.mapWith(T.registradoEn),
     mensajeroId: mensajero.id, mensajeroNombre: mensajero.name, mensajeroProveedor: mensajero.flitoProveedorId,
     proveedorNombre: provMensajero.nombre,
@@ -411,6 +414,17 @@ export async function registrarLecturaEnFlit(req: Request, dto: EnFlitDto): Prom
   if (dto.grupos.length) await registrarAccesoCliente(req, { accion: 'search', campos: CAMPOS_PII_EN_FLIT, filas: dto.grupos.length });
 }
 
+/** «En camino» proyecta el nombre de la compañía de cada documento (`compania.nombre`). */
+const CAMPOS_PII_EN_CAMINO: readonly string[] = [clients.name.name];
+
+/** Como R7: con documentos, la lectura de «En camino» queda en `pii_access_log`, una fila por compañía distinta (falla abierto). */
+export async function registrarLecturaEnCamino(req: Request, dto: EnCaminoDto): Promise<void> {
+  const companias = new Set([
+    ...dto.grupos.flatMap((g) => g.documentos.map((d) => d.compania.id)), ...dto.porCorreo.map((d) => d.compania.id),
+  ]);
+  if (companias.size) await registrarAccesoCliente(req, { accion: 'search', campos: CAMPOS_PII_EN_CAMINO, filas: companias.size });
+}
+
 interface LlegadaLeida { medio: MedioTramo; transportadora: string | null; mensajeroNombre: string }
 
 /** El tramo del último evento `llegada` de cada documento: medio, transportadora y mensajero (con `nombreParaAlcance`). */
@@ -463,11 +477,14 @@ export async function mensajerosParaProgramar(companiaId: number, alcance: Alcan
 export async function entregadoPorTransportadora(trasladoId: string, ctx: LogisticaCtx): Promise<EntregadoTransportadoraDto> {
   if (!UUID.test(trasladoId)) throw new TrasladoNoEncontradoError();
   const r = await db.transaction(async (tx) => {
+    // RN-FL2: la compañía antes que el tramo. Su `compania_id` no cambia: se lee sin bloqueo, como en G2.
+    const [deTramo] = await tx.select({ companiaId: T.companiaId }).from(T).where(eq(T.id, trasladoId)).limit(1);
+    if (!deTramo) throw new TrasladoNoEncontradoError();
+    await bloquearCompania(tx, deTramo.companiaId);
     const [t] = await tx.select({ id: T.id, companiaId: T.companiaId, estado: T.estado, medio: T.medio })
       .from(T).where(eq(T.id, trasladoId)).limit(1).for('update');
     if (!t) throw new TrasladoNoEncontradoError();
     if (t.medio !== 'paqueteria' || t.estado !== 'en_ruta') throw new TrasladoNoEnTransitoError();
-    await bloquearCompania(tx, t.companiaId);
     const [acta] = await tx.select({ id: A.id }).from(A).where(eq(A.trasladoId, t.id)).limit(1);
     if (!acta) throw new TrasladoNoEncontradoError();
     const lineas = await tx.select({ id: L.id, documentoId: L.documentoId }).from(L)

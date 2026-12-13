@@ -43111,7 +43111,7 @@ paths:
       tags:
         - flito-logistica
       summary: GET /api/flito/logistica/actas
-      description: "GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero). Épica #15021, N2 (G11): cada fila con su tramo (`tramo`, una consulta; `null` sin traslado o del legado), sin contacto ni teléfono. Fuente: apps/api/src/modules/flito-logistica/flito-logistica.routes.ts. Exige la función: logistica.actas.listar."
+      description: "GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero). Épica #15021, N2 (G11): cada fila con su tramo (`tramo`, una consulta; `null` sin traslado o del legado), sin contacto ni teléfono. La dirección de entrega del tramo es dato personal (AGENTS.md §16): si alguna fila la trae, la lectura queda en `pii_access_log` para todo alcance (falla abierto, con el fallo en el log). Fuente: apps/api/src/modules/flito-logistica/flito-logistica.routes.ts. Exige la función: logistica.actas.listar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -46689,7 +46689,7 @@ paths:
       tags:
         - flito-logistica
       summary: POST /api/flito/logistica/flit/entregas-programadas
-      description: "G6: programar la entrega de FLIT al cliente con un mensajero (P12: sin tarifa, `sin_tarifa` y 200). Fuente: apps/api/src/modules/flito-logistica/flito-logistica-flit.routes.ts. Exige la función: logistica.traslado.registrar."
+      description: "G6: programar la entrega de FLIT al cliente con un mensajero (P12: sin tarifa, `sin_tarifa` y 201). Fuente: apps/api/src/modules/flito-logistica/flito-logistica-flit.routes.ts. Exige la función: logistica.traslado.registrar."
       security:
         - bearerAuth: []
       x-flit-funciones:

@@ -6,14 +6,19 @@
 // al suyo con el cuerpo validado y el contexto (alcance incluido), el código HTTP, R7, `guardar: true` y `GET /actas`
 // (G11). La lógica va en `tramos-auto.test.ts`, `tramos-sesion.test.ts` y `db/flito-logistica.flit.pg.test.ts`; aquí,
 // además, `leerDocumentosEnFlit` (la regla `>=` de la alerta), R7 con su servicio real y G10 (el desglose de Finanzas:
-// `incluido` y `sin_tarifa` visibles en `vigente`, Σ solo liquidables; un sello anterior se lee igual, R1).
+// `incluido` y `sin_tarifa` visibles en `vigente`, Σ solo liquidables; un sello anterior se lee igual, R1), la lectura
+// de «En camino» y de `GET /actas` en `pii_access_log` (AGENTS.md §16) y el reparto de la 0368 (solo `admin`).
 //
 // Doble de BD mínimo: la lectura de `users` (sesión y alcance del proveedor) devuelve una fila viva; lo demás, vacío.
 import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import type { LineaTrasladoLogistica } from '@operaciones/shared-types';
 import { testToken } from '../../helpers/auth.js';
+import { repartoDeSql } from '../../helpers/permisos-seed-sql.js';
 
 const h = vi.hoisted(() => {
   type Fn = (...a: unknown[]) => unknown;
@@ -43,9 +48,11 @@ const h = vi.hoisted(() => {
   const svc = {
     enCamino: vi.fn(), enFlit: vi.fn(), mensajerosParaProgramar: vi.fn(), recibirDeMensajero: vi.fn(), aplicarTarifa: vi.fn(),
     entregadoPorTransportadora: vi.fn(), registrarLecturaEnFlit: vi.fn(), conTramoDeActa: vi.fn(), exigirDespachoDesdeFlitSinEnlace: vi.fn(),
-    recibirPorCorreo: vi.fn(), programarEntrega: vi.fn(), registrarSalidaExterna: vi.fn(),
+    recibirPorCorreo: vi.fn(), programarEntrega: vi.fn(), registrarSalidaExterna: vi.fn(), registrarLecturaEnCamino: vi.fn(),
   };
-  return { proveedor, db, buscar: vi.fn(), guardar: vi.fn(), svc, parametros: vi.fn(), festivos: vi.fn(), pii: vi.fn() };
+  return {
+    proveedor, db, buscar: vi.fn(), guardar: vi.fn(), svc, parametros: vi.fn(), festivos: vi.fn(), pii: vi.fn(), logPii: vi.fn(),
+  };
 });
 
 vi.mock('../../../src/db/client.js', () => ({
@@ -75,7 +82,7 @@ vi.mock('../../../src/modules/flito-logistica/flito-logistica-flit.service.js', 
   enCamino: h.svc.enCamino, enFlit: h.svc.enFlit, mensajerosParaProgramar: h.svc.mensajerosParaProgramar,
   recibirDeMensajero: h.svc.recibirDeMensajero, aplicarTarifa: h.svc.aplicarTarifa, entregadoPorTransportadora: h.svc.entregadoPorTransportadora,
   registrarLecturaEnFlit: h.svc.registrarLecturaEnFlit, conTramoDeActa: h.svc.conTramoDeActa,
-  exigirDespachoDesdeFlitSinEnlace: h.svc.exigirDespachoDesdeFlitSinEnlace,
+  exigirDespachoDesdeFlitSinEnlace: h.svc.exigirDespachoDesdeFlitSinEnlace, registrarLecturaEnCamino: h.svc.registrarLecturaEnCamino,
 }));
 vi.mock('../../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js', () => ({
   recibirPorCorreo: h.svc.recibirPorCorreo, programarEntrega: h.svc.programarEntrega, registrarSalidaExterna: h.svc.registrarSalidaExterna,
@@ -89,6 +96,9 @@ vi.mock('../../../src/modules/flito-logistica/flito-logistica-recogida.ots.js', 
 }));
 vi.mock('../../../src/modules/siigo/siigo.pii.js', async (orig) => ({
   ...await orig<typeof import('../../../src/modules/siigo/siigo.pii.js')>(), registrarAccesoCliente: h.pii,
+}));
+vi.mock('../../../src/shared/pii-audit.js', async (orig) => ({
+  ...await orig<typeof import('../../../src/shared/pii-audit.js')>(), logPiiAccess: h.logPii,
 }));
 
 const BASE = '/api/flito/logistica/flit';
@@ -148,6 +158,7 @@ const RESPUESTA: Record<Servicio, unknown> = {
   aplicarTarifa: { aplicadas: 2, sinVigencia: [], omitidas: [] },
   entregadoPorTransportadora: { trasladoId: 't-5', entregadoEn: '2026-12-13T12:00:00.000Z', documentos: 1 },
   registrarLecturaEnFlit: undefined, conTramoDeActa: undefined, exigirDespachoDesdeFlitSinEnlace: undefined,
+  registrarLecturaEnCamino: undefined,
 };
 const nombreDe = (r: Ruta) => `${r.metodo.toUpperCase()} ${r.ruta}`;
 
@@ -182,6 +193,7 @@ beforeEach(() => {
   for (const [k, v] of Object.entries(RESPUESTA)) h.svc[k as Servicio].mockResolvedValue(v);
   h.svc.conTramoDeActa.mockImplementation(async (filas: unknown[]) => filas.map((f) => ({ ...(f as object), tramo: null })));
   h.pii.mockResolvedValue(undefined);
+  h.logPii.mockResolvedValue(undefined);
 });
 
 async function llamar(quien: Quien | null, metodo: 'get' | 'post', ruta: string, cuerpo?: unknown, cabeceras: Record<string, string> = {}) {
@@ -255,6 +267,25 @@ describe('R7 y la libreta (B4)', () => {
     expect(h.pii).not.toHaveBeenCalled();
   });
 
+  it('GET /en-camino registra la lectura (`registrarLecturaEnCamino`) con la respuesta que entrega', async () => {
+    const r = await llamar('admin', 'get', '/en-camino');
+    expect(r.status).toBe(200);
+    expect(h.svc.registrarLecturaEnCamino).toHaveBeenCalledWith(expect.anything(), RESPUESTA.enCamino);
+  });
+
+  it('`registrarLecturaEnCamino` (real): `search` con el nombre, una fila por compañía distinta (grupos y correo); sin documentos no registra', async () => {
+    const real = await servicioReal();
+    const req = {} as never;
+    const doc = (id: number) => ({ compania: { id, nombre: `Compañía ${id}` } });
+    await real.registrarLecturaEnCamino(req, {
+      generadoEn: '', grupos: [{ documentos: [doc(5), doc(6)] }, { documentos: [doc(5)] }], porCorreo: [doc(7), doc(6)],
+    } as never);
+    expect(h.pii).toHaveBeenCalledWith(req, { accion: 'search', campos: ['name'], filas: 3 });
+    h.pii.mockClear();
+    await real.registrarLecturaEnCamino(req, { generadoEn: '', grupos: [{ documentos: [] }], porCorreo: [] } as never);
+    expect(h.pii).not.toHaveBeenCalled();
+  });
+
   it('`guardar: true` sin `logistica.direcciones.gestionar`: 403 antes del servicio; con la función, 201', async () => {
     const libre = { direccion: 'Calle 1 # 2-3', municipio: 'Loma Verde', alias: 'Bodega' };
     const programar = { ...VALIDOS.programar(), direccion: { libre, guardar: true } };
@@ -277,6 +308,35 @@ describe('GET /actas (G11)', () => {
     expect(r.status).toBe(200);
     expect(h.svc.conTramoDeActa).toHaveBeenCalledOnce();
     expect(r.body).toEqual([]);
+    expect(h.logPii).not.toHaveBeenCalled();
+  });
+
+  it('§16: si alguna fila trae `tramo.direccionEntrega`, la lectura queda en `pii_access_log` (`search`, una vez); sin ella, no', async () => {
+    const leer = async () => request(app).get('/api/flito/logistica/actas').set('Authorization', `Bearer ${await token('admin')}`);
+    h.svc.conTramoDeActa.mockResolvedValueOnce([
+      { id: 'a-1', trasladoId: 't-1', tramo: { direccionEntrega: { direccion: 'Calle Demo 1', municipio: 'Loma Verde' } } },
+      { id: 'a-2', trasladoId: 't-2', tramo: { direccionEntrega: null } },
+      { id: 'a-3', trasladoId: null, tramo: null },
+    ]);
+    expect((await leer()).status).toBe(200);
+    expect(h.logPii).toHaveBeenCalledOnce();
+    expect(h.logPii).toHaveBeenCalledWith(expect.anything(), {
+      resourceTipo: 'flito_logistica_acta', accion: 'search', camposAccedidos: ['direccion_entrega'], motivo: 'filas=1',
+    });
+    h.logPii.mockClear();
+    h.svc.conTramoDeActa.mockResolvedValueOnce([{ id: 'a-2', trasladoId: 't-2', tramo: { direccionEntrega: null } }]);
+    expect((await leer()).status).toBe(200);
+    expect(h.logPii).not.toHaveBeenCalled();
+  });
+});
+
+describe('0368: el reparto de «Recibir en FLIT»', () => {
+  it('`logistica.flit.recibir` lo reparte solo `admin` (ni proveedor ni mensajero)', () => {
+    const dir = fileURLToPath(new URL('../../../src/db/migrations/', import.meta.url));
+    const archivo = readdirSync(dir).find((f) => /^\d{4}_flito_logistica_flit\.sql$/.test(f));
+    expect(archivo).toBeDefined();
+    const reparto = repartoDeSql([readFileSync(path.join(dir, archivo!), 'utf8')], archivo);
+    expect([...reparto].filter(([, codigos]) => codigos.has(RECIBIR)).map(([rol]) => rol)).toEqual(['admin']);
   });
 });
 
@@ -377,6 +437,7 @@ describe('Zod `.strict()`: 400 DATOS_INVALIDOS con `campo`', () => {
     ['recepción con viajes repetidos', '/recepciones', (() => { const id = U(); return { mensajeroId: 7, trasladoIds: [id, id.toUpperCase()], excepciones: [] }; })(), 'trasladoIds', 'Hay viajes repetidos'],
     ['recepción sin la lista de «No llegó»', '/recepciones', { mensajeroId: 7, trasladoIds: [U()] }, 'excepciones', /excepciones es obligatorio/],
     ['«No llegó» con motivo corto', '/recepciones', { mensajeroId: 7, trasladoIds: [U()], excepciones: [{ documentoId: U(), motivo: 'no' }] }, 'excepciones.0.motivo', /al menos 3/],
+    ['«No llegó» con motivo de 301 caracteres', '/recepciones', { mensajeroId: 7, trasladoIds: [U()], excepciones: [{ documentoId: U(), motivo: 'x'.repeat(301) }] }, 'excepciones.0.motivo', 'El motivo de «No llegó» admite máximo 300 caracteres'],
     ['recepción con un campo de más', '/recepciones', { ...VALIDOS.recepcion(), sede: 'Norte' }, 'sede', 'Campo no admitido: sede'],
     // G3 — correo
     ['correo con transportadora corta', '/recepciones/correo', { ...VALIDOS.correo(), transportadora: 'A' }, 'transportadora', /al menos 2/],

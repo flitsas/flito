@@ -20,7 +20,7 @@ import {
 import { uploadEntityDocument } from '../../services/storage.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { patearDespachoPush } from '../flito-avisos/flito-avisos-push.despacho.js';
-import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
+import { descartarPushPendientes, encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
 import { bloquearCompania, bufDesdeDataUrl, log, LogisticaError, pasarAlProveedorVigente, transicionar, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
@@ -565,12 +565,15 @@ export async function anularTraslado(
  * Épica #15021, N2 (G13, `[DECIDIDO-EQUIPO P13]`): anular una entrega PROGRAMADA (antes del despacho) avisa al
  * mensajero del acta (`entrega_anulada`, campana + push, mismo `tag` que la programación). Dentro de la transacción;
  * la patada va tras el commit. Proveedor del aviso: el estampado en el acta, el del mensajero programado (decisión N2).
+ * El push de la programación que siga en cola (p. ej. en reintento) se cierra sin enviar (RN-AL3): saldría después y,
+ * con el mismo `tag`, taparía al de la anulación.
  */
 async function avisarEntregaAnulada(tx: Tx, t: TrasladoMin, acta: ActaMin | null, cantidad: number): Promise<number> {
   if (!acta?.mensajeroId) return 0;
   const [f] = await tx.select({ eventoOrigen: flitoLogisticaTraslados.eventoOrigen }).from(flitoLogisticaTraslados)
     .where(eq(flitoLogisticaTraslados.id, t.id)).limit(1);
   if (f?.eventoOrigen !== 'entrega_programada') return 0;
+  await descartarPushPendientes(tx, { tipo: 'entrega_programada', ref: { tipo: 'traslado', id: t.id }, usuarioIds: [acta.mensajeroId] });
   const { pushPendientes } = await encolarAvisoLogistica(tx, {
     tipo: 'entrega_anulada', clave: `entrega_anulada:${t.id}`, proveedorLogisticaId: acta.proveedorId ?? null,
     ref: { tipo: 'traslado', id: t.id }, companiaId: t.companiaId, cantidad, usuarioIds: [acta.mensajeroId],

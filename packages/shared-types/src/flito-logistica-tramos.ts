@@ -386,7 +386,7 @@ export const CODIGOS_ERROR_FLIT = {
   DESPACHO_SOLO_FLIT: 'DESPACHO_SOLO_FLIT',                     // 403 (en los dos despachar del router general)
   // Reusados, con el código de su clase.
   PROVEEDOR_LOGISTICA_REQUERIDO: 'PROVEEDOR_LOGISTICA_REQUERIDO', // 422
-  TRASLADO_COMPANIA_MIXTA: 'TRASLADO_COMPANIA_MIXTA',             // 422 · detalle: { documentoIds }
+  TRASLADO_COMPANIA_MIXTA: 'TRASLADO_COMPANIA_MIXTA',             // 422 · detalle: { documentoIds } (G3: + documentos: LlaveDocumento[])
   LT_YA_EN_TRASLADO: 'LT_YA_EN_TRASLADO',                         // 409 · detalle: { documentoIds }
   LT_NO_EN_FLIT: 'LT_NO_EN_FLIT',                                 // 409 · detalle: { documentoIds }
   LT_NO_ENCONTRADA: 'LT_NO_ENCONTRADA',                           // 422 · detalle: { documentoIds }
@@ -394,6 +394,7 @@ export const CODIGOS_ERROR_FLIT = {
   TRASLADO_NO_ENCONTRADO: 'TRASLADO_NO_ENCONTRADO',               // 404
   TRASLADO_ESTADO_NO_ADMISIBLE: 'TRASLADO_ESTADO_NO_ADMISIBLE',   // 409 · detalle: { estado }
   COMPANIA_NO_ENCONTRADA: 'COMPANIA_NO_ENCONTRADA',               // 404
+  FIRMA_INVALIDA: 'FIRMA_INVALIDA',                               // 422 (G7, tercero: la firma no es una imagen válida)
   // La dirección de la libreta (bloque 4), al programar o en la paquetería.
   DIRECCION_ENTREGA_NO_DISPONIBLE: 'DIRECCION_ENTREGA_NO_DISPONIBLE', // 422
   DIRECCION_ENTREGA_INCOMPLETA: 'DIRECCION_ENTREGA_INCOMPLETA',       // 422

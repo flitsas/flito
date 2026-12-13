@@ -40,13 +40,16 @@ const h = vi.hoisted(() => {
     crearTramo: vi.fn(), insertarFirmaSesion: vi.fn(), encolar: vi.fn(), patear: vi.fn(), resolver: vi.fn(),
     exigirMensajero: vi.fn(), clasificar: vi.fn(), asegurar: vi.fn(), bloquear: vi.fn(), estadoRecogida: vi.fn(),
     eventos: vi.fn(), candado: vi.fn(), motivo: vi.fn(), pdf: vi.fn(), upload: vi.fn(), audit: vi.fn(), mensajerosActa: vi.fn(),
+    remove: vi.fn(),
   };
 });
 
 vi.mock('../../../src/db/client.js', () => ({ db: h.db, getPoolStats: vi.fn() }));
 vi.mock('../../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 vi.mock('../../../src/shared/middleware/audit.js', () => ({ audit: h.audit }));
-vi.mock('../../../src/services/storage.js', () => ({ uploadEntityDocument: h.upload, presignedGetEntityDocument: vi.fn(), getEntityDocumentStream: vi.fn() }));
+vi.mock('../../../src/services/storage.js', () => ({
+  uploadEntityDocument: h.upload, removeEntityDocument: h.remove, presignedGetEntityDocument: vi.fn(), getEntityDocumentStream: vi.fn(),
+}));
 vi.mock('../../../src/modules/flito-logistica/flito-logistica.acta-pdf.js', () => ({ generarActaPdf: h.pdf }));
 vi.mock('../../../src/modules/flito-avisos/flito-avisos.escritura.js', () => ({ encolarAvisoLogistica: h.encolar }));
 vi.mock('../../../src/modules/flito-avisos/flito-avisos-push.despacho.js', () => ({ patearDespachoPush: h.patear }));
@@ -71,6 +74,7 @@ vi.mock('../../../src/modules/flito-logistica/flito-logistica-traslados.nucleo.j
 const auto = await import('../../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js');
 const flit = await import('../../../src/modules/flito-logistica/flito-logistica-flit.service.js');
 const { MensajeroNoAsignableError } = await import('../../../src/modules/flito-logistica/flito-logistica.mensajeros.js');
+const { log } = await import('../../../src/modules/flito-logistica/flito-logistica.base.js');
 
 const PROV = '15021000-0000-4000-8000-0000000000a1';
 const D1 = '15021000-0000-4000-8000-0000000000d1';
@@ -103,6 +107,7 @@ beforeEach(() => {
   h.motivo.mockResolvedValue('motivo-correo');
   h.pdf.mockResolvedValue('acta.pdf');
   h.upload.mockResolvedValue('flito-logistica-firmas/ref/firma.png');
+  h.remove.mockResolvedValue(undefined);
   h.audit.mockResolvedValue(undefined);
   h.insertarFirmaSesion.mockResolvedValue('firma-1');
 });
@@ -260,6 +265,43 @@ describe('G7 — salida externa', () => {
     expect(h.db.transaction).not.toHaveBeenCalled();
     expect(h.crearTramo).not.toHaveBeenCalled();
   });
+
+  it('R8, biométrico huérfano: si la transacción falla tras subir la firma, se pide borrar ESA llave y sale el error original', async () => {
+    const tercero = { medio: 'tercero' as const, companiaId: 5, documentoIds: [D1], receptor: { nombre: 'Tercero Demo', firma: PNG } };
+    const transaccion = h.db.transaction as ReturnType<typeof vi.fn>;
+    const original = new Error('la transacción falló');
+    transaccion.mockRejectedValueOnce(original);
+    await expect(auto.registrarSalidaExterna(tercero, ctxSinEnlace)).rejects.toBe(original);
+    expect(h.remove).toHaveBeenCalledExactlyOnceWith('flito-logistica-firmas/ref/firma.png');
+    expect(h.remove.mock.invocationCallOrder[0]).toBeGreaterThan(transaccion.mock.invocationCallOrder[0]!);
+
+    // El borrado es best-effort: si también falla, sale el MISMO error y el aviso del log no lleva la llave.
+    const warn = vi.spyOn(log, 'warn');
+    transaccion.mockRejectedValueOnce(original);
+    h.remove.mockRejectedValueOnce(Object.assign(new Error('flito-logistica-firmas/ref/firma.png: AccessDenied'), { code: 'AccessDenied' }));
+    await expect(auto.registrarSalidaExterna(tercero, ctxSinEnlace)).rejects.toBe(original);
+    expect(h.remove).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]![0]).toEqual({ claveHash: expect.stringMatching(/^[0-9a-f]{16}$/), err: 'AccessDenied' });
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/firma\.png|flito-logistica-firmas/);
+    warn.mockRestore();
+  });
+
+  it('R8: tras el commit la firma la referencia el acta: un fallo posterior (audit) no la borra; la paquetería no sube ni borra nada', async () => {
+    cola('clients', [compania()]);
+    cola('flito_logistica_documentos', [doc(D1)]);
+    h.crearTramo.mockResolvedValue(tramo('sin_cobro'));
+    h.audit.mockRejectedValueOnce(new Error('audit caído'));
+    await expect(auto.registrarSalidaExterna({ medio: 'tercero', companiaId: 5, documentoIds: [D1], receptor: { nombre: 'Tercero Demo', firma: PNG } }, ctxSinEnlace))
+      .rejects.toThrow('audit caído');
+    expect(h.remove).not.toHaveBeenCalled();
+    (h.db.transaction as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('la transacción falló'));
+    await expect(auto.registrarSalidaExterna({
+      medio: 'paqueteria', companiaId: 5, documentoIds: [D1], transportadora: 'Interrapidísimo', guia: 'ABC123', costo: 15000, direccion: null,
+    }, ctxSinEnlace)).rejects.toThrow('la transacción falló');
+    expect(h.upload).toHaveBeenCalledOnce(); // solo la del tercero
+    expect(h.remove).not.toHaveBeenCalled();
+  });
 });
 
 describe('G3 — recepción por correo', () => {
@@ -313,13 +355,20 @@ describe('G3 — recepción por correo', () => {
     expect(h.patear).not.toHaveBeenCalled();
     // D1 ya tenía su `por_correo`: solo D2 la recibe, con el motivo del sistema.
     expect(ops('insert', 'flito_logistica_recogida_exclusiones')).toEqual([[{ documentoId: D2, tipo: 'por_correo', motivo: 'Recibido por correo en FLIT', creadoPorId: 7 }]]);
+    // Lo recibido por correo no queda pendiente de la firma del organismo (`condicionPendientesFirma` exige la marca).
+    expect(ops('update', 'flito_logistica_documentos')).toEqual([{ actaOrganismoPendiente: false, updatedAt: expect.any(Date) }]);
+    expect(h.db.update as ReturnType<typeof vi.fn>).toHaveBeenCalledBefore(h.crearTramo);
   });
 
   it('in-house: lo físico manda — revierte la exclusión, el documento vuelve a `generado` y se crea la `por_correo`, con bitácora', async () => {
     mundo({ estadoA: 'gestion_cliente', vivaA: { id: 'x-in', tipo: 'in_house' }, situacionA: 'in_house' });
     await auto.recibirPorCorreo(cuerpo() as never, ctxSinEnlace);
     expect(ops('update', 'flito_logistica_recogida_exclusiones')).toEqual([expect.objectContaining({ revertidaPorId: 7, motivoReversion: 'Recibido por correo en FLIT' })]);
-    expect(ops('update', 'flito_logistica_documentos')).toEqual([expect.objectContaining({ estado: 'generado', actaOrganismoPendiente: true })]);
+    // La reversión no enciende la marca del acta al organismo en ningún momento: llegó por correo, no hay firma que recoger.
+    expect(ops('update', 'flito_logistica_documentos')).toEqual([
+      expect.objectContaining({ estado: 'generado', actaOrganismoPendiente: false }),
+      { actaOrganismoPendiente: false, updatedAt: expect.any(Date) },
+    ]);
     expect(ops('insert', 'flito_logistica_recogida_exclusiones')[0]).toEqual([
       expect.objectContaining({ documentoId: D1, tipo: 'por_correo' }), expect.objectContaining({ documentoId: D2, tipo: 'por_correo' }),
     ]);
@@ -341,6 +390,31 @@ describe('G3 — recepción por correo', () => {
     await expect(auto.recibirPorCorreo(cuerpo() as never, ctxSinEnlace)).rejects.toMatchObject({ codigo, status });
     expect(h.crearTramo).not.toHaveBeenCalled();
     expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it('422 compañía mixta: además de `documentoIds`, las llaves (`documentos`), también de lo que no está materializado', async () => {
+    mundo();
+    h.clasificar.mockResolvedValue(new Map([
+      ['tr-a|licencia_transito', enPool(6, D1)],
+      ['tr-b|licencia_transito', enPool(5, null, 'por_enviar')],
+    ]));
+    await expect(auto.recibirPorCorreo(cuerpo() as never, ctxSinEnlace)).rejects.toMatchObject({
+      status: 422, codigo: 'TRASLADO_COMPANIA_MIXTA',
+      extra: {
+        documentoIds: [D1, 'tr-b|licencia_transito'],
+        documentos: [{ tramiteId: 'tr-a', tipoDocumento: 'licencia_transito' }, { tramiteId: 'tr-b', tipoDocumento: 'licencia_transito' }],
+      },
+    });
+    expect(h.asegurar).not.toHaveBeenCalled();
+  });
+
+  it('409 si, con los documentos ya bloqueados, alguno es de un trámite muerto: sin exclusiones ni tramos', async () => {
+    mundo();
+    cola('flito_logistica_documentos', [{ tramiteEstado: 'anulado', tramiteFlitEstado: null, tramiteIdFlit: 'F-1' }]);
+    await expect(auto.recibirPorCorreo(cuerpo() as never, ctxSinEnlace)).rejects.toMatchObject({ status: 409, name: 'TramiteNoVigenteError' });
+    expect(h.bloquear).toHaveBeenCalledBefore(h.db.select as ReturnType<typeof vi.fn>);
+    expect(h.eventos).not.toHaveBeenCalled();
+    expect(h.crearTramo).not.toHaveBeenCalled();
   });
 
   it('los 409 traen las llaves (`documentos`) para desmarcar; lo que no está en el pool no está pendiente', async () => {

@@ -80,6 +80,7 @@ let app: express.Express;
 let capas: Capa[];
 let auth: string;
 
+// Importar la app entera en frío (todos los routers) ya supera los 10 s por defecto del hook.
 beforeAll(async () => {
   const { createApp } = await import('../../src/app.js');
   app = createApp();
@@ -89,7 +90,7 @@ beforeAll(async () => {
   await registrarUsuarioDePrueba(77001, {
     rol: 'aseguradora_x', tipoEnlace: 'compania', funcionesDelRol: catalogoCompleto().map((f) => f.codigo), excepciones: [],
   });
-});
+}, 60_000);
 
 const montajes = () => capas
   .filter((c) => !c.route)

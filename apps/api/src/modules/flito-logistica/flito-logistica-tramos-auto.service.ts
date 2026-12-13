@@ -30,7 +30,8 @@ import {
   clients, flitoLogisticaActaFirmas, flitoLogisticaActas, flitoLogisticaDocumentos, flitoLogisticaRecogidaExclusiones,
   flitoLogisticaTrasladoLts,
 } from '../../db/schema.js';
-import { uploadEntityDocument } from '../../services/storage.js';
+import { removeEntityDocument, uploadEntityDocument } from '../../services/storage.js';
+import { huellaClave, nombreDeError } from '../../services/storage-errores.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { COLUMNAS_TRAMITE_DE_DOCUMENTO, exigirDocumentosVivos } from '../../shared/tramite-vigente.js';
 import { patearDespachoPush } from '../flito-avisos/flito-avisos-push.despacho.js';
@@ -147,18 +148,19 @@ export async function recibirPorCorreo(cuerpo: RecepcionCorreoCuerpo, ctx: Logis
       const pool = await clasificarLlaves(tx, todas);
       const enOt: LlaveDocumento[] = [];
       const noPendientes: LlaveDocumento[] = [];
-      const mixtas: string[] = [];
+      const mixtas: Array<{ id: string; llave: LlaveDocumento }> = [];
       for (const s of secciones) {
         for (const l of s.llaves) {
           const d = pool.get(claveDocumento(l));
           if (!d) noPendientes.push(l);
           else if (d.situacion === 'en_ot') enOt.push(l);
-          else if (d.companiaId !== s.companiaId) mixtas.push(d.documentoId ?? claveDocumento(l));
+          else if (d.companiaId !== s.companiaId) mixtas.push({ id: d.documentoId ?? claveDocumento(l), llave: l });
         }
       }
       if (enOt.length) throw new DocumentoEnOtError(enOt);
       if (noPendientes.length) throw new DocumentoNoPendienteError(noPendientes);
-      if (mixtas.length) throw new TrasladoCompaniaMixtaError(mixtas);
+      // Con las llaves (`documentos`), como los 409: la UI desmarca sin comparar textos (sin materializar, no hay id).
+      if (mixtas.length) throw new TrasladoCompaniaMixtaError(mixtas.map((x) => x.id), mixtas.map((x) => x.llave));
 
       // 2. Materializa (compañías FOR SHARE) y bloquea; nueva verificación con los documentos bloqueados.
       const { ids, sinDatos } = await asegurarDocumentos(tx, todas);
@@ -166,6 +168,8 @@ export async function recibirPorCorreo(cuerpo: RecepcionCorreoCuerpo, ctx: Logis
       if (sinDatos.length) throw new DocumentoNoPendienteError(sinDatos);
       const idDe = (l: LlaveDocumento): string => ids.get(claveDocumento(l))!;
       const bloqueados = await bloquearDocumentos(tx, todas.map(idDe));
+      // Épica #14707 (T), como G2/G6/G7/G8: con los documentos bloqueados, ninguna LT de un trámite muerto entra (409).
+      exigirDocumentosVivos(await tx.select({ ...COLUMNAS_TRAMITE_DE_DOCUMENTO }).from(D).where(inArray(D.id, [...bloqueados.keys()])));
       const estado = await estadoRecogidaDe(tx, [...bloqueados.keys()]);
       const enOtAhora = todas.filter((l) => estado.enOt.has(idDe(l)));
       if (enOtAhora.length) throw new DocumentoEnOtError(enOtAhora);
@@ -177,6 +181,9 @@ export async function recibirPorCorreo(cuerpo: RecepcionCorreoCuerpo, ctx: Logis
 
       // 3. Exclusiones: lo físico manda.
       await prepararExclusiones(tx, todas.map(idDe), bloqueados, estado.exclusionViva, ctx);
+      // Lo que llega por correo no tiene firma del organismo que recoger: sin la marca (que la materialización pone por
+      // defecto) no entra en «pendientes de firma» (`condicionPendientesFirma`) ni en su confirmación.
+      await tx.update(D).set({ actaOrganismoPendiente: false, updatedAt: new Date() }).where(inArray(D.id, todas.map(idDe)));
 
       // 4. Un tramo por compañía, que nace `entregado`, firmado con la sesión.
       const motivoId = await idMotivoLlegadaDelSistema(tx, 'correo_externo');
@@ -229,8 +236,9 @@ export async function recibirPorCorreo(cuerpo: RecepcionCorreoCuerpo, ctx: Logis
 
 /**
  * G3, paso 3. Sin exclusión: se crea la `por_correo`. Con la `por_correo` viva: queda. In-house (`gestion_cliente` o
- * exclusión `in_house`): se revierte, el documento vuelve a `generado` (con el acta al organismo pendiente, como
- * «Volver») y se crea la `por_correo`. Todo con bitácora; `crearTramo` lo lleva después a `en_flit`.
+ * exclusión `in_house`): se revierte, el documento vuelve a `generado` (sin acta al organismo pendiente: llegó por
+ * correo, no hay firma del organismo que recoger) y se crea la `por_correo`. Todo con bitácora; `crearTramo` lo lleva
+ * después a `en_flit`.
  */
 async function prepararExclusiones(
   tx: Tx, ids: string[], bloqueados: Map<string, { estado: string }>,
@@ -246,7 +254,7 @@ async function prepararExclusiones(
   }
   const desdeCliente = inHouse.filter((id) => bloqueados.get(id)!.estado === 'gestion_cliente');
   if (desdeCliente.length) {
-    await tx.update(D).set({ estado: 'generado', actaOrganismoPendiente: true, motivo, updatedAt: new Date() })
+    await tx.update(D).set({ estado: 'generado', actaOrganismoPendiente: false, motivo, updatedAt: new Date() })
       .where(inArray(D.id, desdeCliente));
   }
   for (const id of inHouse) {
@@ -327,6 +335,7 @@ export async function registrarSalidaExterna(cuerpo: SalidaExternaCuerpo, ctx: L
     const { buf, mime } = imagenDesdeDataUrl(cuerpo.receptor.firma);
     firmaKey = await uploadEntityDocument('flito-logistica-firmas', ref, mime === 'image/png' ? 'firma.png' : 'firma.jpg', buf, mime);
   }
+  let confirmada = false;
   try {
     const r = await db.transaction(async (tx) => {
       const c = await companiaDeTramo(tx, cuerpo.companiaId, ctx);
@@ -358,6 +367,7 @@ export async function registrarSalidaExterna(cuerpo: SalidaExternaCuerpo, ctx: L
       });
       return { tramo, documentos: documentos.length, direccionId: null };
     });
+    confirmada = true;
     await pdfBase(r.tramo.actaId, ctx);
     if (ctx.req) {
       await audit(ctx.req, {
@@ -370,7 +380,19 @@ export async function registrarSalidaExterna(cuerpo: SalidaExternaCuerpo, ctx: L
     if (cuerpo.medio === 'paqueteria') await auditarDireccionGuardada(ctx, cuerpo.direccion, cuerpo.companiaId, r.direccionId);
     return respuesta(r.tramo, r.documentos, ctx);
   } catch (e) {
+    // R8: sin commit, la firma subida no la referencia ninguna fila. Tras el commit la referencian el acta y su firma:
+    // un fallo de lo que sigue (PDF, audit) no la toca.
+    if (firmaKey && !confirmada) await borrarFirmaSinReferencia(firmaKey);
     if (esUnicaViolada(e)) throw new LtYaEnTrasladoError();
     throw e;
+  }
+}
+
+/** R8: borrado best-effort de la firma de una salida que no se confirmó. Nunca lanza; el log no lleva la llave. */
+async function borrarFirmaSinReferencia(key: string): Promise<void> {
+  try {
+    await removeEntityDocument(key);
+  } catch (e) {
+    log.warn({ claveHash: huellaClave(key), err: nombreDeError(e) }, 'salida externa: no se pudo borrar la firma sin referencia');
   }
 }

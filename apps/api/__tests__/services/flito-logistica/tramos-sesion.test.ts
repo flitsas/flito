@@ -306,10 +306,12 @@ describe('G2 — recepción del mensajero en FLIT (N2)', () => {
 
 describe('G8 — «La transportadora entregó» (N2)', () => {
   const req = { headers: {}, ip: '10.0.0.1' } as unknown as express.Request;
+  /** Selects en el orden de bloqueo (RN-FL2): la compañía del tramo (sin bloqueo), la compañía, el tramo, el acta… */
   function colaTransportadora(tramo: Record<string, unknown> = {}) {
     colaNueva(
-      [{ id: TR, companiaId: 5, estado: 'en_ruta', medio: 'paqueteria', ...tramo }],
+      [{ companiaId: 5 }],
       [{ proveedorId: null, autogestionable: false }],
+      [{ id: TR, companiaId: 5, estado: 'en_ruta', medio: 'paqueteria', ...tramo }],
       [{ id: ACTA }],
       [{ id: 'lin-1', documentoId: DOC }],
       [{ id: DOC, estado: 'despachado' }],

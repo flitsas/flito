@@ -356,6 +356,7 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/traslados/:id/entregado-transportadora', codigo: 'logistica.actas.entregar' },
   // N2 (servicios), en línea: `guardar: true` agrega a la libreta (también en la paquetería de `POST /salidas-externas`).
   { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/entregas-programadas', condicion: 'guardarDireccion', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/salidas-externas', condicion: 'guardarDireccion', codigo: 'logistica.direcciones.gestionar' },
   // flito-conciliacion/flito-conciliacion.routes.ts
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'POST', ruta: '/boletas', codigo: 'conciliacion.boleta.cargar' },
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'GET', ruta: '/boletas', codigo: 'conciliacion.boletas.listar' },

@@ -1,8 +1,10 @@
 // Épica #15021, N2 — la API de FLIT contra PostgreSQL de verdad, dentro de una transacción con ROLLBACK (se SALTA sin
 // TEST_DATABASE_URL): las lecturas con SQL propio («En camino», «En FLIT», `leerDocumentosEnFlit`, el tramo de cada
-// acta), la recepción con «No llegó» y su cierre, programar → anular (G13: vuelve a «En FLIT», aviso
-// `entrega_anulada`), el 409 de hoy tras el despacho, P14, la paquetería con «La transportadora entregó» y aplicar
-// tarifa. R14 tiene su propio pg test (`flito-logistica.mensajero-asignable.pg.test.ts`): aquí es un doble.
+// acta), la recepción con «No llegó» y su cierre, R2 (la devolución tras una recepción parcial), programar → anular
+// (G13: vuelve a «En FLIT», aviso `entrega_anulada` con su push y la patada tras el commit; el push de la programación
+// en cola se cierra), el 409 de hoy tras el despacho, P14, la paquetería con «La transportadora entregó», aplicar tarifa
+// y el CHECK todo o nada de la 0368. R14 tiene su propio pg test (`flito-logistica.mensajero-asignable.pg.test.ts`):
+// aquí es un doble.
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -11,7 +13,11 @@ import * as schema from '../../src/db/schema.js';
 import { abrirBase, enTx, URL_BASE } from '../helpers/base-en-tx.js';
 import { proveedorLogistica } from '../helpers/proveedor-padre.js';
 
-const actual: { db: ReturnType<typeof drizzle<typeof schema>> | null } = { db: null };
+// `db.transaction` corre en la tx del test: `commit` marca el cierre (G13: la patada al despacho va DESPUÉS) y
+// `fallarCommit` hace que la siguiente transacción falle al cerrar, con lo de dentro ya escrito.
+const actual: { db: ReturnType<typeof drizzle<typeof schema>> | null; commit: ReturnType<typeof vi.fn>; fallarCommit: boolean } = {
+  db: null, commit: vi.fn(), fallarCommit: false,
+};
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../src/services/storage.js', () => ({
@@ -19,6 +25,10 @@ vi.mock('../../src/services/storage.js', () => ({
 }));
 vi.mock('../../src/modules/flito-logistica/flito-logistica.acta-pdf.js', () => ({ generarActaPdf: vi.fn().mockResolvedValue('pdf') }));
 vi.mock('../../src/modules/flito-avisos/flito-avisos-push.despacho.js', () => ({ patearDespachoPush: vi.fn() }));
+// Push encendido: el aviso al mensajero nace `pendiente` (RN-AL3) y hay patada que comprobar.
+vi.mock('../../src/modules/flito-avisos/flito-avisos-push.service.js', async (orig) => ({
+  ...await orig<typeof import('../../src/modules/flito-avisos/flito-avisos-push.service.js')>(), pushEncendido: () => true,
+}));
 vi.mock('../../src/modules/flito-logistica/flito-logistica.mensajeros.js', async (orig) => ({
   ...await orig<typeof import('../../src/modules/flito-logistica/flito-logistica.mensajeros.js')>(),
   exigirMensajeroAsignable: vi.fn().mockResolvedValue(undefined),
@@ -26,7 +36,14 @@ vi.mock('../../src/modules/flito-logistica/flito-logistica.mensajeros.js', async
 vi.mock('../../src/db/client.js', () => ({
   db: new Proxy({}, {
     get(_t, prop) {
-      if (prop === 'transaction') return (fn: (tx: unknown) => unknown) => fn(actual.db);
+      if (prop === 'transaction') {
+        return async (fn: (tx: unknown) => unknown) => {
+          const r = await fn(actual.db);
+          if (actual.fallarCommit) { actual.fallarCommit = false; throw new Error('commit simulado: la transacción falló'); }
+          actual.commit();
+          return r;
+        };
+      }
       const d = actual.db as unknown as Record<string | symbol, unknown>;
       const v = d[prop];
       return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(d) : v;
@@ -39,6 +56,8 @@ const flit = await import('../../src/modules/flito-logistica/flito-logistica-fli
 const auto = await import('../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js');
 const ciclo = await import('../../src/modules/flito-logistica/flito-logistica-traslados-ciclo.service.js');
 const { crearTramo } = await import('../../src/modules/flito-logistica/flito-logistica-traslados.nucleo.js');
+const { patearDespachoPush } = await import('../../src/modules/flito-avisos/flito-avisos-push.despacho.js');
+const patada = vi.mocked(patearDespachoPush);
 
 type Tx = postgres.TransactionSql;
 let n = 0;
@@ -165,6 +184,37 @@ describe.skipIf(!URL_BASE)('API de FLIT (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
+  it('R2: tras una recepción parcial, la devolución solo mueve lo pendiente; lo recibido sigue en FLIT, recibe el cobro y conserva su dueño', async () => {
+    await conMundo(async (m) => {
+      const { lt, placa } = await tramite(m);
+      const t = await tramoAFlit(m, [lt, placa]);
+      const linea = async (doc: string) => (await m.tx`SELECT estado, concepto_precio, precio, cobra_en_linea_id
+        FROM flito_logistica_traslado_lts WHERE traslado_id = ${t.trasladoId} AND documento_id = ${doc}`)[0];
+      const duenoDe = async (doc: string) => (await m.tx`SELECT proveedor_logistica_id FROM flito_logistica_documentos WHERE id = ${doc}`)[0]!.proveedor_logistica_id as string;
+      // Cobra la LT; la placa del mismo trámite cuelga de ella (`incluido`).
+      expect(await linea(lt)).toMatchObject({ estado: 'en_ruta', concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
+      expect(await linea(placa)).toMatchObject({ estado: 'en_ruta', concepto_precio: 'incluido', precio: '0.00' });
+
+      // Llega la placa; la LT (la que cobra) «No llegó». Después, la compañía cambia de proveedor y el viaje se devuelve.
+      await flit.recibirDeMensajero({
+        mensajeroId: m.mensajero, trasladoIds: [t.trasladoId], excepciones: [{ documentoId: lt, motivo: 'Se quedó en el organismo' }],
+      }, m.ctx as never);
+      const B = await proveedorLogistica(m.tx, { nombre: `Prov N2 B ${sello()}`, nit: `8${sello()}`, contacto: 'Beto', telefono: '3002223344' });
+      await m.tx`UPDATE clients SET flito_proveedor_logistica_id = ${B} WHERE id = ${m.cia}`;
+      await ciclo.devolverTraslado(t.trasladoId, 'No apareció en el organismo', m.ctx as never);
+
+      expect((await m.tx`SELECT estado FROM flito_logistica_traslados WHERE id = ${t.trasladoId}`)[0]!.estado).toBe('devuelto');
+      // La recibida no se mueve: `en_flit`, su línea `entregado`, y el cobro pasa a ella (§3.10); su dueño es el de su llegada.
+      expect(await estadoDe(m, placa)).toBe('en_flit');
+      expect(await linea(placa)).toMatchObject({ estado: 'entregado', concepto_precio: 'logistica_flit', precio: '9000.00', cobra_en_linea_id: null });
+      expect(await duenoDe(placa)).toBe(m.A);
+      // La pendiente vuelve al organismo, con su precio como historia, y pasa al proveedor vigente al cerrarse el acta.
+      expect(await estadoDe(m, lt)).toBe('clasificado');
+      expect(await linea(lt)).toMatchObject({ estado: 'devuelto', concepto_precio: 'logistica_flit', precio: '9000.00' });
+      expect(await duenoDe(lt)).toBe(B);
+    });
+  });
+
   it('G6 + G11 + G12 + G13 + G9: programar (sin tarifa), el tramo en «Actas», P14, anular → «En FLIT» con aviso, y aplicar tarifa', async () => {
     await conMundo(async (m) => {
       const { lt, placa } = await tramite(m, 'en_flit');
@@ -182,6 +232,9 @@ describe.skipIf(!URL_BASE)('API de FLIT (PostgreSQL, tx con ROLLBACK)', () => {
       });
       const aviso = await m.tx`SELECT usuario_id, ref_id FROM flito_avisos_usuario WHERE clave = ${`entrega_programada:${prog.trasladoId}`}`;
       expect(aviso).toEqual([{ usuario_id: m.mensajero, ref_id: prog.trasladoId }]);
+      const pushProgramada = async () => (await m.tx`SELECT push_estado, push_proximo_en FROM flito_avisos_usuario
+        WHERE clave = ${`entrega_programada:${prog.trasladoId}`}`)[0];
+      expect(await pushProgramada()).toMatchObject({ push_estado: 'pendiente' }); // sin despachar (la patada es un doble)
 
       // P14: el proveedor no despacha lo que sale de FLIT; sin enlace sí.
       expect(await rechazo(flit.exigirDespachoDesdeFlitSinEnlace({ trasladoId: prog.trasladoId }, { enlace: 'proveedor', proveedorId: m.A })))
@@ -198,17 +251,66 @@ describe.skipIf(!URL_BASE)('API de FLIT (PostgreSQL, tx con ROLLBACK)', () => {
       expect((await m.tx`SELECT concepto_precio, precio FROM flito_logistica_traslado_lts WHERE id = ${l!.id}`)[0]).toEqual({ concepto_precio: 'logistica_flit_cliente', precio: '15000.00' });
       expect(await flit.aplicarTarifa({ lineaIds: [l!.id as string] }, m.ctx as never)).toEqual({ aplicadas: 0, sinVigencia: [], omitidas: [l!.id] });
 
-      // G13: anular antes del despacho → `en_flit`, aviso `entrega_anulada` al mensajero del acta.
+      // G13: anular antes del despacho → `en_flit`, aviso `entrega_anulada` al mensajero del acta con su push en cola
+      // (`pendiente`, ref al tramo) y UNA patada al despacho, después del commit.
+      patada.mockClear();
+      actual.commit.mockClear();
       await ciclo.anularTraslado(prog.trasladoId, 'Cambio de plan', m.ctx as never);
       expect(await estadoDe(m, lt)).toBe('en_flit');
-      expect(await m.tx`SELECT usuario_id, ref_id FROM flito_avisos_usuario WHERE clave = ${`entrega_anulada:${prog.trasladoId}`}`)
-        .toEqual([{ usuario_id: m.mensajero, ref_id: prog.trasladoId }]);
+      expect(await m.tx`SELECT usuario_id, ref_tipo, ref_id, push_estado FROM flito_avisos_usuario WHERE clave = ${`entrega_anulada:${prog.trasladoId}`}`)
+        .toEqual([{ usuario_id: m.mensajero, ref_tipo: 'traslado', ref_id: prog.trasladoId, push_estado: 'pendiente' }]);
+      expect(actual.commit).toHaveBeenCalledOnce();
+      expect(patada).toHaveBeenCalledOnce();
+      expect(patada.mock.invocationCallOrder[0]).toBeGreaterThan(actual.commit.mock.invocationCallOrder[0]!);
+      // El push de la programación que seguía en cola se cierra sin enviar: no tapa al de la anulación (mismo `tag`).
+      expect(await pushProgramada()).toEqual({ push_estado: 'no_aplica', push_proximo_en: null });
       expect(await enFlitDe()).toEqual([lt, placa].sort());
 
       // Tras el despacho, el 409 de hoy.
       const otraVez = await auto.programarEntrega({ companiaId: m.cia, documentoIds: [lt], mensajeroId: m.mensajero, direccion: null }, m.ctx as never);
       await ciclo.despacharTraslado(otraVez.trasladoId, { mensajeroId: m.mensajero }, m.ctx as never);
       expect(await rechazo(ciclo.anularTraslado(otraVez.trasladoId, 'Tarde', m.ctx as never))).toMatchObject({ status: 409 });
+    });
+  });
+
+  it('G13: si la transacción de la anulación falla con el aviso ya encolado, no hay patada al despacho', async () => {
+    await conMundo(async (m) => {
+      const { lt } = await tramite(m, 'en_flit');
+      const prog = await auto.programarEntrega({ companiaId: m.cia, documentoIds: [lt], mensajeroId: m.mensajero, direccion: null }, m.ctx as never);
+      patada.mockClear();
+      actual.fallarCommit = true;
+      expect((await rechazo(ciclo.anularTraslado(prog.trasladoId, 'Cambio de plan', m.ctx as never))).message).toMatch(/commit simulado/);
+      // Dentro sí quedó el aviso con su push pendiente; sin commit, nadie patea el despacho.
+      expect(await m.tx`SELECT push_estado FROM flito_avisos_usuario WHERE clave = ${`entrega_anulada:${prog.trasladoId}`}`)
+        .toEqual([{ push_estado: 'pendiente' }]);
+      expect(patada).not.toHaveBeenCalled();
+    });
+  });
+
+  it('CHECK de la 0368: «No llegó» va todo o nada; una escritura parcial la rechaza la base (23514)', async () => {
+    await conMundo(async (m) => {
+      const { lt } = await tramite(m);
+      const { trasladoId } = await tramoAFlit(m, [lt]);
+      const [linea] = await m.tx`SELECT id FROM flito_logistica_traslado_lts WHERE traslado_id = ${trasladoId}`;
+      const escribir = async (motivo: string | null, porId: number | null, en: string | null): Promise<string> => {
+        await m.tx`SAVEPOINT no_llego`;
+        try {
+          await m.tx`UPDATE flito_logistica_traslado_lts SET no_llego_motivo = ${motivo}, no_llego_por_id = ${porId}, no_llego_en = ${en}
+            WHERE id = ${linea!.id}`;
+          return 'aceptada';
+        } catch (e) {
+          const x = e as { code?: string; constraint_name?: string };
+          return `${x.code} ${x.constraint_name}`;
+        } finally { await m.tx`ROLLBACK TO SAVEPOINT no_llego`; }
+      };
+      // Texto ISO y no `Date`: el cliente lo comparte Drizzle, que deja sin serializador los tipos de fecha.
+      const AHORA = new Date().toISOString();
+      const RECHAZO = '23514 ck_flito_log_traslado_lts_no_llego';
+      expect(await escribir('Se quedó en el organismo', null, null)).toBe(RECHAZO); // motivo sin quién ni cuándo
+      expect(await escribir('   ', m.op, AHORA)).toBe(RECHAZO); // motivo en blanco con quién y cuándo
+      expect(await escribir(null, m.op, AHORA)).toBe(RECHAZO); // quién y cuándo sin motivo
+      expect(await escribir('Se quedó en el organismo', m.op, null)).toBe(RECHAZO); // sin cuándo
+      expect(await escribir('Se quedó en el organismo', m.op, AHORA)).toBe('aceptada'); // las tres juntas
     });
   });
 

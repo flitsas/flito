@@ -75,8 +75,10 @@ export { ProveedorLogisticaRequeridoError as ProveedorLogisticaNoAsignadoError }
 
 /** AC4: las LT no son todas de la compañía del cuerpo. */
 export class TrasladoCompaniaMixtaError extends TrasladoLogisticaError {
-  constructor(documentoIds: string[]) {
-    super('Las LT de un viaje deben ser de una sola compañía', 422, 'TRASLADO_COMPANIA_MIXTA', { documentoIds });
+  /** `documentos`: las llaves, cuando el documento puede no estar materializado (G3, recepción por correo). */
+  constructor(documentoIds: string[], documentos?: LlaveDocumento[]) {
+    super('Las LT de un viaje deben ser de una sola compañía', 422, 'TRASLADO_COMPANIA_MIXTA',
+      documentos ? { documentoIds, documentos } : { documentoIds });
   }
 }
 
