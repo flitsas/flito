@@ -41,6 +41,7 @@ import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vis
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoDescarteRoutes from './modules/flito-descarte/flito-descarte.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
+import flitoAvisosPushRoutes from './modules/flito-avisos/flito-avisos-push.routes.js';
 import flitoEnvioSoportesRoutes from './modules/flito-envio-soportes/flito-envio-soportes.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
@@ -322,6 +323,9 @@ export function createApp() {
   app.use('/api/flito/descarte', flitoDescarteRoutes);
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
+  // Épica #15021 (ADR-0062 (f) W1): el web push va ANTES del router general, que si no correría su `authMiddleware`
+  // también para `/push/*`. Mismas reglas: personal, sin `conAlcance`, rutas en `RUTAS_TRANSVERSALES`.
+  app.use('/api/flito/avisos/push', flitoAvisosPushRoutes);
   app.use('/api/flito/avisos', flitoAvisosRoutes);
   // Épica #14712 (ADR-0060): envío de soportes por correo. SIN `conAlcance`: es administración global de compañías;
   // cada ruta exige su función `envio_soportes.*` (árbol `pagina.flito_envios`, 0346).

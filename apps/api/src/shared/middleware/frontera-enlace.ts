@@ -146,7 +146,29 @@ export const RUTAS_TRANSVERSALES: readonly RutaTransversal[] = congelar([
     metodo: 'POST', patron: '/api/flito/avisos/visto',
     porque: 'Avisos personales (Épica #14707): marcar vistos SUS avisos (body `{ ids }`; un id ajeno se ignora sin '
       + 'pistas). Mismo alcance que el GET: solo filas con `usuario_id` = `sub` del token.',
-  },  {
+  },
+  {
+    metodo: 'GET', patron: '/api/flito/avisos/historial',
+    porque: 'Bitácora personal de avisos (Épica #15021, ADR-0062 (i) AV1): 90 días de SUS avisos, vistos y no vistos '
+      + '(`sub` del token). La query solo lleva el cursor `antes`, un uuid opaco; uno ajeno devuelve una página vacía.',
+  },
+  {
+    metodo: 'GET', patron: '/api/flito/avisos/push/clave-publica',
+    porque: 'Web push (Épica #15021, ADR-0062 (f) W1): la clave PÚBLICA VAPID del ambiente (`null` = push apagado). '
+      + 'No es secreta ni del usuario; el mensajero de un proveedor (con enlace) la necesita para suscribirse.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/avisos/push/suscripciones',
+    porque: 'Web push (Épica #15021): suscribe el navegador del PROPIO usuario (`sub` del token). El mensajero de un '
+      + 'proveedor tiene enlace y recibe con push `ot_asignada` y `entrega_programada`. Endpoint https con host de un '
+      + 'servicio de push (anti-SSRF) y `pushLimiter`.',
+  },
+  {
+    metodo: 'POST', patron: '/api/flito/avisos/push/suscripciones/baja',
+    porque: 'Web push (Épica #15021): baja de una suscripción PROPIA (endpoint en el body, nunca en el path), p. ej. al '
+      + 'cerrar sesión en un teléfono compartido. Una ajena o inexistente responde igual, sin pistas.',
+  },
+  {
     metodo: 'GET', patron: '/api/auth/mfa',
     porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
       + 'Estado del propio doble factor, sin secreto ni códigos; exige `perfil.datos.ver`.',

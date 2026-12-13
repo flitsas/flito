@@ -42,6 +42,7 @@ vi.mock('../../src/shared/permisos-efectivos.js', async (importOriginal) => ({
 
 const { listarAvisosNoVistos, marcarAvisosVistos, purgarAvisos } = await import('../../src/modules/flito-avisos/flito-avisos.service.js');
 const { default: rutas } = await import('../../src/modules/flito-avisos/flito-avisos.routes.js');
+const { default: rutasPush } = await import('../../src/modules/flito-avisos/flito-avisos-push.routes.js');
 const { guardiaFrontera } = await import('../../src/shared/middleware/frontera-enlace.js');
 
 const app = express();
@@ -58,6 +59,8 @@ appFrontera.use((req, res, next) => {
   req.user = { sub: Number(req.headers['x-usuario']), username: 'u', role: 'cliente' } as never;
   void guardiaFrontera(req, res, next);
 });
+// Épica #15021: mismo orden que `app.ts` (el web push antes del router general).
+appFrontera.use('/api/flito/avisos/push', rutasPush);
 appFrontera.use('/api/flito/avisos', rutas);
 
 const describeDb = URL_BASE ? describe : describe.skip;
@@ -88,9 +91,17 @@ async function vistoEn(id: string): Promise<string | null> {
 afterAll(async () => { if (URL_BASE) await cerrarBase(); });
 
 describe('ruta — sesión y validación (sin base)', () => {
-  it('sin sesión → 401 en las dos rutas', async () => {
+  it('sin sesión → 401 en todas las rutas (también historial, Épica #15021)', async () => {
     expect((await request(app).get('/api/flito/avisos')).status).toBe(401);
     expect((await request(app).post('/api/flito/avisos/visto').send({ ids: [] })).status).toBe(401);
+    expect((await request(app).get('/api/flito/avisos/historial')).status).toBe(401);
+  });
+  it('historial: cursor que no es uuid (o repetido) → 400 sin tocar la base', async () => {
+    for (const q of ['?antes=no-es-uuid', '?antes=1&antes=2']) {
+      const r = await request(app).get(`/api/flito/avisos/historial${q}`).set('x-usuario', '1');
+      expect(r.status).toBe(400);
+      expect(r.body).toEqual({ error: 'Cursor de historial inválido.' });
+    }
   });
   it('body inválido → 400 sin tocar nada: vacío, id no uuid, campo extra (sin «todos»)', async () => {
     for (const body of [{ ids: [] }, { ids: ['no-es-uuid'] }, { ids: ['00000000-0000-4000-8000-000000000000'], todos: true }, {}]) {
@@ -101,11 +112,17 @@ describe('ruta — sesión y validación (sin base)', () => {
   });
 });
 
-describe('frontera por enlace (sin base): las dos rutas de avisos son de sesión y no abren nada más', () => {
+describe('frontera por enlace (sin base): las rutas de avisos son de sesión y no abren nada más', () => {
   it.each(['compania', 'proveedor', 'organismos_transito'])('enlace %s: GET / y POST /visto pasan la frontera; otra ruta, 403', async (enlace) => {
     enlaces.set(901, enlace);
     // POST con body inválido: si la frontera deja pasar, responde la ruta (400), no la guarda (403).
     expect((await request(appFrontera).post('/api/flito/avisos/visto').set('x-usuario', '901').send({ ids: [] })).status).toBe(400);
+    // Épica #15021: historial y web push también son de sesión (el mensajero de un proveedor tiene enlace).
+    expect((await request(appFrontera).get('/api/flito/avisos/historial?antes=x').set('x-usuario', '901')).status).toBe(400);
+    expect((await request(appFrontera).get('/api/flito/avisos/push/clave-publica').set('x-usuario', '901')).status).toBe(200);
+    expect((await request(appFrontera).post('/api/flito/avisos/push/suscripciones').set('x-usuario', '901').send({})).status).toBe(400);
+    expect((await request(appFrontera).post('/api/flito/avisos/push/suscripciones/baja').set('x-usuario', '901').send({})).status).toBe(400);
+    expect((await request(appFrontera).get('/api/flito/avisos/push/suscripciones').set('x-usuario', '901')).status).toBe(403);
     expect((await request(appFrontera).get('/api/flito/avisos/visto').set('x-usuario', '901')).status).toBe(403);
     expect((await request(appFrontera).post('/api/flito/avisos/otra').set('x-usuario', '901').send({})).status).toBe(403);
   });
@@ -132,7 +149,12 @@ describeDb('avisos por usuario (PostgreSQL)', () => {
     const ra = await listarAvisosNoVistos(a);
     expect(ra.noVistos).toBe(2);
     expect(ra.avisos.map((x) => x.id)).toEqual([nuevo, viejo]);
-    expect(ra.avisos[0]).toMatchObject({ concepto: 'soat', motivo: 'revocado', tipo: 'solicitud_retirada', placa, idFlit, vistoEn: null });
+    // Épica #15021: la unión conserva TODAS las claves; en `solicitud_retirada` las de logística van en null.
+    expect(ra.avisos[0]).toEqual({
+      id: nuevo, tipo: 'solicitud_retirada', concepto: 'soat', motivo: 'revocado', placa, idFlit,
+      creadoEn: '2035-03-02T10:00:00.000Z', vistoEn: null,
+      refTipo: null, refId: null, organismoNombre: null, companiaNombre: null, cantidad: null,
+    });
     expect(ra.avisos[1]).toMatchObject({ concepto: 'impuesto', motivo: 'abortado' });
     expect(ra.avisos.map((x) => x.id)).not.toContain(deB);
 

@@ -1,5 +1,6 @@
-// FLITO avisos — lectura, «visto» y purga (Épica #14707, ADR-0049 §7, diseño §3.3). La escritura vive en
-// `flito-avisos.escritura.ts` (la llama el descarte, dentro de su transacción).
+// FLITO avisos — lectura, «visto», historial y purga (Épica #14707, ADR-0049 §7, diseño §3.3). La escritura vive en
+// `flito-avisos.escritura.ts` (la llaman el descarte y, desde la Épica #15021, los eventos de logística, dentro de su
+// transacción); el web push, en `flito-avisos-push.*`.
 //
 // ── Reglas de negocio ────────────────────────────────────────────────────────────────────────────
 //
@@ -14,14 +15,24 @@
 //         existe (no es un oráculo de pertenencia).
 // RN-AV4  Purga (cron diario): se borran los VISTOS con `visto_en` de hace más de 90 días y los NO VISTOS con
 //         `creado_en` de hace más de 180. Frontera inclusiva. Lotes acotados por corrida.
+// RN-AV5  (Épica #15021) DTO UNIÓN por `tipo`, con la misma forma en las dos variantes: `solicitud_retirada` lleva
+//         concepto, motivo, radicado y placa (lo de siempre) y `null` en lo de logística; un aviso de logística lleva
+//         sus referencias, el alias del organismo y el nombre de la compañía (JOIN al leer, ADR-0049 §7) y `null` en
+//         concepto, motivo, radicado y placa: ningún dato del titular.
+// RN-AV6  (Épica #15021) Historial: la bitácora personal de los últimos `DIAS_HISTORIAL_AVISOS` días, vistos y no
+//         vistos, `MAX_AVISOS_HISTORIAL` por página, del más reciente al más antiguo (desempate por id). El cursor es
+//         el id del último aviso de la página anterior; un cursor ajeno o inexistente devuelve una página vacía (no
+//         es un oráculo de pertenencia).
 //
 // Logs: conteos e ids de usuario; nunca la placa.
-import { and, count, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import {
-  MAX_AVISOS_USUARIO, type AvisoUsuarioDto, type AvisosUsuarioRespuesta, type MotivoDescarte, type TipoAvisoUsuario,
+  DIAS_HISTORIAL_AVISOS, MAX_AVISOS_HISTORIAL, MAX_AVISOS_USUARIO,
+  type AvisoUsuarioDto, type AvisosUsuarioRespuesta, type HistorialAvisosRespuesta, type MotivoDescarte,
+  type RefTipoAviso, type TipoAvisoLogistica,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoAvisosUsuario, flitoTramites } from '../../db/schema.js';
+import { clients, flitoAvisosUsuario, flitoTramites, organismosTransitoConfig } from '../../db/schema.js';
 
 const A = flitoAvisosUsuario;
 
@@ -39,33 +50,73 @@ const PLACA = sql<string | null>`COALESCE(${flitoTramites.plateComplete},
   (SELECT v.plate FROM flito_soat s JOIN vehicles v ON v.id = s.vehiculo_id
      WHERE ${A.concepto} = 'soat' AND s.id = ${A.registroId}))`;
 
+/** RN-AV5: el alias del organismo; sin alias, su código. */
+const ORGANISMO_NOMBRE = sql<string | null>`COALESCE(${organismosTransitoConfig.alias}, ${organismosTransitoConfig.codigo})`;
+
 const aIso = (d: Date | string | null): string | null => (d === null ? null : new Date(d).toISOString());
+
+/** Columnas y JOIN comunes a la lectura y al historial. */
+function consultaAvisos() {
+  return db.select({
+    id: A.id, tipo: A.tipo, concepto: A.concepto, motivo: A.motivo, creadoEn: A.creadoEn, vistoEn: A.vistoEn,
+    idFlit: flitoTramites.idFlit, placa: PLACA,
+    refTipo: A.refTipo, refId: A.refId, cantidad: A.cantidad,
+    organismoNombre: ORGANISMO_NOMBRE, companiaNombre: clients.name,
+  }).from(A)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, A.tramiteId))
+    .leftJoin(organismosTransitoConfig, eq(organismosTransitoConfig.codigo, A.organismoCodigo))
+    .leftJoin(clients, eq(clients.id, A.companiaId))
+    .$dynamic();
+}
+
+type FilaAviso = Awaited<ReturnType<typeof consultaAvisos>>[number];
+
+/** RN-AV5: fila → DTO de la unión. */
+export function avisoADto(f: FilaAviso): AvisoUsuarioDto {
+  const creadoEn = new Date(f.creadoEn).toISOString();
+  const vistoEn = aIso(f.vistoEn);
+  if (f.tipo === 'solicitud_retirada') {
+    return {
+      id: f.id, tipo: 'solicitud_retirada', creadoEn, vistoEn,
+      // El CHECK `flito_avisos_usuario_solicitud_chk` los exige en este tipo.
+      concepto: f.concepto!, motivo: f.motivo! as MotivoDescarte,
+      idFlit: f.idFlit ?? null, placa: f.placa ?? null,
+      refTipo: null, refId: null, organismoNombre: null, companiaNombre: null, cantidad: null,
+    };
+  }
+  return {
+    id: f.id, tipo: f.tipo as TipoAvisoLogistica, creadoEn, vistoEn,
+    concepto: null, motivo: null, idFlit: null, placa: null,
+    refTipo: (f.refTipo ?? null) as RefTipoAviso | null, refId: f.refId ?? null,
+    organismoNombre: f.organismoNombre ?? null, companiaNombre: f.companiaNombre ?? null, cantidad: f.cantidad ?? null,
+  };
+}
 
 /** RN-AV1/RN-AV2: los avisos no vistos del usuario y su conteo total. */
 export async function listarAvisosNoVistos(usuarioId: number): Promise<AvisosUsuarioRespuesta> {
   const propiosNoVistos = and(eq(A.usuarioId, usuarioId), isNull(A.vistoEn))!;
   const [filas, [total]] = await Promise.all([
-    db.select({
-      id: A.id, tipo: A.tipo, concepto: A.concepto, motivo: A.motivo, creadoEn: A.creadoEn, vistoEn: A.vistoEn,
-      idFlit: flitoTramites.idFlit, placa: PLACA,
-    }).from(A)
-      .leftJoin(flitoTramites, eq(flitoTramites.id, A.tramiteId))
-      .where(propiosNoVistos)
-      .orderBy(desc(A.creadoEn), desc(A.id))
-      .limit(MAX_AVISOS_USUARIO),
+    consultaAvisos().where(propiosNoVistos).orderBy(desc(A.creadoEn), desc(A.id)).limit(MAX_AVISOS_USUARIO),
     db.select({ n: count() }).from(A).where(propiosNoVistos),
   ]);
-  const avisos: AvisoUsuarioDto[] = filas.map((f) => ({
-    id: f.id,
-    tipo: f.tipo as TipoAvisoUsuario,
-    concepto: f.concepto,
-    motivo: f.motivo as MotivoDescarte,
-    idFlit: f.idFlit ?? null,
-    placa: f.placa ?? null,
-    creadoEn: aIso(f.creadoEn)!,
-    vistoEn: aIso(f.vistoEn),
-  }));
-  return { avisos, noVistos: Number(total?.n ?? 0) };
+  return { avisos: filas.map(avisoADto), noVistos: Number(total?.n ?? 0) };
+}
+
+/** RN-AV1/RN-AV6: una página de la bitácora personal. `antes` = cursor (id del último aviso de la página anterior). */
+export async function listarHistorialAvisos(usuarioId: number, antes?: string, ahora: Date = new Date()):
+  Promise<HistorialAvisosRespuesta> {
+  const desde = new Date(ahora.getTime() - DIAS_HISTORIAL_AVISOS * DIA_MS);
+  const condiciones: SQL[] = [eq(A.usuarioId, usuarioId), gte(A.creadoEn, desde)];
+  if (antes) {
+    // Fila contra fila: el cursor solo vale si es un aviso PROPIO; si no, la comparación es NULL y la página sale vacía.
+    condiciones.push(sql`(${A.creadoEn}, ${A.id}) < (SELECT c.creado_en, c.id FROM flito_avisos_usuario c
+      WHERE c.id = ${antes}::uuid AND c.usuario_id = ${usuarioId})`);
+  }
+  const filas = await consultaAvisos().where(and(...condiciones))
+    .orderBy(desc(A.creadoEn), desc(A.id)).limit(MAX_AVISOS_HISTORIAL + 1);
+  const pagina = filas.slice(0, MAX_AVISOS_HISTORIAL);
+  const siguiente = filas.length > MAX_AVISOS_HISTORIAL ? pagina[pagina.length - 1]?.id ?? null : null;
+  return { avisos: pagina.map(avisoADto), siguiente };
 }
 
 /**
