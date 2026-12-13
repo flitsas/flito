@@ -536,16 +536,20 @@ function filaTarifa(concepto: string, tipoTramite: string | null, valor: number 
 }
 
 export const TARIFAS_DEMO = {
-  /** Vigencias abiertas por compañía: 901 tiene 4 de 5 (falta Entrega a FLIT), 902 ninguna, 903 las 5. */
+  /**
+   * Vigencias abiertas por compañía: 901 tiene 4 de 6 (faltan Entrega a FLIT y Entrega de FLIT a cliente, la tercera
+   * de logística de la Épica #15021), 902 ninguna, 903 las 6.
+   */
   abiertas: [
     ...[1, 2, 3, 8].map((i) => ({ id: `vig-demo-${i}`, companiaId: 901 })),
-    ...[4, 5, 6, 7, 9].map((i) => ({ id: `vig-demo-${i}`, companiaId: 903 })),
+    ...[4, 5, 6, 7, 9, 10].map((i) => ({ id: `vig-demo-${i}`, companiaId: 903 })),
   ],
   vista901: {
     companiaId: 901, companiaNombre: EMPRESAS_DEMO[0], capacidades: { editar: true, verHistorial: true },
     tarifas: [
       filaTarifa('tramite_digital', 'MATRICULA', 180000, 1), filaTarifa('tramite_digital', 'TRASPASO', 150000, 2),
       filaTarifa('tramite_digital', 'OTROS', 90000, 3), filaTarifa('logistica_cliente', null, 38000, 8), filaTarifa('logistica_flit', null, null, 0),
+      filaTarifa('logistica_flit_cliente', null, null, 0),
     ],
   },
   historial: [

@@ -3038,6 +3038,43 @@ test.describe('HU #12628 — columna «Viajes» en la ampliada y panel de solo l
     expect(desglose.get).toBeGreaterThan(antes);
     await expect(panel.getByRole('alert')).toHaveCount(0);
   });
+
+  // Épica #15021 · B3U-a: la línea que cobra la tarifa de FLIT a cliente (`logistica_flit_cliente`) lleva el nombre de
+  // la cabecera de `docs/ux/logistica-tramos-en-flit-15021.md` §10.5, «Entrega desde FLIT», y no «Viaje al cliente».
+  test('B3U-a — la línea con la tarifa de FLIT a cliente se rotula «Entrega desde FLIT»', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockReporteViajes(page);
+    // `mockFacetas` no trae `concesiones` (Épica 14821) y sin ellas la pantalla cae al pintar los filtros: este test
+    // las completa, y también los totales del pie, que van por su propio GET.
+    await page.route(/\/api\/finanzas\/reporte-costos\/facetas/, (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ estados: ['Aprobado'], empresas: [], concesiones: [], tipos: [], organismos: [] }),
+    }));
+    await page.route(/\/api\/finanzas\/reporte-costos\/totales/, (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ totales: REPORTE.totales, totalesCostosProveedor: REPORTE.totalesCostosProveedor }),
+    }));
+    const linea = (id: string, destino: 'flit' | 'cliente', conceptoPrecio: string, precio: number) => ({
+      id, documentoId: 'dddd0000-0000-0000-0000-000000000001', trasladoId: `tttt-${id}`, destino, conceptoPrecio, precio,
+      tarifaVigenciaId: null,
+    });
+    await mockDesglose(page, { cuerpo: {
+      ...DESGLOSE_VIGENTE, tarifa: null, totalViajes: 2, totalLogistica: 37000, items: [],
+      traslados: [linea('l-1', 'flit', 'logistica_flit', 16000), linea('l-2', 'cliente', 'logistica_flit_cliente', 21000)],
+    } });
+    await page.goto('/finanzas/reporte-costos');
+    await expect(page.getByText('FLIT-2001')).toBeVisible();
+
+    await (await botonViajes(page, 'FLIT-2001')).click();
+    const panel = panelViajes(page);
+    const lineas = panel.getByRole('list', { name: 'Viajes cobrados' }).getByRole('listitem');
+    await expect(lineas).toHaveCount(2);
+    await expect(lineas.nth(0)).toContainText('Viaje a FLIT');
+    await expect(lineas.nth(1)).toContainText('Entrega desde FLIT');
+    await expect(lineas.nth(1)).toContainText('$ 21.000');
+    // mutante: el rótulo de antes, «Viaje al cliente»
+    await expect(panel).not.toContainText('Viaje al cliente');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

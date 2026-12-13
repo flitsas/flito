@@ -168,8 +168,13 @@ function Cuerpo({ datos }: { datos: DesgloseViajesLogistica }) {
   );
 }
 
-/** El tramo FLIT → cliente de un envío por FLIT llega con precio 0: se nombra, no se esconde. */
+/**
+ * El tramo FLIT → cliente de un envío por FLIT llega con precio 0: se nombra, no se esconde. Desde la Épica #15021
+ * (B3U-a) ese tramo puede cobrar su propia tarifa (`logistica_flit_cliente`): es «Entrega desde FLIT», la cabecera
+ * de `docs/ux/logistica-tramos-en-flit-15021.md` §10.5, no un «Viaje al cliente».
+ */
 function rotuloTraslado(linea: LineaTrasladoLogistica): string {
+  if (linea.conceptoPrecio === 'logistica_flit_cliente') return 'Entrega desde FLIT';
   if (linea.destino === 'flit') return 'Viaje a FLIT';
   return linea.precio === 0 ? 'Tramo FLIT → cliente · sin costo' : 'Viaje al cliente';
 }
