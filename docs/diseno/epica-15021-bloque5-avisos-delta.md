@@ -413,7 +413,9 @@ Ningún archivo va en dos PR del bloque.
   ```ts
   // apps/api/src/modules/flito-logistica/flito-logistica-flit.service.ts
   export interface DocumentoEnFlitLeido {
-    documentoId: string; tramiteId: string; companiaId: number; proveedorLogisticaId: number | null;
+    documentoId: string; tramiteId: string; companiaId: number;
+    /** uuid de `flito_logistica_documentos.proveedor_logistica_id`: el dueño real de la LT; `null` = solo Operaciones (ADR-0039 §6.3). */
+    proveedorLogisticaId: string | null;
     llegoEn: Date; dias: number; alerta: boolean;
   }
   export async function leerDocumentosEnFlit(
@@ -421,8 +423,9 @@ Ningún archivo va en dos PR del bloque.
     opciones: { alcance: AlcanceResuelto; hoy?: string /* AAAA-MM-DD Bogotá */; companiaIds?: number[] },
   ): Promise<{ umbralAlerta: number; documentos: DocumentoEnFlitLeido[] }>
   ```
+  - Actualizado por S2 antes de su PR (2026-12-13): `proveedorLogisticaId` pasó de `number | null` (siempre `null`) a `string | null`, con el dueño real. Con `companiaIds: []` devuelve vacío sin leer.
   - Entran los documentos `en_flit` sin línea viva en un tramo `registrado` o `en_ruta` (lo programado no cuenta).
-  - `dias` = `diasDesdeEntrada(llegoEn, hoy, festivos)` de 1a.
+  - `dias` = `diasDesdeEntrada(llegoEn, hoy, festivos)` de 1a, en días hábiles y en base 0 (0 = llegó hoy).
   - `alerta` = `dias >= diasAlertaEnFlit`, la misma regla `>=` que «sin recoger».
   - `GET /en-flit` de N2 arma su DTO con esta misma función. Por eso `alerta_en_flit` cuenta los `documentos` con `alerta` en el alcance de Operaciones, y la cifra coincide con la que se ve en «En FLIT» (P-B5-4).
   - Si N2 la cambia en sus servicios, S2 avisa antes de abrir su PR.
