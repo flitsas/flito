@@ -14,8 +14,8 @@ const Ruta = iconoComo('ruta');
 const Externo = iconoComo('externo');
 const Celular = iconoComo('celular');
 
-/** Texto de la UX de B3U §10.2 para la tarjeta de «Entregas» y para el paso de entrega. */
-export const SIN_DIRECCION = 'Sin dirección: llame a la compañía y confirme dónde entregar.';
+/** Texto de la Épica #15055 (antes, UX de B3U §10.2) para la tarjeta de «Entregas» y para el paso de entrega. */
+export const SIN_DIRECCION = 'Sin dirección de entrega. Llame a la compañía y confirme dónde entregar.';
 
 /** Enlace de contorno a la altura de los controles de «Mi ruta» (48 px; la V9 del kit lo deja en 44 px por debajo de `lg`). */
 const btnEnlace = `flit-focus inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-base font-semibold no-underline ${flitContorno}`;

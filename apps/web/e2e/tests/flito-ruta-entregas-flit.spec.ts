@@ -22,7 +22,7 @@ const DIRECCION = 'Calle Demo 10 # 43-20, oficina 501';
 const MUNICIPIO = 'Manizales';
 const INDICACIONES = `Recepción del piso 5, preguntar por ${NOMBRES_DEMO[3]}`;
 const MAPAS = 'https://www.google.com/maps/search/?api=1&query=';
-const SIN_DIRECCION = 'Sin dirección: llame a la compañía y confirme dónde entregar.';
+const SIN_DIRECCION = 'Sin dirección de entrega. Llame a la compañía y confirme dónde entregar.';
 const VACIO = 'No tiene viajes para entregar. Cuando le despachen un viaje o le programen una entrega desde FLIT, aparece aquí.';
 
 const doc = (n: number, placa: string) => ({ id: `doc-b4-${n}`, placa, idFlit: `FLIT-DEMO-${n}`, numeroLt: `LT9000000040${n}` });

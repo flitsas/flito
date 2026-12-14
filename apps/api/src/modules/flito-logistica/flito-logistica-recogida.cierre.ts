@@ -194,8 +194,9 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
     // 6. Un tramo por lote (N1, evento `cierre_ot`).
     const dto: LoteCerradoDto[] = [];
     for (const lote of lotes) {
-      // B4 (UX §13, opción A): el lote «directo al cliente» lleva la dirección predeterminada de su compañía (la de la
-      // libreta o, si no hay, la de la ficha) y el acta la copia; sin ninguna, el acta queda como en N1. El `companiaId`
+      // B4 (UX §13, opción A): el lote «directo al cliente» lleva la dirección predeterminada ACTIVA de la libreta de su
+      // compañía y el acta la copia; sin ella (no cae a la ficha, Épica #15055), el acta queda sin dirección como en N1 y
+      // el cierre no se bloquea. El `companiaId`
       // sale del lote de ESTA OT, nunca del body, y el alcance ya lo exigió el cierre: la OT pasó `bloquearOtsDeRuta` y
       // sus compañías son las de sus documentos. `flito-logistica.direccion-entrega.ts` no valida alcance.
       const direccionEntrega = lote.destino === 'cliente' ? await direccionPredeterminadaDe(tx, lote.compania.id) : null;

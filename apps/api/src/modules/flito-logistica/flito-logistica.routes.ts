@@ -179,10 +179,11 @@ router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.
 // para todo alcance (falla abierto, con el fallo en el log).
 router.get('/actas', exigirFuncion('logistica.actas.listar'), async (req: Request, res: Response) => {
   const filas = await conTramoDeActa(await listarActas(await alcanceDe(req)));
-  const conDireccion = filas.filter((f) => f.tramo?.direccionEntrega).length;
+  // Épica #15055: el municipio de la copia viaja con la dirección; cuenta igual aunque venga solo.
+  const conDireccion = filas.filter((f) => f.tramo?.direccionEntrega || f.tramo?.direccionMunicipio).length;
   if (conDireccion) {
     await logPiiAccess(req, {
-      resourceTipo: 'flito_logistica_acta', accion: 'search', camposAccedidos: ['direccion_entrega'], motivo: `filas=${conDireccion}`,
+      resourceTipo: 'flito_logistica_acta', accion: 'search', camposAccedidos: ['direccion_entrega', 'direccion_municipio'], motivo: `filas=${conDireccion}`,
     });
   }
   res.json(filas);

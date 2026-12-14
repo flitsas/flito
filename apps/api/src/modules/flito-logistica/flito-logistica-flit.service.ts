@@ -579,7 +579,7 @@ export async function conTramoDeActa<F extends { id: string; trasladoId?: string
     ? await enTrozos(ids, (trozo) => exec.select({
       actaId: A.id, origen: T.origen, medio: T.medio, estado: T.estado, eventoOrigen: T.eventoOrigen,
       registradoEn: T.registradoEn, transportadora: T.transportadora, guia: T.guia, legado: T.legado,
-      direccionEntrega: A.direccionEntrega,
+      direccionEntrega: A.direccionEntrega, direccionMunicipio: A.direccionMunicipio,
     }).from(A).innerJoin(T, eq(T.id, A.trasladoId)).where(inArray(A.id, trozo)))
     : [];
   const tramoDe = new Map(tramos.map((t) => [t.actaId, t]));
@@ -592,7 +592,8 @@ export async function conTramoDeActa<F extends { id: string; trasladoId?: string
       tramo: {
         origen: t.origen as 'organismo' | 'flit', medio: t.medio as MedioTramo, estado: t.estado as EstadoTrasladoLogistica,
         eventoOrigen, programadaEn: eventoOrigen === 'entrega_programada' ? iso(t.registradoEn) : null,
-        direccionEntrega: t.direccionEntrega ?? null, transportadora: t.transportadora ?? null, guia: t.guia ?? null,
+        direccionEntrega: t.direccionEntrega ?? null, direccionMunicipio: t.direccionMunicipio ?? null,
+        transportadora: t.transportadora ?? null, guia: t.guia ?? null,
       },
     };
   });

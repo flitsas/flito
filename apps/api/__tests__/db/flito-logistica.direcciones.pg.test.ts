@@ -197,10 +197,9 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
 
   it('B2a: cierre de OT directo al cliente con `direccionPredeterminadaDe` → el acta copia la dirección; la FK queda en SET NULL', async () => {
     await conMundo(async (m) => {
-      // Contrato: sin libreta, la ficha; sin ficha, null.
-      await expect(direccionPredeterminadaDe(actual.db as never, m.cia)).resolves.toEqual({
-        direccionId: null, direccion: 'Carrera 50 # 10-20', municipio: 'Medellín', indicaciones: null, contactoNombre: null, contactoTelefono: null,
-      });
+      // Contrato (Épica #15055): sin predeterminada activa en la libreta → null, AUNQUE la ficha tenga dirección (`m.cia`
+      // la tiene); sin ninguna de las dos, null igual.
+      await expect(direccionPredeterminadaDe(actual.db as never, m.cia)).resolves.toBeNull();
       await expect(direccionPredeterminadaDe(actual.db as never, m.otra)).resolves.toBeNull();
       const sede = await svc.crearDireccion(m.cia, {
         datos: datos('Sede', { indicaciones: 'Recepción del piso 5', contactoNombre: 'Laura Demo', contactoTelefono: '3000000101' }),

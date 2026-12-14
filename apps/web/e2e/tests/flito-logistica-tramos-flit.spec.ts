@@ -112,7 +112,8 @@ const acta = (o: Record<string, unknown>) => ({
   creadoEn: '2026-12-13T14:00:00.000Z', punto: 'cliente', trasladoId: T_PROG,
   tramo: {
     origen: 'flit', medio: 'mensajero', estado: 'registrado', eventoOrigen: 'entrega_programada',
-    programadaEn: '2026-12-13T16:20:00.000Z', direccionEntrega: 'Calle 10 # 43-20, Loma Verde', transportadora: null, guia: null,
+    programadaEn: '2026-12-13T16:20:00.000Z', direccionEntrega: 'Calle 10 # 43-20', direccionMunicipio: 'Loma Verde',
+    transportadora: null, guia: null,
   },
   ...o,
 });
@@ -123,14 +124,14 @@ const ACTAS = [
     mensajeroId: null, mensajeroNombre: null, documentos: 1, trasladoId: T_PAQ,
     tramo: {
       origen: 'flit', medio: 'paqueteria', estado: 'en_ruta', eventoOrigen: 'salida_externa', programadaEn: null,
-      direccionEntrega: 'Carrera 5 # 1-10, Valle Demo', transportadora: 'Servientrega Demo', guia: '7781-2290',
+      direccionEntrega: 'Carrera 5 # 1-10', direccionMunicipio: 'Valle Demo', transportadora: 'Servientrega Demo', guia: '7781-2290',
     },
   }),
   acta({
     id: 'acta-o', companiaId: 8, companiaNombre: 'Renting Demo S.A.S.', mensajeroId: null, mensajeroNombre: null, trasladoId: T_ORG,
     tramo: {
       origen: 'organismo', medio: 'mensajero', estado: 'registrado', eventoOrigen: 'manual', programadaEn: null,
-      direccionEntrega: null, transportadora: null, guia: null,
+      direccionEntrega: null, direccionMunicipio: null, transportadora: null, guia: null,
     },
   }),
   acta({
@@ -138,7 +139,7 @@ const ACTAS = [
     punto: 'flit', trasladoId: T_FLIT,
     tramo: {
       origen: 'organismo', medio: 'mensajero', estado: 'en_ruta', eventoOrigen: 'cierre_ot', programadaEn: null,
-      direccionEntrega: null, transportadora: null, guia: null,
+      direccionEntrega: null, direccionMunicipio: null, transportadora: null, guia: null,
     },
   }),
 ];
@@ -1071,7 +1072,7 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     await fila.getByRole('button', { name: 'Despachar acta de Leasing Demo S.A.' }).click();
     const modal = page.getByRole('dialog', { name: 'Despachar el viaje' });
     await expect(modal.getByText('Entrega programada · Leasing Demo S.A.')).toBeVisible();
-    await expect(modal.getByText('Calle 10 # 43-20, Loma Verde')).toBeVisible();
+    await expect(modal.getByText('Calle 10 # 43-20 · Loma Verde', { exact: true })).toBeVisible();
     await expect(modal.locator('canvas')).toHaveCount(0);
     await expect(modal.getByRole('combobox', { name: /Mensajero/ })).toHaveValue('9');
     await expect(modal.getByText(`Queda registrado con su usuario (${OPERACIONES_USER.name}) y la hora: no hace falta firma.`, { exact: false })).toBeVisible();
@@ -1081,6 +1082,28 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     expect(envios).toHaveLength(1);
     expect(envios[0].body).toEqual({ mensajeroId: 9 });
     expect(envios[0].clave).not.toBe('');
+  });
+
+  test('Épica #15055: el acta al cliente muestra «dirección · municipio» o «Sin dirección de entrega»; a FLIT y sin tramo, nada', async ({ page }) => {
+    await entrar(page);
+    const LEGADO = acta({ id: 'acta-l', companiaId: 11, companiaNombre: 'Legado Demo S.A.S.', trasladoId: null, tramo: null });
+    await mockConsola(page, [...ACTAS, LEGADO]);
+    await abrirPestana(page, 'Actas');
+
+    await expect(page.getByRole('row', { name: /Leasing Demo S\.A\./ }).getByText('Calle 10 # 43-20 · Loma Verde', { exact: true })).toBeVisible();
+    // Paquetería desde FLIT: la dirección se muestra igual.
+    await expect(page.getByRole('row', { name: /Concesionario Demo S\.A\./ }).getByText('Carrera 5 # 1-10 · Valle Demo', { exact: true })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Renting Demo/ }).getByText('Sin dirección de entrega', { exact: true })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Flota Demo/ }).getByText('Sin dirección de entrega')).toHaveCount(0);
+    await expect(page.getByRole('row', { name: /Legado Demo/ }).getByText('Sin dirección de entrega')).toHaveCount(0);
+    await expect(page.getByText('Sin dirección de entrega', { exact: true })).toHaveCount(1);
+
+    // Por debajo de `lg`, la tarjeta lleva la misma línea.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const tarjeta = (nombre: RegExp) => page.getByRole('listitem').filter({ hasText: nombre });
+    await expect(tarjeta(/Leasing Demo S\.A\./).getByText('Calle 10 # 43-20 · Loma Verde', { exact: true })).toBeVisible();
+    await expect(tarjeta(/Renting Demo/).getByText('Sin dirección de entrega', { exact: true })).toBeVisible();
+    await expect(tarjeta(/Flota Demo/).getByText('Sin dirección de entrega')).toHaveCount(0);
   });
 
   test('F4 (P14): el 403 DESPACHO_SOLO_FLIT al despachar se lee con su copy y vuelve a pedir «Actas»', async ({ page }) => {
@@ -1127,6 +1150,7 @@ test.describe('«Actas» de los tramos (G11–G13, P7, P13, P14)', () => {
     await page.getByRole('button', { name: 'La transportadora entregó el acta de Concesionario Demo S.A.' }).click();
     const modal = page.getByRole('dialog', { name: 'La transportadora entregó' });
     await expect(modal.getByText('Servientrega Demo')).toBeVisible();
+    await expect(modal.getByText('Carrera 5 # 1-10 · Valle Demo', { exact: true })).toBeVisible();
     await modal.getByRole('button', { name: 'Confirmar entrega' }).click();
     await expect(page.getByText('Entrega confirmada: 1 documento de Concesionario Demo S.A., por Servientrega Demo.')).toBeVisible();
     expect(pedido?.url).toContain(`/traslados/${T_PAQ}/entregado-transportadora`);

@@ -10,6 +10,8 @@ import type { ActaFilaLogistica } from '@operaciones/shared-types';
 import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitBtnSecondaryStyle } from '../../flit/flitPageKit';
 import StatusChip from '../../flit/StatusChip';
 import { AvisoNoActualizado, BarraEsqueleto, BotonFila, BotonTarjetaPeligro, EsqueletoTarjetas, TONO_ACTA, TarjetaError, fecha, useDesdeLg } from './consolaLogistica';
+import { TINTA_2 } from './hoy/piezasHoy';
+import { textoDireccionEntrega } from '../../../lib/tramos';
 
 export interface PermisosActas {
   ver: boolean;
@@ -88,6 +90,21 @@ export function subtituloOrigen(a: ActaFilaLogistica, esProveedor: boolean): str
   return null;
 }
 
+/**
+ * Épica #15055: la calle del acta que va al cliente, bajo el nombre de la empresa: «dirección · municipio». Es la copia
+ * del acta (nunca la libreta) y solo se pinta. Actas a FLIT o sin tramo (legado): sin línea (`null`).
+ */
+export function direccionDeActa(a: ActaFilaLogistica): string | null {
+  const t = a.tramo ?? null;
+  return a.punto === 'flit' || !t ? null : textoDireccionEntrega(t);
+}
+
+/** La línea de dirección de la fila y de la tarjeta (texto plano, envuelve en móvil). */
+function LineaDireccion({ a }: { a: ActaFilaLogistica }) {
+  const texto = direccionDeActa(a);
+  return texto ? <div className={`mt-0.5 break-words text-xs ${TINTA_2}`}>{texto}</div> : null;
+}
+
 export default function TabActas(p: Props) {
   const desdeLg = useDesdeLg();
   const titulo = p.segmento ? null : TITULO;
@@ -139,6 +156,7 @@ function Tabla({
               <FlitTr key={a.id}>
                 <td className="px-4 py-2 text-sm">
                   {a.companiaNombre ?? '—'}
+                  <LineaDireccion a={a} />
                   {sub && <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{sub}</div>}
                 </td>
                 <td className="px-4 py-2 text-sm tabular-nums">{a.documentos}</td>
@@ -178,7 +196,8 @@ function Tarjetas({
         return (
           <li key={a.id}>
             <article className="rounded-xl border bg-flit-card p-3" style={{ borderColor: 'var(--color-border)' }}>
-              <div className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{a.companiaNombre ?? '—'}</div>
+              <div className="break-words font-semibold" style={{ color: 'var(--color-text-primary)' }}>{a.companiaNombre ?? '—'}</div>
+              <LineaDireccion a={a} />
               <div className="mt-1 flex flex-wrap items-center gap-2 text-sm" style={sec}>
                 <StatusChip tone={TONO_ACTA[a.estado] ?? 'neutral'}>{a.estadoLabel}</StatusChip>
                 <span className="tabular-nums">{a.documentos} {a.documentos === 1 ? 'licencia' : 'licencias'}</span>
