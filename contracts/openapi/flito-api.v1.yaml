@@ -79788,7 +79788,7 @@ paths:
       tags:
         - flito-vistas-columnas
       summary: "PUT /api/flito/vistas-columnas/:tablaId/predeterminada/general"
-      description: "PUT /:tablaId/predeterminada/general — `tramites.vistas_columnas.administrar`. `null` = quitar la general. Fuente: apps/api/src/modules/flito-vistas-columnas/flito-vistas-columnas.routes.ts. Exige la función: tramites.vistas_columnas.administrar."
+      description: "PUT /:tablaId/predeterminada/general — `tramites.vistas_columnas.administrar`, solo sin enlace. `null` = quitar la general. Fuente: apps/api/src/modules/flito-vistas-columnas/flito-vistas-columnas.routes.ts. Exige la función: tramites.vistas_columnas.administrar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -79855,23 +79855,30 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  funcion:
-                    type: string
-                  motivo:
-                    type: string
-                    enum:
-                      - sin_funcion
-                      - sin_modulo
-                      - no_reconocida
-                      - no_resuelto
-                required:
-                  - error
-                  - funcion
-                  - motivo
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
         "404":
           description: No encontrado.
           content:

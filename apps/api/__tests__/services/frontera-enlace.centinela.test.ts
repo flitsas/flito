@@ -63,6 +63,8 @@ const PUBLICOS = [
 type Capa = {
   name: string; regexp: RegExp; route?: unknown; handle: ((...a: unknown[]) => unknown) & {
     fronteraModulo?: string; fronteraRouter?: { stack: Capa[] }; stack?: Capa[];
+    /** Bug del 2026-12-14: el montaje de vistas de columnas declara la frontera POR TABLA (`vistasColumnasConFrontera`). */
+    fronteraPorTabla?: Record<string, string>;
   };
   route_?: never;
 };
@@ -167,6 +169,27 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
 
   it('las rutas de los routers abiertos (método + path, sub-routers incluidos): una ruta nueva obliga a decidir', () => {
     expect(rutasAbiertas().map((r) => r.ruta)).toEqual([...RUTAS_SOAT_ABIERTAS, ...RUTAS_13426.map(([r]) => r)]);
+  });
+
+  // Bug del 2026-12-14: `/api/flito/vistas-columnas` NO declara un módulo (no entra en la lista de arriba ni en
+  // `rutasAbiertas`): declara uno POR TABLA, el del módulo que la pinta. Las de lotes no declaran ninguno (cerradas a todo
+  // enlace, como `/api/flito/lotes`, ADR-0057), y el recorrido de arriba sigue sondeando el prefijo con una tabla
+  // desconocida (403). La configuración global (predeterminada general) va con `soloSinEnlace()`.
+  it('vistas de columnas: frontera por tabla exacta y la decisión de cada ruta de su router', () => {
+    const vistas = montajes().filter((m) => m.prefijo === '/api/flito/vistas-columnas');
+    expect(vistas).toHaveLength(1);
+    const handle = vistas[0]!.capa.handle;
+    expect(handle.fronteraModulo).toBeUndefined();
+    expect(handle.fronteraPorTabla).toEqual({ 'flito-tramites': 'tramites', 'flito-soat': 'soat', 'flito-impuestos': 'impuestos' });
+    expect(rutasDePila(handle.fronteraRouter!.stack as unknown as CapaPila[]).map((r) => `${r.verbo} ${r.path} ${r.decision}`))
+      .toEqual([
+        'GET /:tablaId filtra',
+        'POST /:tablaId/vistas filtra',
+        'PUT /:tablaId/vistas/:vistaId filtra',
+        'DELETE /:tablaId/vistas/:vistaId filtra',
+        'PUT /:tablaId/predeterminada/personal filtra',
+        'PUT /:tablaId/predeterminada/general soloSinEnlace',
+      ]);
   });
 
   it('HU #13426 y #14351 — la decisión escrita de cada ruta es la del código: la guarda de la pila ⇔ su fila', () => {
