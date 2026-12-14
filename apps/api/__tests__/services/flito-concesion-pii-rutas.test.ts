@@ -3,7 +3,8 @@
 // Cubre:
 //   · 400 por filtro «Concesión» fuera de forma (`FiltroConcesionInvalidoError`), sin tocar la lectura.
 //   · GET de SOAT e Impuestos: `logPiiAccess` solo cuando la query trae `propietario=1|si`.
-//   · POST /api/flito/soat/export: el titular sale (y se registra) solo con `propietario: true` en el body.
+//   · POST /api/flito/soat/export: el titular sale (y se registra) SIEMPRE; `propietario` del body se ignora
+//     (2026-12-14: revierte la R3; las columnas visibles solo deciden la tabla).
 //   · Facetas «Concesión» vacías con alcance `compania` (la compañía no elige concesiones de otras).
 //
 // Mismo harness que `flito-soat.cliente-incompletas-lectura.test.ts`: BD con clave (`createKeyedDb`),
@@ -140,24 +141,21 @@ describe('GET de la cola: registra siempre que devuelve filas, con los campos qu
   });
 });
 
-describe('export de SOAT: el titular solo con propietario: true en el body', () => {
-  it('sin propietario ⇒ el registro no lleva datos del titular', async () => {
-    const a = await buildApp();
-    await request(a).post('/api/flito/soat/export').set('Authorization', await auth(['soat.excel.exportar'])).send({}).expect(200);
-    expect(piiMock).toHaveBeenCalledTimes(1);
-    const campos = ultimoRegistro()?.camposAccedidos ?? [];
-    expect(campos).not.toContain('numero_documento');
-    expect(campos).not.toContain('nombre_completo');
-    expect(campos).toContain('placa');
-  });
-
-  it('con propietario: true ⇒ el registro lleva el titular', async () => {
+describe('export de SOAT: el titular sale siempre, venga o no `propietario` en el body (2026-12-14)', () => {
+  it.each([
+    ['sin propietario', {}],
+    ['con propietario: true', { propietario: true }],
+    ['con propietario: false (SPA anterior, ignorado)', { propietario: false }],
+  ])('%s ⇒ el registro export lleva los campos del titular', async (_caso, cuerpo) => {
     const a = await buildApp();
     await request(a).post('/api/flito/soat/export').set('Authorization', await auth(['soat.excel.exportar']))
-      .send({ propietario: true }).expect(200);
+      .send(cuerpo).expect(200);
     expect(piiMock).toHaveBeenCalledTimes(1);
     expect(ultimoRegistro()?.accion).toBe('export');
-    expect(ultimoRegistro()?.camposAccedidos).toContain('numero_documento');
+    const campos = ultimoRegistro()?.camposAccedidos ?? [];
+    expect(campos).toContain('numero_documento');
+    expect(campos).toContain('nombre_completo');
+    expect(campos).toContain('placa');
   });
 
   it('propietario fuera de tipo (texto) ⇒ 400 por el .strict() del body', async () => {
