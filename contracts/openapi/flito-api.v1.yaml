@@ -43199,7 +43199,7 @@ paths:
                 type: array
                 items:
                   allOf:
-                    - "$ref": "#/components/schemas/Forma-44bb2a1766"
+                    - "$ref": "#/components/schemas/Forma-e0ec0b2c98"
                     - type: object
                       properties:
                         tramo:
@@ -43243,6 +43243,10 @@ paths:
                               type:
                                 - string
                                 - "null"
+                            direccionMunicipio:
+                              type:
+                                - string
+                                - "null"
                             transportadora:
                               type:
                                 - string
@@ -43258,6 +43262,7 @@ paths:
                             - eventoOrigen
                             - programadaEn
                             - direccionEntrega
+                            - direccionMunicipio
                             - transportadora
                             - guia
                       required:
@@ -43341,7 +43346,7 @@ paths:
                   punto:
                     type: string
                   acta:
-                    "$ref": "#/components/schemas/Forma-44bb2a1766"
+                    "$ref": "#/components/schemas/Forma-e0ec0b2c98"
                   tienePdf:
                     type: boolean
                   firmaEntrega:
@@ -152369,130 +152374,6 @@ components:
         - creados
         - aprobados
         - enCursoHoy
-    Forma-44bb2a1766:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: string
-        companiaId:
-          type:
-            - number
-            - "null"
-        companiaNombre:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-        estadoLabel:
-          type: string
-        mensajeroId:
-          type:
-            - number
-            - "null"
-        mensajeroNombre:
-          type:
-            - string
-            - "null"
-        documentos:
-          type: number
-        receptorNombre:
-          type:
-            - string
-            - "null"
-        entregadoEn:
-          type:
-            - string
-            - "null"
-        creadoEn:
-          type: string
-        punto:
-          type: string
-          enum:
-            - flit
-            - organismo
-            - cliente
-        trasladoId:
-          type:
-            - string
-            - "null"
-        proveedorLogisticaId:
-          type:
-            - string
-            - "null"
-        tramo:
-          type:
-            - object
-            - "null"
-          properties:
-            origen:
-              type: string
-              enum:
-                - flit
-                - organismo
-            medio:
-              type: string
-              enum:
-                - mensajero
-                - tercero
-                - correo_externo
-                - paqueteria
-            estado:
-              type: string
-              enum:
-                - anulado
-                - entregado
-                - devuelto
-                - registrado
-                - en_ruta
-            eventoOrigen:
-              type: string
-              enum:
-                - manual
-                - entrega_programada
-                - cierre_ot
-                - recepcion_correo
-                - salida_externa
-            programadaEn:
-              type:
-                - string
-                - "null"
-            direccionEntrega:
-              type:
-                - string
-                - "null"
-            transportadora:
-              type:
-                - string
-                - "null"
-            guia:
-              type:
-                - string
-                - "null"
-          required:
-            - origen
-            - medio
-            - estado
-            - eventoOrigen
-            - programadaEn
-            - direccionEntrega
-            - transportadora
-            - guia
-      required:
-        - id
-        - companiaId
-        - companiaNombre
-        - estado
-        - estadoLabel
-        - mensajeroId
-        - mensajeroNombre
-        - documentos
-        - receptorNombre
-        - entregadoEn
-        - creadoEn
-        - punto
-        - trasladoId
     Forma-45e9dc9384:
       description: Forma que comparten varias operaciones.
       type: object
@@ -161826,6 +161707,135 @@ components:
         - indicadores
         - requiereRevision
         - permiteProgramacion
+    Forma-e0ec0b2c98:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        id:
+          type: string
+        companiaId:
+          type:
+            - number
+            - "null"
+        companiaNombre:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+        estadoLabel:
+          type: string
+        mensajeroId:
+          type:
+            - number
+            - "null"
+        mensajeroNombre:
+          type:
+            - string
+            - "null"
+        documentos:
+          type: number
+        receptorNombre:
+          type:
+            - string
+            - "null"
+        entregadoEn:
+          type:
+            - string
+            - "null"
+        creadoEn:
+          type: string
+        punto:
+          type: string
+          enum:
+            - flit
+            - organismo
+            - cliente
+        trasladoId:
+          type:
+            - string
+            - "null"
+        proveedorLogisticaId:
+          type:
+            - string
+            - "null"
+        tramo:
+          type:
+            - object
+            - "null"
+          properties:
+            origen:
+              type: string
+              enum:
+                - flit
+                - organismo
+            medio:
+              type: string
+              enum:
+                - mensajero
+                - tercero
+                - correo_externo
+                - paqueteria
+            estado:
+              type: string
+              enum:
+                - anulado
+                - entregado
+                - devuelto
+                - registrado
+                - en_ruta
+            eventoOrigen:
+              type: string
+              enum:
+                - manual
+                - entrega_programada
+                - cierre_ot
+                - recepcion_correo
+                - salida_externa
+            programadaEn:
+              type:
+                - string
+                - "null"
+            direccionEntrega:
+              type:
+                - string
+                - "null"
+            direccionMunicipio:
+              type:
+                - string
+                - "null"
+            transportadora:
+              type:
+                - string
+                - "null"
+            guia:
+              type:
+                - string
+                - "null"
+          required:
+            - origen
+            - medio
+            - estado
+            - eventoOrigen
+            - programadaEn
+            - direccionEntrega
+            - direccionMunicipio
+            - transportadora
+            - guia
+      required:
+        - id
+        - companiaId
+        - companiaNombre
+        - estado
+        - estadoLabel
+        - mensajeroId
+        - mensajeroNombre
+        - documentos
+        - receptorNombre
+        - entregadoEn
+        - creadoEn
+        - punto
+        - trasladoId
     Forma-e15b83e5d7:
       description: Forma que comparten varias operaciones.
       type: object

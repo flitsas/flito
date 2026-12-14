@@ -328,11 +328,12 @@ describe('GET /actas (G11)', () => {
       { id: 'a-1', trasladoId: 't-1', tramo: { direccionEntrega: { direccion: 'Calle Demo 1', municipio: 'Loma Verde' } } },
       { id: 'a-2', trasladoId: 't-2', tramo: { direccionEntrega: null } },
       { id: 'a-3', trasladoId: null, tramo: null },
+      { id: 'a-4', trasladoId: 't-4', tramo: { direccionEntrega: null, direccionMunicipio: 'Loma Verde' } },
     ]);
     expect((await leer()).status).toBe(200);
     expect(h.logPii).toHaveBeenCalledOnce();
     expect(h.logPii).toHaveBeenCalledWith(expect.anything(), {
-      resourceTipo: 'flito_logistica_acta', accion: 'search', camposAccedidos: ['direccion_entrega'], motivo: 'filas=1',
+      resourceTipo: 'flito_logistica_acta', accion: 'search', camposAccedidos: ['direccion_entrega', 'direccion_municipio'], motivo: 'filas=2',
     });
     h.logPii.mockClear();
     h.svc.conTramoDeActa.mockResolvedValueOnce([{ id: 'a-2', trasladoId: 't-2', tramo: { direccionEntrega: null } }]);

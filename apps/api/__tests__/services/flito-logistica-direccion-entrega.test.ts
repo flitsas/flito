@@ -2,7 +2,8 @@
 // entrega y su copia al acta:
 //   · `resolverDireccionEntrega`: las tres formas del cuerpo, el IDOR de un `direccionId` ajeno, inactivo o mal formado,
 //     y `guardar: true` DENTRO del tx del llamador, con su 409 que no deja programar nada;
-//   · `direccionPredeterminadaDe` (contrato de B2a): libreta → ficha → null;
+//   · `direccionPredeterminadaDe` (contrato de B2a): la predeterminada activa de la libreta → null (sin fallback a la ficha,
+//     Épica #15055);
 //   · `crearTramo`: con `direccionEntrega` el acta copia todo; sin él, el acta queda EXACTAMENTE como en N1;
 //   · el Zod de `DireccionEntregaCuerpo` (`direccionEntregaCuerpoSchema`).
 // Doble de `tx` por TABLA (lecturas en cola, escrituras registradas). La base real: `db/flito-logistica.direcciones.pg.test.ts`.
@@ -192,19 +193,12 @@ describe('direccionPredeterminadaDe (contrato para B2a)', () => {
     expect(h.estado.wheres.clients).toBeUndefined();
   });
 
-  it('sin predeterminada → la de la ficha (`clients.address` + `city`), sin id ni contacto', async () => {
+  it('sin predeterminada activa → `null` aunque la ficha tenga dirección: no cae a `clients` (Épica #15055)', async () => {
     leer(D, []);
     leer('clients', [{ address: ' Carrera 50 # 10-20 ', city: ' Medellín ' }]);
-    await expect(direccionPredeterminadaDe(tx, 5)).resolves.toEqual({
-      direccionId: null, direccion: 'Carrera 50 # 10-20', municipio: 'Medellín', indicaciones: null, contactoNombre: null, contactoTelefono: null,
-    });
-  });
-
-  it('sin predeterminada ni dirección en la ficha → `null`; sin ciudad, municipio null', async () => {
-    leer(D, [], []);
-    leer('clients', [{ address: '   ', city: 'Medellín' }], [{ address: 'Calle 1', city: null }]);
     await expect(direccionPredeterminadaDe(tx, 5)).resolves.toBeNull();
-    await expect(direccionPredeterminadaDe(tx, 5)).resolves.toMatchObject({ direccion: 'Calle 1', municipio: null });
+    expect(render(h.estado.wheres[D]![0]).params).toEqual([5, true, true]); // predeterminada Y activa, de ESA compañía
+    expect(h.estado.wheres.clients).toBeUndefined(); // la ficha ni se consulta
   });
 });
 
