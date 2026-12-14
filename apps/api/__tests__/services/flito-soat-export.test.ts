@@ -336,15 +336,14 @@ let siguienteSub = 9100;
 const sesion = async (role: TestRole = 'admin'): Promise<string> =>
   `Bearer ${await testToken({ sub: siguienteSub++, username: 'ops@flit.io', role })}`;
 
-// Épica #14821 (R3): sin `propietario: true` el archivo de SOAT NO lleva las columnas del titular. Estos tests miran
-// la plantilla completa de 27 (y la ampliada de 40), así que el helper la pide por defecto; el caso «sin propietario»
-// vive en `flito-concesion-pii-rutas.test.ts` y `flito-soat-export-propietario.test.ts`.
+// 2026-12-14 (revierte la R3 de la Épica #14821): las columnas visibles solo deciden la tabla; el archivo lleva SIEMPRE
+// el titular. El helper ya NO manda `propietario`: la plantilla de 27 (y la ampliada de 40) sale con el cuerpo tal cual.
 const exportar = async (cabecera: string, cuerpo: unknown = {}) =>
   request(await buildApp())
     .post(RUTA)
     .set('Authorization', cabecera)
     .responseType('blob')
-    .send({ propietario: true, ...(cuerpo as object) });
+    .send(cuerpo as object);
 
 // ── Espías de la consulta ────────────────────────────────────────────────────────────────────────
 
@@ -537,6 +536,23 @@ describe('el archivo tiene EXACTAMENTE veintisiete columnas, en su orden', () =>
     expect(hoja.columnCount).toBe(27);
     // AC1 de la HU #12403: las dos nuevas van AL FINAL, por posición y no solo por presencia.
     expect(cabecerasDe(hoja).slice(-2)).toEqual(['NumeroMotor', 'NumeroSerie']);
+  });
+
+  // 2026-12-14: la selección de columnas de la tabla NO afecta al archivo. Sin `propietario` en el cuerpo (SPA nuevo)
+  // y con `propietario: false` (SPA anterior durante el despliegue), el archivo trae igual el bloque del titular.
+  it.each([
+    ['sin `propietario` en el cuerpo', {}],
+    ['con `propietario: false` (ignorado)', { propietario: false }],
+  ])('%s ⇒ el archivo trae las columnas del titular', async (_caso, cuerpo) => {
+    kdb.when.scenario({
+      flito_soat: filas(1), flito_tramites: [tramite()], flito_compradores: [comprador()],
+    });
+
+    const r = await exportar(await sesion(), cuerpo);
+    expect(r.status).toBe(200);
+    const cabeceras = cabecerasDe(await libro(r.body as Buffer));
+    expect(cabeceras).toEqual(CABECERAS);
+    expect(cabeceras).toEqual(expect.arrayContaining(['Departamento', 'Celular', 'Correo']));
   });
 
   it('NO hay columna de fecha de creación, ni de valor pagado, ni de proveedor', async () => {
@@ -960,9 +976,8 @@ describe('los DOS archivos salen de la MISMA lista de columnas', () => {
         return cabecerasDe(await libro(r.body as Buffer));
       };
 
-      // SOAT sin `propietario: true` no trae las columnas del titular (Épica #14821), así que la
-      // comparación con Impuestos —que sí las trae— pide SOAT con el flag para tener la misma hoja.
-      const deSoat = await pedir(RUTA, { propietario: true });
+      // Sin flag de columnas: SOAT trae siempre el titular (2026-12-14), la misma hoja que Impuestos.
+      const deSoat = await pedir(RUTA, {});
       const deImpuestos = await pedir('/api/flito/impuestos/export', {});
 
       expect(deSoat.indexOf(CENTINELA_COLUMNA), 'SOAT no trajo la columna compartida').toBe(27);
