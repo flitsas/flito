@@ -38,6 +38,7 @@ import flitoRevisionesRoutes from './modules/flito-revisiones/flito-revisiones.r
 import flitoCompuertaRoutes from './modules/flito-compuerta/flito-compuerta.routes.js';
 import flitoTramitesRoutes from './modules/flito-tramites/flito-tramites.routes.js';
 import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vistas-columnas.routes.js';
+import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito-vistas-columnas.montaje.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
@@ -303,8 +304,10 @@ export function createApp() {
   app.use('/api/flito/compuerta', flitoCompuertaRoutes);
   app.use('/api/flito/tramites', conAlcance('tramites', flitoSoportesCambioRouter('tramite'))); // Épica #14783
   app.use('/api/flito/tramites', conAlcance('tramites', flitoTramitesRoutes));
-  // ADR-0045: vistas de columnas persistidas. Sin `conAlcance`: no son filas de enlace, son configuración por usuario.
-  app.use('/api/flito/vistas-columnas', flitoVistasColumnasRoutes);
+  // ADR-0045: vistas de columnas persistidas. Frontera POR TABLA (bug del 2026-12-14): cada tabla hereda la del módulo
+  // que la pinta (`moduloFrontera` del catálogo: trámites, SOAT, impuestos), así que quien entra al módulo con enlace
+  // tiene sus vistas personales; las de lotes no declaran módulo y siguen cerradas a todo enlace, como `/api/flito/lotes`.
+  app.use('/api/flito/vistas-columnas', vistasColumnasConFrontera(flitoVistasColumnasRoutes));
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.

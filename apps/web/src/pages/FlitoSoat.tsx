@@ -121,6 +121,7 @@ export default function FlitoSoat() {
   const [reintentoFacetas, setReintentoFacetas] = useState(0);
   // Columnas de la cola (ADR-0045). Antes de cargar, `ver` deja todas; la bandera de Propietario solo
   // cuenta con la vista cargada (si no, la primera consulta llevaría `propietario=1` sin verla).
+  // Es solo de VISUALIZACIÓN (query del listado): el export no manda nada derivado de la vista.
   const vc = useVistasColumnas('flito-soat');
   const propietarioVisible = vc.datos !== null && vc.ver('propietario');
   const [companiasSel, setCompaniasSel] = useState<string[]>([]);
@@ -315,8 +316,8 @@ export default function FlitoSoat() {
     ...(companiasSel.length ? { companias: companiasSel.map(Number) } : {}),
     // Épica 14821: mismos filtros de concesión que la cola, en el cuerpo del POST (ids y booleano).
     ...parametrosConcesionCuerpo(concesionesSel),
-    // Propietario (opt-in, Ley 1581): viaja en el cuerpo solo con la columna visible en la vista.
-    ...(propietarioVisible ? { propietario: true } : {}),
+    // Sin `propietario`: la vista de columnas (ADR-0045) solo decide qué muestra la tabla; el Excel
+    // lleva siempre los datos del titular y el servidor registra esa lectura PII por su cuenta.
     ...(organismosSel.length ? { organismos: organismosSel } : {}),
     ...(proveedoresSel.length ? { proveedores: proveedoresSel } : {}),
     ...(gestionSel ? { gestion: gestionSel } : {}),
