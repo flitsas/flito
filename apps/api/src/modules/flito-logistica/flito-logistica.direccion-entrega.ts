@@ -13,8 +13,10 @@
 //   · `null` → `null`: el acta queda sin dirección y no bloquea (AC6).
 //
 // `direccionPredeterminadaDe` — CONTRATO para B2a (cierre de OT «directo al cliente», opción A de UX §13): la
-// predeterminada activa de la libreta o, si no hay, la de la ficha (`clients.address` + `clients.city`), o `null` si la
-// ficha tampoco tiene dirección. Se pasa tal cual a `crearTramo({ direccionEntrega })`.
+// predeterminada ACTIVA de la libreta (`flito_cliente_direcciones`) o `null` si no hay: el acta queda sin dirección y el
+// cierre nunca se bloquea. NO cae a la ficha (`clients.address` + `clients.city`) — Épica #15055, decisión de la ronda de
+// cierre: la ficha solo es una propuesta editable en `SelectorDireccion` (web), nunca una dirección copiada sin que nadie
+// la elija. Se pasa tal cual a `crearTramo({ direccionEntrega })`.
 //
 // El alcance (¿puede este usuario programar para esa compañía?) lo valida el llamador ANTES; aquí solo se garantiza que
 // la dirección sea de la compañía del tramo. Lo leído no sale en ninguna respuesta de este archivo: se copia al acta. PII
@@ -25,7 +27,7 @@ import {
   CODIGO_ERROR_DIRECCIONES,
   type DireccionEntregaCuerpo, type DireccionEntregaLibre, type DireccionResuelta,
 } from '@operaciones/shared-types';
-import { clients, flitoClienteDirecciones } from '../../db/schema.js';
+import { flitoClienteDirecciones } from '../../db/schema.js';
 import { LogisticaError, type DbOrTx } from './flito-logistica.base.js';
 import { insertarEnLibreta, type FilaDireccion } from './flito-logistica-direcciones.service.js';
 
@@ -98,9 +100,5 @@ export async function resolverDireccionEntrega(
 export async function direccionPredeterminadaDe(tx: DbOrTx, companiaId: number): Promise<DireccionResuelta | null> {
   const [f] = await tx.select(COLUMNAS).from(D)
     .where(and(eq(D.companiaId, companiaId), eq(D.predeterminada, true), eq(D.activa, true))).limit(1);
-  if (f) return resuelta(f);
-  const [c] = await tx.select({ address: clients.address, city: clients.city }).from(clients).where(eq(clients.id, companiaId)).limit(1);
-  const direccion = limpio(c?.address);
-  if (!direccion) return null;
-  return { direccionId: null, direccion, municipio: limpio(c?.city), indicaciones: null, contactoNombre: null, contactoTelefono: null };
+  return f ? resuelta(f) : null;
 }

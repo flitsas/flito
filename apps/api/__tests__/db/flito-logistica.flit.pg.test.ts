@@ -269,7 +269,7 @@ describe.skipIf(!URL_BASE)('API de FLIT (PostgreSQL, tx con ROLLBACK)', () => {
       const [fila] = await flit.conTramoDeActa([{ id: prog.actaId, trasladoId: prog.trasladoId }, { id: randomUUID(), trasladoId: null }]);
       expect(fila!.tramo).toMatchObject({
         origen: 'flit', medio: 'mensajero', estado: 'registrado', eventoOrigen: 'entrega_programada', programadaEn: expect.any(String),
-        direccionEntrega: null, transportadora: null, guia: null,
+        direccionEntrega: null, direccionMunicipio: null, transportadora: null, guia: null,
       });
       const aviso = await m.tx`SELECT usuario_id, ref_id FROM flito_avisos_usuario WHERE clave = ${`entrega_programada:${prog.trasladoId}`}`;
       expect(aviso).toEqual([{ usuario_id: m.mensajero, ref_id: prog.trasladoId }]);
@@ -359,11 +359,17 @@ describe.skipIf(!URL_BASE)('API de FLIT (PostgreSQL, tx con ROLLBACK)', () => {
     await conMundo(async (m) => {
       const { lt, placa } = await tramite(m, 'en_flit');
       const s = await auto.registrarSalidaExterna({
-        medio: 'paqueteria', companiaId: m.cia, documentoIds: [lt, placa], transportadora: 'Interrapidísimo', guia: 'ABC123', costo: 15001, direccion: null,
+        medio: 'paqueteria', companiaId: m.cia, documentoIds: [lt, placa], transportadora: 'Interrapidísimo', guia: 'ABC123', costo: 15001,
+        direccion: { libre: { direccion: 'Carrera 7 # 1-2', municipio: 'Loma Verde', contactoNombre: 'Laura Demo', contactoTelefono: '3000000101' }, guardar: false },
       }, m.ctx as never);
       expect([await estadoDe(m, lt), await estadoDe(m, placa)]).toEqual(['despachado', 'despachado']);
       const [fila] = await flit.conTramoDeActa([{ id: s.actaId, trasladoId: s.trasladoId }]);
-      expect(fila!.tramo).toMatchObject({ medio: 'paqueteria', estado: 'en_ruta', transportadora: 'Interrapidísimo', guia: 'ABC123', programadaEn: null });
+      expect(fila!.tramo).toMatchObject({
+        medio: 'paqueteria', estado: 'en_ruta', transportadora: 'Interrapidísimo', guia: 'ABC123', programadaEn: null,
+        direccionEntrega: 'Carrera 7 # 1-2', direccionMunicipio: 'Loma Verde', // Épica #15055: la calle y el municipio del acta
+      });
+      expect(fila!.tramo).not.toHaveProperty('contactoNombre'); // PII: el contacto y el teléfono no se proyectan
+      expect(fila!.tramo).not.toHaveProperty('contactoTelefono');
 
       const r = await flit.entregadoPorTransportadora(s.trasladoId, m.ctx as never);
       expect(r).toMatchObject({ trasladoId: s.trasladoId, documentos: 2, entregadoEn: expect.any(String) });

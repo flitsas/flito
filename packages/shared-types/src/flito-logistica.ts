@@ -435,6 +435,8 @@ export interface TramoDeActaDto {
   programadaEn: string | null;
   /** La dirección del acta; `null` = «Sin dirección». */
   direccionEntrega: string | null;
+  /** Épica #15055: el municipio de la copia del acta (`direccion_municipio`); `null` = sin municipio. */
+  direccionMunicipio: string | null;
   transportadora: string | null;
   guia: string | null;
 }

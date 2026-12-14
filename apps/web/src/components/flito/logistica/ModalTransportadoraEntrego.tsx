@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ActaFilaLogistica } from '@operaciones/shared-types';
 import { confirmarEntregaTransportadora, crearClaveIdempotente, errorFlit } from '../../../lib/logisticaTramosApi';
 import { plural } from '../../../lib/recogidaHoy';
-import { conPunto } from '../../../lib/tramos';
+import { conPunto, textoDireccionEntrega } from '../../../lib/tramos';
 import FlitModal from '../../flit/FlitModal';
 import InlineAlert from '../../flit/InlineAlert';
 import { toastOk } from '../../flit/ToastFlito';
@@ -62,7 +62,7 @@ export default function ModalTransportadoraEntrego({ acta, onCerrar, onConfirmad
         {tramo?.transportadora && <><dt className={TINTA_2}>Transportadora</dt><dd className={`m-0 ${TINTA_1}`}>{tramo.transportadora}</dd></>}
         {tramo?.guia && <><dt className={TINTA_2}>Guía</dt><dd className={`m-0 tabular-nums ${TINTA_1}`}>{tramo.guia}</dd></>}
         <dt className={TINTA_2}>Entrega en</dt>
-        <dd className={`m-0 ${TINTA_1}`}>{tramo?.direccionEntrega ?? 'Sin dirección'}</dd>
+        <dd className={`m-0 break-words ${TINTA_1}`}>{textoDireccionEntrega(tramo)}</dd>
       </dl>
       <p className={`mb-0 mt-4 text-sm ${TINTA_2}`}>
         Los documentos quedan entregados a {conPunto(cia)} Queda registrado con su usuario y la hora: no hace falta firma.

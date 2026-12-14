@@ -1219,7 +1219,7 @@ export const LOGISTICA_ACTAS_DEMO = [
     punto: 'cliente', trasladoId: 'tras-log-demo-1',
     tramo: {
       origen: 'flit', medio: 'mensajero', estado: 'registrado', eventoOrigen: 'entrega_programada', programadaEn: '2026-10-21T13:00:00.000Z',
-      direccionEntrega: 'Carrera Demo # 12-34, Manizales', transportadora: null, guia: null,
+      direccionEntrega: 'Carrera Demo # 12-34', direccionMunicipio: 'Manizales', transportadora: null, guia: null,
     } },
   { id: 'acta-log-demo-2', companiaId: 902, companiaNombre: EMPRESAS_DEMO[1], estado: 'despachada', estadoLabel: 'Despachada',
     mensajeroId: 51, mensajeroNombre: NOMBRES_DEMO[4], documentos: 1, receptorNombre: null, entregadoEn: null, creadoEn: '2026-10-20T13:00:00.000Z' },

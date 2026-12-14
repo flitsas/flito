@@ -11,6 +11,7 @@ import {
   CODIGOS_ERROR_FLIT, LARGO_DIRECCION_CLIENTE, LIMITES_TRAMOS_FLIT, PATRON_TELEFONO_DIRECCION,
   type CodigoErrorFlit, type DireccionEntregaCuerpo, type DireccionEntregaLibre,
   type DocumentoEnCaminoDto, type ErrorFlitDto, type GrupoEnFlitDto, type LlaveDocumento, type RecibirEnFlitCuerpo,
+  type TramoDeActaDto,
 } from '@operaciones/shared-types';
 import { MENSAJE_ESCRITURA_RECHAZADA } from './mensajesLogisticaHttp';
 import { aLasHora, diaBogota, fechaCorta } from './recogidaHoy';
@@ -323,6 +324,17 @@ export function parsearPesos(texto: string): number | null {
   if (normal === null) return null;
   const n = Number(normal);
   return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** Épica #15055: texto cuando el acta al cliente salió sin dirección (fila, tarjeta y modales del acta). */
+export const SIN_DIRECCION_ENTREGA = 'Sin dirección de entrega';
+
+/** La dirección de la copia del acta: «dirección · municipio» (municipio solo si viene), o el aviso sin dirección. */
+export function textoDireccionEntrega(t: Pick<TramoDeActaDto, 'direccionEntrega' | 'direccionMunicipio'> | null | undefined): string {
+  const d = t?.direccionEntrega?.trim();
+  if (!d) return SIN_DIRECCION_ENTREGA;
+  const m = t?.direccionMunicipio?.trim();
+  return m ? `${d} · ${m}` : d;
 }
 
 /** «1 documento» / «N documentos». */

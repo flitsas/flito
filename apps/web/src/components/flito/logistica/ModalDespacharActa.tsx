@@ -13,7 +13,7 @@ import { useAuth } from '../../../lib/auth';
 import { crearClaveIdempotente, despacharConSesion, errorFlit } from '../../../lib/logisticaTramosApi';
 import { esRechazoDeAlcance, mensajeLecturaLogistica, MENSAJE_ESCRITURA_RECHAZADA } from '../../../lib/mensajesLogisticaHttp';
 import { cuandoMarca, diaBogota, horaBogota, plural } from '../../../lib/recogidaHoy';
-import { hoyBogota } from '../../../lib/tramos';
+import { hoyBogota, textoDireccionEntrega } from '../../../lib/tramos';
 import { codigoDe } from '../../../lib/viajesCliente';
 import FlitModal from '../../flit/FlitModal';
 import { toastError, toastOk } from '../../flit/ToastFlito';
@@ -203,7 +203,7 @@ export default function ModalDespacharActa({ acta, onClose, onDespachado, onList
   );
 
   if (conSesion) {
-    const entregaEn = acta.punto === 'flit' ? 'FLIT' : acta.punto === 'cliente' ? (tramo?.direccionEntrega ?? 'Sin dirección') : null;
+    const entregaEn = acta.punto === 'flit' ? 'FLIT' : acta.punto === 'cliente' ? textoDireccionEntrega(tramo) : null;
     // El nombre que pinta el shell (`FlitTopbar`: «Operador Demo»), no el login (UX §10.1).
     const usuario = user?.name?.trim() ? ` (${user.name.trim()})` : '';
     return (
@@ -212,7 +212,7 @@ export default function ModalDespacharActa({ acta, onClose, onDespachado, onList
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className={TINTA_2}>Lleva</dt>
           <dd className={`m-0 ${TINTA_1}`}>{plural(acta.documentos, 'documento', 'documentos')}</dd>
-          {entregaEn && <><dt className={TINTA_2}>Entrega en</dt><dd className={`m-0 ${TINTA_1}`}>{entregaEn}</dd></>}
+          {entregaEn && <><dt className={TINTA_2}>Entrega en</dt><dd className={`m-0 break-words ${TINTA_1}`}>{entregaEn}</dd></>}
           {tramo?.programadaEn && <><dt className={TINTA_2}>Programada</dt><dd className={`m-0 ${TINTA_1}`}>{cuandoProgramada(tramo.programadaEn)}</dd></>}
         </dl>
         <div className="mt-4">{sinMensajeros ? avisoSinMensajeros : selector}</div>
