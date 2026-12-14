@@ -38,6 +38,7 @@ import flitoRevisionesRoutes from './modules/flito-revisiones/flito-revisiones.r
 import flitoLotesRoutes from './modules/flito-lotes/flito-lotes.routes.js'; // Épica #14782 (ADR-0057)
 import flitoTramitesRoutes from './modules/flito-tramites/flito-tramites.routes.js';
 import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vistas-columnas.routes.js';
+import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito-vistas-columnas.montaje.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoDescarteRoutes from './modules/flito-descarte/flito-descarte.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
@@ -320,8 +321,10 @@ export function createApp() {
   app.use('/api/flito/lotes', flitoLotesRoutes);
   app.use('/api/flito/tramites', conAlcance('tramites', flitoSoportesCambioRouter('tramite'))); // Épica #14783
   app.use('/api/flito/tramites', conAlcance('tramites', flitoTramitesRoutes));
-  // ADR-0045: vistas de columnas persistidas. Sin `conAlcance`: no son filas de enlace, son configuración por usuario.
-  app.use('/api/flito/vistas-columnas', flitoVistasColumnasRoutes);
+  // ADR-0045: vistas de columnas persistidas. Frontera POR TABLA (bug del 2026-12-14): cada tabla hereda la del módulo
+  // que la pinta (`moduloFrontera` del catálogo: trámites, SOAT, impuestos), así que quien entra al módulo con enlace
+  // tiene sus vistas personales; las de lotes no declaran módulo y siguen cerradas a todo enlace, como `/api/flito/lotes`.
+  app.use('/api/flito/vistas-columnas', vistasColumnasConFrontera(flitoVistasColumnasRoutes));
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
   // Bug #14921: descarte masivo de SOAT/impuestos viejos. SIN conAlcance (admin global): las rutas exigen la función exclusiva de admin `descarte.masivo.ejecutar`.
   app.use('/api/flito/descarte', flitoDescarteRoutes);

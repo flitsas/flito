@@ -2,6 +2,11 @@
 //
 // Guardas (ADR-0025, ADR-0045 §Guardas):
 //   · authMiddleware en todo el router.
+//   · Frontera por enlace POR TABLA (bug del 2026-12-14): el montaje (`vistasColumnasConFrontera`, `app.ts`) envuelve
+//     el router con el `conAlcance` del módulo de la tabla (`moduloFrontera` del catálogo), así que un usuario con
+//     enlace alcanza las vistas de una tabla si y solo si alcanza su módulo. Tablas sin módulo (lotes): cerradas a
+//     todo enlace. Lo que es configuración GLOBAL (compartidas y predeterminada general) sigue siendo de quien tiene
+//     la función de administrar y, además, solo sin enlace: un enlace no fija lo que ven los demás usuarios.
 //   · Acceso a la tabla: la función que dice el catálogo (`tramites.cola.ver` para flito-tramites),
 //     aplicada por `guardaTabla` con `exigirFuncion`. Un tablaId desconocido responde 404.
 //   · Columnas: `funcionesConcedidas` decide qué claves puede ver/guardar el usuario (RN-VC2, RN-VC3).
@@ -17,6 +22,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion, funcionesConcedidas, tieneFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
+import { soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
 import {
   obtenerTablaVistas, funcionesDeColumnas, type TablaVistas,
 } from './flito-vistas-columnas.catalogo.js';
@@ -50,7 +56,9 @@ const tablaDe = (res: Response): TablaVistas => res.locals.tabla as TablaVistas;
 
 async function actorDe(req: Request): Promise<ActorVistas> {
   const user = req.user!;
-  return { userId: Number(user.sub), puedeAdministrar: await tieneFuncion(req, 'tramites.vistas_columnas.administrar') };
+  // Un usuario con enlace nunca administra (vistas compartidas): son configuración de todos los usuarios.
+  const sinEnlace = req.frontera?.enlace === 'ninguno';
+  return { userId: Number(user.sub), puedeAdministrar: sinEnlace && await tieneFuncion(req, 'tramites.vistas_columnas.administrar') };
 }
 
 /** Claves que el usuario puede ver en esta tabla (una sola consulta de permisos). */
@@ -135,8 +143,8 @@ router.put('/:tablaId/predeterminada/personal', guardaTabla, envolver(async (req
   res.json({ vistaId: cuerpo.data.vistaId });
 }));
 
-// PUT /:tablaId/predeterminada/general — `tramites.vistas_columnas.administrar`. `null` = quitar la general.
-router.put('/:tablaId/predeterminada/general', guardaTabla, exigirFuncion('tramites.vistas_columnas.administrar'), envolver(async (req, res) => {
+// PUT /:tablaId/predeterminada/general — `tramites.vistas_columnas.administrar`, solo sin enlace. `null` = quitar la general.
+router.put('/:tablaId/predeterminada/general', soloSinEnlace(), guardaTabla, exigirFuncion('tramites.vistas_columnas.administrar'), envolver(async (req, res) => {
   const tabla = tablaDe(res);
   const cuerpo = predeterminadaSchema.safeParse(req.body);
   if (!cuerpo.success) return invalido(res);

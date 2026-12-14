@@ -9,7 +9,7 @@
 //   · `pii: true` = dato personal del titular. Se registra en el log de acceso de la lectura que la proyecta
 //     (AGENTS.md §16; lo hace la ruta de la tabla, no este catálogo). Decisión del humano (2026-11-18): su
 //     función es `tramites.cola.ver`, sin función adicional.
-import type { TablaVistasId } from '@operaciones/shared-types';
+import type { ModuloFrontera, TablaVistasId } from '@operaciones/shared-types';
 
 export interface ColumnaVista {
   clave: string;
@@ -29,6 +29,13 @@ export interface TablaVistas {
   /** Permiso para ver la tabla: la guarda de todas sus rutas (`exigirFuncion`). */
   funcionAcceso: string;
   columnas: readonly ColumnaVista[];
+  /**
+   * Frontera por enlace de la tabla = la del módulo que la pinta (`FRONTERA_POR_ENLACE` + servicio del proveedor).
+   * Con módulo, quien entra al módulo con enlace también tiene sus vistas personales (bug del 2026-12-14: el proveedor
+   * de SOAT veía la cola y recibía 403 en sus vistas). Sin módulo = cerrada a todo enlace, como el montaje de su
+   * módulo (lotes: ADR-0057/ADR-0024). Lo aplica `vistasColumnasConFrontera` (el montaje de `app.ts`).
+   */
+  moduloFrontera?: ModuloFrontera;
   /** Vista del sistema: las columnas con `visiblePorDefecto !== false`, en el orden de la tabla. */
   columnasSistema: readonly string[];
 }
@@ -57,9 +64,12 @@ const COLUMNAS_TRAMITES: readonly ColumnaVista[] = [
   { clave: 'soportes', etiqueta: 'Soportes', pii: false, fija: false },
 ];
 
-function tabla(tablaId: TablaVistasId, funcionAcceso: string, columnas: readonly ColumnaVista[]): TablaVistas {
+function tabla(
+  tablaId: TablaVistasId, funcionAcceso: string, columnas: readonly ColumnaVista[], moduloFrontera?: ModuloFrontera,
+): TablaVistas {
   return {
     tablaId, funcionAcceso, columnas,
+    ...(moduloFrontera ? { moduloFrontera } : {}),
     columnasSistema: columnas.filter((c) => c.visiblePorDefecto !== false).map((c) => c.clave),
   };
 }
@@ -116,9 +126,10 @@ const COLUMNAS_ENTREGAS_LISTOS: readonly ColumnaVista[] = [
 ];
 
 export const TABLAS_VISTAS: Readonly<Record<TablaVistasId, TablaVistas>> = {
-  'flito-tramites': tabla('flito-tramites', 'tramites.cola.ver', COLUMNAS_TRAMITES),
-  'flito-soat': tabla('flito-soat', 'soat.cola.ver', COLUMNAS_SOAT),
-  'flito-impuestos': tabla('flito-impuestos', 'impuestos.cola.ver', COLUMNAS_IMPUESTOS),
+  'flito-tramites': tabla('flito-tramites', 'tramites.cola.ver', COLUMNAS_TRAMITES, 'tramites'),
+  'flito-soat': tabla('flito-soat', 'soat.cola.ver', COLUMNAS_SOAT, 'soat'),
+  'flito-impuestos': tabla('flito-impuestos', 'impuestos.cola.ver', COLUMNAS_IMPUESTOS, 'impuestos'),
+  // Las tres de lotes SIN módulo: cerradas a todo enlace, igual que `/api/flito/lotes` (ADR-0057, ADR-0024).
   'flito-lotes': tabla('flito-lotes', FUNCION_LOTES, COLUMNAS_LOTES),
   'flito-lotes-pendientes': tabla('flito-lotes-pendientes', FUNCION_LOTES, COLUMNAS_LOTES_PENDIENTES),
   'flito-entregas-listos': tabla('flito-entregas-listos', FUNCION_LOTES, COLUMNAS_ENTREGAS_LISTOS),
