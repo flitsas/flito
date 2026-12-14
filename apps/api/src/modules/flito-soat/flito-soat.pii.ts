@@ -83,16 +83,11 @@ export const CAMPOS_PII_SOAT_EXPORT = [
   ...CAMPOS_PII_COLA_EXPORT.filter((c) => !(CAMPOS_PII_SOAT as readonly string[]).includes(c)),
 ] as const;
 
-/**
- * Épica #14821 (R3): lo que lee el export de SOAT SIN `propietario: true`. Quita las columnas del titular
- * (nombre, documento, contacto, domicilio) y deja las del vehículo (placa, VIN, motor, serie), que sí salen.
- */
+/** Columnas del titular (nombre, documento, contacto, domicilio): lo que la cola quita sin `propietario` (B1). */
 const CAMPOS_TITULAR_EXPORT = [
   'nombre_completo', 'nombres', 'apellidos', 'razon_social', 'numero_documento', 'tipo_documento',
   'correo', 'celular', 'direccion', 'ciudad', 'municipio', 'departamento',
 ] as const;
-export const CAMPOS_PII_SOAT_EXPORT_SIN_PROPIETARIO = CAMPOS_PII_SOAT_EXPORT
-  .filter((c) => !(CAMPOS_TITULAR_EXPORT as readonly string[]).includes(c));
 
 /** Épica #14821 (B1): lo que la cola de SOAT entrega SIN `propietario`: placa y VIN del vehículo, no el titular. */
 export const CAMPOS_PII_SOAT_SIN_PROPIETARIO = CAMPOS_PII_SOAT
