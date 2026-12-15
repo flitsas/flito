@@ -166,7 +166,7 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
   'accion.revisiones.ver': { lectura: true, operaciones: ['revisiones.cola.ver', 'revisiones.campos.ver'], opcionales: ['revisiones.soporte.descargar'] },
   'accion.revisiones.revisar_lecturas': { operaciones: ['revisiones.revision.resolver', 'revisiones.revision.descartar'] },
   // ── Logística ──
-  'accion.logistica.ver_consola': { lectura: true, operaciones: ['logistica.consola.ver', 'logistica.consola.filtrar', 'logistica.documento.ver'], opcionales: ['logistica.motivos.gestionar'] }, // + gestionar motivos de llegada (HU #14119): se concede aparte
+  'accion.logistica.ver_consola': { lectura: true, operaciones: ['logistica.consola.ver', 'logistica.consola.filtrar', 'logistica.documento.ver'], opcionales: ['logistica.motivos.gestionar', 'logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar', 'logistica.direcciones.ver', 'logistica.direcciones.gestionar'] }, // + gestionar motivos de llegada (HU #14119); + la recogida del día: ver, operar y asignar (Épica #15021, 0360); + la libreta de direcciones: ver y gestionar (Épica #15021, 0366). Se conceden aparte
   'accion.logistica.registrar_viajes': { operaciones: ['logistica.viajes.ver', 'logistica.viajes.registrar', 'logistica.viajes.quitar'] },
   'accion.logistica.generar_actas': { operaciones: ['logistica.lt.validar'] },
   'accion.logistica.ver_actas': { lectura: true, operaciones: ['logistica.actas.listar', 'logistica.actas.ver'], opcionales: ['logistica.actas.descargar', 'logistica.actas.ver_documento_firmante'] }, // + ver_documento_firmante (HU #14110): PII, se concede aparte
@@ -174,7 +174,7 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     // PO 2026-10-13: despachar y operar ajenas son OPCIONALES: el mensajero recibe la acción (entregar y
     // devolver) sin despachar ni operar actas ajenas; quien las tenía las conserva como marca directa.
     operaciones: ['logistica.actas.entregar', 'logistica.actas.devolver'],
-    opcionales: ['logistica.actas.despachar', 'logistica.actas.operar_ajenas', 'logistica.actas.firmar_flit', 'logistica.traslado.anular'], // + firmar la llegada a FLIT (HU #14122): el mensajero no la recibe; + anular viaje (ADR-0040 §2): el proveedor no tiene reversar_paso
+    opcionales: ['logistica.actas.despachar', 'logistica.actas.operar_ajenas', 'logistica.actas.firmar_flit', 'logistica.traslado.anular', 'logistica.flit.recibir'], // + firmar la llegada a FLIT (HU #14122): el mensajero no la recibe; + anular viaje (ADR-0040 §2): el proveedor no tiene reversar_paso; + recibir en FLIT (Épica #15021, N2, 0368): solo `admin`, el resto por el panel
   },
   'accion.logistica.cerrar_lote': { operaciones: ['logistica.lote.cerrar'] },
   'accion.logistica.reversar_paso': { operaciones: ['logistica.documento.reversar'], opcionales: ['logistica.documento.resolver_tramite', 'logistica.traslado.anular'] }, // + resolver el trámite (HU #14143); + anular viaje (HU #14115): se conceden aparte

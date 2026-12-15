@@ -9,6 +9,9 @@
 // SOAT+Impuestos). Son enums y tablas separadas y ocurren en momentos distintos.
 
 import type { VigenciaTramite } from './flito-tramite-vigencia.js';
+// Solo de tipo (Épica #15021, bloque 5, §6.2): sin ciclo en tiempo de ejecución.
+import type { DocumentoRefDto } from './flito-logistica-documentos-catalogo.js';
+import type { EventoOrigenTramo, MedioTramo } from './flito-logistica-tramos.js';
 
 /**
  * Estado de un documento físico (LT o placa) a lo largo del ciclo logístico:
@@ -25,6 +28,8 @@ import type { VigenciaTramite } from './flito-tramite-vigencia.js';
  * - Entregado:   recibido y firmado por el cliente. Estado TERMINAL.
  * - Novedad:     faltante, dañado o inconsistente. Motivo obligatorio; bloquea el avance (RN-04).
  * - Devuelto:    el receptor no estaba o rechazó. Motivo obligatorio; se reprograma (CA-10).
+ * - Lo gestiona el cliente (`gestion_cliente`, Épica #15021, ADR-0062 IH1): in-house. Sale del pendiente con una
+ *                exclusión `in_house` viva y `acta_organismo_pendiente = false`; reversible a `generado`.
  */
 export const EstadoDocumentoLogistica = {
   GENERADO: 'generado',
@@ -36,6 +41,7 @@ export const EstadoDocumentoLogistica = {
   ENTREGADO: 'entregado',
   NOVEDAD: 'novedad',
   DEVUELTO: 'devuelto',
+  GESTION_CLIENTE: 'gestion_cliente',
 } as const;
 
 export type EstadoDocumentoLogistica = (typeof EstadoDocumentoLogistica)[keyof typeof EstadoDocumentoLogistica];
@@ -50,7 +56,31 @@ export const ESTADO_DOCUMENTO_LOGISTICA_LABEL: Record<EstadoDocumentoLogistica, 
   entregado: 'Entregado',
   novedad: 'Novedad',
   devuelto: 'Devuelto',
+  gestion_cliente: 'Lo gestiona el cliente',
 };
+
+/**
+ * Épica #15021 (ADR-0062 IH1, diseño §3.2) — las transiciones del documento que introduce la recogida del día. No hay
+ * una máquina de estados global del documento (cada servicio comprueba su origen bajo `FOR UPDATE`, §3.12): aquí viven
+ * solo las nuevas, para que API y tests las lean de un único sitio. Materializar un documento no es una transición:
+ * la fila nace en `generado`.
+ *   · `lo_gestiona_el_cliente`: generado → gestion_cliente (exclusión `in_house`; apaga `acta_organismo_pendiente`).
+ *   · `volver_a_pendientes`:    gestion_cliente → generado (sin límite de tiempo; enciende `acta_organismo_pendiente`).
+ *   · `recepcion_correo`:       generado → en_flit, SOLO por la recepción por correo (bloque 3). Un in-house que llega
+ *                               por correo hace gestion_cliente → generado → en_flit en la misma transacción.
+ */
+export const TRANSICIONES_DOCUMENTO_RECOGIDA = [
+  { evento: 'lo_gestiona_el_cliente', desde: 'generado', hacia: 'gestion_cliente' },
+  { evento: 'volver_a_pendientes', desde: 'gestion_cliente', hacia: 'generado' },
+  { evento: 'recepcion_correo', desde: 'generado', hacia: 'en_flit' },
+] as const satisfies ReadonlyArray<{ evento: string; desde: EstadoDocumentoLogistica; hacia: EstadoDocumentoLogistica }>;
+
+export type EventoTransicionRecogida = (typeof TRANSICIONES_DOCUMENTO_RECOGIDA)[number]['evento'];
+
+/** ¿`desde → hacia` es la transición nueva de ese evento? (Puro; el servicio igual comprueba el origen bajo bloqueo.) */
+export function transicionRecogidaPermitida(evento: EventoTransicionRecogida, desde: string, hacia: string): boolean {
+  return TRANSICIONES_DOCUMENTO_RECOGIDA.some((t) => t.evento === evento && t.desde === desde && t.hacia === hacia);
+}
 
 /** Estado terminal del documento: no admite más avance. */
 export const ESTADOS_DOCUMENTO_LOGISTICA_TERMINALES: readonly EstadoDocumentoLogistica[] = [
@@ -72,11 +102,11 @@ export const ESTADOS_LOGISTICA_BLOQUEAN_ACTA: readonly EstadoDocumentoLogistica[
 
 // ── Estado SIMPLIFICADO (vista de negocio) ───────────────────────────────────
 // El ciclo interno tiene más matices (recogido/clasificado/en_acta…), pero la operación y el cliente
-// razonan con 6 estados de vocabulario. Este es el que se muestra en la consola, el tracking y la ruta.
+// razonan con 8 estados de vocabulario. Este es el que se muestra en la consola, el tracking y la ruta.
 // El estado interno del documento sigue siendo el de arriba; aquí solo se COLAPSA para presentar.
 //
 //   Pendiente de recogida → Registrada → Despachada → Entregada
-//        (Con novedad y En FLIT viven fuera de esa línea de 4 pasos)
+//        (Con novedad, En FLIT, Lo gestiona el cliente y Sin recogida viven fuera de esa línea de 4 pasos)
 //
 // - Pendiente de recogida: el trámite está aprobado pero el mensajero aún no escaneó la LT.
 // - Registrada:  el mensajero la recogió y quedó clasificada a su trámite. Lista para armar el acta.
@@ -84,6 +114,10 @@ export const ESTADOS_LOGISTICA_BLOQUEAN_ACTA: readonly EstadoDocumentoLogistica[
 // - Despachada:  se generó el acta y el mensajero salió a entregarla (ya lleva la firma de Operaciones).
 // - Entregada:   el mensajero la entregó y el receptor firmó. Estado TERMINAL.
 // - Con novedad: hubo una novedad (o devolución) en cualquier punto del ciclo.
+// - Lo gestiona el cliente (Épica #15021, ADR-0062 IH1): in-house; estado propio, fuera del pendiente. Reversible.
+// - Sin recogida (Épica #15021, §3.3): la LT sigue en `generado` (o no existe), pero el trámite no entra a la recogida
+//   (`tramiteEnLogisticaSql`): cierre histórico, aprobado antes de encender la logística [P-C] o trámite anulado. Necesita
+//   el trámite, así que lo decide la consulta de la consola y no `simplificarEstadoLogistica`.
 export const EstadoLogisticaSimple = {
   PENDIENTE: 'pendiente',
   REGISTRADA: 'registrada',
@@ -91,6 +125,8 @@ export const EstadoLogisticaSimple = {
   DESPACHADA: 'despachada',
   ENTREGADA: 'entregada',
   NOVEDAD: 'novedad',
+  GESTION_CLIENTE: 'gestion_cliente',
+  SIN_RECOGIDA: 'sin_recogida',
 } as const;
 
 export type EstadoLogisticaSimple = (typeof EstadoLogisticaSimple)[keyof typeof EstadoLogisticaSimple];
@@ -102,7 +138,15 @@ export const ESTADO_LOGISTICA_SIMPLE_LABEL: Record<EstadoLogisticaSimple, string
   despachada: 'Despachada',
   entregada: 'Entregada',
   novedad: 'Con novedad',
+  gestion_cliente: 'Lo gestiona el cliente',
+  sin_recogida: 'Sin recogida',
 };
+
+/**
+ * Épica #15021 (P-B, migración 0361): etiqueta del trámite viejo que la depuración sacó del pendiente sin recoger su LT.
+ * La consola la pone en `estadoLabel` de esas filas (estado simple `sin_recogida`); la web la importa de aquí.
+ */
+export const ETIQUETA_CIERRE_HISTORICO = 'Cerrado sin recogida (depuración)';
 
 /** Pasos lineales del tracking (la novedad NO va en la línea: es un desvío lateral). */
 export const ESTADOS_LOGISTICA_SIMPLE_ORDEN: readonly EstadoLogisticaSimple[] = [
@@ -110,13 +154,17 @@ export const ESTADOS_LOGISTICA_SIMPLE_ORDEN: readonly EstadoLogisticaSimple[] = 
 ];
 
 /**
- * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 6 estados.
+ * Colapsa el estado INTERNO del documento (o null = LT aún no escaneada) al vocabulario de 8 estados.
  * `generado` y ausencia de documento = «Pendiente de recogida»; `recogido`/`clasificado`/`en_acta` =
  * «Registrada»; `en_flit` se conserva como «En FLIT» (no se colapsa en Registrada); `despachado` =
- * «Despachada»; `entregado` = «Entregada»; `novedad`/`devuelto` = «Con novedad».
+ * «Despachada»; `entregado` = «Entregada»; `novedad`/`devuelto` = «Con novedad»; `gestion_cliente` se conserva
+ * como «Lo gestiona el cliente» (Épica #15021): NO es pendiente. «Sin recogida» nunca sale de aquí: necesita el
+ * trámite, y lo decide la consulta de la consola (`flito-logistica.consulta.ts`) sobre lo que aquí da «pendiente».
  */
 export function simplificarEstadoLogistica(interno: string | null | undefined): EstadoLogisticaSimple {
   switch (interno) {
+    case 'gestion_cliente':
+      return 'gestion_cliente';
     case 'recogido':
     case 'clasificado':
     case 'en_acta':
@@ -191,6 +239,28 @@ export const EventoDocumentoLogisticaTipo = {
   NOVEDAD: 'novedad',
   REVERSA: 'reversa',
   TRAMITE_RESUELTO: 'tramite_resuelto',
+  // Épica #15021 (ADR-0062, diseño §3.6 y §3.7): eventos de la recogida. Ninguno infiere ni cambia el estado por sí solo.
+  /** El documento salió en un envío, en una OT nueva (payload: `recogidaId`, `otId`). */
+  ENVIADO_A_OT: 'enviado_a_ot',
+  /** Operaciones lo devolvió a pendientes desde una OT `enviada`, suelto o con «Liberar OT» (D2). */
+  DEVUELTO_DE_OT: 'devuelto_de_ot',
+  /** «Lo gestiona el cliente» o «Llega por correo a FLIT» (payload: `tipo`; el motivo va en `motivo`). */
+  EXCLUSION_CREADA: 'exclusion_creada',
+  /** «Volver a pendientes»: se revierte la exclusión viva (payload: `tipo`). */
+  EXCLUSION_REVERTIDA: 'exclusion_revertida',
+  /**
+   * Bloque 2 (la ruta del mensajero, delta §5 paso 7): «No estaba» al cerrar la OT, uno por ítem (payload: `recogidaId`,
+   * `otId`, `itemId`). Sin cambio de estado: el documento sigue en pendientes. «La recogí» deja `recogida` (con `otId`).
+   */
+  NO_ESTABA_EN_OT: 'no_estaba_en_ot',
+  /**
+   * Hitos SINTÉTICOS de la línea de tiempo del trámite (no se guardan como eventos): el cierre de la depuración del
+   * histórico («Cerrado sin recogida (depuración)», migración 0361) y su reapertura (`POST …/cierres-historicos/:id/reabrir`).
+   */
+  CIERRE_HISTORICO: 'cierre_historico',
+  CIERRE_HISTORICO_REVERTIDO: 'cierre_historico_revertido',
+  /** Épica #15021 (§3.10, N1): el cobro del trámite pasó a otra línea del mismo tramo. Lo emite `trasladarCobro` (devolución, entrega parcial o reversa). */
+  COBRO_TRASLADADO: 'cobro_trasladado',
 } as const;
 
 export type EventoDocumentoLogisticaTipo =
@@ -347,6 +417,28 @@ export interface ActaFilaLogistica {
   /** Viaje que originó el acta. Null en actas anteriores al viaje. No se omite. */
   trasladoId: string | null;
   proveedorLogisticaId?: string | null;
+  /**
+   * Épica #15021, N2 (G11, P11, D9): el tramo del acta, que completa el handler de `GET /actas`. Opcional en el tipo
+   * (el listado de S1 compila sin él) y siempre presente en la respuesta: `null` = acta sin traslado o viaje viejo.
+   * El mensajero programado es el `mensajeroId` / `mensajeroNombre` del acta `generada`: no se duplica aquí.
+   */
+  tramo?: TramoDeActaDto | null;
+}
+
+/** Épica #15021, N2 (G11): el tramo de una fila de «Actas». Aquí, y no en tramos, para no ciclar con el estado. */
+export interface TramoDeActaDto {
+  origen: 'organismo' | 'flit';
+  medio: MedioTramo;
+  estado: EstadoTrasladoLogistica;
+  eventoOrigen: EventoOrigenTramo;
+  /** ISO 8601: el registro del tramo, solo si `eventoOrigen = 'entrega_programada'`. */
+  programadaEn: string | null;
+  /** La dirección del acta; `null` = «Sin dirección». */
+  direccionEntrega: string | null;
+  /** Épica #15055: el municipio de la copia del acta (`direccion_municipio`); `null` = sin municipio. */
+  direccionMunicipio: string | null;
+  transportadora: string | null;
+  guia: string | null;
 }
 
 /**
@@ -360,6 +452,36 @@ export interface MensajeroDeActa {
   proveedorNombre?: string;
 }
 
+/**
+ * Épica #15021, bloque 5 (delta §6.2): qué cuenta un hito de la línea de tiempo. La web arma el texto del §8.2 de la
+ * spec con la clase y el `contexto`; un hito sin `clase` (mock E2E viejo) se pinta como `otro`.
+ */
+export const CLASES_HITO_LINEA = ['entrada', 'envio_ot', 'devuelto_de_ot', 'no_estaba', 'exclusion', 'exclusion_revertida',
+  'recogida', 'lote', 'no_llego', 'tramo', 'recepcion', 'entrega', 'cierre_historico', 'cierre_historico_revertido',
+  'agregado_a_cuenta', 'quitado_de_cuenta', 'otro'] as const;
+export type ClaseHitoLinea = (typeof CLASES_HITO_LINEA)[number];
+
+/**
+ * Lo que el texto del §8.2 de la spec necesita. Usuarios de FLIT o del proveedor, organismos y compañías: nunca el
+ * titular. Cada clave es opcional: solo viaja la que aplica a la clase del hito.
+ */
+export interface ContextoHitoDto {
+  organismoNombre?: string | null;
+  recogidaNumero?: number | null;
+  recogidaEnviadaEn?: string | null;
+  /** `null` si es de otro proveedor (ADR-0039 §7.2, `ajenoAlProveedor`). */
+  mensajeroNombre?: string | null;
+  /** `null` para el usuario de un proveedor. */
+  proveedorNombre?: string | null;
+  companiaNombre?: string | null;
+  exclusion?: 'in_house' | 'por_correo' | null;
+  medio?: MedioTramo | null;
+  transportadora?: string | null;
+  guia?: string | null;
+  /** La web lo rotula como hoy en las actas. */
+  actaId?: string | null;
+}
+
 /** Hito de la línea de tiempo (HU #14124). Sin payload, ubicación ni firmas. */
 export interface HitoLineaTiempoLogistica {
   id: string;
@@ -369,6 +491,11 @@ export interface HitoLineaTiempoLogistica {
   destino: string | null; // columna destino, tal cual; no se deduce del estado
   motivo: string | null;
   estadoNuevo: string;
+  /** Épica #15021, bloque 5 (§6.2). Obligatorio: el API es el único que produce el tipo. */
+  clase: ClaseHitoLinea;
+  /** Chip del hito: los documentos del hito, con su nombre del catálogo (los hitos de varios documentos se fusionan). */
+  documentos: DocumentoRefDto[];
+  contexto: ContextoHitoDto;
 }
 
 export interface LineaTiempoLogistica {

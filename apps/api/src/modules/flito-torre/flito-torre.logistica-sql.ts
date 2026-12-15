@@ -23,7 +23,7 @@ import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { ColumnaDetalleId } from '@operaciones/shared-types';
 import {
   flitoBolsasUnicas, flitoBolsasUnicasMovimientos, flitoConciliacionBoletas, flitoLogisticaActaLineas, flitoLogisticaActas,
-  flitoLogisticaDocumentos, flitoLogisticaTrasladoLts, flitoLogisticaTraslados, flitoProveedores, flitoTramiteViajesLogistica,
+  flitoLogisticaDocumentos, flitoLogisticaMotivosLlegada, flitoLogisticaTrasladoLts, flitoLogisticaTraslados, flitoProveedores, flitoTramiteViajesLogistica,
   flitoTramites, siigoColaFacturacion, siigoFacturaEstadosDian, siigoFacturaTramites, siigoFacturas, siigoLoteTramites,
 } from '../../db/schema.js';
 import { sumarDias, type DimensionesBase, type FechaBase } from './flito-torre.filtro.js';
@@ -37,6 +37,7 @@ const A = flitoLogisticaActas;
 // HU #14354 (R21): el nombre del proveedor de logística sale del padre, unido por el mismo UUID que el perfil.
 const PL = flitoProveedores;
 const V = flitoTramiteViajesLogistica;
+const MV = flitoLogisticaMotivosLlegada;
 const F = siigoFacturas;
 const SFT = siigoFacturaTramites;
 const C = siigoColaFacturacion;
@@ -99,14 +100,15 @@ export const COLS_ACTA: Cols = {
 
 // ── Viajes adicionales ─────────────────────────────────────────────────────────────────────────────────
 
-export const DESDE_VIAJES = sql`${V} INNER JOIN ${T} ON ${T.id} = ${V.tramiteId}`;
+export const DESDE_VIAJES = sql`${V} INNER JOIN ${T} ON ${T.id} = ${V.tramiteId} LEFT JOIN ${MV} ON ${MV.id} = ${V.motivoId}`;
 export const DIMS_VIAJE = DIMS_DEL_TRAMITE;
 export const FECHA_VIAJE: FechaBase = { expr: V.registradoEn };
 export const COLS_VIAJE: Cols = {
   ...COLS_DEL_TRAMITE, numero_viaje: sql`${V.numero}`, registrado_en: sql`${V.registradoEn}`, valor: sql`${V.valor}`,
-  // El motivo es del catálogo cerrado (CHECK); `motivo_detalle` (texto libre) no se proyecta.
-  motivo: sql`(CASE ${V.motivo} WHEN 'devolucion' THEN 'Devolución' WHEN 'segunda_entrega' THEN 'Segunda entrega'
-    WHEN 'documento_faltante' THEN 'Documento faltante' ELSE 'Otro' END)`,
+  // ADR-0065 (R28): la causal es el nombre del catálogo de motivos; la de un viaje anterior a B3 (sin `motivo_id`), su
+  // etiqueta de siempre, aunque el catálogo cambie. `motivo_detalle` (texto libre) no se proyecta.
+  motivo: sql`(CASE WHEN ${V.motivoId} IS NOT NULL THEN ${MV.nombre} ELSE CASE ${V.motivo} WHEN 'devolucion' THEN 'Devolución'
+    WHEN 'segunda_entrega' THEN 'Segunda entrega' WHEN 'documento_faltante' THEN 'Documento faltante' ELSE 'Otro' END END)`,
 };
 
 // ── Facturas de Siigo ──────────────────────────────────────────────────────────────────────────────────

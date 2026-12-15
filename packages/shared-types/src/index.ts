@@ -67,6 +67,11 @@ export * from './flito-servicios-adicionales.js';
 // Dominio del módulo de Logística: estados por documento, actas, tipos y proveedores.
 export * from './flito-logistica.js';
 export * from './flito-logistica-barcode.js';
+// Épica #15021 (ADR-0062): la recogida del día (contrato de `/api/flito/logistica/recogida`).
+export * from './flito-logistica-recogida.js';
+export * from './flito-logistica-documentos-catalogo.js';
+// Épica #15021, bloque 5: historial por placa (contrato de `POST /api/flito/logistica/historial/buscar`).
+export * from './flito-logistica-historial.js';
 // Campos OCR (SOAT / impuesto / factura de venta) con confianza por campo y motivos de revisión.
 export * from './flito-ocr.js';
 // Canal Cliente del SOAT: de dónde salió cada dato del propietario (factura / RUNT / manual).
@@ -150,6 +155,12 @@ export * from './permisos-arbol/index.js';
 // Viajes adicionales de logística por trámite (HU #12619): modos de precio, motivos, la fila y el
 // cuerpo del GET, y los códigos de error de sus rutas.
 export * from './flito-viajes-logistica.js';
+// Tramos de logística con medio y cobro una vez por trámite (Épica #15021, ADR-0062): medios, conceptos de
+// línea, eventos de origen y el medio admitido por ruta (mismo predicado que el CHECK de la 0363).
+export * from './flito-logistica-tramos.js';
+// Libreta de direcciones de entrega por compañía (Épica #15021, bloque 4): DTO, cuerpos, la dirección de una entrega
+// (`DireccionEntregaCuerpo`, tres formas) y lo que se copia al acta.
+export * from './flito-logistica-direcciones.js';
 // Gastos diarios de Finanzas (HU #12623): serie por día del evento y totales por categoría con GMF
 // estimado; contrato del `GET /api/finanzas/gastos-diarios` y los topes del rango.
 export * from './flito-gastos-diarios.js';

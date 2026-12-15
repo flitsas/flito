@@ -185,6 +185,9 @@ describe('AC8 — la respuesta entrega columnas, no la fila entera', () => {
       'logisticaAutogestionable', 'logisticaPermiteParcial',
       // HU #13948: la pestaña muestra y filtra el estado (activa / inactiva).
       'active',
+      // Épica #15021 (G7): `components/clientes/ServiciosCliente.tsx` lee la compañía de ESTA ruta y pinta
+      // «Destino al cerrar la OT» (lo escribe por `PATCH /flito/parametrizacion/companias/:id`).
+      'logisticaDestino',
     ];
     const fichaFiscal = [
       // `components/clientes/FichaFiscal.tsx` — pide `/clients?limit=500` y arma el formulario.

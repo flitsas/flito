@@ -1,7 +1,7 @@
 // Núcleo: usuarios, compañías, bitácoras (auditoría, PII, RUM), locks/KV, outbox de correo, cuentas de cobro y atadura gestor-organismo. Se re-exporta desde `../schema.ts` (HU #13984).
 import {
   pgTable, serial, varchar, text, boolean, timestamp, integer, pgEnum, index, uniqueIndex, jsonb, numeric,
-  bigserial, uuid, smallint, doublePrecision, primaryKey,
+  bigserial, uuid, smallint, doublePrecision, primaryKey, check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { flitoProveedoresLogistica } from './flito-logistica.js';
@@ -160,6 +160,11 @@ export const clients = pgTable('clients', {
   // (`logistica_autogestionable = false`) el PATCH de compañías exige proveedor (422). Sin default: las encendidas hoy
   // quedan en NULL. `ON DELETE RESTRICT` (como la FK SOAT). En la misma línea: el techo congelado de schema.ts no admite crecer.
   logisticaAutogestionable: boolean('logistica_autogestionable').notNull().default(true), flitoProveedorLogisticaId: uuid('flito_proveedor_logistica_id').references((): any => flitoProveedoresLogistica.id, { onDelete: 'restrict' }),
+  // Épica #15021 (ADR-0062, 0359) [P-C]: cuándo se encendió la logística de la compañía (`logistica_autogestionable`
+  // pasa a `false`). NULL en las compañías existentes. Lo escribe el PATCH de compañías (PR 1a).
+  // Épica #15021 (bloque 2, 0367, G7): a dónde va por defecto el lote de la compañía al cerrar una OT ('cliente' | 'flit';
+  // las existentes quedan en 'flit', Q2). El cierre lee el VIGENTE (G4). Misma línea: techo de max-lines del archivo.
+  logisticaHabilitadaEn: timestamp('logistica_habilitada_en', { withTimezone: true }), logisticaDestino: varchar('logistica_destino', { length: 10 }).notNull().default('flit'),
   // FLITO Logística: si acepta entregas parciales (CA-08/09). Si es false, el acta se retiene
   // hasta tener todos los documentos de la empresa (Solo completo).
   logisticaPermiteParcial: boolean('logistica_permite_parcial').notNull().default(false),
@@ -206,6 +211,8 @@ export const clients = pgTable('clients', {
   // Misma línea: techo de max-lines del archivo.
   documentBranchIdx: index('idx_clients_document_branch').on(t.document, t.branchOffice), documentBranchVivoUq: uniqueIndex('uq_clients_document_branch_vivo').on(sql`upper(btrim(${t.document}))`, t.branchOffice).where(sql`deleted_at IS NULL AND document IS NOT NULL AND btrim(document) <> ''`),
   proveedorSoatSinTramiteIdx: index('idx_clients_flito_proveedor_soat_sin_tramite').on(t.flitoProveedorSoatSinTramiteId), proveedorLogisticaIdx: index('idx_clients_flito_proveedor_logistica').on(t.flitoProveedorLogisticaId), // HU #13971 (0264) / #14104 (0275)
+  // Épica #15021 (0367, G7). Misma línea: techo de max-lines del archivo.
+  logisticaDestinoCk: check('ck_clients_logistica_destino', sql`${t.logisticaDestino} IN ('cliente','flit')`),
 }));
 
 export const systemLocks = pgTable('system_locks', {

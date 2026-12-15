@@ -413,7 +413,8 @@ router.post('/:id/revocar-autogestion', exigirFuncion('tramites.autogestion.revo
     });
     res.status(204).end();
   } catch (err) {
-    if (err instanceof ExcepcionError) { res.status(err.status).json({ error: err.message }); return; }
+    // ADR-0065 (R22): con viajes adicionales el 409 lleva `codigo`; los demás errores siguen sin él.
+    if (err instanceof ExcepcionError) { res.status(err.status).json({ error: err.message, ...(err.codigo ? { codigo: err.codigo } : {}) }); return; }
     throw err;
   }
 });

@@ -113,11 +113,30 @@ describe('vistaPorCompania — el precio FLIT viaja en su fila', () => {
     const v = await vistaPorCompania(7);
     expect(v.tarifas.find((t) => t.concepto === 'logistica_flit')).toMatchObject({ valor: null, vigenciaId: null });
   });
+
+  it('Épica #15021: la vigencia abierta `logistica_flit_cliente` viaja en su propia fila con su valor (no con el de logistica_flit)', async () => {
+    selectMock.mockReturnValueOnce(chain([{ id: 7, name: 'ACME', logisticaAutogestionable: false, deletedAt: null }]));
+    selectMock.mockReturnValueOnce(chain([
+      abierta('logistica_cliente', '85000.00'), abierta('logistica_flit', '45000.00'), abierta('logistica_flit_cliente', '60000.00'),
+    ]));
+    const v = await vistaPorCompania(7);
+    expect(v.tarifas.filter((t) => t.concepto === 'logistica_flit_cliente'))
+      .toEqual([expect.objectContaining({ tipoTramite: null, valor: 60000, vigenciaId: 'v-logistica_flit_cliente' })]);
+    expect(v.tarifas.find((t) => t.concepto === 'logistica_flit')?.valor).toBe(45000);
+  });
+
+  it('Épica #15021: sin vigencia `logistica_flit_cliente` la fila existe y el valor es null (no toma el de logistica_flit)', async () => {
+    selectMock.mockReturnValueOnce(chain([{ id: 7, name: 'ACME', logisticaAutogestionable: false, deletedAt: null }]));
+    selectMock.mockReturnValueOnce(chain([abierta('logistica_cliente', '85000.00'), abierta('logistica_flit', '45000.00')]));
+    const v = await vistaPorCompania(7);
+    expect(v.tarifas.filter((t) => t.concepto === 'logistica_flit_cliente'))
+      .toEqual([expect.objectContaining({ valor: null, vigenciaId: null })]);
+  });
 });
 
 describe('escritura — la llave de logística no lleva tipo y logistica se persiste como logistica_cliente', () => {
-  it('tipoDeLlave: los tres conceptos de logística rechazan tipo y devuelven null sin él', () => {
-    for (const c of ['logistica', 'logistica_cliente', 'logistica_flit'] as const) {
+  it('tipoDeLlave: los cuatro conceptos de logística rechazan tipo y devuelven null sin él', () => {
+    for (const c of ['logistica', 'logistica_cliente', 'logistica_flit', 'logistica_flit_cliente'] as const) {
       expect(tipoDeLlave(c, null)).toBeNull();
       expect(() => tipoDeLlave(c, 'Traspaso')).toThrow(TarifaError);
     }

@@ -136,6 +136,11 @@ const IDX_SIMPLE: Record<EstadoLogisticaSimple, { idx: number; danger: boolean }
   en_flit: { idx: 1, danger: false },
   despachada: { idx: 2, danger: false }, entregada: { idx: 3, danger: false },
   novedad: { idx: 1, danger: true }, // se pinta en rojo sobre el paso de recogida
+  // Épica #15021: «Lo gestiona el cliente» y «Sin recogida» salen de FLITO y no son pasos del recorrido. Con idx -1 ningún
+  // punto queda hecho ni «actual» (no se lee como «Pendiente de recogida») y el rótulo va en tinta secundaria: ni avance
+  // ni novedad (mismo criterio que su chip). `sin_recogida` lo decide la consulta, no `simplificarEstadoLogistica`.
+  gestion_cliente: { idx: -1, danger: false },
+  sin_recogida: { idx: -1, danger: false },
 };
 
 export function TrackingLogistica({ estado }: { estado: string | null }) {
@@ -143,9 +148,10 @@ export function TrackingLogistica({ estado }: { estado: string | null }) {
   const simple = simplificarEstadoLogistica(estado);
   const info = IDX_SIMPLE[simple];
   // Texto con el rol `-texto` (AA); trazo y puntos con el relleno del manual.
-  const texto = info.danger ? 'var(--kit-rojo-texto)' : simple === 'entregada' ? 'var(--kit-verde-texto)' : 'var(--color-action)';
+  const texto = info.danger ? 'var(--kit-rojo-texto)' : simple === 'entregada' ? 'var(--kit-verde-texto)'
+    : simple === 'gestion_cliente' ? 'var(--color-text-secondary)' : 'var(--color-action)';
   const trazo = info.danger ? 'var(--kit-rojo)' : simple === 'entregada' ? 'var(--kit-verde)' : 'var(--kit-azul)';
-  const pct = (info.idx / (PASOS_LOG.length - 1)) * 100;
+  const pct = (Math.max(info.idx, 0) / (PASOS_LOG.length - 1)) * 100;
   return (
     <div className="min-w-[190px]">
       <div className="mb-2 text-xs font-semibold" style={{ color: texto }}>{ESTADO_LOGISTICA_SIMPLE_LABEL[simple]}</div>

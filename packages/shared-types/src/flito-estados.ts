@@ -46,7 +46,8 @@ export const ESTADOS_TRAMITE_FLITO_TERMINADOS: readonly EstadoTramiteFlito[] = [
  * que se leen del documento pagado. Estos dos son honorarios propios de FLIT, y por eso varían de
  * un cliente a otro (el requerimiento cita $200.000 en una compañía y $1.500 en otra).
  */
-export const CONCEPTOS_TARIFA = ['tramite_digital', 'logistica', 'logistica_cliente', 'logistica_flit'] as const;
+// Épica #15021 (ADR-0062 (b)): `logistica_flit_cliente` es la tarifa del tramo FLIT → cliente con mensajero.
+export const CONCEPTOS_TARIFA = ['tramite_digital', 'logistica', 'logistica_cliente', 'logistica_flit', 'logistica_flit_cliente'] as const;
 export type ConceptoTarifa = (typeof CONCEPTOS_TARIFA)[number];
 
 export const esConceptoTarifa = (v: unknown): v is ConceptoTarifa =>
@@ -57,11 +58,12 @@ export const CONCEPTO_TARIFA_LABEL: Record<ConceptoTarifa, string> = {
   logistica: 'Negociación logística',
   logistica_cliente: 'Logística: entrega a cliente',
   logistica_flit: 'Logística: entrega a FLIT',
+  logistica_flit_cliente: 'Logística: entrega de FLIT a cliente',
 };
 
-/** Conceptos de logística (sin tipo de trámite): el legado `logistica` y los dos de la HU #14106. */
+/** Conceptos de logística (sin tipo de trámite): el legado `logistica`, los dos de la HU #14106 y el de la Épica #15021. */
 export const esConceptoLogistica = (c: ConceptoTarifa): boolean =>
-  c === 'logistica' || c === 'logistica_cliente' || c === 'logistica_flit';
+  c === 'logistica' || c === 'logistica_cliente' || c === 'logistica_flit' || c === 'logistica_flit_cliente';
 
 /**
  * El concepto tal como se PERSISTE: `logistica` es alias de `logistica_cliente` (HU #14106, ADR-0030 §6).

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, CLIENTE_CON_CANAL } from '../helpers/auth';
+import { abrirTramites } from '../helpers/consolaLogistica';
 
 // Épica #14707 (ADR-0049): un trámite anulado, abortado o revocado en FLIT no existe en FLITO para operar.
 // Sobre el layout nuevo de Gestión Trámites (bloque 4): chip Anulado/Revocado, casilla deshabilitada con el
@@ -51,6 +52,10 @@ async function montarBandeja(page: Page, opts: { impuesto409?: boolean } = {}) {
 }
 
 const fila = (page: Page, idFlit: string) => page.getByRole('row').filter({ hasText: idFlit });
+
+// Épica #15021 (bloque 5, [R6]): las colas piden solo los retiros, `GET /flito/avisos?tipo=solicitud_retirada`; la
+// campana pide la lista completa. El mock exige ese filtro: sin él, la cola mostraría también los de logística.
+const AVISOS_RETIROS = /\/api\/flito\/avisos\?tipo=solicitud_retirada$/;
 
 test.describe('Épica #14707 — trámite muerto en Gestión Trámites (layout del bloque 4)', () => {
   test('fila anulada (abortado) y revocada: chip, casilla deshabilitada con motivo, sin acciones y «Descartado»', async ({ page }) => {
@@ -137,7 +142,7 @@ test.describe('Épica #14707 — aviso de retiros en la cola SOAT', () => {
       body: JSON.stringify({ companias: [], organismos: [], proveedores: [], concesiones: [] }) }));
     await page.route(/\/api\/flito\/soat\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 50 }) }));
-    await page.route(/\/api\/flito\/avisos$/, (route) => (avisos === 'ok'
+    await page.route(AVISOS_RETIROS, (route) => (avisos === 'ok'
       ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ avisos: lista, noVistos: lista.length }) })
       : route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) })));
     await page.route(/\/api\/flito\/avisos\/visto$/, (route) => {
@@ -250,7 +255,7 @@ async function montarColaSoat(page: Page, opts: { avisos?: unknown[]; enviar409?
   await page.route(/\/api\/flito\/parametrizacion\/proveedores\/selector\?servicio=soat$/, (r) => r.fulfill(json([])));
   await page.route(/\/api\/flito\/soat\/facetas/, (r) => r.fulfill(json({ companias: [], organismos: [], proveedores: [], concesiones: [] })));
   await page.route(/\/api\/flito\/soat\?/, (r) => { gets.push(r.request().url()); return r.fulfill(json({ items: [SOAT_PENDIENTE], total: 1, page: 1, pageSize: 50 })); });
-  await page.route(/\/api\/flito\/avisos$/, (r) => r.fulfill(json({ avisos: opts.avisos ?? [], noVistos: (opts.avisos ?? []).length })));
+  await page.route(AVISOS_RETIROS, (r) => r.fulfill(json({ avisos: opts.avisos ?? [], noVistos: (opts.avisos ?? []).length })));
   await page.route(/\/api\/flito\/avisos\/visto$/, (r) => { vistos.push(r.request().postDataJSON()); return r.fulfill(json({ marcados: 1 })); });
   if (opts.enviar409) await page.route(/\/api\/flito\/soat\/enviar$/, (r) => r.fulfill(NO_VIGENTE_409));
   return { gets, vistos };
@@ -261,7 +266,7 @@ async function montarColaImpuestos(page: Page, opts: { avisos?: unknown[]; envia
   const vistos: unknown[] = [];
   await page.route(/\/api\/flito\/impuestos\/facetas/, (r) => r.fulfill(json({ companias: [], organismos: [], concesiones: [] })));
   await page.route(/\/api\/flito\/impuestos\?/, (r) => { gets.push(r.request().url()); return r.fulfill(json({ items: [IMPUESTO_PENDIENTE], total: 1, page: 1, pageSize: 50 })); });
-  await page.route(/\/api\/flito\/avisos$/, (r) => r.fulfill(json({ avisos: opts.avisos ?? [], noVistos: (opts.avisos ?? []).length })));
+  await page.route(AVISOS_RETIROS, (r) => r.fulfill(json({ avisos: opts.avisos ?? [], noVistos: (opts.avisos ?? []).length })));
   await page.route(/\/api\/flito\/avisos\/visto$/, (r) => { vistos.push(r.request().postDataJSON()); return r.fulfill(json({ marcados: 1 })); });
   if (opts.enviar409) await page.route(/\/api\/flito\/impuestos\/enviar$/, (r) => r.fulfill(NO_VIGENTE_409));
   return { gets, vistos };
@@ -401,7 +406,8 @@ test.describe('Épica #14707 — Logística: trámite muerto como histórico (D8
     await page.route(/\/api\/flito\/logistica\/actas$/, (r) => r.fulfill(json([])));
     await page.route(/\/api\/flito\/logistica\/buscar$/, (r) => r.fulfill(json({ items: [FILA, REVOCADA], total: 2, page: 1, pageSize: 50 })));
     await loginAs(page, OPERACIONES_USER);
-    await page.goto('/flito/logistica');
+    // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial › Todos los trámites aprobados».
+    await abrirTramites(page);
     const viva = page.getByRole('row', { name: /XYZ789/ });
     const muerta = page.getByRole('row', { name: /REV333/ });
     await expect(viva.getByRole('button', { name: 'Novedad de XYZ789' })).toBeVisible();

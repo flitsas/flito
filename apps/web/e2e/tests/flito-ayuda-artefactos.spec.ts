@@ -193,7 +193,11 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   test('HU #13769 AC4 — flito_logistica_ruta cita sus capturas NN-<paso>.png con alt y ≤ 200 KB', () => {
     const md = leer('apps/web/src/content/ayuda/flito_logistica_ruta.md');
     const imgs = [...md.matchAll(/!\[([^\]]+)\]\(\.\/flito_logistica_ruta\/(\d{2}-[a-z0-9-]+\.png)\)/g)];
-    expect(imgs.map((m) => m[2])).toEqual(['04-entregar.png', '05-sin-conexion.png']); // 01-03 dejaron de citarse con la HU #14111
+    // 01-03 dejaron de citarse con la HU #14111; con las paradas (Épica #15021, bloque 2) se citan las cinco, y B4-UI suma
+    // «Dónde entregar» (06) dentro del paso de la entrega, antes de la del formulario.
+    expect(imgs.map((m) => m[2])).toEqual([
+      '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '06-donde-entregar.png', '04-entregar.png', '05-sin-senal.png',
+    ]);
     for (const [, alt, archivo] of imgs) {
       expect(alt.trim().length, archivo).toBeGreaterThan(10);
       expect(statSync(resolve(raiz, 'apps/web/public/ayuda/flito_logistica_ruta', archivo)).size, archivo).toBeLessThanOrEqual(200 * 1024);
@@ -241,13 +245,15 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     flito_bolsas: { version: '2.0', fecha: '2026-12-01', diagrama: 'ciclo-periodo.svg', capturas: [
       '01-cabecera-y-kpi.png', '02-companias.png', '03-crear-bolsa.png', '04-detalle-compania.png', '05-documentos.png'] },
     // Épica #13763: modo Proveedores (lo que cada proveedor cobra a FLITO) y selector «Ver tarifas de» (v2.0).
-    flito_tarifas: { version: '2.5', fecha: '2026-11-25', diagrama: 'vigencias.svg', capturas: [
+    // Épica #15021 — B3U-a: tercera tarifa de logística; 2.6. 2.7: aviso FLIT→cliente apunta a En FLIT / Programar entrega.
+    flito_tarifas: { version: '2.7', fecha: '2026-12-15', diagrama: 'vigencias.svg', capturas: [
       '01-elegir-compania.png', '02-fijar-valor.png', '03-historial.png'] },
     // Citadas en el orden de los pasos de la ficha (la 01 ilustra el paso 5, «Por tarifar»).
     flito_servicios_adicionales: { version: '1.6', fecha: '2026-11-25', diagrama: 'ciclo-tipo.svg', capturas: [
       '02-editar.png', '03-nuevo-tipo.png', '04-dados-de-baja.png', '01-catalogo.png'] },
     // Épica #13763: rediseño (Columnas, Más filtros, chips, acción + menú ⋮) y costo de proveedor (v2.0).
-    finanzas_reporte_costos: { version: '2.9', fecha: '2026-12-01', diagrama: 'tres-verbos.svg', capturas: [
+    // Épica #15021 — B3U-c: panel «Viajes» por viaje con «Aplicar tarifa» (v3.2). Sin captura nueva: ninguna muestra el panel.
+    finanzas_reporte_costos: { version: '3.3', fecha: '2026-12-15', diagrama: 'tres-verbos.svg', capturas: [
       '01-filtros-y-periodo.png', '02-mas-filtros.png', '03-tabla.png', '04-columnas.png',
       '05-costo-de-proveedor.png', '06-acciones-de-fila.png', '07-consolidado.png'] },
     finanzas_gastos_diarios: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: [
@@ -436,12 +442,37 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // HU #14116 — pestaña Viajes a cliente y paso de entrega; version 2.0 (cambio de fondo).
   // HU #14120 — pestaña Motivos de llegada; version 2.1.
   // HU #14121 — estado En FLIT en el filtro de Trámites y en Mis recogidas; 2.2 y 2.1.
+  // Bug #15022 — escáner de Mi ruta: cómo apuntar, aviso de código ajeno y número que empieza por LT; ruta 2.10.
+  // Épica #15021 — bloque 1a: «Sin recogida», «Lo gestiona el cliente» y el cierre en la línea de tiempo; 3.6.
+  // Épica #15021 — bloque 1b: pestaña Hoy (la recogida del día) primero, con sus tres capturas; 3.7.
+  // Épica #15021 — pieza N1: tramo FLIT→cliente con tarifa Entrega de FLIT a cliente; 3.8. 3.20: sin «Enviar a cliente» en En camino. 3.21: casilla «Despachar ahora» en Programar entrega.
+  // Épica #15021 — bloque 2: Mi ruta por paradas (marcar, cerrar con firma, sin señal, cambios que no se guardaron); ruta 2.11.
+  // Épica #15021 — bloque 2: «Novedades de la ruta» y el avance de cada OT en Hoy, motivos del sistema; 3.9 (07, 09-11 regeneradas).
+  // Épica #15021 — bloque 2, ronda 2: la cola por parada, la firma que pide el cierre y la licencia que cambió de parada; ruta 2.12.
+  // Épica #15021 — pieza B3U-b: pestañas En camino y En FLIT (12, 13 y 14) y «Despachar» con sesión (06); 3.10.
+  // Épica #15021 — pieza B4-UI: el selector de dirección (15 nueva, 14 regenerada) y la libreta de direcciones (16);
+  // Mi ruta: «Dónde entregar», «Recoger en FLIT y entregar», «Desde FLIT» y el viaje a FLIT sin firma (06 nueva, 04
+  // regenerada); 3.11 y ruta 2.13.
+  // Épica #15021 — bloque 5: consola por etapas, Configuración (con «Direcciones de entrega», 16 regenerada), Historial
+  // por placa y campana de avisos (3.12); «Activar avisos» en Mi ruta (ruta 2.14).
+  // Épica #15055 — B4: dirección de entrega en el acta (ruta 2.15). B1a: «Configuración › Documentos que se recogen»
+  // (3.14; capturas sin cambio: los nombres del catálogo de los fixtures son los de antes).
+  // Épica #15055 B1b (3.15): «Documentos de cada trámite» en «Mandar a recoger» (captura 17, en el paso 3) y Parámetros
+  // sin «Tipos de trámite que también llevan placa».
+  // Épica #15055 B2 (3.16): etapa «Cuenta» (captura 18, paso 28). 3.17: «Hoy» ya no da por encendida la logística de lo
+  // bloqueado (captura 10) y los viajes adicionales de un trámite agregado.
+  // Épica #15055 B3 (3.18): «Registrar viaje adicional» con el motivo del catálogo y quién lo hizo (capturas 02 y 03),
+  // «Motivos de viaje» (07) y «Ver viajes adicionales» en la etapa «Cuenta» (18).
+  // Épica #15021 (3.20): quitar «Enviar a cliente» de Recogido sin viaje; salida al cliente solo desde En FLIT.
+  // Épica #15021 (3.21): casilla «Despachar ahora» (default desmarcada) en Programar entrega.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.5', fecha: '2026-11-25', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.21', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
+      '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '17-hoy-documentos-de-cada-tramite.png', '12-en-camino.png', '13-en-flit.png',
+      '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
-      '08-entregas.png', '05-actas.png', '06-firmar-y-despachar.png', '07-motivos-de-llegada.png'] },
-    flito_logistica_ruta: { version: '2.9', fecha: '2026-11-25', diagrama: 'recorrido-mensajero.svg', capturas: [
-      '04-entregar.png', '05-sin-conexion.png'] },
+      '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '16-direcciones-de-entrega.png', '18-cuenta.png'] },
+    flito_logistica_ruta: { version: '2.15', fecha: '2026-12-14', diagrama: 'recorrido-mensajero.svg', capturas: [
+      '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '06-donde-entregar.png', '04-entregar.png', '05-sin-senal.png'] },
   };
 
   for (const [clave, esperado] of Object.entries(LOGISTICA_13773)) {

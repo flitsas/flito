@@ -22,6 +22,7 @@ import { audit } from '../../shared/middleware/audit.js';
 import {
   AmbitoReglaProveedor,
   CONCEPTOS_TARIFA,
+  DESTINOS_LOGISTICA,
   EstadoImpuesto,
   ModalidadOrganismo,
   ORGANISMOS_TRANSITO,
@@ -31,6 +32,7 @@ import {
   TARIFA_VALOR_MAX,
   tipoTramiteTarifaDe,
   esConceptoLogistica,
+  type DestinoLogistica,
   type ResultadoReconciliacion,
 } from '@operaciones/shared-types';
 import {
@@ -40,7 +42,7 @@ import { reconciliarCompania, reconciliarOrganismo, resumenAudit } from './flito
 import { leerArranques } from '../flito-sync/reconciliar-por-modalidad.js';
 import { clienteVigente } from '../clients/cliente-operable.js';
 import {
-  ProveedorLogisticaNoUsableError, ProveedorLogisticaRequeridoError, exigirProveedorLogisticaUsable, exigirProveedorSiEncendida, reasignarLicenciasDeCompania,
+  ProveedorLogisticaNoUsableError, ProveedorLogisticaRequeridoError, exigirProveedorLogisticaUsable, exigirProveedorSiEncendida, reasignarDocumentosDeCompania,
 } from './flito-logistica-proveedor-compania.service.js';
 import { parseFechaQuery } from '../../shared/utils/fecha-rango.js';
 import {
@@ -88,6 +90,7 @@ const COLUMNAS_COMPANIA_DTO = {
   logisticaAutogestionable: clients.logisticaAutogestionable,
   flitoProveedorLogisticaId: clients.flitoProveedorLogisticaId,
   logisticaPermiteParcial: clients.logisticaPermiteParcial,
+  logisticaDestino: clients.logisticaDestino,
   flitoCarpetaStorage: clients.flitoCarpetaStorage,
   flitoToleranciaValorImpuesto: clients.flitoToleranciaValorImpuesto,
 } as const;
@@ -121,6 +124,10 @@ function companiaDto(c: FilaCompania) {
     // HU #14104 — proveedor que maneja la logística (uuid de una empresa; `null` = sin asignar).
     proveedorLogisticaId: c.flitoProveedorLogisticaId,
     logisticaPermiteParcial: c.logisticaPermiteParcial,
+    // Épica #15021 (G7) — destino POR DEFECTO de lo que el mensajero recoge al cerrar la OT: `flit` (oficina) o
+    // `cliente` (entrega directa). El cierre lo lee vigente (`FOR SHARE`), así que un cambio rige para las OT
+    // que se cierren desde ese momento (S8). Es parametrización, no dato personal.
+    logisticaDestino: c.logisticaDestino as DestinoLogistica,
     carpetaStorage: c.flitoCarpetaStorage,
     toleranciaValorImpuesto: Number(c.flitoToleranciaValorImpuesto),
   };
@@ -140,6 +147,8 @@ const actualizarCompaniaSchema = z.object({
   // HU #14104: `null` explícito = quitar el proveedor (solo válido con la logística apagada).
   proveedorLogisticaId: z.string().guid().nullable().optional(),
   logisticaPermiteParcial: z.boolean().optional(),
+  // Épica #15021 (G7): fuera del enum → 400 con el mensaje de Zod (sin guarda nueva: viaja con los generales).
+  logisticaDestino: z.enum(DESTINOS_LOGISTICA).optional(),
   carpetaStorage: z.string().max(300).nullable().optional(),
   toleranciaValorImpuesto: z.number().min(0, 'La tolerancia no puede ser negativa').optional(),
   // HU #12078. Sin el prefijo `flito` en el cuerpo, como `carpetaStorage` ↔ `flitoCarpetaStorage`.
@@ -157,7 +166,8 @@ const CAMPOS_SIN_TRAMITE = ['proveedorSoatSinTramiteId'];
 // HU #13967: `soatSinTramite` se IGNORA. No exige operación ni cuenta como campo; un cuerpo que solo
 // la trae pasa la guarda y cae en el 400 «Nada que actualizar» (la web siempre manda las dos claves).
 const CAMPOS_IGNORADOS = ['soatSinTramite'];
-const CAMPOS_GENERALES = ['logisticaPermiteParcial', 'carpetaStorage', 'toleranciaValorImpuesto'];
+// Épica #15021 (G7): `logisticaDestino` es parametrización de la logística como `logisticaPermiteParcial`: misma guarda.
+const CAMPOS_GENERALES = ['logisticaPermiteParcial', 'logisticaDestino', 'carpetaStorage', 'toleranciaValorImpuesto'];
 
 /** `null` = puede; `'vacio'` = el cuerpo no trae ningún grupo; si no, el grupo al que le faltó su operación. */
 async function grupoDenegadoCompania(req: Request): Promise<null | 'vacio' | 'general' | 'autogestion' | 'sinTramite'> {
@@ -213,6 +223,7 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
   if (cambios.logisticaAutogestionable !== undefined) set.logisticaAutogestionable = cambios.logisticaAutogestionable;
   if (cambios.proveedorLogisticaId !== undefined) set.flitoProveedorLogisticaId = cambios.proveedorLogisticaId;
   if (cambios.logisticaPermiteParcial !== undefined) set.logisticaPermiteParcial = cambios.logisticaPermiteParcial;
+  if (cambios.logisticaDestino !== undefined) set.logisticaDestino = cambios.logisticaDestino;
   if (cambios.carpetaStorage !== undefined) set.flitoCarpetaStorage = cambios.carpetaStorage;
   if (cambios.toleranciaValorImpuesto !== undefined) set.flitoToleranciaValorImpuesto = String(cambios.toleranciaValorImpuesto);
   // HU #13967: el proveedor ES el canal — uuid lo abre hacia ese proveedor, `null` lo cierra.
@@ -239,14 +250,15 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
   const cambiaProveedorLogistica = cambios.proveedorLogisticaId != null
     && cambios.proveedorLogisticaId !== previo.proveedorLogisticaId;
 
-  // Autogestionada = sin proveedor en sus licencias (decisión del agente en F4.2, declarada al humano): no se le reasigna
-  // ninguna. Al encender la logística, las suyas pasan al proveedor que conservaba.
+  // A quién pasan los documentos: al proveedor enviado o, al encender la logística sin enviarlo, al que conservaba. Si la
+  // compañía QUEDA autogestionada, al enviado solo le pasan los de los trámites agregados a la cuenta (ADR-0064); los demás
+  // no los gestiona FLITO y no se tocan. Apagarla sin enviar proveedor, o quitarlo (null), no reasigna nada.
   const autogestionadaFinal = cambios.logisticaAutogestionable ?? previo.logisticaAutogestionable;
-  const destinoLicencias = autogestionadaFinal
-    ? null : (cambios.proveedorLogisticaId ?? (previo.logisticaAutogestionable ? proveedorLogisticaFinal : null));
+  const destinoDocumentos = cambios.proveedorLogisticaId
+    ?? (!autogestionadaFinal && previo.logisticaAutogestionable ? proveedorLogisticaFinal : null);
 
   let updated: FilaCompania | undefined;
-  let licenciasReasignadas = 0;
+  let documentosReasignados = 0;
   let reconciliacion: ResultadoReconciliacion | null = null;
   try {
     // `returning()` PROYECTADO a lo que el DTO publica: ver `COLUMNAS_COMPANIA_DTO`.
@@ -257,12 +269,19 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
       // interbloqueo con el lote en vuelo que el retiro espera).
       const [antes] = await tx.select({
         soatAutogestionable: clients.soatAutogestionable, impuestosAutogestionable: clients.impuestosAutogestionable,
+        logisticaAutogestionable: clients.logisticaAutogestionable,
       }).from(clients).where(and(eq(clients.id, id), clienteVigente())).for('no key update');
       if (cambiaGestor) await exigirProveedorSoatUsable(tx, cambios.proveedorSoatSinTramiteId!);
       if (cambiaProveedorLogistica) await exigirProveedorLogisticaUsable(tx, cambios.proveedorLogisticaId!);
-      // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus LT pasan en esta transacción.
-      if (destinoLicencias != null) licenciasReasignadas = await reasignarLicenciasDeCompania(tx, id, destinoLicencias);
-      const filas = await tx.update(clients).set(set).where(and(eq(clients.id, id), clienteVigente()))
+      // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus documentos pasan en esta transacción.
+      if (destinoDocumentos != null) {
+        documentosReasignados = await reasignarDocumentosDeCompania(tx, id, destinoDocumentos, { soloAgregados: autogestionadaFinal });
+      }
+      // [P-C] Épica #15021: al encender la logística administrada (autogestionable true → false, leído bajo el bloqueo), la
+      // entrada a «Hoy» cuenta desde ahora: lo aprobado mientras la compañía se autogestionaba no entra a la recogida.
+      const habilitaLogistica = cambios.logisticaAutogestionable === false && antes?.logisticaAutogestionable === true;
+      const filas = await tx.update(clients).set(habilitaLogistica ? { ...set, logisticaHabilitadaEn: sql`now()` } : set)
+        .where(and(eq(clients.id, id), clienteVigente()))
         .returning(COLUMNAS_COMPANIA_DTO);
       // Épica #14713: después de escribir la configuración nueva (el retiro de SOAT la lee para `compartido`).
       if (antes && filas[0]) {
@@ -303,8 +322,9 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
 
   if (cambios.proveedorLogisticaId !== undefined) {
     cambiosDelCanal.push(`Proveedor de logística: ${cambios.proveedorLogisticaId ?? 'Sin proveedor'}`);
-    if (licenciasReasignadas > 0) cambiosDelCanal.push(`Licencias reasignadas: ${licenciasReasignadas}`);
   }
+  // Fuera del `if`: encender la logística sin enviar proveedor también los pasa, al que la compañía conservaba.
+  if (documentosReasignados > 0) cambiosDelCanal.push(`Documentos reasignados: ${documentosReasignados}`);
 
   await audit(req, {
     action: 'update',

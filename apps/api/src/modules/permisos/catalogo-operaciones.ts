@@ -55,6 +55,28 @@ const TAB = 'flito-tablero/flito-tablero.routes.ts';
 const BIT = 'flito-bitacora/flito-bitacora.routes.ts';
 const LOG = 'flito-logistica/flito-logistica.routes.ts';
 const LOGM = 'flito-logistica/flito-logistica-motivos.routes.ts'; // HU #14119
+const LOGDC = 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts'; // Épica #15055, B1a (ADR-0063)
+const LOGR = 'flito-logistica/flito-logistica-recogida.routes.ts'; // Épica #15021 (ADR-0062)
+// Épica #15021: los textos de las tres funciones de la recogida del día, idénticos a los de la 0360.
+const REC_VER = ['Ver la recogida', 'Consultar la recogida del día: los documentos por recoger, las recogidas enviadas, los mensajeros de cada proveedor, los parámetros y los festivos.'] as const;
+const REC_OPERAR = ['Enviar y operar la recogida', 'Mandar a recoger con su mensajero, marcar documentos en lote, devolverlos a pendientes, liberar una OT y ajustar parámetros, festivos, organismos en ruta y cierres históricos.'] as const;
+const REC_ASIGNAR = ['Cambiar el mensajero de una OT', 'Cambiar el mensajero de una OT ya enviada mientras el mensajero no la haya empezado.'] as const;
+const LOGD = 'flito-logistica/flito-logistica-direcciones.routes.ts'; // Épica #15021 (bloque 4)
+const LOGH = 'flito-logistica/flito-logistica-historial.routes.ts'; // Épica #15021, bloque 5
+const LOGF = 'flito-logistica/flito-logistica-flit.routes.ts'; // Épica #15021 (N2): la API de FLIT
+// Épica #15021 (bloque 4): los textos de las dos funciones de la libreta de direcciones, idénticos a los de la 0366.
+const DIR_VER = ['Ver las direcciones de entrega', 'Consultar la libreta de direcciones de entrega de una compañía para elegir a dónde se lleva una entrega.'] as const;
+// Épica #15021 (N2): el texto de la función nueva, idéntico al de la 0368, y los de las tres que reusa el router de FLIT
+// (los mismos de sus operaciones en `flito-logistica.routes.ts`).
+const FLIT_RECIBIR = ['Recibir en FLIT', 'Confirmar con su usuario lo que llega a FLIT con un mensajero o por correo, y marcar lo que no llegó.'] as const;
+const FLIT_CONSOLA_VER = ['Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'] as const;
+const FLIT_TRASLADO_REGISTRAR = ['Registrar un viaje de logística', 'Registrar el viaje a cliente de las LT de una compañía, con el precio congelado.'] as const;
+const FLIT_ACTAS_ENTREGAR = ['Entregar un acta', 'Registrar la entrega del acta en destino.'] as const;
+const DIR_GESTIONAR = ['Gestionar las direcciones de entrega', 'Agregar, editar y desactivar las direcciones de entrega de una compañía y marcar la predeterminada. Nunca se borran: desactivar conserva lo que ya salió en las actas.'] as const;
+// Épica #15021 (bloque 2): la ruta del mensajero reutiliza la función de «Recoger licencias» (marcar y cerrar la OT) y la
+// del escaneo (el extra). Mismos textos que sus rutas de siempre en `flito-logistica.routes.ts` (sin función nueva).
+const REC_CONFIRMAR = ['Confirmar la recogida con la firma del organismo', 'Registrar la firma del funcionario del organismo y generar un acta de organismo por compañía y consultar mis recogidas.'] as const;
+const DOC_ESCANEAR = ['Escanear un documento en campo', 'Registrar el paso de un documento leyendo su código de barras.'] as const;
 const BOL = 'flito-bolsas/flito-bolsas.routes.ts';
 const BCAT = 'flito-bolsas/flito-bolsas.catalogo.routes.ts'; // HU #13900
 const BCTR = 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts'; // HU #13907
@@ -306,10 +328,65 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOG} POST /actas/:id/devolucion`, 'logistica.actas.devolver', 'Devolver un acta', 'Registrar que el acta vuelve sin haberse entregado.'),
   op(`${LOG} POST /documentos/:id/reversar`, 'logistica.documento.reversar', 'Reversar un paso de logística', 'Deshacer el último movimiento registrado sobre el documento.'),
   // HU #14119: catálogo de motivos de llegada a FLIT (las 4 rutas, misma función).
-  op(`${LOGM} GET / [listar]`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
-  op(`${LOGM} POST /`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
-  op(`${LOGM} PATCH /:id`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
-  op(`${LOGM} PATCH /:id/estado`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
+  op(`${LOGM} GET / [listar]`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGM} POST /`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGM} PATCH /:id`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGM} PATCH /:id/estado`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} GET /`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} POST /`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} PATCH /:id`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} PATCH /:id/estado`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de viaje y documentos que se recogen. No se borra: el histórico los conserva.'),
+  // Épica #15021 (ADR-0062, §7.1): la recogida del día. Lectura → `ver`; Operaciones → `operar`; cambio de mensajero → `asignar`.
+  op(`${LOGR} GET /hoy`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /hoy/buscar`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /documentos/acciones`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /proveedores/:proveedorId/mensajeros`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /envios`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} PUT /ots/:otId/mensajero`, 'logistica.recogida.asignar', ...REC_ASIGNAR),
+  op(`${LOGR} POST /devoluciones`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} POST /ots/:otId/liberar`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /parametros`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} PUT /parametros`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /festivos`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /festivos`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} DELETE /festivos/:fecha`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /organismos`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} PUT /organismos/:codigo/en-ruta`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} POST /cierres-historicos/:tramiteId/reabrir`, 'logistica.recogida.operar', ...REC_OPERAR),
+  // Épica #15021 (bloque 4, 0366): la libreta de direcciones de entrega por compañía.
+  op(`${LOGD} GET /companias`, 'logistica.direcciones.ver', ...DIR_VER),
+  op(`${LOGD} GET /companias/:companiaId`, 'logistica.direcciones.ver', ...DIR_VER),
+  op(`${LOGD} POST /companias/:companiaId`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGD} PATCH /:id`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGD} POST /:id/predeterminada`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGD} POST /:id/desactivar`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  // Épica #15021, bloque 2 (la ruta del mensajero): marcar y cerrar → `confirmar`; el extra → `escanear`; novedades y
+  // avance de la OT → `ver`; resolver una novedad → `operar`. Sin función nueva ni siembra.
+  op(`${LOGR} POST /items/:itemId/marcar`, 'logistica.recogida.confirmar', ...REC_CONFIRMAR),
+  op(`${LOGR} POST /ots/:otId/extras`, 'logistica.documento.escanear', ...DOC_ESCANEAR),
+  op(`${LOGR} POST /ots/:otId/cerrar`, 'logistica.recogida.confirmar', ...REC_CONFIRMAR),
+  op(`${LOGR} GET /novedades`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /novedades/:id/resolver`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} GET /ots/:otId/items`, 'logistica.recogida.ver', ...REC_VER),
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta. Funciones ya sembradas (0360).
+  op(`${LOGR} POST /muro/buscar`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /muro/agregar`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} POST /muro/quitar`, 'logistica.recogida.operar', ...REC_OPERAR),
+  // Épica #15021, bloque 5: el historial por placa. Misma función (y mismos textos) que las otras lecturas del documento.
+  op(`${LOGH} POST /buscar`, 'logistica.consola.ver', 'Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'),
+  // Épica #15021 (N2, 0368): la API de FLIT. Solo `logistica.flit.recibir` es nueva; las demás reusan su función.
+  op(`${LOGF} GET /en-camino`, 'logistica.consola.ver', ...FLIT_CONSOLA_VER),
+  op(`${LOGF} GET /en-flit`, 'logistica.consola.ver', ...FLIT_CONSOLA_VER),
+  op(`${LOGF} GET /companias/:companiaId/mensajeros`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /recepciones`, 'logistica.flit.recibir', ...FLIT_RECIBIR),
+  op(`${LOGF} POST /recepciones/correo`, 'logistica.flit.recibir', ...FLIT_RECIBIR),
+  op(`${LOGF} POST /entregas-programadas`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /salidas-externas`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /lineas/aplicar-tarifa`, 'logistica.traslado.registrar', ...FLIT_TRASLADO_REGISTRAR),
+  op(`${LOGF} POST /traslados/:id/entregado-transportadora`, 'logistica.actas.entregar', ...FLIT_ACTAS_ENTREGAR),
+  // N2 (servicios), en línea: `guardar: true` en la dirección (programar y paquetería) agrega a la libreta de la compañía.
+  op(`${LOGF} POST /entregas-programadas [guardarDireccion]`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
+  op(`${LOGF} POST /salidas-externas [guardarDireccion]`, 'logistica.direcciones.gestionar', ...DIR_GESTIONAR),
 
   // ── Bolsas prepago ────────────────────────────────────────────────────────────────────────────
   op(`${BOL} GET /consolidado`, 'bolsas.consolidado.ver', 'Ver el consolidado de bolsas', 'Consultar el saldo agregado de todas las bolsas prepago.'),
@@ -458,6 +535,9 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGV} GET /tramites/:tramiteId/viajes`, 'logistica.viajes.ver', 'Ver los viajes adicionales de un trámite', 'Consultar los viajes adicionales de logística de un trámite y su total.'),
   op(`${LOGV} POST /tramites/:tramiteId/viajes`, 'logistica.viajes.registrar', 'Registrar un viaje adicional en un trámite', 'Añadir a un trámite no liquidado un viaje adicional de logística, copiando la tarifa vigente o fijando el precio a mano.'),
   op(`${LOGV} POST /viajes/masivo`, 'logistica.viajes.registrar', 'Registrar un viaje adicional en un trámite', 'Añadir a un trámite no liquidado un viaje adicional de logística, copiando la tarifa vigente o fijando el precio a mano.'), // mismo código y texto: el masivo comparte la función del individual (HU #14127)
+  op(`${LOGV} GET /viajes/opciones`, 'logistica.viajes.registrar', 'Registrar un viaje adicional en un trámite', 'Añadir a un trámite no liquidado un viaje adicional de logística, copiando la tarifa vigente o fijando el precio a mano.'), // ADR-0065 (Épica #15055, B3): las causales y los proveedores del registro
+  // ADR-0065 PR 2: el mes del proveedor reutiliza el reporte de costos (sin función nueva; textos byte a byte con el legado).
+  op(`${LOGV} POST /viajes/mes/buscar`, 'finanzas.reporte_costos.ver', 'Ver el reporte de costos', 'Leer y exportar el reporte de costos, su consolidado, su facturación electrónica y los soportes y viajes de un trámite.'),
   op(`${LOGV} DELETE /tramites/:tramiteId/viajes/:viajeId`, 'logistica.viajes.quitar', 'Quitar un viaje adicional de un trámite', 'Retirar de un trámite no liquidado un viaje adicional de logística registrado.'),
 
   // ── Sincronización FLITO ──────────────────────────────────────────────────────────────────────

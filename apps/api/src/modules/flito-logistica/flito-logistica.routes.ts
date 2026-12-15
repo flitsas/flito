@@ -14,6 +14,7 @@ import { exigirFuncion, tieneFuncion } from '../../shared/middleware/exigir-func
 import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, cerradaAlProveedor, soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import { enAlcanceLogistica, exigirPropioLogistica, exigirPropiosLogistica } from './flito-logistica.alcance.js';
+import { completarRutaFlit, conTramoDeActa, exigirDespachoDesdeFlitSinEnlace, filaPiiMiRuta, registrarLecturaRecogerEnFlit } from './flito-logistica-flit.service.js';
 import { consultarVehiculoLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esProyeccionCliente } from '../../shared/alcance-filas.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -22,6 +23,7 @@ import { candidatosDe, listarPendientes, resolverTramite } from './flito-logisti
 import { contarPendientesFirma, ltPendientesFirma } from './flito-logistica.pendientes-firma.js';
 import { misRecogidas, recogidaDetalle, revelarDocumentoFirmante } from './flito-logistica.firmante.js';
 import { escanearLimiter, recogidaConfirmarLimiter, revelarDocumentoLimiter, trasladoCicloLimiter, trasladoRegistrarLimiter, validarLtLimiter } from './flito-logistica.limitadores.js';
+import { escanearSchema, manualCampos } from './flito-logistica.escaneo-cuerpo.js';
 import {
   actaDetalle, anularTraslado, buscarIdempotencia, cerrarLote, despachar, despacharTraslado,
   destinoDeTraslado, devolverTraslado, entregar, entregarTraslado, firmarLlegadaFlit, consultarVehiculo, escanearLt, facetas,
@@ -150,13 +152,41 @@ router.get('/facetas', oQuienRegistraTraslados(exigirFuncion('logistica.consola.
 
 // GET /mi-ruta — ruta del mensajero (PWA): recogidas por organismo + entregas asignadas (CA-11).
 // HU #13426 (P-2): cerrada a la compañía. HU #14351: abierta al mensajero de proveedor, con sus viajes a FLIT (R4).
+// Épica #15021, bloque 2 (G1, G3): `MiRutaDto` con las paradas (OT abiertas), las entregas y los motivos elegibles.
+// `no-store`: la ruta guardada en el celular es la de la última respuesta, con su hora (P8).
+// Regla 16, B4-UI («Dónde entregar»): cada entrega trae la copia del acta (dirección, municipio, indicaciones, nombre y
+// teléfono del contacto; desde B4, de la libreta o la ficha de la compañía) y el mensajero la necesita para entregar.
+// Son datos personales: su lectura queda en UNA fila de `pii_access_log` por respuesta (`filaPiiMiRuta`), solo si alguna
+// entrega trae alguno o alguna tarjeta trae dirección o municipio; `camposAccedidos` = las columnas que vinieron con
+// valor, y el motivo, los conteos (sin ids ni PII). Paradas, ítems y novedades no proyectan columnas personales.
+// `logPiiAccess` falla abierto.
+// Épica #15021, N2 (G14): `completarRutaFlit` suma las tarjetas «Recoger en FLIT» y el `origen` de cada entrega, sin
+// tocar `miRuta`. La dirección y el municipio de una tarjeta cuentan en la misma fila (`recoger_en_flit=<m>` en el motivo,
+// solo si hay); el nombre de su compañía (`clients.name`) va a `registrarAccesoCliente`, una fila por tarjeta, como R7.
 router.get('/mi-ruta', soloSinEnlaceOProveedor(), exigirFuncion('logistica.ruta.ver'), async (req: Request, res: Response) => {
-  res.json(await miRuta(await ctxConPropiedad(req)));
+  res.set('Cache-Control', 'no-store');
+  const ctx = await ctxConPropiedad(req);
+  const ruta = await completarRutaFlit(await miRuta(ctx), ctx);
+  const filaPii = filaPiiMiRuta(ruta);
+  if (filaPii) await logPiiAccess(req, filaPii);
+  await registrarLecturaRecogerEnFlit(req, ruta);
+  res.json(ruta);
 });
 
-// GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero).
+// GET /actas — panel de despacho/entrega (todas las actas con su estado y mensajero). Épica #15021, N2 (G11): cada fila
+// con su tramo (`tramo`, una consulta; `null` sin traslado o del legado), sin contacto ni teléfono. La dirección de
+// entrega del tramo es dato personal (AGENTS.md §16): si alguna fila la trae, la lectura queda en `pii_access_log`
+// para todo alcance (falla abierto, con el fallo en el log).
 router.get('/actas', exigirFuncion('logistica.actas.listar'), async (req: Request, res: Response) => {
-  res.json(await listarActas(await alcanceDe(req)));
+  const filas = await conTramoDeActa(await listarActas(await alcanceDe(req)));
+  // Épica #15055: el municipio de la copia viaja con la dirección; cuenta igual aunque venga solo.
+  const conDireccion = filas.filter((f) => f.tramo?.direccionEntrega || f.tramo?.direccionMunicipio).length;
+  if (conDireccion) {
+    await logPiiAccess(req, {
+      resourceTipo: 'flito_logistica_acta', accion: 'search', camposAccedidos: ['direccion_entrega', 'direccion_municipio'], motivo: `filas=${conDireccion}`,
+    });
+  }
+  res.json(filas);
 });
 
 // GET /actas/:id — detalle del acta: documentos + bitácora del despacho (CA-13).
@@ -253,9 +283,8 @@ router.get('/:id', exigirFuncion('logistica.documento.ver'), async (req: Request
   res.json(esProyeccionCliente(alcance) ? { ...r, eventos: sinActor(r.eventos) } : r); // ídem acta
 });
 
-// Entrada de la LT: o el código PDF417 (`rawValue`) o el ingreso manual (placa + n.º de licencia del frente +
-// n.º de sustrato «LT…» del reverso). XOR. La placa va SIEMPRE en el body (PII), nunca en URL/query ni en logs.
-const manualCampos = { placa: z.string().trim().min(1).max(10), numeroLicencia: z.string().trim().min(1).max(40), numeroLt: z.string().trim().min(1).max(40) };
+// Entrada de la LT (XOR: el código PDF417 o el ingreso manual; la placa SIEMPRE en el body). `manualCampos` y el esquema
+// de `/escanear` viven en `flito-logistica.escaneo-cuerpo.ts`: la ruta del mensajero los reusa (Épica #15021, bloque 2).
 const xorEntrada = (b: { rawValue?: string; placa?: string; numeroLicencia?: string; numeroLt?: string }) => {
   const manual = b.placa !== undefined || b.numeroLicencia !== undefined;
   return b.rawValue !== undefined ? !manual : (b.placa !== undefined && b.numeroLicencia !== undefined && b.numeroLt !== undefined);
@@ -286,15 +315,6 @@ router.post('/consultar-vehiculo', soloSinEnlaceOProveedor(), exigirFuncion('log
   if (r !== undefined) res.json(r);
 });
 
-// POST /escanear — recogida de una LT desde su código PDF417 o ingresada a mano (match placa → recogida/novedad).
-// HU #14142: `tramiteId` (elige entre candidatos) y `dejarPendiente` son excluyentes; `organismoCodigo` solo aplica al pendiente.
-const escanearSchema = z.object({
-  rawValue: z.string().min(1).optional(), numeroLt: z.string().optional(), lat: z.string().optional(), lng: z.string().optional(),
-  placa: manualCampos.placa.optional(), numeroLicencia: manualCampos.numeroLicencia.optional(),
-  tramiteId: z.string().uuid().optional(), dejarPendiente: z.boolean().optional(), organismoCodigo: z.string().min(1).max(5).optional(),
-}).strict()
-  .refine((b) => b.rawValue !== undefined ? (b.placa === undefined && b.numeroLicencia === undefined) : (b.placa !== undefined && b.numeroLicencia !== undefined && b.numeroLt !== undefined), { message: 'rawValue o (placa, numeroLicencia, numeroLt)' })
-  .refine((b) => !(b.tramiteId && b.dejarPendiente), { message: 'tramiteId y dejarPendiente son excluyentes' });
 router.post('/escanear', soloSinEnlaceOProveedor(), exigirFuncion('logistica.documento.escanear'), escanearLimiter, async (req: Request, res: Response) => {
   const parsed = escanearSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Datos inválidos' }); return; }
@@ -325,6 +345,8 @@ router.post('/documentos/:id/novedad', exigirFuncion('logistica.documento.report
 });
 
 // POST /traslados — HU #14114 / #14122. `origen` solo se honra si destino = cliente.
+const MEDIO_TRASLADO_MANUAL_NO_ADMITIDO =
+  'El traslado manual solo admite mensajero: el correo y la paquetería se registran por la recepción por correo y las salidas externas';
 const trasladoLtSchema = z.object({
   documentoId: z.string().uuid(),
   motivoLlegadaId: z.string().uuid().optional(),
@@ -337,10 +359,17 @@ const trasladoSchema = z.object({
   lts: z.array(trasladoLtSchema).min(1).max(200),
   motivoLlegadaId: z.string().uuid().optional(),
   mensajeroId: z.number().int().positive().optional(),
+  // Épica #15021 (§7.3, decisión S1): el viaje manual solo va con mensajero. El servicio y el núcleo siguen
+  // admitiendo todos los medios para los tramos automáticos (recepción por correo, salidas externas).
+  medio: z.literal('mensajero', { error: MEDIO_TRASLADO_MANUAL_NO_ADMITIDO }).default('mensajero'),
 });
 router.post('/traslados', soloSinEnlaceOProveedor(), exigirFuncion('logistica.traslado.registrar'), trasladoRegistrarLimiter, async (req: Request, res: Response) => {
   const parsed = trasladoSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: la compañía, el destino y al menos una LT son obligatorios', codigo: 'DATOS_INVALIDOS' }); return; }
+  if (!parsed.success) {
+    // Otro medio es 400 con su propio mensaje; el resto de datos inválidos sigue en 422, como siempre.
+    if (parsed.error.issues.some((i) => i.path[0] === 'medio')) { res.status(400).json({ error: MEDIO_TRASLADO_MANUAL_NO_ADMITIDO, codigo: 'DATOS_INVALIDOS' }); return; }
+    res.status(422).json({ error: 'Datos inválidos: la compañía, el destino y al menos una LT son obligatorios', codigo: 'DATOS_INVALIDOS' }); return;
+  }
   // §6.4: 403 por lote antes de `LT_NO_ENCONTRADA`, `TRASLADO_COMPANIA_MIXTA` y demás: serían oráculos.
   const alcance = await alcanceDe(req);
   await exigirPropiosLogistica('documento', parsed.data.lts.map((l) => l.documentoId), alcance);
@@ -388,14 +417,19 @@ async function auditarCedulaReceptor(req: Request, firmaId: string | undefined):
 }
 
 // POST /traslados/:id/despachar — HU #14115. Reusa `logistica.actas.despachar`. Firma de Operaciones opcional.
+// Épica #15021, N2 (G12): P14, lo que sale de FLIT lo despacha solo personal de FLIT (403 `DESPACHO_SOLO_FLIT`); P15, con
+// sesión (sin `firmaEntrega`) el `entregaNombre` del cuerpo se descarta y el servicio pone el nombre de la sesión.
 router.post('/traslados/:id/despachar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.actas.despachar'), trasladoCicloLimiter, async (req: Request, res: Response) => {
   const id = uuidParam(req.params.id);
   if (!id.success) { res.status(404).json({ error: 'Viaje no encontrado', codigo: 'TRASLADO_NO_ENCONTRADO' }); return; }
   await exigirPropioLogistica('traslado', id.data, await alcanceDe(req));
   const parsed = despacharTrasladoSchema.safeParse(req.body);
   if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: el mensajero es obligatorio', codigo: 'DATOS_INVALIDOS' }); return; }
+  const { entregaNombre, ...conSesion } = parsed.data;
+  const datos = parsed.data.firmaEntrega ? { ...conSesion, entregaNombre } : conSesion;
   await conIdempotencia(req, res, async () => {
-    const r = await despacharTraslado(id.data, parsed.data, await ctxDe(req));
+    await exigirDespachoDesdeFlitSinEnlace({ trasladoId: id.data }, await alcanceDe(req));
+    const r = await despacharTraslado(id.data, datos, await ctxDe(req));
     await audit(req, { action: 'update', resource: 'flito_logistica_traslado', resourceId: id.data, detail: `Despacho a mensajero ${parsed.data.mensajeroId}` });
     return { body: r };
   }, 'traslados-despachar');
@@ -520,7 +554,10 @@ router.post('/actas/:id/despachar', soloSinEnlaceOProveedor(), exigirFuncion('lo
   const parsed = despacharSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'La firma de quien entrega es obligatoria' }); return; }
   await exigirPropioLogistica('acta', req.params.id, await alcanceDe(req));
-  const r = await ejecutar(res, async () => despachar(req.params.id, parsed.data, await ctxDe(req)));
+  const r = await ejecutar(res, async () => {
+    await exigirDespachoDesdeFlitSinEnlace({ actaId: req.params.id }, await alcanceDe(req)); // N2 (G12, P14)
+    return despachar(req.params.id, parsed.data, await ctxDe(req));
+  });
   if (r === undefined) return;
   await audit(req, { action: 'update', resource: 'flito_logistica_acta', resourceId: req.params.id, detail: `Despacho a mensajero ${parsed.data.mensajeroId}` });
   res.json(r);
@@ -568,18 +605,19 @@ router.post('/documentos/:id/reversar', cerradaAlProveedor(), exigirFuncion('log
   res.json({ ok: true });
 });
 
-// POST /recogidas/confirmar — confirma la recogida: UN firmante (firma y cédula cifrada, una sola vez) y UNA acta
+// POST /recogidas/confirmar — confirma la recogida: UN firmante (firma y, si viene, cédula cifrada [P3]) y UNA acta
 // de organismo por compañía (HU #14110, ADR-0030 §17.1). Las LT sin trámite llevan la firma y no acta.
 // Ni logs ni auditoría llevan nombre, cédula ni firma. Función propia; las LT ajenas exigen `operar_ajenas`.
 const recogidaSchema = z.object({
   organismoCodigo: z.string().trim().min(1).max(5),
   documentoIds: z.array(z.string().uuid()).min(1).max(200),
-  firmante: z.object({ nombre: z.string().trim().min(1).max(150), documento: z.string().trim().min(4).max(30), firma: z.string().min(1) }),
+  // [P3] Épica #15021, bloque 2: la cédula es opcional; si viene, el servicio exige 4 dígitos útiles (422).
+  firmante: z.object({ nombre: z.string().trim().min(1).max(150), documento: z.string().trim().max(30).optional(), firma: z.string().min(1) }),
   lat: z.string().max(20).optional(), lng: z.string().max(20).optional(),
 });
 router.post('/recogidas/confirmar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.recogida.confirmar'), recogidaConfirmarLimiter, async (req: Request, res: Response) => {
   const parsed = recogidaSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: el organismo, las LT y el nombre, la cédula y la firma del funcionario son obligatorios', codigo: 'DATOS_INVALIDOS' }); return; }
+  if (!parsed.success) { res.status(422).json({ error: 'Datos inválidos: el organismo, las LT, el nombre y la firma del funcionario son obligatorios', codigo: 'DATOS_INVALIDOS' }); return; }
   await exigirPropiosLogistica('documento', parsed.data.documentoIds, await alcanceDe(req)); // §6.4: antes de `LT_NO_ENCONTRADA` y `LT_DE_OTRO_ORGANISMO`
   await conIdempotencia(req, res, async () => {
     const r = await confirmarRecogida(parsed.data, await ctxConPropiedad(req));

@@ -6,15 +6,17 @@
 // HU #14349 y #14351 (ADR-0039 §6.3 y §6.4): también a `proveedor`, por el dueño estampado en cada fila, nunca por la
 // compañía: al cambiar de proveedor, el nuevo no ve las LT que entregó el anterior. Las actas exigen además la fecha de
 // corte (R17). La condición va SIEMPRE en el WHERE.
+// Épica #15021 (B4): también las compañías y las direcciones de la libreta (`condicionCompaniasLogistica`, recurso `direccion`).
 import { and, eq, inArray, ne, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
-  flitoLogisticaActas, flitoLogisticaCorteProveedor, flitoLogisticaDocumentos, flitoLogisticaRecogidaFirmantes,
-  flitoLogisticaTraslados, flitoTramites,
+  clients, flitoClienteDirecciones, flitoLogisticaActas, flitoLogisticaCorteProveedor, flitoLogisticaDocumentos,
+  flitoLogisticaRecogidaFirmantes, flitoLogisticaTraslados, flitoTramites,
 } from '../../db/schema.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { AlcanceAjenoError, condicionPorCompania, condicionPorProveedor } from '../../shared/alcance-filas.js';
-import { aprobadoSql } from './flito-logistica.aprobado.js';
+import { estadoPoolSql } from './flito-logistica.aprobado.js';
+import { companiaConLogisticaSql, tramiteGestionadoSql } from './flito-logistica.gestion.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NINGUNA_FILA: SQL = sql`false`;
@@ -26,15 +28,15 @@ const NINGUNA_FILA: SQL = sql`false`;
 const desdeElCorte = (col: AnyColumn): SQL => sql`${col} >= (SELECT ${flitoLogisticaCorteProveedor.corteEn} FROM ${flitoLogisticaCorteProveedor})`;
 
 /**
- * §6.3: el trámite de su LT, o el de su compañía si aún no tiene LT. La rama sin LT exige además compañía gestionada y
- * trámite aprobado: un trámite que no entró a la consola no se alcanza por id. El alias `d` evita chocar con el JOIN del listado.
+ * §6.3: el trámite de su LT, o el de su compañía si aún no tiene LT. La rama sin LT exige además un trámite que
+ * FLITO gestione (compañía encendida o agregado a la cuenta, ADR-0064) y en un estado del pool: lo demás no se alcanza por id. El alias `d` evita chocar con el JOIN del listado.
  */
 const tramitesDelProveedor = (proveedorId: string): SQL => sql`(
   EXISTS (SELECT 1 FROM flito_logistica_documentos d WHERE d.tramite_id = ${flitoTramites.id} AND d.proveedor_logistica_id = ${proveedorId})
   OR (NOT EXISTS (SELECT 1 FROM flito_logistica_documentos d WHERE d.tramite_id = ${flitoTramites.id})
-    AND ${aprobadoSql}
+    AND ${estadoPoolSql}
     AND EXISTS (SELECT 1 FROM clients c WHERE c.id = ${flitoTramites.companiaId}
-      AND c.flito_proveedor_logistica_id = ${proveedorId} AND c.logistica_autogestionable = false))
+      AND c.flito_proveedor_logistica_id = ${proveedorId} AND ${tramiteGestionadoSql(sql`c.logistica_autogestionable`)}))
 )`;
 
 /** Condición de alcance sobre los trámites del listado y las facetas. `undefined` = sin acotar. */
@@ -84,11 +86,39 @@ export const condicionFirmantesLogistica = (a: AlcanceResuelto): SQL | undefined
   return and(condicionPorProveedor(flitoLogisticaRecogidaFirmantes.proveedorLogisticaId, a), desdeElCorte(flitoLogisticaRecogidaFirmantes.firmadoEn));
 };
 
-type Recurso = 'acta' | 'documento' | 'tramite' | 'traslado' | 'firmante';
+/**
+ * Épica #15021 (B4): compañías de la libreta de direcciones. El proveedor alcanza las compañías GESTIONADAS y vigentes cuya
+ * logística presta hoy (`clients.flito_proveedor_logistica_id`, el vigente de ADR-0039). Gestionada = encendida, o apagada
+ * con algún trámite agregado a la cuenta y con logística pendiente (ADR-0064, `companiaConLogisticaSql`): su proveedor
+ * tiene que poder entregarlo y, entregado el último, pierde la libreta. Sin enlace, sin acotar; otro enlace, cero filas
+ * (las rutas de la libreta ya lo cierran con `soloSinEnlaceOProveedor`).
+ */
+export const condicionCompaniasLogistica = (a: AlcanceResuelto): SQL | undefined => {
+  if (a.enlace === 'ninguno') return undefined;
+  if (a.enlace !== 'proveedor' || !a.proveedorId) return NINGUNA_FILA;
+  return and(eq(clients.flitoProveedorLogisticaId, a.proveedorId), companiaConLogisticaSql())!;
+};
+
+/** B4: direcciones de la libreta, por su compañía (la misma condición de `condicionCompaniasLogistica`). */
+export const condicionDireccionesLogistica = (a: AlcanceResuelto): SQL | undefined => {
+  if (a.enlace === 'ninguno') return undefined;
+  if (a.enlace !== 'proveedor' || !a.proveedorId) return NINGUNA_FILA;
+  return sql`EXISTS (SELECT 1 FROM clients c WHERE c.id = ${flitoClienteDirecciones.companiaId}
+    AND c.flito_proveedor_logistica_id = ${a.proveedorId} AND ${companiaConLogisticaSql(sql`c.id`, sql`c.logistica_autogestionable`)} AND c.deleted_at IS NULL)`;
+};
+
+/**
+ * ADR-0039 §7.2: el nombre de un actor ajeno al proveedor llega nulo, con la misma forma. El que tiene su proveedor sí sale.
+ * Operaciones y compañía, sin cambio. Lo comparten la consola (`flito-logistica.consulta.ts`) y la línea de tiempo.
+ */
+export const ajenoAlProveedor = (a: AlcanceResuelto, actorProveedorId: string | null | undefined): boolean =>
+  a.enlace === 'proveedor' && (a.proveedorId === null || actorProveedorId !== a.proveedorId);
+
+type Recurso = 'acta' | 'documento' | 'tramite' | 'traslado' | 'firmante' | 'direccion';
 
 const TABLA = {
   acta: flitoLogisticaActas, documento: flitoLogisticaDocumentos, tramite: flitoTramites,
-  traslado: flitoLogisticaTraslados, firmante: flitoLogisticaRecogidaFirmantes,
+  traslado: flitoLogisticaTraslados, firmante: flitoLogisticaRecogidaFirmantes, direccion: flitoClienteDirecciones,
 } as const;
 
 /** Cuántos de estos ids alcanza la condición. Una consulta, con el alcance EN EL WHERE. */
@@ -101,7 +131,7 @@ async function contarPropios(recurso: Recurso, ids: string[], cond: SQL): Promis
 
 const CONDICION: Record<Recurso, (a: AlcanceResuelto) => SQL | undefined> = {
   acta: condicionActasLogistica, documento: condicionDocumentosLogistica, tramite: condicionTramitesLogistica,
-  traslado: condicionTrasladosLogistica, firmante: condicionFirmantesLogistica,
+  traslado: condicionTrasladosLogistica, firmante: condicionFirmantesLogistica, direccion: condicionDireccionesLogistica,
 };
 
 /** ¿Está el recurso dentro del alcance? Sin enlace, sí sin consultar. */

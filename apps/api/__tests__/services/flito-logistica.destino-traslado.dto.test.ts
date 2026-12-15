@@ -18,6 +18,14 @@ vi.mock('../../src/shared/redis.js', () => ({
 vi.mock('../../src/modules/flito-logistica/flito-logistica-precios.js', () => ({
   precioTrasladoDe: vi.fn(),
 }));
+// Épica #15021 (B2a): `miRuta` suma las paradas (`paradasDeRuta`) y los motivos elegibles; los prueban los
+// `*.pg.test.ts` de la recogida. Aquí se aíslan para seguir midiendo solo la parte de entregas.
+vi.mock('../../src/modules/flito-logistica/flito-logistica-recogida.ruta.js', async (original) => ({
+  ...(await original<object>()), paradasDeRuta: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../src/modules/flito-logistica/flito-logistica-motivos.service.js', async (original) => ({
+  ...(await original<object>()), listarMotivosElegibles: vi.fn().mockResolvedValue([]),
+}));
 
 const { listarActas, miRuta, actaDetalle } = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
 
@@ -63,15 +71,17 @@ describe('GET /actas — ActaFila gana punto y trasladoId', () => {
 });
 
 describe('GET /mi-ruta — destino y trasladoId', () => {
-  it('expone el punto como destino y trasladoId (incluido null); no trae punto ni cédula', async () => {
+  it('expone el punto como destino, trasladoId (incluido null) y «Dónde entregar» de la copia del acta (B4-UI); sin punto ni cédula', async () => {
     selectMock
       .mockReturnValueOnce(chain([
         {
-          actaId: ACTA, companiaNombre: 'ACME', direccionEntrega: 'Calle 1', contactoNombre: 'Luis',
+          actaId: ACTA, companiaNombre: 'ACME', direccionEntrega: 'Calle 1', direccionMunicipio: 'Loma Verde',
+          direccionIndicaciones: 'Portería norte', contactoNombre: 'Contacto Demo', contactoTelefono: '3000000000',
           punto: 'flit', trasladoId: TRASLADO,
         },
+        // Sin las columnas de B4: el push las normaliza a `null` (viajan siempre).
         {
-          actaId: ACTA2, companiaNombre: 'Beta', direccionEntrega: null, contactoNombre: null,
+          actaId: ACTA2, companiaNombre: 'Beta', direccionEntrega: null,
           punto: 'cliente', trasladoId: null,
         },
       ]))
@@ -80,12 +90,21 @@ describe('GET /mi-ruta — destino y trasladoId', () => {
 
     const ruta = await miRuta(CTX);
     expect(clavesDeSelect()).toEqual(expect.arrayContaining(['punto', 'trasladoId']));
-    expect(clavesDeSelect()).not.toEqual(expect.arrayContaining(['receptorDocumento', 'contactoDocumento', 'receptorNombre']));
-    expect(ruta.entregas[0]).toMatchObject({ actaId: ACTA, destino: 'flit', trasladoId: TRASLADO });
+    // Épica #15021, B4-UI: la copia del acta (dirección, municipio, indicaciones, contacto y teléfono); su lectura va en la
+    // fila de `pii_access_log` de `GET /mi-ruta`. Nunca la cédula del contacto ni la referencia a la libreta.
+    expect(clavesDeSelect()).toEqual(expect.arrayContaining([
+      'direccionEntrega', 'direccionMunicipio', 'direccionIndicaciones', 'contactoNombre', 'contactoTelefono',
+    ]));
+    for (const k of ['receptorDocumento', 'contactoDocumento', 'receptorNombre', 'direccionId']) expect(clavesDeSelect()).not.toContain(k);
+    expect(ruta.entregas[0]).toMatchObject({
+      actaId: ACTA, destino: 'flit', trasladoId: TRASLADO, direccionEntrega: 'Calle 1', direccionMunicipio: 'Loma Verde',
+      direccionIndicaciones: 'Portería norte', contactoNombre: 'Contacto Demo', contactoTelefono: '3000000000',
+    });
     expect(ruta.entregas[0]).not.toHaveProperty('punto');
     expect(ruta.entregas[1]).toMatchObject({ actaId: ACTA2, destino: 'cliente', trasladoId: null });
     expect(JSON.stringify(ruta.entregas[1])).toContain('"trasladoId":null');
-    expect(JSON.stringify(ruta.entregas)).not.toMatch(/cedula|cédula|receptorDocumento|punto/);
+    for (const k of ['direccionMunicipio', 'direccionIndicaciones', 'contactoNombre', 'contactoTelefono']) expect(ruta.entregas[1]).toHaveProperty(k, null);
+    expect(JSON.stringify(ruta.entregas)).not.toMatch(/cedula|cédula|receptorDocumento|contactoDocumento|direccionId|punto/);
   });
 });
 

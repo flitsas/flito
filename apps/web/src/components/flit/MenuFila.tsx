@@ -64,6 +64,9 @@ export function MenuFila({ etiqueta, opciones, onAbrir }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [activo, setActivo] = useState(0);
   const [pos, setPos] = useState<Posicion | null>(null);
+  // Épica #15021 (B4): dentro de un `FlitModal` (velo `.kit-velo`, z 60) el panel tiene que quedar por encima del velo;
+  // con su z 55 de siempre quedaba debajo y no recibía clics. Fuera de un modal no cambia nada.
+  const [enModal, setEnModal] = useState(false);
   const refBoton = useRef<HTMLButtonElement>(null);
   const refPanel = useRef<HTMLDivElement>(null);
   const refItems = useRef<(HTMLButtonElement | null)[]>([]);
@@ -77,6 +80,7 @@ export function MenuFila({ etiqueta, opciones, onAbrir }: Props) {
 
   const abrir = (indice: number) => {
     setActivo(indice);
+    setEnModal(!!refBoton.current?.closest('[data-flit-modal]'));
     setAbierto(true);
     onAbrir?.();
   };
@@ -189,7 +193,7 @@ export function MenuFila({ etiqueta, opciones, onAbrir }: Props) {
           aria-label={etiqueta}
           onKeyDown={teclaPanel}
           // Hasta medir, invisible: así no parpadea en (0,0).
-          className="menu-flotante menu-acciones !fixed z-[55] w-48 max-w-[calc(100vw-2rem)] overflow-hidden !px-2 !py-1"
+          className={`menu-flotante menu-acciones !fixed ${enModal ? 'z-[65]' : 'z-[55]'} w-48 max-w-[calc(100vw-2rem)] overflow-hidden !px-2 !py-1`}
           style={{
             top: pos?.top ?? 0,
             left: pos?.left ?? 0,

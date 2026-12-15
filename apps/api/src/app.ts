@@ -41,6 +41,7 @@ import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vis
 import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito-vistas-columnas.montaje.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
+import flitoAvisosPushRoutes from './modules/flito-avisos/flito-avisos-push.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
@@ -52,6 +53,12 @@ import flitoTorreDetalleRoutes from './modules/flito-torre/flito-torre.detalle.r
 import flitoLogisticaRoutes from './modules/flito-logistica/flito-logistica.routes.js';
 import flitoLogisticaViajesRoutes from './modules/flito-logistica/flito-logistica-viajes.routes.js';
 import flitoLogisticaMotivosRoutes from './modules/flito-logistica/flito-logistica-motivos.routes.js';
+import flitoLogisticaDocumentosCatalogoRoutes from './modules/flito-logistica/flito-logistica-documentos-catalogo.routes.js';
+import flitoLogisticaRecogidaRoutes from './modules/flito-logistica/flito-logistica-recogida.routes.js';
+import flitoLogisticaDireccionesRoutes from './modules/flito-logistica/flito-logistica-direcciones.routes.js';
+// Épica #15021, bloque 5
+import flitoLogisticaHistorialRoutes from './modules/flito-logistica/flito-logistica-historial.routes.js';
+import flitoLogisticaFlitRoutes from './modules/flito-logistica/flito-logistica-flit.routes.js';
 import flitoBolsasRoutes from './modules/flito-bolsas/flito-bolsas.routes.js';
 import flitoBolsasDocumentosRoutes from './modules/flito-bolsas-documentos/flito-bolsas-documentos.routes.js';
 import flitoComparendosRoutes from './modules/flito-comparendos/flito-comparendos.routes.js';
@@ -316,6 +323,9 @@ export function createApp() {
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
+  // Épica #15021 (ADR-0062 (f) W1): el web push va ANTES del router general, que si no correría su `authMiddleware`
+  // también para `/push/*`. Mismas reglas: personal, sin `conAlcance`, rutas en `RUTAS_TRANSVERSALES`.
+  app.use('/api/flito/avisos/push', flitoAvisosPushRoutes);
   app.use('/api/flito/avisos', flitoAvisosRoutes);
   // Épica #14821 (ADR-0054): jerarquía de compañías de concesión, SOLO LECTURA. SIN `conAlcance`: cerrada a todo enlace
   // (`guardiaFrontera`); cada ruta exige `clients.clientes.ver`.
@@ -332,6 +342,18 @@ export function createApp() {
   app.use('/api/flito/torre', flitoTorreRoutes);
   // HU #14119: catálogo de motivos de llegada a FLIT. ANTES del router con `GET /:id`.
   app.use('/api/flito/logistica/motivos-llegada', conAlcance('logistica', flitoLogisticaMotivosRoutes));
+  // Épica #15055, B1a (ADR-0063): catálogo de documentos que se recogen. ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/documentos-recogida', conAlcance('logistica', flitoLogisticaDocumentosCatalogoRoutes));
+  // Épica #15021 (ADR-0062): la recogida del día, en SINGULAR. ANTES del router con `GET /:id`; casa por segmento
+  // completo, así que no intercepta las rutas `/recogidas/…` del router principal.
+  app.use('/api/flito/logistica/recogida', conAlcance('logistica', flitoLogisticaRecogidaRoutes));
+  // Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía. ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/direcciones', conAlcance('logistica', flitoLogisticaDireccionesRoutes));
+  // Épica #15021, bloque 5: el historial por placa (`POST /buscar`, la placa en el body). ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/historial', conAlcance('logistica', flitoLogisticaHistorialRoutes));
+  // Épica #15021, N2: la API de FLIT («En camino», «En FLIT», programar, salida externa, aplicar tarifa y «La
+  // transportadora entregó»). ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/flit', conAlcance('logistica', flitoLogisticaFlitRoutes));
   app.use('/api/flito/logistica', conAlcance('logistica', flitoLogisticaRoutes));
   // Viajes adicionales de logística por trámite (HU #12619): misma URL base, fichero hermano
   // (`/tramites/:tramiteId/viajes` no choca con el `GET /:id` del router legado).

@@ -245,14 +245,27 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // lectura (`GET /clases-bajo-cilindraje`) es la 3.ª ruta de `impuestos.cola.ver`.
       ['impuestos.clases_bajo_cilindraje.editar', 2], ['impuestos.cola.ver', 3],
       ['impuestos.tramite.certificar', 3],
-      ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 2], // HU #14353: +GET /actas/:id/mensajeros
-      ['logistica.consola.ver', 3], // HU #14351: +POST /buscar
-      ['logistica.documento.escanear', 2], ['logistica.documento.resolver_tramite', 3],
+      ['logistica.actas.despachar', 3], ['logistica.actas.devolver', 2], ['logistica.actas.entregar', 3], // HU #14353: +GET /actas/:id/mensajeros; Épica #15021 (N2): +POST /flit/traslados/:id/entregado-transportadora
+      ['logistica.consola.ver', 6], // HU #14351: +POST /buscar; Épica #15021, bloque 5: +POST /historial/buscar; Épica #15021 (N2): +GET /flit/en-camino y +GET /flit/en-flit
+      // Épica #15021 (0366, B4): la libreta de direcciones. `ver` guarda las 2 lecturas (compañías y la libreta de una
+      // compañía); `gestionar` las 4 escrituras (agregar, editar, marcar la predeterminada y desactivar) y, desde N2
+      // (servicios), `guardar: true` en línea en la API de FLIT (programar y paquetería, una guarda cada una).
+      ['logistica.direcciones.gestionar', 6], ['logistica.direcciones.ver', 2],
+      // Épica #15021, bloque 2: +POST /ots/:otId/extras de la ruta del mensajero.
+      ['logistica.documento.escanear', 3], ['logistica.documento.resolver_tramite', 3],
       ['logistica.documento.ver', 3], // HU #14124: GET /:id y las dos líneas de tiempo
-      ['logistica.motivos.gestionar', 4], // HU #14119: las 4 rutas del catálogo de motivos
-      ['logistica.recogida.confirmar', 4],
-      ['logistica.traslado.registrar', 2], // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]
-      ['logistica.viajes.registrar', 2],
+      ['logistica.flit.recibir', 2], // Épica #15021 (N2, 0368): POST /flit/recepciones y POST /flit/recepciones/correo
+      ['logistica.motivos.gestionar', 8], // HU #14119: las 4 rutas del catálogo de motivos; Épica #15055 (B1a): + las 4 del catálogo de documentos
+      ['logistica.recogida.confirmar', 6], // Épica #15021, bloque 2: +marcar un ítem y +cerrar la OT
+      // Épica #15021 (0360): la recogida del día. `ver` guarda las 6 lecturas (hoy ×2, mensajeros, parámetros, festivos y
+      // organismos en ruta); `operar` las 9 operaciones (lote, envío, devolución, liberar OT, parámetros, festivos ×2,
+      // organismo en ruta y reabrir). Bloque 2 (la ruta del mensajero): `ver` +2 (novedades y avance de la OT) y
+      // `operar` +1 (resolver una novedad).
+      ['logistica.recogida.operar', 12], ['logistica.recogida.ver', 9], // Épica #15055 (B2): + agregar y quitar; + buscar del muro
+      // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]. Épica #15021 (N2): + los mensajeros
+      // para programar, programar entrega, salida externa y aplicar tarifa, del router de FLIT.
+      ['logistica.traslado.registrar', 6],
+      ['logistica.viajes.registrar', 3], // Épica #15055 (B3): + GET /viajes/opciones
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).
       // HU #14332–#14335: la gestión unificada entra y las escrituras viejas salen; `crear` y `eliminar` quedan con una guarda.
       // Épica #14713: `GET /organismos/:codigo/reconciliaciones` y `GET /companias/:id/reconciliaciones` reutilizan la lectura de su ámbito.
@@ -298,9 +311,15 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['usuarios.usuario.listar', 2],
     ]);
     // HU #13427: las de HOY (con las operaciones nuevas que parten una guarda vieja), no las del mundo plano.
+    // Épica #15055 B3 PR 2 (ADR-0065): `POST /viajes/mes/buscar` reutiliza `finanzas.reporte_costos.ver` (código
+    // del legado en un fichero FLITO). La unión quita el doble conteo de ese solape.
     const deHoy = catalogoDeOperaciones();
-    expect(deHoy).toHaveLength(porCodigoFlito.size + codigosLegado.size);
+    const codigosUnicos = new Set([...porCodigoFlito.keys(), ...codigosLegado]);
+    expect(deHoy).toHaveLength(codigosUnicos.size);
     expect(new Set(deHoy.map((f) => f.codigo)).size).toBe(deHoy.length);
+    expect(codigosUnicos.has('finanzas.reporte_costos.ver')).toBe(true);
+    expect(porCodigoFlito.has('finanzas.reporte_costos.ver')).toBe(true);
+    expect(codigosLegado.has('finanzas.reporte_costos.ver')).toBe(true);
     // 25 de la HU #13421 + 13 de la HU #13422 + 42 de la HU #13423 + 11 de la HU #13427 (12 nuevas − el transitorio de Siigo)
     // + 3 de la HU #13428 (3 nuevas de clientes − el transitorio `clients.clientes.administrar` + `perfil.datos.ver`)
     // + 1 de la HU #13945 (`clients.clientes.estado`: impacto y estado del cliente comparten código)
@@ -356,6 +375,9 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       'flito-dr-flit/dr-flit.funciones.ts POST * [radicar_soporte]',
       'flito-dr-flit/dr-flit.funciones.ts POST * [usar_ia]',
       'flito-impuestos/flito-impuestos.routes.ts POST /export [incluirPago]',
+      // Épica #15021 (N2, servicios): `guardar: true` agrega a la libreta con `logistica.direcciones.gestionar`, en línea.
+      'flito-logistica/flito-logistica-flit.routes.ts POST /entregas-programadas [guardarDireccion]',
+      'flito-logistica/flito-logistica-flit.routes.ts POST /salidas-externas [guardarDireccion]',
       'flito-logistica/flito-logistica-motivos.routes.ts GET / [listar]',
       // HU #14351 (H3): las facetas pasan también con `traslado.registrar`, en línea.
       'flito-logistica/flito-logistica.routes.ts GET /facetas [registraTraslados]',

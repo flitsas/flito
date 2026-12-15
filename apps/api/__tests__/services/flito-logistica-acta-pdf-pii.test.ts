@@ -188,3 +188,57 @@ describe('HU #14112 — DTO de listado y detalle nunca traen cédula completa', 
     expect(r.body.acta).not.toHaveProperty('contactoDocumento');
   });
 });
+
+// Épica #15021 (B4; UX `docs/ux/logistica-direcciones-15021.md` §13 D8) — el acta imprime la copia completa de la
+// dirección (dirección, municipio e indicaciones) y NUNCA el teléfono del contacto.
+const { partirEnLineas } = await import('../../src/modules/flito-logistica/flito-logistica.acta-pdf.js');
+
+describe('Épica #15021 — el PDF imprime la dirección completa de la entrega, sin teléfono', () => {
+  const TELEFONO = '3000000101';
+  const generar = async (cab: Record<string, unknown>) => {
+    selectMock.mockReturnValueOnce(leyendo([{ ...cabConCifrado(), ...cab }])).mockReturnValueOnce(leyendo([DOC]));
+    updateMock.mockReturnValueOnce(chain([]));
+    await svc.generarActaPdf(ACTA, fakeReq);
+    return textoDibujado(uploadMock.mock.calls.at(-1)![3] as Buffer);
+  };
+
+  it('dirección, municipio e indicaciones; el teléfono de la dirección no se imprime', async () => {
+    const texto = await generar({
+      direccion: 'Calle 10 # 43-20, oficina 501', municipio: 'Loma Verde', indicaciones: 'Recepción del piso 5',
+      contactoNombre: 'Laura Demo', contactoTelefono: TELEFONO,
+    });
+    expect(texto).toContain('Dirección de entrega: Calle 10 # 43-20, oficina 501, Loma Verde');
+    expect(texto).toContain('Indicaciones: Recepción del piso 5');
+    expect(texto).not.toContain(TELEFONO);
+  });
+
+  it('acta de N1 (sin municipio ni indicaciones): la línea de siempre, sin «Indicaciones»', async () => {
+    const texto = await generar({ direccion: 'Calle 1', municipio: null, indicaciones: null });
+    expect(texto.split('\n')).toContain('Dirección de entrega: Calle 1');
+    expect(texto).not.toContain('Indicaciones');
+  });
+
+  it('texto libre largo, con saltos de línea o fuera de WinAnsi: se parte al ancho de la página y no rompe el PDF', async () => {
+    const larga = `Carrera ${'43A '.repeat(70)}`.trim(); // 287 caracteres (columna: 300)
+    const texto = await generar({ direccion: larga, municipio: 'Loma Verde', indicaciones: 'Piso 5\nTimbre ⌂ azul' });
+    const lineas = texto.split('\n');
+    const i = lineas.findIndex((l) => l.startsWith('Dirección de entrega: Carrera 43A'));
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(lineas[i + 1]).toMatch(/^43A( 43A)+/);
+    expect(lineas.slice(i, i + 4).join(' ')).toContain('43A, Loma Verde');
+    expect(texto).toContain('Indicaciones: Piso 5 Timbre ? azul');
+  });
+});
+
+describe('Épica #15021 — partirEnLineas', () => {
+  const medir = (s: string) => s.length; // un punto por carácter
+
+  it('parte por palabras sin pasar el ancho', () => {
+    expect(partirEnLineas('uno dos tres cuatro', 8, medir)).toEqual(['uno dos', 'tres', 'cuatro']);
+  });
+
+  it('una palabra más ancha que la línea se corta; vacío → sin líneas', () => {
+    expect(partirEnLineas('abcdefghij', 4, medir)).toEqual(['abcd', 'efgh', 'ij']);
+    expect(partirEnLineas('   ', 4, medir)).toEqual([]);
+  });
+});
