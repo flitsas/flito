@@ -11,12 +11,11 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { LlaveDocumento } from '@operaciones/shared-types';
 import {
-  clients, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaDocumentosCatalogo, flitoLogisticaRecogidaParametros,
-  flitoTramites, vehicles,
+  clients, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaDocumentosCatalogo, flitoTramites, vehicles,
 } from '../../db/schema.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { aprobadoSql } from './flito-logistica.aprobado.js';
-import { LogisticaError, type DbOrTx, type Tx } from './flito-logistica.base.js';
+import { LogisticaError, type Tx } from './flito-logistica.base.js';
 import { mapaCatalogoDocumentos, type MapaCatalogo } from './flito-logistica-documentos-catalogo.service.js';
 
 /**
@@ -38,9 +37,11 @@ export const tramiteEnLogisticaSql = (): SQL => sql`(${flitoTramites.companiaId}
 
 // ── Documentos esperados (Épica #15055, B1a; ADR-0063 §Reglas 2) ────────────────────────────────────────────────────
 //
-// `D` = las claves que se recogen por defecto: entradas del catálogo `activo AND por_defecto`. SOLO en B1a, por
-// convivencia, `D` incluye también `placa` cuando está activa y el tipo de trámite figura en
-// `tipos_tramite_con_placa` (la lista se retira en B1b).
+// `D` = las claves que se recogen por defecto: entradas del catálogo `activo AND por_defecto`. Desde B1b (ADR-0063
+// §Reglas 5) la placa ya no se agrega por tipo de trámite: `tipos_tramite_con_placa` no se lee ni se escribe. Las placas
+// ya materializadas siguen su ciclo; las virtuales por la lista desaparecen (sin backfill).
+//   · Solicitados (B1b, solo el envío): una clave activa que el operador suma en «Mandar a recoger» es un documento
+//     virtual más del trámite (`documentosDelPool` con `solicitadas`); `asegurarDocumentos` la materializa.
 //   · Materializados: cualquier documento del trámite en `generado` (o `gestion_cliente`, en «Hoy») se espera siempre,
 //     aunque su entrada esté inactiva o haya dejado de ser por defecto.
 //   · Virtuales: cada clave de `D` sin fila, solo si el trámite NO HA SALIDO (ningún documento suyo fuera de
@@ -50,10 +51,9 @@ export const tramiteEnLogisticaSql = (): SQL => sql`(${flitoTramites.companiaId}
 export const tramiteSalioSql = (): SQL => sql`EXISTS (SELECT 1 FROM ${flitoLogisticaDocumentos} sd
   WHERE sd.tramite_id = ${flitoTramites.id} AND sd.estado <> 'generado')`;
 
-/** Las claves de `D` para el trámite de la fila (subconsulta de una columna `clave`). Exige `flito_tramites` en el FROM. */
+/** Las claves de `D` (subconsulta de una columna `clave`): iguales para todo trámite. */
 export const clavesPorDefectoSql = (): SQL => sql`(SELECT dc.clave FROM ${flitoLogisticaDocumentosCatalogo} dc
-  WHERE dc.activo AND (dc.por_defecto OR (dc.clave = 'placa' AND ${flitoTramites.tipoTramite} = ANY (COALESCE(
-    (SELECT dp.tipos_tramite_con_placa FROM ${flitoLogisticaRecogidaParametros} dp LIMIT 1), '{}'::text[])))))`;
+  WHERE dc.activo AND dc.por_defecto)`;
 
 /** Hay alguna clave de `D` sin documento y el trámite no ha salido: queda al menos un documento virtual. */
 const virtualPorDefectoSql = (): SQL => sql`(NOT ${tramiteSalioSql()} AND EXISTS (SELECT 1 FROM ${clavesPorDefectoSql()} vk(clave)
@@ -78,13 +78,12 @@ export const documentoEsperadoSql = (): SQL => sql`(EXISTS (SELECT 1 FROM ${flit
 export const ESTADOS_ESPERADOS_HOY: readonly string[] = ['generado', 'gestion_cliente'];
 
 /**
- * `D` en memoria, con el mismo criterio que `clavesPorDefectoSql`: las claves por defecto de un trámite según su tipo.
- * `catalogo` completo (de `mapaCatalogoDocumentos`), `tiposConPlaca` de `tiposTramiteConPlaca` (B1a).
+ * `D` en memoria, con el mismo criterio que `clavesPorDefectoSql`: las claves activas y por defecto, en el orden del
+ * catálogo. `catalogo` completo (de `mapaCatalogoDocumentos`).
  */
-export function clavesPorDefecto(catalogo: MapaCatalogo, tiposConPlaca: readonly string[], tipoTramite: string | null): string[] {
-  const placaPorLista = tipoTramite !== null && tiposConPlaca.includes(tipoTramite);
+export function clavesPorDefecto(catalogo: MapaCatalogo): string[] {
   return [...catalogo.values()]
-    .filter((c) => c.activo && (c.porDefecto || (c.clave === 'placa' && placaPorLista)))
+    .filter((c) => c.activo && c.porDefecto)
     .sort((a, b) => a.orden - b.orden || a.clave.localeCompare(b.clave))
     .map((c) => c.clave);
 }
@@ -95,12 +94,6 @@ export function clavesPorDefecto(catalogo: MapaCatalogo, tiposConPlaca: readonly
  */
 export const fechaEntradaSql = (): SQL =>
   sql`GREATEST(COALESCE(${flitoTramites.fechaAprobacion}, ${flitoTramites.createdAt}), ${clients.logisticaHabilitadaEn})`;
-
-/** Q1: la lista de tipos de trámite que también llevan placa (una fila de parámetros; sin fila, ninguno). Solo B1a. */
-export async function tiposTramiteConPlaca(exec: DbOrTx): Promise<string[]> {
-  const [p] = await exec.select({ tipos: flitoLogisticaRecogidaParametros.tiposTramiteConPlaca }).from(flitoLogisticaRecogidaParametros).limit(1);
-  return p?.tipos ?? [];
-}
 
 // ── Materialización al primer toque ─────────────────────────────────────────────────────────────────────────────────
 
@@ -155,11 +148,10 @@ export async function asegurarDocumentos(
   const ids = new Map<string, string>();
   if (!unicas.length) return { ids, sinDatos: [] };
   const tramiteIds = [...new Set(unicas.map((l) => l.tramiteId))];
-  const [catalogo, tiposConPlaca] = [await mapaCatalogoDocumentos(tx), await tiposTramiteConPlaca(tx)];
+  const catalogo = await mapaCatalogoDocumentos(tx);
   const tramites = await tx.select({
     tramiteId: flitoTramites.id, organismoCodigo: flitoTramites.organismoCodigo, companiaId: flitoTramites.companiaId,
     companiaNit: flitoTramites.companiaNit, vehiculoId: flitoTramites.vehiculoId, placa: vehicles.plate,
-    tipoTramite: flitoTramites.tipoTramite,
   }).from(flitoTramites)
     .innerJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
     .where(inArray(flitoTramites.id, tramiteIds));
@@ -179,7 +171,7 @@ export async function asegurarDocumentos(
     if (!existe.has(claveDocumento(l)) && (!entrada || (!entrada.activo && o.fisico !== true))) { inactivas.push(l); continue; }
     porCrear.set(claveDocumento(l), l);
     if (salio.has(l.tramiteId)) continue;
-    for (const c of clavesPorDefecto(catalogo, tiposConPlaca, t.tipoTramite)) {
+    for (const c of clavesPorDefecto(catalogo)) {
       const hermana = { tramiteId: l.tramiteId, tipoDocumento: c };
       if (!existe.has(claveDocumento(hermana))) porCrear.set(claveDocumento(hermana), hermana);
     }

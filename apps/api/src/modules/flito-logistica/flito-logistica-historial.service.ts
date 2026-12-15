@@ -38,7 +38,7 @@ import { condicionActasLogistica, condicionDocumentosLogistica, condicionTramite
 import { aprobadoSql } from './flito-logistica.base.js';
 import { filasDeTramites } from './flito-logistica.consulta.js';
 import { cuentaParaAlerta, diasDesdeEntrada, fechaBogota } from './flito-logistica.dias-habiles.js';
-import { claveDocumento, clavesPorDefecto, tiposTramiteConPlaca } from './flito-logistica.elegibilidad.js';
+import { claveDocumento, clavesPorDefecto } from './flito-logistica.elegibilidad.js';
 import { mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe } from './flito-logistica-documentos-catalogo.service.js';
 import { leerDocumentosEnFlit } from './flito-logistica-flit.service.js';
 import { documentosDelPool, type DocumentoPool } from './flito-logistica-recogida.pool.js';
@@ -218,8 +218,8 @@ export async function buscarHistorialPlaca(
   if (!tramites.length) return { placa, tramites: [], truncado: false };
   const ids = tramites.map((t) => t.id);
 
-  const [filas, documentos, pool, tipos, cat] = await Promise.all([
-    filasDeTramites(ids, alcance), leerDocumentos(ids, alcance), documentosDelPool(db, { tramiteIds: ids, alcance }), tiposTramiteConPlaca(db),
+  const [filas, documentos, pool, cat] = await Promise.all([
+    filasDeTramites(ids, alcance), leerDocumentos(ids, alcance), documentosDelPool(db, { tramiteIds: ids, alcance }),
     mapaCatalogoDocumentos(db),
   ]);
   const docIds = documentos.map((d) => d.id);
@@ -246,7 +246,7 @@ export async function buscarHistorialPlaca(
     if (!fila) continue; // fuera del alcance de la tabla: no se muestra
     const suyos = documentos.filter((d) => d.tramiteId === t.id);
     // Épica #15055 (ADR-0063): lo que se recoge por defecto (`D`) más lo materializado, en el orden del catálogo.
-    const esperados = [...new Set([...clavesPorDefecto(cat, tipos, t.tipoTramite), ...suyos.map((d) => d.tipo)])]
+    const esperados = [...new Set([...clavesPorDefecto(cat), ...suyos.map((d) => d.tipo)])]
       .sort((a, b) => ordenDocumentoDe(cat, a) - ordenDocumentoDe(cat, b) || a.localeCompare(b));
     const docsDto: DocumentoHistorialDto[] = esperados.map((tipo) => {
       const doc = suyos.find((d) => d.tipo === tipo);

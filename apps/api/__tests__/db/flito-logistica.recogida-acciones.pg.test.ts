@@ -20,7 +20,7 @@ vi.mock('../../src/modules/flito-parametrizacion/flito-tarifas.service.js', () =
   tarifaDe: vi.fn().mockResolvedValue({ valor: 18500, origen: 'generica', vigenciaId: null }),
 }));
 
-const { HAY_BASE, conMundo, conteos, ctxDe, documento, lt, parametros, placa, rechazo, tramite } = await import('../helpers/recogida-mundo.js');
+const { HAY_BASE, conMundo, conteos, ctxDe, documento, lt, parametros, placa, placaPorDefecto, rechazo, tramite } = await import('../helpers/recogida-mundo.js');
 const { db } = await import('../../src/db/client.js');
 const { aplicarAccionDocumentos, omisionDeAccion } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.acciones.js');
 const { enviarRecogida } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.envio.js');
@@ -140,8 +140,10 @@ describe.skipIf(!HAY_BASE)('Épica #15021 — acciones en lote: la matriz de §3
 
   it('AC4: marcar la LT como in-house deja su placa esperada (se materializa en el mismo toque)', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { tipos: ['Traspaso'] });
-      const t = await tramite(m, { tipoTramite: 'Traspaso' });
+      // ADR-0063 B1b: la placa es hermana porque es de `D` (por defecto en el catálogo), no por el tipo de trámite.
+      await parametros(m);
+      await placaPorDefecto(m);
+      const t = await tramite(m);
       expect(await aplicar(m, 'in_house', [lt(t)], 'Lo trae el cliente')).toEqual({ aplicados: 1, omitidos: [] });
       const pool = await clasificarLlaves(db, [lt(t), placa(t)]);
       expect(pool.get(`${t}|licencia_transito`)?.situacion).toBe('in_house');

@@ -36,8 +36,15 @@ function doc(n: number, placa: string, cia: Cia, prov: Ref, org: Org, extra: Par
     nombreDocumento: esPlaca ? 'Placa' : 'Licencia de tránsito', ordenDocumento: esPlaca ? 20 : 10, documentoId: null, idFlit: `FLIT-E2E-${n}`, placa,
     tipoTramite: 'Matrícula inicial', ...cia, ...org, proveedorLogisticaId: prov.id, proveedorNombre: prov.nombre,
     tramiteCreadoEn: '2026-12-09T15:00:00.000Z', entroEn: '2026-12-11T15:00:00.000Z', dias: 1, alerta: false,
-    situacion: 'por_enviar', ...extra,
+    situacion: 'por_enviar', clavesTramite: [esPlaca ? 'placa' : 'licencia_transito'], ...extra,
   };
+}
+
+/** B1b (ADR-0063): `clavesTramite` = todas las claves de las filas del mismo trámite (igual en todas ellas). */
+function conClaves(docs: DocumentoHoyDto[]): DocumentoHoyDto[] {
+  const claves = new Map<string, string[]>();
+  for (const d of docs) claves.set(d.tramiteId, [...new Set([...(claves.get(d.tramiteId) ?? []), ...d.clavesTramite])]);
+  return docs.map((d) => ({ ...d, clavesTramite: claves.get(d.tramiteId) ?? d.clavesTramite }));
 }
 
 /** La recogida 1 de hoy: una OT (Bogotá · Transportes Demo Norte) con dos licencias de Concesionario Demo Centro. */
@@ -61,7 +68,7 @@ function estadoBase(): EstadoRecogidaHoy {
     hoy: HOY,
     operador: OPERADOR,
     proximoEnvio: `${HOY}T15:20:00.000Z`,
-    documentos: [
+    documentos: conClaves([
       doc(1, 'ZZA101', CIA_NORTE, NORTE, MANIZALES),
       doc(1, 'ZZA101', CIA_NORTE, NORTE, MANIZALES, { tipoDocumento: 'placa' }),
       doc(2, 'ZZB202', CIA_NORTE, NORTE, BOGOTA, { dias: 3, alerta: true }),
@@ -69,7 +76,7 @@ function estadoBase(): EstadoRecogidaHoy {
       doc(4, 'ZZD404', CIA_SUR, SUR, MANIZALES),
       doc(5, 'ZZE505', CIA_CENTRO, NORTE, BOGOTA, enOt1()),
       doc(6, 'ZZF606', CIA_CENTRO, NORTE, BOGOTA, enOt1()),
-    ],
+    ]),
     recogidas: [{ id: 'rec-e2e-1', numero: 1, estado: 'enviada', enviadaEn: ENVIADA_1, enviadaPorNombre: OPERADOR, documentos: 2, devueltos: 0, ots: 1 }],
     ots: [OT_1],
     mensajeros: {
@@ -81,7 +88,7 @@ function estadoBase(): EstadoRecogidaHoy {
       [SUR.id]: { proveedor: SUR, mensajeros: [{ id: 61, nombre: 'Laura Demo' }], ultimo: null },
     },
     parametros: {
-      diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5, tiposTramiteConPlaca: ['Matrícula inicial'],
+      diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5,
       actualizadoEn: '2026-12-01T15:00:00.000Z', actualizadoPorNombre: OPERADOR,
     },
     festivos: [],
@@ -211,6 +218,85 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
     const pendientes = page.getByRole('region', { name: 'Pendientes' });
     await expect(pendientes.getByRole('row', { name: /ZZC 303/ })).toHaveCount(0);
     await expect(pendientes.getByRole('row', { name: /ZZD 404/ })).toHaveCount(1);
+  });
+
+  test('B1b: «Documentos de cada trámite» va bajo el mensajero; quitar uno, sumar otro del catálogo y mandar las llaves finales', async ({ page }) => {
+    const { peticiones } = await abrirHoy(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZA 101' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZB 202' }).check();
+    await page.getByTestId('barra-lote').getByRole('button', { name: 'Mandar a recoger (2)' }).click();
+
+    const modal = page.getByRole('dialog', { name: 'Mandar a recoger' });
+    const principal = modal.getByLabel('Mensajero para toda la recogida');
+    await expect(principal).toHaveValue('51');
+    // El mensajero va arriba de todo; la sección de documentos, plegada y debajo.
+    const seccion = modal.getByTestId('documentos-del-envio');
+    const boton = modal.getByTestId('documentos-tramite');
+    await expect(boton).toHaveAttribute('aria-expanded', 'false');
+    await expect(seccion).toContainText('Licencia de tránsito en los 2. Puede sumar o quitar documentos en cada trámite.');
+    const [yMensajero, ySeccion] = await Promise.all([principal.boundingBox(), seccion.boundingBox()]);
+    expect(yMensajero && ySeccion && yMensajero.y < ySeccion.y).toBe(true);
+    await boton.click();
+    await expect(boton).toHaveAttribute('aria-expanded', 'true');
+
+    // ZZA 101 ya tiene la placa (pendiente, sin marcar en la página): no se ofrece. ZZB 202 no la tiene: se puede sumar.
+    const tr1 = seccion.getByTestId('tramite-FLIT-E2E-1');
+    const tr2 = seccion.getByTestId('tramite-FLIT-E2E-2');
+    await expect(tr1.getByRole('checkbox', { name: 'Licencia de tránsito' })).toBeChecked();
+    await expect(tr1.getByRole('checkbox', { name: /Placa/ })).toHaveCount(0);
+    await expect(tr1.getByRole('checkbox', { name: 'Sumar Tarjeta de operación' })).not.toBeChecked();
+    await expect(tr2.getByRole('checkbox', { name: 'Sumar Placa' })).not.toBeChecked();
+
+    // Vaciar ZZA 101 no bloquea: no va y sigue en pendientes.
+    await tr1.getByRole('checkbox', { name: 'Licencia de tránsito' }).uncheck();
+    await expect(tr1).toContainText('Sin documentos: no va en esta recogida y sigue en pendientes.');
+    const pie = modal.getByTestId('pie-envio');
+    await expect(pie).toHaveText('Sale Mensajero Demo con 1 documento.');
+    await expect(modal.getByRole('button', { name: 'Mandar a recoger (1)' })).toBeEnabled();
+
+    // Sumar la placa a ZZB 202: cuenta en el pie y en el botón.
+    await tr2.getByRole('checkbox', { name: 'Sumar Placa' }).check();
+    await expect(tr2.getByRole('checkbox', { name: 'Placa' })).toBeChecked();
+    await expect(pie).toHaveText('Sale Mensajero Demo con 2 documentos.');
+    await expect(seccion).toContainText('Licencia de tránsito en 1 · Placa en 1 · 1 trámite sin documentos.');
+
+    // Sin ningún documento, el envío se deshabilita con su motivo; volver a marcar lo habilita.
+    await tr2.getByRole('checkbox', { name: 'Licencia de tránsito' }).uncheck();
+    await tr2.getByRole('checkbox', { name: 'Placa' }).uncheck();
+    await expect(tr2.getByRole('checkbox', { name: 'Sumar Placa' })).not.toBeChecked();
+    await expect(pie).toHaveText('No queda nada marcado: marque al menos un documento.');
+    await expect(modal.getByRole('button', { name: 'Mandar a recoger (0)' })).toBeDisabled();
+    await tr2.getByRole('checkbox', { name: 'Licencia de tránsito' }).check();
+    await tr2.getByRole('checkbox', { name: 'Sumar Placa' }).check();
+    await modal.getByRole('button', { name: 'Mandar a recoger (2)' }).click();
+
+    await expect(modal).toBeHidden();
+    expect(peticiones.envios.map((e) => e.cuerpo)).toEqual([{
+      documentos: [llave(2), llave(2, 'placa')],
+      asignaciones: [{ organismoCodigo: '11001', proveedorLogisticaId: NORTE.id, mensajeroId: 51 }],
+    }]);
+    // Lo desmarcado sigue en pendientes.
+    await expect(page.getByRole('region', { name: 'Pendientes' }).getByRole('row', { name: /ZZA 101/ }).first()).toBeVisible();
+  });
+
+  test('B1b: el 409 de un documento sumado que el trámite ya tiene se explica en lenguaje de negocio, no el error crudo', async ({ page }) => {
+    await abrirHoy(page);
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZB 202' }).check();
+    await page.getByTestId('barra-lote').getByRole('button', { name: 'Mandar a recoger (1)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Mandar a recoger' });
+    const seccion = modal.getByTestId('documentos-del-envio');
+    await modal.getByTestId('documentos-tramite').click();
+    await seccion.getByTestId('tramite-FLIT-E2E-2').getByRole('checkbox', { name: 'Sumar Placa' }).check();
+    await page.route(/\/api\/flito\/logistica\/recogida\/envios$/, (route) => json(route, {
+      error: 'Hay documentos que no se pueden enviar', codigo: 'DOCUMENTOS_NO_ENVIABLES',
+      detalle: { documentos: [{ ...llave(2, 'placa'), motivo: 'no_pendiente' }] },
+    }, 409));
+    await modal.getByRole('button', { name: 'Mandar a recoger (2)' }).click();
+
+    await expect(modal).toBeHidden();
+    await expect(page.getByText(
+      'No se pudo sumar un documento porque el trámite ya lo tiene en otro estado: placa de ZZB 202. El otro sigue pendiente.')).toBeVisible();
+    await expect(page.getByText('Hay documentos que no se pueden enviar')).toHaveCount(0);
   });
 
   test('desmarca los registros en conflicto: la recogida sale sin ellos y siguen en pendientes', async ({ page }) => {
@@ -734,7 +820,9 @@ test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #1502
     }
     await guardar.click();
     await expect(page.getByText('Parámetros de la recogida guardados.')).toBeVisible();
-    expect(peticiones.parametros).toEqual([{ diasAlertaSinRecoger: 4, diasAlertaEnFlit: 5, tiposTramiteConPlaca: ['Matrícula inicial'] }]);
+    // B1b (ADR-0063): «Tipos de trámite que también llevan placa» salió de Parámetros y el PUT ya no lo envía.
+    expect(peticiones.parametros).toEqual([{ diasAlertaSinRecoger: 4, diasAlertaEnFlit: 5 }]);
+    await expect(page.getByText('Tipos de trámite que también llevan placa')).toHaveCount(0);
     // El resumen «Alerta desde N días…» se fue con el acordeón de «Hoy» (spec §6.3): lo guardado queda en el campo.
     await expect(campo).toHaveValue('4');
     await expect(guardar).toBeDisabled();

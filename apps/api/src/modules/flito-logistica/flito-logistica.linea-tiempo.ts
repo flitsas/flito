@@ -40,7 +40,7 @@ import {
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { ajenoAlProveedor } from './flito-logistica.alcance.js';
 import { LT, LogisticaError } from './flito-logistica.base.js';
-import { clavesPorDefecto, fechaEntradaSql, tiposTramiteConPlaca } from './flito-logistica.elegibilidad.js';
+import { clavesPorDefecto, fechaEntradaSql } from './flito-logistica.elegibilidad.js';
 import { mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe, type MapaCatalogo } from './flito-logistica-documentos-catalogo.service.js';
 
 const SIN_ENLACE: AlcanceResuelto = { enlace: 'ninguno' };
@@ -360,12 +360,11 @@ export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResu
   // Épica #15055 (ADR-0063): todos los documentos del trámite, de cualquier clave del catálogo.
   const docs = await db.select({ id: D.id, tipo: D.tipo }).from(D).where(eq(D.tramiteId, t.id));
   const docIds = docs.map((d) => d.id);
-  const [eventos, noLlego, cierres, tipos, cat] = await Promise.all([
-    hitosDeDocumentos(docIds, alcance), hitosNoLlego(docIds, alcance), hitosDeCierre(t.id, alcance), tiposTramiteConPlaca(db),
-    mapaCatalogoDocumentos(db),
+  const [eventos, noLlego, cierres, cat] = await Promise.all([
+    hitosDeDocumentos(docIds, alcance), hitosNoLlego(docIds, alcance), hitosDeCierre(t.id, alcance), mapaCatalogoDocumentos(db),
   ]);
-  // La entrada lleva los documentos que se recogen por defecto (`D`; en B1a, también la placa por tipo de trámite).
-  const esperados = clavesPorDefecto(cat, tipos, t.tipoTramite).map((c) => refDe(cat, c));
+  // La entrada lleva los documentos que se recogen por defecto (`D`; desde B1b sin la placa por tipo de trámite).
+  const esperados = clavesPorDefecto(cat).map((c) => refDe(cat, c));
   const entrada = t.entrada ? [hitoEntrada(t.id, t.entrada, esperados)] : [];
   return {
     documentoId: docs.find((d) => d.tipo === LT)?.id ?? null,

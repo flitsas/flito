@@ -650,15 +650,22 @@ export function textoResuelto(ots: readonly OtEnvio[], mensajeros: readonly Mens
  * 409 `DOCUMENTOS_NO_ENVIABLES`: qué pasó con lo marcado, leído en la lectura nueva. «Operador Dos envió la recogida 3 a
  * las 2:30 p. m. con 2 de los 5 documentos que usted tenía marcados. Los otros 3 siguen pendientes.»
  */
-export function textoOtroEnvio(marcados: number, afectadas: readonly LlaveDocumento[], fresco: Pick<HoyRecogidaDto, 'documentos' | 'recogidas'>): string {
+export function textoOtroEnvio(
+  marcados: number, afectadas: readonly LlaveDocumento[], fresco: Pick<HoyRecogidaDto, 'documentos' | 'recogidas'>,
+  /** ADR-0063: llave → «la placa de ZZA 101» de lo que el operador sumó en el modal (no estaba en pendientes). */
+  sumadas: ReadonlyMap<string, string> = new Map(),
+): string {
   const porLlave = new Map(fresco.documentos.map((d) => [llaveDe(d), d]));
   const porRecogida = new Map<string, number>();
   let correo = 0;
   let cliente = 0;
   let bloqueados = 0;
   let otros = 0;
+  const noSumadas: string[] = [];
   for (const k of afectadas) {
     const d = porLlave.get(llaveDe(k));
+    const sumada = sumadas.get(llaveDe(k));
+    if (sumada && !d) { noSumadas.push(sumada); continue; }
     if (d?.situacion === 'en_ot' && d.ot) porRecogida.set(d.ot.recogidaId, (porRecogida.get(d.ot.recogidaId) ?? 0) + 1);
     else if (d?.situacion === 'por_correo') correo += 1;
     else if (d?.situacion === 'in_house') cliente += 1;
@@ -679,6 +686,11 @@ export function textoOtroEnvio(marcados: number, afectadas: readonly LlaveDocume
   if (cliente) frases.push(`${cliente === 1 ? '1 ahora lo gestiona' : `${cliente} ahora los gestiona`} el cliente.`);
   if (bloqueados) frases.push(`${bloqueados === 1 ? '1 quedó bloqueado' : `${bloqueados} quedaron bloqueados`}: no se puede mandar a recoger.`);
   if (otros) frases.push(`${otros === 1 ? '1 ya no está pendiente' : `${otros} ya no están pendientes`}.`);
+  if (noSumadas.length) {
+    frases.push(noSumadas.length === 1
+      ? `No se pudo sumar un documento porque el trámite ya lo tiene en otro estado: ${noSumadas[0]}.`
+      : `No se pudieron sumar ${noSumadas.length} documentos porque sus trámites ya los tienen en otro estado: ${lista(noSumadas)}.`);
+  }
   const quedan = marcados - afectadas.length;
   frases.push(quedan > 0 ? (quedan === 1 ? 'El otro sigue pendiente.' : `Los otros ${quedan} siguen pendientes.`) : 'Le mostramos cómo quedó.');
   return frases.join(' ');

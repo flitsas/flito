@@ -398,7 +398,10 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
         const fresco = await recargar();
         setEnvio(null);
         setMarcados(new Set());
-        setAvisoOtroEnvio(fresco ? textoOtroEnvio(cuerpo.documentos.length, afectadas, fresco) : ENVIO_NADA_ENVIABLE);
+        // Lo que el operador sumó en el modal no estaba en la página: se nombra con la fila del modal (ADR-0063).
+        const enPagina = new Set(envio.docs.map(llaveDe));
+        const sumadas = new Map(ots.flatMap((o) => o.marcados).filter((d) => !enPagina.has(llaveDe(d))).map((d) => [llaveDe(d), objetoDoc(d)]));
+        setAvisoOtroEnvio(fresco ? textoOtroEnvio(cuerpo.documentos.length, afectadas, fresco, sumadas) : ENVIO_NADA_ENVIABLE);
         setEnfocar([FOCO_PENDIENTES]);
       } else if (codigo === 'MENSAJERO_DE_OTRO_PROVEEDOR') {
         const fresco = await recargar();
@@ -742,6 +745,7 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
       {envio && (
         <ModalEnvio key={envio.n} modo={envio.modo} antetitulo={envio.antetitulo} docs={envio.docs}
           marcados={envio.modo === 'enviar' ? vivos : undefined} onCambioMarca={envio.modo === 'enviar' ? onMarcarTodos : undefined}
+          catalogo={envio.modo === 'enviar' ? datos?.catalogoDocumentos : undefined}
           inicial={envio.modo === 'cambiar' ? envio.inicial : undefined} puedeDesmarcar={envio.modo === 'enviar' || puedeOperar}
           ocupado={enviando} error={errorEnvio} recarga={recargaMensajeros} restoreFocusRef={refPendientes} onCerrar={cerrarEnvio}
           onConfirmar={(r) => { void (envio.modo === 'enviar' ? confirmarEnvio(r) : confirmarCambio(r)); }} />
