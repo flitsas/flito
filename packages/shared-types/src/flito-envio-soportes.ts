@@ -376,3 +376,24 @@ export interface ReenviarSoportesRespuesta {
   outboxId: string;
   companiaId: number;
 }
+
+/**
+ * Ajustes globales del motor (Épica #14712): interruptor y remitente editables desde el sistema. Solo `admin`.
+ * Si no hay registro en BD (`origen: 'entorno'`), mandan `ENVIO_SOPORTES_CRON` y `SMTP_FROM`; con registro (`'sistema'`)
+ * mandan los valores guardados aunque la variable diga otra cosa. El registro se crea al primer guardado.
+ */
+export interface AjustesMotorEnvioSoportes {
+  /** Valor efectivo hoy (el que el motor aplica). */
+  habilitado: boolean;
+  /** Remitente efectivo hoy; `null` si no hay uno válido (el motor falla cerrado). */
+  remitente: string | null;
+  origen: 'sistema' | 'entorno';
+  actualizadoPor: string | null;
+  actualizadoEn: string | null;
+}
+
+/** `PUT /api/flito/envio-soportes/ajustes`. `remitente` vacío o `null` = sin remitente propio (cae a `SMTP_FROM`). */
+export interface GuardarAjustesMotorEnvioSoportesBody {
+  habilitado: boolean;
+  remitente: string | null;
+}
