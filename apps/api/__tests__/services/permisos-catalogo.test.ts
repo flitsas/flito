@@ -285,7 +285,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // organismos en ruta); `operar` las 9 operaciones (lote, envío, devolución, liberar OT, parámetros, festivos ×2,
       // organismo en ruta y reabrir). Bloque 2 (la ruta del mensajero): `ver` +2 (novedades y avance de la OT) y
       // `operar` +1 (resolver una novedad).
-      ['logistica.recogida.operar', 10], ['logistica.recogida.ver', 8],
+      ['logistica.recogida.operar', 12], ['logistica.recogida.ver', 9], // Épica #15055 (B2): + agregar y quitar; + buscar del muro
       // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]. Épica #15021 (N2): + los mensajeros
       // para programar, programar entrega, salida externa y aplicar tarifa, del router de FLIT.
       ['logistica.traslado.registrar', 6],

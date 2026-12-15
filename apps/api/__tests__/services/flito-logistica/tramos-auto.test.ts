@@ -186,6 +186,7 @@ describe('G6 — programar entrega', () => {
     await expect(auto.programarEntrega(programar(), ctxSinEnlace)).rejects.toMatchObject({ status: 422, codigo: 'MENSAJERO_NO_ASIGNABLE' });
     await expect(auto.programarEntrega(programar(), ctxProveedor)).rejects.toMatchObject({ status: 404, codigo: 'COMPANIA_NO_ENCONTRADA' });
     cola('clients', [compania({ autogestionable: true })]);
+    cola('flito_logistica_documentos', [{ id: D1 }]); // ADR-0064: algún documento de un trámite no agregado a la cuenta
     await expect(auto.programarEntrega(programar(), ctxSinEnlace)).rejects.toMatchObject({ status: 409, codigo: 'LOGISTICA_AUTOGESTIONADA' });
     expect(h.crearTramo).not.toHaveBeenCalled();
   });
@@ -314,7 +315,7 @@ describe('G3 — recepción por correo', () => {
       { companiaId: 5, costo: 12000.5, documentos: [llave('tr-a')] },
     ],
   });
-  function mundo(o: { situacionA?: string; companiaA?: number; estadoA?: string; vivaA?: { id: string; tipo: string }; enOt?: string[] } = {}) {
+  function mundo(o: { situacionA?: string; companiaA?: number; estadoA?: string; vivaA?: { id: string; tipo: string }; enOt?: string[]; vivos?: unknown[] } = {}) {
     h.clasificar.mockResolvedValue(new Map([
       ['tr-a|licencia_transito', enPool(o.companiaA ?? 5, D1, o.situacionA)],
       ['tr-b|licencia_transito', enPool(6, null, 'por_enviar')],
@@ -325,10 +326,11 @@ describe('G3 — recepción por correo', () => {
       [D2, { id: D2, tramiteId: 'tr-b', tipo: 'licencia_transito', estado: 'generado', organismoCodigo: '05001', companiaId: 6 }],
     ]));
     h.estadoRecogida.mockResolvedValue({ exclusionViva: new Map(o.vivaA ? [[D1, o.vivaA]] : []), enOt: new Set(o.enOt ?? []) });
-    cola('clients', [
-      { id: 5, nombre: 'ACME', documento: '900', proveedorId: PROV },
-      { id: 6, nombre: 'Beta', documento: '901', proveedorId: null },
-    ]);
+    cola('flito_logistica_documentos', o.vivos ?? []); // `exigirDocumentosVivos`
+    // `bloquearCompaniasDeDocumentos` (el proveedor vigente de los documentos) y, después, los datos de las compañías.
+    cola('flito_logistica_documentos', [{ id: D1, companiaId: 5, tramiteId: 'tr-a' }, { id: D2, companiaId: 6, tramiteId: 'tr-b' }]);
+    cola('clients', [{ id: 5, proveedorId: PROV, autogestionable: false }, { id: 6, proveedorId: null, autogestionable: false }]);
+    cola('clients', [{ id: 5, nombre: 'ACME', documento: '900' }, { id: 6, nombre: 'Beta', documento: '901' }]);
     h.crearTramo.mockResolvedValueOnce(tramo('costo_externo', T1)).mockResolvedValueOnce(tramo('costo_externo', T2));
   }
 
@@ -409,8 +411,7 @@ describe('G3 — recepción por correo', () => {
   });
 
   it('409 si, con los documentos ya bloqueados, alguno es de un trámite muerto: sin exclusiones ni tramos', async () => {
-    mundo();
-    cola('flito_logistica_documentos', [{ tramiteEstado: 'anulado', tramiteFlitEstado: null, tramiteIdFlit: 'F-1' }]);
+    mundo({ vivos: [{ tramiteEstado: 'anulado', tramiteFlitEstado: null, tramiteIdFlit: 'F-1' }] });
     await expect(auto.recibirPorCorreo(cuerpo() as never, ctxSinEnlace)).rejects.toMatchObject({ status: 409, name: 'TramiteNoVigenteError' });
     expect(h.bloquear).toHaveBeenCalledBefore(h.db.select as ReturnType<typeof vi.fn>);
     expect(h.eventos).not.toHaveBeenCalled();

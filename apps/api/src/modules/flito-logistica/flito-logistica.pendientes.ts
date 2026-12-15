@@ -15,6 +15,7 @@ import {
   flitoLogisticaRecogidaFirmantes, flitoTramites, users, vehicles,
 } from '../../db/schema.js';
 import { LT, LogisticaError, aprobadoSql, bloquearCompania, log, transicionar, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
+import { tramiteGestionadoSql } from './flito-logistica.gestion.js';
 import { cerrarNovedadesSinTramite } from './flito-logistica-recogida.novedades.js';
 
 export interface CandidatoPendiente {
@@ -48,7 +49,7 @@ const esUnica = (e: unknown): boolean => {
   return x?.code === '23505' || x?.cause?.code === '23505';
 };
 
-/** Trámites candidatos (aprobados, sin LT, compañía gestionable) de unos vehículos; agrupados por vehículo. */
+/** Trámites candidatos (aprobados, sin LT, gestionados por FLITO) de unos vehículos; agrupados por vehículo. */
 async function candidatosPorVehiculo(exec: DbOrTx, vehiculoIds: number[]): Promise<Map<number, Array<CandidatoPendiente & { organismo: string | null }>>> {
   const mapa = new Map<number, Array<CandidatoPendiente & { organismo: string | null }>>();
   if (!vehiculoIds.length) return mapa;
@@ -60,7 +61,7 @@ async function candidatosPorVehiculo(exec: DbOrTx, vehiculoIds: number[]): Promi
     .innerJoin(clients, eq(flitoTramites.companiaId, clients.id))
     .leftJoin(flitoLogisticaDocumentos, and(eq(flitoLogisticaDocumentos.tramiteId, flitoTramites.id), eq(flitoLogisticaDocumentos.tipo, LT)))
     .where(and(aprobadoSql, inArray(flitoTramites.vehiculoId, vehiculoIds), isNull(flitoLogisticaDocumentos.id),
-      sql`NOT coalesce(${clients.logisticaAutogestionable}, false)`))
+      tramiteGestionadoSql()))
     .orderBy(sql`${desc(flitoTramites.fechaAprobacion)} NULLS LAST`, asc(flitoTramites.id));
   // Orden determinista también en memoria: fecha de aprobación DESC (sin fecha al final), desempate por tramiteId.
   filas.sort((a, b) => {
@@ -121,10 +122,10 @@ export async function resolverTramite(documentoId: string, tramiteId: string, ct
       const [t] = await tx.select({
         id: flitoTramites.id, vehiculoId: flitoTramites.vehiculoId, organismoCodigo: flitoTramites.organismoCodigo,
         companiaId: flitoTramites.companiaId, companiaNit: flitoTramites.companiaNit,
-        aprobado: sql<boolean>`(${aprobadoSql})`, autogestionable: clients.logisticaAutogestionable,
+        aprobado: sql<boolean>`(${aprobadoSql})`, gestionado: sql<boolean>`(${tramiteGestionadoSql()} IS TRUE)`,
       }).from(flitoTramites).leftJoin(clients, eq(flitoTramites.companiaId, clients.id)).where(eq(flitoTramites.id, tramiteId));
       // HU #14346 (AC1): cliente antes que licencia (ADR-0039 §6.3); el dueño se lee con el bloqueo.
-      const proveedorId = t?.companiaId != null ? await bloquearCompania(tx, t.companiaId) : null;
+      const proveedorId = t?.companiaId != null ? await bloquearCompania(tx, t.companiaId, t.id) : null;
 
       const [doc] = await tx.select({
         id: D.id, estado: D.estado, vehiculoId: D.vehiculoId, organismoCodigo: D.organismoCodigo,
@@ -134,7 +135,7 @@ export async function resolverTramite(documentoId: string, tramiteId: string, ct
       if (doc.tramiteId !== null) throw new LtNoPendienteError();
 
       if (!t || t.vehiculoId !== doc.vehiculoId || !t.aprobado || t.companiaId === null
-        || t.organismoCodigo !== doc.organismoCodigo || t.autogestionable) throw new TramiteNoCandidatoError();
+        || t.organismoCodigo !== doc.organismoCodigo || !t.gestionado) throw new TramiteNoCandidatoError();
       const [yaLt] = await tx.select({ id: D.id }).from(D).where(and(eq(D.tramiteId, tramiteId), eq(D.tipo, LT))).limit(1);
       if (yaLt) throw new TramiteYaTieneLtError();
 

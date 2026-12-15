@@ -7,6 +7,7 @@
 //   · `lote` de un tramo `cierre_ot`;
 //   · `no_llego`: la marca «No llegó» de la línea del tramo (N2) es un hito, fusionado como los eventos;
 //   · el cierre histórico y su reapertura se conservan (nota N6 de `max`: se ejecutan aquí);
+//   · `agregado_a_cuenta` y `quitado_de_cuenta` (Épica #15055, ADR-0064), de la excepción de logística viva o revocada;
 //   · alcance: nombres en null fuera del proveedor, `proveedorNombre` en null para el proveedor;
 //   · el orden, del más reciente al más antiguo.
 // Todo el test corre en UNA transacción, así que `now()` es el mismo para todo lo que se inserta sin fecha: los «instantes
@@ -19,7 +20,7 @@ vi.mock('../../src/db/client.js', async () => (await import('../helpers/recogida
 
 const { HAY_BASE, OPERACIONES, conMundo, ctxDe, documento, lt, parametros, placaPorDefecto, tramite } = await import('../helpers/recogida-mundo.js');
 const { enviarRecogida } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.envio.js');
-const { lineaTiempoTramite } = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
+const { lineaTiempoDocumento, lineaTiempoTramite } = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
 
 const deProveedor = (proveedorId: string) => ({ enlace: 'proveedor' as const, proveedorId });
 type Hito = Awaited<ReturnType<typeof lineaTiempoTramite>>['hitos'][number];
@@ -209,6 +210,68 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
       // Al proveedor, quien reabrió (Operaciones) sale sin nombre.
       const deA = await lineaTiempoTramite(t, deProveedor(m.A));
       expect(deA.hitos[0]!.actorNombre).toBeNull();
+    });
+  });
+});
+
+describe.skipIf(!HAY_BASE)('Épica #15055 B2 — hitos de la cuenta en la línea del trámite (ADR-0064, Q7)', () => {
+  const hace = (min: number): Date => new Date(Date.now() - min * 60_000);
+  async function excepcion(m: MundoRecogida, t: string, o: { creada: Date; por?: number; revocada?: Date; revocadaPor?: number; concepto?: string }): Promise<string> {
+    const [x] = await m.tx`INSERT INTO flito_excepciones_autogestion (tramite_id, concepto, motivo, creado_por_id, created_at, revocado_en, revocado_por_id, revocado_motivo)
+      VALUES (${t}, ${o.concepto ?? 'logistica'}, 'Texto libre de Trámites', ${o.por ?? m.operador}, ${o.creada.toISOString()},
+        ${o.revocada?.toISOString() ?? null}, ${o.revocada ? o.revocadaPor ?? m.operador : null}, ${o.revocada ? 'Otro texto libre' : null}) RETURNING id`;
+    return x!.id as string;
+  }
+  const deCuenta = (hs: Hito[]) => hs.filter((h) => h.clase === 'agregado_a_cuenta' || h.clase === 'quitado_de_cuenta');
+  const hitos = async (t: string, alcance: Parameters<typeof lineaTiempoTramite>[1] = OPERACIONES) => (await lineaTiempoTramite(t, alcance)).hitos;
+
+  it('viva: un hito, sin documento ni motivo y sin el texto escrito en Trámites; otro concepto no da hitos', async () => {
+    await conMundo(async (m) => {
+      const [t, soat] = [await tramite(m), await tramite(m)];
+      const creada = hace(30);
+      const x = await excepcion(m, t, { creada });
+      await excepcion(m, soat, { creada, concepto: 'soat' });
+      const hs = await hitos(t);
+      expect(deCuenta(hs)).toEqual([{
+        id: `${x}:agregado`, tipo: null, fecha: creada.toISOString(), actorNombre: 'Operadora', destino: null, motivo: null,
+        estadoNuevo: 'agregado_a_cuenta', clase: 'agregado_a_cuenta', documentos: [], contexto: {},
+      }]);
+      expect(JSON.stringify(hs)).not.toContain('exto libre');
+      expect(deCuenta(await hitos(soat))).toEqual([]);
+    });
+  });
+
+  it('agregado, quitado y vuelto a agregar: todos sus hitos, del más reciente al más antiguo, con quien hizo cada uno', async () => {
+    await conMundo(async (m) => {
+      const t = await tramite(m);
+      const x1 = await excepcion(m, t, { creada: hace(50), revocada: hace(40), revocadaPor: m.mensajeroFlito });
+      const x2 = await excepcion(m, t, { creada: hace(30) });
+      const hs = deCuenta(await hitos(t));
+      expect(hs.map((h) => [h.id, h.clase, h.actorNombre, h.motivo, h.estadoNuevo])).toEqual([
+        [`${x2}:agregado`, 'agregado_a_cuenta', 'Operadora', null, 'agregado_a_cuenta'],
+        [`${x1}:quitado`, 'quitado_de_cuenta', 'Mensajero FLITO', null, 'quitado_de_cuenta'],
+        [`${x1}:agregado`, 'agregado_a_cuenta', 'Operadora', null, 'agregado_a_cuenta'],
+      ]);
+    });
+  });
+
+  it('el proveedor ve los hitos sin el nombre de Operaciones (con el de los suyos); una compañía, con él, como en los vecinos', async () => {
+    await conMundo(async (m) => {
+      const t = await tramite(m);
+      await excepcion(m, t, { creada: hace(50), revocada: hace(40), revocadaPor: m.mensajeroA });
+      const nombres = async (alcance: Parameters<typeof lineaTiempoTramite>[1]) => deCuenta(await hitos(t, alcance)).map((h) => h.actorNombre);
+      expect(await nombres(deProveedor(m.A))).toEqual(['Mensajero A', null]);
+      expect(await nombres(deProveedor(m.B))).toEqual([null, null]);
+      expect(await nombres({ enlace: 'compania', companiaId: m.ciaA })).toEqual(['Mensajero A', 'Operadora']);
+    });
+  });
+
+  it('la línea abierta por documento sigue sin hitos del trámite, como la entrada y el cierre', async () => {
+    await conMundo(async (m) => {
+      const t = await tramite(m);
+      const d = await documento(m, t, { proveedor: m.A });
+      await excepcion(m, t, { creada: hace(30) });
+      expect((await lineaTiempoDocumento(d, OPERACIONES)).hitos).toEqual([]);
     });
   });
 });

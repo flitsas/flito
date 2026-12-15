@@ -457,7 +457,8 @@ export interface MensajeroDeActa {
  * spec con la clase y el `contexto`; un hito sin `clase` (mock E2E viejo) se pinta como `otro`.
  */
 export const CLASES_HITO_LINEA = ['entrada', 'envio_ot', 'devuelto_de_ot', 'no_estaba', 'exclusion', 'exclusion_revertida',
-  'recogida', 'lote', 'no_llego', 'tramo', 'recepcion', 'entrega', 'cierre_historico', 'cierre_historico_revertido', 'otro'] as const;
+  'recogida', 'lote', 'no_llego', 'tramo', 'recepcion', 'entrega', 'cierre_historico', 'cierre_historico_revertido',
+  'agregado_a_cuenta', 'quitado_de_cuenta', 'otro'] as const;
 export type ClaseHitoLinea = (typeof CLASES_HITO_LINEA)[number];
 
 /**

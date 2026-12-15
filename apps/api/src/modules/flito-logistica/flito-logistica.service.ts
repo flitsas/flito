@@ -49,13 +49,24 @@ async function cargarDocumento(exec: DbOrTx, id: string): Promise<{ id: string; 
   return d;
 }
 
-/** Novedad (dañada/inconsistente) sobre una LT ya escaneada. Motivo obligatorio; bloquea (RN-04). */
+/**
+ * Estados desde los que no se reporta novedad: lo entregado y lo que gestiona el cliente ya terminaron, y lo `generado` aún
+ * no se ha recogido. Reabrirlos desde aquí devolvería al proveedor el alcance de una compañía apagada (ADR-0064 §Reglas 4).
+ */
+const SIN_NOVEDAD: readonly string[] = ['generado', 'entregado', 'gestion_cliente'];
+
+/** Novedad (dañada/inconsistente) sobre una LT ya recogida y sin terminar. Motivo obligatorio; bloquea (RN-04). 409 en otro estado. */
 export async function registrarNovedad(documentoId: string, motivo: string, ctx: LogisticaCtx): Promise<void> {
   const m = motivo?.trim();
   if (!m) throw new LogisticaError('La novedad requiere motivo');
   await db.transaction(async (tx) => {
-    const d = await cargarDocumento(tx, documentoId);
+    // Con bloqueo: una entrega a la vez no queda sobrescrita por la novedad.
+    const [d] = await tx.select({ id: flitoLogisticaDocumentos.id, estado: flitoLogisticaDocumentos.estado })
+      .from(flitoLogisticaDocumentos).where(eq(flitoLogisticaDocumentos.id, documentoId)).limit(1).for('update');
     if (!d) throw new LogisticaError('Documento no encontrado', 404);
+    if (SIN_NOVEDAD.includes(d.estado)) {
+      throw new LogisticaError('No se puede reportar una novedad: el documento ya se entregó, lo gestiona el cliente o aún no se ha recogido.', 409, undefined, 'NOVEDAD_NO_ADMITIDA');
+    }
     await transicionar(tx, d, EstadoDocumentoLogistica.NOVEDAD, ctx, { motivo: m });
   });
 }
