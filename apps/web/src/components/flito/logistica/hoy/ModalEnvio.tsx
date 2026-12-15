@@ -11,8 +11,12 @@
 // Al cambiar, la selección es del modal y lo desmarcado vuelve a pendientes al guardar.
 //
 // Nota N7: el pie es la única región viva; los avisos de grupo van sin rol (`InlineAlert vivo={false}`).
+//
+// Épica #15055, B1b (ADR-0063): al mandar, debajo de todo el bloque del mensajero va la sección plegada «Documentos de cada
+// trámite» (`DocumentosDelEnvio`). Lo que el operador suma del catálogo es una fila más del modal (`filaSumada`) que viaja
+// como una llave más del envío; quitarla la saca del modal, y desmarcar un documento de la página lo deja en pendientes.
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
-import type { DocumentoHoyDto, MensajerosProveedorDto } from '@operaciones/shared-types';
+import type { DocumentoHoyDto, DocumentoRecogidaCatalogoDto, MensajerosProveedorDto } from '@operaciones/shared-types';
 import DataTable, { type ColumnaTabla } from '../../../flit/DataTable';
 import FlitAcordeon from '../../../flit/FlitAcordeon';
 import FlitModal from '../../../flit/FlitModal';
@@ -27,6 +31,7 @@ import {
 } from '../../../../lib/recogidaHoy';
 import { DosLineas, ROTULO, TINTA_1, TINTA_2, objetoDoc } from './piezasHoy';
 import { nombreDocumento } from '../../../../lib/documentosRecogida';
+import DocumentosDelEnvio, { filaSumada } from './DocumentosDelEnvio';
 
 export interface ResultadoModalEnvio {
   ots: OtEnvio[];
@@ -63,6 +68,8 @@ interface Props {
   /** Enviar: la selección de la página. */
   marcados?: ReadonlySet<string>;
   onCambioMarca?: (llaves: string[], marcado: boolean) => void;
+  /** Enviar: entradas activas del catálogo, para sumar documentos a cada trámite (ADR-0063). */
+  catalogo?: readonly DocumentoRecogidaCatalogoDto[];
   /** Cambiar: el mensajero de arriba (el que lleva más documentos) y el de cada OT que no lo sigue. */
   inicial?: { principal: number | null; porOt: Record<string, number> };
   /** Sin casillas cuando desmarcar no se puede (cambiar sin `logistica.recogida.operar`). */
@@ -77,7 +84,7 @@ interface Props {
 }
 
 export default function ModalEnvio({
-  modo, antetitulo, docs, marcados, onCambioMarca, inicial, puedeDesmarcar, ocupado, error, recarga, restoreFocusRef, onCerrar, onConfirmar,
+  modo, antetitulo, docs, marcados, onCambioMarca, catalogo = [], inicial, puedeDesmarcar, ocupado, error, recarga, restoreFocusRef, onCerrar, onConfirmar,
 }: Props) {
   const id = useId();
   const enviar = modo === 'enviar';
@@ -108,6 +115,20 @@ export default function ModalEnvio({
   const [porOt, setPorOt] = useState<Record<string, number>>(() => ({ ...(inicial?.porOt ?? {}) }));
   const [desmarcadosModal, setDesmarcadosModal] = useState<Set<string>>(() => new Set());
   const [verExcepciones, setVerExcepciones] = useState(false);
+  const [verDocumentos, setVerDocumentos] = useState(false);
+  // Llaves sumadas del catálogo (solo al mandar). Su fila sale del trámite que ya está en el modal.
+  const [sumados, setSumados] = useState<ReadonlySet<string>>(() => new Set());
+  const filasSumadas = useMemo(() => {
+    const porTramite = new Map(docs.map((d) => [d.tramiteId, d]));
+    const porClave = new Map(catalogo.map((c) => [c.clave, c]));
+    return [...sumados].flatMap((k) => {
+      const i = k.indexOf(':');
+      const base = porTramite.get(k.slice(0, i));
+      const entrada = porClave.get(k.slice(i + 1));
+      return base && entrada ? [filaSumada(base, entrada)] : [];
+    });
+  }, [docs, catalogo, sumados]);
+  const docsModal = useMemo(() => (filasSumadas.length ? [...docs, ...filasSumadas] : docs), [docs, filasSumadas]);
 
   const candidato = elegido === undefined ? (enviar ? ultimo : inicial?.principal ?? null) : elegido;
   const principalId = candidato != null && porId.has(candidato) ? candidato : null;
@@ -118,11 +139,15 @@ export default function ModalEnvio({
     [enviar, marcados, docs, desmarcadosModal],
   );
   const sel: SeleccionEnvio = { principal: principalId, porOt, desmarcados };
-  const ots = otsDelEnvio(docs, sel, mensajeros);
+  const ots = otsDelEnvio(docsModal, sel, mensajeros);
   const resumen = resumenEnvio(ots, sel, mensajeros, modo);
   const proveedorDe = new Map(ots.map((o) => [o.par, o.proveedorId]));
 
-  const marcar = (llaves: string[], si: boolean) => {
+  const marcar = (todas: string[], si: boolean) => {
+    // Desmarcar una sumada la saca del modal (no estaba en pendientes); marcarla no cambia nada.
+    const quitar = todas.filter((k) => sumados.has(k));
+    if (quitar.length && !si) setSumados((prev) => new Set([...prev].filter((k) => !quitar.includes(k))));
+    const llaves = todas.filter((k) => !sumados.has(k));
     if (!llaves.length) return;
     if (enviar) { onCambioMarca?.(llaves, si); return; }
     setDesmarcadosModal((prev) => {
@@ -340,6 +365,12 @@ export default function ModalEnvio({
             </section>
           );
         })}
+
+        {enviar && (
+          <DocumentosDelEnvio ots={ots} catalogo={catalogo} desmarcados={desmarcados} sumados={sumados} ocupado={ocupado}
+            abierto={verDocumentos} onToggle={() => setVerDocumentos((v) => !v)} onMarcar={marcar}
+            onSumar={(llaves) => { if (llaves.length) setSumados((prev) => new Set([...prev, ...llaves])); }} />
+        )}
       </>
     );
   };

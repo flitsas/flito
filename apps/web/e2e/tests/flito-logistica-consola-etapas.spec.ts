@@ -32,7 +32,7 @@ function estadoHoy(): EstadoRecogidaHoy {
     hoy: HOY, operador: 'ANA DEMO PRUEBA', proximoEnvio: `${HOY}T15:20:00.000Z`,
     documentos: [], recogidas: [], ots: [], mensajeros: {}, festivos: [], organismos: [],
     parametros: {
-      diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5, tiposTramiteConPlaca: ['Matrícula inicial'],
+      diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5,
       actualizadoEn: '2026-12-01T15:00:00.000Z', actualizadoPorNombre: 'ANA DEMO PRUEBA',
     },
   };

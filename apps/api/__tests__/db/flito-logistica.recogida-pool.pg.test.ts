@@ -85,7 +85,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021 — «Hoy»: situaciones (§3.5)', () 
 
   it('al proveedor, el mensajero de una OT de otro proveedor le llega vacío, en el documento y en la faceta de OTs (ADR-0039 §7.2)', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { tipos: ['Traspaso'] });
+      await parametros(m);
       const t = await tramite(m, { cia: m.ciaB });
       const par = (proveedorLogisticaId: string, mensajeroId: number) => [{ organismoCodigo: m.orgRuta, proveedorLogisticaId, mensajeroId }];
       // La LT sale con B. La compañía pasa a A en Parametrización y la placa sale con A: el trámite entra al alcance de A

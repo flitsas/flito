@@ -52,7 +52,7 @@ async function itemsDe(m: MundoRecogida, recogidaId: string) {
 describe.skipIf(!HAY_BASE)('Épica #15021 — envío: control de proveedor (regla de las 17:40)', () => {
   it('lote de un solo proveedor con el mensajero del lote → 201: una OT por organismo, un ítem y un evento por documento', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { tipos: ['Traspaso'] });
+      await parametros(m); // la placa de t1 viaja como «solicitada» (ADR-0063 §Reglas 2): no es de `D`
       const org2 = await organismo(m.tx, true);
       const t1 = await tramite(m, { tipoTramite: 'Traspaso' });
       const t2 = await tramite(m, { org: org2, tipoTramite: 'Radicación de cuenta' });
@@ -288,6 +288,98 @@ describe.skipIf(!HAY_BASE)('Épica #15021 — envío: estado, atomicidad y P-A',
 
       const r3 = await post();
       expect([r3.status, r3.body.codigo]).toEqual([409, 'DOCUMENTOS_NO_ENVIABLES']);
+    });
+  });
+});
+
+describe.skipIf(!HAY_BASE)('Épica #15055 B1b — envío con documentos sumados en el modal y parámetros sin la lista (ADR-0063 §Reglas 2 y 5)', () => {
+  async function entrada(m: MundoRecogida, o: { activo?: boolean } = {}) {
+    const c = `doc_${sello()}`;
+    await m.tx`INSERT INTO flito_logistica_documentos_catalogo (clave, nombre, activo, por_defecto, orden)
+      VALUES (${c}, ${`Documento ${c}`}, ${o.activo ?? true}, false, 15)`;
+    return c;
+  }
+  const de = (tramiteId: string, tipoDocumento: string): LlaveDocumento => ({ tramiteId, tipoDocumento });
+  function appRecogida() {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/flito/logistica/recogida', conAlcance('logistica', recogidaRoutes));
+    return app;
+  }
+
+  it('clave activa sin fila sumada a la LT → 201: se materializa en `generado` y viaja en la misma OT', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const extra = await entrada(m);
+      const t = await tramite(m);
+      const auth = `Bearer ${await testToken({ sub: m.operador, role: 'admin', funciones: ['logistica.recogida.operar'] })}`;
+      const r = await request(appRecogida()).post('/api/flito/logistica/recogida/envios').set('Authorization', auth)
+        .send({ documentos: [lt(t), de(t, extra)], asignaciones: [asig(m.orgRuta, m.A, m.mensajeroA)] });
+      expect(r.status).toBe(201);
+      expect(r.body.enviados).toBe(2);
+      const items = await itemsDe(m, r.body.recogidaId);
+      expect(items.map((i) => [i.tipo_documento, i.doc_estado, i.doc_proveedor]).sort())
+        .toEqual([['licencia_transito', 'generado', m.A], [extra, 'generado', m.A]].sort());
+      // Ya materializado y en OT: en «Hoy» sale `en_ot` y la clave cuenta en `clavesTramite`.
+      const hoy = await poolHoy({ companiaIds: [m.ciaA] });
+      const fila = hoy.documentos.find((d) => d.tramiteId === t && d.tipoDocumento === extra);
+      expect(fila?.situacion).toBe('en_ot');
+      expect([...fila!.clavesTramite].sort()).toEqual(['licencia_transito', extra].sort());
+    });
+  });
+
+  it('clave inactiva o desconocida sin fila → 409 `DOCUMENTOS_NO_ENVIABLES` motivo `no_pendiente` (paso 3, antes de materializar) y no se crea nada', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const apagada = await entrada(m, { activo: false });
+      const t = await tramite(m);
+      const antes = await conteos(m);
+      const e = await rechazo(enviar(m, [lt(t), de(t, apagada), de(t, 'no_existe_en_catalogo')], [asig(m.orgRuta, m.A, m.mensajeroA)]));
+      expect([e.status, e.codigo]).toEqual([409, 'DOCUMENTOS_NO_ENVIABLES']);
+      expect(detalle(e)).toEqual([{ ...de(t, apagada), motivo: 'no_pendiente' }, { ...de(t, 'no_existe_en_catalogo'), motivo: 'no_pendiente' }]);
+      expect(await conteos(m)).toEqual(antes);
+      expect((await m.tx`SELECT count(*)::int AS n FROM flito_logistica_documentos WHERE tramite_id = ${t}`)[0]!.n).toBe(0);
+    });
+  });
+
+  it('clave con fila ya en otro estado (recogida) → 409 `no_pendiente`', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const extra = await entrada(m);
+      const t = await tramite(m);
+      await m.tx`INSERT INTO flito_logistica_documentos (tramite_id, tipo, estado, organismo_codigo, compania_id, vehiculo_id)
+        SELECT t.id, ${extra}, 'recogido', t.organismo_codigo, t.compania_id, t.vehiculo_id FROM flito_tramites t WHERE t.id = ${t}`;
+      await documento(m, t, { estado: 'generado' });
+      const e = await rechazo(enviar(m, [lt(t), de(t, extra)], [asig(m.orgRuta, m.A, m.mensajeroA)]));
+      expect([e.status, e.codigo, detalle(e)]).toEqual([409, 'DOCUMENTOS_NO_ENVIABLES', [{ ...de(t, extra), motivo: 'no_pendiente' }]]);
+    });
+  });
+
+  it('PUT /parametros: con o sin `tiposTramiteConPlaca` → 200, no se escribe la lista y el DTO ya no la trae; GET tampoco', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      await m.tx`UPDATE flito_logistica_recogida_parametros SET tipos_tramite_con_placa = ARRAY['Previo']::text[]`;
+      const app = appRecogida();
+      const auth = `Bearer ${await testToken({ sub: m.operador, role: 'admin', funciones: ['logistica.recogida.operar', 'logistica.recogida.ver'] })}`;
+      const put = (cuerpo: Record<string, unknown>) => request(app).put('/api/flito/logistica/recogida/parametros').set('Authorization', auth).send(cuerpo);
+      const lista = async () => (await m.tx`SELECT tipos_tramite_con_placa AS t FROM flito_logistica_recogida_parametros`)[0]!.t;
+
+      const viejo = await put({ diasAlertaSinRecoger: 4, diasAlertaEnFlit: 5, tiposTramiteConPlaca: ['Traspaso'] });
+      expect(viejo.status).toBe(200);
+      expect(viejo.body).toMatchObject({ diasAlertaSinRecoger: 4, diasAlertaEnFlit: 5 });
+      expect(viejo.body).not.toHaveProperty('tiposTramiteConPlaca');
+      expect(await lista()).toEqual(['Previo']);
+
+      const nuevo = await put({ diasAlertaSinRecoger: 6, diasAlertaEnFlit: 7 });
+      expect(nuevo.status).toBe(200);
+      expect(nuevo.body).toMatchObject({ diasAlertaSinRecoger: 6, diasAlertaEnFlit: 7 });
+      expect(await lista()).toEqual(['Previo']);
+
+      const get = await request(app).get('/api/flito/logistica/recogida/parametros').set('Authorization', auth);
+      expect(get.status).toBe(200);
+      expect(get.body).not.toHaveProperty('tiposTramiteConPlaca');
+      // Sigue `.strict()`: un campo desconocido es 400.
+      expect((await put({ diasAlertaSinRecoger: 6, diasAlertaEnFlit: 7, otro: 1 })).status).toBe(400);
     });
   });
 });

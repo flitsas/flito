@@ -73,7 +73,7 @@ beforeEach(() => {
 describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — `ot_asignada` en el envío [§3.2]', () => {
   it('un aviso por OT, a su mensajero, con su cantidad, su organismo, sin compañía y la clave del envío; push `pendiente` y la patada después del commit', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { tipos: ['Traspaso'] }); // el traspaso trae placa: t1 aporta dos documentos
+      await parametros(m); // la placa de t1 viaja como «solicitada» (ADR-0063 §Reglas 2): t1 aporta dos documentos
       const [t1, t2, t3] = [await tramite(m), await tramite(m), await tramite(m, { cia: m.ciaB })];
       const r = await enviar(m, [lt(t1), placa(t1), lt(t2), lt(t3)], [asig(m.orgRuta, m.A, m.mensajeroA), asig(m.orgRuta, m.B, m.mensajeroB)]);
       const otA = r.ots.find((o) => o.proveedor.id === m.A)!;

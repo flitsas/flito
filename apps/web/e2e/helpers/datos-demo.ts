@@ -192,7 +192,7 @@ export const LT_DEMO = {
 const MARCADA_EN_DEMO = '2026-10-21T15:20:00.000Z';
 const ciaRuta = (k: 0 | 1 | 2, logisticaDestino: 'flit' | 'cliente') => ({ id: 901 + k, nombre: EMPRESAS_DEMO[k], logisticaDestino });
 /** Épica #15055, B1a: el nombre y el orden de cada documento vienen del catálogo en el DTO (espejo de la siembra 0370). */
-export const NOMBRE_DOC_DEMO = { licencia_transito: 'Licencia de tránsito', placa: 'Placa' } as const;
+export const NOMBRE_DOC_DEMO = { licencia_transito: 'Licencia de tránsito', placa: 'Placa', tarjeta_operacion: 'Tarjeta de operación' } as const;
 export const catalogoDocDemo = (t: keyof typeof NOMBRE_DOC_DEMO) => ({ nombreDocumento: NOMBRE_DOC_DEMO[t], ordenDocumento: t === 'placa' ? 20 : 10 });
 
 const docRuta = (i: number, placa: 0 | 1 | 2 | 3, compania: ReturnType<typeof ciaRuta>, tipoDocumento: 'licencia_transito' | 'placa', recogido = false) => ({
@@ -1374,6 +1374,8 @@ const docRecogidaDemo = (
   extra: Record<string, unknown> = {},
 ) => ({
   tramiteId: `tram-rec-demo-${tramite}`, tipoDocumento, ...catalogoDocDemo(tipoDocumento), documentoId: null, idFlit: `FLIT-DEMO-40${tramite}`,
+  // B1b (ADR-0063): las claves que el trámite ya tiene; los trámites 1 a 3 llevan licencia y placa, el 4 solo licencia.
+  clavesTramite: tramite === 4 ? ['licencia_transito'] : ['licencia_transito', 'placa'],
   placa: DATOS_DEMO.placas[tramite - 1], tipoTramite: tramite === 4 ? 'Traspaso' : 'Matrícula inicial',
   companiaId: 901 + empresa, companiaNombre: EMPRESAS_DEMO[empresa],
   ...(tramite % 2 ? ORG_LOGISTICA : ORGANISMO_BOGOTA_DEMO),
@@ -1427,9 +1429,15 @@ export const RECOGIDA_HOY_DEMO = {
   ],
   facetas: { companias: [], pares: [], ots: [], organismos: [], tiposDocumento: [] },
   parametros: {
-    diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5, tiposTramiteConPlaca: ['Matrícula inicial'],
+    diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5,
     actualizadoEn: '2026-10-01T15:00:00.000Z', actualizadoPorNombre: NOMBRES_DEMO[2],
   },
+  // B1b (ADR-0063): las entradas activas del catálogo, para «+ documento» en «Mandar a recoger».
+  catalogoDocumentos: [
+    { id: 'cat-demo-lt', clave: 'licencia_transito', nombre: NOMBRE_DOC_DEMO.licencia_transito, activo: true, porDefecto: true, esSistema: true, orden: 10, actualizadoEn: '2026-10-01T15:00:00.000Z' },
+    { id: 'cat-demo-placa', clave: 'placa', nombre: NOMBRE_DOC_DEMO.placa, activo: true, porDefecto: false, esSistema: true, orden: 20, actualizadoEn: '2026-10-01T15:00:00.000Z' },
+    { id: 'cat-demo-top', clave: 'tarjeta_operacion', nombre: NOMBRE_DOC_DEMO.tarjeta_operacion, activo: true, porDefecto: false, esSistema: false, orden: 30, actualizadoEn: '2026-10-01T15:00:00.000Z' },
+  ],
 };
 
 /** `GET /api/flito/logistica/recogida/proveedores/:id/mensajeros`, por proveedor (el último usado se preselecciona). */

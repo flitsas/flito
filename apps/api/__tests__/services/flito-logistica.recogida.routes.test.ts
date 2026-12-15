@@ -59,7 +59,7 @@ const ASIGNACION = { organismoCodigo: '05001', proveedorLogisticaId: PROV, mensa
 const ENVIO = { documentos: [LLAVE], asignaciones: [ASIGNACION] };
 const DEVOLUCION = { devueltos: 1, otsLiberadas: [ID], recogidasAnuladas: [] };
 const ORGANISMOS = [{ codigo: '05001', nombre: 'Medellín', enRuta: true }, { codigo: '05002', nombre: null, enRuta: false }];
-const PARAMETROS = { diasAlertaSinRecoger: 3, diasAlertaEnFlit: 3, tiposTramiteConPlaca: [] };
+const PARAMETROS = { diasAlertaSinRecoger: 3, diasAlertaEnFlit: 3 };
 
 type Metodo = 'get' | 'post' | 'put' | 'delete';
 type Ruta = readonly [Metodo, string, object?];
