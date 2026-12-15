@@ -42,6 +42,8 @@ export interface CapacidadesLogistica {
   puedeVerFlit: boolean;
   /** La búsqueda de «Historial» (P-B5-5): el contrato excluye a la compañía (`soloSinEnlaceOProveedor`). */
   puedeBuscarHistorial: boolean;
+  /** «Cuenta» (ADR-0064): el muro cruza compañías, así que el API lo sirve solo a usuarios sin enlace. */
+  puedeVerCuenta: boolean;
 }
 
 export function capacidadesLogistica(hasFuncion: (f: string) => boolean, tipoEnlace: TipoEnlace | null): CapacidadesLogistica {
@@ -87,6 +89,7 @@ export function capacidadesLogistica(hasFuncion: (f: string) => boolean, tipoEnl
     puedeOperarRecogida: hasFuncion('logistica.recogida.operar') && !conEnlace,
     puedeVerFlit: consolaVer && (!conEnlace || esProveedor),
     puedeBuscarHistorial: consolaVer && (!conEnlace || esProveedor),
+    puedeVerCuenta: hasFuncion(FUNCION_RECOGIDA_VER) && !conEnlace,
     // B4-UI (`soloSinEnlaceOProveedor`), la guarda de su pestaña de antes.
     puedeVerDirecciones: hasFuncion(FN_DIRECCIONES.ver) && (!conEnlace || esProveedor),
   };
@@ -109,6 +112,8 @@ export const ETAPAS: Record<EtapaLogistica, DefEtapa> = {
   // Las actas vivas y cerradas (`actas.listar`) y «Todos los viajes» (`consola.ver`).
   entregas: { etiqueta: 'Entregas', end: false, visible: (c) => c.puedeListarActas || c.puedeVerEntregas },
   historial: { etiqueta: 'Historial', end: true, visible: (c) => c.puedeVerTramites },
+  // ADR-0064 (B2): oculta hasta que exista su pantalla; entonces, `visible: (c) => c.puedeVerCuenta`.
+  cuenta: { etiqueta: 'Cuenta', end: true, visible: () => false },
 };
 
 export const rutaEtapa = (e: EtapaLogistica) => `${RUTA_CONSOLA_LOGISTICA}/${e}`;

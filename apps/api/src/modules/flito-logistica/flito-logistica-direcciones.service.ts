@@ -33,6 +33,7 @@ import { logPiiAccess } from '../../shared/pii-audit.js';
 import { clienteVigente } from '../clients/cliente-operable.js';
 import { registrarAccesoCliente } from '../siigo/siigo.pii.js';
 import { condicionCompaniasLogistica } from './flito-logistica.alcance.js';
+import { companiaConLogisticaSql } from './flito-logistica.gestion.js';
 import { LogisticaError, log, type DbOrTx } from './flito-logistica.base.js';
 
 const D = flitoClienteDirecciones;
@@ -172,12 +173,12 @@ async function quitarPredeterminada(tx: DbOrTx, companiaId: number, usuarioId: n
 // ── Lectura ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * P4: las compañías del selector de la consola. Las gestionadas por FLITO (`logistica_autogestionable = false`) y
+ * P4: las compañías del selector de la consola. Las gestionadas por FLITO (`companiaConLogisticaSql`) y
  * vigentes; al proveedor, solo las suyas. Por nombre. El nombre no viaja en la query (regla 14): no hay filtro por texto.
  */
 export async function companiasDeLaLibreta(a: AlcanceResuelto): Promise<CompaniaDireccionesDto[]> {
   const filas = await db.select({ id: clients.id, nombre: clients.name }).from(clients)
-    .where(and(clienteVigente(), eq(clients.logisticaAutogestionable, false), condicionCompaniasLogistica(a)))
+    .where(and(clienteVigente(), companiaConLogisticaSql(), condicionCompaniasLogistica(a)))
     .orderBy(asc(clients.name), asc(clients.id)).limit(MAX_COMPANIAS_DIRECCIONES);
   if (filas.length === MAX_COMPANIAS_DIRECCIONES) {
     log.warn({ tope: MAX_COMPANIAS_DIRECCIONES }, 'libreta de direcciones: el listado de compañías llegó al tope');

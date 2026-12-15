@@ -19,7 +19,7 @@
 // RN-TA5  `sinTarifa` solo viaja sin enlace (P12: sin vigencia, la línea queda `sin_tarifa` y responde 200).
 
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import {
   EstadoDocumentoLogistica,
   type DireccionEntregaCuerpo, type LlaveDocumento, type ProgramarEntregaCuerpo, type RecepcionCorreoCuerpo,
@@ -37,7 +37,7 @@ import { COLUMNAS_TRAMITE_DE_DOCUMENTO, exigirDocumentosVivos } from '../../shar
 import { patearDespachoPush } from '../flito-avisos/flito-avisos-push.despacho.js';
 import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
 import { condicionCompaniasLogistica } from './flito-logistica.alcance.js';
-import { log, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
+import { bloquearCompaniasDeDocumentos, log, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { resolverDireccionEntrega } from './flito-logistica.direccion-entrega.js';
 import { claveDocumento, asegurarDocumentos, llavesUnicas } from './flito-logistica.elegibilidad.js';
@@ -47,9 +47,9 @@ import { RECURSO_DIRECCIONES } from './flito-logistica-direcciones.service.js';
 import { idMotivoLlegadaDelSistema } from './flito-logistica-motivos.service.js';
 import { bloquearDocumentos, estadoRecogidaDe, insertarEventosRecogida, tomarCandadoPool, type EventoRecogida } from './flito-logistica-recogida.comun.js';
 import { clasificarLlaves } from './flito-logistica-recogida.pool.js';
-import { crearTramo, insertarFirmaSesion, type CrearTramoInput, type DocumentoDeTramo, type TramoCreado } from './flito-logistica-traslados.nucleo.js';
+import { crearTramo, exigirDocumentosGestionados, insertarFirmaSesion, type CrearTramoInput, type DocumentoDeTramo, type TramoCreado } from './flito-logistica-traslados.nucleo.js';
 import {
-  CompaniaNoEncontradaTrasladoError, DocumentoEnOtError, DocumentoNoPendienteError, LogisticaAutogestionadaTrasladoError,
+  CompaniaNoEncontradaTrasladoError, DocumentoEnOtError, DocumentoNoPendienteError,
   LtNoEnFlitError, LtNoEncontradaTrasladoError, LtYaEnTrasladoError, TrasladoCompaniaMixtaError,
 } from './flito-logistica-traslados.errors.js';
 
@@ -72,15 +72,18 @@ async function pdfBase(actaId: string, ctx: LogisticaCtx): Promise<void> {
 
 interface CompaniaDeTramo { id: number; nombre: string; documento: string | null; proveedorId: string | null }
 
-/** La compañía `FOR SHARE` (§3.12), en el alcance (404 fuera de él) y con la logística gestionada por FLITO. */
-async function companiaDeTramo(tx: Tx, companiaId: number, ctx: LogisticaCtx): Promise<CompaniaDeTramo> {
+/**
+ * La compañía `FOR SHARE` (§3.12), en el alcance (404 fuera de él), con la logística de los documentos gestionada por FLITO
+ * (`exigirDocumentosGestionados`, ADR-0064).
+ */
+async function companiaDeTramo(tx: Tx, companiaId: number, documentoIds: readonly string[], ctx: LogisticaCtx): Promise<CompaniaDeTramo> {
   const [c] = await tx.select({
     id: clients.id, nombre: clients.name, documento: clients.document, autogestionable: clients.logisticaAutogestionable,
     proveedorId: clients.flitoProveedorLogisticaId,
   }).from(clients).where(and(eq(clients.id, companiaId), isNull(clients.deletedAt), condicionCompaniasLogistica(ctx.alcance)))
     .limit(1).for('share');
   if (!c) throw new CompaniaNoEncontradaTrasladoError();
-  if (c.autogestionable) throw new LogisticaAutogestionadaTrasladoError();
+  await exigirDocumentosGestionados(tx, c, documentoIds);
   return { id: c.id, nombre: c.nombre, documento: c.documento, proveedorId: c.proveedorId };
 }
 
@@ -187,23 +190,23 @@ export async function recibirPorCorreo(cuerpo: RecepcionCorreoCuerpo, ctx: Logis
 
       // 4. Un tramo por compañía, que nace `entregado`, firmado con la sesión.
       const motivoId = await idMotivoLlegadaDelSistema(tx, 'correo_externo');
-      const companias = await tx.select({
-        id: clients.id, nombre: clients.name, documento: clients.document,
-        proveedorId: sql<string | null>`CASE WHEN ${clients.logisticaAutogestionable} THEN NULL ELSE ${clients.flitoProveedorLogisticaId} END`,
-      }).from(clients).where(inArray(clients.id, secciones.map((s) => s.companiaId))).orderBy(clients.id).for('share');
+      // El proveedor vigente de los documentos de cada compañía (ADR-0064: por trámite, no por compañía).
+      const proveedorDe = new Map((await bloquearCompaniasDeDocumentos(tx, todas.map(idDe))).map((c) => [c.id, c.proveedorId]));
+      const companias = await tx.select({ id: clients.id, nombre: clients.name, documento: clients.document }).from(clients).where(inArray(clients.id, secciones.map((s) => s.companiaId))).orderBy(clients.id).for('share');
       const companiaDe = new Map(companias.map((c) => [c.id, c]));
       const trasladoIds: string[] = [];
       const actaIds: string[] = [];
       for (const s of secciones) {
         const c = companiaDe.get(s.companiaId);
         if (!c) throw new CompaniaNoEncontradaTrasladoError();
+        const proveedorId = proveedorDe.get(c.id) ?? null;
         const documentos: DocumentoDeTramo[] = s.llaves.map((l) => {
           const d = bloqueados.get(idDe(l))!;
           return { id: d.id, estado: 'generado', tipo: d.tipo, tramiteId: d.tramiteId };
         });
         const entrada: CrearTramoInput = {
-          companiaId: c.id, compania: { nombre: c.nombre, documento: c.documento, proveedorId: c.proveedorId },
-          proveedorLogisticaId: c.proveedorId, origen: 'organismo', destino: 'flit', medio: 'correo_externo', documentos,
+          companiaId: c.id, compania: { nombre: c.nombre, documento: c.documento, proveedorId },
+          proveedorLogisticaId: proveedorId, origen: 'organismo', destino: 'flit', medio: 'correo_externo', documentos,
           mensajeroId: null, evento: { origen: 'recepcion_correo', ref },
           motivos: new Map(documentos.map((d) => [d.id, { id: motivoId, nota: null }])),
           direccion: null, costo: s.costo, transportadora: cuerpo.transportadora, guia: cuerpo.guia ?? null,
@@ -287,7 +290,7 @@ export async function programarEntrega(cuerpo: ProgramarEntregaCuerpo, ctx: Logi
   const ahora = new Date();
   try {
     const r = await db.transaction(async (tx) => {
-      const c = await companiaDeTramo(tx, cuerpo.companiaId, ctx);
+      const c = await companiaDeTramo(tx, cuerpo.companiaId, ids, ctx);
       const documentos = await documentosEnFlit(tx, ids, c.id);
       // R14 con el proveedor de la compañía; sin proveedor responde el núcleo (PROVEEDOR_LOGISTICA_REQUERIDO).
       if (c.proveedorId != null) await exigirMensajeroAsignable(tx, cuerpo.mensajeroId, ctx.alcance, c.proveedorId);
@@ -338,7 +341,7 @@ export async function registrarSalidaExterna(cuerpo: SalidaExternaCuerpo, ctx: L
   let confirmada = false;
   try {
     const r = await db.transaction(async (tx) => {
-      const c = await companiaDeTramo(tx, cuerpo.companiaId, ctx);
+      const c = await companiaDeTramo(tx, cuerpo.companiaId, ids, ctx);
       const documentos = await documentosEnFlit(tx, ids, c.id);
       const base = {
         companiaId: c.id, compania: { nombre: c.nombre, documento: c.documento, proveedorId: c.proveedorId },

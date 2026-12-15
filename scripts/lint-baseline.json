@@ -7,7 +7,7 @@
     "@typescript-eslint/no-unused-vars": 149,
     "no-control-regex": 4,
     "no-irregular-whitespace": 5,
-    "no-useless-assignment": 10,
+    "no-useless-assignment": 9,
     "no-useless-catch": 1,
     "no-useless-escape": 3,
     "prefer-const": 8,

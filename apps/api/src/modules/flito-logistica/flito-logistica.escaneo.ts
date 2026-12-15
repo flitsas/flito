@@ -17,6 +17,7 @@ import { uploadEntityDocument } from '../../services/storage.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { LT, LogisticaError, aprobadoSql, bloquearCompania, insertarEvento, log, normPlaca, transicionar, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { condicionDocumentosLogistica, condicionTramitesLogistica } from './flito-logistica.alcance.js';
+import { tramiteGestionadoSql } from './flito-logistica.gestion.js';
 import { ESTADOS_EN_POOL, estadoRecogidaDe, revertirExclusionFisica } from './flito-logistica-recogida.comun.js';
 
 // ── Escaneo de la LT (mensajero en el organismo) ─────────────────────────────
@@ -109,7 +110,7 @@ export const dePlaca = (placa: string): SQL => sql`upper(replace(${vehicles.plat
 const esProveedor = (a: AlcanceResuelto): boolean => a.enlace === 'proveedor';
 
 /**
- * Trámites APROBADOS y GESTIONABLES del vehículo (por placa), dentro del alcance, con el id de su LT si ya la tienen.
+ * Trámites APROBADOS y GESTIONABLES (`tramiteGestionadoSql`) del vehículo (por placa), dentro del alcance, con el id de su LT si ya la tienen.
  * Un trámite sin compañía sigue en la lista: Operaciones recibe su mensaje específico (§8.4).
  */
 async function tramitesDelVehiculo(placa: string, alcance: AlcanceResuelto): Promise<FilaTramite[]> {
@@ -128,7 +129,7 @@ async function tramitesDelVehiculo(placa: string, alcance: AlcanceResuelto): Pro
     .leftJoin(organismosTransitoConfig, eq(flitoTramites.organismoCodigo, organismosTransitoConfig.codigo))
     .leftJoin(flitoLogisticaDocumentos, and(eq(flitoLogisticaDocumentos.tramiteId, flitoTramites.id), eq(flitoLogisticaDocumentos.tipo, LT)))
     .where(and(
-      aprobadoSql, dePlaca(placa), sql`NOT coalesce(${clients.logisticaAutogestionable}, false)`, condicionTramitesLogistica(alcance),
+      aprobadoSql, dePlaca(placa), sql`(${flitoTramites.companiaId} IS NULL OR ${tramiteGestionadoSql()})`, condicionTramitesLogistica(alcance),
       // §8.4: al proveedor, un trámite sin compañía u organismo queda fuera del WHERE.
       esProveedor(alcance) ? sql`${flitoTramites.companiaId} IS NOT NULL AND ${flitoTramites.organismoCodigo} IS NOT NULL` : undefined,
     ));
@@ -144,7 +145,7 @@ interface TramiteDeSoporte { id: string; gestionable: boolean; conLt: boolean }
 async function tramitesDeSoporte(placa: string): Promise<TramiteDeSoporte[]> {
   return db.select({
     id: flitoTramites.id,
-    gestionable: sql<boolean>`(${flitoTramites.companiaId} IS NOT NULL AND ${flitoTramites.organismoCodigo} IS NOT NULL AND NOT coalesce(${clients.logisticaAutogestionable}, true))`,
+    gestionable: sql<boolean>`(${flitoTramites.companiaId} IS NOT NULL AND ${flitoTramites.organismoCodigo} IS NOT NULL AND ${tramiteGestionadoSql()})`,
     // Una LT que ya salió del pool; la `generado`/in-house se adopta al escanear (`ESTADOS_EN_POOL`, B2a).
     conLt: sql<boolean>`EXISTS (SELECT 1 FROM flito_logistica_documentos d WHERE d.tramite_id = ${flitoTramites.id} AND d.tipo = ${LT} AND d.estado NOT IN ('generado', 'gestion_cliente'))`,
   }).from(flitoTramites)
@@ -322,7 +323,7 @@ export async function escanearLt(entrada: string | EntradaManual, numeroLt: stri
         return { duplicado: true, previa };
       }
       // HU #14346 (AC1 y AC2): el dueño se lee aquí, con el cliente `FOR SHARE`; la pendiente queda sin dueño.
-      const proveedorLogisticaId = t ? await bloquearCompania(tx, t.companiaId!) : null;
+      const proveedorLogisticaId = t ? await bloquearCompania(tx, t.companiaId!, t.tramiteId) : null;
       // La compañía cambió de proveedor después de leer los trámites: ya no es suya, y no se le crea una LT que no vería.
       if (ctx.alcance.enlace === 'proveedor' && proveedorLogisticaId !== ctx.alcance.proveedorId) return { duplicado: true, ajena: true };
       // [§9.2, B2a] El trámite ya tiene su LT en el pool (`generado`/in-house): se adopta en vez de chocar con el único.

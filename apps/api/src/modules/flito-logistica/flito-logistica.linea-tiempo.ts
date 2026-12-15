@@ -18,6 +18,9 @@
 //          los eventos (mismo instante exacto, actor, tramo y motivo → un hito con los dos documentos y el id de la línea
 //          de la licencia). Limitación: otra recepción limpia la marca y el hito desaparece (no se historiza). Solo en
 //          la línea del TRÁMITE: `lineaTiempoDocumento` sigue sin sintéticos.
+// [Épica #15055, ADR-0064, Q7] `agregado_a_cuenta` y `quitado_de_cuenta`: la excepción de logística del trámite, viva o
+//          revocada (`hitosDeCuenta`), la haya creado el muro de la cuenta o Trámites. Hitos del TRÁMITE, sin documento; como
+//          los demás sintéticos, no salen en `lineaTiempoDocumento`. Sin motivo: el de Trámites es texto libre.
 // [§6.3 clase] `claseDeHito(evento, tramo)` es PURA: la tabla del §6.3, fila por fila. Lo que no encaja es `otro` (la web
 //          lo rotula con `rotuloEvento`).
 // [§6.3 alcance] Al usuario de un proveedor: `actorNombre` y `mensajeroNombre` nulos si el actor es de otro proveedor
@@ -32,7 +35,7 @@ import {
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
-  clients, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaMotivosLlegada,
+  clients, flitoExcepcionesAutogestion, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaMotivosLlegada,
   flitoLogisticaRecogidaOts, flitoLogisticaRecogidas, flitoLogisticaTrasladoLts, flitoLogisticaTraslados, flitoProveedores,
   flitoTramites,
   organismosTransitoConfig, users,
@@ -288,6 +291,33 @@ async function hitosDeCierre(tramiteId: string, alcance: AlcanceResuelto): Promi
   });
 }
 
+/**
+ * ADR-0064 (Q7): cuándo se agregó el trámite a la cuenta y cuándo se quitó, de sus excepciones de logística (todas: un
+ * trámite agregado y quitado varias veces da todos sus hitos). El actor sigue ADR-0039 §7.2, como los vecinos.
+ */
+async function hitosDeCuenta(tramiteId: string, alcance: AlcanceResuelto): Promise<HitoLineaTiempoLogistica[]> {
+  const X = flitoExcepcionesAutogestion;
+  const creo = alias(users, 'cuenta_creo');
+  const revoco = alias(users, 'cuenta_revoco');
+  const filas = await db.select({
+    id: X.id, creadoEn: X.createdAt, creoNombre: creo.name, creoProveedor: creo.flitoProveedorId,
+    revocadoEn: X.revocadoEn, revocoNombre: revoco.name, revocoProveedor: revoco.flitoProveedorId,
+  }).from(X).leftJoin(creo, eq(creo.id, X.creadoPorId)).leftJoin(revoco, eq(revoco.id, X.revocadoPorId))
+    .where(and(eq(X.tramiteId, tramiteId), eq(X.concepto, 'logistica')))
+    .orderBy(desc(X.createdAt), X.id);
+  const hito = (
+    id: string, clase: 'agregado_a_cuenta' | 'quitado_de_cuenta', fecha: Date, nombre: string | null, proveedorId: string | null,
+  ): HitoLineaTiempoLogistica => ({
+    id, tipo: null, fecha: fecha.toISOString(), actorNombre: ajenoAlProveedor(alcance, proveedorId) ? null : nombre,
+    destino: null, motivo: null, estadoNuevo: clase, clase, documentos: [], contexto: {},
+  });
+  // Quitado antes que agregado: la línea va del más reciente al más antiguo, también en el mismo instante.
+  return filas.flatMap((f) => [
+    ...(f.revocadoEn ? [hito(`${f.id}:quitado`, 'quitado_de_cuenta', f.revocadoEn, f.revocoNombre, f.revocoProveedor)] : []),
+    hito(`${f.id}:agregado`, 'agregado_a_cuenta', f.creadoEn, f.creoNombre, f.creoProveedor),
+  ]);
+}
+
 /** [§6.3 sintéticos] La entrada a la logística ([P-C], `fechaEntradaSql`), con los documentos esperados. */
 function hitoEntrada(tramiteId: string, entrada: Date, documentos: DocumentoRefDto[]): HitoLineaTiempoLogistica {
   return {
@@ -348,7 +378,7 @@ const porFechaDesc = (hitos: HitoLineaTiempoLogistica[]): HitoLineaTiempoLogisti
 
 /**
  * [§6.3 una línea] La línea del trámite: los eventos de su licencia y de su placa (fusionados), sus «No llegó», su
- * entrada y su cierre histórico. `documentoId` es el de la LT (null si aún no existe). 404 si el trámite no existe.
+ * entrada, sus altas y bajas en la cuenta y su cierre histórico. `documentoId` es el de la LT (null si aún no existe). 404 si el trámite no existe.
  */
 export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResuelto = SIN_ENLACE): Promise<LineaTiempoLogistica> {
   const [t] = await db.select({
@@ -360,8 +390,9 @@ export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResu
   // Épica #15055 (ADR-0063): todos los documentos del trámite, de cualquier clave del catálogo.
   const docs = await db.select({ id: D.id, tipo: D.tipo }).from(D).where(eq(D.tramiteId, t.id));
   const docIds = docs.map((d) => d.id);
-  const [eventos, noLlego, cierres, cat] = await Promise.all([
-    hitosDeDocumentos(docIds, alcance), hitosNoLlego(docIds, alcance), hitosDeCierre(t.id, alcance), mapaCatalogoDocumentos(db),
+  const [eventos, noLlego, cierres, cuenta, cat] = await Promise.all([
+    hitosDeDocumentos(docIds, alcance), hitosNoLlego(docIds, alcance), hitosDeCierre(t.id, alcance), hitosDeCuenta(t.id, alcance),
+    mapaCatalogoDocumentos(db),
   ]);
   // La entrada lleva los documentos que se recogen por defecto (`D`; desde B1b sin la placa por tipo de trámite).
   const esperados = clavesPorDefecto(cat).map((c) => refDe(cat, c));
@@ -369,6 +400,6 @@ export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResu
   return {
     documentoId: docs.find((d) => d.tipo === LT)?.id ?? null,
     tramiteId: t.id,
-    hitos: porFechaDesc([...eventos, ...noLlego, ...entrada, ...cierres]),
+    hitos: porFechaDesc([...eventos, ...noLlego, ...entrada, ...cuenta, ...cierres]),
   };
 }

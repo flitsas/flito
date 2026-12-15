@@ -351,6 +351,10 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/novedades', codigo: 'logistica.recogida.ver' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/novedades/:id/resolver', codigo: 'logistica.recogida.operar' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/ots/:otId/items', codigo: 'logistica.recogida.ver' },
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta (sin función nueva).
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/muro/buscar', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/muro/agregar', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/muro/quitar', codigo: 'logistica.recogida.operar' },
   // Épica #15021, bloque 5: el historial por placa (sin función nueva: `logistica.documento.ver`).
   { fichero: 'flito-logistica/flito-logistica-historial.routes.ts', metodo: 'POST', ruta: '/buscar', codigo: 'logistica.consola.ver' },
   // Épica #15021 (N2, 0368): la API de FLIT.

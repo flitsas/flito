@@ -65,8 +65,8 @@ describe('Épica #15021, bloque 5 — claseDeHito: una fila por caso de la tabla
       }
     }
     for (const c of producidas) expect(CLASES_HITO_LINEA).toContain(c);
-    // `entrada` y los cierres son hitos sintéticos del trámite (`lineaTiempoTramite`), nunca de un evento.
-    expect([...producidas].filter((c) => ['entrada', 'cierre_historico', 'cierre_historico_revertido'].includes(c))).toEqual([]);
+    // `entrada`, los cierres y los pasos por la cuenta son hitos sintéticos del trámite (`lineaTiempoTramite`), nunca de un evento.
+    expect([...producidas].filter((c) => ['entrada', 'cierre_historico', 'cierre_historico_revertido', 'agregado_a_cuenta', 'quitado_de_cuenta'].includes(c))).toEqual([]);
     // `no_llego`: N2 lo guarda como marca de la línea del tramo, no como evento (ver HANDOFF): ninguna fila lo produce.
     expect(producidas.has('no_llego')).toBe(false);
   });

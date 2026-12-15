@@ -2,7 +2,7 @@
 // de shared-types; ruta: `flito-logistica-historial.routes.ts` (valida, guarda y registra en `pii_access_log`).
 //
 // ── Reglas (delta §5.2) ─────────────────────────────────────────────────────────────────────────────────────────────
-// [§5.2 universo] Los trámites de la consola (`clients.logistica_autogestionable = false`) aprobados hoy (`aprobadoSql`)
+// [§5.2 universo] Los trámites de la consola (`tramiteGestionadoSql`) aprobados hoy (`aprobadoSql`)
 //          O con algún documento de logística (un trámite que dejó «aprobado» sigue teniendo recorrido), dentro de
 //          `condicionTramitesLogistica(alcance)`.
 // [§5.2 coincidencia] `UPPER(REPLACE(REPLACE(plate,'-',''),' ',''))` = la placa ya normalizada por la ruta: la expresión
@@ -38,7 +38,7 @@ import { condicionActasLogistica, condicionDocumentosLogistica, condicionTramite
 import { aprobadoSql } from './flito-logistica.base.js';
 import { filasDeTramites } from './flito-logistica.consulta.js';
 import { cuentaParaAlerta, diasDesdeEntrada, fechaBogota } from './flito-logistica.dias-habiles.js';
-import { claveDocumento, clavesPorDefecto } from './flito-logistica.elegibilidad.js';
+import { claveDocumento, clavesPorDefecto, tramiteGestionadoSql } from './flito-logistica.elegibilidad.js';
 import { mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe } from './flito-logistica-documentos-catalogo.service.js';
 import { leerDocumentosEnFlit } from './flito-logistica-flit.service.js';
 import { documentosDelPool, type DocumentoPool } from './flito-logistica-recogida.pool.js';
@@ -79,7 +79,7 @@ function leerTramites(placa: string, alcance: AlcanceResuelto) {
     .innerJoin(clients, eq(clients.id, T.companiaId))
     .leftJoin(flitoProveedores, eq(flitoProveedores.id, clients.flitoProveedorLogisticaId))
     .where(and(
-      eq(clients.logisticaAutogestionable, false),
+      tramiteGestionadoSql(),
       sql`UPPER(REPLACE(REPLACE(${vehicles.plate}, '-', ''), ' ', '')) = ${placa}`,
       or(aprobadoSql, sql`EXISTS (SELECT 1 FROM flito_logistica_documentos dh WHERE dh.tramite_id = ${T.id})`),
       condicionTramitesLogistica(alcance),

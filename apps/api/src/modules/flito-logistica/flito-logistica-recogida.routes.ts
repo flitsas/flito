@@ -2,6 +2,7 @@
 // Bloque 2 (la ruta del mensajero; delta docs/diseno/epica-15021-bloque2-ruta-delta.md, §2 y §7): marcar, extras, cierre
 // de la OT, novedades y avance de la OT, al final del archivo (servicios `.ruta.ts`, `.extras.ts`, `.cierre.ts` y
 // `.novedades.ts`).
+// Épica #15055, B2 (ADR-0064): el muro de la cuenta (buscar, agregar y quitar), tras el bloque 2 (servicio `.muro.ts`).
 //
 // La ruta valida (Zod `.strict()`) y traduce a HTTP; la lógica vive en los servicios del módulo (pool, envío, devolución,
 // lote, asignación y parámetros). Tipos del contrato: `@operaciones/shared-types` (`flito-logistica-recogida.ts`).
@@ -19,6 +20,7 @@
 //   · Bloque 2, escrituras del mensajero (marcar y cerrar): `soloSinEnlaceOProveedor()` + `logistica.recogida.confirmar`
 //     (la de «Recoger licencias»); el extra, `logistica.documento.escanear` (la del escaneo). Las tres con
 //     `Idempotency-Key`. Resolver una novedad es de Operaciones: `soloSinEnlace()` + `logistica.recogida.operar`.
+//   · Muro de la cuenta: `soloSinEnlace()` también en la lectura, porque cruza compañías.
 // Fuera de alcance: 404 en lectura y 403 en escritura, antes de validar el negocio (en el servicio).
 // Ninguna query lleva PII (regla 14): los filtros de «Hoy», las llaves de documentos y la placa van en el body.
 // `GET /hoy` responde `Cache-Control: no-store`; `POST /envios` va con `Idempotency-Key` (`conIdempotencia`). Cada
@@ -26,10 +28,10 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
-  ACCIONES_DOCUMENTOS_RECOGIDA, CODIGO_MOTIVO_REQUERIDO, MAX_ASIGNACIONES_POR_ENVIO, MAX_CAMBIOS_A_FLIT,
+  ACCIONES_DOCUMENTOS_RECOGIDA, CODIGO_MOTIVO_REQUERIDO, FILTROS_MURO_CUENTA, MAX_ASIGNACIONES_POR_ENVIO, MAX_CAMBIOS_A_FLIT,
   MAX_DOCUMENTOS_POR_PETICION_RECOGIDA, MAX_MOTIVO_RECOGIDA, MAX_NOMBRE_FIRMANTE_CIERRE, MIN_NOMBRE_FIRMANTE_CIERRE,
   RE_PLACA_EXTRA, RESOLUCIONES_MANUALES_NOVEDAD, RESULTADOS_MARCA_ITEM, SITUACIONES_HOY, RE_CLAVE_DOCUMENTO,
-  type DevolucionDto,
+  VENTANAS_MURO_DIAS, type DevolucionDto, type ErrorMuroDto,
 } from '@operaciones/shared-types';
 import { audit } from '../../shared/middleware/audit.js';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -48,6 +50,7 @@ import { poolHoy } from './flito-logistica-recogida.pool.js';
 import { cerrarOt } from './flito-logistica-recogida.cierre.js';
 import { DocumentoYaRecogidoError, ErrorRutaRecogida } from './flito-logistica-recogida.errors.js';
 import { agregarExtra } from './flito-logistica-recogida.extras.js';
+import { agregarACuenta, muroCuenta, quitarDeCuenta } from './flito-logistica-recogida.muro.js';
 import { listarNovedades, resolverNovedad } from './flito-logistica-recogida.novedades.js';
 import { itemsDeOt, marcarItem, type ResultadoRuta } from './flito-logistica-recogida.ruta.js';
 import {
@@ -580,6 +583,66 @@ router.get('/ots/:otId/items', soloSinEnlaceOProveedor(), exigirFuncion('logisti
   res.set('Cache-Control', 'no-store');
   const r = await ejecutar(res, async () => itemsDeOt(req.params.otId, await alcanceDe(req)));
   if (r) res.json(r);
+});
+
+// ── Épica #15055, B2 (ADR-0064): el muro de la cuenta. Esquemas (Zod) y, tras ellos, las rutas ──────────────────────────
+
+const buscarMuroSchema = z.object({
+  filtro: z.enum(FILTROS_MURO_CUENTA, { error: `filtro debe ser uno de: ${FILTROS_MURO_CUENTA.join(', ')}` }).default('todos'),
+  ventanaDias: z.literal(VENTANAS_MURO_DIAS, { error: `ventanaDias debe ser uno de: ${VENTANAS_MURO_DIAS.join(', ')}` }).default(30),
+  placa: placaExtra.optional(),
+  pagina: z.number({ error: 'pagina debe ser un número' }).int('pagina debe ser un entero').min(1, 'pagina empieza en 1').default(1),
+}).strict();
+
+const agregarMuroSchema = z.object({
+  // Ausente, vacía o solo espacios pasa el esquema: la ruta responde `PLACA_REQUERIDA`.
+  placa: z.string({ error: 'placa debe ser un texto' }).trim().toUpperCase()
+    .refine((p) => p === '' || RE_PLACA_EXTRA.test(p), 'La placa debe tener de 5 a 7 letras o números, sin espacios ni guiones').optional(),
+  tramiteId: z.string({ error: 'tramiteId debe ser un texto' }).uuid('tramiteId debe ser un identificador válido').optional(),
+}).strict();
+
+const quitarMuroSchema = z.object({
+  tramiteId: z.string({ error: 'tramiteId es obligatorio' }).uuid('tramiteId debe ser un identificador válido'),
+}).strict();
+
+// El muro de la cuenta: trámites Entregado y Aprobado, con «En la cuenta» calculado y el motivo de los que no entran. Con
+// `placa` (en el body, regla 14) se ignora la ventana de días. Páginas de 50. Sin datos del titular (sin `logPiiAccess`).
+// `no-store`. Responde `MuroCuentaDto`.
+router.post('/muro/buscar', soloSinEnlace(), exigirFuncion('logistica.recogida.ver'), async (req: Request, res: Response) => {
+  const parsed = buscarMuroSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { responder400(res, parsed.error); return; }
+  res.set('Cache-Control', 'no-store');
+  const r = await ejecutar(res, async () => muroCuenta(parsed.data));
+  if (r) res.json(r);
+});
+
+// «Agregar a la cuenta» por placa (en el body, regla 14). 201 `agregada` o 200 `ya_entra`, sin duplicar. 400
+// `PLACA_REQUERIDA`; 404 `SIN_TRAMITE`; 409 `VARIOS_TRAMITES` con los candidatos en `detalle` (se repite con el
+// `tramiteId` elegido); 422 `NO_AGREGABLE` con el motivo. Responde `AgregarACuentaDto`.
+router.post('/muro/agregar', soloSinEnlace(), exigirFuncion('logistica.recogida.operar'), recogidaLoteLimiter, async (req: Request, res: Response) => {
+  const parsed = agregarMuroSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { responder400(res, parsed.error); return; }
+  const { placa, tramiteId } = parsed.data;
+  if (!placa) {
+    res.status(400).json({ error: 'Escriba la placa.', codigo: 'PLACA_REQUERIDA', campo: 'placa' } satisfies ErrorMuroDto);
+    return;
+  }
+  const r = await ejecutar(res, async () => agregarACuenta(placa, tramiteId, await ctxDe(req)));
+  if (!r) return;
+  if (r.resultado === 'ya_entra') { res.json(r); return; }
+  await audit(req, { action: 'create', resource: 'flito_logistica_cuenta', resourceId: r.fila.tramiteId, detail: 'Agregado a la cuenta de logística: 1 trámite' });
+  res.status(201).json(r);
+});
+
+// «Quitar de la cuenta»: el trámite vuelve a la regla de su compañía. 404 `NO_AGREGADA` sin un agregado vivo; 409
+// `EN_RECOGIDA` si sus documentos ya salieron a recogida. Responde `QuitarDeCuentaDto`.
+router.post('/muro/quitar', soloSinEnlace(), exigirFuncion('logistica.recogida.operar'), recogidaLoteLimiter, async (req: Request, res: Response) => {
+  const parsed = quitarMuroSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { responder400(res, parsed.error); return; }
+  const r = await ejecutar(res, async () => quitarDeCuenta(parsed.data.tramiteId, await ctxDe(req)));
+  if (!r) return;
+  await audit(req, { action: 'delete', resource: 'flito_logistica_cuenta', resourceId: parsed.data.tramiteId, detail: 'Quitado de la cuenta de logística: 1 trámite' });
+  res.json(r);
 });
 
 export default router;
