@@ -38,7 +38,9 @@ export function useFiltrosTramites() {
   // `?buscar=` manda si vienen los dos. A partir de ahí manda el usuario.
   const [texto, setTexto] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('buscar') ?? params.get('placa') ?? '';
+    // Bug #15068: las bolsas llegan por `state` del router (no por la URL: nada de placa ni id en la barra).
+    const desdeBolsa = (window.history.state?.usr as { abrirTramite?: { buscar?: string } } | null)?.abrirTramite?.buscar;
+    return params.get('buscar') ?? params.get('placa') ?? desdeBolsa ?? '';
   });
   const buscar = useDebounce(texto, 300);
   const [estadosSel, setEstadosSel] = useState<string[]>([]);

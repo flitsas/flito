@@ -888,3 +888,13 @@ export const torreClienteSoporteLimiter = rateLimit({
   message: { error: 'Hizo muchas descargas seguidas. Espere unos minutos e intente de nuevo.' },
   store: makeStore('rl:torre-cliente-soporte:'),
 });
+
+/** Aplicar / descartar comprobantes en masivo (Bug #15068): hasta 100 por operación, secuenciales; cota por usuario. */
+export const comprobantesMasivoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('comprobantes-masivo:'),
+  handler: frenoConRastro('comprobantes-masivo'),
+});

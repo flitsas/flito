@@ -185,7 +185,7 @@ async function verMovimientos(req: Request, res: Response): Promise<void> {
     const movs = await movimientosDe(companiaIdDe(req), parsed.data, bolsaIdDe(req));
     // Habeas Data (HU #13426): la compañía no recibe el nombre de quien de FLIT registró cada movimiento
     // (`''`: el contrato lo declara `string`, y su vacío no cambia la forma).
-    res.json(esProyeccionCliente(await alcanceDe(req)) ? movs.map((m) => ({ ...m, registradoPorNombre: '' })) : movs);
+    res.json(esProyeccionCliente(await alcanceDe(req)) ? movs.map((m) => ({ ...m, registradoPorNombre: '', soportesComprobante: [] })) : movs);
   } catch (e) { fallo(res, e); }
 }
 

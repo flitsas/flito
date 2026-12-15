@@ -12,8 +12,10 @@
 //         commit de aplicar (`registrarDesdeRevision`, y `guardaDerecho` exige que no exista), así que dentro
 //         de la tx se usa `flito_tramites.organismo_codigo` —el mismo valor que ese registro congela al
 //         crearse—; el trámite ya está `FOR UPDATE` (RN-T8: esta lectura no toma lock nuevo).
-//         Sin registro (SOAT/impuesto) o sin secretaría → `sin_organismo`.
-//   RN-T3 No mira compañía ni autogestión: el pago ante la secretaría ocurre igual (mismo criterio que el
+//         Bug #15068: el IMPUESTO sin fila (organismo autogestionado: la Épica #14713 no la crea) usa también
+//         `flito_tramites.organismo_codigo`. Sin registro (SOAT) o sin secretaría → `sin_organismo`.
+//   RN-T3 No mira compañía ni autogestión —ni la del ORGANISMO— : la autogestión del organismo solo decide si
+//         el impuesto se SOLICITA; el pago ante la secretaría ocurre igual y descuenta (mismo criterio que el
 //         sellado, `flito-liquidacion.service.ts`).
 //   RN-T4 Llave (ADR-0006): SOAT → `consumo:soat:<soatId>` (la MISMA de la conciliación: si ya existe,
 //         `cubierto_por_conciliacion`; de la liquidación anterior al corte, `cubierto_por_liquidacion`);
@@ -88,8 +90,10 @@ async function registroDueno(tx: Tx, c: ComprobanteTransito): Promise<{ organism
   }
   const tabla = concepto === ConceptoCosto.IMPUESTO ? flitoImpuestos : flitoDerechosTramite;
   const [f] = await tx.select({ organismo: tabla.organismoCodigo }).from(tabla).where(eq(tabla.tramiteId, tramiteId)).limit(1);
-  if (!f && concepto === ConceptoCosto.DERECHO) {
-    // HU #13969: el derecho del pago aún no existe (se registra tras el commit); su secretaría será la del trámite.
+  if (!f) {
+    // HU #13969 (derecho): el derecho del pago aún no existe (se registra tras el commit); su secretaría será la del trámite.
+    // Bug #15068 (impuesto): en un organismo AUTOGESTIONADO no se crea la fila de `flit_impuestos` (Épica #14713), pero
+    // el pago existe igual y descuenta: la secretaría sale del trámite, como en el derecho.
     const [t] = await tx.select({ organismo: flitoTramites.organismoCodigo }).from(flitoTramites)
       .where(eq(flitoTramites.id, tramiteId)).limit(1);
     return { organismo: t?.organismo ?? null, soatId: null };

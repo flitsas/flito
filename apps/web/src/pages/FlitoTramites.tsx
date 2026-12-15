@@ -16,6 +16,8 @@
 // el chip «Listo para entregar» (enlaza al módulo), el chip «En LT-NNNN» (enlaza al lote) y el filtro «Lote».
 
 import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import type { AbrirTramiteState } from '../components/flito/EnlaceTramite';
 import type { ListadoLotes } from '@operaciones/shared-types';
 import { api, ApiError, esTramiteNoVigente } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -110,6 +112,20 @@ export default function FlitoTramites() {
   const [factura, setFactura] = useState<TramiteFila | null>(null);
   const [soportesDe, setSoportesDe] = useState<{ tramiteId: string; idFlit: string; placa: string | null } | null>(null);
   const det = useDetalleTramite(data, page, total, PAGE_SIZE, setPage); // ADR-0046: detalle en memoria, no en la URL
+
+  // Bug #15068: una bolsa pide abrir el detalle de un trámite. La referencia viene en el `state` del router y
+  // la búsqueda ya está sembrada (useFiltrosTramites); al llegar la fila se abre la modal una sola vez.
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const pedido = (ubicacion.state as Partial<AbrirTramiteState> | null)?.abrirTramite ?? null;
+  useEffect(() => {
+    if (!pedido || !data) return;
+    const fila = data.find((x) => x.tramiteId === pedido.tramiteId);
+    if (fila) det.abrir(fila);
+    // Con o sin fila se consume el pedido: no reabrir el detalle al recargar ni al volver atrás.
+    navegar(ubicacion.pathname + ubicacion.search, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, pedido?.tramiteId]);
 
   // HU #13684: el sondeo se pausa con cualquier diálogo propio abierto o una acción en curso.
   const nov = useNovedadesTramites(!!(dialogo || resultado || factura || soportesDe || desbloqueo || crearEmpresa || crearDemo || det.actual) || enProceso, tablaRef);

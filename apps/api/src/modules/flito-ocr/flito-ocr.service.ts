@@ -479,6 +479,7 @@ export async function extraerDerechoTramite(
   const campos = [
     CampoDerechoTramite.PLACA, CampoDerechoTramite.VALOR_TOTAL, CampoDerechoTramite.FECHA_PAGO,
     CampoDerechoTramite.NUMERO_RADICADO, CampoDerechoTramite.ORGANISMO, CampoDerechoTramite.TIPO_TRAMITE,
+    CampoDerechoTramite.CLASE,
   ] as const;
   const escalacion = [CampoDerechoTramite.PLACA, CampoDerechoTramite.VALOR_TOTAL];
   const hint = promptHint?.trim();
@@ -492,6 +493,7 @@ export async function extraerDerechoTramite(
     [CampoDerechoTramite.NUMERO_RADICADO]: textoExactoN,
     [CampoDerechoTramite.ORGANISMO]: textoExactoN,
     [CampoDerechoTramite.TIPO_TRAMITE]: textoExactoN,
+    [CampoDerechoTramite.CLASE]: textoExactoN,
   });
   return r as ExtraccionDerechoTramite;
 }

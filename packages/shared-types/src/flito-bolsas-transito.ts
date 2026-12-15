@@ -177,4 +177,8 @@ export interface MovimientoTransitoDto {
   soporteId: string | null;
   registradoPorNombre: string;
   createdAt: string;
+  /** Bug #15068: comprobante que originó el consumo; null en cargas. */
+  comprobanteId?: string | null;
+  placa?: string | null;
+  soportesComprobante?: import('./flito-bolsas-recuperacion.js').SoporteMovimientoDto[];
 }
