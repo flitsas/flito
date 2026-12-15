@@ -780,7 +780,9 @@ no plantilla. Por eso aquí **no** se mencionan las variables.
 | 409 `ENVIO_EN_CURSO` | warn | Este informe ya se está enviando. Espere a que termine para enviarlo de nuevo. *(al cerrar, la tarjeta se refresca)* |
 | 409 `VERSION_DESACTUALIZADA` | warn | El informe cambió mientras preparaba el correo y ahora va en otra versión. Revise la previa antes de enviarlo: su correo sigue aquí. |
 | 409 `ESTADO_INVALIDO` | warn | Este informe cambió de estado y ya no se puede enviar así. Recargue la página. |
-| 503 `CORREO_NO_DISPONIBLE` | danger | El correo de FLITO no está disponible ahora y el informe no se envió. Avise a soporte; mientras tanto puede descargar el PDF. |
+| 503 `CORREO_SIN_REMITENTE` (hay servidor, falta el remitente) | danger | Falta configurar el correo remitente y el informe no se envió. Pídale a un administrador que lo guarde en Envío de soportes › Configuración de envíos; mientras tanto puede descargar el PDF. |
+| 503 `CORREO_NO_DISPONIBLE` (servidor de correo sin configurar) | danger | El servidor de correo no está configurado y el informe no se envió. Avise a Tecnología; mientras tanto puede descargar el PDF. |
+| Otro 503 (p. ej. `no_disponible`) | danger | El correo de FLITO no está disponible ahora y el informe no se envió. Avise a soporte; mientras tanto puede descargar el PDF. |
 | 404 `PDF_NO_DISPONIBLE` | danger | No encontramos el PDF de este informe y no se envió. Recargue la página; si sigue igual, avise a soporte. |
 | 429 | warn | Ha enviado varios informes seguidos. Espere un minuto e intente de nuevo. |
 | 400 con campo | — | Junto al campo, con el copy de la tabla de campos (posición del correo, nunca el valor del API crudo) |

@@ -113,7 +113,7 @@ const MOTIVOS: Record<string, [string, string]> = {
   config_inexistente: ['Sin configuración', 'La compañía se quedó sin configuración antes de que saliera.'],
   config_pausada: ['Configuración pausada', 'La configuración se pausó antes de que saliera; no se envió.'],
   sin_usuario_prueba: ['Sin usuario de prueba', 'La configuración está en prueba y no tiene usuario de prueba.'],
-  sin_from: ['Correo sin configurar', 'Falta configurar el remitente del servidor de correo.'],
+  sin_from: ['Correo sin configurar', 'Falta guardar el correo remitente en Configuración de envíos.'],
   smtp_off: ['Correo sin configurar', 'Falta configurar el servidor de correo.'],
   ya_enviado: ['Ya se había enviado', 'El trámite ya se había enviado con estos mismos soportes.'],
 };
@@ -146,7 +146,7 @@ const COPY_CODIGO: Record<string, string> = {
   excede_tope: `Los soportes pasan de ${MB} MB: no caben en un correo.`,
   ya_en_cola: 'Ese trámite ya está en cola.',
   smtp_off: 'El servidor de correo no está configurado: no está saliendo ningún correo. Avísale a Tecnología.',
-  sin_from: 'Falta el remitente del servidor de correo: no está saliendo ningún correo. Avísale a Tecnología.',
+  sin_from: 'Falta el correo remitente: no está saliendo ningún correo. Pídele a un administrador que lo guarde en Configuración de envíos.',
 };
 
 /**

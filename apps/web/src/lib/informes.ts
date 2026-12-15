@@ -105,7 +105,7 @@ export function borrarProgramacion(id: string): Promise<unknown> {
 }
 
 /** Por qué no salió `POST …/enviar` (UX §17.2): cada uno tiene su copy; `campos` = 400 con los campos marcados. */
-export type FalloEnvioInforme = 'en_curso' | 'version' | 'estado' | 'correo' | 'pdf' | 'limite' | 'campos' | 'red';
+export type FalloEnvioInforme = 'en_curso' | 'version' | 'estado' | 'sin_remitente' | 'correo' | 'no_disponible' | 'pdf' | 'limite' | 'campos' | 'red';
 
 export function falloEnvioInforme(e: unknown): FalloEnvioInforme {
   if (!(e instanceof ApiError)) return 'red';
@@ -113,7 +113,10 @@ export function falloEnvioInforme(e: unknown): FalloEnvioInforme {
   if (marca.includes('ENVIO_EN_CURSO')) return 'en_curso';
   if (marca.includes('VERSION_DESACTUALIZADA')) return 'version';
   if (marca.includes('ESTADO_INVALIDO')) return 'estado';
-  if (marca.includes('CORREO_NO_DISPONIBLE') || e.status === 503) return 'correo';
+  // Por código antes que por estado: los tres casos llegan con 503 y cada uno lo arregla alguien distinto.
+  if (marca.includes('CORREO_SIN_REMITENTE')) return 'sin_remitente';
+  if (marca.includes('CORREO_NO_DISPONIBLE')) return 'correo';
+  if (e.status === 503) return 'no_disponible';
   if (marca.includes('PDF_NO_DISPONIBLE')) return 'pdf';
   if (e.status === 429) return 'limite';
   if (e.status === 400 && camposDelError(e).length) return 'campos';

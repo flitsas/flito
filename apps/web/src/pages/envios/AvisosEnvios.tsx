@@ -24,7 +24,8 @@ export default function AvisosEnvios({ avisos, nombreCompania, puedeReconocer, p
   const vivos = avisos.avisos.filter((a) => !ocultos.has(a.id));
   const fallidos = vivos.filter((a) => a.estado === 'error');
   const omitidos = vivos.filter((a) => a.estado === 'omitido');
-  const sinServidor = avisos.globales.some((g) => g.codigo === 'sin_remitente' || g.codigo === 'smtp_sin_configurar');
+  const sinServidor = avisos.globales.some((g) => g.codigo === 'smtp_sin_configurar');
+  const sinRemitente = avisos.globales.some((g) => g.codigo === 'sin_remitente');
   const sinCorreos = avisos.globales.filter((g) => g.codigo === 'compania_sin_correos' && g.companiaId);
 
   const reconocer = async (ids: string[]) => {
@@ -38,10 +39,14 @@ export default function AvisosEnvios({ avisos, nombreCompania, puedeReconocer, p
   };
 
   const items: JSX.Element[] = [];
-  if (sinServidor) {
+  if (sinServidor || sinRemitente) {
     items.push(
       <InlineAlert key="servidor" tono="danger" titulo="No está saliendo ningún correo.">
-        <p className="m-0">Falta configurar el remitente del servidor de correo. Los envíos esperan en cola sin gastar intentos. Avísale a Tecnología.</p>
+        <p className="m-0">
+          {sinServidor
+            ? 'Falta configurar el servidor de correo. Los envíos esperan en cola sin gastar intentos. Avísale a Tecnología.'
+            : 'Falta el correo remitente. Los envíos esperan en cola sin gastar intentos. Pídele a un administrador que lo guarde en Configuración de envíos.'}
+        </p>
       </InlineAlert>,
     );
   }
