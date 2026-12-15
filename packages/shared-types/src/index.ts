@@ -88,6 +88,7 @@ export * from './flito-comprobantes.js';
 // Bolsa prepago que FLIT mantiene en cada Organismo de Tránsito. Es la inversa de la del cliente:
 // FLIT carga el saldo y el organismo lo consume con cada derecho de trámite.
 export * from './flito-bolsas-transito.js';
+export * from './flito-bolsas-recuperacion.js';
 // Certificación de impuestos contra el RUNT: campos comparados, desenlaces y motivos.
 export * from './flito-certificacion.js';
 // Siigo — catálogos de parametrización contable cacheados en FLITO (Feature #11239).
@@ -212,3 +213,6 @@ export * from './flito-envio-soportes.js';
 export * from './flito-clientes-360.js';
 // Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables (funciones, catálogo, DTOs).
 export * from './flito-informes.js';
+// Bug #15068 (Ítem 6): aplicar / descartar comprobantes en masivo (DTOs y tope).
+export * from './comprobantes-masivo.js';
+export * from './comprobantes-reclasificar.js';

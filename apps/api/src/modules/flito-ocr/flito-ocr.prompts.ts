@@ -206,13 +206,15 @@ Devuelve EXCLUSIVAMENTE este JSON:
 // (organismos_transito_config.flito_umbral_ocr) y, si el formato es rebelde, una pista concatenada
 // (flito_ocr_prompt_hint). El organismo NO se detecta para elegir estrategia: se lee para
 // CONTRASTARLO con el esperado, y una discrepancia es señal de revisión, no de parseo.
-export const PROMPT_DERECHO_TRAMITE = `Extrae los datos de este RECIBO / CUENTA DE COBRO de DERECHOS DE TRÁMITE emitido por un organismo de tránsito (secretaría de movilidad / alcaldía) colombiano.
+export const PROMPT_DERECHO_TRAMITE = `Extrae los datos de este RECIBO / CUENTA DE COBRO de DERECHOS DE TRÁMITE emitido por un organismo de tránsito (secretaría de movilidad / alcaldía) colombiano. El documento puede titularse «FACTURA DE VENTA» o «CUENTA DE COBRO» (algunos organismos, p. ej. EMTRASUR, así lo llaman): si cobra derechos de un trámite vehicular de UNA placa, es este documento.
 
 Es el documento con el que se paga al organismo por radicar un trámite vehicular (matrícula inicial, traspaso, inscripción de prenda, etc.). Suele llevar el escudo del municipio, los datos del vehículo, un desglose de conceptos y un total al final.
 
 Campos:
-- placa: la placa del vehículo del trámite. Formato 3 letras + 3 dígitos (autos, ej. QTP701) o 3 letras + 2 dígitos + 1 letra (motos). Transcribe tal cual.
+- placa: la placa del vehículo del trámite. Formato 3 letras + 3 dígitos (autos) o 3 letras + 2 dígitos + 1 LETRA (motocicletas). Transcribe tal cual.
+    * En una MOTOCICLETA la ÚLTIMA posición es una LETRA: no la leas como dígito. Fíjate en la forma del carácter: I no es 1, O no es 0, B no es 8, S no es 5, Z no es 2, G no es 6. Si la clase del vehículo es motocicleta, la placa termina en letra.
     * NO confundas la placa con el RADICADO ni con la cédula/NIT del propietario.
+- clase: la clase del vehículo si el documento la dice (MOTOCICLETA, AUTOMOVIL, CAMIONETA…). Texto tal cual; null si no aparece.
 - valorTotal: el valor total que se paga al organismo. Búscalo como "TOTAL A PAGAR", "VALOR TOTAL", "TOTAL LIQUIDACIÓN" o "NETO A PAGAR".
     * CRÍTICO: es el TOTAL FINAL de ESTA cuenta, la suma de todos sus conceptos. NO tomes un concepto suelto (matrícula, expedición, especies venales) ni un subtotal intermedio.
     * CRÍTICO: si el documento es un RESUMEN o CONSOLIDADO de varias placas (una tabla con muchas placas y un gran total), NO es una cuenta individual: responde placa=null y valorTotal=null.
@@ -223,7 +225,7 @@ Campos:
 - tipoTramite: el CONCEPTO del cobro, leído de las líneas de detalle. Devuelve el texto del concepto principal tal como está escrito (ej. "MATRICULA INICIAL", "INSCRIPCION DE PRENDA", "TRASPASO"). Si hay varios conceptos, el que da nombre al trámite (no las especies venales ni el sistematizado).
 
 Devuelve EXCLUSIVAMENTE este JSON:
-{"placa":{"valor":null,"confianza":null},"valorTotal":{"valor":null,"confianza":null},"fechaPago":{"valor":null,"confianza":null},"numeroRadicado":{"valor":null,"confianza":null},"organismo":{"valor":null,"confianza":null},"tipoTramite":{"valor":null,"confianza":null}}`;
+{"placa":{"valor":null,"confianza":null},"valorTotal":{"valor":null,"confianza":null},"fechaPago":{"valor":null,"confianza":null},"numeroRadicado":{"valor":null,"confianza":null},"organismo":{"valor":null,"confianza":null},"tipoTramite":{"valor":null,"confianza":null},"clase":{"valor":null,"confianza":null}}`;
 
 // ─────────────────────────── Comprobante universal (Épica #12245) ────────────
 // UN prompt para CUALQUIER documento de la cola de comprobantes: primero dice QUÉ es (catálogo

@@ -38,6 +38,7 @@ import {
   llaveReversada, type SoporteRecarga, type Tx, validarMovimiento,
 } from './flito-bolsas.libro.js';
 import { bolsaTransitoPara } from './flito-bolsas.resolver.js';
+import { conExtras } from './flito-bolsas.movimiento-extras.js';
 
 export type { MovimientoTransitoDto };
 
@@ -78,7 +79,8 @@ export async function movimientosTransitoDe(bolsaId: string): Promise<Movimiento
     .where(eq(M.bolsaId, bolsaId))
     .orderBy(desc(M.createdAt));
 
-  return filas.map(({ m, idFlit }) => aMovimientoDto(aMovimientoLibro(m, null, idFlit ?? null)));
+  const dtos = filas.map(({ m, idFlit }) => ({ ...aMovimientoDto(aMovimientoLibro(m, null, idFlit ?? null)), comprobanteId: m.comprobanteId }));
+  return conExtras(dtos);
 }
 
 // ─────────────────────────── Escritura del libro ─────────────────────────────

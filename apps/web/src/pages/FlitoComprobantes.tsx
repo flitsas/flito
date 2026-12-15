@@ -14,15 +14,15 @@
 // cierra al desaplicar o reemplazar), y entra el aviso de saldo negativo (AC6): solo con la
 // respuesta de aplicar o de reemplazar, cerrable, y se va en la siguiente acción.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import FiltrosPlegables from '../components/flit/FiltrosPlegables';
 import {
   CONCEPTO_COSTO_LABEL, CONCEPTOS_COSTO, MOTIVO_PENDIENTE_COMPROBANTE_LABEL, MOTIVOS_PENDIENTE_COMPROBANTE,
-  TIPO_DOCUMENTO_COMPROBANTE_LABEL, type AsociacionComprobante, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
-  type ListaComprobantesDto, type MotivoPendienteComprobante,
+  TIPO_DOCUMENTO_COMPROBANTE_LABEL, TOPE_COMPROBANTES_MASIVO, type AsociacionComprobante, type BuscarComprobantesBodyDto, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
+  type ListaComprobantesDto, type MotivoPendienteComprobante, type ResultadoMasivoComprobantesDto,
 } from '@operaciones/shared-types';
-import { ApiError, api, errorMessage } from '../lib/api';
+import { ApiError, api, comprobantesApi, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import {
   ASOCIACION_COMPROBANTE_LABEL, OPCIONES_ASOCIACION, PILL_DE_ASOCIACION, RUTA_COMPROBANTES, TONO_ASOCIACION,
@@ -38,6 +38,8 @@ import StatusChip from '../components/flit/StatusChip';
 import { CeldaTramite } from '../components/flit/columnasComunes';
 import CargaComprobantes from '../components/flito/CargaComprobantes';
 import DetalleComprobante from '../components/flito/DetalleComprobante';
+import AccionesMasivasComprobantes from '../components/flito/AccionesMasivasComprobantes';
+import ReclasificarComprobantes from '../components/flito/ReclasificarComprobantes';
 import { FlitCard, FlitEmpty, FlitPillButton, FlitPillGroup, FlitTable, FlitTh, FlitTr, flitBtnSecondarySm, flitBtnSecondaryStyle, flitInp } from '../components/flit/flitPageKit';
 import GradientButton from '../components/flit/GradientButton';
 import { Icono } from '../components/flit/kit/Icono';
@@ -48,13 +50,16 @@ const PILLS: { valor: Pill; rotulo: string }[] = [
   { valor: 'descartado', rotulo: 'Descartados' }, { valor: 'todos', rotulo: 'Todos' },
 ];
 const PAGE_SIZE = 50;
-const COLUMNAS = 7;
+const COLUMNAS = 7; // + 1 con la casilla de selección masiva
 
 const COPY_SIN_FUNCION = 'Tu usuario no tiene la función “Ver la cola de comprobantes”. Pídesela a un administrador.';
 const COPY_ERROR_COLA = 'No se pudo cargar la cola de comprobantes.';
 const COPY_VACIO = 'No hay comprobantes por asociar.';
 const COPY_VACIO_FILTRADO = 'Ningún comprobante coincide con los filtros.';
-const COPY_VACIO_FILTRADO_PASO = 'Cambia el estado de asociación, el concepto o el motivo, o pulsa Limpiar filtros.';
+const COPY_VACIO_SIN_DESCUENTO = 'No hay comprobantes aplicados sin descuento en bolsa.';
+const COPY_AVISO_SIN_DESCUENTO = 'Aquí también aparecen comprobantes que no descuentan a propósito (organismo o compañía autogestionada, o sin bolsa). Revisa cada caso antes de reclasificar.';
+const COPY_MEZCLA = 'No mezcles pendientes con aplicados: con pendientes puedes aplicar o descartar; con aplicados, cambiar el concepto. Quita la selección actual para elegir la otra clase.';
+const COPY_VACIO_FILTRADO_PASO = 'Cambia el estado de asociación, el concepto, el motivo, el trámite o la placa, o pulsa Limpiar filtros.';
 
 type ChipCarga = { loteId: string; etiqueta: string };
 
@@ -64,6 +69,12 @@ export default function FlitoComprobantes() {
   const puedeCargar = hasFuncion('comprobantes.lote.cargar');
   const puedeVer = hasFuncion('comprobantes.comprobante.ver');
   const puedeVerTramites = hasPage(user, 'flito_tramites');
+  // Bug #15068 (ítem 6): masivo con las MISMAS funciones del individual (PanelAsociacion).
+  const puedeAplicar = hasFuncion('comprobantes.comprobante.aplicar');
+  const puedeDescartar = hasFuncion('comprobantes.comprobante.descartar');
+  const puedeMasivo = puedeAplicar || puedeDescartar;
+  const puedeReclasificar = hasFuncion('comprobantes.comprobante.reclasificar');
+  const puedeSeleccionar = puedeMasivo || puedeReclasificar;
 
   // `?asociacion=` DERIVADO de la URL (slim D-4): un valor que no está en el enum cuenta como ausente
   // y NO se reescribe al entrar; desaparece en el primer cambio de filtro.
@@ -76,6 +87,12 @@ export default function FlitoComprobantes() {
   const [concepto, setConcepto] = useState<ConceptoCosto | ''>('');
   const [motivo, setMotivo] = useState<MotivoPendienteComprobante | ''>('');
   const [chipCarga, setChipCarga] = useState<ChipCarga | null>(null);
+  // Bug #15068: filtros por body (la placa es PII: nunca en la URL de la página ni en la query del API).
+  const [idFlitTxt, setIdFlitTxt] = useState('');
+  const [placaTxt, setPlacaTxt] = useState('');
+  const [idFlitQ, setIdFlitQ] = useState('');
+  const [placaQ, setPlacaQ] = useState('');
+  const [sinDescuento, setSinDescuento] = useState(false);
   const [page, setPage] = useState(1);
   const [nonce, setNonce] = useState(0);
 
@@ -93,7 +110,22 @@ export default function FlitoComprobantes() {
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const tituloRef = useRef<HTMLHeadingElement>(null);
 
-  const hayFiltros = pill !== 'pendiente' || asociacion !== '' || concepto !== '' || motivo !== '' || chipCarga !== null;
+  // Selección masiva: solo pendientes, hasta TOPE_COMPROBANTES_MASIVO. La regla de negocio es del servidor.
+  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  const [buscandoTodos, setBuscandoTodos] = useState(false);
+  const [avisoTope, setAvisoTope] = useState('');
+  const [errorTodos, setErrorTodos] = useState('');
+  const nombres = useRef<Map<string, string>>(new Map());
+  const estados = useRef<Map<string, EstadoComprobante>>(new Map());
+  const [reclasificar, setReclasificar] = useState<{ conceptoInicial: ConceptoCosto | '' } | null>(null);
+
+  // Un filtro de texto solo consulta con el largo mínimo; debajo se muestra ayuda y no se consulta.
+  const idFlitOk = idFlitQ.length >= 2 ? idFlitQ : '';
+  const placaOk = placaQ.length >= 3 ? placaQ : '';
+  const usaBuscar = idFlitOk !== '' || placaOk !== '' || sinDescuento;
+
+  const hayFiltros = pill !== 'pendiente' || asociacion !== '' || concepto !== '' || motivo !== '' || chipCarga !== null
+    || idFlitTxt !== '' || placaTxt !== '' || sinDescuento;
 
   const escribirAsociacion = (v: AsociacionComprobante | '') => {
     const next = new URLSearchParams(searchParams);
@@ -106,23 +138,65 @@ export default function FlitoComprobantes() {
   // Un `?asociacion=` que no está en el enum se ignora al entrar y se retira al primer cambio de filtro.
   const retirarAsociacionInvalida = () => { if (asociacionParam !== null && !asociacion) escribirAsociacion(''); };
   const cambiarPill = (p: Pill) => {
-    setPill(p); if (p !== 'pendiente') setMotivo(''); setPage(1);
+    setPill(p); if (p !== 'pendiente') setMotivo(''); if (p !== 'aplicado') setSinDescuento(false); setPage(1);
     if (asociacion && p !== 'todos' && PILL_DE_ASOCIACION[asociacion] !== p) escribirAsociacion(''); else retirarAsociacionInvalida();
   };
   const cambiarAsociacion = (v: AsociacionComprobante | '') => {
     escribirAsociacion(v);
     const p = v ? PILL_DE_ASOCIACION[v] : pill;
-    setPill(p); if (p !== 'pendiente') setMotivo(''); setPage(1);
+    setPill(p); if (p !== 'pendiente') setMotivo(''); if (p !== 'aplicado') setSinDescuento(false); setPage(1);
   };
+  const cambiarSinDescuento = () => {
+    const v = !sinDescuento;
+    setSinDescuento(v); setPage(1);
+    if (v) {
+      setPill('aplicado'); setMotivo('');
+      if (asociacion && PILL_DE_ASOCIACION[asociacion] !== 'aplicado') escribirAsociacion(''); else retirarAsociacionInvalida();
+    } else retirarAsociacionInvalida();
+  };
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (idFlitTxt === idFlitQ && placaTxt === placaQ) return;
+      setIdFlitQ(idFlitTxt); setPlacaQ(placaTxt); setPage(1);
+    }, 400);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idFlitTxt, placaTxt]);
 
   const cambiarConcepto = (c: ConceptoCosto | '') => { setConcepto(c); setPage(1); retirarAsociacionInvalida(); };
   const cambiarMotivo = (m: MotivoPendienteComprobante | '') => { setMotivo(m); setPage(1); retirarAsociacionInvalida(); };
   const ponerChipCarga = (loteId: string, iso: string) => { setChipCarga({ loteId, etiqueta: etiquetaChipCarga(iso) }); setPage(1); retirarAsociacionInvalida(); };
   const quitarChipCarga = () => { setChipCarga(null); setPage(1); retirarAsociacionInvalida(); };
 
-  const limpiarFiltros = () => { setPill('pendiente'); setConcepto(''); setMotivo(''); setChipCarga(null); escribirAsociacion(''); setPage(1); };
+  const limpiarFiltros = () => {
+    setPill('pendiente'); setConcepto(''); setMotivo(''); setChipCarga(null); escribirAsociacion(''); setPage(1);
+    setIdFlitTxt(''); setPlacaTxt(''); setIdFlitQ(''); setPlacaQ(''); setSinDescuento(false);
+  };
   const refrescar = useCallback(() => setNonce((n) => n + 1), []);
   const refrescarYAnunciar = useCallback(() => { anunciarAlRefrescar.current = true; setNonce((n) => n + 1); }, []);
+
+  /** Listado con el filtro vigente: GET sin filtros nuevos; POST `…/buscar` (body) con idFlit, placa o «sin descuento». */
+  const listar = (pg: number, size: number, estado?: string) => {
+    if (usaBuscar) {
+      const body: BuscarComprobantesBodyDto = { page: pg, pageSize: size };
+      if (estado) body.estado = estado;
+      if (asociacion) body.asociacion = asociacion;
+      if (concepto) body.concepto = concepto;
+      if (motivo && (estado === 'pendiente')) body.motivo = motivo;
+      if (chipCarga) body.loteId = chipCarga.loteId;
+      if (idFlitOk) body.idFlit = idFlitOk;
+      if (placaOk) body.placa = placaOk;
+      if (sinDescuento) body.sinDescuentoBolsa = true;
+      return comprobantesApi.buscar(body);
+    }
+    const q = new URLSearchParams({ page: String(pg), pageSize: String(size) });
+    if (estado) q.set('estado', estado);
+    if (asociacion) q.set('asociacion', asociacion);
+    if (concepto) q.set('concepto', concepto);
+    if (motivo && estado === 'pendiente') q.set('motivo', motivo);
+    if (chipCarga) q.set('loteId', chipCarga.loteId);
+    return api.get<ListaComprobantesDto>(`${RUTA_COMPROBANTES}?${q.toString()}`);
+  };
 
   useEffect(() => {
     // `funciones` null = `/mios` aún no llegó: fail-closed, sin pedir nada todavía.
@@ -130,18 +204,13 @@ export default function FlitoComprobantes() {
     if (!puedeVerCola) { setCargando(false); setError({ texto: COPY_SIN_FUNCION, sinFuncion: true }); return undefined; }
     let vivo = true;
     setCargando(true); setError(null);
-    const q = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
-    if (pill !== 'todos') q.set('estado', pill);
-    if (asociacion) q.set('asociacion', asociacion);
-    if (concepto) q.set('concepto', concepto);
-    if (pill === 'pendiente' && motivo) q.set('motivo', motivo);
-    if (chipCarga) q.set('loteId', chipCarga.loteId);
-    api.get<ListaComprobantesDto>(`${RUTA_COMPROBANTES}?${q.toString()}`)
+    listar(page, PAGE_SIZE, pill !== 'todos' ? pill : undefined)
       .then((d) => {
         if (!vivo) return;
         setData(d);
+        for (const it of d.items) { nombres.current.set(it.id, it.archivo.nombre); estados.current.set(it.id, it.estado); }
         // El contador de la pill es el total de `estado=pendiente` sin más filtros; con filtros se conserva el último.
-        if (pill === 'pendiente' && !asociacion && !concepto && !motivo && !chipCarga) setTotalPendientes(d.total);
+        if (pill === 'pendiente' && !asociacion && !concepto && !motivo && !chipCarga && !usaBuscar) setTotalPendientes(d.total);
         if (anunciarAlRefrescar.current) {
           anunciarAlRefrescar.current = false;
           setAnuncio(`Cola actualizada: ${pill === 'pendiente' ? d.total : (totalPendientes ?? d.total)} pendientes`);
@@ -156,7 +225,9 @@ export default function FlitoComprobantes() {
     return () => { vivo = false; };
   // `totalPendientes` solo se lee para el anuncio; no debe relanzar la consulta.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funciones, puedeVerCola, pill, asociacion, concepto, motivo, chipCarga, page, nonce]);
+  }, [funciones, puedeVerCola, pill, asociacion, concepto, motivo, chipCarga, idFlitOk, placaOk, sinDescuento, page, nonce]);
+
+  useEffect(() => { setSeleccion(new Set()); setAvisoTope(''); setErrorTodos(''); }, [pill, asociacion, concepto, motivo, chipCarga, idFlitOk, placaOk, sinDescuento]);
 
   const alResuelto = (texto: string, alertas: AlertaSaldoBolsa[] = []) => {
     setDetalleId(null);
@@ -185,6 +256,75 @@ export default function FlitoComprobantes() {
 
   const totalPaginas = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const grupos = data ? agruparPorCarga(data.items) : [];
+  // La selección es de UNA clase a la vez: pendientes (aplicar/descartar) o aplicados (cambiar concepto).
+  const primeraSel = seleccion.values().next().value as string | undefined;
+  const estadoSel = primeraSel ? estados.current.get(primeraSel) : undefined;
+  const claseSel: 'pendiente' | 'aplicado' | null = estadoSel === 'pendiente' || estadoSel === 'aplicado' ? estadoSel : null;
+  const permitida = (k: 'pendiente' | 'aplicado') => (k === 'pendiente' ? puedeMasivo : puedeReclasificar);
+  const claseCandidata = claseSel ?? (pill === 'aplicado' ? 'aplicado' : puedeMasivo ? 'pendiente' : 'aplicado');
+  const claseObjetivo = permitida(claseCandidata) ? claseCandidata : null;
+  const idsClasePagina = useMemo(
+    () => (data && claseObjetivo ? data.items.filter((c) => c.estado === claseObjetivo).map((c) => c.id) : []), [data, claseObjetivo]);
+  const marcadasPagina = idsClasePagina.filter((id) => seleccion.has(id)).length;
+  const todasPagina = idsClasePagina.length > 0 && marcadasPagina === idsClasePagina.length;
+  const columnas = puedeSeleccionar ? COLUMNAS + 1 : COLUMNAS;
+  const claseLink: 'pendiente' | 'aplicado' | null = pill === 'aplicado' ? (puedeReclasificar ? 'aplicado' : null)
+    : (pill === 'pendiente' || pill === 'todos') && puedeMasivo ? 'pendiente' : null;
+  const hayClaseLink = claseLink !== null && !!data && data.items.some((c) => c.estado === claseLink);
+  const rotuloClase = claseLink === 'aplicado' ? 'aplicados' : 'pendientes';
+
+  const alternarFila = (id: string) => setSeleccion((s) => {
+    const n = new Set(s);
+    if (n.has(id)) { n.delete(id); return n; }
+    const primero = s.values().next().value as string | undefined;
+    if (primero && estados.current.get(primero) !== estados.current.get(id)) { setAvisoTope(COPY_MEZCLA); return s; }
+    if (n.size < TOPE_COMPROBANTES_MASIVO) n.add(id);
+    else setAvisoTope(`Solo puedes seleccionar ${TOPE_COMPROBANTES_MASIVO} por operación. Procesa estos y repite con el resto.`);
+    return n;
+  });
+  const alternarPagina = () => setSeleccion((s) => {
+    const n = new Set(s);
+    if (todasPagina) { for (const id of idsClasePagina) n.delete(id); return n; }
+    for (const id of idsClasePagina) { if (n.size >= TOPE_COMPROBANTES_MASIVO) break; n.add(id); }
+    return n;
+  });
+
+  /** Recorre el listado con el filtro vigente (solo la clase pedida) hasta juntar el tope de ids. */
+  const seleccionarTodosDelFiltro = async (clase: 'pendiente' | 'aplicado') => {
+    setBuscandoTodos(true); setErrorTodos(''); setAvisoTope('');
+    try {
+      const ids: string[] = [];
+      let total = 0;
+      for (let pg = 1; ids.length < TOPE_COMPROBANTES_MASIVO; pg += 1) {
+        const d = await listar(pg, PAGE_SIZE, clase);
+        total = d.total;
+        for (const it of d.items) {
+          if (it.estado !== clase) continue;
+          nombres.current.set(it.id, it.archivo.nombre); estados.current.set(it.id, it.estado);
+          if (ids.length < TOPE_COMPROBANTES_MASIVO) ids.push(it.id);
+        }
+        if (d.items.length === 0 || pg * d.pageSize >= d.total) break;
+      }
+      setSeleccion(new Set(ids));
+      if (total > ids.length) setAvisoTope(`Se seleccionaron ${ids.length} de ${total}; repite la operación para el resto.`);
+    } catch {
+      setErrorTodos(`No se pudieron seleccionar los ${clase === 'aplicado' ? 'aplicados' : 'pendientes'} del filtro. Inténtalo de nuevo.`);
+    } finally { setBuscandoTodos(false); }
+  };
+
+  const alResultadoMasivo = (r: ResultadoMasivoComprobantesDto) => {
+    // Los omitidos y fallidos quedan seleccionados para reintentar o revisar; el resto sale de la selección.
+    setSeleccion(new Set(r.filas.filter((f) => f.resultado === 'omitido' || f.resultado === 'fallido').map((f) => f.id)));
+    setAvisoTope('');
+    refrescar();
+  };
+
+  const alReclasificado = (idsPendientes: string[]) => {
+    setSeleccion(new Set(idsPendientes)); setAvisoTope('');
+    refrescar();
+  };
+  /** Clic en «Parece: X» de un aplicado: pre-selecciona la fila y abre el diálogo con ese concepto. */
+  const sugerir = (id: string, c: ConceptoCosto) => { setSeleccion(new Set([id])); setAvisoTope(''); setReclasificar({ conceptoInicial: c }); };
 
   return (
     <div className="mx-auto flex max-w-[1600px] flex-col gap-5 lg:gap-6">
@@ -234,7 +374,7 @@ export default function FlitoComprobantes() {
         </FlitPillGroup>
         {/* Épica #14560 (b): en teléfono los desplegables se pliegan tras «Filtros (n)»; solo presentación. */}
         <FiltrosPlegables modo="linea"
-          activos={[asociacion !== '', concepto !== '', pill === 'pendiente' && motivo !== ''].filter(Boolean).length}>
+          activos={[asociacion !== '', concepto !== '', pill === 'pendiente' && motivo !== '', idFlitTxt !== '', placaTxt !== '', sinDescuento].filter(Boolean).length}>
         <label className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
           <span className="sr-only">Estado de asociación</span>
           <select className={`${flitInp} w-auto py-1.5`} value={asociacion} onChange={(e) => cambiarAsociacion(e.target.value as AsociacionComprobante | '')}>
@@ -258,6 +398,21 @@ export default function FlitoComprobantes() {
             </select>
           </label>
         )}
+        <label className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+          <span className="sr-only">Trámite (ID FLIT)</span>
+          <input type="text" className={`${flitInp} w-40 py-1.5`} placeholder="Trámite (ID FLIT)" maxLength={30} autoComplete="off"
+            value={idFlitTxt} onChange={(e) => setIdFlitTxt(e.target.value.toUpperCase().replace(/\s/g, ''))}
+            aria-describedby={idFlitTxt.length === 1 ? 'ayuda-idflit' : undefined} />
+          {idFlitTxt.length === 1 && <span id="ayuda-idflit" className="block">Escribe al menos 2 caracteres</span>}
+        </label>
+        <label className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+          <span className="sr-only">Placa</span>
+          <input type="text" className={`${flitInp} w-32 py-1.5`} placeholder="Placa" maxLength={12} autoComplete="off"
+            value={placaTxt} onChange={(e) => setPlacaTxt(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            aria-describedby={placaTxt.length > 0 && placaTxt.length < 3 ? 'ayuda-placa' : undefined} />
+          {placaTxt.length > 0 && placaTxt.length < 3 && <span id="ayuda-placa" className="block">Escribe al menos 3 caracteres</span>}
+        </label>
+        <FlitPillButton active={sinDescuento} pressed={sinDescuento} onClick={cambiarSinDescuento}>Aplicados sin descuento en bolsa</FlitPillButton>
         </FiltrosPlegables>
         {chipCarga && (
           <span className="inline-flex items-center gap-1">
@@ -271,6 +426,24 @@ export default function FlitoComprobantes() {
         )}
       </FlitCard>
 
+      {sinDescuento && (
+        <p role="note" className="m-0 rounded-lg border px-4 py-3 text-sm" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)', color: 'var(--color-text-secondary)' }}>
+          {COPY_AVISO_SIN_DESCUENTO}
+        </p>
+      )}
+
+      {puedeSeleccionar && (
+        <AccionesMasivasComprobantes ids={[...seleccion]} puedeAplicar={puedeAplicar} puedeDescartar={puedeDescartar}
+          clase={claseSel} puedeReclasificar={puedeReclasificar} onCambiarConcepto={() => setReclasificar({ conceptoInicial: '' })}
+          nombreDe={(id) => nombres.current.get(id) ?? 'Comprobante'} onLimpiar={() => { setSeleccion(new Set()); setAvisoTope(''); }}
+          onResultado={alResultadoMasivo} />
+      )}
+
+      {puedeReclasificar && (
+        <ReclasificarComprobantes peticion={reclasificar} ids={[...seleccion]} nombreDe={(id) => nombres.current.get(id) ?? 'Comprobante'}
+          onCerrar={() => setReclasificar(null)} onResultado={alReclasificado} />
+      )}
+
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)' }}>
           <span className="text-[color:var(--kit-rojo-texto)]">{error.sinFuncion ? error.texto : `${COPY_ERROR_COLA} ${error.texto}`}</span>
@@ -280,7 +453,9 @@ export default function FlitoComprobantes() {
         <div aria-busy="true"><PageContentSkeleton /></div>
       ) : data.items.length === 0 ? (
         <FlitEmpty>
-          {hayFiltros ? (
+          {sinDescuento ? (
+            <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{COPY_VACIO_SIN_DESCUENTO}</p>
+          ) : hayFiltros ? (
             <>
               <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{COPY_VACIO_FILTRADO}</p>
               <p className="mt-1">{COPY_VACIO_FILTRADO_PASO}</p>
@@ -296,15 +471,33 @@ export default function FlitoComprobantes() {
         <>
           <Paginacion total={data.total} page={data.page} totalPaginas={totalPaginas} sustantivo={pill === 'pendiente' ? 'pendientes' : 'comprobantes'}
             onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => Math.min(totalPaginas, p + 1))} />
+          {hayClaseLink && claseLink && (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <button type="button" className="flit-focus rounded font-medium underline disabled:opacity-60" style={{ color: 'var(--color-action)' }}
+                disabled={buscandoTodos} aria-busy={buscandoTodos || undefined} onClick={() => void seleccionarTodosDelFiltro(claseLink)}>
+                {buscandoTodos ? 'Seleccionando…' : `Seleccionar todos los ${rotuloClase} del filtro (hasta ${TOPE_COMPROBANTES_MASIVO})`}
+              </button>
+              {errorTodos && <span role="alert" className="text-[color:var(--kit-rojo-texto)]">{errorTodos}</span>}
+            </div>
+          )}
+          {avisoTope && <p role="status" className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>{avisoTope}</p>}
           <FlitTable label="Cola de comprobantes">
             <thead>
               <tr>
+                {puedeSeleccionar && (
+                  <FlitTh estrecha>
+                    <input type="checkbox" className="flit-focus h-4 w-4" aria-label={`Seleccionar los ${claseObjetivo === 'aplicado' ? 'aplicados' : 'pendientes'} de esta página`}
+                      checked={todasPagina} disabled={idsClasePagina.length === 0}
+                      ref={(el) => { if (el) el.indeterminate = marcadasPagina > 0 && !todasPagina; }} onChange={alternarPagina} />
+                  </FlitTh>
+                )}
                 <FlitTh estrecha>Documento</FlitTh><FlitTh estrecha>Leído</FlitTh><FlitTh estrecha>Concepto</FlitTh>
                 <FlitTh estrecha>Trámite</FlitTh><FlitTh estrecha>Valor</FlitTh><FlitTh estrecha>Estado</FlitTh><FlitTh estrecha><span className="sr-only">Acción</span></FlitTh>
               </tr>
             </thead>
             {grupos.map((g) => (
               <GrupoDeCarga key={`${g.loteId}-${g.cabecera.id}`} grupo={g} puedeVer={puedeVer} puedeVerTramites={puedeVerTramites}
+                columnas={columnas} puedeMasivo={puedeMasivo} puedeReclasificar={puedeReclasificar} seleccion={seleccion} onMarcar={alternarFila} onSugerir={sugerir}
                 onSoloEstaCarga={() => ponerChipCarga(g.loteId, g.cabecera.createdAt)} onVer={setDetalleId} />
             ))}
           </FlitTable>
@@ -324,14 +517,15 @@ export default function FlitoComprobantes() {
 }
 
 /** Un `tbody` por carga: cabecera de grupo (`th scope="rowgroup"`) + una fila por documento. */
-function GrupoDeCarga({ grupo, puedeVer, puedeVerTramites, onSoloEstaCarga, onVer }: {
-  grupo: GrupoCarga; puedeVer: boolean; puedeVerTramites: boolean; onSoloEstaCarga: () => void; onVer: (id: string) => void;
+function GrupoDeCarga({ grupo, puedeVer, puedeVerTramites, columnas, puedeMasivo, puedeReclasificar, seleccion, onMarcar, onSugerir, onSoloEstaCarga, onVer }: {
+  grupo: GrupoCarga; puedeVer: boolean; puedeVerTramites: boolean; columnas: number; puedeMasivo: boolean; puedeReclasificar: boolean; seleccion: Set<string>;
+  onMarcar: (id: string) => void; onSugerir: (id: string, c: ConceptoCosto) => void; onSoloEstaCarga: () => void; onVer: (id: string) => void;
 }) {
   const n = grupo.filas.length;
   return (
     <tbody>
       <tr style={{ background: 'var(--color-surface)' }}>
-        <th scope="rowgroup" colSpan={COLUMNAS} className="px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+        <th scope="rowgroup" colSpan={columnas} className="px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span>{textoCarga(grupo.cabecera)} · {n} {n === 1 ? 'documento' : 'documentos'} en {grupo.archivos} {grupo.archivos === 1 ? 'archivo' : 'archivos'}</span>
             <button type="button" className="flit-focus rounded font-medium underline" style={{ color: 'var(--color-action)' }} onClick={onSoloEstaCarga}>
@@ -340,13 +534,19 @@ function GrupoDeCarga({ grupo, puedeVer, puedeVerTramites, onSoloEstaCarga, onVe
           </span>
         </th>
       </tr>
-      {grupo.filas.map((c) => <FilaComprobante key={c.id} c={c} puedeVer={puedeVer} puedeVerTramites={puedeVerTramites} onVer={onVer} />)}
+      {grupo.filas.map((c) => <FilaComprobante key={c.id} c={c} puedeVer={puedeVer} puedeVerTramites={puedeVerTramites} onVer={onVer}
+        seleccionable={(puedeMasivo && c.estado === 'pendiente') || (puedeReclasificar && c.estado === 'aplicado')} marcada={seleccion.has(c.id)} onMarcar={onMarcar}
+        conCasilla={puedeMasivo || puedeReclasificar} puedeReclasificar={puedeReclasificar} onSugerir={onSugerir} />)}
     </tbody>
   );
 }
 
 /** Copy exacto de la ficha UX §5.2. Sin `extraccion`, sin uuid y sin VIN completo en el DOM. */
-function FilaComprobante({ c, puedeVer, puedeVerTramites, onVer }: { c: ComprobanteListaDto; puedeVer: boolean; puedeVerTramites: boolean; onVer: (id: string) => void }) {
+function FilaComprobante({ c, puedeVer, puedeVerTramites, onVer, seleccionable, marcada, onMarcar, conCasilla, puedeReclasificar, onSugerir }: {
+  c: ComprobanteListaDto; puedeVer: boolean; puedeVerTramites: boolean; onVer: (id: string) => void;
+  seleccionable: boolean; marcada: boolean; onMarcar: (id: string) => void; conCasilla: boolean;
+  puedeReclasificar: boolean; onSugerir: (id: string, c: ConceptoCosto) => void;
+}) {
   const td = 'px-3 py-2 align-top text-sm';
   const secundario = { color: 'var(--color-text-secondary)' } as const;
   const tenue = { color: 'var(--color-text-tertiary)' } as const;
@@ -360,6 +560,14 @@ function FilaComprobante({ c, puedeVer, puedeVerTramites, onVer }: { c: Comproba
   const hrefTramite = puedeVerTramites ? hrefVerTramite(c.tramite) : null;
   return (
     <FlitTr>
+      {conCasilla && (
+        <td className={td}>
+          {seleccionable && (
+            <input type="checkbox" className="flit-focus h-4 w-4" checked={marcada} onChange={() => onMarcar(c.id)}
+              aria-label={`Seleccionar ${nombreConPaginas}`} />
+          )}
+        </td>
+      )}
       <td className={td} style={{ color: 'var(--color-text-primary)' }}>
         <span className="block max-w-[14rem] truncate font-medium" title={c.archivo.nombre}>{c.archivo.nombre}</span>
         {paginas && <span className="block text-xs" style={tenue}>{paginas}</span>}
@@ -368,7 +576,20 @@ function FilaComprobante({ c, puedeVer, puedeVerTramites, onVer }: { c: Comproba
         {c.tipoDocumento ? <span>{TIPO_DOCUMENTO_COMPROBANTE_LABEL[c.tipoDocumento]}</span> : <span className="italic" style={tenue}>Sin identificar</span>}
         <span className="block text-xs" style={tenue}>{textoEsPago(c.esPago)}</span>
       </td>
-      <td className={td} style={secundario}>{c.concepto ? CONCEPTO_COSTO_LABEL[c.concepto] : '—'}</td>
+      <td className={td} style={secundario}>
+        {c.concepto ? CONCEPTO_COSTO_LABEL[c.concepto] : '—'}
+        {c.sugerenciaConcepto && c.sugerenciaConcepto !== c.concepto && (c.estado === 'aplicado' && puedeReclasificar ? (
+          <button type="button" className="flit-focus mt-1 block rounded border px-1.5 py-0.5 text-xs" style={{ borderColor: 'var(--color-border)', color: 'var(--color-action)' }}
+            title="El documento parece de otro concepto. Pulsa para cambiar el concepto."
+            onClick={() => onSugerir(c.id, c.sugerenciaConcepto as ConceptoCosto)}>
+            Parece: {CONCEPTO_COSTO_LABEL[c.sugerenciaConcepto]}<span className="sr-only">. El documento parece de otro concepto; abre el cambio de concepto de {nombreConPaginas}</span>
+          </button>
+        ) : (
+          <span className="mt-1 block w-fit rounded border px-1.5 py-0.5 text-xs" style={{ borderColor: 'var(--color-border)' }} title="El documento parece de otro concepto">
+            Parece: {CONCEPTO_COSTO_LABEL[c.sugerenciaConcepto]}<span className="sr-only">. El documento parece de otro concepto</span>
+          </span>
+        ))}
+      </td>
       <td className={td}>
         {c.tramite
           ? <CeldaTramite idFlit={c.tramite.idFlit} tipoTramite={null} extra={c.tramite.placa}
