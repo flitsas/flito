@@ -76,6 +76,21 @@ export function DosLineas({ arriba, abajo }: { arriba: ReactNode; abajo: ReactNo
   );
 }
 
+/**
+ * Épica #15055, B2 (ADR-0064): lo que se sale de lo normal en «Hoy», bajo el trámite. «Entregado» (lo habitual es
+ * Aprobado, que no se dice) y «Agregada» (entró a la cuenta a mano desde el muro). Sin ninguna, la fila no cambia.
+ */
+export function MarcasCuenta({ doc }: { doc: DocumentoHoyDto }) {
+  const entregado = doc.estadoFlit === 'entregado';
+  if (!entregado && !doc.agregadaACuenta) return null;
+  return (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {entregado && <StatusChip tone="neutral">Entregado</StatusChip>}
+      {doc.agregadaACuenta && <StatusChip tone="active">Agregada</StatusChip>}
+    </span>
+  );
+}
+
 /** Celda de acciones mientras el API responde: el ⋮ se sustituye por un girador (la fila no se puede tocar). */
 export function CeldaOcupada() {
   return (

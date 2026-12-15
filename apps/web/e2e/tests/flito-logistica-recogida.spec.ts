@@ -100,10 +100,10 @@ function estadoBase(): EstadoRecogidaHoy {
   };
 }
 
-async function abrirHoy(page: Page, estado = estadoBase(), otrasFunciones: string[] = []) {
+async function abrirHoy(page: Page, estado = estadoBase(), otrasFunciones: string[] = [], user = OPERACIONES_USER) {
   await consolaSinDatos(page);
   const servidor = await servidorRecogida(page, estado);
-  await loginAs(page, OPERACIONES_USER, { funciones: [...funcionesDe(OPERACIONES_USER), ...FUNCIONES_RECOGIDA, ...otrasFunciones] });
+  await loginAs(page, user, { funciones: [...funcionesDe(user), ...FUNCIONES_RECOGIDA, ...otrasFunciones] });
   await page.goto('/flito/logistica');
   await expect(page.getByRole('heading', { name: 'Recogidas del lunes 14 de diciembre' })).toBeVisible();
   return servidor;
@@ -126,6 +126,8 @@ function docDe(estado: EstadoRecogidaHoy, n: number, tipoDocumento: 'licencia_tr
   if (!d) throw new Error(`El servidor simulado no tiene el documento ${n} (${tipoDocumento})`);
   return d;
 }
+
+const avisoSinProveedor = (page: Page) => page.getByRole('alert').filter({ hasText: 'proveedor de logística' });
 
 /** La métrica «Con alerta» de la cabecera de «Hoy» y su cifra. */
 const kpiAlerta = (page: Page) => page.locator('[data-kit="metrica"]').filter({ hasText: 'Con alerta' });
@@ -601,7 +603,10 @@ test.describe('FLITO — Logística · Hoy: carga, filtros y cifras (Épica #150
       proveedorLogisticaId: null, proveedorNombre: null, situacion: 'bloqueado', bloqueo: 'sin_proveedor',
     }));
     await abrirHoy(page, estado);
-    await expect(page.getByText('1 documento bloqueado: su compañía no tiene proveedor de logística')).toBeVisible();
+    await expect(avisoSinProveedor(page).getByRole('paragraph')).toHaveText([
+      '1 documento bloqueado: su compañía no tiene proveedor de logística',
+      'Ningún mensajero puede recoger el documento de Concesionario Demo Oeste. Asígnele un proveedor en «Clientes y proveedores» y podrá mandarlo a recoger, con sus días contados.',
+    ]);
     const pendientes = page.getByRole('region', { name: 'Pendientes' });
     await expect(pendientes.getByRole('row', { name: /ZZH 808/ })).toContainText('Bloqueado · sin proveedor');
     await expect(cifraAlerta(page)).toHaveText('2');
@@ -614,6 +619,40 @@ test.describe('FLITO — Logística · Hoy: carga, filtros y cifras (Épica #150
     await expect(barra.getByRole('button', { name: /^Mandar a recoger/ })).toHaveCount(0);
     await expect(barra).toContainText(
       'El marcado está bloqueado: no se puede mandar a recoger hasta que su compañía tenga proveedor de logística.');
+  });
+
+  // Épica #15055 (B2): lo agregado desde el muro puede ser de una compañía con la logística apagada. El aviso no la da por encendida.
+  test('agregado a la cuenta y sin proveedor: el aviso es cierto también con la logística apagada', async ({ page }) => {
+    const estado = estadoBase();
+    const bloqueado = { proveedorLogisticaId: null, proveedorNombre: null, situacion: 'bloqueado', bloqueo: 'sin_proveedor' } as const;
+    estado.documentos.push(
+      doc(8, 'ZZH808', CIA_OESTE, NORTE, MANIZALES, { ...bloqueado, estadoFlit: 'entregado', agregadaACuenta: true }),
+      doc(9, 'ZZJ909', CIA_CENTRO, NORTE, MANIZALES, { ...bloqueado, estadoFlit: 'aprobado' }),
+    );
+    // Sin la página de clientes no se le manda a asignarlo: se le dice a quién pedírselo.
+    const { allowedPages } = OPERACIONES_USER;
+    await abrirHoy(page, estado, [], { ...OPERACIONES_USER, allowedPages: allowedPages.filter((p) => p !== 'clients') });
+    const aviso = avisoSinProveedor(page);
+    await expect(aviso.getByRole('paragraph')).toHaveText([
+      '2 documentos bloqueados: sus compañías no tienen proveedor de logística',
+      'Ningún mensajero puede recoger los documentos de Concesionario Demo Centro y Concesionario Demo Oeste. Pídale a quien administra «Clientes y proveedores» que les asigne un proveedor.',
+    ]);
+    await expect(aviso).not.toContainText(/encendida|prendida|activa/i);
+    await expect(aviso.getByRole('button')).toHaveCount(0);
+  });
+
+  test('bajo el trámite, «Entregado» y «Agregada» salen solo en el documento que lo es', async ({ page }) => {
+    const estado = estadoBase();
+    docDe(estado, 1).estadoFlit = 'entregado';
+    docDe(estado, 2).estadoFlit = 'aprobado';
+    Object.assign(docDe(estado, 3), { estadoFlit: 'entregado', agregadaACuenta: true });
+    await abrirHoy(page, estado);
+    const pendientes = page.getByRole('region', { name: 'Pendientes' });
+    // La celda entera: «Aprobado», lo habitual, no se dice.
+    const tramite = (placa: RegExp) => pendientes.getByRole('row', { name: placa }).first().getByRole('cell').filter({ hasText: 'FLIT-E2E-' });
+    await expect(tramite(/ZZA 101.*Licencia de tránsito/)).toHaveText('Matrícula inicialFLIT-E2E-1 · creado el 9 dic.Entregado');
+    await expect(tramite(/ZZB 202/)).toHaveText('Matrícula inicialFLIT-E2E-2 · creado el 9 dic.');
+    await expect(tramite(/ZZC 303/)).toHaveText('Matrícula inicialFLIT-E2E-3 · creado el 9 dic.EntregadoAgregada');
   });
 });
 

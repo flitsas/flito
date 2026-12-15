@@ -2,11 +2,14 @@
 // y dentro de una transacción con ROLLBACK (se SALTA sin TEST_DATABASE_URL). Las reglas viven en el SQL: `sinActaAbierta`,
 // el `IN` de estados y el `FOR SHARE`, así que un double no las prueba. El orden de bloqueo se lee de las consultas reales.
 import { describe, it, expect, vi } from 'vitest';
+import express from 'express';
+import request from 'supertest';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type postgres from 'postgres';
 import * as schema from '../../src/db/schema.js';
 import { abrirBase, enTx, leerMigracion, URL_BASE } from '../helpers/base-en-tx.js';
 import { proveedorLogistica } from '../helpers/proveedor-padre.js';
+import { testToken } from '../helpers/auth.js';
 
 const actual: { db: ReturnType<typeof drizzle<typeof schema>> | null } = { db: null };
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
@@ -35,6 +38,11 @@ const svc = await import('../../src/modules/flito-logistica/flito-logistica.serv
 const { confirmarRecogida } = await import('../../src/modules/flito-logistica/flito-logistica.recogida.js');
 const { resolverTramite } = await import('../../src/modules/flito-logistica/flito-logistica.pendientes.js');
 const { reasignarLicenciasDeCompania } = await import('../../src/modules/flito-parametrizacion/flito-logistica-proveedor-compania.service.js');
+const { default: parametrizacionRoutes } = await import('../../src/modules/flito-parametrizacion/flito-parametrizacion.routes.js');
+
+const app = express();
+app.use(express.json());
+app.use('/api/flito/parametrizacion', parametrizacionRoutes);
 
 type Tx = postgres.TransactionSql;
 const FIRMA = `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)]).toString('base64')}`;
@@ -47,7 +55,7 @@ let n = 0;
 const sello = () => `${String(Date.now()).slice(-6)}${n++}`;
 
 interface Mundo {
-  tx: Tx; A: string; B: string; cia: (proveedor: string | null) => Promise<number>; org: string;
+  tx: Tx; A: string; B: string; cia: (proveedor: string | null, o?: { apagada?: boolean }) => Promise<number>; org: string;
   vehiculo: () => Promise<{ id: number; placa: string }>;
   tramite: (cia: number, vehiculoId: number, o?: { conCompania?: boolean }) => Promise<string>;
   doc: (cia: number | null, o?: { estado?: string; dueno?: string | null; actaId?: string | null }) => Promise<string>;
@@ -55,6 +63,8 @@ interface Mundo {
   actaSinViaje: (cia: number, estado: string, dueno: string) => Promise<string>;
   poner: (cia: number, proveedor: string | null) => Promise<void>;
   dueno: (id: string) => Promise<string | null>;
+  /** Excepción de logística en el trámite de la LT (ADR-0064): viva, o revocada. */
+  agregar: (docId: string, o?: { revocada?: boolean }) => Promise<void>;
 }
 
 async function conMundo(fn: (m: Mundo) => Promise<void>) {
@@ -81,8 +91,8 @@ async function conMundo(fn: (m: Mundo) => Promise<void>) {
         VALUES (${`F${sello()}`}, now(), ${vehiculoId}, ${cia}, '900', ${org}, 'Aprobado') RETURNING id`)[0]!.id as string;
       await fn({
         tx, A, B, org, vehiculo, tramite,
-        cia: async (proveedor) => (await tx`INSERT INTO clients (name, document, flito_proveedor_logistica_id, logistica_autogestionable)
-          VALUES (${`Cia ${sello()}`}, ${`D${sello()}`}, ${proveedor}, false) RETURNING id`)[0]!.id as number,
+        cia: async (proveedor, o = {}) => (await tx`INSERT INTO clients (name, document, flito_proveedor_logistica_id, logistica_autogestionable)
+          VALUES (${`Cia ${sello()}`}, ${`D${sello()}`}, ${proveedor}, ${o.apagada ?? false}) RETURNING id`)[0]!.id as number,
         doc: async (cia, o = {}) => {
           const v = await vehiculo();
           const t = cia === null ? null : await tramite(cia, v.id);
@@ -108,6 +118,12 @@ async function conMundo(fn: (m: Mundo) => Promise<void>) {
           VALUES (${cia}, 'cliente', ${estado}, ${dueno}, ${ctx.userId}) RETURNING id`)[0]!.id as string,
         poner: async (cia, proveedor) => { await tx`UPDATE clients SET flito_proveedor_logistica_id = ${proveedor} WHERE id = ${cia}`; },
         dueno: async (id) => (await tx`SELECT proveedor_logistica_id p FROM flito_logistica_documentos WHERE id = ${id}`)[0]!.p as string | null,
+        agregar: async (docId, o = {}) => {
+          const revocadoEn = o.revocada ? new Date().toISOString() : null;
+          await tx`INSERT INTO flito_excepciones_autogestion (tramite_id, concepto, motivo, creado_por_id, revocado_en, revocado_por_id, revocado_motivo)
+            SELECT tramite_id, 'logistica', 'Agregado a la cuenta', ${ctx.userId}, ${revocadoEn}, ${o.revocada ? ctx.userId : null}, ${o.revocada ? 'Quitado de la cuenta' : null}
+            FROM flito_logistica_documentos WHERE id = ${docId}`;
+        },
       });
     });
   } finally { actual.db = null; await sql.end(); }
@@ -307,6 +323,83 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
       await conMundo(async (m) => {
         const cia = await m.cia(null); const d = await m.doc(cia, { dueno: m.A });
         expect(await reasignarLicenciasDeCompania(actual.db as never, cia, m.B)).toBe(1);
+        expect(await m.dueno(d)).toBe(m.B);
+      });
+    });
+  });
+
+  describe('ADR-0064 — cambiar el proveedor de una compañía que queda con la logística apagada (PATCH real)', () => {
+    const patch = async (cia: number, cuerpo: Record<string, unknown>) => {
+      const auth = `Bearer ${await testToken({ sub: ctx.userId, role: 'admin', funciones: ['parametrizacion.companias.autogestion', 'parametrizacion.companias.editar'] })}`;
+      const r = await request(app).patch(`/api/flito/parametrizacion/companias/${cia}`).set('Authorization', auth).send(cuerpo);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    };
+    const compania = async (m: Mundo, cia: number) => {
+      const [c] = await m.tx`SELECT logistica_autogestionable a, flito_proveedor_logistica_id p FROM clients WHERE id = ${cia}`;
+      return { apagada: c!.a as boolean, proveedor: c!.p as string | null };
+    };
+
+    /** Licencias de A en trámites agregados y no agregados, en todas las situaciones que cuentan. */
+    const licencias = async (m: Mundo, cia: number) => {
+      const agregada = async (o: Parameters<Mundo['doc']>[1]) => { const d = await m.doc(cia, o); await m.agregar(d); return d; };
+      const pasan = [await agregada({ dueno: m.A }), await agregada({ dueno: m.A, estado: 'generado' }), await agregada({ dueno: null })];
+      const revocada = await m.doc(cia, { dueno: m.A }); await m.agregar(revocada, { revocada: true });
+      const enGenerada = await agregada({ dueno: m.A, estado: 'en_acta' });
+      await m.viaje(cia, [enGenerada], { dueno: m.A, estado: 'registrado', acta: 'generada', linea: 'registrado' });
+      const enDespachada = await agregada({ dueno: m.A, estado: 'despachado', actaId: await m.actaSinViaje(cia, 'despachada', m.A) });
+      return {
+        pasan,
+        siguenConA: {
+          noAgregada: await m.doc(cia, { dueno: m.A }), revocada, enGenerada, enDespachada,
+          entregada: await agregada({ dueno: m.A, estado: 'entregado' }),
+        },
+        noAgregadaSinDueno: await m.doc(cia, { dueno: null }),
+      };
+    };
+    const comprobar = async (m: Mundo, l: Awaited<ReturnType<typeof licencias>>) => {
+      for (const d of l.pasan) expect(await m.dueno(d)).toBe(m.B);
+      for (const [caso, d] of Object.entries(l.siguenConA)) expect(await m.dueno(d), caso).toBe(m.A);
+      expect(await m.dueno(l.noAgregadaSinDueno)).toBeNull();
+    };
+
+    it('apagada, de A a B: pasan solo las de trámites agregados, no entregadas y sin acta abierta, con la compañía bloqueada antes', async () => {
+      await conMundo(async (m) => {
+        const cia = await m.cia(m.A, { apagada: true }); const l = await licencias(m, cia);
+        consultas = [];
+        await patch(cia, { proveedorLogisticaId: m.B });
+        expect(await compania(m, cia)).toEqual({ apagada: true, proveedor: m.B });
+        await comprobar(m, l);
+        const bloqueo = primera(/from "clients".*for update/is);
+        expect(bloqueo).toBeGreaterThanOrEqual(0);
+        expect(primera(LICENCIA_BLOQUEADA)).toBeGreaterThan(bloqueo);
+      });
+    });
+
+    it('el mismo PATCH apaga la logística y cambia de A a B: pasan solo las de trámites agregados', async () => {
+      await conMundo(async (m) => {
+        const cia = await m.cia(m.A); const l = await licencias(m, cia);
+        await patch(cia, { logisticaAutogestionable: true, proveedorLogisticaId: m.B });
+        expect(await compania(m, cia)).toEqual({ apagada: true, proveedor: m.B });
+        await comprobar(m, l);
+      });
+    });
+
+    it('el mismo PATCH la enciende y cambia de A a B: pasan todas, agregadas o no', async () => {
+      await conMundo(async (m) => {
+        const cia = await m.cia(m.A, { apagada: true }); const l = await licencias(m, cia);
+        await patch(cia, { logisticaAutogestionable: false, proveedorLogisticaId: m.B });
+        for (const d of [...l.pasan, l.siguenConA.noAgregada, l.siguenConA.revocada, l.noAgregadaSinDueno]) expect(await m.dueno(d)).toBe(m.B);
+        for (const d of [l.siguenConA.enGenerada, l.siguenConA.enDespachada, l.siguenConA.entregada]) expect(await m.dueno(d)).toBe(m.A);
+      });
+    });
+
+    it('apagada: quitar el proveedor no mueve la licencia agregada, y al asignar después a B pasa a él', async () => {
+      await conMundo(async (m) => {
+        const cia = await m.cia(m.A, { apagada: true }); const d = await m.doc(cia, { dueno: m.A }); await m.agregar(d);
+        await patch(cia, { proveedorLogisticaId: null });
+        expect(await compania(m, cia)).toEqual({ apagada: true, proveedor: null });
+        expect(await m.dueno(d)).toBe(m.A);
+        await patch(cia, { proveedorLogisticaId: m.B });
         expect(await m.dueno(d)).toBe(m.B);
       });
     });

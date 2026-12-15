@@ -13,7 +13,7 @@ import {
   accionesAplicables, correoMarcado, cuandoMarca, fechaCorta, llaveDe, resumenGrupo,
   type Agrupar, type GrupoHoy,
 } from '../../../../lib/recogidaHoy';
-import { CeldaOcupada, ChipEspera, DosLineas, TINTA_2, accionesDe, objetoDoc } from './piezasHoy';
+import { CeldaOcupada, ChipEspera, DosLineas, MarcasCuenta, TINTA_2, accionesDe, objetoDoc } from './piezasHoy';
 import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 export type AccionFila = 'in_house' | 'por_correo' | 'volver_a_pendientes';
@@ -55,7 +55,12 @@ export default function ListaHoy({
     { key: 'placa', header: 'Placa', render: (d) => a(d, d.placa ? <Placa placa={d.placa} /> : <span className={TINTA_2}>Sin placa</span>) },
     {
       key: 'tramite', header: 'Trámite',
-      render: (d) => a(d, <DosLineas arriba={d.tipoTramite ?? 'Trámite'} abajo={`${d.idFlit} · creado el ${fechaCorta(d.tramiteCreadoEn)}`} />),
+      render: (d) => a(d, (
+        <span className="block min-w-0">
+          <DosLineas arriba={d.tipoTramite ?? 'Trámite'} abajo={`${d.idFlit} · creado el ${fechaCorta(d.tramiteCreadoEn)}`} />
+          <MarcasCuenta doc={d} />
+        </span>
+      )),
     },
     { key: 'documento', header: 'Documento', render: (d) => a(d, nombreDocumento(d)) },
   ];

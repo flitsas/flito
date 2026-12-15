@@ -1,7 +1,7 @@
 // FLITO Logística — consola de Operaciones, del proveedor de logística y de la compañía (HU #14353). Desde la Épica
 // #15021 (bloque 5; spec `docs/ux/logistica-consola-etapas-avisos-15021.md`, delta §9.2) es el CASCARÓN de la consola
 // por etapas: la cabecera con el menú «Configuración», la tira de etapas (Hoy · En camino · En FLIT · Entregas ·
-// Historial) y las rutas de etapas y sub-vistas. Las etapas viven en la URL (`/flito/logistica/<etapa>`), así el botón
+// Historial · Cuenta) y las rutas de etapas y sub-vistas. Las etapas viven en la URL (`/flito/logistica/<etapa>`), así el botón
 // «atrás», los avisos y la recarga llevan a la etapa correcta. Ninguna ruta lleva datos (regla 14).
 //
 // El estado y los manejadores de antes (trámites, actas, facetas, detalle y modales) se MUDARON a
@@ -33,6 +33,8 @@ import SeccionEnFlit from '../components/flito/logistica/en-flit/SeccionEnFlit';
 import EtapaEntregas from '../components/flito/logistica/etapas/EtapaEntregas';
 import LicenciasPendientes from '../components/flito/logistica/etapas/LicenciasPendientes';
 import EtapaHistorial from '../components/flito/logistica/historial/EtapaHistorial';
+// Épica #15055, B2 (ADR-0064): «Cuenta», autónoma como «En FLIT».
+import MuroCuenta from '../components/flito/logistica/muro/MuroCuenta';
 import { useHistorialPlaca } from '../components/flito/logistica/historial/useHistorialPlaca';
 import MenuConfiguracion from '../components/flito/logistica/configuracion/MenuConfiguracion';
 import SubvistaConfiguracion from '../components/flito/logistica/configuracion/SubvistaConfiguracion';
@@ -112,7 +114,7 @@ export default function FlitoLogistica() {
         miga={[]}
         subtitle={c.conEnlace
           ? 'Trámites, licencias y actas de su operación: de la recogida en el organismo a la entrega firmada.'
-          : 'Trámites aprobados a la espera de su licencia de tránsito: de la recogida en el organismo a la entrega firmada.'}
+          : 'Trámites entregados y aprobados a la espera de su licencia de tránsito: de la recogida en el organismo a la entrega firmada.'}
         actions={entradas.length > 0 ? (
           <MenuConfiguracion entradas={entradas}
             onElegir={(id) => navigate(rutaConfiguracion(id), { state: { origen: etapaActual ?? origen ?? undefined } })} />
@@ -147,6 +149,7 @@ export default function FlitoLogistica() {
         <Route path="entregas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="entregas/cerradas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="historial" element={conEtapa('historial', <EtapaHistorial consola={consola} historial={historial} />)} />
+        <Route path="cuenta" element={conEtapa('cuenta', <MuroCuenta puedeOperar={c.puedeOperarRecogida} onSinAcceso={() => perder('cuenta')} />)} />
         <Route path="configuracion/:entrada"
           element={<RutaConfiguracion entradas={entradas} c={c} volver={volver} inicio={inicio} onAviso={setAvisoAcceso}
             onSinAcceso={perderEntrada} />} />

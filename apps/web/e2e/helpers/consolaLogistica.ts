@@ -8,7 +8,7 @@
 //   Trámites → `historial` + «Todos los trámites aprobados» · Motivos / Viajes adicionales → `abrirConfiguracion`.
 import { expect, type Page } from '@playwright/test';
 
-export type EtapaConsola = 'hoy' | 'en-camino' | 'en-flit' | 'entregas' | 'historial';
+export type EtapaConsola = 'hoy' | 'en-camino' | 'en-flit' | 'entregas' | 'historial' | 'cuenta';
 /** Sub-vistas con URL propia dentro de una etapa. */
 export type SubvistaConsola = 'hoy/licencias-pendientes' | 'entregas/cerradas';
 export type EntradaConfiguracion = 'parametros' | 'documentos-recogida' | 'motivos' | 'viajes-adicionales' | 'direcciones';
@@ -21,6 +21,7 @@ const ETIQUETA_ETAPA: Record<EtapaConsola, string> = {
   'en-flit': 'En FLIT',
   entregas: 'Entregas',
   historial: 'Historial',
+  cuenta: 'Cuenta',
 };
 
 const NOMBRE_ENTRADA: Record<EntradaConfiguracion, string> = {

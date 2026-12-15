@@ -60,7 +60,7 @@ export function textoHito(h: HitoLineaTiempoLogistica): TextoHito {
     case 'entrada':
       return {
         titulo: 'Entró a la logística',
-        detalle: (h.documentos ?? []).some((d) => d.clave === 'placa') ? 'Trámite aprobado.' : 'Trámite aprobado. Este tipo de trámite no incluye placa.',
+        detalle: 'Trámite entregado o aprobado.',
       };
     case 'envio_ot': {
       if (cx.recogidaNumero == null) return generico;
@@ -139,6 +139,11 @@ export function textoHito(h: HitoLineaTiempoLogistica): TextoHito {
       const partes = [motivo ? `Motivo: «${motivo}».` : null, usuario ? `Lo reabrió ${usuario}.` : null].filter(Boolean);
       return { titulo: rotuloEvento(h), detalle: partes.length ? partes.join(' ') : null };
     }
+    // Épica #15055 (B2): del trámite, no de un documento; llegan con `documentos: []` y no llevan chip.
+    case 'agregado_a_cuenta':
+      return { titulo: 'Agregado a la cuenta de logística', detalle: usuario ? `Lo agregó ${usuario}.` : null };
+    case 'quitado_de_cuenta':
+      return { titulo: 'Quitado de la cuenta de logística', detalle: usuario ? `Lo quitó ${usuario}.` : null };
     default:
       return generico;
   }

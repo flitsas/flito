@@ -141,7 +141,7 @@ export default function EtapaHistorial({ consola, historial: h }: { consola: Con
           <Vacio icono="historial-placa" texto={`No encontramos trámites de ${formatoPlaca(h.buscada)} en la logística.`}
             detalle={c.esProveedor
               ? 'Revise la placa. Aquí aparecen los trámites aprobados de las compañías de su operación.'
-              : 'Revise la placa. Aquí aparecen los trámites aprobados de compañías con logística.'}
+              : 'Revise la placa. Aquí aparecen los trámites aprobados de compañías con logística y los agregados a la cuenta.'}
             accion={<button type="button" className={flitBtnSecondarySm} onClick={limpiar}>Limpiar búsqueda</button>} />
         </FlitCard>
       )}

@@ -34,6 +34,10 @@ const PROV_LOG = [
   { id: LOG_B, nombre: 'Rutas del Norte', nit: '800555111', contacto: null, telefono: null, activo: true },
 ];
 const PROV_SOAT = [{ id: SOAT_1, nombre: 'SURA', estrategia: 'portal', umbralOcr: 0.8, slaHoras: 24, activo: true }];
+const TEXTO_APAGADA = 'La compañía se encarga de sus viajes. FLITO solo lleva los trámites que se agreguen a la cuenta desde Logística.';
+const AYUDA_OPCIONAL = 'Opcional. Recoge los documentos de los trámites agregados a la cuenta; sin proveedor, nadie puede recogerlos.';
+const AYUDA_ASIGNADO = 'Recoge los documentos de los trámites agregados a la cuenta. Mientras esté asignado, no se puede inactivar.';
+const REQUERIDO = 'Elija el proveedor que atenderá los viajes de esta compañía.';
 interface Opc { logistica?: 'ok' | 'error' | 'vacio' }
 
 async function montar(page: Page, ruta: string, o: Opc = {}) {
@@ -101,7 +105,7 @@ test.describe('HU #14105 · AC3/AC4 — Clientes: servicios y compañías sin pr
     const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 2' });
     await expect(modal.getByRole('button', { name: 'Datos y servicios' })).toBeVisible();
     await expect(modal.getByRole('button', { name: 'Datos fiscales' })).toBeVisible();
-    await expect(modal.getByText('Elija el proveedor que atenderá los viajes de esta compañía.')).toBeVisible();
+    await expect(modal.getByText(REQUERIDO)).toBeVisible();
     await expect(modal.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
     await expect(modal.getByLabel(/Parcial/)).toHaveCount(0);
     await modal.getByLabel(/Proveedor de logística/).selectOption(LOG_B);
@@ -111,17 +115,91 @@ test.describe('HU #14105 · AC3/AC4 — Clientes: servicios y compañías sin pr
     await expect(page.getByText('Proveedor asignado a Compañía Ejemplo 2.')).toBeVisible();
   });
 
-  test('apagar logística conserva el proveedor en solo lectura y envía solo el interruptor', async ({ page }) => {
+  test('apagar logística conserva el proveedor en el selector y envía solo el interruptor', async ({ page }) => {
     await loginAs(page, ADMIN_USER);
     const { patchesCompania } = await montar(page, '/clients');
     await page.getByRole('button', { name: 'Editar Compañía Ejemplo 1' }).click();
     const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 1' });
+    const proveedor = modal.getByLabel(/Proveedor de logística/);
+    await proveedor.selectOption(''); // lo deja en blanco y después apaga: vuelve el asignado, que es el que se conserva
     await modal.getByRole('switch', { name: 'FLITO gestiona Logística de Compañía Ejemplo 1' }).click();
-    await expect(modal.getByText(/Proveedor conservado:/)).toContainText('Logística Andina S.A.S.');
-    await expect(modal.getByText(/no se puede inactivar/)).toBeVisible();
-    await expect(modal.getByLabel(/Proveedor de logística/)).toHaveCount(0);
+    await expect(proveedor).toHaveValue(LOG_A);
+    await expect(modal.getByText(AYUDA_ASIGNADO)).toBeVisible();
     await modal.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(modal).toBeHidden();
     expect(patchesCompania).toEqual([{ logisticaAutogestionable: true }]);
+  });
+
+  // David, 2026-12-15 (ADR-0064): el selector se muestra también con la logística apagada, opcional.
+  test('logística apagada y sin proveedor: el selector es opcional y guardar envía solo el proveedor', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const { patchesCompania } = await montar(page, '/clients');
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 5' }).click();
+    const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 5' });
+    const proveedor = modal.getByLabel(/Proveedor de logística/);
+    await expect(modal.getByText(TEXTO_APAGADA)).toBeVisible();
+    await expect(proveedor.locator('option')).toHaveText(['Sin proveedor', 'Logística Andina S.A.S.', 'Rutas del Norte']);
+    await expect(proveedor).toHaveValue('');
+    await expect(proveedor).not.toHaveAttribute('required');
+    await expect(proveedor).not.toHaveAttribute('aria-invalid');
+    await expect(modal.getByText(AYUDA_OPCIONAL)).toBeVisible();
+    await expect(modal.getByText(REQUERIDO)).toHaveCount(0);
+    await expect(modal.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled();
+
+    await proveedor.selectOption(LOG_B);
+    await expect(modal.getByText(AYUDA_ASIGNADO)).toBeVisible();
+    await modal.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(modal).toBeHidden();
+    expect(patchesCompania).toEqual([{ proveedorLogisticaId: LOG_B }]);
+    await expect(page.getByText('Proveedor asignado a Compañía Ejemplo 5.')).toBeVisible();
+  });
+
+  test('logística apagada con proveedor: se cambia por otro, pero no se ofrece quitarlo', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const { patchesCompania } = await montar(page, '/clients');
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 3' }).click();
+    const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 3' });
+    const proveedor = modal.getByLabel(/Proveedor de logística/);
+    await expect(proveedor).toHaveValue(LOG_A);
+    await expect(proveedor.locator('option')).toHaveText(['Logística Andina S.A.S.', 'Rutas del Norte']);
+    await proveedor.selectOption(LOG_B);
+    await modal.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(modal).toBeHidden();
+    expect(patchesCompania).toEqual([{ proveedorLogisticaId: LOG_B }]);
+  });
+
+  test('encender la logística sin proveedor sigue bloqueando «Guardar cambios»; al apagarla se desbloquea', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const { patchesCompania } = await montar(page, '/clients');
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 5' }).click();
+    const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 5' });
+    const proveedor = modal.getByLabel(/Proveedor de logística/);
+    const guardar = modal.getByRole('button', { name: 'Guardar cambios' });
+    const interruptor = modal.getByRole('switch', { name: 'FLITO gestiona Logística de Compañía Ejemplo 5' });
+    await interruptor.click();
+    await expect(modal.getByText(REQUERIDO)).toBeVisible();
+    await expect(proveedor).toHaveAttribute('required');
+    await expect(proveedor.locator('option').first()).toHaveText('Elija un proveedor');
+    await expect(guardar).toBeDisabled();
+    await interruptor.click();
+    await expect(modal.getByText(REQUERIDO)).toHaveCount(0);
+    await expect(guardar).toBeEnabled();
+    await interruptor.click();
+    await proveedor.selectOption(LOG_A);
+    await guardar.click();
+    await expect(modal).toBeHidden();
+    expect(patchesCompania).toEqual([{ logisticaAutogestionable: false, proveedorLogisticaId: LOG_A }]);
+  });
+
+  test('quien solo lee ve el proveedor deshabilitado, con la logística apagada', async ({ page }) => {
+    await loginAs(page, AUDITOR_USER);
+    await montar(page, '/clients');
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 3' }).click();
+    const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 3' });
+    const proveedor = modal.getByLabel(/Proveedor de logística/);
+    await expect(proveedor).toBeDisabled();
+    await expect(proveedor).toHaveValue(LOG_A);
+    await expect(modal.getByRole('button', { name: 'Guardar cambios' })).toHaveCount(0);
   });
 
   test('«Proveedor de SOAT sin trámite» solo con su función', async ({ page }) => {
@@ -159,6 +237,31 @@ test.describe('HU #14105 · AC6 — 4 estados del selector y de la lista', () =>
     const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 1' });
     await expect(modal.getByText('No pudimos cargar los proveedores de logística.')).toBeVisible();
     await expect(modal.getByRole('button', { name: 'Volver a cargar' }).last()).toBeVisible();
+  });
+
+  // Los mismos estados con la logística apagada: el nombre del asignado no se pierde y «Guardar cambios» no se bloquea.
+  test('logística apagada: con error se ve el asignado y el reintento; sin proveedores activos, el vacío', async ({ page }) => {
+    await loginAs(page, ADMIN_USER);
+    const opc: Opc = { logistica: 'error' };
+    await montar(page, '/clients', opc);
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 3' }).click();
+    let modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 3' });
+    const proveedor = modal.getByLabel(/Proveedor de logística/);
+    await expect(modal.getByText('No pudimos cargar los proveedores de logística.')).toBeVisible();
+    await expect(proveedor).toBeDisabled();
+    await expect(proveedor.locator('option')).toHaveText(['Logística Andina S.A.S.']);
+    await expect(modal.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled();
+    opc.logistica = 'ok';
+    await modal.getByRole('button', { name: 'Volver a cargar' }).last().click();
+    await expect(proveedor).toBeEnabled();
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+
+    opc.logistica = 'vacio';
+    await page.getByRole('button', { name: 'Editar Compañía Ejemplo 5' }).click();
+    modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 5' });
+    await expect(modal.getByText(/No hay proveedores de logística activos\./)).toBeVisible();
+    await expect(modal.getByLabel(/Proveedor de logística/)).toBeDisabled();
+    await expect(modal.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled();
   });
 
   test('sin proveedores de logística activos: vacío con siguiente paso', async ({ page }) => {

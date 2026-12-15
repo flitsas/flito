@@ -459,12 +459,14 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // (3.14; capturas sin cambio: los nombres del catálogo de los fixtures son los de antes).
   // Épica #15055 B1b (3.15): «Documentos de cada trámite» en «Mandar a recoger» (captura 17, en el paso 3) y Parámetros
   // sin «Tipos de trámite que también llevan placa».
+  // Épica #15055 B2 (3.16): etapa «Cuenta» (captura 18, paso 28). 3.17: «Hoy» ya no da por encendida la logística de lo
+  // bloqueado (captura 10) y los viajes adicionales de un trámite agregado.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.15', fecha: '2026-12-14', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.17', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '17-hoy-documentos-de-cada-tramite.png', '12-en-camino.png', '13-en-flit.png',
       '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
-      '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '16-direcciones-de-entrega.png'] },
+      '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '16-direcciones-de-entrega.png', '18-cuenta.png'] },
     flito_logistica_ruta: { version: '2.15', fecha: '2026-12-14', diagrama: 'recorrido-mensajero.svg', capturas: [
       '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '06-donde-entregar.png', '04-entregar.png', '05-sin-senal.png'] },
   };
