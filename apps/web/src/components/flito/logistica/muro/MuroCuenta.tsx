@@ -1,29 +1,35 @@
-// Épica #15055, B2 (ADR-0064) — etapa «Cuenta»: el muro de la cuenta de logística. Los trámites entregados y aprobados
-// con su lugar en la cuenta («Ya entra», «Ya entra · agregada» o «No entra» y por qué), y las dos acciones sobre ella:
-// agregar por placa y quitar lo agregado. Autónoma, como «En FLIT»: carga lo suyo y trae sus cuatro estados.
-// El «Mes del proveedor» de B3 irá en esta misma etapa, como otra sección hermana de estas.
+// Épica #15055, B2 + B3 PR 2 (ADR-0064 / ADR-0065) — muro de la cuenta: trámites en la cuenta, agregar/quitar y
+// registrar viaje adicional reusando `ModalRegistrarViaje` (sin reescribirlo).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { VENTANAS_MURO_DIAS, type AgregarACuentaDto, type FilaMuroCuentaDto, type VentanaMuroDias } from '@operaciones/shared-types';
-import { ApiError } from '../../../../lib/api';
+import {
+  VENTANAS_MURO_DIAS, type AgregarACuentaDto, type FilaMuroCuentaDto, type ViajeLogistica,
+  type ViajesLogisticaDeTramite, type VentanaMuroDias,
+} from '@operaciones/shared-types';
+import { ApiError, api } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
+import { pesos } from '../../../../lib/pesos';
 import { recogidaApi } from '../../../../lib/recogidaApi';
 import { plural } from '../../../../lib/recogidaHoy';
 import { codigoDe } from '../../../../lib/viajesCliente';
+import { rutaViajesDeTramite, type FalloEscritura } from '../../../../lib/viajesLogistica';
 import CampoFiltro, { type OpcionFiltro } from '../../../flit/CampoFiltro';
 import { ErrorVista, Vacio } from '../../../flit/Cargador';
 import FiltroSegmentado from '../../../flit/FiltroSegmentado';
+import FlitModal from '../../../flit/FlitModal';
 import { flitBtnSecondarySm } from '../../../flit/flitPageKit';
 import InlineAlert from '../../../flit/InlineAlert';
 import Paginacion from '../../../flit/Paginacion';
 import { toastError, toastOk } from '../../../flit/ToastFlito';
+import ModalRegistrarViaje, { type DatosRegistro } from '../ModalRegistrarViaje';
 import { AvisoNoActualizado } from '../consolaLogistica';
 import { CabeceraEtapa } from '../piezasTramos';
 import AgregarPlaca from './AgregarPlaca';
 import { ModalQuitarDeCuenta } from './DialogosMuro';
 import TablaMuro from './TablaMuro';
 import {
-  ERROR_CARGA, PASTILLAS, SIN_PERMISO, TITULO_MURO, noSeQuita, textoAgregada, textoErrorQuitar, textoLiquidado,
-  textoQuitada, textoSinProveedor, textoVacio, textoYaNoEstaba, tituloLiquidado, type AccionCuenta,
+  ERROR_CARGA, ERROR_DATOS_VIAJE, PASTILLAS, SIN_PERMISO, TITULO_MURO, antetituloViaje, noSeQuita, placaDe,
+  textoAgregada, textoErrorQuitar, textoLiquidado, textoQuitada, textoSinProveedor, textoVacio, textoYaNoEstaba,
+  tituloLiquidado, type AccionCuenta,
 } from './textosMuro';
 import { paginasDe, useMuroCuenta } from './useMuroCuenta';
 
@@ -50,13 +56,26 @@ function AvisoMuro({ titulo, children, onCerrar }: { titulo: string; children: R
   );
 }
 
-export default function MuroCuenta({ puedeOperar, onVerViajes, onSinAcceso }: {
+type RegistroEstado =
+  | { fila: FilaMuroCuentaDto; fase: 'cargando' }
+  | { fila: FilaMuroCuentaDto; fase: 'error'; mensaje: string; reintentable: boolean }
+  | { fila: FilaMuroCuentaDto; fase: 'listo'; datos: DatosRegistro };
+
+export default function MuroCuenta({
+  puedeOperar, puedeVerViajes = false, puedeRegistrarViajes = false, onVerViajes, onSinAcceso, sinCabecera = false,
+}: {
   /** Agregar y quitar (`logistica.recogida.operar`). Sin ella, el muro se ve igual y sin acciones. */
   puedeOperar: boolean;
+  /** Columna «Viajes adicionales». */
+  puedeVerViajes?: boolean;
+  /** «Registrar viaje adicional…» en el ⋮. */
+  puedeRegistrarViajes?: boolean;
   /** «Ver viajes adicionales»: abre el detalle del trámite. `undefined` si el rol no los ve. */
   onVerViajes?: (tramiteId: string) => void;
   /** 403 al leer: la consola quita la etapa. */
   onSinAcceso: () => void;
+  /** La etapa ya puso la cabecera «Cuenta» encima del segmentado. */
+  sinCabecera?: boolean;
 }) {
   const { refrescarSesion } = useAuth();
   const m = useMuroCuenta(onSinAcceso);
@@ -67,6 +86,7 @@ export default function MuroCuenta({ puedeOperar, onVerViajes, onSinAcceso }: {
   /** Lo último que se agregó o se quitó estando ya liquidado. Puede convivir con el de sin proveedor. */
   const [liquidado, setLiquidado] = useState<{ fila: FilaMuroCuentaDto; accion: AccionCuenta } | null>(null);
   const [quitar, setQuitar] = useState<{ fila: FilaMuroCuentaDto; enviando: boolean; error: string | null; definitivo: boolean } | null>(null);
+  const [registro, setRegistro] = useState<RegistroEstado | null>(null);
   const enCurso = useRef(false);
 
   const sinPermiso = useCallback(() => {
@@ -127,6 +147,48 @@ export default function MuroCuenta({ puedeOperar, onVerViajes, onSinAcceso }: {
     }
   };
 
+  const abrirRegistrar = async (fila: FilaMuroCuentaDto) => {
+    setRegistro({ fila, fase: 'cargando' });
+    try {
+      const d = await api.get<ViajesLogisticaDeTramite>(rutaViajesDeTramite(fila.tramiteId));
+      setRegistro({
+        fila,
+        fase: 'listo',
+        datos: {
+          tarifaVigente: d.tarifaVigente,
+          proveedorSugerido: d.proveedorSugerido,
+          envioExterno: d.envioExterno,
+        },
+      });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) {
+        setRegistro(null);
+        toastError('No tiene permiso para registrar viajes.', undefined, { id: ID_TOAST });
+        void refrescarSesion();
+        return;
+      }
+      setRegistro({
+        fila,
+        fase: 'error',
+        mensaje: ERROR_DATOS_VIAJE,
+        reintentable: !(e instanceof ApiError && e.status === 403),
+      });
+    }
+  };
+
+  const alRegistrado = (viaje: ViajeLogistica) => {
+    const fila = registro?.fila;
+    setRegistro(null);
+    if (fila) toastOk(`Viaje adicional registrado: ${placaDe(fila)}, ${pesos(viaje.valor)}.`, { id: ID_TOAST });
+    m.aplicar();
+    seccion.current?.focus();
+  };
+
+  const alFalloRegistro = (fallo: FalloEscritura) => {
+    if (fallo.recargarLista) m.aplicar();
+    if (fallo.bloquea) m.aplicar();
+  };
+
   const { vista, fase, datos, cifras } = m;
   const enVista = !!reciente && !!datos?.filas.some((f) => f.tramiteId === reciente.tramiteId);
   const filas = datos ? (reciente && !enVista ? [reciente, ...datos.filas] : datos.filas) : [];
@@ -134,7 +196,9 @@ export default function MuroCuenta({ puedeOperar, onVerViajes, onSinAcceso }: {
 
   return (
     <div className="space-y-4">
-      <CabeceraEtapa titulo={TITULO_MURO} linea="Los trámites entregados y aprobados, y si entran a la cuenta de logística." />
+      {!sinCabecera && (
+        <CabeceraEtapa titulo={TITULO_MURO} linea="Los trámites entregados y aprobados, y si entran a la cuenta de logística." />
+      )}
 
       {puedeOperar && <AgregarPlaca onAgregada={alAgregar} onYaEntra={(f) => m.aplicar(f)} onSinPermiso={sinPermiso} />}
 
@@ -170,8 +234,10 @@ export default function MuroCuenta({ puedeOperar, onVerViajes, onSinAcceso }: {
         {fase === 'ok' && datos && (
           <>
             {filas.length > 0 && (
-              <TablaMuro filas={filas} reciente={reciente?.tramiteId ?? null} fueraDeVista={!enVista} puedeOperar={puedeOperar}
-                onVerViajes={onVerViajes} onQuitar={(fila) => setQuitar({ fila, enviando: false, error: null, definitivo: false })} />
+              <TablaMuro filas={filas} reciente={reciente?.tramiteId ?? null} fueraDeVista={!enVista}
+                puedeOperar={puedeOperar} puedeVerViajes={puedeVerViajes} puedeRegistrarViajes={puedeRegistrarViajes}
+                onVerViajes={onVerViajes} onRegistrar={(fila) => { void abrirRegistrar(fila); }}
+                onQuitar={(fila) => setQuitar({ fila, enviando: false, error: null, definitivo: false })} />
             )}
             {datos.filas.length === 0 ? (
               <Vacio texto={vacio.texto} detalle={vacio.detalle}
@@ -189,6 +255,36 @@ export default function MuroCuenta({ puedeOperar, onVerViajes, onSinAcceso }: {
       {quitar && (
         <ModalQuitarDeCuenta fila={quitar.fila} enviando={quitar.enviando} error={quitar.error} definitivo={quitar.definitivo}
           foco={seccion} onCerrar={() => setQuitar(null)} onConfirmar={() => { void confirmarQuitar(); }} />
+      )}
+
+      {registro?.fase === 'cargando' && (
+        <FlitModal title="Registrar viaje adicional" antetitulo={antetituloViaje(registro.fila)} wide
+          onClose={() => setRegistro(null)} restoreFocusRef={seccion}>
+          <div role="status" aria-busy="true" aria-label="Cargando los datos del viaje…" data-kit="esqueleto" className="space-y-5">
+            <div className="space-y-2"><div className="kit-esqueleto h-3 w-24" /><div className="kit-esqueleto h-10 w-full opacity-60" /></div>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {[0, 1].map((i) => <div key={i} className="space-y-2"><div className="kit-esqueleto h-3 w-32" /><div className="kit-esqueleto h-28 w-full opacity-60" /></div>)}
+            </div>
+          </div>
+        </FlitModal>
+      )}
+      {registro?.fase === 'error' && (
+        <FlitModal title="Registrar viaje adicional" antetitulo={antetituloViaje(registro.fila)} wide
+          onClose={() => setRegistro(null)} restoreFocusRef={seccion}>
+          <ErrorVista texto={registro.mensaje}
+            onReintentar={registro.reintentable ? () => { void abrirRegistrar(registro.fila); } : undefined} />
+        </FlitModal>
+      )}
+      {registro?.fase === 'listo' && (
+        <ModalRegistrarViaje
+          tramiteId={registro.fila.tramiteId}
+          antetitulo={antetituloViaje(registro.fila)}
+          datos={registro.datos}
+          restoreFocusRef={seccion}
+          onClose={() => setRegistro(null)}
+          onRegistrado={alRegistrado}
+          onFallo={alFalloRegistro}
+        />
       )}
     </div>
   );

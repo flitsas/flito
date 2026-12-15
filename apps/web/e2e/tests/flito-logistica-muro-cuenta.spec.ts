@@ -15,6 +15,8 @@ const RUTA = '/flito/logistica/cuenta';
 const VER = 'logistica.recogida.ver';
 const OPERAR = 'logistica.recogida.operar';
 const BASE = funcionesDe(OPERACIONES_USER);
+/** Sin el mes: estos specs aíslan el muro (el mes va en `flito-logistica-mes-proveedor.spec.ts`). */
+const BASE_MURO = BASE.filter((f) => f !== 'finanzas.reporte_costos.ver');
 const COORDINADOR: UsuarioFixture = {
   id: 40, username: 'e2e_coord', name: 'Coordinador Demo', role: 'proveedor', tipoEnlace: 'proveedor', allowedPages: ['flito_logistica'],
 };
@@ -28,7 +30,7 @@ async function entrar(page: Page, o: { funciones?: readonly string[]; user?: Usu
     documentos: [], recogidas: [], ots: [], mensajeros: {}, festivos: [], organismos: [],
     parametros: { diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5, actualizadoEn: '2026-10-01T15:00:00.000Z', actualizadoPorNombre: 'ANA DEMO PRUEBA' },
   });
-  await loginAs(page, o.user ?? OPERACIONES_USER, { funciones: [...(o.funciones ?? [...BASE, VER, OPERAR])] });
+  await loginAs(page, o.user ?? OPERACIONES_USER, { funciones: [...(o.funciones ?? [...BASE_MURO, VER, OPERAR])] });
   await page.goto(RUTA);
 }
 
@@ -54,24 +56,32 @@ test.describe('Épica #15055 · muro de la cuenta: lectura', () => {
     await entrar(page);
     await expect(page.getByRole('heading', { name: 'Muro de la cuenta', level: 2 })).toBeVisible();
     await expect(enlaceEtapa(page, 'cuenta')).toHaveAttribute('aria-current', 'page');
-    await expect(tabla(page).getByRole('columnheader')).toHaveText(['Placa', 'Trámite', 'Estado', 'Compañía', 'Logística', 'En la cuenta', 'Acciones']);
+    await expect(tabla(page).getByRole('columnheader')).toHaveText([
+      'Placa', 'Trámite', 'Estado', 'Compañía', 'En la cuenta', 'Viajes adicionales', 'Acciones',
+    ]);
     await expect(page.getByRole('group', { name: 'Filtrar el muro' }).getByRole('button'))
       .toHaveText(['Todos (6)', 'Entregados (3)', 'Aprobados (3)', 'No entran (4)', 'Ya entran (2)']);
-    await expect(fila(page, 'FLIT-DEMO-501')).toContainText(`Entregado${EMPRESAS_DEMO[0]}PrendidaYa entra`);
-    await expect(fila(page, 'FLIT-DEMO-502')).toContainText(`Aprobado${EMPRESAS_DEMO[1]}ApagadaNo entraLogística apagada`);
+    await expect(fila(page, 'FLIT-DEMO-501')).toContainText(`Entregado${EMPRESAS_DEMO[0]}Logística prendidaYa entra`);
+    await expect(fila(page, 'FLIT-DEMO-502')).toContainText(`Aprobado${EMPRESAS_DEMO[1]}Logística apagadaNo entraLogística apagada`);
     await expect(fila(page, 'FLIT-DEMO-503')).toContainText('Ya entra · agregadaAgregada por Laura Demo el 20 oct.');
     await expect(fila(page, 'FLIT-DEMO-504')).toContainText('No entraAprobado antes de habilitar la logística');
     await expect(fila(page, 'FLIT-DEMO-505')).toContainText('No entraCerrado por depuración');
     await expect(fila(page, 'FLIT-DEMO-506')).toContainText('No entraSin compañía');
     await expect(page.getByText('6 trámites · página 1 de 1')).toBeVisible();
     expect(s.busquedas.at(-1)).toEqual({ filtro: 'todos', ventanaDias: 30, pagina: 1 });
-    // «Ver viajes adicionales» en todas las filas; «Quitar de la cuenta…», solo en lo agregado a mano.
+    // «Ver» + «Registrar…» en todas; «Quitar…», solo en lo agregado a mano.
     await expect(tabla(page).getByRole('button')).toHaveCount(6);
     await fila(page, 'FLIT-DEMO-501').getByRole('button', { name: /^Acciones de/ }).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales']);
+    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales', 'Registrar viaje adicional…']);
+    await page.keyboard.press('Escape');
+    await fila(page, 'FLIT-DEMO-502').getByRole('button', { name: /^Acciones de/ }).click();
+    await expect(page.getByRole('menuitem', { name: 'Registrar viaje adicional…' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByText('El trámite no entra a la cuenta.')).toBeVisible();
     await page.keyboard.press('Escape');
     await fila(page, 'FLIT-DEMO-503').getByRole('button', { name: 'Acciones de ZZC 303, Cambio de color FLIT-DEMO-503' }).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales', 'Quitar de la cuenta…']);
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Ver viajes adicionales', 'Registrar viaje adicional…', 'Quitar de la cuenta…',
+    ]);
   });
 
   test('cargando, error con «Reintentar» y, al cambiar de filtro con fallo, sin filas viejas', async ({ page }) => {
@@ -169,17 +179,17 @@ test.describe('Épica #15055 · muro de la cuenta: lectura', () => {
 test.describe('Épica #15055 · muro de la cuenta: quién lo ve', () => {
   test('sin la función de operar se ve el muro, sin agregar ni quitar', async ({ page }) => {
     await servidorMuro(page);
-    await entrar(page, { funciones: [...BASE, VER] });
+    await entrar(page, { funciones: [...BASE_MURO, VER] });
     await expect(fila(page, 'FLIT-DEMO-503')).toBeVisible();
     await expect(campo(page)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Agregar a la cuenta' })).toHaveCount(0);
     await fila(page, 'FLIT-DEMO-503').getByRole('button', { name: /^Acciones de/ }).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales']);
+    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales', 'Registrar viaje adicional…']);
   });
 
   test('sin ver los viajes adicionales, el ⋮ queda solo en lo agregado; sin operar tampoco, no hay columna', async ({ page }) => {
     await servidorMuro(page);
-    const sinViajes = BASE.filter((f) => f !== 'logistica.viajes.ver');
+    const sinViajes = BASE_MURO.filter((f) => f !== 'logistica.viajes.ver');
     await entrar(page, { funciones: [...sinViajes, VER, OPERAR] });
     await expect(tabla(page).getByRole('button')).toHaveCount(1);
     await fila(page, 'FLIT-DEMO-503').getByRole('button', { name: /^Acciones de/ }).click();
@@ -189,7 +199,8 @@ test.describe('Épica #15055 · muro de la cuenta: quién lo ve', () => {
     await page.goto(RUTA);
     await expect(fila(page, 'FLIT-DEMO-503')).toBeVisible();
     await expect(tabla(page).getByRole('button')).toHaveCount(0);
-    await expect(tabla(page).getByRole('columnheader')).toHaveCount(6);
+    // Sin Logística ni Viajes adicionales ni Acciones: Placa · Trámite · Estado · Compañía · En la cuenta.
+    await expect(tabla(page).getByRole('columnheader')).toHaveCount(5);
   });
 
   test('«Ver viajes adicionales» abre el detalle del trámite, también de uno entregado; al cerrar, el foco vuelve al ⋮', async ({ page }) => {

@@ -1495,21 +1495,38 @@ export const RECOGIDA_MENSAJEROS_DEMO: Record<string, unknown> = {
 // Un trámite por fila: los que ya entran, uno agregado a mano y los cuatro motivos de «No entra». Dos placas tienen dos
 // trámites. Sin propietario: el contrato del muro no lo trae.
 const filaMuroDemo = (
-  n: number, placa: 0 | 1 | 2 | 3, empresa: 0 | 1 | 2 | null, f: Pick<FilaMuroCuentaDto, 'tipoTramite' | 'estadoFlit' | 'fechaEstado' | 'logistica' | 'enCuenta'>,
+  n: number, placa: 0 | 1 | 2 | 3, empresa: 0 | 1 | 2 | null,
+  f: Pick<FilaMuroCuentaDto, 'tipoTramite' | 'estadoFlit' | 'fechaEstado' | 'logistica' | 'enCuenta' | 'viajesAdicionales' | 'viajeBloqueado'>,
 ): FilaMuroCuentaDto => ({
   tramiteId: `00000000-0000-4000-8000-00000000050${n}`, idFlit: `FLIT-DEMO-50${n}`, placa: DATOS_DEMO.placas[placa],
   companiaId: empresa == null ? null : 901 + empresa, companiaNombre: empresa == null ? null : EMPRESAS_DEMO[empresa], ...f,
 });
 const FILAS_MURO_DEMO: FilaMuroCuentaDto[] = [
-  filaMuroDemo(1, 0, 0, { tipoTramite: 'Matrícula inicial', estadoFlit: 'entregado', fechaEstado: '2026-10-21T14:00:00.000Z', logistica: 'prendida', enCuenta: { entra: true, via: 'regla' } }),
-  filaMuroDemo(2, 1, 1, { tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-20T14:00:00.000Z', logistica: 'apagada', enCuenta: { entra: false, motivo: 'logistica_apagada' } }),
+  filaMuroDemo(1, 0, 0, {
+    tipoTramite: 'Matrícula inicial', estadoFlit: 'entregado', fechaEstado: '2026-10-21T14:00:00.000Z', logistica: 'prendida',
+    enCuenta: { entra: true, via: 'regla' }, viajesAdicionales: null, viajeBloqueado: null,
+  }),
+  filaMuroDemo(2, 1, 1, {
+    tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-20T14:00:00.000Z', logistica: 'apagada',
+    enCuenta: { entra: false, motivo: 'logistica_apagada' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
   filaMuroDemo(3, 2, 1, {
     tipoTramite: 'Cambio de color', estadoFlit: 'entregado', fechaEstado: '2026-10-19T14:00:00.000Z', logistica: 'apagada',
     enCuenta: { entra: true, via: 'agregada', agregadaEn: '2026-10-20T15:30:00.000Z', agregadaPorNombre: NOMBRES_DEMO[2] },
+    viajesAdicionales: null, viajeBloqueado: null,
   }),
-  filaMuroDemo(4, 3, 2, { tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-16T14:00:00.000Z', logistica: 'prendida', enCuenta: { entra: false, motivo: 'aprobado_antes_de_habilitar' } }),
-  filaMuroDemo(5, 0, 0, { tipoTramite: 'Levantamiento de prenda', estadoFlit: 'aprobado', fechaEstado: '2026-10-15T14:00:00.000Z', logistica: 'prendida', enCuenta: { entra: false, motivo: 'cerrado_por_depuracion' } }),
-  filaMuroDemo(6, 2, null, { tipoTramite: 'Traspaso', estadoFlit: 'entregado', fechaEstado: '2026-10-14T14:00:00.000Z', logistica: null, enCuenta: { entra: false, motivo: 'sin_compania' } }),
+  filaMuroDemo(4, 3, 2, {
+    tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-16T14:00:00.000Z', logistica: 'prendida',
+    enCuenta: { entra: false, motivo: 'aprobado_antes_de_habilitar' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
+  filaMuroDemo(5, 0, 0, {
+    tipoTramite: 'Levantamiento de prenda', estadoFlit: 'aprobado', fechaEstado: '2026-10-15T14:00:00.000Z', logistica: 'prendida',
+    enCuenta: { entra: false, motivo: 'cerrado_por_depuracion' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
+  filaMuroDemo(6, 2, null, {
+    tipoTramite: 'Traspaso', estadoFlit: 'entregado', fechaEstado: '2026-10-14T14:00:00.000Z', logistica: null,
+    enCuenta: { entra: false, motivo: 'sin_compania' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
 ];
 /** `POST /api/flito/logistica/recogida/muro/buscar` del día demo, con los filtros de entrada. */
 export const MURO_CUENTA_DEMO: MuroCuentaDto = {
