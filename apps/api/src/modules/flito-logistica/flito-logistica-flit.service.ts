@@ -45,6 +45,7 @@ import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
 import { registrarAccesoCliente } from '../siigo/siigo.pii.js';
 import { condicionActasLogistica, condicionCompaniasLogistica, condicionDocumentosLogistica } from './flito-logistica.alcance.js';
+import { companiaConLogisticaSql, gestionaLogistica, tramitesConExcepcionLogistica } from './flito-logistica.gestion.js';
 import { bloquearCompania, log, pasarAlProveedorVigente, transicionar, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { diasDesdeEntrada, fechaBogota } from './flito-logistica.dias-habiles.js';
@@ -87,9 +88,6 @@ async function organismosDe(exec: DbOrTx, codigos: Iterable<string | null>): Pro
   const nombre = new Map(filas.map((f) => [f.codigo, f.alias]));
   return new Map(unicos.map((c) => [c, { codigo: c, nombre: nombre.get(c) || c }]));
 }
-
-/** El proveedor que gestiona la compañía (`null` si la autogestiona o no tiene). */
-const PROVEEDOR_VIGENTE = sql<string | null>`CASE WHEN ${clients.logisticaAutogestionable} THEN NULL ELSE ${clients.flitoProveedorLogisticaId} END`;
 
 // ── G1: «En camino» ─────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -375,9 +373,12 @@ export async function enFlit(alcance: AlcanceResuelto, o: { ahora?: Date; exec?:
   const companiaIds = [...new Set(documentos.map((d) => d.companiaId))];
   const companias = await exec.select({
     id: clients.id, nombre: clients.name, direccion: clients.address, municipio: clients.city,
-    proveedorId: PROVEEDOR_VIGENTE, proveedorNombre: flitoProveedores.nombre,
+    proveedorId: clients.flitoProveedorLogisticaId, autogestionable: clients.logisticaAutogestionable, proveedorNombre: flitoProveedores.nombre,
   }).from(clients).leftJoin(flitoProveedores, eq(flitoProveedores.id, clients.flitoProveedorLogisticaId))
     .where(inArray(clients.id, companiaIds));
+  // ADR-0064: el grupo de una compañía apagada lleva su proveedor si algún documento es de un trámite agregado a la cuenta.
+  const apagadas = new Set(companias.filter((c) => c.autogestionable).map((c) => c.id));
+  const conExcepcion = await tramitesConExcepcionLogistica(exec, documentos.flatMap((d) => (apagadas.has(d.companiaId) ? [d.tramiteId] : [])));
   const sinEnlace = alcance.enlace === 'ninguno';
   const tarifas = new Map<number, number | null>();
   if (sinEnlace) {
@@ -400,7 +401,8 @@ export async function enFlit(alcance: AlcanceResuelto, o: { ahora?: Date; exec?:
       }];
     }).sort((a, b) => b.dias - a.dias || porTexto(a.placa, b.placa) || porTexto(a.documentoId, b.documentoId));
     if (!docs.length) continue;
-    const proveedor: RefProveedorDto | null = c.proveedorId ? { id: c.proveedorId, nombre: c.proveedorNombre ?? '' } : null;
+    const gestionado = docs.some((d) => gestionaLogistica(c.autogestionable, conExcepcion.has(d.tramiteId)));
+    const proveedor: RefProveedorDto | null = gestionado && c.proveedorId ? { id: c.proveedorId, nombre: c.proveedorNombre ?? '' } : null;
     grupos.push({
       compania: { id: c.id, nombre: c.nombre }, proveedor,
       direccionFicha: { direccion: c.direccion || null, municipio: c.municipio || null },
@@ -459,8 +461,10 @@ function llegadaDto(l: LlegadaLeida | undefined, organismo: RefOrganismoDto | nu
 
 /** Los de FLITO y los del proveedor de la compañía (R13); al proveedor, solo los suyos. 404 fuera de su alcance. */
 export async function mensajerosParaProgramar(companiaId: number, alcance: AlcanceResuelto): Promise<MensajerosEntregaDto> {
-  const [c] = await db.select({ id: clients.id, proveedorId: PROVEEDOR_VIGENTE, proveedorNombre: flitoProveedores.nombre })
-    .from(clients).leftJoin(flitoProveedores, eq(flitoProveedores.id, clients.flitoProveedorLogisticaId))
+  const [c] = await db.select({
+    id: clients.id, proveedorNombre: flitoProveedores.nombre,
+    proveedorId: sql<string | null>`CASE WHEN ${companiaConLogisticaSql()} THEN ${clients.flitoProveedorLogisticaId} END`,
+  }).from(clients).leftJoin(flitoProveedores, eq(flitoProveedores.id, clients.flitoProveedorLogisticaId))
     .where(and(eq(clients.id, companiaId), isNull(clients.deletedAt), condicionCompaniasLogistica(alcance))).limit(1);
   if (!c) throw new CompaniaNoEncontradaTrasladoError();
   const proveedor: RefProveedorDto | null = c.proveedorId ? { id: c.proveedorId, nombre: c.proveedorNombre ?? '' } : null;

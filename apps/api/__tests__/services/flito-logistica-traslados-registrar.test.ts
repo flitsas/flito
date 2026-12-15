@@ -59,6 +59,8 @@ function txRegistro(opts: {
   propias?: unknown[];
   vivos?: unknown[];
   compania?: Record<string, unknown>;
+  /** ADR-0064: con la compañía apagada, un documento de un trámite no agregado a la cuenta. */
+  noGestionados?: unknown[];
   falla23505?: boolean;
 } = {}) {
   const docs = opts.docs ?? DOCS;
@@ -69,6 +71,7 @@ function txRegistro(opts: {
   selectMock.mockReturnValueOnce(chain(docs));
   selectMock.mockReturnValueOnce(chain(opts.pendientes ?? []));
   if (opts.propias) selectMock.mockReturnValueOnce(chain(opts.propias));
+  if (opts.noGestionados) selectMock.mockReturnValueOnce(chain(opts.noGestionados));
   selectMock.mockReturnValueOnce(chain(opts.vivos ?? []));
   insertMock.mockImplementation((tabla: unknown) => ({
     values: (valores: unknown) => {
@@ -200,7 +203,7 @@ describe('AC4 — compañías mixtas 422; LT ya en viaje vivo 409 (también ante
 
 describe('AC5 — compañía autogestionable → 409', () => {
   it('no inserta nada', async () => {
-    txRegistro({ compania: { autogestionable: true } });
+    txRegistro({ compania: { autogestionable: true }, noGestionados: [{ id: D1 }] });
     await expect(registrarTraslado(cuerpo() as never, ctxAdmin))
       .rejects.toMatchObject({ status: 409, codigo: 'LOGISTICA_AUTOGESTIONADA' });
     expect(inserciones).toEqual([]);

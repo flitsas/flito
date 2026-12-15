@@ -195,10 +195,10 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
     const dto: LoteCerradoDto[] = [];
     for (const lote of lotes) {
       // B4 (UX §13, opción A): el lote «directo al cliente» lleva la dirección predeterminada ACTIVA de la libreta de su
-      // compañía y el acta la copia; sin ella (no cae a la ficha, Épica #15055), el acta queda sin dirección como en N1 y
-      // el cierre no se bloquea. El `companiaId`
-      // sale del lote de ESTA OT, nunca del body, y el alcance ya lo exigió el cierre: la OT pasó `bloquearOtsDeRuta` y
-      // sus compañías son las de sus documentos. `flito-logistica.direccion-entrega.ts` no valida alcance.
+      // compañía y el acta la copia; sin ella no cae a la ficha (Épica #15055): el acta queda sin dirección y el cierre no
+      // se bloquea. El lote hacia FLIT copia la dirección de la ficha, como en N1.
+      // El `companiaId` sale del lote de ESTA OT, nunca del body, y el alcance ya lo exigió el cierre: la OT pasó
+      // `bloquearOtsDeRuta` y sus compañías son las de sus documentos. `flito-logistica.direccion-entrega.ts` no valida alcance.
       const direccionEntrega = lote.destino === 'cliente' ? await direccionPredeterminadaDe(tx, lote.compania.id) : null;
       const tramo = await crearTramo(tx, {
         companiaId: lote.compania.id,
@@ -209,7 +209,7 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
         mensajeroId: ot.mensajeroId,
         evento: { origen: 'cierre_ot', ref: ot.id },
         motivos: lote.motivo ? new Map(lote.documentos.map((d) => [d.id, lote.motivo!])) : undefined,
-        direccion: lote.compania.direccion,
+        direccion: lote.destino === 'cliente' ? null : lote.compania.direccion,
         ...(direccionEntrega ? { direccionEntrega } : {}),
         estadoInicial: 'en_ruta', ahora,
       }, ctx);

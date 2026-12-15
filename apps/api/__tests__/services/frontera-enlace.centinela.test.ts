@@ -438,6 +438,10 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/logistica/recogida/novedades',                              'soloSinEnlaceOProveedor'],
   ['POST /api/flito/logistica/recogida/novedades/:id/resolver',                'soloSinEnlace'],
   ['GET /api/flito/logistica/recogida/ots/:otId/items',                        'soloSinEnlaceOProveedor'],
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta cruza compañías, así que ni el proveedor lo lee. Placa en el body.
+  ['POST /api/flito/logistica/recogida/muro/buscar',                           'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/muro/agregar',                          'soloSinEnlace'],
+  ['POST /api/flito/logistica/recogida/muro/quitar',                           'soloSinEnlace'],
   // Épica #15021 (B4, diseño §8): la libreta de direcciones de entrega, montada con `conAlcance` antes del router general.
   // La compañía, fuera; el proveedor entra a todo, pero solo a las compañías cuya logística presta (en el servicio).
   // Sin PII en la URL: solo ids.

@@ -6,7 +6,8 @@
 // Módulo PURO (sin zod ni side-effects): lo consumen API y web. Los esquemas Zod viven en la ruta.
 //
 // PII (Ley 1581, regla 14): ningún DTO lleva datos del propietario. Las listas de los errores llevan SOLO ids opacos
-// (`tramiteId`, `tipoDocumento`, `proveedorLogisticaId`): la UI pone los nombres con lo que ya tiene en pantalla. La placa
+// (`tramiteId`, `tipoDocumento`, `proveedorLogisticaId`): la UI pone los nombres con lo que ya tiene en pantalla. Única
+// excepción: `VARIOS_TRAMITES` del muro de la cuenta, cuyos candidatos llevan la placa que se acaba de buscar. La placa
 // viaja en el cuerpo de la respuesta de «Hoy» (como en la consola), nunca en una URL ni en una query.
 //
 // Errores: la forma del módulo (`ejecutar` de la ruta) es `{ error, codigo, detalle? }`; las listas van en `detalle`.
@@ -121,6 +122,10 @@ export interface DocumentoHoyDto {
   bloqueo?: BloqueoHoy;
   exclusion?: ExclusionHoyDto;
   ot?: OtDeDocumentoHoyDto;
+  /** ADR-0064 (B2): estado del trámite en FLIT. Opcional solo en el tipo mientras el pool no lo mande. */
+  estadoFlit?: EstadoFlitCuenta;
+  /** ADR-0064 (B2): entró por «Agregar a la cuenta», no por la regla de su compañía. Ausente = entró por la regla. */
+  agregadaACuenta?: true;
 }
 
 /**
@@ -873,3 +878,123 @@ export interface ItemOtDto {
   origen: OrigenItemRecogida;
   marcadoEn: string | null;
 }
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// Épica #15055, B2 (ADR-0064) — El muro de la cuenta: `POST /muro/buscar`, `/muro/agregar` y `/muro/quitar`.
+//
+// Solo usuarios sin enlace: el muro cruza compañías. La placa va en el cuerpo y en la respuesta, nunca en una URL ni en
+// un log. Sin propietario, cédula ni NIT.
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** Los estados de FLIT que entran al pool de «Hoy» y al muro. El escaneo sigue solo con `aprobado`. */
+export const ESTADOS_FLIT_CUENTA = ['entregado', 'aprobado'] as const;
+export type EstadoFlitCuenta = (typeof ESTADOS_FLIT_CUENTA)[number];
+
+/** Pastillas del muro, una a la vez. */
+export const FILTROS_MURO_CUENTA = ['todos', 'entregados', 'aprobados', 'no_entran', 'ya_entran'] as const;
+export type FiltroMuroCuenta = (typeof FILTROS_MURO_CUENTA)[number];
+
+/** Ventana del muro en días, sobre `fechaEstado`. El defecto es la primera. */
+export const VENTANAS_MURO_DIAS = [30, 60, 90] as const;
+export type VentanaMuroDias = (typeof VENTANAS_MURO_DIAS)[number];
+
+export const POR_PAGINA_MURO = 50;
+
+/** Por qué un trámite no entra a la cuenta. Se evalúan en este orden y gana el primero que aplica. */
+export const MOTIVOS_NO_ENTRA = ['sin_compania', 'cerrado_por_depuracion', 'logistica_apagada', 'aprobado_antes_de_habilitar'] as const;
+export type MotivoNoEntra = (typeof MOTIVOS_NO_ENTRA)[number];
+
+/** Los motivos que «Agregar a la cuenta» no puede saltar (422 `NO_AGREGABLE`). Los demás sí se pueden agregar. */
+export const MOTIVOS_NO_AGREGABLE = ['sin_compania', 'cerrado_por_depuracion'] as const satisfies readonly MotivoNoEntra[];
+export type MotivoNoAgregable = (typeof MOTIVOS_NO_AGREGABLE)[number];
+
+/**
+ * «En la cuenta», calculado. `via: 'agregada'` solo cuando la regla de la compañía NO se cumple: si la compañía se prende
+ * después, la fila pasa a `'regla'`. «Quitar de la cuenta» se ofrece solo con `'agregada'`.
+ */
+export type EnCuentaDto =
+  | { entra: true; via: 'regla' }
+  | { entra: true; via: 'agregada'; agregadaEn: string; agregadaPorNombre: string }
+  | { entra: false; motivo: MotivoNoEntra };
+
+/** Una fila por trámite (no por documento): una placa con varios trámites son varias filas. */
+export interface FilaMuroCuentaDto {
+  tramiteId: string;
+  idFlit: string;
+  placa: string | null;
+  tipoTramite: string | null;
+  estadoFlit: EstadoFlitCuenta;
+  /** Fecha de aprobación o, si FLIT no la trae, la de creación. */
+  fechaEstado: string;
+  companiaId: number | null;
+  companiaNombre: string | null;
+  /** La logística de la compañía; `null` sin compañía. */
+  logistica: 'prendida' | 'apagada' | null;
+  enCuenta: EnCuentaDto;
+}
+
+/** `POST /muro/buscar` (body `.strict()`) → `MuroCuentaDto` (`no-store`). */
+export interface BuscarMuroCuentaCuerpo {
+  /** Por defecto, `todos`. */
+  filtro?: FiltroMuroCuenta;
+  /** Por defecto, 30. Con `placa` se ignora. */
+  ventanaDias?: VentanaMuroDias;
+  /** `RE_PLACA_EXTRA`, tras `trim` y mayúsculas. Sin búsqueda se omite: vacía es un 400. */
+  placa?: string;
+  /** Desde 1 (el defecto). */
+  pagina?: number;
+}
+
+export interface MuroCuentaDto {
+  generadoEn: string;
+  /** `null` al buscar por placa. */
+  ventana: { desde: string; hasta: string } | null;
+  /** Sobre la ventana o la placa, SIN el filtro de pastilla: cada pastilla muestra su total. */
+  cifras: { todos: number; entregados: number; aprobados: number; noEntran: number; yaEntran: number };
+  /** Del estado más reciente al más antiguo. */
+  filas: FilaMuroCuentaDto[];
+  /** Filas con el filtro aplicado, en todas las páginas. */
+  total: number;
+  pagina: number;
+  porPagina: number;
+}
+
+/** `POST /muro/agregar` (body `.strict()`). `tramiteId`: el que el operador eligió tras un `VARIOS_TRAMITES`. */
+export interface AgregarACuentaCuerpo {
+  placa: string;
+  tramiteId?: string;
+}
+
+/** 201 `agregada`; 200 `ya_entra` (no se duplica: un doble clic cae aquí). */
+export type AgregarACuentaDto =
+  /** `avisoSinProveedor`: la compañía no tiene proveedor de logística, así que en «Hoy» queda bloqueado. */
+  /** `avisoLiquidado`: ya estaba liquidado sin la logística, y no se cobra hasta reversar y volver a liquidar. */
+  | { resultado: 'agregada'; fila: FilaMuroCuentaDto; avisoSinProveedor?: true; avisoLiquidado?: true }
+  | { resultado: 'ya_entra'; fila: FilaMuroCuentaDto };
+
+/** `POST /muro/quitar` (body `.strict()`). */
+export interface QuitarDeCuentaCuerpo {
+  tramiteId: string;
+}
+
+/** 200 de quitar: la fila tal como queda en el muro. */
+export interface QuitarDeCuentaDto {
+  fila: FilaMuroCuentaDto;
+  /** Ya estaba liquidado con la logística, y se sigue cobrando hasta reversar y volver a liquidar. */
+  avisoLiquidado?: true;
+}
+
+/**
+ * Códigos del muro. Agregar: 400 `PLACA_REQUERIDA`, 404 `SIN_TRAMITE`, 409 `VARIOS_TRAMITES`, 422 `NO_AGREGABLE`. Quitar:
+ * 404 `NO_AGREGADA` (sin agregado vivo), 409 `EN_RECOGIDA`. Un cuerpo mal formado es el 400 `DATOS_INVALIDOS` del módulo.
+ */
+export const CODIGOS_ERROR_MURO = ['PLACA_REQUERIDA', 'SIN_TRAMITE', 'VARIOS_TRAMITES', 'NO_AGREGABLE', 'NO_AGREGADA', 'EN_RECOGIDA'] as const;
+export type CodigoErrorMuro = (typeof CODIGOS_ERROR_MURO)[number];
+
+/** Cuerpo de los errores del muro, con la forma del módulo: lo propio de cada código va en `detalle`. */
+export type ErrorMuroDto =
+  | { error: string; codigo: 'PLACA_REQUERIDA'; campo: 'placa' }
+  | { error: string; codigo: 'SIN_TRAMITE' | 'NO_AGREGADA' | 'EN_RECOGIDA' }
+  /** Solo los trámites que se pueden agregar: el operador elige uno y repite con su `tramiteId`. */
+  | { error: string; codigo: 'VARIOS_TRAMITES'; detalle: { candidatos: FilaMuroCuentaDto[] } }
+  | { error: string; codigo: 'NO_AGREGABLE'; detalle: { motivo: MotivoNoAgregable } };

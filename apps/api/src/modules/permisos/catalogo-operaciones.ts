@@ -368,6 +368,10 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGR} GET /novedades`, 'logistica.recogida.ver', ...REC_VER),
   op(`${LOGR} POST /novedades/:id/resolver`, 'logistica.recogida.operar', ...REC_OPERAR),
   op(`${LOGR} GET /ots/:otId/items`, 'logistica.recogida.ver', ...REC_VER),
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta. Funciones ya sembradas (0360).
+  op(`${LOGR} POST /muro/buscar`, 'logistica.recogida.ver', ...REC_VER),
+  op(`${LOGR} POST /muro/agregar`, 'logistica.recogida.operar', ...REC_OPERAR),
+  op(`${LOGR} POST /muro/quitar`, 'logistica.recogida.operar', ...REC_OPERAR),
   // Épica #15021, bloque 5: el historial por placa. Misma función (y mismos textos) que las otras lecturas del documento.
   op(`${LOGH} POST /buscar`, 'logistica.consola.ver', 'Ver la consola de logística', 'Abrir la trazabilidad de documentos en tránsito.'),
   // Épica #15021 (N2, 0368): la API de FLIT. Solo `logistica.flit.recibir` es nueva; las demás reusan su función.

@@ -2,10 +2,13 @@
 // `flito-logistica-traslados.errors.ts`: extienden `LogisticaError`, que la ruta traduce a `{ error, codigo, detalle? }`.
 //
 // PII (regla 14): las listas llevan SOLO ids opacos (`tramiteId`, `tipoDocumento`, `proveedorLogisticaId`). Ni placa,
-// ni nombres, ni NIT: la UI pone los nombres con lo que ya tiene en pantalla.
+// ni nombres, ni NIT: la UI pone los nombres con lo que ya tiene en pantalla. Única excepción: los candidatos de
+// `VariosTramitesError` (muro de la cuenta), que el operador necesita ver para elegir.
 //
 // Códigos: 409 = los datos cambiaron (recargar); 422 = lo pedido no se puede (`MENSAJERO_*`, en `flito-logistica.mensajeros.ts`).
-import type { DocumentoNoDevolvible, DocumentoNoEnviable, ErrorRutaDto } from '@operaciones/shared-types';
+import type {
+  CodigoErrorMuro, DocumentoNoDevolvible, DocumentoNoEnviable, ErrorRutaDto, FilaMuroCuentaDto, MotivoNoAgregable,
+} from '@operaciones/shared-types';
 import { LogisticaError } from './flito-logistica.base.js';
 
 /** 409 del envío: algún documento ya no está `por_enviar` (todo o nada: no se crea nada). */
@@ -132,6 +135,36 @@ export class NovedadResueltaError extends LogisticaError {
 /** [P4] La resolución no es de las permitidas para ese tipo de novedad. */
 export class ResolucionNoPermitidaError extends LogisticaError {
   constructor() { super('Esa resolución no aplica a este tipo de novedad.', 422, undefined, 'RESOLUCION_NO_PERMITIDA'); }
+}
+
+// ── Épica #15055, B2 (ADR-0064): el muro de la cuenta. Cuerpo `ErrorMuroDto`; `PLACA_REQUERIDA` (400) lo arma la ruta. ──
+class ErrorMuroCuenta extends LogisticaError {
+  // El código sale del catálogo de shared-types: uno fuera de él no compila.
+  constructor(mensaje: string, status: number, codigo: CodigoErrorMuro, detalle?: unknown) { super(mensaje, status, detalle, codigo); }
+}
+/** La placa no tiene un trámite Entregado o Aprobado vivo, o el `tramiteId` pedido no es de esa placa. */
+export class SinTramiteError extends ErrorMuroCuenta {
+  constructor() { super('No hay un trámite con esa placa.', 404, 'SIN_TRAMITE'); }
+}
+/** Varios trámites de la placa se pueden agregar y la petición no trae `tramiteId`. `candidatos`: solo los agregables. */
+export class VariosTramitesError extends ErrorMuroCuenta {
+  constructor(candidatos: FilaMuroCuentaDto[]) {
+    super('Esa placa tiene varios trámites. Elija cuál agregar.', 409, 'VARIOS_TRAMITES', { candidatos });
+  }
+}
+const TEXTO_NO_AGREGABLE: Readonly<Record<MotivoNoAgregable, string>> = {
+  sin_compania: 'No se puede agregar: el trámite no tiene compañía.',
+  cerrado_por_depuracion: 'No se puede agregar: el trámite se cerró en la depuración del histórico.',
+};
+export class NoAgregableError extends ErrorMuroCuenta {
+  constructor(motivo: MotivoNoAgregable) { super(TEXTO_NO_AGREGABLE[motivo], 422, 'NO_AGREGABLE', { motivo }); }
+}
+/** Quitar: el trámite no tiene un agregado vivo (o no existe). */
+export class NoAgregadaError extends ErrorMuroCuenta {
+  constructor() { super('Este trámite no está agregado a la cuenta.', 404, 'NO_AGREGADA'); }
+}
+export class EnRecogidaError extends ErrorMuroCuenta {
+  constructor() { super('No se puede quitar: sus documentos ya salieron a recogida.', 409, 'EN_RECOGIDA'); }
 }
 
 export class ProveedorNoEncontradoError extends LogisticaError {

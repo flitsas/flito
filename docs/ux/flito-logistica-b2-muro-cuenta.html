@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLITO · Logística › Cuenta · Muro de la cuenta (maqueta descartable, Épica #15055 B2)</title>
+<!--
+  Maqueta DESCARTABLE (adiris). No es código de producción: fija jerarquía, orden, controles y copy.
+  Estados por hash: #lleno (defecto) · #varios (modal: placa con varios trámites) · #uno (modal: un trámite) ·
+  #agregado (toast tras agregar) · #vacio · #vacio-no-entran · #cargando · #error.
+  ?tema=oscuro → tema oscuro. ?b3=1 → muestra la columna de acciones que B3 reservará (prueba de ancho, no es B2).
+  En la maqueta se puede escribir: vacío → «Escriba la placa.» · BBB214 → «ya está en la cuenta» · CCC330 → varios
+  trámites · BBB210 → un trámite · cualquier otra → «No hay un trámite con la placa…».
+  Tokens: espejo de apps/web/src/styles/kit/ (kit-variables.css, kit-react.css, kit-ui.css). El código manda.
+  Piezas del kit que se componen: CabeceraEtapa (piezasTramos.tsx), FlitCard, flitInp + GradientButton (form de
+  Historial), FiltroSegmentado, FlitTable (modo tarjetas-auto <md), Placa, StatusChip, Paginacion, FlitModal,
+  ToastFlito (toastOk). Ningún componente ni token nuevo.
+-->
+<style>
+:root{
+  --kit-azul:#557eff; --kit-azul-relleno:#557eff; --kit-tinta:#162744; --kit-tinta-fija:#162744;
+  --kit-verde:#8cc63f; --kit-naranja:#ff4e00; --kit-rojo:#c10000; --kit-rojo-texto:#c10000; --kit-gris:#546b7d; --kit-linea:#a9c9fc;
+  --kit-fondo:#e6f0ff; --kit-hover:#e1ebfb; --kit-velo:#557eff80;
+  --color-action:#557eff; --color-heading:#557eff; --color-surface:#e6f0ff; --color-surface-elevated:#ffffff;
+  --color-text-primary:#162744; --color-text-secondary:#162744; --color-text-tertiary:#546b7d;
+  --color-border:#a9c9fc; --color-border-control:#a9c9fc; --color-divider:#a9c9fc;
+  --motion-fast:120ms;
+}
+[data-theme="dark"]{
+  --kit-azul:#8fb0ff; --kit-hover:#22385e; --kit-linea:#3a5688; --kit-fondo:#0d1a30; --kit-velo:#0d1a30a6; --kit-gris:#a9b8d4; --kit-rojo-texto:#ff8a8a;
+  --color-action:#8fb0ff; --color-heading:#a9c9fc; --color-surface:#0d1a30; --color-surface-elevated:#162744;
+  --color-text-primary:#e6f0ff; --color-text-secondary:#e6f0ff; --color-text-tertiary:#a9b8d4;
+  --color-border:#3a5688; --color-border-control:#3a5688; --color-divider:#2c4470;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--color-surface);color:var(--color-text-primary)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+:focus-visible{outline:2px solid var(--color-action);outline-offset:2px}
+
+/* Shell simulado: barra lateral de 240 px para medir el ancho real de la tabla a 1366 */
+.shell{display:flex;min-height:100vh}
+.lateral{flex:none;width:240px;background:var(--color-surface-elevated);border-right:1px solid var(--color-border);padding:20px 16px;font-size:.875rem;color:var(--color-text-tertiary)}
+.lateral b{display:block;color:var(--color-heading);font-size:1.25rem;margin-bottom:24px}
+.lateral span{display:block;padding:8px 10px;border-radius:9px}
+.lateral span[aria-current]{background:var(--kit-hover);color:var(--color-action);font-weight:700}
+.main{flex:1;min-width:0;padding:24px 32px;display:flex;flex-direction:column;gap:16px}
+
+.card{background:var(--color-surface-elevated);border:1px solid var(--color-border);border-radius:9px;padding:16px 20px}
+.t3{color:var(--color-text-tertiary)}
+
+/* Cabecera de la consola + tira de etapas (consola #15021) */
+.cab{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.miga{font-size:.8125rem;color:var(--color-text-tertiary)}
+.cab h1{margin:2px 0 0;font-size:1.5rem;color:var(--color-heading)}
+.pestanas{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:12px}
+.pestanas a{flex:none;display:inline-flex;align-items:center;height:40px;padding:0 18px;border-bottom:2px solid var(--kit-gris);color:var(--kit-gris);font-weight:700;text-transform:uppercase;font-size:.875rem;letter-spacing:.04em;text-decoration:none;transition:color var(--motion-fast)}
+.pestanas a:hover{color:var(--kit-azul)}
+.pestanas a[aria-current="page"]{color:var(--kit-azul);border-bottom:3px solid var(--kit-azul)}
+
+.etapa h2{margin:0;font-size:1.125rem;font-weight:600}
+.etapa p{margin:6px 0 0;max-width:80ch;font-size:.875rem}
+
+/* Botones (GradientButton / flitBtn*) */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 24px;border:0;border-radius:9999px;color:#fff;font:inherit;font-size:.875rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:filter var(--motion-fast)}
+.btn:hover:not(:disabled){filter:brightness(.92)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn--pri{background:var(--kit-azul-relleno)} .btn--sec{background:var(--kit-tinta-fija)}
+.btn--sm{height:36px;padding:0 16px}
+.btn--ghost{background:transparent;color:var(--color-action);border:1px solid var(--color-border-control)}
+.btn--ghost:hover{background:var(--kit-hover);filter:none}
+
+/* Formulario «Agregar una placa a la cuenta» (mismo patrón que el de Historial) */
+.agregar h3{margin:0;font-size:1rem;font-weight:600}
+.agregar form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:12px}
+.campo{width:16rem}
+.rotulo{display:block;margin:0 0 6px;font-size:.8125rem;font-weight:600}
+.inp{width:100%;height:40px;padding:0 12px;border:1px solid var(--color-border-control);border-radius:9px;background:var(--color-surface-elevated);color:var(--color-text-primary);font:inherit;font-size:.875rem;text-transform:uppercase;letter-spacing:.08em;transition:border-color var(--motion-fast)}
+.inp:hover{border-color:var(--kit-azul)}
+.inp[aria-invalid="true"]{border-color:var(--kit-rojo)}
+.ayuda{margin:0;width:100%;font-size:.75rem}
+.err{margin:0;width:100%;font-size:.875rem;font-weight:600;color:var(--kit-rojo-texto)}
+.info{margin:0;width:100%;font-size:.875rem;font-weight:600}
+
+/* Filtro segmentado (chip--sm) */
+.barra{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.segmentado{display:flex;gap:4px;flex-wrap:wrap;min-width:0}
+.chip{display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:9999px;border:1px solid var(--color-border-control);background:var(--color-surface-elevated);color:var(--color-text-secondary);font:inherit;font-size:.875rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:background-color var(--motion-fast)}
+.chip:hover{background:var(--kit-hover)}
+.chip[aria-pressed="true"]{border-color:var(--kit-azul);background:var(--kit-hover);color:var(--color-action)}
+.chip small{margin-left:6px;font-weight:400;font-variant-numeric:tabular-nums}
+
+/* FlitTable */
+.tabla{border:1px solid var(--color-border);border-radius:9px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.875rem}
+th{text-align:left;font-size:.75rem;font-weight:700;color:var(--color-text-tertiary);padding:10px 12px;background:var(--kit-hover);white-space:nowrap}
+td{padding:10px 12px;border-top:1px solid var(--color-divider);vertical-align:top}
+tbody tr{transition:background-color var(--motion-fast)}
+tbody tr:hover{background:color-mix(in srgb,var(--kit-hover) 55%,transparent)}
+.tramite b{display:block;font-weight:600}
+.tramite span{font-size:.8125rem;color:var(--color-text-tertiary);font-variant-numeric:tabular-nums}
+.motivo{display:block;margin-top:4px;font-size:.8125rem;color:var(--color-text-tertiary)}
+.placa{display:inline-flex;align-items:center;height:24px;padding:0 8px;border:1.5px solid #111;border-radius:4px;background:#ffd200;color:#111;font:700 .8125rem/1 ui-monospace,Menlo,monospace;letter-spacing:.06em;white-space:nowrap}
+.col-b3{width:56px}
+.menu-fila{width:36px;height:36px;border:0;border-radius:9px;background:transparent;color:var(--color-text-primary);cursor:pointer;font-size:18px}
+.menu-fila:hover{background:var(--kit-hover)}
+
+/* StatusChip (.kit-etiqueta) */
+.et{--c:#5e6a7b;--ct:#5e6a7b;position:relative;isolation:isolate;display:inline-flex;align-items:center;gap:6px;padding:4px 22px 4px 10px;border-radius:999px 0 0 999px;clip-path:polygon(0 0,100% 0,calc(100% - 11px) 50%,100% 100%,0 100%);color:var(--ct);font-size:.8125rem;font-weight:700;line-height:1.25;white-space:nowrap}
+.et::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;clip-path:inherit;background:var(--c)}
+.et::after{content:"";position:absolute;inset:1px 2px 1px 1px;z-index:-1;border-radius:inherit;clip-path:polygon(0 0,100% 0,calc(100% - 10px) 50%,100% 100%,0 100%);background:color-mix(in srgb,var(--c) 10%,var(--color-surface-elevated))}
+.et i{width:8px;height:8px;flex:none;border-radius:50%;background:var(--c)}
+.et[data-tono="ok"]{--c:#8cc63f;--ct:#4f7121}
+.et[data-tono="info"]{--c:var(--kit-azul);--ct:var(--color-action)}
+[data-theme="dark"] .et[data-tono="ok"]{--c:#8cc63f;--ct:#a8d86a}
+[data-theme="dark"] .et[data-tono="neutro"]{--c:#a9b8d4;--ct:#a9b8d4}
+
+.pie-tabla{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:.8125rem;color:var(--color-text-tertiary)}
+.pag{display:flex;gap:4px}
+.pag button{min-width:36px;height:36px;border:1px solid var(--color-border-control);border-radius:9px;background:var(--color-surface-elevated);color:var(--color-text-primary);font:inherit;font-size:.8125rem;cursor:pointer}
+.pag button:hover{background:var(--kit-hover)}
+.pag button[aria-current]{border-color:var(--kit-azul);color:var(--color-action);font-weight:700}
+
+/* Vacío, error, esqueleto */
+.vacio{text-align:center;padding:32px 16px}
+.vacio p{margin:0}
+.vacio p + p{margin-top:6px;font-size:.875rem;color:var(--color-text-tertiary)}
+.vacio .btn{margin-top:14px}
+.esq{height:14px;border-radius:7px;background:var(--kit-hover);margin:12px 0}
+
+/* FlitModal (wide) */
+.velo{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--kit-velo);backdrop-filter:blur(5px);z-index:10}
+.modal{position:relative;width:100%;max-width:42rem;max-height:min(90vh,calc(100dvh - 2rem));overflow-y:auto;border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface-elevated);display:flex;flex-direction:column}
+.modal__cabeza{display:flex;flex-direction:column;align-items:center;gap:6px;padding:24px 56px 4px;text-align:center}
+.modal__ante{color:var(--kit-gris);font-size:.8125rem}
+.modal__titulo{margin:0;color:var(--color-heading);font-size:1.375rem;font-weight:700}
+.modal__cerrar{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;border-radius:9px;background:transparent;color:var(--color-text-primary);cursor:pointer;font-size:20px}
+.modal__cerrar:hover{background:var(--kit-hover)}
+.modal__cuerpo{padding:12px 24px 0}
+.modal__cuerpo > p{margin:0;font-size:.875rem}
+.opciones{list-style:none;margin:12px 0 0;padding:0;border:1px solid var(--color-border);border-radius:9px}
+.opcion{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;cursor:pointer;transition:background-color var(--motion-fast)}
+.opciones li + li{border-top:1px solid var(--color-divider)}
+.opcion:hover{background:var(--kit-hover)}
+.opcion input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--kit-azul)}
+.opcion[data-off="true"]{cursor:not-allowed}
+.opcion[data-off="true"]:hover{background:transparent}
+.opcion[data-off="true"] .op-texto{opacity:.65}
+.op-texto b{font-weight:600}
+.op-texto span{display:block;font-size:.8125rem;color:var(--color-text-tertiary)}
+.pie{position:sticky;bottom:0;margin-top:16px;padding:12px 24px 16px;border-top:1px solid var(--color-border);background:var(--color-surface-elevated)}
+.pie p{margin:0;font-size:.875rem}
+.pie p.motivo-pie{font-weight:600}
+.acciones{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+
+/* Toast (ToastFlito, toastOk) */
+.toast{position:fixed;right:24px;bottom:24px;z-index:20;display:flex;align-items:flex-start;gap:10px;max-width:26rem;padding:12px 12px 12px 16px;border:1px solid var(--kit-verde);border-left-width:4px;border-radius:9px;background:var(--color-surface-elevated);font-size:.875rem}
+.toast p{margin:0}
+.toast button{flex:none;width:28px;height:28px;border:0;border-radius:9px;background:transparent;color:var(--color-text-primary);cursor:pointer}
+.toast button:hover{background:var(--kit-hover)}
+
+/* < lg: sin barra lateral; < md: tabla en tarjetas (modo tarjetas-auto del kit) */
+@media (max-width:1023px){ .lateral{display:none} .main{padding:16px} }
+@media (max-width:767px){
+  .card{padding:14px}
+  .campo{width:100%}
+  .agregar .btn{width:100%}
+  .segmentado{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;width:100%}
+  .chip{min-height:44px}
+  .tabla{border:0;overflow:visible}
+  table,tbody,tr,td{display:block;width:100%}
+  thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  tbody tr{border:1px solid var(--color-border);border-radius:9px;padding:10px 12px;margin-top:8px;display:grid;grid-template-columns:auto 1fr;column-gap:10px}
+  td{border:0;padding:3px 0}
+  td[data-k="placa"]{grid-column:1;grid-row:1}
+  td[data-k="estado"]{grid-column:2;grid-row:1;align-self:center;justify-self:end;font-weight:600}
+  .tramite b,.tramite span{display:inline}
+  .tramite span::before{content:" · "}
+  td[data-k="tramite"],td[data-k="compania"],td[data-k="logistica"],td[data-k="cuenta"]{grid-column:1 / -1}
+  td[data-k="compania"]::before,td[data-k="logistica"]::before{content:attr(data-r) ": ";color:var(--color-text-tertiary)}
+  td[data-k="cuenta"]{margin-top:4px}
+  td.col-b3{position:absolute;right:8px}
+  tbody tr{position:relative}
+  .et{white-space:normal}
+  .velo{padding:12px;align-items:flex-end}
+  .modal__cabeza{padding:20px 48px 4px}
+  .modal__cuerpo{padding:12px 16px 0}
+  .pie{padding:12px 16px}
+  .acciones{flex-direction:column-reverse}
+  .acciones .btn{width:100%}
+  .toast{left:12px;right:12px;bottom:12px;max-width:none}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="lateral" aria-label="Menú principal (simulado)">
+    <b>FLITO</b>
+    <span>Inicio</span><span>Trámites</span><span aria-current="page">Logística</span><span>Finanzas</span>
+  </nav>
+
+  <main class="main">
+    <!-- Cabecera de la consola (sin cambios, #15021) -->
+    <header class="card">
+      <div class="cab">
+        <div><div class="miga">Inicio › Logística</div><h1>Logística</h1></div>
+        <button type="button" class="btn btn--sec btn--sm">⚙ Configuración ▾</button>
+      </div>
+      <nav class="pestanas" aria-label="Etapas de logística">
+        <a href="#">Hoy</a><a href="#">En camino</a><a href="#">En FLIT</a><a href="#">Entregas</a><a href="#">Historial</a>
+        <a href="#" aria-current="page">Cuenta</a>
+      </nav>
+    </header>
+
+    <!-- CabeceraEtapa -->
+    <section class="card etapa">
+      <h2>Muro de la cuenta</h2>
+      <p class="t3">Los trámites entregados y aprobados, y si entran a la cuenta de logística.</p>
+    </section>
+
+    <!-- Agregar una placa (solo con la función de agregar; sin ella, la tarjeta no se pinta) -->
+    <section class="card agregar" aria-labelledby="agregar-titulo">
+      <h3 id="agregar-titulo">Agregar una placa a la cuenta</h3>
+      <form id="form" noValidate>
+        <div class="campo">
+          <label class="rotulo" for="placa">Placa</label>
+          <input id="placa" class="inp" autocomplete="off" spellcheck="false" maxlength="10" aria-describedby="placa-ayuda">
+        </div>
+        <button type="submit" class="btn btn--pri" id="agregar">Agregar a la cuenta</button>
+        <p class="ayuda t3" id="placa-ayuda">Para un trámite entregado o aprobado que no entra a la cuenta, por ejemplo de una compañía con la logística apagada. Los espacios y el guion no importan.</p>
+        <p class="err" id="placa-error" role="alert" hidden></p>
+        <p class="info" id="placa-info" role="status" hidden></p>
+      </form>
+    </section>
+
+    <!-- Muro -->
+    <section class="card" aria-labelledby="muro-titulo">
+      <h3 id="muro-titulo" class="sr-only">Muro de la cuenta</h3>
+      <div id="muro"></div>
+    </section>
+  </main>
+</div>
+
+<div id="capaModal"></div>
+<div id="capaToast" aria-live="polite"></div>
+
+<script>
+const params = new URLSearchParams(location.search);
+if (params.get('tema') === 'oscuro') document.documentElement.dataset.theme = 'dark';
+const conB3 = params.get('b3') === '1';
+const estado = (location.hash || '#lleno').slice(1);
+
+const MOTIVO = {
+  apagada: 'Logística apagada',
+  antes: 'Aprobado antes de habilitar la logística',
+  depuracion: 'Cerrado por depuración',
+};
+let filas = [
+  { placa:'ZZA 101', tipo:'Traspaso', id:'F-20101', est:'Entregado', cia:'Autos del Norte', on:true, cuenta:'entra' },
+  { placa:'KLM 22F', tipo:'Matrícula inicial', id:'F-20108', est:'Aprobado', cia:'Autos del Norte', on:true, cuenta:'entra' },
+  { placa:'HJT 456', tipo:'Traspaso', id:'F-20115', est:'Aprobado', cia:'Flota Demo S.A.S.', on:true, cuenta:'no', motivo:'antes' },
+  { placa:'BBB 210', tipo:'Traspaso', id:'F-20210', est:'Aprobado', cia:'Taller Sur', on:false, cuenta:'no', motivo:'apagada' },
+  { placa:'BBB 214', tipo:'Cambio de color', id:'F-20214', est:'Entregado', cia:'Taller Sur', on:false, cuenta:'agregada', quien:'Laura Gómez', cuando:'12 dic.' },
+  { placa:'DFG 789', tipo:'Traspaso', id:'F-19870', est:'Entregado', cia:'Flota Demo S.A.S.', on:true, cuenta:'no', motivo:'depuracion' },
+  { placa:'GHI 35E', tipo:'Radicación de cuenta', id:'F-20230', est:'Aprobado', cia:'Transportes La Ruta', on:false, cuenta:'no', motivo:'apagada' },
+  { placa:'MNO 345', tipo:'Traspaso', id:'F-20244', est:'Entregado', cia:'Autos del Norte', on:true, cuenta:'entra' },
+];
+// Trámites que la búsqueda encuentra y que no están en la página actual del muro.
+const FUERA = {
+  'CCC 330': [
+    { placa:'CCC 330', tipo:'Traspaso', id:'F-20330', est:'Aprobado', cia:'Taller Sur', on:false, cuenta:'no', motivo:'apagada' },
+    { placa:'CCC 330', tipo:'Levantamiento de prenda', id:'F-20331', est:'Entregado', cia:'Taller Sur', on:false, cuenta:'no', motivo:'apagada' },
+    { placa:'CCC 330', tipo:'Cambio de servicio', id:'F-20290', est:'Entregado', cia:'Taller Sur', on:false, cuenta:'agregada', quien:'Laura Gómez', cuando:'3 dic.' },
+  ],
+};
+if (estado === 'vacio') filas = [];
+if (estado === 'vacio-no-entran') filas = filas.filter((f) => f.cuenta !== 'no');
+
+let filtro = estado === 'vacio-no-entran' ? 'no' : 'todos';
+const entra = (f) => f.cuenta !== 'no';
+const FILTROS = [
+  { v:'todos', t:'Todos', ok:() => true },
+  { v:'entregado', t:'Entregados', ok:(f) => f.est === 'Entregado' },
+  { v:'aprobado', t:'Aprobados', ok:(f) => f.est === 'Aprobado' },
+  { v:'no', t:'No entran', ok:(f) => !entra(f) },
+  { v:'si', t:'Ya entran', ok:(f) => entra(f) },
+];
+const VACIO_FILTRO = {
+  entregado: ['No hay trámites entregados.', 'Vea «Todos» para el resto del muro.'],
+  aprobado: ['No hay trámites aprobados.', 'Vea «Todos» para el resto del muro.'],
+  no: ['No hay trámites entregados ni aprobados por fuera de la cuenta.', 'Todos los trámites del muro entran a la cuenta de logística.'],
+  si: ['Ningún trámite entra todavía a la cuenta.', 'Entran solos los de compañías con la logística prendida, o los que agregue con su placa.'],
+};
+const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+const norm = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const fmt = (s) => { const n = norm(s); return n.length > 3 ? `${n.slice(0,3)} ${n.slice(3)}` : n; };
+
+function chipCuenta(f) {
+  if (f.cuenta === 'entra') return `<span class="et" data-tono="ok"><i aria-hidden="true"></i>Ya entra</span>`;
+  if (f.cuenta === 'agregada') return `<span class="et" data-tono="info"><i aria-hidden="true"></i>Ya entra · agregada</span><span class="motivo">Agregada por ${f.quien} el ${f.cuando}</span>`;
+  return `<span class="et" data-tono="neutro"><i aria-hidden="true"></i>No entra</span><span class="motivo">${MOTIVO[f.motivo]}</span>`;
+}
+
+function renderMuro() {
+  const root = document.getElementById('muro');
+  if (estado === 'cargando') {
+    root.innerHTML = `<div role="status" aria-busy="true" aria-label="Cargando el muro de la cuenta…">
+      <div class="esq" style="width:60%;height:40px;border-radius:20px"></div>
+      ${'<div class="esq"></div>'.repeat(8)}</div>`;
+    return;
+  }
+  if (estado === 'error') {
+    root.innerHTML = `<div class="vacio" role="alert"><p><b>No pudimos cargar el muro de la cuenta.</b></p><p>Revise la conexión e intente de nuevo.</p>
+      <button type="button" class="btn btn--pri">Reintentar</button></div>`;
+    return;
+  }
+  if (filas.length === 0) {
+    root.innerHTML = `<div class="vacio"><p><b>No hay trámites entregados ni aprobados.</b></p><p>Cuando un trámite quede entregado o aprobado, aparece aquí con su estado en la cuenta.</p></div>`;
+    return;
+  }
+  const visibles = filas.filter(FILTROS.find((x) => x.v === filtro).ok);
+  const seg = FILTROS.map((x) => `<button type="button" class="chip" data-f="${x.v}" aria-pressed="${x.v === filtro}">${x.t}<small>${filas.filter(x.ok).length}</small></button>`).join('');
+  let cuerpo;
+  if (visibles.length === 0) {
+    const [a, b] = VACIO_FILTRO[filtro];
+    cuerpo = `<div class="vacio"><p><b>${a}</b></p><p>${b}</p><button type="button" class="btn btn--ghost btn--sm" data-f="todos">Ver todos</button></div>`;
+  } else {
+    cuerpo = `<div class="tabla"><table aria-label="Muro de la cuenta">
+      <thead><tr><th>Placa</th><th>Trámite</th><th>Estado</th><th>Compañía</th><th>Logística</th><th>En la cuenta</th>${conB3 ? '<th class="col-b3"><span class="sr-only">Acciones</span></th>' : ''}</tr></thead>
+      <tbody>${visibles.map((f) => `<tr>
+        <td data-k="placa"><span class="placa">${f.placa}</span></td>
+        <td data-k="tramite" class="tramite"><b>${f.tipo}</b><span>${f.id}</span></td>
+        <td data-k="estado">${f.est}</td>
+        <td data-k="compania" data-r="Compañía">${f.cia}</td>
+        <td data-k="logistica" data-r="Logística">${f.on ? 'Prendida' : 'Apagada'}</td>
+        <td data-k="cuenta">${chipCuenta(f)}</td>
+        ${conB3 ? `<td class="col-b3"><button type="button" class="menu-fila" aria-label="Acciones de ${f.placa}, ${f.tipo} ${f.id}">⋯</button></td>` : ''}
+      </tr>`).join('')}</tbody></table></div>
+      <div class="pie-tabla"><span>${plural(visibles.length, 'trámite', 'trámites')} · página 1 de 1</span>
+        <div class="pag" aria-label="Paginación"><button type="button" aria-label="Página anterior" disabled>‹</button><button type="button" aria-current="page">1</button><button type="button" aria-label="Página siguiente" disabled>›</button></div></div>`;
+  }
+  root.innerHTML = `<div class="barra"><div class="segmentado" role="group" aria-label="Filtrar el muro">${seg}</div></div>${cuerpo}`;
+  root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { filtro = b.dataset.f; renderMuro(); }));
+}
+
+// ---------- Agregar ----------
+const $placa = document.getElementById('placa');
+const $err = document.getElementById('placa-error');
+const $info = document.getElementById('placa-info');
+function mensaje(tipo, texto) {
+  $err.hidden = tipo !== 'err'; $info.hidden = tipo !== 'info';
+  $err.textContent = tipo === 'err' ? texto : ''; $info.textContent = tipo === 'info' ? texto : '';
+  $placa.setAttribute('aria-invalid', String(tipo === 'err'));
+  $placa.setAttribute('aria-describedby', tipo ? `placa-${tipo === 'err' ? 'error' : 'info'} placa-ayuda` : 'placa-ayuda');
+}
+function candidatos(q) {
+  const enMuro = filas.filter((f) => norm(f.placa) === q);
+  const fuera = FUERA[fmt(q)] || [];
+  return [...enMuro, ...fuera];
+}
+document.getElementById('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = norm($placa.value);
+  if (!q) { mensaje('err', 'Escriba la placa.'); $placa.focus(); return; }
+  const cs = candidatos(q);
+  if (cs.length === 0) { mensaje('err', `No hay un trámite con la placa ${fmt(q)}.`); return; }
+  if (cs.every(entra)) { mensaje('info', `${fmt(q)} ya está en la cuenta.`); return; }
+  mensaje(null, '');
+  abrirModal(fmt(q), cs);
+});
+
+function abrirModal(placa, cs, conError = false) {
+  const elegibles = cs.filter((c) => !entra(c));
+  const sel = new Set(elegibles.length === 1 ? [elegibles[0].id] : []);
+  const capa = document.getElementById('capaModal');
+  const cia = cs[0].cia;
+  const intro = elegibles.length === 1
+    ? (cs.length === 1
+      ? `Este trámite entra a la cuenta de logística aunque ${cia} tiene la logística apagada.`
+      : `De los ${cs.length} trámites de la placa, solo este puede entrar a la cuenta.`)
+    : `La placa tiene ${cs.length} trámites entregados o aprobados. Marque los que entran a la cuenta de logística.`;
+  function pinta() {
+    const n = sel.size;
+    capa.innerHTML = `<div class="velo"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-titulo" aria-describedby="m-intro">
+      <div class="modal__cabeza"><small class="modal__ante">Placa ${placa}</small><h2 class="modal__titulo" id="m-titulo">Agregar a la cuenta</h2>
+        <button type="button" class="modal__cerrar" aria-label="Cerrar" data-cerrar>×</button></div>
+      <div class="modal__cuerpo">
+        <p id="m-intro">${intro}</p>
+        <fieldset style="border:0;margin:0;padding:0;min-width:0"><legend class="sr-only">Trámites de la placa ${placa}</legend>
+        <ul class="opciones">${cs.map((c) => {
+          const off = entra(c);
+          return `<li><label class="opcion" data-off="${off}">
+            <input type="checkbox" value="${c.id}" ${sel.has(c.id) ? 'checked' : ''} ${off ? 'disabled' : ''}>
+            <span class="op-texto"><b>${c.tipo} · <span style="display:inline;white-space:nowrap;font-size:inherit;color:inherit">${c.id}</span></b><span>${c.est} · ${c.cia}</span>
+              <span>${off ? 'Ya está en la cuenta' : MOTIVO[c.motivo]}</span></span></label></li>`;
+        }).join('')}</ul></fieldset>
+        ${conError ? '<p class="err" role="alert" style="margin-top:12px">No pudimos agregar los trámites. Revise la conexión e intente de nuevo.</p>' : ''}
+      </div>
+      <div class="pie"><p id="m-pie" class="${n ? 't3' : 'motivo-pie'}">${n === 0 ? 'Marque al menos un trámite.' : (n === 1 ? 'Entra 1 trámite a la cuenta.' : `Entran ${n} trámites a la cuenta.`)}</p>
+        <div class="acciones"><button type="button" class="btn btn--sec" data-cerrar>Cancelar</button>
+        <button type="button" class="btn btn--pri" id="m-ok" aria-describedby="m-pie" ${n ? '' : 'disabled'}>Agregar a la cuenta (${n})</button></div></div>
+    </div></div>`;
+    capa.querySelectorAll('input[type=checkbox]').forEach((i) => i.addEventListener('change', () => { i.checked ? sel.add(i.value) : sel.delete(i.value); pinta(); }));
+    capa.querySelectorAll('[data-cerrar]').forEach((b) => b.addEventListener('click', () => { capa.innerHTML = ''; $placa.focus(); }));
+    document.getElementById('m-ok').addEventListener('click', () => confirmar(placa, cs, sel));
+  }
+  pinta();
+}
+
+function confirmar(placa, cs, sel) {
+  const agregados = cs.filter((c) => sel.has(c.id));
+  for (const c of agregados) {
+    c.cuenta = 'agregada'; c.quien = 'usted'; c.cuando = '14 dic.';
+    if (!filas.includes(c)) filas.unshift(c);
+  }
+  document.getElementById('capaModal').innerHTML = '';
+  $placa.value = ''; $placa.focus();
+  const c0 = agregados[0];
+  toast(agregados.length === 1
+    ? `${placa} entró a la cuenta: ${c0.tipo} ${c0.id} de ${c0.cia}.`
+    : `${placa} entró a la cuenta con ${agregados.length} trámites de ${c0.cia}.`);
+  renderMuro();
+}
+
+function toast(texto) {
+  const capa = document.getElementById('capaToast');
+  capa.innerHTML = `<div class="toast" role="status"><p>${texto}</p><button type="button" aria-label="Cerrar aviso">×</button></div>`;
+  capa.querySelector('button').addEventListener('click', () => { capa.innerHTML = ''; });
+}
+
+renderMuro();
+// Como la tira real (#15021 §4.3): la etapa activa entra a la vista en teléfono.
+document.querySelector('.pestanas [aria-current]').scrollIntoView({ inline: 'nearest', block: 'nearest' });
+if (estado === 'varios') { $placa.value = 'CCC330'; abrirModal('CCC 330', FUERA['CCC 330']); }
+if (estado === 'uno') { $placa.value = 'BBB210'; abrirModal('BBB 210', [filas[3]]); }
+if (estado === 'agregado') { confirmar('BBB 210', [filas[3]], new Set(['F-20210'])); }
+</script>
+</body>
+</html>

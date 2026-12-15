@@ -17,7 +17,7 @@
 // Alcance: al proveedor, solo lo de su proveedor, con el mismo filtro de la consola (`condicionTramitesLogistica`).
 import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type {
-  BloqueoHoy, CifrasHoyDto, DocumentoHoyDto, FacetasHoyDto, FiltrosHoyCuerpo, HoyRecogidaDto, LlaveDocumento, SituacionHoy,
+  BloqueoHoy, CifrasHoyDto, DocumentoHoyDto, EstadoFlitCuenta, FacetasHoyDto, FiltrosHoyCuerpo, HoyRecogidaDto, LlaveDocumento, SituacionHoy,
   TipoDocumentoRecogida, TipoExclusionRecogida,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
@@ -31,7 +31,8 @@ import { condicionTramitesLogistica } from './flito-logistica.alcance.js';
 import type { DbOrTx } from './flito-logistica.base.js';
 import { cuentaParaAlerta, diasDesdeEntrada, esDiaHabil, fechaBogota, type Festivos } from './flito-logistica.dias-habiles.js';
 import {
-  ESTADOS_ESPERADOS_HOY, claveDocumento, clavesPorDefecto, documentoEsperadoSql, fechaEntradaSql, tramiteEnLogisticaSql,
+  ESTADOS_ESPERADOS_HOY, claveDocumento, clavesPorDefecto, documentoEsperadoSql, fechaEntradaSql, proveedorVigenteTramiteSql,
+  reglaCompaniaSql, tramiteEnLogisticaSql,
 } from './flito-logistica.elegibilidad.js';
 import {
   documentoCatalogoDto, listarDocumentosCatalogo, mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe,
@@ -77,7 +78,10 @@ export interface DocumentoPool {
   organismoCodigo: string | null;
   organismoNombre: string | null;
   enRuta: boolean;
-  /** Proveedor VIGENTE de la compañía (el que estampa `asegurarDocumentos`). */
+  /** ADR-0064: estado en FLIT, y si entró por «Agregar a la cuenta» y no por la regla de su compañía. */
+  estadoFlit: EstadoFlitCuenta;
+  agregadaACuenta: boolean;
+  /** Proveedor VIGENTE del trámite (el que estampa `asegurarDocumentos`). */
   proveedorLogisticaId: string | null;
   proveedorNombre: string | null;
   tramiteCreadoEn: Date;
@@ -139,7 +143,9 @@ export async function documentosDelPool(
     tramiteId: flitoTramites.id, idFlit: flitoTramites.idFlit, tipoTramite: flitoTramites.tipoTramite,
     organismoTramite: flitoTramites.organismoCodigo, placa: vehicles.plate,
     companiaId: clients.id, companiaNombre: clients.name,
-    proveedorId: sql<string | null>`CASE WHEN ${clients.logisticaAutogestionable} THEN NULL ELSE ${clients.flitoProveedorLogisticaId} END`,
+    proveedorId: proveedorVigenteTramiteSql(), estadoFlit: sql<EstadoFlitCuenta>`lower(${flitoTramites.flitEstado})`,
+    // En el pool, quien no entra por la regla de su compañía entró porque lo agregaron (ADR-0064).
+    agregadaACuenta: sql<boolean>`(${reglaCompaniaSql()} IS NOT TRUE)`,
     proveedorNombre: flitoProveedores.nombre,
     creadoEn: sql<Date>`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`.mapWith(flitoTramites.createdAt),
     entroEn: sql<Date>`${fechaEntradaSql()}`.mapWith(flitoTramites.createdAt),
@@ -175,7 +181,7 @@ export async function documentosDelPool(
       tramiteId: f.tramiteId, idFlit: f.idFlit, placa: f.placa, tipoTramite: f.tipoTramite, companiaId: f.companiaId,
       companiaNombre: f.companiaNombre, proveedorLogisticaId: f.proveedorId,
       proveedorNombre: f.proveedorId === null ? null : f.proveedorNombre, tramiteCreadoEn: f.creadoEn, entroEn: f.entroEn,
-      clavesTramite,
+      clavesTramite, estadoFlit: f.estadoFlit, agregadaACuenta: f.agregadaACuenta,
     };
     const doc = (clave: string) => ({ tipoDocumento: clave, nombreDocumento: nombreDocumentoDe(catalogo, clave), ordenDocumento: ordenDocumentoDe(catalogo, clave) });
     const delTramite: Base[] = [];
@@ -270,6 +276,7 @@ function aDto(d: DocumentoPool, dias: number, umbral: number, alcance: AlcanceRe
     organismoCodigo: d.organismoCodigo, organismoNombre: d.organismoNombre,
     proveedorLogisticaId: d.proveedorLogisticaId, proveedorNombre: d.proveedorNombre,
     tramiteCreadoEn: d.tramiteCreadoEn.toISOString(), entroEn: d.entroEn.toISOString(), dias, alerta, situacion: d.situacion,
+    estadoFlit: d.estadoFlit, ...(d.agregadaACuenta ? { agregadaACuenta: true as const } : {}),
     ...(d.bloqueo ? { bloqueo: d.bloqueo } : {}),
     ...(d.exclusion ? { exclusion: {
       tipo: d.exclusion.tipo, motivo: d.exclusion.motivo, creadaEn: d.exclusion.creadaEn.toISOString(),

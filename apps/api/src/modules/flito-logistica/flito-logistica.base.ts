@@ -1,5 +1,6 @@
 // FLITO Logística — base compartida (HU #14108, ADR-0030 §11): contexto, error de dominio, tipos de
-// transacción, constantes y helpers que usan los demás archivos del módulo. Sin dependencias de ellos.
+// transacción, constantes y helpers que usan los demás archivos del módulo. Sin dependencias de ellos, salvo las hojas
+// `flito-logistica.aprobado.ts` y `flito-logistica.gestion.ts`.
 
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Request } from 'express';
@@ -8,6 +9,7 @@ import { db } from '../../db/client.js';
 import { clients, flitoLogisticaActaLineas, flitoLogisticaActas, flitoLogisticaDocumentos, flitoLogisticaEventos } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
+import { gestionaLogistica, tramitesConExcepcionLogistica } from './flito-logistica.gestion.js';
 
 export const log = loggerFor('flito-logistica');
 
@@ -103,31 +105,50 @@ export async function exigirTramiteResuelto(exec: DbOrTx, documentoIds: string[]
 // sus LT, así que quien ya tiene una LT bloqueada no puede pedir después el cliente: se tomaría el ciclo inverso.
 // Esto incluye el FK `compania_id` de un INSERT, que pide `FOR KEY SHARE` y choca con ese `FOR UPDATE`.
 
-/**
- * El proveedor que gestiona la logística de una compañía. Autogestionada = sin proveedor: conserva el que tenía asignado
- * (RN-PLOGC-1), pero sus licencias no llevan dueño (decisión del agente en F4.2, declarada al humano): ningún tercero ve las
- * de una compañía cuya logística no gestiona FLITO.
- */
-const proveedorQueGestiona = (c: { proveedorId: string | null; autogestionable?: boolean | null } | undefined): string | null =>
-  (c?.autogestionable ? null : c?.proveedorId ?? null);
+// Autogestionada = sin proveedor: la compañía conserva el que tenía asignado (RN-PLOGC-1), pero sus licencias no llevan
+// dueño (decisión del agente en F4.2, declarada al humano): ningún tercero ve las de una compañía cuya logística no gestiona
+// FLITO. ADR-0064: salvo las de un trámite agregado a la cuenta, cuyo dueño es el proveedor que la compañía conserva.
 
-/** Toma el cliente `FOR SHARE` y devuelve su proveedor vigente. Va antes de bloquear o escribir licencias. */
-export async function bloquearCompania(tx: Tx, companiaId: number): Promise<string | null> {
+/**
+ * Toma el cliente `FOR SHARE` y devuelve su proveedor vigente; con `tramiteId`, el de ese trámite (ADR-0064). Va antes de
+ * bloquear o escribir licencias.
+ */
+export async function bloquearCompania(tx: Tx, companiaId: number, tramiteId?: string): Promise<string | null> {
   const [c] = await tx.select({ proveedorId: clients.flitoProveedorLogisticaId, autogestionable: clients.logisticaAutogestionable }).from(clients)
     .where(eq(clients.id, companiaId)).for('share');
-  return proveedorQueGestiona(c);
+  if (!c) return null;
+  const conExcepcion = tramiteId !== undefined && c.autogestionable && (await tramitesConExcepcionLogistica(tx, [tramiteId])).has(tramiteId);
+  return gestionaLogistica(c.autogestionable, conExcepcion) ? c.proveedorId : null;
+}
+
+export interface CompaniaDeDocumentos {
+  id: number;
+  /** El proveedor de los documentos gestionados (`null` si la compañía no tiene o si no hay ninguno). */
+  proveedorId: string | null;
+  /** Los documentos cuya logística gestiona FLITO: todos, o solo los de trámites agregados si la compañía autogestiona. */
+  gestionados: string[];
 }
 
 /** Bloquea las compañías de estas licencias, en orden de id. La lectura de `compania_id` es sin bloqueo: no cambia en una LT con compañía. */
-export async function bloquearCompaniasDeDocumentos(tx: Tx, docIds: string[]): Promise<Array<{ id: number; proveedorId: string | null }>> {
+export async function bloquearCompaniasDeDocumentos(tx: Tx, docIds: string[]): Promise<CompaniaDeDocumentos[]> {
   if (!docIds.length) return [];
-  const filas = await tx.select({ companiaId: flitoLogisticaDocumentos.companiaId }).from(flitoLogisticaDocumentos)
+  const filas = await tx.select({
+    id: flitoLogisticaDocumentos.id, companiaId: flitoLogisticaDocumentos.companiaId, tramiteId: flitoLogisticaDocumentos.tramiteId,
+  }).from(flitoLogisticaDocumentos)
     .where(inArray(flitoLogisticaDocumentos.id, docIds));
   const companias = [...new Set(filas.flatMap((f) => (f.companiaId === null ? [] : [f.companiaId])))];
   if (!companias.length) return [];
   const bloqueadas = await tx.select({ id: clients.id, proveedorId: clients.flitoProveedorLogisticaId, autogestionable: clients.logisticaAutogestionable }).from(clients)
     .where(inArray(clients.id, companias)).orderBy(clients.id).for('share');
-  return bloqueadas.map((c) => ({ id: c.id, proveedorId: proveedorQueGestiona(c) }));
+  const autogestionadas = new Set(bloqueadas.filter((c) => c.autogestionable).map((c) => c.id));
+  const conExcepcion = await tramitesConExcepcionLogistica(tx, filas.flatMap((f) => (
+    f.tramiteId !== null && f.companiaId !== null && autogestionadas.has(f.companiaId) ? [f.tramiteId] : [])));
+  return bloqueadas.map((c) => {
+    const gestionados = filas
+      .filter((f) => f.companiaId === c.id && gestionaLogistica(c.autogestionable, f.tramiteId !== null && conExcepcion.has(f.tramiteId)))
+      .map((f) => f.id);
+    return { id: c.id, proveedorId: gestionados.length ? c.proveedorId : null, gestionados };
+  });
 }
 
 /** La LT no está en un acta abierta, ni por `acta_id` (acta sin viaje) ni por las líneas del acta. */
@@ -136,7 +157,7 @@ export const sinActaAbierta = sql`NOT EXISTS (SELECT 1 FROM ${flitoLogisticaActa
     WHERE ${flitoLogisticaActaLineas.documentoId} = ${flitoLogisticaDocumentos.id} AND ${flitoLogisticaActas.estado} IN ('generada', 'despachada'))`;
 
 /**
- * Al cerrarse un acta: lo no entregado pasa al proveedor vigente de su compañía; lo entregado se queda con quien lo
+ * Al cerrarse un acta: lo no entregado pasa a su proveedor vigente (el de su compañía, si FLITO gestiona el trámite); lo entregado se queda con quien lo
  * entregó. Sin proveedor vigente (o con la LT aún en otra acta abierta), el dueño no cambia. `en_flit` no es entregado:
  * falta el viaje al cliente, y lo hace el proveedor vigente.
  */
@@ -145,7 +166,7 @@ export async function pasarAlProveedorVigente(tx: Tx, docIds: string[]): Promise
   for (const c of await bloquearCompaniasDeDocumentos(tx, docIds)) {
     if (c.proveedorId === null) continue;
     await tx.update(D).set({ proveedorLogisticaId: c.proveedorId, updatedAt: new Date() }).where(and(
-      inArray(D.id, docIds), eq(D.companiaId, c.id), ne(D.estado, 'entregado'), sinActaAbierta,
+      inArray(D.id, c.gestionados), eq(D.companiaId, c.id), ne(D.estado, 'entregado'), sinActaAbierta,
       or(isNull(D.proveedorLogisticaId), ne(D.proveedorLogisticaId, c.proveedorId)),
     ));
   }
