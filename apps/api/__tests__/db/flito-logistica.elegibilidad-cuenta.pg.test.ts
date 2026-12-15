@@ -38,6 +38,7 @@ const { enFlit, mensajerosParaProgramar } = await import('../../src/modules/flit
 const { programarEntrega, recibirPorCorreo } = await import('../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js');
 const { exigirCompaniaRegistrable, idsClasificadosDe, registrarTraslado } = await import('../../src/modules/flito-logistica/flito-logistica-traslados.service.js');
 const { despacharTraslado, entregarTraslado } = await import('../../src/modules/flito-logistica/flito-logistica-traslados-ciclo.service.js');
+const { registrarNovedad } = await import('../../src/modules/flito-logistica/flito-logistica.service.js');
 const { default: rutasDirecciones } = await import('../../src/modules/flito-logistica/flito-logistica-direcciones.routes.js');
 const { insertarExcepcionLogistica } = await import('../../src/modules/flito-excepciones/flito-excepciones.service.js');
 const { calcular } = await import('../../src/modules/flito-liquidacion/flito-liquidacion.service.js');
@@ -349,6 +350,33 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — el alcance por compañía dura 
       expect(await cuenta(m, cia)).toEqual(NO);
       expect(await excepcionViva(m, si)).toBe(true);
       expect((await calcular(si)).logistica.valor).toBe(25000);
+
+      // Su proveedor no la reabre reportando una novedad sobre lo entregado.
+      const delProveedor = { ...ctxDe(m), userId: m.mensajeroA, role: 'mensajero', alcance: proveedorA(m) };
+      await expect(registrarNovedad(doc, 'Dañada', delProveedor)).rejects.toMatchObject({ status: 409, codigo: 'NOVEDAD_NO_ADMITIDA' });
+      expect((await m.tx`SELECT estado FROM flito_logistica_documentos WHERE id = ${doc}`)[0]!.estado).toBe('entregado');
+      expect(await libreta(m, cia)).toEqual(SIN_ACCESO);
+    });
+  });
+
+  it('novedad: solo sobre un documento recogido y sin terminar; en los demás, 409 sin cambiarlo ni dejar evento', async () => {
+    await conMundo(async (m) => {
+      const { si } = await apagadaConDos(m);
+      const doc = await documento(m, si, { estado: 'recogido', proveedor: m.A });
+      const poner = (estado: string) => m.tx`UPDATE flito_logistica_documentos SET estado = ${estado} WHERE id = ${doc}`;
+      const leer = async () => [(await m.tx`SELECT estado FROM flito_logistica_documentos WHERE id = ${doc}`)[0]!.estado,
+        (await m.tx`SELECT 1 FROM flito_logistica_documento_eventos WHERE documento_id = ${doc}`).length];
+      for (const estado of ['generado', 'entregado', 'gestion_cliente']) {
+        await poner(estado);
+        const antes = await leer();
+        await expect(registrarNovedad(doc, 'Dañada', ctxDe(m))).rejects.toMatchObject({ status: 409, codigo: 'NOVEDAD_NO_ADMITIDA' });
+        expect(await leer()).toEqual(antes);
+      }
+      for (const estado of ['recogido', 'clasificado', 'en_acta', 'despachado', 'en_flit']) {
+        await poner(estado);
+        await registrarNovedad(doc, 'Dañada', ctxDe(m));
+        expect((await leer())[0]).toBe('novedad');
+      }
     });
   });
 
