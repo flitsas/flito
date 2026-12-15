@@ -2,7 +2,8 @@
 //
 // Interruptor: ajuste del sistema (`flito_envio_soportes_ajustes`, ver `.ajustes.ts`) y, sin registro, `ENVIO_SOPORTES_CRON`
 // como valor por defecto (apagado si falta). El timer arranca SIEMPRE; cada latido consulta el interruptor (caché ~15 s)
-// y, apagado, no encola ni drena. Período `ENVIO_SOPORTES_TICK_MS` (60 s). Cada latido:
+// y, apagado, NO encola (ni slot ni incremental, y la marca incremental no avanza) pero SÍ drena: la toma excluye las
+// `automatico`, así que solo sale lo manual y los reenvíos que quedaron en cola (reintentos incluidos). Período `ENVIO_SOPORTES_TICK_MS` (60 s). Cada latido:
 //   1. Encolado (bajo `withLock`), por cada config abierta activa|en_prueba:
 //      · si la hora Bogotá en curso está en sus `horas` y la corrida (UNIQUE compañía+día+hora) no estaba reclamada:
 //        barrido COMPLETO de la compañía (recuperación de lo que el incremental no vio);
@@ -104,7 +105,12 @@ export async function latidoEnvioSoportes(ahora: Date = new Date()): Promise<{
       log.info({ host: HOST_ID, habilitado }, habilitado ? 'envío de soportes ENCENDIDO' : 'envío de soportes APAGADO');
       ultimoHabilitado = habilitado;
     }
-    if (!habilitado) return { resultado: 'apagado' };
+    if (!habilitado) {
+      // Apagado es el estado por defecto (sin remitente → `sin_from` en cada latido): solo se loguea si salió algo.
+      const drenado = await drenarColaEnvioSoportes({ tomadoPor: HOST_ID, ahora });
+      if (drenado.tomadas > 0) log.info({ host: HOST_ID, apagado: true, ...drenado }, 'cron envío de soportes');
+      return { resultado: 'apagado', drenado };
+    }
     const encolados = await encolarSlotsEnCurso(ahora);
     const drenado = await drenarColaEnvioSoportes({ tomadoPor: HOST_ID, ahora });
     if ((encolados ?? 0) > 0 || drenado.tomadas > 0 || drenado.bloqueado === 'sin_from') {

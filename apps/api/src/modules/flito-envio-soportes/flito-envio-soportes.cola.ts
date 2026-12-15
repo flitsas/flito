@@ -52,7 +52,8 @@ export function sentenciaEncolar(e: EntradaEncolar & { promoverAutomatica?: bool
 export async function encolarEnvioSoportes(e: EntradaEncolar): Promise<{ insertado: boolean; id: string | null }> {
   // Con el motor APAGADO la toma excluye las `automatico` (ver `tomarLoteEnvioSoportes`): una acción manual o un reenvío
   // sobre un trámite con una automática pendiente la PROMUEVE a su origen y la deja vencida ya, aunque esperara un
-  // reintento (si no, quedaría absorbida y sin salir: apagado, el latido no vuelve por ella).
+  // reintento (si no, quedaría absorbida: la toma apagada ignora las automáticas). El latido apagado no encola pero sí
+  // drena, así que lo promovido (y los reintentos de lo manual) sale en el siguiente latido.
   // Una pendiente manual/reenvío previa sigue siendo `ya_en_cola`. Con el motor encendido todo queda como antes.
   const promoverAutomatica = e.origenCola !== 'automatico' && !(await motorEnvioHabilitado());
   const filas = filasDe(await db.execute(sentenciaEncolar({ ...e, promoverAutomatica })));

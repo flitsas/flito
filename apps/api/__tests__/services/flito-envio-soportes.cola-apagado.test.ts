@@ -22,7 +22,7 @@ describe('encolarEnvioSoportes con el interruptor', () => {
     expect((await encolarEnvioSoportes({ ...E, origenCola: 'manual', solicitadoPorId: 3 })).insertado).toBe(true);
     expect(sqlDe(0)).toContain("DO UPDATE SET origen_cola = EXCLUDED.origen_cola");
   });
-  it('apagado + automática esperando un reintento: queda vencida ya, porque apagado el latido no vuelve por ella', async () => {
+  it('apagado + automática esperando un reintento: queda vencida ya, aunque apagado el latido solo drene lo no automático', async () => {
     habilitadoMock.mockResolvedValue(false);
     await encolarEnvioSoportes({ ...E, origenCola: 'manual', solicitadoPorId: 3 });
     expect(sqlDe(0)).toContain('proximo_intento_en = EXCLUDED.proximo_intento_en');

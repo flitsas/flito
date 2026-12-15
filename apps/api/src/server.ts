@@ -173,7 +173,8 @@ const server = app.listen(env.PORT, () => {
     startLogisticaAlertasCron();
     // Épica #14712 (ADR-0060): envío de soportes por correo — latido multi-hora Bogotá. Arranca siempre; el
     // interruptor es un ajuste del sistema (ENVIO_SOPORTES_CRON es solo el valor por defecto; apagado si falta).
-    // Candado `flito-envio-soportes-encolado` solo en la fase de encolado.
+    // Apagado no encola (ni drena automáticos) pero sí drena lo manual/reenvíos en cola. Candado
+    // `flito-envio-soportes-encolado` solo en la fase de encolado.
     startEnvioSoportesCron();
     // Épica #14911 (ADR-0061, PR c1): cron de Informes — cortes programados (nacen por revisar, nada sale solo),
     // reintentos del outbox y retención. Apagado salvo INFORMES_CRON=true. Candado `flito-informes-cortes`.

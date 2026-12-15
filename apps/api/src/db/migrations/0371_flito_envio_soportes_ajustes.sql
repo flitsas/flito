@@ -4,9 +4,10 @@
 -- manda la fila. Auditoría: actualizado_por / actualizado_en (más audit_logs desde la ruta).
 -- Sin BEGIN/COMMIT: el runner envuelve el archivo. Idempotente.
 CREATE TABLE IF NOT EXISTS flito_envio_soportes_ajustes (
-  id smallint PRIMARY KEY CHECK (id = 1),
+  id smallint PRIMARY KEY,
   habilitado boolean NOT NULL,
   remitente varchar(254),
   actualizado_por integer REFERENCES users(id),
-  actualizado_en timestamptz NOT NULL DEFAULT now()
+  actualizado_en timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_flito_envio_soportes_ajustes_singleton CHECK (id = 1)
 );
