@@ -333,7 +333,7 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'logistica.actas.firmar_flit',
     // HU #14353: la consola dejó el gate `lote.cerrar`; cada acción pide su función (0179: admin).
     'logistica.actas.ver', 'logistica.actas.descargar', 'logistica.actas.despachar', 'logistica.actas.devolver', 'logistica.documento.reportar_novedad',
-    // HU #14120: pestaña Motivos de llegada (migración 0285: solo admin).
+    // HU #14120: pestaña Motivos de viaje (migración 0285: solo admin).
     'logistica.motivos.gestionar',
     'tablero.tablero.ver',
     // HU #13631: `sync.sync.lanzar` (sincronización manual de FLIT 1) retirada en la 0243.

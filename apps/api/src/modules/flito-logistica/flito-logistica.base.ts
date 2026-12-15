@@ -6,7 +6,10 @@ import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Request } from 'express';
 import { tipoEventoEfectivo, type EstadoDocumentoLogistica as TEstadoDoc } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { clients, flitoLogisticaActaLineas, flitoLogisticaActas, flitoLogisticaDocumentos, flitoLogisticaEventos } from '../../db/schema.js';
+import {
+  clients, flitoLogisticaActaLineas, flitoLogisticaActas, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaRecogidaItems,
+  flitoLogisticaRecogidaOts,
+} from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { gestionaLogistica, tramitesConExcepcionLogistica } from './flito-logistica.gestion.js';
@@ -157,16 +160,28 @@ export const sinActaAbierta = sql`NOT EXISTS (SELECT 1 FROM ${flitoLogisticaActa
     WHERE ${flitoLogisticaActaLineas.documentoId} = ${flitoLogisticaDocumentos.id} AND ${flitoLogisticaActas.estado} IN ('generada', 'despachada'))`;
 
 /**
- * Al cerrarse un acta: lo no entregado pasa a su proveedor vigente (el de su compañía, si FLITO gestiona el trámite); lo entregado se queda con quien lo
- * entregó. Sin proveedor vigente (o con la LT aún en otra acta abierta), el dueño no cambia. `en_flit` no es entregado:
- * falta el viaje al cliente, y lo hace el proveedor vigente.
+ * Épica #15055 (David, 2026-12-15): una OT viva cuenta como un acta abierta, así que sus documentos no cambian de dueño. Es
+ * el criterio de `estadoRecogidaDe`: `esperado` (solo lo hay en una OT enviada o iniciada) o `recogido` en una de esas dos.
+ * El que el mensajero marcó como «No estaba», el devuelto y el reubicado ya no van en ella.
+ */
+export const sinOtViva = sql`NOT EXISTS (SELECT 1 FROM ${flitoLogisticaRecogidaItems}
+    WHERE ${flitoLogisticaRecogidaItems.documentoId} = ${flitoLogisticaDocumentos.id} AND ${flitoLogisticaRecogidaItems.estado} = 'esperado')
+  AND NOT EXISTS (SELECT 1 FROM ${flitoLogisticaRecogidaItems} JOIN ${flitoLogisticaRecogidaOts} ON ${flitoLogisticaRecogidaOts.id} = ${flitoLogisticaRecogidaItems.recogidaOtId}
+    WHERE ${flitoLogisticaRecogidaItems.documentoId} = ${flitoLogisticaDocumentos.id} AND ${flitoLogisticaRecogidaItems.estado} = 'recogido'
+      AND ${flitoLogisticaRecogidaOts.estado} IN ('enviada', 'iniciada'))`;
+
+/**
+ * Al cerrarse un acta, o al salir de una OT sin recogerse: lo no entregado pasa a su proveedor vigente (el de su compañía, si
+ * FLITO gestiona el trámite); lo entregado se queda con quien lo entregó. Sin proveedor vigente (o con el documento aún en
+ * otra acta abierta o en una OT viva), el dueño no cambia. `en_flit` no es entregado: falta el viaje al cliente, y lo hace el
+ * proveedor vigente.
  */
 export async function pasarAlProveedorVigente(tx: Tx, docIds: string[]): Promise<void> {
   const D = flitoLogisticaDocumentos;
   for (const c of await bloquearCompaniasDeDocumentos(tx, docIds)) {
     if (c.proveedorId === null) continue;
     await tx.update(D).set({ proveedorLogisticaId: c.proveedorId, updatedAt: new Date() }).where(and(
-      inArray(D.id, c.gestionados), eq(D.companiaId, c.id), ne(D.estado, 'entregado'), sinActaAbierta,
+      inArray(D.id, c.gestionados), eq(D.companiaId, c.id), ne(D.estado, 'entregado'), sinActaAbierta, sinOtViva,
       or(isNull(D.proveedorLogisticaId), ne(D.proveedorLogisticaId, c.proveedorId)),
     ));
   }

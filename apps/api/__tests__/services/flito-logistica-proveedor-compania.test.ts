@@ -143,47 +143,47 @@ describe('AC3 — migración 0279 (forma del SQL; la ejecución real se valida e
   });
 });
 
-describe('HU #14346 — el PATCH reasigna las licencias en su transacción', () => {
+describe('HU #14346 y Épica #15055 — el PATCH reasigna los documentos en su transacción', () => {
   const NUEVO = OTRO;
   const conNuevo = () => [{ id: NUEVO, nombre: 'Nuevo', activo: true }];
   const previa = (proveedorId: string | null) => ({ logisticaAutogestionable: false, proveedorLogisticaId: proveedorId });
 
-  it('AC5: cambiar de proveedor actualiza las licencias, con la compañía bloqueada, antes del UPDATE de la compañía; la auditoría cuenta las reasignadas', async () => {
+  it('AC5: cambiar de proveedor actualiza los documentos, con la compañía bloqueada, antes del UPDATE de la compañía; la auditoría cuenta los reasignados', async () => {
     escenario(previa(PROV), conNuevo());
     kdb.when.update('flito_logistica_documentos', [{ id: 'd1' }, { id: 'd2' }]);
     const r = await patch({ proveedorLogisticaId: NUEVO });
     expect(r.status).toBe(200);
     expect(espia.updatesEn('flito_logistica_documentos').at(-1)?.datos).toMatchObject({ proveedorLogisticaId: NUEVO });
-    expect(auditMock.mock.calls[0]![1].detail).toContain('Licencias reasignadas: 2');
+    expect(auditMock.mock.calls[0]![1].detail).toContain('Documentos reasignados: 2');
     expect(JSON.stringify(auditMock.mock.calls[0]![1])).not.toMatch(/d1|d2/);
   });
 
-  it('reenviar el mismo proveedor llega al UPDATE de licencias y la auditoría cuenta las reasignadas', async () => {
+  it('reenviar el mismo proveedor llega al UPDATE de documentos y la auditoría cuenta los reasignados', async () => {
     escenario(previa(PROV));
     kdb.when.update('flito_logistica_documentos', [{ id: 'd1' }]);
     const r = await patch({ proveedorLogisticaId: PROV });
     expect(r.status).toBe(200);
     expect(espia.updatesEn('flito_logistica_documentos').at(-1)?.datos).toMatchObject({ proveedorLogisticaId: PROV });
-    expect(auditMock.mock.calls[0]![1].detail).toContain('Licencias reasignadas: 1');
+    expect(auditMock.mock.calls[0]![1].detail).toContain('Documentos reasignados: 1');
   });
 
-  it('reenviar el mismo proveedor sin nada que reasignar: la auditoría no menciona licencias', async () => {
+  it('reenviar el mismo proveedor sin nada que reasignar: la auditoría no menciona documentos', async () => {
     escenario(previa(PROV));
     kdb.when.update('flito_logistica_documentos', []);
     const r = await patch({ proveedorLogisticaId: PROV });
     expect(r.status).toBe(200);
     expect(espia.updatesEn('flito_logistica_documentos')).toHaveLength(1);
-    expect(auditMock.mock.calls[0]![1].detail).not.toContain('Licencias reasignadas');
+    expect(auditMock.mock.calls[0]![1].detail).not.toContain('Documentos reasignados');
   });
 
-  it('AC7: quitar el proveedor no toca las licencias', async () => {
+  it('AC7: quitar el proveedor no toca los documentos', async () => {
     escenario({ logisticaAutogestionable: true, proveedorLogisticaId: PROV });
     const r = await patch({ proveedorLogisticaId: null });
     expect(r.status).toBe(200);
     expect(espia.updatesEn('flito_logistica_documentos')).toHaveLength(0);
   });
 
-  it('un PATCH que no trae el proveedor no toca las licencias', async () => {
+  it('un PATCH que no trae el proveedor no toca los documentos', async () => {
     escenario(previa(PROV));
     const r = await patch({ logisticaPermiteParcial: true });
     expect(r.status).toBe(200);
@@ -198,9 +198,9 @@ describe('HU #14346 — el PATCH reasigna las licencias en su transacción', () 
   });
 });
 
-describe('ADR-0064 — si la compañía queda autogestionada, el proveedor enviado solo recibe las licencias de los trámites agregados a la cuenta', () => {
-  /** El WHERE real del único UPDATE de licencias: la selección es SQL y el doble no la ejecuta (la prueba con base, sí). */
-  const whereLicencias = () => {
+describe('ADR-0064 — si la compañía queda autogestionada, el proveedor enviado solo recibe los documentos de los trámites agregados a la cuenta', () => {
+  /** El WHERE real del único UPDATE de documentos: la selección es SQL y el doble no la ejecuta (la prueba con base, sí). */
+  const whereDocumentos = () => {
     const updates = espia.updatesEn('flito_logistica_documentos');
     expect(updates).toHaveLength(1);
     return new PgDialect().sqlToQuery(updates[0]!.condiciones[0] as SQL).sql;
@@ -209,25 +209,25 @@ describe('ADR-0064 — si la compañía queda autogestionada, el proveedor envia
   const dosActivos = [{ id: OTRO, nombre: 'Nuevo', activo: true }];
   const quedaAutogestionada = filaCompania({ logisticaAutogestionable: true, flitoProveedorLogisticaId: OTRO });
 
-  it('autogestionada que cambia de proveedor: reasigna con la condición de excepción viva, y la auditoría cuenta las reasignadas', async () => {
+  it('autogestionada que cambia de proveedor: reasigna con la condición de excepción viva, y la auditoría cuenta los reasignados', async () => {
     escenario(autogestionada(PROV), dosActivos, quedaAutogestionada);
     kdb.when.update('flito_logistica_documentos', [{ id: 'd1' }]);
     const r = await patch({ proveedorLogisticaId: OTRO });
     expect(r.status).toBe(200);
     expect(setEscrito()).toEqual({ flitoProveedorLogisticaId: OTRO });
-    expect(whereLicencias()).toContain('flito_excepciones_autogestion');
+    expect(whereDocumentos()).toContain('flito_excepciones_autogestion');
     expect(espia.updatesEn('flito_logistica_documentos')[0]!.datos).toMatchObject({ proveedorLogisticaId: OTRO });
-    expect(auditMock.mock.calls[0]![1].detail).toContain('Licencias reasignadas: 1');
+    expect(auditMock.mock.calls[0]![1].detail).toContain('Documentos reasignados: 1');
   });
 
   it('el mismo PATCH apaga la logística y cambia de proveedor: la misma condición, sin mirar la bandera que aún no se escribe', async () => {
     escenario({ logisticaAutogestionable: false, proveedorLogisticaId: PROV }, dosActivos, quedaAutogestionada);
     expect((await patch({ logisticaAutogestionable: true, proveedorLogisticaId: OTRO })).status).toBe(200);
-    expect(whereLicencias()).toContain('flito_excepciones_autogestion');
-    expect(whereLicencias()).not.toContain('logistica_autogestionable');
+    expect(whereDocumentos()).toContain('flito_excepciones_autogestion');
+    expect(whereDocumentos()).not.toContain('logistica_autogestionable');
   });
 
-  it('encendida, o encendida en el mismo PATCH: pasan todas, sin la condición de excepción', async () => {
+  it('encendida, o encendida en el mismo PATCH: pasan todos, sin la condición de excepción; ni se filtra por tipo ni pasan los de una OT viva', async () => {
     for (const [antes, cuerpo] of [
       [{ logisticaAutogestionable: false, proveedorLogisticaId: PROV }, { proveedorLogisticaId: OTRO }],
       [autogestionada(PROV), { logisticaAutogestionable: false, proveedorLogisticaId: OTRO }],
@@ -235,21 +235,26 @@ describe('ADR-0064 — si la compañía queda autogestionada, el proveedor envia
       kdb.reset(); espia.reiniciar();
       escenario(antes, dosActivos);
       expect((await patch(cuerpo)).status).toBe(200);
-      expect(whereLicencias()).not.toContain('flito_excepciones_autogestion');
+      expect(whereDocumentos()).not.toContain('flito_excepciones_autogestion');
+      expect(whereDocumentos()).not.toContain('"tipo"');
+      expect(whereDocumentos()).toContain('flito_logistica_recogida_items');
     }
   });
 
-  it('apagarla sin enviar proveedor no reasigna ninguna', async () => {
+  it('apagarla sin enviar proveedor no reasigna ninguno', async () => {
     escenario({ logisticaAutogestionable: false, proveedorLogisticaId: PROV }, undefined, filaCompania({ logisticaAutogestionable: true }));
     expect((await patch({ logisticaAutogestionable: true })).status).toBe(200);
     expect(espia.updatesEn('flito_logistica_documentos')).toHaveLength(0);
   });
 
-  it('al encender la logística conservando su proveedor, sus licencias pasan a él', async () => {
+  it('al encender la logística conservando su proveedor, sus documentos pasan a él y la auditoría los cuenta', async () => {
     escenario({ logisticaAutogestionable: true, proveedorLogisticaId: PROV });
+    kdb.when.update('flito_logistica_documentos', [{ id: 'd1' }, { id: 'd2' }, { id: 'd3' }]);
     const r = await patch({ logisticaAutogestionable: false });
     expect(r.status).toBe(200);
     expect(espia.updatesEn('flito_logistica_documentos')).toHaveLength(1);
+    expect(auditMock.mock.calls[0]![1].detail).toContain('Documentos reasignados: 3');
+    expect(auditMock.mock.calls[0]![1].detail).not.toContain('Proveedor de logística');
   });
 
   it('un PATCH que no toca la logística de una compañía encendida no reasigna', async () => {

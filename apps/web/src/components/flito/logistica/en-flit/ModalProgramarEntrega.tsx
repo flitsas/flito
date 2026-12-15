@@ -94,6 +94,7 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
       clave.current.olvidar();
       onProgramada(r, elegido.nombre, dentro.length, alias);
     } catch (e) {
+      if (selector.tomarSoloLectura(e)) { clave.current.olvidar(); return; }
       const err = errorFlit(e, 'programar', {
         mensajero: elegido.nombre,
         placaDeDocumento: (id) => { const d = docs.find((x) => x.documentoId === id); return d ? formatoPlaca(d.placa) : undefined; },

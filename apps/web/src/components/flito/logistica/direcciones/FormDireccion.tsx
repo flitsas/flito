@@ -16,7 +16,7 @@ import {
 import InlineAlert from '../../../flit/InlineAlert';
 import { toastError } from '../../../flit/ToastFlito';
 import { flitBtnPrimary, flitBtnSecondary } from '../../../flit/flitPageKit';
-import { direccionesApi, esAliasRepetido, esDireccionNoEncontrada, esTopeDirecciones } from './direccionesApi';
+import { direccionesApi, esAliasRepetido, esDireccionNoEncontrada, esSoloLectura, esTopeDirecciones } from './direccionesApi';
 import { COPY_DIRECCIONES as C, TOAST_DIRECCIONES, telefonoValido } from './direccionesUi';
 import { Botonera, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
 import { AYUDA_CAMPO as AYUDA, Campo, Casilla } from '../piezasTramos';
@@ -62,7 +62,7 @@ function cambiosDe(d: DireccionClienteDto, v: Valores): DireccionClienteCambios 
 }
 
 export default function FormDireccion({
-  companiaId, companiaNombre, editando, predeterminadaActual, otras, onCancelar, onGuardada, onNoEncontrada, onTope,
+  companiaId, companiaNombre, editando, predeterminadaActual, otras, onCancelar, onGuardada, onNoEncontrada, onTope, onSoloLectura,
 }: {
   companiaId: number;
   companiaNombre: string;
@@ -78,6 +78,8 @@ export default function FormDireccion({
   onNoEncontrada: () => void;
   /** 409 de tope: la libreta se relee para mostrar el máximo al volver. */
   onTope: () => void;
+  /** 403: apagaron la logística de la compañía con el formulario abierto (ADR-0065, R41). */
+  onSoloLectura: () => void;
 }) {
   // D7: en el alta, la casilla viene marcada solo si la compañía no tiene predeterminada.
   const [v, setV] = useState<Valores>(() => (editando ? valoresDe(editando) : {
@@ -148,6 +150,8 @@ export default function FormDireccion({
         onTope();
       } else if (esDireccionNoEncontrada(fallo)) {
         onNoEncontrada();
+      } else if (esSoloLectura(fallo)) {
+        onSoloLectura();
       } else {
         toastError(C.errorGuardar, undefined, { id: TOAST_DIRECCIONES.error });
       }

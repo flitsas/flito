@@ -18,7 +18,7 @@ import { ApiError, api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { conEnlace } from '../../lib/copyEnlace';
 import { aplicarTarifa, crearClaveIdempotente, errorFlit } from '../../lib/logisticaTramosApi';
-import { textoMotivo } from '../../lib/viajesLogistica';
+import { textoLoHizo, textoMotivo } from '../../lib/viajesLogistica';
 import {
   etiquetaModoViaje, lineaOrigen, rutaViajesDeTramiteReporte, textoTarifaDelMomento, textoTotalViajesPanel,
   textoViajeIncluido, tituloPanelViajes,
@@ -226,7 +226,7 @@ export default function PanelViajesLogistica({
           </div>
         )}
 
-        {!cargando && !errorCarga && datos && <Cuerpo datos={datos} avisos={avisos} accion={accion} />}
+        {!cargando && !errorCarga && datos && <Cuerpo datos={datos} avisos={avisos} accion={accion} verQuienLoHizo={tipoEnlace !== 'compania'} />}
       </div>
     </FlitModal>
   );
@@ -241,7 +241,9 @@ export default function PanelViajesLogistica({
  *   · `items: []`                → solo el incluido: cabecera + «Sin viajes adicionales.» + «1 viaje».
  *   · lleno                      → cabecera + lista + pie.
  */
-function Cuerpo({ datos, avisos, accion }: { datos: DesgloseViajesLogistica; avisos: ReactNode; accion: AccionTarifa | null }) {
+function Cuerpo({ datos, avisos, accion, verQuienLoHizo }: {
+  datos: DesgloseViajesLogistica; avisos: ReactNode; accion: AccionTarifa | null; verQuienLoHizo: boolean;
+}) {
   const items = datos.items ?? [];
   const traslados: LineaVisible[] = datos.traslados ?? [];
   const tramos = agruparPorTramo(traslados);
@@ -293,7 +295,7 @@ function Cuerpo({ datos, avisos, accion }: { datos: DesgloseViajesLogistica; avi
 
             {items.length > 0 && (
               <ul className={LISTA}>
-                {items.map((item) => <FilaViaje key={item.id} item={item} />)}
+                {items.map((item) => <FilaViaje key={item.id} item={item} verQuienLoHizo={verQuienLoHizo} />)}
               </ul>
             )}
 
@@ -390,8 +392,12 @@ function FilaLinea({ linea, rotulo, tramo = '', accion, sinCabecera = false }: {
   );
 }
 
-/** Dos renglones por viaje, como en servicios: qué y cuánto arriba; cómo, por qué, quién y cuándo debajo. */
-function FilaViaje({ item }: { item: ViajeLogisticaSellado }) {
+/**
+ * Qué y cuánto arriba; debajo, cómo se fijó, por qué, quién lo hizo y quién lo registró. El sello de antes de la Épica
+ * #15055 (B3) trae el motivo de siempre y no sabe quién hizo el viaje: «Sin registrar». A la compañía el API no le manda
+ * quién lo hizo, así que esa línea no se pinta.
+ */
+function FilaViaje({ item, verQuienLoHizo }: { item: ViajeLogisticaSellado; verQuienLoHizo: boolean }) {
   const motivo = textoMotivo(item);
   return (
     <li className="py-3" data-id={item.id}>
@@ -406,6 +412,7 @@ function FilaViaje({ item }: { item: ViajeLogisticaSellado }) {
       <div className="mt-0.5 truncate text-xs" style={SECUNDARIO} title={motivo}>
         {motivo} · {item.registradoPorNombre ?? 'Sin autor'} · {fechaHoraCorta(item.registradoEn)}
       </div>
+      {verQuienLoHizo && <div className="mt-0.5 text-xs" style={SECUNDARIO}>Lo hizo: {textoLoHizo(item)}</div>}
     </li>
   );
 }

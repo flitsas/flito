@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { ESTADO_LOGISTICA_SIMPLE_LABEL, simplificarEstadoLogistica } from '@operaciones/shared-types';
 import { useAuth } from '../../../lib/auth';
+import { formatoPlaca } from '../../flit/Placa';
 import FlitModal from '../../flit/FlitModal';
 import StatusChip from '../../flit/StatusChip';
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from '../../flit/kit/tonos';
@@ -18,6 +19,7 @@ const MUTED = { color: 'var(--color-text-tertiary)' } as const;
 export function DetalleModal({ doc, onClose }: { doc: TramiteDetalle; onClose: () => void }) {
   const { hasFuncion, tipoEnlace } = useAuth();
   const esProveedor = tipoEnlace === 'proveedor';
+  const sinEnlace = !tipoEnlace || tipoEnlace === 'ninguno';
   return (
     <FlitModal title={`Licencia · ${doc.placa ?? doc.vin ?? ''}`} onClose={onClose} wide icono="documento">
       <div className="mb-4 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
@@ -30,8 +32,12 @@ export function DetalleModal({ doc, onClose }: { doc: TramiteDetalle; onClose: (
       </div>
       {/* HU #12620: sin `logistica.viajes.ver` la sección no existe ni pide nada al API. Doble cerradura AC4 de HU #14353. */}
       {hasFuncion('logistica.viajes.ver') && !esProveedor && (
-        <ViajesLogistica tramiteId={doc.tramiteId} idFlit={doc.idFlit} fecha={fecha}
-          puedeRegistrar={hasFuncion('logistica.viajes.registrar')} puedeQuitar={hasFuncion('logistica.viajes.quitar')} />
+        // ADR-0065 («Quién ve qué»): con enlace no se registra (las opciones son `soloSinEnlace`) y a una compañía no se le
+        // dice quién lo hizo: el dato le llega vacío.
+        <ViajesLogistica tramiteId={doc.tramiteId} fecha={fecha}
+          antetitulo={[doc.placa ? `Placa ${formatoPlaca(doc.placa)}` : null, `Trámite ${doc.idFlit}`].filter(Boolean).join(' · ')}
+          puedeRegistrar={sinEnlace && hasFuncion('logistica.viajes.registrar')} puedeQuitar={hasFuncion('logistica.viajes.quitar')}
+          verQuienLoHizo={tipoEnlace !== 'compania'} />
       )}
       {/* HU #14126: sin `logistica.documento.ver` la sección no existe ni pide nada al API. */}
       {hasFuncion('logistica.documento.ver') && <LineaTiempoDetalle tramiteId={doc.tramiteId} fecha={fecha} />}

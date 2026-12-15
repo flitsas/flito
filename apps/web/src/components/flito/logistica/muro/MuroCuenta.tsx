@@ -22,7 +22,7 @@ import AgregarPlaca from './AgregarPlaca';
 import { ModalQuitarDeCuenta } from './DialogosMuro';
 import TablaMuro from './TablaMuro';
 import {
-  EN_RECOGIDA, ERROR_CARGA, PASTILLAS, SIN_PERMISO, TITULO_MURO, textoAgregada, textoErrorQuitar, textoLiquidado,
+  ERROR_CARGA, PASTILLAS, SIN_PERMISO, TITULO_MURO, noSeQuita, textoAgregada, textoErrorQuitar, textoLiquidado,
   textoQuitada, textoSinProveedor, textoVacio, textoYaNoEstaba, tituloLiquidado, type AccionCuenta,
 } from './textosMuro';
 import { paginasDe, useMuroCuenta } from './useMuroCuenta';
@@ -50,9 +50,11 @@ function AvisoMuro({ titulo, children, onCerrar }: { titulo: string; children: R
   );
 }
 
-export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
+export default function MuroCuenta({ puedeOperar, onVerViajes, onSinAcceso }: {
   /** Agregar y quitar (`logistica.recogida.operar`). Sin ella, el muro se ve igual y sin acciones. */
   puedeOperar: boolean;
+  /** «Ver viajes adicionales»: abre el detalle del trámite. `undefined` si el rol no los ve. */
+  onVerViajes?: (tramiteId: string) => void;
   /** 403 al leer: la consola quita la etapa. */
   onSinAcceso: () => void;
 }) {
@@ -117,8 +119,8 @@ export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
       if (e instanceof ApiError && e.status === 403) { setQuitar(null); sinPermiso(); }
       else if (codigo === 'NO_AGREGADA') { toastError(textoYaNoEstaba(fila), undefined, { id: ID_TOAST }); anotarLiquidado(fila, 'quitada'); salio(); }
       else {
-        const definitivo = codigo === 'EN_RECOGIDA';
-        setQuitar({ fila, enviando: false, error: definitivo ? EN_RECOGIDA : textoErrorQuitar(e), definitivo });
+        const rechazo = noSeQuita(e);
+        setQuitar({ fila, enviando: false, error: rechazo ?? textoErrorQuitar(e), definitivo: !!rechazo });
       }
     } finally {
       enCurso.current = false;
@@ -169,7 +171,7 @@ export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
           <>
             {filas.length > 0 && (
               <TablaMuro filas={filas} reciente={reciente?.tramiteId ?? null} fueraDeVista={!enVista} puedeOperar={puedeOperar}
-                onQuitar={(fila) => setQuitar({ fila, enviando: false, error: null, definitivo: false })} />
+                onVerViajes={onVerViajes} onQuitar={(fila) => setQuitar({ fila, enviando: false, error: null, definitivo: false })} />
             )}
             {datos.filas.length === 0 ? (
               <Vacio texto={vacio.texto} detalle={vacio.detalle}

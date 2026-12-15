@@ -29,10 +29,15 @@ con el prefijo `flito-logistica-`.
 | P14 | Valor cero | Prohibido en las tres entradas (detalle, masivo y muro), también si la tarifa copiada es cero |
 | P15 | Desde el muro | Solo en filas «Ya entra» |
 
-Dos ajustes aprobados de B2 entran en el PR 1:
+Cinco ajustes aprobados entran en el PR 1:
 
 - **Dirección del viaje manual al cliente.** Usa la predeterminada de la libreta. Si no hay, sale sin dirección.
 - **Libreta de una compañía apagada.** Con logística pendiente, el proveedor solo la ve.
+- **Cambio de proveedor de una compañía.** Pasan todos los documentos sin entregar, no solo la licencia de tránsito. Los de un acta
+  abierta o una recogida en curso los termina el proveedor anterior (R43).
+- **«Ver viajes adicionales» en el ⋮ del muro.** Abre el detalle del trámite, también si está Entregado: sin eso, un viaje de un
+  trámite Entregado no se podría quitar desde ninguna pantalla.
+- **Aviso sin mensajeros en «Mandar a recoger» (bloque B5).** Dice de qué depende la lista. No cambia quién sale en ella.
 
 ## Contexto
 
@@ -204,6 +209,7 @@ sequenceDiagram
 | R40 | El viaje manual al cliente copia al acta la dirección predeterminada activa de la libreta. Si no hay, el acta sale sin dirección. Nunca cae a la ficha. Hacia FLIT no cambia | — |
 | R41 | Con la logística de la compañía apagada, el proveedor no crea, edita, desactiva ni cambia la predeterminada. Tampoco con «Guardar para la próxima» al programar una entrega. Sigue viendo la libreta y programando entregas | 403 `LIBRETA_SOLO_LECTURA` |
 | R42 | Una compañía ajena sigue respondiendo 403 «Sin permisos». Con la logística encendida, y para Operaciones, nada cambia | — |
+| R43 | Al cambiar el proveedor de una compañía pasan al nuevo los documentos sin entregar, de cualquier tipo. No pasan los de un acta abierta ni los que siguen en una OT de recogida viva: si pasaran, el mensajero que los lleva dejaría de verlos (`flito-logistica.consulta.ts` filtra por dueño) y lo entregado quedaría a nombre de otro (ADR-0039 §6.3). Lo que no se recoge o no se entrega llega después al proveedor vigente. Con la logística apagada, solo los trámites agregados a la cuenta | — |
 
 ## Contrato de endpoints
 

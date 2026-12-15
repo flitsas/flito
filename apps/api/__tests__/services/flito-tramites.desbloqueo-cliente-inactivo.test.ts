@@ -2,6 +2,7 @@
 //
 // El servicio (`flito-excepciones.test.ts`) prueba que el helper corta el alta dentro de la transacción; aquí se
 // prueba solo la TRADUCCIÓN de la ruta: `ClienteNoOperableError` → 409 con el mensaje del AC, sin auditar.
+// ADR-0065 (R22): y la de revocar, que suma `codigo` solo cuando el trámite tiene viajes adicionales.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
@@ -24,13 +25,14 @@ vi.mock('../../src/modules/flito-tramites/flito-tramites.alcance.js', async (imp
   return { ...real, exigirTramitesPropios: vi.fn().mockResolvedValue(undefined) };
 });
 const desbloquearMock = vi.fn();
+const revocarMock = vi.fn();
 vi.mock('../../src/modules/flito-excepciones/flito-excepciones.service.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/modules/flito-excepciones/flito-excepciones.service.js')>();
-  return { ...real, desbloquear: desbloquearMock };
+  return { ...real, desbloquear: desbloquearMock, revocar: revocarMock };
 });
 
 const { ClienteNoOperableError, mensajeClienteInactivo } = await import('../../src/modules/clients/cliente-operable.js');
-const { ExcepcionError } = await import('../../src/modules/flito-excepciones/flito-excepciones.service.js');
+const { ExcepcionError, LogisticaConViajesError, LogisticaEnRecogidaError } = await import('../../src/modules/flito-excepciones/flito-excepciones.service.js');
 
 const BASE = '/api/flito/tramites';
 const TRAMITE = '11111111-1111-4111-8111-111111111111';
@@ -46,7 +48,7 @@ async function buildApp() {
 async function token() {
   const t = `Bearer ${await testToken({ sub: 41, role: 'admin' })}`;
   await registrarUsuarioDePrueba(41, {
-    rol: 'admin', tipoEnlace: 'ninguno', funcionesDelRol: ['tramites.autogestion.desbloquear'], excepciones: [],
+    rol: 'admin', tipoEnlace: 'ninguno', funcionesDelRol: ['tramites.autogestion.desbloquear', 'tramites.autogestion.revocar'], excepciones: [],
   });
   return t;
 }
@@ -55,7 +57,7 @@ const desbloqueo = async (concepto: string) => request(await buildApp())
   .post(`${BASE}/${TRAMITE}/desbloquear-autogestion`).set('Authorization', await token())
   .send({ concepto, motivo: 'lo pide el cliente por escrito' });
 
-beforeEach(() => { desbloquearMock.mockReset(); auditMock.mockClear(); });
+beforeEach(() => { desbloquearMock.mockReset(); revocarMock.mockReset(); auditMock.mockClear(); });
 
 describe('POST /:id/desbloquear-autogestion — cliente inactivo (HU #13947)', () => {
   it('SOAT: ClienteNoOperableError → 409 con el mensaje del AC y sin auditar', async () => {
@@ -77,5 +79,27 @@ describe('POST /:id/desbloquear-autogestion — cliente inactivo (HU #13947)', (
     desbloquearMock.mockRejectedValue(new ExcepcionError(404, 'Trámite no encontrado'));
     const r = await desbloqueo('soat');
     expect(r.status).toBe(404);
+  });
+});
+
+describe('POST /:id/revocar-autogestion — con viajes adicionales (ADR-0065, R22)', () => {
+  const revocacion = async () => request(await buildApp())
+    .post(`${BASE}/${TRAMITE}/revocar-autogestion`).set('Authorization', await token())
+    .send({ concepto: 'logistica', motivo: 'ya no hace falta' });
+
+  it('409 con `codigo` y el mensaje que dice qué hacer, sin auditar', async () => {
+    revocarMock.mockRejectedValue(new LogisticaConViajesError());
+    const r = await revocacion();
+    expect([r.status, r.body]).toEqual([409, {
+      error: 'No se puede quitar: el trámite tiene viajes adicionales. Quítelos primero en el detalle del trámite', codigo: 'CON_VIAJES_ADICIONALES',
+    }]);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it('los demás errores siguen saliendo sin `codigo`', async () => {
+    revocarMock.mockRejectedValue(new LogisticaEnRecogidaError());
+    const r = await revocacion();
+    expect(r.status).toBe(409);
+    expect(Object.keys(r.body as object)).toEqual(['error']);
   });
 });

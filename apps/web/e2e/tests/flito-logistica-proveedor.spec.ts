@@ -74,7 +74,7 @@ async function mockConsola(page: Page, o: { tramites?: unknown[]; actas?: unknow
   await page.route(/\/api\/flito\/logistica\/facetas/, (r) => r.fulfill(json(o.facetas ?? FACETAS)));
   await page.route(/\/api\/flito\/logistica\/actas$/, (r) => r.fulfill(json(o.actas ?? ACTAS)));
   await page.route(/\/api\/flito\/logistica\/traslados\/buscar/, (r) => r.fulfill(json({ viajes: [], companias: [] })));
-  await page.route(/\/api\/flito\/logistica\/motivos-llegada/, (r) => r.fulfill(json([{ id: 'm1', nombre: 'Falta documento' }])));
+  await page.route(/\/api\/flito\/logistica\/motivos-llegada/, (r) => r.fulfill(json([{ id: 'm1', nombre: 'Falta documento', activo: true, orden: 10, usaEnLlegada: true, usaEnViajeAdicional: false, exigeDetalle: false }])));
   await page.route(/\/api\/flito\/logistica\/tramites\/[^/]+\/linea-tiempo/, (r) => r.fulfill(json({ hitos: [] })));
   return espias;
 }
@@ -96,7 +96,7 @@ test.describe('AC1 y AC4 · etapas y acciones por función y por enlace', () => 
     await page.goto('/flito/logistica');
     // Sin «Hoy»: ni la recogida ni la tarjeta de licencias pendientes son del proveedor. «En camino» y «En FLIT» (B3U-b).
     await expect(tiraEtapas(page).getByRole('link')).toHaveText(['En camino', 'En FLIT', 'Entregas', 'Historial']);
-    // Viajes adicionales y Motivos de llegada viven en «Configuración», que el proveedor no ve.
+    // Viajes adicionales y Motivos de viaje viven en «Configuración», que el proveedor no ve.
     await expect(page.getByTestId('configuracion-logistica')).toHaveCount(0);
     // La doble cerradura alcanza también a la petición: sin la tarjeta no hay bandeja.
     expect(espias.urls.some((u) => u.includes('pendientes-tramite'))).toBe(false);
@@ -157,11 +157,11 @@ test.describe('AC1 y AC4 · etapas y acciones por función y por enlace', () => 
     await abrirTramites(page);
     await expect(page.getByRole('columnheader', { name: 'Propietario' })).toBeVisible();
     await expect(page.getByText('ANA DEMO PRUEBA')).toBeVisible();
-    // Viajes adicionales y Motivos de llegada: entradas del menú «Configuración».
+    // Viajes adicionales y Motivos de viaje: entradas del menú «Configuración».
     await page.getByTestId('configuracion-logistica').click();
     const menu = page.getByRole('menu', { name: 'Configuración de Logística' });
     await expect(menu.getByRole('menuitem', { name: 'Viajes adicionales', exact: true })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'Motivos de llegada', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Motivos de viaje', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await abrirEtapa(page, 'en-camino');
     await expect(page.getByText(/Cliente \$25\.000 por LT/)).toBeVisible();

@@ -11,6 +11,7 @@
 process.env.TZ = 'UTC';
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { nombreMotivoViaje } from '@operaciones/shared-types';
 import { getTableName } from 'drizzle-orm';
 import { chain } from '../helpers/db.js';
 
@@ -855,6 +856,21 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
     expect(c.faltantes).toEqual([]);
   });
 
+  it('R14 (ADR-0065): con causal del catálogo y quién lo hizo se cobra lo mismo; el sello congela los dos', async () => {
+    tarifaLogistica35();
+    const deB3 = { motivo: null, motivoId: 'causal-1', motivoNombreCatalogo: 'Segunda visita' };
+    encolarCalculo({}, [
+      viaje({ ...deB3, gestor: 'proveedor', proveedorId: 'prov-1', proveedorNombre: 'Mensajería Demo', transportadora: null }),
+      { ...VIAJE_MANUAL, ...deB3, gestor: 'tercero', proveedorId: null, proveedorNombre: null, transportadora: 'Envíos del Sur' },
+    ]);
+    const c = await calcular('t1');
+    expect([c.logistica.valor, c.logistica.totalViajes, c.total]).toEqual([90000, 3, 943760]); // lo mismo que AC1
+    expect(c.logistica.viajes).toMatchObject([
+      { motivoId: 'causal-1', motivoNombre: 'Segunda visita', gestor: 'proveedor', proveedorNombre: 'Mensajería Demo', transportadora: null },
+      { motivoId: 'causal-1', motivoNombre: 'Segunda visita', gestor: 'tercero', proveedorNombre: null, transportadora: 'Envíos del Sur' },
+    ]);
+  });
+
   it('el snapshot de cada viaje NO lleva el id del actor (solo su nombre)', async () => {
     tarifaLogistica35();
     encolarCalculo({}, [viaje()]);
@@ -1128,6 +1144,7 @@ describe('leer una liquidación sellada — la logística sale del detalle y nun
       .mockReturnValueOnce(chain([{ idFlit: 'FLIT-1' }]));
     const dto = await liquidacionDe('t1');
     expect(dto!.logistica.viajes).toEqual(snapshot);
+    expect(nombreMotivoViaje(dto!.logistica.viajes![0]!)).toBe('Devolución'); // R28: un sello de antes de B3 se lee igual
     expect(dto!.logistica.valor).toBe(70000);
     expect(dto!.logistica.totalViajes).toBe(2);
     // DOS consultas y ninguna más: la liquidación y el idFlit. Una tercera sería la tabla de viajes.

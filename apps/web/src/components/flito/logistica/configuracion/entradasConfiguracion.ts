@@ -19,7 +19,7 @@ export const ENTRADAS_CONFIGURACION: readonly EntradaConfiguracion[] = [
   { id: 'parametros', nombre: 'Parámetros y festivos', detalle: 'Días de alerta, tipos con placa, organismos en ruta y festivos.', icono: 'calendario', visible: (c) => c.puedeVerRecogida },
   // Épica #15055, B1a (ADR-0063): el catálogo de documentos que se recogen; misma función que Motivos.
   { id: 'documentos-recogida', nombre: 'Documentos que se recogen', detalle: 'Qué recoge el mensajero y qué va por defecto.', icono: 'documento', visible: (c) => c.puedeGestionarMotivos },
-  { id: 'motivos', nombre: 'Motivos de llegada', detalle: 'Por qué un documento pasa por FLIT.', icono: 'lista', visible: (c) => c.puedeGestionarMotivos },
+  { id: 'motivos', nombre: 'Motivos de viaje', detalle: 'Por qué un documento pasa por FLIT y por qué se cobra otro viaje.', icono: 'lista', visible: (c) => c.puedeGestionarMotivos },
   { id: 'viajes-adicionales', nombre: 'Viajes adicionales', detalle: 'Cargar viajes extra por placa, con su valor.', icono: 'ruta', visible: (c) => c.puedeViajesAdicionales },
   // B4-UI: la libreta de direcciones de entrega, antes pestaña de la consola (D2); edita con `logistica.direcciones.gestionar`.
   { id: 'direcciones', nombre: 'Direcciones de entrega', detalle: 'La libreta de direcciones de cada compañía.', icono: 'marcador', visible: (c) => c.puedeVerDirecciones },

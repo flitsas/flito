@@ -670,12 +670,12 @@ export interface ErrorRutaDto {
 /**
  * Las mismas rutas con el cuerpo del módulo, `ErrorModuloRecogidaDto`. 400 `DATOS_INVALIDOS` (con `campo`: el primero
  * que no pasa). 404 `OT_NO_ENCONTRADA`, `ITEM_NO_ENCONTRADO` y `NOVEDAD_NO_ENCONTRADA`. 409 `NOVEDAD_RESUELTA` y
- * `MOTIVO_LLEGADA_DEL_SISTEMA` (catálogo de motivos, G6). 422 `FIRMA_INVALIDA` (la imagen de la firma del cierre) y
- * `RESOLUCION_NO_PERMITIDA` (resolver una novedad, Operaciones).
+ * `MOTIVO_LLEGADA_DEL_SISTEMA` (catálogo de motivos, G6). 422 `FIRMA_INVALIDA` (la imagen de la firma del cierre),
+ * `RESOLUCION_NO_PERMITIDA` (resolver una novedad, Operaciones) y `MOTIVO_SIN_USO` (catálogo de motivos, ADR-0065 R23).
  */
 export const CODIGOS_ERROR_MODULO_RECOGIDA = [
   'DATOS_INVALIDOS', 'OT_NO_ENCONTRADA', 'ITEM_NO_ENCONTRADO', 'NOVEDAD_NO_ENCONTRADA', 'NOVEDAD_RESUELTA',
-  'MOTIVO_LLEGADA_DEL_SISTEMA', 'FIRMA_INVALIDA', 'RESOLUCION_NO_PERMITIDA',
+  'MOTIVO_LLEGADA_DEL_SISTEMA', 'MOTIVO_SIN_USO', 'FIRMA_INVALIDA', 'RESOLUCION_NO_PERMITIDA',
 ] as const;
 export type CodigoErrorModuloRecogida = (typeof CODIGOS_ERROR_MODULO_RECOGIDA)[number];
 

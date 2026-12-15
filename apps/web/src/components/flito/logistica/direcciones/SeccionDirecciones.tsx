@@ -3,7 +3,7 @@
 // Arriba, el selector «Compañía» (`GET …/direcciones/companias`: el proveedor solo ve las suyas y, si tiene una, viene
 // elegida); debajo, la libreta de esa compañía en variante `tabla` (tabla desde `lg`, lista por debajo).
 //
-// Autónoma a propósito: B5U la llevó al menú «Configuración › Direcciones de entrega», junto con «Motivos de llegada».
+// Autónoma a propósito: B5U la llevó al menú «Configuración › Direcciones de entrega», junto con «Motivos de viaje».
 // No depende de nada de la consola salvo `esProveedor` y `onSinAcceso` (un 403 al leer la quita del menú). Allí la
 // cabecera es la de la sub-vista (`conCabecera={false}`): el nombre y la línea de la entrada.
 import { useCallback, useEffect, useRef, useState } from 'react';

@@ -149,7 +149,8 @@ export default function FlitoLogistica() {
         <Route path="entregas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="entregas/cerradas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="historial" element={conEtapa('historial', <EtapaHistorial consola={consola} historial={historial} />)} />
-        <Route path="cuenta" element={conEtapa('cuenta', <MuroCuenta puedeOperar={c.puedeOperarRecogida} onSinAcceso={() => perder('cuenta')} />)} />
+        <Route path="cuenta" element={conEtapa('cuenta', <MuroCuenta puedeOperar={c.puedeOperarRecogida}
+          onVerViajes={c.puedeVerViajes ? consola.verDetalle : undefined} onSinAcceso={() => perder('cuenta')} />)} />
         <Route path="configuracion/:entrada"
           element={<RutaConfiguracion entradas={entradas} c={c} volver={volver} inicio={inicio} onAviso={setAvisoAcceso}
             onSinAcceso={perderEntrada} />} />

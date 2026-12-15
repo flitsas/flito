@@ -153,6 +153,7 @@ async function mockFacetas(page: import('@playwright/test').Page, estados: strin
       estados, empresas: [{ valor: '900111,9001112', nombre: 'ACME SAS' }], tipos: ['Traspaso', 'Matricula'],
       // Solo los organismos CON trámites, por código y con el nombre que enseña la columna «OT».
       organismos: [{ valor: '05266', nombre: 'Envigado' }, { valor: '05001', nombre: 'Medellín' }],
+      concesiones: [],
     }) }));
 }
 
@@ -2682,6 +2683,12 @@ const viaje = (
   registradoPorNombre, registradoEn: '2026-09-15T15:12:00.000Z',
 });
 
+/** Un viaje de después de B3 (Épica #15055, ADR-0065): el motivo por su nombre del catálogo y quién lo hizo. */
+const viajeNuevo = (numero: number, valor: number, quien: { gestor: 'proveedor'; proveedorNombre: string } | { gestor: 'tercero'; transportadora: string }) => {
+  const { motivo: _motivo, ...resto } = viaje(numero, valor, 'inicial', valor, 'devolucion');
+  return { ...resto, motivoId: 'cccc0000-0000-0000-0000-000000000001', motivoNombre: 'Segunda visita', proveedorId: null, proveedorNombre: null, transportadora: null, ...quien };
+};
+
 /** El desglose vigente de FLIT-2001: tarifa 35.000, un viaje a tarifa y uno manual; el total NO cuadra a propósito. */
 const DESGLOSE_VIGENTE = {
   tramiteId: FILA_ESTIMADA.tramiteId, idFlit: 'FLIT-2001', placa: 'ABC123',
@@ -2869,6 +2876,8 @@ test.describe('HU #12628 — columna «Viajes» en la ampliada y panel de solo l
     // mutante: modo sin la tarifa del momento → no se ve la desviación
     await expect(filas.nth(1)).toContainText('Precio manual · Tarifa del momento $ 45.000');
     await expect(filas.nth(1)).toContainText('Otro: cliente pidió entrega en sede norte · L. Mora');
+    // Los de antes de B3 no dicen quién los hizo.
+    await expect(filas.nth(0)).toContainText('Lo hizo: Sin registrar');
     // Los uuid van en `data-id`, nunca en pantalla.
     await expect(filas.nth(0)).toHaveAttribute('data-id', DESGLOSE_VIGENTE.items[0].id);
     await expect(panel).not.toContainText('vvvv0000');
@@ -2952,6 +2961,24 @@ test.describe('HU #12628 — columna «Viajes» en la ampliada y panel de solo l
     await expect(panel.getByText('Total logística')).toHaveCount(0);
     await expect(panel).not.toContainText('$ 0');
     await expect(panel).not.toContainText('0 viajes');
+  });
+
+  test('Épica #15055 (B3) — los viajes nuevos dicen su motivo del catálogo y quién los hizo: el proveedor o un tercero', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockReporteViajes(page);
+    await mockDesglose(page, { cuerpo: {
+      ...DESGLOSE_VIGENTE,
+      items: [
+        viajeNuevo(2, 35000, { gestor: 'proveedor', proveedorNombre: 'Transportes Demo Norte' }),
+        viajeNuevo(3, 35000, { gestor: 'tercero', transportadora: 'Paquetería Demo' }),
+      ],
+    } });
+    await page.goto('/finanzas/reporte-costos');
+    await (await botonViajes(page, 'FLIT-2001')).click();
+    const filas = panelViajes(page).getByRole('listitem');
+    await expect(filas.nth(0)).toContainText('Segunda visita · Ana Ríos');
+    await expect(filas.nth(0)).toContainText('Lo hizo: Transportes Demo Norte');
+    await expect(filas.nth(1)).toContainText('Lo hizo: Paquetería Demo (tercero)');
   });
 
   test('AC5 — solo el incluido: Viaje 1 arriba, «Sin viajes adicionales.» y «1 viaje»; sin tarifa, «Sin tarifa configurada»', async ({ page }) => {

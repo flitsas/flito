@@ -1,5 +1,5 @@
 // FLITO Logística — «Documentos que se recogen» (Épica #15055, B1a; ADR-0063). Catálogo de Configuración, con la misma
-// función que Motivos de llegada (`logistica.motivos.gestionar`, «Gestionar catálogos de Logística»). Réplica del patrón de
+// función que Motivos de viaje (`logistica.motivos.gestionar`, «Gestionar catálogos de Logística»). Réplica del patrón de
 // `TabMotivosLlegada.tsx`. GET al montar ESTA pestaña. Sin DELETE. Tono: usted.
 //
 // Reglas que la pantalla refleja (ADR-0063 §Reglas 1 y 4):

@@ -3,7 +3,8 @@
 //   · `esSistema` en el DTO (G6): `true` solo en los que crea la 0363 (tienen `clave`); la `clave` no viaja.
 //   · `listarMotivosElegibles()` (G3, [P7]): los activos SIN `clave`, en su orden; ni los del sistema ni los desactivados.
 //     Es lo que ofrecen «Mi ruta», el selector del viaje a FLIT (`?soloActivos=true`) y la validación del viaje manual.
-//   · `listarCausalesViaje()` (ADR-0065, R5 y R24): solo los activos de viaje adicional, en su orden.
+//   · ADR-0065 (R5, R24): cada selector, solo lo suyo. `listarCausalesViaje()`, los activos de viaje adicional, en su orden;
+//     `listarMotivosElegibles()`, los del paso por FLIT. Al menos un uso (R23) y los del sistema no cambian de uso (R25).
 // El 409 al renombrar o desactivar uno del sistema ya lo cubre N1 (`services/flito-logistica/motivos-clave.test.ts`).
 import { describe, it, expect, vi } from 'vitest';
 
@@ -11,7 +12,7 @@ vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: 
 vi.mock('../../src/db/client.js', async () => (await import('../helpers/recogida-mundo.js')).clienteDbDePrueba);
 
 const { HAY_BASE, conMundo, sello } = await import('../helpers/recogida-mundo.js');
-const { listarCausalesViaje, listarMotivos, listarMotivosElegibles, motivoLlegadaDto } = await import('../../src/modules/flito-logistica/flito-logistica-motivos.service.js');
+const { actualizarMotivoLlegada, crearMotivoLlegada, listarCausalesViaje, listarMotivos, listarMotivosElegibles, motivoLlegadaDto } = await import('../../src/modules/flito-logistica/flito-logistica-motivos.service.js');
 
 describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — motivos de llegada del sistema (G3, G6)', () => {
   it('`esSistema` solo en los de la 0363; los elegibles son los activos sin clave, en su orden', async () => {
@@ -51,6 +52,31 @@ describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — motivos de llegada del si
       const ids = causales.map((c) => c.id);
       expect(ids).not.toContain(soloLlegada.id);
       expect(ids).not.toContain(apagada.id);
+      const elegibles = (await listarMotivosElegibles()).map((x) => x.id);
+      expect(elegibles.slice(0, 2)).toEqual([soloLlegada.id, ambos.id]);
+      expect(elegibles).not.toContain(soloViaje.id);
+    });
+  });
+
+  it('ADR-0065: un motivo no se queda sin uso, y a uno del sistema no se le cambia (los mismos valores sí pasan)', async () => {
+    await conMundo(async (m) => {
+      const nuevo = await crearMotivoLlegada({ nombre: `Con usos ${sello()}`, usaEnLlegada: true, usaEnViajeAdicional: false, creadoPorId: m.operador });
+      // Cada rechazo va en su SAVEPOINT: en la transacción del test, el 23514 la dejaría abortada.
+      const enSavepoint = async (fn: () => Promise<unknown>) => {
+        await m.tx.unsafe('SAVEPOINT uso');
+        try { await fn(); return null; } catch (e) { await m.tx.unsafe('ROLLBACK TO SAVEPOINT uso'); return (e as { codigo?: string }).codigo; }
+      };
+      expect(await enSavepoint(() => actualizarMotivoLlegada(nuevo.id, { usaEnLlegada: false }))).toBe('MOTIVO_SIN_USO');
+      const cambiado = await actualizarMotivoLlegada(nuevo.id, { usaEnLlegada: false, usaEnViajeAdicional: true });
+      expect([cambiado.usaEnLlegada, cambiado.usaEnViajeAdicional]).toEqual([false, true]);
+
+      const [sistema] = await m.tx`SELECT id, nombre FROM flito_logistica_motivos_llegada WHERE clave = 'correo_externo'`;
+      const id = sistema!.id as string;
+      for (const d of [{ usaEnViajeAdicional: true }, { usaEnLlegada: false, usaEnViajeAdicional: true }, { nombre: `Otro nombre ${sello()}` }]) {
+        expect(await enSavepoint(() => actualizarMotivoLlegada(id, d))).toBe('MOTIVO_LLEGADA_DEL_SISTEMA');
+      }
+      const igual = await actualizarMotivoLlegada(id, { nombre: sistema!.nombre as string, usaEnLlegada: true, usaEnViajeAdicional: false, orden: 55 });
+      expect([igual.orden, igual.usaEnLlegada, igual.usaEnViajeAdicional]).toEqual([55, true, false]);
     });
   });
 });

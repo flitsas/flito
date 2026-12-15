@@ -25,7 +25,7 @@ export interface Facetas {
 }
 export type CargaFacetas = 'cargando' | 'ok' | 'error' | 'error403';
 /**
- * El aviso de página de la regla 2: el nombre de lo perdido («Entregas», «Motivos de llegada») o `null` («esta
+ * El aviso de página de la regla 2: el nombre de lo perdido («Entregas», «Motivos de viaje») o `null` («esta
  * sección», una ruta que no es de la consola). `enBarra`: era una etapa de la tira («Se la quitamos de la barra.»).
  */
 export interface AvisoAcceso { nombre: string | null; enBarra: boolean }

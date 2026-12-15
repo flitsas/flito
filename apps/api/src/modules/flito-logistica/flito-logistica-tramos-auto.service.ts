@@ -43,7 +43,7 @@ import { resolverDireccionEntrega } from './flito-logistica.direccion-entrega.js
 import { claveDocumento, asegurarDocumentos, llavesUnicas } from './flito-logistica.elegibilidad.js';
 import { imagenDesdeDataUrl } from './flito-logistica.imagen.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
-import { RECURSO_DIRECCIONES } from './flito-logistica-direcciones.service.js';
+import { RECURSO_DIRECCIONES, libretaSoloLectura } from './flito-logistica-direcciones.service.js';
 import { idMotivoLlegadaDelSistema } from './flito-logistica-motivos.service.js';
 import { bloquearDocumentos, estadoRecogidaDe, insertarEventosRecogida, tomarCandadoPool, type EventoRecogida } from './flito-logistica-recogida.comun.js';
 import { clasificarLlaves } from './flito-logistica-recogida.pool.js';
@@ -70,7 +70,8 @@ async function pdfBase(actaId: string, ctx: LogisticaCtx): Promise<void> {
   catch (e) { log.warn({ actaId, err: (e as Error).message }, 'no se pudo generar el PDF base del acta'); }
 }
 
-interface CompaniaDeTramo { id: number; nombre: string; documento: string | null; proveedorId: string | null }
+/** `soloLectura`: quien programa no puede agregar a la libreta de esta compañía (ADR-0065, R41). */
+interface CompaniaDeTramo { id: number; nombre: string; documento: string | null; proveedorId: string | null; soloLectura: boolean }
 
 /**
  * La compañía `FOR SHARE` (§3.12), en el alcance (404 fuera de él), con la logística de los documentos gestionada por FLITO
@@ -84,7 +85,10 @@ async function companiaDeTramo(tx: Tx, companiaId: number, documentoIds: readonl
     .limit(1).for('share');
   if (!c) throw new CompaniaNoEncontradaTrasladoError();
   await exigirDocumentosGestionados(tx, c, documentoIds);
-  return { id: c.id, nombre: c.nombre, documento: c.documento, proveedorId: c.proveedorId };
+  return {
+    id: c.id, nombre: c.nombre, documento: c.documento, proveedorId: c.proveedorId,
+    soloLectura: libretaSoloLectura(ctx.alcance, c.autogestionable),
+  };
 }
 
 /**
@@ -294,7 +298,7 @@ export async function programarEntrega(cuerpo: ProgramarEntregaCuerpo, ctx: Logi
       const documentos = await documentosEnFlit(tx, ids, c.id);
       // R14 con el proveedor de la compañía; sin proveedor responde el núcleo (PROVEEDOR_LOGISTICA_REQUERIDO).
       if (c.proveedorId != null) await exigirMensajeroAsignable(tx, cuerpo.mensajeroId, ctx.alcance, c.proveedorId);
-      const direccionEntrega = await resolverDireccionEntrega(tx, { companiaId: c.id, cuerpo: cuerpo.direccion, usuarioId: ctx.userId });
+      const direccionEntrega = await resolverDireccionEntrega(tx, { companiaId: c.id, cuerpo: cuerpo.direccion, usuarioId: ctx.userId, soloLectura: c.soloLectura });
       const tramo = await crearTramo(tx, {
         companiaId: c.id, compania: { nombre: c.nombre, documento: c.documento, proveedorId: c.proveedorId },
         origen: 'flit', destino: 'cliente', medio: 'mensajero', documentos, mensajeroId: cuerpo.mensajeroId,
@@ -349,7 +353,7 @@ export async function registrarSalidaExterna(cuerpo: SalidaExternaCuerpo, ctx: L
         evento: { origen: 'salida_externa' as const, ref }, ahora,
       };
       if (cuerpo.medio === 'paqueteria') {
-        const direccionEntrega = await resolverDireccionEntrega(tx, { companiaId: c.id, cuerpo: cuerpo.direccion, usuarioId: ctx.userId });
+        const direccionEntrega = await resolverDireccionEntrega(tx, { companiaId: c.id, cuerpo: cuerpo.direccion, usuarioId: ctx.userId, soloLectura: c.soloLectura });
         const tramo = await crearTramo(tx, {
           ...base, medio: 'paqueteria', direccion: null, ...(direccionEntrega ? { direccionEntrega } : {}),
           costo: cuerpo.costo, transportadora: cuerpo.transportadora, guia: cuerpo.guia, estadoInicial: 'en_ruta',

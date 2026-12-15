@@ -7,7 +7,7 @@ import type { FilaMuroCuentaDto } from '@operaciones/shared-types';
 import { test, expect } from '../helpers/fixtures';
 import { funcionesDe, loginAs, OPERACIONES_USER, type UsuarioFixture } from '../helpers/auth';
 import { enlaceEtapa, tiraEtapas } from '../helpers/consolaLogistica';
-import { DATOS_DEMO, EMPRESAS_DEMO, MURO_CUENTA_DEMO } from '../helpers/datos-demo';
+import { DATOS_DEMO, EMPRESAS_DEMO, MURO_CUENTA_DEMO, NOMBRES_DEMO } from '../helpers/datos-demo';
 import { errorMuro, servidorMuro } from '../helpers/muroCuenta';
 import { consolaSinDatos, json, servidorRecogida } from '../helpers/recogidaHoy';
 
@@ -19,7 +19,7 @@ const COORDINADOR: UsuarioFixture = {
   id: 40, username: 'e2e_coord', name: 'Coordinador Demo', role: 'proveedor', tipoEnlace: 'proveedor', allowedPages: ['flito_logistica'],
 };
 const [P1, P2, , P4] = DATOS_DEMO.placas;
-const [, APAGADA, AGREGADA] = MURO_CUENTA_DEMO.filas;
+const [ENTREGADO, APAGADA, AGREGADA] = MURO_CUENTA_DEMO.filas;
 
 async function entrar(page: Page, o: { funciones?: readonly string[]; user?: UsuarioFixture } = {}) {
   await consolaSinDatos(page);
@@ -65,9 +65,13 @@ test.describe('Épica #15055 · muro de la cuenta: lectura', () => {
     await expect(fila(page, 'FLIT-DEMO-506')).toContainText('No entraSin compañía');
     await expect(page.getByText('6 trámites · página 1 de 1')).toBeVisible();
     expect(s.busquedas.at(-1)).toEqual({ filtro: 'todos', ventanaDias: 30, pagina: 1 });
-    // Solo lo agregado a mano tiene acciones.
-    await expect(tabla(page).getByRole('button')).toHaveCount(1);
-    await expect(fila(page, 'FLIT-DEMO-503').getByRole('button', { name: 'Acciones de ZZC 303, Cambio de color FLIT-DEMO-503' })).toBeVisible();
+    // «Ver viajes adicionales» en todas las filas; «Quitar de la cuenta…», solo en lo agregado a mano.
+    await expect(tabla(page).getByRole('button')).toHaveCount(6);
+    await fila(page, 'FLIT-DEMO-501').getByRole('button', { name: /^Acciones de/ }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales']);
+    await page.keyboard.press('Escape');
+    await fila(page, 'FLIT-DEMO-503').getByRole('button', { name: 'Acciones de ZZC 303, Cambio de color FLIT-DEMO-503' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales', 'Quitar de la cuenta…']);
   });
 
   test('cargando, error con «Reintentar» y, al cambiar de filtro con fallo, sin filas viejas', async ({ page }) => {
@@ -169,8 +173,53 @@ test.describe('Épica #15055 · muro de la cuenta: quién lo ve', () => {
     await expect(fila(page, 'FLIT-DEMO-503')).toBeVisible();
     await expect(campo(page)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Agregar a la cuenta' })).toHaveCount(0);
+    await fila(page, 'FLIT-DEMO-503').getByRole('button', { name: /^Acciones de/ }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Ver viajes adicionales']);
+  });
+
+  test('sin ver los viajes adicionales, el ⋮ queda solo en lo agregado; sin operar tampoco, no hay columna', async ({ page }) => {
+    await servidorMuro(page);
+    const sinViajes = BASE.filter((f) => f !== 'logistica.viajes.ver');
+    await entrar(page, { funciones: [...sinViajes, VER, OPERAR] });
+    await expect(tabla(page).getByRole('button')).toHaveCount(1);
+    await fila(page, 'FLIT-DEMO-503').getByRole('button', { name: /^Acciones de/ }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Quitar de la cuenta…']);
+
+    await loginAs(page, OPERACIONES_USER, { funciones: [...sinViajes, VER] });
+    await page.goto(RUTA);
+    await expect(fila(page, 'FLIT-DEMO-503')).toBeVisible();
     await expect(tabla(page).getByRole('button')).toHaveCount(0);
     await expect(tabla(page).getByRole('columnheader')).toHaveCount(6);
+  });
+
+  test('«Ver viajes adicionales» abre el detalle del trámite, también de uno entregado; al cerrar, el foco vuelve al ⋮', async ({ page }) => {
+    await servidorMuro(page);
+    const pedidos: string[] = [];
+    await page.route(new RegExp(`/api/flito/logistica/${ENTREGADO.tramiteId}$`), (route) => {
+      pedidos.push(route.request().url());
+      return json(route, {
+        tramiteId: ENTREGADO.tramiteId, idFlit: ENTREGADO.idFlit, placa: 'ZZA101', vin: 'VINDEMO0000000501', propietario: NOMBRES_DEMO[0],
+        companiaId: 1, companiaNombre: EMPRESAS_DEMO[0], companiaNit: '900000001', organismoCodigo: '17001', organismoNombre: 'Tránsito Demo',
+        docId: null, estado: null, estadoLabel: 'Pendiente', estadoSimple: 'pendiente', estadoSimpleLabel: 'Pendiente', numeroLicencia: null,
+        numeroLt: null, actaId: null, motivo: null, actualizadoEn: null, propietarioDocumento: null, combustible: null, tieneFoto: false, eventos: [],
+      });
+    });
+    await page.route(new RegExp(`/api/flito/logistica/tramites/${ENTREGADO.tramiteId}/viajes$`), (route) => json(route, {
+      tramiteId: ENTREGADO.tramiteId, idFlit: ENTREGADO.idFlit, gestionaLogistica: true, liquidado: false, bloqueo: null,
+      proveedorSugerido: null, envioExterno: null, tarifaVigente: 45000, items: [], totalViajes: 1, totalAdicionales: 0,
+    }));
+    await entrar(page);
+    const menu = fila(page, ENTREGADO.idFlit).getByRole('button', { name: /^Acciones de/ });
+    await menu.click();
+    await page.getByRole('menuitem', { name: 'Ver viajes adicionales' }).click();
+    const detalle = page.getByRole('dialog');
+    await expect(detalle.getByRole('region', { name: 'Viajes adicionales' })).toContainText('Este trámite no tiene viajes adicionales.');
+    await expect(detalle.getByRole('button', { name: 'Registrar viaje adicional' })).toBeVisible();
+    expect(pedidos).toHaveLength(1);
+    expect(page.url()).toMatch(/\/flito\/logistica\/cuenta$/);
+    await page.keyboard.press('Escape');
+    await expect(detalle).toHaveCount(0);
+    await expect(menu).toBeFocused();
   });
 
   test('el proveedor no tiene la etapa, ni por su URL', async ({ page }) => {
@@ -387,8 +436,8 @@ test.describe('Épica #15055 · muro de la cuenta: quitar', () => {
     await expect(page.getByText('ya estaba liquidado')).toHaveCount(0);
     await expect(fila(page, 'FLIT-DEMO-503')).toContainText('No entraLogística apagada');
     await expect(pastilla(page, /^Ya entran/)).toHaveText('Ya entran (1)');
-    // El ⋮ ya no existe: el foco queda en el muro.
-    await expect(page.getByRole('region', { name: 'Muro de la cuenta' })).toBeFocused();
+    // La fila conserva su ⋮ («Ver viajes adicionales»): el foco vuelve a él.
+    await expect(fila(page, 'FLIT-DEMO-503').getByRole('button', { name: /^Acciones de/ })).toBeFocused();
     expect(s.bajas).toEqual([{ tramiteId: AGREGADA.tramiteId }]);
   });
 
@@ -419,17 +468,22 @@ test.describe('Épica #15055 · muro de la cuenta: quitar', () => {
     await expect(dialogo).not.toContainText('no se cobra');
   });
 
-  test('409: sus documentos ya salieron a recogida, y solo queda cerrar', async ({ page }) => {
-    const s = await servidorMuro(page);
-    s.quitar = (route) => errorMuro(route, 409, 'EN_RECOGIDA');
-    await entrar(page);
-    const dialogo = await abrirQuitar(page);
-    await dialogo.getByRole('button', { name: 'Quitar de la cuenta' }).click();
-    await expect(dialogo.getByRole('alert')).toHaveText('No se puede quitar: sus documentos ya salieron a recogida.');
-    await expect(dialogo.getByRole('button', { name: 'Quitar de la cuenta' })).toHaveCount(0);
-    await dialogo.getByRole('button', { name: 'Cerrar' }).last().click();
-    await expect(fila(page, 'FLIT-DEMO-503')).toContainText('Ya entra · agregada');
-  });
+  for (const [codigo, porque, texto] of [
+    ['EN_RECOGIDA', 'sus documentos ya salieron a recogida', 'No se puede quitar: sus documentos ya salieron a recogida.'],
+    ['CON_VIAJES_ADICIONALES', 'tiene viajes adicionales', 'No se puede quitar: el trámite tiene viajes adicionales. Quítelos primero en el detalle del trámite.'],
+  ] as const) {
+    test(`409: ${porque}, y solo queda cerrar`, async ({ page }) => {
+      const s = await servidorMuro(page);
+      s.quitar = (route) => errorMuro(route, 409, codigo);
+      await entrar(page);
+      const dialogo = await abrirQuitar(page);
+      await dialogo.getByRole('button', { name: 'Quitar de la cuenta' }).click();
+      await expect(dialogo.getByRole('alert')).toHaveText(texto);
+      await expect(dialogo.getByRole('button', { name: 'Quitar de la cuenta' })).toHaveCount(0);
+      await dialogo.getByRole('button', { name: 'Cerrar' }).last().click();
+      await expect(fila(page, 'FLIT-DEMO-503')).toContainText('Ya entra · agregada');
+    });
+  }
 
   test('404: ya no estaba agregada, se dice y el muro se actualiza; otro fallo se puede reintentar', async ({ page }) => {
     const s = await servidorMuro(page);

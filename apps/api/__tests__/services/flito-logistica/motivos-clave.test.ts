@@ -1,5 +1,5 @@
 // Épica #15021 (N1, 0363) — los motivos de llegada del sistema (`clave`: `ruta_por_flit`, `correo_externo`) no se
-// desactivan ni se renombran: 409 `MOTIVO_LLEGADA_DEL_SISTEMA`. El orden sí cambia. Los demás motivos, como siempre.
+// desactivan, ni se renombran, ni cambian de uso (ADR-0065, R25): 409 `MOTIVO_LLEGADA_DEL_SISTEMA`. El orden sí cambia. Los demás motivos, como siempre.
 // La semilla de la 0363 se comprueba contra el SQL (estático); contra la base, en `db/flito-logistica.tramos.pg.test.ts`.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
@@ -54,6 +54,21 @@ describe('motivo del sistema', () => {
     const orden = await request(app()).patch(`${URL}/${ID}`).set('Authorization', `Bearer ${await token()}`).send({ orden: 5 });
     expect(orden.status).toBe(200);
     expect(orden.body).toMatchObject({ id: ID, orden: 5 });
+  });
+
+  it('R25: cambiarle el uso → 409 con su mensaje y sin auditoría; enviar los mismos valores, no', async () => {
+    updateMock.mockReturnValueOnce(chain([]));
+    selectMock.mockReturnValueOnce(chain([{ clave: 'ruta_por_flit' }]));
+    const r = await request(app()).patch(`${URL}/${ID}`).set('Authorization', `Bearer ${await token()}`).send({ usaEnViajeAdicional: true });
+    expect(r.status).toBe(409);
+    expect(r.body).toEqual({
+      error: 'Este motivo lo usa el sistema: no se puede desactivar ni cambiarle el nombre o el uso.', codigo: 'MOTIVO_LLEGADA_DEL_SISTEMA',
+    });
+    expect(auditMock).not.toHaveBeenCalled();
+
+    updateMock.mockReturnValueOnce(chain([{ ...SISTEMA, usaEnLlegada: true, usaEnViajeAdicional: false }]));
+    const igual = await request(app()).patch(`${URL}/${ID}`).set('Authorization', `Bearer ${await token()}`).send({ usaEnLlegada: true, usaEnViajeAdicional: false });
+    expect(igual.status).toBe(200);
   });
 
   it('activarlo sí se puede', async () => {
