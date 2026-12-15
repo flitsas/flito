@@ -15,7 +15,6 @@ const fromMock = vi.fn();
 const smtpMock = vi.fn();
 vi.mock('../../src/services/email.js', async (orig) => ({
   ...(await orig<typeof import('../../src/services/email.js')>()),
-  fromEnvioSoportes: () => fromMock(),
   isSmtpConfigured: () => smtpMock(),
 }));
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js', () => ({

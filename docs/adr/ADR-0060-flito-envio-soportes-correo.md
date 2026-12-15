@@ -20,6 +20,7 @@ Hay que mandar 1–3 PDFs de soportes por correo (SMTP institucional) cuando el 
 
 1. **Módulo nuevo** `flito-envio-soportes` con tres tablas: `flito_envio_soportes_config`, `flito_envio_soportes_outbox` (solo referencias a trámites/soportes), `flito_envio_soportes_registro` (append-only, molde `siigo_factura_envios`).
 2. **Extender** `sendEmail` con `cc?` y `attachments?` opcionales; From = `SMTP_FROM` (diferido). Sin From válido no se envía.
+   > **Nota (2026-12-15, decisión de David, Épicas #14712 y #14911):** el From sale **solo** del ajuste editable en el sistema (`flito_envio_soportes_ajustes.remitente`, Envío de soportes › Configuración de envíos). La variable `SMTP_FROM` queda **retirada**. Sin remitente guardado no se envía; el resto de correos sigue saliendo desde `SMTP_USER`.
 3. **Campo** `clients.correos_envio_soportes text[]` para multi-email de compañía.
 4. **Cron** multi-hora con `relojBogota` + `withLock`; fallos SMTP reencolan al próximo slot; máx. 5 intentos; tope 25 MB (Q4). Además, disparo al asociar en el latido (Q2) y adjuntos PDF/JPEG/PNG (Q3).
 5. **Reemplazo de soporte** → solo reencola automático (`version++`); reenvío manual usa Para/CC actuales de la config.

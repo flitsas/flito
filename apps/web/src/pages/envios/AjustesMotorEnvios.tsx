@@ -1,4 +1,4 @@
-// Tarjeta «Ajustes del motor de envío» (Épica #14712): interruptor global y remitente. La monta quien tiene la función
+// Tarjeta «Ajustes del motor de envío» (Épica #14712): interruptor global y remitente único (soportes e informes a clientes). La monta quien tiene la función
 // `envio_soportes.ajustes.gestionar` (el padre decide); el API responde 403 al resto. Apagado = el cron no envía; encolar/reenviar a mano sigue.
 import { useCallback, useEffect, useState } from 'react';
 import type { AjustesMotorEnvioSoportes } from '@operaciones/shared-types';
@@ -25,7 +25,7 @@ export default function AjustesMotorEnvios() {
   const aplicar = useCallback((a: AjustesMotorEnvioSoportes) => {
     setAjustes(a);
     setHabilitado(a.habilitado);
-    setRemitente(a.remitentePropio ?? '');
+    setRemitente(a.remitente ?? '');
   }, []);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export default function AjustesMotorEnvios() {
   }
 
   const remitenteNuevo = remitente.trim();
-  const sucio = habilitado !== ajustes.habilitado || remitenteNuevo !== (ajustes.remitentePropio ?? '');
+  const sucio = habilitado !== ajustes.habilitado || remitenteNuevo !== (ajustes.remitente ?? '');
 
   const alternar = (v: boolean) => {
     if (v && !ajustes.habilitado) { setConfirmar(true); return; }
@@ -85,7 +85,7 @@ export default function AjustesMotorEnvios() {
       <div>
         <h2 className="text-sm font-bold text-[color:var(--color-action)]">Ajustes del motor de envío</h2>
         <p className={`m-0 mt-1 text-sm ${secundario}`}>
-          {ajustes.origen === 'sistema' ? 'Configurado en el sistema' : 'Valor por defecto del entorno'}
+          {ajustes.origen === 'sistema' ? 'Configurado en el sistema' : 'Aún sin guardar en el sistema'}
           {ajustes.actualizadoPor && ajustes.actualizadoEn && ` · Última modificación: ${ajustes.actualizadoPor} · ${fmt(ajustes.actualizadoEn)}`}
         </p>
       </div>
@@ -111,11 +111,11 @@ export default function AjustesMotorEnvios() {
       <div className="space-y-1">
         <label htmlFor="motor-remitente" className="block text-base font-semibold text-[color:var(--color-text-primary)]">Remitente</label>
         <input id="motor-remitente" type="email" className={flitInp} value={remitente} disabled={guardando}
-          placeholder="Remitente por defecto del entorno" aria-invalid={errRemitente ? true : undefined}
+          placeholder="correo@empresa.com" aria-invalid={errRemitente ? true : undefined}
           aria-describedby={`ayuda-motor-remitente${errRemitente ? ' error-motor-remitente' : ''}`}
           onChange={(e) => { setRemitente(e.target.value); setErrRemitente(''); }} />
         <p id="ayuda-motor-remitente" className={`m-0 text-sm ${secundario}`}>
-          Debe ser el buzón de la cuenta SMTP o uno con permiso «Enviar como» en Office 365; si no, el envío falla. Vacío usa el remitente por defecto del entorno.
+          Desde esta dirección salen los soportes y los informes a clientes. Debe ser el buzón de la cuenta SMTP o uno con permiso «Enviar como» en Office 365; si no, el envío falla.
         </p>
         {errRemitente && <p id="error-motor-remitente" role="alert" className={`m-0 text-sm font-semibold ${rojo}`}>{errRemitente}</p>}
       </div>
@@ -123,7 +123,7 @@ export default function AjustesMotorEnvios() {
       {ajustes.remitente ? (
         <p className={`m-0 text-sm ${secundario}`}>Se envía desde: <strong>{ajustes.remitente}</strong></p>
       ) : (
-        <p role="alert" className={`m-0 text-sm font-semibold ${rojo}`}>Sin remitente no sale ningún correo.</p>
+        <p role="alert" className={`m-0 text-sm font-semibold ${rojo}`}>Sin remitente no salen soportes ni informes.</p>
       )}
 
       <div className="flex flex-wrap justify-end gap-2">

@@ -109,11 +109,18 @@ export class EnvioEnCursoError extends InformesError {
   constructor() { super('el informe tiene un envío en curso'); this.name = 'EnvioEnCursoError'; }
 }
 
-/** 503: sin SMTP configurado o sin `SMTP_FROM` válido; no se encola nada. */
+/** 503: sin SMTP configurado; no se encola nada. */
 export class CorreoNoDisponibleError extends InformesError {
   readonly status = 503;
   readonly codigo = 'CORREO_NO_DISPONIBLE';
   constructor() { super('correo no disponible'); this.name = 'CorreoNoDisponibleError'; }
+}
+
+/** 503: hay SMTP pero no hay remitente guardado en el ajuste del sistema; no se encola nada. */
+export class CorreoSinRemitenteError extends InformesError {
+  readonly status = 503;
+  readonly codigo = 'CORREO_SIN_REMITENTE';
+  constructor() { super('correo sin remitente configurado'); this.name = 'CorreoSinRemitenteError'; }
 }
 
 /** 422: el modelo está eliminado o no tiene `permiteProgramacion`. */

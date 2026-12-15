@@ -2,7 +2,7 @@
 //
 // · Q2: el latido encola de inmediato lo que pasó a «listo» o cambió de firma desde la pasada anterior
 //   (`encolarIncremental`); el slot horario es el barrido completo de recuperación (`encolarSlot`).
-// · Falla cerrado sin `SMTP_FROM` válido o sin SMTP: NO toma filas ni gasta intentos (aviso global derivado).
+// · Falla cerrado sin remitente guardado (ajuste del sistema) o sin SMTP: NO toma filas ni gasta intentos (aviso global derivado).
 // · Al enviar se re-resuelve todo (config abierta, soportes vigentes, correos): el outbox solo guarda referencias.
 // · Modo por la config abierta, para el automático Y el manual (Q6): `en_prueba` → solo al usuario de prueba, asunto
 //   «[PRUEBA]», registro `modo='prueba'` (no cuenta como enviado al cliente ni bloquea el envío real posterior);
@@ -47,7 +47,7 @@ import {
 
 const log = loggerFor('flito-envio-soportes.motor');
 
-/** Gate de envío (D5): qué impide enviar AHORA. Sin From propio del módulo no hay fallback a SMTP_USER. */
+/** Gate de envío (D5): qué impide enviar AHORA. Sin remitente guardado no hay fallback a SMTP_USER. */
 export async function gateEnvio(): Promise<{ codigo: 'smtp_off' | 'sin_from' } | { codigo: null; from: string }> {
   if (!isSmtpConfigured()) return { codigo: 'smtp_off' };
   const from = await remitenteEnvioSoportes();

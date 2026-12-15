@@ -381,22 +381,21 @@ export interface ReenviarSoportesRespuesta {
 
 /**
  * Ajustes globales del motor (Épica #14712): interruptor y remitente editables desde el sistema. Solo `admin`.
- * Si no hay registro en BD (`origen: 'entorno'`), mandan `ENVIO_SOPORTES_CRON` y `SMTP_FROM`; con registro (`'sistema'`)
- * mandan los valores guardados aunque la variable diga otra cosa. El registro se crea al primer guardado.
+ * Interruptor: sin registro en BD (`origen: 'entorno'`) manda `ENVIO_SOPORTES_CRON`; con registro (`'sistema'`) manda lo
+ * guardado aunque la variable diga otra cosa. El registro se crea al primer guardado.
+ * Remitente: SOLO el guardado aquí (sin variable de entorno); es también el From de los informes (Épica #14911).
  */
 export interface AjustesMotorEnvioSoportes {
   /** Valor efectivo hoy (el que el motor aplica). */
   habilitado: boolean;
-  /** Remitente efectivo hoy; `null` si no hay uno válido (el motor falla cerrado). */
+  /** Remitente guardado en el sistema (el que edita la pantalla); `null` = no hay y no sale nada. */
   remitente: string | null;
-  /** Remitente guardado en el sistema; `null` = no hay y se usa `SMTP_FROM`. Es el valor que edita la pantalla. */
-  remitentePropio: string | null;
   origen: 'sistema' | 'entorno';
   actualizadoPor: string | null;
   actualizadoEn: string | null;
 }
 
-/** `PUT /api/flito/envio-soportes/ajustes`. `remitente` vacío o `null` = sin remitente propio (cae a `SMTP_FROM`). */
+/** `PUT /api/flito/envio-soportes/ajustes`. `remitente` vacío o `null` = sin remitente: no sale nada. */
 export interface GuardarAjustesMotorEnvioSoportesBody {
   habilitado: boolean;
   remitente: string | null;

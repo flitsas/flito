@@ -29,7 +29,7 @@
 | ¿Qué vino a hacer? | Ver qué trámites ya pueden salir por correo, qué les falta, qué salió o falló, y **enviar a mano** los que marque. | Decidir **a quién, qué soportes, con qué asunto y a qué horas** le llega el correo a una compañía, y si está activa, en prueba o pausada. | Ver qué correos salieron de **este** trámite y **reenviarlo**. |
 | ¿Qué se ve primero? | La tabla de trámites con su estado de soportes y de último envío, filtrada en «Por enviar». | La lista de compañías con el estado de su configuración; al elegir una, su configuración vigente. | El registro de envíos y la configuración que aplica. |
 | Primaria | **«Enviar soportes (k)»**, solo con selección (barra fija). Sin selección no hay primaria: no se envía «todo» por accidente. | En lectura: **«Editar configuración»** (o **«Configurar envíos»** si no tiene). En edición: **«Guardar configuración»**. Nunca dos a la vez. | **«Reenviar»** (secundaria sm, como las acciones del bloque Vehículo: la modal no tiene primaria). |
-| ¿Qué se calla? | Correos de destinatarios (PII: van al modal de confirmación y al detalle), ids de outbox, intentos, stack SMTP, firma de soportes. | Remitente (From): no se edita en UI. Cuerpo del correo (ver Q3). Ids de vigencia (van en `data-*`). | Ids de outbox, `messageId`, hashes. |
+| ¿Qué se calla? | Correos de destinatarios (PII: van al modal de confirmación y al detalle), ids de outbox, intentos, stack SMTP, firma de soportes. | Remitente (From): solo lo ve y edita el administrador, en los ajustes del motor (lo comparten soportes e informes). Cuerpo del correo (ver Q3). Ids de vigencia (van en `data-*`). | Ids de outbox, `messageId`, hashes. |
 | Vacío / error con siguiente paso | Sí (§2.6). | Sí (§3.6). | Sí (§4.4). |
 | Efectos vistosos | No. Hover sutil del kit + `flit-focus`. | No. | No. |
 
@@ -226,7 +226,8 @@ Derivados del outbox (delta D3), en la zona de avisos, máx. 3, en este orden:
 
 | Caso | `InlineAlert` | Copy | Acciones |
 |---|---|---|---|
-| Falta el remitente del servidor (`sin_from` / `smtp_off`) | `tono="danger"` | **No está saliendo ningún correo.** Falta configurar el remitente del servidor de correo. Los envíos esperan en cola sin gastar intentos. Avísale a Tecnología. | Ninguna (dura hasta que se arregle). |
+| Falta el remitente (`sin_from`) | `tono="danger"` | **No está saliendo ningún correo.** Falta el correo remitente. Los envíos esperan en cola sin gastar intentos. Pídele a un administrador que lo guarde en Configuración de envíos. | Ninguna (dura hasta que se arregle). |
+| Servidor de correo sin configurar (`smtp_off`) | `tono="danger"` | **No está saliendo ningún correo.** Falta configurar el servidor de correo. Los envíos esperan en cola sin gastar intentos. Avísale a Tecnología. | Ninguna (dura hasta que se arregle). |
 | Fallidos sin reconocer | `tono="danger"` | **3 envíos fallaron tras 5 intentos.** El servidor de correo los rechazó. Revísalos y vuelve a enviarlos. | `GradientButton variant="secondary" size="sm"` «Ver los fallidos» (pone el segmento «Con problema») · `variant="ghost" size="sm"` «Entendido» (`POST …/avisos/:id/reconocer`). |
 | Omitidos sin reconocer | `tono="warn"` | **2 envíos se omitieron.** No tenían a quién enviarse o sus soportes no cabían en un correo. Revisa la configuración o los soportes. | «Ver los omitidos» · «Entendido». |
 | Compañía que usa sus correos pero no tiene | `tono="warn"` | **Logística Demo Ltda. no tiene correos de compañía**, y su configuración los usa en CC. | `Link` `claseBoton('secondary','sm')` «Revisar la configuración». |

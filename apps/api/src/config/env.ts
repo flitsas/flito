@@ -73,14 +73,6 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  // Épica #14712 (ADR-0060, delta D5): remitente POR DEFECTO del motor de envío de soportes (el ajuste del sistema, si
-  // existe, manda sobre esta variable; ver `flito-envio-soportes.ajustes.ts`). Sin ninguno válido, ese motor falla cerrado
-  // (no toma filas ni gasta intentos). Los demás correos siguen saliendo desde SMTP_USER. No se valida como correo
-  // aquí a propósito: un SMTP_FROM mal escrito apaga solo este motor (`fromEnvioSoportes()` → null), no el arranque.
-  SMTP_FROM: z.preprocess(
-    (v) => (typeof v === 'string' ? (v.trim() === '' ? undefined : v.trim()) : v),
-    z.string().optional(),
-  ),
   SMTP_FROM_NAME: z.string().default('FLIT Operaciones'),
   // Épica #14712 (delta D7): valor POR DEFECTO del interruptor del envío de soportes cuando no hay ajuste en el sistema
   // (si hay registro, manda el registro). Apagado si falta. Transform explícito: z.coerce.boolean vería "false" como true.

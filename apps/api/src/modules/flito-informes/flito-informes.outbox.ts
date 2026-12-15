@@ -6,7 +6,7 @@
 //   (también si antes estaba `enviado`, D-c5), con `enviado_en` del informe SIN tocar. Nunca `enviado` en un fallo.
 // · Barrido: pendiente con `intentos = 5` cuyo plazo venció (un pod murió en el 5.º) → `error` `INTENTOS_AGOTADOS`.
 // · Retención (D-c11): filas terminales de más de 12 meses → `para`/`cc` vacíos, asunto y cuerpo vacíos.
-// · Sin SMTP o sin From no se toma nada (no gasta intentos).
+// · Sin SMTP o sin remitente guardado no se toma nada (no gasta intentos).
 // · Riesgo declarado (§4.8): si el pod muere entre el «ok» del SMTP y el `UPDATE`, el correo puede salir dos veces.
 // · Logs: `outboxId`, `informeId`, `companiaId`, código e intentos. NUNCA direcciones, asunto ni cuerpo.
 import type { CodigoErrorEnvioInforme } from '@operaciones/shared-types';
@@ -192,7 +192,7 @@ export async function mandarFila(fila: FilaOutboxTomada, from: string): Promise<
 }
 
 export interface ResultadoDrenajeInformes {
-  bloqueado: 'en_vuelo' | 'sin_correo' | null;
+  bloqueado: 'en_vuelo' | 'sin_smtp' | 'sin_remitente' | null;
   agotadas: number; tomadas: number; enviadas: number; reintentos: number; errores: number;
 }
 
@@ -207,11 +207,12 @@ export function reiniciarEstadoOutboxInformes(): void {
 export async function drenarColaInformes(opts: { limite?: number; ahora?: () => Date } = {}): Promise<ResultadoDrenajeInformes> {
   const vacio: ResultadoDrenajeInformes = { bloqueado: null, agotadas: 0, tomadas: 0, enviadas: 0, reintentos: 0, errores: 0 };
   if (drenando) return { ...vacio, bloqueado: 'en_vuelo' };
-  const from = correoDisponible();
-  if (!from) return { ...vacio, bloqueado: 'sin_correo' };
   const reloj = opts.ahora ?? (() => new Date());
+  // Antes del primer `await`: si no, dos drenajes del mismo proceso pasarían la guarda a la vez.
   drenando = true;
   try {
+    const correo = await correoDisponible();
+    if (correo.codigo) return { ...vacio, bloqueado: correo.codigo };
     const r = { ...vacio };
     r.agotadas = await repoOutbox.barrerAgotadas(reloj());
     const filas = await repoOutbox.tomar(opts.limite ?? LOTE_ENVIO_INFORMES, reloj());
@@ -219,7 +220,7 @@ export async function drenarColaInformes(opts: { limite?: number; ahora?: () => 
     for (const fila of filas) {
       let companiaId: number | null = null;
       try {
-        const m = await mandarFila(fila, from);
+        const m = await mandarFila(fila, correo.from);
         companiaId = m.companiaId;
         const d = desenlaceEnvioInforme(m.resultado, fila.intentos);
         const aplicada = await repoOutbox.aplicar(fila, d, reloj());

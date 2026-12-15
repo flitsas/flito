@@ -1,13 +1,14 @@
 // Épica #14712 — ajustes globales del motor de envío de soportes (interruptor + remitente), editables por `admin`.
-// Prioridad: si hay fila en `flito_envio_soportes_ajustes`, manda la fila (aunque la variable diga otra cosa); sin fila
-// valen ENVIO_SOPORTES_CRON y SMTP_FROM. Sin fila y sin variables = apagado y sin remitente.
+// Interruptor: si hay fila en `flito_envio_soportes_ajustes`, manda la fila (aunque la variable diga otra cosa); sin fila
+// vale ENVIO_SOPORTES_CRON (apagado si falta). Remitente: SOLO el de la fila, sin variable de entorno ni fallback a
+// SMTP_USER; es el From del envío de soportes y de los informes (Épica #14911). Sin él, ninguno de los dos envía.
 // Los resolutores cachean ~15 s en memoria (el cron late cada 60 s; no una consulta por correo) y se invalidan al guardar.
 import { eq } from 'drizzle-orm';
 import type { AjustesMotorEnvioSoportes, GuardarAjustesMotorEnvioSoportesBody } from '@operaciones/shared-types';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import { flitoEnvioSoportesAjustes, users } from '../../db/schema.js';
-import { fromEnvioSoportes, isValidEmail } from '../../services/email.js';
+import { isValidEmail } from '../../services/email.js';
 
 export const TTL_CACHE_AJUSTES_MS = 15_000;
 export const MAX_REMITENTE = 254;
@@ -44,10 +45,10 @@ export async function motorEnvioHabilitado(): Promise<boolean> {
   return f ? f.habilitado : env.ENVIO_SOPORTES_CRON;
 }
 
-/** Remitente efectivo: el del registro si es válido; si no, SMTP_FROM válido; si no, `null` (el motor falla cerrado). */
+/** Remitente guardado, si es válido; si no, `null` (soportes e informes fallan cerrado). */
 export async function remitenteEnvioSoportes(): Promise<string | null> {
   const f = await filaAjustes();
-  return remitenteValido(f?.remitente) ?? fromEnvioSoportes();
+  return remitenteValido(f?.remitente);
 }
 
 export async function leerAjustesMotor(): Promise<AjustesMotorEnvioSoportes> {
@@ -59,9 +60,7 @@ export async function leerAjustesMotor(): Promise<AjustesMotorEnvioSoportes> {
   }
   return {
     habilitado: f ? f.habilitado : env.ENVIO_SOPORTES_CRON,
-    remitente: remitenteValido(f?.remitente) ?? fromEnvioSoportes(),
-    // Lo guardado en la fila (lo que edita la pantalla); `remitente` es el efectivo y puede venir de SMTP_FROM.
-    remitentePropio: f?.remitente ?? null,
+    remitente: remitenteValido(f?.remitente),
     origen: f ? 'sistema' : 'entorno',
     actualizadoPor,
     actualizadoEn: f ? f.actualizadoEn.toISOString() : null,

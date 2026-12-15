@@ -229,7 +229,7 @@ router.put('/ajustes', exigirFuncion('envio_soportes.ajustes.gestionar'), async 
   if (!parsed.success) return invalido(res, parsed.error);
   try {
     const r = await guardarAjustesMotor(parsed.data, req.user!.sub);
-    // Sin el correo en claro en la bitácora: solo si hay remitente propio.
+    // Sin el correo en claro en la bitácora: solo si queda remitente guardado.
     await audit(req, {
       action: 'update', resource: 'flito_envio_soportes_ajustes', resourceId: '1',
       detail: `habilitado=${r.habilitado} remitente=${parsed.data.remitente ? 'propio' : 'sin_propio'}`,

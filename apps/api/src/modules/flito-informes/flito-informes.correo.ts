@@ -1,7 +1,7 @@
 // Épica #14911 (ADR-0061, PR c1) — piezas del correo de un informe (diseño §4.3, D-c9, D-c10, S-c1, N-c5).
 //
-// · From = `SMTP_FROM` validado (mismo criterio que envío de soportes); sin él no se encola (503) ni se toma nada.
-//   Sin Reply-To propio (D-c10). `services/email.ts` no se toca.
+// · From = remitente del ajuste del sistema (el mismo del envío de soportes, con su caché); sin él no se encola (503)
+//   ni se toma nada. Sin Reply-To propio (D-c10).
 // · Asunto: una línea (CR/LF → espacio) y ≤ `ASUNTO_INFORME_MAX`; si una plantilla sustituida se pasa, se recorta y
 //   termina en «…» (decisión del hilo, hueco (c) de C0).
 // · Cuerpo: texto plano → HTML con `escapeHtml` (línea en blanco → `<p>`, salto simple → `<br>`), más la parte `text`.
@@ -12,19 +12,22 @@ import type { Readable } from 'node:stream';
 import {
   ASUNTO_INFORME_MAX, ASUNTO_INFORME_POR_DEFECTO, CUERPO_INFORME_MAX, CUERPO_INFORME_POR_DEFECTO,
 } from '@operaciones/shared-types';
-import { env } from '../../config/env.js';
-import { escapeHtml, isSmtpConfigured, isValidEmail } from '../../services/email.js';
+import { escapeHtml, isSmtpConfigured } from '../../services/email.js';
+import { remitenteEnvioSoportes } from '../flito-envio-soportes/flito-envio-soportes.ajustes.js';
 import { leerPdf } from './flito-informes.almacenamiento.js';
 
-/** From de los informes: SOLO `SMTP_FROM` válido; null si falta. */
-export function fromInformes(): string | null {
-  const from = env.SMTP_FROM?.trim();
-  return from && isValidEmail(from) ? from : null;
+/** From de los informes: el remitente guardado en el sistema; null si no hay. */
+export function fromInformes(): Promise<string | null> {
+  return remitenteEnvioSoportes();
 }
 
-/** Hay SMTP y From: se puede encolar y tomar. */
-export function correoDisponible(): string | null {
-  return isSmtpConfigured() ? fromInformes() : null;
+export type CorreoDisponible = { codigo: 'sin_smtp' | 'sin_remitente' } | { codigo: null; from: string };
+
+/** Qué impide encolar y tomar AHORA (sin SMTP o sin remitente guardado); `codigo: null` = se puede, con ese From. */
+export async function correoDisponible(): Promise<CorreoDisponible> {
+  if (!isSmtpConfigured()) return { codigo: 'sin_smtp' };
+  const from = await fromInformes();
+  return from ? { codigo: null, from } : { codigo: 'sin_remitente' };
 }
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
