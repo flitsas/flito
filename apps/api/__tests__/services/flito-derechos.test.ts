@@ -368,22 +368,69 @@ describe('derechos — carga y cruce', () => {
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
-  it('placa sin ningún trámite → se DESCARTA: ni archivo ni registro', async () => {
-    // Antes se archivaba en una bandeja y un reintento lo cruzaba al aparecer el trámite. Se retiró:
-    // acumulaba recibos que no llegaban a cruzar y dejaba ficheros huérfanos en el almacenamiento.
-    // Lo que se conserva es el aviso, con la placa leída, para poder volver a cargarlo.
-    selectMock.mockReturnValueOnce(chain([]));   // dedup
+  function revisionMock() {
+    insertMock.mockReturnValueOnce(chain([{ id: 'sop1' }]));
+    const txInsert = vi.fn().mockReturnValue(chain([]));
+    transactionMock.mockImplementation(async (cb: (tx: unknown) => unknown) => cb({ insert: txInsert, update: vi.fn().mockReturnValue(chain([])) }));
+    return txInsert;
+  }
+
+  it('placa sin ningún trámite → REVISIÓN con el motivo visible (ya no se descarta; Bug #15068)', async () => {
+    selectMock.mockReturnValue(chain([]));   // dedup y candidatos: sin resultados
     extraerMock.mockResolvedValueOnce(reciboOk);
-    selectMock.mockReturnValueOnce(chain([]));   // candidatos
+    const txInsert = revisionMock();
 
     const r = await cargar();
     expect(r.status).toBe(200);
-    expect(r.body.pendientes).toHaveLength(1);
-    expect(r.body.pendientes[0].placa).toBe('QTP701');
-    expect(r.body.pendientes[0].detalle).toMatch(/se descarta/i);
-    // Lo que de verdad cambia: no se sube nada ni se inserta nada.
-    expect(uploadMock).not.toHaveBeenCalled();
-    expect(insertMock).not.toHaveBeenCalled();
+    expect(r.body.pendientes).toHaveLength(0);
+    expect(r.body.enRevision).toHaveLength(1);
+    expect(r.body.enRevision[0].placa).toBe('QTP701');
+    expect(r.body.enRevision[0].detalle).toMatch(/no corresponde a ningún trámite/i);
+    // Placa que pudo ser de moto sin evidencia: no se adivina, pero se avisa.
+    expect(r.body.enRevision[0].detalle).toMatch(/podría ser de moto/i);
+    expect(uploadMock).toHaveBeenCalled();
+    expect(txInsert.mock.calls[0][0]).toBeDefined();
+  });
+
+  it('moto: IXC151 con clase MOTOCICLETA y sin trámite → revisión con la placa corregida IXC15I', async () => {
+    selectMock.mockReturnValue(chain([]));
+    extraerMock.mockResolvedValueOnce({
+      ...reciboOk,
+      [CampoDerechoTramite.PLACA]: campo('IXC151', 0.95),
+      [CampoDerechoTramite.CLASE]: campo('MOTOCICLETA', 0.95),
+    });
+    revisionMock();
+    const r = await cargar();
+    expect(r.body.enRevision).toHaveLength(1);
+    expect(r.body.enRevision[0].placa).toBe('IXC15I');
+    expect(r.body.enRevision[0].detalle).toMatch(/IXC151 y se corrigió a IXC15I/);
+  });
+
+  it('moto: IXC151 sin clase pero con un trámite de IXC15I → se registra con la placa corregida y la nota', async () => {
+    selectMock
+      .mockReturnValueOnce(chain([]))                                  // dedup
+      .mockReturnValueOnce(chain([]))                                  // candidatos IXC151
+      .mockReturnValueOnce(chain([cand('t1', 'MATRICULA INICIAL')]));  // candidatos IXC15I
+    extraerMock.mockResolvedValueOnce({ ...reciboOk, [CampoDerechoTramite.PLACA]: campo('IXC151', 0.95) });
+    insertMock.mockReturnValue(chain([{ id: 'sop1' }]));
+    mockTransaccion();
+    const r = await cargar();
+    expect(r.body.registrados).toHaveLength(1);
+    expect(r.body.registrados[0].placa).toBe('IXC15I');
+    expect(r.body.registrados[0].detalle).toMatch(/corrigió a IXC15I/);
+  });
+
+  it('auto: una placa de auto con trámite NO se vuelve moto aunque termine en dígito parecido a letra', async () => {
+    selectMock
+      .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([cand('t1', 'MATRICULA INICIAL')]));  // cruza directo: no hay segunda consulta
+    extraerMock.mockResolvedValueOnce(reciboOk);
+    insertMock.mockReturnValue(chain([{ id: 'sop1' }]));
+    mockTransaccion();
+    const r = await cargar();
+    expect(r.body.registrados).toHaveLength(1);
+    expect(r.body.registrados[0].placa).toBe('QTP701');
+    expect(r.body.registrados[0].detalle).not.toMatch(/corrigió/);
   });
 
   it('AC1 — un único trámite vivo → registrado y atado al trámite', async () => {
@@ -522,15 +569,16 @@ describe('derechos — carga y cruce', () => {
   });
 
   it('AC2 — PDF consolidado: cada página se procesa por separado', async () => {
-    selectMock.mockReturnValue(chain([]));  // dedup y candidatos: sin resultados → pendientes
+    selectMock.mockReturnValue(chain([]));  // dedup y candidatos: sin resultados → revisión
     extraerMock.mockResolvedValue(reciboOk);
     insertMock.mockReturnValue(chain([{ id: 'sop1' }]));
+    transactionMock.mockImplementation(async (cb: (tx: unknown) => unknown) => cb({ insert: vi.fn().mockReturnValue(chain([])), update: vi.fn().mockReturnValue(chain([])) }));
 
     const r = await cargar('admin', 'consolidado.pdf', await pdfDePaginas(3));
     expect(r.status).toBe(200);
     expect(extraerMock).toHaveBeenCalledTimes(3);
-    expect(r.body.pendientes).toHaveLength(3);
-    expect(r.body.pendientes.map((p: { archivo: string }) => p.archivo)).toEqual([
+    expect(r.body.enRevision).toHaveLength(3);
+    expect(r.body.enRevision.map((p: { archivo: string }) => p.archivo)).toEqual([
       'consolidado - pág 1.pdf', 'consolidado - pág 2.pdf', 'consolidado - pág 3.pdf',
     ]);
   });

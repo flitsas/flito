@@ -11,7 +11,7 @@ import {
   type ConceptoBolsa, type MovimientoBolsaDto,
 } from '@operaciones/shared-types';
 import {
-  abrirSoporteBolsa, descargarCsv, etiquetaOrganismo, etiquetaPeriodo, fechaDia, fechaHora,
+  descargarCsv, etiquetaOrganismo, etiquetaPeriodo, fechaDia, fechaHora,
   pesos, pesosConSigno,
 } from '../../lib/bolsas';
 import FiltrosInteligentes, { type Preset } from '../flit/FiltrosInteligentes';
@@ -20,6 +20,8 @@ import StatusChip, { type ChipTone } from '../flit/StatusChip';
 import ThFiltroMulti from '../flit/ThFiltroMulti';
 import { FlitCard, FlitEmpty, FlitTable, FlitTh, FlitTr } from '../flit/flitPageKit';
 import GradientButton from '../flit/GradientButton';
+import EnlaceTramite from './EnlaceTramite';
+import SoportesMovimiento from './SoportesMovimiento';
 
 /** Cómo se nombra y se pinta el origen del movimiento. Un ajuste a mano no puede verse igual que
  *  una salida que generó el sistema al sellar la liquidación. */
@@ -167,7 +169,7 @@ export default function BolsaMovimientos({
     if (filtros.desde && m.fecha.slice(0, 10) < filtros.desde) return false;
     if (filtros.hasta && m.fecha.slice(0, 10) > filtros.hasta) return false;
     if (soloManuales && m.origen !== OrigenMovimientoBolsa.MANUAL) return false;
-    if (soloSinSoporte && m.soporteId !== null) return false;
+    if (soloSinSoporte && (m.soporteId !== null || (m.soportesComprobante?.length ?? 0) > 0)) return false;
     return true;
   }), [lista, filtros, soloManuales, soloSinSoporte]);
 
@@ -202,7 +204,7 @@ export default function BolsaMovimientos({
         m.periodo,
         m.registradoPorNombre,
         m.observacion ?? '',
-        m.soporteId ? 'Sí' : 'No',
+        m.soporteId || (m.soportesComprobante?.length ?? 0) > 0 ? 'Sí' : 'No',
       ]),
     );
   };
@@ -320,14 +322,13 @@ export default function BolsaMovimientos({
                   {/* El id de FLIT, que es como nombra Operaciones al trámite. El UUID queda en el
                       `title` para quien tenga que rastrearlo contra la base. */}
                   <td className="px-4 py-2 align-top text-sm tabular-nums" title={m.tramiteId ?? undefined}>
-                    {m.idFlit ?? (m.tramiteId
-                      ? 'Sin id de FLIT'
-                      // La raya es el DATO, no un fallo: una recarga no pasa por ningún trámite, y
-                      // un movimiento de conciliación tampoco (Feature #11623) —su dinero sale de
-                      // una boleta de pago externo, que la fila nombra en la observación—. Lleva su
-                      // `sr-only` detrás porque un guion suelto no se escucha, que es como esa
-                      // celda se convertía en un hueco sin explicación para quien no la ve.
-                      : <>—<span className="sr-only">Sin trámite</span></>)}
+                    {m.tramiteId
+                      ? <EnlaceTramite tramiteId={m.tramiteId} idFlit={m.idFlit} placa={m.placa} />
+                      : (m.idFlit ?? (
+                        // La raya es el DATO, no un fallo: una recarga no pasa por ningún trámite, y
+                        // un movimiento de conciliación tampoco (Feature #11623). Lleva su `sr-only`
+                        // porque un guion suelto no se escucha.
+                        <>—<span className="sr-only">Sin trámite</span></>))}
                   </td>
                   <td className="px-4 py-2 align-top text-sm">
                     {m.concepto ? CONCEPTO_BOLSA_LABEL[m.concepto] : '—'}
@@ -351,17 +352,8 @@ export default function BolsaMovimientos({
                   <td className="px-4 py-2 align-top text-right text-sm tabular-nums">{pesos(m.saldoResultante)}</td>
                   <td className="px-4 py-2 align-top text-xs">{m.registradoPorNombre}</td>
                   <td className="px-4 py-2 align-top text-center">
-                    {m.soporteId ? (
-                      <button type="button" className="text-xs font-semibold underline"
-                        style={{ color: 'var(--kit-azul)' }}
-                        aria-label={`Abrir el soporte del movimiento del ${fechaDia(m.fecha)}`}
-                        onClick={() => abrirSoporteBolsa(m.soporteId!)}>
-                        Ver soporte
-                      </button>
-                    ) : (
-                      // Decirlo, no ofrecer un enlace roto (AC4).
-                      <span className="text-xs italic" style={{ color: 'var(--color-text-tertiary)' }}>Sin soporte</span>
-                    )}
+                    <SoportesMovimiento movimientoId={m.id} soportes={m.soportesComprobante ?? []}
+                      soporteId={m.soporteId} fecha={fechaDia(m.fecha)} />
                   </td>
                 </FlitTr>
               );

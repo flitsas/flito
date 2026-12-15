@@ -98,7 +98,7 @@ export const ACCIONES_FINANZAS: Readonly<Record<string, AccionArbol>> = {
   // HU #13903: + desaplicar y reemplazar (nacidas en el árbol, absorbidas: no se siembran). Las recibe quien
   // tiene «Asociar», o sea quien aplica. `predecesores` fija el grupo de la siembra 0234/0235 (no cambia).
   'accion.comprobantes.asociar': {
-    operaciones: ['comprobantes.tramites.buscar', 'comprobantes.comprobante.aplicar', 'comprobantes.comprobante.desaplicar', 'comprobantes.comprobante.reemplazar'],
+    operaciones: ['comprobantes.tramites.buscar', 'comprobantes.comprobante.aplicar', 'comprobantes.comprobante.desaplicar', 'comprobantes.comprobante.reemplazar', 'comprobantes.comprobante.reclasificar'],
     predecesores: ['comprobantes.tramites.buscar', 'comprobantes.comprobante.aplicar'],
   },
   'accion.comprobantes.ver_cola': { lectura: true, operaciones: ['comprobantes.cola.ver', 'comprobantes.comprobante.ver'], opcionales: ['comprobantes.archivo.descargar'] },
@@ -172,6 +172,8 @@ export const PARTIDA_DE_OPERACION_NUEVA: Readonly<Record<string, string>> = {
   // HU #13903: desaplicar y reemplazar con el reparto de `aplicar` (las concede «Asociar», ya sembrada): sin migración.
   'comprobantes.comprobante.desaplicar': 'comprobantes.comprobante.aplicar',
   'comprobantes.comprobante.reemplazar': 'comprobantes.comprobante.aplicar',
+  // Bug #15068: reclasificar con el reparto de `aplicar` (la concede «Asociar»): sin migración.
+  'comprobantes.comprobante.reclasificar': 'comprobantes.comprobante.aplicar',
 };
 
 /**

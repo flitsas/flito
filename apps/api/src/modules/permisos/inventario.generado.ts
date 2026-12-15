@@ -231,6 +231,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/reactivar", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/movimientos", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recargas", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recuperar/preview", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recuperar/aplicar", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
   // HU #13907 (ADR-0029): rama tránsito del catálogo único, con los roles de sus pares `bolsas.transito.*` / `bolsas.cierre*`.
@@ -242,6 +244,8 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/reactivar", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/movimientos", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recargas", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recuperar/preview", roles: ["admin","financiera"], heredada: false },
+  { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/recuperar/aplicar", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "GET", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
   { modulo: "bolsas", fichero: "flito-bolsas/flito-bolsas.catalogo-transito.routes.ts", metodo: "POST", ruta: "/bolsa/:bolsaId/cierres", roles: ["admin","financiera"], heredada: false },
   { modulo: "conciliacion", fichero: "flito-conciliacion/flito-conciliacion.routes.ts", metodo: "POST", ruta: "/boletas", roles: ["admin","financiera"], heredada: false },
@@ -467,10 +471,13 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","financiera"], heredada: false },
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "GET", ruta: "/:id", roles: ["admin","financiera"], heredada: false },
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "GET", ruta: "/:id/archivo", roles: ["admin","financiera"], heredada: false },
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "GET", ruta: "/movimientos-bolsa/:movimientoId/archivo", roles: ["admin","financiera"], heredada: false },
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/releer", roles: ["admin","financiera"], heredada: false },
   // HU #12629: las tres de F2 #12606 (buscar trámites, aplicar, descartar), sembradas por la 0201 a admin + financiera.
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/tramites/buscar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/aplicar-masivo", roles: ["admin","financiera"], heredada: false },
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/aplicar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/descartar-masivo", roles: ["admin","financiera"], heredada: false },
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/descartar", roles: ["admin","financiera"], heredada: false },
   // HU #12654: aceptar la diferencia de un comprobante (F3 #12607), sembrada por la 0202 a admin + financiera.
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/diferencia/aceptar", roles: ["admin","financiera"], heredada: false },
@@ -478,6 +485,10 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // (PARTIDA_DE_OPERACION_NUEVA); nacen absorbidas por «Asociar» y no se siembran (sin migración).
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/desaplicar", roles: ["admin","financiera"], heredada: false },
   { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/:id/reemplazar", roles: ["admin","financiera"], heredada: false },
+  // Bug #15068: reclasificar (preview y ejecución) y el listado por body, con el reparto de su par.
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/reclasificar-preview", roles: ["admin","financiera"], heredada: false },
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/reclasificar", roles: ["admin","financiera"], heredada: false },
+  { modulo: "comprobantes", fichero: "flito-comprobantes/flito-comprobantes.routes.ts", metodo: "POST", ruta: "/buscar", roles: ["admin","financiera"], heredada: false },
   // HU #12619: viajes adicionales de logística por trámite (+3), sembradas por la 0199 SOLO a admin
   // (el administrador reparte a los demás roles desde el panel).
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-viajes.routes.ts", metodo: "GET", ruta: "/tramites/:tramiteId/viajes", roles: ["admin"], heredada: false },

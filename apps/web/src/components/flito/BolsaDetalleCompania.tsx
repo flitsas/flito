@@ -26,6 +26,9 @@ import {
 } from '@operaciones/shared-types';
 import { bolsasApi, bolsasCompaniaApi } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import RecuperarMovimientosModal from './RecuperarMovimientosModal';
+import AvisoRecuperar from './AvisoRecuperar';
+
 import { hasPage } from '../../lib/permissions';
 import {
   avisoAutogestion, bolsasElegiblesDe, errorBolsa, etiquetaPeriodo, fechaDia, fechaHora, MOTIVO_MINIMO,
@@ -344,6 +347,9 @@ function ContenidoBolsa({ bolsa, hermanas, onRefrescar, onReintentarHermanas, on
   const [errorLibro, setErrorLibro] = useState(false);
   const [editando, setEditando] = useState(false);
   const [cambioEstado, setCambioEstado] = useState(false);
+  const [recuperando, setRecuperando] = useState(false);
+  /** Bug #15068: oferta persistente de recuperar movimientos tras activar cobertura o reactivar. */
+  const [ofrecer, setOfrecer] = useState<string | null>(null);
   const tituloRef = useRef<HTMLHeadingElement>(null);
   const idPeriodo = useId();
 
@@ -401,6 +407,11 @@ function ContenidoBolsa({ bolsa, hermanas, onRefrescar, onReintentarHermanas, on
             <StatusChip tone={TONO_NIVEL[bolsa.nivel]}>{NIVEL_RIESGO_BOLSA_LABEL[bolsa.nivel]}</StatusChip>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {puedeEditar && (
+              <GradientButton variant="secondary" type="button" onClick={() => setRecuperando(true)}>
+                Recuperar movimientos del mes
+              </GradientButton>
+            )}
             {bolsa.activa && puedeEditar && (
               <GradientButton variant="secondary" type="button" onClick={() => setEditando(true)}>
                 Editar bolsa
@@ -459,6 +470,9 @@ function ContenidoBolsa({ bolsa, hermanas, onRefrescar, onReintentarHermanas, on
         </p>
 
         {aviso && <div className="mt-3"><AvisoAutogestion texto={aviso} verClientes={hasPage(user, 'clients')} /></div>}
+        {ofrecer && puedeEditar && (
+          <AvisoRecuperar texto={ofrecer} onRevisar={() => setRecuperando(true)} onDescartar={() => setOfrecer(null)} />
+        )}
       </FlitCard>
 
       <div className="flex flex-wrap items-end gap-4">
@@ -524,7 +538,7 @@ function ContenidoBolsa({ bolsa, hermanas, onRefrescar, onReintentarHermanas, on
 
       {editando && (
         <BolsaForm bolsa={bolsa} onClose={() => setEditando(false)}
-          onGuardada={() => { setEditando(false); onRefrescar(); }}
+          onGuardada={() => { setEditando(false); setOfrecer('Se guardó la cobertura de la bolsa.'); onRefrescar(); }}
           onVerBolsa={(id) => { setEditando(false); onVerBolsa(id); }} />
       )}
 
@@ -533,7 +547,13 @@ function ContenidoBolsa({ bolsa, hermanas, onRefrescar, onReintentarHermanas, on
           onReintentarHermanas={onReintentarHermanas}
           onVerBolsa={(id) => { setCambioEstado(false); onVerBolsa(id); }}
           onClose={() => setCambioEstado(false)}
-          onHecho={() => { setCambioEstado(false); onRefrescar(); }} />
+          onHecho={() => { setCambioEstado(false); if (!bolsa.activa) setOfrecer('Se reactivó la bolsa.'); onRefrescar(); }} />
+      )}
+
+      {recuperando && (
+        <RecuperarMovimientosModal bolsaId={bolsa.id} periodo={periodoActual()}
+          onClose={() => setRecuperando(false)}
+          onAplicado={() => { setOfrecer(null); setNonce((n) => n + 1); onRefrescar(); }} />
       )}
     </>
   );

@@ -8,8 +8,8 @@ palabras_clave:
 consultas:
   - cómo cargo un comprobante
   - qué leyó FLITO del comprobante
-version: 1.8
-fecha: 2026-11-25
+version: 1.9
+fecha: 2026-12-14
 ---
 ## Qué es
 
@@ -33,7 +33,7 @@ En la barra de navegación al pie de la pantalla, pulse **Financiera** y, en el 
 1. Pulse **Cargar comprobantes**. Elija PDF o imágenes (JPG, PNG, WEBP). En una carga caben hasta **150 archivos**, cada uno de hasta **15 MB**. El modal le muestra cuántos archivos eligió y cuánto pesan frente al tope (por ejemplo **2 archivos · 0.0 MB de 250 MB**); si se pasa, FLITO se lo dice y no envía nada: quite archivos y vuelva a intentar. Un PDF que traiga varios documentos seguidos se lee **documento por documento**: cada uno aparece con sus páginas (por ejemplo **p. 3-4**). ![Ventana Cargar comprobantes con dos imágenes elegidas, el contador de archivos y peso, y los botones Subir y procesar y Cancelar](./flito_comprobantes/01-cargar.png)
 2. Pulse **Subir y procesar**. Con muchos archivos verá **enviando X de N archivos**. No cierre la ventana: lo que ya se envió queda guardado aunque cierre.
 3. Al terminar, lea el resultado por documento: **Aplicado** (FLITO lo cruzó con un único trámite y ya quedó en su concepto; el detalle dice cuál y por cuánto; el chip **Aplicados** cuenta cuántos fueron), **Pendiente** (leído, con el motivo por el que espera: sin llave de cruce, tipo o concepto sin identificar, lectura poco confiable, sin lectura…), **Duplicado** (ese archivo ya se había cargado; **Ver el original** lo abre) o **Fallido** (no es PDF ni imagen, o el PDF pasa de 150 páginas). Pulse **Listo**: la cola queda filtrada por esa carga; la ✕ del chip la quita.
-4. En la cola, cada carga va agrupada con su fecha, hora y quién la subió. Las pastillas **Pendientes**, **Aplicados**, **Descartados** y **Todos** cambian lo que ve; **Solo esta carga** filtra por esa carga; el selector **Estado de asociación** separa los pendientes de asociar de los rechazados como pago, y los aplicados automáticos de los manuales y de los adjuntados como documentación; los selectores **Concepto** y **Motivo** afinan lo que ve. En una fila con trámite, **Ver trámite** abre Gestión Trámites filtrada por esa placa en otra pestaña. ![Cola de comprobantes agrupada por carga: tres pendientes de asociar con su motivo y uno aplicado automático, con los filtros arriba](./flito_comprobantes/02-cola.png)
+4. En la cola, cada carga va agrupada con su fecha, hora y quién la subió. Las pastillas **Pendientes**, **Aplicados**, **Descartados** y **Todos** cambian lo que ve; **Solo esta carga** filtra por esa carga; el selector **Estado de asociación** separa los pendientes de asociar de los rechazados como pago, y los aplicados automáticos de los manuales y de los adjuntados como documentación; los selectores **Concepto** y **Motivo** afinan lo que ve. También puede filtrar por **Trámite (ID FLIT)** (de 2 a 30 caracteres), por **Placa** (mínimo 3 caracteres; no queda en la dirección de la página) y con **Aplicados sin descuento en bolsa**, que le recuerda que algunos comprobantes no descuentan a propósito (organismo o compañía autogestionada, o trámite sin bolsa): revise cada caso. Cuando el documento parece de otro concepto, la fila muestra **Parece: {concepto}**; en un aplicado, un clic en esa etiqueta abre **Cambiar concepto…** con ese concepto. En una fila con trámite, **Ver trámite** abre Gestión Trámites filtrada por esa placa en otra pestaña. ![Cola de comprobantes agrupada por carga: tres pendientes de asociar con su motivo y uno aplicado automático, con los filtros arriba](./flito_comprobantes/02-cola.png)
 5. Pulse **Asociar** en un pendiente (o **Ver** en un aplicado o descartado). A la izquierda verá el documento (abierto en su primera página); a la derecha, lo que FLITO leyó con la confianza de cada dato: **Alta**, **Media**, **Baja** o **Sin lectura**. FLITO nunca inventa un dato: si no lo leyó, el campo va vacío. **Abrir el archivo original** muestra el archivo completo en otra pestaña. En la cabecera, **Ver soportes** muestra todos los documentos que ese trámite ya tiene (SOAT, impuesto, derecho, logística y comprobantes), si su usuario puede verlos. ![Panel de asociación: a la izquierda el documento demo; a la derecha lo leído con su confianza, el trámite sugerido por placa, el concepto y los botones Descartar y Aplicar](./flito_comprobantes/03-asociar.png)
 6. Si un documento quedó **Sin lectura (OCR no disponible)**, pulse **Releer**: FLITO vuelve a intentarlo. Si el lector sigue sin estar disponible, se lo dice y el documento no cambia.
 
@@ -51,6 +51,16 @@ El camino de un comprobante, de un vistazo:
 6. Pulse **Aplicar** (pago) o **Adjuntar** (documentación). Si falta algo, FLITO se lo marca y no envía nada. Al terminar, la cola se actualiza y verá el mensaje **Comprobante aplicado a …** o **Documentación adjuntada a …**.
 7. Si el trámite no admite ese pago (por ejemplo, ya está pagado), FLITO se lo dice y le ofrece **Adjuntar como documentación**: el documento queda en el trámite sin contar como pago. Si ya había otro comprobante con ese valor, **Reemplazar** le pide un motivo, descarta el anterior y aplica este.
 8. Para sacar un documento de la cola, pulse **Descartar**, escriba el motivo (mínimo 5 caracteres) y confirme. El archivo deja de contar como duplicado: se podrá volver a cargar.
+
+## Aplicar, descartar o cambiar concepto en masa
+
+Para varios comprobantes a la vez, use las casillas de la cola. Solo se trabaja **una clase a la vez** (pendientes, o aplicados) y hasta **100 por operación**.
+
+1. Marque la casilla de cada fila, o la de la cabecera **Seleccionar los pendientes/aplicados de esta página**. Para tomar todo lo filtrado, pulse **Seleccionar todos los pendientes del filtro (hasta 100)**. Aplicar y descartar solo admiten pendientes: los ya aplicados o descartados no se tocan en masa, para no perder sus costos.
+2. **Aplicar N**: abre una confirmación con un selector opcional **Aplicar todos como…** (por defecto, **El concepto de cada comprobante**). Confirme para aplicar.
+3. **Descartar N…**: pide un motivo obligatorio de 5 a 500 caracteres. No escriba datos personales.
+4. **Cambiar concepto…** (sobre aplicados): solo cambia los del mes en curso. Pulse **Ver qué cambiará**; FLITO le muestra el resultado esperado y a qué bolsa descontará. Confirme con el monto a la vista. Los pagos de **Servicios adicionales** se cambian uno a uno desde el detalle, no en masa. Si el nuevo concepto es un derecho y el módulo de derechos lo rechaza, el comprobante queda **pendiente** y FLITO le avisa que lo vuelva a aplicar.
+5. Al terminar verá el **resultado** con un resumen (**aplicados**, **descartados**, **omitidos** y **fallidos**) y el motivo de cada fila. Los omitidos y fallidos quedan marcados en la cola para que los reintente.
 
 ## Corregir un comprobante aplicado
 
@@ -79,12 +89,14 @@ adicionales que se corrige en **Servicios adicionales**, FLITO se lo explica y n
   **Adjuntado** o **Descartado**) y su motivo, y **Asociar** (pendientes) o **Ver** (aplicados y
   descartados).
 
+- En los diálogos de masa: cargando mientras calcula o envía, error con **Reintentar**, vacío si no hay filas elegibles y lleno con el resumen y el motivo por fila.
 - En el panel: **Buscando…** mientras busca trámites; **Ningún trámite coincide con «…»** si no hay
   resultados; **No se pudo buscar. Vuelve a intentarlo.** si falla la búsqueda; **Aplicando…** o
   **Adjuntando…** mientras envía.
 
 ## Qué no hace
 
+- No mueve de concepto los comprobantes de meses anteriores, ni reclasifica servicios adicionales en masa.
 - No reparte un pago entre varios trámites: cada comprobante va a un solo trámite.
 - No acepta diferencias de valor frente a la tarifa: eso se hace desde el reporte de costos.
 - No abre archivos ZIP: suba los PDF o las imágenes sueltos.

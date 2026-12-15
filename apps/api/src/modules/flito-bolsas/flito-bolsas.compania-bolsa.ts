@@ -16,6 +16,7 @@ import {
   type AlertaBolsa, type BolsaConRiesgo, type BolsaDto, type CierreDto, CLAVE_AGRUPACION_SIN_ASIGNAR, type ExtractoCliente,
   type LineaAgrupada, type MovimientoBolsaDto, NIVEL_RIESGO_BOLSA_LABEL, nivelRiesgoDe, NivelRiesgoBolsa, porcentajeSaldo,
 } from '@operaciones/shared-types';
+import { conExtras } from './flito-bolsas.movimiento-extras.js';
 import { aMovimientoDto, bolsaIdDeCompania, num, redondear } from './flito-bolsas.libro.js';
 
 /**
@@ -102,7 +103,7 @@ export async function movimientosDe(
     .where(and(...condiciones))
     .orderBy(desc(flitoBolsasUnicasMovimientos.createdAt))
     .limit(Math.min(filtro.limite ?? 200, 500));
-  return filas.map((f) => aMovimientoDto(f.m, companiaId, f.idFlit));
+  return conExtras(filas.map((f) => aMovimientoDto(f.m, companiaId, f.idFlit)));
 }
 
 export function aCierreDto(c: typeof flitoBolsasUnicasCierres.$inferSelect, companiaId: number): CierreDto {
