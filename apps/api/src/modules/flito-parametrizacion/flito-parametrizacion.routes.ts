@@ -250,11 +250,12 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
   const cambiaProveedorLogistica = cambios.proveedorLogisticaId != null
     && cambios.proveedorLogisticaId !== previo.proveedorLogisticaId;
 
-  // Autogestionada = sin proveedor en sus licencias (decisión del agente en F4.2, declarada al humano): no se le reasigna
-  // ninguna. Al encender la logística, las suyas pasan al proveedor que conservaba.
+  // A quién pasan las licencias: al proveedor enviado o, al encender la logística sin enviarlo, al que conservaba. Si la
+  // compañía QUEDA autogestionada, al enviado solo le pasan las de los trámites agregados a la cuenta (ADR-0064); las demás
+  // no las gestiona FLITO y no se tocan. Apagarla sin enviar proveedor, o quitarlo (null), no reasigna nada.
   const autogestionadaFinal = cambios.logisticaAutogestionable ?? previo.logisticaAutogestionable;
-  const destinoLicencias = autogestionadaFinal
-    ? null : (cambios.proveedorLogisticaId ?? (previo.logisticaAutogestionable ? proveedorLogisticaFinal : null));
+  const destinoLicencias = cambios.proveedorLogisticaId
+    ?? (!autogestionadaFinal && previo.logisticaAutogestionable ? proveedorLogisticaFinal : null);
 
   let updated: FilaCompania | undefined;
   let licenciasReasignadas = 0;
@@ -273,7 +274,9 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
       if (cambiaGestor) await exigirProveedorSoatUsable(tx, cambios.proveedorSoatSinTramiteId!);
       if (cambiaProveedorLogistica) await exigirProveedorLogisticaUsable(tx, cambios.proveedorLogisticaId!);
       // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus LT pasan en esta transacción.
-      if (destinoLicencias != null) licenciasReasignadas = await reasignarLicenciasDeCompania(tx, id, destinoLicencias);
+      if (destinoLicencias != null) {
+        licenciasReasignadas = await reasignarLicenciasDeCompania(tx, id, destinoLicencias, { soloAgregados: autogestionadaFinal });
+      }
       // [P-C] Épica #15021: al encender la logística administrada (autogestionable true → false, leído bajo el bloqueo), la
       // entrada a «Hoy» cuenta desde ahora: lo aprobado mientras la compañía se autogestionaba no entra a la recogida.
       const habilitaLogistica = cambios.logisticaAutogestionable === false && antes?.logisticaAutogestionable === true;

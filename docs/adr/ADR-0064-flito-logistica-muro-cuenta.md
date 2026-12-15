@@ -140,6 +140,8 @@ Reglas que fija este ADR (con cualquiera de las dos opciones):
    «Bloqueado · sin proveedor» ([SIN-PROVEEDOR] a). En local, 100 de 206 compañías apagadas tienen proveedor.
    (2026-12-15, David) el selector de proveedor se muestra también con la logística apagada, opcional; cambia lo definido
    en `docs/ux/proveedores-logistica-formulario-14105-slim.md`.
+   Al cambiarlo con la logística apagada, pasan al proveedor nuevo solo las licencias de los trámites agregados, no
+   entregadas y sin acta abierta; las demás de la compañía no se tocan.
    **Alcance por compañía** (`companiaConLogisticaSql`: libreta de direcciones y mensajeros para programar): una compañía
    apagada cuenta solo mientras alguno de sus trámites agregados tenga logística pendiente (algo por recoger y aún en
    «Hoy», o algo ya recogido y sin entregar); entregado el último, su
