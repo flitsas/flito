@@ -220,10 +220,16 @@ describe.skipIf(!URL_BASE)('Torre › Logística, Facturación y Bolsas contra P
     await s.liquidacion(e2, { total: 80_000, logistica: 20_000 });
     const e3 = await s.tramite({ cia: x, aprobado: '2035-03-08T15:00:00Z' });
     await s.liquidacion(e3, { total: 50_000, logistica: 20_000 });
-    for (const [t, n, en] of [[e1, 2, '2035-03-06T15:00:00Z'], [e1, 3, '2035-03-07T15:00:00Z'], [e2, 2, '2035-02-07T15:00:00Z']] as const) {
+    for (const [t, n, en] of [[e1, 2, '2035-03-06T15:00:00Z'], [e2, 2, '2035-02-07T15:00:00Z']] as const) {
       await tx`INSERT INTO flito_tramite_viajes_logistica (tramite_id, numero, modo, valor, motivo, motivo_detalle, registrado_en)
-        VALUES (${t}, ${n}, 'manual', 15000, 'otro', 'DETALLE LIBRE SECRETO', ${en})`;
+        VALUES (${t}, ${n}, 'manual', 15000, 'segunda_entrega', 'DETALLE LIBRE SECRETO', ${en})`;
     }
+    // El tercero, de B3 (ADR-0065): causal del catálogo —que después se renombra y se desactiva— y quién lo hizo.
+    const [causal] = await tx`INSERT INTO flito_logistica_motivos_llegada (nombre, orden, usa_en_llegada, usa_en_viaje_adicional, exige_detalle)
+      VALUES ('Causal de prueba', 900, false, true, true) RETURNING id`;
+    await tx`INSERT INTO flito_tramite_viajes_logistica (tramite_id, numero, modo, valor, motivo_id, motivo_detalle, gestor, transportadora, registrado_en)
+      VALUES (${e1}, 3, 'manual', 15000, ${causal!.id}, 'DETALLE LIBRE SECRETO', 'tercero', 'TRANSPORTADORA SECRETA', '2035-03-07T15:00:00Z')`;
+    await tx`UPDATE flito_logistica_motivos_llegada SET nombre = 'Causal renombrada', activo = false WHERE id = ${causal!.id}`;
     // ── Facturas: fallida sin corregir, fallida ya corregida (su trámite tiene otra emitida), emitida en revisión, rechazada
     //    por la DIAN, aceptada tras un rechazo y una con un código que no está en el catálogo.
     const [fa, fb, fc, fd, fe] = [await s.tramite({ cia: x }), await s.tramite({ cia: x }), await s.tramite({ cia: y }), await s.tramite({ cia: y }), await s.tramite({ cia: x })];
@@ -364,7 +370,8 @@ describe.skipIf(!URL_BASE)('Torre › Logística, Facturación y Bolsas contra P
     expect(actas.filas.map((f) => f.celdas.placas)).toContainEqual(['ZQA111']);
     expect(actas.filas.map((f) => f.celdas.proveedor_logistica)).toContain('Mensajería Andina');
     const viajes = await detalle(filtro, { tipo: 'conjunto', origen: { tipo: 'conjunto', conjunto: 'viajes_adicionales_periodo' } });
-    expect(viajes.filas.map((f) => f.celdas.motivo)).toEqual(['Otro', 'Otro']);
+    // R28 (ADR-0065): la causal nueva, con el nombre del catálogo; la de antes de B3, con su etiqueta de siempre.
+    expect(viajes.filas.map((f) => `${f.celdas.numero_viaje}:${f.celdas.motivo}`).sort()).toEqual(['2:Segunda entrega', '3:Causal renombrada']);
   });
 
   it('sin permiso de dinero: valores en null, las frases no dicen pesos y el Excel no lleva las filas de dinero', async () => {

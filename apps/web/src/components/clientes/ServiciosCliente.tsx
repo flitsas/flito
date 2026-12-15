@@ -91,6 +91,11 @@ const LOG_REQUERIDO = 'Elija el proveedor que atenderá los viajes de esta compa
 const LOG_APAGADA = 'La compañía se encarga de sus viajes. FLITO solo lleva los trámites que se agreguen a la cuenta desde Logística.';
 const LOG_AYUDA_OPCIONAL = 'Opcional. Recoge los documentos de los trámites agregados a la cuenta; sin proveedor, nadie puede recogerlos.';
 const LOG_AYUDA_ASIGNADO = 'Recoge los documentos de los trámites agregados a la cuenta. Mientras esté asignado, no se puede inactivar.';
+// Al elegir otro proveedor (David, 2026-12-15; Épica #15055): qué pasa con lo que ya está en curso. Con la logística apagada
+// solo hay documentos de los trámites agregados a la cuenta, así que la frase los nombra.
+const LOG_CAMBIO_RESTO = 'Los que ya van en una recogida o en un acta los termina el anterior.';
+const LOG_AYUDA_CAMBIO = `Los documentos pendientes pasan al proveedor nuevo. ${LOG_CAMBIO_RESTO}`;
+const LOG_AYUDA_CAMBIO_APAGADA = `Los documentos pendientes de los trámites agregados a la cuenta pasan al proveedor nuevo. ${LOG_CAMBIO_RESTO}`;
 const DESTINO_LABEL = 'Destino al cerrar la OT';
 const DESTINO_OPCIONES: { valor: DestinoLogistica; etiqueta: string }[] = [
   { valor: 'flit', etiqueta: 'FLIT' }, { valor: 'cliente', etiqueta: 'Directo a la compañía' },
@@ -208,6 +213,10 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
   const logInutil = logCargando || log.error || logVacio;
   // Apagada, la opción vacía solo existe si no había proveedor: quitarlo desde aquí no guardaría nada.
   const vacioLog = logistica ? 'Elija un proveedor' : actualLog ? undefined : PROVEEDOR_NINGUNO;
+  const cambiaProveedorLog = !!actualLog && !!provLog && provLog !== actualLog;
+  const ayudaLog = cambiaProveedorLog
+    ? (logistica ? LOG_AYUDA_CAMBIO : LOG_AYUDA_CAMBIO_APAGADA)
+    : logistica ? undefined : provLog ? LOG_AYUDA_ASIGNADO : LOG_AYUDA_OPCIONAL;
   const cambiarLogistica = (encendida: boolean) => {
     setLogistica(encendida);
     if (!encendida && !provLog) setProvLog(actualLog);
@@ -345,7 +354,7 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
                   label={LOG_LABEL} required={logistica} value={provLog}
                   onChange={(v) => { setProvLog(v); setErrorServidor(null); }}
                   opciones={opcionesConEstado(ofrecidosLog, provLog, { placeholder: vacioLog })}
-                  ayuda={logistica ? undefined : provLog ? LOG_AYUDA_ASIGNADO : LOG_AYUDA_OPCIONAL}
+                  ayuda={ayudaLog}
                   mensaje={mensajeLog} fallo={log.error} disabled={sololectura || !!logInutil}
                   onReintentar={log.error ? log.recargar : undefined} textoReintento={PROVEEDOR_REINTENTO}
                   error={faltaProveedor && !logInutil ? LOG_REQUERIDO : null}

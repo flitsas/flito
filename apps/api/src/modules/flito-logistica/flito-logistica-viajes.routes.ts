@@ -4,17 +4,22 @@
 // PROPIO: aquel está contra su techo de líneas y su `GET /:id` no choca con `/tramites/:id/viajes`.
 // Tres funciones, sembradas por la 0199 SOLO a admin (el administrador reparte desde el panel):
 //   · logistica.viajes.ver       → GET    /tramites/:tramiteId/viajes
-//   · logistica.viajes.registrar → POST   /tramites/:tramiteId/viajes
+//   · logistica.viajes.registrar → POST   /tramites/:tramiteId/viajes, POST /viajes/masivo y GET /viajes/opciones
 //   · logistica.viajes.quitar    → DELETE /tramites/:tramiteId/viajes/:viajeId
 // Sin PUT/PATCH: un viaje se quita y se vuelve a registrar. Todo id que no sea uuid es 404 (el id es
 // opaco), nunca 400 ni 22P02. Las mutaciones auditan con `resource: 'flito_tramite_viaje_logistica'`
 // y un `detail` sin PII (idFlit, número, modo y valor).
 // HU #14351 (D3, ADR-0039 §6.5): cerradas al proveedor, aunque tenga la función: llevan un valor que se cobra a la compañía.
+//
+// Épica #15055, B3 (ADR-0065): el cuerpo lleva la causal del catálogo y quién hace el viaje; los 400 dicen `codigo`. Los dos
+// POST aceptan `Idempotency-Key`. Un usuario de compañía no recibe quién hizo el viaje ni lo que se sugiere o se avisa.
 
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { mensajesDeTipo } from '../../shared/utils/zod-mensajes.js';
-import { MOTIVOS_VIAJE_LOGISTICA } from '@operaciones/shared-types';
+import {
+  CODIGO_VIAJE_LOGISTICA, type CodigoViajeLogistica, type OpcionesViajeDto, type ViajeLogistica,
+} from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
@@ -23,11 +28,13 @@ import {
   registrar, registrarMasivo, type ItemMasivo, type RechazoMasivo,
 } from './flito-logistica-viajes.service.js';
 import { normPlaca } from './flito-logistica.aprobado.js';
-import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.service.js';
+import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.idempotencia.js';
 import { viajesMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
-import { alcanceDe, cerradaAlProveedor } from '../../shared/middleware/frontera-enlace.js';
+import { alcanceDe, cerradaAlProveedor, soloSinEnlace, type AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { esProyeccionCliente } from '../../shared/alcance-filas.js';
+import { selectorProveedores } from '../flito-parametrizacion/flito-proveedores.service.js';
 import { enAlcanceLogistica, exigirPropioLogistica } from './flito-logistica.alcance.js';
+import { listarCausalesViaje } from './flito-logistica-motivos.service.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -39,39 +46,69 @@ const idUuid = (raw: string): string | null => (uuidSchema.safeParse(raw).succes
 /** Tope de numeric(14,2): por encima la base respondería 22003 y aquí sería un 500 sin explicación. */
 const VALOR_MAXIMO = 999_999_999_999.99;
 
-/** Valor libre de un viaje manual: ≥ 0, sin tope de negocio (solo el de la columna). */
+/** Valor de un viaje manual (R2, R19): mayor que cero y hasta 2 decimales, sin tope de negocio (solo el de la columna). */
 const valorManualSchema = z.number({ error: mensajesDeTipo({ requerido: 'es obligatorio', tipo: 'debe ser un número' }) })
-  .finite('debe ser un número').min(0, 'debe ser mayor o igual a 0').max(VALOR_MAXIMO, 'supera el máximo');
+  .positive('debe ser mayor que 0').max(VALOR_MAXIMO, 'supera el máximo')
+  .refine((n) => Number(n.toFixed(2)) === n, 'admite máximo 2 decimales');
 
-const motivoYDetalle = {
-  // zod 4: un enum reporta `invalid_value` también para lo ausente o no-texto; se reproduce el
-  // mensaje de zod 3 (ausente / no-texto) y lo demás queda con el mensaje por defecto (Bug #13928).
-  motivo: z.enum(MOTIVOS_VIAJE_LOGISTICA, {
-    error: (iss) => (iss.input === undefined ? 'es obligatorio'
-      : typeof iss.input !== 'string' ? `debe ser uno de: ${MOTIVOS_VIAJE_LOGISTICA.join(', ')}` : undefined),
-  }),
+const idSchema = z.string({ error: mensajesDeTipo({ requerido: 'es obligatorio', tipo: 'debe ser texto' }) }).guid('no es un id válido');
+
+const causal = {
+  motivoId: idSchema,
   motivoDetalle: z.string({ error: mensajesDeTipo({ tipo: 'debe ser texto' }) }).trim()
     .min(1, 'no puede estar en blanco').max(300, 'no puede superar 300 caracteres').optional(),
 };
+const delProveedor = { gestor: z.literal('proveedor'), proveedorId: idSchema };
+const deUnTercero = {
+  gestor: z.literal('tercero'),
+  transportadora: z.string({ error: mensajesDeTipo({ requerido: 'es obligatoria', tipo: 'debe ser texto' }) }).trim()
+    .min(1, 'es obligatoria').max(120, 'no puede superar 120 caracteres'),
+};
+const unaDe = (...valores: string[]) => ({ error: `debe ser uno de: ${valores.join(', ')}` });
+const GESTOR = unaDe('proveedor', 'tercero');
 
-/** `inicial` no admite `valor` (strict: copia la tarifa); `manual` lo exige. */
+/** `inicial` no admite `valor` (strict: copia la tarifa); `manual` lo exige. Cada gestor trae lo suyo y no lo del otro (R8). */
+const inicial = { modo: z.literal('inicial'), ...causal };
+const manual = { modo: z.literal('manual'), valor: valorManualSchema, ...causal };
 const registrarSchema = z.discriminatedUnion('modo', [
-  z.object({ modo: z.literal('inicial'), ...motivoYDetalle }).strict(),
-  z.object({
-    modo: z.literal('manual'),
-    valor: valorManualSchema,
-    ...motivoYDetalle,
-  }).strict(),
-]).superRefine((d, ctx) => {
-  if (d.motivo === 'otro' && d.motivoDetalle === undefined) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['motivoDetalle'], message: 'es obligatorio cuando el motivo es «otro»' });
-  }
-});
+  z.discriminatedUnion('gestor', [z.object({ ...inicial, ...delProveedor }).strict(), z.object({ ...inicial, ...deUnTercero }).strict()], GESTOR),
+  z.discriminatedUnion('gestor', [z.object({ ...manual, ...delProveedor }).strict(), z.object({ ...manual, ...deUnTercero }).strict()], GESTOR),
+], unaDe('inicial', 'manual'));
 
 /** «campo: regla» por cada problema, para que el 400 diga QUÉ campo y QUÉ regla. */
 function mensajeDe(e: z.ZodError): string {
   return `Datos inválidos: ${e.issues.map((i) => (i.path.length ? `${i.path.join('.')} ${i.message}` : i.message)).join('; ')}`;
 }
+
+/** El campo que quedó por llenar, con el mensaje que ve quien lo escribe (R2, R8). */
+const POR_LLENAR: Record<string, { error: string; codigo: CodigoViajeLogistica }> = {
+  valor: { error: 'Escriba el valor', codigo: CODIGO_VIAJE_LOGISTICA.VALOR_REQUERIDO },
+  transportadora: { error: 'Escriba el nombre de la transportadora', codigo: CODIGO_VIAJE_LOGISTICA.TRANSPORTADORA_REQUERIDA },
+};
+
+/**
+ * El cuerpo del 400. Si lo único malo es que falta el valor (o es cero) o la transportadora, lo dice con su código: es lo que
+ * la pantalla muestra junto al campo. Con cualquier otro problema el cuerpo está mal formado (R1).
+ */
+function cuerpoInvalido(e: z.ZodError): { error: string; codigo: CodigoViajeLogistica } {
+  const porLlenar = e.issues.map((i) => (i.path.length === 1 && (i.code === 'invalid_type' || i.code === 'too_small')
+    ? POR_LLENAR[String(i.path[0])] : undefined));
+  return porLlenar.every((p) => p !== undefined)
+    ? porLlenar[0]! : { error: mensajeDe(e), codigo: CODIGO_VIAJE_LOGISTICA.DATOS_INVALIDOS };
+}
+
+/** La `Idempotency-Key` recortada, o undefined si no vino. */
+const claveDe = (req: Request): string | undefined => req.header('Idempotency-Key')?.trim().slice(0, 120) || undefined;
+const usuarioDe = (req: Request): number | 'anon' => req.user?.sub ?? 'anon';
+
+/** Habeas Data (HU #13426) y ADR-0065 «Quién ve qué»: la compañía no recibe quién de FLITO lo registró ni quién hizo el viaje. */
+function viajePara(alcance: AlcanceResuelto, v: ViajeLogistica): ViajeLogistica {
+  if (!esProyeccionCliente(alcance)) return v;
+  return { ...v, registradoPorNombre: null, gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null };
+}
+
+const detalleCreado = (v: ViajeLogistica, idFlit: string, sufijo = ''): string =>
+  `Viaje adicional #${v.numero} (${v.modo}, ${v.valor}) registrado en el trámite ${idFlit}${sufijo}`;
 
 const NO_EXISTE_TRAMITE = { error: 'El trámite no existe' };
 
@@ -90,9 +127,8 @@ router.get('/tramites/:tramiteId/viajes', cerradaAlProveedor(), exigirFuncion('l
   if (!await enAlcanceLogistica('tramite', tramiteId, alcance)) { res.status(404).json(NO_EXISTE_TRAMITE); return; }
   try {
     const lista = await listar(tramiteId);
-    // Habeas Data (HU #13426): la compañía no recibe el nombre de quien de FLIT registró el viaje.
     const cuerpo = esProyeccionCliente(alcance)
-      ? { ...lista, items: lista.items.map((v) => ({ ...v, registradoPorNombre: null })) } : lista;
+      ? { ...lista, items: lista.items.map((v) => viajePara(alcance, v)), proveedorSugerido: null, envioExterno: null } : lista;
     // Sin caché: un viaje registrado hace un segundo tiene que salir sin recargar la pantalla.
     res.set('Cache-Control', 'no-store');
     res.json(cuerpo);
@@ -101,53 +137,74 @@ router.get('/tramites/:tramiteId/viajes', cerradaAlProveedor(), exigirFuncion('l
 
 router.post('/tramites/:tramiteId/viajes', cerradaAlProveedor(), exigirFuncion('logistica.viajes.registrar'), async (req: Request, res: Response) => {
   const parsed = registrarSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: mensajeDe(parsed.error) }); return; }
+  if (!parsed.success) { res.status(400).json(cuerpoInvalido(parsed.error)); return; }
   const tramiteId = idUuid(req.params.tramiteId);
   if (tramiteId === null) { res.status(404).json(NO_EXISTE_TRAMITE); return; }
-  await exigirPropioLogistica('tramite', tramiteId, await alcanceDe(req)); // HU #13426 (AC3): 403
+  const alcance = await alcanceDe(req);
+  await exigirPropioLogistica('tramite', tramiteId, alcance); // HU #13426 (AC3): 403
+  const claveBruta = claveDe(req);
+  const clave = claveBruta && `viaje:${usuarioDe(req)}:${tramiteId}:${claveBruta}`;
   try {
-    const { viaje, idFlit } = await registrar(tramiteId, parsed.data, req.user?.sub ?? null);
-    await audit(req, {
-      action: 'create', resource: 'flito_tramite_viaje_logistica', resourceId: viaje.id,
-      detail: `Viaje adicional #${viaje.numero} (${viaje.modo}, ${viaje.valor}) registrado en el trámite ${idFlit}`,
-    });
-    res.status(201).json(viaje);
+    const { viaje, idFlit, replica } = await registrar(tramiteId, parsed.data, req.user?.sub ?? null, clave);
+    if (!replica) {
+      await audit(req, {
+        action: 'create', resource: 'flito_tramite_viaje_logistica', resourceId: viaje.id, detail: detalleCreado(viaje, idFlit),
+      });
+    }
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json(viajePara(alcance, viaje));
   } catch (e) { fallo(res, e); }
+});
+
+/**
+ * ADR-0065 (Épica #15055, B3): lo que se elige al registrar — las causales de viaje adicional y los proveedores de logística
+ * activos. Solo personal de FLITO: la lista de proveedores no sale a ningún enlace, tampoco al de una compañía. Sin PII.
+ */
+router.get('/viajes/opciones', soloSinEnlace(), exigirFuncion('logistica.viajes.registrar'), async (_req: Request, res: Response) => {
+  const [causales, proveedores] = await Promise.all([listarCausalesViaje(), selectorProveedores('logistica')]);
+  const cuerpo: OpcionesViajeDto = { causales, proveedores };
+  // Sin caché: una causal o un proveedor recién desactivado no se puede seguir ofreciendo.
+  res.set('Cache-Control', 'no-store');
+  res.json(cuerpo);
 });
 
 /**
  * HU #14127 — registro masivo: N LT identificadas por la PLACA del vehículo (la LT es del vehículo, ADR-0030
  * §17.2; la placa es PII y va en el body), cada una con su valor. El valor de cada item se valida
- * APARTE (negativo o vacío rechaza solo esa LT, AC3); lo estructural (tope, uuid, motivo) es 400.
- * Idempotencia opcional por `Idempotency-Key` (AC5): repetirla devuelve la respuesta guardada.
+ * APARTE (vacío, cero o negativo rechaza solo esa LT, AC3 y R19); lo estructural (tope, uuid) y lo común (la causal y quién
+ * hace los viajes) falla toda la petición.
+ * Idempotencia opcional por `Idempotency-Key` (AC5): repetirla devuelve la respuesta guardada. Si la tanda se cortó a la
+ * mitad no hay respuesta guardada: el reintento registra lo que faltaba y devuelve también lo que ya estaba (R20).
  */
-const masivoSchema = z.object({
+const tanda = {
   items: z.array(z.object({ placa: z.string(), valor: z.unknown().optional() }).strict(), {
     error: 'debe ser una lista de LT',
   }).min(1, 'debe traer al menos una LT')
     .max(MAX_LT_POR_OPERACION, `no puede superar ${MAX_LT_POR_OPERACION} LT por operación`),
-  ...motivoYDetalle,
-}).strict().superRefine((d, ctx) => {
-  if (d.motivo === 'otro' && d.motivoDetalle === undefined) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['motivoDetalle'], message: 'es obligatorio cuando el motivo es «otro»' });
-  }
-});
+  ...causal,
+};
+const masivoSchema = z.discriminatedUnion('gestor', [
+  z.object({ ...tanda, gestor: z.literal('proveedor_de_la_compania') }).strict(),
+  z.object({ ...tanda, ...delProveedor }).strict(),
+  z.object({ ...tanda, ...deUnTercero }).strict(),
+], unaDe('proveedor_de_la_compania', 'proveedor', 'tercero'));
 
 router.post('/viajes/masivo', cerradaAlProveedor(), exigirFuncion('logistica.viajes.registrar'), viajesMasivoLimiter, async (req: Request, res: Response) => {
   const parsed = masivoSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: mensajeDe(parsed.error) }); return; }
-  const usuarioId = req.user?.sub ?? null;
-  const claveBruta = req.header('Idempotency-Key')?.trim();
-  const clave = claveBruta ? `viajes-masivo:${usuarioId ?? 'anon'}:${claveBruta.slice(0, 120)}` : undefined;
+  if (!parsed.success) { res.status(400).json(cuerpoInvalido(parsed.error)); return; }
+  res.set('Cache-Control', 'no-store');
+  const claveBruta = claveDe(req);
+  const clave = claveBruta && `viajes-masivo:${usuarioDe(req)}:${claveBruta}`;
   if (clave) {
     const previa = await buscarIdempotencia(clave);
     if (previa) { res.status(previa.status).json(previa.body); return; }
   }
   const alcance = await alcanceDe(req);
+  const { items, ...comun } = parsed.data;
   const rechazadosDeEntrada: RechazoMasivo[] = [];
   const validos: ItemMasivo[] = [];
   const vistas = new Set<string>();
-  for (const it of parsed.data.items) {
+  for (const it of items) {
     const placa = normPlaca(it.placa);
     const valor = valorManualSchema.safeParse(it.valor);
     const rechazo = (motivo: string, codigo: string) => rechazadosDeEntrada.push({ placa, motivo, codigo });
@@ -156,24 +213,26 @@ router.post('/viajes/masivo', cerradaAlProveedor(), exigirFuncion('logistica.via
     else if (!valor.success) rechazo(`Valor inválido: ${valor.error.issues.map((i) => i.message).join('; ')}`, 'VALOR_INVALIDO');
     else { vistas.add(placa); validos.push({ placa, valor: valor.data }); }
   }
-  const { motivo, motivoDetalle } = parsed.data;
-  const r = await registrarMasivo(validos, { motivo, motivoDetalle }, usuarioId,
-    (id) => enAlcanceLogistica('tramite', id, alcance));
-  // Sin PII en el rastro: el `detail` lleva idFlit, número, modo y valor; la placa no se registra.
-  for (const c of r.creados) {
-    await audit(req, {
-      action: 'create', resource: 'flito_tramite_viaje_logistica', resourceId: c.viaje.id,
-      detail: `Viaje adicional #${c.viaje.numero} (${c.viaje.modo}, ${c.viaje.valor}) registrado en el trámite ${c.idFlit} (masivo)`,
+  try {
+    const r = await registrarMasivo(validos, comun, req.user?.sub ?? null, {
+      permitido: (id) => enAlcanceLogistica('tramite', id, alcance),
+      clave,
+      // Sin PII en el rastro: el `detail` lleva idFlit, número, modo y valor; la placa no se registra.
+      alCrear: ({ viaje, idFlit }) => audit(req, {
+        action: 'create', resource: 'flito_tramite_viaje_logistica', resourceId: viaje.id, detail: detalleCreado(viaje, idFlit, ' (masivo)'),
+      }),
     });
-  }
-  const cuerpo = {
-    solicitadas: parsed.data.items.length,
-    creados: r.creados.map(({ placa, tramiteId, idFlit, viaje }) => ({ placa, tramiteId, idFlit, viaje })),
-    rechazados: [...rechazadosDeEntrada, ...r.rechazados],
-  };
-  const status = r.creados.length > 0 ? 201 : 200;
-  if (clave) await guardarIdempotencia(clave, status, cuerpo);
-  res.status(status).json(cuerpo);
+    const cuerpo = {
+      solicitadas: items.length,
+      creados: r.creados.map(({ placa, tramiteId, idFlit, viaje, envioExterno }) => ({
+        placa, tramiteId, idFlit, viaje: viajePara(alcance, viaje), envioExterno: esProyeccionCliente(alcance) ? null : envioExterno,
+      })),
+      rechazados: [...rechazadosDeEntrada, ...r.rechazados],
+    };
+    const status = r.creados.length > 0 ? 201 : 200;
+    if (clave) await guardarIdempotencia(clave, status, cuerpo);
+    res.status(status).json(cuerpo);
+  } catch (e) { fallo(res, e); }
 });
 
 router.delete('/tramites/:tramiteId/viajes/:viajeId', cerradaAlProveedor(), exigirFuncion('logistica.viajes.quitar'), async (req: Request, res: Response) => {

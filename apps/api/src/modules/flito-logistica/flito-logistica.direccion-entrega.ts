@@ -9,12 +9,13 @@
 //   · `{ libre, guardar: false }` → la escrita, sin tocar la libreta (`direccionId: null`);
 //   · `{ libre, guardar: true }` → además la agrega a la libreta (`insertarEnLibreta`). Un 409 de alias o de tope hace
 //     fallar TODO: la transacción del llamador se revierte y no se programa nada. Sin predeterminada activa, la guardada
-//     queda como predeterminada (P1, D7);
+//     queda como predeterminada (P1, D7). Con la libreta de solo lectura para quien programa (ADR-0065, R41) → 403
+//     `LIBRETA_SOLO_LECTURA`, y tampoco se programa nada;
 //   · `null` → `null`: el acta queda sin dirección y no bloquea (AC6).
 //
 // `direccionPredeterminadaDe` — CONTRATO para B2a (cierre de OT «directo al cliente», opción A de UX §13): la
 // predeterminada ACTIVA de la libreta (`flito_cliente_direcciones`) o `null` si no hay: el acta queda sin dirección y el
-// cierre nunca se bloquea. NO cae a la ficha (`clients.address` + `clients.city`) — Épica #15055, decisión de la ronda de
+// cierre nunca se bloquea. La usa también el viaje manual al cliente (ADR-0065, R40). NO cae a la ficha (`clients.address` + `clients.city`) — Épica #15055, decisión de la ronda de
 // cierre: la ficha solo es una propuesta editable en `SelectorDireccion` (web), nunca una dirección copiada sin que nadie
 // la elija. Se pasa tal cual a `crearTramo({ direccionEntrega })`.
 //
@@ -29,7 +30,7 @@ import {
 } from '@operaciones/shared-types';
 import { flitoClienteDirecciones } from '../../db/schema.js';
 import { LogisticaError, type DbOrTx } from './flito-logistica.base.js';
-import { insertarEnLibreta, type FilaDireccion } from './flito-logistica-direcciones.service.js';
+import { insertarEnLibreta, LibretaSoloLecturaError, type FilaDireccion } from './flito-logistica-direcciones.service.js';
 
 const D = flitoClienteDirecciones;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,9 +75,12 @@ function datosLibres(l: DireccionEntregaLibre) {
   };
 }
 
-/** Ver la cabecera. `usuarioId` firma el alta en la libreta cuando `guardar: true`. */
+/**
+ * Ver la cabecera. `usuarioId` firma el alta en la libreta cuando `guardar: true`; `soloLectura` (`libretaSoloLectura`, con la
+ * compañía ya bloqueada por el llamador) la impide.
+ */
 export async function resolverDireccionEntrega(
-  tx: DbOrTx, d: { companiaId: number; cuerpo: DireccionEntregaCuerpo; usuarioId: number },
+  tx: DbOrTx, d: { companiaId: number; cuerpo: DireccionEntregaCuerpo; usuarioId: number; soloLectura: boolean },
 ): Promise<DireccionResuelta | null> {
   const { cuerpo } = d;
   if (cuerpo === null) return null;
@@ -90,6 +94,7 @@ export async function resolverDireccionEntrega(
   }
   const datos = datosLibres(cuerpo.libre);
   if (!cuerpo.guardar) return { direccionId: null, ...datos };
+  if (d.soloLectura) throw new LibretaSoloLecturaError();
   const alias = limpio(cuerpo.libre.alias);
   if (!alias) throw new DireccionEntregaIncompletaError('El alias es obligatorio para guardar la dirección');
   const fila = await insertarEnLibreta(tx, { companiaId: d.companiaId, datos: { alias, ...datos }, usuarioId: d.usuarioId });

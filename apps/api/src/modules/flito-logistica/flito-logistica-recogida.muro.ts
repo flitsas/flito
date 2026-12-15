@@ -21,7 +21,7 @@ import { clients, flitoExcepcionesAutogestion, flitoTramites, users, vehicles } 
 import { exigirTramiteVivo, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import {
-  CONCEPTO_EXCEPCION, ExcepcionError, insertarExcepcionLogistica, LogisticaEnRecogidaError, revocar,
+  CONCEPTO_EXCEPCION, ExcepcionError, insertarExcepcionLogistica, LogisticaConViajesError, LogisticaEnRecogidaError, revocar,
 } from '../flito-excepciones/flito-excepciones.service.js';
 import { liquidacionDe } from '../flito-liquidacion/flito-liquidacion.service.js';
 import { excepcionLogisticaViva } from '../flito-liquidacion/gestiona-logistica.js';
@@ -29,7 +29,7 @@ import { estadoPoolSql } from './flito-logistica.aprobado.js';
 import type { DbOrTx, LogisticaCtx } from './flito-logistica.base.js';
 import { fechaEstadoSql, motivoNoEntraSql, reglaCompaniaSql } from './flito-logistica.elegibilidad.js';
 import { dePlaca } from './flito-logistica.escaneo.js';
-import { EnRecogidaError, NoAgregableError, NoAgregadaError, SinTramiteError, VariosTramitesError } from './flito-logistica-recogida.errors.js';
+import { ConViajesAdicionalesError, EnRecogidaError, NoAgregableError, NoAgregadaError, SinTramiteError, VariosTramitesError } from './flito-logistica-recogida.errors.js';
 
 /** `BuscarMuroCuentaCuerpo` ya validado, con sus defectos puestos. Con `placa` (normalizada) la ventana se ignora. */
 export interface CriteriosMuro {
@@ -180,7 +180,8 @@ function sinNadaQueAgregar(filas: readonly FilaLeida[]): AgregarACuentaDto {
 
 /**
  * Revoca el agregado vivo del trámite (también el que se creó desde Trámites: es la misma excepción). Lanza
- * `NoAgregadaError` si la fila no está `agregada` y `EnRecogidaError` si sus documentos ya salieron a recogida.
+ * `NoAgregadaError` si la fila no está `agregada`, `EnRecogidaError` si sus documentos ya salieron a recogida y, después,
+ * `ConViajesAdicionalesError` si tiene viajes adicionales (ADR-0065, R22).
  */
 export async function quitarDeCuenta(tramiteId: string, ctx: LogisticaCtx): Promise<QuitarDeCuentaDto> {
   const [previa] = await leerMuro(db).where(and(enElMuro(), eq(T.id, tramiteId)));
@@ -190,6 +191,7 @@ export async function quitarDeCuenta(tramiteId: string, ctx: LogisticaCtx): Prom
     await revocar(tramiteId, CONCEPTO_EXCEPCION.LOGISTICA, MOTIVO_QUITAR, ctx);
   } catch (e) {
     if (e instanceof LogisticaEnRecogidaError) throw new EnRecogidaError();
+    if (e instanceof LogisticaConViajesError) throw new ConViajesAdicionalesError(e.message);
     if (e instanceof ExcepcionError && e.status === 404) throw new NoAgregadaError(); // otra petición la quitó antes
     throw e;
   }

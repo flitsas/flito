@@ -122,18 +122,18 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
       expect(await marcas(m)).toEqual(['Bodega:false', 'Oficina:true', 'Sede:false']); // P5: en la misma transacción
 
       await expect(svc.crearDireccion(m.cia, { datos: datos('BODEGA') }, admin(m))).rejects.toMatchObject({ status: 409, codigo: 'DIRECCION_ALIAS_REPETIDO' });
-      await expect(svc.actualizarDireccion(b.id, { alias: 'oficina' }, m.op)).rejects.toMatchObject({ status: 409, codigo: 'DIRECCION_ALIAS_REPETIDO' });
-      await expect(svc.actualizarDireccion(b.id, { alias: 'SEDE' }, m.op)).resolves.toMatchObject({ alias: 'SEDE' }); // consigo misma no choca
-      await svc.actualizarDireccion(a.id, { predeterminada: true }, m.op);
+      await expect(svc.actualizarDireccion(b.id, { alias: 'oficina' }, admin(m))).rejects.toMatchObject({ status: 409, codigo: 'DIRECCION_ALIAS_REPETIDO' });
+      await expect(svc.actualizarDireccion(b.id, { alias: 'SEDE' }, admin(m))).resolves.toMatchObject({ alias: 'SEDE' }); // consigo misma no choca
+      await svc.actualizarDireccion(a.id, { predeterminada: true }, admin(m));
       expect(await marcas(m)).toEqual(['Bodega:true', 'Oficina:false', 'SEDE:false']);
 
-      await expect(svc.desactivarDireccion(a.id, m.op)).resolves.toMatchObject({ activa: false, predeterminada: false });
+      await expect(svc.desactivarDireccion(a.id, admin(m))).resolves.toMatchObject({ activa: false, predeterminada: false });
       // Minimización (Ley 1581, docs/privacy/retencion-flito-logistica.md): la desactivada pierde el contacto.
       const [fila] = await m.tx`SELECT activa, predeterminada, actualizado_por_id, contacto_nombre, contacto_telefono
         FROM flito_cliente_direcciones WHERE id = ${a.id}`;
       expect(fila).toEqual({ activa: false, predeterminada: false, actualizado_por_id: m.op, contacto_nombre: null, contacto_telefono: null });
-      await expect(svc.desactivarDireccion(a.id, m.op)).rejects.toMatchObject({ status: 404, codigo: 'DIRECCION_NO_ENCONTRADA' });
-      await expect(svc.actualizarDireccion(a.id, { alias: 'Otra' }, m.op)).rejects.toMatchObject({ status: 404 });
+      await expect(svc.desactivarDireccion(a.id, admin(m))).rejects.toMatchObject({ status: 404, codigo: 'DIRECCION_NO_ENCONTRADA' });
+      await expect(svc.actualizarDireccion(a.id, { alias: 'Otra' }, admin(m))).rejects.toMatchObject({ status: 404 });
 
       // El alias de la desactivada queda libre y, sin predeterminada activa, la nueva la toma.
       await expect(svc.crearDireccion(m.cia, { datos: datos('bodega') }, admin(m))).resolves.toMatchObject({ predeterminada: true });
@@ -141,7 +141,7 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
       expect(libreta.direcciones.map((d) => `${d.alias}:${d.predeterminada}`)).toEqual(['bodega:true', 'Oficina:false', 'SEDE:false']);
       expect(libreta.ficha).toEqual({ direccion: 'Carrera 50 # 10-20', municipio: 'Medellín' });
       // UX §3: la predeterminada primero, aunque no sea la primera por alias.
-      await svc.actualizarDireccion(b.id, { predeterminada: true }, m.op);
+      await svc.actualizarDireccion(b.id, { predeterminada: true }, admin(m));
       const reordenada = await svc.direccionesDeCompania(m.cia, { enlace: 'ninguno' });
       expect(reordenada.direcciones.map((d) => `${d.alias}:${d.predeterminada}`)).toEqual(['SEDE:true', 'bodega:false', 'Oficina:false']);
     });
@@ -170,14 +170,44 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
     });
   });
 
+  it('R41 y R42 (ADR-0065): apagada con logística pendiente, su proveedor la ve y no la cambia; Operaciones sí; al encenderla, vuelve', async () => {
+    await conMundo(async (m) => {
+      const cia = m.autogestionada;
+      const deA = { usuarioId: m.op, alcance: { enlace: 'proveedor' as const, proveedorId: m.A } };
+      // Un trámite agregado a la cuenta y aún sin entregar: por él, la compañía apagada sigue al alcance de su proveedor.
+      const [v] = await m.tx`INSERT INTO vehicles (plate) VALUES (${`Y${sello().slice(-6)}`}) RETURNING id`;
+      const [t] = await m.tx`INSERT INTO flito_tramites (id_flit, sincronizado_en, vehiculo_id, compania_id, compania_nit, organismo_codigo, flit_estado)
+        VALUES (${`F${sello()}`}, now(), ${v!.id}, ${cia}, '900', ${m.org}, 'Aprobado') RETURNING id`;
+      await m.tx`INSERT INTO flito_excepciones_autogestion (tramite_id, concepto, motivo, creado_por_id) VALUES (${t!.id}, 'logistica', 'Agregado a la cuenta', ${m.op})`;
+
+      const sede = await svc.crearDireccion(cia, { datos: datos('Sede') }, admin(m)); // Operaciones, con la compañía apagada
+      const bodega = await svc.crearDireccion(cia, { datos: datos('Bodega') }, admin(m));
+      const escrituras = (alias: string) => [
+        () => svc.crearDireccion(cia, { datos: datos(alias) }, deA),
+        () => svc.actualizarDireccion(sede.id, { municipio: 'Otro' }, deA),
+        () => svc.actualizarDireccion(bodega.id, { predeterminada: true }, deA),
+        () => svc.desactivarDireccion(bodega.id, deA),
+      ];
+      await expect(svc.direccionesDeCompania(cia, deA.alcance)).resolves.toMatchObject({ soloLectura: true, direcciones: [{ alias: 'Sede' }, { alias: 'Bodega' }] });
+      await expect(svc.direccionesDeCompania(cia, { enlace: 'ninguno' })).resolves.toMatchObject({ soloLectura: false });
+      for (const escribir of escrituras('Nueva')) await expect(escribir()).rejects.toMatchObject({ status: 403, codigo: 'LIBRETA_SOLO_LECTURA' });
+      expect(await marcas(m, cia)).toEqual(['Bodega:false', 'Sede:true']);
+
+      await m.tx`UPDATE clients SET logistica_autogestionable = false WHERE id = ${cia}`;
+      await expect(svc.direccionesDeCompania(cia, deA.alcance)).resolves.toMatchObject({ soloLectura: false });
+      for (const escribir of escrituras('Nueva')) await expect(escribir()).resolves.toMatchObject({ companiaId: cia });
+      expect(await marcas(m, cia)).toEqual(['Nueva:false', 'Sede:false']);
+    });
+  });
+
   it('resolver: `direccionId` ajeno, inactivo o inexistente → 422; `guardar: true` en el tx del llamador, con su 409', async () => {
     await conMundo(async (m) => {
       const propia = await svc.crearDireccion(m.cia, { datos: datos('Sede', { contactoTelefono: '3000000101' }) }, admin(m));
       const deOtra = await svc.crearDireccion(m.otra, { datos: datos('Sede') }, admin(m)); // mismo proveedor, otra compañía
       const vieja = await svc.crearDireccion(m.cia, { datos: datos('Vieja') }, admin(m));
-      await svc.desactivarDireccion(vieja.id, m.op);
+      await svc.desactivarDireccion(vieja.id, admin(m));
       const resolver = (cuerpo: Parameters<typeof resolverDireccionEntrega>[1]['cuerpo']) =>
-        resolverDireccionEntrega(actual.db as never, { companiaId: m.cia, cuerpo, usuarioId: m.op });
+        resolverDireccionEntrega(actual.db as never, { companiaId: m.cia, cuerpo, usuarioId: m.op, soloLectura: false });
 
       for (const id of [deOtra.id, vieja.id, randomUUID()]) {
         await expect(resolver({ direccionId: id })).rejects.toMatchObject({ status: 422, codigo: 'DIRECCION_ENTREGA_NO_DISPONIBLE' });
@@ -228,7 +258,7 @@ describe.skipIf(!URL_BASE)('libreta de direcciones (PostgreSQL, tx con ROLLBACK)
         direccion_id: sede.id, contacto_nombre: 'Laura Demo', contacto_telefono: '3000000101', contacto_documento: '900',
       });
       // Editar la libreta no cambia lo que ya salió en el acta (es una copia).
-      await svc.actualizarDireccion(sede.id, { direccion: 'Calle nueva', contactoTelefono: null }, m.op);
+      await svc.actualizarDireccion(sede.id, { direccion: 'Calle nueva', contactoTelefono: null }, admin(m));
       expect(await copia()).toMatchObject({ direccion_entrega: 'Calle Sede', contacto_telefono: '3000000101' });
       // La app nunca borra; si alguien borra a mano, el acta conserva la copia y suelta el id.
       await m.tx`DELETE FROM flito_cliente_direcciones WHERE id = ${sede.id}`;

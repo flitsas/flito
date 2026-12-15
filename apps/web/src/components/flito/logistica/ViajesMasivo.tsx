@@ -1,47 +1,48 @@
-// Pestaña «Viajes adicionales» de la consola de Logística (HU #14128, Feature #14095, Épica 13758).
-// Diseño aprobado: `docs/ux/viajes-adicionales-masivo-14128-slim.md`.
+// «Configuración › Viajes adicionales» de la consola de Logística: registro por placa (HU #14128, Feature #14095; Épica
+// #15055, B3, ADR-0065). Diseño: `docs/ux/logistica-viajes-mes-proveedor-15055-slim.md` §4.
 //
-// Las placas se pegan o se escriben (no hay listado de LT). Cada fila lleva su valor; un valor común se
-// aplica a las seleccionadas y cada fila sigue editable. El envío es UNA solicitud con `Idempotency-Key`:
-// «Reintentar» tras un fallo de red reutiliza la llave (no duplica); cualquier edición la renueva.
-// La placa vive solo en el estado y en el body: nunca en URL, localStorage ni consola.
+// Las placas se pegan o se escriben. El motivo y quién hizo los viajes son comunes a la tanda; cada fila lleva su valor, y un
+// valor común se aplica a las seleccionadas. El envío es UNA solicitud con `Idempotency-Key`: «Reintentar» tras un fallo de
+// red reutiliza la llave (no duplica); cualquier edición la renueva. La placa vive solo en el estado y en el body: nunca en
+// URL, localStorage ni consola.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { iconoComo } from '../../flit/kit/iconoComo';
-const X = iconoComo('cerrar');
-import type { MotivoViajeLogistica } from '@operaciones/shared-types';
-import { api, ApiError } from '../../../lib/api';
+import { useEffect, useId, useRef, useState } from 'react';
+import { api } from '../../../lib/api';
+import { SIN_MOTIVOS, SIN_PROVEEDORES, errorDeValor, limpiarValor } from '../../../lib/viajesLogistica';
 import {
-  MAX_DETALLE, OPCIONES_MOTIVO,
-} from '../../../lib/viajesLogistica';
-import {
-  MAX_PLACAS_MASIVO, RUTA_VIAJES_MASIVO, errorDeValor, falloDeSolicitud, limpiarValor, parsearPlacas, plural,
-  repartirPegado, textoDeRechazo, textoDeSobrantes, CODIGOS_CORREGIBLES,
-  type FalloSolicitud, type RespuestaMasivo,
+  CODIGOS_CORREGIBLES, COMUN_VACIO, MAX_PLACAS_MASIVO, RUTA_VIAJES_MASIVO, cuerpoMasivo, erroresDeComun, falloDeSolicitud,
+  parsearPlacas, plural, repartirPegado, textoDeRechazo, textoDeSobrantes,
+  type ComunMasivo, type FalloSolicitud, type RespuestaMasivo,
 } from '../../../lib/viajesMasivo';
+import { nuevaKey } from '../../../lib/viajesCliente';
+import { ErrorVista } from '../../flit/Cargador';
+import InlineAlert from '../../flit/InlineAlert';
+import { Icono } from '../../flit/kit/Icono';
+import Placa from '../../flit/Placa';
 import { toastOk } from '../../flit/ToastFlito';
 import {
-  FlitCard, FlitEmpty, FlitField, flitBtnIconoSm, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary,
-  flitBtnSecondaryStyle, flitInp,
+  FlitCard, FlitEmpty, flitBtnIconoSm, flitBtnPrimary, flitBtnSecondary, flitBtnSecondarySm, flitInp,
 } from '../../flit/flitPageKit';
+import { ROTULO, TINTA_2 } from './hoy/piezasHoy';
+import { ERROR_CAMPO } from './piezasTramos';
 import ResumenViajesMasivo from './ResumenViajesMasivo';
+import TandaMasivo from './TandaMasivo';
+import { useOpcionesViaje } from './useOpcionesViaje';
 
-const MUTED = { color: 'var(--color-text-tertiary)' } as const;
-const PELIGRO = { color: 'var(--kit-rojo-texto)' } as const;
-const CHECK = { accentColor: 'var(--color-action)' } as const;
+const CASILLA = 'flit-focus size-4 shrink-0 accent-[var(--kit-azul)]';
 
-interface Fila { id: number; placa: string; valor: string; sel: boolean; aviso?: string }
+/** `aviso`: por qué no se registró en la tanda anterior, hasta que se corrige. */
+interface Fila { id: number; placa: string; valor: string; sel: boolean; aviso?: { codigo: string; texto: string } }
 type Foco = 'lista' | 'primaria' | 'texto' | 'titulo';
 
 export default function ViajesMasivo() {
   const idTexto = useId();
-  const idComun = useId();
-  const idMotivo = useId();
+  const { opciones, error: errorOpciones, releer } = useOpcionesViaje();
   const [texto, setTexto] = useState('');
   const [filas, setFilas] = useState<Fila[]>([]);
-  const [comun, setComun] = useState('');
-  const [motivo, setMotivo] = useState<MotivoViajeLogistica | ''>('');
-  const [detalle, setDetalle] = useState('');
+  /** «Mismo valor para varias»: se escribe una vez y se aplica a las seleccionadas. */
+  const [valorComun, setValorComun] = useState('');
+  const [comun, setComun] = useState<ComunMasivo>(COMUN_VACIO);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [fallo, setFallo] = useState<FalloSolicitud | null>(null);
@@ -61,13 +62,19 @@ export default function ViajesMasivo() {
   const seleccionadas = filas.filter((f) => f.sel);
   const listas = seleccionadas.filter((f) => errorDeValor(f.valor) === null);
   const sinValor = seleccionadas.length - listas.length;
-  const detalleFalta = motivo === 'otro' && detalle.trim() === '';
-  const puedeEnviar = !enviando && listas.length > 0 && sinValor === 0 && motivo !== '' && !detalleFalta;
+  const faltaComun = opciones ? Object.values(erroresDeComun(comun, opciones))[0] ?? null : null;
+  const puedeEnviar = !enviando && !!opciones && listas.length > 0 && sinValor === 0 && !faltaComun;
   const llena = filas.length >= MAX_PLACAS_MASIVO;
 
-  // Cualquier cambio de la lista o del motivo es otra operación: llave nueva.
+  // Cualquier cambio de la lista, del motivo o de quién los hizo es otra operación: llave nueva.
   const editar = () => { llave.current = null; setFallo(null); };
   const cambiarFilas = (fn: (f: Fila[]) => Fila[]) => { editar(); setFilas(fn); };
+  const cambiarComun = (parte: Partial<ComunMasivo>) => {
+    editar();
+    setComun((c) => ({ ...c, ...parte }));
+    // «Sin proveedor» se arregla eligiendo quién lo hizo: al elegirlo, el aviso de esas filas se va.
+    if (parte.quien) setFilas((fs) => fs.map((f) => (f.aviso?.codigo === 'SIN_PROVEEDOR' ? { ...f, aviso: undefined } : f)));
+  };
 
   useEffect(() => {
     if (todasRef.current) todasRef.current.indeterminate = seleccionadas.length > 0 && seleccionadas.length < filas.length;
@@ -96,14 +103,14 @@ export default function ViajesMasivo() {
     const partes: string[] = [];
     if (r.repetidas > 0) partes.push(`${r.repetidas === 1 ? 'Se omitió' : 'Se omitieron'} ${plural(r.repetidas, 'placa repetida', 'placas repetidas')}.`);
     if (r.sobrantes.length > 0) {
-      partes.push(`Se agregaron ${plural(r.nuevas.length, 'placa', 'placas')}. Quedan ${r.sobrantes.length} por fuera: regístralas en otra tanda cuando termines esta.`);
+      partes.push(`Se agregaron ${plural(r.nuevas.length, 'placa', 'placas')}. Quedan ${r.sobrantes.length} por fuera: regístrelas en otra tanda cuando termine esta.`);
     }
     setAviso(partes.length ? partes.join(' ') : null);
     if (r.nuevas.length > 0) foco.current = 'lista';
   };
 
   const aplicarComun = () => {
-    const v = limpiarValor(comun);
+    const v = limpiarValor(valorComun);
     cambiarFilas((fs) => fs.map((f) => (f.sel ? { ...f, valor: v, aviso: undefined } : f)));
     toastOk(`Valor aplicado a ${plural(seleccionadas.length, 'placa', 'placas')}.`, { id: 'viajes-masivo-valor' });
   };
@@ -122,28 +129,28 @@ export default function ViajesMasivo() {
   };
 
   const enviar = async () => {
-    if (!puedeEnviar) return;
-    llave.current ??= crypto.randomUUID();
-    const items = listas.map((f) => ({ placa: f.placa, valor: Number(f.valor) }));
+    if (!puedeEnviar || !opciones) return;
+    llave.current ??= nuevaKey();
+    const cuerpo = cuerpoMasivo(listas, comun, opciones.causales);
     enviadas.current = new Map(listas.map((f) => [f.placa, f.valor]));
     setEnviando(true);
     setFallo(null);
     setAviso(null);
     try {
-      const r = await api.post<RespuestaMasivo>(
-        RUTA_VIAJES_MASIVO,
-        { items, motivo, ...(motivo === 'otro' ? { motivoDetalle: detalle.trim() } : {}) },
-        { 'Idempotency-Key': llave.current },
-      );
+      const r = await api.post<RespuestaMasivo>(RUTA_VIAJES_MASIVO, cuerpo, { 'Idempotency-Key': llave.current });
       // Lo enviado sale de la lista de trabajo: lo registrado ya está hecho y lo rechazado queda en el resumen
-      // (las corregibles vuelven con «Corregir y reintentar»). Lo no seleccionado se queda.
-      const enviadasAhora = new Set(items.map((i) => i.placa));
+      // (las corregibles vuelven con «Corregir»). Lo no seleccionado se queda.
+      const enviadasAhora = new Set(cuerpo.items.map((i) => i.placa));
       setFilas((fs) => fs.filter((f) => !enviadasAhora.has(f.placa)));
       setResultado(r);
       llave.current = null;
       foco.current = 'titulo';
     } catch (e) {
-      setFallo(falloDeSolicitud(e instanceof ApiError ? e.status : 0));
+      const f = falloDeSolicitud(e);
+      if (f.campo === 'motivo') cambiarComun({ motivoId: '' });
+      if (f.campo === 'proveedor') cambiarComun({ proveedorId: '' });
+      setFallo(f);
+      if (f.releerOpciones) releer();
     } finally {
       setEnviando(false);
     }
@@ -158,7 +165,8 @@ export default function ViajesMasivo() {
     setFilas((fs) => [
       ...fs,
       ...volver.map((r) => ({
-        id: sigId.current++, placa: r.placa, valor: enviadas.current.get(r.placa) ?? '', sel: true, aviso: textoDeRechazo(r),
+        id: sigId.current++, placa: r.placa, valor: enviadas.current.get(r.placa) ?? '', sel: true,
+        aviso: { codigo: r.codigo, texto: textoDeRechazo(r) },
       })),
     ]);
     setResultado(null);
@@ -167,155 +175,142 @@ export default function ViajesMasivo() {
 
   const nueva = () => {
     llave.current = null;
-    setFilas([]); setTexto(''); setComun(''); setMotivo(''); setDetalle('');
+    setFilas([]); setTexto(''); setValorComun(''); setComun(COMUN_VACIO);
     setAviso(null); setFallo(null); setResultado(null);
     foco.current = 'texto';
   };
 
-  const motivoFalta = useMemo(() => {
-    if (sinValor > 0) return `Falta el valor en ${plural(sinValor, 'placa seleccionada', 'placas seleccionadas')}.`;
+  /** Por qué no se puede registrar todavía. Sin motivos o sin proveedores activos ya lo dice el propio campo. */
+  const queFalta = () => {
+    if (sinValor > 0) {
+      const vacias = seleccionadas.every((f) => f.valor.trim() === '' || errorDeValor(f.valor) === null);
+      const cuantas = plural(sinValor, 'placa seleccionada', 'placas seleccionadas');
+      return vacias ? `Falta el valor en ${cuantas}.` : `Revise el valor de ${cuantas}.`;
+    }
     if (seleccionadas.length === 0) return 'Seleccione al menos una placa.';
-    if (motivo === '') return 'Elija el motivo del viaje.';
-    if (detalleFalta) return 'Escriba el detalle del motivo.';
-    return null;
-  }, [sinValor, seleccionadas.length, motivo, detalleFalta]);
+    return faltaComun === SIN_MOTIVOS || faltaComun === SIN_PROVEEDORES ? null : faltaComun;
+  };
 
   if (resultado) {
     return <ResumenViajesMasivo ref={tituloRef} resultado={resultado} onCorregir={corregir} onNueva={nueva} />;
   }
+  const falta = puedeEnviar || enviando ? null : queFalta();
 
   return (
     <div className="space-y-4">
       <FlitCard>
-        <p className="mb-3 text-sm" style={MUTED}>Registra el mismo viaje adicional a varias LT, con el valor de cada una.</p>
-        <div className="mb-1 flex items-baseline justify-between gap-3">
-          <label htmlFor={idTexto} className="text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>Placas</label>
-          <span className="text-xs tabular-nums" style={llena ? PELIGRO : MUTED} aria-live="polite">{filas.length} / {MAX_PLACAS_MASIVO}</span>
+        <div className="mb-1.5 flex items-baseline justify-between gap-3">
+          <label htmlFor={idTexto} className={`${ROTULO} !mb-0`}>Placas</label>
+          <span className={`text-xs tabular-nums ${llena ? 'text-[color:var(--flit-danger-ink)]' : TINTA_2}`} aria-live="polite">{filas.length} / {MAX_PLACAS_MASIVO}</span>
         </div>
         <textarea id={idTexto} ref={textoRef} className={flitInp} rows={filas.length ? 2 : 5} value={texto} disabled={enviando}
           placeholder="Pegue una placa por línea. Si copia desde Excel, puede incluir el valor en la segunda columna."
           onChange={(e) => setTexto(e.target.value)} />
         <div className="mt-3">
-          <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
-            disabled={enviando || texto.trim() === '' || llena} onClick={agregar}>
+          <button type="button" className={`${flitBtnSecondary} max-sm:w-full`} disabled={enviando || texto.trim() === '' || llena} onClick={agregar}>
             Agregar a la lista
           </button>
         </div>
       </FlitCard>
 
-      {aviso && (
-        <FlitCard><p role="status" className="text-sm">{aviso}</p></FlitCard>
-      )}
+      {aviso && <FlitCard><p role="status" className="m-0 text-sm">{aviso}</p></FlitCard>}
 
       {filas.length === 0 ? (
         <FlitEmpty>Aún no hay placas en la lista. Pegue o escriba las placas arriba y pulse «Agregar a la lista».</FlitEmpty>
       ) : (
         <FlitCard>
-          <div aria-busy={enviando} className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FlitField label="Motivo del viaje (obligatorio)">
-                <select id={idMotivo} className={flitInp} value={motivo} disabled={enviando}
-                  onChange={(e) => { editar(); setMotivo(e.target.value as MotivoViajeLogistica | ''); }}>
-                  <option value="">Selecciona…</option>
-                  {OPCIONES_MOTIVO.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
-                </select>
-              </FlitField>
-              {motivo === 'otro' && (
-                <FlitField label={`Detalle (obligatorio, máx. ${MAX_DETALLE})`}>
-                  <input className={flitInp} value={detalle} maxLength={MAX_DETALLE} disabled={enviando}
-                    onChange={(e) => { editar(); setDetalle(e.target.value); }} />
-                </FlitField>
-              )}
-            </div>
+          <div aria-busy={enviando}>
+            {errorOpciones && <ErrorVista texto={errorOpciones.mensaje} onReintentar={errorOpciones.reintentable ? releer : undefined} />}
+            {!opciones && !errorOpciones && <EsqueletoTanda />}
+            {opciones && (
+              <TandaMasivo opciones={opciones} comun={comun} onComun={cambiarComun} valor={valorComun} onValor={setValorComun}
+                onAplicar={aplicarComun} haySeleccion={seleccionadas.length > 0} disabled={enviando}
+                errores={fallo?.campo ? { [fallo.campo]: fallo.mensaje } : {}} />
+            )}
 
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="w-full sm:w-56">
-                <label htmlFor={idComun} className="mb-1 block text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                  Valor para todas (COP)
-                </label>
-                <input id={idComun} className={flitInp} inputMode="numeric" value={comun} disabled={enviando}
-                  onChange={(e) => setComun(e.target.value)} placeholder="Ej.: 350000" />
-              </div>
-              <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
-                disabled={enviando || errorDeValor(limpiarValor(comun)) !== null || seleccionadas.length === 0} onClick={aplicarComun}>
-                Aplicar a las seleccionadas
-              </button>
-              <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle}
-                disabled={enviando || seleccionadas.length === 0} onClick={() => quitar(new Set(seleccionadas.map((f) => f.id)))}>
-                Quitar seleccionadas
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-xs font-semibold" style={{ borderColor: 'var(--color-border)' }}>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--color-border)] pb-2 text-xs font-semibold">
               <label className="inline-flex items-center gap-2">
-                <input ref={todasRef} type="checkbox" className="flit-focus size-4" style={CHECK} disabled={enviando}
+                <input ref={todasRef} type="checkbox" className={CASILLA} disabled={enviando}
                   checked={filas.length > 0 && seleccionadas.length === filas.length}
                   onChange={(e) => cambiarFilas((fs) => fs.map((f) => ({ ...f, sel: e.target.checked })))} />
                 Seleccionar todas
               </label>
-              <span className="hidden sm:inline" aria-hidden="true">Valor (COP)</span>
-              <span className="tabular-nums font-normal" style={MUTED}>{seleccionadas.length} de {filas.length} seleccionadas</span>
+              <span className="flex flex-wrap items-center gap-3">
+                <span className={`font-normal tabular-nums ${TINTA_2}`}>{seleccionadas.length} de {filas.length} seleccionadas</span>
+                <button type="button" className={flitBtnSecondarySm} disabled={enviando || seleccionadas.length === 0}
+                  onClick={() => quitar(new Set(seleccionadas.map((f) => f.id)))}>
+                  Quitar seleccionadas
+                </button>
+              </span>
             </div>
 
-            <ul ref={listaRef} className="space-y-2 sm:space-y-0">
+            <ul ref={listaRef} className="m-0 list-none space-y-2 p-0 pt-2 sm:space-y-0">
               {filas.map((f) => {
                 const err = f.sel ? errorDeValor(f.valor) : null;
                 const idErr = `mx-err-${f.id}`;
-                const msg = f.aviso ?? err;
+                const msg = f.aviso?.texto ?? err;
                 return (
-                  <li key={f.id}
-                    className="flex flex-wrap items-start gap-x-3 gap-y-1 rounded-[9px] border p-3 transition-colors hover:bg-[var(--kit-hover)] sm:border-0 sm:px-2 sm:py-1.5"
-                    style={{ borderColor: 'var(--color-border)' }}>
-                    <label className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium tabular-nums sm:h-10 sm:w-40 sm:flex-none">
-                      <input type="checkbox" className="flit-focus size-4" style={CHECK} checked={f.sel} disabled={enviando}
-                        data-nueva={f.id === nuevoId.current || undefined}
+                  <li key={f.id} className="flex items-start gap-3 rounded-[9px] px-2 py-1.5 transition-colors hover:bg-[var(--kit-hover)]">
+                    <label className="flex min-h-10 w-32 flex-none items-center gap-2.5">
+                      <input type="checkbox" className={CASILLA} checked={f.sel} disabled={enviando} aria-label={`Seleccionar ${f.placa}`}
+                        data-nueva={f.id === nuevoId.current ? '1' : undefined}
                         onChange={(e) => cambiarFilas((fs) => fs.map((x) => (x.id === f.id ? { ...x, sel: e.target.checked } : x)))} />
-                      <span className="sr-only">Seleccionar </span>{f.placa}
+                      <Placa placa={f.placa} />
                     </label>
-                    <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1 sm:max-w-xs">
-                      <label htmlFor={`mx-v-${f.id}`} className="mb-1 block text-xs sm:sr-only" style={MUTED}>Valor (COP) de {f.placa}</label>
-                      <input id={`mx-v-${f.id}`} data-valor="1" className={flitInp} inputMode="numeric" value={f.valor} disabled={enviando}
-                        aria-invalid={msg ? true : undefined} aria-describedby={msg ? idErr : undefined}
+                    <div className="min-w-0 flex-1 sm:max-w-xs">
+                      <input data-valor="1" className={flitInp} inputMode="numeric" autoComplete="off" value={f.valor} disabled={enviando}
+                        aria-label={`Valor en pesos de ${f.placa}`} placeholder="Valor en pesos"
+                        aria-invalid={err || f.aviso?.codigo === 'VALOR_INVALIDO' ? true : undefined} aria-describedby={msg ? idErr : undefined}
                         onKeyDown={siguienteValor}
                         onChange={(e) => cambiarFilas((fs) => fs.map((x) => (x.id === f.id ? { ...x, valor: e.target.value, aviso: undefined } : x)))}
                         onBlur={(e) => { const v = limpiarValor(e.target.value); if (v !== f.valor) setFilas((fs) => fs.map((x) => (x.id === f.id ? { ...x, valor: v } : x))); }} />
-                      {msg && <p id={idErr} className="mt-1 text-xs" style={PELIGRO}>{msg}</p>}
+                      {msg && <p id={idErr} className={ERROR_CAMPO}>{msg}</p>}
                     </div>
-                    <button type="button" className={`${flitBtnIconoSm} ml-auto sm:mt-1.5`} aria-label={`Quitar ${f.placa}`}
+                    <button type="button" className={`${flitBtnIconoSm} ml-auto mt-1.5`} aria-label={`Quitar ${f.placa}`}
                       disabled={enviando} onClick={() => quitar(new Set([f.id]))}>
-                      <X size={14} aria-hidden="true" />
+                      <Icono nombre="cerrar" size={14} />
                     </button>
                   </li>
                 );
               })}
             </ul>
 
-            {fallo && (
-              <div role="alert" className="rounded-[9px] border p-3 text-sm" style={{ borderColor: 'var(--kit-rojo-texto)', ...PELIGRO }}>
-                <p>{fallo.mensaje}</p>
-                {fallo.reintentable && (
-                  <button type="button" className={`${flitBtnSecondary} mt-2`} style={flitBtnSecondaryStyle} onClick={() => void enviar()}>
-                    Reintentar
-                  </button>
-                )}
+            {fallo && !fallo.campo && (
+              <div className="mt-4">
+                <InlineAlert tono="danger">
+                  <p className="m-0">{fallo.mensaje}</p>
+                  {fallo.reintentable && (
+                    <div className="mt-3"><button type="button" className={flitBtnSecondarySm} onClick={() => { void enviar(); }}>Reintentar</button></div>
+                  )}
+                </InlineAlert>
               </div>
             )}
             {enviando && (
-              <p role="status" className="text-sm" style={MUTED}>
+              <p role="status" className={`mx-0 mb-0 mt-4 text-sm ${TINTA_2}`}>
                 Registrando {plural(listas.length, 'viaje', 'viajes')}. No cierre ni recargue esta página.
               </p>
             )}
 
-            <div className="flex flex-col items-stretch gap-2 sm:items-end">
-              <button ref={primariaRef} type="button" className={`${flitBtnPrimary} justify-center`} style={flitBtnPrimaryStyle}
-                disabled={!puedeEnviar} onClick={() => void enviar()}>
+            <div className="mt-4 flex flex-col items-stretch gap-2 sm:items-end">
+              <button ref={primariaRef} type="button" className={`${flitBtnPrimary} justify-center`} disabled={!puedeEnviar} onClick={() => { void enviar(); }}>
                 {enviando ? `Registrando ${plural(listas.length, 'viaje', 'viajes')}…` : `Registrar ${plural(listas.length, 'viaje', 'viajes')}`}
               </button>
-              {!puedeEnviar && !enviando && motivoFalta && <p className="text-xs" style={MUTED}>{motivoFalta}</p>}
+              {falta && <p className={`m-0 text-xs ${TINTA_2}`}>{falta}</p>}
             </div>
           </div>
         </FlitCard>
       )}
+    </div>
+  );
+}
+
+/** La forma de la tanda: motivo y valor a un lado, quién hizo los viajes al otro. */
+function EsqueletoTanda() {
+  return (
+    <div role="status" aria-busy="true" aria-label="Cargando los datos del viaje…" data-kit="esqueleto" className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-8">
+      {[0, 1].map((i) => (
+        <div key={i} className="space-y-2"><div className="kit-esqueleto h-3 w-32" /><div className="kit-esqueleto h-24 w-full opacity-60" /></div>
+      ))}
     </div>
   );
 }

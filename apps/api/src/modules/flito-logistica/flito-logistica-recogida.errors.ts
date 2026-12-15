@@ -166,6 +166,10 @@ export class NoAgregadaError extends ErrorMuroCuenta {
 export class EnRecogidaError extends ErrorMuroCuenta {
   constructor() { super('No se puede quitar: sus documentos ya salieron a recogida.', 409, 'EN_RECOGIDA'); }
 }
+/** ADR-0065 (R22): el texto es el de `LogisticaConViajesError`, el mismo que sale en Trámites. */
+export class ConViajesAdicionalesError extends ErrorMuroCuenta {
+  constructor(mensaje: string) { super(mensaje, 409, 'CON_VIAJES_ADICIONALES'); }
+}
 
 export class ProveedorNoEncontradoError extends LogisticaError {
   constructor() { super('El proveedor de logística no existe', 404, undefined, 'PROVEEDOR_NO_ENCONTRADO'); }

@@ -4,7 +4,7 @@
 //   · consola de Logística → pestaña «Direcciones de entrega» (variante `tabla`: tabla desde `lg` y lista por debajo,
 //     con `useDesdeLg()` como `TabActas`; fase 2).
 // API (`direccionesApi`): GET de las activas al montar; alta y edición en `FormDireccion`; «Marcar como predeterminada»
-// y «Desactivar» aquí. Nunca DELETE. Calco de «Motivos de llegada» (tabla del kit, «Editar» + `MenuFila`, confirmación
+// y «Desactivar» aquí. Nunca DELETE. Calco de «Motivos de viaje» (tabla del kit, «Editar» + `MenuFila`, confirmación
 // al desactivar, 404 = toast y recarga) y de «Envío de soportes» (el formulario reemplaza la lista: nunca un modal sobre
 // otro). Cuatro estados: cargando (esqueleto de esta vista), error con «Reintentar», vacío con la primaria dentro, lleno.
 //
@@ -22,7 +22,7 @@ import {
 import { useDesdeLg } from '../../../shell/useDesdeLg';
 import FormDireccion from './FormDireccion';
 import { ApiError } from '../../../../lib/api';
-import { direccionesApi, esDireccionNoEncontrada } from './direccionesApi';
+import { direccionesApi, esDireccionNoEncontrada, esSoloLectura } from './direccionesApi';
 import { COPY_DIRECCIONES as C, TOAST_DIRECCIONES, ordenarDirecciones, textoContacto } from './direccionesUi';
 import { Botonera, DosLineas, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
 
@@ -54,7 +54,7 @@ function Contacto({ d }: { d: DireccionClienteDto }) {
   return <span className={TINTA_2}>Sin contacto</span>;
 }
 
-export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGestionar, variante = 'lista', onSinAcceso }: {
+export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGestionar: conFuncion, variante = 'lista', onSinAcceso }: {
   /** `clients.id` (entero interno, opaco). */
   companiaId: number;
   companiaNombre: string;
@@ -70,6 +70,7 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
   const idDesactivar = useId();
   const [carga, setCarga] = useState<'cargando' | 'error' | 'ok'>('cargando');
   const [lista, setLista] = useState<DireccionClienteDto[]>([]);
+  const [soloLectura, setSoloLectura] = useState(false);
   const [modo, setModo] = useState<Modo>({ tipo: 'lista' });
   const [desactivando, setDesactivando] = useState(false);
   const [marcando, setMarcando] = useState<string | null>(null);
@@ -80,6 +81,8 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
   const agregarRef = useRef<HTMLButtonElement>(null);
   const topeRef = useRef<HTMLDivElement>(null);
   const confirmarRef = useRef<HTMLHeadingElement>(null);
+  /** ADR-0065, R41: al proveedor de una compañía con la logística apagada se le muestra la libreta y no la cambia. */
+  const puedeGestionar = conFuncion && !soloLectura;
   const llena = lista.length >= TOPE_DIRECCIONES_ACTIVAS;
   const predeterminada = lista.find((d) => d.predeterminada) ?? null;
 
@@ -91,6 +94,7 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
       .then((r) => {
         if (n !== pedido.current) return;
         setLista(ordenarDirecciones(r.direcciones));
+        setSoloLectura(r.soloLectura);
         setCarga('ok');
       })
       .catch((e: unknown) => {
@@ -121,12 +125,15 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
 
   const volver = () => { setModo({ tipo: 'lista' }); setEnfocarAgregar(true); };
 
-  /** 404: ya la desactivó otra persona. Toast, lista al día y de vuelta a la lista (calco de «Motivos de llegada»). */
+  /** 404: ya la desactivó otra persona. Toast, lista al día y de vuelta a la lista (calco de «Motivos de viaje»). */
   const recargarPor404 = () => {
     toastError(C.noEncontrada, undefined, { id: TOAST_DIRECCIONES.error });
     volver();
     cargar(true);
   };
+
+  /** 403: apagaron la logística con la pantalla abierta. La libreta queda a la vista, sin acciones y con su porqué. */
+  const pasarASoloLectura = () => { setSoloLectura(true); volver(); };
 
   const alGuardar = (d: DireccionClienteDto, nueva: boolean) => {
     setLista((xs) => ordenarDirecciones([
@@ -145,6 +152,7 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
       toastOk(C.okPredeterminada(r.alias), { id: TOAST_DIRECCIONES.ok });
     } catch (e) {
       if (esDireccionNoEncontrada(e)) recargarPor404();
+      else if (esSoloLectura(e)) pasarASoloLectura();
       else toastError(C.errorPredeterminada(d.alias), undefined, { id: TOAST_DIRECCIONES.error });
     } finally {
       setMarcando(null);
@@ -160,6 +168,7 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
       volver();
     } catch (e) {
       if (esDireccionNoEncontrada(e)) recargarPor404();
+      else if (esSoloLectura(e)) pasarASoloLectura();
       else toastError(C.errorDesactivar(d.alias), undefined, { id: TOAST_DIRECCIONES.error });
     } finally {
       setDesactivando(false);
@@ -175,7 +184,7 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
       <FormDireccion key={editando?.id ?? 'nueva'} companiaId={companiaId} companiaNombre={companiaNombre} editando={editando}
         predeterminadaActual={predeterminada && predeterminada.id !== editando?.id ? predeterminada.alias : null}
         otras={lista.filter((d) => d.id !== editando?.id)} onCancelar={volver} onGuardada={alGuardar}
-        onNoEncontrada={recargarPor404} onTope={() => cargar(true)} />
+        onNoEncontrada={recargarPor404} onTope={() => cargar(true)} onSoloLectura={pasarASoloLectura} />
     );
   }
 
@@ -210,17 +219,24 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
     );
   }
 
+  const avisoSoloLectura = soloLectura && (
+    <div ref={topeRef} tabIndex={-1} className="flit-focus rounded-md">
+      <InlineAlert tono="info"><p className="m-0">{C.soloLectura}</p></InlineAlert>
+    </div>
+  );
+
   // Vacío: un solo mensaje y la primaria dentro. El kit no tiene pin de mapa: `ruta`, el ícono de Logística.
   if (lista.length === 0) {
-    return (
+    return (<>
+      {avisoSoloLectura}
       <Vacio icono="ruta" texto={C.vacio(companiaNombre)} detalle={puedeGestionar ? C.vacioDetalle : C.vacioDetalleSoloVer}
         accion={puedeGestionar
           ? <button ref={agregarRef} type="button" className={flitBtnPrimary} onClick={() => setModo({ tipo: 'nueva' })}>Agregar dirección</button>
           : undefined} />
-    );
+    </>);
   }
 
-  /** «Editar» a la vista y el ⋮ con lo demás (calco de «Motivos de llegada»). */
+  /** «Editar» a la vista y el ⋮ con lo demás (calco de «Motivos de viaje»). */
   const acciones = (d: DireccionClienteDto) => (
     <div className="flex shrink-0 flex-wrap items-center gap-1">
       <button type="button" className={flitBtnSecondarySm} aria-label={`Editar ${d.alias}`}
@@ -250,7 +266,8 @@ export default function LibretaDirecciones({ companiaId, companiaNombre, puedeGe
         )}
       </div>
 
-      {llena && (
+      {avisoSoloLectura}
+      {llena && puedeGestionar && (
         <div id={idTope} ref={topeRef} tabIndex={-1} className="flit-focus rounded-md">
           <InlineAlert tono="info" titulo={C.topeTitulo(companiaNombre)}><p className="m-0">{C.topeDetalle}</p></InlineAlert>
         </div>

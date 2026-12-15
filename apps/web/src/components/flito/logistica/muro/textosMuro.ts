@@ -15,7 +15,13 @@ export const ERROR_CARGA = 'No pudimos cargar el muro de la cuenta. Revise la co
 export const PLACA_VACIA = 'Escriba la placa.';
 export const YA_ENTRA = 'La placa ya está en la cuenta.';
 export const SIN_TRAMITE = 'No hay un trámite con esa placa.';
-export const EN_RECOGIDA = 'No se puede quitar: sus documentos ya salieron a recogida.';
+/** Por qué no sale de la cuenta, por `codigo`: repetir no cambia nada, así que el diálogo solo deja cerrar. */
+const NO_SE_QUITA: Record<string, string> = {
+  EN_RECOGIDA: 'No se puede quitar: sus documentos ya salieron a recogida.',
+  CON_VIAJES_ADICIONALES: 'No se puede quitar: el trámite tiene viajes adicionales. Quítelos primero en el detalle del trámite.',
+};
+/** El texto del rechazo definitivo al quitar, o `null` si el error es otro. También lo usa «Revocar» en Trámites. */
+export const noSeQuita = (e: unknown): string | null => NO_SE_QUITA[codigoDe(e) ?? ''] ?? null;
 export const SIN_PERMISO = 'No tiene permiso para cambiar la cuenta de logística. Si cree que es un error, pida acceso a un administrador.';
 const LIMITE = 'Hizo muchos cambios seguidos. Espere un minuto e intente de nuevo.';
 const NO_VIGENTE = 'El trámite cambió en FLIT y ya no se puede agregar a la cuenta.';

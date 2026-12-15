@@ -240,8 +240,11 @@ export default function ModalEnvio({
       <>
         {sinMensajeros && (
           <div className="mt-3">
-            <InlineAlert tono="warn" titulo="No hay mensajeros activos.">
-              <p className="m-0">Pida a un administrador que active los usuarios de los mensajeros para poder mandar la recogida.</p>
+            <InlineAlert tono="warn" titulo="Ningún mensajero disponible para estos documentos.">
+              <p className="m-0">
+                Aquí salen los usuarios activos del proveedor de logística de cada compañía que pueden entregar actas. Tener
+                entregas pendientes no los quita de la lista. Pida a un administrador que revise esos usuarios.
+              </p>
             </InlineAlert>
           </div>
         )}

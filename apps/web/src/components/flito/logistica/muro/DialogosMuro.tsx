@@ -63,7 +63,7 @@ export function ModalQuitarDeCuenta({ fila, enviando, error, definitivo, foco, o
   fila: FilaMuroCuentaDto;
   enviando: boolean;
   error: string | null;
-  /** No se puede quitar (ya salió a recogida): repetir no cambia nada y solo queda cerrar. */
+  /** No se puede quitar (ya salió a recogida o tiene viajes adicionales): repetir no cambia nada y solo queda cerrar. */
   definitivo: boolean;
   foco: Foco;
   onCerrar: () => void;

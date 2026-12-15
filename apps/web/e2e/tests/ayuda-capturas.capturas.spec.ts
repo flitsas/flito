@@ -42,7 +42,9 @@ import {
   LOGISTICA_DIRECCIONES_COMPANIAS_DEMO, LOGISTICA_DIRECCIONES_DEMO, LOGISTICA_MENSAJEROS_ENTREGA_DEMO,
   LOGISTICA_FACETAS_DEMO, LOGISTICA_MENSAJEROS_DEMO,
   LOGISTICA_TRAMITES_DEMO,
+  LOGISTICA_MOTIVOS_DEMO,
   LOGISTICA_VIAJES_DEMO,
+  LOGISTICA_VIAJES_OPCIONES_DEMO,
   MURO_CUENTA_DEMO,
   RECOGIDA_HOY_DEMO,
   RECOGIDA_MENSAJEROS_DEMO,
@@ -401,15 +403,9 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
         ],
         truncado: false,
       } })],
-      [/\/api\/flito\/logistica\/motivos-llegada$/, () => ({ body: [
-        { id: 'motivo-demo-1', nombre: 'Sin dirección de entrega al recoger', activo: true, orden: 10 },
-        { id: 'motivo-demo-2', nombre: 'Destino lejano (transportadora externa)', activo: true, orden: 20 },
-        { id: 'motivo-demo-3', nombre: 'Otro', activo: true, orden: 30 },
-        { id: 'motivo-demo-4', nombre: 'Documentos incompletos en el organismo', activo: true, orden: 40 },
-        // Épica #15021 (bloque 2, G6): los dos del sistema van al final, protegidos.
-        { id: 'motivo-demo-5', nombre: 'Ruta por FLIT', activo: true, orden: 900, esSistema: true },
-        { id: 'motivo-demo-6', nombre: 'Llega por correo / externo', activo: true, orden: 910, esSistema: true },
-      ] })],
+      [/\/api\/flito\/logistica\/motivos-llegada$/, () => ({ body: LOGISTICA_MOTIVOS_DEMO })],
+      // Épica #15055 (B3): los motivos y los proveedores de «Registrar viaje adicional».
+      [/\/api\/flito\/logistica\/viajes\/opciones$/, () => ({ body: LOGISTICA_VIAJES_OPCIONES_DEMO })],
       // Épica #15021: la pestaña «Hoy» (la recogida del día) y los mensajeros por proveedor de su modal.
       [/\/api\/flito\/logistica\/recogida\/hoy$/, () => ({ body: RECOGIDA_HOY_DEMO })],
       // Épica #15055 (B2): la etapa «Cuenta».
@@ -542,17 +538,17 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // Paso 7 — Detalle de la licencia Registrada: datos, Viajes adicionales y Línea de tiempo.
     await page.getByRole('row', { name: /FLIT-DEMO-302/ }).getByRole('button', { name: 'Detalle' }).click();
     const detalle = page.getByRole('dialog', { name: /^Licencia · / });
-    await expect(detalle.getByText('Viajes: 2 (incluye el viaje 1)')).toBeVisible();
+    await expect(detalle.getByText('Viaje 2 · Segunda entrega')).toBeVisible();
     await expect(detalle.getByRole('heading', { name: 'Línea de tiempo' })).toBeVisible();
     await expect(detalle.getByText('Clasificado', { exact: true })).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '02-detalle', detalle);
 
-    // Paso 8 — Registrar viaje: motivo y Precio inicial con la tarifa vigente (sin confirmar).
-    await detalle.getByRole('button', { name: 'Registrar viaje' }).click();
-    const registrar = page.getByRole('dialog', { name: /^Registrar viaje · / });
-    await registrar.locator('select').selectOption('segunda_entrega');
-    await expect(registrar.getByText(/Se copiará la tarifa vigente/)).toBeVisible();
+    // Paso 8 — Registrar viaje adicional: el motivo, el proveedor de la compañía y su tarifa (sin confirmar).
+    await detalle.getByRole('button', { name: 'Registrar viaje adicional' }).click();
+    const registrar = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Registrar viaje adicional' }) });
+    await registrar.getByLabel(/^Motivo/).selectOption({ label: 'Segunda entrega' });
+    await expect(registrar.getByText('Es el de la compañía. Puede elegir otro.')).toBeVisible();
     await sinFoco(page);
     await capturar(page, dir, '03-registrar-viaje', registrar);
     await registrar.getByRole('button', { name: 'Cancelar' }).click();
@@ -593,7 +589,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await capturar(page, dir, '08-entregas');
     await mostrarBarraViajes();
 
-    // Paso 20 — Configuración › Motivos de llegada (HU #14120): catálogo en orden, sin badge.
+    // Paso 20 — Configuración › Motivos de viaje (HU #14120; Épica #15055, B3): catálogo en orden y dónde se usa cada uno.
     await abrirConfiguracion(page, 'motivos');
     await expect(page.getByText('Sin dirección de entrega al recoger')).toBeVisible();
     const mostrarBarraMotivos = await sinBarraFlotante(page);

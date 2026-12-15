@@ -31,6 +31,8 @@ export const CODIGO_ERROR_DIRECCIONES = {
   TOPE: 'DIRECCIONES_TOPE',
   /** 422 de `DireccionEntregaCuerpo`: el `direccionId` no es una dirección activa de esa compañía. */
   NO_DISPONIBLE: 'DIRECCION_ENTREGA_NO_DISPONIBLE',
+  /** 403 al proveedor que escribe en la libreta de una compañía con la logística apagada (ADR-0065, R41). */
+  SOLO_LECTURA: 'LIBRETA_SOLO_LECTURA',
 } as const;
 export type CodigoErrorDirecciones = typeof CODIGO_ERROR_DIRECCIONES[keyof typeof CODIGO_ERROR_DIRECCIONES];
 
@@ -80,6 +82,8 @@ export interface FichaDireccionCompania {
 export interface DireccionesCompaniaDto {
   direcciones: DireccionClienteDto[];
   ficha: FichaDireccionCompania | null;
+  /** Quien lee es un proveedor y la compañía tiene la logística apagada: ve la libreta y no la cambia (ADR-0065, R41). */
+  soloLectura: boolean;
 }
 
 /** `GET /companias` (P4): las compañías que el usuario alcanza (el proveedor, solo las suyas), por nombre. */

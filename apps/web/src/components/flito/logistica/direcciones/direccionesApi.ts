@@ -62,5 +62,12 @@ export const esAliasRepetido = (e: unknown): boolean =>
 export const esTopeDirecciones = (e: unknown): boolean =>
   e instanceof ApiError && e.status === 409 && codigoDe(e) === CODIGO_ERROR_DIRECCIONES.TOPE;
 
+/**
+ * 403 `LIBRETA_SOLO_LECTURA` (ADR-0065, R41): la compañía del proveedor tiene la logística apagada. Puede ver su libreta y
+ * no cambiarla. El GET ya lo dice con `soloLectura`; el 403 llega si la apagaron con la pantalla abierta.
+ */
+export const esSoloLectura = (e: unknown): boolean =>
+  e instanceof ApiError && e.status === 403 && codigoDe(e) === CODIGO_ERROR_DIRECCIONES.SOLO_LECTURA;
+
 /** 404 al escribir sobre una dirección: ya no está activa (la desactivó otra persona). */
 export const esDireccionNoEncontrada = (e: unknown): boolean => e instanceof ApiError && e.status === 404;

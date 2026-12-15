@@ -37,6 +37,8 @@ export const COPY_DIRECCIONES = {
   vacio: (cia: string) => `${cia} todavía no tiene direcciones de entrega.`,
   vacioDetalle: 'Agregue la primera: vendrá elegida al programar una entrega. Mientras no haya ninguna, se propone la dirección de su ficha.',
   vacioDetalleSoloVer: 'Mientras no haya ninguna, al programar una entrega se propone la dirección de su ficha.',
+  /** ADR-0065, R41: la lee el proveedor de una compañía con la logística apagada. */
+  soloLectura: 'La logística de esta compañía está apagada: puede ver sus direcciones, pero no cambiarlas.',
   topeTitulo: (cia: string) => `${cia} tiene ${TOPE_DIRECCIONES_ACTIVAS} direcciones guardadas, el máximo.`,
   topeDetalle: 'Para agregar otra, desactive una que ya no use. Las entregas que ya salieron no cambian.',
   pie: (n: number) => `${n} de ${TOPE_DIRECCIONES_ACTIVAS} direcciones`,

@@ -8,7 +8,10 @@
 //     obligatorio, lo exige la ruta). Sin corte automático: la liberación es manual.
 //
 // TODO O NADA, en una transacción. Orden de bloqueos de §3.12: candado del pool → OT (`ORDER BY id FOR UPDATE`) → ítems
-// → documentos. No bloquea compañías. Con el mensajero que hace su primera escritura (bloque 2) se cruza en la OT.
+// → compañías `FOR SHARE` → documentos. Con el mensajero que hace su primera escritura (bloque 2) se cruza en la OT.
+//
+// Épica #15055: mientras iba en la OT, el documento no cambiaba de dueño aunque la compañía cambiara de proveedor
+// (`sinOtViva`). Al salir de ella pasa al vigente; si no, el proveedor nuevo no lo vería en «Hoy».
 //
 // El ítem pasa a `devuelto` (no se borra) y el documento vuelve a `por_enviar` con su contador intacto: su estado no
 // cambia (sigue `generado`). Cascada: la OT sin documentos vigentes pasa a `liberada`; la recogida con todas sus OT
@@ -22,7 +25,7 @@ import { db } from '../../db/client.js';
 import {
   flitoLogisticaDocumentos, flitoLogisticaRecogidaItems, flitoLogisticaRecogidaOts, flitoLogisticaRecogidas,
 } from '../../db/schema.js';
-import type { LogisticaCtx, Tx } from './flito-logistica.base.js';
+import { bloquearCompaniasDeDocumentos, pasarAlProveedorVigente, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { claveDocumento, llavesUnicas } from './flito-logistica.elegibilidad.js';
 import { bloquearDocumentos, insertarEventosRecogida, tomarCandadoPool } from './flito-logistica-recogida.comun.js';
 import {
@@ -66,17 +69,22 @@ export function motivoNoDevolvible(estadoOt: string | undefined): MotivoNoDevolv
 }
 
 /**
- * Pasos 4–6 de la devolución, con OT, ítems y documentos ya bloqueados (en ese orden). Devuelve los ítems, liquida la
- * cascada y deja la traza. Los ítems deben ser `esperado` de OT `enviada` (lo verificó quien llama).
+ * Pasos 4–6 de la devolución, con OT e ítems ya bloqueados (en ese orden). Devuelve los ítems, bloquea sus documentos, los
+ * pasa al proveedor vigente, liquida la cascada y deja la traza. Los ítems deben ser `esperado` de OT `enviada` (lo
+ * verificó quien llama).
  */
 async function devolverItems(tx: Tx, items: readonly ItemBloqueado[], ots: OtsBloqueadas, motivo: string | null, ctx: LogisticaCtx): Promise<DevolucionDto> {
   const ahora = await ahoraDb(tx);
-  const documentos = await bloquearDocumentos(tx, items.map((i) => i.documentoId));
+  const docIds = items.map((i) => i.documentoId);
 
   if (items.length) {
     await tx.update(I).set({ estado: 'devuelto', devueltoEn: ahora, devueltoPorId: ctx.userId, motivoDevolucion: motivo, updatedAt: ahora })
       .where(and(inArray(I.id, items.map((i) => i.id)), sql`${I.estado} = 'esperado'`));
   }
+  // Compañías → documentos por id, y con los ítems ya `devuelto` (fuera de la OT viva), al proveedor vigente.
+  await bloquearCompaniasDeDocumentos(tx, docIds);
+  const documentos = await bloquearDocumentos(tx, docIds);
+  await pasarAlProveedorVigente(tx, docIds);
 
   // Cascada 1: OT sin documentos vigentes (`esperado` o `recogido`) → `liberada`. Todas estas OT están bloqueadas.
   const otIds = [...ots.keys()];

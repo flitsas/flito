@@ -502,6 +502,7 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/logistica/recogidas/:firmanteId/documento',                'soloSinEnlace'], // H5 (§9.5): cerrada al proveedor por security-agent
   ['GET /api/flito/logistica/tramites/:tramiteId/viajes',                      'cerradaAlProveedor'], // D3
   ['POST /api/flito/logistica/tramites/:tramiteId/viajes',                     'cerradaAlProveedor'], // D3
+  ['GET /api/flito/logistica/viajes/opciones',                                 'soloSinEnlace'], // ADR-0065: la lista de proveedores no sale a ningún enlace
   ['POST /api/flito/logistica/viajes/masivo',                                  'cerradaAlProveedor'], // D3
   ['DELETE /api/flito/logistica/tramites/:tramiteId/viajes/:viajeId',          'cerradaAlProveedor'], // D3
   ['GET /api/flito/bolsas/consolidado',                                        'filtra'],

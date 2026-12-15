@@ -16,6 +16,7 @@ import { exigirTramiteResuelto, log, type DbOrTx, type LogisticaCtx } from './fl
 import { listarMotivosElegibles } from './flito-logistica-motivos.service.js';
 import type { DestinoTraslado } from './flito-logistica-precios.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
+import { direccionPredeterminadaDe } from './flito-logistica.direccion-entrega.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
 import { crearTramo, exigirDocumentosGestionados } from './flito-logistica-traslados.nucleo.js';
 import { companiaConLogisticaSql, tramiteGestionadoSql } from './flito-logistica.gestion.js';
@@ -134,7 +135,7 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
         id: clients.id,
         nombre: clients.name,
         autogestionable: clients.logisticaAutogestionable,
-        direccion: clients.address,
+        direccion: clients.address, // solo para el acta hacia FLIT
         contactoDoc: clients.document,
         proveedorId: clients.flitoProveedorLogisticaId,
       }).from(clients).where(eq(clients.id, input.companiaId)).limit(1).for('share');
@@ -213,6 +214,9 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
       if (input.mensajeroId !== undefined && compania.proveedorId != null) {
         await exigirMensajeroAsignable(tx, input.mensajeroId, ctx.alcance, compania.proveedorId);
       }
+      // ADR-0065 (R40): hacia el cliente, el acta copia la predeterminada activa de la libreta, como el cierre de la ruta; si no
+      // hay, sale sin dirección y nunca cae a la de la ficha. Hacia FLIT sigue la de la ficha.
+      const direccionEntrega = destino === 'cliente' ? await direccionPredeterminadaDe(tx, input.companiaId) : null;
       // Épica #15021: el núcleo congela el precio (FLIT → cliente cobra `logistica_flit_cliente`; sin vigencia,
       // 422 en el manual), estampa el proveedor vigente (validando el dueño de cada LT) y crea el tramo.
       const tramo = await crearTramo(tx, {
@@ -223,7 +227,8 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
         // Sin elegir, el viaje queda a nombre de quien lo registra (se asigna al despachar).
         mensajeroId: input.mensajeroId ?? null, aNombreDeId: ctx.userId,
         evento: { origen: 'manual', ref: null },
-        motivos, direccion: compania.direccion,
+        motivos, direccion: destino === 'cliente' ? null : compania.direccion,
+        ...(direccionEntrega ? { direccionEntrega } : {}),
         costo: input.costo ?? null, transportadora: input.transportadora ?? null, guia: input.guia ?? null,
         estadoInicial: 'registrado', ahora,
       }, ctx);

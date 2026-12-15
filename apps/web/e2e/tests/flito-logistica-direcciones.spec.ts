@@ -343,6 +343,31 @@ test.describe('Épica #15021 · B4-UI — libreta de direcciones de entrega en C
     await expect(modal.getByRole('button', { name: /^Acciones de / })).toHaveCount(0);
   });
 
+  const SOLO_LECTURA = 'La logística de esta compañía está apagada: puede ver sus direcciones, pero no cambiarlas.';
+  test('con `soloLectura` la libreta se ve con su porqué y sin acciones, también vacía (Épica #15055, R41)', async ({ page }) => {
+    const { modal } = await abrirLibreta(page, { direcciones: LIBRETA_DEMO, soloLectura: true });
+    await expect(filas(modal)).toHaveCount(4);
+    await expect(modal.getByText(SOLO_LECTURA)).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Agregar dirección' })).toHaveCount(0);
+    await expect(modal.getByRole('button', { name: /^(Editar|Acciones de) / })).toHaveCount(0);
+
+    const { modal: vacia } = await abrirLibreta(page, { direcciones: [], soloLectura: true });
+    await expect(vacia.getByText(SOLO_LECTURA)).toBeVisible();
+    await expect(vacia.getByText(`${CIA.nombre} todavía no tiene direcciones de entrega.`)).toBeVisible();
+    await expect(vacia.getByRole('button', { name: 'Agregar dirección' })).toHaveCount(0);
+  });
+
+  test('403 al guardar: apagaron la logística mientras tanto; la libreta queda de solo lectura, sin el error crudo', async ({ page }) => {
+    const { modal } = await abrirLibreta(page, { direcciones: LIBRETA_DEMO, fallas: { crear: FALLAS_LIBRETA.soloLectura } });
+    await modal.getByRole('button', { name: 'Agregar dirección' }).click();
+    await llenarNueva(modal, 'Bodega Sur');
+    await modal.getByRole('button', { name: 'Guardar dirección' }).click();
+    await expect(modal.getByText(SOLO_LECTURA)).toBeVisible();
+    await expect(filas(modal)).toHaveCount(4);
+    await expect(modal.getByRole('button', { name: 'Agregar dirección' })).toHaveCount(0);
+    await expect(page.getByText('La libreta es de solo lectura')).toHaveCount(0);
+  });
+
   test('solo `.ver` y sin direcciones: el vacío explica la ficha y no ofrece agregar', async ({ page }) => {
     const { modal } = await abrirLibreta(page, { direcciones: [], permisos: 'soloVer' });
     await expect(modal.getByText(`${CIA.nombre} todavía no tiene direcciones de entrega.`)).toBeVisible();

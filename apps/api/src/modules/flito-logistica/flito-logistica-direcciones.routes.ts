@@ -12,6 +12,8 @@
 //     rol `proveedor` (0366, decisión 19).
 //   · El proveedor alcanza solo las compañías gestionadas cuya logística presta (`condicionCompaniasLogistica`): fuera de
 //     alcance, 404 en lectura y 403 en escritura, antes de validar el negocio.
+//   · Con la logística de la compañía apagada, el proveedor solo la lee (`soloLectura`): sus escrituras responden 403
+//     `LIBRETA_SOLO_LECTURA` (ADR-0065, R41). Una compañía ajena sigue en 403 «Sin permisos».
 // PII (reglas 14 y 16): ningún dato personal en la URL (solo ids) ni filtro por nombre en la query; la lectura se
 // registra en `pii_access_log` y responde `Cache-Control: no-store`. Cada escritura deja UN `audit()` con ids y el alias:
 // ni dirección, ni contacto, ni teléfono.
@@ -28,7 +30,7 @@ import { LogisticaError } from './flito-logistica.base.js';
 import {
   CompaniaDireccionesNoEncontradaError, RECURSO_DIRECCIONES, actualizarDireccion, companiasDeLaLibreta, crearDireccion,
   desactivarDireccion, direccionDto, direccionesDeCompania, registrarLecturaCompanias, registrarLecturaLibreta,
-  type FilaDireccion,
+  type AutorLibreta, type FilaDireccion,
 } from './flito-logistica-direcciones.service.js';
 import {
   cambiosDe, datosDe, direccionClienteCambiosSchema, direccionClienteCuerpoSchema,
@@ -68,6 +70,13 @@ function companiaIdDe(req: Request, res: Response): number | null {
   const e = new CompaniaDireccionesNoEncontradaError();
   res.status(e.status).json({ error: e.message, codigo: e.codigo });
   return null;
+}
+
+/** Quién cambia esta dirección, tras exigir que sea de su alcance (403 si no). */
+async function autorDe(req: Request, direccionId: string): Promise<AutorLibreta> {
+  const alcance = await alcanceDe(req);
+  await exigirPropioLogistica('direccion', direccionId, alcance);
+  return { usuarioId: req.user!.sub, alcance };
 }
 
 /** Audit sin PII: el id, la compañía y el alias (los toasts también lo nombran, UX §3). */
@@ -116,10 +125,7 @@ router.patch('/:id', soloSinEnlaceOProveedor(), exigirFuncion('logistica.direcci
   const parsed = direccionClienteCambiosSchema.safeParse(req.body);
   if (!parsed.success) { responder400(res, parsed.error); return; }
   const id = req.params.id!;
-  const fila = await ejecutar(res, next, async () => {
-    await exigirPropioLogistica('direccion', id, await alcanceDe(req));
-    return actualizarDireccion(id, cambiosDe(parsed.data), req.user!.sub);
-  });
+  const fila = await ejecutar(res, next, async () => actualizarDireccion(id, cambiosDe(parsed.data), await autorDe(req, id)));
   if (!fila) return;
   await auditar(req, 'update', fila, 'editada');
   res.json(direccionDto(fila));
@@ -127,10 +133,7 @@ router.patch('/:id', soloSinEnlaceOProveedor(), exigirFuncion('logistica.direcci
 
 router.post('/:id/predeterminada', soloSinEnlaceOProveedor(), exigirFuncion('logistica.direcciones.gestionar'), async (req: Request, res: Response, next: NextFunction) => {
   const id = req.params.id!;
-  const fila = await ejecutar(res, next, async () => {
-    await exigirPropioLogistica('direccion', id, await alcanceDe(req));
-    return actualizarDireccion(id, { predeterminada: true }, req.user!.sub);
-  });
+  const fila = await ejecutar(res, next, async () => actualizarDireccion(id, { predeterminada: true }, await autorDe(req, id)));
   if (!fila) return;
   await auditar(req, 'update', fila, 'marcada como predeterminada');
   res.json(direccionDto(fila));
@@ -138,10 +141,7 @@ router.post('/:id/predeterminada', soloSinEnlaceOProveedor(), exigirFuncion('log
 
 router.post('/:id/desactivar', soloSinEnlaceOProveedor(), exigirFuncion('logistica.direcciones.gestionar'), async (req: Request, res: Response, next: NextFunction) => {
   const id = req.params.id!;
-  const fila = await ejecutar(res, next, async () => {
-    await exigirPropioLogistica('direccion', id, await alcanceDe(req));
-    return desactivarDireccion(id, req.user!.sub);
-  });
+  const fila = await ejecutar(res, next, async () => desactivarDireccion(id, await autorDe(req, id)));
   if (!fila) return;
   await auditar(req, 'update', fila, 'desactivada');
   res.json(direccionDto(fila));

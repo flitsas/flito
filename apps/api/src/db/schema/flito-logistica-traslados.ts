@@ -24,7 +24,10 @@ import {
   clients, users, organismosTransitoConfig, flitoLogisticaActas, flitoLogisticaDocumentos, flitoProveedoresLogistica, flitoTarifasVigencias,
 } from '../schema.js';
 
-/** Catálogo de motivos por los que una LT llega a FLIT. Único por `lower(nombre)` (índice SQL). */
+/**
+ * Catálogo «Motivos de viaje» (ADR-0065, Épica #15055 B3, 0373): por qué un documento pasa por FLIT y por qué hubo un
+ * viaje adicional. Nació para lo primero y conserva el nombre de la tabla. Único por `lower(nombre)` (índice SQL).
+ */
 export const flitoLogisticaMotivosLlegada = pgTable('flito_logistica_motivos_llegada', {
   id: uuid('id').primaryKey().defaultRandom(),
   nombre: varchar('nombre', { length: 120 }).notNull(),
@@ -36,6 +39,12 @@ export const flitoLogisticaMotivosLlegada = pgTable('flito_logistica_motivos_lle
    * se renombra (409 en el servicio).
    */
   clave: varchar('clave', { length: 30 }),
+  /** 0373: se ofrece al pasar por FLIT. */
+  usaEnLlegada: boolean('usa_en_llegada').notNull().default(true),
+  /** 0373: se ofrece como causal de un viaje adicional. */
+  usaEnViajeAdicional: boolean('usa_en_viaje_adicional').notNull().default(false),
+  /** 0373: como causal de un viaje adicional exige texto («Otro»). No se edita desde la pantalla (R27). */
+  exigeDetalle: boolean('exige_detalle').notNull().default(false),
   creadoPorId: integer('creado_por_id').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -43,6 +52,10 @@ export const flitoLogisticaMotivosLlegada = pgTable('flito_logistica_motivos_lle
   // uq_flito_log_motivos_llegada_nombre: UNIQUE sobre lower(nombre), solo en SQL (0276).
   ordenIdx: index('idx_flito_log_motivos_llegada_orden').on(t.activo, t.orden),
   claveUq: uniqueIndex('uq_flito_log_motivos_llegada_clave').on(t.clave).where(sql`${t.clave} IS NOT NULL`),
+  usoChk: check('ck_flito_log_motivos_uso', sql`${t.usaEnLlegada} OR ${t.usaEnViajeAdicional}`),
+  /** Los del sistema son de los tramos automáticos: solo «al pasar por FLIT» (R25). */
+  sistemaUsoChk: check('ck_flito_log_motivos_sistema_uso',
+    sql`${t.clave} IS NULL OR (${t.usaEnLlegada} AND NOT ${t.usaEnViajeAdicional})`),
 }));
 
 /** Un viaje (organismo→FLIT, organismo→cliente o FLIT→cliente) de LT de UNA compañía. */

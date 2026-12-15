@@ -107,6 +107,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0366_permisos_logistica_direcciones.sql', // Épica #15021 (B4): «Ver las direcciones de entrega» y «Gestionar las direcciones de entrega», opcionales de `accion.logistica.ver_consola`; admin y proveedor las dos (molde de la 0360)
   '0368_flito_logistica_flit.sql', // Épica #15021 (N2): «Recibir en FLIT», opcional de `accion.logistica.despachar_entregar_devolver`, solo a `admin` con su cadena (forma de la 0357); partes 2 y 3 sin permisos
   '0370_flito_logistica_documentos_catalogo.sql', // Épica #15055 (B1a, ADR-0063): `logistica.motivos.gestionar` pasa a «Gestionar catálogos de Logística» (forma de la UPDATE de nombre); el resto de la migración no siembra permisos
+  '0373_flito_logistica_motivos_viaje.sql', // Épica #15055 (B3, ADR-0065): nueva descripción de `logistica.motivos.gestionar` (misma forma de la UPDATE de nombre); el resto de la migración no siembra permisos
 ] as const;
 
 /**
@@ -119,7 +120,8 @@ export const MIGRACIONES_CON_REPARTO = [
 // foto (`inventario.generado.ts`), así que el catálogo plano la trae y el pliegue plano tiene que sembrarla para cuadrar.
 // Épica #15055 (B1a, ADR-0063): la 0370 entra por RENOMBRE: `logistica.motivos.gestionar` (sembrada por la 0285, ya en este
 // pliegue) pasa a «Gestionar catálogos de Logística», y el generador de hoy da el nombre nuevo.
-const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0297_flito_logistica_permiso_dejar_pendiente.sql', '0294_flito_proveedores_permiso_historial.sql', '0243_permisos_retirar_sync_lanzar.sql', '0341_permisos_retiro_entregar_compuerta.sql', '0281_flito_logistica_permiso_ver_documento_firmante.sql', '0282_flito_logistica_permiso_resolver_tramite.sql', '0283_flito_logistica_permiso_traslado_registrar.sql', '0284_flito_logistica_permiso_traslado_anular.sql', '0285_flito_logistica_motivos_permiso.sql', '0286_flito_logistica_permiso_firmar_flit.sql', '0360_permisos_logistica_recogida.sql', '0366_permisos_logistica_direcciones.sql', '0368_flito_logistica_flit.sql', '0370_flito_logistica_documentos_catalogo.sql']);
+// Épica #15055 (B3, ADR-0065): la 0373, por lo mismo: cambia la descripción de esa función («motivos de viaje»).
+const RETIROS_DEL_MUNDO_PLANO: ReadonlySet<string> = new Set(['0297_flito_logistica_permiso_dejar_pendiente.sql', '0294_flito_proveedores_permiso_historial.sql', '0243_permisos_retirar_sync_lanzar.sql', '0341_permisos_retiro_entregar_compuerta.sql', '0281_flito_logistica_permiso_ver_documento_firmante.sql', '0282_flito_logistica_permiso_resolver_tramite.sql', '0283_flito_logistica_permiso_traslado_registrar.sql', '0284_flito_logistica_permiso_traslado_anular.sql', '0285_flito_logistica_motivos_permiso.sql', '0286_flito_logistica_permiso_firmar_flit.sql', '0360_permisos_logistica_recogida.sql', '0366_permisos_logistica_direcciones.sql', '0368_flito_logistica_flit.sql', '0370_flito_logistica_documentos_catalogo.sql', '0373_flito_logistica_motivos_viaje.sql']);
 
 /**
  * HU #12873 — Las migraciones del mundo PLANO (antes del árbol, ≤ 0231, más `RETIROS_DEL_MUNDO_PLANO`). Los tests de cada migración

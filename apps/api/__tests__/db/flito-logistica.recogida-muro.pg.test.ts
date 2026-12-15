@@ -381,6 +381,9 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — quitarDeCuenta y la guarda de `
       const entregado = await agregado(m);
       await documento(m, entregado, { estado: 'entregado', proveedor: m.A });
       await bloqueado(entregado);
+      // ADR-0065 (R22): con los documentos en recogida y, además, un viaje adicional, manda `EN_RECOGIDA`.
+      await m.tx`INSERT INTO flito_tramite_viajes_logistica (tramite_id, numero, modo, valor, motivo) VALUES (${entregado}, 2, 'manual', 1000, 'devolucion')`;
+      await bloqueado(entregado);
     });
   });
 });

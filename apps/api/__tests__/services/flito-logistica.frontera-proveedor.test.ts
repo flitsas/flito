@@ -54,7 +54,7 @@ describe('apertura del módulo al usuario de proveedor', () => {
   it.each([
     ['get', '/pendientes-tramite'], ['get', `/documentos/${ID}/candidatos-tramite`], ['post', `/documentos/${ID}/resolver-tramite`],
     ['post', `/documentos/${ID}/reversar`], ['post', '/cerrar-lote'], ['get', `/tramites/${ID}/viajes`], ['post', `/tramites/${ID}/viajes`],
-    ['post', '/viajes/masivo'], ['delete', `/tramites/${ID}/viajes/${ID}`],
+    ['post', '/viajes/masivo'], ['get', '/viajes/opciones'], ['delete', `/tramites/${ID}/viajes/${ID}`],
     ['post', `/recogidas/${ID}/documento`], // H5 (§9.5): la cédula completa del funcionario no sale al proveedor
   ] as const)('%s %s sigue cerrada: 403, con la función', async (metodo, ruta) => {
     const r = await llamar(metodo, ruta);

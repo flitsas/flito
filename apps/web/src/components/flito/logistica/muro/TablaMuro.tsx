@@ -1,9 +1,10 @@
-// Épica #15055, B2 (ADR-0064) — la tabla del muro: una fila por trámite. La única acción de fila es «Quitar de la
-// cuenta», y solo en lo agregado a mano (`via: 'agregada'`): la columna no se pinta si en la página no hay ninguno.
+// Épica #15055, B2 y B3 (ADR-0064) — la tabla del muro: una fila por trámite. En el menú de la fila, «Ver viajes
+// adicionales» sale en todas (a quien los ve) y «Quitar de la cuenta…», solo en lo agregado a mano (`via: 'agregada'`).
+// Sin ninguna acción en la página, la columna no se pinta.
 import type { ReactNode } from 'react';
 import type { FilaMuroCuentaDto } from '@operaciones/shared-types';
 import DataTable, { type ColumnaTabla } from '../../../flit/DataTable';
-import MenuFila from '../../../flit/MenuFila';
+import MenuFila, { type OpcionMenuFila } from '../../../flit/MenuFila';
 import Placa from '../../../flit/Placa';
 import StatusChip from '../../../flit/StatusChip';
 import { fechaCorta } from '../../../../lib/recogidaHoy';
@@ -34,19 +35,24 @@ function EnLaCuenta({ fila, nota }: { fila: FilaMuroCuentaDto; nota: string | nu
   );
 }
 
-export default function TablaMuro({ filas, reciente, fueraDeVista, puedeOperar, onQuitar }: {
+export default function TablaMuro({ filas, reciente, fueraDeVista, puedeOperar, onVerViajes, onQuitar }: {
   filas: FilaMuroCuentaDto[];
   /** El trámite que se acaba de agregar: se señala con texto y con la fila marcada del kit. */
   reciente: string | null;
   /** Lo recién agregado no está en esta página, filtro o ventana: va de primero y lo dice. */
   fueraDeVista: boolean;
   puedeOperar: boolean;
+  onVerViajes?: (tramiteId: string) => void;
   onQuitar: (f: FilaMuroCuentaDto) => void;
 }) {
   const nota = (f: FilaMuroCuentaDto) => {
     if (f.tramiteId !== reciente) return null;
     return fueraDeVista ? 'Recién agregada · fuera de esta vista' : 'Recién agregada';
   };
+  const opciones = (f: FilaMuroCuentaDto): OpcionMenuFila[] => [
+    ...(onVerViajes ? [{ id: 'viajes', texto: 'Ver viajes adicionales', onElegir: () => onVerViajes(f.tramiteId) }] : []),
+    ...(puedeOperar && esAgregada(f) ? [{ id: 'quitar', texto: 'Quitar de la cuenta…', onElegir: () => onQuitar(f) }] : []),
+  ];
   const columnas: ColumnaTabla<FilaMuroCuentaDto>[] = [
     { key: 'placa', header: 'Placa', render: (f) => (f.placa ? <Placa placa={f.placa} /> : <span className={TINTA_2}>Sin placa</span>) },
     { key: 'tramite', header: 'Trámite', render: (f) => <DosLineas arriba={f.tipoTramite ?? 'Trámite'} abajo={f.idFlit} /> },
@@ -57,12 +63,11 @@ export default function TablaMuro({ filas, reciente, fueraDeVista, puedeOperar, 
       render: (f) => (f.logistica ? (f.logistica === 'prendida' ? 'Prendida' : 'Apagada') : <><span aria-hidden="true">—</span><span className="sr-only">Sin compañía</span></>),
     },
     { key: 'cuenta', header: 'En la cuenta', render: (f) => <EnLaCuenta fila={f} nota={nota(f)} /> },
-    ...(puedeOperar && filas.some(esAgregada) ? [{
+    ...(filas.some((f) => opciones(f).length > 0) ? [{
       key: 'acciones', header: <span className="sr-only">Acciones</span>, etiqueta: 'Acciones', acciones: true,
-      render: (f: FilaMuroCuentaDto) => (esAgregada(f) ? (
-        <MenuFila etiqueta={`Acciones de ${placaDe(f)}, ${tramiteDe(f)}`}
-          opciones={[{ id: 'quitar', texto: 'Quitar de la cuenta…', onElegir: () => onQuitar(f) }]} />
-      ) : null),
+      render: (f: FilaMuroCuentaDto) => (opciones(f).length > 0
+        ? <MenuFila etiqueta={`Acciones de ${placaDe(f)}, ${tramiteDe(f)}`} opciones={opciones(f)} />
+        : null),
     }] : []),
   ];
   return (

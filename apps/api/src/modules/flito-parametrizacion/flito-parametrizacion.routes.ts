@@ -42,7 +42,7 @@ import { reconciliarCompania, reconciliarOrganismo, resumenAudit } from './flito
 import { leerArranques } from '../flito-sync/reconciliar-por-modalidad.js';
 import { clienteVigente } from '../clients/cliente-operable.js';
 import {
-  ProveedorLogisticaNoUsableError, ProveedorLogisticaRequeridoError, exigirProveedorLogisticaUsable, exigirProveedorSiEncendida, reasignarLicenciasDeCompania,
+  ProveedorLogisticaNoUsableError, ProveedorLogisticaRequeridoError, exigirProveedorLogisticaUsable, exigirProveedorSiEncendida, reasignarDocumentosDeCompania,
 } from './flito-logistica-proveedor-compania.service.js';
 import { parseFechaQuery } from '../../shared/utils/fecha-rango.js';
 import {
@@ -250,15 +250,15 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
   const cambiaProveedorLogistica = cambios.proveedorLogisticaId != null
     && cambios.proveedorLogisticaId !== previo.proveedorLogisticaId;
 
-  // A quién pasan las licencias: al proveedor enviado o, al encender la logística sin enviarlo, al que conservaba. Si la
-  // compañía QUEDA autogestionada, al enviado solo le pasan las de los trámites agregados a la cuenta (ADR-0064); las demás
-  // no las gestiona FLITO y no se tocan. Apagarla sin enviar proveedor, o quitarlo (null), no reasigna nada.
+  // A quién pasan los documentos: al proveedor enviado o, al encender la logística sin enviarlo, al que conservaba. Si la
+  // compañía QUEDA autogestionada, al enviado solo le pasan los de los trámites agregados a la cuenta (ADR-0064); los demás
+  // no los gestiona FLITO y no se tocan. Apagarla sin enviar proveedor, o quitarlo (null), no reasigna nada.
   const autogestionadaFinal = cambios.logisticaAutogestionable ?? previo.logisticaAutogestionable;
-  const destinoLicencias = cambios.proveedorLogisticaId
+  const destinoDocumentos = cambios.proveedorLogisticaId
     ?? (!autogestionadaFinal && previo.logisticaAutogestionable ? proveedorLogisticaFinal : null);
 
   let updated: FilaCompania | undefined;
-  let licenciasReasignadas = 0;
+  let documentosReasignados = 0;
   let reconciliacion: ResultadoReconciliacion | null = null;
   try {
     // `returning()` PROYECTADO a lo que el DTO publica: ver `COLUMNAS_COMPANIA_DTO`.
@@ -273,9 +273,9 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
       }).from(clients).where(and(eq(clients.id, id), clienteVigente())).for('no key update');
       if (cambiaGestor) await exigirProveedorSoatUsable(tx, cambios.proveedorSoatSinTramiteId!);
       if (cambiaProveedorLogistica) await exigirProveedorLogisticaUsable(tx, cambios.proveedorLogisticaId!);
-      // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus LT pasan en esta transacción.
-      if (destinoLicencias != null) {
-        licenciasReasignadas = await reasignarLicenciasDeCompania(tx, id, destinoLicencias, { soloAgregados: autogestionadaFinal });
+      // HU #14346 (AC5 a AC7): quitar el proveedor (null) no reasigna; con uno, nuevo o reenviado (ADR-0039 §5.5), sus documentos pasan en esta transacción.
+      if (destinoDocumentos != null) {
+        documentosReasignados = await reasignarDocumentosDeCompania(tx, id, destinoDocumentos, { soloAgregados: autogestionadaFinal });
       }
       // [P-C] Épica #15021: al encender la logística administrada (autogestionable true → false, leído bajo el bloqueo), la
       // entrada a «Hoy» cuenta desde ahora: lo aprobado mientras la compañía se autogestionaba no entra a la recogida.
@@ -322,8 +322,9 @@ router.patch('/companias/:id', async (req: Request, res: Response, next: NextFun
 
   if (cambios.proveedorLogisticaId !== undefined) {
     cambiosDelCanal.push(`Proveedor de logística: ${cambios.proveedorLogisticaId ?? 'Sin proveedor'}`);
-    if (licenciasReasignadas > 0) cambiosDelCanal.push(`Licencias reasignadas: ${licenciasReasignadas}`);
   }
+  // Fuera del `if`: encender la logística sin enviar proveedor también los pasa, al que la compañía conservaba.
+  if (documentosReasignados > 0) cambiosDelCanal.push(`Documentos reasignados: ${documentosReasignados}`);
 
   await audit(req, {
     action: 'update',

@@ -253,7 +253,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
       '02-editar.png', '03-nuevo-tipo.png', '04-dados-de-baja.png', '01-catalogo.png'] },
     // Épica #13763: rediseño (Columnas, Más filtros, chips, acción + menú ⋮) y costo de proveedor (v2.0).
     // Épica #15021 — B3U-c: panel «Viajes» por viaje con «Aplicar tarifa» (v3.2). Sin captura nueva: ninguna muestra el panel.
-    finanzas_reporte_costos: { version: '3.2', fecha: '2026-12-13', diagrama: 'tres-verbos.svg', capturas: [
+    finanzas_reporte_costos: { version: '3.3', fecha: '2026-12-15', diagrama: 'tres-verbos.svg', capturas: [
       '01-filtros-y-periodo.png', '02-mas-filtros.png', '03-tabla.png', '04-columnas.png',
       '05-costo-de-proveedor.png', '06-acciones-de-fila.png', '07-consolidado.png'] },
     finanzas_gastos_diarios: { version: '1.7', fecha: '2026-11-25', diagrama: null, capturas: [
@@ -461,8 +461,10 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // sin «Tipos de trámite que también llevan placa».
   // Épica #15055 B2 (3.16): etapa «Cuenta» (captura 18, paso 28). 3.17: «Hoy» ya no da por encendida la logística de lo
   // bloqueado (captura 10) y los viajes adicionales de un trámite agregado.
+  // Épica #15055 B3 (3.18): «Registrar viaje adicional» con el motivo del catálogo y quién lo hizo (capturas 02 y 03),
+  // «Motivos de viaje» (07) y «Ver viajes adicionales» en la etapa «Cuenta» (18).
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.17', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.18', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '17-hoy-documentos-de-cada-tramite.png', '12-en-camino.png', '13-en-flit.png',
       '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',

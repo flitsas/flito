@@ -162,6 +162,31 @@ describe.skipIf(!URL_BASE)('tramos (PostgreSQL, tx con ROLLBACK)', () => {
     });
   });
 
+  it('R40 (ADR-0065): al cliente, el acta copia la predeterminada de la libreta o sale sin dirección; hacia FLIT, la de la ficha', async () => {
+    await conMundo(async (m) => {
+      await tarifa(m, 'logistica_cliente', 12000); await tarifa(m, 'logistica_flit', 9000);
+      await m.tx`UPDATE clients SET address = 'Carrera 50 # 10-20 (ficha)' WHERE id = ${m.cia}`;
+      const registrar = async (destino: 'cliente' | 'flit') => {
+        const { lt } = await tramite(m);
+        const r = await svc.registrarTraslado({
+          companiaId: m.cia, destino, lts: [{ documentoId: lt }], ...(destino === 'flit' ? { motivoLlegadaId: m.motivo } : {}),
+        }, m.ctx);
+        return (await m.tx`SELECT direccion_entrega, direccion_municipio, direccion_id, contacto_nombre FROM flito_logistica_actas WHERE id = ${r.actaId}`)[0]!;
+      };
+      const dir = async (alias: string, predeterminada: boolean, activa = true) => (await m.tx`INSERT INTO flito_cliente_direcciones
+        (compania_id, alias, direccion, municipio, contacto_nombre, predeterminada, activa, creado_por_id)
+        VALUES (${m.cia}, ${alias}, ${`Calle ${alias}`}, 'Loma Verde', 'Laura Demo', ${predeterminada}, ${activa}, ${m.op}) RETURNING id`)[0]!.id as string;
+
+      await dir('Vieja', false, false); await dir('Bodega', false);
+      expect(await registrar('cliente')).toMatchObject({ direccion_entrega: null, direccion_municipio: null, direccion_id: null });
+      const sede = await dir('Sede', true);
+      expect(await registrar('cliente')).toEqual({
+        direccion_entrega: 'Calle Sede', direccion_municipio: 'Loma Verde', direccion_id: sede, contacto_nombre: 'Laura Demo',
+      });
+      expect(await registrar('flit')).toMatchObject({ direccion_entrega: 'Carrera 50 # 10-20 (ficha)', direccion_id: null });
+    });
+  });
+
   it('motivos del sistema sembrados por la 0363: 409 al desactivar o renombrar, y siguen igual', async () => {
     await conMundo(async (m) => {
       const sistema = await m.tx`SELECT id, nombre, activo FROM flito_logistica_motivos_llegada WHERE clave IN ('ruta_por_flit', 'correo_externo') ORDER BY clave`;

@@ -174,7 +174,7 @@ describe('guardas (§7.4 y §8)', () => {
     leer(D, []);
     const r = await llamar('soloVer', ['get', '/companias/5']);
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ direcciones: [], ficha: null });
+    expect(r.body).toEqual({ direcciones: [], ficha: null, soloLectura: false });
   });
 });
 
@@ -233,11 +233,59 @@ describe('GET /companias (P4) y alcance del proveedor', () => {
   });
 
   it('proveedor, dirección propia: edita', async () => {
-    leer(D, [{ id: ID }], [{ companiaId: 5 }]);
+    leer(D, [{ id: ID }], [{ companiaId: 5, apagada: false }]);
     devolver(D, [{ ...FILA, contactoNombre: 'Pedro' }]);
     const r = await llamar('proveedor', ['patch', `/${ID}`, { contactoNombre: 'Pedro' }]);
     expect(r.status).toBe(200);
     expect(r.body.contactoNombre).toBe('Pedro');
+  });
+});
+
+describe('R41 y R42 (ADR-0065) — la logística de la compañía está apagada', () => {
+  const SOLO_LECTURA = {
+    error: 'La logística de esta compañía está apagada: puede ver sus direcciones, pero no cambiarlas.', codigo: 'LIBRETA_SOLO_LECTURA',
+  };
+  /** La compañía 5 y su dirección, en lo que lee cada escritura. */
+  const preparar = (quien: Quien, [, ruta]: Ruta, apagada: boolean) => {
+    if (ruta.startsWith('/companias')) {
+      leer('clients', [{ id: 5, apagada, address: null, city: null }]);
+      leer(D, [{ activas: 0, hayPredeterminada: false, aliasTomado: false }]);
+    } else {
+      if (quien === 'proveedor') leer(D, [{ id: ID }]); // `exigirPropioLogistica`: es suya
+      leer(D, [{ companiaId: 5, apagada }]);
+    }
+  };
+
+  it.each(ESCRITURAS)('%s %s: al proveedor, 403 sin escribir ni auditar', async (...ruta) => {
+    preparar('proveedor', ruta, true);
+    const r = await llamar('proveedor', ruta);
+    expect([r.status, r.body]).toEqual([403, SOLO_LECTURA]);
+    expect(h.estado.executes).toEqual([]); // ni toma el candado de la libreta
+    expect(h.estado.escrituras).toEqual([]);
+    expect(h.auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each(ESCRITURAS)('%s %s: Operaciones con la compañía apagada, y el proveedor con ella encendida, escriben como siempre', async (...ruta) => {
+    for (const [quien, apagada] of [['admin', true], ['proveedor', false]] as const) {
+      Object.assign(h.estado, { lecturas: {}, retornos: {}, escrituras: [] });
+      preparar(quien, ruta, apagada);
+      // Marcar la predeterminada quita antes la anterior: su retorno no se usa.
+      devolver(D, ...(ruta[1].endsWith('/predeterminada') ? [[], [FILA]] : [[FILA]]));
+      const r = await llamar(quien, ruta);
+      expect(r.status, quien).toBe(ruta[1].startsWith('/companias') ? 201 : 200);
+      expect(escrituras().length, quien).toBeGreaterThan(0);
+    }
+  });
+
+  it('el GET lo dice en `soloLectura`: solo al proveedor, y solo con la compañía apagada', async () => {
+    for (const [quien, apagada, soloLectura] of [['proveedor', true, true], ['proveedor', false, false], ['admin', true, false]] as const) {
+      leer('clients', [{ id: 5, apagada, address: null, city: null }]);
+      leer(D, [FILA]);
+      const r = await llamar(quien, ['get', '/companias/5']);
+      expect(r.status).toBe(200);
+      expect(r.body.soloLectura, `${quien}, apagada: ${apagada}`).toBe(soloLectura);
+      expect(r.body.direcciones).toHaveLength(1); // la sigue viendo
+    }
   });
 });
 
@@ -272,7 +320,7 @@ describe('GET /companias/:companiaId (P6)', () => {
     leer('clients', [{ id: 5, address: '   ', city: 'Loma Verde' }]);
     leer(D, []);
     const r = await llamar('admin', ['get', '/companias/5']);
-    expect(r.body).toEqual({ direcciones: [], ficha: null });
+    expect(r.body).toEqual({ direcciones: [], ficha: null, soloLectura: false });
     expect(h.piiMock).not.toHaveBeenCalled();
   });
 

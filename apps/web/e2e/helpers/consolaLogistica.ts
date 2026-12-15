@@ -27,7 +27,7 @@ const ETIQUETA_ETAPA: Record<EtapaConsola, string> = {
 const NOMBRE_ENTRADA: Record<EntradaConfiguracion, string> = {
   parametros: 'Parámetros y festivos',
   'documentos-recogida': 'Documentos que se recogen',
-  motivos: 'Motivos de llegada',
+  motivos: 'Motivos de viaje',
   'viajes-adicionales': 'Viajes adicionales',
   direcciones: 'Direcciones de entrega',
 };
