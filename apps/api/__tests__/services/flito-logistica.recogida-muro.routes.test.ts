@@ -83,13 +83,19 @@ describe('Épica #15055 B2 — `POST /muro/buscar`', () => {
   it('sin cuerpo útil usa los defectos, responde `no-store` y no audita', async () => {
     const r = await post('/buscar', {});
     expect([r.status, r.body, r.headers['cache-control']]).toEqual([200, MURO, 'no-store']);
-    expect(svc.muroCuenta).toHaveBeenCalledWith({ filtro: 'todos', ventanaDias: 30, pagina: 1 });
+    expect(svc.muroCuenta).toHaveBeenCalledWith(
+      { filtro: 'todos', ventanaDias: 30, pagina: 1 },
+      { puedeVerViajes: true },
+    );
     expect(audit).not.toHaveBeenCalled();
   });
 
   it('normaliza la placa y pasa los filtros', async () => {
     await post('/buscar', { filtro: 'no_entran', ventanaDias: 90, placa: ' abc123 ', pagina: 2 });
-    expect(svc.muroCuenta).toHaveBeenCalledWith({ filtro: 'no_entran', ventanaDias: 90, placa: 'ABC123', pagina: 2 });
+    expect(svc.muroCuenta).toHaveBeenCalledWith(
+      { filtro: 'no_entran', ventanaDias: 90, placa: 'ABC123', pagina: 2 },
+      { puedeVerViajes: true },
+    );
   });
 
   it.each([

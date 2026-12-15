@@ -50306,6 +50306,10 @@ paths:
             schema:
               type: object
               properties:
+                usaEnLlegada:
+                  type: boolean
+                usaEnViajeAdicional:
+                  type: boolean
                 nombre:
                   type: string
                 orden:
@@ -50397,28 +50401,38 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  campo:
-                    type: string
-                  details:
-                    type: object
+                anyOf:
+                  - type: object
                     properties:
-                      formErrors:
-                        type: array
-                        items:
-                          type: string
-                      fieldErrors:
+                      error:
+                        type: string
+                      campo:
+                        type: string
+                      details:
                         type: object
+                        properties:
+                          formErrors:
+                            type: array
+                            items:
+                              type: string
+                          fieldErrors:
+                            type: object
+                        required:
+                          - formErrors
+                          - fieldErrors
                     required:
-                      - formErrors
-                      - fieldErrors
-                required:
-                  - error
-                  - campo
-                  - details
+                      - error
+                      - campo
+                      - details
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -50460,6 +50474,10 @@ paths:
             schema:
               type: object
               properties:
+                usaEnLlegada:
+                  type: boolean
+                usaEnViajeAdicional:
+                  type: boolean
                 nombre:
                   type: string
                 orden:
@@ -50581,6 +50599,15 @@ paths:
                     required:
                       - error
                       - campo
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -50711,28 +50738,38 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  campo:
-                    type: string
-                  details:
-                    type: object
+                anyOf:
+                  - type: object
                     properties:
-                      formErrors:
-                        type: array
-                        items:
-                          type: string
-                      fieldErrors:
+                      error:
+                        type: string
+                      campo:
+                        type: string
+                      details:
                         type: object
+                        properties:
+                          formErrors:
+                            type: array
+                            items:
+                              type: string
+                          fieldErrors:
+                            type: object
+                        required:
+                          - formErrors
+                          - fieldErrors
                     required:
-                      - formErrors
-                      - fieldErrors
-                required:
-                  - error
-                  - campo
-                  - details
+                      - error
+                      - campo
+                      - details
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -52228,7 +52265,7 @@ paths:
                     enum:
                       - ya_entra
                   fila:
-                    "$ref": "#/components/schemas/Forma-1e490e0dd3"
+                    "$ref": "#/components/schemas/Forma-e901ee627b"
                 required:
                   - resultado
                   - fila
@@ -52244,7 +52281,7 @@ paths:
                     enum:
                       - agregada
                   fila:
-                    "$ref": "#/components/schemas/Forma-1e490e0dd3"
+                    "$ref": "#/components/schemas/Forma-e901ee627b"
                   avisoSinProveedor:
                     type: boolean
                   avisoLiquidado:
@@ -52439,7 +52476,7 @@ paths:
                   filas:
                     type: array
                     items:
-                      "$ref": "#/components/schemas/Forma-1e490e0dd3"
+                      "$ref": "#/components/schemas/Forma-e901ee627b"
                   total:
                     type: number
                   pagina:
@@ -52549,7 +52586,7 @@ paths:
       tags:
         - flito-logistica
       summary: POST /api/flito/logistica/recogida/muro/quitar
-      description: "«Quitar de la cuenta»: el trámite vuelve a la regla de su compañía. 404 `NO_AGREGADA` sin un agregado vivo; 409 `EN_RECOGIDA` si sus documentos ya salieron a recogida. Responde `QuitarDeCuentaDto`. Fuente: apps/api/src/modules/flito-logistica/flito-logistica-recogida.routes.ts. Exige la función: logistica.recogida.operar."
+      description: "«Quitar de la cuenta»: el trámite vuelve a la regla de su compañía. 404 `NO_AGREGADA` sin un agregado vivo; 409 `EN_RECOGIDA` si sus documentos ya salieron a recogida y, si no, 409 `CON_VIAJES_ADICIONALES` si tiene viajes adicionales (ADR-0065, R22). Responde `QuitarDeCuentaDto`. Fuente: apps/api/src/modules/flito-logistica/flito-logistica-recogida.routes.ts. Exige la función: logistica.recogida.operar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -52575,7 +52612,7 @@ paths:
                 type: object
                 properties:
                   fila:
-                    "$ref": "#/components/schemas/Forma-1e490e0dd3"
+                    "$ref": "#/components/schemas/Forma-e901ee627b"
                   avisoLiquidado:
                     type: boolean
                 required:
@@ -55239,45 +55276,98 @@ paths:
           application/json:
             schema:
               anyOf:
-                - type: object
-                  properties:
-                    motivo:
-                      type: string
-                      enum:
-                        - otro
-                        - devolucion
-                        - segunda_entrega
-                        - documento_faltante
-                    motivoDetalle:
-                      type: string
-                    modo:
-                      type: string
-                      enum:
-                        - inicial
-                  required:
-                    - motivo
-                    - modo
-                - type: object
-                  properties:
-                    motivo:
-                      type: string
-                      enum:
-                        - otro
-                        - devolucion
-                        - segunda_entrega
-                        - documento_faltante
-                    motivoDetalle:
-                      type: string
-                    modo:
-                      type: string
-                      enum:
-                        - manual
-                    valor:
-                      type: number
-                  required:
-                    - motivo
-                    - modo
-                    - valor
+                - anyOf:
+                    - type: object
+                      properties:
+                        gestor:
+                          type: string
+                          enum:
+                            - proveedor
+                        proveedorId:
+                          type: string
+                        motivoId:
+                          type: string
+                        motivoDetalle:
+                          type: string
+                        modo:
+                          type: string
+                          enum:
+                            - inicial
+                      required:
+                        - gestor
+                        - proveedorId
+                        - motivoId
+                        - modo
+                    - type: object
+                      properties:
+                        gestor:
+                          type: string
+                          enum:
+                            - tercero
+                        transportadora:
+                          type: string
+                        motivoId:
+                          type: string
+                        motivoDetalle:
+                          type: string
+                        modo:
+                          type: string
+                          enum:
+                            - inicial
+                      required:
+                        - gestor
+                        - transportadora
+                        - motivoId
+                        - modo
+                - anyOf:
+                    - type: object
+                      properties:
+                        gestor:
+                          type: string
+                          enum:
+                            - proveedor
+                        proveedorId:
+                          type: string
+                        motivoId:
+                          type: string
+                        motivoDetalle:
+                          type: string
+                        modo:
+                          type: string
+                          enum:
+                            - manual
+                        valor:
+                          type: number
+                      required:
+                        - gestor
+                        - proveedorId
+                        - motivoId
+                        - modo
+                        - valor
+                    - type: object
+                      properties:
+                        gestor:
+                          type: string
+                          enum:
+                            - tercero
+                        transportadora:
+                          type: string
+                        motivoId:
+                          type: string
+                        motivoDetalle:
+                          type: string
+                        modo:
+                          type: string
+                          enum:
+                            - manual
+                        valor:
+                          type: number
+                      required:
+                        - gestor
+                        - transportadora
+                        - motivoId
+                        - modo
+                        - valor
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "201":
@@ -55295,8 +55385,23 @@ paths:
                 properties:
                   error:
                     type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - TRAMITE_LIQUIDADO
+                      - DATOS_INVALIDOS
+                      - VALOR_REQUERIDO
+                      - CAUSAL_REQUERIDA
+                      - TRANSPORTADORA_REQUERIDA
+                      - TARIFA_EN_CERO
+                      - CAUSAL_NO_DISPONIBLE
+                      - PROVEEDOR_NO_DISPONIBLE
+                      - LOGISTICA_AUTOGESTIONADA
+                      - TARIFA_LOGISTICA_NO_CONFIGURADA
+                      - VIAJE_NO_ENCONTRADO
                 required:
                   - error
+                  - codigo
         "401":
           description: No autenticado.
           content:
@@ -56526,32 +56631,88 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                motivo:
-                  type: string
-                  enum:
-                    - otro
-                    - devolucion
-                    - segunda_entrega
-                    - documento_faltante
-                motivoDetalle:
-                  type: string
-                items:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      placa:
-                        type: string
-                      valor:
-                        description: "[por verificar] el esquema acepta cualquier valor (ZodUnknown)."
-                    required:
-                      - placa
-                  minItems: 1
-              required:
-                - motivo
-                - items
+              anyOf:
+                - type: object
+                  properties:
+                    gestor:
+                      type: string
+                      enum:
+                        - proveedor_de_la_compania
+                    motivoId:
+                      type: string
+                    motivoDetalle:
+                      type: string
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          placa:
+                            type: string
+                          valor:
+                            description: "[por verificar] el esquema acepta cualquier valor (ZodUnknown)."
+                        required:
+                          - placa
+                  required:
+                    - gestor
+                    - motivoId
+                    - items
+                - type: object
+                  properties:
+                    gestor:
+                      type: string
+                      enum:
+                        - proveedor
+                    proveedorId:
+                      type: string
+                    motivoId:
+                      type: string
+                    motivoDetalle:
+                      type: string
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          placa:
+                            type: string
+                          valor:
+                            description: "[por verificar] el esquema acepta cualquier valor (ZodUnknown)."
+                        required:
+                          - placa
+                  required:
+                    - gestor
+                    - proveedorId
+                    - motivoId
+                    - items
+                - type: object
+                  properties:
+                    gestor:
+                      type: string
+                      enum:
+                        - tercero
+                    transportadora:
+                      type: string
+                    motivoId:
+                      type: string
+                    motivoDetalle:
+                      type: string
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          placa:
+                            type: string
+                          valor:
+                            description: "[por verificar] el esquema acepta cualquier valor (ZodUnknown)."
+                        required:
+                          - placa
+                  required:
+                    - gestor
+                    - transportadora
+                    - motivoId
+                    - items
         description: "[por verificar] Parte del esquema no se pudo derivar del código."
       responses:
         "200":
@@ -56565,8 +56726,338 @@ paths:
                 properties:
                   error:
                     type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - TRAMITE_LIQUIDADO
+                      - DATOS_INVALIDOS
+                      - VALOR_REQUERIDO
+                      - CAUSAL_REQUERIDA
+                      - TRANSPORTADORA_REQUERIDA
+                      - TARIFA_EN_CERO
+                      - CAUSAL_NO_DISPONIBLE
+                      - PROVEEDOR_NO_DISPONIBLE
+                      - LOGISTICA_AUTOGESTIONADA
+                      - TARIFA_LOGISTICA_NO_CONFIGURADA
+                      - VIAJE_NO_ENCONTRADO
                 required:
                   - error
+                  - codigo
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                    required:
+                      - error
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      funcion:
+                        type: string
+                      motivo:
+                        type: string
+                        enum:
+                          - sin_funcion
+                          - sin_modulo
+                          - no_reconocida
+                          - no_resuelto
+                    required:
+                      - error
+                      - funcion
+                      - motivo
+        "404":
+          description: No encontrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno del servidor.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - description: "[por verificar] el código la tipa como `unknown`."
+                  - type: object
+                    properties:
+                      solicitadas:
+                        type: number
+                      creados:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            placa:
+                              type: string
+                            tramiteId:
+                              type: string
+                            idFlit:
+                              type: string
+                            viaje:
+                              "$ref": "#/components/schemas/Forma-689a8888c7"
+                            envioExterno:
+                              type:
+                                - boolean
+                                - "null"
+                          required:
+                            - placa
+                            - tramiteId
+                            - idFlit
+                            - viaje
+                            - envioExterno
+                      rechazados:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            placa:
+                              type: string
+                            motivo:
+                              type: string
+                            codigo:
+                              type: string
+                            candidatos:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  tramiteId:
+                                    type: string
+                                  idFlit:
+                                    type: string
+                                required:
+                                  - tramiteId
+                                  - idFlit
+                          required:
+                            - placa
+                            - motivo
+                            - codigo
+                    required:
+                      - solicitadas
+                      - creados
+                      - rechazados
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                      codigo:
+                        type: string
+                    required:
+                      - error
+                      - codigo
+  /api/flito/logistica/viajes/mes/buscar:
+    post:
+      operationId: post-api-flito-logistica-viajes-mes-buscar
+      tags:
+        - flito-logistica
+      summary: POST /api/flito/logistica/viajes/mes/buscar
+      description: "Fuente: apps/api/src/modules/flito-logistica/flito-logistica-viajes.routes.ts. Exige la función: finanzas.reporte_costos.ver."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - finanzas.reporte_costos.ver
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - type: object
+                  properties:
+                    gestor:
+                      type: string
+                      enum:
+                        - proveedor
+                    proveedorId:
+                      type: string
+                    mes:
+                      type: string
+                    pagina:
+                      type: number
+                  required:
+                    - gestor
+                    - proveedorId
+                - type: object
+                  properties:
+                    gestor:
+                      type: string
+                      enum:
+                        - tercero
+                    mes:
+                      type: string
+                    pagina:
+                      type: number
+                  required:
+                    - gestor
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generadoEn:
+                    type: string
+                  mes:
+                    type: string
+                  gestor:
+                    type: string
+                    enum:
+                      - proveedor
+                      - tercero
+                  proveedor:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      id:
+                        type: string
+                      nombre:
+                        type: string
+                    required:
+                      - id
+                      - nombre
+                  totalCobrado:
+                    type: number
+                  cantidad:
+                    type: number
+                  lineas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        viajeId:
+                          type: string
+                        tramiteId:
+                          type: string
+                        idFlit:
+                          type: string
+                        placa:
+                          type:
+                            - string
+                            - "null"
+                        companiaNombre:
+                          type:
+                            - string
+                            - "null"
+                        motivoNombre:
+                          type: string
+                        motivoDetalle:
+                          type:
+                            - string
+                            - "null"
+                        transportadora:
+                          type:
+                            - string
+                            - "null"
+                        valor:
+                          type: number
+                        registradoEn:
+                          type: string
+                        noSeCobra:
+                          type: string
+                          enum:
+                            - cliente_gestiona
+                            - tramite_anulado
+                            - fuera_de_liquidacion
+                      required:
+                        - viajeId
+                        - tramiteId
+                        - idFlit
+                        - placa
+                        - companiaNombre
+                        - motivoNombre
+                        - motivoDetalle
+                        - transportadora
+                        - valor
+                        - registradoEn
+                  pagina:
+                    type: number
+                  porPagina:
+                    type: number
+                  proveedores:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        nombre:
+                          type: string
+                        activo:
+                          type: boolean
+                      required:
+                        - id
+                        - nombre
+                        - activo
+                required:
+                  - generadoEn
+                  - mes
+                  - gestor
+                  - proveedor
+                  - totalCobrado
+                  - cantidad
+                  - lineas
+                  - pagina
+                  - porPagina
+                  - proveedores
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  codigo:
+                    type: string
+                    enum:
+                      - DATOS_INVALIDOS
+                required:
+                  - error
+                  - codigo
         "401":
           description: No autenticado.
           content:
@@ -56624,66 +57115,6 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-        default:
-          description: Estado calculado en tiempo de ejecución.
-          content:
-            application/json:
-              schema:
-                anyOf:
-                  - description: "[por verificar] el código la tipa como `unknown`."
-                  - type: object
-                    properties:
-                      solicitadas:
-                        type: number
-                      creados:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            placa:
-                              type: string
-                            tramiteId:
-                              type: string
-                            idFlit:
-                              type: string
-                            viaje:
-                              "$ref": "#/components/schemas/Forma-689a8888c7"
-                          required:
-                            - placa
-                            - tramiteId
-                            - idFlit
-                            - viaje
-                      rechazados:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            placa:
-                              type: string
-                            motivo:
-                              type: string
-                            codigo:
-                              type: string
-                            candidatos:
-                              type: array
-                              items:
-                                type: object
-                                properties:
-                                  tramiteId:
-                                    type: string
-                                  idFlit:
-                                    type: string
-                                required:
-                                  - tramiteId
-                                  - idFlit
-                          required:
-                            - placa
-                            - motivo
-                            - codigo
-                    required:
-                      - solicitadas
-                      - creados
-                      - rechazados
   /api/flito/logistica/viajes/opciones:
     get:
       operationId: get-api-flito-logistica-viajes-opciones
@@ -80380,6 +80811,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  codigo:
+                    type: string
                   error:
                     type: string
                 required:
@@ -125209,9 +125642,9 @@ paths:
                                 - string
                                 - "null"
                               enum:
+                                - tramite_anulado
                                 - dato_cliente_incompleto
                                 - resolucion_dian_vencida
-                                - tramite_anulado
                                 - duplicado_emitido_por_fuera
                                 - no_se_factura_electronicamente
                                 - null
@@ -125365,9 +125798,9 @@ paths:
                 motivo:
                   type: string
                   enum:
+                    - tramite_anulado
                     - dato_cliente_incompleto
                     - resolucion_dian_vencida
-                    - tramite_anulado
                     - duplicado_emitido_por_fuera
                     - no_se_factura_electronicamente
                 nota:
@@ -125417,9 +125850,9 @@ paths:
                           - string
                           - "null"
                         enum:
+                          - tramite_anulado
                           - dato_cliente_incompleto
                           - resolucion_dian_vencida
-                          - tramite_anulado
                           - duplicado_emitido_por_fuera
                           - no_se_factura_electronicamente
                           - null
@@ -125657,9 +126090,9 @@ paths:
                           - string
                           - "null"
                         enum:
+                          - tramite_anulado
                           - dato_cliente_incompleto
                           - resolucion_dian_vencida
-                          - tramite_anulado
                           - duplicado_emitido_por_fuera
                           - no_se_factura_electronicamente
                           - null
@@ -151912,84 +152345,6 @@ components:
         - label
         - ctaId
         - step
-    Forma-1e490e0dd3:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        tramiteId:
-          type: string
-        idFlit:
-          type: string
-        placa:
-          type:
-            - string
-            - "null"
-        tipoTramite:
-          type:
-            - string
-            - "null"
-        estadoFlit:
-          type: string
-          enum:
-            - entregado
-            - aprobado
-        fechaEstado:
-          type: string
-        companiaId:
-          type:
-            - number
-            - "null"
-        companiaNombre:
-          type:
-            - string
-            - "null"
-        logistica:
-          type:
-            - string
-            - "null"
-          enum:
-            - prendida
-            - apagada
-            - null
-        enCuenta:
-          anyOf:
-            - type: object
-              properties:
-                entra:
-                  type: boolean
-                via:
-                  type: string
-                  enum:
-                    - regla
-              required:
-                - entra
-                - via
-            - "$ref": "#/components/schemas/Forma-270a140121"
-            - type: object
-              properties:
-                entra:
-                  type: boolean
-                motivo:
-                  type: string
-                  enum:
-                    - sin_compania
-                    - cerrado_por_depuracion
-                    - logistica_apagada
-                    - aprobado_antes_de_habilitar
-              required:
-                - entra
-                - motivo
-      required:
-        - tramiteId
-        - idFlit
-        - placa
-        - tipoTramite
-        - estadoFlit
-        - fechaEstado
-        - companiaId
-        - companiaNombre
-        - logistica
-        - enCuenta
     Forma-1fdc9fa5ac:
       description: Forma que comparten varias operaciones.
       type: object
@@ -165279,6 +165634,144 @@ components:
         - cantidad
         - valorUnitario
         - subtotal
+    Forma-e901ee627b:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tramiteId:
+          type: string
+        idFlit:
+          type: string
+        placa:
+          type:
+            - string
+            - "null"
+        tipoTramite:
+          type:
+            - string
+            - "null"
+        estadoFlit:
+          type: string
+          enum:
+            - entregado
+            - aprobado
+        fechaEstado:
+          type: string
+        companiaId:
+          type:
+            - number
+            - "null"
+        companiaNombre:
+          type:
+            - string
+            - "null"
+        logistica:
+          type:
+            - string
+            - "null"
+          enum:
+            - prendida
+            - apagada
+            - null
+        enCuenta:
+          anyOf:
+            - type: object
+              properties:
+                entra:
+                  type: boolean
+                via:
+                  type: string
+                  enum:
+                    - regla
+              required:
+                - entra
+                - via
+            - "$ref": "#/components/schemas/Forma-270a140121"
+            - type: object
+              properties:
+                entra:
+                  type: boolean
+                motivo:
+                  type: string
+                  enum:
+                    - sin_compania
+                    - cerrado_por_depuracion
+                    - logistica_apagada
+                    - aprobado_antes_de_habilitar
+              required:
+                - entra
+                - motivo
+        viajesAdicionales:
+          type:
+            - object
+            - "null"
+          properties:
+            cantidad:
+              type: number
+            total:
+              type: number
+            ultimo:
+              type:
+                - object
+                - "null"
+              properties:
+                valor:
+                  type: number
+                motivoNombre:
+                  type: string
+                motivoDetalle:
+                  type:
+                    - string
+                    - "null"
+                gestor:
+                  type:
+                    - string
+                    - "null"
+                  enum:
+                    - proveedor
+                    - tercero
+                    - null
+                proveedorNombre:
+                  type:
+                    - string
+                    - "null"
+                transportadora:
+                  type:
+                    - string
+                    - "null"
+              required:
+                - valor
+                - motivoNombre
+                - motivoDetalle
+                - gestor
+                - proveedorNombre
+                - transportadora
+          required:
+            - cantidad
+            - total
+            - ultimo
+        viajeBloqueado:
+          type:
+            - string
+            - "null"
+          enum:
+            - liquidado
+            - facturado
+            - no_entra
+            - null
+      required:
+        - tramiteId
+        - idFlit
+        - placa
+        - tipoTramite
+        - estadoFlit
+        - fechaEstado
+        - companiaId
+        - companiaNombre
+        - logistica
+        - enCuenta
+        - viajesAdicionales
+        - viajeBloqueado
     Forma-ec388426d2:
       description: Forma que comparten varias operaciones.
       type: object

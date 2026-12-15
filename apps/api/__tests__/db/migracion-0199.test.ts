@@ -147,9 +147,11 @@ describe('0199 — análisis estático', () => {
     }
   });
 
-  it('los cardinales del catálogo: 3 operaciones logistica.viajes.*, y las 5 llaves del fichero de rutas', () => {
-    expect(catalogoPlano().filter((c) => c.tipo === 'operacion' && c.codigo.startsWith('logistica.viajes.'))).toHaveLength(3); // 5 llaves, 3 códigos: POST /viajes/masivo (HU #14127) y GET /viajes/opciones (Épica #15055, B3) comparten `registrar`
-    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith(`${FICHERO} `))).toHaveLength(5);
+  it('los cardinales del catálogo: 3 operaciones logistica.viajes.*, y las 6 llaves del fichero de rutas', () => {
+    // 3 códigos logistica.viajes.*: POST /viajes/masivo (HU #14127) y GET /viajes/opciones (Épica #15055, B3) comparten `registrar`.
+    // 6 llaves del fichero: + POST /viajes/mes/buscar (Épica #15055 B3 PR2) reutiliza `finanzas.reporte_costos.ver`.
+    expect(catalogoPlano().filter((c) => c.tipo === 'operacion' && c.codigo.startsWith('logistica.viajes.'))).toHaveLength(3);
+    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith(`${FICHERO} `))).toHaveLength(6);
   });
 
   it('no retira nada y el helper de paridad la lee justo después de la 0198; plegado, admin sí y nadie más', () => {

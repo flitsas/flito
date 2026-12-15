@@ -6,6 +6,7 @@
 //   · logistica.viajes.ver       → GET    /tramites/:tramiteId/viajes
 //   · logistica.viajes.registrar → POST   /tramites/:tramiteId/viajes, POST /viajes/masivo y GET /viajes/opciones
 //   · logistica.viajes.quitar    → DELETE /tramites/:tramiteId/viajes/:viajeId
+// Épica #15055 B3 PR 2: POST /viajes/mes/buscar reutiliza `finanzas.reporte_costos.ver` (sin función nueva).
 // Sin PUT/PATCH: un viaje se quita y se vuelve a registrar. Todo id que no sea uuid es 404 (el id es
 // opaco), nunca 400 ni 22P02. Las mutaciones auditan con `resource: 'flito_tramite_viaje_logistica'`
 // y un `detail` sin PII (idFlit, número, modo y valor).
@@ -18,7 +19,8 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { mensajesDeTipo } from '../../shared/utils/zod-mensajes.js';
 import {
-  CODIGO_VIAJE_LOGISTICA, type CodigoViajeLogistica, type OpcionesViajeDto, type ViajeLogistica,
+  CODIGO_VIAJE_LOGISTICA, type CodigoViajeLogistica, type MesProveedorDto, type OpcionesViajeDto,
+  type ViajeLogistica,
 } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
@@ -27,6 +29,7 @@ import {
   MAX_LT_POR_OPERACION, TramiteNoEncontradoError, ViajeLogisticaError, ViajeNoEncontradoError, listar, quitar,
   registrar, registrarMasivo, type ItemMasivo, type RechazoMasivo,
 } from './flito-logistica-viajes.service.js';
+import { buscarMesProveedor } from './flito-logistica-mes-proveedor.service.js';
 import { normPlaca } from './flito-logistica.aprobado.js';
 import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.idempotencia.js';
 import { viajesMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
@@ -164,6 +167,30 @@ router.get('/viajes/opciones', soloSinEnlace(), exigirFuncion('logistica.viajes.
   const [causales, proveedores] = await Promise.all([listarCausalesViaje(), selectorProveedores('logistica')]);
   const cuerpo: OpcionesViajeDto = { causales, proveedores };
   // Sin caché: una causal o un proveedor recién desactivado no se puede seguir ofreciendo.
+  res.set('Cache-Control', 'no-store');
+  res.json(cuerpo);
+});
+
+/**
+ * ADR-0065 PR 2 (Épica #15055): mes del proveedor — solo lectura, cobrado a clientes. Guarda del reporte de costos;
+ * cerrada a todo enlace. Servicio: `flito-logistica-mes-proveedor.service.ts` (R29–R36).
+ */
+const mesAnio = z.string({ error: mensajesDeTipo({ tipo: 'debe ser texto' }) })
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'debe ser un mes YYYY-MM');
+const paginaMes = z.number({ error: mensajesDeTipo({ tipo: 'debe ser un número' }) })
+  .int('debe ser un entero').min(1, 'empieza en 1');
+const buscarMesSchema = z.discriminatedUnion('gestor', [
+  z.object({ gestor: z.literal('proveedor'), proveedorId: idSchema, mes: mesAnio.optional(), pagina: paginaMes.optional() }).strict(),
+  z.object({ gestor: z.literal('tercero'), mes: mesAnio.optional(), pagina: paginaMes.optional() }).strict(),
+], GESTOR);
+
+router.post('/viajes/mes/buscar', soloSinEnlace(), exigirFuncion('finanzas.reporte_costos.ver'), async (req: Request, res: Response) => {
+  const parsed = buscarMesSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: mensajeDe(parsed.error), codigo: CODIGO_VIAJE_LOGISTICA.DATOS_INVALIDOS });
+    return;
+  }
+  const cuerpo: MesProveedorDto = await buscarMesProveedor(parsed.data);
   res.set('Cache-Control', 'no-store');
   res.json(cuerpo);
 });
