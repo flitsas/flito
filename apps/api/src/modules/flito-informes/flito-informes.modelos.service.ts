@@ -13,7 +13,7 @@ import {
   INDICADORES_INFORME, SECCIONES_INFORME,
   type CuerpoModeloInforme, type ListaModelosInforme, type ModeloInforme, type RespuestaBorrarModelo,
 } from '@operaciones/shared-types';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { Request } from 'express';
 import { db } from '../../db/client.js';
 import { flitoInformeModelos, flitoInformeProgramaciones } from '../../db/schema.js';
@@ -46,8 +46,12 @@ const esNombreDuplicado = (e: unknown): boolean => {
   return c?.code === '23505' && (c.constraint_name === undefined || c.constraint_name === 'uq_flito_informe_modelos_nombre');
 };
 
-/** Programaciones activas (no eliminadas) del modelo. */
-const programacionesActivas = (modeloId: typeof flitoInformeModelos.id | string) => sql<number>`(
+/**
+ * Programaciones activas (no eliminadas) del modelo. `modeloId` es el id literal o, dentro de un select, la referencia
+ * al `id` del modelo YA CALIFICADA con su tabla: Drizzle emite una columna suelta sin tabla en un select de una sola
+ * tabla, y en la subconsulta `"id"` se resolvería al `p.id` de la programación (el conteo daba siempre 0).
+ */
+const programacionesActivas = (modeloId: SQL | string) => sql<number>`(
   select count(*)::int from ${flitoInformeProgramaciones} p
   where p.modelo_id = ${modeloId} and p.activa and p.eliminado_en is null)`;
 
@@ -61,7 +65,7 @@ async function contarProgramaciones(q: Ejecutor, id: string): Promise<number> {
 
 /** `GET /modelos`: los no eliminados, por nombre, cada uno con sus programaciones activas (N3). */
 export async function listarModelos(): Promise<ListaModelosInforme> {
-  const filas = await db.select({ m: flitoInformeModelos, programaciones: programacionesActivas(flitoInformeModelos.id) })
+  const filas = await db.select({ m: flitoInformeModelos, programaciones: programacionesActivas(sql`${flitoInformeModelos}.id`) })
     .from(flitoInformeModelos)
     .where(isNull(flitoInformeModelos.eliminadoEn))
     .orderBy(asc(sql`lower(${flitoInformeModelos.nombre})`), asc(flitoInformeModelos.id));
