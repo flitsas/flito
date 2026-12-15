@@ -17,9 +17,9 @@ const AVISO_FALTA = 'Sin este precio no se puede registrar un viaje con este des
 const AVISO_FALTA_FLIT = 'Sin este precio no se puede registrar un viaje a FLIT.';
 const NOTA_FLIT = 'Se cobra solo cuando la LT pasa por FLIT.';
 const NOTA_FLIT_CLIENTE = 'Se cobra cuando un mensajero lleva al cliente lo que esperaba en FLIT.';
-// B3U-a: hoy el único camino de FLIT al cliente es «Enviar a cliente», que sin esta tarifa responde 422. Cuando
-// exista la entrega programada (B3U-b), que no bloquea, el aviso pasa a «salen igual y quedan sin tarifa» (§10.4).
-const AVISO_FALTA_FLIT_CLIENTE = 'Mientras falte, «Enviar a cliente» no registra viajes desde FLIT para esta compañía.';
+// B3U-a / Épica #15021: la salida FLIT→cliente es desde En FLIT (Programar entrega, etc.). Sin esta tarifa el tramo
+// no queda cobrado; el aviso apunta a esa etapa, no al antiguo «Enviar a cliente» de Recogido sin viaje.
+const AVISO_FALTA_FLIT_CLIENTE = 'Mientras falte, Programar entrega y otras salidas desde En FLIT no cobran este tramo para esta compañía.';
 
 /** La nota bajo el título y el aviso de falta de cada precio. «Entrega a cliente» no lleva nota. */
 function textosDe(concepto: ConceptoTarifa): { nota: string | null; avisoFalta: string } {

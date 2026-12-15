@@ -245,26 +245,13 @@ test.describe('AC2 · sin precios y sin propietario en listas', () => {
     await expect(modal.getByRole('alert')).toHaveText('Este viaje aún no se puede registrar. Avísele a Operaciones de FLITO para que complete la configuración de la compañía.');
   });
 
-  test('Enviar a cliente sin la línea de precio ni de tarifa del tramo', async ({ page }) => {
+  test('LT solo en FLIT: no aparecen en Recogido sin viaje ni el botón Enviar a cliente', async ({ page }) => {
     await entrarProveedor(page);
     await mockConsola(page, { facetas: { ...FACETAS, companiasCerrables: [{ ...COMPANIA, lts: [{ ...COMPANIA.lts[0], origen: 'flit' }] }] } });
     await abrirEtapa(page, 'en-camino');
-    await page.getByRole('button', { name: 'Enviar a cliente' }).click();
-    await expect(page.getByRole('dialog', { name: /Enviar a cliente/ })).not.toContainText(SIN_PRECIOS);
-  });
-
-  test('Enviar a cliente: el 422 por falta de tarifa (Épica #15021, N1) pinta el aviso genérico, sin precio ni crudo', async ({ page }) => {
-    await entrarProveedor(page);
-    await mockConsola(page, { facetas: { ...FACETAS, companiasCerrables: [{ ...COMPANIA, lts: [{ ...COMPANIA.lts[0], origen: 'flit' }] }] } });
-    await page.route(/\/api\/flito\/logistica\/traslados$/, (r) =>
-      r.request().method() === 'POST' ? r.fulfill(json({ error: 'crudo interno', codigo: 'PRECIO_TRASLADO_NO_CONFIGURADO' }, 422)) : r.fallback());
-    await abrirEtapa(page, 'en-camino');
-    await page.getByRole('button', { name: 'Enviar a cliente' }).click();
-    const modal = page.getByRole('dialog', { name: /Enviar a cliente/ });
-    await modal.getByRole('button', { name: 'Enviar a cliente' }).click();
-    await expect(modal.getByRole('alert')).toHaveText('Este viaje aún no se puede registrar. Avísele a Operaciones de FLITO para que complete la configuración de la compañía.');
-    await expect(modal).not.toContainText(SIN_PRECIOS);
-    await expect(page.getByText('crudo interno')).toHaveCount(0);
+    await expect(page.getByTestId('recogido-sin-viaje')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Enviar a cliente' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
   });
 });
 
