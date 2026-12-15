@@ -10,7 +10,7 @@
 //      · si no: INCREMENTAL (Q2, disparo al asociar) — solo los trámites con un soporte cuyo vínculo cambió desde la
 //        pasada anterior (menos un margen). Latencia ≤ 1 latido. Misma idempotencia por firma que el slot.
 //   2. Drenaje (sin candado: la toma es FOR UPDATE SKIP LOCKED): envía lo vencido, incluido lo recién encolado y los
-//      reintentos que quedaron para este slot. Sin SMTP_FROM no toma nada.
+//      reintentos que quedaron para este slot. Sin remitente guardado no toma nada.
 // La marca de la pasada vive en el proceso: tras un reinicio se mira la ventana máxima; lo más viejo lo recoge el slot.
 import os from 'os';
 import { env } from '../../config/env.js';

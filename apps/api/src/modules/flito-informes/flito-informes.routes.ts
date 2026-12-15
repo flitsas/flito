@@ -20,7 +20,7 @@
 // RN-INF-7 · Generar y editar hallazgos (IA + Chromium) pasan por un limitador por usuario (AGENTS §18).
 // RN-INF-8 · (c) Envío (§4.2–§4.3, `informes.informe.enviar`, 0357): solo desde `generado`, `enviado` (reenvío) o
 //   `error_envio` (reintento); encola en `flito_informe_outbox` la versión vigente del PDF (un pendiente por informe,
-//   0356). Asunto sin CR/LF, cuerpo en texto plano escapado a HTML, From = `SMTP_FROM` (sin él, 503) y sin Reply-To
+//   0356). Asunto sin CR/LF, cuerpo en texto plano escapado a HTML, From = remitente del ajuste del sistema (sin él, 503) y sin Reply-To
 //   (D-c10). Nada sale solo (D-c1): un programado confirmado queda `generado` y alguien pulsa «Enviar». Fallo terminal
 //   o 5.º intento → `error_envio`, también si antes estaba `enviado` (D-c5).
 // RN-INF-9 · (c) Programaciones (`informes.programaciones.gestionar`, 0357): sin duplicados cliente + modelo +
@@ -36,7 +36,8 @@
 // 409 `MODELO_NOMBRE_DUPLICADO` / `MODELO_CON_PROGRAMACIONES` (+ `programaciones`) / `VERSION_DESACTUALIZADA` y
 // `ESTADO_INVALIDO` (cuerpo `ConflictoInforme`, N5) / `ENVIO_EN_CURSO` / `PROGRAMACION_DUPLICADA` · 422
 // `CLIENTE_SIN_DATOS_FISCALES` / `INFORME_SIN_DATOS` / `MODELO_NO_PROGRAMABLE` · 429 (limitadores de generar/editar y de
-// enviar) · 503 `no_disponible` (motor, lista de clientes o Chromium) / `CORREO_NO_DISPONIBLE`.
+// enviar) · 503 `no_disponible` (motor, lista de clientes o Chromium) / `CORREO_NO_DISPONIBLE` (sin SMTP) /
+// `CORREO_SIN_REMITENTE` (sin remitente guardado).
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { z } from 'zod';
 import { authMiddleware } from '../../shared/middleware/auth.js';
@@ -259,7 +260,8 @@ router.get('/informes/:id/envio', exigirFuncion('informes.informe.enviar'), asyn
 
 /**
  * `EnviarInformeBody` → 202 `RespuestaEnviarInforme`. 404 · 404 `PDF_NO_DISPONIBLE` · 409 `ESTADO_INVALIDO` /
- * `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE`. Limitador por usuario.
+ * `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE` /
+ * `CORREO_SIN_REMITENTE`. Limitador por usuario.
  */
 router.post('/informes/:id/enviar', exigirFuncion('informes.informe.enviar'), informesEnvioLimiter,
   async (req: Request, res: Response, next: NextFunction) => {

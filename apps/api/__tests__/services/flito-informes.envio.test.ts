@@ -1,5 +1,5 @@
 // Épica #14911 (ADR-0061, PR c1) — servicio de envío (§4.2–§4.3, D-c1, D-c3): estados desde los que se envía
-// (`por_revisar` → 409, M3), versión, PDF, envío en curso (también por el único parcial), 503 sin From, asunto/cuerpo
+// (`por_revisar` → 409, M3), versión, PDF, envío en curso (también por el único parcial), 503 sin SMTP o sin remitente, asunto/cuerpo
 // LITERALES, `audit()` sin direcciones, drenaje inmediato; propuesta programación → último del informe → último al
 // cliente → plantilla; resumen sin direcciones.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,7 +45,7 @@ const encolarCon = (f: ReturnType<typeof filaInf>, pendiente = false) => vi.spyO
 beforeEach(() => {
   vi.restoreAllMocks();
   for (const f of Object.values(m)) f.mockReset();
-  m.from.mockReturnValue('informes@flit.test');
+  m.from.mockResolvedValue({ codigo: null, from: 'informes@flit.test' });
   m.drenar.mockResolvedValue({});
 });
 
@@ -90,11 +90,16 @@ describe('enviarInforme (RN-INF-E1)', () => {
     }));
     await expect(svc.enviarInforme(ID, BODY, req)).rejects.toBeInstanceOf(E.EnvioEnCursoError);
   });
-  it('sin SMTP/`SMTP_FROM` → 503 `CORREO_NO_DISPONIBLE` y no se encola nada', async () => {
-    m.from.mockReturnValue(null);
+  it.each([
+    ['sin SMTP', 'sin_smtp', 'CORREO_NO_DISPONIBLE'],
+    ['con SMTP y sin remitente guardado', 'sin_remitente', 'CORREO_SIN_REMITENTE'],
+  ])('%s → 503 y no se encola, audita ni drena nada', async (_t, codigo, esperado) => {
+    m.from.mockResolvedValue({ codigo });
     const enc = vi.spyOn(svc.repoEnvio, 'encolar');
-    await expect(svc.enviarInforme(ID, BODY, req)).rejects.toBeInstanceOf(E.CorreoNoDisponibleError);
+    await expect(svc.enviarInforme(ID, BODY, req)).rejects.toMatchObject({ status: 503, codigo: esperado });
     expect(enc).not.toHaveBeenCalled();
+    expect(m.audit).not.toHaveBeenCalled();
+    expect(m.drenar).not.toHaveBeenCalled();
   });
 });
 

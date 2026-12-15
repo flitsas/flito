@@ -38,17 +38,6 @@ export const escapeHtml = (s: string): string => String(s ?? '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;');
 
-/**
- * From del motor de envío de soportes (Épica #14712, delta D5): SOLO `SMTP_FROM` válido; si falta, `null` y el motor
- * falla cerrado (no toma filas ni gasta intentos). NO hay fallback a `SMTP_USER`: ese buzón es el de la cuenta de
- * autenticación y no está decidido como remitente de este módulo. Los callers legacy no pasan `from` y conservan
- * `SMTP_USER` como antes (From, `replyTo` y `List-Unsubscribe` intactos).
- */
-export function fromEnvioSoportes(): string | null {
-  const from = env.SMTP_FROM?.trim();
-  return from && isValidEmail(from) ? from : null;
-}
-
 export interface SendAttachment {
   filename: string;
   /** `Readable` para no cargar hasta 25 MB en memoria: nodemailer consume el stream al serializar el mensaje. */
@@ -65,7 +54,10 @@ interface SendArgs {
   headers?: Record<string, string>;
   replyTo?: string;
   attachments?: SendAttachment[];
-  /** From explícito (solo el motor de envío de soportes). Sin él: `SMTP_USER`, comportamiento legacy. */
+  /**
+   * From explícito: envío de soportes e informes pasan el remitente del ajuste del sistema (`remitenteEnvioSoportes()`)
+   * y, si no hay, no envían (nunca caen a `SMTP_USER`). Sin él: `SMTP_USER`, comportamiento legacy.
+   */
   from?: string;
 }
 

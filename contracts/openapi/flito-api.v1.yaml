@@ -30752,7 +30752,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-0a60e4b4e3"
+                "$ref": "#/components/schemas/Forma-79da52118a"
         "401":
           description: No autenticado.
           content:
@@ -30858,7 +30858,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-0a60e4b4e3"
+                "$ref": "#/components/schemas/Forma-79da52118a"
         "400":
           description: Petición inválida.
           content:
@@ -40600,7 +40600,7 @@ paths:
       tags:
         - flito-informes
       summary: "POST /api/flito/informes/informes/:id/enviar"
-      description: "`EnviarInformeBody` → 202 `RespuestaEnviarInforme`. 404 · 404 `PDF_NO_DISPONIBLE` · 409 `ESTADO_INVALIDO` / `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE`. Limitador por usuario. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.enviar."
+      description: "`EnviarInformeBody` → 202 `RespuestaEnviarInforme`. 404 · 404 `PDF_NO_DISPONIBLE` · 409 `ESTADO_INVALIDO` / `VERSION_DESACTUALIZADA` / `ENVIO_EN_CURSO` · 429 · 503 `CORREO_NO_DISPONIBLE` / `CORREO_SIN_REMITENTE`. Limitador por usuario. Fuente: apps/api/src/modules/flito-informes/flito-informes.routes.ts. Exige la función: informes.informe.enviar."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -150892,40 +150892,6 @@ components:
         - error
         - codigo
         - otId
-    Forma-0a60e4b4e3:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        habilitado:
-          type: boolean
-        remitente:
-          type:
-            - string
-            - "null"
-        remitentePropio:
-          type:
-            - string
-            - "null"
-        origen:
-          type: string
-          enum:
-            - sistema
-            - entorno
-        actualizadoPor:
-          type:
-            - string
-            - "null"
-        actualizadoEn:
-          type:
-            - string
-            - "null"
-      required:
-        - habilitado
-        - remitente
-        - remitentePropio
-        - origen
-        - actualizadoPor
-        - actualizadoEn
     Forma-0ac9f51513:
       description: Forma que comparten varias operaciones.
       type: object
@@ -158225,6 +158191,35 @@ components:
         - valor
         - origen
         - bloquea
+    Forma-79da52118a:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        habilitado:
+          type: boolean
+        remitente:
+          type:
+            - string
+            - "null"
+        origen:
+          type: string
+          enum:
+            - sistema
+            - entorno
+        actualizadoPor:
+          type:
+            - string
+            - "null"
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+      required:
+        - habilitado
+        - remitente
+        - origen
+        - actualizadoPor
+        - actualizadoEn
     Forma-79f4aa2f82:
       description: Forma que comparten varias operaciones.
       type: object

@@ -138,6 +138,7 @@ describe('envío', () => {
   it.each([
     [new E.EnvioEnCursoError(), 409, { error: 'ENVIO_EN_CURSO' }],
     [new E.CorreoNoDisponibleError(), 503, { error: 'CORREO_NO_DISPONIBLE' }],
+    [new E.CorreoSinRemitenteError(), 503, { error: 'CORREO_SIN_REMITENTE' }],
     [new E.PdfNoDisponibleError(), 404, { error: 'PDF_NO_DISPONIBLE' }],
   ])('%s → %i', async (err, status, body) => {
     s.enviar.mockRejectedValue(err);

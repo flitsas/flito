@@ -301,8 +301,10 @@ export const ERRORES_INFORMES = [
   'MODELO_CON_PROGRAMACIONES',
   /** (c) 409: el informe ya tiene un envío pendiente (en `POST …/enviar` y en `PUT …/hallazgos`). */
   'ENVIO_EN_CURSO',
-  /** (c) 503: sin SMTP configurado o sin `SMTP_FROM` válido; no se encola nada. */
+  /** (c) 503: sin SMTP configurado; no se encola nada. */
   'CORREO_NO_DISPONIBLE',
+  /** (c) 503: hay SMTP pero no hay remitente guardado (Envío de soportes › Configuración de envíos); no se encola nada. */
+  'CORREO_SIN_REMITENTE',
   /** (c) 422: el modelo está eliminado o no tiene `permiteProgramacion`. */
   'MODELO_NO_PROGRAMABLE',
   /** (c) 404. */

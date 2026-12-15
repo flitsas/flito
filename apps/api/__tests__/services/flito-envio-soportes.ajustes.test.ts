@@ -1,11 +1,10 @@
-// Épica #14712 — ajustes globales del motor: prioridad BD > entorno, caché de ~15 s, remitente efectivo y upsert.
+// Épica #14712 — ajustes globales del motor: interruptor BD > entorno, remitente SOLO de la BD, caché de ~15 s y upsert.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { filaRef, insertMock, envRef, fromRef } = vi.hoisted(() => ({
+const { filaRef, insertMock, envRef } = vi.hoisted(() => ({
   filaRef: { current: [] as unknown[] },
   insertMock: vi.fn(),
-  envRef: { ENVIO_SOPORTES_CRON: false },
-  fromRef: { current: null as string | null },
+  envRef: { ENVIO_SOPORTES_CRON: false } as { ENVIO_SOPORTES_CRON: boolean; SMTP_FROM?: string },
 }));
 const selectMock = vi.fn();
 vi.mock('../../src/db/client.js', () => ({
@@ -15,10 +14,6 @@ vi.mock('../../src/db/client.js', () => ({
   },
 }));
 vi.mock('../../src/config/env.js', () => ({ env: envRef }));
-vi.mock('../../src/services/email.js', async (orig) => ({
-  ...(await orig<typeof import('../../src/services/email.js')>()),
-  fromEnvioSoportes: () => fromRef.current,
-}));
 
 const m = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js');
 const { bodyAjustesMotor } = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.esquemas.js');
@@ -30,11 +25,14 @@ beforeEach(() => {
   m.invalidarCacheAjustesMotor();
   filaRef.current = [];
   envRef.ENVIO_SOPORTES_CRON = false;
-  fromRef.current = null;
+  delete envRef.SMTP_FROM;
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
-describe('prioridad BD > entorno', () => {
+describe('interruptor: prioridad BD > entorno', () => {
   it('sin registro ni variables: apagado y sin remitente, origen entorno', async () => {
     expect(await m.motorEnvioHabilitado()).toBe(false);
     expect(await m.remitenteEnvioSoportes()).toBeNull();
@@ -43,41 +41,46 @@ describe('prioridad BD > entorno', () => {
 
   it('sin registro vale la variable', async () => {
     envRef.ENVIO_SOPORTES_CRON = true;
-    fromRef.current = 'env@flit.co';
     expect(await m.motorEnvioHabilitado()).toBe(true);
-    expect(await m.remitenteEnvioSoportes()).toBe('env@flit.co');
   });
 
   it('con registro manda el registro aunque la variable diga otra cosa', async () => {
     envRef.ENVIO_SOPORTES_CRON = true;
-    fromRef.current = 'env@flit.co';
     filaRef.current = [{ ...FILA, habilitado: false }];
     expect(await m.motorEnvioHabilitado()).toBe(false);
-    expect(await m.remitenteEnvioSoportes()).toBe('envios@flit.co');
     expect((await m.leerAjustesMotor()).origen).toBe('sistema');
-  });
-
-  it('registro sin remitente cae a SMTP_FROM', async () => {
-    fromRef.current = 'env@flit.co';
-    filaRef.current = [{ ...FILA, remitente: null }];
-    expect(await m.remitenteEnvioSoportes()).toBe('env@flit.co');
   });
 });
 
-describe('remitentePropio', () => {
-  it('sin fila: null aunque haya SMTP_FROM (el efectivo sí lo trae)', async () => {
-    fromRef.current = 'env@flit.co';
-    expect(await m.leerAjustesMotor()).toMatchObject({ remitente: 'env@flit.co', remitentePropio: null });
+describe('remitente: solo el guardado', () => {
+  /** Un ambiente que aún conserve la variable retirada. */
+  const conVariableRetirada = () => {
+    vi.stubEnv('SMTP_FROM', 'env@flit.co');
+    envRef.SMTP_FROM = 'env@flit.co';
+  };
+
+  it('con SMTP_FROM en el entorno y sin fila: null (ya no se lee)', async () => {
+    conVariableRetirada();
+    expect(await m.remitenteEnvioSoportes()).toBeNull();
+    expect((await m.leerAjustesMotor()).remitente).toBeNull();
   });
-  it('con fila y remitente: el guardado', async () => {
-    fromRef.current = 'env@flit.co';
-    filaRef.current = [FILA];
-    expect(await m.leerAjustesMotor()).toMatchObject({ remitente: 'envios@flit.co', remitentePropio: 'envios@flit.co' });
-  });
-  it('fila con remitente null: propio null y efectivo SMTP_FROM', async () => {
-    fromRef.current = 'env@flit.co';
+  it('con fila y remitente null: null aunque exista la variable', async () => {
+    conVariableRetirada();
     filaRef.current = [{ ...FILA, remitente: null }];
-    expect(await m.leerAjustesMotor()).toMatchObject({ remitente: 'env@flit.co', remitentePropio: null });
+    expect(await m.remitenteEnvioSoportes()).toBeNull();
+    expect((await m.leerAjustesMotor()).remitente).toBeNull();
+  });
+  it('con fila y remitente: el guardado, y es el único remitente del DTO', async () => {
+    conVariableRetirada();
+    filaRef.current = [FILA];
+    expect(await m.remitenteEnvioSoportes()).toBe('envios@flit.co');
+    const ajustes = await m.leerAjustesMotor();
+    expect(ajustes.remitente).toBe('envios@flit.co');
+    expect(Object.keys(ajustes).sort()).toEqual(['actualizadoEn', 'actualizadoPor', 'habilitado', 'origen', 'remitente']);
+  });
+  it('un valor guardado que no es correo no se usa como From', async () => {
+    filaRef.current = [{ ...FILA, remitente: 'roto' }];
+    expect(await m.remitenteEnvioSoportes()).toBeNull();
   });
 });
 
