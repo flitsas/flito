@@ -24,6 +24,7 @@ import {
   DATOS_DEMO,
   FIXTURES_DEMO,
   LT_DEMO,
+  NOMBRE_DOC_DEMO,
   NOMBRES_DEMO,
   REGLAS_DATOS_DEMO,
 } from './datos-demo.ts';
@@ -65,6 +66,12 @@ test('1 — cada dato del registro cumple la regla de su categoría', () => {
 test('2 — todo valor sensible de los fixtures sale del registro demo', () => {
   let revisados = 0;
   recorrer(FIXTURES_DEMO, 'FIXTURES_DEMO', (clave, v, ruta) => {
+    // ADR-0063: el `nombre` de una entrada del catálogo de documentos es el de un documento, no de una persona ni de
+    // una empresa. Se exige que salga del registro de nombres de documento demo; el resto de `nombre` sigue la regla.
+    if (clave === 'nombre' && /\.catalogoDocumentos\[\d+\]\.nombre$/.test(ruta)) {
+      assert.ok((Object.values(NOMBRE_DOC_DEMO) as string[]).includes(v as string), `${ruta} = «${v}» no está en NOMBRE_DOC_DEMO`);
+      return;
+    }
     const cat = CLAVES_SENSIBLES[clave];
     if (!cat || v == null) return;
     revisados += 1;

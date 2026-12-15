@@ -190,7 +190,7 @@ describe('HU #14124 — línea de tiempo', () => {
       documentoId: null, tramiteId: TRAM,
       hitos: [{
         id: `${TRAM}:entrada`, tipo: null, fecha: T1.toISOString(), actorNombre: null, destino: null, motivo: null,
-        estadoNuevo: 'entrada', clase: 'entrada', documentos: [{ clave: 'licencia_transito', nombre: 'Licencia de tránsito' }, { clave: 'placa', nombre: 'Placa' }], contexto: {},
+        estadoNuevo: 'entrada', clase: 'entrada', documentos: [LT_REF, PLACA_REF], contexto: {},
       }],
     });
     expect(selectMock).toHaveBeenCalledTimes(4);
