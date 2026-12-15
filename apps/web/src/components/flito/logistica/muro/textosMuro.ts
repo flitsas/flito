@@ -75,6 +75,15 @@ export const textoSinProveedor = (f: FilaMuroCuentaDto) =>
   `${companiaDe(f)} no tiene proveedor de logística: en «Hoy», ${tramiteDe(f)} queda bloqueado hasta que se le asigne uno en «Clientes y proveedores».`;
 export const textoQuitada = (f: FilaMuroCuentaDto) =>
   conPunto(`${placaDe(f)} salió de la cuenta: ${tramiteDe(f)} de ${companiaDe(f)}`);
+/**
+ * `avisoLiquidado`: la liquidación sellada no cambia sola. «Reporte de costos», «Reversar…», «Liquidar» y «Facturado» son
+ * los nombres de esa pantalla. No se sabe si ya está facturado, así que se dice el límite en vez de prometer el reverso.
+ */
+export type AccionCuenta = 'agregada' | 'quitada';
+export const tituloLiquidado = (f: FilaMuroCuentaDto, accion: AccionCuenta) =>
+  `${placaDe(f)} ${accion === 'agregada' ? 'entró a' : 'salió de'} la cuenta, pero el trámite ya estaba liquidado`;
+export const textoLiquidado = (f: FilaMuroCuentaDto, accion: AccionCuenta) =>
+  `La logística de ${tramiteDe(f)}, de ${companiaDe(f)}, ${accion === 'agregada' ? 'no se cobra' : 'se sigue cobrando'} hasta reversar la liquidación y volver a liquidarlo: en «Reporte de costos», «Reversar…» y después «Liquidar». Si ya está «Facturado», no se puede reversar.`;
 export const textoYaNoEstaba = (f: FilaMuroCuentaDto) => `${placaDe(f)} ya no estaba agregada a la cuenta: ${conPunto(tramiteDe(f))}`;
 
 /** Los trámites entre los que elige el operador (409 `VARIOS_TRAMITES`), o `null` si el error es otro. */

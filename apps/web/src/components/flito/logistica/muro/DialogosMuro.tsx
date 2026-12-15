@@ -73,8 +73,8 @@ export function ModalQuitarDeCuenta({ fila, enviando, error, definitivo, foco, o
     <FlitModal antetitulo={fila.placa ? `Placa ${placaDe(fila)}` : 'Sin placa'} title="Quitar de la cuenta" onClose={onCerrar}
       cierreBloqueado={enviando} restoreFocusRef={foco}>
       <p className={`m-0 text-sm ${TINTA_1}`}>
-        {tramiteDe(fila)} de {companiaDe(fila)} sale de la cuenta de logística: deja de aparecer en «Hoy»{/* Con la logística prendida, la liquidación la cobra igual. */}
-        {fila.logistica === 'apagada' ? ' y su logística no se cobra.' : '.'}
+        {tramiteDe(fila)} de {companiaDe(fila)} sale de la cuenta de logística: deja de aparecer en «Hoy»{/* Con la logística prendida, la liquidación la cobra igual. El muro no sabe si ya está liquidado: si lo está, lo dice la respuesta. */}
+        {fila.logistica === 'apagada' ? ' y, si todavía no está liquidado, su logística no se cobra.' : '.'}
       </p>
       {error && <ErrorDialogo>{error}</ErrorDialogo>}
       <Botonera>

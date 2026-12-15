@@ -2,7 +2,7 @@
 // con su lugar en la cuenta («Ya entra», «Ya entra · agregada» o «No entra» y por qué), y las dos acciones sobre ella:
 // agregar por placa y quitar lo agregado. Autónoma, como «En FLIT»: carga lo suyo y trae sus cuatro estados.
 // El «Mes del proveedor» de B3 irá en esta misma etapa, como otra sección hermana de estas.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { VENTANAS_MURO_DIAS, type AgregarACuentaDto, type FilaMuroCuentaDto, type VentanaMuroDias } from '@operaciones/shared-types';
 import { ApiError } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
@@ -22,8 +22,8 @@ import AgregarPlaca from './AgregarPlaca';
 import { ModalQuitarDeCuenta } from './DialogosMuro';
 import TablaMuro from './TablaMuro';
 import {
-  EN_RECOGIDA, ERROR_CARGA, PASTILLAS, SIN_PERMISO, TITULO_MURO, textoAgregada, textoErrorQuitar, textoQuitada,
-  textoSinProveedor, textoVacio, textoYaNoEstaba,
+  EN_RECOGIDA, ERROR_CARGA, PASTILLAS, SIN_PERMISO, TITULO_MURO, textoAgregada, textoErrorQuitar, textoLiquidado,
+  textoQuitada, textoSinProveedor, textoVacio, textoYaNoEstaba, tituloLiquidado, type AccionCuenta,
 } from './textosMuro';
 import { paginasDe, useMuroCuenta } from './useMuroCuenta';
 
@@ -40,6 +40,16 @@ function EsqueletoMuro() {
   );
 }
 
+/** Aviso que se queda en la página hasta cerrarlo. El botón va debajo: el kit no envuelve `accion` en pantallas estrechas. */
+function AvisoMuro({ titulo, children, onCerrar }: { titulo: string; children: ReactNode; onCerrar: () => void }) {
+  return (
+    <InlineAlert tono="warn" titulo={titulo}>
+      <p className="m-0">{children}</p>
+      <div className="mt-3"><button type="button" className={flitBtnSecondarySm} onClick={onCerrar}>Entendido</button></div>
+    </InlineAlert>
+  );
+}
+
 export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
   /** Agregar y quitar (`logistica.recogida.operar`). Sin ella, el muro se ve igual y sin acciones. */
   puedeOperar: boolean;
@@ -52,6 +62,8 @@ export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
   /** Lo último que se agregó: queda señalado, aunque la vista no lo traiga, hasta que el usuario cambie de vista. */
   const [reciente, setReciente] = useState<FilaMuroCuentaDto | null>(null);
   const [sinProveedor, setSinProveedor] = useState<FilaMuroCuentaDto | null>(null);
+  /** Lo último que se agregó o se quitó estando ya liquidado. Puede convivir con el de sin proveedor. */
+  const [liquidado, setLiquidado] = useState<{ fila: FilaMuroCuentaDto; accion: AccionCuenta } | null>(null);
   const [quitar, setQuitar] = useState<{ fila: FilaMuroCuentaDto; enviando: boolean; error: string | null; definitivo: boolean } | null>(null);
   const enCurso = useRef(false);
 
@@ -71,11 +83,16 @@ export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
   }, [enfocar, m.fase]);
   const irAPagina = (pagina: number) => { setEnfocar(true); cambiar({ pagina }); };
 
+  // Sin aviso, se retira el que hubiera de ese mismo trámite: lo que decía ya no es cierto.
+  const anotarLiquidado = (fila: FilaMuroCuentaDto, accion: AccionCuenta, avisar?: boolean) => setLiquidado((x) => (
+    avisar ? { fila, accion } : x?.fila.tramiteId === fila.tramiteId ? null : x));
+
   const alAgregar = (r: Extract<AgregarACuentaDto, { resultado: 'agregada' }>) => {
     setReciente(r.fila);
-    // Un resultado, un aviso: sin proveedor queda en la página; lo demás, en un toast.
+    // Lo que hay que saber después queda en la página; si no hay nada, basta un toast.
     if (r.avisoSinProveedor) setSinProveedor(r.fila);
-    else toastOk(textoAgregada(r.fila), { id: ID_TOAST });
+    anotarLiquidado(r.fila, 'agregada', r.avisoLiquidado);
+    if (!r.avisoSinProveedor && !r.avisoLiquidado) toastOk(textoAgregada(r.fila), { id: ID_TOAST });
     m.aplicar(r.fila);
   };
 
@@ -92,12 +109,13 @@ export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
     };
     try {
       const r = await recogidaApi.quitarDeCuenta({ tramiteId: fila.tramiteId });
-      toastOk(textoQuitada(r.fila), { id: ID_TOAST });
+      if (!r.avisoLiquidado) toastOk(textoQuitada(r.fila), { id: ID_TOAST });
+      anotarLiquidado(r.fila, 'quitada', r.avisoLiquidado);
       salio(r.fila);
     } catch (e) {
       const codigo = codigoDe(e);
       if (e instanceof ApiError && e.status === 403) { setQuitar(null); sinPermiso(); }
-      else if (codigo === 'NO_AGREGADA') { toastError(textoYaNoEstaba(fila), undefined, { id: ID_TOAST }); salio(); }
+      else if (codigo === 'NO_AGREGADA') { toastError(textoYaNoEstaba(fila), undefined, { id: ID_TOAST }); anotarLiquidado(fila, 'quitada'); salio(); }
       else {
         const definitivo = codigo === 'EN_RECOGIDA';
         setQuitar({ fila, enviando: false, error: definitivo ? EN_RECOGIDA : textoErrorQuitar(e), definitivo });
@@ -119,10 +137,14 @@ export default function MuroCuenta({ puedeOperar, onSinAcceso }: {
       {puedeOperar && <AgregarPlaca onAgregada={alAgregar} onYaEntra={(f) => m.aplicar(f)} onSinPermiso={sinPermiso} />}
 
       {sinProveedor && (
-        <InlineAlert tono="warn" titulo={textoAgregada(sinProveedor)}
-          accion={<button type="button" className={flitBtnSecondarySm} onClick={() => { setSinProveedor(null); seccion.current?.focus(); }}>Entendido</button>}>
-          <p className="m-0">{textoSinProveedor(sinProveedor)}</p>
-        </InlineAlert>
+        <AvisoMuro titulo={textoAgregada(sinProveedor)} onCerrar={() => { setSinProveedor(null); seccion.current?.focus(); }}>
+          {textoSinProveedor(sinProveedor)}
+        </AvisoMuro>
+      )}
+      {liquidado && (
+        <AvisoMuro titulo={tituloLiquidado(liquidado.fila, liquidado.accion)} onCerrar={() => { setLiquidado(null); seccion.current?.focus(); }}>
+          {textoLiquidado(liquidado.fila, liquidado.accion)}
+        </AvisoMuro>
       )}
 
       {m.desactualizado && <AvisoNoActualizado onReintentar={m.reintentar} />}

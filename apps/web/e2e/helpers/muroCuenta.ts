@@ -24,7 +24,7 @@ export const errorMuro = (route: Route, status: number, codigo: string, detalle?
   // El texto del servidor va marcado: la pantalla nunca lo debe mostrar.
   json(route, { error: `CRUDO ${codigo}`, codigo, ...(detalle ? { detalle } : {}) }, status);
 
-export async function servidorMuro(page: Page, o: { filas?: FilaMuroCuentaDto[]; porPagina?: number; sinProveedor?: boolean } = {}) {
+export async function servidorMuro(page: Page, o: { filas?: FilaMuroCuentaDto[]; porPagina?: number; sinProveedor?: boolean; liquidado?: boolean } = {}) {
   const s = {
     filas: structuredClone(o.filas ?? MURO_CUENTA_DEMO.filas),
     buscar: null as Responder<BuscarMuroCuentaCuerpo> | null,
@@ -72,7 +72,7 @@ export async function servidorMuro(page: Page, o: { filas?: FilaMuroCuentaDto[];
     const [f] = agregables;
     if (!f.enCuenta.entra) motivoPrevio.set(f.tramiteId, f.enCuenta.motivo);
     f.enCuenta = { entra: true, via: 'agregada', agregadaEn: AHORA, agregadaPorNombre: NOMBRES_DEMO[3] };
-    return json(route, { resultado: 'agregada', fila: f, ...(o.sinProveedor ? { avisoSinProveedor: true } : {}) }, 201);
+    return json(route, { resultado: 'agregada', fila: f, ...(o.sinProveedor ? { avisoSinProveedor: true } : {}), ...(o.liquidado ? { avisoLiquidado: true } : {}) }, 201);
   });
   await page.route(/\/api\/flito\/logistica\/recogida\/muro\/quitar$/, (route) => {
     const cuerpo = route.request().postDataJSON() as QuitarDeCuentaCuerpo;
@@ -82,7 +82,7 @@ export async function servidorMuro(page: Page, o: { filas?: FilaMuroCuentaDto[];
     const f = s.filas.find((x) => x.tramiteId === cuerpo.tramiteId);
     if (!f || !f.enCuenta.entra || f.enCuenta.via !== 'agregada') return errorMuro(route, 404, 'NO_AGREGADA');
     f.enCuenta = { entra: false, motivo: motivoPrevio.get(f.tramiteId) ?? 'logistica_apagada' };
-    return json(route, { fila: f });
+    return json(route, { fila: f, ...(o.liquidado ? { avisoLiquidado: true } : {}) });
   });
   return s;
 }

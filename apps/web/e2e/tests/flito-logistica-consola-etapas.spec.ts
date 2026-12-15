@@ -443,7 +443,7 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
     await expect(items.nth(3)).toContainText('No llegó a FLIT');
     await expect(items.nth(3)).not.toContainText('Lo marcó');
     await expect(items.nth(3)).not.toContainText('al recibir');
-    await expect(items.nth(4)).toContainText('Trámite aprobado. Este tipo de trámite no incluye placa.');
+    await expect(items.nth(4)).toContainText('Trámite entregado o aprobado.');
     await expect(items.nth(5)).toContainText('No llegó a FLIT');
     await expect(items.nth(5)).toContainText('Lo marcó Laura Demo.');
     await expect(items.nth(5)).not.toContainText('al recibir');

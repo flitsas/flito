@@ -256,6 +256,37 @@ test.describe('Épica #15055 · muro de la cuenta: agregar', () => {
     await expect(aviso).toHaveCount(0);
   });
 
+  const COMO_REVERSAR = 'hasta reversar la liquidación y volver a liquidarlo: en «Reporte de costos», «Reversar…» y después «Liquidar». Si ya está «Facturado», no se puede reversar.';
+  const avisoLiquidado = (page: Page) => page.getByRole('alert').filter({ hasText: 'ya estaba liquidado' });
+
+  test('agregada ya liquidada: aviso de página que se queda hasta cerrarlo, no un toast', async ({ page }) => {
+    await servidorMuro(page, { liquidado: true });
+    await entrar(page);
+    await agregar(page, P2);
+    await expect(avisoLiquidado(page)).toContainText('ZZB 202 entró a la cuenta, pero el trámite ya estaba liquidado');
+    await expect(avisoLiquidado(page)).toContainText(`La logística de Traspaso FLIT-DEMO-502, de ${EMPRESAS_DEMO[1]}, no se cobra ${COMO_REVERSAR}`);
+    await expect(page.getByText('no tiene proveedor de logística')).toHaveCount(0);
+    await expect(toast(page)).toHaveCount(0);
+    await pastilla(page, /^Aprobados/).click();
+    await expect(avisoLiquidado(page)).toBeVisible();
+    await avisoLiquidado(page).getByRole('button', { name: 'Entendido' }).click();
+    await expect(avisoLiquidado(page)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Muro de la cuenta' })).toBeFocused();
+  });
+
+  test('agregada ya liquidada y sin proveedor: los dos avisos a la vez, y cada uno se cierra solo', async ({ page }) => {
+    await servidorMuro(page, { sinProveedor: true, liquidado: true });
+    await entrar(page);
+    await agregar(page, P2);
+    const sinProveedor = page.getByRole('alert').filter({ hasText: 'no tiene proveedor de logística' });
+    await expect(sinProveedor).toBeVisible();
+    await expect(avisoLiquidado(page)).toBeVisible();
+    await expect(toast(page)).toHaveCount(0);
+    await sinProveedor.getByRole('button', { name: 'Entendido' }).click();
+    await expect(sinProveedor).toHaveCount(0);
+    await expect(avisoLiquidado(page)).toBeVisible();
+  });
+
   test('ya entra, sin trámite, no agregable y límite: cada uno con su texto', async ({ page }) => {
     const s = await servidorMuro(page);
     await entrar(page);
@@ -343,7 +374,7 @@ test.describe('Épica #15055 · muro de la cuenta: quitar', () => {
     await entrar(page);
     const dialogo = await abrirQuitar(page);
     await expect(dialogo).toContainText('Placa ZZC 303');
-    await expect(dialogo).toContainText(`Cambio de color FLIT-DEMO-503 de ${EMPRESAS_DEMO[1]} sale de la cuenta de logística: deja de aparecer en «Hoy» y su logística no se cobra.`);
+    await expect(dialogo).toContainText(`Cambio de color FLIT-DEMO-503 de ${EMPRESAS_DEMO[1]} sale de la cuenta de logística: deja de aparecer en «Hoy» y, si todavía no está liquidado, su logística no se cobra.`);
     await dialogo.getByRole('button', { name: 'Cancelar' }).click();
     await expect(dialogo).toHaveCount(0);
     await expect(fila(page, 'FLIT-DEMO-503').getByRole('button', { name: /^Acciones de/ })).toBeFocused();
@@ -353,11 +384,30 @@ test.describe('Épica #15055 · muro de la cuenta: quitar', () => {
     await dialogo.getByRole('button', { name: 'Quitar de la cuenta' }).click();
     await expect(dialogo).toHaveCount(0);
     await expect(toast(page)).toContainText(`ZZC 303 salió de la cuenta: Cambio de color FLIT-DEMO-503 de ${EMPRESAS_DEMO[1]}.`);
+    await expect(page.getByText('ya estaba liquidado')).toHaveCount(0);
     await expect(fila(page, 'FLIT-DEMO-503')).toContainText('No entraLogística apagada');
     await expect(pastilla(page, /^Ya entran/)).toHaveText('Ya entran (1)');
     // El ⋮ ya no existe: el foco queda en el muro.
     await expect(page.getByRole('region', { name: 'Muro de la cuenta' })).toBeFocused();
     expect(s.bajas).toEqual([{ tramiteId: AGREGADA.tramiteId }]);
+  });
+
+  test('quitada ya liquidada: aviso de que se sigue cobrando; al volver a agregarla sin aviso, se retira', async ({ page }) => {
+    const s = await servidorMuro(page, { liquidado: true });
+    await entrar(page);
+    const dialogo = await abrirQuitar(page);
+    await dialogo.getByRole('button', { name: 'Quitar de la cuenta' }).click();
+    await expect(dialogo).toHaveCount(0);
+    const aviso = page.getByRole('alert').filter({ hasText: 'ya estaba liquidado' });
+    await expect(aviso).toContainText('ZZC 303 salió de la cuenta, pero el trámite ya estaba liquidado');
+    await expect(aviso).toContainText(`La logística de Cambio de color FLIT-DEMO-503, de ${EMPRESAS_DEMO[1]}, se sigue cobrando hasta reversar la liquidación y volver a liquidarlo: en «Reporte de costos», «Reversar…» y después «Liquidar». Si ya está «Facturado», no se puede reversar.`);
+    await expect(toast(page)).toHaveCount(0);
+
+    // Vuelve a entrar y el servidor ya no avisa: «se sigue cobrando hasta reversar» dejó de ser cierto.
+    s.agregar = (route) => json(route, { resultado: 'agregada', fila: AGREGADA }, 201);
+    await agregar(page, AGREGADA.placa!);
+    await expect(toast(page)).toContainText('ZZC 303 entró a la cuenta');
+    await expect(aviso).toHaveCount(0);
   });
 
   test('con la logística prendida no promete que deja de cobrarse', async ({ page }) => {
