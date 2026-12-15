@@ -66,7 +66,7 @@ describe('documentos que se recogen — guardas y validación (sin base)', () =>
 });
 
 describe.skipIf(!HAY_BASE)('documentos que se recogen — contra la base', () => {
-  it('GET: semillas de la 0369 (LT por defecto y placa no), del sistema, por `orden`; `?soloActivos=true` filtra', async () => {
+  it('GET: semillas de la 0370 (LT por defecto y placa no), del sistema, por `orden`; `?soloActivos=true` filtra', async () => {
     await conMundo(async (m) => {
       await m.tx`INSERT INTO flito_logistica_documentos_catalogo (clave, nombre, activo, orden) VALUES (${`apagado_${sello()}`}, ${`Apagado ${sello()}`}, false, 15)`;
       const auth = await conFuncion();

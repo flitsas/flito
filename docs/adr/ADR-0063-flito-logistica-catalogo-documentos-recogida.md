@@ -158,7 +158,7 @@ sequenceDiagram
   E-->>W: 201 EnvioRecogidaDto
 ```
 
-## Modelo de datos (B1a, migración `0369_flito_logistica_documentos_catalogo.sql`, idempotente)
+## Modelo de datos (B1a, migración `0370_flito_logistica_documentos_catalogo.sql`, idempotente)
 
 1. **Tabla del catálogo.** `CREATE TABLE IF NOT EXISTS flito_logistica_documentos_catalogo` con:
    - `id uuid PK DEFAULT gen_random_uuid()`;
@@ -253,7 +253,7 @@ Estimación de líneas de producto, sin contar tests:
 En total ronda las 1350–1500 líneas y mezcla un esquema de riesgo (cambio de tipo y FK) con UI, así que según `AGENTS.md`
 Modo Feature §4 se parte en **2 PRs**:
 
-- **B1a, catálogo y esquema:** migración 0369, catálogo (API y pestaña), nombre de la función, ampliación a `string`, nombres
+- **B1a, catálogo y esquema:** migración 0370, catálogo (API y pestaña), nombre de la función, ampliación a `string`, nombres
   en los DTO y en la web, y el pool leyendo `D` (con la placa por lista todavía viva). Se puede usar sola.
 - **B1b, selección y retiro:** `catalogoDocumentos` en «Hoy», `solicitadas` en pool y envío, selector en `ModalEnvio`,
   retiro de `tipos_tramite_con_placa` (API y `ParametrosRecogida`), línea de tiempo e historial sin la lista.
@@ -268,7 +268,7 @@ en otro estado.
 
 1. **`ALTER TYPE` con dependencias.** Antes de escribir el SQL, `danny` ejecuta `grep -rn flito_logistica_tipo_doc` en el
    repo (incluidos `scripts/` y `__tests__`) y, en la BD local, consulta los `pg_indexes` y los `pg_get_constraintdef` de
-   ambas tablas buscando literales del enum. Los dependientes se recrean en la 0369.
+   ambas tablas buscando literales del enum. Los dependientes se recrean en la 0370.
 2. **Reescritura de las dos tablas** en el initContainer `db-apply`. Son pequeñas, así que se acepta. En PDN hay `pg_dump`
    previo.
 3. **Rendimiento del pool:** el prefiltro SQL pasa de dos alias (lt/pl) a `EXISTS` sobre documentos del trámite y claves de

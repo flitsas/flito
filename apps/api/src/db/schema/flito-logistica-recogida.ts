@@ -106,7 +106,7 @@ export const flitoLogisticaRecogidaItems = pgTable('flito_logistica_recogida_ite
   documentoId: uuid('documento_id').notNull().references(() => flitoLogisticaDocumentos.id, { onDelete: 'restrict' }),
   /** Denormalizado: lecturas de la ruta sin un JOIN extra. */
   tramiteId: uuid('tramite_id').notNull().references(() => flitoTramites.id, { onDelete: 'restrict' }),
-  /** Clave del catálogo (0369, ADR-0063; antes el enum y el CHECK `ck_flito_log_rec_items_tipo`). */
+  /** Clave del catálogo (0370, ADR-0063; antes el enum y el CHECK `ck_flito_log_rec_items_tipo`). */
   tipoDocumento: varchar('tipo_documento', { length: 40 }).notNull()
     .references(() => flitoLogisticaDocumentosCatalogo.clave, { onDelete: 'restrict', onUpdate: 'restrict' }),
   /** 'envio' | 'extra' (el envío, o un extra del mensajero en el bloque 2). */

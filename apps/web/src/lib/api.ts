@@ -822,6 +822,17 @@ export const bolsasApi = {
     api.get<CierreBolsaTransitoDto[]>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`),
   cerrarMesTransito: (bolsaId: string, periodo: string) =>
     api.post<CierreBolsaTransitoDto>(`/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/cierres`, { periodo }),
+  // Bug #15068: recuperación de movimientos del mes (tránsito y compañía; el servidor decide por la bolsa).
+  recuperarPreview: (bolsaId: string, body: import('@operaciones/shared-types').RecuperacionPreviewRequest) =>
+    api.post<import('@operaciones/shared-types').RecuperacionPreviewDto>(
+      `/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/recuperar/preview`, body),
+  recuperarAplicar: (bolsaId: string, body: import('@operaciones/shared-types').RecuperacionAplicarRequest) =>
+    api.post<import('@operaciones/shared-types').RecuperacionAplicarDto>(
+      `/flito/bolsas/bolsa/${encodeURIComponent(bolsaId)}/recuperar/aplicar`, body),
+  /** URL prefirmada de vida corta del soporte de un movimiento: se pide AL CLIC, no al renderizar. */
+  archivoMovimiento: (movimientoId: string, aplicado: boolean) =>
+    api.get<import('@operaciones/shared-types').ArchivoMovimientoDto>(
+      `/flito/comprobantes/movimientos-bolsa/${encodeURIComponent(movimientoId)}/archivo?aplicado=${aplicado ? 1 : 0}`),
 };
 
 // ── Bolsas de COMPAÑÍA por `/:companiaId/*` (Bug #14815) ─────────────────────────────────────────

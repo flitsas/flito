@@ -62,10 +62,10 @@ export const flitoLogisticaActas = pgTable('flito_logistica_actas', {
   mensajeroIdx: index('idx_flito_log_actas_mensajero').on(t.mensajeroId), trasladoIdx: index('idx_flito_log_actas_traslado').on(t.trasladoId), firmanteCompaniaUq: uniqueIndex('uq_flito_log_actas_firmante_compania').on(t.firmanteId, t.companiaId).where(sql`${t.punto} = 'organismo'`), firmanteCk: check('ck_flito_log_actas_firmante_punto', sql`${t.punto} <> 'organismo' OR ${t.firmanteId} IS NOT NULL`),
 }));
 
-// Épica #15055, B1a (0369, ADR-0063): catálogo de documentos que se recogen. `clave` es inmutable y es el destino de la
+// Épica #15055, B1a (0370, ADR-0063): catálogo de documentos que se recogen. `clave` es inmutable y es el destino de la
 // FK de `flito_logistica_documentos.tipo` y `flito_logistica_recogida_items.tipo_documento`. LT y placa son del sistema
 // (`es_sistema`): no se renombran ni se borran. No hay DELETE. Invariante (en el servicio): al menos una entrada activa y
-// por defecto. uq_flito_log_doc_cat_nombre: UNIQUE sobre lower(nombre), solo en SQL (0369), como en Motivos.
+// por defecto. uq_flito_log_doc_cat_nombre: UNIQUE sobre lower(nombre), solo en SQL (0370), como en Motivos.
 export const flitoLogisticaDocumentosCatalogo = pgTable('flito_logistica_documentos_catalogo', {
   id: uuid('id').primaryKey().defaultRandom(),
   clave: varchar('clave', { length: 40 }).notNull(),
@@ -90,7 +90,7 @@ export const flitoLogisticaDocumentos = pgTable('flito_logistica_documentos', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** NULL = LT pendiente de trámite (ADR-0030 §17.2): CHECK `tramite_id IS NOT NULL OR compania_id IS NULL`; único parcial (vehiculo_id, tipo) en la 0276. */
   tramiteId: uuid('tramite_id').references(() => flitoTramites.id, { onDelete: 'cascade' }),
-  /** Clave del catálogo (0369; antes el enum `flito_logistica_tipo_doc`). */
+  /** Clave del catálogo (0370; antes el enum `flito_logistica_tipo_doc`). */
   tipo: varchar('tipo', { length: 40 }).notNull()
     .references(() => flitoLogisticaDocumentosCatalogo.clave, { onDelete: 'restrict', onUpdate: 'restrict' }),
   estado: flitoLogisticaDocEstadoEnum('estado').notNull().default('generado'),

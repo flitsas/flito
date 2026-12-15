@@ -191,7 +191,7 @@ export const LT_DEMO = {
 // recogida, de una compañía que recibe directo) y Bogotá está por empezar. Organismos con su nombre real (entidad pública).
 const MARCADA_EN_DEMO = '2026-10-21T15:20:00.000Z';
 const ciaRuta = (k: 0 | 1 | 2, logisticaDestino: 'flit' | 'cliente') => ({ id: 901 + k, nombre: EMPRESAS_DEMO[k], logisticaDestino });
-/** Épica #15055, B1a: el nombre y el orden de cada documento vienen del catálogo en el DTO (espejo de la siembra 0369). */
+/** Épica #15055, B1a: el nombre y el orden de cada documento vienen del catálogo en el DTO (espejo de la siembra 0370). */
 export const NOMBRE_DOC_DEMO = { licencia_transito: 'Licencia de tránsito', placa: 'Placa' } as const;
 export const catalogoDocDemo = (t: keyof typeof NOMBRE_DOC_DEMO) => ({ nombreDocumento: NOMBRE_DOC_DEMO[t], ordenDocumento: t === 'placa' ? 20 : 10 });
 

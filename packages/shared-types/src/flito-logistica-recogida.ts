@@ -18,14 +18,14 @@ import { RE_PLACA_LOGISTICA } from './flito-logistica-historial.js';
 
 /**
  * Épica #15055, B1a (ADR-0063): el tipo de un documento de recogida es la `clave` de su entrada en el catálogo
- * (`flito_logistica_documentos_catalogo`, `/api/flito/logistica/documentos-recogida`). FK por clave en la BD (0369).
+ * (`flito_logistica_documentos_catalogo`, `/api/flito/logistica/documentos-recogida`). FK por clave en la BD (0370).
  * El nombre que se muestra viaja en cada DTO como `nombreDocumento`.
  */
 export type TipoDocumentoRecogida = string;
 /** Las entradas del sistema: no se renombran ni se borran. */
 export const CLAVES_DOCUMENTO_SISTEMA = ['licencia_transito', 'placa'] as const;
 export type ClaveDocumentoSistema = (typeof CLAVES_DOCUMENTO_SISTEMA)[number];
-/** Forma de una clave (el mismo CHECK de la 0369). Que esté activa lo valida el servidor. */
+/** Forma de una clave (el mismo CHECK de la 0370). Que esté activa lo valida el servidor. */
 export const RE_CLAVE_DOCUMENTO = /^[a-z0-9_]{1,40}$/;
 
 /** Llave de un documento esperado: `(tramiteId, tipoDocumento)` vale antes y después de materializarlo. */

@@ -23,13 +23,16 @@ import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { alcanceDe, soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
-import { comprobantesCargaLimiter } from '../../shared/middleware/rateLimiter.js';
+import { comprobantesCargaLimiter, comprobantesMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
 import { esUuid } from '../../shared/utils/uuid.js';
 import { cargarLote, type ArchivoCargado } from './flito-comprobantes.carga.js';
-import { ComprobanteError, detalle, listar, releer, urlArchivo, type ComprobanteCtx } from './flito-comprobantes.service.js';
+import { ComprobanteError, detalle, listar, normalizarLlave, releer, urlArchivo, type ComprobanteCtx } from './flito-comprobantes.service.js';
+import { comprobanteDeMovimiento } from '../flito-bolsas/flito-bolsas.movimiento-extras.js';
 import { candidatosPorTexto } from './flito-comprobantes.cruce.js';
 import { aceptarDiferencia, aplicar, descartar, motivoSchema } from './flito-comprobantes.aplicar.js';
+import { aplicarMasivo, aplicarMasivoSchema, descartarMasivo, descartarMasivoSchema } from './flito-comprobantes.masivo.js';
 import { desaplicar, reemplazar, visibleEnAlcance } from './flito-comprobantes.desaplicar.js';
+import { previewReclasificar, reclasificar, reclasificarSchema } from './flito-comprobantes.reclasificar.js';
 
 export { aplicarSchema } from './flito-comprobantes.aplicar.js';
 
@@ -104,6 +107,29 @@ export const listarSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+// Bug #15068: el mismo listado con los filtros nuevos por BODY (la placa es PII: no va en la URL ni en los logs de
+// acceso). `idFlit` y `placa` son texto (exacto o prefijo); `sinDescuentoBolsa` = aplicados sin movimiento de bolsa vivo.
+export const buscarSchema = listarSchema.extend({
+  idFlit: z.string().trim().min(2).max(30).optional(),
+  placa: z.string().trim().min(3).max(12).optional(),
+  sinDescuentoBolsa: z.boolean().optional(),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(200).default(50),
+});
+
+router.post('/buscar', exigirFuncion('comprobantes.cola.ver'), async (req: Request, res: Response) => {
+  const parsed = buscarSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: 'Filtros inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
+  const { idFlit, placa, ...resto } = parsed.data;
+  const placaN = placa ? normalizarLlave(placa) : undefined;
+  if (placa && (placaN?.length ?? 0) < 3) { res.status(400).json({ error: 'La placa lleva al menos 3 letras o números', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
+  try {
+    const lista = await listar({ ...resto, ...(idFlit ? { idFlit: idFlit.toUpperCase().replace(/\s+/g, '') } : {}), ...(placaN ? { placa: placaN } : {}) }, await alcanceDe(req));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(lista);
+  } catch (e) { handleError(res, e); }
+});
+
 router.get('/', exigirFuncion('comprobantes.cola.ver'), async (req: Request, res: Response) => {
   const parsed = listarSchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: 'Filtros inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
@@ -142,6 +168,19 @@ router.get('/:id/archivo', exigirFuncion('comprobantes.archivo.descargar'), exig
   } catch (e) { handleError(res, e); }
 });
 
+// Bug #15068: el archivo del comprobante que originó un movimiento de bolsa. Mismo permiso y misma frontera de
+// enlace que `/:id/archivo` (`urlArchivo` acota por compañía); el id es el del MOVIMIENTO, no el del comprobante.
+router.get('/movimientos-bolsa/:movimientoId/archivo', exigirFuncion('comprobantes.archivo.descargar'), async (req: Request, res: Response) => {
+  if (!esUuid(req.params.movimientoId)) { res.status(404).json({ error: 'El movimiento no existe', codigo: CodigoErrorComprobante.NO_ENCONTRADO }); return; }
+  try {
+    const comprobanteId = await comprobanteDeMovimiento(req.params.movimientoId);
+    if (!comprobanteId) throw new ComprobanteError(404, CodigoErrorComprobante.NO_ENCONTRADO, 'El movimiento no tiene comprobante');
+    const url = await urlArchivo(comprobanteId, req.query.aplicado === '1', await alcanceDe(req));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ url });
+  } catch (e) { handleError(res, e); }
+});
+
 // ── Releer: solo sobre `ocr_no_disponible`; nunca crea filas ─────────────────────────────────────
 router.post('/:id/releer', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.releer'), exigirIdUuid, async (req: Request, res: Response) => {
   try {
@@ -150,6 +189,54 @@ router.post('/:id/releer', soloSinEnlace(), exigirFuncion('comprobantes.comproba
     res.setHeader('Cache-Control', 'no-store');
     res.json(dto);
   } catch (e) { handleError(res, e); }
+});
+
+// ── Masivo (Bug #15068, Ítem 6): solo pendientes, tope 100, resultado parcial. Mismos permisos que el unitario.
+// Path de UN segmento a propósito: `/:id/aplicar` capturaría `/masivo/aplicar` como id inválido.
+router.post('/aplicar-masivo', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.aplicar'), comprobantesMasivoLimiter, async (req: Request, res: Response) => {
+  const parsed = aplicarMasivoSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Datos inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
+  const r = await aplicarMasivo(parsed.data.ids, ctxDe(req.user!), parsed.data.concepto);
+  await audit(req, { action: 'update', resource: 'flito_comprobante', resourceId: 'masivo', detail: `Aplicación masiva de comprobantes${parsed.data.concepto ? ` (concepto forzado: ${parsed.data.concepto})` : ''}: ${JSON.stringify(r.resumen)}. Aplicados: ${r.filas.filter((f) => f.resultado === 'aplicado').map((f) => f.id).join(',') || 'ninguno'}` });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(r);
+});
+
+router.post('/descartar-masivo', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.descartar'), comprobantesMasivoLimiter, async (req: Request, res: Response) => {
+  const parsed = descartarMasivoSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Datos inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return; }
+  const r = await descartarMasivo(parsed.data.ids, parsed.data.motivo, ctxDe(req.user!));
+  await audit(req, { action: 'delete', resource: 'flito_comprobante', resourceId: 'masivo', detail: `Descarte masivo de comprobantes (${parsed.data.motivo}): ${JSON.stringify(r.resumen)}. Descartados: ${r.filas.filter((f) => f.resultado === 'descartado').map((f) => f.id).join(',') || 'ninguno'}` });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(r);
+});
+
+// ── Reclasificar el concepto de comprobantes YA aplicados (Bug #15068): mismo permiso que desaplicar/reemplazar (la
+// concede «Asociar»). `soloSinEnlace`: escritura interna de FLIT (P-2 de #13426). Path de UN segmento, antes de las rutas con `:id`.
+function leerReclasificar(req: Request, res: Response): z.infer<typeof reclasificarSchema> | null {
+  const parsed = reclasificarSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Datos inválidos', codigo: CodigoErrorComprobante.DATOS_INVALIDOS }); return null; }
+  return parsed.data;
+}
+
+router.post('/reclasificar-preview', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.reclasificar'), comprobantesMasivoLimiter, async (req: Request, res: Response) => {
+  const body = leerReclasificar(req, res);
+  if (!body) return;
+  const r = await previewReclasificar(body.ids, body.concepto, ctxDe(req.user!));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(r);
+});
+
+router.post('/reclasificar', soloSinEnlace(), exigirFuncion('comprobantes.comprobante.reclasificar'), comprobantesMasivoLimiter, async (req: Request, res: Response) => {
+  const body = leerReclasificar(req, res);
+  if (!body) return;
+  const r = await reclasificar(body.ids, body.concepto, ctxDe(req.user!));
+  const hechos = r.filas.filter((f) => f.resultado === 'reclasificado').map((f) => `${f.id}(${f.conceptoAnterior ?? '—'}→${body.concepto})`).join(',') || 'ninguno';
+  // UN rastro por operación: ids, concepto anterior → nuevo y conteos (nunca placa/VIN/NIT).
+  await audit(req, { action: 'update', resource: 'flito_comprobante', resourceId: 'reclasificar',
+    detail: `Reclasificación de comprobantes a ${body.concepto}: ${JSON.stringify(r.resumen)}. Reclasificados: ${hechos}` });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(r);
 });
 
 // ── Aplicar: 404 → 409 ya_resuelto → 400 → (pago: guarda del dueño 409 ya_pagado/destino_no_admite) → tx con FOR UPDATE ─

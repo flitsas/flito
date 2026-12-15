@@ -24,7 +24,7 @@ const { lineaTiempoTramite } = await import('../../src/modules/flito-logistica/f
 const deProveedor = (proveedorId: string) => ({ enlace: 'proveedor' as const, proveedorId });
 type Hito = Awaited<ReturnType<typeof lineaTiempoTramite>>['hitos'][number];
 const sinEntrada = (hs: Hito[]) => hs.filter((h) => h.clase !== 'entrada');
-// Épica #15055 (ADR-0063): el chip del hito es la clave con su nombre del catálogo (semillas de la 0369).
+// Épica #15055 (ADR-0063): el chip del hito es la clave con su nombre del catálogo (semillas de la 0370).
 const LT_REF = { clave: 'licencia_transito', nombre: 'Licencia de tránsito' };
 const PL_REF = { clave: 'placa', nombre: 'Placa' };
 

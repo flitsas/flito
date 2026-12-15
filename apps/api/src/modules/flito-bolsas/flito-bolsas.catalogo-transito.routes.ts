@@ -26,6 +26,7 @@ import {
   type BolsaGuarda, bolsaDetalle, bolsaParaGuarda, buscarBolsas, crearBolsaTransito, editarBolsaTransito,
   inactivarBolsa, reactivarBolsa,
 } from './flito-bolsas.catalogo.service.js';
+import { aplicarHttp, previewHttp } from './flito-bolsas.recuperar-movimientos.http.js';
 import { movimientosTransitoDe } from './flito-bolsas-transito.service.js';
 import { cerrarPeriodoDeBolsa, cierresDeBolsa, CoberturaOcupadaError } from './flito-bolsas.catalogo-transito.js';
 
@@ -192,6 +193,10 @@ export function routerCatalogoTransito(d: DelegadosTransito): Router {
   router.get('/bolsa/:bolsaId/movimientos', deTransito('fila'), soloSinEnlace(), exigirFuncion('bolsas.transito.ver_movimientos'), async (_req: Request, res: Response) => {
     res.json(await movimientosTransitoDe(bolsaDe(res).id));
   });
+
+  // Bug #15068 — recuperar movimientos del mes en curso (mismo permiso que editar la bolsa).
+  router.post('/bolsa/:bolsaId/recuperar/preview', deTransito('fila'), soloSinEnlace(), exigirFuncion('bolsas.transito.editar'), previewHttp);
+  router.post('/bolsa/:bolsaId/recuperar/aplicar', deTransito('fila'), soloSinEnlace(), exigirFuncion('bolsas.transito.editar'), aplicarHttp);
 
   // POST /bolsa/:bolsaId/recargas — carga de saldo con soporte opcional (sustituye a `POST /transito/:bolsaId/cargas`).
   // Mismo handler que la ruta antigua; inactiva → 409 antes de multer.

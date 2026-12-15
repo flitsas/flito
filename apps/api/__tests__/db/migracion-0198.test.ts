@@ -169,7 +169,7 @@ describe('0198 — análisis estático', () => {
     // 5 → 8 desde la HU #12629 (F2 #12606: buscar trámites, aplicar, descartar); 8 → 9 desde la HU #12654 (F3: aceptar diferencia). Las cinco de ESTA migración siguen siendo las de `OPS`.
     // HU #13903: el plano sigue en 9 (desaplicar y reemplazar nacen con partida `aplicar`, fuera del plano); las llaves de rutas, 9 → 11.
     expect(catalogoPlano().filter((c) => c.tipo === 'operacion' && c.modulo === 'comprobantes')).toHaveLength(9);
-    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith('flito-comprobantes/flito-comprobantes.routes.ts '))).toHaveLength(11);
+    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith('flito-comprobantes/flito-comprobantes.routes.ts '))).toHaveLength(17); // 11 + 6 rutas del Bug #15068 (movimientos-bolsa/archivo, aplicar-masivo, descartar-masivo, reclasificar-preview, reclasificar, buscar)
     for (const codigo of OPS) expect(OPERACIONES_DECLARADAS.find((o) => o.codigo === codigo), codigo).toBeDefined();
   });
 

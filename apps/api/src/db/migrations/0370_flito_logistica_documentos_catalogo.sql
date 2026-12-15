@@ -1,4 +1,4 @@
--- 0369_flito_logistica_documentos_catalogo.sql
+-- 0370_flito_logistica_documentos_catalogo.sql
 -- Épica #15055, B1a — ADR-0063 (rev. 2): catálogo de documentos que se recogen.
 -- Autor: equipo FLITO.
 --

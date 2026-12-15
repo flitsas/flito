@@ -4,7 +4,7 @@
 // Módulo PURO (sin zod ni side-effects): lo consumen API y web. Los esquemas Zod viven en la ruta.
 //
 // La `clave` identifica al documento en todo el módulo: es el `tipoDocumento` de las llaves, de los documentos y de los
-// ítems (FK por clave, 0369). La genera el servidor a partir del nombre al crear y es inmutable. LT (`licencia_transito`)
+// ítems (FK por clave, 0370). La genera el servidor a partir del nombre al crear y es inmutable. LT (`licencia_transito`)
 // y placa (`placa`) son del sistema: no se renombran ni se borran (no hay DELETE), pero sí se desactivan o dejan de ser
 // por defecto.
 //

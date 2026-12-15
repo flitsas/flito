@@ -1,5 +1,5 @@
 // Épica #15055, B1a (ADR-0063 rev. 2) — Catálogo de documentos que se recogen. Tabla
-// `flito_logistica_documentos_catalogo` (0369). HTTP en `flito-logistica-documentos-catalogo.routes.ts`.
+// `flito_logistica_documentos_catalogo` (0370). HTTP en `flito-logistica-documentos-catalogo.routes.ts`.
 //
 // RN del catálogo:
 //   · La `clave` la genera el servidor desde el nombre al crear (slug con sufijo si choca) y es inmutable: es el `tipo`

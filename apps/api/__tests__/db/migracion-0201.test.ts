@@ -84,7 +84,8 @@ describe('0201 — análisis estático', () => {
     expect([...funciones.keys()].sort()).toEqual([...OPS].sort());
     const catalogo = catalogoPlano();
     for (const codigo of OPS) {
-      const op = OPERACIONES_DECLARADAS.find((o) => o.codigo === codigo);
+      // Bug #15068: aplicar/descartar tienen ahora dos rutas (masivo + por id) bajo el mismo código: se busca por llave.
+      const op = OPERACIONES_DECLARADAS.find((o) => o.codigo === codigo && o.llave === RUTAS[codigo]);
       expect(op, codigo).toBeDefined();
       expect(op!.llave).toBe(RUTAS[codigo]);
       expect(op!.nombre).toBe(NOMBRES[codigo]);
@@ -113,7 +114,7 @@ describe('0201 — análisis estático', () => {
     // 8 → 9 desde la HU #12654 (F3 #12607: aceptar diferencia). Las tres de ESTA migración siguen siendo las de `OPS`.
     expect(catalogoPlano().filter((c) => c.tipo === 'operacion' && c.modulo === 'comprobantes')).toHaveLength(9);
     // HU #13903: +2 llaves de rutas (desaplicar y reemplazar, con partida `aplicar`: fuera del plano).
-    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith('flito-comprobantes/flito-comprobantes.routes.ts '))).toHaveLength(11);
+    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith('flito-comprobantes/flito-comprobantes.routes.ts '))).toHaveLength(17); // 11 + 6 rutas del Bug #15068 (movimientos-bolsa/archivo, aplicar-masivo, descartar-masivo, reclasificar-preview, reclasificar, buscar)
     for (const codigo of OPS) expect(OPERACIONES_DECLARADAS.find((o) => o.codigo === codigo), codigo).toBeDefined();
   });
 
