@@ -4,6 +4,8 @@
 // programaciones que quedan sin modelo, y `audit()` en cada mutación.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from 'express';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 const m = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn(), insert: vi.fn(), execute: vi.fn(), audit: vi.fn() }));
 vi.mock('../../src/db/client.js', () => {
@@ -65,6 +67,19 @@ describe('listarModelos (N3)', () => {
     m.select.mockReturnValue(cadenaFalsa([{ m: fila(), programaciones: '2' }]).cadena);
     const r = await svc.listarModelos();
     expect(r.modelos).toEqual([expect.objectContaining({ id: ID, nombre: 'Mensual', programaciones: 2, creadoEn: '2026-12-01T00:00:00.000Z' })]);
+  });
+
+  // Regresión: la subconsulta del conteo comparaba `p.modelo_id = "id"` (Drizzle omite la tabla de una columna suelta en
+  // un select de una sola tabla) y `"id"` se resolvía a `p.id`, así que el conteo daba siempre 0 y el aviso de «Eliminar
+  // modelo» decía «Ninguna programación lo usa» con una programación activa. El mock de la cadena no ve el SQL: se
+  // renderiza el fragmento que recibe `select`.
+  it('el conteo compara contra el id del modelo CALIFICADO con su tabla, no contra un `"id"` suelto', async () => {
+    m.select.mockReturnValue(cadenaFalsa([]).cadena);
+    await svc.listarModelos();
+    const campos = m.select.mock.calls[0][0] as { programaciones: SQL };
+    const { sql: texto } = new PgDialect().sqlToQuery(campos.programaciones);
+    expect(texto).toContain('p.modelo_id = "flito_informe_modelos".id');
+    expect(texto).not.toMatch(/modelo_id\s*=\s*"id"/);
   });
 });
 
