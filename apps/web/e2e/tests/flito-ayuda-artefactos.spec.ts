@@ -456,7 +456,7 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Bug #15022 — escáner de Mi ruta: cómo apuntar, aviso de código ajeno y número que empieza por LT; ruta 2.10.
   // Épica #15021 — bloque 1a: «Sin recogida», «Lo gestiona el cliente» y el cierre en la línea de tiempo; 3.6.
   // Épica #15021 — bloque 1b: pestaña Hoy (la recogida del día) primero, con sus tres capturas; 3.7.
-  // Épica #15021 — pieza N1: tramo FLIT→cliente con tarifa Entrega de FLIT a cliente; 3.8. 3.20: sin «Enviar a cliente» en En camino.
+  // Épica #15021 — pieza N1: tramo FLIT→cliente con tarifa Entrega de FLIT a cliente; 3.8. 3.20: sin «Enviar a cliente» en En camino. 3.21: casilla «Despachar ahora» en Programar entrega.
   // Épica #15021 — bloque 2: Mi ruta por paradas (marcar, cerrar con firma, sin señal, cambios que no se guardaron); ruta 2.11.
   // Épica #15021 — bloque 2: «Novedades de la ruta» y el avance de cada OT en Hoy, motivos del sistema; 3.9 (07, 09-11 regeneradas).
   // Épica #15021 — bloque 2, ronda 2: la cola por parada, la firma que pide el cierre y la licencia que cambió de parada; ruta 2.12.
@@ -475,8 +475,9 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // Épica #15055 B3 (3.18): «Registrar viaje adicional» con el motivo del catálogo y quién lo hizo (capturas 02 y 03),
   // «Motivos de viaje» (07) y «Ver viajes adicionales» en la etapa «Cuenta» (18).
   // Épica #15021 (3.20): quitar «Enviar a cliente» de Recogido sin viaje; salida al cliente solo desde En FLIT.
+  // Épica #15021 (3.21): casilla «Despachar ahora» (default desmarcada) en Programar entrega.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.20', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.21', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '17-hoy-documentos-de-cada-tramite.png', '12-en-camino.png', '13-en-flit.png',
       '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
