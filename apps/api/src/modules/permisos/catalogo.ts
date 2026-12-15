@@ -373,6 +373,8 @@ const REPARTO_POSTERIOR_AL_ARBOL: ReadonlyArray<readonly [string, readonly strin
     'logistica.actas.descargar', 'logistica.actas.despachar', 'logistica.actas.operar_ajenas',
     'logistica.recogida.confirmar', 'logistica.traslado.registrar', 'logistica.traslado.anular',
   ]],
+  // Épica #15055 B3 PR 2 (0374, ADR-0065): Financiera ve la página de Logística solo para el mes del proveedor.
+  ['financiera', ['pagina.flito_logistica']],
   // Épica #14590 (0303): la Torre de Control a financiera, auditor y las dos gerencias (`acciones-torre.ts`).
   ...REPARTO_TORRE,
   // Épica #14782 (0340, R7): «Ver lotes para FLIT 2» es de lectura y la recibe el auditor; «Generar», solo quien

@@ -605,6 +605,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOGV} POST /tramites/:tramiteId/viajes`, 'logistica.viajes.registrar', 'Registrar un viaje adicional en un trámite', 'Añadir a un trámite no liquidado un viaje adicional de logística, copiando la tarifa vigente o fijando el precio a mano.'),
   op(`${LOGV} POST /viajes/masivo`, 'logistica.viajes.registrar', 'Registrar un viaje adicional en un trámite', 'Añadir a un trámite no liquidado un viaje adicional de logística, copiando la tarifa vigente o fijando el precio a mano.'), // mismo código y texto: el masivo comparte la función del individual (HU #14127)
   op(`${LOGV} GET /viajes/opciones`, 'logistica.viajes.registrar', 'Registrar un viaje adicional en un trámite', 'Añadir a un trámite no liquidado un viaje adicional de logística, copiando la tarifa vigente o fijando el precio a mano.'), // ADR-0065 (Épica #15055, B3): las causales y los proveedores del registro
+  // ADR-0065 PR 2: el mes del proveedor reutiliza el reporte de costos (sin función nueva; textos byte a byte con el legado).
+  op(`${LOGV} POST /viajes/mes/buscar`, 'finanzas.reporte_costos.ver', 'Ver el reporte de costos', 'Leer y exportar el reporte de costos, su consolidado, su facturación electrónica y los soportes y viajes de un trámite.'),
   op(`${LOGV} DELETE /tramites/:tramiteId/viajes/:viajeId`, 'logistica.viajes.quitar', 'Quitar un viaje adicional de un trámite', 'Retirar de un trámite no liquidado un viaje adicional de logística registrado.'),
 
   // ── Sincronización FLITO ──────────────────────────────────────────────────────────────────────

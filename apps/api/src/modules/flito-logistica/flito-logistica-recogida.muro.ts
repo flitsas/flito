@@ -92,6 +92,9 @@ function aFila(f: FilaLeida): FilaMuroCuentaDto {
     fechaEstado: f.fechaEstado.toISOString(), companiaId: f.companiaId, companiaNombre: f.companiaNombre,
     logistica: f.autogestionable === null ? null : f.autogestionable ? 'apagada' : 'prendida',
     enCuenta: enCuentaDe(f),
+    // Contract-first (PR 2): campos del ADR; la proyección real (batch + bloqueo) va en el bloque API.
+    viajesAdicionales: null,
+    viajeBloqueado: null,
   };
 }
 
