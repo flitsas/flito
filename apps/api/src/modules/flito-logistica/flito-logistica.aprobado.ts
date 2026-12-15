@@ -1,6 +1,6 @@
-// FLITO logística — predicado «trámite aprobado» y normalización de placa, compartidos por el escaneo
-// (flito-logistica.service.ts) y el registro masivo de viajes (HU #14127), para que ambos definan
-// «aprobado» igual. Fichero propio: flito-logistica.service.ts está contra su techo de líneas.
+// FLITO logística — predicados de estado del trámite y normalización de placa, compartidos por el escaneo, las listas, el
+// pool y el registro masivo de viajes (HU #14127), para que todos digan lo mismo. Fichero propio: flito-logistica.service.ts
+// está contra su techo de líneas.
 import { sql, type SQL } from 'drizzle-orm';
 import { flitoLogisticaCierresHistoricos, flitoTramites } from '../../db/schema.js';
 
@@ -11,8 +11,8 @@ export const aprobadoSql = sql`lower(${flitoTramites.flitEstado}) = 'aprobado' A
 
 /**
  * ADR-0064 (Épica #15055, B2): estados con los que un trámite entra al pool de «Hoy» y al muro de la cuenta, Entregado y
- * Aprobado, no retenido. `aprobadoSql` NO se amplía: el escaneo, los viajes, los pendientes y las facetas siguen solo con
- * Aprobado.
+ * Aprobado, no retenido; desde B3 (ADR-0065, R15), también al registro masivo de viajes. `aprobadoSql` NO se amplía: el
+ * escaneo, los pendientes y las facetas siguen solo con Aprobado.
  */
 export const estadoPoolSql = sql`lower(${flitoTramites.flitEstado}) IN ('entregado', 'aprobado') AND NOT ${flitoTramites.retenido}`;
 

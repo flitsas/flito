@@ -20,8 +20,10 @@ export interface CapacidadesLogistica {
   puedeRegistrarViaje: boolean;
   /** HU #14149: la tarjeta y la bandeja de licencias pendientes (antes la pestaña LT pendientes). */
   puedeResolverLt: boolean;
-  /** HU #14120: «Configuración › Motivos de llegada». */
+  /** HU #14120: «Configuración › Motivos de viaje». */
   puedeGestionarMotivos: boolean;
+  /** «Ver viajes adicionales» del muro: abre el detalle del trámite, que el API sirve con `documento.ver`. */
+  puedeVerViajes: boolean;
   /** «Configuración › Viajes adicionales». */
   puedeViajesAdicionales: boolean;
   /** B4-UI: «Configuración › Direcciones de entrega» (antes la pestaña de la consola); sin enlace o proveedor. */
@@ -77,6 +79,7 @@ export function capacidadesLogistica(hasFuncion: (f: string) => boolean, tipoEnl
     puedeRegistrarViaje: hasFuncion('logistica.traslado.registrar'),
     puedeResolverLt: hasFuncion(FUNCION_RESOLVER_TRAMITE) && !esProveedor,
     puedeGestionarMotivos: hasFuncion('logistica.motivos.gestionar') && !esProveedor,
+    puedeVerViajes: hasFuncion('logistica.viajes.ver') && hasFuncion('logistica.documento.ver'),
     puedeViajesAdicionales: hasFuncion('logistica.viajes.registrar') && !esProveedor,
     puedeVerEntregas: consolaVer,
     puedeAnularViaje: hasFuncion('logistica.traslado.anular'),

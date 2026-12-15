@@ -1,85 +1,76 @@
-// Resultado del registro masivo de viajes (HU #14128): qué quedó y qué no, con el motivo de cada rechazo.
-// Aviso persistente (role="status" en tarjeta), no toast. Rechazadas arriba; registradas plegadas.
+// Resultado del registro por placa (HU #14128; Épica #15055, B3, ADR-0065): qué quedó y quién lo hizo, qué no y por qué, y
+// qué placas ya tenían un envío cobrado. Diseño: `docs/ux/logistica-viajes-mes-proveedor-15055-slim.md` §4. Se queda en la
+// página (no es un toast). «Registrados» entra abierto: ahí se confirma el proveedor que tomó cada placa.
 
 import { forwardRef, useState } from 'react';
 import { pesos } from '../../../lib/pesos';
-import {
-  CODIGOS_CORREGIBLES, plural, textoDeRechazo, type RespuestaMasivo,
-} from '../../../lib/viajesMasivo';
+import { textoLoHizo } from '../../../lib/viajesLogistica';
+import { CODIGOS_CORREGIBLES, plural, textoDeRechazo, type CreadoMasivo, type RespuestaMasivo } from '../../../lib/viajesMasivo';
+import DataTable from '../../flit/DataTable';
 import FlitAcordeon from '../../flit/FlitAcordeon';
-import {
-  FlitCard, FlitTable, FlitTh, FlitTr, flitBtnPrimary, flitBtnPrimaryStyle, flitBtnSecondary, flitBtnSecondaryStyle,
-} from '../../flit/flitPageKit';
+import InlineAlert from '../../flit/InlineAlert';
+import Placa, { formatoPlaca } from '../../flit/Placa';
+import { FlitCard, flitBtnPrimary, flitBtnSecondarySm } from '../../flit/flitPageKit';
+import { TINTA_1, TINTA_2 } from './hoy/piezasHoy';
 
-const MUTED = { color: 'var(--color-text-tertiary)' } as const;
-const PELIGRO = { color: 'var(--kit-rojo-texto)' } as const;
+const celdaPlaca = (placa: string) => (placa ? <Placa placa={placa} /> : <span className={TINTA_2}>Sin placa</span>);
+/** En tarjeta, el texto largo va a la derecha, como el resto de los datos. */
+const CELDA_TEXTO = 'block text-right min-[901px]:text-left';
+
+function AvisoEnvios({ conEnvio }: { conEnvio: CreadoMasivo[] }) {
+  const una = conEnvio.length === 1;
+  return (
+    <div className="mt-5">
+      <InlineAlert tono="warn" titulo={`${plural(conEnvio.length, 'placa ya tenía', 'placas ya tenían')} un envío cobrado por paquetería o correo`}>
+        <p className="m-0">
+          {conEnvio.map((c) => formatoPlaca(c.placa)).join(', ')}. {una
+            ? 'El viaje quedó registrado. Si era ese mismo envío, quítelo en el detalle del trámite.'
+            : 'Los viajes quedaron registrados. Si alguno era ese mismo envío, quítelo en el detalle del trámite.'}
+        </p>
+      </InlineAlert>
+    </div>
+  );
+}
 
 const ResumenViajesMasivo = forwardRef<HTMLHeadingElement, {
   resultado: RespuestaMasivo;
   onCorregir: () => void;
   onNueva: () => void;
 }>(function ResumenViajesMasivo({ resultado, onCorregir, onNueva }, ref) {
-  const [abierto, setAbierto] = useState(false);
+  const [abierto, setAbierto] = useState(true);
   const { creados, rechazados } = resultado;
-  const corregibles = rechazados.filter((r) => CODIGOS_CORREGIBLES.includes(r.codigo)).length;
-  const titulo = rechazados.length === 0
-    ? `Se registraron ${plural(creados.length, 'viaje', 'viajes')}.`
-    : creados.length === 0 ? 'No se registró ningún viaje.' : null;
+  const corregibles = rechazados.filter((r) => CODIGOS_CORREGIBLES.includes(r.codigo) && r.placa).length;
+  const conEnvio = creados.filter((c) => c.envioExterno);
+  const total = creados.reduce((s, c) => s + c.viaje.valor, 0);
+  const noRegistradas = rechazados.map((r, i) => ({ clave: `${r.placa}-${i}`, placa: r.placa, texto: textoDeRechazo(r) }));
 
   return (
     <FlitCard>
-      <div role="status" className="space-y-3">
-        <h2 ref={ref} tabIndex={-1} className="text-base font-semibold outline-none" style={{ color: 'var(--color-text-primary)' }}>
-          Resultado del registro
-        </h2>
-        {titulo ? (
-          <p className="text-sm font-medium">{titulo}</p>
-        ) : (
-          <p className="flex flex-wrap gap-x-6 gap-y-1 text-sm font-medium">
-            <span>Se registraron {creados.length}</span>
-            <span style={PELIGRO}>No se registraron {rechazados.length}</span>
-          </p>
+      <h2 ref={ref} tabIndex={-1} className={`m-0 text-base font-semibold outline-none ${TINTA_1}`}>Resultado del registro</h2>
+      <p role="status" className={`mx-0 mb-0 mt-2 text-sm ${TINTA_1}`}>
+        {creados.length === 0 ? 'No se registró ningún viaje.' : (
+          <>{creados.length === 1 ? 'Se registró' : 'Se registraron'} <strong>{plural(creados.length, 'viaje', 'viajes')}</strong> por <strong className="tabular-nums">{pesos(total)}</strong>.</>
         )}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+        {creados.length > 0 && rechazados.length > 0 && (
+          <> {rechazados.length === 1 ? 'No se registró' : 'No se registraron'} <strong>{plural(rechazados.length, 'placa', 'placas')}</strong>.</>
+        )}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
         {corregibles > 0 && (
-          <button type="button" className={flitBtnPrimary} style={flitBtnPrimaryStyle} onClick={onCorregir}>
-            Corregir y reintentar {corregibles}
-          </button>
+          <button type="button" className={`${flitBtnPrimary} max-sm:w-full`} onClick={onCorregir}>Corregir {plural(corregibles, 'placa', 'placas')}</button>
         )}
-        <button type="button" onClick={onNueva}
-          className={corregibles > 0
-            ? 'flit-focus rounded-lg px-2 py-1 text-sm font-medium transition-colors hover:bg-[var(--kit-hover)]'
-            : flitBtnSecondary}
-          style={corregibles > 0 ? { color: 'var(--color-action)' } : flitBtnSecondaryStyle}>
-          Nueva carga
-        </button>
+        <button type="button" className={corregibles > 0 ? flitBtnSecondarySm : `${flitBtnPrimary} max-sm:w-full`} onClick={onNueva}>Empezar otra tanda</button>
       </div>
 
-      {rechazados.length > 0 && (
+      {conEnvio.length > 0 && <AvisoEnvios conEnvio={conEnvio} />}
+
+      {noRegistradas.length > 0 && (
         <section className="mt-5" aria-labelledby="mx-rechazadas">
-          <h3 id="mx-rechazadas" className="mb-2 text-sm font-semibold">No se registraron</h3>
-          <ul className="space-y-2 sm:hidden">
-            {rechazados.map((r, i) => (
-              <li key={`${r.placa}-${i}`} className="rounded-[9px] border p-3 text-sm" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="font-bold tabular-nums">{r.placa || '—'}</div>
-                <div style={MUTED}>{textoDeRechazo(r)}</div>
-              </li>
-            ))}
-          </ul>
-          <div className="hidden sm:block">
-            <FlitTable label="Placas no registradas">
-              <thead><tr><FlitTh>Placa</FlitTh><FlitTh>Motivo</FlitTh></tr></thead>
-              <tbody>
-                {rechazados.map((r, i) => (
-                  <FlitTr key={`${r.placa}-${i}`}>
-                    <td className="px-4 py-2 text-sm font-medium tabular-nums">{r.placa || '—'}</td>
-                    <td className="px-4 py-2 text-sm">{textoDeRechazo(r)}</td>
-                  </FlitTr>
-                ))}
-              </tbody>
-            </FlitTable>
-          </div>
+          <h3 id="mx-rechazadas" className={`mx-0 mb-2 mt-0 text-sm font-semibold ${TINTA_1}`}>No se registraron ({noRegistradas.length})</h3>
+          <DataTable ariaLabel="Placas no registradas" filas={noRegistradas} getKey={(r) => r.clave} columnas={[
+            { key: 'placa', header: 'Placa', render: (r) => celdaPlaca(r.placa) },
+            { key: 'porque', header: 'Por qué', render: (r) => <span className={CELDA_TEXTO}>{r.texto}</span> },
+          ]} />
         </section>
       )}
 
@@ -87,19 +78,13 @@ const ResumenViajesMasivo = forwardRef<HTMLHeadingElement, {
         <div className="mt-5">
           <FlitAcordeon titulo="Registrados" cantidad={creados.length} abierto={abierto} onToggle={() => setAbierto((a) => !a)} nivel={3}>
             <div className="mt-3">
-              <FlitTable label="Viajes registrados">
-                <thead><tr><FlitTh>Placa</FlitTh><FlitTh>Trámite</FlitTh><FlitTh>Viaje N.º</FlitTh><FlitTh>Valor</FlitTh></tr></thead>
-                <tbody>
-                  {creados.map((c) => (
-                    <FlitTr key={c.viaje.id}>
-                      <td className="px-4 py-2 text-sm font-medium tabular-nums">{c.placa}</td>
-                      <td className="px-4 py-2 text-sm tabular-nums">{c.idFlit}</td>
-                      <td className="px-4 py-2 text-sm tabular-nums">{c.viaje.numero}</td>
-                      <td className="px-4 py-2 text-sm tabular-nums">{pesos(c.viaje.valor)}</td>
-                    </FlitTr>
-                  ))}
-                </tbody>
-              </FlitTable>
+              <DataTable ariaLabel="Viajes registrados" filas={creados} getKey={(c) => c.viaje.id} columnas={[
+                { key: 'placa', header: 'Placa', render: (c) => celdaPlaca(c.placa) },
+                { key: 'tramite', header: 'Trámite', render: (c) => c.idFlit },
+                { key: 'numero', header: 'Viaje', render: (c) => c.viaje.numero },
+                { key: 'quien', header: 'Quién lo hizo', render: (c) => <span className={CELDA_TEXTO}>{textoLoHizo(c.viaje)}</span> },
+                { key: 'valor', header: 'Valor', align: 'right', render: (c) => <span className="tabular-nums">{pesos(c.viaje.valor)}</span> },
+              ]} />
             </div>
           </FlitAcordeon>
         </div>

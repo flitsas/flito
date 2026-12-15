@@ -10,7 +10,8 @@
 //   4. Lotes (G4) con `clients.logistica_destino` VIGENTE: el cierre en cola no falla por el destino. El motivo de un
 //      cambio a FLIT se valida por existencia y `clave IS NULL`, no por `activo` (422 `MOTIVO_LLEGADA_INVALIDO`).
 //   5. Los documentos recogidos pasan a `recogido` (evento `recogida`, `payload.otId`) y cada «No estaba» deja su evento
-//      `no_estaba_en_ot` (`payload.otId`), sin cambio de estado. [P3] Firma sin cédula (400 `FIRMA_REQUERIDA`),
+//      `no_estaba_en_ot` (`payload.otId`), sin cambio de estado, y pasa al proveedor vigente de su compañía (Épica #15055:
+//      en la OT viva no cambiaba de dueño). [P3] Firma sin cédula (400 `FIRMA_REQUERIDA`),
 //      obligatoria solo si hay algo QUE FIRMAR: `registrarFirmanteYActasOrganismo` (un firmante y un acta de organismo
 //      por compañía; la LT pendiente de trámite de un extra lleva la firma, no acta). [N1] Se cuenta después de apartar
 //      los `fuera`: sin nada que firmar no se exige firma y la que llegue no se guarda (un nombre y una imagen sin
@@ -28,7 +29,7 @@ import {
   flitoLogisticaRecogidaItems, flitoLogisticaRecogidaLotes, flitoLogisticaRecogidaNovedades, flitoLogisticaRecogidaOts,
 } from '../../db/schema.js';
 import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
-import { log, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
+import { log, pasarAlProveedorVigente, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { imagenDesdeDataUrl } from './flito-logistica.imagen.js';
 import { registrarFirmanteYActasOrganismo, type DocumentoAFirmar } from './flito-logistica.recogida.js';
 import { idMotivoLlegadaDelSistema } from './flito-logistica-motivos.service.js';
@@ -124,7 +125,9 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
       .where(and(eq(N.recogidaOtId, ot.id), sql`${N.tipo} = 'extra_sin_tramite'`, isNull(D.recogidaFirmanteId)));
 
     // 3. Compañías y documentos.
-    const { companias, docs } = await bloquearCompaniasYDocumentos(tx, [...recogidos.map((x) => x.documentoId), ...pendientes.map((p) => p.id)]);
+    const { companias, docs } = await bloquearCompaniasYDocumentos(
+      tx, [...recogidos.map((x) => x.documentoId), ...pendientes.map((p) => p.id), ...noEstaba.map((x) => x.documentoId)],
+    );
     const delCierre: DocumentoDelCierre[] = [];
     const fuera: string[] = [];
     for (const r of recogidos) {
@@ -175,6 +178,8 @@ export async function cerrarOt(otId: string, c: CerrarOtCuerpoValidado, ctx: Log
       })));
     }
     if (noEstaba.length) {
+      // Sus compañías y documentos ya están bloqueados (paso 3). El que volvió a salir en otra OT no cambia (`sinOtViva`).
+      await pasarAlProveedorVigente(tx, noEstaba.map((x) => x.documentoId));
       const estados = await tx.select({ id: D.id, estado: D.estado }).from(D).where(inArray(D.id, noEstaba.map((x) => x.documentoId)));
       const estadoDe = new Map(estados.map((e) => [e.id, e.estado]));
       await tx.insert(flitoLogisticaEventos).values(noEstaba.map((x) => ({

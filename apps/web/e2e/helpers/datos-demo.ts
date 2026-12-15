@@ -1248,13 +1248,46 @@ export const LOGISTICA_DETALLE_DEMO = {
 /** Viajes adicionales del trámite de la fila 2: un viaje a tarifa vigente. */
 export const LOGISTICA_VIAJES_DEMO = {
   tramiteId: LOGISTICA_DETALLE_DEMO.tramiteId, idFlit: LOGISTICA_DETALLE_DEMO.idFlit,
-  gestionaLogistica: true, liquidado: false, tarifaVigente: 25000,
+  gestionaLogistica: true, liquidado: false, bloqueo: null, tarifaVigente: 25000,
   items: [
-    { id: 'viaje-log-demo-2', numero: 2, modo: 'inicial', valor: 25000, tarifaVigente: 25000, motivo: 'segunda_entrega',
-      motivoDetalle: null, registradoPorId: 7, registradoPorNombre: NOMBRES_DEMO[2], registradoEn: '2026-10-21T15:00:00.000Z' },
+    { id: 'viaje-log-demo-2', numero: 2, modo: 'inicial', valor: 25000, tarifaVigente: 25000,
+      motivoId: 'motivo-demo-8', motivoNombre: 'Segunda entrega', motivoDetalle: null,
+      gestor: 'proveedor', proveedorId: 'prov-log-demo-1', proveedorNombre: TRANSPORTADORAS_DEMO[0], transportadora: null,
+      registradoPorId: 7, registradoPorNombre: NOMBRES_DEMO[2], registradoEn: '2026-10-21T15:00:00.000Z' },
   ],
   totalViajes: 2, totalAdicionales: 25000,
+  proveedorSugerido: { id: 'prov-log-demo-1', nombre: TRANSPORTADORAS_DEMO[0] }, envioExterno: null,
 };
+
+/** `GET /logistica/viajes/opciones` (Épica #15055, B3): los motivos de viaje adicional y los proveedores activos. */
+export const LOGISTICA_VIAJES_OPCIONES_DEMO = {
+  causales: [
+    { id: 'motivo-demo-7', nombre: 'Devolución', exigeDetalle: false },
+    { id: 'motivo-demo-8', nombre: 'Segunda entrega', exigeDetalle: false },
+    { id: 'motivo-demo-9', nombre: 'Documento faltante', exigeDetalle: false },
+    { id: 'motivo-demo-3', nombre: 'Otro', exigeDetalle: true },
+  ],
+  proveedores: [
+    { id: 'prov-log-demo-1', nombre: TRANSPORTADORAS_DEMO[0] },
+    { id: 'prov-log-demo-2', nombre: TRANSPORTADORAS_DEMO[1] },
+  ],
+};
+
+/** `GET /logistica/motivos-llegada`: «Motivos de viaje», con dónde se usa cada uno. Los dos del sistema van al final. */
+const motivoDemo = (n: number, nombre: string, orden: number, usaEnLlegada: boolean, usaEnViajeAdicional: boolean, mas = {}) => ({
+  id: `motivo-demo-${n}`, nombre, activo: true, orden, esSistema: false, usaEnLlegada, usaEnViajeAdicional, exigeDetalle: false, ...mas,
+});
+export const LOGISTICA_MOTIVOS_DEMO = [
+  motivoDemo(1, 'Sin dirección de entrega al recoger', 10, true, false),
+  motivoDemo(2, 'Destino lejano (transportadora externa)', 20, true, false),
+  motivoDemo(3, 'Otro', 30, true, true, { exigeDetalle: true }),
+  motivoDemo(4, 'Documentos incompletos en el organismo', 40, true, false),
+  motivoDemo(7, 'Devolución', 60, false, true),
+  motivoDemo(8, 'Segunda entrega', 70, false, true),
+  motivoDemo(9, 'Documento faltante', 80, false, true),
+  motivoDemo(5, 'Ruta por FLIT', 900, true, false, { esSistema: true }),
+  motivoDemo(6, 'Llega por correo / externo', 910, true, false, { esSistema: true }),
+];
 
 // ── Logística: «En camino» y «En FLIT» (Épica #15021, B3U-b) ─────────────────────
 // Lo que trae a FLIT el mensajero de un proveedor y lo que llega por correo (un organismo fuera de ruta), y lo que ya
@@ -1340,6 +1373,7 @@ export const LOGISTICA_DIRECCIONES_DEMO = {
     direccionDemo(3, 'Archivo central', { indicaciones: 'Entrada por la portería de carga' }),
   ],
   ficha: { direccion: 'Carrera Demo # 12-34', municipio: 'Manizales' },
+  soloLectura: false,
 };
 /** Las compañías de «Configuración › Direcciones de entrega» de la consola. */
 export const LOGISTICA_DIRECCIONES_COMPANIAS_DEMO = [
@@ -2065,6 +2099,11 @@ export const FIXTURES_DEMO: Record<string, unknown> = {
   LOGISTICA_ACTAS_DEMO,
   LOGISTICA_DETALLE_DEMO,
   LOGISTICA_VIAJES_DEMO,
+  // El `nombre` de un motivo de viaje es un rótulo: se recorre con otra clave.
+  LOGISTICA_VIAJES_OPCIONES_DEMO: {
+    ...LOGISTICA_VIAJES_OPCIONES_DEMO, causales: LOGISTICA_VIAJES_OPCIONES_DEMO.causales.map(({ nombre, ...c }) => ({ ...c, motivo: nombre })),
+  },
+  LOGISTICA_MOTIVOS_DEMO: LOGISTICA_MOTIVOS_DEMO.map(({ nombre, ...m }) => ({ ...m, motivo: nombre })),
   // ── Logística: la recogida del día (Épica #15021) ──
   RECOGIDA_HOY_DEMO,
   RECOGIDA_MENSAJEROS_DEMO,

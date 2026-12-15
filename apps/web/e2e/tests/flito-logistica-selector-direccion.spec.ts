@@ -293,6 +293,34 @@ test.describe('Épica #15021 · B4-UI — selector de dirección: estados, «Otr
     await expect(casillaGuardar(modal)).toHaveCount(0);
   });
 
+  test('con la libreta de solo lectura: «Otra dirección» sin «Guardar para la próxima» (Épica #15055, R41)', async ({ page }) => {
+    const { modal } = await abrirModal(page, 'programar', { direcciones: LIBRETA_DEMO, soloLectura: true });
+    await expect(radio(modal, 'Una guardada')).toBeChecked();
+    await radio(modal, 'Otra dirección').check();
+    await expect(campo(modal, 'Dirección (obligatorio)')).toBeVisible();
+    await expect(casillaGuardar(modal)).toHaveCount(0);
+  });
+
+  test('403 de solo lectura al confirmar: dice por qué, conserva lo escrito y se programa sin guardarla', async ({ page }) => {
+    const { modal, envios } = await abrirModal(page, 'programar', {
+      direcciones: LIBRETA_DEMO, falla: { status: 403, codigo: 'LIBRETA_SOLO_LECTURA', error: 'CRUDO' },
+    });
+    await radio(modal, 'Otra dirección').check();
+    await campo(modal, 'Dirección (obligatorio)').fill('Calle 30 # 8-15');
+    await campo(modal, 'Municipio (obligatorio)').fill('Valle Alto');
+    await casillaGuardar(modal).check();
+    await campo(modal, 'Alias (obligatorio)').fill('Bodega Sur');
+    await elegirMensajero(modal);
+    await primariaProgramar(modal).click();
+    await expect(modal.getByText('La logística de esta compañía está apagada: puede ver sus direcciones, pero no cambiarlas.')).toBeVisible();
+    await expect(modal).not.toContainText('CRUDO');
+    await expect(casillaGuardar(modal)).toHaveCount(0);
+    await expect(campo(modal, 'Dirección (obligatorio)')).toHaveValue('Calle 30 # 8-15');
+    await primariaProgramar(modal).click();
+    await expect.poll(() => envios.length).toBe(2);
+    expect(envios[1].cuerpo.direccion).toMatchObject({ guardar: false });
+  });
+
   test('422 «ya no está disponible»: la lista se recarga y pide elegir otra, con el foco en el select', async ({ page }) => {
     const { modal, api } = await abrirModal(page, 'programar', {
       direcciones: LIBRETA_DEMO,

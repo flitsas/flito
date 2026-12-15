@@ -37,6 +37,9 @@ const PROV_SOAT = [{ id: SOAT_1, nombre: 'SURA', estrategia: 'portal', umbralOcr
 const TEXTO_APAGADA = 'La compañía se encarga de sus viajes. FLITO solo lleva los trámites que se agreguen a la cuenta desde Logística.';
 const AYUDA_OPCIONAL = 'Opcional. Recoge los documentos de los trámites agregados a la cuenta; sin proveedor, nadie puede recogerlos.';
 const AYUDA_ASIGNADO = 'Recoge los documentos de los trámites agregados a la cuenta. Mientras esté asignado, no se puede inactivar.';
+// David, 2026-12-15: al cambiar de proveedor, lo pendiente pasa al nuevo; lo que ya va en una recogida o en un acta, no.
+const AYUDA_CAMBIO = 'Los documentos pendientes pasan al proveedor nuevo. Los que ya van en una recogida o en un acta los termina el anterior.';
+const AYUDA_CAMBIO_APAGADA = 'Los documentos pendientes de los trámites agregados a la cuenta pasan al proveedor nuevo. Los que ya van en una recogida o en un acta los termina el anterior.';
 const REQUERIDO = 'Elija el proveedor que atenderá los viajes de esta compañía.';
 interface Opc { logistica?: 'ok' | 'error' | 'vacio' }
 
@@ -121,6 +124,10 @@ test.describe('HU #14105 · AC3/AC4 — Clientes: servicios y compañías sin pr
     await page.getByRole('button', { name: 'Editar Compañía Ejemplo 1' }).click();
     const modal = page.getByRole('dialog', { name: 'Editar · Compañía Ejemplo 1' });
     const proveedor = modal.getByLabel(/Proveedor de logística/);
+    await proveedor.selectOption(LOG_B);
+    await expect(modal.getByText(AYUDA_CAMBIO, { exact: true })).toBeVisible();
+    await proveedor.selectOption(LOG_A); // sin cambio, no hay nada que avisar
+    await expect(modal.getByText(AYUDA_CAMBIO, { exact: true })).toHaveCount(0);
     await proveedor.selectOption(''); // lo deja en blanco y después apaga: vuelve el asignado, que es el que se conserva
     await modal.getByRole('switch', { name: 'FLITO gestiona Logística de Compañía Ejemplo 1' }).click();
     await expect(proveedor).toHaveValue(LOG_A);
@@ -162,7 +169,10 @@ test.describe('HU #14105 · AC3/AC4 — Clientes: servicios y compañías sin pr
     const proveedor = modal.getByLabel(/Proveedor de logística/);
     await expect(proveedor).toHaveValue(LOG_A);
     await expect(proveedor.locator('option')).toHaveText(['Logística Andina S.A.S.', 'Rutas del Norte']);
+    await expect(modal.getByText(AYUDA_ASIGNADO)).toBeVisible();
     await proveedor.selectOption(LOG_B);
+    await expect(modal.getByText(AYUDA_CAMBIO_APAGADA)).toBeVisible();
+    await expect(proveedor).toHaveAccessibleDescription(AYUDA_CAMBIO_APAGADA);
     await modal.getByRole('button', { name: 'Guardar cambios' }).click();
     await expect(modal).toBeHidden();
     expect(patchesCompania).toEqual([{ proveedorLogisticaId: LOG_B }]);

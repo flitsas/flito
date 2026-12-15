@@ -37,7 +37,7 @@ vi.mock('../../src/db/client.js', () => ({
 const svc = await import('../../src/modules/flito-logistica/flito-logistica.service.js');
 const { confirmarRecogida } = await import('../../src/modules/flito-logistica/flito-logistica.recogida.js');
 const { resolverTramite } = await import('../../src/modules/flito-logistica/flito-logistica.pendientes.js');
-const { reasignarLicenciasDeCompania } = await import('../../src/modules/flito-parametrizacion/flito-logistica-proveedor-compania.service.js');
+const { reasignarDocumentosDeCompania } = await import('../../src/modules/flito-parametrizacion/flito-logistica-proveedor-compania.service.js');
 const { default: parametrizacionRoutes } = await import('../../src/modules/flito-parametrizacion/flito-parametrizacion.routes.js');
 
 const app = express();
@@ -58,7 +58,9 @@ interface Mundo {
   tx: Tx; A: string; B: string; cia: (proveedor: string | null, o?: { apagada?: boolean }) => Promise<number>; org: string;
   vehiculo: () => Promise<{ id: number; placa: string }>;
   tramite: (cia: number, vehiculoId: number, o?: { conCompania?: boolean }) => Promise<string>;
-  doc: (cia: number | null, o?: { estado?: string; dueno?: string | null; actaId?: string | null }) => Promise<string>;
+  doc: (cia: number | null, o?: { tipo?: string; estado?: string; dueno?: string | null; actaId?: string | null }) => Promise<string>;
+  /** Clave de un documento del catálogo que no es del sistema (Épica #15055). */
+  otro: string;
   viaje: (cia: number, docs: string[], o: { dueno: string; destino?: string; estado: string; acta: string; linea: string }) => Promise<{ trasladoId: string; actaId: string }>;
   actaSinViaje: (cia: number, estado: string, dueno: string) => Promise<string>;
   poner: (cia: number, proveedor: string | null) => Promise<void>;
@@ -89,15 +91,17 @@ async function conMundo(fn: (m: Mundo) => Promise<void>) {
       };
       const tramite = async (cia: number, vehiculoId: number) => (await tx`INSERT INTO flito_tramites (id_flit, sincronizado_en, vehiculo_id, compania_id, compania_nit, organismo_codigo, flit_estado)
         VALUES (${`F${sello()}`}, now(), ${vehiculoId}, ${cia}, '900', ${org}, 'Aprobado') RETURNING id`)[0]!.id as string;
+      const otro = `doc_${sello()}`;
+      await tx`INSERT INTO flito_logistica_documentos_catalogo (clave, nombre, activo, por_defecto, orden) VALUES (${otro}, ${`Documento ${otro}`}, true, false, 15)`;
       await fn({
-        tx, A, B, org, vehiculo, tramite,
+        tx, A, B, org, otro, vehiculo, tramite,
         cia: async (proveedor, o = {}) => (await tx`INSERT INTO clients (name, document, flito_proveedor_logistica_id, logistica_autogestionable)
           VALUES (${`Cia ${sello()}`}, ${`D${sello()}`}, ${proveedor}, ${o.apagada ?? false}) RETURNING id`)[0]!.id as number,
         doc: async (cia, o = {}) => {
           const v = await vehiculo();
           const t = cia === null ? null : await tramite(cia, v.id);
           return (await tx`INSERT INTO flito_logistica_documentos (tramite_id, tipo, estado, organismo_codigo, compania_id, vehiculo_id, proveedor_logistica_id, acta_id)
-            VALUES (${t}, 'licencia_transito', ${o.estado ?? 'clasificado'}, ${org}, ${cia}, ${v.id}, ${o.dueno ?? null}, ${o.actaId ?? null}) RETURNING id`)[0]!.id as string;
+            VALUES (${t}, ${o.tipo ?? 'licencia_transito'}, ${o.estado ?? 'clasificado'}, ${org}, ${cia}, ${v.id}, ${o.dueno ?? null}, ${o.actaId ?? null}) RETURNING id`)[0]!.id as string;
         },
         viaje: async (cia, docs, o) => {
           const destino = o.destino ?? 'cliente';
@@ -265,7 +269,7 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
         const enLegada = await m.doc(cia, { dueno: m.A, estado: 'despachado', actaId: actaLegada });
         const entregada = await m.doc(cia, { dueno: m.A, estado: 'entregado' });
 
-        expect(await reasignarLicenciasDeCompania(actual.db as never, cia, m.B)).toBe(3);
+        expect(await reasignarDocumentosDeCompania(actual.db as never, cia, m.B)).toBe(3);
 
         for (const d of [sinActa, sinDueno, conOrganismo]) expect(await m.dueno(d)).toBe(m.B);
         for (const d of [enGenerada, enDespachada, enLegada, entregada]) expect(await m.dueno(d)).toBe(m.A);
@@ -275,11 +279,27 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
       });
     });
 
+    it('Épica #15055: pasan los documentos de cualquier tipo; entregados o con acta abierta, no', async () => {
+      await conMundo(async (m) => {
+        const cia = await m.cia(m.A);
+        const pasan: string[] = []; const siguenConA: string[] = [];
+        for (const tipo of ['licencia_transito', 'placa', m.otro]) {
+          pasan.push(await m.doc(cia, { tipo, dueno: m.A, estado: 'generado' }), await m.doc(cia, { tipo, dueno: null }));
+          const enActa = await m.doc(cia, { tipo, dueno: m.A, estado: 'en_acta' });
+          await m.viaje(cia, [enActa], { dueno: m.A, estado: 'registrado', acta: 'generada', linea: 'registrado' });
+          siguenConA.push(enActa, await m.doc(cia, { tipo, dueno: m.A, estado: 'entregado' }));
+        }
+        expect(await reasignarDocumentosDeCompania(actual.db as never, cia, m.B)).toBe(6);
+        for (const d of pasan) expect(await m.dueno(d)).toBe(m.B);
+        for (const d of siguenConA) expect(await m.dueno(d)).toBe(m.A);
+      });
+    });
+
     it('no toca las LT de otra compañía con el mismo proveedor', async () => {
       await conMundo(async (m) => {
         const cia = await m.cia(m.A); const otra = await m.cia(m.A);
         const ajena = await m.doc(otra, { dueno: m.A });
-        await reasignarLicenciasDeCompania(actual.db as never, cia, m.B);
+        await reasignarDocumentosDeCompania(actual.db as never, cia, m.B);
         expect(await m.dueno(ajena)).toBe(m.A);
       });
     });
@@ -287,17 +307,17 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
     it('reenviar el mismo proveedor: la LT sin dueño pasa a él, y la que ya es suya no cuenta', async () => {
       await conMundo(async (m) => {
         const cia = await m.cia(m.A); const sinDueno = await m.doc(cia, { dueno: null }); const yaSuya = await m.doc(cia, { dueno: m.A });
-        expect(await reasignarLicenciasDeCompania(actual.db as never, cia, m.A)).toBe(1);
+        expect(await reasignarDocumentosDeCompania(actual.db as never, cia, m.A)).toBe(1);
         expect(await m.dueno(sinDueno)).toBe(m.A);
         expect(await m.dueno(yaSuya)).toBe(m.A);
-        expect(await reasignarLicenciasDeCompania(actual.db as never, cia, m.A)).toBe(0);
+        expect(await reasignarDocumentosDeCompania(actual.db as never, cia, m.A)).toBe(0);
       });
     });
 
     it('reenviar el mismo proveedor: la LT con dueño desfasado vuelve a él', async () => {
       await conMundo(async (m) => {
         const cia = await m.cia(m.A); const d = await m.doc(cia, { dueno: m.B });
-        expect(await reasignarLicenciasDeCompania(actual.db as never, cia, m.A)).toBe(1);
+        expect(await reasignarDocumentosDeCompania(actual.db as never, cia, m.A)).toBe(1);
         expect(await m.dueno(d)).toBe(m.A);
       });
     });
@@ -312,7 +332,7 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
         const entregada = await m.doc(cia, { dueno: m.B, estado: 'entregado' });
         const entregadaSinDueno = await m.doc(cia, { dueno: null, estado: 'entregado' });
 
-        expect(await reasignarLicenciasDeCompania(actual.db as never, cia, m.A)).toBe(0);
+        expect(await reasignarDocumentosDeCompania(actual.db as never, cia, m.A)).toBe(0);
 
         for (const d of [enGenerada, enDespachada, entregada]) expect(await m.dueno(d)).toBe(m.B);
         expect(await m.dueno(entregadaSinDueno)).toBeNull();
@@ -322,7 +342,7 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
     it('A → sin proveedor → B: la LT de A, sin acta, pasa a B al asignar el nuevo', async () => {
       await conMundo(async (m) => {
         const cia = await m.cia(null); const d = await m.doc(cia, { dueno: m.A });
-        expect(await reasignarLicenciasDeCompania(actual.db as never, cia, m.B)).toBe(1);
+        expect(await reasignarDocumentosDeCompania(actual.db as never, cia, m.B)).toBe(1);
         expect(await m.dueno(d)).toBe(m.B);
       });
     });
@@ -339,10 +359,11 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
       return { apagada: c!.a as boolean, proveedor: c!.p as string | null };
     };
 
-    /** Licencias de A en trámites agregados y no agregados, en todas las situaciones que cuentan. */
-    const licencias = async (m: Mundo, cia: number) => {
+    /** Documentos de A en trámites agregados y no agregados, de varios tipos y en todas las situaciones que cuentan. */
+    const documentos = async (m: Mundo, cia: number) => {
       const agregada = async (o: Parameters<Mundo['doc']>[1]) => { const d = await m.doc(cia, o); await m.agregar(d); return d; };
-      const pasan = [await agregada({ dueno: m.A }), await agregada({ dueno: m.A, estado: 'generado' }), await agregada({ dueno: null })];
+      const pasan = [await agregada({ dueno: m.A }), await agregada({ dueno: m.A, estado: 'generado' }), await agregada({ dueno: null }),
+        await agregada({ tipo: 'placa', dueno: m.A, estado: 'generado' }), await agregada({ tipo: m.otro, dueno: m.A, estado: 'generado' })];
       const revocada = await m.doc(cia, { dueno: m.A }); await m.agregar(revocada, { revocada: true });
       const enGenerada = await agregada({ dueno: m.A, estado: 'en_acta' });
       await m.viaje(cia, [enGenerada], { dueno: m.A, estado: 'registrado', acta: 'generada', linea: 'registrado' });
@@ -352,11 +373,13 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
         siguenConA: {
           noAgregada: await m.doc(cia, { dueno: m.A }), revocada, enGenerada, enDespachada,
           entregada: await agregada({ dueno: m.A, estado: 'entregado' }),
+          placaNoAgregada: await m.doc(cia, { tipo: 'placa', dueno: m.A, estado: 'generado' }),
+          placaEntregada: await agregada({ tipo: 'placa', dueno: m.A, estado: 'entregado' }),
         },
         noAgregadaSinDueno: await m.doc(cia, { dueno: null }),
       };
     };
-    const comprobar = async (m: Mundo, l: Awaited<ReturnType<typeof licencias>>) => {
+    const comprobar = async (m: Mundo, l: Awaited<ReturnType<typeof documentos>>) => {
       for (const d of l.pasan) expect(await m.dueno(d)).toBe(m.B);
       for (const [caso, d] of Object.entries(l.siguenConA)) expect(await m.dueno(d), caso).toBe(m.A);
       expect(await m.dueno(l.noAgregadaSinDueno)).toBeNull();
@@ -364,7 +387,7 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
 
     it('apagada, de A a B: pasan solo las de trámites agregados, no entregadas y sin acta abierta, con la compañía bloqueada antes', async () => {
       await conMundo(async (m) => {
-        const cia = await m.cia(m.A, { apagada: true }); const l = await licencias(m, cia);
+        const cia = await m.cia(m.A, { apagada: true }); const l = await documentos(m, cia);
         consultas = [];
         await patch(cia, { proveedorLogisticaId: m.B });
         expect(await compania(m, cia)).toEqual({ apagada: true, proveedor: m.B });
@@ -377,7 +400,7 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
 
     it('el mismo PATCH apaga la logística y cambia de A a B: pasan solo las de trámites agregados', async () => {
       await conMundo(async (m) => {
-        const cia = await m.cia(m.A); const l = await licencias(m, cia);
+        const cia = await m.cia(m.A); const l = await documentos(m, cia);
         await patch(cia, { logisticaAutogestionable: true, proveedorLogisticaId: m.B });
         expect(await compania(m, cia)).toEqual({ apagada: true, proveedor: m.B });
         await comprobar(m, l);
@@ -386,10 +409,10 @@ describe.skipIf(!URL_BASE)('dueño de la LT (PostgreSQL, tx con ROLLBACK)', () =
 
     it('el mismo PATCH la enciende y cambia de A a B: pasan todas, agregadas o no', async () => {
       await conMundo(async (m) => {
-        const cia = await m.cia(m.A, { apagada: true }); const l = await licencias(m, cia);
+        const cia = await m.cia(m.A, { apagada: true }); const l = await documentos(m, cia);
         await patch(cia, { logisticaAutogestionable: false, proveedorLogisticaId: m.B });
-        for (const d of [...l.pasan, l.siguenConA.noAgregada, l.siguenConA.revocada, l.noAgregadaSinDueno]) expect(await m.dueno(d)).toBe(m.B);
-        for (const d of [l.siguenConA.enGenerada, l.siguenConA.enDespachada, l.siguenConA.entregada]) expect(await m.dueno(d)).toBe(m.A);
+        for (const d of [...l.pasan, l.siguenConA.noAgregada, l.siguenConA.revocada, l.siguenConA.placaNoAgregada, l.noAgregadaSinDueno]) expect(await m.dueno(d)).toBe(m.B);
+        for (const d of [l.siguenConA.enGenerada, l.siguenConA.enDespachada, l.siguenConA.entregada, l.siguenConA.placaEntregada]) expect(await m.dueno(d)).toBe(m.A);
       });
     });
 

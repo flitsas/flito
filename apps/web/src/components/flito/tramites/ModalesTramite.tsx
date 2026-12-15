@@ -12,6 +12,7 @@ import GradientButton from '../../flit/GradientButton';
 import { opcionesConEstado } from '../../flit/opcionesConEstado';
 import { FlitField, flitInp } from '../../flit/flitPageKit';
 import { SOAT_REINTENTO, mensajeSelectorSoat, type CatalogoSelector } from '../../clientes/proveedoresDatos';
+import { noSeQuita } from '../logistica/muro/textosMuro';
 import type { TramiteFila } from './tiposTramites';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -154,7 +155,7 @@ export function ModalDesbloqueo({ fila, onCerrar, onHecho }: {
     try {
       await api.post(`/flito/tramites/${fila.tramiteId}/${ruta}`, { concepto: c, motivo: motivo.trim() });
       onHecho();
-    } catch (e) { setError(errorMessage(e)); }
+    } catch (e) { setError(noSeQuita(e) ?? errorMessage(e)); }
     finally { setEnProceso(false); }
   };
 

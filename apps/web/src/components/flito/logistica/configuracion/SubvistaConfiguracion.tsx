@@ -3,6 +3,7 @@
 // antes, sin cambios. Ninguna etapa queda marcada en la tira mientras se está aquí.
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
+import { LINEA_MOTIVOS } from '../motivosViaje';
 import TabMotivosLlegada from '../TabMotivosLlegada';
 import TabDocumentosRecogida, { LINEA_DOCUMENTOS_RECOGIDA } from '../TabDocumentosRecogida';
 import ViajesMasivo from '../ViajesMasivo';
@@ -34,7 +35,7 @@ export default function SubvistaConfiguracion({ entrada, c, volver, onSinAcceso 
       : 'Puede consultar estos parámetros; cambiarlos requiere el permiso de Operaciones.')
     : entrada.id === 'direcciones'
       ? (c.esProveedor ? COPY_DIRECCIONES.consolaProveedor : COPY_DIRECCIONES.consola)
-      : entrada.id === 'documentos-recogida' ? LINEA_DOCUMENTOS_RECOGIDA : entrada.detalle;
+      : entrada.id === 'documentos-recogida' ? LINEA_DOCUMENTOS_RECOGIDA : entrada.id === 'motivos' ? LINEA_MOTIVOS : entrada.detalle;
   return (
     <div className="space-y-4" data-testid={`configuracion-${entrada.id}`}>
       <CabeceraSubvista volver={volver} antetitulo="Configuración" tituloRef={tituloRef}

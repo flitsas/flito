@@ -16,7 +16,7 @@ vi.mock('../../src/modules/flito-avisos/flito-avisos-push.despacho.js', () => ({
 const errores = await import('../../src/modules/flito-logistica/flito-logistica-recogida.errors.js');
 const { conOtraParadaBloqueada } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.ruta.js');
 const { ImagenInvalidaError } = await import('../../src/modules/flito-logistica/flito-logistica.imagen.js');
-const { MotivoLlegadaDelSistemaError } = await import('../../src/modules/flito-logistica/flito-logistica-motivos.service.js');
+const { MotivoLlegadaDelSistemaError, MotivoSinUsoError } = await import('../../src/modules/flito-logistica/flito-logistica-motivos.service.js');
 const { leerEscaneo } = await import('../../src/modules/flito-logistica/flito-logistica.escaneo.js');
 const { LogisticaError } = await import('../../src/modules/flito-logistica/flito-logistica.base.js');
 
@@ -69,7 +69,7 @@ describe('Épica #15021 bloque 2 — [N7] catálogo de errores de las rutas', ()
     const delModulo = [
       new errores.OtNoEncontradaError(), new errores.ItemNoEncontradoError(), new errores.NovedadNoEncontradaError(),
       new errores.NovedadResueltaError(), new errores.ResolucionNoPermitidaError(), new ImagenInvalidaError('firma'),
-      new MotivoLlegadaDelSistemaError(),
+      new MotivoLlegadaDelSistemaError(), new MotivoSinUsoError(),
     ].map((e) => e.codigo);
     expect(new Set([...delModulo, 'DATOS_INVALIDOS'])).toEqual(new Set(CODIGOS_ERROR_MODULO_RECOGIDA));
   });

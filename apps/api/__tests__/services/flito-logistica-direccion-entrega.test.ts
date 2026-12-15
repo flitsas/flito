@@ -100,14 +100,14 @@ beforeEach(() => {
 
 describe('resolverDireccionEntrega: las tres formas', () => {
   it('`null` → `null`, sin leer ni escribir (AC6: «Sin dirección» no bloquea)', async () => {
-    await expect(resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: null, usuarioId: 1 })).resolves.toBeNull();
+    await expect(resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: null, usuarioId: 1, soloLectura: false })).resolves.toBeNull();
     expect(h.tx.select).not.toHaveBeenCalled();
     expect(h.estado.escrituras).toEqual([]);
   });
 
   it('`{ direccionId }` de la compañía y activa → la dirección completa; compañía y `activa` EN EL WHERE', async () => {
     leer(D, [GUARDADA]);
-    const r = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { direccionId: DIR }, usuarioId: 1 });
+    const r = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { direccionId: DIR }, usuarioId: 1, soloLectura: false });
     expect(r).toEqual(RESUELTA);
     const q = render(h.estado.wheres[D]![0]);
     expect(q.sql).toContain('"compania_id" = $');
@@ -117,19 +117,19 @@ describe('resolverDireccionEntrega: las tres formas', () => {
 
   it('IDOR: `direccionId` de otra compañía, inactivo o inexistente → 422 `DIRECCION_ENTREGA_NO_DISPONIBLE`, mismo mensaje', async () => {
     leer(D, []);
-    const ajena = resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { direccionId: DIR }, usuarioId: 1 });
+    const ajena = resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { direccionId: DIR }, usuarioId: 1, soloLectura: false });
     await expect(ajena).rejects.toMatchObject({
       status: 422, codigo: 'DIRECCION_ENTREGA_NO_DISPONIBLE', message: 'La dirección elegida ya no está disponible para esta compañía. Elija otra.',
     });
     // Mal formado: ni siquiera consulta.
     h.estado.wheres = {};
-    await expect(resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { direccionId: 'no-es-uuid' }, usuarioId: 1 }))
+    await expect(resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { direccionId: 'no-es-uuid' }, usuarioId: 1, soloLectura: false }))
       .rejects.toMatchObject({ status: 422, codigo: 'DIRECCION_ENTREGA_NO_DISPONIBLE' });
     expect(h.estado.wheres[D]).toBeUndefined();
   });
 
   it('`{ libre, guardar: false }` → la escrita, recortada y con vacíos en null; no toca la libreta', async () => {
-    const r = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: LIBRE, guardar: false }, usuarioId: 1 });
+    const r = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: LIBRE, guardar: false }, usuarioId: 1, soloLectura: false });
     expect(r).toEqual({
       direccionId: null, direccion: 'Carrera 7 # 1-2', municipio: 'Loma Verde', indicaciones: null,
       contactoNombre: null, contactoTelefono: '300 111 2233',
@@ -141,7 +141,7 @@ describe('resolverDireccionEntrega: las tres formas', () => {
   it('`{ libre, guardar: true }` → la agrega a la libreta EN EL TX DEL LLAMADOR; sin predeterminada activa queda predeterminada', async () => {
     leer(D, [{ activas: 2, hayPredeterminada: false, aliasTomado: false }]);
     devolver(D, [{ ...GUARDADA, id: NUEVA, direccion: 'Carrera 7 # 1-2', indicaciones: null, contactoNombre: null, contactoTelefono: '300 111 2233' }]);
-    const r = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: { ...LIBRE, alias: ' Bodega ' }, guardar: true }, usuarioId: 9 });
+    const r = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: { ...LIBRE, alias: ' Bodega ' }, guardar: true }, usuarioId: 9, soloLectura: false });
     expect(r).toMatchObject({ direccionId: NUEVA, direccion: 'Carrera 7 # 1-2' });
     expect(h.tx.insert).toHaveBeenCalledOnce(); // el `tx` recibido: no abre una transacción propia
     expect(escrituras(D, 'insert')[0]!.valores).toEqual({
@@ -154,15 +154,33 @@ describe('resolverDireccionEntrega: las tres formas', () => {
   it('`guardar: true` con predeterminada activa → entra sin marca y no toca la otra', async () => {
     leer(D, [{ activas: 2, hayPredeterminada: true, aliasTomado: false }]);
     devolver(D, [{ ...GUARDADA, id: NUEVA }]);
-    await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: { ...LIBRE, alias: 'Bodega' }, guardar: true }, usuarioId: 9 });
+    await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: { ...LIBRE, alias: 'Bodega' }, guardar: true }, usuarioId: 9, soloLectura: false });
     expect(escrituras(D, 'insert')[0]!.valores).toMatchObject({ predeterminada: false });
     expect(escrituras(D, 'update')).toEqual([]);
   });
 
   it('`guardar: true` sin alias (llamador interno) → 422, sin escribir', async () => {
-    await expect(resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: LIBRE, guardar: true }, usuarioId: 9 }))
+    await expect(resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: LIBRE, guardar: true }, usuarioId: 9, soloLectura: false }))
       .rejects.toMatchObject({ status: 422, codigo: 'DIRECCION_ENTREGA_INCOMPLETA' });
     expect(h.estado.escrituras).toEqual([]);
+  });
+});
+
+describe('R41 (ADR-0065) — libreta de solo lectura: el proveedor de una compañía apagada', () => {
+  const con = (cuerpo: Parameters<typeof resolverDireccionEntrega>[1]['cuerpo']) =>
+    resolverDireccionEntrega(tx, { companiaId: 5, cuerpo, usuarioId: 9, soloLectura: true });
+
+  it('`guardar: true` → 403 `LIBRETA_SOLO_LECTURA`, sin tomar el candado ni escribir', async () => {
+    await expect(con({ libre: { ...LIBRE, alias: 'Bodega' }, guardar: true })).rejects.toMatchObject({ status: 403, codigo: 'LIBRETA_SOLO_LECTURA' });
+    expect(h.estado.executes).toEqual([]);
+    expect(h.estado.escrituras).toEqual([]);
+  });
+
+  it('sigue programando: con una de la libreta, con una escrita sin guardar y sin dirección', async () => {
+    leer(D, [GUARDADA]);
+    await expect(con({ direccionId: DIR })).resolves.toEqual(RESUELTA);
+    await expect(con({ libre: LIBRE, guardar: false })).resolves.toMatchObject({ direccionId: null, direccion: 'Carrera 7 # 1-2' });
+    await expect(con(null)).resolves.toBeNull();
   });
 });
 
@@ -170,7 +188,7 @@ describe('`guardar: true` con 409 dentro del tx del llamador: no se programa nad
   const programar = async (estadoLibreta: Record<string, unknown>) => {
     leer(D, [{ activas: 3, hayPredeterminada: true, aliasTomado: false, ...estadoLibreta }]);
     // Lo que hará N2: resolver y crear el tramo en la MISMA transacción.
-    const direccionEntrega = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: { ...LIBRE, alias: 'Sede principal' }, guardar: true }, usuarioId: 9 });
+    const direccionEntrega = await resolverDireccionEntrega(tx, { companiaId: 5, cuerpo: { libre: { ...LIBRE, alias: 'Sede principal' }, guardar: true }, usuarioId: 9, soloLectura: false });
     return crearTramo(tx, { ...entrega(), direccionEntrega: direccionEntrega ?? undefined }, CTX);
   };
 

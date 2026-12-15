@@ -1,4 +1,5 @@
-// HU #14119 — Catálogo de motivos de llegada a FLIT: `/api/flito/logistica/motivos-llegada`.
+// HU #14119 — Catálogo «Motivos de viaje»: `/api/flito/logistica/motivos-llegada` (conserva la ruta de cuando solo era de
+// llegada a FLIT). POST y PATCH aceptan dónde se usa cada motivo (ADR-0065, R23); `exigeDetalle` no se edita (R27).
 // CRUD sin DELETE (AC4). POST y PATCH: `logistica.motivos.gestionar`.
 // GET (HU #14123): `?soloActivos=true` también lo abre `logistica.traslado.registrar`. Sin ese query
 // exacto sigue exigiendo `gestionar`, en el handler (`tieneFuncion`), no como middleware.
@@ -10,7 +11,7 @@ import { exigirFuncion, funcionesConcedidas, tieneFuncion } from '../../shared/m
 import { audit } from '../../shared/middleware/audit.js';
 import { soloSinEnlace, soloSinEnlaceOProveedor } from '../../shared/middleware/frontera-enlace.js';
 import {
-  MotivoLlegadaDelSistemaError, MotivoLlegadaDuplicadoError, MotivoLlegadaNoEncontradoError,
+  MotivoLlegadaDelSistemaError, MotivoLlegadaDuplicadoError, MotivoLlegadaNoEncontradoError, MotivoSinUsoError,
   actualizarMotivoLlegada, cambiarEstadoMotivoLlegada, crearMotivoLlegada, listarMotivos, listarMotivosElegibles, motivoLlegadaDto,
 } from './flito-logistica-motivos.service.js';
 
@@ -20,13 +21,16 @@ router.use(authMiddleware);
 const texto = (max: number, etiqueta: string) =>
   z.string({ error: `${etiqueta} es obligatorio` }).trim().min(1, `${etiqueta} es obligatorio`).max(max, `${etiqueta} admite máximo ${max} caracteres`);
 
+const usos = { usaEnLlegada: z.boolean().optional(), usaEnViajeAdicional: z.boolean().optional() };
 const crearSchema = z.object({
   nombre: texto(120, 'El nombre'),
   orden: z.number().int().optional(),
+  ...usos,
 });
 const editarSchema = z.object({
   nombre: texto(120, 'El nombre').optional(),
   orden: z.number().int().optional(),
+  ...usos,
 });
 const estadoSchema = z.object({ activo: z.boolean() });
 
@@ -40,7 +44,7 @@ router.get('/', soloSinEnlaceOProveedor(), async (req: Request, res: Response) =
   if (!req.user) { res.status(401).json({ error: 'Token requerido' }); return; }
   const soloActivos = req.query.soloActivos === 'true';
   if (soloActivos && (await funcionesConcedidas(req, ['logistica.traslado.registrar', 'logistica.motivos.gestionar'])).size > 0) {
-    // [P7] El select de «Registrar viaje a FLIT»: sin los motivos del sistema (Épica #15021, G3).
+    // [P7] El select de «Registrar viaje a FLIT»: sin los motivos del sistema (Épica #15021, G3) y solo los de llegada (R24).
     res.json((await listarMotivosElegibles()).map(motivoLlegadaDto));
     return;
   }
@@ -77,7 +81,7 @@ router.patch('/:id/estado', soloSinEnlace(), exigirFuncion('logistica.motivos.ge
 router.patch('/:id', soloSinEnlace(), exigirFuncion('logistica.motivos.gestionar'), async (req: Request, res: Response, next: NextFunction) => {
   const parsed = editarSchema.safeParse(req.body);
   if (!parsed.success) { responder422(res, parsed.error); return; }
-  const datos = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined)) as { nombre?: string; orden?: number };
+  const datos = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined)) as z.infer<typeof editarSchema>;
   if (Object.keys(datos).length === 0) { res.status(422).json({ error: 'No hay datos para actualizar', campo: '' }); return; }
   try {
     const act = await actualizarMotivoLlegada(req.params.id!, datos);
@@ -89,6 +93,7 @@ router.patch('/:id', soloSinEnlace(), exigirFuncion('logistica.motivos.gestionar
 function manejar(e: unknown, res: Response, next: NextFunction): void {
   if (e instanceof MotivoLlegadaDuplicadoError) { res.status(409).json({ error: e.message }); return; }
   if (e instanceof MotivoLlegadaDelSistemaError) { res.status(409).json({ error: e.message, codigo: e.codigo }); return; }
+  if (e instanceof MotivoSinUsoError) { res.status(422).json({ error: e.message, codigo: e.codigo }); return; }
   if (e instanceof MotivoLlegadaNoEncontradoError) { res.status(404).json({ error: e.message }); return; }
   next(e);
 }

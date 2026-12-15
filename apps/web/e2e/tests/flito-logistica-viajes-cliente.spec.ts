@@ -176,7 +176,10 @@ const MOTIVO_ID = '11111111-1111-4111-8111-111111111111';
 const TRASLADO_FLIT = '11111111-2222-4333-8444-555555555555';
 
 function mockMotivos(page: import('@playwright/test').Page, motivos = [
-  { id: MOTIVO_ID, nombre: 'Sin dirección de entrega al recoger', activo: true, orden: 1 },
+  {
+    id: MOTIVO_ID, nombre: 'Sin dirección de entrega al recoger', activo: true, orden: 1,
+    usaEnLlegada: true, usaEnViajeAdicional: false, exigeDetalle: false,
+  },
 ]) {
   return page.route(/\/api\/flito\/logistica\/motivos-llegada/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(motivos) }));

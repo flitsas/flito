@@ -635,7 +635,8 @@ router.post('/muro/agregar', soloSinEnlace(), exigirFuncion('logistica.recogida.
 });
 
 // «Quitar de la cuenta»: el trámite vuelve a la regla de su compañía. 404 `NO_AGREGADA` sin un agregado vivo; 409
-// `EN_RECOGIDA` si sus documentos ya salieron a recogida. Responde `QuitarDeCuentaDto`.
+// `EN_RECOGIDA` si sus documentos ya salieron a recogida y, si no, 409 `CON_VIAJES_ADICIONALES` si tiene viajes adicionales
+// (ADR-0065, R22). Responde `QuitarDeCuentaDto`.
 router.post('/muro/quitar', soloSinEnlace(), exigirFuncion('logistica.recogida.operar'), recogidaLoteLimiter, async (req: Request, res: Response) => {
   const parsed = quitarMuroSchema.safeParse(req.body ?? {});
   if (!parsed.success) { responder400(res, parsed.error); return; }

@@ -16,6 +16,9 @@
 //     llamadores de la copia al acta toman sobre la compañía.
 // Alcance: el proveedor solo alcanza las compañías gestionadas cuya logística presta (`condicionCompaniasLogistica`).
 // Fuera de alcance: 404 en lectura y 403 en escritura (sin oráculo: no dice si existe).
+// Compañía apagada con logística pendiente (ADR-0065, R41): su proveedor ve la libreta (`soloLectura: true`) y programa
+// entregas con ella, pero no la cambia: 403 `LIBRETA_SOLO_LECTURA` en las cinco escrituras (alta, edición, desactivar,
+// predeterminada y «Guardar para la próxima»). Operaciones, sin cambio (R42).
 // PII (regla 16): la lectura que proyecta columnas personales se registra en `pii_access_log` (falla abierto). La lista
 // de campos se DERIVA de la proyección, como en `clients.pii.ts`. Nada de PII en logs.
 
@@ -75,6 +78,24 @@ export class DireccionesTopeError extends LogisticaError {
     this.name = 'DireccionesTopeError';
   }
 }
+
+/** ADR-0065 (R41): la logística de la compañía está apagada. Su proveedor ve la libreta, pero no la cambia. */
+export class LibretaSoloLecturaError extends LogisticaError {
+  constructor() {
+    super(
+      'La logística de esta compañía está apagada: puede ver sus direcciones, pero no cambiarlas.',
+      403, undefined, CODIGO_ERROR_DIRECCIONES.SOLO_LECTURA,
+    );
+    this.name = 'LibretaSoloLecturaError';
+  }
+}
+
+/**
+ * R41 y R42 (ADR-0065): ¿esta libreta es de solo lectura para quien pregunta? Solo para el proveedor de una compañía con la
+ * logística apagada, que aún la alcanza porque tiene logística pendiente (`condicionCompaniasLogistica`). Para Operaciones,
+ * nunca. Que la compañía sea suya se exige ANTES: una ajena sigue en 403 «Sin permisos».
+ */
+export const libretaSoloLectura = (a: AlcanceResuelto, logisticaApagada: boolean): boolean => a.enlace === 'proveedor' && logisticaApagada;
 
 // ── Proyección, DTO y registro de lectura (PII) ──────────────────────────────────────────────────────────────────────
 
@@ -150,18 +171,23 @@ async function escribir<T>(fn: () => Promise<T>, alias: string | undefined): Pro
   }
 }
 
-/** La compañía vigente y en el alcance, con su dirección de ficha. `null` = no existe, está eliminada o es ajena. */
+/** La compañía vigente y en el alcance, con su dirección de ficha y si tiene la logística apagada. `null` = no existe, está eliminada o es ajena. */
 async function companiaDeLibreta(tx: DbOrTx, companiaId: number, a: AlcanceResuelto) {
-  const [c] = await tx.select({ id: clients.id, ...COLUMNAS_FICHA }).from(clients)
+  const [c] = await tx.select({ id: clients.id, apagada: clients.logisticaAutogestionable, ...COLUMNAS_FICHA }).from(clients)
     .where(and(eq(clients.id, companiaId), clienteVigente(), condicionCompaniasLogistica(a))).limit(1);
   return c ?? null;
 }
 
-/** La compañía de una dirección ACTIVA. Inactiva, inexistente o id mal formado → 404 (UX §5: «ya no está»). */
-async function companiaDeDireccionActiva(tx: DbOrTx, id: string): Promise<number> {
+/**
+ * La compañía de una dirección ACTIVA que se va a cambiar. Inactiva, inexistente o id mal formado → 404 (UX §5: «ya no
+ * está»); de solo lectura para quien la cambia → 403 (R41).
+ */
+async function companiaDeDireccionEditable(tx: DbOrTx, id: string, a: AlcanceResuelto): Promise<number> {
   if (!UUID.test(id)) throw new DireccionNoEncontradaError();
-  const [f] = await tx.select({ companiaId: D.companiaId }).from(D).where(and(eq(D.id, id), eq(D.activa, true))).limit(1);
+  const [f] = await tx.select({ companiaId: D.companiaId, apagada: clients.logisticaAutogestionable }).from(D)
+    .innerJoin(clients, eq(clients.id, D.companiaId)).where(and(eq(D.id, id), eq(D.activa, true))).limit(1);
   if (!f) throw new DireccionNoEncontradaError();
+  if (libretaSoloLectura(a, f.apagada)) throw new LibretaSoloLecturaError();
   return f.companiaId;
 }
 
@@ -197,6 +223,7 @@ export async function direccionesDeCompania(companiaId: number, a: AlcanceResuel
   return {
     direcciones: filas.map(direccionDto),
     ficha: direccion ? { direccion, municipio: c.city?.trim() || null } : null,
+    soloLectura: libretaSoloLectura(a, c.apagada),
   };
 }
 
@@ -211,13 +238,17 @@ export interface DatosDireccion {
   contactoTelefono: string | null;
 }
 
+/** Quién escribe en la libreta y qué alcanza. */
+export interface AutorLibreta { usuarioId: number; alcance: AlcanceResuelto }
+
 /** PATCH: solo lo que llega. `null` vacía un opcional. */
 export type CambiosDireccion = Partial<DatosDireccion> & { predeterminada?: boolean };
 
 /**
  * Agrega una dirección a la libreta DENTRO de la transacción del llamador: el alta de la ruta y `guardar: true` de la
  * copia al acta. Bajo el candado de la libreta: tope (409), alias (409) y predeterminada. `predeterminada` omitida = solo
- * si la compañía no tiene una activa (D7 y P1). No valida la compañía: lo hace el llamador.
+ * si la compañía no tiene una activa (D7 y P1). No valida la compañía ni si la libreta es de solo lectura (R41): lo hace el
+ * llamador.
  */
 export async function insertarEnLibreta(tx: DbOrTx, d: {
   companiaId: number; datos: DatosDireccion; predeterminada?: boolean; usuarioId: number;
@@ -239,14 +270,15 @@ export async function insertarEnLibreta(tx: DbOrTx, d: {
   return fila!;
 }
 
-/** `POST /companias/:companiaId`. Compañía ajena (proveedor) → 403; inexistente o eliminada → 404. */
+/** `POST /companias/:companiaId`. Compañía ajena (proveedor) → 403; inexistente o eliminada → 404; de solo lectura → 403 (R41). */
 export async function crearDireccion(
   companiaId: number, cuerpo: { datos: DatosDireccion; predeterminada?: boolean },
-  ctx: { usuarioId: number; alcance: AlcanceResuelto },
+  ctx: AutorLibreta,
 ): Promise<FilaDireccion> {
   return db.transaction(async (tx) => {
     const c = await companiaDeLibreta(tx, companiaId, ctx.alcance);
     if (!c) throw ctx.alcance.enlace === 'proveedor' ? new AlcanceAjenoError() : new CompaniaDireccionesNoEncontradaError();
+    if (libretaSoloLectura(ctx.alcance, c.apagada)) throw new LibretaSoloLecturaError();
     return insertarEnLibreta(tx, { companiaId, datos: cuerpo.datos, predeterminada: cuerpo.predeterminada, usuarioId: ctx.usuarioId });
   });
 }
@@ -255,9 +287,10 @@ export async function crearDireccion(
  * `PATCH /:id` (parcial) y `POST /:id/predeterminada`. `predeterminada: true` quita la anterior en la misma transacción
  * (P5); `false` deja la compañía sin predeterminada. El alcance del proveedor lo exige la ruta ANTES (403).
  */
-export async function actualizarDireccion(id: string, cambios: CambiosDireccion, usuarioId: number): Promise<FilaDireccion> {
+export async function actualizarDireccion(id: string, cambios: CambiosDireccion, ctx: AutorLibreta): Promise<FilaDireccion> {
+  const { usuarioId } = ctx;
   return db.transaction(async (tx) => {
-    const companiaId = await companiaDeDireccionActiva(tx, id);
+    const companiaId = await companiaDeDireccionEditable(tx, id, ctx.alcance);
     await bloquearLibreta(tx, companiaId);
     if (cambios.alias !== undefined) {
       const [otra] = await tx.select({ id: D.id }).from(D).where(and(
@@ -278,14 +311,14 @@ export async function actualizarDireccion(id: string, cambios: CambiosDireccion,
  * `POST /:id/desactivar`: nunca se borra. En el mismo UPDATE pierde la marca si era la predeterminada (P3) y pierde el
  * contacto, nombre y teléfono (minimización, Ley 1581). La copia del acta no cambia.
  */
-export async function desactivarDireccion(id: string, usuarioId: number): Promise<FilaDireccion> {
+export async function desactivarDireccion(id: string, ctx: AutorLibreta): Promise<FilaDireccion> {
   return db.transaction(async (tx) => {
-    const companiaId = await companiaDeDireccionActiva(tx, id);
+    const companiaId = await companiaDeDireccionEditable(tx, id, ctx.alcance);
     await bloquearLibreta(tx, companiaId);
     const [fila] = await tx.update(D)
       .set({
         activa: false, predeterminada: false, contactoNombre: null, contactoTelefono: null,
-        actualizadoPorId: usuarioId, actualizadoEn: new Date(),
+        actualizadoPorId: ctx.usuarioId, actualizadoEn: new Date(),
       })
       .where(and(eq(D.id, id), eq(D.activa, true))).returning(COLUMNAS_DIRECCION);
     if (!fila) throw new DireccionNoEncontradaError();

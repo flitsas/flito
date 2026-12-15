@@ -23,7 +23,7 @@ import {
 } from '../../../../lib/tramos';
 import { ROTULO, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
 import { AYUDA_CAMPO, Campo, Casilla, ERROR_CAMPO, Opcion } from '../piezasTramos';
-import { direccionesApi } from './direccionesApi';
+import { direccionesApi, esSoloLectura } from './direccionesApi';
 import { COPY_DIRECCIONES as C, FN_DIRECCIONES, ordenarDirecciones, textoContacto } from './direccionesUi';
 
 export type CargaSelector = 'cargando' | 'error' | 'ok' | 'sin-permiso';
@@ -81,6 +81,10 @@ export function useSelectorDireccion(companiaId: number, ficha: Ficha) {
   const [errAlias, setErrAlias] = useState<string>();
   const [errTope, setErrTope] = useState<string>();
   const [errGuardada, setErrGuardada] = useState<string>();
+  /** ADR-0065, R41: la libreta del proveedor con la logística apagada no se cambia: «Guardar para la próxima» no sale. */
+  const [soloLectura, setSoloLectura] = useState(false);
+  /** Lo supimos al confirmar (403): se dice donde estaba la casilla. */
+  const [avisoSoloLectura, setAvisoSoloLectura] = useState(false);
   const pedido = useRef(0);
   const fichaRef = useRef(ficha);
   fichaRef.current = ficha;
@@ -94,6 +98,7 @@ export function useSelectorDireccion(companiaId: number, ficha: Ficha) {
         if (n !== pedido.current) return;
         const activas = r.direcciones.filter((d) => d.activa);
         setLibreta(activas);
+        setSoloLectura(r.soloLectura);
         setCarga('ok');
         const respaldo = r.ficha ?? fichaRef.current;
         if (noDisponible && activas.length > 0) {
@@ -118,11 +123,11 @@ export function useSelectorDireccion(companiaId: number, ficha: Ficha) {
   }, [ver, cargar]);
 
   const llena = libreta.length >= TOPE_DIRECCIONES_ACTIVAS;
-  const puedeGuardar = gestionar && carga === 'ok';
+  const puedeGuardar = gestionar && carga === 'ok' && !soloLectura;
   const guarda = puedeGuardar && !llena && seleccion.modo === 'libre' && seleccion.guardar;
 
   return {
-    carga, libreta, seleccion, llena, puedeGuardar, errAlias, errTope, errGuardada,
+    carga, libreta, seleccion, llena, puedeGuardar, errAlias, errTope, errGuardada, avisoSoloLectura,
     /** Mientras carga, la primaria del modal va deshabilitada. */
     listo: carga !== 'cargando',
     cambiar: (s: SeleccionDireccion) => {
@@ -161,6 +166,17 @@ export function useSelectorDireccion(companiaId: number, ficha: Ficha) {
         return true;
       }
       return false;
+    },
+    /**
+     * 403 `LIBRETA_SOLO_LECTURA` al confirmar con «Guardar para la próxima»: nada se programó. La dirección escrita se
+     * conserva y la casilla se va, así que al confirmar de nuevo sale solo para esta entrega.
+     */
+    tomarSoloLectura: (e: unknown): boolean => {
+      if (!guarda || !esSoloLectura(e)) return false;
+      setSoloLectura(true);
+      setAvisoSoloLectura(true);
+      setSeleccion((s) => ({ ...s, guardar: false }));
+      return true;
     },
   };
 }
@@ -271,6 +287,7 @@ export default function SelectorDireccion({ ctl, companiaNombre, intento, disabl
           <Campo label="Teléfono del contacto" opcional inputMode="tel" maxLength={L.contactoTelefono} valor={s.campos.contactoTelefono}
             disabled={disabled} error={err.contactoTelefono} onCambio={(v) => setCampo('contactoTelefono', v)} />
           {s.deLaFicha && <p className={`${AYUDA_CAMPO} !mt-0 sm:col-span-2`}>{C.selectorDeLaFicha}</p>}
+          {ctl.avisoSoloLectura && <p role="alert" className={`${ERROR_CAMPO} !mt-0 sm:col-span-2`}>{C.soloLectura}</p>}
           {puedeGuardar && (
             <div className="space-y-2 sm:col-span-2">
               <Casilla checked={s.guardar && !llena} disabled={disabled || llena} titulo="Guardar para la próxima"

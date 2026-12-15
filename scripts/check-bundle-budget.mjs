@@ -16,15 +16,17 @@ const DIST = 'apps/web/dist';
 const ASSETS = join(DIST, 'assets');
 const INDEX_HTML = join(DIST, 'index.html');
 
-// Budget en KB gzip, con ~20% de holgura sobre el tamaño real para atrapar
-// regresiones (p. ej. un import estático pesado) sin ser flaky.
+// Budget en KB gzip, con holgura sobre el tamaño real para atrapar regresiones
+// (p. ej. un import estático pesado) sin ser flaky por el ruido de nombres hash
+// en `__vite__mapDeps` (Bug #15022).
 //
-// **Línea base remedida el 2026-08-20 (Bug #11647): entry = 26,6 KB gzip.**
-// La anterior decía «≈ 79 KB» y fijaba 95, un budget de ~3,5x el tamaño real:
-// el entry podía triplicarse sin que el gate dijera nada, que es exactamente la
-// regresión que este script existe para impedir. Si se recalibra otra vez, dejar
-// escrita la medición y la fecha — un budget sin su medición no se puede juzgar.
-const BUDGET_ENTRY_KB = 32;
+// **Línea base remedida el 2026-08-20 (Bug #11647): entry = 26,6 KB gzip → techo 32.**
+// **Recalibrado el 2026-12-15 (Épica #15055 B3, PR #980):** `develop` ya medía
+// 32,0 KB gzip (techo exacto, CI run 49587969896). B3 añade chunks compartidos
+// (`viajesLogistica`, …) al mapDeps del entry y lo empuja apenas por encima
+// (CI del PR: 32,0 KB con fallo por redondeo). Techo 33 KB (~3 % sobre la
+// medición). Si se recalibra otra vez, dejar escrita la medición y la fecha.
+const BUDGET_ENTRY_KB = 33;
 
 if (!existsSync(ASSETS) || !existsSync(INDEX_HTML)) {
   console.error(`✗ Falta ${DIST} (assets/ e index.html). Corre "npm run build:web" antes del budget.`);

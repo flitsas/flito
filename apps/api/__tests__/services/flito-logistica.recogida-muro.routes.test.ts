@@ -168,6 +168,7 @@ describe('Épica #15055 B2 — `POST /muro/quitar`', () => {
   it.each([
     [new errores.NoAgregadaError(), 404, 'NO_AGREGADA', 'Este trámite no está agregado a la cuenta.'],
     [new errores.EnRecogidaError(), 409, 'EN_RECOGIDA', 'No se puede quitar: sus documentos ya salieron a recogida.'],
+    [new errores.ConViajesAdicionalesError('El texto del dominio'), 409, 'CON_VIAJES_ADICIONALES', 'El texto del dominio'], // ADR-0065, R22
   ])('%s → %i', async (e, status, codigo, error) => {
     svc.quitarDeCuenta.mockRejectedValue(e);
     const r = await post('/quitar', { tramiteId: ID });

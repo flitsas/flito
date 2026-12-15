@@ -541,7 +541,7 @@ function BloqueMotivo({ motivos, estado, motivoId, nota, busy, onMotivo, onNota,
           </p>
           {onIrMotivos && (
             <button type="button" className={flitBtnSecondary} style={flitBtnSecondaryStyle} onClick={onIrMotivos}>
-              Ir a Motivos de llegada
+              Ir a Motivos de viaje
             </button>
           )}
         </div>

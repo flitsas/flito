@@ -75,6 +75,7 @@ const auto = await import('../../../src/modules/flito-logistica/flito-logistica-
 const flit = await import('../../../src/modules/flito-logistica/flito-logistica-flit.service.js');
 const { MensajeroNoAsignableError } = await import('../../../src/modules/flito-logistica/flito-logistica.mensajeros.js');
 const { log } = await import('../../../src/modules/flito-logistica/flito-logistica.base.js');
+const { LibretaSoloLecturaError } = await import('../../../src/modules/flito-logistica/flito-logistica-direcciones.service.js');
 
 const PROV = '15021000-0000-4000-8000-0000000000a1';
 const D1 = '15021000-0000-4000-8000-0000000000d1';
@@ -197,12 +198,33 @@ describe('G6 — programar entrega', () => {
     h.resolver.mockResolvedValue({ direccionId: 'dir-9', direccion: 'Calle 1 # 2-3', municipio: 'Loma Verde', indicaciones: null, contactoNombre: 'Recibe Demo', contactoTelefono: '3000000000' });
     const libre = { direccion: 'Calle 1 # 2-3', municipio: 'Loma Verde', contactoNombre: 'Recibe Demo', contactoTelefono: '3000000000', alias: 'Bodega' };
     await auto.programarEntrega(programar({ direccion: { libre, guardar: true } }), ctxSinEnlace);
-    expect(h.resolver).toHaveBeenCalledWith(h.db, { companiaId: 5, cuerpo: { libre, guardar: true }, usuarioId: 7 });
+    expect(h.resolver).toHaveBeenCalledWith(h.db, { companiaId: 5, cuerpo: { libre, guardar: true }, usuarioId: 7, soloLectura: false });
     const alta = h.audit.mock.calls.map((c) => c[1] as Record<string, string>).find((e) => e.resource === 'flito_cliente_direcciones');
     expect(alta).toMatchObject({ action: 'create', resourceId: 'dir-9' });
     expect(alta!.detail).toContain('«Bodega»');
     expect(alta!.detail).toContain('compañía 5');
     expect(JSON.stringify(h.audit.mock.calls.map((c) => c[1]))).not.toMatch(/Calle|Recibe Demo|3000000000/);
+  });
+
+  it('R41 (ADR-0065): solo para el proveedor de una compañía apagada la libreta va de solo lectura; su 403 revierte todo', async () => {
+    const libre = { direccion: 'Calle 1', municipio: 'X', alias: 'Bodega' };
+    const casos = [[ctxProveedor, true, true], [ctxProveedor, false, false], [ctxSinEnlace, true, false]] as const;
+    for (const [ctx, autogestionable, soloLectura] of casos) {
+      // Apagada: `exigirDocumentosGestionados` no encuentra documentos por fuera de la cuenta.
+      cola('clients', [compania({ autogestionable })]);
+      if (autogestionable) cola('flito_logistica_documentos', []);
+      cola('flito_logistica_documentos', [doc(D1)]);
+      await auto.programarEntrega(programar({ direccion: { libre, guardar: true } }), ctx);
+      expect(h.resolver).toHaveBeenLastCalledWith(h.db, expect.objectContaining({ soloLectura }));
+    }
+    h.crearTramo.mockClear(); h.audit.mockClear();
+    cola('clients', [compania({ autogestionable: true })]);
+    cola('flito_logistica_documentos', [], [doc(D1)]);
+    h.resolver.mockRejectedValue(new LibretaSoloLecturaError());
+    await expect(auto.programarEntrega(programar({ direccion: { libre, guardar: true } }), ctxProveedor))
+      .rejects.toMatchObject({ status: 403, codigo: 'LIBRETA_SOLO_LECTURA' });
+    expect(h.crearTramo).not.toHaveBeenCalled();
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
   it('`guardar: true` con alias repetido: el 409 de la libreta revierte todo (sin tramo, sin aviso, sin auditoría)', async () => {
@@ -231,6 +253,7 @@ describe('G7 — salida externa', () => {
     });
     expect(h.encolar).not.toHaveBeenCalled();
     expect(h.upload).not.toHaveBeenCalled();
+    expect(h.resolver).toHaveBeenCalledWith(h.db, { companiaId: 5, cuerpo: null, usuarioId: 7, soloLectura: false });
   });
 
   it('tercero: firma dibujada al almacenamiento del receptor ANTES de la transacción; acta entregada con el nombre; aviso `entregado` sin push', async () => {

@@ -289,7 +289,7 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       // HU #14351 (H3): POST /traslados y las facetas en línea [registraTraslados]. Épica #15021 (N2): + los mensajeros
       // para programar, programar entrega, salida externa y aplicar tarifa, del router de FLIT.
       ['logistica.traslado.registrar', 6],
-      ['logistica.viajes.registrar', 2],
+      ['logistica.viajes.registrar', 3], // Épica #15055 (B3): + GET /viajes/opciones
       // HU #14148: +impacto de logística (estado 4), +baja de logística (eliminar 2) y +listado unificado (listar 3).
       // HU #14332–#14335: la gestión unificada entra y las escrituras viejas salen; `crear` y `eliminar` quedan con una guarda.
       // Épica #14713: `GET /organismos/:codigo/reconciliaciones` y `GET /companias/:id/reconciliaciones` reutilizan la lectura de su ámbito.

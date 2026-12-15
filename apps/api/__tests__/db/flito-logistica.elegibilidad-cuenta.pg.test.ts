@@ -291,7 +291,10 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — el alcance por compañía dura 
   app.use('/api/flito/logistica/direcciones', conAlcance('logistica', rutasDirecciones));
   const CUERPO = { alias: 'Sede nueva', direccion: 'Calle de prueba 1', municipio: 'Municipio de prueba' };
 
-  /** La libreta de `cia` por HTTP, con un usuario del proveedor A: el estado de cada operación y si sale en el selector. */
+  /**
+   * La libreta de `cia` por HTTP, con un usuario del proveedor A: si sale en el selector, la lectura y cada escritura (el
+   * `codigo` si la respuesta lo trae, o el estado).
+   */
   async function libreta(m: MundoRecogida, cia: number) {
     const dir = async (alias: string) => (await m.tx`INSERT INTO flito_cliente_direcciones (compania_id, alias, direccion, municipio, contacto_nombre, contacto_telefono, predeterminada, creado_por_id)
       VALUES (${cia}, ${`${alias} ${sello()}`}, 'Calle de prueba 2', 'Municipio de prueba', 'Contacto de prueba', '0000000000', false, ${m.operador}) RETURNING id`)[0]!.id as string;
@@ -300,20 +303,24 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — el alcance por compañía dura 
     const r = (metodo: 'get' | 'post' | 'patch', ruta: string) => request(app)[metodo](`/api/flito/logistica/direcciones${ruta}`).set('Authorization', auth);
     const selector = await r('get', '/companias');
     expect(selector.status).toBe(200);
+    const lectura = await r('get', `/companias/${cia}`);
+    const que = (x: { status: number; body: { codigo?: string } }) => x.body.codigo ?? x.status;
     const salida = {
       enSelector: (selector.body as Array<{ id: number }>).some((x) => x.id === cia),
-      leer: (await r('get', `/companias/${cia}`)).status,
-      crear: (await r('post', `/companias/${cia}`).send({ ...CUERPO, alias: `Sede ${sello()}` })).status,
-      editar: (await r('patch', `/${a}`).send({ direccion: 'Calle cambiada 9' })).status,
-      predeterminada: (await r('post', `/${b}/predeterminada`)).status,
-      desactivar: (await r('post', `/${c}/desactivar`)).status,
+      leer: lectura.status, soloLectura: lectura.body.soloLectura as boolean | undefined,
+      crear: que(await r('post', `/companias/${cia}`).send({ ...CUERPO, alias: `Sede ${sello()}` })),
+      editar: que(await r('patch', `/${a}`).send({ direccion: 'Calle cambiada 9' })),
+      predeterminada: que(await r('post', `/${b}/predeterminada`)),
+      desactivar: que(await r('post', `/${c}/desactivar`)),
     };
     const filas = await m.tx`SELECT id, direccion, predeterminada, activa FROM flito_cliente_direcciones WHERE id IN (${a}, ${b}, ${c})`;
     const intactas = filas.every((f) => f.direccion === 'Calle de prueba 2' && !f.predeterminada && f.activa);
     return { ...salida, intactas };
   }
-  const CON_ACCESO = { enSelector: true, leer: 200, crear: 201, editar: 200, predeterminada: 200, desactivar: 200, intactas: false };
-  const SIN_ACCESO = { enSelector: false, leer: 404, crear: 403, editar: 403, predeterminada: 403, desactivar: 403, intactas: true };
+  /** Con logística pendiente: la ve, pero no la cambia (ADR-0065, R41). */
+  const SOLO = 'LIBRETA_SOLO_LECTURA';
+  const LA_VE = { enSelector: true, leer: 200, soloLectura: true, crear: SOLO, editar: SOLO, predeterminada: SOLO, desactivar: SOLO, intactas: true };
+  const SIN_ACCESO = { enSelector: false, leer: 404, soloLectura: undefined, crear: 403, editar: 403, predeterminada: 403, desactivar: 403, intactas: true };
   const excepcionViva = async (m: MundoRecogida, t: string) => (await m.tx`SELECT 1 FROM flito_excepciones_autogestion
     WHERE tramite_id = ${t} AND concepto = 'logistica' AND revocado_en IS NULL`).length === 1;
   /** ¿Cuenta la compañía para su proveedor? Es la misma condición en el selector, los mensajeros y el registro de viajes. */
@@ -330,12 +337,12 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — el alcance por compañía dura 
   const SI = [true, true, true, true, true];
   const NO = [false, false, false, false, false];
 
-  it('entregado su único trámite, el proveedor pierde la libreta entera (404 al leer, 403 al escribir); la excepción y el cobro siguen', async () => {
+  it('entregado su único trámite, el proveedor deja de ver la libreta (404 al leer, 403 al escribir); la excepción y el cobro siguen', async () => {
     await conMundo(async (m) => {
       const { cia, si } = await apagadaConDos(m);
       await tarifa(m, cia, 'logistica', 25000);
       const doc = await documento(m, si, { estado: 'en_flit', proveedor: m.A });
-      expect(await libreta(m, cia)).toEqual(CON_ACCESO);
+      expect(await libreta(m, cia)).toEqual(LA_VE);
 
       // La entrega real: programar, despachar y entregar.
       const ctx = { ...ctxDe(m), operaAjenas: true };
@@ -386,7 +393,7 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — el alcance por compañía dura 
       await documento(m, si, { estado: 'entregado', proveedor: m.A });
       expect(await cuenta(m, cia)).toEqual(NO); // el no agregado no cuenta
       await agregar(m, no);
-      expect(await libreta(m, cia)).toEqual(CON_ACCESO);
+      expect(await libreta(m, cia)).toEqual(LA_VE);
     });
   });
 

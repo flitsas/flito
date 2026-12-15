@@ -154,7 +154,7 @@ test.describe('Épica #15021 · «Configuración»', () => {
     await boton.focus();
     await page.keyboard.press('ArrowDown');
     const menu = page.getByRole('menu', { name: 'Configuración de Logística' });
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Parámetros y festivos/, /^Documentos que se recogen/, /^Motivos de llegada/, /^Viajes adicionales/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Parámetros y festivos/, /^Documentos que se recogen/, /^Motivos de viaje/, /^Viajes adicionales/]);
     await expect(menu.getByRole('menuitem', { name: 'Parámetros y festivos' })).toBeFocused();
     await page.keyboard.press('End');
     await expect(menu.getByRole('menuitem', { name: 'Viajes adicionales' })).toBeFocused();
@@ -171,9 +171,9 @@ test.describe('Épica #15021 · «Configuración»', () => {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/configuracion\/motivos$/);
-    // El título de la sub-vista recibe el foco (la pantalla de motivos trae el suyo, sin cambios: delta §9.2).
-    await expect(page.getByRole('heading', { name: 'Motivos de llegada', level: 2 }).first()).toBeFocused();
-    await expect(page.getByText('Por qué un documento pasa por FLIT.')).toBeVisible();
+    // El título de la sub-vista recibe el foco.
+    await expect(page.getByRole('heading', { name: 'Motivos de viaje', level: 2 })).toBeFocused();
+    await expect(page.getByText('Por qué un documento pasa por FLIT y por qué se cobra un viaje adicional.')).toBeVisible();
 
     await page.getByRole('link', { name: 'Volver a En FLIT' }).click();
     await expect(page).toHaveURL(/\/en-flit$/);
@@ -194,7 +194,7 @@ test.describe('Épica #15021 · «Configuración»', () => {
   test('una entrada que el rol no tiene lleva a la primera etapa con el aviso', async ({ page }) => {
     await entrar(page, [...BASE_SIN_LOGISTICA, ...LECTURA], { user: COMPANIA, ruta: '/flito/logistica/configuracion/motivos' });
     await expect(page).toHaveURL(/\/entregas$/);
-    await expect(avisoAcceso(page)).toContainText('Ya no tiene acceso a «Motivos de llegada».');
+    await expect(avisoAcceso(page)).toContainText('Ya no tiene acceso a «Motivos de viaje».');
   });
 });
 

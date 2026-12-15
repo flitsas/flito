@@ -770,6 +770,19 @@ test.describe('FLITO — Logística · Hoy: el envío y las recogidas enviadas (
     expect(peticiones.envios).toHaveLength(1);
   });
 
+  test('sin mensajeros del proveedor, el modal dice quiénes salen en la lista y a quién pedirle que los revise (Épica #15055, B5)', async ({ page }) => {
+    const estado = estadoBase();
+    estado.mensajeros[NORTE.id] = { proveedor: NORTE, mensajeros: [], ultimo: null };
+    await abrirHoy(page, estado);
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZA 101' }).check();
+    await page.getByTestId('barra-lote').getByRole('button', { name: 'Mandar a recoger (1)' }).click();
+    const modal = page.getByRole('dialog', { name: 'Mandar a recoger' });
+    await expect(modal.getByText('Ningún mensajero disponible para estos documentos.')).toBeVisible();
+    await expect(modal.getByText(/Tener entregas pendientes no los quita de la lista\. Pida a un administrador que revise esos usuarios\./)).toBeVisible();
+    await expect(modal.getByText('No hay mensajeros activos.')).toHaveCount(0);
+    await expect(modal.getByRole('button', { name: 'Mandar a recoger (1)' })).toBeDisabled();
+  });
+
   test('cambia el mensajero de una recogida enviada sin iniciar: un PUT con la versión de la OT', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
     const enviadas = page.getByTestId('recogidas-enviadas');

@@ -58,6 +58,8 @@ export const FALLAS_LIBRETA = {
   aliasRepetido: { status: 409, codigo: 'DIRECCION_ALIAS_REPETIDO', error: 'Ya existe una dirección activa con ese alias' },
   tope: { status: 409, codigo: 'DIRECCIONES_TOPE', error: 'La compañía llegó al máximo de direcciones activas' },
   noEncontrada: { status: 404, codigo: 'DIRECCION_NO_ENCONTRADA', error: 'Dirección no encontrada' },
+  /** ADR-0065, R41: apagaron la logística de la compañía con la pantalla abierta. */
+  soloLectura: { status: 403, codigo: 'LIBRETA_SOLO_LECTURA', error: 'La libreta es de solo lectura' },
   caida: { status: 500, error: 'Error interno del servidor' },
 } as const satisfies Record<string, FallaLibreta>;
 
@@ -68,6 +70,8 @@ export interface OpcionesLibreta {
   /** Retiene las cargas hasta `soltarCarga()` (estado «cargando»). */
   retenerCarga?: boolean;
   fallas?: Partial<Record<AccionLibreta, FallaLibreta>>;
+  /** La compañía del proveedor tiene la logística apagada: la libreta se ve y no se cambia. */
+  soloLectura?: boolean;
   /** La dirección de la ficha que trae el GET (`null` = la ficha no tiene dirección). Por defecto, una demo. */
   ficha?: { direccion: string; municipio: string | null } | null;
   /** `GET /companias` (consola): la lista, o el `status` con que falla (403 quita la pestaña). */
@@ -111,7 +115,7 @@ export async function mockLibreta(page: Page, o: OpcionesLibreta = {}) {
       if (o.cargaSinAcceso) return json(route, 403, { error: 'Sin acceso' });
       if (rota) return json(route, 500, { error: 'Error interno del servidor' });
       const ficha = o.ficha === undefined ? FICHA_DEMO : o.ficha;
-      return json(route, 200, { direcciones: lista, ficha });
+      return json(route, 200, { direcciones: lista, ficha, soloLectura: !!o.soloLectura });
     }
     const m = /^\/([0-9a-f-]{36})(\/predeterminada|\/desactivar)?$/.exec(ruta);
     const accion: AccionLibreta | null = metodo === 'POST' && ruta === deCompania ? 'crear'
