@@ -171,7 +171,11 @@ export const flitoLogisticaRecogidaParametros = pgTable('flito_logistica_recogid
   diasAlertaSinRecoger: smallint('dias_alerta_sin_recoger').notNull().default(3),
   /** §14: días hábiles en FLIT para la alerta. */
   diasAlertaEnFlit: smallint('dias_alerta_en_flit').notNull().default(3),
-  /** Q1: tipos de trámite que también llevan placa. Arranca vacía: solo LT. */
+  /**
+   * OBSOLETA (Épica #15055 B1b, ADR-0063 §Reglas 5): antes, tipos de trámite que también llevaban placa. El código ya no
+   * la lee ni la escribe (la placa es una entrada más del catálogo). Se retira en una migración posterior, cuando B1b
+   * esté en PDN. No usar.
+   */
   tiposTramiteConPlaca: text('tipos_tramite_con_placa').array().notNull().default(sql`'{}'::text[]`),
   actualizadoPorId: integer('actualizado_por_id').references(() => users.id),
   actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),

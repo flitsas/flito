@@ -17,7 +17,7 @@ import type { MundoRecogida } from '../helpers/recogida-mundo.js';
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 vi.mock('../../src/db/client.js', async () => (await import('../helpers/recogida-mundo.js')).clienteDbDePrueba);
 
-const { HAY_BASE, OPERACIONES, conMundo, ctxDe, documento, lt, parametros, tramite } = await import('../helpers/recogida-mundo.js');
+const { HAY_BASE, OPERACIONES, conMundo, ctxDe, documento, lt, parametros, placaPorDefecto, tramite } = await import('../helpers/recogida-mundo.js');
 const { enviarRecogida } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.envio.js');
 const { lineaTiempoTramite } = await import('../../src/modules/flito-logistica/flito-logistica.consulta.js');
 
@@ -44,7 +44,7 @@ async function evento(
 describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del trámite [§6.3]', () => {
   it('fusión: licencia y placa en la misma transacción → un hito con los dos documentos y el id de la licencia; en instantes distintos → dos', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { tipos: ['Traspaso'] });
+      await parametros(m);
       const t = await tramite(m, { tipoTramite: 'Traspaso' });
       const dLt = await documento(m, t, { tipo: 'licencia_transito', proveedor: m.A });
       const dPl = await documento(m, t, { tipo: 'placa', proveedor: m.A });
@@ -70,18 +70,19 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
     });
   });
 
-  it('`entrada`: con la placa si el tipo de trámite la trae; sin ella si no', async () => {
+  it('`entrada`: lleva lo que se recoge por defecto (`D`); la lista obsoleta de tipos con placa ya no cuenta (ADR-0063 B1b)', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { tipos: ['Traspaso'] });
+      await parametros(m);
+      await m.tx`UPDATE flito_logistica_recogida_parametros SET tipos_tramite_con_placa = ARRAY['Traspaso']::text[]`;
       const aprobado = new Date(Date.now() - 3 * 86_400_000);
-      const conPlaca = await tramite(m, { tipoTramite: 'Traspaso', aprobado });
-      const sinPlaca = await tramite(m, { tipoTramite: 'Matrícula', aprobado });
+      const traspaso = await tramite(m, { tipoTramite: 'Traspaso', aprobado });
       const entrada = async (t: string) => (await lineaTiempoTramite(t, OPERACIONES)).hitos.find((h) => h.clase === 'entrada')!;
-      expect(await entrada(conPlaca)).toEqual({
-        id: `${conPlaca}:entrada`, tipo: null, fecha: aprobado.toISOString(), actorNombre: null, destino: null, motivo: null,
+      expect((await entrada(traspaso)).documentos).toEqual([LT_REF]);
+      await placaPorDefecto(m);
+      expect(await entrada(traspaso)).toEqual({
+        id: `${traspaso}:entrada`, tipo: null, fecha: aprobado.toISOString(), actorNombre: null, destino: null, motivo: null,
         estadoNuevo: 'entrada', clase: 'entrada', documentos: [LT_REF, PL_REF], contexto: {},
       });
-      expect((await entrada(sinPlaca)).documentos).toEqual([LT_REF]);
     });
   });
 
@@ -142,7 +143,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
 
   it('`no_llego`: la marca de la línea del tramo es un hito (actor, mensajero, motivo), fusionado; ajeno → nombres null; sin marca → nada', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { tipos: ['Traspaso'] });
+      await parametros(m);
       const t = await tramite(m, { tipoTramite: 'Traspaso' });
       const dLt = await documento(m, t, { tipo: 'licencia_transito', estado: 'en_acta', proveedor: m.A });
       const dPl = await documento(m, t, { tipo: 'placa', estado: 'en_acta', proveedor: m.A });

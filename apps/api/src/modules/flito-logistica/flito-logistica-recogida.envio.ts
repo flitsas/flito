@@ -9,7 +9,9 @@
 // (400 → 422 `MENSAJERO_NO_ASIGNABLE` → 409 `DOCUMENTOS_NO_ENVIABLES` → 422 `MENSAJERO_DE_OTRO_PROVEEDOR`):
 //   1. forma (Zod de la ruta) y duplicados fuera;
 //   2. R14 de cada mensajero, ANTES de bloquear nada (solo lee usuarios);
-//   3. candado del pool y clasificación con el pool: todo debe estar `por_enviar`;
+//   3. candado del pool y clasificación con el pool: todo debe estar `por_enviar`; las llaves pedidas van como
+//      «solicitadas» (ADR-0063 §Reglas 2): una clave activa sin fila es un virtual más; inactiva o desconocida sin fila,
+//      `no_pendiente` (409 `DOCUMENTOS_NO_ENVIABLES` en este paso);
 //   4. materialización (compañías `FOR SHARE` antes que documentos) y bloqueo de documentos, con nueva verificación;
 //   5. proveedor vigente de cada compañía, bajo bloqueo; cada documento va a su par organismo × proveedor vigente;
 //   6. validación de proveedor (`conflictosDeProveedor`, pura): ninguna OT sale con un mensajero de otro proveedor;
@@ -82,7 +84,10 @@ export async function enviarRecogida(cuerpo: EnvioCuerpo, ctx: LogisticaCtx): Pr
   const { dto, pushPendientes } = await db.transaction(async (tx) => {
     // 3. Candado del pool y clasificación: todo lo pedido debe estar `por_enviar`.
     await tomarCandadoPool(tx);
-    const pool = await clasificarLlaves(tx, llaves);
+    // ADR-0063 §Reglas 2: las llaves pedidas son «solicitadas»: una clave activa sin fila que el operador sumó en el
+    // modal es un virtual `por_enviar` más. Inactiva o desconocida sin fila → `no_pendiente` aquí, antes de materializar
+    // (por eso el 409 de este paso, no el `DOCUMENTO_CATALOGO_INACTIVO` de `asegurarDocumentos`, que queda de respaldo).
+    const pool = await clasificarLlaves(tx, llaves, { solicitadas: true });
     const noEnviables: DocumentoNoEnviable[] = llaves.flatMap((l) => {
       const motivo = motivoNoEnviable(pool.get(claveDocumento(l)));
       return motivo ? [{ ...l, motivo }] : [];

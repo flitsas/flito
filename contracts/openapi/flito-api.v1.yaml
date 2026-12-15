@@ -51633,7 +51633,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-769fd28c87"
+                "$ref": "#/components/schemas/Forma-553defccf2"
         "401":
           description: No autenticado.
           content:
@@ -51762,7 +51762,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-769fd28c87"
+                "$ref": "#/components/schemas/Forma-553defccf2"
         "400":
           description: Petición inválida.
           content:
@@ -53232,7 +53232,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-e6536f0e3f"
+                "$ref": "#/components/schemas/Forma-be4838dc81"
         "401":
           description: No autenticado.
           content:
@@ -53314,13 +53314,11 @@ paths:
                   type: array
                   items:
                     type: string
-                    minLength: 1
                     maxLength: 60
                   maxItems: 100
               required:
                 - diasAlertaSinRecoger
                 - diasAlertaEnFlit
-                - tiposTramiteConPlaca
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -53328,7 +53326,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-e6536f0e3f"
+                "$ref": "#/components/schemas/Forma-be4838dc81"
         "400":
           description: Petición inválida.
           content:
@@ -152521,97 +152519,6 @@ components:
         - createdBy
         - createdAt
         - updatedAt
-    Forma-32c23f6194:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        tramiteId:
-          type: string
-        tipoDocumento:
-          type: string
-        nombreDocumento:
-          type: string
-        ordenDocumento:
-          type: number
-        documentoId:
-          type:
-            - string
-            - "null"
-        idFlit:
-          type: string
-        placa:
-          type:
-            - string
-            - "null"
-        tipoTramite:
-          type:
-            - string
-            - "null"
-        companiaId:
-          type: number
-        companiaNombre:
-          type: string
-        organismoCodigo:
-          type:
-            - string
-            - "null"
-        organismoNombre:
-          type:
-            - string
-            - "null"
-        proveedorLogisticaId:
-          type:
-            - string
-            - "null"
-        proveedorNombre:
-          type:
-            - string
-            - "null"
-        tramiteCreadoEn:
-          type: string
-        entroEn:
-          type: string
-        dias:
-          type: number
-        alerta:
-          type: boolean
-        situacion:
-          type: string
-          enum:
-            - por_enviar
-            - en_ot
-            - in_house
-            - por_correo
-            - bloqueado
-        bloqueo:
-          type: string
-          enum:
-            - sin_proveedor
-            - sin_organismo
-        exclusion:
-          "$ref": "#/components/schemas/Forma-5098ea64c1"
-        ot:
-          "$ref": "#/components/schemas/Forma-524b9eb892"
-      required:
-        - tramiteId
-        - tipoDocumento
-        - nombreDocumento
-        - ordenDocumento
-        - documentoId
-        - idFlit
-        - placa
-        - tipoTramite
-        - companiaId
-        - companiaNombre
-        - organismoCodigo
-        - organismoNombre
-        - proveedorLogisticaId
-        - proveedorNombre
-        - tramiteCreadoEn
-        - entroEn
-        - dias
-        - alerta
-        - situacion
     Forma-333807a4e9:
       description: Forma que comparten varias operaciones.
       type: object
@@ -154639,6 +154546,55 @@ components:
         - createdBy
         - createdAt
         - updatedAt
+    Forma-553defccf2:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        hoy:
+          type: string
+        esDiaHabil:
+          type: boolean
+        generadoEn:
+          type: string
+        truncado:
+          type: boolean
+        total:
+          type: number
+        cifras:
+          "$ref": "#/components/schemas/Forma-a66c2ea435"
+        documentos:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-f993d6c979"
+        recogidas:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-3d915db857"
+        ots:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-34f06902e3"
+        facetas:
+          "$ref": "#/components/schemas/Forma-8e4a2940eb"
+        parametros:
+          "$ref": "#/components/schemas/Forma-be4838dc81"
+        catalogoDocumentos:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-d2d88fa9a8"
+      required:
+        - hoy
+        - esDiaHabil
+        - generadoEn
+        - truncado
+        - total
+        - cifras
+        - documentos
+        - recogidas
+        - ots
+        - facetas
+        - parametros
+        - catalogoDocumentos
     Forma-5642b8efcf:
       description: Forma que comparten varias operaciones.
       type: object
@@ -157121,50 +157077,6 @@ components:
         - status
         - source
         - message
-    Forma-769fd28c87:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        hoy:
-          type: string
-        esDiaHabil:
-          type: boolean
-        generadoEn:
-          type: string
-        truncado:
-          type: boolean
-        total:
-          type: number
-        cifras:
-          "$ref": "#/components/schemas/Forma-a66c2ea435"
-        documentos:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-32c23f6194"
-        recogidas:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-3d915db857"
-        ots:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-34f06902e3"
-        facetas:
-          "$ref": "#/components/schemas/Forma-8e4a2940eb"
-        parametros:
-          "$ref": "#/components/schemas/Forma-e6536f0e3f"
-      required:
-        - hoy
-        - esDiaHabil
-        - generadoEn
-        - truncado
-        - total
-        - cifras
-        - documentos
-        - recogidas
-        - ots
-        - facetas
-        - parametros
     Forma-7852ae0c10:
       description: Forma que comparten varias operaciones.
       type: object
@@ -160958,6 +160870,25 @@ components:
         - exportCsvStorageKey
         - exportSha256
         - sirelAcuseAt
+    Forma-be4838dc81:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        diasAlertaSinRecoger:
+          type: number
+        diasAlertaEnFlit:
+          type: number
+        actualizadoEn:
+          type: string
+        actualizadoPorNombre:
+          type:
+            - string
+            - "null"
+      required:
+        - diasAlertaSinRecoger
+        - diasAlertaEnFlit
+        - actualizadoEn
+        - actualizadoPorNombre
     Forma-bec269f8a0:
       description: Forma que comparten varias operaciones.
       type: object
@@ -164165,30 +164096,6 @@ components:
         - createdBy
         - createdAt
         - updatedAt
-    Forma-e6536f0e3f:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        diasAlertaSinRecoger:
-          type: number
-        diasAlertaEnFlit:
-          type: number
-        tiposTramiteConPlaca:
-          type: array
-          items:
-            type: string
-        actualizadoEn:
-          type: string
-        actualizadoPorNombre:
-          type:
-            - string
-            - "null"
-      required:
-        - diasAlertaSinRecoger
-        - diasAlertaEnFlit
-        - tiposTramiteConPlaca
-        - actualizadoEn
-        - actualizadoPorNombre
     Forma-e7ace3daf8:
       description: Forma que comparten varias operaciones.
       type: object
@@ -164828,6 +164735,102 @@ components:
         - hora
         - actualizadoEn
         - actualizadoPor
+    Forma-f993d6c979:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        tramiteId:
+          type: string
+        tipoDocumento:
+          type: string
+        nombreDocumento:
+          type: string
+        ordenDocumento:
+          type: number
+        clavesTramite:
+          type: array
+          items:
+            type: string
+        documentoId:
+          type:
+            - string
+            - "null"
+        idFlit:
+          type: string
+        placa:
+          type:
+            - string
+            - "null"
+        tipoTramite:
+          type:
+            - string
+            - "null"
+        companiaId:
+          type: number
+        companiaNombre:
+          type: string
+        organismoCodigo:
+          type:
+            - string
+            - "null"
+        organismoNombre:
+          type:
+            - string
+            - "null"
+        proveedorLogisticaId:
+          type:
+            - string
+            - "null"
+        proveedorNombre:
+          type:
+            - string
+            - "null"
+        tramiteCreadoEn:
+          type: string
+        entroEn:
+          type: string
+        dias:
+          type: number
+        alerta:
+          type: boolean
+        situacion:
+          type: string
+          enum:
+            - por_enviar
+            - en_ot
+            - in_house
+            - por_correo
+            - bloqueado
+        bloqueo:
+          type: string
+          enum:
+            - sin_proveedor
+            - sin_organismo
+        exclusion:
+          "$ref": "#/components/schemas/Forma-5098ea64c1"
+        ot:
+          "$ref": "#/components/schemas/Forma-524b9eb892"
+      required:
+        - tramiteId
+        - tipoDocumento
+        - nombreDocumento
+        - ordenDocumento
+        - clavesTramite
+        - documentoId
+        - idFlit
+        - placa
+        - tipoTramite
+        - companiaId
+        - companiaNombre
+        - organismoCodigo
+        - organismoNombre
+        - proveedorLogisticaId
+        - proveedorNombre
+        - tramiteCreadoEn
+        - entroEn
+        - dias
+        - alerta
+        - situacion
     Forma-fa0e3134fd:
       description: Forma que comparten varias operaciones.
       type: object

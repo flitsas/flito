@@ -16,7 +16,7 @@ import type {
   AccionDocumentosCuerpo, CambiarMensajeroCuerpo, DevolucionCuerpo, DevolucionDto, DocumentoHoyDto, EnvioCuerpo, FestivoCuerpo,
   FestivoDto, FiltrosHoyCuerpo, HoyRecogidaDto, ItemOtDto, LlaveDocumento, MensajerosProveedorDto, NovedadRecogidaDto,
   OrganismoEnRutaCuerpo, OrganismoRutaDto, OtRecogidaDto, ParametrosRecogidaCuerpo, ParametrosRecogidaDto, RecogidaResumenDto,
-  ResolverNovedadCuerpo,
+  ResolverNovedadCuerpo, DocumentoRecogidaCatalogoDto,
 } from '@operaciones/shared-types';
 
 export interface EstadoRecogidaHoy {
@@ -38,7 +38,17 @@ export interface EstadoRecogidaHoy {
   novedades?: NovedadRecogidaDto[];
   /** Bloque 2: los documentos de cada OT empezada, por id de OT (`GET /ots/:otId/items`). */
   itemsOt?: Record<string, ItemOtDto[]>;
+  /** B1b (ADR-0063): las entradas activas del catálogo; por defecto, `CATALOGO_RECOGIDA_E2E`. */
+  catalogo?: DocumentoRecogidaCatalogoDto[];
 }
+
+const EN_CATALOGO = '2026-12-01T15:00:00.000Z';
+/** Catálogo activo por defecto (espejo de la siembra 0370 más una entrada de la empresa). */
+export const CATALOGO_RECOGIDA_E2E: DocumentoRecogidaCatalogoDto[] = [
+  { id: 'cat-e2e-lt', clave: 'licencia_transito', nombre: 'Licencia de tránsito', activo: true, porDefecto: true, esSistema: true, orden: 10, actualizadoEn: EN_CATALOGO },
+  { id: 'cat-e2e-placa', clave: 'placa', nombre: 'Placa', activo: true, porDefecto: false, esSistema: true, orden: 20, actualizadoEn: EN_CATALOGO },
+  { id: 'cat-e2e-top', clave: 'tarjeta_operacion', nombre: 'Tarjeta de operación', activo: true, porDefecto: false, esSistema: false, orden: 30, actualizadoEn: EN_CATALOGO },
+];
 
 export interface PeticionesRecogida {
   envios: Array<{ cuerpo: EnvioCuerpo; idempotencia: string | undefined }>;
@@ -96,6 +106,7 @@ export function lecturaHoy(s: EstadoRecogidaHoy, documentos: DocumentoHoyDto[] =
     ots: s.ots,
     facetas: { companias: [], pares: [], ots: [], organismos: [], tiposDocumento: [] },
     parametros: s.parametros,
+    catalogoDocumentos: s.catalogo ?? CATALOGO_RECOGIDA_E2E,
   };
 }
 

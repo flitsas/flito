@@ -30,7 +30,7 @@ export default function SubvistaConfiguracion({ entrada, c, volver, onSinAcceso 
   // «Direcciones de entrega» conserva la línea de su pestaña de antes (B4-UI, UX §8), más precisa que la del menú.
   const linea = parametros
     ? (c.puedeOperarRecogida
-      ? 'Cuántos días hábiles esperan los documentos antes de la alerta, qué trámites traen placa, qué organismos visita el mensajero y qué días no cuentan.'
+      ? 'Cuántos días hábiles esperan los documentos antes de la alerta, qué organismos visita el mensajero y qué días no cuentan.'
       : 'Puede consultar estos parámetros; cambiarlos requiere el permiso de Operaciones.')
     : entrada.id === 'direcciones'
       ? (c.esProveedor ? COPY_DIRECCIONES.consolaProveedor : COPY_DIRECCIONES.consola)

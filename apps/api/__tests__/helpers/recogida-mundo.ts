@@ -163,12 +163,19 @@ export async function documento(
   return d!.id as string;
 }
 
-/** Fija los parámetros de la recogida (fila única) dentro de la transacción del test. */
-export async function parametros(m: MundoRecogida, o: { dias?: number; tipos?: string[] } = {}): Promise<void> {
-  await m.tx`INSERT INTO flito_logistica_recogida_parametros (unica, dias_alerta_sin_recoger, tipos_tramite_con_placa)
-    VALUES (true, ${o.dias ?? 3}, ${m.tx.array(o.tipos ?? [])})
-    ON CONFLICT (unica) DO UPDATE SET dias_alerta_sin_recoger = EXCLUDED.dias_alerta_sin_recoger,
-      tipos_tramite_con_placa = EXCLUDED.tipos_tramite_con_placa`;
+/**
+ * Fija los parámetros de la recogida (fila única) dentro de la transacción del test. La lista obsoleta
+ * `tipos_tramite_con_placa` (ADR-0063 §Reglas 5) ya no se toca aquí: los tests que prueban que se ignora la escriben a mano.
+ */
+export async function parametros(m: MundoRecogida, o: { dias?: number } = {}): Promise<void> {
+  await m.tx`INSERT INTO flito_logistica_recogida_parametros (unica, dias_alerta_sin_recoger)
+    VALUES (true, ${o.dias ?? 3})
+    ON CONFLICT (unica) DO UPDATE SET dias_alerta_sin_recoger = EXCLUDED.dias_alerta_sin_recoger`;
+}
+
+/** La placa pasa a ser «por defecto» en el catálogo (dentro de la transacción): así se espera en todo trámite. */
+export async function placaPorDefecto(m: MundoRecogida): Promise<void> {
+  await m.tx`UPDATE flito_logistica_documentos_catalogo SET activo = true, por_defecto = true WHERE clave = 'placa'`;
 }
 
 export const lt = (tramiteId: string) => ({ tramiteId, tipoDocumento: 'licencia_transito' as const });

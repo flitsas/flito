@@ -15,6 +15,7 @@
 
 // [P-B5-2] Valor (no solo tipo): `flito-logistica-historial.ts` importa de aquí solo tipos, así que no hay ciclo en ejecución.
 import { RE_PLACA_LOGISTICA } from './flito-logistica-historial.js';
+import type { DocumentoRecogidaCatalogoDto } from './flito-logistica-documentos-catalogo.js';
 
 /**
  * Épica #15055, B1a (ADR-0063): el tipo de un documento de recogida es la `clave` de su entrada en el catálogo
@@ -93,6 +94,11 @@ export interface DocumentoHoyDto {
   nombreDocumento: string;
   /** `orden` del catálogo: el orden de los documentos de un mismo trámite. */
   ordenDocumento: number;
+  /**
+   * ADR-0063 (B1b): todas las claves que el trámite ya tiene (materializadas en cualquier estado, o virtuales de `D`).
+   * El selector «+ documento» de «Mandar a recoger» no ofrece ninguna de ellas. Igual en todas las filas del trámite.
+   */
+  clavesTramite: TipoDocumentoRecogida[];
   /** NULL mientras el documento no se ha materializado (se materializa al primer toque). */
   documentoId: string | null;
   idFlit: string;
@@ -210,6 +216,11 @@ export interface HoyRecogidaDto {
   ots: OtRecogidaDto[];
   facetas: FacetasHoyDto;
   parametros: ParametrosRecogidaDto;
+  /**
+   * ADR-0063 (B1b): entradas **activas** del catálogo, por `orden, nombre`, para el selector «+ documento» de cada trámite
+   * en «Mandar a recoger». Lo que el operador suma viaja como una `LlaveDocumento` más en `EnvioCuerpo.documentos`.
+   */
+  catalogoDocumentos: DocumentoRecogidaCatalogoDto[];
 }
 
 /** `POST /hoy/buscar` (body `.strict()`). Todos opcionales; se combinan con AND. Nada de esto viaja en la URL. */
@@ -389,8 +400,6 @@ export interface ParametrosRecogidaDto {
   diasAlertaSinRecoger: number;
   /** §14: días hábiles en FLIT para la alerta. */
   diasAlertaEnFlit: number;
-  /** Q1: tipos de trámite que también llevan placa. Vacío = solo LT. */
-  tiposTramiteConPlaca: string[];
   actualizadoEn: string;
   actualizadoPorNombre: string | null;
 }
@@ -399,7 +408,11 @@ export interface ParametrosRecogidaDto {
 export interface ParametrosRecogidaCuerpo {
   diasAlertaSinRecoger: number;
   diasAlertaEnFlit: number;
-  tiposTramiteConPlaca: string[];
+  /**
+   * @deprecated ADR-0063 (B1b): la placa ya no se agrega por tipo de trámite. El PUT lo **acepta e ignora** durante la
+   * Épica #15055 para que una web vieja no reciba 422 en la ventana de despliegue; no lo envíe.
+   */
+  tiposTramiteConPlaca?: string[];
 }
 
 /** Festivo (D4): no cuenta como día hábil. */

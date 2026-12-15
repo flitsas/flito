@@ -207,9 +207,9 @@ const diasAlerta = (etiqueta: string) => z.number({ error: `${etiqueta} es oblig
 const parametrosSchema = z.object({
   diasAlertaSinRecoger: diasAlerta('diasAlertaSinRecoger'),
   diasAlertaEnFlit: diasAlerta('diasAlertaEnFlit'),
-  // `flito_tramites.tipo_tramite` es varchar(60).
-  tiposTramiteConPlaca: z.array(z.string().trim().min(1, 'Un tipo de trámite vacío no es válido').max(60, 'Un tipo de trámite admite máximo 60 caracteres'), { error: 'tiposTramiteConPlaca es obligatorio' })
-    .max(100, 'Máximo 100 tipos de trámite'),
+  // Deprecado (ADR-0063 §Reglas 5, B1b): se ACEPTA y se IGNORA para que una web vieja no reciba 400 en la ventana de
+  // despliegue. No se escribe. Se retira junto con la columna.
+  tiposTramiteConPlaca: z.array(z.string().max(60)).max(100).optional(),
 }).strict();
 
 const anioQuery = z.object({ anio: z.string({ error: 'El año es obligatorio (anio=AAAA)' }).regex(/^\d{4}$/, 'El año debe tener 4 dígitos (AAAA)') });
@@ -322,7 +322,7 @@ router.put('/parametros', soloSinEnlace(), exigirFuncion('logistica.recogida.ope
   const r = await guardarParametros(parsed.data, await ctxDe(req));
   await audit(req, {
     action: 'update', resource: 'flito_logistica_recogida_parametros',
-    detail: `Días de alerta sin recoger ${r.diasAlertaSinRecoger}, en FLIT ${r.diasAlertaEnFlit}; tipos con placa: ${r.tiposTramiteConPlaca.join(', ') || 'ninguno'}`,
+    detail: `Días de alerta sin recoger ${r.diasAlertaSinRecoger}, en FLIT ${r.diasAlertaEnFlit}`,
   });
   res.json(r);
 });

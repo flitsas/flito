@@ -177,8 +177,11 @@ describe('HU #14124 — línea de tiempo', () => {
   });
 
   it('trámite sin documentos → solo su entrada (con o sin placa); sin fecha de entrada, vacío; inexistente o id inválido → 404', async () => {
-    // El trámite, sus documentos (ninguno), sus cierres históricos (ninguno), los tipos de trámite con placa y el catálogo.
-    encolar([[{ id: TRAM, tipoTramite: 'TRASPASO', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }], CATALOGO]);
+    // El trámite, sus documentos (ninguno), sus cierres históricos (ninguno) y el catálogo. ADR-0063 B1b: la entrada
+    // lleva `D` (activas y por defecto); la lista de tipos de trámite con placa ya no se lee.
+    const LT = { clave: 'licencia_transito', nombre: 'Licencia de tránsito', orden: 10, activo: true, porDefecto: true };
+    const PL = { clave: 'placa', nombre: 'Placa', orden: 20, activo: true, porDefecto: true };
+    encolar([[{ id: TRAM, tipoTramite: 'TRASPASO', entrada: T1 }], [], [], [LT, PL]]);
     const token = await ver();
     const conPlaca = await get(`/tramites/${TRAM}/linea-tiempo`, token);
     expect(conPlaca.status).toBe(200);
@@ -190,15 +193,15 @@ describe('HU #14124 — línea de tiempo', () => {
         estadoNuevo: 'entrada', clase: 'entrada', documentos: [LT_REF, PLACA_REF], contexto: {},
       }],
     });
-    expect(selectMock).toHaveBeenCalledTimes(5);
+    expect(selectMock).toHaveBeenCalledTimes(4);
     expect(sqlDe(wheres[0]).params).toEqual([TRAM]);
     expect(sqlDe(capturas[0].entrada).sql).toMatch(/GREATEST\(COALESCE/); // `fechaEntradaSql` [P-C]
-    expect(sqlDe(wheres[1]).params).toEqual([TRAM]); // todos los documentos del trámite, de cualquier clave (ADR-0063): una sola línea
+    expect(sqlDe(wheres[1]).params).toEqual([TRAM]); // ADR-0063: todos los documentos del trámite, de cualquier clave
 
-    // D = las activas por defecto del catálogo; en B1a la placa se suma solo si el tipo de trámite está en la lista.
-    encolar([[{ id: TRAM, tipoTramite: 'MATRICULA', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }], CATALOGO]);
+    encolar([[{ id: TRAM, tipoTramite: 'TRASPASO', entrada: T1 }], [], [], [LT, { ...PL, porDefecto: false }]]);
     const sinPlaca = await get(`/tramites/${TRAM}/linea-tiempo`, token);
-    expect(sinPlaca.body.hitos.map((h: { clase: string; documentos: unknown[] }) => [h.clase, h.documentos])).toEqual([['entrada', [LT_REF]]]);
+    expect(sinPlaca.body.hitos.map((h: { clase: string; documentos: Array<{ clave: string }> }) => [h.clase, h.documentos.map((d) => d.clave)]))
+      .toEqual([['entrada', ['licencia_transito']]]);
 
     encolar([[{ id: TRAM, tipoTramite: null, entrada: null }], [], [], []]);
     const vacio = await get(`/tramites/${TRAM}/linea-tiempo`, token);

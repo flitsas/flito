@@ -28,22 +28,24 @@ const SIN_ENLACE: AlcanceResuelto = { enlace: 'ninguno' };
 /** La fila única de parámetros (la siembra la 0359). Sin fila, los valores por defecto del esquema. */
 export async function leerParametros(exec: DbOrTx = db, alcance: AlcanceResuelto = SIN_ENLACE): Promise<ParametrosRecogidaDto> {
   const [p] = await exec.select({
-    diasAlertaSinRecoger: P.diasAlertaSinRecoger, diasAlertaEnFlit: P.diasAlertaEnFlit, tiposTramiteConPlaca: P.tiposTramiteConPlaca,
+    diasAlertaSinRecoger: P.diasAlertaSinRecoger, diasAlertaEnFlit: P.diasAlertaEnFlit,
     actualizadoEn: P.actualizadoEn, nombre: users.name, proveedor: users.flitoProveedorId,
   }).from(P).leftJoin(users, eq(users.id, P.actualizadoPorId)).limit(1);
-  if (!p) return { diasAlertaSinRecoger: 3, diasAlertaEnFlit: 3, tiposTramiteConPlaca: [], actualizadoEn: new Date(0).toISOString(), actualizadoPorNombre: null };
+  if (!p) return { diasAlertaSinRecoger: 3, diasAlertaEnFlit: 3, actualizadoEn: new Date(0).toISOString(), actualizadoPorNombre: null };
   return {
-    diasAlertaSinRecoger: p.diasAlertaSinRecoger, diasAlertaEnFlit: p.diasAlertaEnFlit, tiposTramiteConPlaca: p.tiposTramiteConPlaca,
+    diasAlertaSinRecoger: p.diasAlertaSinRecoger, diasAlertaEnFlit: p.diasAlertaEnFlit,
     actualizadoEn: p.actualizadoEn.toISOString(),
     actualizadoPorNombre: p.nombre === null ? null : (nombreParaAlcance(alcance, p.nombre, p.proveedor) || null),
   };
 }
 
-/** `PUT /parametros`. Los tipos de trámite se recortan y se deduplican: el orden de la lista no significa nada. */
+/**
+ * `PUT /parametros`. ADR-0063 §Reglas 5 (B1b): `tiposTramiteConPlaca` ya no se escribe. Si una web vieja lo manda, la
+ * ruta lo acepta y aquí se ignora: la columna conserva su valor hasta que una migración posterior la retire.
+ */
 export async function guardarParametros(c: ParametrosRecogidaCuerpo, ctx: LogisticaCtx): Promise<ParametrosRecogidaDto> {
-  const tipos = [...new Set(c.tiposTramiteConPlaca.map((t) => t.trim()).filter(Boolean))];
   const valores = {
-    diasAlertaSinRecoger: c.diasAlertaSinRecoger, diasAlertaEnFlit: c.diasAlertaEnFlit, tiposTramiteConPlaca: tipos,
+    diasAlertaSinRecoger: c.diasAlertaSinRecoger, diasAlertaEnFlit: c.diasAlertaEnFlit,
     actualizadoPorId: ctx.userId, actualizadoEn: new Date(),
   };
   await db.insert(P).values({ unica: true, ...valores }).onConflictDoUpdate({ target: P.unica, set: valores });

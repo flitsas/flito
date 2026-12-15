@@ -199,11 +199,12 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — historial por placa: DTO
 describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — historial por placa: destino, ubicación y días [§5.2]', () => {
   it('en el organismo (sin materializar), in-house, por correo, en FLIT, en camino y entregado al cliente', async () => {
     await conMundo(async (m) => {
-      await parametros(m, { dias: 3, tipos: ['Traspaso'] });
+      await parametros(m, { dias: 3 });
       const p = placaZZ();
       const hoy = relojBogota(new Date()).dia;
 
-      // 1. Pendiente en el organismo: licencia y placa esperadas (Traspaso), ninguna materializada. Defecto de A: FLIT.
+      // 1. Pendiente en el organismo: la licencia esperada (`D`), sin materializar. Defecto de A: FLIT. Desde B1b
+      //    (ADR-0063 §Reglas 5) el Traspaso ya no trae placa por tipo de trámite.
       const tOrg = await tramite(m, { tipoTramite: 'Traspaso' });
       // 2. «Lo gestiona el cliente».
       const tIn = await tramite(m, { tipoTramite: 'Matrícula' });
@@ -230,7 +231,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — historial por placa: des
       const de = (t: string) => r.tramites.find((x) => x.tramiteId === t)!.documentos;
       const corto = (t: string) => de(t).map((d) => [d.tipoDocumento, d.destino, d.ubicacion]);
 
-      expect(corto(tOrg)).toEqual([['licencia_transito', 'pasa_por_flit', 'organismo'], ['placa', 'pasa_por_flit', 'organismo']]);
+      expect(corto(tOrg)).toEqual([['licencia_transito', 'pasa_por_flit', 'organismo']]);
       expect(de(tOrg)[0]).toMatchObject({ documentoId: null, alerta: false }); // aprobado hoy: bajo el umbral
       expect(de(tOrg)[0]!.dias).toBeLessThanOrEqual(1);
       expect(corto(tIn)).toEqual([['licencia_transito', 'lo_gestiona_el_cliente', 'fuera_de_flito']]);

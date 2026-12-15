@@ -2,7 +2,10 @@
 // su situación, sus días hábiles y su alerta. Se DERIVA al leer: no hay corte, ni instantánea, ni contador guardado.
 //
 //   · Entrada: `tramiteEnLogisticaSql` + documentos esperados del catálogo (`documentoEsperadoSql` y `D`, Épica #15055
-//     B1a, ADR-0063; `flito-logistica.elegibilidad.ts`, única definición).
+//     B1a, ADR-0063; `flito-logistica.elegibilidad.ts`, única definición). B1b: el envío pasa además `solicitadas`, las
+//     claves activas que el operador suma en «Mandar a recoger» (virtuales solicitadas, ADR-0063 §Reglas 2).
+//   · Cada fila lleva `clavesTramite` (B1b): las claves que su trámite ya tiene, materializadas en cualquier estado o
+//     virtuales de `D`. La web no las ofrece en «+ documento». «Hoy» trae `catalogoDocumentos` (activos) para ese selector.
 //   · Situaciones (§3.5), en orden, gana la primera: in_house → en_ot → por_correo → bloqueado → por_correo (derivado,
 //     organismo fuera de ruta) → por_enviar.
 //   · Días (D4): hábiles desde la entrada, con los festivos de Operaciones; no se reinician con «No estaba» ni con una
@@ -28,10 +31,11 @@ import { condicionTramitesLogistica } from './flito-logistica.alcance.js';
 import type { DbOrTx } from './flito-logistica.base.js';
 import { cuentaParaAlerta, diasDesdeEntrada, esDiaHabil, fechaBogota, type Festivos } from './flito-logistica.dias-habiles.js';
 import {
-  ESTADOS_ESPERADOS_HOY, claveDocumento, clavesPorDefecto, documentoEsperadoSql, fechaEntradaSql, tiposTramiteConPlaca,
-  tramiteEnLogisticaSql,
+  ESTADOS_ESPERADOS_HOY, claveDocumento, clavesPorDefecto, documentoEsperadoSql, fechaEntradaSql, tramiteEnLogisticaSql,
 } from './flito-logistica.elegibilidad.js';
-import { mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe } from './flito-logistica-documentos-catalogo.service.js';
+import {
+  documentoCatalogoDto, listarDocumentosCatalogo, mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe,
+} from './flito-logistica-documentos-catalogo.service.js';
 import { ESTADOS_OT_ABIERTA, festivosEntre, nombreParaAlcance, otsDeHoySql, otsDto, recogidasResumen } from './flito-logistica-recogida.ots.js';
 import { leerParametros } from './flito-logistica-recogida.service.js';
 
@@ -60,6 +64,8 @@ export interface DocumentoPool {
   /** Del catálogo (ADR-0063): también el de una entrada inactiva, si el documento está materializado. */
   nombreDocumento: string;
   ordenDocumento: number;
+  /** Las claves que el trámite ya tiene (materializadas en cualquier estado + virtuales de `D`), en orden de catálogo. */
+  clavesTramite: TipoDocumentoRecogida[];
   documentoId: string | null;
   documentoEstado: string | null;
   idFlit: string;
@@ -104,10 +110,25 @@ function situacionDe(d: Omit<DocumentoPool, 'situacion' | 'bloqueo'>): { situaci
 /**
  * Los documentos esperados (sin la ventana de 30 días ni los filtros de la UI), con su situación. Con `tramiteIds`,
  * acotado a esos trámites: así clasifican el envío y el lote, que NO aplican la ventana (§3.7).
+ *
+ * `solicitadas` (ADR-0063 §Reglas 2, «Virtuales solicitadas»; solo lo pasa el envío): cada llave cuya clave está ACTIVA
+ * en el catálogo y sin fila `(t, c)` es un documento virtual más de su trámite, aunque no sea de `D`. Una clave inactiva
+ * o desconocida sin fila no aparece (el envío la rechaza con `no_pendiente`); una llave con fila sigue la regla de los
+ * materializados. Solo aplica a trámites que ya están en el pool: no hace entrar a ninguno.
  */
-export async function documentosDelPool(exec: DbOrTx, o: { tramiteIds?: string[]; alcance?: AlcanceResuelto } = {}): Promise<DocumentoPool[]> {
+export async function documentosDelPool(
+  exec: DbOrTx, o: { tramiteIds?: string[]; alcance?: AlcanceResuelto; solicitadas?: readonly LlaveDocumento[] } = {},
+): Promise<DocumentoPool[]> {
   if (o.tramiteIds && !o.tramiteIds.length) return [];
-  const [catalogo, tiposConPlaca] = [await mapaCatalogoDocumentos(exec), await tiposTramiteConPlaca(exec)];
+  const catalogo = await mapaCatalogoDocumentos(exec);
+  const porDefecto = clavesPorDefecto(catalogo);
+  const pedidasDe = new Map<string, string[]>();
+  for (const l of o.solicitadas ?? []) {
+    if (!catalogo.get(l.tipoDocumento)?.activo) continue;
+    const xs = pedidasDe.get(l.tramiteId);
+    if (xs) xs.push(l.tipoDocumento); else pedidasDe.set(l.tramiteId, [l.tipoDocumento]);
+  }
+  const porOrden = (a: string, b: string) => ordenDocumentoDe(catalogo, a) - ordenDocumentoDe(catalogo, b) || a.localeCompare(b);
   const conds: Array<SQL | undefined> = [
     tramiteEnLogisticaSql(),
     documentoEsperadoSql(),
@@ -143,25 +164,28 @@ export async function documentosDelPool(exec: DbOrTx, o: { tramiteIds?: string[]
   type Base = Omit<DocumentoPool, 'situacion' | 'bloqueo' | 'exclusion' | 'ot' | 'organismoNombre' | 'enRuta'>;
   const bases: Base[] = [];
   for (const f of filas) {
+    const propios = docsDe.get(f.tramiteId) ?? [];
+    const tiene = new Set(propios.map((d) => d.tipo));
+    // Virtuales de `D`: solo si el trámite no ha salido (ningún documento fuera de `generado`).
+    const virtuales = propios.every((d) => d.estado === 'generado') ? porDefecto.filter((c) => !tiene.has(c)) : [];
+    const clavesTramite = [...tiene, ...virtuales].sort(porOrden);
+    // Virtuales solicitadas (solo el envío): claves activas sin fila, aunque no sean de `D` ni el trámite esté intacto.
+    const solicitadas = (pedidasDe.get(f.tramiteId) ?? []).filter((c) => !tiene.has(c) && !virtuales.includes(c));
     const comun = {
       tramiteId: f.tramiteId, idFlit: f.idFlit, placa: f.placa, tipoTramite: f.tipoTramite, companiaId: f.companiaId,
       companiaNombre: f.companiaNombre, proveedorLogisticaId: f.proveedorId,
       proveedorNombre: f.proveedorId === null ? null : f.proveedorNombre, tramiteCreadoEn: f.creadoEn, entroEn: f.entroEn,
+      clavesTramite,
     };
     const doc = (clave: string) => ({ tipoDocumento: clave, nombreDocumento: nombreDocumentoDe(catalogo, clave), ordenDocumento: ordenDocumentoDe(catalogo, clave) });
-    const propios = docsDe.get(f.tramiteId) ?? [];
     const delTramite: Base[] = [];
     // Materializados que siguen esperados: cualquier clave, aunque su entrada esté inactiva o ya no sea por defecto.
     for (const d of propios) {
       if (!ESTADOS_ESPERADOS_HOY.includes(d.estado)) continue;
       delTramite.push({ ...comun, ...doc(d.tipo), documentoId: d.id, documentoEstado: d.estado, organismoCodigo: d.organismoCodigo ?? f.organismoTramite });
     }
-    // Virtuales de `D`: solo si el trámite no ha salido (ningún documento fuera de `generado`).
-    if (propios.every((d) => d.estado === 'generado')) {
-      const tiene = new Set(propios.map((d) => d.tipo));
-      for (const c of clavesPorDefecto(catalogo, tiposConPlaca, f.tipoTramite)) {
-        if (!tiene.has(c)) delTramite.push({ ...comun, ...doc(c), documentoId: null, documentoEstado: null, organismoCodigo: f.organismoTramite });
-      }
+    for (const c of new Set([...virtuales, ...solicitadas])) {
+      delTramite.push({ ...comun, ...doc(c), documentoId: null, documentoEstado: null, organismoCodigo: f.organismoTramite });
     }
     bases.push(...delTramite.sort((a, b) => a.ordenDocumento - b.ordenDocumento || a.tipoDocumento.localeCompare(b.tipoDocumento)));
   }
@@ -214,9 +238,17 @@ export async function documentosDelPool(exec: DbOrTx, o: { tramiteIds?: string[]
   });
 }
 
-/** Clasifica unas llaves contra el pool (envío y lote): sin ventana de 30 días. Lo que no está, no está pendiente. */
-export async function clasificarLlaves(exec: DbOrTx, llaves: readonly LlaveDocumento[]): Promise<Map<string, DocumentoPool>> {
-  const docs = await documentosDelPool(exec, { tramiteIds: [...new Set(llaves.map((l) => l.tramiteId))] });
+/**
+ * Clasifica unas llaves contra el pool (envío, lote y tramos): sin ventana de 30 días. Lo que no está, no está pendiente.
+ * `solicitadas: true` (solo el envío, ADR-0063 §Reglas 2): las llaves de claves activas sin fila cuentan como virtuales.
+ * El lote y los tramos no la pasan: solo actúan sobre lo esperado (materializado o de `D`).
+ */
+export async function clasificarLlaves(
+  exec: DbOrTx, llaves: readonly LlaveDocumento[], o: { solicitadas?: boolean } = {},
+): Promise<Map<string, DocumentoPool>> {
+  const docs = await documentosDelPool(exec, {
+    tramiteIds: [...new Set(llaves.map((l) => l.tramiteId))], ...(o.solicitadas ? { solicitadas: llaves } : {}),
+  });
   return new Map(docs.map((d) => [claveDocumento(d), d]));
 }
 
@@ -233,7 +265,7 @@ function aDto(d: DocumentoPool, dias: number, umbral: number, alcance: AlcanceRe
   const alerta = cuentaParaAlerta(d.situacion) && dias >= umbral;
   return {
     tramiteId: d.tramiteId, tipoDocumento: d.tipoDocumento, nombreDocumento: d.nombreDocumento, ordenDocumento: d.ordenDocumento,
-    documentoId: d.documentoId, idFlit: d.idFlit, placa: d.placa,
+    clavesTramite: d.clavesTramite, documentoId: d.documentoId, idFlit: d.idFlit, placa: d.placa,
     tipoTramite: d.tipoTramite, companiaId: d.companiaId, companiaNombre: d.companiaNombre,
     organismoCodigo: d.organismoCodigo, organismoNombre: d.organismoNombre,
     proveedorLogisticaId: d.proveedorLogisticaId, proveedorNombre: d.proveedorNombre,
@@ -361,6 +393,8 @@ export async function poolHoy(
       || a.ordenDocumento - b.ordenDocumento || a.tipoDocumento.localeCompare(b.tipoDocumento));
   const ots = await otsDto(exec, otsDeHoySql(hoy), alcance, ahora);
   const recogidas = await recogidasResumen(exec, alcance, hoy);
+  // ADR-0063 (B1b): el selector «+ documento» de «Mandar a recoger» ofrece las entradas activas, por `orden, nombre`.
+  const catalogoDocumentos = (await listarDocumentosCatalogo({ soloActivos: true, exec })).map(documentoCatalogoDto);
   return {
     hoy, esDiaHabil: esDiaHabil(hoy, festivos), generadoEn: ahora.toISOString(),
     truncado: filtrados.length > MAX_POOL_HOY, total: filtrados.length,
@@ -370,6 +404,6 @@ export async function poolHoy(
       recogidasHoy: recogidas.filter((r) => r.estado === 'enviada' && fechaBogota(new Date(r.enviadaEn)) === hoy).length,
     },
     documentos: filtrados.slice(0, MAX_POOL_HOY).map(publico),
-    recogidas, ots, facetas: facetasDe(base), parametros,
+    recogidas, ots, facetas: facetasDe(base), parametros, catalogoDocumentos,
   };
 }

@@ -461,6 +461,15 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await expect(envio.getByTestId('pie-envio')).toContainText('Falta 1 OT por resolver');
     await sinFoco(page);
     await capturar(page, dir, '11-hoy-mandar-a-recoger', envio);
+    // Paso 3 (Épica #15055, B1b) — «Documentos de cada trámite», debajo del mensajero: desplegada, con la tarjeta de
+    // operación sumada a ZZB 202 desde el catálogo.
+    await envio.getByTestId('documentos-tramite').click();
+    const docsEnvio = envio.getByTestId('documentos-del-envio');
+    await docsEnvio.getByTestId('tramite-FLIT-DEMO-402').getByRole('checkbox', { name: 'Sumar Tarjeta de operación' }).check();
+    await expect(envio.getByRole('button', { name: 'Mandar a recoger (3)' })).toBeVisible();
+    await docsEnvio.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await sinFoco(page);
+    await capturar(page, dir, '17-hoy-documentos-de-cada-tramite', envio);
     await envio.getByRole('button', { name: 'Cancelar' }).click();
     await expect(envio).toBeHidden();
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Limpiar selección' }).click();
@@ -604,7 +613,7 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '08-entregas.png',
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png',
       '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png', '15-programar-entrega.png',
-      '16-direcciones-de-entrega.png',
+      '16-direcciones-de-entrega.png', '17-hoy-documentos-de-cada-tramite.png',
     ]);
   });
 
