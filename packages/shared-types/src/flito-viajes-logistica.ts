@@ -4,6 +4,9 @@
 // registra aquí con su precio: `inicial` copia la tarifa de logística vigente de la compañía en ese
 // instante (snapshot inmutable), `manual` fija el precio a mano. La numeración arranca en 2 y no se
 // renumera al quitar. Nada de esto sale en las actas ni en su PDF: es información de cobro.
+//
+// Épica #15055, B3 (ADR-0065): la causal sale del catálogo «Motivos de viaje» y cada viaje dice quién lo hace (el
+// proveedor o un tercero). Las filas y los sellos de antes conservan su causal de siempre y quedan sin gestor.
 
 import type { TipoDocumentoRecogida } from './flito-logistica-recogida.js';
 import type { ConceptoLineaTramo, MedioTramo } from './flito-logistica-tramos.js';
@@ -12,16 +15,26 @@ import type { ConceptoLineaTramo, MedioTramo } from './flito-logistica-tramos.js
 export const MODOS_PRECIO_VIAJE = ['inicial', 'manual'] as const;
 export type ModoPrecioViaje = (typeof MODOS_PRECIO_VIAJE)[number];
 
-/** Por qué hubo que hacer otro viaje. `otro` exige `motivoDetalle`. */
-export const MOTIVOS_VIAJE_LOGISTICA = ['devolucion', 'segunda_entrega', 'documento_faltante', 'otro'] as const;
-export type MotivoViajeLogistica = (typeof MOTIVOS_VIAJE_LOGISTICA)[number];
+/** Quién hace el viaje: el proveedor de logística o un tercero (una transportadora). FLITO no tiene mensajeros propios. */
+export const GESTORES_VIAJE = ['proveedor', 'tercero'] as const;
+export type GestorViaje = (typeof GESTORES_VIAJE)[number];
 
-export const MOTIVO_VIAJE_LOGISTICA_LABEL: Record<MotivoViajeLogistica, string> = {
+/** Las claves de antes de B3: solo para leer filas y sellos viejos. Lo nuevo lleva `motivoId`, del catálogo. */
+export type MotivoViajeLegado = 'devolucion' | 'segunda_entrega' | 'documento_faltante' | 'otro';
+
+export const MOTIVO_VIAJE_LOGISTICA_LABEL: Record<MotivoViajeLegado, string> = {
   devolucion: 'Devolución',
   segunda_entrega: 'Segunda entrega',
   documento_faltante: 'Documento faltante',
   otro: 'Otro',
 };
+
+/**
+ * TRANSITORIO (B3, PR 1): el cuerpo de registro de hoy, con la causal por clave. Se retiran los dos cuando el API y la web
+ * pasen a `RegistrarViajeCuerpo`.
+ */
+export const MOTIVOS_VIAJE_LOGISTICA = ['devolucion', 'segunda_entrega', 'documento_faltante', 'otro'] as const;
+export type MotivoViajeLogistica = MotivoViajeLegado;
 
 /** Un viaje adicional registrado (fila de `flito_tramite_viajes_logistica`). */
 export interface ViajeLogistica {
@@ -33,8 +46,18 @@ export interface ViajeLogistica {
   valor: number;
   /** Tarifa de logística vigente al registrar; null solo en `manual` sin tarifa configurada. */
   tarifaVigente: number | null;
-  motivo: MotivoViajeLogistica;
+  /** Causal del catálogo «Motivos de viaje». null = registrado antes de B3. */
+  motivoId: string | null;
+  /** Viene siempre: la etiqueta de siempre en un viaje de antes de B3, el nombre del catálogo en los demás (R28). */
+  motivoNombre: string;
   motivoDetalle: string | null;
+  /** null = «Sin registrar» (viaje de antes de B3). */
+  gestor: GestorViaje | null;
+  /** Solo con gestor `proveedor`. */
+  proveedorId: string | null;
+  proveedorNombre: string | null;
+  /** Solo con gestor `tercero`. */
+  transportadora: string | null;
   registradoPorId: number | null;
   registradoPorNombre: string | null;
   /** ISO 8601. */
@@ -47,8 +70,10 @@ export interface ViajesLogisticaDeTramite {
   idFlit: string;
   /** false cuando la compañía autogestiona la logística y el trámite no tiene excepción viva. */
   gestionaLogistica: boolean;
-  /** true si hay fila en `flito_liquidaciones`: registrar y quitar están cerrados (409). */
+  /** true si hay fila en `flito_liquidaciones`: registrar y quitar están cerrados (409). Equivale a `bloqueo !== null`. */
   liquidado: boolean;
+  /** Por qué están cerrados (ADR-0065, P5): un trámite `liquidado` se puede reversar; uno `facturado`, no. null = abiertos. */
+  bloqueo: 'liquidado' | 'facturado' | null;
   /** Tarifa de logística vigente HOY para la compañía; null si no está configurada (nunca 0 por defecto). */
   tarifaVigente: number | null;
   /** ORDER BY numero ASC. Vacío si no gestiona logística. */
@@ -57,10 +82,60 @@ export interface ViajesLogisticaDeTramite {
   totalViajes: number;
   /** Suma de `valor` de los adicionales. */
   totalAdicionales: number;
+  /** El proveedor de logística de la compañía (R7). null si no tiene, si está inactivo o si quien lee es una compañía. */
+  proveedorSugerido: { id: string; nombre: string } | null;
+  /**
+   * El trámite ya tiene un envío cobrado por paquetería o correo: se avisa antes de confirmar y no se impide (R12). null si
+   * no lo tiene o si quien lee es una compañía.
+   */
+  envioExterno: { medio: 'paqueteria' | 'correo_externo'; transportadora: string | null; valor: number } | null;
 }
 
-/** Códigos del cuerpo `{ error, codigo }` de las rutas de viajes. */
+/** Una causal del selector de «Registrar viaje adicional». */
+export interface CausalViajeDto {
+  id: string;
+  nombre: string;
+  /** Pide texto («Otro», R6). */
+  exigeDetalle: boolean;
+}
+
+/** `GET /api/flito/logistica/viajes/opciones`: las causales activas de viaje adicional y los proveedores activos. */
+export interface OpcionesViajeDto {
+  causales: CausalViajeDto[];
+  proveedores: { id: string; nombre: string }[];
+}
+
+/** Quién hace el viaje, en los cuerpos. `transportadora`: 1 a 120, con `trim`. */
+export type GestorViajeCuerpo =
+  | { gestor: 'proveedor'; proveedorId: string }
+  | { gestor: 'tercero'; transportadora: string };
+
+/** Cómo se fija el valor. `valor` mayor que cero, hasta 2 decimales. */
+export type PrecioViajeCuerpo = { modo: 'inicial' } | { modo: 'manual'; valor: number };
+
+/** `POST /tramites/:tramiteId/viajes` (body `.strict()`, con `Idempotency-Key`). `motivoDetalle`: 1 a 300, con `trim`. */
+export type RegistrarViajeCuerpo = PrecioViajeCuerpo & GestorViajeCuerpo & { motivoId: string; motivoDetalle?: string };
+
+/**
+ * `POST /viajes/masivo` (body `.strict()`): causal y gestor comunes a la tanda. `proveedor_de_la_compania` = cada placa toma
+ * el de su compañía (R17).
+ */
+export type ViajesMasivoCuerpo =
+  & { items: { placa: string; valor: number }[]; motivoId: string; motivoDetalle?: string }
+  & ({ gestor: 'proveedor_de_la_compania' } | GestorViajeCuerpo);
+
+/**
+ * Códigos del cuerpo `{ error, codigo }` de las rutas de viajes. B3 (ADR-0065): 400 `DATOS_INVALIDOS`, `VALOR_REQUERIDO`,
+ * `CAUSAL_REQUERIDA` y `TRANSPORTADORA_REQUERIDA`; 422 `TARIFA_EN_CERO`, `CAUSAL_NO_DISPONIBLE` y `PROVEEDOR_NO_DISPONIBLE`.
+ */
 export const CODIGO_VIAJE_LOGISTICA = {
+  DATOS_INVALIDOS: 'DATOS_INVALIDOS',
+  VALOR_REQUERIDO: 'VALOR_REQUERIDO',
+  CAUSAL_REQUERIDA: 'CAUSAL_REQUERIDA',
+  TRANSPORTADORA_REQUERIDA: 'TRANSPORTADORA_REQUERIDA',
+  TARIFA_EN_CERO: 'TARIFA_EN_CERO',
+  CAUSAL_NO_DISPONIBLE: 'CAUSAL_NO_DISPONIBLE',
+  PROVEEDOR_NO_DISPONIBLE: 'PROVEEDOR_NO_DISPONIBLE',
   TRAMITE_LIQUIDADO: 'TRAMITE_LIQUIDADO',
   LOGISTICA_AUTOGESTIONADA: 'LOGISTICA_AUTOGESTIONADA',
   TARIFA_LOGISTICA_NO_CONFIGURADA: 'TARIFA_LOGISTICA_NO_CONFIGURADA',
@@ -73,8 +148,23 @@ export type CodigoViajeLogistica = (typeof CODIGO_VIAJE_LOGISTICA)[keyof typeof 
  * misma fila que `ViajeLogistica`, sin el id del actor (el nombre basta para auditar y el id es
  * dato interno). Lo sellado no se reconsulta: si el viaje se quita después de reversar, el sello
  * anterior sigue enseñando lo que se cobró.
+ *
+ * Un sello de antes de B3 trae `motivo` y no los campos nuevos; uno nuevo, al revés. Los dos se leen con
+ * `nombreMotivoViaje`.
  */
-export type ViajeLogisticaSellado = Omit<ViajeLogistica, 'registradoPorId'>;
+export interface ViajeLogisticaSellado
+  extends Omit<ViajeLogistica, 'registradoPorId' | CampoViajeB3>, Partial<Pick<ViajeLogistica, CampoViajeB3>> {
+  motivo?: MotivoViajeLegado;
+}
+type CampoViajeB3 = 'motivoId' | 'motivoNombre' | 'gestor' | 'proveedorId' | 'proveedorNombre' | 'transportadora';
+
+/**
+ * El nombre de la causal (R28): un viaje de antes de B3 conserva su etiqueta de siempre aunque el catálogo cambie; los
+ * demás, el nombre del catálogo. Sirve para la fila viva y para el sello, viejo o nuevo.
+ */
+export function nombreMotivoViaje(v: { motivo?: MotivoViajeLegado | null; motivoNombre?: string | null }): string {
+  return v.motivo ? MOTIVO_VIAJE_LOGISTICA_LABEL[v.motivo] : v.motivoNombre ?? '';
+}
 
 /**
  * Épica #15021, N2 (G10): los conceptos que el desglose `vigente` puede mostrar (todos menos `legado`): los liquidables

@@ -87,7 +87,7 @@ describe('0199 — análisis estático', () => {
     }
   });
 
-  it('7 CHECKs + el UNIQUE (tramite_id, numero), con los mismos nombres en el SQL y en db/schema/flito-logistica-viajes.ts; sin índice aparte', () => {
+  it('7 CHECKs + el UNIQUE (tramite_id, numero), con los mismos nombres en el SQL y en db/schema/flito-logistica-viajes.ts (más los 2 CHECKs y 2 índices de la 0373); sin índice aparte en la 0199', () => {
     for (const chk of CHECKS) expect(SIN_COMENTARIOS).toMatch(new RegExp(`CONSTRAINT ${chk} CHECK \\(`));
     expect(SIN_COMENTARIOS.match(/CONSTRAINT flito_tramite_viajes_log_\w+_chk CHECK/g)).toHaveLength(7);
     expect(SIN_COMENTARIOS).toMatch(/CHECK \(numero >= 2\)/);
@@ -103,8 +103,9 @@ describe('0199 — análisis estático', () => {
 
     const cfg = getTableConfig(flitoTramiteViajesLogistica);
     expect(cfg.name).toBe(TABLA);
-    expect(cfg.checks.map((c) => c.name).sort()).toEqual([...CHECKS].sort());
-    expect(cfg.indexes).toHaveLength(0);
+    // El esquema es el de HOY: a los 7 de la 0199 se suman los que añadió la 0373 (ADR-0065), con su propio test.
+    expect(cfg.checks.map((c) => c.name).sort()).toEqual([...CHECKS, 'flito_tramite_viajes_log_causal_chk', 'flito_tramite_viajes_log_gestor_chk'].sort());
+    expect(cfg.indexes.map((i) => i.config.name).sort()).toEqual(['idx_flito_tramite_viajes_log_motivo', 'idx_flito_tramite_viajes_log_prov_mes']);
     expect(cfg.uniqueConstraints.map((u) => u.name)).toEqual([UNIQUE]);
     expect(cfg.uniqueConstraints[0]!.columns.map((c) => c.name)).toEqual(['tramite_id', 'numero']);
     const fks = cfg.foreignKeys.map((fk) => ({ col: fk.reference().columns[0]!.name, onDelete: fk.onDelete }));
@@ -146,9 +147,9 @@ describe('0199 — análisis estático', () => {
     }
   });
 
-  it('los cardinales del catálogo: 3 operaciones logistica.viajes.*, y las 3 llaves del fichero de rutas', () => {
-    expect(catalogoPlano().filter((c) => c.tipo === 'operacion' && c.codigo.startsWith('logistica.viajes.'))).toHaveLength(3); // 4 llaves, 3 códigos: POST /viajes/masivo comparte `registrar` (HU #14127)
-    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith(`${FICHERO} `))).toHaveLength(4);
+  it('los cardinales del catálogo: 3 operaciones logistica.viajes.*, y las 5 llaves del fichero de rutas', () => {
+    expect(catalogoPlano().filter((c) => c.tipo === 'operacion' && c.codigo.startsWith('logistica.viajes.'))).toHaveLength(3); // 5 llaves, 3 códigos: POST /viajes/masivo (HU #14127) y GET /viajes/opciones (Épica #15055, B3) comparten `registrar`
+    expect(OPERACIONES_DECLARADAS.filter((o) => o.llave.startsWith(`${FICHERO} `))).toHaveLength(5);
   });
 
   it('no retira nada y el helper de paridad la lee justo después de la 0198; plegado, admin sí y nadie más', () => {

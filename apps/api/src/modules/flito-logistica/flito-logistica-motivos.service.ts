@@ -5,7 +5,7 @@
 // Épica #15021 (0363): un motivo con `clave` es del sistema (los tramos automáticos lo buscan por ella): no se
 // desactiva ni se renombra (409). El orden sí se puede cambiar.
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
-import type { ClaveMotivoLlegadaSistema, MotivoLlegadaDto } from '@operaciones/shared-types';
+import type { CausalViajeDto, ClaveMotivoLlegadaSistema, MotivoLlegadaDto } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import { flitoLogisticaMotivosLlegada } from '../../db/schema.js';
 import type { DbOrTx } from './flito-logistica.base.js';
@@ -45,7 +45,10 @@ async function noActualizado(id: string): Promise<never> {
 /** G6 (Épica #15021, bloque 2): `esSistema` = tiene `clave` (los crea la 0363); la `clave` no viaja en el DTO. */
 export function motivoLlegadaDto(m: FilaMotivoLlegada): MotivoLlegadaDto {
   // `typeof` y no `!== null`: una proyección que no trae `clave` no debe volver «del sistema» a todos los motivos.
-  return { id: m.id, nombre: m.nombre, activo: m.activo, orden: m.orden, esSistema: typeof m.clave === 'string' };
+  return {
+    id: m.id, nombre: m.nombre, activo: m.activo, orden: m.orden, esSistema: typeof m.clave === 'string',
+    usaEnLlegada: m.usaEnLlegada, usaEnViajeAdicional: m.usaEnViajeAdicional, exigeDetalle: m.exigeDetalle,
+  };
 }
 
 function esDuplicadoNombre(e: unknown): boolean {
@@ -92,6 +95,13 @@ export async function listarMotivosActivos(): Promise<FilaMotivoLlegada[]> {
  */
 export async function listarMotivosElegibles(): Promise<FilaMotivoLlegada[]> {
   return db.select().from(M).where(and(eq(M.activo, true), isNull(M.clave))).orderBy(asc(M.orden), asc(M.nombre));
+}
+
+/** ADR-0065 (R5, R24): las causales que se ofrecen al registrar un viaje adicional — activas, de ese uso y SIN `clave`. */
+export async function listarCausalesViaje(): Promise<CausalViajeDto[]> {
+  return db.select({ id: M.id, nombre: M.nombre, exigeDetalle: M.exigeDetalle }).from(M)
+    .where(and(eq(M.activo, true), eq(M.usaEnViajeAdicional, true), isNull(M.clave)))
+    .orderBy(asc(M.orden), asc(M.nombre));
 }
 
 /**

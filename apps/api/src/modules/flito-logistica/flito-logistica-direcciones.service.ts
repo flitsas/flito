@@ -197,6 +197,7 @@ export async function direccionesDeCompania(companiaId: number, a: AlcanceResuel
   return {
     direcciones: filas.map(direccionDto),
     ficha: direccion ? { direccion, municipio: c.city?.trim() || null } : null,
+    soloLectura: false, // Contract-first de B3 (ADR-0065, R41): lo calcula el servicio junto con el 403 `LIBRETA_SOLO_LECTURA`.
   };
 }
 

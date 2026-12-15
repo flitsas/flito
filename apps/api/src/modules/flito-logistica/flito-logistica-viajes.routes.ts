@@ -4,7 +4,7 @@
 // PROPIO: aquel está contra su techo de líneas y su `GET /:id` no choca con `/tramites/:id/viajes`.
 // Tres funciones, sembradas por la 0199 SOLO a admin (el administrador reparte desde el panel):
 //   · logistica.viajes.ver       → GET    /tramites/:tramiteId/viajes
-//   · logistica.viajes.registrar → POST   /tramites/:tramiteId/viajes
+//   · logistica.viajes.registrar → POST   /tramites/:tramiteId/viajes, POST /viajes/masivo y GET /viajes/opciones
 //   · logistica.viajes.quitar    → DELETE /tramites/:tramiteId/viajes/:viajeId
 // Sin PUT/PATCH: un viaje se quita y se vuelve a registrar. Todo id que no sea uuid es 404 (el id es
 // opaco), nunca 400 ni 22P02. Las mutaciones auditan con `resource: 'flito_tramite_viaje_logistica'`
@@ -14,7 +14,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { mensajesDeTipo } from '../../shared/utils/zod-mensajes.js';
-import { MOTIVOS_VIAJE_LOGISTICA } from '@operaciones/shared-types';
+import { MOTIVOS_VIAJE_LOGISTICA, type OpcionesViajeDto } from '@operaciones/shared-types';
 import { authMiddleware } from '../../shared/middleware/auth.js';
 import { exigirFuncion } from '../../shared/middleware/exigir-funcion.js';
 import { audit } from '../../shared/middleware/audit.js';
@@ -25,9 +25,11 @@ import {
 import { normPlaca } from './flito-logistica.aprobado.js';
 import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.service.js';
 import { viajesMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
-import { alcanceDe, cerradaAlProveedor } from '../../shared/middleware/frontera-enlace.js';
+import { alcanceDe, cerradaAlProveedor, soloSinEnlace } from '../../shared/middleware/frontera-enlace.js';
 import { esProyeccionCliente } from '../../shared/alcance-filas.js';
+import { selectorProveedores } from '../flito-parametrizacion/flito-proveedores.service.js';
 import { enAlcanceLogistica, exigirPropioLogistica } from './flito-logistica.alcance.js';
+import { listarCausalesViaje } from './flito-logistica-motivos.service.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -113,6 +115,18 @@ router.post('/tramites/:tramiteId/viajes', cerradaAlProveedor(), exigirFuncion('
     });
     res.status(201).json(viaje);
   } catch (e) { fallo(res, e); }
+});
+
+/**
+ * ADR-0065 (Épica #15055, B3): lo que se elige al registrar — las causales de viaje adicional y los proveedores de logística
+ * activos. Solo personal de FLITO: la lista de proveedores no sale a ningún enlace, tampoco al de una compañía. Sin PII.
+ */
+router.get('/viajes/opciones', soloSinEnlace(), exigirFuncion('logistica.viajes.registrar'), async (_req: Request, res: Response) => {
+  const [causales, proveedores] = await Promise.all([listarCausalesViaje(), selectorProveedores('logistica')]);
+  const cuerpo: OpcionesViajeDto = { causales, proveedores };
+  // Sin caché: una causal o un proveedor recién desactivado no se puede seguir ofreciendo.
+  res.set('Cache-Control', 'no-store');
+  res.json(cuerpo);
 });
 
 /**

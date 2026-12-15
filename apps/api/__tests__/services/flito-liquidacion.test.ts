@@ -834,11 +834,13 @@ describe('calcular — la logística suma la tarifa (viaje 1) y los viajes adici
       origen: 'Tarifa genérica + 2 viajes adicionales',
       viajes: [
         {
-          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivo: 'devolucion',
+          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Devolución',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: null, registradoPorNombre: 'Luis', registradoEn: '2026-09-10T14:00:00.000Z',
         },
         {
-          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivo: 'otro',
+          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Otro',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: 'Recogida en otra sede', registradoPorNombre: 'Marta', registradoEn: '2026-09-11T09:30:00.000Z',
         },
       ],
@@ -993,11 +995,13 @@ describe('liquidar — sella la logística con los viajes leídos DENTRO de la t
       origenValor: 'tarifa', diferencia: null,
       viajes: [
         {
-          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivo: 'devolucion',
+          id: 'v-2', numero: 2, modo: 'inicial', valor: 35000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Devolución',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: null, registradoPorNombre: 'Luis', registradoEn: '2026-09-10T14:00:00.000Z',
         },
         {
-          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivo: 'otro',
+          id: 'v-3', numero: 3, modo: 'manual', valor: 20000, tarifaVigente: 35000, motivoId: null, motivoNombre: 'Otro',
+          gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
           motivoDetalle: 'Recogida en otra sede', registradoPorNombre: 'Marta', registradoEn: '2026-09-11T09:30:00.000Z',
         },
       ],

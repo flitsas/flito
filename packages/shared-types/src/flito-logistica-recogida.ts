@@ -851,9 +851,11 @@ export interface ResolverNovedadCuerpo {
 // ── G6: motivos de llegada del sistema ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * Motivo de llegada a FLIT tal como lo devuelve el catálogo (`/api/flito/logistica/motivos-llegada`). `esSistema` = tiene
- * `clave` (N1, 0363): no se renombra ni se desactiva (409 `MOTIVO_LLEGADA_DEL_SISTEMA`) y se lista al final. La `clave`
- * no viaja.
+ * Un motivo del catálogo «Motivos de viaje» (`/api/flito/logistica/motivos-llegada`: conserva la ruta de cuando solo era de
+ * llegada a FLIT). `esSistema` = tiene `clave` (N1, 0363): no cambia de nombre, de estado ni de uso (409
+ * `MOTIVO_LLEGADA_DEL_SISTEMA`) y se lista al final. La `clave` no viaja.
+ *
+ * Épica #15055, B3 (ADR-0065): cada motivo marca dónde se usa, al menos en un sitio (422 `MOTIVO_SIN_USO`).
  */
 export interface MotivoLlegadaDto {
   id: string;
@@ -861,6 +863,12 @@ export interface MotivoLlegadaDto {
   activo: boolean;
   orden: number;
   esSistema: boolean;
+  /** Se ofrece al pasar un documento por FLIT. */
+  usaEnLlegada: boolean;
+  /** Se ofrece como causal de un viaje adicional. */
+  usaEnViajeAdicional: boolean;
+  /** Como causal de un viaje adicional pide texto («Otro»). No se edita desde la pantalla (R27). */
+  exigeDetalle: boolean;
 }
 
 // ── G9: avance de la OT en «Hoy» [P11] ──────────────────────────────────────────────────────────────────────────────
@@ -986,15 +994,18 @@ export interface QuitarDeCuentaDto {
 
 /**
  * Códigos del muro. Agregar: 400 `PLACA_REQUERIDA`, 404 `SIN_TRAMITE`, 409 `VARIOS_TRAMITES`, 422 `NO_AGREGABLE`. Quitar:
- * 404 `NO_AGREGADA` (sin agregado vivo), 409 `EN_RECOGIDA`. Un cuerpo mal formado es el 400 `DATOS_INVALIDOS` del módulo.
+ * 404 `NO_AGREGADA` (sin agregado vivo), 409 `EN_RECOGIDA` y, después, `CON_VIAJES_ADICIONALES` (ADR-0065, R22: primero se
+ * quitan sus viajes). Un cuerpo mal formado es el 400 `DATOS_INVALIDOS` del módulo.
  */
-export const CODIGOS_ERROR_MURO = ['PLACA_REQUERIDA', 'SIN_TRAMITE', 'VARIOS_TRAMITES', 'NO_AGREGABLE', 'NO_AGREGADA', 'EN_RECOGIDA'] as const;
+export const CODIGOS_ERROR_MURO = [
+  'PLACA_REQUERIDA', 'SIN_TRAMITE', 'VARIOS_TRAMITES', 'NO_AGREGABLE', 'NO_AGREGADA', 'EN_RECOGIDA', 'CON_VIAJES_ADICIONALES',
+] as const;
 export type CodigoErrorMuro = (typeof CODIGOS_ERROR_MURO)[number];
 
 /** Cuerpo de los errores del muro, con la forma del módulo: lo propio de cada código va en `detalle`. */
 export type ErrorMuroDto =
   | { error: string; codigo: 'PLACA_REQUERIDA'; campo: 'placa' }
-  | { error: string; codigo: 'SIN_TRAMITE' | 'NO_AGREGADA' | 'EN_RECOGIDA' }
+  | { error: string; codigo: 'SIN_TRAMITE' | 'NO_AGREGADA' | 'EN_RECOGIDA' | 'CON_VIAJES_ADICIONALES' }
   /** Solo los trámites que se pueden agregar: el operador elige uno y repite con su `tramiteId`. */
   | { error: string; codigo: 'VARIOS_TRAMITES'; detalle: { candidatos: FilaMuroCuentaDto[] } }
   | { error: string; codigo: 'NO_AGREGABLE'; detalle: { motivo: MotivoNoAgregable } };

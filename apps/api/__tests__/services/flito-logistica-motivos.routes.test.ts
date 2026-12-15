@@ -36,7 +36,8 @@ const ID = 'b0000000-0000-4000-8000-000000014119';
 const FUNCION = 'logistica.motivos.gestionar';
 const adminToken = () => testToken({ sub: 1, role: 'admin', funciones: [FUNCION] });
 const sinFuncion = () => testToken({ sub: 2, role: 'auditor' });
-const fila = { id: ID, nombre: 'Destino lejano (transportadora externa)', activo: true, orden: 20 };
+const USOS = { usaEnLlegada: true, usaEnViajeAdicional: false, exigeDetalle: false }; // ADR-0065
+const fila = { id: ID, nombre: 'Destino lejano (transportadora externa)', activo: true, orden: 20, ...USOS };
 
 describe('POST /motivos-llegada', () => {
   it('AC1: POST válido → 201, auditoría con id/nombre y sin PII', async () => {
@@ -46,7 +47,7 @@ describe('POST /motivos-llegada', () => {
       .send({ nombre: 'Destino lejano (transportadora externa)', orden: 20 });
     expect(r.status).toBe(201);
     // Épica #15021 (G6): el DTO dice si el motivo es del sistema (los de la 0363 tienen `clave`; este no).
-    expect(r.body).toEqual({ id: ID, nombre: fila.nombre, activo: true, orden: 20, esSistema: false });
+    expect(r.body).toEqual({ id: ID, nombre: fila.nombre, activo: true, orden: 20, esSistema: false, ...USOS });
     expect(auditMock).toHaveBeenCalledOnce();
     const args = auditMock.mock.calls[0]![1] as { resourceId: string; detail: string };
     expect(args.resourceId).toBe(ID);
@@ -116,7 +117,7 @@ describe('HU #14123 — ?soloActivos=true también lo abre quien registra el via
     selectMock.mockReturnValue(chain([fila]));
     const ok = await request(app).get(`${URL}?soloActivos=true`).set('Authorization', `Bearer ${token}`);
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual([{ id: ID, nombre: fila.nombre, activo: true, orden: 20, esSistema: false }]);
+    expect(ok.body).toEqual([{ id: ID, nombre: fila.nombre, activo: true, orden: 20, esSistema: false, ...USOS }]);
 
     const sinQuery = await request(app).get(URL).set('Authorization', `Bearer ${token}`);
     expect(sinQuery.status).toBe(403);

@@ -6,8 +6,8 @@
 // de fijación, la validez del formulario, el cuerpo del POST y la lectura de un fallo.
 
 import {
-  CODIGO_VIAJE_LOGISTICA, MOTIVO_VIAJE_LOGISTICA_LABEL, MOTIVOS_VIAJE_LOGISTICA,
-  type ModoPrecioViaje, type MotivoViajeLogistica, type ViajeLogistica,
+  CODIGO_VIAJE_LOGISTICA, MOTIVO_VIAJE_LOGISTICA_LABEL, MOTIVOS_VIAJE_LOGISTICA, nombreMotivoViaje,
+  type ModoPrecioViaje, type MotivoViajeLogistica, type ViajeLogistica, type ViajeLogisticaSellado,
 } from '@operaciones/shared-types';
 import { ApiError, errorMessage } from './api.ts';
 import { pesos } from './pesos.ts';
@@ -38,9 +38,9 @@ export function etiquetaFijacion(viaje: Pick<ViajeLogistica, 'modo' | 'tarifaVig
   return viaje.tarifaVigente === null ? 'Precio manual · sin tarifa vigente' : `Precio manual (tarifa ${pesos(viaje.tarifaVigente)})`;
 }
 
-/** «Devolución» · «Otro: cliente pidió entrega en sede norte». */
-export function textoMotivo(viaje: Pick<ViajeLogistica, 'motivo' | 'motivoDetalle'>): string {
-  const etiqueta = MOTIVO_VIAJE_LOGISTICA_LABEL[viaje.motivo];
+/** «Devolución» · «Otro: cliente pidió entrega en sede norte». Vale para la fila viva y para el sello, viejo o nuevo. */
+export function textoMotivo(viaje: Pick<ViajeLogisticaSellado, 'motivo' | 'motivoNombre' | 'motivoDetalle'>): string {
+  const etiqueta = nombreMotivoViaje(viaje);
   const detalle = viaje.motivoDetalle?.trim();
   return detalle ? `${etiqueta}: ${detalle}` : etiqueta;
 }

@@ -82,7 +82,7 @@ const viaje = (over: Record<string, unknown> = {}) => ({
   motivoDetalle: null, registradoPorId: 5, registradoPorNombre: 'Ana Pérez', registradoEn: T0, ...over,
 });
 const V = '"flito_tramite_viajes_logistica"';
-const CLAVES_DTO = ['id', 'modo', 'motivo', 'motivoDetalle', 'numero', 'registradoEn', 'registradoPorId', 'registradoPorNombre', 'tarifaVigente', 'valor'];
+const CLAVES_DTO = ['gestor', 'id', 'modo', 'motivoDetalle', 'motivoId', 'motivoNombre', 'numero', 'proveedorId', 'proveedorNombre', 'registradoEn', 'registradoPorId', 'registradoPorNombre', 'tarifaVigente', 'transportadora', 'valor'];
 
 beforeEach(() => {
   for (const m of [selectMock, insertMock, deleteMock, updateMock, transactionMock, txSelect, txInsert, txDelete, tarifaDeMock]) m.mockReset();
@@ -102,10 +102,11 @@ function armarRegistrar(o: { liquidacion?: unknown[]; ctx?: unknown; max?: numbe
 }
 
 describe('aDto — numeric a número, fecha a ISO, nulos explícitos', () => {
-  it('convierte la fila del contrato con las 10 claves', () => {
+  it('un viaje de antes de B3: su causal con la etiqueta de siempre y sin gestor (ADR-0065, R28), con las 15 claves', () => {
     const dto = aDto(viaje({ modo: 'manual', valor: '62000.00', tarifaVigente: null, motivo: 'otro', motivoDetalle: 'Portería cerrada', registradoPorId: null, registradoPorNombre: null }));
     expect(dto).toEqual({
-      id: VIAJE, numero: 2, modo: 'manual', valor: 62000, tarifaVigente: null, motivo: 'otro', motivoDetalle: 'Portería cerrada',
+      id: VIAJE, numero: 2, modo: 'manual', valor: 62000, tarifaVigente: null, motivoId: null, motivoNombre: 'Otro', motivoDetalle: 'Portería cerrada',
+      gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
       registradoPorId: null, registradoPorNombre: null, registradoEn: '2026-09-16T15:00:00.000Z',
     });
     expect(Object.keys(dto).sort()).toEqual(CLAVES_DTO);
@@ -148,7 +149,7 @@ describe('listar — el GET: forma exacta, ORDER BY numero, LEFT JOIN users, tot
     expect(tarifaDeMock).not.toHaveBeenCalled();
   });
 
-  it('forma exacta: 8 claves; items con 10; totalViajes = 1 + adicionales; totalAdicionales = Σ valor; tarifaVigente de hoy', async () => {
+  it('forma exacta: 11 claves; items con 15; totalViajes = 1 + adicionales; totalAdicionales = Σ valor; tarifaVigente de hoy', async () => {
     const espia = espiaVacio();
     selectMock
       .mockReturnValueOnce(chain([CTX_GESTIONA]))
@@ -156,8 +157,8 @@ describe('listar — el GET: forma exacta, ORDER BY numero, LEFT JOIN users, tot
       .mockReturnValueOnce(espiando([viaje(), viaje({ id: 'b', numero: 3, modo: 'manual', valor: '62000.50', motivo: 'otro', motivoDetalle: 'x' })], espia));
     tarifaDeMock.mockResolvedValue({ valor: 50000, origen: 'generica' });
     const r = await listar(TRAMITE);
-    expect(Object.keys(r).sort()).toEqual(['gestionaLogistica', 'idFlit', 'items', 'liquidado', 'tarifaVigente', 'totalAdicionales', 'totalViajes', 'tramiteId']);
-    expect(r).toMatchObject({ tramiteId: TRAMITE, idFlit: 'FLIT-0001', gestionaLogistica: true, liquidado: false, tarifaVigente: 50000, totalViajes: 3, totalAdicionales: 107000.5 });
+    expect(Object.keys(r).sort()).toEqual(['bloqueo', 'envioExterno', 'gestionaLogistica', 'idFlit', 'items', 'liquidado', 'proveedorSugerido', 'tarifaVigente', 'totalAdicionales', 'totalViajes', 'tramiteId']);
+    expect(r).toMatchObject({ tramiteId: TRAMITE, idFlit: 'FLIT-0001', gestionaLogistica: true, liquidado: false, bloqueo: null, tarifaVigente: 50000, totalViajes: 3, totalAdicionales: 107000.5 });
     expect(r.items).toHaveLength(2);
     expect(Object.keys(r.items[0]!).sort()).toEqual(CLAVES_DTO);
     // El snapshot manda (AC2): la tarifa de hoy es 50000 pero el viaje conserva 45000.
@@ -174,12 +175,19 @@ describe('listar — el GET: forma exacta, ORDER BY numero, LEFT JOIN users, tot
     const espiaLiq = espiaVacio();
     selectMock
       .mockReturnValueOnce(chain([CTX_GESTIONA]))
-      .mockReturnValueOnce(espiando([{ id: 'liq-1' }], espiaLiq))
+      .mockReturnValueOnce(espiando([{ estado: 'liquidado' }], espiaLiq))
       .mockReturnValueOnce(chain([]));
     tarifaDeMock.mockResolvedValue(SIN_TARIFA);
     const r = await listar(TRAMITE);
-    expect(r).toEqual({ tramiteId: TRAMITE, idFlit: 'FLIT-0001', gestionaLogistica: true, liquidado: true, tarifaVigente: null, items: [], totalViajes: 1, totalAdicionales: 0 });
+    // `proveedorSugerido` y `envioExterno` (ADR-0065) van en null hasta que el servicio los calcule.
+    expect(r).toEqual({ tramiteId: TRAMITE, idFlit: 'FLIT-0001', gestionaLogistica: true, liquidado: true, bloqueo: 'liquidado', tarifaVigente: null, items: [], totalViajes: 1, totalAdicionales: 0, proveedorSugerido: null, envioExterno: null });
     expect(renderizar(espiaLiq.where!)).toEqual({ sql: '"flito_liquidaciones"."tramite_id" = $1', params: [TRAMITE] });
+  });
+
+  it('trámite facturado → bloqueo «facturado» y liquidado sigue en true; sale de UNA lectura, también si el cliente autogestiona (P5)', async () => {
+    selectMock.mockReturnValueOnce(chain([CTX_AUTOGESTIONA])).mockReturnValueOnce(chain([{ estado: 'facturado' }]));
+    expect(await listar(TRAMITE)).toMatchObject({ liquidado: true, bloqueo: 'facturado', gestionaLogistica: false });
+    expect(selectMock).toHaveBeenCalledTimes(2);
   });
 
   it('compañía que autogestiona sin excepción → gestionaLogistica false, items [], totalViajes 0, y NO lee la tabla de viajes', async () => {

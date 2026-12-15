@@ -25,11 +25,12 @@
 // RN-07 — Nada de esto sale en las actas ni en su PDF: es información de cobro, no de entrega.
 
 import { asc, and, eq, sql } from 'drizzle-orm';
-import type {
-  ModoPrecioViaje, MotivoViajeLogistica, ViajeLogistica, ViajesLogisticaDeTramite,
+import {
+  nombreMotivoViaje,
+  type ModoPrecioViaje, type MotivoViajeLegado, type MotivoViajeLogistica, type ViajeLogistica, type ViajesLogisticaDeTramite,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { clients, flitoExcepcionesAutogestion, flitoTramiteViajesLogistica, flitoTramites, users, vehicles } from '../../db/schema.js';
+import { clients, flitoExcepcionesAutogestion, flitoLiquidaciones, flitoTramiteViajesLogistica, flitoTramites, users, vehicles } from '../../db/schema.js';
 import { aprobadoSql, normPlaca } from './flito-logistica.aprobado.js';
 import {
   bloquearTramite, bloquearTramiteVivo, tramiteLiquidado, TramiteNoEncontradoError, type Ejecutor, type Tx,
@@ -65,7 +66,7 @@ const V = flitoTramiteViajesLogistica;
 /** Fila de la tabla con el nombre de quien registró (LEFT JOIN a users). */
 export interface FilaViaje {
   id: string; numero: number; modo: string; valor: string; tarifaVigente: string | null;
-  motivo: string; motivoDetalle: string | null; registradoPorId: number | null;
+  motivo: string | null; motivoDetalle: string | null; registradoPorId: number | null;
   registradoPorNombre: string | null; registradoEn: Date;
 }
 
@@ -77,12 +78,16 @@ export type EntradaViaje =
 const redondear = (n: number): number => Math.round(n * 100) / 100;
 const aNumeric = (n: number): string => n.toFixed(2);
 
-/** La fila en la forma del contrato: `numeric` → `Number()`, fecha → ISO, nulos explícitos. */
+/**
+ * La fila en la forma del contrato: `numeric` → `Number()`, fecha → ISO, nulos explícitos. Contract-first de B3 (ADR-0065):
+ * todas las filas son aún de causal por clave y sin gestor; los campos nuevos se leen de la fila cuando el registro los escriba.
+ */
 export function aDto(f: FilaViaje): ViajeLogistica {
   return {
     id: f.id, numero: f.numero, modo: f.modo as ModoPrecioViaje, valor: Number(f.valor),
     tarifaVigente: f.tarifaVigente === null ? null : Number(f.tarifaVigente),
-    motivo: f.motivo as MotivoViajeLogistica, motivoDetalle: f.motivoDetalle ?? null,
+    motivoId: null, motivoNombre: nombreMotivoViaje({ motivo: f.motivo as MotivoViajeLegado | null }), motivoDetalle: f.motivoDetalle ?? null,
+    gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null,
     registradoPorId: f.registradoPorId ?? null, registradoPorNombre: f.registradoPorNombre ?? null,
     registradoEn: f.registradoEn.toISOString(),
   };
@@ -132,11 +137,25 @@ export async function viajesDe(ejecutor: Ejecutor, tramiteId: string): Promise<F
     .orderBy(asc(V.numero));
 }
 
+/**
+ * RN-03 para quien lee: la misma fila única de `flito_liquidaciones` que mira `tramiteLiquidado`, con su estado. Cualquier
+ * fila bloquea; solo `facturado` se distingue, porque esa liquidación ya no se puede reversar.
+ */
+async function bloqueoDe(tramiteId: string): Promise<ViajesLogisticaDeTramite['bloqueo']> {
+  const [fila] = await db.select({ estado: flitoLiquidaciones.estado }).from(flitoLiquidaciones)
+    .where(eq(flitoLiquidaciones.tramiteId, tramiteId)).limit(1);
+  if (!fila) return null;
+  return fila.estado === 'facturado' ? 'facturado' : 'liquidado';
+}
+
 /** El GET: contexto, viajes, liquidación y tarifa de hoy. 404 si el trámite no existe. */
 export async function listar(tramiteId: string): Promise<ViajesLogisticaDeTramite> {
   const ctx = await contextoLogisticaDe(db, tramiteId);
-  const [liquidado, tarifaVigente] = await Promise.all([tramiteLiquidado(db, tramiteId), tarifaLogisticaHoy(ctx.companiaId)]);
-  const base = { tramiteId: ctx.id, idFlit: ctx.idFlit, gestionaLogistica: ctx.gestiona, liquidado, tarifaVigente };
+  const [bloqueo, tarifaVigente] = await Promise.all([bloqueoDe(tramiteId), tarifaLogisticaHoy(ctx.companiaId)]);
+  const base = {
+    tramiteId: ctx.id, idFlit: ctx.idFlit, gestionaLogistica: ctx.gestiona, liquidado: bloqueo !== null, bloqueo, tarifaVigente,
+    proveedorSugerido: null, envioExterno: null, // Contract-first de B3 (ADR-0065, R7 y R12): se calculan con los servicios.
+  };
   // Sin gestión no hay viajes, ni siquiera el incluido: la logística la hace el cliente.
   if (!ctx.gestiona) return { ...base, items: [], totalViajes: 0, totalAdicionales: 0 };
   const items = (await viajesDe(db, tramiteId)).map(aDto);

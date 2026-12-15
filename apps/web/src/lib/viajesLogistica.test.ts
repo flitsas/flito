@@ -67,6 +67,10 @@ describe('copy de la fila y los totales (AC3, AC4, AC5)', () => {
     assert.equal(textoMotivo({ motivo: 'devolucion', motivoDetalle: null }), 'Devolución');
     assert.equal(textoMotivo({ motivo: 'otro', motivoDetalle: 'sede norte' }), 'Otro: sede norte');
   });
+  it('la causal del catálogo va por su nombre; la de antes de B3 conserva su etiqueta (ADR-0065, R28)', () => {
+    assert.equal(textoMotivo({ motivoNombre: 'Cambio de sede', motivoDetalle: null }), 'Cambio de sede');
+    assert.equal(textoMotivo({ motivo: 'devolucion', motivoNombre: 'Renombrada', motivoDetalle: null }), 'Devolución');
+  });
   it('totales y confirmación', () => {
     assert.equal(textoTotalViajes(1), 'Viajes: 1 (incluye el viaje 1)');
     assert.match(textoConfirmarQuitar({ numero: 3, valor: 62000 }), /^Se quitará el viaje N\.º 3 de \$\s?62\.000\. Para corregirlo tendrás que registrarlo de nuevo\.$/);

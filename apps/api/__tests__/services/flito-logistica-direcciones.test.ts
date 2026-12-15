@@ -174,7 +174,7 @@ describe('guardas (§7.4 y §8)', () => {
     leer(D, []);
     const r = await llamar('soloVer', ['get', '/companias/5']);
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ direcciones: [], ficha: null });
+    expect(r.body).toEqual({ direcciones: [], ficha: null, soloLectura: false });
   });
 });
 
@@ -272,7 +272,7 @@ describe('GET /companias/:companiaId (P6)', () => {
     leer('clients', [{ id: 5, address: '   ', city: 'Loma Verde' }]);
     leer(D, []);
     const r = await llamar('admin', ['get', '/companias/5']);
-    expect(r.body).toEqual({ direcciones: [], ficha: null });
+    expect(r.body).toEqual({ direcciones: [], ficha: null, soloLectura: false });
     expect(h.piiMock).not.toHaveBeenCalled();
   });
 

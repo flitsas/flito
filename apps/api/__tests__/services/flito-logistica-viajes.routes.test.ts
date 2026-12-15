@@ -65,6 +65,8 @@ const FILA_VIAJE = {
   id: VIAJE, numero: 2, modo: 'inicial', valor: '45000.00', tarifaVigente: '45000.00', motivo: 'devolucion',
   motivoDetalle: null, registradoPorId: 7, registradoPorNombre: 'Ana Pérez', registradoEn: T0,
 };
+/** Un viaje de antes de B3 (ADR-0065): «Sin registrar». */
+const SIN_GESTOR = { gestor: null, proveedorId: null, proveedorNombre: null, transportadora: null };
 const TARIFA_45 = { valor: 45000, origen: 'generica' };
 const SIN_TARIFA = { valor: null, origen: 'no_configurada' };
 const INICIAL = { modo: 'inicial', motivo: 'devolucion' };
@@ -149,20 +151,48 @@ describe('AC11 — acceso por función: admin las tres; ningún otro rol; 403 si
   }
 });
 
+describe('ADR-0065 — GET /viajes/opciones: las causales y los proveedores del registro', () => {
+  const OPCIONES = '/api/flito/logistica/viajes/opciones';
+
+  it('admin → 200 no-store con `{ causales, proveedores }`', async () => {
+    const causales = [{ id: 'm-1', nombre: 'Devolución', exigeDetalle: false }, { id: 'm-2', nombre: 'Otro', exigeDetalle: true }];
+    const proveedores = [{ id: 'p-1', nombre: 'Mensajería Demo' }];
+    selectMock.mockReturnValueOnce(chain(causales)).mockReturnValueOnce(chain(proveedores));
+    const r = await request(await buildApp()).get(OPCIONES).set('Authorization', await auth('admin'));
+    expect(r.status).toBe(200);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.body).toEqual({ causales, proveedores });
+  });
+
+  it('sin token → 401; sin la función → 403 sin leer nada', async () => {
+    const app = await buildApp();
+    expect((await request(app).get(OPCIONES)).status).toBe(401);
+    expect((await request(app).get(OPCIONES).set('Authorization', await auth('financiera'))).status).toBe(403);
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['compania', 'proveedor'] as const)('enlace %s, con la función → 403 sin leer nada: la lista de proveedores no sale de FLITO', async (tipoEnlace) => {
+    const token = await testToken({ sub: 7, username: 'u', role: 'rol_con_enlace' as never, tipoEnlace, funciones: ['logistica.viajes.registrar'] });
+    const r = await request(await buildApp()).get(OPCIONES).set('Authorization', `Bearer ${token}`);
+    expect([r.status, r.body]).toEqual([403, { error: 'Sin permisos' }]);
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('AC5 — GET: la forma exacta del contrato', () => {
-  it('200 con tramiteId, idFlit, gestionaLogistica, liquidado, tarifaVigente, items, totalViajes, totalAdicionales', async () => {
+  it('200 con tramiteId, idFlit, gestionaLogistica, liquidado, bloqueo, tarifaVigente, items, totalViajes, totalAdicionales', async () => {
     armarGet({ viajes: [FILA_VIAJE, { ...FILA_VIAJE, id: 'b', numero: 3, modo: 'manual', valor: '62000.00' }] });
     const app = await buildApp();
     const r = await request(app).get(BASE).set('Authorization', await auth('admin'));
     expect(r.status).toBe(200);
     const cuerpo = r.body as ViajesLogisticaDeTramite;
     expect(cuerpo).toEqual({
-      tramiteId: TRAMITE, idFlit: 'FLIT-0001', gestionaLogistica: true, liquidado: false, tarifaVigente: 45000,
+      tramiteId: TRAMITE, idFlit: 'FLIT-0001', gestionaLogistica: true, liquidado: false, bloqueo: null, tarifaVigente: 45000,
       items: [
-        { id: VIAJE, numero: 2, modo: 'inicial', valor: 45000, tarifaVigente: 45000, motivo: 'devolucion', motivoDetalle: null, registradoPorId: 7, registradoPorNombre: 'Ana Pérez', registradoEn: '2026-09-16T15:00:00.000Z' },
-        { id: 'b', numero: 3, modo: 'manual', valor: 62000, tarifaVigente: 45000, motivo: 'devolucion', motivoDetalle: null, registradoPorId: 7, registradoPorNombre: 'Ana Pérez', registradoEn: '2026-09-16T15:00:00.000Z' },
+        { id: VIAJE, numero: 2, modo: 'inicial', valor: 45000, tarifaVigente: 45000, motivoId: null, motivoNombre: 'Devolución', motivoDetalle: null, ...SIN_GESTOR, registradoPorId: 7, registradoPorNombre: 'Ana Pérez', registradoEn: '2026-09-16T15:00:00.000Z' },
+        { id: 'b', numero: 3, modo: 'manual', valor: 62000, tarifaVigente: 45000, motivoId: null, motivoNombre: 'Devolución', motivoDetalle: null, ...SIN_GESTOR, registradoPorId: 7, registradoPorNombre: 'Ana Pérez', registradoEn: '2026-09-16T15:00:00.000Z' },
       ],
-      totalViajes: 3, totalAdicionales: 107000,
+      totalViajes: 3, totalAdicionales: 107000, proveedorSugerido: null, envioExterno: null,
     });
   });
 
@@ -183,10 +213,10 @@ describe('AC5 — GET: la forma exacta del contrato', () => {
     expect(r.body).toMatchObject({ gestionaLogistica: false, items: [], totalViajes: 0, totalAdicionales: 0 });
   });
 
-  it('liquidado: true cuando hay fila en flito_liquidaciones', async () => {
-    armarGet({ liquidacion: [{ id: 'liq-1' }], viajes: [] });
+  it.each(['liquidado', 'facturado'])('con fila en flito_liquidaciones en «%s»: liquidado true y ese bloqueo (ADR-0065)', async (estado) => {
+    armarGet({ liquidacion: [{ estado }], viajes: [] });
     const app = await buildApp();
-    expect((await request(app).get(BASE).set('Authorization', await auth('admin'))).body.liquidado).toBe(true);
+    expect((await request(app).get(BASE).set('Authorization', await auth('admin'))).body).toMatchObject({ liquidado: true, bloqueo: estado });
   });
 });
 
@@ -220,7 +250,7 @@ describe('AC2/AC3/AC9 — POST: inicial copia la tarifa, manual fija el precio',
     const r = await request(app).post(BASE).set('Authorization', await auth('admin'))
       .send({ modo: 'manual', valor: 62000, motivo: 'otro', motivoDetalle: '  Portería cerrada  ' });
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ modo: 'manual', valor: 62000, tarifaVigente: 45000, motivo: 'otro', motivoDetalle: 'Portería cerrada' });
+    expect(r.body).toMatchObject({ modo: 'manual', valor: 62000, tarifaVigente: 45000, motivoNombre: 'Otro', motivoDetalle: 'Portería cerrada' });
     expect(grabado.values).toMatchObject({ modo: 'manual', valor: '62000.00', tarifaVigente: '45000.00', motivo: 'otro', motivoDetalle: 'Portería cerrada' });
   });
 
