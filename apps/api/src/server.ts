@@ -48,6 +48,7 @@ import {
   startLogisticaAlertasCron, stopLogisticaAlertasCron,
 } from './modules/flito-logistica/flito-logistica-alertas.cron.js';
 import { startDespachoPush, stopDespachoPush } from './modules/flito-avisos/flito-avisos-push.despacho.js';
+import {
   startEnvioSoportesCron, stopEnvioSoportesCron,
 } from './modules/flito-envio-soportes/flito-envio-soportes.cron.js';
 import { startInformesCron, stopInformesCron } from './modules/flito-informes/flito-informes.cron.js';
