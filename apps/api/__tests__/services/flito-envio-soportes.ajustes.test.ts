@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const { filaRef, insertMock, envRef } = vi.hoisted(() => ({
   filaRef: { current: [] as unknown[] },
   insertMock: vi.fn(),
-  envRef: { ENVIO_SOPORTES_CRON: false } as { ENVIO_SOPORTES_CRON: boolean; SMTP_FROM?: string },
+  envRef: { ENVIO_SOPORTES_CRON: false } as { ENVIO_SOPORTES_CRON: boolean; SMTP_FROM?: string; SMTP_USER?: string },
 }));
 const selectMock = vi.fn();
 vi.mock('../../src/db/client.js', () => ({
@@ -26,6 +26,7 @@ beforeEach(() => {
   filaRef.current = [];
   envRef.ENVIO_SOPORTES_CRON = false;
   delete envRef.SMTP_FROM;
+  delete envRef.SMTP_USER;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -77,6 +78,13 @@ describe('remitente: solo el guardado', () => {
     const ajustes = await m.leerAjustesMotor();
     expect(ajustes.remitente).toBe('envios@flit.co');
     expect(Object.keys(ajustes).sort()).toEqual(['actualizadoEn', 'actualizadoPor', 'habilitado', 'origen', 'remitente']);
+  });
+  it.each([['sin fila', []], ['con remitente null', [{ ...FILA, remitente: null }]]])('%s: no cae a la cuenta SMTP_USER', async (_t, filas) => {
+    vi.stubEnv('SMTP_USER', 'cuenta@flit.co');
+    envRef.SMTP_USER = 'cuenta@flit.co';
+    filaRef.current = filas;
+    expect(await m.remitenteEnvioSoportes()).toBeNull();
+    expect((await m.leerAjustesMotor()).remitente).toBeNull();
   });
   it('un valor guardado que no es correo no se usa como From', async () => {
     filaRef.current = [{ ...FILA, remitente: 'roto' }];

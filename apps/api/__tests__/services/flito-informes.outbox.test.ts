@@ -108,6 +108,13 @@ describe('drenarColaInformes', () => {
     expect(r.map((x) => x.bloqueado)).toEqual([null, 'en_vuelo']);
     expect(tomar).toHaveBeenCalledOnce();
   });
+  it.each(['remitente', 'toma'])('la guarda se libera si falla: %s', async (donde) => {
+    const tomar = vi.spyOn(o.repoOutbox, 'tomar').mockResolvedValue([]);
+    if (donde === 'remitente') m.from.mockRejectedValueOnce(new Error('BD caída'));
+    else tomar.mockRejectedValueOnce(new Error('BD caída'));
+    await expect(o.drenarColaInformes()).rejects.toThrow('BD caída');
+    expect((await o.drenarColaInformes()).bloqueado).toBeNull();
+  });
   it('ok: manda con From fijo, PDF adjunto con nombre opaco, cuerpo escapado y texto plano; aplica `enviado`', async () => {
     vi.spyOn(o.repoOutbox, 'tomar').mockResolvedValue([{ ...FILA, cuerpo: 'Hola <b>x</b>' }]);
     const r = await o.drenarColaInformes({ ahora: () => AHORA });
