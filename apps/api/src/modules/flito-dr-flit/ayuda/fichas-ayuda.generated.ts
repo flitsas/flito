@@ -696,7 +696,7 @@ export const FICHAS_AYUDA: readonly FichaAyudaApi[] = Object.freeze([
     "permiso": "flito_logistica",
     "etiqueta": "Logística",
     "resumen": "La logística por etapas, de la recogida del día a la entrega firmada, con el historial por placa, la cuenta y los avisos.",
-    "version": "3.18",
+    "version": "3.19",
     "fecha": "2026-12-15",
     "palabrasClave": [
       "logística",

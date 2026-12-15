@@ -73,7 +73,7 @@ consultas:
   - cómo agrego una placa a la cuenta de logística
   - por qué un trámite no entra a la cuenta
   - cómo quito de la cuenta una placa que agregué
-version: 3.18
+version: 3.19
 fecha: 2026-12-15
 ---
 ## Qué es
