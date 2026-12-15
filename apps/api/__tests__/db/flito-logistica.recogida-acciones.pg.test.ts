@@ -20,12 +20,13 @@ vi.mock('../../src/modules/flito-parametrizacion/flito-tarifas.service.js', () =
   tarifaDe: vi.fn().mockResolvedValue({ valor: 18500, origen: 'generica', vigenciaId: null }),
 }));
 
-const { HAY_BASE, conMundo, conteos, ctxDe, documento, lt, parametros, placa, placaPorDefecto, rechazo, tramite } = await import('../helpers/recogida-mundo.js');
+const { HAY_BASE, conMundo, conteos, ctxDe, documento, lt, parametros, placa, placaPorDefecto, rechazo, sello, tramite } = await import('../helpers/recogida-mundo.js');
 const { db } = await import('../../src/db/client.js');
 const { aplicarAccionDocumentos, omisionDeAccion } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.acciones.js');
 const { enviarRecogida } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.envio.js');
 const { clasificarLlaves } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.pool.js');
 const { reversar } = await import('../../src/modules/flito-logistica/flito-logistica.service.js');
+const { recibirPorCorreo } = await import('../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js');
 
 const aplicar = (m: MundoRecogida, accion: AccionDocumentosRecogida, documentos: LlaveDocumento[], motivo?: string) =>
   aplicarAccionDocumentos({ accion, documentos, motivo }, ctxDe(m));
@@ -43,6 +44,17 @@ async function huella(m: MundoRecogida, tramiteId: string) {
     FROM flito_logistica_documentos d WHERE d.tramite_id = ${tramiteId} AND d.tipo = 'licencia_transito'`;
   return d ? { ...d } : null;
 }
+
+/** ADR-0063 §Reglas 2: una clave activa del catálogo que NO es por defecto (las «solicitadas» solo cuentan en el envío). */
+async function claveNoPorDefecto(m: MundoRecogida): Promise<string> {
+  const clave = `doc_${sello()}`;
+  await m.tx`INSERT INTO flito_logistica_documentos_catalogo (clave, nombre, activo, por_defecto, orden)
+    VALUES (${clave}, ${`Documento ${clave}`}, true, false, 15)`;
+  return clave;
+}
+
+const filasDe = async (m: MundoRecogida, tramiteId: string, tipo: string): Promise<number> =>
+  (await m.tx`SELECT count(*)::int AS n FROM flito_logistica_documentos WHERE tramite_id = ${tramiteId} AND tipo = ${tipo}`)[0]!.n as number;
 
 const ORDEN = ['porEnviar', 'enOt', 'inHouse', 'correo', 'fuera', 'sinProv', 'sinOrg', 'recogido'] as const;
 type Caso = (typeof ORDEN)[number];
@@ -152,6 +164,19 @@ describe.skipIf(!HAY_BASE)('Épica #15021 — acciones en lote: la matriz de §3
     });
   });
 
+  it('in-house sobre una clave activa NO por defecto sin fila → omitida `no_pendiente` y no se materializa nada', async () => {
+    // ADR-0063 §Reglas 2: el lote no clasifica «solicitadas» (eso es solo del envío).
+    await conMundo(async (m) => {
+      await parametros(m);
+      const extra = await claveNoPorDefecto(m);
+      const t = await tramite(m);
+      const llave: LlaveDocumento = { tramiteId: t, tipoDocumento: extra };
+      const r = await aplicar(m, 'in_house', [lt(t), llave], 'Lo trae el cliente');
+      expect(r).toEqual({ aplicados: 1, omitidos: [{ ...llave, motivo: 'no_pendiente' }] });
+      expect(await filasDe(m, t, extra)).toBe(0);
+    });
+  });
+
   it('«Volver a pendientes» deshace un in-house de hace más de 30 días: la clasificación del lote no usa la ventana de «Hoy»', async () => {
     await conMundo(async (m) => {
       await parametros(m);
@@ -161,6 +186,24 @@ describe.skipIf(!HAY_BASE)('Épica #15021 — acciones en lote: la matriz de §3
         FROM flito_logistica_documentos d WHERE d.id = e.documento_id AND d.tramite_id = ${t}`;
       expect(await aplicar(m, 'volver_a_pendientes', [lt(t)])).toEqual({ aplicados: 1, omitidos: [] });
       expect(await situacion(lt(t))).toBe('por_enviar');
+    });
+  });
+});
+
+describe.skipIf(!HAY_BASE)('Épica #15055 (ADR-0063 §Reglas 2) — recepción por correo: las «solicitadas» no cuentan fuera del envío', () => {
+  it('una clave activa NO por defecto sin fila → 409 `DOCUMENTO_NO_PENDIENTE` con esa llave, y no se materializa nada', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const extra = await claveNoPorDefecto(m);
+      const t = await tramite(m);
+      const llave: LlaveDocumento = { tramiteId: t, tipoDocumento: extra };
+      const e = await rechazo(recibirPorCorreo(
+        { transportadora: 'Servientrega', guia: `G-${sello()}`, porCompania: [{ companiaId: m.ciaA, costo: 9000, documentos: [lt(t), llave] }] } as never,
+        ctxDe(m),
+      ));
+      expect([e.status, e.codigo, e.extra]).toEqual([409, 'DOCUMENTO_NO_PENDIENTE', { documentos: [llave] }]);
+      expect(await filasDe(m, t, extra)).toBe(0);
+      expect(await filasDe(m, t, 'licencia_transito')).toBe(0);
     });
   });
 });
