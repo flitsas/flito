@@ -1,6 +1,8 @@
 // Épica #14712 (ADR-0060 + delta D7, Q2) — latido del envío de soportes (America/Bogota).
 //
-// Puerta `ENVIO_SOPORTES_CRON` (por defecto apagado) y período `ENVIO_SOPORTES_TICK_MS` (60 s). Cada latido:
+// Interruptor: ajuste del sistema (`flito_envio_soportes_ajustes`, ver `.ajustes.ts`) y, sin registro, `ENVIO_SOPORTES_CRON`
+// como valor por defecto (apagado si falta). El timer arranca SIEMPRE; cada latido consulta el interruptor (caché ~15 s)
+// y, apagado, no encola ni drena. Período `ENVIO_SOPORTES_TICK_MS` (60 s). Cada latido:
 //   1. Encolado (bajo `withLock`), por cada config abierta activa|en_prueba:
 //      · si la hora Bogotá en curso está en sus `horas` y la corrida (UNIQUE compañía+día+hora) no estaba reclamada:
 //        barrido COMPLETO de la compañía (recuperación de lo que el incremental no vio);
@@ -15,6 +17,7 @@ import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
 import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import { configsAbiertasEnMarcha, horasDeConfig } from './flito-envio-soportes.config.js';
+import { motorEnvioHabilitado } from './flito-envio-soportes.ajustes.js';
 import { esHoraDeSlot } from './flito-envio-soportes.horas.js';
 import {
   drenarColaEnvioSoportes, encolarIncremental, encolarSlot, type ResultadoDrenaje,
@@ -35,6 +38,8 @@ let timer: NodeJS.Timeout | null = null;
 let enVuelo = false;
 /** Inicio de la última pasada incremental completa (sin fallos ni lotes llenos) de este proceso. */
 let ultimaPasadaIncremental: Date | null = null;
+/** Último estado del interruptor visto por el latido: se loguea solo al cambiar (sin spam cada 60 s). */
+let ultimoHabilitado: boolean | null = null;
 
 const nombreDeError = (e: unknown): string => (e instanceof Error && e.name ? e.name : 'error');
 
@@ -42,6 +47,7 @@ const nombreDeError = (e: unknown): string => (e instanceof Error && e.name ? e.
 export function reiniciarEstadoCronEnvioSoportes(): void {
   enVuelo = false;
   ultimaPasadaIncremental = null;
+  ultimoHabilitado = null;
 }
 
 /** Desde cuándo mira la pasada incremental: la anterior menos el margen, nunca más atrás que la ventana máxima. */
@@ -86,13 +92,19 @@ export async function encolarSlotsEnCurso(ahora: Date): Promise<number | null> {
 }
 
 export async function latidoEnvioSoportes(ahora: Date = new Date()): Promise<{
-  resultado: 'en_vuelo' | 'corrida' | 'fallo';
+  resultado: 'en_vuelo' | 'apagado' | 'corrida' | 'fallo';
   encolados?: number | null;
   drenado?: ResultadoDrenaje;
 }> {
   if (enVuelo) return { resultado: 'en_vuelo' };
   enVuelo = true;
   try {
+    const habilitado = await motorEnvioHabilitado();
+    if (habilitado !== ultimoHabilitado) {
+      log.info({ host: HOST_ID, habilitado }, habilitado ? 'envío de soportes ENCENDIDO' : 'envío de soportes APAGADO');
+      ultimoHabilitado = habilitado;
+    }
+    if (!habilitado) return { resultado: 'apagado' };
     const encolados = await encolarSlotsEnCurso(ahora);
     const drenado = await drenarColaEnvioSoportes({ tomadoPor: HOST_ID, ahora });
     if ((encolados ?? 0) > 0 || drenado.tomadas > 0 || drenado.bloqueado === 'sin_from') {
@@ -109,12 +121,8 @@ export async function latidoEnvioSoportes(ahora: Date = new Date()): Promise<{
 
 export function startEnvioSoportesCron(): void {
   if (timer) return;
-  if (!env.ENVIO_SOPORTES_CRON) {
-    log.info({ host: HOST_ID }, 'cron de envío de soportes APAGADO (ENVIO_SOPORTES_CRON)');
-    return;
-  }
   log.info({ host: HOST_ID, intervalS: env.ENVIO_SOPORTES_TICK_MS / 1000, zona: 'America/Bogota' },
-    'cron de envío de soportes ACTIVO');
+    'latido de envío de soportes programado (el interruptor se consulta en cada latido)');
   timer = setInterval(() => {
     void latidoEnvioSoportes().catch((e) => {
       log.error({ host: HOST_ID, err: nombreDeError(e) }, 'latido envío de soportes');

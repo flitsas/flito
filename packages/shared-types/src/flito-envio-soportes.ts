@@ -387,6 +387,8 @@ export interface AjustesMotorEnvioSoportes {
   habilitado: boolean;
   /** Remitente efectivo hoy; `null` si no hay uno válido (el motor falla cerrado). */
   remitente: string | null;
+  /** Remitente guardado en el sistema; `null` = no hay y se usa `SMTP_FROM`. Es el valor que edita la pantalla. */
+  remitentePropio: string | null;
   origen: 'sistema' | 'entorno';
   actualizadoPor: string | null;
   actualizadoEn: string | null;

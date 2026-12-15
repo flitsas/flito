@@ -171,8 +171,9 @@ const server = app.listen(env.PORT, () => {
     // Épica #15021, bloque 5 (delta §3.3): alertas diarias de logística (sin recoger y OT abierta a Operaciones y al
     // líder del proveedor; «En FLIT» solo a Operaciones), una por usuario y tipo por día hábil. 07:00 hora de Colombia.
     startLogisticaAlertasCron();
-    // Épica #14712 (ADR-0060): envío de soportes por correo — latido multi-hora Bogotá. Apagado salvo
-    // ENVIO_SOPORTES_CRON=true. Candado `flito-envio-soportes-encolado` solo en la fase de encolado.
+    // Épica #14712 (ADR-0060): envío de soportes por correo — latido multi-hora Bogotá. Arranca siempre; el
+    // interruptor es un ajuste del sistema (ENVIO_SOPORTES_CRON es solo el valor por defecto; apagado si falta).
+    // Candado `flito-envio-soportes-encolado` solo en la fase de encolado.
     startEnvioSoportesCron();
     // Épica #14911 (ADR-0061, PR c1): cron de Informes — cortes programados (nacen por revisar, nada sale solo),
     // reintentos del outbox y retención. Apagado salvo INFORMES_CRON=true. Candado `flito-informes-cortes`.

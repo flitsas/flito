@@ -9,7 +9,7 @@
 // · `flito_envio_soportes_registro`: acta append-only (disparadores, molde `siigo_factura_envios`); destinatarios = PII
 //   con puerta de purga. La idempotencia sale de aquí: (trámite, compañía, firma, modo real, enviado).
 import {
-  pgTable, uuid, varchar, timestamp, integer, smallint, bigint, text, date, char, index, uniqueIndex, check, jsonb,
+  pgTable, uuid, varchar, timestamp, integer, smallint, bigint, text, date, char, index, uniqueIndex, check, jsonb, boolean,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { clients, users } from './nucleo.js';
@@ -162,3 +162,12 @@ export const flitoEnvioSoportesRegistro = pgTable('flito_envio_soportes_registro
   purgaCk: check('ck_flito_envio_soportes_reg_purga',
     sql`${t.destinatariosPurgadosEn} IS NULL OR ${t.destinatarios} = '[]'::jsonb`),
 }));
+
+/** Ajustes globales del motor (migración 0371): singleton `id = 1`. Sin fila valen ENVIO_SOPORTES_CRON y SMTP_FROM. */
+export const flitoEnvioSoportesAjustes = pgTable('flito_envio_soportes_ajustes', {
+  id: smallint('id').primaryKey(),
+  habilitado: boolean('habilitado').notNull(),
+  remitente: varchar('remitente', { length: 254 }),
+  actualizadoPor: integer('actualizado_por').references(() => users.id),
+  actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('ck_flito_envio_soportes_ajustes_singleton', sql`${t.id} = 1`)]);

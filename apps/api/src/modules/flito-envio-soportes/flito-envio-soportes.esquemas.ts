@@ -2,6 +2,7 @@
 // de `routes.ts` para que los tests de validación la ejerciten sin HTTP. Los mensajes son los del UX (§3.4) para que
 // la pantalla pueda mostrarlos tal cual; el CHECK de la 0345 repite las reglas estructurales en BD.
 import { z } from 'zod';
+import { isValidEmail } from '../../services/email.js';
 import {
   ESTADOS_CONFIG_ENVIO_SOPORTES, LIMITES_BANDEJA_ENVIO_SOPORTES, LIMITES_ENVIO_SOPORTES,
   MAX_LONGITUD_ASUNTO_ENVIO_SOPORTES, ORIGENES_DESTINATARIO_ENVIO, SEGMENTOS_BANDEJA_ENVIO_SOPORTES, TIPOS_SOPORTE_ENVIO,
@@ -110,3 +111,13 @@ export const bodyBuscarBandeja = z.object({
 export type BodyBuscarBandeja = z.infer<typeof bodyBuscarBandeja>;
 
 export const bodyReenviar = z.object({ tramiteId: uuid }).strict();
+
+/** PUT /ajustes: interruptor y remitente globales del motor. Remitente vacío o `null` = sin remitente propio (vale SMTP_FROM). */
+export const bodyAjustesMotor = z.object({
+  habilitado: z.boolean({ message: 'indique si el envío está encendido o apagado' }),
+  remitente: z.string({ message: 'el remitente debe ser un correo o estar vacío' }).trim()
+    .max(254, 'el remitente admite como máximo 254 caracteres')
+    .refine((v) => v === '' || isValidEmail(v), 'el remitente no es un correo válido')
+    .transform((v) => (v === '' ? null : v))
+    .nullable(),
+}).strict();

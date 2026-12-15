@@ -10,11 +10,17 @@ vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js',
   configsAbiertasEnMarcha: () => configsMock(),
 }));
 const slotMock = vi.fn();
+const drenarMock = vi.fn();
 const incMock = vi.fn();
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.motor.js', () => ({
   encolarSlot: (...a: unknown[]) => slotMock(...a),
   encolarIncremental: (...a: unknown[]) => incMock(...a),
-  drenarColaEnvioSoportes: vi.fn(),
+  drenarColaEnvioSoportes: (...a: unknown[]) => drenarMock(...a),
+}));
+
+const habilitadoMock = vi.fn();
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js', () => ({
+  motorEnvioHabilitado: () => habilitadoMock(),
 }));
 
 const cron = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cron.js');
@@ -89,54 +95,41 @@ describe('encolarSlotsEnCurso', () => {
   });
 });
 
-// B2-11 — puerta `ENVIO_SOPORTES_CRON` (patrón de env.ops08 / privacy.cron): `env` se evalúa al importar, así que cada
-// caso muta process.env y re-importa con vi.resetModules(). Por defecto APAGADO: solo 'true' o '1' lo encienden.
-describe('ENVIO_SOPORTES_CRON — puerta del latido', () => {
-  const ORIGINAL = process.env.ENVIO_SOPORTES_CRON;
-  const fijar = (v: string | undefined) => {
-    if (v === undefined) delete process.env.ENVIO_SOPORTES_CRON;
-    else process.env.ENVIO_SOPORTES_CRON = v;
-  };
-  const cargar = async (v: string | undefined) => {
-    fijar(v);
-    vi.resetModules();
-    const { env } = await import('../../src/config/env.js');
-    const mod = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cron.js');
-    return { env, mod };
-  };
-
+// Interruptor del latido: ajuste del sistema (o variable por defecto), consultado en CADA latido; el timer arranca siempre.
+describe('interruptor del latido', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    fijar(ORIGINAL);
-    vi.resetModules();
+    cron.stopEnvioSoportesCron();
   });
 
-  it.each([undefined, '', 'false', '0', 'TRUE', 'yes', 'si'])('valor %j → false y no programa el latido', async (v) => {
+  it('el timer se programa siempre, sin depender de ENVIO_SOPORTES_CRON', () => {
     vi.useFakeTimers();
     const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
-    const { env, mod } = await cargar(v);
-    expect(env.ENVIO_SOPORTES_CRON).toBe(false);
-    mod.startEnvioSoportesCron();
-    expect(setIntervalSpy).not.toHaveBeenCalled();
-    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
-    mod.stopEnvioSoportesCron();
-    expect(clearIntervalSpy).not.toHaveBeenCalled(); // no había latido que detener
-  });
-
-  it.each(['true', '1'])('valor %j → true y programa el latido cada ENVIO_SOPORTES_TICK_MS', async (v) => {
-    vi.useFakeTimers();
-    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
-    const { env, mod } = await cargar(v);
-    expect(env.ENVIO_SOPORTES_CRON).toBe(true);
-    mod.startEnvioSoportesCron();
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
-    expect(setIntervalSpy.mock.calls[0][1]).toBe(env.ENVIO_SOPORTES_TICK_MS);
-    // Idempotente: un segundo arranque no programa otro latido.
-    mod.startEnvioSoportesCron();
+    cron.startEnvioSoportesCron();
+    cron.startEnvioSoportesCron(); // idempotente
     expect(setIntervalSpy).toHaveBeenCalledTimes(1);
     const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
-    mod.stopEnvioSoportesCron();
+    cron.stopEnvioSoportesCron();
     expect(clearIntervalSpy).toHaveBeenCalledWith(setIntervalSpy.mock.results[0].value);
+  });
+
+  it('apagado: no encola ni drena', async () => {
+    habilitadoMock.mockResolvedValue(false);
+    const r = await cron.latidoEnvioSoportes(T0);
+    expect(r.resultado).toBe('apagado');
+    expect(withLockMock).not.toHaveBeenCalled();
+    expect(drenarMock).not.toHaveBeenCalled();
+  });
+
+  it('encendido por BD: encola y drena; apagarlo en caliente detiene el siguiente latido', async () => {
+    habilitadoMock.mockResolvedValue(true);
+    configsMock.mockResolvedValue([]);
+    drenarMock.mockResolvedValue({ tomadas: 0, enviados: 0, reintentos: 0, cerradas: 0 });
+    expect((await cron.latidoEnvioSoportes(T0)).resultado).toBe('corrida');
+    expect(drenarMock).toHaveBeenCalledTimes(1);
+    habilitadoMock.mockResolvedValue(false);
+    expect((await cron.latidoEnvioSoportes(T1)).resultado).toBe('apagado');
+    expect(drenarMock).toHaveBeenCalledTimes(1);
   });
 });

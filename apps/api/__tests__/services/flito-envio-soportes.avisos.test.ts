@@ -18,6 +18,9 @@ vi.mock('../../src/services/email.js', async (orig) => ({
   fromEnvioSoportes: () => fromMock(),
   isSmtpConfigured: () => smtpMock(),
 }));
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js', () => ({
+  remitenteEnvioSoportes: async () => fromMock(),
+}));
 
 const avisos = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.avisos.js');
 const { FlitoEnvioSoportesError } = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.errors.js');
