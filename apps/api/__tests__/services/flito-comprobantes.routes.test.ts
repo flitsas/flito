@@ -268,7 +268,7 @@ describe('AC6 — GET / (cola)', () => {
       id: ID, loteId: LOTE, estado: 'pendiente', motivoPendiente: 'leido', detallePendiente: null, tipoDocumento: 'factura_soat', esPago: true,
       concepto: 'soat', tramite: null, cruce: null, placaLeida: 'ABC123', vinLeido: null, idFlitLeido: 'FLIT-1', valor: 350000,
       fechaDocumento: '2026-09-10', numeroDocumento: 'POL-1', emisor: 'Sura', marcadoPorDiferencia: false, diferenciaTarifa: null,
-      diferenciaAceptada: false, paginas: [2, 3], archivo: { nombre: 'lote.pdf', contentType: 'application/pdf' },
+      diferenciaAceptada: false, sugerenciaConcepto: null, paginas: [2, 3], archivo: { nombre: 'lote.pdf', contentType: 'application/pdf' },
       createdAt: '2026-09-15T12:00:00.000Z', aplicadoEn: null, aplicadoAutomaticamente: false, descartadoEn: null,
       subidoPorNombre: 'fin@flitsas.io', aplicadoPorNombre: null, descartadoPorNombre: null,
     });

@@ -835,20 +835,6 @@ export const bolsasApi = {
       `/flito/comprobantes/movimientos-bolsa/${encodeURIComponent(movimientoId)}/archivo?aplicado=${aplicado ? 1 : 0}`),
 };
 
-// ── Comprobantes: búsqueda por body y reclasificación (Bug #15068) ───────────────────────────────
-// La placa es PII: `buscar` viaja por POST (nunca en la query ni en la URL de la página).
-export const comprobantesApi = {
-  buscar: (body: import('@operaciones/shared-types').BuscarComprobantesBodyDto) =>
-    api.post<import('@operaciones/shared-types').ListaComprobantesDto>('/flito/comprobantes/buscar', body),
-  aplicarMasivo: (ids: string[], concepto?: import('@operaciones/shared-types').ConceptoCosto) =>
-    api.post<import('@operaciones/shared-types').ResultadoMasivoComprobantesDto>(
-      '/flito/comprobantes/aplicar-masivo', concepto ? { ids, concepto } : { ids }),
-  reclasificarPreview: (ids: string[], concepto: import('@operaciones/shared-types').ConceptoCosto) =>
-    api.post<import('@operaciones/shared-types').ReclasificarPreviewDto>('/flito/comprobantes/reclasificar-preview', { ids, concepto }),
-  reclasificar: (ids: string[], concepto: import('@operaciones/shared-types').ConceptoCosto) =>
-    api.post<import('@operaciones/shared-types').ResultadoReclasificarDto>('/flito/comprobantes/reclasificar', { ids, concepto }),
-};
-
 // ── Bolsas de COMPAÑÍA por `/:companiaId/*` (Bug #14815) ─────────────────────────────────────────
 //
 // Una compañía puede tener varias bolsas: toda llamada lleva el `bolsaId` (uuid opaco, sin PII) — en la

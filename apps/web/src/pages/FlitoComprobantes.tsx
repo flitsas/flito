@@ -22,7 +22,8 @@ import {
   TIPO_DOCUMENTO_COMPROBANTE_LABEL, TOPE_COMPROBANTES_MASIVO, type AsociacionComprobante, type BuscarComprobantesBodyDto, type ComprobanteListaDto, type ConceptoCosto, type EstadoComprobante,
   type ListaComprobantesDto, type MotivoPendienteComprobante, type ResultadoMasivoComprobantesDto,
 } from '@operaciones/shared-types';
-import { ApiError, api, comprobantesApi, errorMessage } from '../lib/api';
+import { ApiError, api, errorMessage } from '../lib/api';
+import { comprobantesApi } from '../lib/comprobantesApi';
 import { useAuth } from '../lib/auth';
 import {
   ASOCIACION_COMPROBANTE_LABEL, OPCIONES_ASOCIACION, PILL_DE_ASOCIACION, RUTA_COMPROBANTES, TONO_ASOCIACION,
@@ -486,7 +487,7 @@ export default function FlitoComprobantes() {
               <tr>
                 {puedeSeleccionar && (
                   <FlitTh estrecha>
-                    <input type="checkbox" className="flit-focus h-4 w-4" aria-label={`Seleccionar los ${claseObjetivo === 'aplicado' ? 'aplicados' : 'pendientes'} de esta página`}
+                    <input type="checkbox" className="flit-focus size-4" aria-label={`Seleccionar los ${claseObjetivo === 'aplicado' ? 'aplicados' : 'pendientes'} de esta página`}
                       checked={todasPagina} disabled={idsClasePagina.length === 0}
                       ref={(el) => { if (el) el.indeterminate = marcadasPagina > 0 && !todasPagina; }} onChange={alternarPagina} />
                   </FlitTh>
@@ -563,7 +564,7 @@ function FilaComprobante({ c, puedeVer, puedeVerTramites, onVer, seleccionable, 
       {conCasilla && (
         <td className={td}>
           {seleccionable && (
-            <input type="checkbox" className="flit-focus h-4 w-4" checked={marcada} onChange={() => onMarcar(c.id)}
+            <input type="checkbox" className="flit-focus size-4" checked={marcada} onChange={() => onMarcar(c.id)}
               aria-label={`Seleccionar ${nombreConPaginas}`} />
           )}
         </td>

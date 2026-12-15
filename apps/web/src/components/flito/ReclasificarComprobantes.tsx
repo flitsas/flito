@@ -9,7 +9,8 @@ import {
   CONCEPTO_COSTO_LABEL, CONCEPTOS_COSTO, type ConceptoCosto, type MotivoOmisionDescuento,
   type ReclasificarPreviewDto, type ResultadoReclasificarDto,
 } from '@operaciones/shared-types';
-import { ApiError, comprobantesApi } from '../../lib/api';
+import { ApiError } from '../../lib/api';
+import { comprobantesApi } from '../../lib/comprobantesApi';
 import { pesosComprobante } from '../../lib/comprobantes';
 import FlitModal from '../flit/FlitModal';
 import GradientButton from '../flit/GradientButton';

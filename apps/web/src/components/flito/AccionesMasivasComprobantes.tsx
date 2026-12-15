@@ -9,7 +9,8 @@ import { useRef, useState } from 'react';
 import {
   CONCEPTO_COSTO_LABEL, CONCEPTOS_COSTO, TOPE_COMPROBANTES_MASIVO, type ConceptoCosto, type ResultadoMasivoComprobantesDto,
 } from '@operaciones/shared-types';
-import { ApiError, api, comprobantesApi } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
+import { comprobantesApi } from '../../lib/comprobantesApi';
 import { RUTA_COMPROBANTES } from '../../lib/comprobantes';
 import FlitModal from '../flit/FlitModal';
 import GradientButton from '../flit/GradientButton';
