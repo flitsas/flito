@@ -2,8 +2,12 @@
 // con ROLLBACK (se SALTA sin TEST_DATABASE_URL):
 //   · la entrada a «Hoy»: Entregado, la excepción, [P-C], la depuración que NO se salta, el proveedor y la fecha de entrada;
 //   · los sitios aguas abajo: lo agregado de una compañía con la logística APAGADA se escanea, se traslada y lo ve su
-//     proveedor, y lo no agregado de la MISMA compañía sigue fuera. Un caso por sitio.
+//     proveedor, y lo no agregado de la MISMA compañía sigue fuera. Un caso por sitio;
+//   · el alcance por COMPAÑÍA (`companiaConLogisticaSql`): solo mientras a lo agregado le quede logística pendiente.
 // Sin personas reales.
+import 'express-async-errors';
+import express from 'express';
+import request from 'supertest';
 import { describe, it, expect, vi } from 'vitest';
 import type { MundoRecogida } from '../helpers/recogida-mundo.js';
 
@@ -17,7 +21,9 @@ vi.mock('../../src/modules/flito-logistica/flito-logistica.acta-pdf.js', () => (
 vi.mock('../../src/modules/flito-avisos/flito-avisos-push.despacho.js', () => ({ patearDespachoPush: vi.fn() }));
 
 const { HAY_BASE, compania, conMundo, ctxDe, documento, lt, OPERACIONES, parametros, rechazo, sello, tramite } = await import('../helpers/recogida-mundo.js');
-const { mandarARecoger, placaDe } = await import('../helpers/ruta-mundo.js');
+const { FIRMA_PNG, mandarARecoger, placaDe } = await import('../helpers/ruta-mundo.js');
+const { testToken } = await import('../helpers/auth.js');
+const { conAlcance } = await import('../helpers/frontera.js');
 const { db } = await import('../../src/db/client.js');
 const { clasificarLlaves, poolHoy } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.pool.js');
 const { asegurarDocumentos } = await import('../../src/modules/flito-logistica/flito-logistica.elegibilidad.js');
@@ -31,6 +37,8 @@ const { companiasDeLaLibreta } = await import('../../src/modules/flito-logistica
 const { enFlit, mensajerosParaProgramar } = await import('../../src/modules/flito-logistica/flito-logistica-flit.service.js');
 const { programarEntrega, recibirPorCorreo } = await import('../../src/modules/flito-logistica/flito-logistica-tramos-auto.service.js');
 const { exigirCompaniaRegistrable, idsClasificadosDe, registrarTraslado } = await import('../../src/modules/flito-logistica/flito-logistica-traslados.service.js');
+const { despacharTraslado, entregarTraslado } = await import('../../src/modules/flito-logistica/flito-logistica-traslados-ciclo.service.js');
+const { default: rutasDirecciones } = await import('../../src/modules/flito-logistica/flito-logistica-direcciones.routes.js');
 const { insertarExcepcionLogistica } = await import('../../src/modules/flito-excepciones/flito-excepciones.service.js');
 const { calcular } = await import('../../src/modules/flito-liquidacion/flito-liquidacion.service.js');
 
@@ -151,6 +159,22 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — aguas abajo: lo agregado de una
     });
   });
 
+  it('un ENTREGADO agregado está en «Hoy», pero no se valida, consulta ni escanea: eso sigue solo con Aprobado', async () => {
+    await conMundo(async (m) => {
+      const { cia } = await apagadaConDos(m);
+      const t = await tramite(m, { cia, flitEstado: 'Entregado' });
+      await agregar(m, t);
+      expect(await enPool(t)).toMatchObject({ situacion: 'por_enviar', estadoFlit: 'entregado', agregadaACuenta: true });
+      const entrada = { placa: await placaDe(m, t), numeroLicencia: `LIC${sello()}`, numeroLt: `LT${sello()}` };
+      for (const alcance of [OPERACIONES, proveedorA(m)]) {
+        expect((await validarLt(entrada, alcance)).resultado).not.toBe('relacionada');
+        expect((await consultarVehiculo(entrada.placa, alcance)).encontrado).toBe(false);
+      }
+      expect((await escanearLt(entrada, null, {}, ctxDe(m))).resultado).not.toBe('recogido');
+      expect((await m.tx`SELECT 1 FROM flito_logistica_documentos WHERE tramite_id = ${t}`).length).toBe(0);
+    });
+  });
+
   it('pendientes de trámite: candidato y resuelto si está agregado; si no, TRAMITE_NO_CANDIDATO', async () => {
     await conMundo(async (m) => {
       const { si, no } = await apagadaConDos(m);
@@ -256,6 +280,136 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — aguas abajo: lo agregado de una
       expect([await cobro(si), await cobro(no)]).toEqual([25000, null]);
       await m.tx`UPDATE flito_excepciones_autogestion SET revocado_en = now(), revocado_motivo = 'Prueba' WHERE tramite_id = ${si}`;
       expect(await cobro(si)).toBeNull();
+    });
+  });
+});
+
+describe.skipIf(!HAY_BASE)('Épica #15055 B2 — el alcance por compañía dura lo que la logística pendiente de lo agregado', () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/flito/logistica/direcciones', conAlcance('logistica', rutasDirecciones));
+  const CUERPO = { alias: 'Sede nueva', direccion: 'Calle de prueba 1', municipio: 'Municipio de prueba' };
+
+  /** La libreta de `cia` por HTTP, con un usuario del proveedor A: el estado de cada operación y si sale en el selector. */
+  async function libreta(m: MundoRecogida, cia: number) {
+    const dir = async (alias: string) => (await m.tx`INSERT INTO flito_cliente_direcciones (compania_id, alias, direccion, municipio, contacto_nombre, contacto_telefono, predeterminada, creado_por_id)
+      VALUES (${cia}, ${`${alias} ${sello()}`}, 'Calle de prueba 2', 'Municipio de prueba', 'Contacto de prueba', '0000000000', false, ${m.operador}) RETURNING id`)[0]!.id as string;
+    const [a, b, c] = [await dir('Editar'), await dir('Marcar'), await dir('Desactivar')];
+    const auth = `Bearer ${await testToken({ sub: m.mensajeroA, role: 'mensajero', tipoEnlace: 'proveedor', funciones: ['logistica.direcciones.ver', 'logistica.direcciones.gestionar'] })}`;
+    const r = (metodo: 'get' | 'post' | 'patch', ruta: string) => request(app)[metodo](`/api/flito/logistica/direcciones${ruta}`).set('Authorization', auth);
+    const selector = await r('get', '/companias');
+    expect(selector.status).toBe(200);
+    const salida = {
+      enSelector: (selector.body as Array<{ id: number }>).some((x) => x.id === cia),
+      leer: (await r('get', `/companias/${cia}`)).status,
+      crear: (await r('post', `/companias/${cia}`).send({ ...CUERPO, alias: `Sede ${sello()}` })).status,
+      editar: (await r('patch', `/${a}`).send({ direccion: 'Calle cambiada 9' })).status,
+      predeterminada: (await r('post', `/${b}/predeterminada`)).status,
+      desactivar: (await r('post', `/${c}/desactivar`)).status,
+    };
+    const filas = await m.tx`SELECT id, direccion, predeterminada, activa FROM flito_cliente_direcciones WHERE id IN (${a}, ${b}, ${c})`;
+    const intactas = filas.every((f) => f.direccion === 'Calle de prueba 2' && !f.predeterminada && f.activa);
+    return { ...salida, intactas };
+  }
+  const CON_ACCESO = { enSelector: true, leer: 200, crear: 201, editar: 200, predeterminada: 200, desactivar: 200, intactas: false };
+  const SIN_ACCESO = { enSelector: false, leer: 404, crear: 403, editar: 403, predeterminada: 403, desactivar: 403, intactas: true };
+  const excepcionViva = async (m: MundoRecogida, t: string) => (await m.tx`SELECT 1 FROM flito_excepciones_autogestion
+    WHERE tramite_id = ${t} AND concepto = 'logistica' AND revocado_en IS NULL`).length === 1;
+  /** ¿Cuenta la compañía para su proveedor? Es la misma condición en el selector, los mensajeros y el registro de viajes. */
+  async function cuenta(m: MundoRecogida, cia: number) {
+    const si = async (p: Promise<unknown>) => p.then(() => true, () => false);
+    return [
+      (await companiasDeLaLibreta(proveedorA(m))).some((c) => c.id === cia),
+      (await companiasDeLaLibreta(OPERACIONES)).some((c) => c.id === cia),
+      await si(mensajerosParaProgramar(cia, proveedorA(m))),
+      (await mensajerosParaProgramar(cia, OPERACIONES)).proveedor?.id === m.A,
+      await si(exigirCompaniaRegistrable(cia)),
+    ];
+  }
+  const SI = [true, true, true, true, true];
+  const NO = [false, false, false, false, false];
+
+  it('entregado su único trámite, el proveedor pierde la libreta entera (404 al leer, 403 al escribir); la excepción y el cobro siguen', async () => {
+    await conMundo(async (m) => {
+      const { cia, si } = await apagadaConDos(m);
+      await tarifa(m, cia, 'logistica', 25000);
+      const doc = await documento(m, si, { estado: 'en_flit', proveedor: m.A });
+      expect(await libreta(m, cia)).toEqual(CON_ACCESO);
+
+      // La entrega real: programar, despachar y entregar.
+      const ctx = { ...ctxDe(m), operaAjenas: true };
+      await programarEntrega({ companiaId: cia, documentoIds: [doc], mensajeroId: m.mensajeroA, direccion: null }, ctx);
+      const [tr] = await m.tx`SELECT traslado_id AS id FROM flito_logistica_traslado_lts WHERE documento_id = ${doc}`;
+      await despacharTraslado(tr!.id as string, { mensajeroId: m.mensajeroA }, ctx);
+      expect(await cuenta(m, cia)).toEqual(SI); // en camino, aún pendiente
+      await entregarTraslado(tr!.id as string, { receptorNombre: 'Receptor de prueba', receptorDocumento: '1000000001', firma: FIRMA_PNG }, ctx);
+      expect((await m.tx`SELECT estado FROM flito_logistica_documentos WHERE id = ${doc}`)[0]!.estado).toBe('entregado');
+
+      expect(await libreta(m, cia)).toEqual(SIN_ACCESO);
+      expect(await cuenta(m, cia)).toEqual(NO);
+      expect(await excepcionViva(m, si)).toBe(true);
+      expect((await calcular(si)).logistica.valor).toBe(25000);
+    });
+  });
+
+  it('con otro trámite agregado pendiente conserva el acceso, aunque el primero ya esté entregado', async () => {
+    await conMundo(async (m) => {
+      const { cia, si, no } = await apagadaConDos(m);
+      await documento(m, si, { estado: 'entregado', proveedor: m.A });
+      expect(await cuenta(m, cia)).toEqual(NO); // el no agregado no cuenta
+      await agregar(m, no);
+      expect(await libreta(m, cia)).toEqual(CON_ACCESO);
+    });
+  });
+
+  it('qué es pendiente: todo documento sin terminar; sin documentos, solo lo que aún puede entrar a «Hoy»', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const nueva = async (o: Parameters<typeof tramite>[1] = {}) => {
+        const cia = await compania(m.tx, m.A, { autogestionable: true });
+        const t = await tramite(m, { cia, ...o });
+        await agregar(m, t);
+        return { cia, t };
+      };
+      for (const estado of ['generado', 'recogido', 'clasificado', 'en_flit', 'en_acta', 'despachado', 'novedad', 'devuelto']) {
+        const { cia, t } = await nueva();
+        await documento(m, t, { estado, proveedor: m.A });
+        expect([estado, await cuenta(m, cia)]).toEqual([estado, SI]);
+      }
+      for (const estado of ['entregado', 'gestion_cliente']) {
+        const { cia, t } = await nueva();
+        await documento(m, t, { estado, proveedor: m.A });
+        expect([estado, await cuenta(m, cia)]).toEqual([estado, NO]);
+      }
+      // Un documento entregado y otro no: pendiente.
+      const mixto = await nueva();
+      await documento(m, mixto.t, { estado: 'entregado', proveedor: m.A });
+      await documento(m, mixto.t, { tipo: 'placa', estado: 'en_flit', proveedor: m.A });
+      expect(await cuenta(m, mixto.cia)).toEqual(SI);
+
+      // Sin documentos.
+      expect(await cuenta(m, (await nueva({ flitEstado: 'Entregado' })).cia)).toEqual(SI);
+      expect(await cuenta(m, (await nueva({ flitEstado: 'En proceso' })).cia)).toEqual(NO);
+      const depurar = (t: string) => m.tx`INSERT INTO flito_logistica_cierres_historicos (tramite_id, lote, motivo, criterio) VALUES (${t}, 'test-epica-15055', 'Depuración', 'Antes del corte')`;
+      const depurado = await nueva();
+      await depurar(depurado.t);
+      expect(await cuenta(m, depurado.cia)).toEqual(NO);
+      // Fuera de «Hoy», un documento sin recoger no es pendiente; uno ya recogido, sí.
+      for (const [estado, esperado] of [['generado', NO], ['en_flit', SI]] as const) {
+        const cerrado = await nueva();
+        await documento(m, cerrado.t, { estado, proveedor: m.A });
+        await depurar(cerrado.t);
+        expect(['depurado', estado, await cuenta(m, cerrado.cia)]).toEqual(['depurado', estado, esperado]);
+        const retenido = await nueva();
+        await documento(m, retenido.t, { estado, proveedor: m.A });
+        await m.tx`UPDATE flito_tramites SET retenido = true WHERE id = ${retenido.t}`;
+        expect(['retenido', estado, await cuenta(m, retenido.cia)]).toEqual(['retenido', estado, esperado]);
+      }
+      // Anulado, aunque tenga un documento a medias.
+      const anulado = await nueva();
+      await documento(m, anulado.t, { estado: 'en_flit', proveedor: m.A });
+      await m.tx`UPDATE flito_tramites SET estado = 'anulado' WHERE id = ${anulado.t}`;
+      expect(await cuenta(m, anulado.cia)).toEqual(NO);
     });
   });
 });

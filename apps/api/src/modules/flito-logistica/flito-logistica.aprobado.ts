@@ -1,8 +1,8 @@
 // FLITO logística — predicado «trámite aprobado» y normalización de placa, compartidos por el escaneo
 // (flito-logistica.service.ts) y el registro masivo de viajes (HU #14127), para que ambos definan
 // «aprobado» igual. Fichero propio: flito-logistica.service.ts está contra su techo de líneas.
-import { sql } from 'drizzle-orm';
-import { flitoTramites } from '../../db/schema.js';
+import { sql, type SQL } from 'drizzle-orm';
+import { flitoLogisticaCierresHistoricos, flitoTramites } from '../../db/schema.js';
 
 export const normPlaca = (s: string): string => s.toUpperCase().replace(/[\s-]/g, '');
 // HU #13946: un trámite retenido (cliente inactivo) puede llegar o pasar a «Aprobado» en FLIT (el sync escribe
@@ -15,3 +15,7 @@ export const aprobadoSql = sql`lower(${flitoTramites.flitEstado}) = 'aprobado' A
  * Aprobado.
  */
 export const estadoPoolSql = sql`lower(${flitoTramites.flitEstado}) IN ('entregado', 'aprobado') AND NOT ${flitoTramites.retenido}`;
+
+/** El trámite lo cerró la depuración P-B y nadie lo ha reabierto. Exige `flito_tramites` en el FROM. */
+export const cierreHistoricoVivoSql = (): SQL => sql`EXISTS (SELECT 1 FROM ${flitoLogisticaCierresHistoricos} h
+  WHERE h.tramite_id = ${flitoTramites.id} AND h.revertido_en IS NULL)`;

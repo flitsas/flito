@@ -201,6 +201,26 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — agregarACuenta', () => {
     });
   });
 
+  it('la depuración gana a la regla (compañía prendida) y a la excepción (agregado y depurado después): no entra ni sale en «Hoy»', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const porRegla = await tramite(m); // compañía prendida
+      const agregado = await tramite(m, { cia: await apagada(m) });
+      await agregarACuenta(await placaDe(m, agregado), undefined, ctxDe(m));
+      expect([await enHoy(porRegla), await enHoy(agregado)]).toEqual([true, true]);
+      for (const t of [porRegla, agregado]) await cerrarPorDepuracion(m, t);
+
+      for (const t of [porRegla, agregado]) {
+        const placa = await placaDe(m, t);
+        expect((await buscar({ placa })).filas.map((f) => [f.tramiteId, f.enCuenta])).toEqual([[t, { entra: false, motivo: 'cerrado_por_depuracion' }]]);
+        expect(await rechazo(agregarACuenta(placa, undefined, ctxDe(m)))).toMatchObject({ status: 422, codigo: 'NO_AGREGABLE', extra: { motivo: 'cerrado_por_depuracion' } });
+        expect(await enHoy(t)).toBe(false);
+      }
+      expect(await excepciones(m, porRegla)).toEqual([]);
+      expect(await excepciones(m, agregado)).toMatchObject([{ revocada: false }]);
+    });
+  });
+
   it('placa con varios trámites: 409 solo con los agregables; con `tramiteId`, el elegido; el de otra placa, 404', async () => {
     await conMundo(async (m) => {
       const cia = await apagada(m);

@@ -273,7 +273,7 @@ export async function idsClasificadosDe(companiaId: number): Promise<string[]> {
   return filas.map((f) => f.id);
 }
 
-/** La compañía existe y tiene logística que gestionar: encendida, o con trámites agregados a la cuenta (ADR-0064). */
+/** La compañía existe y tiene logística que gestionar: encendida, o con trámites agregados a la cuenta y logística pendiente (ADR-0064). */
 export async function exigirCompaniaRegistrable(companiaId: number): Promise<void> {
   const [c] = await db.select({
     id: clients.id, autogestionable: clients.logisticaAutogestionable,

@@ -11,11 +11,11 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { LlaveDocumento, MotivoNoEntra } from '@operaciones/shared-types';
 import {
-  clients, flitoExcepcionesAutogestion, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaDocumentosCatalogo, flitoTramites, vehicles,
+  clients, flitoExcepcionesAutogestion, flitoLogisticaDocumentos, flitoLogisticaDocumentosCatalogo, flitoTramites, vehicles,
 } from '../../db/schema.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { excepcionLogisticaViva } from '../flito-liquidacion/gestiona-logistica.js';
-import { estadoPoolSql } from './flito-logistica.aprobado.js';
+import { cierreHistoricoVivoSql, estadoPoolSql } from './flito-logistica.aprobado.js';
 import { LogisticaError, type Tx } from './flito-logistica.base.js';
 import { excepcionLogisticaVivaSql, gestionaLogistica, tramitesConExcepcionLogistica } from './flito-logistica.gestion.js';
 import { mapaCatalogoDocumentos, type MapaCatalogo } from './flito-logistica-documentos-catalogo.service.js';
@@ -35,10 +35,6 @@ export const fechaEstadoSql = (): SQL => sql`COALESCE(${flitoTramites.fechaAprob
  */
 export const reglaCompaniaSql = (): SQL => sql`(${clients.logisticaAutogestionable} = false
   AND (${clients.logisticaHabilitadaEn} IS NULL OR ${fechaEstadoSql()} >= ${clients.logisticaHabilitadaEn}))`;
-
-/** El trámite lo cerró la depuración P-B y nadie lo ha reabierto. */
-const cierreHistoricoVivoSql = (): SQL => sql`EXISTS (SELECT 1 FROM ${flitoLogisticaCierresHistoricos} h
-  WHERE h.tramite_id = ${flitoTramites.id} AND h.revertido_en IS NULL)`;
 
 /**
  * El trámite está en logística (§3.3 y ADR-0064 §Reglas 2):

@@ -138,6 +138,10 @@ Reglas que fija este ADR (con cualquiera de las dos opciones):
    clients.flito_proveedor_logistica_id END`. Sustituye al `CASE WHEN autogestionable THEN NULL …` del pool, de
    `asegurarDocumentos`, de «En FLIT» y de los tramos. Si la compañía apagada no tiene proveedor, el trámite queda
    «Bloqueado · sin proveedor» ([SIN-PROVEEDOR] a). En local, 100 de 206 compañías apagadas tienen proveedor.
+   **Alcance por compañía** (`companiaConLogisticaSql`: libreta de direcciones y mensajeros para programar): una compañía
+   apagada cuenta solo mientras alguno de sus trámites agregados tenga logística pendiente (algo por recoger y aún en
+   «Hoy», o algo ya recogido y sin entregar); entregado el último, su
+   proveedor pierde el acceso a la libreta, aunque la excepción siga viva para sostener el cobro.
 5. **Entrada y días de un agregado:** `fechaEntradaSql` = la de hoy si cumple la regla de compañía. Si entra solo por la
    excepción, `GREATEST(fecha, excepción.created_at)`. Así un aprobado de hace 60 días no llega a «Hoy» ya en alerta.
 6. **Documentos:** se **confirma la decisión 5**. Agregar no elige documentos: el trámite entra con `D` (catálogo activo y

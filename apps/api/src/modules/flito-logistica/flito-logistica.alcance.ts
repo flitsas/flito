@@ -89,8 +89,9 @@ export const condicionFirmantesLogistica = (a: AlcanceResuelto): SQL | undefined
 /**
  * Épica #15021 (B4): compañías de la libreta de direcciones. El proveedor alcanza las compañías GESTIONADAS y vigentes cuya
  * logística presta hoy (`clients.flito_proveedor_logistica_id`, el vigente de ADR-0039). Gestionada = encendida, o apagada
- * con algún trámite agregado a la cuenta (ADR-0064, `companiaConLogisticaSql`): su proveedor tiene que poder entregarlo. Sin enlace, sin acotar; otro enlace, cero filas (las rutas de la libreta
- * ya lo cierran con `soloSinEnlaceOProveedor`).
+ * con algún trámite agregado a la cuenta y con logística pendiente (ADR-0064, `companiaConLogisticaSql`): su proveedor
+ * tiene que poder entregarlo y, entregado el último, pierde la libreta. Sin enlace, sin acotar; otro enlace, cero filas
+ * (las rutas de la libreta ya lo cierran con `soloSinEnlaceOProveedor`).
  */
 export const condicionCompaniasLogistica = (a: AlcanceResuelto): SQL | undefined => {
   if (a.enlace === 'ninguno') return undefined;
