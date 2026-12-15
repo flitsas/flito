@@ -527,6 +527,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${ENV} PUT /companias/:companiaId/correos`, 'envio_soportes.compania.editar_correos', 'Editar los correos de la compañía para el envío de soportes', 'Cambiar los correos de la compañía que reciben los soportes; el cambio queda en el historial del cliente.'),
   op(`${ENV} POST /bandeja/buscar`, 'envio_soportes.bandeja.ver', 'Ver la bandeja de envíos de soportes', 'Consultar qué trámites tienen o les faltan soportes y cuáles ya se enviaron, sin los correos de destino.'),
   op(`${ENV} GET /tramites/:tramiteId/envios`, 'envio_soportes.registro.ver', 'Ver el registro de envíos de un trámite', 'Consultar los envíos de soportes de un trámite con sus destinatarios; el acceso queda registrado.'),
+  op(`${ENV} GET /ajustes`, 'envio_soportes.ajustes.gestionar', 'Gestionar los ajustes del motor de envío', 'Encender o apagar el envío automático y fijar el remitente.'),
+  op(`${ENV} PUT /ajustes`, 'envio_soportes.ajustes.gestionar', 'Gestionar los ajustes del motor de envío', 'Encender o apagar el envío automático y fijar el remitente.'),
   op(`${ENV} POST /reenviar`, 'envio_soportes.envios.reenviar', 'Reenviar soportes por correo', 'Volver a enviar los soportes de un trámite a los destinatarios actuales de la configuración.'),
   // Épica #14911 (ADR-0061): ficha «Cliente 360»; nacen absorbidas por las acciones de `pagina.flito_clientes_360` (0351).
   op(`${C360} GET /clientes`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
@@ -863,4 +865,6 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   // Épica #14682 (ADR-0058): enlace de la torre de control del cliente; la operación `clients.torre_cliente.gestionar`
   // nace absorbida (0342).
   'accion.clientes.torre_cliente',
+  // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
+  'accion.envios_config.ajustes',
 ];

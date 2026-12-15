@@ -4,7 +4,8 @@
 // Sin PII: ids, compañía y códigos (los correos solo viven en el registro).
 import { sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { fromEnvioSoportes, isSmtpConfigured } from '../../services/email.js';
+import { isSmtpConfigured } from '../../services/email.js';
+import { remitenteEnvioSoportes } from './flito-envio-soportes.ajustes.js';
 import { filasDe } from './flito-envio-soportes.elegibilidad.js';
 import { FlitoEnvioSoportesError } from './flito-envio-soportes.errors.js';
 
@@ -48,7 +49,7 @@ export async function listarAvisosEnvioSoportes(entrada: { companiaId?: number; 
   }));
 
   const globales: AvisoGlobalEnvioSoportes[] = [];
-  const gate = !isSmtpConfigured() ? 'smtp_sin_configurar' : fromEnvioSoportes() === null ? 'sin_remitente' : null;
+  const gate = !isSmtpConfigured() ? 'smtp_sin_configurar' : (await remitenteEnvioSoportes()) === null ? 'sin_remitente' : null;
   if (gate) {
     const [p] = filasDe(await db.execute(sql`
       SELECT EXISTS (SELECT 1 FROM flito_envio_soportes_outbox WHERE estado = 'pendiente') AS hay`));

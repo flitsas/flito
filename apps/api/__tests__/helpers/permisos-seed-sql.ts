@@ -114,9 +114,9 @@ export const MIGRACIONES_CON_REPARTO = [
   '0366_permisos_logistica_direcciones.sql', // Épica #15021 (B4): «Ver las direcciones de entrega» y «Gestionar las direcciones de entrega», opcionales de `accion.logistica.ver_consola`; admin y proveedor las dos (molde de la 0360)
   '0368_flito_logistica_flit.sql', // Épica #15021 (N2): «Recibir en FLIT», opcional de `accion.logistica.despachar_entregar_devolver`, solo a `admin` con su cadena (forma de la 0357); partes 2 y 3 sin permisos
   '0370_flito_logistica_documentos_catalogo.sql', // Épica #15055 (B1a, ADR-0063): `logistica.motivos.gestionar` pasa a «Gestionar catálogos de Logística» (forma de la UPDATE de nombre); el resto de la migración no siembra permisos
+  '0372_permisos_envio_soportes_ajustes.sql', // Épica #14712: «Gestionar los ajustes del motor de envío», exclusiva de `admin` (molde de la 0343)
   '0373_flito_logistica_motivos_viaje.sql', // Épica #15055 (B3, ADR-0065): nueva descripción de `logistica.motivos.gestionar` (misma forma de la UPDATE de nombre); el resto de la migración no siembra permisos
-  '0374_permiso_financiera_pagina_logistica.sql', // Épica #15055 (B3 PR 2, ADR-0065): `financiera` → `pagina.flito_logistica` (condicional; molde JOIN a permisos_roles)
-] as const;
+  '0374_permiso_financiera_pagina_logistica.sql', // Épica #15055 (B3 PR 2, ADR-0065): `financiera` → `pagina.flito_logistica` (condicional; molde JOIN a permisos_roles)] as const;
 
 /**
  * HU #13631 — Retiros POSTERIORES al árbol de operaciones que desaparecen del todo (su ruta ya no existe):

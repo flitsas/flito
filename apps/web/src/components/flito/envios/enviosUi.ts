@@ -22,6 +22,7 @@ export const FN_ENVIOS = {
   configEditar: 'envio_soportes.config.editar',
   configHistorial: 'envio_soportes.config.historial',
   correosEditar: 'envio_soportes.compania.editar_correos',
+  ajustesGestionar: 'envio_soportes.ajustes.gestionar',
 } as const;
 
 export const ESTADO_CONFIG: Record<EstadoConfigEnvioSoportes, { texto: string; tone: ChipTone }> = {

@@ -27824,6 +27824,216 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/flito/envio-soportes/ajustes:
+    get:
+      operationId: get-api-flito-envio-soportes-ajustes
+      tags:
+        - flito-envio-soportes
+      summary: GET /api/flito/envio-soportes/ajustes
+      description: "─────────────────────────────── Bloque 3 — configuración ─────────────────────────────── Las rutas fijas (/config/companias, /config/usuarios-prueba) van antes de /config/:companiaId. Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.ajustes.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.ajustes.gestionar
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-0a60e4b4e3"
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+    put:
+      operationId: put-api-flito-envio-soportes-ajustes
+      tags:
+        - flito-envio-soportes
+      summary: PUT /api/flito/envio-soportes/ajustes
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.ajustes.gestionar."
+      security:
+        - bearerAuth: []
+      x-flit-funciones:
+        - envio_soportes.ajustes.gestionar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                habilitado:
+                  type: boolean
+                remitente:
+                  type:
+                    - string
+                    - "null"
+                  maxLength: 254
+              required:
+                - habilitado
+                - remitente
+        description: Cuerpo que valida la ruta con su esquema de Zod.
+      responses:
+        "200":
+          description: Respuesta exitosa.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Forma-0a60e4b4e3"
+        "400":
+          description: Petición inválida.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        "401":
+          description: No autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                  - error
+        "403":
+          description: Sin permisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  funcion:
+                    type: string
+                  motivo:
+                    type: string
+                    enum:
+                      - sin_funcion
+                      - sin_modulo
+                      - no_reconocida
+                      - no_resuelto
+                required:
+                  - error
+                  - funcion
+                  - motivo
+        "429":
+          description: Límite de peticiones superado.
+          headers:
+            Retry-After:
+              description: Segundos que hay que esperar antes de reintentar.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: Error interno.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
+        default:
+          description: Estado calculado en tiempo de ejecución.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                required:
+                  - error
+                  - code
   /api/flito/envio-soportes/avisos:
     get:
       operationId: get-api-flito-envio-soportes-avisos
@@ -29363,7 +29573,7 @@ paths:
       tags:
         - flito-envio-soportes
       summary: GET /api/flito/envio-soportes/config/companias
-      description: "─────────────────────────────── Bloque 3 — configuración ─────────────────────────────── Las rutas fijas (/config/companias, /config/usuarios-prueba) van antes de /config/:companiaId. Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.ver."
+      description: "Fuente: apps/api/src/modules/flito-envio-soportes/flito-envio-soportes.routes.ts. Exige la función: envio_soportes.config.ver."
       security:
         - bearerAuth: []
       x-flit-funciones:
@@ -75567,9 +75777,9 @@ paths:
                       origen:
                         type: string
                         enum:
+                          - sistema
                           - general
                           - personal
-                          - sistema
                       columnas:
                         type: array
                         items:
@@ -143091,6 +143301,40 @@ components:
         - error
         - codigo
         - otId
+    Forma-0a60e4b4e3:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        habilitado:
+          type: boolean
+        remitente:
+          type:
+            - string
+            - "null"
+        remitentePropio:
+          type:
+            - string
+            - "null"
+        origen:
+          type: string
+          enum:
+            - sistema
+            - entorno
+        actualizadoPor:
+          type:
+            - string
+            - "null"
+        actualizadoEn:
+          type:
+            - string
+            - "null"
+      required:
+        - habilitado
+        - remitente
+        - remitentePropio
+        - origen
+        - actualizadoPor
+        - actualizadoEn
     Forma-0ac9f51513:
       description: Forma que comparten varias operaciones.
       type: object

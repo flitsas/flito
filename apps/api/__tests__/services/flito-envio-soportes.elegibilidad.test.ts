@@ -169,4 +169,18 @@ describe('cola (D1/D7)', () => {
     expect(q).toContain("c.vigente_hasta IS NULL AND c.estado IN ('activa','en_prueba')");
     expect(q).toContain('version = x.version + 1');
   });
+  it('la toma con el motor apagado excluye `automatico`; encendida (o por defecto) incluye todo', () => {
+    const base = { limite: 5, tomadoPor: 'h', ahora: new Date('2026-12-10T13:00:00Z') };
+    const apagado = texto(sentenciaTomaEnvioSoportes({ ...base, incluirAutomaticos: false }));
+    expect(plano(apagado.sql)).toContain("OR o.origen_cola <> 'automatico'");
+    expect(apagado.params).toContain(false);
+    expect(texto(sentenciaTomaEnvioSoportes({ ...base, incluirAutomaticos: true })).params).toContain(true);
+    expect(texto(sentenciaTomaEnvioSoportes(base)).params).toContain(true);
+  });
+  it('encolar con promoción solo pisa una pendiente `automatico`', () => {
+    const e = { tramiteId: CONFIG, companiaId: 7, firmaSoportes: 'f'.repeat(64), origenCola: 'manual' as const, promoverAutomatica: true };
+    const q = plano(texto(sentenciaEncolar(e)).sql);
+    expect(q).toContain("DO UPDATE SET origen_cola = EXCLUDED.origen_cola");
+    expect(q).toContain("WHERE flito_envio_soportes_outbox.origen_cola = 'automatico'");
+  });
 });
