@@ -20,6 +20,7 @@ const { db } = await import('../../src/db/client.js');
 const { agregarACuenta, muroCuenta, quitarDeCuenta } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.muro.js');
 const { clasificarLlaves } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.pool.js');
 const { marcarItem } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.ruta.js');
+const { reversar } = await import('../../src/modules/flito-liquidacion/flito-liquidacion.service.js');
 const { desbloquear, ExcepcionError, insertarExcepcionLogistica, revocar } = await import('../../src/modules/flito-excepciones/flito-excepciones.service.js');
 
 const AHORA = new Date('2099-06-30T17:00:00Z'); // 12:00 de Bogotá
@@ -231,6 +232,67 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — agregarACuenta', () => {
       await agregarACuenta(await placaDe(m, t), undefined, ctxDe(m));
       const dueno = async (id: string) => (await m.tx`SELECT proveedor_logistica_id AS p FROM flito_logistica_documentos WHERE id = ${id}`)[0]!.p;
       expect([await dueno(doc), await dueno(docOtro)]).toEqual([m.A, null]);
+    });
+  });
+});
+
+describe.skipIf(!HAY_BASE)('Épica #15055 B2 — `avisoLiquidado`, al agregar y al quitar', () => {
+  const NUEVA = new Date('2026-12-01T00:00:00Z');
+  /** Una liquidación sellada. `logistica`: lo que cobró (`null` = no se gestionaba). Con `detalle`, el sello de hoy; sin él, uno viejo. */
+  const liquidar = async (
+    m: MundoRecogida, t: string, o: { logistica: number | null; estado?: 'liquidado' | 'facturado'; detalle?: boolean },
+  ) => {
+    const estado = o.estado ?? 'liquidado';
+    const detalle = JSON.stringify(o.detalle ? { logistica: { valor: o.logistica, origen: 'Tarifa', bloquea: false, viajes: [], traslados: [] } } : {});
+    await m.tx`INSERT INTO flito_liquidaciones (tramite_id, estado, base_gmf, valor_gmf, total, valor_logistica, detalle, facturado_en)
+      VALUES (${t}, ${estado}, 1000, 4, 1004, ${o.logistica}, ${detalle}::text::jsonb, ${estado === 'facturado' ? NUEVA.toISOString() : null})`;
+  };
+  const liquidacion = async (m: MundoRecogida, t: string) => (await m.tx`SELECT estado, total FROM flito_liquidaciones WHERE tramite_id = ${t}`).map((f) => ({ ...f }));
+  /** Agrega y quita; devuelve si cada respuesta trajo el aviso. `[]` = la clave ni siquiera viaja. */
+  async function avisos(m: MundoRecogida, t: string) {
+    const agregar = await agregarACuenta(await placaDe(m, t), undefined, ctxDe(m));
+    expect(agregar.resultado).toBe('agregada');
+    const repetido = await agregarACuenta(await placaDe(m, t), undefined, ctxDe(m));
+    expect([repetido.resultado, 'avisoLiquidado' in repetido]).toEqual(['ya_entra', false]);
+    const quitar = await quitarDeCuenta(t, ctxDe(m));
+    return [agregar, quitar].map((r) => ('avisoLiquidado' in r ? r.avisoLiquidado : 'sin aviso'));
+  }
+
+  it.each([
+    ['sin logística (valor nulo)', null, [true, 'sin aviso']],
+    ['con la logística en cero', 0, [true, 'sin aviso']],
+    ['con la logística cobrada', 25000, ['sin aviso', true]],
+  ] as const)('apagada y liquidada %s: [al agregar, al quitar]; no bloquea ni toca la liquidación', async (_caso, logistica, esperado) => {
+    await conMundo(async (m) => {
+      for (const estado of ['liquidado', 'facturado'] as const) {
+        for (const detalle of [true, false]) {
+          const t = await tramite(m, { cia: await apagada(m) });
+          await liquidar(m, t, { logistica, estado, detalle });
+          expect([estado, detalle, await avisos(m, t)]).toEqual([estado, detalle, [...esperado]]);
+          expect(await liquidacion(m, t)).toEqual([{ estado, total: '1004.00' }]);
+        }
+      }
+    });
+  });
+
+  it('compañía prendida (aprobado antes de habilitar) y liquidada: no avisa', async () => {
+    await conMundo(async (m) => {
+      const cia = await compania(m.tx, m.A, { habilitadaEn: NUEVA });
+      for (const logistica of [null, 25000]) {
+        const t = await tramite(m, { cia, aprobado: new Date('2026-11-20T15:00:00Z') });
+        await liquidar(m, t, { logistica });
+        expect(await avisos(m, t)).toEqual(['sin aviso', 'sin aviso']);
+      }
+    });
+  });
+
+  it('compañía apagada sin liquidar, o con la liquidación reversada: no avisa', async () => {
+    await conMundo(async (m) => {
+      const cia = await apagada(m);
+      const [sinLiquidar, reversada] = [await tramite(m, { cia }), await tramite(m, { cia })];
+      await liquidar(m, reversada, { logistica: null });
+      await reversar(reversada, 'Reverso de prueba', m.operador);
+      for (const t of [sinLiquidar, reversada]) expect(await avisos(m, t)).toEqual(['sin aviso', 'sin aviso']);
     });
   });
 });

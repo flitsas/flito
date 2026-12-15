@@ -5,6 +5,8 @@
 //   · «En la cuenta» se DERIVA al leer, con los predicados de `flito-logistica.elegibilidad.ts` (los mismos de «Hoy»).
 //   · Agregar CREA la excepción de logística del trámite (`flito_excepciones_autogestion`): es la misma que se crea en
 //     Trámites y la que cobra la liquidación. Quitar la revoca, sea cual sea la pantalla que la creó.
+//   · Con la compañía apagada, un trámite ya liquidado se agrega y se quita igual, con aviso: la liquidación sellada no
+//     cambia sola (`avisoLiquidado`).
 //   · Agregar no elige ni materializa documentos (§Reglas 6): el trámite entra a «Hoy» con los del catálogo por defecto.
 //
 // PII (regla 14): la placa llega en el cuerpo y sale en la respuesta; ni en logs ni en la auditoría. Sin datos del titular.
@@ -21,6 +23,7 @@ import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import {
   CONCEPTO_EXCEPCION, ExcepcionError, insertarExcepcionLogistica, LogisticaEnRecogidaError, revocar,
 } from '../flito-excepciones/flito-excepciones.service.js';
+import { liquidacionDe } from '../flito-liquidacion/flito-liquidacion.service.js';
 import { excepcionLogisticaViva } from '../flito-liquidacion/gestiona-logistica.js';
 import { estadoPoolSql } from './flito-logistica.aprobado.js';
 import type { DbOrTx, LogisticaCtx } from './flito-logistica.base.js';
@@ -121,6 +124,20 @@ export async function muroCuenta(criterios: CriteriosMuro, o: { ahora?: Date } =
 }
 
 /**
+ * El trámite tiene una liquidación vigente (sellada o facturada; reversarla la borra, `liquidacionDe`) que ya no corresponde
+ * a lo que se acaba de hacer: se agregó y no cobró la logística, o se quitó y sí la cobró. Solo con la logística de la
+ * compañía apagada: prendida, el cobro no depende del agregado. «Cobró» es el valor SELLADO mayor que cero (nulo = no se
+ * gestionaba; cero = nada que cobrar), sin recalcular. Se lee con la transacción ya confirmada.
+ */
+async function avisoLiquidado(fila: FilaMuroCuentaDto, accion: 'agregar' | 'quitar'): Promise<{ avisoLiquidado?: true }> {
+  if (fila.logistica !== 'apagada') return {};
+  const liquidacion = await liquidacionDe(fila.tramiteId);
+  if (!liquidacion) return {};
+  const cobroLogistica = (liquidacion.logistica.valor ?? 0) > 0;
+  return cobroLogistica === (accion === 'quitar') ? { avisoLiquidado: true } : {};
+}
+
+/**
  * Agrega a la cuenta el trámite de esa placa (normalizada), sin ventana de días. Lanza `SinTramiteError`,
  * `VariosTramitesError` (varios agregables y sin `tramiteId`) y `NoAgregableError`.
  *
@@ -129,7 +146,7 @@ export async function muroCuenta(criterios: CriteriosMuro, o: { ahora?: Date } =
  * dos tomados la fila se relee: si la compañía se encendió entre tanto, ya entra por la regla y no hay nada que crear.
  */
 export async function agregarACuenta(placa: string, tramiteId: string | undefined, ctx: LogisticaCtx): Promise<AgregarACuentaDto> {
-  return db.transaction(async (tx): Promise<AgregarACuentaDto> => {
+  const r = await db.transaction(async (tx): Promise<AgregarACuentaDto> => {
     const filas = await leerMuro(tx)
       .where(and(enElMuro(), dePlaca(placa), tramiteId !== undefined ? eq(T.id, tramiteId) : undefined))
       .orderBy(desc(fechaEstadoSql()), asc(T.id));
@@ -151,6 +168,7 @@ export async function agregarACuenta(placa: string, tramiteId: string | undefine
     if (!creada) return { resultado: 'ya_entra', fila };
     return { resultado: 'agregada', fila, ...(vigente.proveedorId === null ? { avisoSinProveedor: true as const } : {}) };
   });
+  return r.resultado === 'agregada' ? { ...r, ...await avisoLiquidado(r.fila, 'agregar') } : r;
 }
 
 /** Ningún trámite de la lista se puede agregar: si alguno ya entra, `ya_entra`; si no, `NoAgregableError` con su motivo. */
@@ -175,6 +193,7 @@ export async function quitarDeCuenta(tramiteId: string, ctx: LogisticaCtx): Prom
     if (e instanceof ExcepcionError && e.status === 404) throw new NoAgregadaError(); // otra petición la quitó antes
     throw e;
   }
-  const [fila] = await leerMuro(db).where(eq(T.id, tramiteId));
-  return { fila: aFila(fila!) };
+  const [leida] = await leerMuro(db).where(eq(T.id, tramiteId));
+  const fila = aFila(leida!);
+  return { fila, ...await avisoLiquidado(fila, 'quitar') };
 }

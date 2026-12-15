@@ -213,7 +213,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — cierre: validaciones', ()
 });
 
 describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — cierre: la dirección del lote «directo al cliente» (B4, UX §13)', () => {
-  it('predeterminada de la libreta → el acta la copia; sin libreta → la ficha; sin ninguna → el acta queda como en N1', async () => {
+  it('predeterminada de la libreta → el acta la copia; sin ella, el lote va sin dirección, aunque la compañía tenga la ficha o la libreta otra dirección', async () => {
     await conMundo(async (m) => {
       await parametros(m);
       const [conLibreta, conFicha, sinNada] = [await ciaCon(m, 'cliente'), await ciaCon(m, 'cliente'), await ciaCon(m, 'cliente')];
@@ -224,7 +224,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — cierre: la dirección del
           (compania_id, alias, direccion, municipio, indicaciones, contacto_nombre, contacto_telefono, predeterminada, creado_por_id)
         VALUES (${conLibreta}, 'Bodega B2a', 'Carrera de la libreta 2', 'Municipio de la libreta', 'Portería 3', 'Contacto de prueba', '0000000000', true, ${m.mensajeroA})
         RETURNING id`;
-      // Una dirección de la libreta que no es la predeterminada no cuenta: esta compañía sigue con su ficha.
+      // Una dirección de la libreta que no es la predeterminada no cuenta, y la ficha no la suple (Épica #15055, B4).
       await m.tx`INSERT INTO flito_cliente_direcciones (compania_id, alias, direccion, municipio, predeterminada, creado_por_id)
         VALUES (${conFicha}, 'Otra sede', 'Avenida no predeterminada 4', 'Otro municipio', false, ${m.mensajeroA})`;
       const ts = [await tramite(m, { cia: conLibreta }), await tramite(m, { cia: conFicha }), await tramite(m, { cia: sinNada })];
@@ -246,13 +246,35 @@ describe.skipIf(!HAY_BASE)('Épica #15021 bloque 2 — cierre: la dirección del
         direccion_indicaciones: 'Portería 3', contacto_nombre: 'Contacto de prueba', contacto_telefono: '0000000000',
       });
       expect(await acta(conFicha)).toEqual({
-        direccion_entrega: 'Calle de la ficha 1', direccion_id: null, direccion_municipio: 'Ciudad de la ficha',
+        direccion_entrega: null, direccion_id: null, direccion_municipio: null,
         direccion_indicaciones: null, contacto_nombre: await nombre(conFicha), contacto_telefono: null,
       });
       expect(await acta(sinNada)).toEqual({
         direccion_entrega: null, direccion_id: null, direccion_municipio: null,
         direccion_indicaciones: null, contacto_nombre: await nombre(sinNada), contacto_telefono: null,
       });
+    });
+  });
+
+  it('el lote hacia FLIT sigue copiando la dirección de la ficha: por defecto o por cambio, aunque la libreta tenga predeterminada', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const [porDefecto, porCambio] = [await ciaCon(m, 'flit'), await ciaCon(m, 'cliente')];
+      await m.tx`UPDATE clients SET address = 'Calle de la ficha 1', city = 'Ciudad de la ficha' WHERE id IN (${porDefecto}, ${porCambio})`;
+      await m.tx`INSERT INTO flito_cliente_direcciones (compania_id, alias, direccion, municipio, predeterminada, creado_por_id)
+        VALUES (${porCambio}, 'Bodega', 'Carrera de la libreta 2', 'Municipio de la libreta', true, ${m.mensajeroA})`;
+      const ts = [await tramite(m, { cia: porDefecto }), await tramite(m, { cia: porCambio })];
+      const ot = await mandarARecoger(m, ts);
+      for (const t of ts) await recoger(m, ot.item(t));
+      const r = await cerrarOt(ot.otId, {
+        firmante: FIRMANTE, pendientesComoNoEstaba: false,
+        cambiosAFlit: [{ companiaId: porCambio, motivoLlegadaId: await motivo(m) }],
+      }, ctxA(m), null);
+      expect(r.body.lotes.map((l) => l.destino)).toEqual(['flit', 'flit']);
+      for (const l of r.body.lotes) {
+        const [a] = await m.tx`SELECT direccion_entrega, direccion_id, direccion_municipio FROM flito_logistica_actas WHERE traslado_id = ${l.trasladoId}`;
+        expect({ ...a! }).toEqual({ direccion_entrega: 'Calle de la ficha 1', direccion_id: null, direccion_municipio: null });
+      }
     });
   });
 });

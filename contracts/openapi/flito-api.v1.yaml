@@ -52039,6 +52039,8 @@ paths:
                     "$ref": "#/components/schemas/Forma-1e490e0dd3"
                   avisoSinProveedor:
                     type: boolean
+                  avisoLiquidado:
+                    type: boolean
                 required:
                   - resultado
                   - fila
@@ -52366,6 +52368,8 @@ paths:
                 properties:
                   fila:
                     "$ref": "#/components/schemas/Forma-1e490e0dd3"
+                  avisoLiquidado:
+                    type: boolean
                 required:
                   - fila
         "400":
