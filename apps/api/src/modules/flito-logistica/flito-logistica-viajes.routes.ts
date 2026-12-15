@@ -29,6 +29,7 @@ import {
   MAX_LT_POR_OPERACION, TramiteNoEncontradoError, ViajeLogisticaError, ViajeNoEncontradoError, listar, quitar,
   registrar, registrarMasivo, type ItemMasivo, type RechazoMasivo,
 } from './flito-logistica-viajes.service.js';
+import { buscarMesProveedor } from './flito-logistica-mes-proveedor.service.js';
 import { normPlaca } from './flito-logistica.aprobado.js';
 import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.idempotencia.js';
 import { viajesMasivoLimiter } from '../../shared/middleware/rateLimiter.js';
@@ -172,7 +173,7 @@ router.get('/viajes/opciones', soloSinEnlace(), exigirFuncion('logistica.viajes.
 
 /**
  * ADR-0065 PR 2 (Épica #15055): mes del proveedor — solo lectura, cobrado a clientes. Guarda del reporte de costos;
- * cerrada a todo enlace. Stub contract-first: Zod + vacío tipado hasta `flito-logistica-mes-proveedor.service.ts`.
+ * cerrada a todo enlace. Servicio: `flito-logistica-mes-proveedor.service.ts` (R29–R36).
  */
 const mesAnio = z.string({ error: mensajesDeTipo({ tipo: 'debe ser texto' }) })
   .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'debe ser un mes YYYY-MM');
@@ -189,20 +190,7 @@ router.post('/viajes/mes/buscar', soloSinEnlace(), exigirFuncion('finanzas.repor
     res.status(400).json({ error: mensajeDe(parsed.error), codigo: CODIGO_VIAJE_LOGISTICA.DATOS_INVALIDOS });
     return;
   }
-  // Stub: mes vacío tipado (R35). El servicio real calcula mes por defecto en Bogotá y pagina.
-  const mes = parsed.data.mes ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit' }).format(new Date());
-  const cuerpo: MesProveedorDto = {
-    generadoEn: new Date().toISOString(),
-    mes,
-    gestor: parsed.data.gestor,
-    proveedor: null,
-    totalCobrado: 0,
-    cantidad: 0,
-    lineas: [],
-    pagina: parsed.data.pagina ?? 1,
-    porPagina: 50,
-    proveedores: [],
-  };
+  const cuerpo: MesProveedorDto = await buscarMesProveedor(parsed.data);
   res.set('Cache-Control', 'no-store');
   res.json(cuerpo);
 });

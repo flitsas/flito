@@ -612,7 +612,9 @@ router.post('/muro/buscar', soloSinEnlace(), exigirFuncion('logistica.recogida.v
   const parsed = buscarMuroSchema.safeParse(req.body ?? {});
   if (!parsed.success) { responder400(res, parsed.error); return; }
   res.set('Cache-Control', 'no-store');
-  const r = await ejecutar(res, async () => muroCuenta(parsed.data));
+  // ADR-0065 R38: `viajesAdicionales` solo con `logistica.viajes.ver` (batch en `.muro.ts`).
+  const puedeVerViajes = (await funcionesConcedidas(req, ['logistica.viajes.ver'])).has('logistica.viajes.ver');
+  const r = await ejecutar(res, async () => muroCuenta(parsed.data, { puedeVerViajes }));
   if (r) res.json(r);
 });
 
