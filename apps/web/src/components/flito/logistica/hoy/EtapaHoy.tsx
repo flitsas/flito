@@ -1,5 +1,5 @@
 // Épica #15021 (bloque 1) — pestaña «Hoy» de Logística: lo que se recoge hoy (spec UX v2.1, diseño §3.5–§3.8).
-// Lo aprobado entra solo a «Pendientes»; Operaciones marca lo que se recoge y lo manda con un mensajero por OT. Cada
+// Lo entregado y lo aprobado entra solo a «Pendientes»; Operaciones marca lo que se recoge y lo manda con un mensajero por OT. Cada
 // envío es una recogida con su número, su hora y su estado; se puede devolver un documento, liberar una OT o cambiar el
 // mensajero mientras no haya empezado.
 //
@@ -612,7 +612,7 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
         : nFiltros === 0
           ? <Vacio icono="check" texto="No queda nada pendiente."
             detalle={anteriores.length || deHoy.length ? 'Lo que se apruebe desde ahora aparece aquí para la siguiente recogida.'
-              : 'Lo que hay llega por correo a FLIT o lo gestiona el cliente. Lo que se apruebe aparece aquí al momento.'} />
+              : 'Lo que hay llega por correo a FLIT o lo gestiona el cliente. Lo que se entregue o se apruebe aparece aquí al momento.'} />
           : nFiltros === 1 && filtros.alerta
             ? <Vacio icono="check" texto={`Ningún documento pendiente lleva ${umbral} días hábiles o más esperando.`} accion={botonLimpiar('Ver todos')} />
             : <Vacio icono="check" texto="Ningún documento coincide con los filtros." accion={botonLimpiar('Limpiar filtros')} />;
@@ -621,7 +621,7 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
     ? `Se ven ${plural(seleccionables.length, 'documento que gestiona el cliente', 'documentos que gestiona el cliente')}.`
     : textoLineaLista(cifras, listas?.pendientes.length ?? 0, nFiltros, puedeOperar);
   const lineaCabecera = puedeOperar
-    ? 'Lo aprobado entra solo a «Pendientes». Marque lo que se recoge y pulse «Mandar a recoger»: cada envío es una recogida, con su mensajero. Puede mandar varias en el día.'
+    ? 'Lo entregado y lo aprobado entra solo a «Pendientes». Marque lo que se recoge y pulse «Mandar a recoger»: cada envío es una recogida, con su mensajero. Puede mandar varias en el día.'
     : puedeAsignar
       ? 'Puede consultar las recogidas y cambiar su mensajero; mandar a recoger requiere el permiso de Operaciones.'
       : 'Puede consultar las recogidas; mandar a recoger o cambiar el mensajero requiere el permiso de Operaciones.';

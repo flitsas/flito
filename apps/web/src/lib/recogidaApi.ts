@@ -7,10 +7,11 @@
 // proveedor), el año, la fecha del festivo y el código del organismo (no es PII). El envío lleva `Idempotency-Key`
 // (una por intento, reutilizada al reintentar el mismo cuerpo).
 import type {
-  AccionDocumentosCuerpo, AccionDocumentosRespuesta, CambiarMensajeroCuerpo, DevolucionCuerpo, DevolucionDto, EnvioCuerpo,
-  EnvioRecogidaDto, FestivoCuerpo, FestivoDto, FiltrosHoyCuerpo, HoyRecogidaDto, ItemOtDto, MensajerosProveedorDto,
-  NovedadRecogidaDto, OrganismoEnRutaCuerpo, OrganismoEnRutaDto, OrganismoRutaDto, OtRecogidaDto, ParametrosRecogidaCuerpo,
-  ParametrosRecogidaDto, ResolverNovedadCuerpo,
+  AccionDocumentosCuerpo, AccionDocumentosRespuesta, AgregarACuentaCuerpo, AgregarACuentaDto, BuscarMuroCuentaCuerpo,
+  CambiarMensajeroCuerpo, DevolucionCuerpo, DevolucionDto, EnvioCuerpo, EnvioRecogidaDto, FestivoCuerpo, FestivoDto,
+  FiltrosHoyCuerpo, HoyRecogidaDto, ItemOtDto, MensajerosProveedorDto, MuroCuentaDto, NovedadRecogidaDto,
+  OrganismoEnRutaCuerpo, OrganismoEnRutaDto, OrganismoRutaDto, OtRecogidaDto, ParametrosRecogidaCuerpo,
+  ParametrosRecogidaDto, QuitarDeCuentaCuerpo, QuitarDeCuentaDto, ResolverNovedadCuerpo,
 } from '@operaciones/shared-types';
 import { api } from './api';
 
@@ -42,4 +43,8 @@ export const recogidaApi = {
   resolverNovedad: (id: string, cuerpo: ResolverNovedadCuerpo) =>
     api.post<NovedadRecogidaDto>(`${RECOGIDA}/novedades/${encodeURIComponent(id)}/resolver`, cuerpo),
   itemsDeOt: (otId: string) => api.get<ItemOtDto[]>(`${RECOGIDA}/ots/${encodeURIComponent(otId)}/items`),
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta. Los tres son POST: la placa y los filtros van en el cuerpo.
+  buscarMuroCuenta: (cuerpo: BuscarMuroCuentaCuerpo) => api.post<MuroCuentaDto>(`${RECOGIDA}/muro/buscar`, cuerpo),
+  agregarACuenta: (cuerpo: AgregarACuentaCuerpo) => api.post<AgregarACuentaDto>(`${RECOGIDA}/muro/agregar`, cuerpo),
+  quitarDeCuenta: (cuerpo: QuitarDeCuentaCuerpo) => api.post<QuitarDeCuentaDto>(`${RECOGIDA}/muro/quitar`, cuerpo),
 };
