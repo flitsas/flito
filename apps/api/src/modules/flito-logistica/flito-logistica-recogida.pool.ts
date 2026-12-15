@@ -1,7 +1,8 @@
 // Épica #15021 (ADR-0062 a.1 y a.2; diseño §3.3–§3.5 y §3.8) — El pool de «Hoy»: una fila por documento esperado, con
 // su situación, sus días hábiles y su alerta. Se DERIVA al leer: no hay corte, ni instantánea, ni contador guardado.
 //
-//   · Entrada: `tramiteEnLogisticaSql` + LT/placa esperadas (`flito-logistica.elegibilidad.ts`, única definición).
+//   · Entrada: `tramiteEnLogisticaSql` + documentos esperados del catálogo (`documentoEsperadoSql` y `D`, Épica #15055
+//     B1a, ADR-0063; `flito-logistica.elegibilidad.ts`, única definición).
 //   · Situaciones (§3.5), en orden, gana la primera: in_house → en_ot → por_correo → bloqueado → por_correo (derivado,
 //     organismo fuera de ruta) → por_enviar.
 //   · Días (D4): hábiles desde la entrada, con los festivos de Operaciones; no se reinician con «No estaba» ni con una
@@ -11,8 +12,7 @@
 //
 // PII (regla 14): ni propietario ni cédula. La placa viaja solo en el cuerpo de la respuesta, como en la consola.
 // Alcance: al proveedor, solo lo de su proveedor, con el mismo filtro de la consola (`condicionTramitesLogistica`).
-import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type {
   BloqueoHoy, CifrasHoyDto, DocumentoHoyDto, FacetasHoyDto, FiltrosHoyCuerpo, HoyRecogidaDto, LlaveDocumento, SituacionHoy,
   TipoDocumentoRecogida, TipoExclusionRecogida,
@@ -28,8 +28,10 @@ import { condicionTramitesLogistica } from './flito-logistica.alcance.js';
 import type { DbOrTx } from './flito-logistica.base.js';
 import { cuentaParaAlerta, diasDesdeEntrada, esDiaHabil, fechaBogota, type Festivos } from './flito-logistica.dias-habiles.js';
 import {
-  claveDocumento, fechaEntradaSql, ltEsperadaSql, placaEsperadaSql, tiposTramiteConPlaca, tramiteEnLogisticaSql,
+  ESTADOS_ESPERADOS_HOY, claveDocumento, clavesPorDefecto, documentoEsperadoSql, fechaEntradaSql, tiposTramiteConPlaca,
+  tramiteEnLogisticaSql,
 } from './flito-logistica.elegibilidad.js';
+import { mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe } from './flito-logistica-documentos-catalogo.service.js';
 import { ESTADOS_OT_ABIERTA, festivosEntre, nombreParaAlcance, otsDeHoySql, otsDto, recogidasResumen } from './flito-logistica-recogida.ots.js';
 import { leerParametros } from './flito-logistica-recogida.service.js';
 
@@ -55,6 +57,9 @@ export interface OtPool {
 export interface DocumentoPool {
   tramiteId: string;
   tipoDocumento: TipoDocumentoRecogida;
+  /** Del catálogo (ADR-0063): también el de una entrada inactiva, si el documento está materializado. */
+  nombreDocumento: string;
+  ordenDocumento: number;
   documentoId: string | null;
   documentoEstado: string | null;
   idFlit: string;
@@ -102,12 +107,10 @@ function situacionDe(d: Omit<DocumentoPool, 'situacion' | 'bloqueo'>): { situaci
  */
 export async function documentosDelPool(exec: DbOrTx, o: { tramiteIds?: string[]; alcance?: AlcanceResuelto } = {}): Promise<DocumentoPool[]> {
   if (o.tramiteIds && !o.tramiteIds.length) return [];
-  const tipos = await tiposTramiteConPlaca(exec);
-  const lt = alias(flitoLogisticaDocumentos, 'lt');
-  const pl = alias(flitoLogisticaDocumentos, 'pl');
+  const [catalogo, tiposConPlaca] = [await mapaCatalogoDocumentos(exec), await tiposTramiteConPlaca(exec)];
   const conds: Array<SQL | undefined> = [
     tramiteEnLogisticaSql(),
-    or(ltEsperadaSql(lt), placaEsperadaSql(pl, lt, tipos)),
+    documentoEsperadoSql(),
     o.tramiteIds ? inArray(flitoTramites.id, o.tramiteIds) : undefined,
     o.alcance ? condicionTramitesLogistica(o.alcance) : undefined,
   ];
@@ -119,16 +122,23 @@ export async function documentosDelPool(exec: DbOrTx, o: { tramiteIds?: string[]
     proveedorNombre: flitoProveedores.nombre,
     creadoEn: sql<Date>`COALESCE(${flitoTramites.fechaCreacionFlit}, ${flitoTramites.createdAt})`.mapWith(flitoTramites.createdAt),
     entroEn: sql<Date>`${fechaEntradaSql()}`.mapWith(flitoTramites.createdAt),
-    llevaPlaca: tipos.length ? sql<boolean>`${inArray(flitoTramites.tipoTramite, tipos)}` : sql<boolean>`false`,
-    ltId: lt.id, ltEstado: lt.estado, ltOrganismo: lt.organismoCodigo,
-    plId: pl.id, plEstado: pl.estado, plOrganismo: pl.organismoCodigo,
   }).from(flitoTramites)
     .innerJoin(clients, eq(clients.id, flitoTramites.companiaId))
     .innerJoin(vehicles, eq(vehicles.id, flitoTramites.vehiculoId))
     .leftJoin(flitoProveedores, eq(flitoProveedores.id, clients.flitoProveedorLogisticaId))
-    .leftJoin(lt, and(eq(lt.tramiteId, flitoTramites.id), eq(lt.tipo, 'licencia_transito')))
-    .leftJoin(pl, and(eq(pl.tramiteId, flitoTramites.id), eq(pl.tipo, 'placa')))
     .where(and(...conds));
+
+  // Los documentos ya materializados de esos trámites (todos: el estado decide si el trámite «ya salió»).
+  const D = flitoLogisticaDocumentos;
+  const materializados = await enTrozos(filas.map((f) => f.tramiteId), (ids) => exec.select({
+    tramiteId: D.tramiteId, id: D.id, tipo: D.tipo, estado: D.estado, organismoCodigo: D.organismoCodigo,
+  }).from(D).where(inArray(D.tramiteId, ids)));
+  const docsDe = new Map<string, typeof materializados>();
+  for (const d of materializados) {
+    if (!d.tramiteId) continue;
+    const xs = docsDe.get(d.tramiteId);
+    if (xs) xs.push(d); else docsDe.set(d.tramiteId, [d]);
+  }
 
   type Base = Omit<DocumentoPool, 'situacion' | 'bloqueo' | 'exclusion' | 'ot' | 'organismoNombre' | 'enRuta'>;
   const bases: Base[] = [];
@@ -138,13 +148,22 @@ export async function documentosDelPool(exec: DbOrTx, o: { tramiteIds?: string[]
       companiaNombre: f.companiaNombre, proveedorLogisticaId: f.proveedorId,
       proveedorNombre: f.proveedorId === null ? null : f.proveedorNombre, tramiteCreadoEn: f.creadoEn, entroEn: f.entroEn,
     };
-    const ltPendiente = f.ltId === null || f.ltEstado === 'generado';
-    if (f.ltId === null || f.ltEstado === 'generado' || f.ltEstado === 'gestion_cliente') {
-      bases.push({ ...comun, tipoDocumento: 'licencia_transito', documentoId: f.ltId, documentoEstado: f.ltEstado, organismoCodigo: f.ltOrganismo ?? f.organismoTramite });
+    const doc = (clave: string) => ({ tipoDocumento: clave, nombreDocumento: nombreDocumentoDe(catalogo, clave), ordenDocumento: ordenDocumentoDe(catalogo, clave) });
+    const propios = docsDe.get(f.tramiteId) ?? [];
+    const delTramite: Base[] = [];
+    // Materializados que siguen esperados: cualquier clave, aunque su entrada esté inactiva o ya no sea por defecto.
+    for (const d of propios) {
+      if (!ESTADOS_ESPERADOS_HOY.includes(d.estado)) continue;
+      delTramite.push({ ...comun, ...doc(d.tipo), documentoId: d.id, documentoEstado: d.estado, organismoCodigo: d.organismoCodigo ?? f.organismoTramite });
     }
-    if (f.llevaPlaca && (f.plEstado === 'generado' || f.plEstado === 'gestion_cliente' || (f.plId === null && ltPendiente))) {
-      bases.push({ ...comun, tipoDocumento: 'placa', documentoId: f.plId, documentoEstado: f.plEstado, organismoCodigo: f.plOrganismo ?? f.organismoTramite });
+    // Virtuales de `D`: solo si el trámite no ha salido (ningún documento fuera de `generado`).
+    if (propios.every((d) => d.estado === 'generado')) {
+      const tiene = new Set(propios.map((d) => d.tipo));
+      for (const c of clavesPorDefecto(catalogo, tiposConPlaca, f.tipoTramite)) {
+        if (!tiene.has(c)) delTramite.push({ ...comun, ...doc(c), documentoId: null, documentoEstado: null, organismoCodigo: f.organismoTramite });
+      }
     }
+    bases.push(...delTramite.sort((a, b) => a.ordenDocumento - b.ordenDocumento || a.tipoDocumento.localeCompare(b.tipoDocumento)));
   }
 
   const docIds = bases.flatMap((b) => (b.documentoId ? [b.documentoId] : []));
@@ -213,7 +232,8 @@ type DocumentoHoyInterno = DocumentoHoyDto & { ot?: DocumentoHoyDto['ot'] & { or
 function aDto(d: DocumentoPool, dias: number, umbral: number, alcance: AlcanceResuelto): DocumentoHoyInterno {
   const alerta = cuentaParaAlerta(d.situacion) && dias >= umbral;
   return {
-    tramiteId: d.tramiteId, tipoDocumento: d.tipoDocumento, documentoId: d.documentoId, idFlit: d.idFlit, placa: d.placa,
+    tramiteId: d.tramiteId, tipoDocumento: d.tipoDocumento, nombreDocumento: d.nombreDocumento, ordenDocumento: d.ordenDocumento,
+    documentoId: d.documentoId, idFlit: d.idFlit, placa: d.placa,
     tipoTramite: d.tipoTramite, companiaId: d.companiaId, companiaNombre: d.companiaNombre,
     organismoCodigo: d.organismoCodigo, organismoNombre: d.organismoNombre,
     proveedorLogisticaId: d.proveedorLogisticaId, proveedorNombre: d.proveedorNombre,
@@ -294,7 +314,9 @@ function facetasDe(docs: readonly DocumentoHoyInterno[]): FacetasHoyDto {
   }));
   const organismos = [...contar(docs, (d) => d.organismoCodigo).entries()]
     .map(([codigo, { total, d }]) => ({ codigo, nombre: d.organismoNombre ?? codigo, total }));
-  const tiposDocumento = [...contar(docs, (d) => d.tipoDocumento).entries()].map(([tipo, { total }]) => ({ tipo, total }));
+  const tiposDocumento = [...contar(docs, (d) => d.tipoDocumento).entries()]
+    .sort(([, x], [, y]) => x.d.ordenDocumento - y.d.ordenDocumento)
+    .map(([tipo, { total, d }]) => ({ tipo, nombre: d.nombreDocumento, total }));
   const porNombre = <T extends { total: number }>(xs: T[], n: (x: T) => string) => xs.sort((a, b) => n(a).localeCompare(n(b), 'es'));
   return {
     companias: porNombre(companias, (x) => x.nombre),
@@ -336,7 +358,7 @@ export async function poolHoy(
 
   const filtrados = base.filter(coincide(filtros))
     .sort((a, b) => b.dias - a.dias || a.entroEn.localeCompare(b.entroEn) || a.tramiteId.localeCompare(b.tramiteId)
-      || a.tipoDocumento.localeCompare(b.tipoDocumento));
+      || a.ordenDocumento - b.ordenDocumento || a.tipoDocumento.localeCompare(b.tipoDocumento));
   const ots = await otsDto(exec, otsDeHoySql(hoy), alcance, ahora);
   const recogidas = await recogidasResumen(exec, alcance, hoy);
   return {

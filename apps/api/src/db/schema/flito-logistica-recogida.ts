@@ -25,9 +25,8 @@ import {
 import { sql } from 'drizzle-orm';
 import {
   users, clients, organismosTransitoConfig, flitoTramites, flitoProveedoresLogistica, flitoLogisticaDocumentos,
-  flitoLogisticaMotivosLlegada,
+  flitoLogisticaMotivosLlegada, flitoLogisticaDocumentosCatalogo,
 } from '../schema.js';
-import { flitoLogisticaTipoDocEnum } from './_comunes.js';
 
 /** Un envío de Operaciones («Mandar a recoger»). Puede haber varios al día. */
 export const flitoLogisticaRecogidas = pgTable('flito_logistica_recogidas', {
@@ -107,7 +106,9 @@ export const flitoLogisticaRecogidaItems = pgTable('flito_logistica_recogida_ite
   documentoId: uuid('documento_id').notNull().references(() => flitoLogisticaDocumentos.id, { onDelete: 'restrict' }),
   /** Denormalizado: lecturas de la ruta sin un JOIN extra. */
   tramiteId: uuid('tramite_id').notNull().references(() => flitoTramites.id, { onDelete: 'restrict' }),
-  tipoDocumento: flitoLogisticaTipoDocEnum('tipo_documento').notNull(),
+  /** Clave del catálogo (0369, ADR-0063; antes el enum y el CHECK `ck_flito_log_rec_items_tipo`). */
+  tipoDocumento: varchar('tipo_documento', { length: 40 }).notNull()
+    .references(() => flitoLogisticaDocumentosCatalogo.clave, { onDelete: 'restrict', onUpdate: 'restrict' }),
   /** 'envio' | 'extra' (el envío, o un extra del mensajero en el bloque 2). */
   origen: varchar('origen', { length: 10 }).notNull(),
   /**
@@ -133,7 +134,7 @@ export const flitoLogisticaRecogidaItems = pgTable('flito_logistica_recogida_ite
   // Un documento se espera en una sola OT a la vez.
   docEsperadoUq: uniqueIndex('uq_flito_log_rec_items_doc_esperado').on(t.documentoId).where(sql`${t.estado} = 'esperado'`),
   otIdx: index('idx_flito_log_rec_items_ot').on(t.recogidaOtId, t.estado),
-  tipoCk: check('ck_flito_log_rec_items_tipo', sql`${t.tipoDocumento} IN ('licencia_transito','placa')`),
+  tipoIdx: index('idx_flito_log_rec_items_tipo').on(t.tipoDocumento),
   origenCk: check('ck_flito_log_rec_items_origen', sql`${t.origen} IN ('envio','extra')`),
   estadoCk: check('ck_flito_log_rec_items_estado', sql`${t.estado} IN ('esperado','recogido','no_estaba','devuelto','reubicado')`),
   marcadoCk: check('ck_flito_log_rec_items_marcado', sql`${t.estado} NOT IN ('recogido','no_estaba') OR ${t.marcadoEn} IS NOT NULL`),

@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NovedadRecogidaDto, ResolucionManualNovedad } from '@operaciones/shared-types';
 import { ApiError } from '../../../../lib/api';
 import { recogidaApi } from '../../../../lib/recogidaApi';
-import { cuandoMarca, NOMBRE_DOCUMENTO } from '../../../../lib/recogidaHoy';
+import { cuandoMarca } from '../../../../lib/recogidaHoy';
 import DataTable, { type ColumnaTabla } from '../../../flit/DataTable';
 import Placa from '../../../flit/Placa';
 import StatusChip from '../../../flit/StatusChip';
@@ -23,6 +23,7 @@ import { flitBtnSecondarySm } from '../../../flit/flitPageKit';
 import DialogoResolverNovedad from './DialogoResolverNovedad';
 import { ETIQUETA_NOVEDAD, TONO_NOVEDAD, objetoNovedad, quePaso } from './novedades';
 import { H2_HOY, TINTA_1, TINTA_2 } from './piezasHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 type Lectura = 'cargando' | 'ok' | 'error' | 'oculta';
 type Resultado = 'ok' | 'error' | 'cerrar';
@@ -50,7 +51,7 @@ function CeldaDocumento({ n }: { n: NovedadRecogidaDto }) {
       {compania && <span className={`mt-1 block text-sm ${TINTA_1}`}>{compania}</span>}
       {n.tipoDocumento && (
         <span className={`block text-xs ${TINTA_2}`}>
-          {NOMBRE_DOCUMENTO[n.tipoDocumento]}{n.tramite ? ` · ${n.tramite.tipo} ${n.tramite.numero}` : ''}
+          {nombreDocumento(n)}{n.tramite ? ` · ${n.tramite.tipo} ${n.tramite.numero}` : ''}
         </span>
       )}
     </span>

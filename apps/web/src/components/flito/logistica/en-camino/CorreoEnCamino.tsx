@@ -8,13 +8,18 @@ import FlitAcordeon from '../../../flit/FlitAcordeon';
 import GradientButton from '../../../flit/GradientButton';
 import Placa, { formatoPlaca } from '../../../flit/Placa';
 import StatusChip from '../../../flit/StatusChip';
-import { NOMBRE_DOCUMENTO, cuandoMarca, fechaCorta, llaveDe, plural } from '../../../../lib/recogidaHoy';
+import { cuandoMarca, fechaCorta, llaveDe, plural } from '../../../../lib/recogidaHoy';
 import { hoyBogota } from '../../../../lib/tramos';
 import { DosLineas, TINTA_2 } from '../hoy/piezasHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 export const recibiblePorCorreo = (d: DocumentoPorCorreoDto) => d.compania.proveedorLogisticaId !== null;
 export const claveCorreo = (d: DocumentoPorCorreoDto) => llaveDe(d.llave);
-const etiqueta = (d: DocumentoPorCorreoDto) => `${NOMBRE_DOCUMENTO[d.llave.tipoDocumento]} ${formatoPlaca(d.placa)}`;
+/** El nombre del catálogo; la clave vive en la llave. Un DTO viejo sin nombre enseña la clave tal cual. */
+export const nombreDocCorreo = (d: DocumentoPorCorreoDto) =>
+  nombreDocumento({ nombreDocumento: d.nombreDocumento, tipoDocumento: d.llave.tipoDocumento });
+const nombreDe = nombreDocCorreo;
+const etiqueta = (d: DocumentoPorCorreoDto) => `${nombreDe(d)} ${formatoPlaca(d.placa)}`;
 
 function Porque({ d }: { d: DocumentoPorCorreoDto }) {
   const p = d.porque;
@@ -41,7 +46,7 @@ export default function CorreoEnCamino({ docs, puedeRecibir, sel, onSel, abierto
   const columnas: ColumnaTabla<DocumentoPorCorreoDto>[] = [
     { key: 'placa', header: 'Placa', render: (d) => <Placa placa={d.placa} /> },
     { key: 'tramite', header: 'Trámite', render: (d) => <DosLineas arriba={d.tipoTramite} abajo={`Trámite ${d.idFlit}`} /> },
-    { key: 'documento', header: 'Documento', render: (d) => NOMBRE_DOCUMENTO[d.llave.tipoDocumento] },
+    { key: 'documento', header: 'Documento', render: (d) => nombreDe(d) },
     {
       key: 'compania', header: 'Compañía',
       render: (d) => (recibiblePorCorreo(d) ? d.compania.nombre : (

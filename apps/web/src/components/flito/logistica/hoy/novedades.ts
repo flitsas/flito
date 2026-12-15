@@ -4,7 +4,8 @@
 import type { ChipTone } from '../../../flit/StatusChip';
 import { formatoPlaca } from '../../../flit/Placa';
 import type { NovedadRecogidaDto, TipoExclusionRecogida, TipoNovedadRecogida } from '@operaciones/shared-types';
-import { NOMBRE_DOCUMENTO_CORTO, fechaCorta } from '../../../../lib/recogidaHoy';
+import { fechaCorta } from '../../../../lib/recogidaHoy';
+import { enFrase, nombreDocumento } from '../../../../lib/documentosRecogida';
 
 export const ETIQUETA_NOVEDAD: Record<TipoNovedadRecogida, string> = {
   duplicado: 'Duplicado', recogido_excluido: 'Estaba excluido', extra_sin_tramite: 'Sin trámite', extra_reubicado: 'Cambió de OT',
@@ -61,8 +62,8 @@ export function quePaso(n: NovedadRecogidaDto): string {
 /** El texto del diálogo «Resolver la novedad» (spec §5.2). */
 export function preguntaDuplicado(n: NovedadRecogidaDto): string {
   const ant = n.contexto?.tipo === 'recogida_anterior' ? n.contexto : null;
-  const doc = n.tipoDocumento ? NOMBRE_DOCUMENTO_CORTO[n.tipoDocumento] : 'licencia';
-  const una = doc === 'placa' ? 'una placa' : `una ${doc}`;
-  return `${conPunto(`${n.mensajero.nombre} registró en ${n.organismo.nombre} ${una} que ya se había recogido ${cuandoAntes(ant?.fecha ?? null)}`)} `
+  // El nombre viene del catálogo (B1a); sin tipo, como antes, la licencia. Sin artículo: el género del nombre no se sabe.
+  const doc = n.tipoDocumento ? enFrase(nombreDocumento(n)) : 'licencia de tránsito';
+  return `${conPunto(`${n.mensajero.nombre} registró en ${n.organismo.nombre} el documento «${doc}» que ya se había recogido ${cuandoAntes(ant?.fecha ?? null)}`)} `
     + '¿Qué pasó con ese papel?';
 }

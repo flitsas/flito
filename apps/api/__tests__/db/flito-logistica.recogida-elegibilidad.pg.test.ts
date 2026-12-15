@@ -1,18 +1,21 @@
 // Épica #15021 (ADR-0062 a.1; diseño §3.3) — entrada a la logística y documentos esperados, contra PostgreSQL de verdad
 // dentro de una transacción con ROLLBACK (se SALTA sin TEST_DATABASE_URL): entrada derivada, [P-C], cierres históricos,
-// placa sin resucitar y materialización idempotente.
+// placa sin resucitar y materialización idempotente. Épica #15055, B1a (ADR-0063 §Reglas 2 y 3): documentos esperados
+// del catálogo (`D`), materializados de claves inactivas, trámite que ya salió, 409 de clave inactiva y hermanas de `D`.
 import { describe, it, expect, vi } from 'vitest';
 import express from 'express';
+import type { MundoRecogida } from '../helpers/recogida-mundo.js';
 import request from 'supertest';
 
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn() }));
 vi.mock('../../src/db/client.js', async () => (await import('../helpers/recogida-mundo.js')).clienteDbDePrueba);
 vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: vi.fn() }));
 
-const { HAY_BASE, compania, conMundo, documento, lt, parametros, placa, tramite } = await import('../helpers/recogida-mundo.js');
+const { HAY_BASE, compania, conMundo, documento, lt, parametros, placa, rechazo, sello, tramite } = await import('../helpers/recogida-mundo.js');
 const { db } = await import('../../src/db/client.js');
 const { clasificarLlaves } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.pool.js');
-const { asegurarDocumentos } = await import('../../src/modules/flito-logistica/flito-logistica.elegibilidad.js');
+const { asegurarDocumentos, DocumentoCatalogoInactivoError } = await import('../../src/modules/flito-logistica/flito-logistica.elegibilidad.js');
+const { poolHoy } = await import('../../src/modules/flito-logistica/flito-logistica-recogida.pool.js');
 const { testToken } = await import('../helpers/auth.js');
 const { default: parametrizacionRoutes } = await import('../../src/modules/flito-parametrizacion/flito-parametrizacion.routes.js');
 
@@ -20,7 +23,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/flito/parametrizacion', parametrizacionRoutes);
 
-type Llave = ReturnType<typeof lt> | ReturnType<typeof placa>;
+type Llave = { tramiteId: string; tipoDocumento: string };
 const clave = (l: Llave) => `${l.tramiteId}|${l.tipoDocumento}`;
 const HORA = 3_600_000;
 
@@ -144,6 +147,120 @@ describe.skipIf(!HAY_BASE)('Épica #15021 — materialización al primer toque (
       expect(r.sinDatos).toEqual([lt(t)]);
       expect(r.ids.size).toBe(0);
       expect((await m.tx`SELECT count(*)::int AS n FROM flito_logistica_documentos WHERE tramite_id = ${t}`)[0]!.n).toBe(0);
+    });
+  });
+});
+
+describe.skipIf(!HAY_BASE)('Épica #15055 B1a — documentos esperados del catálogo (ADR-0063 §Reglas 2 y 3)', () => {
+  /** Una entrada nueva del catálogo, dentro de la transacción del test. */
+  async function entrada(m: MundoRecogida, o: { porDefecto?: boolean; activo?: boolean; orden?: number } = {}) {
+    const clave = `doc_${sello()}`;
+    await m.tx`INSERT INTO flito_logistica_documentos_catalogo (clave, nombre, activo, por_defecto, orden)
+      VALUES (${clave}, ${`Documento ${clave}`}, ${o.activo ?? true}, ${o.porDefecto ?? false}, ${o.orden ?? 15})`;
+    return clave;
+  }
+  const de = (tramiteId: string, tipoDocumento: string): Llave => ({ tramiteId, tipoDocumento });
+
+  it('una entrada por defecto se espera como virtual en todo trámite que no ha salido, con su nombre y orden; una no por defecto, no', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const soat = await entrada(m, { porDefecto: true, orden: 15 });
+      const extra = await entrada(m, { porDefecto: false });
+      const t = await tramite(m);
+      const [l, s, x] = await enPool([lt(t), de(t, soat), de(t, extra)]);
+      expect(l?.situacion).toBe('por_enviar');
+      expect(s).toMatchObject({ situacion: 'por_enviar', documentoId: null, nombreDocumento: `Documento ${soat}`, ordenDocumento: 15 });
+      expect(x).toBeNull();
+      // En «Hoy», en el orden del catálogo (LT 10, la nueva 15) y con el nombre en la faceta.
+      const hoy = await poolHoy({ companiaIds: [m.ciaA] });
+      const delTramite = hoy.documentos.filter((d) => d.tramiteId === t);
+      expect(delTramite.map((d) => [d.tipoDocumento, d.nombreDocumento, d.ordenDocumento]))
+        .toEqual([['licencia_transito', 'Licencia de tránsito', 10], [soat, `Documento ${soat}`, 15]]);
+      expect(hoy.facetas.tiposDocumento.find((f) => f.tipo === soat)).toMatchObject({ nombre: `Documento ${soat}` });
+    });
+  });
+
+  it('LT sin la marca de por defecto: no hay virtual de LT, pero una LT ya en `generado` sigue esperada', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const soat = await entrada(m, { porDefecto: true });
+      await m.tx`UPDATE flito_logistica_documentos_catalogo SET por_defecto = false WHERE clave = 'licencia_transito'`;
+      const virtual = await tramite(m);
+      const materializada = await tramite(m);
+      await documento(m, materializada, { estado: 'generado' });
+      const [lv, sv, lm] = await enPool([lt(virtual), de(virtual, soat), lt(materializada)]);
+      expect(lv).toBeNull();
+      expect(sv?.situacion).toBe('por_enviar');
+      expect(lm?.situacion).toBe('por_enviar');
+    });
+  });
+
+  it('un documento materializado de una entrada inactiva sigue en el pool; un trámite que ya salió no recibe virtuales nuevos', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const apagada = await entrada(m, { activo: false });
+      const conFila = await tramite(m);
+      await m.tx`INSERT INTO flito_logistica_documentos (tramite_id, tipo, estado, organismo_codigo, compania_id, vehiculo_id)
+        SELECT t.id, ${apagada}, 'generado', t.organismo_codigo, t.compania_id, t.vehiculo_id FROM flito_tramites t WHERE t.id = ${conFila}`;
+      const soat = await entrada(m, { porDefecto: true });
+      const salio = await tramite(m);
+      await documento(m, salio, { estado: 'recogido' });
+      const [a, l, s] = await enPool([de(conFila, apagada), lt(salio), de(salio, soat)]);
+      expect(a).toMatchObject({ situacion: 'por_enviar', nombreDocumento: `Documento ${apagada}` });
+      expect(l).toBeNull();
+      expect(s).toBeNull();
+    });
+  });
+
+  it('trámite con un documento ya salido y otro aún en `generado`: sigue en el pool, pero sin virtuales de `D`', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const soat = await entrada(m, { porDefecto: true });
+      const mixto = await tramite(m);
+      await documento(m, mixto, { estado: 'recogido' });
+      await documento(m, mixto, { tipo: 'placa', estado: 'generado' });
+      const [placa, s] = await enPool([{ tramiteId: mixto, tipoDocumento: 'placa' }, de(mixto, soat)]);
+      expect(placa).not.toBeNull();
+      expect(s).toBeNull();
+    });
+  });
+
+  it('asegurarDocumentos: crea las hermanas de `D` que falten; clave inactiva sin fila → 409 (salvo lo físico); con fila, la devuelve', async () => {
+    await conMundo(async (m) => {
+      await parametros(m);
+      const soat = await entrada(m, { porDefecto: true });
+      const apagada = await entrada(m, { activo: false });
+      const t = await tramite(m);
+      const r = await db.transaction((tx) => asegurarDocumentos(tx, [lt(t)]));
+      expect(r.ids.has(clave(de(t, soat)))).toBe(true);
+      const tipos = (await m.tx`SELECT tipo FROM flito_logistica_documentos WHERE tramite_id = ${t} ORDER BY tipo`).map((d) => d.tipo);
+      expect(tipos.sort()).toEqual(['licencia_transito', soat].sort());
+
+      const e = await rechazo(db.transaction((tx) => asegurarDocumentos(tx, [de(t, apagada)])));
+      expect(e).toBeInstanceOf(DocumentoCatalogoInactivoError);
+      expect(e).toMatchObject({ status: 409, codigo: 'DOCUMENTO_CATALOGO_INACTIVO' });
+      const desconocida = await rechazo(db.transaction((tx) => asegurarDocumentos(tx, [de(t, 'no_existe_en_catalogo')], { fisico: true })));
+      expect(desconocida).toBeInstanceOf(DocumentoCatalogoInactivoError);
+
+      const fisico = await db.transaction((tx) => asegurarDocumentos(tx, [de(t, apagada)], { fisico: true }));
+      expect(fisico.ids.has(clave(de(t, apagada)))).toBe(true);
+      // Con fila previa se devuelve aunque la entrada esté inactiva.
+      const otraVez = await db.transaction((tx) => asegurarDocumentos(tx, [de(t, apagada)]));
+      expect(otraVez.ids.get(clave(de(t, apagada)))).toBe(fisico.ids.get(clave(de(t, apagada))));
+    });
+  });
+
+  it('B1a: la placa por tipo de trámite sigue funcionando junto a los documentos por defecto', async () => {
+    await conMundo(async (m) => {
+      await parametros(m, { tipos: ['Traspaso'] });
+      const soat = await entrada(m, { porDefecto: true });
+      const t = await tramite(m, { tipoTramite: 'Traspaso' });
+      const [l, p, s] = await enPool([lt(t), placa(t), de(t, soat)]);
+      expect([l?.situacion, p?.situacion, s?.situacion]).toEqual(['por_enviar', 'por_enviar', 'por_enviar']);
+      // Desactivar la placa en el catálogo la saca también de la lista (solo se crean claves activas).
+      await m.tx`UPDATE flito_logistica_documentos_catalogo SET activo = false WHERE clave = 'placa'`;
+      const [p2] = await enPool([placa(t)]);
+      expect(p2).toBeNull();
     });
   });
 });

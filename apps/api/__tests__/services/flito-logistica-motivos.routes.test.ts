@@ -120,6 +120,8 @@ describe('HU #14123 — ?soloActivos=true también lo abre quien registra el via
 
     const sinQuery = await request(app).get(URL).set('Authorization', `Bearer ${token}`);
     expect(sinQuery.status).toBe(403);
+    // Épica #15055 (ADR-0063 Q3): la función se llama ahora «Gestionar catálogos de Logística».
+    expect(sinQuery.body.error).toContain('«Gestionar catálogos de Logística»');
     expect(sinQuery.body.funcion).toBe(FUNCION);
 
     const falso = await request(app).get(`${URL}?soloActivos=false`).set('Authorization', `Bearer ${token}`);

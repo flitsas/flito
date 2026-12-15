@@ -9,8 +9,9 @@ import { MAX_MOTIVO_RECOGIDA, type DocumentoHoyDto } from '@operaciones/shared-t
 import FlitModal from '../../../flit/FlitModal';
 import Placa, { formatoPlaca } from '../../../flit/Placa';
 import { flitBtnPrimary, flitBtnSecondary, flitInp } from '../../../flit/flitPageKit';
-import { NOMBRE_DOCUMENTO, llaveDe, plural } from '../../../../lib/recogidaHoy';
+import { llaveDe, plural } from '../../../../lib/recogidaHoy';
 import { Botonera, ROTULO, TINTA_1, TINTA_2 } from './piezasHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 export type AccionConMotivo = 'in_house' | 'por_correo';
 
@@ -49,7 +50,7 @@ export default function ModalMotivoAccion({ accion, docs, ocupado, error, onCerr
   const uno = docs.length === 1 ? docs[0] : null;
   return (
     <FlitModal title={t.titulo}
-      antetitulo={uno ? `${NOMBRE_DOCUMENTO[uno.tipoDocumento]} · ${uno.placa ? formatoPlaca(uno.placa) : 'sin placa'}` : plural(docs.length, 'documento', 'documentos')}
+      antetitulo={uno ? `${nombreDocumento(uno)} · ${uno.placa ? formatoPlaca(uno.placa) : 'sin placa'}` : plural(docs.length, 'documento', 'documentos')}
       icono={t.icono} onClose={onCerrar} cierreBloqueado={ocupado}>
       {uno ? (
         <p className={`m-0 text-sm ${TINTA_2}`}>
@@ -62,7 +63,7 @@ export default function ModalMotivoAccion({ accion, docs, ocupado, error, onCerr
             <li key={llaveDe(d)} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[color:var(--color-divider)] px-3 py-2 text-sm last:border-b-0">
               {d.placa ? <Placa placa={d.placa} /> : <span className={TINTA_2}>Sin placa</span>}
               <span className="min-w-0 flex-1">
-                <span className={`block ${TINTA_1}`}>{NOMBRE_DOCUMENTO[d.tipoDocumento]}</span>
+                <span className={`block ${TINTA_1}`}>{nombreDocumento(d)}</span>
                 <span className={`block text-xs ${TINTA_2}`}>{d.companiaNombre} · Trámite {d.idFlit}</span>
               </span>
             </li>

@@ -21,6 +21,5 @@ export const vehicleTypeEnum = pgEnum('vehicle_type', ['tractomula', 'camion', '
 export const fuelTypeEnum = pgEnum('fuel_type', ['acpm', 'gasolina', 'gas', 'electrico', 'hibrido']);
 export const docEstadoEnum = pgEnum('doc_estado', ['vigente', 'por_vencer', 'vencido', 'archivado']);
 
-// Lo evalúan al cargar `flito-logistica.ts` (documentos) y `flito-logistica-recogida.ts` (ítems, Épica #15021).
-// Espejo de dominio: `TipoDocumentoLogistica` en packages/shared-types/src/flito-logistica.ts (fuente única).
-export const flitoLogisticaTipoDocEnum = pgEnum('flito_logistica_tipo_doc', ['licencia_transito', 'placa', 'otro']);
+// `flito_logistica_tipo_doc` se retiró en la 0369 (Épica #15055, ADR-0063): el tipo de un documento de recogida es la
+// clave de `flito_logistica_documentos_catalogo` (schema/flito-logistica.ts).

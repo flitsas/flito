@@ -20,7 +20,7 @@
 //   · Sin propietario, cédula ni contacto del titular: placa y compañía, como «Hoy» del bloque 1 (sin `logPiiAccess`).
 import { and, asc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
-  ExtraParadaDto, ItemOtDto, ItemParadaDto, MarcarItemCuerpo, ParadaRutaDto, PrevioExtra, ResultadoExtra, TipoDocumentoRecogida,
+  ExtraParadaDto, ItemOtDto, ItemParadaDto, MarcarItemCuerpo, ParadaRutaDto, PrevioExtra, ResultadoExtra,
   DestinoLogistica, EscaneoCuerpo, EstadoItemParada, OrigenItemRecogida,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
@@ -31,6 +31,7 @@ import {
 import { AlcanceAjenoError, condicionPorProveedor } from '../../shared/alcance-filas.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { patearDespachoPush } from '../flito-avisos/flito-avisos-push.despacho.js';
+import { nombreDocumentoSql } from './flito-logistica-documentos-catalogo.service.js';
 import { LogisticaError, log, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
 import { dePlaca, leerEscaneo, type Lectura } from './flito-logistica.escaneo.js';
 import { buscarIdempotencia, guardarIdempotencia } from './flito-logistica.idempotencia.js';
@@ -183,6 +184,7 @@ export async function bloquearOtsDeRuta(tx: Tx, otId: string, otras: readonly st
 export async function itemsParadaDe(exec: DbOrTx, donde: SQL): Promise<Array<ItemParadaDto & { otId: string; documentoId: string }>> {
   const filas = await exec.select({
     otId: I.recogidaOtId, documentoId: I.documentoId, itemId: I.id, tramiteId: I.tramiteId, tipoDocumento: I.tipoDocumento,
+    nombreDocumento: nombreDocumentoSql(I.tipoDocumento),
     placa: vehicles.plate, companiaId: clients.id, companiaNombre: clients.name, logisticaDestino: clients.logisticaDestino,
     estado: I.estado, origen: I.origen, marcadoEn: I.marcadoEn,
   }).from(I)
@@ -194,7 +196,7 @@ export async function itemsParadaDe(exec: DbOrTx, donde: SQL): Promise<Array<Ite
   return filas.map((f) => ({
     otId: f.otId, documentoId: f.documentoId, itemId: f.itemId, tramiteId: f.tramiteId,
     // `vehicles.plate` admite NULL en el esquema; un trámite en logística siempre trae placa (el contrato es `string`).
-    tipoDocumento: f.tipoDocumento as TipoDocumentoRecogida, placa: f.placa ?? '',
+    tipoDocumento: f.tipoDocumento, nombreDocumento: f.nombreDocumento, placa: f.placa ?? '',
     compania: { id: f.companiaId, nombre: f.companiaNombre, logisticaDestino: f.logisticaDestino as DestinoLogistica },
     estado: f.estado as EstadoItemParada, origen: f.origen as OrigenItemRecogida, marcadoEn: f.marcadoEn ? f.marcadoEn.toISOString() : null,
   }));
@@ -291,7 +293,7 @@ export async function itemsDeOt(otId: string, alcance: AlcanceResuelto): Promise
   if (!ot) throw new OtNoEncontradaError();
   const items = await itemsParadaDe(db, and(eq(I.recogidaOtId, otId), inArray(I.estado, [...ESTADOS_ITEM_VIVOS]))!);
   return items.map((x) => ({
-    itemId: x.itemId, tramiteId: x.tramiteId, tipoDocumento: x.tipoDocumento, placa: x.placa, companiaNombre: x.compania.nombre,
+    itemId: x.itemId, tramiteId: x.tramiteId, tipoDocumento: x.tipoDocumento, nombreDocumento: x.nombreDocumento, placa: x.placa, companiaNombre: x.compania.nombre,
     estado: x.estado, origen: x.origen, marcadoEn: x.marcadoEn,
   }));
 }

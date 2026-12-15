@@ -163,7 +163,7 @@ export async function recibirPorCorreo(cuerpo: RecepcionCorreoCuerpo, ctx: Logis
       if (mixtas.length) throw new TrasladoCompaniaMixtaError(mixtas.map((x) => x.id), mixtas.map((x) => x.llave));
 
       // 2. Materializa (compañías FOR SHARE) y bloquea; nueva verificación con los documentos bloqueados.
-      const { ids, sinDatos } = await asegurarDocumentos(tx, todas);
+      const { ids, sinDatos } = await asegurarDocumentos(tx, todas, { fisico: true }); // la recepción no se bloquea por el catálogo (ADR-0063 §4)
       // Decisión N2: un trámite sin organismo o sin compañía no se materializa; para la recepción, no está pendiente.
       if (sinDatos.length) throw new DocumentoNoPendienteError(sinDatos);
       const idDe = (l: LlaveDocumento): string => ids.get(claveDocumento(l))!;

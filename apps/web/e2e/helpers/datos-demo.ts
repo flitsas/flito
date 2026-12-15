@@ -191,8 +191,12 @@ export const LT_DEMO = {
 // recogida, de una compañía que recibe directo) y Bogotá está por empezar. Organismos con su nombre real (entidad pública).
 const MARCADA_EN_DEMO = '2026-10-21T15:20:00.000Z';
 const ciaRuta = (k: 0 | 1 | 2, logisticaDestino: 'flit' | 'cliente') => ({ id: 901 + k, nombre: EMPRESAS_DEMO[k], logisticaDestino });
+/** Épica #15055, B1a: el nombre y el orden de cada documento vienen del catálogo en el DTO (espejo de la siembra 0369). */
+export const NOMBRE_DOC_DEMO = { licencia_transito: 'Licencia de tránsito', placa: 'Placa' } as const;
+export const catalogoDocDemo = (t: keyof typeof NOMBRE_DOC_DEMO) => ({ nombreDocumento: NOMBRE_DOC_DEMO[t], ordenDocumento: t === 'placa' ? 20 : 10 });
+
 const docRuta = (i: number, placa: 0 | 1 | 2 | 3, compania: ReturnType<typeof ciaRuta>, tipoDocumento: 'licencia_transito' | 'placa', recogido = false) => ({
-  itemId: `item-ruta-demo-${i}`, tramiteId: `tram-ruta-demo-${placa + 1}`, tipoDocumento, placa: DATOS_DEMO.placas[placa], compania,
+  itemId: `item-ruta-demo-${i}`, tramiteId: `tram-ruta-demo-${placa + 1}`, tipoDocumento, nombreDocumento: NOMBRE_DOC_DEMO[tipoDocumento], placa: DATOS_DEMO.placas[placa], compania,
   estado: recogido ? 'recogido' : 'esperado', origen: 'envio', marcadoEn: recogido ? MARCADA_EN_DEMO : null,
 });
 
@@ -1258,7 +1262,7 @@ const ORGANISMO_MANIZALES_TRAMOS_DEMO = { codigo: '17001', nombre: ORGANISMOS_RE
 const ORGANISMO_BOGOTA_TRAMOS_DEMO = { codigo: '11001', nombre: ORGANISMOS_REALES[1] };
 const docEnCaminoDemo = (n: 1 | 2, placa: string, compania: { id: number; nombre: string }) => ({
   documentoId: `doc-cam-demo-${n}`, trasladoId: 'tras-cam-demo-1', tramiteId: `tram-cam-demo-${n}`, idFlit: `FLIT-DEMO-40${n}`,
-  tipoTramite: 'Traspaso', tipoDocumento: 'licencia_transito', placa, compania, organismo: ORGANISMO_MANIZALES_TRAMOS_DEMO,
+  tipoTramite: 'Traspaso', tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa, compania, organismo: ORGANISMO_MANIZALES_TRAMOS_DEMO,
   salioEn: '2026-10-21T14:20:00.000Z', noLlego: null,
 });
 
@@ -1272,7 +1276,7 @@ export const LOGISTICA_EN_CAMINO_DEMO = {
     ],
   }],
   porCorreo: [{
-    llave: { tramiteId: 'tram-cam-demo-3', tipoDocumento: 'licencia_transito' }, documentoId: null, idFlit: 'FLIT-DEMO-403',
+    llave: { tramiteId: 'tram-cam-demo-3', tipoDocumento: 'licencia_transito' }, nombreDocumento: 'Licencia de tránsito', documentoId: null, idFlit: 'FLIT-DEMO-403',
     tipoTramite: 'Matrícula inicial', placa: DATOS_DEMO.placas[2],
     compania: { id: 903, nombre: EMPRESAS_DEMO[2], proveedorLogisticaId: PROVEEDOR_TRAMOS_DEMO.id },
     organismo: ORGANISMO_BOGOTA_TRAMOS_DEMO, porque: { tipo: 'organismo_fuera_de_ruta', desde: '2026-10-19T13:00:00.000Z' },
@@ -1289,10 +1293,10 @@ export const LOGISTICA_EN_FLIT_DEMO = {
       direccionFicha: { direccion: 'Carrera Demo # 12-34', municipio: 'Manizales' }, tarifaFlitCliente: 9500, diasMax: 4, conAlerta: 1,
       documentos: [
         { documentoId: 'doc-flit-demo-1', tramiteId: 'tram-flit-demo-1', idFlit: 'FLIT-DEMO-411', tipoTramite: 'Traspaso',
-          tipoDocumento: 'licencia_transito', placa: DATOS_DEMO.placas[0], llegoEn: '2026-10-15T16:00:00.000Z',
+          tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa: DATOS_DEMO.placas[0], llegoEn: '2026-10-15T16:00:00.000Z',
           llegada: { medio: 'mensajero', mensajeroNombre: NOMBRES_DEMO[3], organismo: ORGANISMO_MANIZALES_TRAMOS_DEMO }, dias: 4, alerta: true },
         { documentoId: 'doc-flit-demo-2', tramiteId: 'tram-flit-demo-2', idFlit: 'FLIT-DEMO-412', tipoTramite: 'Matrícula inicial',
-          tipoDocumento: 'licencia_transito', placa: DATOS_DEMO.placas[1], llegoEn: '2026-10-20T16:00:00.000Z',
+          tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa: DATOS_DEMO.placas[1], llegoEn: '2026-10-20T16:00:00.000Z',
           llegada: { medio: 'correo_externo', transportadora: TRANSPORTADORAS_DEMO[1], organismo: ORGANISMO_BOGOTA_TRAMOS_DEMO }, dias: 1, alerta: false },
       ],
     },
@@ -1301,7 +1305,7 @@ export const LOGISTICA_EN_FLIT_DEMO = {
       tarifaFlitCliente: null, diasMax: 2, conAlerta: 0,
       documentos: [
         { documentoId: 'doc-flit-demo-3', tramiteId: 'tram-flit-demo-3', idFlit: 'FLIT-DEMO-413', tipoTramite: 'Traspaso',
-          tipoDocumento: 'licencia_transito', placa: DATOS_DEMO.placas[3], llegoEn: '2026-10-19T16:00:00.000Z',
+          tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa: DATOS_DEMO.placas[3], llegoEn: '2026-10-19T16:00:00.000Z',
           llegada: { medio: 'mensajero', mensajeroNombre: NOMBRES_DEMO[4], organismo: ORGANISMO_MANIZALES_TRAMOS_DEMO }, dias: 2, alerta: false },
       ],
     },
@@ -1369,7 +1373,7 @@ const docRecogidaDemo = (
   tramite: 1 | 2 | 3 | 4, tipoDocumento: 'licencia_transito' | 'placa', empresa: 0 | 1 | 2, proveedor: 0 | 1 | null,
   extra: Record<string, unknown> = {},
 ) => ({
-  tramiteId: `tram-rec-demo-${tramite}`, tipoDocumento, documentoId: null, idFlit: `FLIT-DEMO-40${tramite}`,
+  tramiteId: `tram-rec-demo-${tramite}`, tipoDocumento, ...catalogoDocDemo(tipoDocumento), documentoId: null, idFlit: `FLIT-DEMO-40${tramite}`,
   placa: DATOS_DEMO.placas[tramite - 1], tipoTramite: tramite === 4 ? 'Traspaso' : 'Matrícula inicial',
   companiaId: 901 + empresa, companiaNombre: EMPRESAS_DEMO[empresa],
   ...(tramite % 2 ? ORG_LOGISTICA : ORGANISMO_BOGOTA_DEMO),

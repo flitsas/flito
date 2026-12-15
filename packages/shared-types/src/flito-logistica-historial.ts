@@ -46,6 +46,7 @@ export type UbicacionDocumentoHistorial = (typeof UBICACIONES_DOCUMENTO_HISTORIA
 
 export interface DocumentoHistorialDto {
   tipoDocumento: TipoDocumentoRecogida;
+  nombreDocumento: string;
   /** `null` = aún no se materializó (licencia pendiente o placa por crear). */
   documentoId: string | null;
   /** «Destino». */

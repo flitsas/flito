@@ -31,7 +31,7 @@ const T_FLIT = '55555555-5555-4555-8555-555555555555';
 
 const docCamino = (o: Record<string, unknown>) => ({
   documentoId: 'dc-1', trasladoId: T_ANA, tramiteId: 'tr-1', idFlit: '48231', tipoTramite: 'Traspaso',
-  tipoDocumento: 'licencia_transito', placa: 'ZZA101', compania: LEASING, organismo: ORGANISMO,
+  tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa: 'ZZA101', compania: LEASING, organismo: ORGANISMO,
   salioEn: '2026-12-13T14:20:00.000Z', noLlego: null, ...o,
 });
 const EN_CAMINO = {
@@ -44,7 +44,7 @@ const EN_CAMINO = {
     ],
   }],
   porCorreo: [{
-    llave: { tramiteId: 'tr-c1', tipoDocumento: 'licencia_transito' }, documentoId: null, idFlit: '48236',
+    llave: { tramiteId: 'tr-c1', tipoDocumento: 'licencia_transito' }, nombreDocumento: 'Licencia de tránsito', documentoId: null, idFlit: '48236',
     tipoTramite: 'Cambio de color', placa: 'ZZC314', compania: { ...LEASING, proveedorLogisticaId: PROVEEDOR.id },
     organismo: { codigo: '76001', nombre: 'Tránsito de Valle Demo' },
     porque: { tipo: 'exclusion', motivo: 'Destino lejano', porNombre: 'Operador Demo', en: '2026-12-12T15:00:00.000Z' },
@@ -72,7 +72,7 @@ const enCaminoCorreo = (leasingSinProveedor = false) => ({
 // hasta el viernes 11 dic. (`generadoEn`; el martes 8 es festivo). La alerta es `dias >= umbralAlerta`.
 const docFlit = (o: Record<string, unknown>) => ({
   documentoId: 'df-1', tramiteId: 'tr-11', idFlit: '48300', tipoTramite: 'Traspaso', tipoDocumento: 'licencia_transito',
-  placa: 'ZZA107', llegoEn: '2026-12-04T15:00:00.000Z',
+  nombreDocumento: 'Licencia de tránsito', placa: 'ZZA107', llegoEn: '2026-12-04T15:00:00.000Z',
   llegada: { medio: 'mensajero', mensajeroNombre: 'Ana Prueba', organismo: ORGANISMO }, dias: 4, alerta: true, ...o,
 });
 /** Llegó el mismo día de `generadoEn`: `dias: 0`, y el chip dice «Día 1». */

@@ -24,6 +24,9 @@ const { lineaTiempoTramite } = await import('../../src/modules/flito-logistica/f
 const deProveedor = (proveedorId: string) => ({ enlace: 'proveedor' as const, proveedorId });
 type Hito = Awaited<ReturnType<typeof lineaTiempoTramite>>['hitos'][number];
 const sinEntrada = (hs: Hito[]) => hs.filter((h) => h.clase !== 'entrada');
+// Épica #15055 (ADR-0063): el chip del hito es la clave con su nombre del catálogo (semillas de la 0369).
+const LT_REF = { clave: 'licencia_transito', nombre: 'Licencia de tránsito' };
+const PL_REF = { clave: 'placa', nombre: 'Placa' };
 
 async function evento(
   m: MundoRecogida, documentoId: string, o: { tipo: string; estadoNuevo?: string; en?: Date; trasladoId?: string; destino?: string; motivo?: string },
@@ -58,9 +61,9 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
       expect(r.documentoId).toBe(dLt);
       const hs = sinEntrada(r.hitos);
       expect(hs.map((h) => [h.id, h.clase, h.documentos])).toEqual([
-        [eLt, 'exclusion', ['licencia_transito', 'placa']],
-        [ePl2, 'exclusion_revertida', ['placa']],
-        [eLt2, 'exclusion_revertida', ['licencia_transito']],
+        [eLt, 'exclusion', [LT_REF, PL_REF]],
+        [ePl2, 'exclusion_revertida', [PL_REF]],
+        [eLt2, 'exclusion_revertida', [LT_REF]],
       ]);
       expect(hs.map((h) => h.id)).not.toContain(ePl);
       expect(hs[0]!.motivo).toBe('Lo pidió el cliente');
@@ -76,9 +79,9 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
       const entrada = async (t: string) => (await lineaTiempoTramite(t, OPERACIONES)).hitos.find((h) => h.clase === 'entrada')!;
       expect(await entrada(conPlaca)).toEqual({
         id: `${conPlaca}:entrada`, tipo: null, fecha: aprobado.toISOString(), actorNombre: null, destino: null, motivo: null,
-        estadoNuevo: 'entrada', clase: 'entrada', documentos: ['licencia_transito', 'placa'], contexto: {},
+        estadoNuevo: 'entrada', clase: 'entrada', documentos: [LT_REF, PL_REF], contexto: {},
       });
-      expect((await entrada(sinPlaca)).documentos).toEqual(['licencia_transito']);
+      expect((await entrada(sinPlaca)).documentos).toEqual([LT_REF]);
     });
   });
 
@@ -97,7 +100,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
 
       const op = await envioDe(OPERACIONES);
       expect(envio).toBeTruthy();
-      expect(op).toMatchObject({ tipo: 'enviado_a_ot', actorNombre: 'Operadora', documentos: ['licencia_transito'] });
+      expect(op).toMatchObject({ tipo: 'enviado_a_ot', actorNombre: 'Operadora', documentos: [LT_REF] });
       expect(op.contexto).toEqual({
         recogidaNumero: rec!.numero, recogidaEnviadaEn: new Date(rec!.enviada_en as string).toISOString(), mensajeroNombre: 'Mensajero A',
         organismoNombre: `Organismo ${m.orgRuta}`, proveedorNombre: expect.stringMatching(/^Recogida A /),
@@ -161,7 +164,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
       const op = await noLlego(OPERACIONES);
       expect(op).toEqual([{
         id: `${lLt}:no_llego`, tipo: null, fecha: marca.toISOString(), actorNombre: 'Operadora', destino: null,
-        motivo: 'No venía en el sobre', estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['licencia_transito', 'placa'],
+        motivo: 'No venía en el sobre', estadoNuevo: 'no_llego', clase: 'no_llego', documentos: [LT_REF, PL_REF],
         contexto: { mensajeroNombre: 'Mensajero A' },
       }]);
       expect(JSON.stringify(op)).not.toContain(lPl);
@@ -198,7 +201,7 @@ describe.skipIf(!HAY_BASE)('Épica #15021, bloque 5 — línea de tiempo del tr�
       expect(r.hitos.map((h) => [h.id, h.clase, h.tipo, h.documentos])).toEqual([
         [`${c!.id}:reabierto`, 'cierre_historico_revertido', 'cierre_historico_revertido', []],
         [c!.id, 'cierre_historico', 'cierre_historico', []],
-        [`${t}:entrada`, 'entrada', null, ['licencia_transito']],
+        [`${t}:entrada`, 'entrada', null, [LT_REF]],
       ]);
       expect(r.hitos[0]).toMatchObject({ actorNombre: 'Operadora', motivo: 'Volvió a moverse' });
       expect(r.hitos[1]).toMatchObject({ actorNombre: null, motivo: 'Depuración' });

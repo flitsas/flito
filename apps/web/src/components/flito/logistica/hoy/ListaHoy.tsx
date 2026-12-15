@@ -10,10 +10,11 @@ import MenuFila, { type OpcionMenuFila } from '../../../flit/MenuFila';
 import Placa from '../../../flit/Placa';
 import { FlitCard, flitBtnSecondarySm } from '../../../flit/flitPageKit';
 import {
-  NOMBRE_DOCUMENTO, accionesAplicables, correoMarcado, cuandoMarca, fechaCorta, llaveDe, resumenGrupo,
+  accionesAplicables, correoMarcado, cuandoMarca, fechaCorta, llaveDe, resumenGrupo,
   type Agrupar, type GrupoHoy,
 } from '../../../../lib/recogidaHoy';
 import { CeldaOcupada, ChipEspera, DosLineas, TINTA_2, accionesDe, objetoDoc } from './piezasHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 export type AccionFila = 'in_house' | 'por_correo' | 'volver_a_pendientes';
 
@@ -56,7 +57,7 @@ export default function ListaHoy({
       key: 'tramite', header: 'Trámite',
       render: (d) => a(d, <DosLineas arriba={d.tipoTramite ?? 'Trámite'} abajo={`${d.idFlit} · creado el ${fechaCorta(d.tramiteCreadoEn)}`} />),
     },
-    { key: 'documento', header: 'Documento', render: (d) => a(d, NOMBRE_DOCUMENTO[d.tipoDocumento]) },
+    { key: 'documento', header: 'Documento', render: (d) => a(d, nombreDocumento(d)) },
   ];
   const colCompania: ColumnaTabla<DocumentoHoyDto> = { key: 'compania', header: 'Compañía', render: (d) => a(d, d.companiaNombre) };
   const colOt: ColumnaTabla<DocumentoHoyDto> = {

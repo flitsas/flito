@@ -6,12 +6,13 @@
 //   · NO se suma nada: «Total logística» viene del servidor. Aquí solo se cuentan TRAMOS (`trasladoId` distinto, P10).
 //   · NO se inventa cabecera: una línea de un sello anterior a N2 no trae `origen` ni `medio`, y se pinta como antes.
 import {
-  MEDIO_TRAMO_LABEL, TIPO_DOCUMENTO_LOGISTICA_LABEL, esConceptoLineaLiquidable,
+  MEDIO_TRAMO_LABEL, esConceptoLineaLiquidable,
   type ConceptoTarifa, type LineaTrasladoLogistica,
 } from '@operaciones/shared-types';
 import { pesos } from './pesos';
 import { fechaCorta, lista, plural } from './recogidaHoy';
 import { etiquetaLlave } from './tarifas';
+import { nombreDocumento } from './documentosRecogida';
 
 /** Una línea del desglose (G10): con `incluido` y `sin_tarifa`, y `precio` null solo sin tarifa. */
 export type LineaVisible = LineaTrasladoLogistica;
@@ -95,9 +96,9 @@ export function agruparPorTramo(lineas: readonly LineaVisible[]): TramoPanel[] {
 export const contarTramos = (lineas: readonly Pick<LineaVisible, 'trasladoId'>[]): number =>
   new Set(lineas.map((l) => l.trasladoId)).size;
 
-/** El documento de la línea: «Licencia de tránsito», «Placa». */
-export const nombreDocumentoLinea = (l: Pick<LineaVisible, 'tipoDocumento'>): string =>
-  l.tipoDocumento ? TIPO_DOCUMENTO_LOGISTICA_LABEL[l.tipoDocumento] : 'Documento';
+/** El documento de la línea: el nombre del catálogo que trae el API; un sello viejo sin nombre enseña la clave (B1a). */
+export const nombreDocumentoLinea = (l: Pick<LineaVisible, 'tipoDocumento' | 'nombreDocumento'>): string =>
+  nombreDocumento({ nombreDocumento: l.nombreDocumento, tipoDocumento: l.tipoDocumento });
 
 /** Lo que la línea enseña a la derecha, por concepto (§10.5). `sin_tarifa` lo pinta el panel: chip y botón. */
 export type ValorLinea =

@@ -16,9 +16,17 @@
 // [P-B5-2] Valor (no solo tipo): `flito-logistica-historial.ts` importa de aquí solo tipos, así que no hay ciclo en ejecución.
 import { RE_PLACA_LOGISTICA } from './flito-logistica-historial.js';
 
-/** Documentos que entran en la recogida: la LT y, si el tipo de trámite lo pide (parámetros, Q1), la placa. */
-export const TIPOS_DOCUMENTO_RECOGIDA = ['licencia_transito', 'placa'] as const;
-export type TipoDocumentoRecogida = (typeof TIPOS_DOCUMENTO_RECOGIDA)[number];
+/**
+ * Épica #15055, B1a (ADR-0063): el tipo de un documento de recogida es la `clave` de su entrada en el catálogo
+ * (`flito_logistica_documentos_catalogo`, `/api/flito/logistica/documentos-recogida`). FK por clave en la BD (0369).
+ * El nombre que se muestra viaja en cada DTO como `nombreDocumento`.
+ */
+export type TipoDocumentoRecogida = string;
+/** Las entradas del sistema: no se renombran ni se borran. */
+export const CLAVES_DOCUMENTO_SISTEMA = ['licencia_transito', 'placa'] as const;
+export type ClaveDocumentoSistema = (typeof CLAVES_DOCUMENTO_SISTEMA)[number];
+/** Forma de una clave (el mismo CHECK de la 0369). Que esté activa lo valida el servidor. */
+export const RE_CLAVE_DOCUMENTO = /^[a-z0-9_]{1,40}$/;
 
 /** Llave de un documento esperado: `(tramiteId, tipoDocumento)` vale antes y después de materializarlo. */
 export interface LlaveDocumento {
@@ -81,6 +89,10 @@ export interface OtDeDocumentoHoyDto {
 export interface DocumentoHoyDto {
   tramiteId: string;
   tipoDocumento: TipoDocumentoRecogida;
+  /** Nombre del catálogo (ADR-0063). */
+  nombreDocumento: string;
+  /** `orden` del catálogo: el orden de los documentos de un mismo trámite. */
+  ordenDocumento: number;
   /** NULL mientras el documento no se ha materializado (se materializa al primer toque). */
   documentoId: string | null;
   idFlit: string;
@@ -178,7 +190,7 @@ export interface FacetasHoyDto {
   pares: Array<{ organismoCodigo: string; organismoNombre: string; proveedorLogisticaId: string; proveedorNombre: string; total: number }>;
   ots: Array<{ id: string; enviadaEn: string; organismoNombre: string; proveedorNombre: string; mensajeroNombre: string; total: number }>;
   organismos: Array<{ codigo: string; nombre: string; total: number }>;
-  tiposDocumento: Array<{ tipo: TipoDocumentoRecogida; total: number }>;
+  tiposDocumento: Array<{ tipo: TipoDocumentoRecogida; nombre: string; total: number }>;
 }
 
 /** `GET /hoy` (no-store) y `POST /hoy/buscar`. */
@@ -474,6 +486,7 @@ export interface ItemParadaDto {
   itemId: string;
   tramiteId: string;
   tipoDocumento: TipoDocumentoRecogida;
+  nombreDocumento: string;
   placa: string;
   compania: CompaniaParadaDto;
   estado: EstadoItemParada;
@@ -799,6 +812,8 @@ export interface NovedadRecogidaDto {
   creadaEn: string;
   placa: string | null;
   tipoDocumento: TipoDocumentoRecogida | null;
+  /** Nombre del catálogo; `null` si no hay `tipoDocumento`. */
+  nombreDocumento: string | null;
   /** `null` en «sin trámite». */
   tramite: { id: string; numero: string; tipo: string } | null;
   compania: { id: number; nombre: string } | null;
@@ -837,6 +852,7 @@ export interface ItemOtDto {
   itemId: string;
   tramiteId: string;
   tipoDocumento: TipoDocumentoRecogida;
+  nombreDocumento: string;
   placa: string;
   companiaNombre: string;
   /** Vivos: esperado | recogido | no_estaba. */

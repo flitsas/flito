@@ -9,12 +9,13 @@ import GradientButton from '../../../flit/GradientButton';
 import Placa, { formatoPlaca } from '../../../flit/Placa';
 import StatusChip from '../../../flit/StatusChip';
 import { flitBtnSecondarySm } from '../../../flit/flitPageKit';
-import { NOMBRE_DOCUMENTO, cuandoMarca, plural } from '../../../../lib/recogidaHoy';
+import { cuandoMarca, plural } from '../../../../lib/recogidaHoy';
 import { armarRecepcion, cuandoFue, hoyBogota } from '../../../../lib/tramos';
 import { DosLineas, TINTA_2 } from '../hoy/piezasHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
-export const etiquetaDocCamino = (d: Pick<DocumentoEnCaminoDto, 'tipoDocumento' | 'placa'>) =>
-  `${NOMBRE_DOCUMENTO[d.tipoDocumento]} ${formatoPlaca(d.placa)}`;
+export const etiquetaDocCamino = (d: Pick<DocumentoEnCaminoDto, 'tipoDocumento' | 'nombreDocumento' | 'placa'>) =>
+  `${nombreDocumento(d)} ${formatoPlaca(d.placa)}`;
 
 const tituloGrupo = (g: GrupoEnCaminoDto) => `${g.mensajero.nombre} · ${g.proveedor?.nombre ?? 'FLITO'}`;
 
@@ -39,7 +40,7 @@ export default function GrupoMensajero({
   const columnas: ColumnaTabla<DocumentoEnCaminoDto>[] = [
     { key: 'placa', header: 'Placa', render: (d) => <Placa placa={d.placa} /> },
     { key: 'tramite', header: 'Trámite', render: (d) => <DosLineas arriba={d.tipoTramite} abajo={`Trámite ${d.idFlit}`} /> },
-    { key: 'documento', header: 'Documento', render: (d) => NOMBRE_DOCUMENTO[d.tipoDocumento] },
+    { key: 'documento', header: 'Documento', render: (d) => nombreDocumento(d) },
     { key: 'compania', header: 'Compañía', render: (d) => d.compania.nombre },
     {
       key: 'viene', header: 'Viene de',

@@ -1,7 +1,8 @@
 // Épica #15021 (ADR-0062) — Continuación de la foto `inventario.generado.ts`: las guardas de la recogida del día
 // (`flito-logistica-recogida.routes.ts`), desde el bloque 4 las de la libreta de direcciones
 // (`flito-logistica-direcciones.routes.ts`, 0366) y desde N2 las de la API de FLIT (`flito-logistica-flit.routes.ts`,
-// 0368). Van aparte por el mismo motivo que `inventario.informes.ts`: la foto está en el techo de 800 líneas
+// 0368) y, desde la Épica #15055 (B1a), las del catálogo de documentos (`flito-logistica-documentos-catalogo.routes.ts`,
+// 0369). Van aparte por el mismo motivo que `inventario.informes.ts`: la foto está en el techo de 800 líneas
 // (`max-lines`, AGENTS §19) y ese techo no se sube.
 //
 // Mismas reglas que el original: SE EDITA A MANO SOLO para añadir funciones nuevas JUNTO CON SU MIGRACIÓN (aquí, la
@@ -66,4 +67,10 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   // de la 0366 (admin y proveedor), en `POST /entregas-programadas` y en la paquetería de `POST /salidas-externas`.
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/entregas-programadas", condicion: "guardarDireccion", roles: ["admin","proveedor"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-flit.routes.ts", metodo: "POST", ruta: "/salidas-externas", condicion: "guardarDireccion", roles: ["admin","proveedor"], heredada: false },
+  // Épica #15055, B1a (ADR-0063, 0369): el catálogo de documentos que se recogen reutiliza `logistica.motivos.gestionar`
+  // (renombrada «Gestionar catálogos de Logística»), con el reparto de la 0285: solo `admin`. Sin siembra nueva.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-documentos-catalogo.routes.ts", metodo: "GET", ruta: "/", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-documentos-catalogo.routes.ts", metodo: "POST", ruta: "/", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-documentos-catalogo.routes.ts", metodo: "PATCH", ruta: "/:id", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-documentos-catalogo.routes.ts", metodo: "PATCH", ruta: "/:id/estado", roles: ["admin"], heredada: false },
 ];

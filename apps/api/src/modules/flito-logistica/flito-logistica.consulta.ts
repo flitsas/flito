@@ -22,7 +22,7 @@ import {
 } from './flito-logistica.alcance.js';
 import { LT, LogisticaError, aprobadoSql, type LogisticaCtx } from './flito-logistica.base.js';
 import { mensajerosAsignables, mensajerosParaActa, type MensajeroAsignable } from './flito-logistica.mensajeros.js';
-import { ltPendienteSql, tramiteEnLogisticaSql } from './flito-logistica.elegibilidad.js';
+import { documentoPendienteSql, tramiteEnLogisticaSql } from './flito-logistica.elegibilidad.js';
 import { listarMotivosElegibles } from './flito-logistica-motivos.service.js';
 import { paradasDeRuta } from './flito-logistica-recogida.ruta.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
@@ -71,7 +71,7 @@ function proyeccionTramites() {
     cierreHistorico: sql<boolean>`EXISTS (SELECT 1 FROM ${flitoLogisticaCierresHistoricos} h
       WHERE h.tramite_id = ${flitoTramites.id} AND h.revertido_en IS NULL)`,
     // Épica #15021 (§3.3): la fila cuenta como «Pendiente», igual que en «Hoy». `IS TRUE`: nunca NULL.
-    enLogistica: sql<boolean>`((${tramiteEnLogisticaSql()} AND ${ltPendienteSql()}) IS TRUE)`,
+    enLogistica: sql<boolean>`((${tramiteEnLogisticaSql()} AND ${documentoPendienteSql()}) IS TRUE)`,
   }).from(flitoTramites)
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .leftJoin(clients, eq(flitoTramites.companiaId, clients.id))
@@ -99,16 +99,17 @@ function construirCondiciones(f: FiltrosLogistica): SQL[] {
   if (f.estados?.length) {
     // Los filtros llegan en el vocabulario SIMPLE (5 estados); se traducen a los estados internos.
     const parts: SQL[] = [];
-    // «Pendiente de recogida» = el predicado de «Hoy» (Épica #15021, §3.3): trámite en logística y LT sin recoger. Frente
+    // «Pendiente de recogida» = el predicado de «Hoy» (Épica #15021, §3.3): trámite en logística y algún documento sin
+    // recoger (Épica #15055, B1a: las claves del catálogo, `documentoPendienteSql`; antes solo la LT). Frente
     // al filtro anterior pierde los cierres históricos, lo aprobado antes de `logistica_habilitada_en` [P-C] y el trámite
     // anulado con la LT en `generado` (decisión del hilo, 2026-12-12: un trámite muerto no es trabajo de recogida).
     if (f.estados.includes(EstadoLogisticaSimple.PENDIENTE)) {
-      parts.push(sql`(${tramiteEnLogisticaSql()} AND ${ltPendienteSql()})`);
+      parts.push(sql`(${tramiteEnLogisticaSql()} AND ${documentoPendienteSql()})`);
     }
     // «Sin recogida» (decisión del hilo, 2026-12-12): el complemento EXACTO de «Pendiente» dentro de las filas con la LT
     // en `generado` o sin LT. `IS NOT TRUE` (no `NOT`): un NULL del predicado no deja la fila fuera de los dos filtros.
     if (f.estados.includes(EstadoLogisticaSimple.SIN_RECOGIDA)) {
-      parts.push(sql`(${ltPendienteSql()} AND (${tramiteEnLogisticaSql()}) IS NOT TRUE)`);
+      parts.push(sql`(${documentoPendienteSql()} AND (${tramiteEnLogisticaSql()}) IS NOT TRUE)`);
     }
     const internos = f.estados
       .filter((e) => e !== EstadoLogisticaSimple.PENDIENTE && e !== EstadoLogisticaSimple.SIN_RECOGIDA)

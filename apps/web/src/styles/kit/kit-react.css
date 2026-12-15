@@ -69,6 +69,8 @@
 .kit-interruptor[aria-checked="true"] { background-image: url("/kit/interruptor-encendido.svg"); }
 .kit-interruptor--alerta[aria-checked="true"] { background-image: url("/kit/interruptor-encendido-alerta.svg"); }
 .kit-interruptor[aria-busy="true"] { cursor: progress; opacity: 0.7; }
+.kit-interruptor[aria-disabled="true"]:not([aria-busy="true"]) { cursor: not-allowed; opacity: 0.45; filter: none; }
+.kit-interruptor:focus-visible { outline: 2px solid var(--kit-azul); outline-offset: 2px; }
 
 /* ---------- Avance horizontal (ol.pasos) ---------- */
 .kit-pasos { display: flex; margin: 0; padding: 16px 16px 4px; list-style: none; overflow-x: auto; }

@@ -22,10 +22,11 @@ import { Cargador, ErrorVista } from '../../../flit/Cargador';
 import { flitBtnPrimary, flitBtnSecondary, flitInp } from '../../../flit/flitPageKit';
 import { recogidaApi } from '../../../../lib/recogidaApi';
 import {
-  NOMBRE_DOCUMENTO, lista, llaveDe, mensajeroEnFrase, otsDelEnvio, plural, resumenEnvio, textoConflicto, textoResuelto,
+  lista, llaveDe, mensajeroEnFrase, otsDelEnvio, plural, resumenEnvio, textoConflicto, textoResuelto,
   type MensajeroOpcion, type OtEnvio, type SeleccionEnvio,
 } from '../../../../lib/recogidaHoy';
 import { DosLineas, ROTULO, TINTA_1, TINTA_2, objetoDoc } from './piezasHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 export interface ResultadoModalEnvio {
   ots: OtEnvio[];
@@ -179,7 +180,7 @@ export default function ModalEnvio({
       render: (d) => (
         <div className="flex flex-col items-start gap-1">
           {d.placa ? <Placa placa={d.placa} /> : <span className={`text-sm ${TINTA_1}`}>Sin placa</span>}
-          <span className={`text-xs ${TINTA_2}`}>{NOMBRE_DOCUMENTO[d.tipoDocumento]} · {d.tipoTramite ?? 'Trámite'} {d.idFlit}</span>
+          <span className={`text-xs ${TINTA_2}`}>{nombreDocumento(d)} · {d.tipoTramite ?? 'Trámite'} {d.idFlit}</span>
         </div>
       ),
     },

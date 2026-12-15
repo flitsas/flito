@@ -1,13 +1,12 @@
 // FLITO Logística (Fase 1): proveedores, actas, documentos, idempotencia y eventos. Se re-exporta desde `../schema.ts` (HU #13984).
 import {
   pgTable, varchar, text, boolean, timestamp, integer, pgEnum, index, uniqueIndex, jsonb, numeric, uuid,
-  check,
+  check, unique,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { vehicles } from './flota.js';
 import { users, clients } from './nucleo.js';
 import { organismosTransitoConfig, flitoTramites } from './tramites.js';
-import { flitoLogisticaTipoDocEnum } from './_comunes.js';
 
 // ── FLITO Logística (Fase 1) ────────────────────────────────────────────────
 // Trazabilidad del documento físico (LT/placa) del organismo al cliente. La unidad es el
@@ -63,13 +62,37 @@ export const flitoLogisticaActas = pgTable('flito_logistica_actas', {
   mensajeroIdx: index('idx_flito_log_actas_mensajero').on(t.mensajeroId), trasladoIdx: index('idx_flito_log_actas_traslado').on(t.trasladoId), firmanteCompaniaUq: uniqueIndex('uq_flito_log_actas_firmante_compania').on(t.firmanteId, t.companiaId).where(sql`${t.punto} = 'organismo'`), firmanteCk: check('ck_flito_log_actas_firmante_punto', sql`${t.punto} <> 'organismo' OR ${t.firmanteId} IS NOT NULL`),
 }));
 
+// Épica #15055, B1a (0369, ADR-0063): catálogo de documentos que se recogen. `clave` es inmutable y es el destino de la
+// FK de `flito_logistica_documentos.tipo` y `flito_logistica_recogida_items.tipo_documento`. LT y placa son del sistema
+// (`es_sistema`): no se renombran ni se borran. No hay DELETE. Invariante (en el servicio): al menos una entrada activa y
+// por defecto. uq_flito_log_doc_cat_nombre: UNIQUE sobre lower(nombre), solo en SQL (0369), como en Motivos.
+export const flitoLogisticaDocumentosCatalogo = pgTable('flito_logistica_documentos_catalogo', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  clave: varchar('clave', { length: 40 }).notNull(),
+  nombre: varchar('nombre', { length: 120 }).notNull(),
+  activo: boolean('activo').notNull().default(true),
+  porDefecto: boolean('por_defecto').notNull().default(false),
+  esSistema: boolean('es_sistema').notNull().default(false),
+  orden: integer('orden').notNull().default(0),
+  creadoPorId: integer('creado_por_id').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  claveUq: unique('uq_flito_log_doc_cat_clave').on(t.clave),
+  claveCk: check('ck_flito_log_doc_cat_clave', sql`${t.clave} ~ '^[a-z0-9_]{1,40}$'`),
+  defectoActivoCk: check('ck_flito_log_doc_cat_defecto_activo', sql`NOT ${t.porDefecto} OR ${t.activo}`),
+  activoOrdenIdx: index('idx_flito_log_doc_cat_activo_orden').on(t.activo, t.orden),
+}));
+
 // Documento físico individual (RN-01). Congela organismo (dónde se generó) y compañía (destino),
 // para que sobreviva a cambios del trámite. Un mismo documento físico no se duplica: (tramite, tipo) único.
 export const flitoLogisticaDocumentos = pgTable('flito_logistica_documentos', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** NULL = LT pendiente de trámite (ADR-0030 §17.2): CHECK `tramite_id IS NOT NULL OR compania_id IS NULL`; único parcial (vehiculo_id, tipo) en la 0276. */
   tramiteId: uuid('tramite_id').references(() => flitoTramites.id, { onDelete: 'cascade' }),
-  tipo: flitoLogisticaTipoDocEnum('tipo').notNull(),
+  /** Clave del catálogo (0369; antes el enum `flito_logistica_tipo_doc`). */
+  tipo: varchar('tipo', { length: 40 }).notNull()
+    .references(() => flitoLogisticaDocumentosCatalogo.clave, { onDelete: 'restrict', onUpdate: 'restrict' }),
   estado: flitoLogisticaDocEstadoEnum('estado').notNull().default('generado'),
   // Congelados desde el trámite al generar el documento.
   organismoCodigo: varchar('organismo_codigo', { length: 5 }).notNull().references(() => organismosTransitoConfig.codigo),
@@ -99,6 +122,7 @@ export const flitoLogisticaDocumentos = pgTable('flito_logistica_documentos', {
   // Un documento físico por (trámite, tipo): la sincronización repetida no duplica registros (RN-06).
   tramiteTipoUnico: uniqueIndex('uq_flito_log_doc_tramite_tipo').on(t.tramiteId, t.tipo),
   estadoIdx: index('idx_flito_log_doc_estado').on(t.estado),
+  tipoIdx: index('idx_flito_log_doc_tipo').on(t.tipo),
   companiaIdx: index('idx_flito_log_doc_compania').on(t.companiaId),
   actaIdx: index('idx_flito_log_doc_acta').on(t.actaId), proveedorIdx: index('idx_flito_log_doc_proveedor').on(t.proveedorLogisticaId), numeroLicenciaIdx: index('idx_flito_log_doc_numero_licencia').on(t.numeroLicencia), tramiteCompaniaCk: check('ck_flito_log_doc_tramite_compania', sql`${t.tramiteId} IS NOT NULL OR ${t.companiaId} IS NULL`), pendienteUq: uniqueIndex('uq_flito_log_doc_vehiculo_pendiente').on(t.vehiculoId, t.tipo).where(sql`${t.tramiteId} IS NULL`),
 }));

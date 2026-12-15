@@ -6,7 +6,7 @@ import { LIMITES_TRAMOS_FLIT, type DocumentoEnCaminoDto } from '@operaciones/sha
 import FlitModal from '../../../flit/FlitModal';
 import { formatoPlaca } from '../../../flit/Placa';
 import { flitBtnPrimary, flitBtnSecondary, flitInp } from '../../../flit/flitPageKit';
-import { NOMBRE_DOCUMENTO } from '../../../../lib/recogidaHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 import { conPunto, motivoNoLlegoValido } from '../../../../lib/tramos';
 import { Botonera, ROTULO, TINTA_2 } from '../hoy/piezasHoy';
 
@@ -22,7 +22,7 @@ export default function ModalNoLlego({ doc, mensajeroNombre, onCerrar, onConfirm
   const id = useId();
   const valido = motivoNoLlegoValido(motivo);
   return (
-    <FlitModal title="No llegó" antetitulo={`${NOMBRE_DOCUMENTO[doc.tipoDocumento]} · ${formatoPlaca(doc.placa)}`} onClose={onCerrar}>
+    <FlitModal title="No llegó" antetitulo={`${nombreDocumento(doc)} · ${formatoPlaca(doc.placa)}`} onClose={onCerrar}>
       <p className={`m-0 text-sm ${TINTA_2}`}>
         {doc.compania.nombre} · Trámite {doc.idFlit}{doc.organismo ? ` · viene de ${doc.organismo.nombre}` : ''} con {conPunto(mensajeroNombre)}
       </p>

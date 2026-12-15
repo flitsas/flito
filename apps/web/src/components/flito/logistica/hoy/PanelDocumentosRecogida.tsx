@@ -17,9 +17,10 @@ import { Vacio } from '../../../flit/Cargador';
 import { flitBtnPrimary, flitBtnSecondary, flitBtnSecondarySm, flitInp } from '../../../flit/flitPageKit';
 import { recogidaApi } from '../../../../lib/recogidaApi';
 import {
-  NOMBRE_DOCUMENTO, cuandoRecogida, etiquetaRecogida, horaBogota, llaveDe, nombreOt, plural, porMensajero, type RecogidaVista,
+  cuandoRecogida, etiquetaRecogida, horaBogota, llaveDe, nombreOt, plural, porMensajero, type RecogidaVista,
 } from '../../../../lib/recogidaHoy';
 import { Botonera, ChipAvance, ROTULO, TINTA_1, TINTA_2, objetoDoc, totalOt } from './piezasHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 const nombreOtDe = (ot: OtRecogidaDto) => nombreOt(ot.organismoNombre, ot.proveedor.nombre);
 
@@ -122,7 +123,7 @@ function ItemsDeOt({ ot, lectura, onReintentar }: { ot: OtRecogidaDto; lectura: 
         <li key={i.itemId} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[color:var(--color-divider)] px-3 py-2.5 last:border-b-0">
           {i.placa ? <Placa placa={i.placa} /> : <span className={`text-sm ${TINTA_2}`}>Sin placa</span>}
           <span className="min-w-0 flex-[1_1_12rem] text-sm">
-            <span className={`block ${TINTA_1}`}>{NOMBRE_DOCUMENTO[i.tipoDocumento]}</span>
+            <span className={`block ${TINTA_1}`}>{nombreDocumento(i)}</span>
             <span className={`block text-xs ${TINTA_2}`}>{i.companiaNombre}</span>
           </span>
           <span className={`text-sm font-semibold ${TINTA_1}`}>{estadoDeItem(i)}</span>
@@ -209,7 +210,7 @@ export default function PanelDocumentosRecogida({
                         <li key={llaveDe(d)} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[color:var(--color-divider)] px-3 py-2.5 last:border-b-0">
                           {d.placa ? <Placa placa={d.placa} /> : <span className={`text-sm ${TINTA_2}`}>Sin placa</span>}
                           <span className={`min-w-0 flex-[1_1_12rem] text-sm ${enCurso ? 'opacity-60' : ''}`}>
-                            <span className={`block ${TINTA_1}`}>{NOMBRE_DOCUMENTO[d.tipoDocumento]} · {d.tipoTramite ?? 'Trámite'} {d.idFlit}</span>
+                            <span className={`block ${TINTA_1}`}>{nombreDocumento(d)} · {d.tipoTramite ?? 'Trámite'} {d.idFlit}</span>
                             <span className={`block text-xs ${TINTA_2}`}>{d.companiaNombre}</span>
                           </span>
                           {editable && (
