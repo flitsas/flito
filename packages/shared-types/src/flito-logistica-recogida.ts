@@ -968,7 +968,8 @@ export interface AgregarACuentaCuerpo {
 /** 201 `agregada`; 200 `ya_entra` (no se duplica: un doble clic cae aquí). */
 export type AgregarACuentaDto =
   /** `avisoSinProveedor`: la compañía no tiene proveedor de logística, así que en «Hoy» queda bloqueado. */
-  | { resultado: 'agregada'; fila: FilaMuroCuentaDto; avisoSinProveedor?: true }
+  /** `avisoLiquidado`: ya estaba liquidado sin la logística, y no se cobra hasta reversar y volver a liquidar. */
+  | { resultado: 'agregada'; fila: FilaMuroCuentaDto; avisoSinProveedor?: true; avisoLiquidado?: true }
   | { resultado: 'ya_entra'; fila: FilaMuroCuentaDto };
 
 /** `POST /muro/quitar` (body `.strict()`). */
@@ -979,6 +980,8 @@ export interface QuitarDeCuentaCuerpo {
 /** 200 de quitar: la fila tal como queda en el muro. */
 export interface QuitarDeCuentaDto {
   fila: FilaMuroCuentaDto;
+  /** Ya estaba liquidado con la logística, y se sigue cobrando hasta reversar y volver a liquidar. */
+  avisoLiquidado?: true;
 }
 
 /**

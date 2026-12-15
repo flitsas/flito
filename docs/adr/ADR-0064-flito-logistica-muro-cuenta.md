@@ -20,6 +20,8 @@ Mandan sobre lo que el resto del documento deje condicionado o recomiende distin
 | Ubicación | **Sexta etapa «Cuenta»** (`/flito/logistica/cuenta`, título «Muro de la cuenta»), después de Historial. Se añade `'cuenta'` a `ETAPAS_LOGISTICA`. El «Mes del proveedor» de B3 irá ahí. Maqueta aprobada |
 | Deshacer (Q6) | **«Quitar de la cuenta» en la fila agregada** (`POST /muro/quitar`). Se rechaza si sus documentos ya salieron a recogida |
 | Agregables (Q4) | **Logística apagada** y **aprobado antes de habilitar**. **No**: cerrado por depuración ni sin compañía (422, con su motivo) |
+| Ya liquidado | **Permitir y avisar** (`avisoLiquidado`): la liquidación sellada no cambia sola; hay que reversarla y volver a liquidar. Solo se avisa si la compañía tiene la logística apagada, porque con ella prendida el cobro no depende del agregado |
+| Línea de tiempo (Q7) | Dos hitos leídos de la excepción, sin evento nuevo: `agregado_a_cuenta` y `quitado_de_cuenta`, con fecha y persona |
 
 Supuestos del diseño que se aplican como estaban recomendados (no se preguntaron uno a uno): las excepciones de logística ya
 vivas entran a «Hoy» al desplegar y se cuentan en PDN antes de promover (Q2, consecuencia de Q1); placa con varios trámites →
