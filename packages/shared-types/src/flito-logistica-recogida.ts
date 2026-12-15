@@ -939,6 +939,25 @@ export interface FilaMuroCuentaDto {
   /** La logística de la compañía; `null` sin compañía. */
   logistica: 'prendida' | 'apagada' | null;
   enCuenta: EnCuentaDto;
+  /**
+   * Viajes adicionales del trámite (ADR-0065 PR 2). `null` si quien lee no tiene `logistica.viajes.ver`
+   * o si FLITO no gestiona la logística del trámite. La forma de `ultimo` calca `Pick<ViajeLogistica, …>`
+   * del ADR; no se importa para no ciclar con `flito-viajes-logistica.ts`.
+   */
+  viajesAdicionales: {
+    cantidad: number;
+    total: number;
+    ultimo: {
+      valor: number;
+      motivoNombre: string;
+      motivoDetalle: string | null;
+      gestor: 'proveedor' | 'tercero' | null;
+      proveedorNombre: string | null;
+      transportadora: string | null;
+    } | null;
+  } | null;
+  /** Por qué no se ofrece «Registrar viaje adicional». `null` = se puede ofrecer (R39). */
+  viajeBloqueado: 'liquidado' | 'facturado' | 'no_entra' | null;
 }
 
 /** `POST /muro/buscar` (body `.strict()`) → `MuroCuentaDto` (`no-store`). */

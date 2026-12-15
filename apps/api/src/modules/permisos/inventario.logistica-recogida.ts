@@ -2,8 +2,9 @@
 // (`flito-logistica-recogida.routes.ts`), desde el bloque 4 las de la libreta de direcciones
 // (`flito-logistica-direcciones.routes.ts`, 0366) y desde N2 las de la API de FLIT (`flito-logistica-flit.routes.ts`,
 // 0368) y, desde la Épica #15055 (B1a), las del catálogo de documentos (`flito-logistica-documentos-catalogo.routes.ts`,
-// 0370) y (B3) la de `GET /viajes/opciones` (`flito-logistica-viajes.routes.ts`). Van aparte por el mismo motivo que
-// `inventario.informes.ts`: la foto está en el techo de 800 líneas (`max-lines`, AGENTS §19) y ese techo no se sube.
+// 0370) y (B3) la de `GET /viajes/opciones` y (B3 PR 2) `POST /viajes/mes/buscar` (`flito-logistica-viajes.routes.ts`).
+// Van aparte por el mismo motivo que `inventario.informes.ts`: la foto está en el techo de 800 líneas
+// (`max-lines`, AGENTS §19) y ese techo no se sube.
 //
 // Mismas reglas que el original: SE EDITA A MANO SOLO para añadir funciones nuevas JUNTO CON SU MIGRACIÓN (aquí, la
 // 0360, la 0366 y la 0368). `GUARDAS_MEDIDAS` las incluye con un spread al final del array, en este mismo orden.
@@ -81,4 +82,8 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/muro/quitar", roles: ["admin"], heredada: false },
   // Épica #15055, B3 (ADR-0065): reutiliza `logistica.viajes.registrar`, sin siembra. Cerrada a todo enlace (`soloSinEnlace()`).
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-viajes.routes.ts", metodo: "GET", ruta: "/viajes/opciones", roles: ["admin"], heredada: false },
+  // Épica #15055, B3 PR 2 (ADR-0065): el mes del proveedor. Reutiliza `finanzas.reporte_costos.ver` (sin función nueva).
+  // `modulo: "finanzas"` (no `logistica`): el prefijo del código debe coincidir con el módulo de la foto
+  // (`catalogoDeOperaciones`); el fichero sigue en logística. Mismo reparto que el reporte de costos.
+  { modulo: "finanzas", fichero: "flito-logistica/flito-logistica-viajes.routes.ts", metodo: "POST", ruta: "/viajes/mes/buscar", roles: ["admin","auditor","financiera"], heredada: false },
 ];

@@ -503,6 +503,7 @@ const RUTAS_13426: [string, Decision][] = [
   ['GET /api/flito/logistica/tramites/:tramiteId/viajes',                      'cerradaAlProveedor'], // D3
   ['POST /api/flito/logistica/tramites/:tramiteId/viajes',                     'cerradaAlProveedor'], // D3
   ['GET /api/flito/logistica/viajes/opciones',                                 'soloSinEnlace'], // ADR-0065: la lista de proveedores no sale a ningún enlace
+  ['POST /api/flito/logistica/viajes/mes/buscar',                              'soloSinEnlace'], // ADR-0065 PR2: el mes del proveedor no sale a ningún enlace
   ['POST /api/flito/logistica/viajes/masivo',                                  'cerradaAlProveedor'], // D3
   ['DELETE /api/flito/logistica/tramites/:tramiteId/viajes/:viajeId',          'cerradaAlProveedor'], // D3
   ['GET /api/flito/bolsas/consolidado',                                        'filtra'],

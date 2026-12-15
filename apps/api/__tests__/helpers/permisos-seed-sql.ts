@@ -108,6 +108,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0368_flito_logistica_flit.sql', // Épica #15021 (N2): «Recibir en FLIT», opcional de `accion.logistica.despachar_entregar_devolver`, solo a `admin` con su cadena (forma de la 0357); partes 2 y 3 sin permisos
   '0370_flito_logistica_documentos_catalogo.sql', // Épica #15055 (B1a, ADR-0063): `logistica.motivos.gestionar` pasa a «Gestionar catálogos de Logística» (forma de la UPDATE de nombre); el resto de la migración no siembra permisos
   '0373_flito_logistica_motivos_viaje.sql', // Épica #15055 (B3, ADR-0065): nueva descripción de `logistica.motivos.gestionar` (misma forma de la UPDATE de nombre); el resto de la migración no siembra permisos
+  '0374_permiso_financiera_pagina_logistica.sql', // Épica #15055 (B3 PR 2, ADR-0065): `financiera` → `pagina.flito_logistica` (condicional; molde JOIN a permisos_roles)
 ] as const;
 
 /**

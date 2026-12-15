@@ -387,3 +387,66 @@ describe.skipIf(!HAY_BASE)('Épica #15055 B2 — quitarDeCuenta y la guarda de `
     });
   });
 });
+
+describe.skipIf(!HAY_BASE)('Épica #15055 B3 PR2 — muro viajesAdicionales y viajeBloqueado (R38–R39)', () => {
+  const buscarConViajes = (o: Partial<CriteriosMuro> = {}) =>
+    muroCuenta({ filtro: 'todos', ventanaDias: 30, pagina: 1, ...o }, { ahora: AHORA, puedeVerViajes: true });
+
+  it('R38: cantidad, total y último; null sin permiso o si FLITO no gestiona', async () => {
+    await conMundo(async (m) => {
+      const [c] = await m.tx`
+        SELECT id, nombre FROM flito_logistica_motivos_llegada
+        WHERE usa_en_viaje_adicional = true AND activo = true AND clave IS NULL ORDER BY orden LIMIT 1`;
+      const t = await tramite(m, { aprobado: dia('2099-06-25') });
+      await m.tx`INSERT INTO flito_tramite_viajes_logistica
+        (tramite_id, numero, modo, valor, motivo_id, gestor, proveedor_logistica_id, transportadora, registrado_en)
+        VALUES
+          (${t}, 2, 'manual', 10000, ${c!.id}, 'proveedor', ${m.A}, null, ${dia('2099-06-20').toISOString()}),
+          (${t}, 3, 'manual', 25000, ${c!.id}, 'tercero', null, 'Envíos R38', ${dia('2099-06-22').toISOString()})`;
+
+      const conPermiso = await buscarConViajes();
+      const fila = conPermiso.filas.find((f) => f.tramiteId === t)!;
+      expect(fila.viajesAdicionales).toMatchObject({
+        cantidad: 2, total: 35000,
+        ultimo: {
+          valor: 25000, motivoNombre: c!.nombre, gestor: 'tercero',
+          transportadora: 'Envíos R38', proveedorNombre: null,
+        },
+      });
+
+      const sinPermiso = await muroCuenta(
+        { filtro: 'todos', ventanaDias: 30, pagina: 1 },
+        { ahora: AHORA, puedeVerViajes: false },
+      );
+      expect(sinPermiso.filas.find((f) => f.tramiteId === t)!.viajesAdicionales).toBeNull();
+
+      const off = await apagada(m);
+      const autogestionado = await tramite(m, { cia: off, aprobado: dia('2099-06-24') });
+      await m.tx`INSERT INTO flito_tramite_viajes_logistica
+        (tramite_id, numero, modo, valor, motivo_id, gestor, proveedor_logistica_id, registrado_en)
+        VALUES (${autogestionado}, 2, 'manual', 5000, ${c!.id}, 'proveedor', ${m.A}, ${dia('2099-06-23').toISOString()})`;
+      const noGestiona = await buscarConViajes();
+      expect(noGestiona.filas.find((f) => f.tramiteId === autogestionado)!.viajesAdicionales).toBeNull();
+    });
+  });
+
+  it('R39: viajeBloqueado no_entra / liquidado / facturado / null', async () => {
+    await conMundo(async (m) => {
+      const entra = await tramite(m, { aprobado: dia('2099-06-25') });
+      const noEntra = await tramite(m, { cia: await apagada(m), aprobado: dia('2099-06-24') });
+      const liquidado = await tramite(m, { aprobado: dia('2099-06-23') });
+      const facturado = await tramite(m, { aprobado: dia('2099-06-22') });
+      await m.tx`INSERT INTO flito_liquidaciones (tramite_id, estado, base_gmf, valor_gmf, total, valor_logistica, detalle)
+        VALUES (${liquidado}, 'liquidado', 1000, 4, 1004, 0, '{}'::jsonb)`;
+      await m.tx`INSERT INTO flito_liquidaciones (tramite_id, estado, base_gmf, valor_gmf, total, valor_logistica, detalle, facturado_en)
+        VALUES (${facturado}, 'facturado', 1000, 4, 1004, 0, '{}'::jsonb, ${AHORA.toISOString()})`;
+
+      const r = await buscarConViajes();
+      const bloqueo = (id: string) => r.filas.find((f) => f.tramiteId === id)!.viajeBloqueado;
+      expect(bloqueo(entra)).toBeNull();
+      expect(bloqueo(noEntra)).toBe('no_entra');
+      expect(bloqueo(liquidado)).toBe('liquidado');
+      expect(bloqueo(facturado)).toBe('facturado');
+    });
+  });
+});

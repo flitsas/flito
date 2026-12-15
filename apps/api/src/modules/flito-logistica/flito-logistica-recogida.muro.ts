@@ -10,21 +10,25 @@
 //   · Agregar no elige ni materializa documentos (§Reglas 6): el trámite entra a «Hoy» con los del catálogo por defecto.
 //
 // PII (regla 14): la placa llega en el cuerpo y sale en la respuesta; ni en logs ni en la auditoría. Sin datos del titular.
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import {
-  MOTIVOS_NO_AGREGABLE, POR_PAGINA_MURO,
+  MOTIVOS_NO_AGREGABLE, POR_PAGINA_MURO, nombreMotivoViaje,
   type AgregarACuentaDto, type EnCuentaDto, type EstadoFlitCuenta, type FilaMuroCuentaDto, type FiltroMuroCuenta,
-  type MotivoNoAgregable, type MotivoNoEntra, type MuroCuentaDto, type QuitarDeCuentaDto, type VentanaMuroDias,
+  type MotivoNoAgregable, type MotivoNoEntra, type MotivoViajeLegado, type MuroCuentaDto, type QuitarDeCuentaDto,
+  type VentanaMuroDias,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { clients, flitoExcepcionesAutogestion, flitoTramites, users, vehicles } from '../../db/schema.js';
+import {
+  clients, flitoExcepcionesAutogestion, flitoLiquidaciones, flitoLogisticaMotivosLlegada, flitoProveedores,
+  flitoTramiteViajesLogistica, flitoTramites, users, vehicles,
+} from '../../db/schema.js';
 import { exigirTramiteVivo, TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
 import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import {
   CONCEPTO_EXCEPCION, ExcepcionError, insertarExcepcionLogistica, LogisticaConViajesError, LogisticaEnRecogidaError, revocar,
 } from '../flito-excepciones/flito-excepciones.service.js';
 import { liquidacionDe } from '../flito-liquidacion/flito-liquidacion.service.js';
-import { excepcionLogisticaViva } from '../flito-liquidacion/gestiona-logistica.js';
+import { excepcionLogisticaViva, gestionaLogistica } from '../flito-liquidacion/gestiona-logistica.js';
 import { estadoPoolSql } from './flito-logistica.aprobado.js';
 import type { DbOrTx, LogisticaCtx } from './flito-logistica.base.js';
 import { fechaEstadoSql, motivoNoEntraSql, reglaCompaniaSql } from './flito-logistica.elegibilidad.js';
@@ -86,21 +90,116 @@ function enCuentaDe(f: FilaLeida): EnCuentaDto {
   return { entra: true, via: 'agregada', agregadaEn: f.agregadaEn.toISOString(), agregadaPorNombre: f.agregadaPor ?? '' };
 }
 
-function aFila(f: FilaLeida): FilaMuroCuentaDto {
+type ViajesMuro = NonNullable<FilaMuroCuentaDto['viajesAdicionales']>;
+type BloqueoViaje = FilaMuroCuentaDto['viajeBloqueado'];
+type ProyeccionViajes = { viajesAdicionales: ViajesMuro | null; viajeBloqueado: BloqueoViaje };
+
+const VACIO_VIAJES: ProyeccionViajes = { viajesAdicionales: null, viajeBloqueado: null };
+
+function aFila(f: FilaLeida, extra: ProyeccionViajes = VACIO_VIAJES): FilaMuroCuentaDto {
   return {
     tramiteId: f.tramiteId, idFlit: f.idFlit, placa: f.placa, tipoTramite: f.tipoTramite, estadoFlit: f.estadoFlit,
     fechaEstado: f.fechaEstado.toISOString(), companiaId: f.companiaId, companiaNombre: f.companiaNombre,
     logistica: f.autogestionable === null ? null : f.autogestionable ? 'apagada' : 'prendida',
     enCuenta: enCuentaDe(f),
+    viajesAdicionales: extra.viajesAdicionales,
+    viajeBloqueado: extra.viajeBloqueado,
   };
+}
+
+/** R39: `no_entra` si no entra; si entra, liquidado/facturado como en GET viajes; `null` = se puede ofrecer registrar. */
+function viajeBloqueadoDe(enCuenta: EnCuentaDto, estadoLiq: string | null | undefined): BloqueoViaje {
+  if (!enCuenta.entra) return 'no_entra';
+  if (estadoLiq === 'facturado') return 'facturado';
+  if (estadoLiq) return 'liquidado';
+  return null;
+}
+
+/**
+ * Batch de viajes adicionales + bloqueo por trámite de la página (ADR-0065 R38–R39). Evita N+1.
+ * `viajesAdicionales` queda null sin `logistica.viajes.ver` o si FLITO no gestiona el trámite.
+ */
+async function proyeccionViajesMuro(
+  filas: readonly FilaLeida[],
+  puedeVerViajes: boolean,
+): Promise<Map<string, ProyeccionViajes>> {
+  const out = new Map<string, ProyeccionViajes>();
+  if (filas.length === 0) return out;
+
+  const ids = filas.map((f) => f.tramiteId);
+  const [liquidaciones, viajes] = await Promise.all([
+    db.select({ tramiteId: flitoLiquidaciones.tramiteId, estado: flitoLiquidaciones.estado })
+      .from(flitoLiquidaciones).where(inArray(flitoLiquidaciones.tramiteId, ids)),
+    puedeVerViajes
+      ? db.select({
+        tramiteId: flitoTramiteViajesLogistica.tramiteId,
+        valor: flitoTramiteViajesLogistica.valor,
+        motivo: flitoTramiteViajesLogistica.motivo,
+        motivoNombreCatalogo: flitoLogisticaMotivosLlegada.nombre,
+        motivoDetalle: flitoTramiteViajesLogistica.motivoDetalle,
+        gestor: flitoTramiteViajesLogistica.gestor,
+        proveedorNombre: flitoProveedores.nombre,
+        transportadora: flitoTramiteViajesLogistica.transportadora,
+        registradoEn: flitoTramiteViajesLogistica.registradoEn,
+        numero: flitoTramiteViajesLogistica.numero,
+      }).from(flitoTramiteViajesLogistica)
+        .leftJoin(flitoLogisticaMotivosLlegada, eq(flitoLogisticaMotivosLlegada.id, flitoTramiteViajesLogistica.motivoId))
+        .leftJoin(flitoProveedores, eq(flitoProveedores.id, flitoTramiteViajesLogistica.proveedorLogisticaId))
+        .where(inArray(flitoTramiteViajesLogistica.tramiteId, ids))
+        .orderBy(desc(flitoTramiteViajesLogistica.registradoEn), desc(flitoTramiteViajesLogistica.numero))
+      : Promise.resolve([]),
+  ]);
+
+  const estadoPor = new Map(liquidaciones.map((l) => [l.tramiteId, l.estado]));
+  const porTramite = new Map<string, typeof viajes>();
+  for (const v of viajes) {
+    const lista = porTramite.get(v.tramiteId) ?? [];
+    lista.push(v);
+    porTramite.set(v.tramiteId, lista);
+  }
+
+  for (const f of filas) {
+    const enCuenta = enCuentaDe(f);
+    const viajeBloqueado = viajeBloqueadoDe(enCuenta, estadoPor.get(f.tramiteId));
+    const gestiona = gestionaLogistica(f.autogestionable, f.agregadaEn !== null);
+    if (!puedeVerViajes || !gestiona) {
+      out.set(f.tramiteId, { viajesAdicionales: null, viajeBloqueado });
+      continue;
+    }
+    const lista = porTramite.get(f.tramiteId) ?? [];
+    const ultimoFila = lista[0];
+    const viajesAdicionales: ViajesMuro = {
+      cantidad: lista.length,
+      total: Math.round(lista.reduce((a, v) => a + Number(v.valor), 0) * 100) / 100,
+      ultimo: ultimoFila
+        ? {
+          valor: Number(ultimoFila.valor),
+          motivoNombre: nombreMotivoViaje({
+            motivo: ultimoFila.motivo as MotivoViajeLegado | null,
+            motivoNombre: ultimoFila.motivoNombreCatalogo,
+          }),
+          motivoDetalle: ultimoFila.motivoDetalle ?? null,
+          gestor: (ultimoFila.gestor === 'proveedor' || ultimoFila.gestor === 'tercero' ? ultimoFila.gestor : null),
+          proveedorNombre: ultimoFila.proveedorNombre ?? null,
+          transportadora: ultimoFila.transportadora ?? null,
+        }
+        : null,
+    };
+    out.set(f.tramiteId, { viajesAdicionales, viajeBloqueado });
+  }
+  return out;
 }
 
 const esNoAgregable = (m: MotivoNoEntra): m is MotivoNoAgregable => (MOTIVOS_NO_AGREGABLE as readonly MotivoNoEntra[]).includes(m);
 const esAgregable = (f: FilaLeida): boolean => f.motivo !== null && !esNoAgregable(f.motivo);
 
 /** Una página del muro, con las cifras de las pastillas. Sin alcance por enlace: la ruta solo deja pasar a usuarios sin enlace. */
-export async function muroCuenta(criterios: CriteriosMuro, o: { ahora?: Date } = {}): Promise<MuroCuentaDto> {
+export async function muroCuenta(
+  criterios: CriteriosMuro,
+  o: { ahora?: Date; puedeVerViajes?: boolean } = {},
+): Promise<MuroCuentaDto> {
   const ahora = o.ahora ?? new Date();
+  const puedeVerViajes = o.puedeVerViajes ?? false;
   const { filtro, placa, pagina } = criterios;
   const hasta = relojBogota(ahora).dia;
   const desde = relojBogota(new Date(ahora.getTime() - criterios.ventanaDias * 86_400_000)).dia;
@@ -116,10 +215,13 @@ export async function muroCuenta(criterios: CriteriosMuro, o: { ahora?: Date } =
   }).from(T).innerJoin(vehicles, eq(vehicles.id, T.vehiculoId)).leftJoin(clients, eq(clients.id, T.companiaId)).where(base);
   const filas = await leerMuro(db).where(and(base, CONDICION_DE[filtro]()))
     .orderBy(desc(fechaEstadoSql()), asc(T.id)).limit(POR_PAGINA_MURO).offset((pagina - 1) * POR_PAGINA_MURO);
+  const proyeccion = await proyeccionViajesMuro(filas, puedeVerViajes);
 
   return {
     generadoEn: ahora.toISOString(), ventana: placa !== undefined ? null : { desde, hasta },
-    cifras: cifras!, filas: filas.map(aFila), total: cifras![CIFRA_DE[filtro]], pagina, porPagina: POR_PAGINA_MURO,
+    cifras: cifras!,
+    filas: filas.map((f) => aFila(f, proyeccion.get(f.tramiteId) ?? VACIO_VIAJES)),
+    total: cifras![CIFRA_DE[filtro]], pagina, porPagina: POR_PAGINA_MURO,
   };
 }
 
@@ -152,7 +254,7 @@ export async function agregarACuenta(placa: string, tramiteId: string | undefine
       .orderBy(desc(fechaEstadoSql()), asc(T.id));
     if (!filas.length) throw new SinTramiteError();
     const agregables = filas.filter(esAgregable);
-    if (agregables.length > 1) throw new VariosTramitesError(agregables.map(aFila));
+    if (agregables.length > 1) throw new VariosTramitesError(agregables.map((f) => aFila(f)));
     const elegida = agregables[0];
     if (!elegida) return sinNadaQueAgregar(filas);
 

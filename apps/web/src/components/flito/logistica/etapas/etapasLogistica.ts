@@ -46,6 +46,13 @@ export interface CapacidadesLogistica {
   puedeBuscarHistorial: boolean;
   /** «Cuenta» (ADR-0064): el muro cruza compañías, así que el API lo sirve solo a usuarios sin enlace. */
   puedeVerCuenta: boolean;
+  /**
+   * «Mes del proveedor» (ADR-0065 PR 2): `finanzas.reporte_costos.ver`, sin enlace. Financiera entra solo aquí.
+   * Un 403 quita el mes; el muro sigue si `puedeVerCuenta`.
+   */
+  puedeVerMes: boolean;
+  /** Columna y menú de viajes adicionales en el muro (`logistica.viajes.ver`). */
+  puedeVerViajesMuro: boolean;
 }
 
 export function capacidadesLogistica(hasFuncion: (f: string) => boolean, tipoEnlace: TipoEnlace | null): CapacidadesLogistica {
@@ -93,6 +100,8 @@ export function capacidadesLogistica(hasFuncion: (f: string) => boolean, tipoEnl
     puedeVerFlit: consolaVer && (!conEnlace || esProveedor),
     puedeBuscarHistorial: consolaVer && (!conEnlace || esProveedor),
     puedeVerCuenta: hasFuncion(FUNCION_RECOGIDA_VER) && !conEnlace,
+    puedeVerMes: hasFuncion('finanzas.reporte_costos.ver') && !conEnlace,
+    puedeVerViajesMuro: hasFuncion('logistica.viajes.ver') && !conEnlace,
     // B4-UI (`soloSinEnlaceOProveedor`), la guarda de su pestaña de antes.
     puedeVerDirecciones: hasFuncion(FN_DIRECCIONES.ver) && (!conEnlace || esProveedor),
   };
@@ -115,8 +124,8 @@ export const ETAPAS: Record<EtapaLogistica, DefEtapa> = {
   // Las actas vivas y cerradas (`actas.listar`) y «Todos los viajes» (`consola.ver`).
   entregas: { etiqueta: 'Entregas', end: false, visible: (c) => c.puedeListarActas || c.puedeVerEntregas },
   historial: { etiqueta: 'Historial', end: true, visible: (c) => c.puedeVerTramites },
-  // ADR-0064 (B2): el muro de la cuenta. El «Mes del proveedor» de B3 irá en esta misma etapa.
-  cuenta: { etiqueta: 'Cuenta', end: true, visible: (c) => c.puedeVerCuenta },
+  // ADR-0064 (B2) + ADR-0065 PR 2: muro y mes del proveedor; `end: false` por `/cuenta/mes`.
+  cuenta: { etiqueta: 'Cuenta', end: false, visible: (c) => c.puedeVerCuenta || c.puedeVerMes },
 };
 
 export const rutaEtapa = (e: EtapaLogistica) => `${RUTA_CONSOLA_LOGISTICA}/${e}`;

@@ -6,17 +6,22 @@ palabras_clave:
   - costo de proveedor
   - contabilidad
   - cobros
+  - mes del proveedor
+  - cobrado a clientes
 consultas:
   - cuánto costó un trámite
   - cuánto le pagamos al proveedor por un trámite
   - cómo elijo las columnas del reporte
   - cómo exporto el reporte de costos
-version: 3.3
+  - dónde veo lo cobrado a clientes por viajes de un proveedor
+version: 3.4
 fecha: 2026-12-15
 ---
 ## Qué es
 
 El cobro al cliente y el costo de proveedor de cada trámite, para contabilidad y cobros. Las filas **Liquidadas** muestran valores sellados; el resto, valores calculados con las tarifas vigentes, que pueden cambiar hasta que se liquiden. Desde aquí usted **Liquida** (sella), **Factura** en sentido FLITO (congela la liquidación ya sellada) y puede **Enviar a facturación** (emisión electrónica hacia Siigo/DIAN). Son tres verbos distintos: no los mezcle. La vista **Consolidado** pliega el mismo reporte por cliente y periodo para cerrar el mes.
+
+Para ver, mes a mes, **lo cobrado a clientes** por los viajes adicionales de un proveedor de logística (no lo que se le paga al proveedor), abra **Logística › Cuenta › Mes del proveedor**. Es solo de consulta; si usted solo tiene acceso a ese mes, Logística abre ahí directo.
 
 ## Para quién
 

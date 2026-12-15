@@ -15,6 +15,13 @@ export const ERROR_CARGA = 'No pudimos cargar el muro de la cuenta. Revise la co
 export const PLACA_VACIA = 'Escriba la placa.';
 export const YA_ENTRA = 'La placa ya está en la cuenta.';
 export const SIN_TRAMITE = 'No hay un trámite con esa placa.';
+/** Por qué no se ofrece «Registrar viaje adicional…» (ADR-0065 §6). */
+export const POR_QUE_REGISTRAR: Record<NonNullable<FilaMuroCuentaDto['viajeBloqueado']>, string> = {
+  no_entra: 'El trámite no entra a la cuenta.',
+  liquidado: 'El trámite está liquidado. Reverse la liquidación en «Reporte de costos».',
+  facturado: 'El trámite está facturado.',
+};
+export const ERROR_DATOS_VIAJE = 'No pudimos cargar los datos del viaje. Revise la conexión e intente de nuevo.';
 /** Por qué no sale de la cuenta, por `codigo`: repetir no cambia nada, así que el diálogo solo deja cerrar. */
 const NO_SE_QUITA: Record<string, string> = {
   EN_RECOGIDA: 'No se puede quitar: sus documentos ya salieron a recogida.',
@@ -72,8 +79,16 @@ export const textoVacio = (filtro: FiltroMuroCuenta, dias: VentanaMuroDias) => (
 
 export const placaDe = (f: FilaMuroCuentaDto) => (f.placa ? formatoPlaca(f.placa) : 'Sin placa');
 export const companiaDe = (f: FilaMuroCuentaDto) => f.companiaNombre ?? 'Sin compañía';
+/** Segunda línea de Compañía (la columna Logística pasó aquí, ADR-0065 §6). */
+export const logisticaDe = (f: FilaMuroCuentaDto): string | null => {
+  if (f.logistica === 'prendida') return 'Logística prendida';
+  if (f.logistica === 'apagada') return 'Logística apagada';
+  return null;
+};
 /** «Traspaso F-20210». */
 export const tramiteDe = (f: FilaMuroCuentaDto) => `${f.tipoTramite ?? 'Trámite'} ${f.idFlit}`;
+/** Antetítulo del modal desde el muro: «Placa ZZA 101 · Traspaso F-20101». */
+export const antetituloViaje = (f: FilaMuroCuentaDto) => `Placa ${placaDe(f)} · ${tramiteDe(f)}`;
 
 export const textoAgregada = (f: FilaMuroCuentaDto) =>
   conPunto(`${placaDe(f)} entró a la cuenta: ${tramiteDe(f)} de ${companiaDe(f)}`);

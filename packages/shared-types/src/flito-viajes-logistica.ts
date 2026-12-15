@@ -125,6 +125,49 @@ export type ViajesMasivoCuerpo =
   & ({ gestor: 'proveedor_de_la_compania' } | GestorViajeCuerpo);
 
 /**
+ * `POST /viajes/mes/buscar` (body `.strict()`, ADR-0065 PR 2). `mes` en YYYY-MM (por defecto, el actual en
+ * America/Bogota). La pantalla hace dos llamadas: el proveedor elegido y los terceros.
+ */
+export type BuscarMesProveedorCuerpo =
+  & { mes?: string; pagina?: number }
+  & ({ gestor: 'proveedor'; proveedorId: string } | { gestor: 'tercero' });
+
+/** Una línea del mes del proveedor (cobrado a clientes). `noSeCobra` presente = no suma en `totalCobrado` (R33). */
+export interface LineaMesProveedorDto {
+  viajeId: string;
+  tramiteId: string;
+  idFlit: string;
+  placa: string | null;
+  companiaNombre: string | null;
+  motivoNombre: string;
+  motivoDetalle: string | null;
+  transportadora: string | null;
+  valor: number;
+  /** ISO 8601. */
+  registradoEn: string;
+  /** Presente = «No se cobra»: no suma en `totalCobrado`. */
+  noSeCobra?: 'cliente_gestiona' | 'tramite_anulado' | 'fuera_de_liquidacion';
+}
+
+/** Respuesta de `POST /api/flito/logistica/viajes/mes/buscar` (`no-store`). */
+export interface MesProveedorDto {
+  generadoEn: string;
+  mes: string;
+  gestor: GestorViaje;
+  proveedor: { id: string; nombre: string } | null;
+  /** Solo líneas cobrables (sin `noSeCobra`). */
+  totalCobrado: number;
+  /** Todas las líneas de la respuesta, también las que no se cobran. */
+  cantidad: number;
+  lineas: LineaMesProveedorDto[];
+  pagina: number;
+  /** Fijo en 50. */
+  porPagina: number;
+  /** Activos y los que tienen líneas en ese mes. */
+  proveedores: { id: string; nombre: string; activo: boolean }[];
+}
+
+/**
  * Códigos del cuerpo `{ error, codigo }` de las rutas de viajes. B3 (ADR-0065): 400 `DATOS_INVALIDOS`, `VALOR_REQUERIDO`,
  * `CAUSAL_REQUERIDA` y `TRANSPORTADORA_REQUERIDA`; 422 `TARIFA_EN_CERO`, `CAUSAL_NO_DISPONIBLE` y `PROVEEDOR_NO_DISPONIBLE`.
  */

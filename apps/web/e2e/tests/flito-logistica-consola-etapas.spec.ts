@@ -143,6 +143,23 @@ test.describe('Épica #15021 · consola por etapas: tira, URL y regla 2', () => 
     // Ninguna etapa queda marcada mientras se está en «Configuración».
     await expect(tiraEtapas(page).locator('[aria-current="page"]')).toHaveCount(0);
   });
+
+  test('Financiera solo ve «Cuenta» (mes): sin tira ni Configuración; /cuenta va al mes', async ({ page }) => {
+    const financiera: UsuarioFixture = {
+      id: 42, username: 'e2e_fin_cuenta', name: 'Financiera Cuenta', role: 'financiera', tipoEnlace: 'ninguno',
+      allowedPages: ['flito_logistica'],
+    };
+    await page.route(/\/api\/flito\/logistica\/viajes\/mes\/buscar$/, (r) => json(r, {
+      generadoEn: '2026-12-15T15:00:00.000Z', mes: '2026-12', gestor: 'tercero', proveedor: null,
+      totalCobrado: 0, cantidad: 0, lineas: [], pagina: 1, porPagina: 50, proveedores: [],
+    }));
+    await entrar(page, ['finanzas.reporte_costos.ver'], { user: financiera, ruta: '/flito/logistica/cuenta' });
+    await expect(page).toHaveURL(/\/cuenta\/mes$/);
+    await expect(tiraEtapas(page)).toHaveCount(0);
+    await expect(page.getByTestId('configuracion-logistica')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Mes del proveedor', level: 2 })).toBeVisible();
+    await expect(page.getByText('Lo cobrado a clientes por viajes adicionales de logística.')).toBeVisible();
+  });
 });
 
 test.describe('Épica #15021 · «Configuración»', () => {

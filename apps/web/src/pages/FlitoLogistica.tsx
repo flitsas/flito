@@ -33,8 +33,8 @@ import SeccionEnFlit from '../components/flito/logistica/en-flit/SeccionEnFlit';
 import EtapaEntregas from '../components/flito/logistica/etapas/EtapaEntregas';
 import LicenciasPendientes from '../components/flito/logistica/etapas/LicenciasPendientes';
 import EtapaHistorial from '../components/flito/logistica/historial/EtapaHistorial';
-// Épica #15055, B2 (ADR-0064): «Cuenta», autónoma como «En FLIT».
-import MuroCuenta from '../components/flito/logistica/muro/MuroCuenta';
+// Épica #15055, B2 + B3 PR 2: «Cuenta» (muro + mes del proveedor), autónoma como «En FLIT».
+import EtapaCuenta from '../components/flito/logistica/cuenta/EtapaCuenta';
 import { useHistorialPlaca } from '../components/flito/logistica/historial/useHistorialPlaca';
 import MenuConfiguracion from '../components/flito/logistica/configuracion/MenuConfiguracion';
 import SubvistaConfiguracion from '../components/flito/logistica/configuracion/SubvistaConfiguracion';
@@ -85,6 +85,9 @@ export default function FlitoLogistica() {
 
   const visibles = etapasVisibles(c, perdidas);
   const entradas = entradasVisibles(c).filter((e) => !configPerdidas.has(e.id));
+  // Quien solo ve el mes (Financiera): sin «Configuración» (UX §7).
+  const soloMes = c.puedeVerMes && !c.puedeVerCuenta && visibles.length === 1 && visibles[0] === 'cuenta';
+  const entradasVisiblesMenu = soloMes ? [] : entradas;
   // Con alguna etapa, la primera; si el rol solo tiene «Configuración» (p. ej. solo los motivos), su primera entrada.
   const inicio = visibles[0] ? rutaEtapa(visibles[0]) : entradas[0] ? rutaConfiguracion(entradas[0].id) : null;
 
@@ -105,6 +108,11 @@ export default function FlitoLogistica() {
   const volver = vuelta ? { texto: `Volver a ${ETAPAS[vuelta].etiqueta}`, ruta: rutaEtapa(vuelta) } : null;
   const licencias = `${rutaEtapa('hoy')}/licencias-pendientes`;
   const actaAbierta = m.actaDetalle;
+  const subtitulo = soloMes
+    ? 'Lo cobrado a clientes por viajes adicionales de logística.'
+    : c.conEnlace
+      ? 'Trámites, licencias y actas de su operación: de la recogida en el organismo a la entrega firmada.'
+      : 'Trámites entregados y aprobados a la espera de su licencia de tránsito: de la recogida en el organismo a la entrega firmada.';
 
   return (
     <div className="space-y-4">
@@ -112,11 +120,9 @@ export default function FlitoLogistica() {
         title="Logística"
         icono="flito-logistica"
         miga={[]}
-        subtitle={c.conEnlace
-          ? 'Trámites, licencias y actas de su operación: de la recogida en el organismo a la entrega firmada.'
-          : 'Trámites entregados y aprobados a la espera de su licencia de tránsito: de la recogida en el organismo a la entrega firmada.'}
-        actions={entradas.length > 0 ? (
-          <MenuConfiguracion entradas={entradas}
+        subtitle={subtitulo}
+        actions={entradasVisiblesMenu.length > 0 ? (
+          <MenuConfiguracion entradas={entradasVisiblesMenu}
             onElegir={(id) => navigate(rutaConfiguracion(id), { state: { origen: etapaActual ?? origen ?? undefined } })} />
         ) : undefined}
       />
@@ -149,8 +155,12 @@ export default function FlitoLogistica() {
         <Route path="entregas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="entregas/cerradas" element={conEtapa('entregas', <EtapaEntregas consola={consola} />)} />
         <Route path="historial" element={conEtapa('historial', <EtapaHistorial consola={consola} historial={historial} />)} />
-        <Route path="cuenta" element={conEtapa('cuenta', <MuroCuenta puedeOperar={c.puedeOperarRecogida}
-          onVerViajes={c.puedeVerViajes ? consola.verDetalle : undefined} onSinAcceso={() => perder('cuenta')} />)} />
+        <Route path="cuenta" element={conEtapa('cuenta', <EtapaCuenta c={c}
+          onVerViajes={c.puedeVerViajes ? consola.verDetalle : undefined}
+          onSinAccesoCuenta={() => perder('cuenta')} />)} />
+        <Route path="cuenta/mes" element={conEtapa('cuenta', <EtapaCuenta c={c}
+          onVerViajes={c.puedeVerViajes ? consola.verDetalle : undefined}
+          onSinAccesoCuenta={() => perder('cuenta')} />)} />
         <Route path="configuracion/:entrada"
           element={<RutaConfiguracion entradas={entradas} c={c} volver={volver} inicio={inicio} onAviso={setAvisoAcceso}
             onSinAcceso={perderEntrada} />} />

@@ -311,9 +311,15 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
       ['usuarios.usuario.listar', 2],
     ]);
     // HU #13427: las de HOY (con las operaciones nuevas que parten una guarda vieja), no las del mundo plano.
+    // Épica #15055 B3 PR 2 (ADR-0065): `POST /viajes/mes/buscar` reutiliza `finanzas.reporte_costos.ver` (código
+    // del legado en un fichero FLITO). La unión quita el doble conteo de ese solape.
     const deHoy = catalogoDeOperaciones();
-    expect(deHoy).toHaveLength(porCodigoFlito.size + codigosLegado.size);
+    const codigosUnicos = new Set([...porCodigoFlito.keys(), ...codigosLegado]);
+    expect(deHoy).toHaveLength(codigosUnicos.size);
     expect(new Set(deHoy.map((f) => f.codigo)).size).toBe(deHoy.length);
+    expect(codigosUnicos.has('finanzas.reporte_costos.ver')).toBe(true);
+    expect(porCodigoFlito.has('finanzas.reporte_costos.ver')).toBe(true);
+    expect(codigosLegado.has('finanzas.reporte_costos.ver')).toBe(true);
     // 25 de la HU #13421 + 13 de la HU #13422 + 42 de la HU #13423 + 11 de la HU #13427 (12 nuevas − el transitorio de Siigo)
     // + 3 de la HU #13428 (3 nuevas de clientes − el transitorio `clients.clientes.administrar` + `perfil.datos.ver`)
     // + 1 de la HU #13945 (`clients.clientes.estado`: impacto y estado del cliente comparten código)
