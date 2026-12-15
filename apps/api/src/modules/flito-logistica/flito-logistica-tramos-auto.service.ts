@@ -288,10 +288,14 @@ async function prepararExclusiones(
 
 // ── G6: programar entrega ───────────────────────────────────────────────────────────────────────────────────────────
 
-/** RN-TA2/RN-TA3/RN-TA5. Aviso `entrega_programada` al mensajero, con push. */
+/**
+ * RN-TA2/RN-TA3/RN-TA5. Aviso `entrega_programada` al mensajero, con push.
+ * `despacharAhora: true` → el tramo nace `en_ruta` (acta despachada); omitido/false → `registrado` (Por despachar).
+ */
 export async function programarEntrega(cuerpo: ProgramarEntregaCuerpo, ctx: LogisticaCtx): Promise<TrasladoCreadoDto> {
   const ids = idsDe(cuerpo.documentoIds);
   const ahora = new Date();
+  const despacharAhora = cuerpo.despacharAhora === true;
   try {
     const r = await db.transaction(async (tx) => {
       const c = await companiaDeTramo(tx, cuerpo.companiaId, ids, ctx);
@@ -303,7 +307,8 @@ export async function programarEntrega(cuerpo: ProgramarEntregaCuerpo, ctx: Logi
         companiaId: c.id, compania: { nombre: c.nombre, documento: c.documento, proveedorId: c.proveedorId },
         origen: 'flit', destino: 'cliente', medio: 'mensajero', documentos, mensajeroId: cuerpo.mensajeroId,
         evento: { origen: 'entrega_programada', ref: null }, direccion: null,
-        ...(direccionEntrega ? { direccionEntrega } : {}), estadoInicial: 'registrado', ahora,
+        ...(direccionEntrega ? { direccionEntrega } : {}),
+        estadoInicial: despacharAhora ? 'en_ruta' : 'registrado', ahora,
       }, ctx);
       const aviso = await encolarAvisoLogistica(tx, {
         tipo: 'entrega_programada', clave: `entrega_programada:${tramo.trasladoId}`, proveedorLogisticaId: c.proveedorId,
@@ -317,7 +322,9 @@ export async function programarEntrega(cuerpo: ProgramarEntregaCuerpo, ctx: Logi
     if (ctx.req) {
       await audit(ctx.req, {
         action: 'create', resource: RECURSO_TRASLADO, resourceId: r.tramo.trasladoId,
-        detail: `Entrega programada desde FLIT: ${r.documentos} documento(s) de la compañía ${cuerpo.companiaId}, mensajero ${cuerpo.mensajeroId}`,
+        detail: despacharAhora
+          ? `Entrega programada y despachada desde FLIT: ${r.documentos} documento(s) de la compañía ${cuerpo.companiaId}, mensajero ${cuerpo.mensajeroId}`
+          : `Entrega programada desde FLIT: ${r.documentos} documento(s) de la compañía ${cuerpo.companiaId}, mensajero ${cuerpo.mensajeroId}`,
       });
     }
     await auditarDireccionGuardada(ctx, cuerpo.direccion, cuerpo.companiaId, r.direccionId);

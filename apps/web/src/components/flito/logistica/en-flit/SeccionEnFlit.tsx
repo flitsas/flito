@@ -174,10 +174,16 @@ export default function SeccionEnFlit({ onSinAcceso, onCambio }: {
       {modal?.tipo === 'programar' && modal.docs.length > 0 && (
         <ModalProgramarEntrega grupo={modal.grupo} docs={modal.docs} esProveedor={esProveedor}
           onCerrar={() => setModal(null)} onListaVieja={() => cargar(true)}
-          onProgramada={(r, mensajero, _n, alias) => terminar(modal.grupo.compania.id,
-            `Entrega programada con ${mensajero}: ${plural(r.documentos, 'documento', 'documentos')} de ${conPunto(modal.grupo.compania.nombre)} ${esProveedor
-              ? 'FLIT se los entrega cuando pase a recogerlos.'
-              : 'Despáchela en «Actas» cuando pase a recogerla.'}${alias ? ` ${C_DIR.toastGuardada(alias)}` : ''}`)} />
+          onProgramada={(r, mensajero, _n, alias, despachadaYa) => {
+            const n = plural(r.documentos, 'documento', 'documentos');
+            const cia = conPunto(modal.grupo.compania.nombre);
+            const cola = alias ? ` ${C_DIR.toastGuardada(alias)}` : '';
+            terminar(modal.grupo.compania.id, despachadaYa
+              ? `Entrega despachada con ${mensajero}: ${n} de ${cia} Queda en «Entregas › En ruta».${cola}`
+              : `Entrega programada con ${mensajero}: ${n} de ${cia} ${esProveedor
+                ? 'FLIT se los entrega cuando pase a recogerlos.'
+                : 'Despáchela en «Actas» cuando pase a recogerla.'}${cola}`);
+          }} />
       )}
       {modal?.tipo === 'salida' && modal.docs.length > 0 && (
         <ModalSalidaExterna grupo={modal.grupo} docs={modal.docs}

@@ -226,12 +226,13 @@ const direccionObligatoria = z.custom<unknown>((v) => v !== undefined, {
   error: 'La dirección de entrega es obligatoria (null si va sin dirección)',
 }).pipe(direccionEntregaCuerpoSchema);
 
-/** G6. */
+/** G6. `despacharAhora` opcional: omitido/false → `registrado`; true → nace `en_ruta`. */
 const programarSchema = z.object({
   companiaId,
   documentoIds,
   mensajeroId,
   direccion: direccionObligatoria,
+  despacharAhora: z.boolean().optional(),
 }).strict() satisfies z.ZodType<ProgramarEntregaCuerpo>;
 
 /** G7: unión por `medio`. El tercero no lleva dirección ni cédula `[DECIDIDO-EQUIPO D8]`. */

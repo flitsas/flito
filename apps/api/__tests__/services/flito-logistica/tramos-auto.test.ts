@@ -139,6 +139,18 @@ describe('G6 — programar entrega', () => {
     expect(h.audit).toHaveBeenCalledOnce(); // solo el tramo: no se guardó dirección
   });
 
+  it('despacharAhora: true → el tramo nace `en_ruta`; omitido o false → `registrado`', async () => {
+    cola('clients', [compania()], [compania()], [compania()]);
+    cola('flito_logistica_documentos', [doc(D1)], [doc(D1)], [doc(D1)]);
+    await auto.programarEntrega(programar({ despacharAhora: true }), ctxSinEnlace);
+    expect(h.crearTramo.mock.calls[0]![1]).toMatchObject({ estadoInicial: 'en_ruta' });
+    expect(h.audit.mock.calls[0]![1].detail).toMatch(/programada y despachada/);
+    await auto.programarEntrega(programar({ despacharAhora: false }), ctxSinEnlace);
+    expect(h.crearTramo.mock.calls[1]![1]).toMatchObject({ estadoInicial: 'registrado' });
+    await auto.programarEntrega(programar(), ctxSinEnlace);
+    expect(h.crearTramo.mock.calls[2]![1]).toMatchObject({ estadoInicial: 'registrado' });
+  });
+
   it('P12: sin vigencia la línea queda `sin_tarifa` y responde con `sinTarifa: true`; al proveedor la clave no viaja', async () => {
     h.crearTramo.mockResolvedValue(tramo('sin_tarifa'));
     cola('clients', [compania()], [compania()]);

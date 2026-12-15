@@ -313,6 +313,11 @@ export interface ProgramarEntregaCuerpo {
   documentoIds: string[];
   mensajeroId: number;
   direccion: DireccionEntregaCuerpo;
+  /**
+   * Si `true`, el tramo nace `en_ruta` (acta despachada; aparece en Entregas › En ruta).
+   * Si se omite o es `false` (default), nace `registrado` (Por despachar) y se despacha después en Actas.
+   */
+  despacharAhora?: boolean;
 }
 
 /** Respuesta de programar y de la salida externa. */

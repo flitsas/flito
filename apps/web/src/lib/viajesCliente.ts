@@ -22,7 +22,7 @@ export function textoPrecioDestino(etiqueta: 'Cliente' | 'FLIT', precio: number 
   return `${etiqueta} ${formatoPrecio(precio)} por LT`;
 }
 
-/** Tramo FLIT → cliente («Enviar a cliente»): se cobra con la tarifa `logistica_flit_cliente` (Épica #15021, N1). */
+/** Tramo FLIT → cliente (salida desde En FLIT): se cobra con la tarifa `logistica_flit_cliente` (Épica #15021, N1). */
 export const TRAMO_FLIT_CLIENTE = 'flit_cliente' as const;
 /** El tramo al que le falta el precio: el destino de un viaje que sale del organismo, o FLIT → cliente. */
 export type TramoViaje = DestinoViaje | typeof TRAMO_FLIT_CLIENTE;

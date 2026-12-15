@@ -14,8 +14,6 @@ import {
 } from '../../../lib/viajesCliente';
 import { toastOk } from '../../flit/ToastFlito';
 import FlitModal from '../../flit/FlitModal';
-import StatusChip from '../../flit/StatusChip';
-import ModalEnviarACliente from './ModalEnviarACliente';
 import {
   FlitCard, FlitEmpty, FlitField, FlitPillButton, FlitPillGroup, flitBtnPrimary, flitBtnPrimaryStyle,
   flitBtnSecondary, flitBtnSecondaryStyle, flitInp,
@@ -34,11 +32,20 @@ interface Props {
   onIrMotivos?: () => void;
 }
 
+/** Solo LT clasificadas (salen del organismo). Las que ya están en FLIT se gestionan en la etapa En FLIT. */
+function soloClasificadas(grupos: CompaniaCerrableLogistica[]): CompaniaCerrableLogistica[] {
+  return grupos
+    .map((g) => {
+      const lts = g.lts.filter((l) => l.origen !== 'flit');
+      return { ...g, lts, disponibles: lts.length };
+    })
+    .filter((g) => g.lts.length > 0);
+}
+
 export default function ViajesACliente({ grupos, estado, sinPrecios = false, onReintentar, onRegistrado, onIrMotivos }: Props) {
   const [confirmar, setConfirmar] = useState<CompaniaCerrableLogistica | null>(null);
-  const [enviar, setEnviar] = useState<CompaniaCerrableLogistica | null>(null);
-  const botonEnviar = useRef<HTMLButtonElement | null>(null);
   const [abiertas, setAbiertas] = useState<Set<number>>(() => new Set());
+  const visibles = soloClasificadas(grupos);
 
   const toggleMas = (id: number) => {
     setAbiertas((prev) => {
@@ -85,21 +92,20 @@ export default function ViajesACliente({ grupos, estado, sinPrecios = false, onR
         </p>
       </div>
 
-      {grupos.length === 0 ? (
+      {visibles.length === 0 ? (
         <FlitEmpty>
-          No hay LT listas para un viaje. Las clasificadas y las que ya llegaron a FLIT aparecen aquí.
+          No hay LT listas para un viaje. Las clasificadas aparecen aquí; lo que ya está en FLIT se programa o envía desde la etapa En FLIT.
         </FlitEmpty>
       ) : (
         <ul className="space-y-3">
-          {grupos.map((g) => (
+          {visibles.map((g) => (
             <li key={g.companiaId}>
               <TarjetaGrupo
                 grupo={g}
                 sinPrecios={sinPrecios}
                 expandida={abiertas.has(g.companiaId)}
                 onToggle={() => toggleMas(g.companiaId)}
-                onRegistrar={() => setConfirmar({ ...g, lts: g.lts.filter((l) => l.origen !== 'flit'), disponibles: g.lts.filter((l) => l.origen !== 'flit').length })}
-                onEnviar={(el) => { botonEnviar.current = el; setEnviar(g); }}
+                onRegistrar={() => setConfirmar(g)}
               />
             </li>
           ))}
@@ -115,31 +121,19 @@ export default function ViajesACliente({ grupos, estado, sinPrecios = false, onR
           onRegistrado={() => { setConfirmar(null); onRegistrado(); }}
         />
       )}
-
-      {enviar && (
-        <ModalEnviarACliente
-          grupo={enviar}
-          onClose={() => { setEnviar(null); botonEnviar.current?.focus(); }}
-          onRegistrado={() => { setEnviar(null); onRegistrado(); }}
-        />
-      )}
     </div>
   );
 }
 
-function TarjetaGrupo({ grupo, sinPrecios, expandida, onToggle, onRegistrar, onEnviar }: {
+function TarjetaGrupo({ grupo, sinPrecios, expandida, onToggle, onRegistrar }: {
   grupo: CompaniaCerrableLogistica;
   sinPrecios: boolean;
   expandida: boolean;
   onToggle: () => void;
   onRegistrar: () => void;
-  onEnviar: (el: HTMLButtonElement) => void;
 }) {
   const nombre = nombreCompania(grupo.nombre, grupo.companiaId);
-  const ltsOrg = grupo.lts.filter((l) => l.origen !== 'flit');
-  const ltsFlit = grupo.lts.filter((l) => l.origen === 'flit');
-  const hayOrg = ltsOrg.length > 0;
-  const hayFlit = ltsFlit.length > 0;
+  const ltsOrg = grupo.lts;
   const precioC = grupo.precioEntregaCliente ?? null;
   const precioF = grupo.precioEntregaFlit ?? null;
   const alguno = precioC != null || precioF != null;
@@ -151,7 +145,7 @@ function TarjetaGrupo({ grupo, sinPrecios, expandida, onToggle, onRegistrar, onE
       <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
         {nombre} · {grupo.disponibles} LT
       </h3>
-      {hayOrg && !sinPrecios && (
+      {!sinPrecios && (
         <p className="mt-1 flex flex-wrap gap-x-1 text-sm">
           <span style={{ color: precioC == null ? 'var(--kit-rojo-texto)' : 'var(--color-text-secondary)' }}>
             {textoPrecioDestino('Cliente', precioC)}
@@ -163,11 +157,10 @@ function TarjetaGrupo({ grupo, sinPrecios, expandida, onToggle, onRegistrar, onE
         </p>
       )}
 
-      {hayOrg && !sinPrecios && !alguno && <AvisoSinTarifa companiaId={grupo.companiaId} />}
+      {!sinPrecios && !alguno && <AvisoSinTarifa companiaId={grupo.companiaId} />}
 
       <BloqueLts titulo="Clasificadas" lts={ltsOrg} expandida={expandida} />
-      <BloqueLts titulo="En FLIT" lts={ltsFlit} expandida={expandida} chip />
-      {grupo.lts.length > 6 || ltsOrg.length > 3 || ltsFlit.length > 3 ? (
+      {ltsOrg.length > 3 ? (
         <button
           type="button"
           onClick={onToggle}
@@ -175,38 +168,26 @@ function TarjetaGrupo({ grupo, sinPrecios, expandida, onToggle, onRegistrar, onE
           className="flit-focus mt-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors hover:bg-[var(--kit-hover)]"
           style={{ color: 'var(--color-action)', minHeight: 40 }}
         >
-          {expandida ? 'Ver menos' : `+ ${Math.max(0, ltsOrg.length - 3) + Math.max(0, ltsFlit.length - 3)} más`}
+          {expandida ? 'Ver menos' : `+ ${ltsOrg.length - 3} más`}
         </button>
       ) : null}
 
-      {hayOrg && sinPrecios && !registrable && (
+      {sinPrecios && !registrable && (
         <p className="mt-3 text-sm" style={{ color: 'var(--color-text-secondary)' }}>{AVISO_VIAJE_NO_REGISTRABLE}</p>
       )}
 
-      {(hayFlit || (hayOrg && registrable)) && (
+      {registrable && (
         <div className="mt-4 flex flex-col gap-2 lg:flex-row-reverse lg:justify-start">
-          {hayOrg && registrable && (
-            <button type="button" className={`${flitBtnPrimary} w-full justify-center lg:w-auto`} style={flitBtnPrimaryStyle} onClick={onRegistrar}>
-              Registrar viaje
-            </button>
-          )}
-          {hayFlit && (
-            <button
-              type="button"
-              className={hayOrg && registrable ? `${flitBtnSecondary} w-full justify-center lg:w-auto` : `${flitBtnPrimary} w-full justify-center lg:w-auto`}
-              style={hayOrg && registrable ? flitBtnSecondaryStyle : flitBtnPrimaryStyle}
-              onClick={(e) => onEnviar(e.currentTarget)}
-            >
-              Enviar a cliente
-            </button>
-          )}
+          <button type="button" className={`${flitBtnPrimary} w-full justify-center lg:w-auto`} style={flitBtnPrimaryStyle} onClick={onRegistrar}>
+            Registrar viaje
+          </button>
         </div>
       )}
     </article>
   );
 }
 
-function BloqueLts({ titulo, lts, expandida, chip }: { titulo: string; lts: LtClasificadaCerrable[]; expandida: boolean; chip?: boolean }) {
+function BloqueLts({ titulo, lts, expandida }: { titulo: string; lts: LtClasificadaCerrable[]; expandida: boolean }) {
   if (lts.length === 0) return null;
   return (
     <div className="mt-3">
@@ -215,7 +196,6 @@ function BloqueLts({ titulo, lts, expandida, chip }: { titulo: string; lts: LtCl
         {(expandida ? lts : lts.slice(0, 3)).map((lt) => (
           <li key={lt.documentoId} className="flex flex-wrap items-center gap-2">
             <span>{lineaLt(lt)}</span>
-            {chip && <StatusChip tone="active">En FLIT</StatusChip>}
           </li>
         ))}
       </ul>
