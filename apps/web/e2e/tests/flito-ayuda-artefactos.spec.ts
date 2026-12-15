@@ -347,7 +347,8 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
     // compañía del cuadro Editar de 02 tiene la logística apagada).
     // Épica #15021, B4-UI: pestaña «Direcciones de entrega» de la compañía (v3.15; capturas sin cambio: el usuario demo de
     // las capturas no tiene `logistica.direcciones.ver` y la pestaña no sale en el cuadro Editar de 02).
-    clients: { version: '3.15', fecha: '2026-12-13', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
+    // Épica #15055, B2: proveedor de logística opcional también con la logística apagada (v3.16; cambia la captura 02).
+    clients: { version: '3.16', fecha: '2026-12-15', diagrama: 'canal-soat-sin-tramite.svg', capturas: [
       '01-clientes.png', '02-soat-sin-tramite.png', '03-proveedores.png'] },
     // Épica #14782: sale el indicador «Habilitados para entrega» (v1.8).
     // Épica #14782 PR3: los listos se ven en «Entregas a FLIT 2» (v1.9).
@@ -468,9 +469,10 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // (3.14; capturas sin cambio: los nombres del catálogo de los fixtures son los de antes).
   // Épica #15055 B1b (3.15): «Documentos de cada trámite» en «Mandar a recoger» (captura 17, en el paso 3) y Parámetros
   // sin «Tipos de trámite que también llevan placa».
-  // Épica #15055 B2 (3.16): etapa «Cuenta» (captura 18, paso 28).
+  // Épica #15055 B2 (3.16): etapa «Cuenta» (captura 18, paso 28). 3.17: «Hoy» ya no da por encendida la logística de lo
+  // bloqueado (captura 10) y los viajes adicionales de un trámite agregado.
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.16', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.17', fecha: '2026-12-15', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '17-hoy-documentos-de-cada-tramite.png', '12-en-camino.png', '13-en-flit.png',
       '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',

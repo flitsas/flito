@@ -155,7 +155,8 @@ const RUTAS_DE_SESION = /^GET \/api\/(auth\/me|auth\/perfil|permisos\/mios)$/;
  */
 const SELECTOR_PROVEEDORES_DEMO: [RegExp, ManejadorDemo] = [
   /\/api\/flito\/parametrizacion\/proveedores\/selector$/,
-  (route) => ({ body: new URL(route.request().url()).searchParams.get('servicio') === 'soat' ? PROVEEDORES_SOAT_DEMO : [] }),
+  (route) => ({ body: new URL(route.request().url()).searchParams.get('servicio') === 'soat' ? PROVEEDORES_SOAT_DEMO
+    : [{ id: '11111111-aaaa-4aaa-8aaa-111111111111', nombre: 'Logística Demo' }] }),
 ];
 
 function prepararCarpeta(clave: string): string {
@@ -1627,6 +1628,9 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // Desde HU #14105 el proveedor se edita en el modal «Editar» de la compañía (el chip ya no es un botón).
     await page.getByRole('button', { name: `Editar ${EMPRESAS_DEMO[2]}`, exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
+    // Épica #15055: hasta el pie, para que quepa también el proveedor de logística con la logística apagada.
+    await expect(page.getByRole('dialog').getByLabel('Proveedor de logística')).toBeEnabled();
+    await page.getByRole('dialog').getByRole('button', { name: 'Guardar cambios' }).scrollIntoViewIfNeeded();
     await capturar(page, dir, '02-soat-sin-tramite', page.getByRole('dialog'));
     await page.keyboard.press('Escape');
     await sinFoco(page);

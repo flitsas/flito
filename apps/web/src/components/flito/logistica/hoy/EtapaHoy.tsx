@@ -577,11 +577,11 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
   const avisoSinProveedor = sinProveedor.length > 0 && (
     <InlineAlert tono="warn"
       titulo={`${plural(sinProveedor.length, 'documento bloqueado', 'documentos bloqueados')}: ${una ? 'su compañía no tiene' : 'sus compañías no tienen'} proveedor de logística`}>
+      {/* Sin decir si la compañía tiene la logística prendida: con «Agregar a la cuenta» (Épica #15055) puede estar apagada. */}
       <p className="m-0">
-        {lista(companiasSinProveedor)} {una ? 'tiene' : 'tienen'} la logística encendida, pero no {una ? 'tiene' : 'tienen'} proveedor de logística: ningún
-        mensajero puede recoger sus documentos. {botonClientes
-          ? `Asígne${una ? 'le' : 'les'} uno en «Clientes y proveedores» y podrá mandar${lo} a recoger, con sus días contados.`
-          : `Pídale a quien administra «Clientes y proveedores» que ${una ? 'le' : 'les'} asigne uno.`}
+        Ningún mensajero puede recoger {sinProveedor.length === 1 ? 'el documento' : 'los documentos'} de {lista(companiasSinProveedor)}. {botonClientes
+          ? `Asígne${una ? 'le' : 'les'} un proveedor en «Clientes y proveedores» y podrá mandar${lo} a recoger, con sus días contados.`
+          : `Pídale a quien administra «Clientes y proveedores» que ${una ? 'le' : 'les'} asigne un proveedor.`}
       </p>
       {/* El botón va debajo del texto y no en `accion` (Nota N20): el kit no envuelve la acción en pantallas estrechas. */}
       {botonClientes && (

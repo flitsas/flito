@@ -480,7 +480,7 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
     await expect(page.getByRole('button', { name: 'Buscando…' })).toBeVisible();
     soltar();
     await expect(page.getByText('No encontramos trámites de ZZA 101 en la logística.')).toBeVisible();
-    await expect(page.getByText('Revise la placa. Aquí aparecen los trámites aprobados de compañías con logística.')).toBeVisible();
+    await expect(page.getByText('Revise la placa. Aquí aparecen los trámites aprobados de compañías con logística y los agregados a la cuenta.')).toBeVisible();
 
     await buscarPlaca(page, 'ZZB202');
     await expect(page.getByText('No pudimos buscar la placa. Revise la conexión e intente de nuevo.')).toBeVisible();

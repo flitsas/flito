@@ -138,6 +138,8 @@ Reglas que fija este ADR (con cualquiera de las dos opciones):
    clients.flito_proveedor_logistica_id END`. Sustituye al `CASE WHEN autogestionable THEN NULL …` del pool, de
    `asegurarDocumentos`, de «En FLIT» y de los tramos. Si la compañía apagada no tiene proveedor, el trámite queda
    «Bloqueado · sin proveedor» ([SIN-PROVEEDOR] a). En local, 100 de 206 compañías apagadas tienen proveedor.
+   (2026-12-15, David) el selector de proveedor se muestra también con la logística apagada, opcional; cambia lo definido
+   en `docs/ux/proveedores-logistica-formulario-14105-slim.md`.
    **Alcance por compañía** (`companiaConLogisticaSql`: libreta de direcciones y mensajeros para programar): una compañía
    apagada cuenta solo mientras alguno de sus trámites agregados tenga logística pendiente (algo por recoger y aún en
    «Hoy», o algo ya recogido y sin entregar); entregado el último, su
