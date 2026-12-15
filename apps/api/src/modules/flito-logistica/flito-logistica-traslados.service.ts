@@ -11,13 +11,14 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { EstadoDocumentoLogistica, type MedioTramo } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { clients, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaTrasladoLts } from '../../db/schema.js';
+import { clients, flitoLogisticaDocumentos, flitoLogisticaEventos, flitoLogisticaTrasladoLts, flitoTramites } from '../../db/schema.js';
 import { exigirTramiteResuelto, log, type DbOrTx, type LogisticaCtx } from './flito-logistica.base.js';
 import { listarMotivosElegibles } from './flito-logistica-motivos.service.js';
 import type { DestinoTraslado } from './flito-logistica-precios.js';
 import { generarActaPdf } from './flito-logistica.acta-pdf.js';
 import { exigirMensajeroAsignable } from './flito-logistica.mensajeros.js';
-import { crearTramo } from './flito-logistica-traslados.nucleo.js';
+import { crearTramo, exigirDocumentosGestionados } from './flito-logistica-traslados.nucleo.js';
+import { companiaConLogisticaSql, tramiteGestionadoSql } from './flito-logistica.gestion.js';
 import {
   CompaniaNoEncontradaTrasladoError, DatosInvalidosTrasladoError, LogisticaAutogestionadaTrasladoError,
   LtAjenaTrasladoError, LtEstadoNoAdmisibleError, LtNoEnFlitError, LtNoEncontradaTrasladoError, LtYaEnTrasladoError,
@@ -187,7 +188,7 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
       }
 
       if (!compania) throw new CompaniaNoEncontradaTrasladoError();
-      if (compania.autogestionable) throw new LogisticaAutogestionadaTrasladoError();
+      await exigirDocumentosGestionados(tx, compania, ids); // ADR-0064: por trámite, no por compañía
 
       if (destino === 'cliente') {
         const vivos = await lineasVivas(tx, ids, destino);
@@ -255,23 +256,30 @@ export async function registrarTraslado(input: RegistrarTrasladoInput, ctx: Logi
 
 /**
  * Adaptador de `POST /cerrar-lote` (ADR-0030 §3): equivale a registrar un viaje a cliente con
- * todas las LT `clasificado` de la compañía. Se deprecia: la web nueva usa `POST /traslados`.
+ * todas las LT `clasificado` de la compañía (si autogestiona, solo las de trámites agregados a la cuenta, ADR-0064: el
+ * lote omite las demás). Se deprecia: la web nueva usa `POST /traslados`.
  */
 export async function idsClasificadosDe(companiaId: number): Promise<string[]> {
   const filas = await db.select({ id: flitoLogisticaDocumentos.id }).from(flitoLogisticaDocumentos)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, flitoLogisticaDocumentos.tramiteId))
+    .leftJoin(clients, eq(clients.id, flitoLogisticaDocumentos.companiaId))
     .where(and(
       eq(flitoLogisticaDocumentos.companiaId, companiaId),
       eq(flitoLogisticaDocumentos.estado, EstadoDocumentoLogistica.CLASIFICADO),
+      tramiteGestionadoSql(),
       // Épica #14707 (TL): el lote omite las LT de un trámite muerto, sin 409.
       sql`NOT EXISTS (SELECT 1 FROM flito_tramites t WHERE t.id = ${flitoLogisticaDocumentos.tramiteId} AND t.estado = 'anulado')`,
     ));
   return filas.map((f) => f.id);
 }
 
+/** La compañía existe y tiene logística que gestionar: encendida, o con trámites agregados a la cuenta (ADR-0064). */
 export async function exigirCompaniaRegistrable(companiaId: number): Promise<void> {
   const [c] = await db.select({
     id: clients.id, autogestionable: clients.logisticaAutogestionable,
   }).from(clients).where(eq(clients.id, companiaId)).limit(1);
   if (!c) throw new CompaniaNoEncontradaTrasladoError();
-  if (c.autogestionable) throw new LogisticaAutogestionadaTrasladoError();
+  if (!c.autogestionable) return;
+  const [conAgregados] = await db.select({ id: clients.id }).from(clients).where(and(eq(clients.id, companiaId), companiaConLogisticaSql())).limit(1);
+  if (!conAgregados) throw new LogisticaAutogestionadaTrasladoError();
 }

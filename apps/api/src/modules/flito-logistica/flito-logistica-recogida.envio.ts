@@ -13,7 +13,7 @@
 //      «solicitadas» (ADR-0063 §Reglas 2): una clave activa sin fila es un virtual más; inactiva o desconocida sin fila,
 //      `no_pendiente` (409 `DOCUMENTOS_NO_ENVIABLES` en este paso);
 //   4. materialización (compañías `FOR SHARE` antes que documentos) y bloqueo de documentos, con nueva verificación;
-//   5. proveedor vigente de cada compañía, bajo bloqueo; cada documento va a su par organismo × proveedor vigente;
+//   5. proveedor vigente de cada documento, bajo bloqueo; cada documento va a su par organismo × proveedor vigente;
 //   6. validación de proveedor (`conflictosDeProveedor`, pura): ninguna OT sale con un mensajero de otro proveedor;
 //   7. alineación del proveedor estampado (`pasarAlProveedorVigente`, ADR-0039);
 //   8. recogida con su número del día y `enviada_en` = UN `clock_timestamp()`, bajo el candado; una OT por par;
@@ -113,12 +113,13 @@ export async function enviarRecogida(cuerpo: EnvioCuerpo, ctx: LogisticaCtx): Pr
 
     // 5. Proveedor vigente, bajo bloqueo (las compañías ya las tomó `asegurarDocumentos`: aquí solo se releen).
     const docIds = llaves.map(docId);
-    const proveedorDeCompania = new Map((await bloquearCompaniasDeDocumentos(tx, docIds)).map((c) => [c.id, c.proveedorId]));
+    const proveedorDeDocumento = new Map((await bloquearCompaniasDeDocumentos(tx, docIds))
+      .flatMap((c) => c.gestionados.map((id) => [id, c.proveedorId] as const)));
     const sinProveedor: DocumentoNoEnviable[] = [];
     const conPar: Array<DocumentoConPar & { documentoId: string }> = [];
     for (const l of llaves) {
       const d = bloqueados.get(docId(l))!;
-      const proveedor = d.companiaId === null ? null : proveedorDeCompania.get(d.companiaId) ?? null;
+      const proveedor = proveedorDeDocumento.get(d.id) ?? null;
       if (proveedor === null) sinProveedor.push({ ...l, motivo: 'bloqueado' });
       else conPar.push({ ...l, documentoId: d.id, organismoCodigo: d.organismoCodigo, proveedorLogisticaId: proveedor });
     }

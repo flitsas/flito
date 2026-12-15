@@ -5,35 +5,64 @@
 // esperados (`asegurarDocumentos`). Ninguna consulta nueva copia el predicado: «Hoy» (`poolHoy`), el envío, el lote y la
 // consola lo importan de aquí.
 //
-// No hay corte ni cron de entrada: un trámite aprobado de una compañía con la logística habilitada aparece en «Hoy» en la
-// siguiente lectura. Los documentos se MATERIALIZAN al primer toque (lote, envío, extras, recepción por correo), en
+// No hay corte ni cron de entrada: un trámite Entregado o Aprobado de una compañía con la logística habilitada, o agregado a
+// la cuenta (ADR-0064), aparece en «Hoy» en la siguiente lectura. Los documentos se MATERIALIZAN al primer toque (lote, envío, extras, recepción por correo), en
 // `generado`; materializar no es una transición y no deja evento.
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import type { LlaveDocumento } from '@operaciones/shared-types';
+import type { LlaveDocumento, MotivoNoEntra } from '@operaciones/shared-types';
 import {
-  clients, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaDocumentosCatalogo, flitoTramites, vehicles,
+  clients, flitoExcepcionesAutogestion, flitoLogisticaCierresHistoricos, flitoLogisticaDocumentos, flitoLogisticaDocumentosCatalogo, flitoTramites, vehicles,
 } from '../../db/schema.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
-import { aprobadoSql } from './flito-logistica.aprobado.js';
+import { excepcionLogisticaViva } from '../flito-liquidacion/gestiona-logistica.js';
+import { estadoPoolSql } from './flito-logistica.aprobado.js';
 import { LogisticaError, type Tx } from './flito-logistica.base.js';
+import { excepcionLogisticaVivaSql, gestionaLogistica, tramitesConExcepcionLogistica } from './flito-logistica.gestion.js';
 import { mapaCatalogoDocumentos, type MapaCatalogo } from './flito-logistica-documentos-catalogo.service.js';
 
+// ── La cuenta de logística, por trámite (ADR-0064) ──────────────────────────────────────────────────────────────────
+//
+// «FLITO gestiona este trámite» (compañía encendida o excepción viva) se define en `flito-logistica.gestion.ts`, y aquí se
+// reexporta. Los predicados de abajo exigen `clients` en el FROM, unido por `flito_tramites.compania_id`.
+export { excepcionLogisticaVivaSql, proveedorVigenteTramiteSql, tramiteGestionadoSql } from './flito-logistica.gestion.js';
+
+/** Fecha del estado del trámite: la aprobación o, si FLIT no la trajo, la creación (sobrecuenta a la vista, §14). */
+export const fechaEstadoSql = (): SQL => sql`COALESCE(${flitoTramites.fechaAprobacion}, ${flitoTramites.createdAt})`;
+
 /**
- * El trámite está en logística (§3.3). Exige `clients` en el FROM, unido por `flito_tramites.compania_id`.
- *   · compañía conocida, trámite aprobado y no retenido (`aprobadoSql`) y vivo (`TRAMITE_VIVO`);
- *   · compañía con la logística habilitada (`logistica_autogestionable = false`);
- *   · [P-C] lo aprobado ANTES de encender la logística no entra (`logistica_habilitada_en` NULL = sin restricción: el
- *     histórico lo cubre la depuración);
- *   · sin cierre histórico vivo (depuración P-B, reversible uno a uno).
+ * El trámite entra por la regla de su compañía: logística encendida y [P-C] lo aprobado ANTES de encenderla no entra
+ * (`logistica_habilitada_en` NULL = sin restricción: el histórico lo cubre la depuración).
+ */
+export const reglaCompaniaSql = (): SQL => sql`(${clients.logisticaAutogestionable} = false
+  AND (${clients.logisticaHabilitadaEn} IS NULL OR ${fechaEstadoSql()} >= ${clients.logisticaHabilitadaEn}))`;
+
+/** El trámite lo cerró la depuración P-B y nadie lo ha reabierto. */
+const cierreHistoricoVivoSql = (): SQL => sql`EXISTS (SELECT 1 FROM ${flitoLogisticaCierresHistoricos} h
+  WHERE h.tramite_id = ${flitoTramites.id} AND h.revertido_en IS NULL)`;
+
+/**
+ * El trámite está en logística (§3.3 y ADR-0064 §Reglas 2):
+ *   · compañía conocida, trámite Entregado o Aprobado y no retenido (`estadoPoolSql`) y vivo (`TRAMITE_VIVO`);
+ *   · entra por la regla de su compañía (`reglaCompaniaSql`) o porque lo agregaron a la cuenta (excepción viva), que salta
+ *     la compañía apagada y [P-C];
+ *   · sin cierre histórico vivo (depuración P-B, reversible uno a uno): la excepción NO lo salta.
  */
 export const tramiteEnLogisticaSql = (): SQL => sql`(${flitoTramites.companiaId} IS NOT NULL
-  AND ${aprobadoSql}
+  AND ${estadoPoolSql}
   AND ${TRAMITE_VIVO()}
-  AND ${clients.logisticaAutogestionable} = false
-  AND (${clients.logisticaHabilitadaEn} IS NULL
-       OR COALESCE(${flitoTramites.fechaAprobacion}, ${flitoTramites.createdAt}) >= ${clients.logisticaHabilitadaEn})
-  AND NOT EXISTS (SELECT 1 FROM ${flitoLogisticaCierresHistoricos} h
-                   WHERE h.tramite_id = ${flitoTramites.id} AND h.revertido_en IS NULL))`;
+  AND (${reglaCompaniaSql()} OR ${excepcionLogisticaVivaSql()})
+  AND NOT ${cierreHistoricoVivoSql()})`;
+
+/**
+ * Por qué un trámite NO entra (ADR-0064 §Reglas 3), o NULL si entra. Gana la primera condición que aplica. Supone un
+ * trámite ya filtrado por `estadoPoolSql` y `TRAMITE_VIVO` (el muro).
+ */
+export const motivoNoEntraSql = (): SQL<MotivoNoEntra | null> => sql<MotivoNoEntra | null>`CASE
+  WHEN ${flitoTramites.companiaId} IS NULL THEN 'sin_compania'
+  WHEN ${cierreHistoricoVivoSql()} THEN 'cerrado_por_depuracion'
+  WHEN ${reglaCompaniaSql()} OR ${excepcionLogisticaVivaSql()} THEN NULL
+  WHEN ${clients.logisticaAutogestionable} THEN 'logistica_apagada'
+  ELSE 'aprobado_antes_de_habilitar' END`;
 
 // ── Documentos esperados (Épica #15055, B1a; ADR-0063 §Reglas 2) ────────────────────────────────────────────────────
 //
@@ -89,11 +118,15 @@ export function clavesPorDefecto(catalogo: MapaCatalogo): string[] {
 }
 
 /**
- * Entrada a la logística [P-C]: la aprobación (o la creación, si FLIT no trajo la fecha: sobrecuenta a la vista, §14) o
- * el encendido de la logística, lo que sea posterior. `GREATEST` ignora los NULL.
+ * Entrada a la logística [P-C]: la fecha del estado o el encendido de la logística, lo que sea posterior. Si el trámite
+ * entra SOLO por la excepción (ADR-0064 §Reglas 5), cuenta desde que lo agregaron: así un aprobado de hace 60 días no llega
+ * a «Hoy» ya en alerta. `GREATEST` ignora los NULL.
  */
-export const fechaEntradaSql = (): SQL =>
-  sql`GREATEST(COALESCE(${flitoTramites.fechaAprobacion}, ${flitoTramites.createdAt}), ${clients.logisticaHabilitadaEn})`;
+export const fechaEntradaSql = (): SQL => sql`CASE
+  WHEN ${reglaCompaniaSql()} IS NOT TRUE AND ${excepcionLogisticaVivaSql()}
+    THEN GREATEST(${fechaEstadoSql()}, (SELECT max(${flitoExcepcionesAutogestion.createdAt}) FROM ${flitoExcepcionesAutogestion}
+      WHERE ${excepcionLogisticaViva()}))
+  ELSE GREATEST(${fechaEstadoSql()}, ${clients.logisticaHabilitadaEn}) END`;
 
 // ── Materialización al primer toque ─────────────────────────────────────────────────────────────────────────────────
 
@@ -128,7 +161,7 @@ export class DocumentoCatalogoInactivoError extends LogisticaError {
 /**
  * Crea los documentos esperados que falten, en `generado`, con `ON CONFLICT (tramite_id, tipo) DO NOTHING`: es idempotente.
  * Copia del trámite y de la compañía el organismo, la compañía, el NIT, el vehículo (y su placa como identificador, como
- * el escaneo) y el proveedor que gestiona la compañía (ADR-0039 §6.3).
+ * el escaneo) y el proveedor vigente del trámite (ADR-0039 §6.3; ADR-0064 §Reglas 4).
  *
  * Catálogo (ADR-0063 §Reglas 3): solo se CREAN documentos de claves activas; una clave inactiva o desconocida sin fila
  * previa lanza `DocumentoCatalogoInactivoError` (409). Las filas existentes se devuelven siempre. Con `fisico: true` (un
@@ -187,14 +220,19 @@ export async function asegurarDocumentos(
   });
   // Compañías de TODOS los trámites pedidos, como antes del catálogo: los llamadores releen el proveedor bajo este bloqueo.
   const companias = [...new Set(tramites.flatMap((t) => (t.companiaId === null ? [] : [t.companiaId])))].sort((a, b) => a - b);
-  const proveedorDe = new Map<number, string | null>();
+  const companiaDe = new Map<number, { proveedorId: string | null; autogestionable: boolean }>();
   if (companias.length) {
     const filas = await tx.select({ id: clients.id, proveedorId: clients.flitoProveedorLogisticaId, autogestionable: clients.logisticaAutogestionable })
       .from(clients).where(inArray(clients.id, companias)).orderBy(clients.id).for('share');
-    // Autogestionada = sin proveedor en sus licencias (mismo criterio que `bloquearCompania`).
-    for (const c of filas) proveedorDe.set(c.id, c.autogestionable ? null : c.proveedorId);
+    for (const c of filas) companiaDe.set(c.id, c);
   }
-  for (const v of valores) v.proveedorLogisticaId = proveedorDe.get(v.companiaId!) ?? null;
+  // Compañía autogestionada = sin proveedor en sus licencias, salvo las de un trámite agregado a la cuenta (mismo criterio
+  // que `bloquearCompania`). La excepción se lee con la compañía ya bloqueada.
+  const conExcepcion = await tramitesConExcepcionLogistica(tx, valores.flatMap((v) => (companiaDe.get(v.companiaId!)?.autogestionable ? [v.tramiteId] : [])));
+  for (const v of valores) {
+    const c = companiaDe.get(v.companiaId!);
+    v.proveedorLogisticaId = c && gestionaLogistica(c.autogestionable, conExcepcion.has(v.tramiteId)) ? c.proveedorId : null;
+  }
   if (valores.length) {
     await tx.insert(flitoLogisticaDocumentos).values(valores)
       .onConflictDoNothing({ target: [flitoLogisticaDocumentos.tramiteId, flitoLogisticaDocumentos.tipo] });

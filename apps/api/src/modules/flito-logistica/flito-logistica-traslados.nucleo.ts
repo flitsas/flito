@@ -36,13 +36,14 @@ import {
   type ConceptoLineaTramo, type DireccionResuelta, type EventoOrigenTramo, type MedioTramo,
 } from '@operaciones/shared-types';
 import {
-  flitoLogisticaActaFirmas, flitoLogisticaActaLineas, flitoLogisticaActas, flitoLogisticaDocumentos,
-  flitoLogisticaTrasladoLts, flitoLogisticaTraslados,
+  clients, flitoLogisticaActaFirmas, flitoLogisticaActaLineas, flitoLogisticaActas, flitoLogisticaDocumentos,
+  flitoLogisticaTrasladoLts, flitoLogisticaTraslados, flitoTramites,
 } from '../../db/schema.js';
 import { insertarEvento, log, pasarAlProveedorVigente, transicionar, type DbOrTx, type LogisticaCtx, type Tx } from './flito-logistica.base.js';
+import { tramiteGestionadoSql } from './flito-logistica.gestion.js';
 import { conceptoTarifaDeRuta, precioTramoDe, type PrecioTramo } from './flito-logistica-precios.js';
 import {
-  DatosMedioTramoIncompletosError, LtDeOtroProveedorError, MedioTramoNoAdmitidoError, MotivoLlegadaRequeridoError,
+  DatosMedioTramoIncompletosError, LogisticaAutogestionadaTrasladoError, LtDeOtroProveedorError, MedioTramoNoAdmitidoError, MotivoLlegadaRequeridoError,
   PrecioTrasladoNoConfiguradoError, ProveedorLogisticaRequeridoError, TrasladoActaNoEncontradaError,
 } from './flito-logistica-traslados.errors.js';
 
@@ -55,6 +56,19 @@ const D = flitoLogisticaDocumentos;
  * Un tipo fuera de la lista va al final. Ningún camino del tramo filtra por tipo: trabajan por `documentoIds`.
  */
 export const TIPOS_DOCUMENTO_TRAMO = [TipoDocumentoLogistica.LICENCIA_TRANSITO, TipoDocumentoLogistica.PLACA] as const;
+
+/**
+ * ADR-0064: en un tramo solo viajan documentos de trámites que FLITO gestiona. Con la compañía encendida, todos; con la
+ * compañía apagada, solo si TODOS son de trámites agregados a la cuenta (409 `LOGISTICA_AUTOGESTIONADA` si alguno no). Se
+ * llama con la compañía ya bloqueada.
+ */
+export async function exigirDocumentosGestionados(exec: DbOrTx, c: { autogestionable: boolean }, documentoIds: readonly string[]): Promise<void> {
+  if (!c.autogestionable) return;
+  const [ajeno] = await exec.select({ id: D.id }).from(D)
+    .leftJoin(flitoTramites, eq(flitoTramites.id, D.tramiteId)).leftJoin(clients, eq(clients.id, D.companiaId))
+    .where(and(inArray(D.id, [...documentoIds]), sql`${tramiteGestionadoSql()} IS NOT TRUE`)).limit(1);
+  if (ajeno) throw new LogisticaAutogestionadaTrasladoError();
+}
 
 const ESTADOS_LINEA_VIVOS = ['registrado', 'en_ruta', 'entregado'] as const;
 

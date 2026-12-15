@@ -22,7 +22,7 @@ import {
 } from './flito-logistica.alcance.js';
 import { LT, LogisticaError, aprobadoSql, type LogisticaCtx } from './flito-logistica.base.js';
 import { mensajerosAsignables, mensajerosParaActa, type MensajeroAsignable } from './flito-logistica.mensajeros.js';
-import { documentoPendienteSql, tramiteEnLogisticaSql } from './flito-logistica.elegibilidad.js';
+import { documentoPendienteSql, tramiteEnLogisticaSql, tramiteGestionadoSql } from './flito-logistica.elegibilidad.js';
 import { listarMotivosElegibles } from './flito-logistica-motivos.service.js';
 import { paradasDeRuta } from './flito-logistica-recogida.ruta.js';
 import { TRAMITE_VIVO } from '../../shared/tramite-vigente.js';
@@ -82,10 +82,9 @@ function proyeccionTramites() {
 type FilaCruda = Awaited<ReturnType<ReturnType<typeof proyeccionTramites>['where']>>[number];
 
 function construirCondiciones(f: FiltrosLogistica): SQL[] {
-  // Solo compañías cuya logística gestiona FLITO (parametrización por compañía, RN-05): las
-  // autogestionadas por el cliente no entran al módulo. La condición exige compañía conocida
-  // (NULL en el flag → compañía sin emparejar → también queda fuera).
-  const conds: SQL[] = [aprobadoSql, eq(clients.logisticaAutogestionable, false)];
+  // Solo trámites cuya logística gestiona FLITO: los de una compañía encendida (RN-05) y los agregados a la cuenta de una
+  // apagada (ADR-0064). La condición exige compañía conocida (sin emparejar → queda fuera).
+  const conds: SQL[] = [aprobadoSql, tramiteGestionadoSql()];
   const termino = f.buscar?.trim();
   if (termino) {
     const patron = `%${termino.toUpperCase().replace(/[\s-]/g, '')}%`;
@@ -295,10 +294,10 @@ function conTarifas(g: CompaniaCerrableLogistica, cliente: { valor: number } | n
 }
 
 export async function facetas(alcance: AlcanceResuelto = SIN_ENLACE): Promise<FacetasLogistica> {
-  // Todas las facetas se restringen a compañías gestionadas por FLITO (logisticaAutogestionable = false).
+  // Todas las facetas se restringen a los trámites que gestiona FLITO (`tramiteGestionadoSql`).
   // HU #13426 (AC7): y al alcance del enlace; los mensajeros (personal de FLITO) no se listan a una compañía.
-  const gestionable = and(eq(clients.logisticaAutogestionable, false), condicionTramitesLogistica(alcance))!;
-  const gestionableDocs = and(eq(clients.logisticaAutogestionable, false), condicionDocumentosLogistica(alcance))!;
+  const gestionable = and(tramiteGestionadoSql(), condicionTramitesLogistica(alcance))!;
+  const gestionableDocs = and(tramiteGestionadoSql(), condicionDocumentosLogistica(alcance))!;
   const [empresas, organismos, docsCerrables, mensajeros] = await Promise.all([
     db.selectDistinct({ nit: flitoTramites.companiaNit, nombre: clients.name })
       .from(flitoTramites).leftJoin(clients, eq(flitoTramites.companiaId, clients.id))
