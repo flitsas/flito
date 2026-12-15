@@ -35,6 +35,7 @@ export default function FlitoEnviosConfig() {
   const { user, hasFuncion } = useAuth();
   const puedeEditar = hasFuncion(FN_ENVIOS.configEditar);
   const puedeHistorial = hasFuncion(FN_ENVIOS.configHistorial);
+  const puedeAjustes = hasFuncion(FN_ENVIOS.ajustesGestionar);
   const navigate = useNavigate();
   const { companiaId: param } = useParams();
   const companiaId = param && /^\d+$/.test(param) ? Number(param) : null;
@@ -224,7 +225,7 @@ export default function FlitoEnviosConfig() {
     <div className={marco}>
       {cabecera}
       <p className="sr-only" role="status">{anuncio}</p>
-      {user?.role === 'admin' && <AjustesMotorEnvios />}
+      {puedeAjustes && <AjustesMotorEnvios />}
       <div className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-6">
         <aside className="min-w-0 lg:sticky lg:top-[calc(var(--kit-alto-barra))] lg:self-start">
           <FlitCard className="space-y-3">

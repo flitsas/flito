@@ -307,10 +307,13 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
       // Épica #14712: las cuatro del envío de soportes nacen en el árbol (0346, `accion.envios.*` y
       // `accion.envios_config.configurar`, a `admin`); no se siembran.
+      // Épica #14712 (0372): `envio_soportes.ajustes.gestionar` nace en el árbol (`accion.envios_config.ajustes`, exclusiva de admin).
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /probar',
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /enviar',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /avisos',
       'flito-envio-soportes/flito-envio-soportes.routes.ts POST /avisos/:id/reconocer',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /ajustes',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /ajustes',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/companias',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/usuarios-prueba',
       'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId',

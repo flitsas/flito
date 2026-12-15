@@ -1,11 +1,11 @@
-// Tarjeta «Ajustes del motor de envío» (Épica #14712): interruptor global y remitente. Solo la monta quien es `admin`
-// (el padre decide); el API responde 403 al resto. Apagado = el cron no envía; encolar/reenviar a mano sigue.
+// Tarjeta «Ajustes del motor de envío» (Épica #14712): interruptor global y remitente. La monta quien tiene la función
+// `envio_soportes.ajustes.gestionar` (el padre decide); el API responde 403 al resto. Apagado = el cron no envía; encolar/reenviar a mano sigue.
 import { useCallback, useEffect, useState } from 'react';
 import type { AjustesMotorEnvioSoportes } from '@operaciones/shared-types';
 import GradientButton from '../../components/flit/GradientButton';
 import { FlitCard, flitInp } from '../../components/flit/flitPageKit';
 import { toastError, toastOk } from '../../components/flit/ToastFlito';
-import { envioSoportesApi } from '../../lib/api';
+import { ajustesEnvioApi } from '../../lib/ajustesEnvioApi';
 import { conPunto, copyErrorEnvios, erroresDeCampo } from '../../components/flito/envios/enviosUi';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -31,7 +31,7 @@ export default function AjustesMotorEnvios() {
   useEffect(() => {
     let vivo = true;
     setError(false);
-    envioSoportesApi.ajustes().then((a) => { if (vivo) aplicar(a); }).catch(() => { if (vivo) setError(true); });
+    ajustesEnvioApi.obtener().then((a) => { if (vivo) aplicar(a); }).catch(() => { if (vivo) setError(true); });
     return () => { vivo = false; };
   }, [nonce, aplicar]);
 
@@ -66,7 +66,7 @@ export default function AjustesMotorEnvios() {
     setGuardando(true);
     setErrRemitente('');
     try {
-      aplicar(await envioSoportesApi.guardarAjustes({ habilitado, remitente: remitenteNuevo === '' ? null : remitenteNuevo }));
+      aplicar(await ajustesEnvioApi.guardar({ habilitado, remitente: remitenteNuevo === '' ? null : remitenteNuevo }));
       setConfirmar(false);
       toastOk('Ajustes del motor de envío guardados.');
     } catch (e) {

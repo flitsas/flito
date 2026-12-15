@@ -1,4 +1,4 @@
-// Épica #14712 — GET/PUT /ajustes: guarda de función + rol admin, 400 por campo, audit. Servicio mockeado.
+// Épica #14712 — GET/PUT /ajustes: guarda `envio_soportes.ajustes.gestionar` (exclusiva de admin), 400 por campo, audit. Servicio mockeado.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
@@ -36,7 +36,7 @@ const bearer = async (role: string) => `Bearer ${await testToken({ role: role as
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resolverMock.mockImplementation(async (id) => permisos(id, ['envio_soportes.config.ver', 'envio_soportes.config.editar']));
+  resolverMock.mockImplementation(async (id) => permisos(id, ['envio_soportes.ajustes.gestionar']));
   leerMock.mockResolvedValue(AJUSTES);
   guardarMock.mockResolvedValue(AJUSTES);
 });
@@ -47,13 +47,13 @@ describe('GET /ajustes', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual(AJUSTES);
   });
-  it('403 SOLO_ADMIN para un rol no admin aunque tenga la función', async () => {
-    const r = await request(app).get('/api/flito/envio-soportes/ajustes').set('Authorization', await bearer('financiera'));
+  it('403 sin la función aunque tenga config.ver y config.editar', async () => {
+    resolverMock.mockImplementation(async (id) => permisos(id, ['envio_soportes.config.ver', 'envio_soportes.config.editar']));
+    const r = await request(app).get('/api/flito/envio-soportes/ajustes').set('Authorization', await bearer('admin'));
     expect(r.status).toBe(403);
-    expect(r.body.code).toBe('SOLO_ADMIN');
     expect(leerMock).not.toHaveBeenCalled();
   });
-  it('403 sin la función del árbol', async () => {
+  it('403 sin ninguna función', async () => {
     resolverMock.mockImplementation(async (id) => permisos(id, []));
     const r = await request(app).get('/api/flito/envio-soportes/ajustes').set('Authorization', await bearer('admin'));
     expect(r.status).toBe(403);
@@ -85,10 +85,14 @@ describe('PUT /ajustes', () => {
     expect(r.status).toBe(400);
     expect(r.body.error).toContain('habilitado');
   });
-  it('403 para un rol no admin y no guarda', async () => {
-    const r = await request(app).put('/api/flito/envio-soportes/ajustes').set('Authorization', await bearer('financiera'))
+  it('403 sin la función aunque tenga config.ver y config.editar, y no guarda', async () => {
+    resolverMock.mockImplementation(async (id) => permisos(id, ['envio_soportes.config.ver', 'envio_soportes.config.editar']));
+    const r = await request(app).put('/api/flito/envio-soportes/ajustes').set('Authorization', await bearer('admin'))
       .send({ habilitado: true, remitente: null });
     expect(r.status).toBe(403);
     expect(guardarMock).not.toHaveBeenCalled();
+  });
+  it('401 sin token', async () => {
+    expect((await request(app).put('/api/flito/envio-soportes/ajustes').send({ habilitado: true, remitente: null })).status).toBe(401);
   });
 });

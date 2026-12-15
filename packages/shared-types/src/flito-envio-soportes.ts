@@ -40,6 +40,8 @@ export const FUNCION_ENVIO_SOPORTES_REENVIAR = 'envio_soportes.envios.reenviar';
 export const FUNCION_ENVIO_SOPORTES_CONFIG_VER = 'envio_soportes.config.ver';
 export const FUNCION_ENVIO_SOPORTES_CONFIG_HISTORIAL = 'envio_soportes.config.historial';
 export const FUNCION_ENVIO_SOPORTES_CONFIG_EDITAR = 'envio_soportes.config.editar';
+/** Ajustes globales del motor (interruptor y remitente); EXCLUSIVA del Administrador (0372). */
+export const FUNCION_ENVIO_SOPORTES_AJUSTES_GESTIONAR = 'envio_soportes.ajustes.gestionar';
 /** Correos de la compañía (`clients.correos_envio_soportes`), editados desde la ficha del cliente. */
 export const FUNCION_ENVIO_SOPORTES_CORREOS_COMPANIA_EDITAR = 'envio_soportes.compania.editar_correos';
 

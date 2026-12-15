@@ -978,8 +978,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/avisos', codigo: 'envio_soportes.avisos.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/avisos/:id/reconocer', codigo: 'envio_soportes.avisos.reconocer' },
   // Bloques 3–5: configuración, bandeja, registro y reenvío (nacen en el árbol, 0346).
-  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/ajustes', codigo: 'envio_soportes.config.ver' },
-  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/ajustes', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/ajustes', codigo: 'envio_soportes.ajustes.gestionar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/ajustes', codigo: 'envio_soportes.ajustes.gestionar' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/companias', codigo: 'envio_soportes.config.ver' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/usuarios-prueba', codigo: 'envio_soportes.config.editar' },
   { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.ver' },

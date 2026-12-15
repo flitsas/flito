@@ -22,7 +22,6 @@ import type {
 import type {
   AvisosEnvioSoportesRespuesta, BandejaEnvioSoportesRespuesta, BuscarBandejaEnvioSoportesBody,
   CambiarEstadoConfigEnvioSoportesBody, CompaniasConfigEnvioSoportesRespuesta, ConfigCompaniaEnvioSoportesRespuesta,
-  AjustesMotorEnvioSoportes, GuardarAjustesMotorEnvioSoportesBody,
   CorreosCompaniaEnvioSoportesRespuesta, EnviarSoportesRespuesta, EnviosTramiteEnvioSoportesRespuesta,
   GuardarConfigEnvioSoportesBody, HistorialConfigEnvioSoportesRespuesta, ProbarEnvioSoportesRespuesta,
   ReenviarSoportesRespuesta, UsuariosPruebaEnvioSoportesRespuesta,
@@ -949,6 +948,4 @@ export const envioSoportesApi = {
     api.get<CorreosCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/companias/${companiaId}/correos`),
   guardarCorreosCompania: (companiaId: number, correos: string[]) =>
     api.put<CorreosCompaniaEnvioSoportesRespuesta>(`${ENVIOS}/companias/${companiaId}/correos`, { correos }),
-  ajustes: () => api.get<AjustesMotorEnvioSoportes>(`${ENVIOS}/ajustes`),
-  guardarAjustes: (body: GuardarAjustesMotorEnvioSoportesBody) => api.put<AjustesMotorEnvioSoportes>(`${ENVIOS}/ajustes`, body),
 };

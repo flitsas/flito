@@ -3,8 +3,8 @@
 // lector de guardas solo lee literales). Sin PII en la query; las respuestas con correos (config, historial, correos de
 // la compañía, usuarios de prueba y envíos del trámite) registran la lectura con `logPiiAccess` (delta D7).
 //
-//   GET  /ajustes                       envio_soportes.config.ver (+ rol admin) → interruptor y remitente globales del motor
-//   PUT  /ajustes                       envio_soportes.config.editar (+ rol admin) → guarda ambos (audit; 400 por campo)
+//   GET  /ajustes                       envio_soportes.ajustes.gestionar (exclusiva admin) → interruptor y remitente globales del motor
+//   PUT  /ajustes                       envio_soportes.ajustes.gestionar (exclusiva admin) → guarda ambos (audit; 400 por campo)
 //   POST /probar                        envio_soportes.config.probar     → al usuario de prueba GUARDADO en la config (anti-relé)
 //   POST /enviar                        envio_soportes.envios.enviar     → encola manual (config activa|en_prueba); 202
 //   POST /reenviar                      envio_soportes.envios.reenviar   → un trámite a los Para/CC ACTUALES; 202
@@ -216,15 +216,7 @@ router.post('/bandeja/buscar', exigirFuncion('envio_soportes.bandeja.ver'), asyn
 // ─────────────────────────────── Bloque 3 — configuración ───────────────────────────────
 // Las rutas fijas (/config/companias, /config/usuarios-prueba) van antes de /config/:companiaId.
 
-/** Ajustes globales del motor: además de la función del árbol, SOLO el rol `admin` (decisión del humano, Épica #14712). */
-function soloAdmin(req: Request, res: Response): boolean {
-  if (req.user?.role === 'admin') return true;
-  res.status(403).json({ error: 'Solo un administrador puede ver o cambiar los ajustes del envío de soportes', code: 'SOLO_ADMIN' });
-  return false;
-}
-
-router.get('/ajustes', exigirFuncion('envio_soportes.config.ver'), async (req: Request, res: Response) => {
-  if (!soloAdmin(req, res)) return;
+router.get('/ajustes', exigirFuncion('envio_soportes.ajustes.gestionar'), async (_req: Request, res: Response) => {
   try {
     res.json(await leerAjustesMotor());
   } catch (e) {
@@ -232,8 +224,7 @@ router.get('/ajustes', exigirFuncion('envio_soportes.config.ver'), async (req: R
   }
 });
 
-router.put('/ajustes', exigirFuncion('envio_soportes.config.editar'), async (req: Request, res: Response) => {
-  if (!soloAdmin(req, res)) return;
+router.put('/ajustes', exigirFuncion('envio_soportes.ajustes.gestionar'), async (req: Request, res: Response) => {
   const parsed = bodyAjustesMotor.safeParse(req.body);
   if (!parsed.success) return invalido(res, parsed.error);
   try {

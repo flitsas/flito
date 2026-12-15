@@ -151,6 +151,8 @@ export const ITEMS_ENVIO_SOPORTES: readonly ItemDef[] = [
     a('configurar', 'Configurar el envío de soportes', 'Definir por compañía qué soportes se envían, a quién y a qué horas, y probar el envío con el usuario de prueba.'),
     // Bloques 3–5 (0348): después de `configurar` para no mover el orden que sembró la 0346 (ya aplicada).
     a('ver', 'Ver la configuración de envíos', 'Consultar por compañía la configuración vigente, su historial y los correos de la compañía.'),
+    // Épica #14712 (0372): EXCLUSIVA del Administrador; al final para no mover el orden sembrado por la 0346/0348.
+    a('ajustes', 'Gestionar los ajustes del motor de envío', 'Encender o apagar el envío automático y fijar el remitente.'),
   ] },
 ];
 
