@@ -29,13 +29,12 @@
 // sello nuevo; un sello anterior no los trae y se lee igual (R1). `lineasVisiblesDe` es la lectura del desglose
 // `vigente` de Finanzas: las mismas entregadas, más las `incluido` y `sin_tarifa`, que NO cobran.
 
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import {
-  TIPOS_DOCUMENTO_RECOGIDA, esConceptoLineaLiquidable, esMedioTramo, type ConceptoLineaVisible, type LineaTrasladoLogistica,
-  type TipoDocumentoRecogida,
+  RE_CLAVE_DOCUMENTO, esConceptoLineaLiquidable, esMedioTramo, type ConceptoLineaVisible, type LineaTrasladoLogistica,
 } from '@operaciones/shared-types';
 import {
-  flitoLogisticaDocumentos, flitoLogisticaTrasladoLts, flitoLogisticaTraslados,
+  flitoLogisticaDocumentos, flitoLogisticaDocumentosCatalogo, flitoLogisticaTrasladoLts, flitoLogisticaTraslados,
 } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import type { Ejecutor } from '../finanzas-servicios-adicionales/finanzas-servicios-adicionales.service.js';
@@ -66,6 +65,8 @@ interface FilaTraslado {
   guia?: string | null;
   registradoEn?: Date | string | null;
   tipoDocumento?: string | null;
+  /** Épica #15055 (ADR-0063): nombre del catálogo de la clave `tipoDocumento`. */
+  nombreDocumento?: string | null;
   cobraEnLineaId?: string | null;
 }
 
@@ -112,7 +113,11 @@ function camposDeTramo(f: FilaTraslado): Partial<LineaTrasladoLogistica> {
   if (f.transportadora !== undefined) c.transportadora = f.transportadora;
   if (f.guia !== undefined) c.guia = f.guia;
   if (f.registradoEn) c.fecha = iso(f.registradoEn);
-  if ((TIPOS_DOCUMENTO_RECOGIDA as readonly unknown[]).includes(f.tipoDocumento)) c.tipoDocumento = f.tipoDocumento as TipoDocumentoRecogida;
+  // Épica #15055 (ADR-0063): cualquier clave del catálogo, con su nombre (si la fila no lo trae, la propia clave).
+  if (typeof f.tipoDocumento === 'string' && RE_CLAVE_DOCUMENTO.test(f.tipoDocumento)) {
+    c.tipoDocumento = f.tipoDocumento;
+    c.nombreDocumento = f.nombreDocumento ?? f.tipoDocumento;
+  }
   if (f.cobraEnLineaId !== undefined) c.cobraEnLineaId = f.cobraEnLineaId;
   return c;
 }
@@ -151,6 +156,7 @@ async function lineasDelTramite(ejecutor: Ejecutor, tramiteId: string): Promise<
     guia: T.guia,
     registradoEn: T.registradoEn,
     tipoDocumento: D.tipo,
+    nombreDocumento: sql<string | null>`(SELECT dc.nombre FROM ${flitoLogisticaDocumentosCatalogo} dc WHERE dc.clave = ${D.tipo})`,
     cobraEnLineaId: L.cobraEnLineaId,
   }).from(L)
     .innerJoin(D, eq(D.id, L.documentoId))

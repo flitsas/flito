@@ -74,28 +74,36 @@ beforeEach(() => {
   capturas.length = 0;
 });
 
+// Épica #15055 (ADR-0063): el chip del documento es `{clave, nombre}` del catálogo, que se lee aparte (sin `where`).
+const CATALOGO = [
+  { clave: 'licencia_transito', nombre: 'Licencia de tránsito', orden: 10, activo: true, porDefecto: true },
+  { clave: 'placa', nombre: 'Placa', orden: 20, activo: true, porDefecto: false },
+];
+const LT_REF = { clave: 'licencia_transito', nombre: 'Licencia de tránsito' };
+const PLACA_REF = { clave: 'placa', nombre: 'Placa' };
+
 const hitos = () => [
   {
-    id: 'e-flit', tipo: null, fecha: T2, actorNombre: 'Ana', destino: 'flit', motivo: 'Ventanilla',
+    id: 'e-flit', tipoDocumento: 'licencia_transito', tipo: null, fecha: T2, actorNombre: 'Ana', destino: 'flit', motivo: 'Ventanilla',
     estadoNuevo: 'en_flit', payload: { nota: 'NOTA-LIBRE', cedula: 'CEDULA-9', motivoLlegadaId: 'no-es-uuid' },
     lat: '4.1000000', lng: '-74.1000000', firmaStorageKey: 'FIRMA-KEY', fotoStorageKey: 'FOTO-KEY',
   },
-  { id: 'e-reversa', tipo: 'reversa', fecha: T2, actorNombre: null, destino: 'cliente', motivo: null, estadoNuevo: 'clasificado' },
-  { id: 'e-anula', tipo: 'anulado', fecha: T1, actorNombre: 'Luis', destino: null, motivo: 'Traslado interno', estadoNuevo: 'anulado' },
-  { id: 'e-rec', tipo: null, fecha: T0, actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido' },
+  { id: 'e-reversa', tipoDocumento: 'licencia_transito', tipo: 'reversa', fecha: T2, actorNombre: null, destino: 'cliente', motivo: null, estadoNuevo: 'clasificado' },
+  { id: 'e-anula', tipoDocumento: 'licencia_transito', tipo: 'anulado', fecha: T1, actorNombre: 'Luis', destino: null, motivo: 'Traslado interno', estadoNuevo: 'anulado' },
+  { id: 'e-rec', tipoDocumento: 'licencia_transito', tipo: null, fecha: T0, actorNombre: 'Ana', destino: null, motivo: 'Recogida en ventanilla', estadoNuevo: 'recogido' },
 ];
 
 // Épica #15021, bloque 5 (§6.2): las tres claves nuevas del hito. Sin un tipo de la tabla del §6.3 la clase es `otro`,
 // sin contexto; la recogida vieja (sin OT) es `recogida` con su organismo. La clasificación fila por fila está en
 // `flito-logistica/linea-tiempo-clase.test.ts`, y la fusión con BD real en `db/flito-logistica.linea-tiempo-tramite.pg.test.ts`.
-const OTRO = { clase: 'otro', documentos: ['licencia_transito'], contexto: {} };
+const OTRO = { clase: 'otro', documentos: [LT_REF], contexto: {} };
 const RECOGIDA_SIN_OT = {
-  clase: 'recogida', documentos: ['licencia_transito'], contexto: { organismoNombre: null, recogidaNumero: null, recogidaEnviadaEn: null },
+  clase: 'recogida', documentos: [LT_REF], contexto: { organismoNombre: null, recogidaNumero: null, recogidaEnviadaEn: null },
 };
 
 describe('HU #14124 — línea de tiempo', () => {
   it('hitos DESC con tipo, fecha, actor, destino y motivo; el mapa interpreta el nulo y en_flit sigue null', async () => {
-    encolar([[{ id: DOC, tramiteId: TRAM }], hitos()]);
+    encolar([[{ id: DOC, tramiteId: TRAM }], hitos(), CATALOGO]);
     const r = await get(`/documentos/${DOC}/linea-tiempo`, await ver());
     expect(r.status).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
@@ -114,9 +122,10 @@ describe('HU #14124 — línea de tiempo', () => {
     expect(Object.keys(r.body.hitos[0]).sort()).toEqual(['actorNombre', 'clase', 'contexto', 'destino', 'documentos', 'estadoNuevo', 'fecha', 'id', 'motivo', 'tipo']);
 
     expect(sqlDe(wheres[0]).params).toEqual([DOC, 'licencia_transito']);
-    // Sin `payload.otId` ni `traslado_id`: ninguna lectura de OT ni de tramo. El actor y el organismo del documento.
+    // Sin `payload.otId` ni `traslado_id`: ninguna lectura de OT ni de tramo. El actor y el organismo del documento,
+    // y una lectura del catálogo de documentos para los nombres de los chips (Épica #15055).
     expect(joins).toEqual([{ table: users, on: expect.anything() }, { table: organismosTransitoConfig, on: expect.anything() }]);
-    expect(selectMock).toHaveBeenCalledTimes(2);
+    expect(selectMock).toHaveBeenCalledTimes(3);
     expect(orders).toHaveLength(1);
     expect(orders[0]).toHaveLength(3); // created_at DESC, la licencia antes que la placa, id
     expect(sqlDe(orders[0][0]).sql.toLowerCase()).toContain('created_at');
@@ -168,8 +177,8 @@ describe('HU #14124 — línea de tiempo', () => {
   });
 
   it('trámite sin documentos → solo su entrada (con o sin placa); sin fecha de entrada, vacío; inexistente o id inválido → 404', async () => {
-    // El trámite, sus documentos (ninguno), sus cierres históricos (ninguno) y los tipos de trámite con placa.
-    encolar([[{ id: TRAM, tipoTramite: 'TRASPASO', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }]]);
+    // El trámite, sus documentos (ninguno), sus cierres históricos (ninguno), los tipos de trámite con placa y el catálogo.
+    encolar([[{ id: TRAM, tipoTramite: 'TRASPASO', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }], CATALOGO]);
     const token = await ver();
     const conPlaca = await get(`/tramites/${TRAM}/linea-tiempo`, token);
     expect(conPlaca.status).toBe(200);
@@ -178,17 +187,18 @@ describe('HU #14124 — línea de tiempo', () => {
       documentoId: null, tramiteId: TRAM,
       hitos: [{
         id: `${TRAM}:entrada`, tipo: null, fecha: T1.toISOString(), actorNombre: null, destino: null, motivo: null,
-        estadoNuevo: 'entrada', clase: 'entrada', documentos: ['licencia_transito', 'placa'], contexto: {},
+        estadoNuevo: 'entrada', clase: 'entrada', documentos: [LT_REF, PLACA_REF], contexto: {},
       }],
     });
-    expect(selectMock).toHaveBeenCalledTimes(4);
+    expect(selectMock).toHaveBeenCalledTimes(5);
     expect(sqlDe(wheres[0]).params).toEqual([TRAM]);
     expect(sqlDe(capturas[0].entrada).sql).toMatch(/GREATEST\(COALESCE/); // `fechaEntradaSql` [P-C]
-    expect(sqlDe(wheres[1]).params).toEqual([TRAM, 'licencia_transito', 'placa']); // licencia y placa: una sola línea
+    expect(sqlDe(wheres[1]).params).toEqual([TRAM]); // todos los documentos del trámite, de cualquier clave (ADR-0063): una sola línea
 
-    encolar([[{ id: TRAM, tipoTramite: 'MATRICULA', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }]]);
+    // D = las activas por defecto del catálogo; en B1a la placa se suma solo si el tipo de trámite está en la lista.
+    encolar([[{ id: TRAM, tipoTramite: 'MATRICULA', entrada: T1 }], [], [], [{ tipos: ['TRASPASO'] }], CATALOGO]);
     const sinPlaca = await get(`/tramites/${TRAM}/linea-tiempo`, token);
-    expect(sinPlaca.body.hitos.map((h: { clase: string; documentos: string[] }) => [h.clase, h.documentos])).toEqual([['entrada', ['licencia_transito']]]);
+    expect(sinPlaca.body.hitos.map((h: { clase: string; documentos: unknown[] }) => [h.clase, h.documentos])).toEqual([['entrada', [LT_REF]]]);
 
     encolar([[{ id: TRAM, tipoTramite: null, entrada: null }], [], [], []]);
     const vacio = await get(`/tramites/${TRAM}/linea-tiempo`, token);

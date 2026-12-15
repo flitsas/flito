@@ -143,7 +143,8 @@ describe('0179 — el archivo dice lo mismo que schema.ts (análisis estático)'
     // HU #13421: la 0227 RENOMBRA `pagina.pesv` («PESV — Conductores» → «PESV — Tablero PESV»); el
     // nombre y la descripción se sustituyen solo donde una migración con nombre lo dice.
     const renombradas = leerRenombresSembrados(MIGRACIONES_ANTES_DEL_ARBOL);
-    expect([...renombradas.keys()]).toEqual(['pagina.pesv']);
+    // Épica #15055 (B1a, ADR-0063): la 0370 renombra `logistica.motivos.gestionar` a «Gestionar catálogos de Logística».
+    expect([...renombradas.keys()]).toEqual(['pagina.pesv', 'logistica.motivos.gestionar']);
     for (const [codigo, f] of leerFuncionesSembradas([ARCHIVO])) {
       if (retiros.funciones.has(codigo)) continue;
       const r = renombradas.get(codigo);

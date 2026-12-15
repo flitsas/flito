@@ -49,7 +49,7 @@ async function tramo(
 
 const CLAVES_TRAMITE = ['actas', 'aprobadoEn', 'compania', 'documentos', 'estadoSimple', 'idFlit', 'proveedor', 'tipoTramite',
   'tramiteId', 'ultimoMovimientoEn', 'viajes', 'vigencia'];
-const CLAVES_DOCUMENTO = ['alerta', 'desde', 'destino', 'dias', 'documentoId', 'tipoDocumento', 'ubicacion'];
+const CLAVES_DOCUMENTO = ['alerta', 'desde', 'destino', 'dias', 'documentoId', 'nombreDocumento', 'tipoDocumento', 'ubicacion']; // + nombreDocumento: Épica #15055 (ADR-0063)
 const CLAVES_VIAJE = ['companiaNombre', 'destino', 'estado', 'fecha', 'guia', 'medio', 'organismoNombre', 'origen', 'transportadora', 'trasladoId'];
 const CLAVES_ACTA = ['creadoEn', 'entregadoEn', 'estado', 'estadoLabel', 'id', 'punto', 'trasladoId'];
 

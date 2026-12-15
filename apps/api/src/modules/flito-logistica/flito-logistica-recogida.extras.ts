@@ -227,7 +227,7 @@ export async function agregarExtra(otId: string, c: ExtraCuerpoValidado, ctx: Lo
       let documentoId: string;
       if (cand.tipo === 'tramite') {
         const llave = { tramiteId: cand.tramiteId, tipoDocumento: LT };
-        const asegurados = await asegurarDocumentos(tx, [llave]); // compañías FOR SHARE antes que el documento
+        const asegurados = await asegurarDocumentos(tx, [llave], { fisico: true }); // compañías FOR SHARE antes que el documento; lo físico no se bloquea por el catálogo (ADR-0063 §4)
         const id = asegurados.ids.get(claveDocumento(llave));
         if (!id) throw new LicenciaNoEncontradaError(ot.id);
         documentoId = id;

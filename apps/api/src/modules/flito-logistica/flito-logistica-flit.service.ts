@@ -29,7 +29,7 @@ import {
   type DocumentoPorCorreoDto, type EnCaminoDto, type EnFlitDto, type EntregadoTransportadoraDto, type EstadoTrasladoLogistica,
   type EventoOrigenTramo, type GrupoEnCaminoDto, type GrupoEnFlitDto, type LlegadaEnFlitDto, type MedioTramo,
   type MensajerosEntregaDto, type MiRutaDto, type RecepcionDto, type RecibirEnFlitCuerpo, type RecogerEnFlitDto,
-  type RefOrganismoDto, type RefProveedorDto, type RutaDocumento, type TipoDocumentoRecogida, type TramoDeActaDto,
+  type RefOrganismoDto, type RefProveedorDto, type RutaDocumento, type TramoDeActaDto,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
@@ -53,6 +53,7 @@ import { precioTramoDe, type PrecioTramo } from './flito-logistica-precios.js';
 import { documentosDelPool } from './flito-logistica-recogida.pool.js';
 import { festivosEntre, nombreParaAlcance } from './flito-logistica-recogida.ots.js';
 import { leerParametros } from './flito-logistica-recogida.service.js';
+import { nombresDocumento } from './flito-logistica-documentos-catalogo.service.js';
 import { insertarFirmaSesion } from './flito-logistica-traslados.nucleo.js';
 import {
   CompaniaNoEncontradaTrasladoError, DespachoSoloFlitError, ExcepcionFueraDeRecepcionError, RecepcionVaciaError,
@@ -70,7 +71,6 @@ const RECURSO_TRASLADO = 'flito_logistica_traslado';
 
 const iso = (v: Date | string): string => (v instanceof Date ? v : new Date(v)).toISOString();
 const porTexto = (a: string, b: string): number => a.localeCompare(b, 'es');
-const tipoDocumento = (t: string): TipoDocumentoRecogida => (t === 'placa' ? 'placa' : 'licencia_transito');
 
 async function enTrozos<X>(ids: readonly string[], fn: (trozo: string[]) => Promise<X[]>): Promise<X[]> {
   const salida: X[] = [];
@@ -99,6 +99,7 @@ const PROVEEDOR_VIGENTE = sql<string | null>`CASE WHEN ${clients.logisticaAutoge
  */
 export async function enCamino(alcance: AlcanceResuelto, o: { ahora?: Date; exec?: DbOrTx } = {}): Promise<EnCaminoDto> {
   const exec = o.exec ?? db;
+  const nombreDocumento = await nombresDocumento(exec);
   const ahora = o.ahora ?? new Date();
   const OT = flitoLogisticaRecogidaOts;
   const mensajero = alias(users, 'mensajero_en_camino');
@@ -153,7 +154,7 @@ export async function enCamino(alcance: AlcanceResuelto, o: { ahora?: Date; exec
     if (f.organismoCodigo) grupo.organismos.add(f.organismoCodigo);
     const doc: DocumentoEnCaminoDto = {
       documentoId: f.documentoId, trasladoId: f.trasladoId, tramiteId: f.tramiteId ?? '', idFlit: f.idFlit ?? '',
-      tipoTramite: f.tipoTramite ?? '', tipoDocumento: tipoDocumento(f.tipoDocumento), placa: f.placa ?? '',
+      tipoTramite: f.tipoTramite ?? '', tipoDocumento: f.tipoDocumento, nombreDocumento: nombreDocumento(f.tipoDocumento), placa: f.placa ?? '',
       compania: { id: f.companiaId, nombre: f.companiaNombre }, organismo: f.organismoCodigo ? organismos.get(f.organismoCodigo) ?? null : null,
       salioEn: salio,
       noLlego: f.noLlegoMotivo && f.noLlegoEn
@@ -172,7 +173,7 @@ export async function enCamino(alcance: AlcanceResuelto, o: { ahora?: Date; exec
     .filter((d) => d.situacion === 'por_correo')
     .map((d) => ({
       llave: { tramiteId: d.tramiteId, tipoDocumento: d.tipoDocumento },
-      documentoId: d.documentoId, idFlit: d.idFlit, tipoTramite: d.tipoTramite ?? '', placa: d.placa ?? '',
+      documentoId: d.documentoId, nombreDocumento: d.nombreDocumento, idFlit: d.idFlit, tipoTramite: d.tipoTramite ?? '', placa: d.placa ?? '',
       compania: { id: d.companiaId, nombre: d.companiaNombre, proveedorLogisticaId: d.proveedorLogisticaId },
       organismo: d.organismoCodigo ? { codigo: d.organismoCodigo, nombre: d.organismoNombre ?? d.organismoCodigo } : null,
       porque: d.exclusion?.tipo === 'por_correo'
@@ -359,6 +360,7 @@ export async function enFlit(alcance: AlcanceResuelto, o: { ahora?: Date; exec?:
   const ahora = o.ahora ?? new Date();
   const { umbralAlerta, documentos } = await leerDocumentosEnFlit(exec, { alcance, hoy: relojBogota(ahora).dia });
   if (!documentos.length) return { generadoEn: ahora.toISOString(), umbralAlerta, grupos: [] };
+  const nombreDocumento = await nombresDocumento(exec);
   const ids = documentos.map((d) => d.documentoId);
 
   const detalles = await enTrozos(ids, (trozo) => exec.select({
@@ -393,7 +395,7 @@ export async function enFlit(alcance: AlcanceResuelto, o: { ahora?: Date; exec?:
       const organismo = organismos.get(det.organismoCodigo) ?? null;
       return [{
         documentoId: d.documentoId, tramiteId: d.tramiteId, idFlit: det.idFlit, tipoTramite: det.tipoTramite ?? '',
-        tipoDocumento: tipoDocumento(det.tipo), placa: det.placa ?? '', llegoEn: d.llegoEn.toISOString(),
+        tipoDocumento: det.tipo, nombreDocumento: nombreDocumento(det.tipo), placa: det.placa ?? '', llegoEn: d.llegoEn.toISOString(),
         llegada: llegadaDto(llegadas.get(d.documentoId), organismo), dias: d.dias, alerta: d.alerta,
       }];
     }).sort((a, b) => b.dias - a.dias || porTexto(a.placa, b.placa) || porTexto(a.documentoId, b.documentoId));

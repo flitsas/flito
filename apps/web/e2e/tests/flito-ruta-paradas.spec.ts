@@ -34,7 +34,8 @@ const MARCADO = '2026-12-14T15:10:00.000Z';
 const GEO = { latitude: 4.5981, longitude: -74.0761 };
 
 const doc = (itemId: string, placa: string, compania: CompaniaParadaDto, extra: Partial<ItemParadaDto> = {}): ItemParadaDto => ({
-  itemId, tramiteId: `t-${itemId}`, tipoDocumento: 'licencia_transito', placa, compania, estado: 'esperado', origen: 'envio', marcadoEn: null, ...extra,
+  itemId, tramiteId: `t-${itemId}`, tipoDocumento: 'licencia_transito',
+  nombreDocumento: extra.tipoDocumento === 'placa' ? 'Placa' : 'Licencia de tránsito', placa, compania, estado: 'esperado', origen: 'envio', marcadoEn: null, ...extra,
 });
 
 function parada(otId: string, numero: number, organismo: ParadaRutaDto['organismo'], documentos: ItemParadaDto[], extra: Partial<ParadaRutaDto> = {}): ParadaRutaDto {

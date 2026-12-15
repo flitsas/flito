@@ -215,7 +215,8 @@ describe('Épica #15021 — recogida: 400 de forma y motivo obligatorio', () => 
     ['sin documentos', '/envios', { ...ENVIO, documentos: [] }, 'documentos'],
     ['sin asignaciones', '/envios', { ...ENVIO, asignaciones: [] }, 'asignaciones'],
     ['un tramiteId que no es uuid', '/devoluciones', { documentos: [{ ...LLAVE, tramiteId: 'ABC123' }] }, 'documentos.0.tramiteId'],
-    ['un tipo de documento desconocido', '/documentos/acciones', { accion: 'por_correo', documentos: [{ ...LLAVE, tipoDocumento: 'soat' }], motivo: 'x' }, 'documentos.0.tipoDocumento'],
+    // Épica #15055 (ADR-0063): el Zod solo exige la FORMA de clave del catálogo; que la clave exista y esté activa lo valida el servicio.
+    ['un tipo de documento con forma de clave inválida', '/documentos/acciones', { accion: 'por_correo', documentos: [{ ...LLAVE, tipoDocumento: 'Soat!' }], motivo: 'x' }, 'documentos.0.tipoDocumento'],
     ['una acción desconocida', '/documentos/acciones', { accion: 'quitar_de_hoy', documentos: [LLAVE] }, 'accion'],
     ['un campo de más', '/devoluciones', { documentos: [LLAVE], placa: 'ABC123' }, ''],
   ])('`POST %s` con %s → 400 con el campo', async (_n, ruta, cuerpo, campo) => {

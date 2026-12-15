@@ -446,8 +446,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await capturar(page, dir, '09-hoy-recogidas');
 
     // Paso 2 — Pendientes: el aviso de lo bloqueado, cifras, filtros, grupos por compañía y la barra con dos documentos marcados.
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZB 202' }).check();
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZC 303' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZB 202' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZC 303' }).check();
     await expect(page.getByTestId('barra-lote')).toContainText('2 seleccionados');
     await page.locator('#titulo-pendientes').evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -16); });
     await sinFoco(page);

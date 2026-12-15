@@ -38,7 +38,8 @@ import { condicionActasLogistica, condicionDocumentosLogistica, condicionTramite
 import { aprobadoSql } from './flito-logistica.base.js';
 import { filasDeTramites } from './flito-logistica.consulta.js';
 import { cuentaParaAlerta, diasDesdeEntrada, fechaBogota } from './flito-logistica.dias-habiles.js';
-import { claveDocumento, tiposTramiteConPlaca } from './flito-logistica.elegibilidad.js';
+import { claveDocumento, clavesPorDefecto, tiposTramiteConPlaca } from './flito-logistica.elegibilidad.js';
+import { mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe } from './flito-logistica-documentos-catalogo.service.js';
 import { leerDocumentosEnFlit } from './flito-logistica-flit.service.js';
 import { documentosDelPool, type DocumentoPool } from './flito-logistica-recogida.pool.js';
 import { festivosEntre } from './flito-logistica-recogida.ots.js';
@@ -57,7 +58,6 @@ export interface CapacidadesHistorial {
 
 const D = flitoLogisticaDocumentos;
 const T = flitoTramites;
-const ORDEN_DOCUMENTO: readonly TipoDocumentoRecogida[] = ['licencia_transito', 'placa'];
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
 
 interface DocumentoLeido {
@@ -88,7 +88,7 @@ function leerTramites(placa: string, alcance: AlcanceResuelto) {
     .limit(MAX_TRAMITES_HISTORIAL + 1);
 }
 
-/** (3) Los documentos (licencia y placa) de esos trámites, en el alcance, con su exclusión viva. */
+/** (3) Los documentos (de cualquier clave del catálogo, Épica #15055) de esos trámites, en el alcance, con su exclusión viva. */
 async function leerDocumentos(tramiteIds: readonly string[], alcance: AlcanceResuelto): Promise<DocumentoLeido[]> {
   const filas = await db.select({
     id: D.id, tramiteId: D.tramiteId, tipo: D.tipo, estado: D.estado, actualizadoEn: D.updatedAt,
@@ -96,8 +96,8 @@ async function leerDocumentos(tramiteIds: readonly string[], alcance: AlcanceRes
     exclusionViva: sql<string | null>`(SELECT x.tipo FROM flito_logistica_recogida_exclusiones x
       WHERE x.documento_id = ${D.id} AND x.revertida_en IS NULL LIMIT 1)`,
   }).from(D).leftJoin(organismosTransitoConfig, eq(organismosTransitoConfig.codigo, D.organismoCodigo))
-    .where(and(inArray(D.tramiteId, [...tramiteIds]), inArray(D.tipo, ['licencia_transito', 'placa']), condicionDocumentosLogistica(alcance)));
-  return filas.map((f) => ({ ...f, tramiteId: f.tramiteId!, tipo: f.tipo === 'placa' ? 'placa' : 'licencia_transito' }));
+    .where(and(inArray(D.tramiteId, [...tramiteIds]), condicionDocumentosLogistica(alcance)));
+  return filas.map((f) => ({ ...f, tramiteId: f.tramiteId! }));
 }
 
 /** (3) Las líneas de tramo de esos documentos, la más reciente primero. `visible` = el tramo entra en el alcance de viajes. */
@@ -218,8 +218,9 @@ export async function buscarHistorialPlaca(
   if (!tramites.length) return { placa, tramites: [], truncado: false };
   const ids = tramites.map((t) => t.id);
 
-  const [filas, documentos, pool, tipos] = await Promise.all([
+  const [filas, documentos, pool, tipos, cat] = await Promise.all([
     filasDeTramites(ids, alcance), leerDocumentos(ids, alcance), documentosDelPool(db, { tramiteIds: ids, alcance }), tiposTramiteConPlaca(db),
+    mapaCatalogoDocumentos(db),
   ]);
   const docIds = documentos.map((d) => d.id);
   const companiaIds = [...new Set(filas.flatMap((f) => (f.companiaId == null ? [] : [f.companiaId])))];
@@ -244,8 +245,9 @@ export async function buscarHistorialPlaca(
     const fila = filaDe.get(t.id);
     if (!fila) continue; // fuera del alcance de la tabla: no se muestra
     const suyos = documentos.filter((d) => d.tramiteId === t.id);
-    const esperados = ORDEN_DOCUMENTO.filter((tipo) => tipo === 'licencia_transito'
-      || (t.tipoTramite !== null && tipos.includes(t.tipoTramite)) || suyos.some((d) => d.tipo === tipo));
+    // Épica #15055 (ADR-0063): lo que se recoge por defecto (`D`) más lo materializado, en el orden del catálogo.
+    const esperados = [...new Set([...clavesPorDefecto(cat, tipos, t.tipoTramite), ...suyos.map((d) => d.tipo)])]
+      .sort((a, b) => ordenDocumentoDe(cat, a) - ordenDocumentoDe(cat, b) || a.localeCompare(b));
     const docsDto: DocumentoHistorialDto[] = esperados.map((tipo) => {
       const doc = suyos.find((d) => d.tipo === tipo);
       const p = poolDe.get(claveDocumento({ tramiteId: t.id, tipoDocumento: tipo }));
@@ -257,7 +259,7 @@ export async function buscarHistorialPlaca(
         : doc ? ubicarFueraDelPool(doc, enFlitDe.get(doc.id), susLineas, destino, ultimo)
           : { ubicacion: 'sin_recogida', desde: null, dias: null, alerta: false };
       return {
-        tipoDocumento: tipo, documentoId: doc?.id ?? null, destino, ubicacion: u.ubicacion, desde: iso(u.desde), dias: u.dias, alerta: u.alerta,
+        tipoDocumento: tipo, nombreDocumento: nombreDocumentoDe(cat, tipo), documentoId: doc?.id ?? null, destino, ubicacion: u.ubicacion, desde: iso(u.desde), dias: u.dias, alerta: u.alerta,
       };
     });
     const ultimosDelTramite = suyos.flatMap((d) => (ultimos.has(d.id) ? [ultimos.get(d.id)!] : []));

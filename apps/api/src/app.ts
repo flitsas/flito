@@ -53,6 +53,7 @@ import flitoTorreDetalleRoutes from './modules/flito-torre/flito-torre.detalle.r
 import flitoLogisticaRoutes from './modules/flito-logistica/flito-logistica.routes.js';
 import flitoLogisticaViajesRoutes from './modules/flito-logistica/flito-logistica-viajes.routes.js';
 import flitoLogisticaMotivosRoutes from './modules/flito-logistica/flito-logistica-motivos.routes.js';
+import flitoLogisticaDocumentosCatalogoRoutes from './modules/flito-logistica/flito-logistica-documentos-catalogo.routes.js';
 import flitoLogisticaRecogidaRoutes from './modules/flito-logistica/flito-logistica-recogida.routes.js';
 import flitoLogisticaDireccionesRoutes from './modules/flito-logistica/flito-logistica-direcciones.routes.js';
 // Épica #15021, bloque 5
@@ -341,6 +342,8 @@ export function createApp() {
   app.use('/api/flito/torre', flitoTorreRoutes);
   // HU #14119: catálogo de motivos de llegada a FLIT. ANTES del router con `GET /:id`.
   app.use('/api/flito/logistica/motivos-llegada', conAlcance('logistica', flitoLogisticaMotivosRoutes));
+  // Épica #15055, B1a (ADR-0063): catálogo de documentos que se recogen. ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/documentos-recogida', conAlcance('logistica', flitoLogisticaDocumentosCatalogoRoutes));
   // Épica #15021 (ADR-0062): la recogida del día, en SINGULAR. ANTES del router con `GET /:id`; casa por segmento
   // completo, así que no intercepta las rutas `/recogidas/…` del router principal.
   app.use('/api/flito/logistica/recogida', conAlcance('logistica', flitoLogisticaRecogidaRoutes));

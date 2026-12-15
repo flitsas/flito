@@ -10,7 +10,7 @@
 
 import type { VigenciaTramite } from './flito-tramite-vigencia.js';
 // Solo de tipo (Épica #15021, bloque 5, §6.2): sin ciclo en tiempo de ejecución.
-import type { TipoDocumentoRecogida } from './flito-logistica-recogida.js';
+import type { DocumentoRefDto } from './flito-logistica-documentos-catalogo.js';
 import type { EventoOrigenTramo, MedioTramo } from './flito-logistica-tramos.js';
 
 /**
@@ -492,8 +492,8 @@ export interface HitoLineaTiempoLogistica {
   estadoNuevo: string;
   /** Épica #15021, bloque 5 (§6.2). Obligatorio: el API es el único que produce el tipo. */
   clase: ClaseHitoLinea;
-  /** Chip del hito: licencia, placa o «Licencia y placa» (los hitos de los dos documentos se fusionan). */
-  documentos: TipoDocumentoRecogida[];
+  /** Chip del hito: los documentos del hito, con su nombre del catálogo (los hitos de varios documentos se fusionan). */
+  documentos: DocumentoRefDto[];
   contexto: ContextoHitoDto;
 }
 

@@ -38,6 +38,7 @@ import {
 } from '../../../../lib/recogidaHoy';
 import BarraAccionesLote, { type ConteoLote } from './BarraAccionesLote';
 import FiltrosHoy from './FiltrosHoy';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 import ListaHoy, { etiquetaVolver, type AccionFila } from './ListaHoy';
 import ModalEnvio, { type ResultadoModalEnvio } from './ModalEnvio';
 import ModalMotivoAccion, { type AccionConMotivo } from './ModalMotivoAccion';
@@ -75,6 +76,21 @@ function opciones(docs: readonly DocumentoHoyDto[], clave: (d: DocumentoHoyDto) 
     mapa.set(c[0], x);
   }
   return [...mapa.entries()].sort((a, b) => cmpEs(a[1].label, b[1].label)).map(([value, x]) => ({ value, label: `${x.label} (${x.n})` }));
+}
+
+/**
+ * Opciones de «Documento» (B1a, #15055): las claves con pendientes y su nombre del catálogo, en el orden del catálogo
+ * (`ordenDocumento`) y luego por nombre. Un DTO sin nombre enseña la clave.
+ */
+function opcionesDocumento(docs: readonly DocumentoHoyDto[]): OpcionFiltro[] {
+  const mapa = new Map<string, { label: string; orden: number; n: number }>();
+  for (const d of docs) {
+    const x = mapa.get(d.tipoDocumento) ?? { label: nombreDocumento(d), orden: d.ordenDocumento, n: 0 };
+    x.n += 1;
+    mapa.set(d.tipoDocumento, x);
+  }
+  return [...mapa.entries()].sort((a, b) => a[1].orden - b[1].orden || cmpEs(a[1].label, b[1].label))
+    .map(([value, x]) => ({ value, label: `${x.label} (${x.n})` }));
 }
 
 /** Lo que lleva una recogida, con el organismo y el proveedor de SU OT (la compañía pudo cambiar de proveedor después). */
@@ -682,7 +698,11 @@ export default function EtapaHoy({ ltPendientes, onVerLtPendientes, onSinAcceso 
           pares={datos.truncado
             ? datos.facetas.pares.map((p) => ({ value: `${p.organismoCodigo}|${p.proveedorLogisticaId}`, label: `${nombreOt(p.organismoNombre, p.proveedorNombre)} (${p.total})` }))
             : opciones(base.pendientes, (d) => { const p = parDe(d); return p ? [p, nombreOt(d.organismoNombre ?? '', d.proveedorNombre ?? '')] : null; })}
-          licencias={cifras.licencias} placas={cifras.placas} conAlerta={base.pendientes.filter(conAlerta).length}
+          documentos={datos.truncado
+            // La faceta no trae el orden del catálogo: va en el orden de la lista del servidor.
+            ? datos.facetas.tiposDocumento.map((t) => ({ value: t.tipo, label: `${t.nombre} (${t.total})` }))
+            : opcionesDocumento(base.pendientes)}
+          conAlerta={base.pendientes.filter(conAlerta).length}
           onCambiar={cambiarFiltros} onAlerta={elegirAlerta} onAgrupar={setAgrupar} onLimpiar={limpiarFiltros} />
 
         {puedeOperar && conteo.n > 0 ? (

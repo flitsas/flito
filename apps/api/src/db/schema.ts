@@ -1,6 +1,6 @@
 // Barril del esquema Drizzle: solo re-exporta. Toda tabla nueva va en `./schema/<dominio>.ts` (HU #13984).
 // Lo que un archivo de `schema/` evalúa al cargar y usan dos o más (enums, `bytea`) va en `./schema/_comunes.ts`.
-export { flitoModalidadEnum, vehicleTypeEnum, fuelTypeEnum, docEstadoEnum, flitoLogisticaTipoDocEnum } from './schema/_comunes.js'; // `bytea` es interno.
+export { flitoModalidadEnum, vehicleTypeEnum, fuelTypeEnum, docEstadoEnum } from './schema/_comunes.js'; // `bytea` es interno.
 export * from './schema/nucleo.js';
 export * from './schema/flota.js';
 export * from './schema/mantenimiento.js';

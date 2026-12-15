@@ -4,6 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import TabMotivosLlegada from '../TabMotivosLlegada';
+import TabDocumentosRecogida, { LINEA_DOCUMENTOS_RECOGIDA } from '../TabDocumentosRecogida';
 import ViajesMasivo from '../ViajesMasivo';
 import SeccionDirecciones from '../direcciones/SeccionDirecciones';
 import { COPY_DIRECCIONES } from '../direcciones/direccionesUi';
@@ -33,13 +34,14 @@ export default function SubvistaConfiguracion({ entrada, c, volver, onSinAcceso 
       : 'Puede consultar estos parámetros; cambiarlos requiere el permiso de Operaciones.')
     : entrada.id === 'direcciones'
       ? (c.esProveedor ? COPY_DIRECCIONES.consolaProveedor : COPY_DIRECCIONES.consola)
-      : entrada.detalle;
+      : entrada.id === 'documentos-recogida' ? LINEA_DOCUMENTOS_RECOGIDA : entrada.detalle;
   return (
     <div className="space-y-4" data-testid={`configuracion-${entrada.id}`}>
       <CabeceraSubvista volver={volver} antetitulo="Configuración" tituloRef={tituloRef}
         titulo={parametros ? 'Parámetros y festivos de la recogida' : entrada.nombre}
         linea={linea} />
       {parametros && <ConfigParametros puedeEditar={c.puedeOperarRecogida} />}
+      {entrada.id === 'documentos-recogida' && <TabDocumentosRecogida />}
       {entrada.id === 'motivos' && <TabMotivosLlegada />}
       {entrada.id === 'viajes-adicionales' && <ViajesMasivo />}
       {entrada.id === 'direcciones' && (

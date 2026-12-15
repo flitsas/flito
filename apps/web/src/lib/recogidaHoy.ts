@@ -92,9 +92,8 @@ export const aLasHora = (iso: string) => {
 export const llaveDe = (d: LlaveDocumento) => `${d.tramiteId}:${d.tipoDocumento}`;
 export const llaveDocumento = (d: LlaveDocumento): LlaveDocumento => ({ tramiteId: d.tramiteId, tipoDocumento: d.tipoDocumento });
 
-export const NOMBRE_DOCUMENTO: Record<TipoDocumentoRecogida, string> = { licencia_transito: 'Licencia de tránsito', placa: 'Placa' };
-/** «licencia» / «placa»: para «Seleccionar la licencia de ZZA 101». */
-export const NOMBRE_DOCUMENTO_CORTO: Record<TipoDocumentoRecogida, string> = { licencia_transito: 'licencia', placa: 'placa' };
+// Los nombres de los documentos vienen del catálogo en cada DTO (`nombreDocumento`, Épica #15055 B1a): ver
+// `lib/documentosRecogida.ts`.
 
 /** Par organismo × proveedor: la OT a la que iría el documento. Sin organismo o sin proveedor no hay par. */
 export function parDe(d: Pick<DocumentoHoyDto, 'organismoCodigo' | 'proveedorLogisticaId'>): string | null {
@@ -151,14 +150,12 @@ export function accionesAplicables(d: DocumentoHoyDto): readonly AccionHoy[] {
 
 export const aplica = (d: DocumentoHoyDto, accion: AccionHoy) => accionesAplicables(d).includes(accion);
 
-const ORDEN_TIPO: Record<TipoDocumentoRecogida, number> = { licencia_transito: 0, placa: 1 };
-
-/** Lo bloqueado primero, luego más días, luego la placa, y la licencia antes que la placa (spec §4.3). */
+/** Lo bloqueado primero, luego más días, luego la placa, y por el orden del catálogo (`ordenDocumento`; spec §4.3). */
 export function ordenDocs(a: DocumentoHoyDto, b: DocumentoHoyDto): number {
   return Number(esBloqueado(b)) - Number(esBloqueado(a))
     || b.dias - a.dias
     || (a.placa ?? '').localeCompare(b.placa ?? '')
-    || ORDEN_TIPO[a.tipoDocumento] - ORDEN_TIPO[b.tipoDocumento];
+    || a.ordenDocumento - b.ordenDocumento;
 }
 
 // ── Filtros (en el cliente: §3.8; nada va en la URL, regla 14) ──────────────────────────────────────────────────────────
@@ -325,14 +322,11 @@ export interface CifrasPendientes {
   porDias: number;
   /** Por días hábiles más lo bloqueado. */
   conAlerta: number;
-  licencias: number;
-  placas: number;
 }
 
 export function cifrasPendientes(pendientes: readonly DocumentoHoyDto[]): CifrasPendientes {
   const bloqueados = pendientes.filter(esBloqueado);
   const porDias = pendientes.filter((d) => !esBloqueado(d) && d.alerta).length;
-  const licencias = pendientes.filter((d) => d.tipoDocumento === 'licencia_transito').length;
   return {
     total: pendientes.length,
     ots: new Set(pendientes.map(parDe).filter(Boolean)).size,
@@ -342,8 +336,6 @@ export function cifrasPendientes(pendientes: readonly DocumentoHoyDto[]): Cifras
     deAntes: pendientes.filter((d) => d.dias >= 2).length,
     porDias,
     conAlerta: porDias + bloqueados.length,
-    licencias,
-    placas: pendientes.length - licencias,
   };
 }
 

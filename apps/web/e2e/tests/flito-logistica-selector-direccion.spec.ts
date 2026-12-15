@@ -34,6 +34,7 @@ const EN_FLIT = {
     tarifaFlitCliente: 9500, diasMax: 2, conAlerta: 0,
     documentos: [{
       documentoId: 'df-1', tramiteId: 'tr-11', idFlit: '48300', tipoTramite: 'Traspaso', tipoDocumento: 'licencia_transito',
+      nombreDocumento: 'Licencia de tránsito',
       placa: 'ZZA107', llegoEn: '2026-12-09T15:00:00.000Z', dias: 2, alerta: false,
       llegada: { medio: 'mensajero', mensajeroNombre: 'Ana Prueba', organismo: { codigo: '17001', nombre: 'Tránsito de Loma Verde' } },
     }],

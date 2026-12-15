@@ -46,7 +46,7 @@ router.get('/', soloSinEnlaceOProveedor(), async (req: Request, res: Response) =
   }
   if (!(await tieneFuncion(req, 'logistica.motivos.gestionar'))) {
     res.status(403).json({
-      error: 'Su rol no tiene esa función («Gestionar motivos de llegada a FLIT»).',
+      error: 'Su rol no tiene esa función («Gestionar catálogos de Logística»).',
       funcion: 'logistica.motivos.gestionar',
     });
     return;

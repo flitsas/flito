@@ -55,6 +55,7 @@ const TAB = 'flito-tablero/flito-tablero.routes.ts';
 const BIT = 'flito-bitacora/flito-bitacora.routes.ts';
 const LOG = 'flito-logistica/flito-logistica.routes.ts';
 const LOGM = 'flito-logistica/flito-logistica-motivos.routes.ts'; // HU #14119
+const LOGDC = 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts'; // Épica #15055, B1a (ADR-0063)
 const LOGR = 'flito-logistica/flito-logistica-recogida.routes.ts'; // Épica #15021 (ADR-0062)
 // Épica #15021: los textos de las tres funciones de la recogida del día, idénticos a los de la 0360.
 const REC_VER = ['Ver la recogida', 'Consultar la recogida del día: los documentos por recoger, las recogidas enviadas, los mensajeros de cada proveedor, los parámetros y los festivos.'] as const;
@@ -327,10 +328,14 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${LOG} POST /actas/:id/devolucion`, 'logistica.actas.devolver', 'Devolver un acta', 'Registrar que el acta vuelve sin haberse entregado.'),
   op(`${LOG} POST /documentos/:id/reversar`, 'logistica.documento.reversar', 'Reversar un paso de logística', 'Deshacer el último movimiento registrado sobre el documento.'),
   // HU #14119: catálogo de motivos de llegada a FLIT (las 4 rutas, misma función).
-  op(`${LOGM} GET / [listar]`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
-  op(`${LOGM} POST /`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
-  op(`${LOGM} PATCH /:id`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
-  op(`${LOGM} PATCH /:id/estado`, 'logistica.motivos.gestionar', 'Gestionar motivos de llegada a FLIT', 'Crear, editar y activar o desactivar los motivos por los que un organismo llega a las instalaciones de FLIT. No se borra: el histórico conserva el motivo.'),
+  op(`${LOGM} GET / [listar]`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGM} POST /`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGM} PATCH /:id`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGM} PATCH /:id/estado`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} GET /`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} POST /`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} PATCH /:id`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
+  op(`${LOGDC} PATCH /:id/estado`, 'logistica.motivos.gestionar', 'Gestionar catálogos de Logística', 'Crear, editar y activar o desactivar los catálogos de Logística: motivos de llegada a FLIT y documentos que se recogen. No se borra: el histórico los conserva.'),
   // Épica #15021 (ADR-0062, §7.1): la recogida del día. Lectura → `ver`; Operaciones → `operar`; cambio de mensajero → `asignar`.
   op(`${LOGR} GET /hoy`, 'logistica.recogida.ver', ...REC_VER),
   op(`${LOGR} POST /hoy/buscar`, 'logistica.recogida.ver', ...REC_VER),

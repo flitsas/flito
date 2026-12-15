@@ -32,8 +32,8 @@ export const ESPERA_CIERRE_MS = 20_000;
 /** La búsqueda de placa aparece desde 9 documentos (S3). */
 export const DOCUMENTOS_PARA_BUSCAR = 9;
 
-export const NOMBRE_DOCUMENTO: Record<TipoDocumentoRecogida, string> = { licencia_transito: 'Licencia de tránsito', placa: 'Placa' };
-export const NOMBRE_DOCUMENTO_MINUSCULA: Record<TipoDocumentoRecogida, string> = { licencia_transito: 'licencia de tránsito', placa: 'placa' };
+// El nombre de cada documento viaja en el DTO (`nombreDocumento`, Épica #15055 B1a): la PWA trabaja sin conexión y no
+// lee el catálogo. Ver `lib/documentosRecogida.ts`.
 
 /** El contexto que la cola guarda con cada escritura: el copy de un conflicto no depende de que la pantalla siga abierta. */
 export const contextoDe = (p: ParadaRutaDto, extra: Omit<ContextoCampo, 'otId' | 'organismoNombre' | 'recogidaNumero'>): ContextoCampo => ({
@@ -75,6 +75,8 @@ export interface ExtraVista {
   resultado: ResultadoExtraVista;
   previo: PrevioExtra | null;
   tipoDocumento: TipoDocumentoRecogida;
+  /** Del ítem enlazado; sin ítem, el de la licencia de la parada (un extra es una licencia). Null: se ve la clave. */
+  nombreDocumento: string | null;
   compania: string | null;
 }
 
@@ -92,12 +94,17 @@ export interface ParadaVista {
 
 const porPlaca = (a: { placa: string }, b: { placa: string }) => a.placa.localeCompare(b.placa, 'es');
 
+/** El nombre de la licencia en esta parada (los extras sin ítem son licencias). */
+const nombreLicencia = (items: readonly ItemParadaDto[]) =>
+  items.find((i) => i.tipoDocumento === 'licencia_transito')?.nombreDocumento ?? null;
+
 function extraVista(x: ExtraParadaDto, items: readonly ItemParadaDto[]): ExtraVista {
   const item = x.itemId ? items.find((i) => i.itemId === x.itemId) : undefined;
   return {
     clave: x.itemId ?? x.novedadId ?? `${x.placa}-${x.creadoEn}`,
     placa: x.placa, resultado: x.resultado, previo: x.previo,
-    tipoDocumento: item?.tipoDocumento ?? 'licencia_transito', compania: item?.compania.nombre ?? null,
+    tipoDocumento: item?.tipoDocumento ?? 'licencia_transito',
+    nombreDocumento: item ? item.nombreDocumento : nombreLicencia(items), compania: item?.compania.nombre ?? null,
   };
 }
 
@@ -110,7 +117,8 @@ export function paradaVista(dto: ParadaRutaDto, cola: ColaParadas): ParadaVista 
   const extras: ExtraVista[] = [
     ...dto.extras.map((x) => extraVista(x, dto.documentos)),
     ...(cola.extras.get(dto.otId) ?? []).map((x) => ({
-      clave: x.clave, placa: x.placa, resultado: 'por_revisar' as const, previo: null, tipoDocumento: 'licencia_transito' as const, compania: null,
+      clave: x.clave, placa: x.placa, resultado: 'por_revisar' as const, previo: null, tipoDocumento: 'licencia_transito',
+      nombreDocumento: nombreLicencia(dto.documentos), compania: null,
     })),
   ];
   const marcados = documentos.filter((d) => d.estado !== 'esperado').length;

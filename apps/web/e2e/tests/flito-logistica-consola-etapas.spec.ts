@@ -153,7 +153,7 @@ test.describe('Épica #15021 · «Configuración»', () => {
     await boton.focus();
     await page.keyboard.press('ArrowDown');
     const menu = page.getByRole('menu', { name: 'Configuración de Logística' });
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Parámetros y festivos/, /^Motivos de llegada/, /^Viajes adicionales/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Parámetros y festivos/, /^Documentos que se recogen/, /^Motivos de llegada/, /^Viajes adicionales/]);
     await expect(menu.getByRole('menuitem', { name: 'Parámetros y festivos' })).toBeFocused();
     await page.keyboard.press('End');
     await expect(menu.getByRole('menuitem', { name: 'Viajes adicionales' })).toBeFocused();
@@ -166,6 +166,7 @@ test.describe('Épica #15021 · «Configuración»', () => {
     await expect(boton).toHaveAttribute('aria-expanded', 'false');
 
     await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/configuracion\/motivos$/);
@@ -271,8 +272,8 @@ const TRAMITE: HistorialPlacaDto = {
   compania: { id: 901, nombre: 'Concesionario Demo Norte' }, proveedor: { id: 'prov-demo-norte', nombre: 'Transportes Demo Norte' },
   aprobadoEn: '2026-12-01T15:00:00.000Z', estadoSimple: 'registrada', ultimoMovimientoEn: '2026-12-10T16:30:00.000Z',
   documentos: [
-    { tipoDocumento: 'licencia_transito', documentoId: 'doc-h1', destino: 'pasa_por_flit', ubicacion: 'en_flit', desde: '2026-12-10T16:30:00.000Z', dias: 2, alerta: false },
-    { tipoDocumento: 'placa', documentoId: null, destino: 'pasa_por_flit', ubicacion: 'organismo', desde: '2026-12-01T15:00:00.000Z', dias: 6, alerta: true },
+    { tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', documentoId: 'doc-h1', destino: 'pasa_por_flit', ubicacion: 'en_flit', desde: '2026-12-10T16:30:00.000Z', dias: 2, alerta: false },
+    { tipoDocumento: 'placa', nombreDocumento: 'Placa', documentoId: null, destino: 'pasa_por_flit', ubicacion: 'organismo', desde: '2026-12-01T15:00:00.000Z', dias: 6, alerta: true },
   ],
   actas: [{ id: 'acta-h1', punto: 'organismo', estado: 'entregada', estadoLabel: 'Entregada', creadoEn: '2026-12-10T14:00:00.000Z', entregadoEn: '2026-12-10T14:05:00.000Z', trasladoId: null }],
   viajes: [{
@@ -283,28 +284,28 @@ const TRAMITE: HistorialPlacaDto = {
 const ANTERIOR: HistorialPlacaDto = {
   ...TRAMITE, tramiteId: 'tr-h0', idFlit: 'FLIT-DEMO-3', tipoTramite: 'Matrícula inicial', estadoSimple: 'entregada',
   ultimoMovimientoEn: '2026-06-02T15:00:00.000Z', actas: [], viajes: [],
-  documentos: [{ tipoDocumento: 'licencia_transito', documentoId: 'doc-h0', destino: 'directo_al_cliente', ubicacion: 'entregado', desde: '2026-06-02T15:00:00.000Z', dias: null, alerta: false }],
+  documentos: [{ tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', documentoId: 'doc-h0', destino: 'directo_al_cliente', ubicacion: 'entregado', desde: '2026-06-02T15:00:00.000Z', dias: null, alerta: false }],
 };
 const LINEA: LineaTiempoLogistica = {
   documentoId: 'doc-h1', tramiteId: 'tr-h1',
   hitos: [
     {
       id: 'h3', tipo: null, fecha: '2026-12-10T16:30:00.000Z', actorNombre: 'ANA DEMO PRUEBA', destino: 'flit', motivo: null, estadoNuevo: 'en_flit',
-      clase: 'recepcion', documentos: ['licencia_transito'], contexto: { mensajeroNombre: 'Andrés Demo', medio: 'mensajero' },
+      clase: 'recepcion', documentos: [{ clave: 'licencia_transito', nombre: 'Licencia de tránsito' }], contexto: { mensajeroNombre: 'Andrés Demo', medio: 'mensajero' },
     },
     {
       // B3U P4 (#965): «No llegó» es la marca de la línea del tramo, no un evento (`tipo` null); los dos documentos fusionados.
       id: 'h-nl:no_llego', tipo: null, fecha: '2026-12-10T16:00:00.000Z', actorNombre: 'ANA DEMO PRUEBA', destino: null,
       motivo: 'No venía en el sobre', estadoNuevo: 'no_llego',
-      clase: 'no_llego', documentos: ['licencia_transito', 'placa'], contexto: { mensajeroNombre: 'Andrés Demo' },
+      clase: 'no_llego', documentos: [{ clave: 'licencia_transito', nombre: 'Licencia de tránsito' }, { clave: 'placa', nombre: 'Placa' }], contexto: { mensajeroNombre: 'Andrés Demo' },
     },
     {
       id: 'h2', tipo: null, fecha: '2026-12-10T14:05:00.000Z', actorNombre: 'Andrés Demo', destino: null, motivo: null, estadoNuevo: 'recogido',
-      clase: 'recogida', documentos: ['licencia_transito'], contexto: { organismoNombre: 'Secretaría de Movilidad de Manizales', recogidaNumero: 2 },
+      clase: 'recogida', documentos: [{ clave: 'licencia_transito', nombre: 'Licencia de tránsito' }], contexto: { organismoNombre: 'Secretaría de Movilidad de Manizales', recogidaNumero: 2 },
     },
     {
       id: 'h1', tipo: null, fecha: '2026-12-01T15:00:00.000Z', actorNombre: null, destino: null, motivo: null, estadoNuevo: 'pendiente',
-      clase: 'entrada', documentos: ['licencia_transito', 'placa'], contexto: {},
+      clase: 'entrada', documentos: [{ clave: 'licencia_transito', nombre: 'Licencia de tránsito' }, { clave: 'placa', nombre: 'Placa' }], contexto: {},
     },
   ],
 } as LineaTiempoLogistica;
@@ -375,7 +376,7 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
     // §8.2: «No llegó a FLIT», con quien lo marcó y el mensajero, y el chip de los dos documentos.
     await expect(linea.getByRole('listitem').nth(1)).toContainText('No llegó a FLIT');
     await expect(linea.getByRole('listitem').nth(1)).toContainText('Lo marcó ANA DEMO PRUEBA al recibir lo de Andrés Demo.');
-    await expect(linea.getByRole('listitem').nth(1)).toContainText('Licencia y placa');
+    await expect(linea.getByRole('listitem').nth(1)).toContainText('Licencia de tránsito y placa');
     await expect(linea.getByRole('listitem').nth(2)).toContainText('Recogida en Secretaría de Movilidad de Manizales');
     await expect(linea.getByRole('listitem').last()).toContainText('Entró a la logística');
     expect(lineas).toHaveLength(1);
@@ -415,15 +416,15 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
         motivo: 'Depuración', estadoNuevo: 'cierre_historico', clase: 'cierre_historico', documentos: [], contexto: {} },
       // Quien marcó es de otro proveedor (null): queda la parte del mensajero.
       { id: 'n1:no_llego', tipo: null, fecha: '2026-12-10T16:00:00.000Z', actorNombre: null, destino: null, motivo: 'No venía',
-        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['placa'], contexto: { mensajeroNombre: 'Andrés Demo' } },
+        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: [{ clave: 'placa', nombre: 'Placa' }], contexto: { mensajeroNombre: 'Andrés Demo' } },
       // Ni quien marcó ni el mensajero: solo el título.
       { id: 'n2:no_llego', tipo: null, fecha: '2026-12-10T15:00:00.000Z', actorNombre: null, destino: null, motivo: 'No venía',
-        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['licencia_transito'], contexto: { mensajeroNombre: null } },
+        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: [{ clave: 'licencia_transito', nombre: 'Licencia de tránsito' }], contexto: { mensajeroNombre: null } },
       { id: 'tr-h1:entrada', tipo: null, fecha: '2026-12-01T15:00:00.000Z', actorNombre: null, destino: null, motivo: null,
-        estadoNuevo: 'entrada', clase: 'entrada', documentos: ['licencia_transito'], contexto: {} },
+        estadoNuevo: 'entrada', clase: 'entrada', documentos: [{ clave: 'licencia_transito', nombre: 'Licencia de tránsito' }], contexto: {} },
       // Quien marcó, sí; el mensajero en null: «Lo marcó Laura Demo.», sin la parte del mensajero ni un hueco.
       { id: 'n3:no_llego', tipo: null, fecha: '2026-11-30T15:00:00.000Z', actorNombre: 'Laura Demo', destino: null, motivo: 'No venía',
-        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: ['placa'], contexto: { mensajeroNombre: null } },
+        estadoNuevo: 'no_llego', clase: 'no_llego', documentos: [{ clave: 'placa', nombre: 'Placa' }], contexto: { mensajeroNombre: null } },
     ] } as LineaTiempoLogistica;
     await page.route(/\/api\/flito\/logistica\/tramites\/([^/]+)\/linea-tiempo$/, (r) => json(r, conNulos));
     await buscarPlaca(page, 'ZZA101');

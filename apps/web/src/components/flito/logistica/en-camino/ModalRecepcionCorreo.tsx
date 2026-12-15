@@ -14,11 +14,11 @@ import Placa, { formatoPlaca } from '../../../flit/Placa';
 import StatusChip from '../../../flit/StatusChip';
 import { flitBtnPrimary, flitBtnSecondary } from '../../../flit/flitPageKit';
 import { crearClaveIdempotente, errorFlit, recibirPorCorreo } from '../../../../lib/logisticaTramosApi';
-import { NOMBRE_DOCUMENTO, llaveDe, llaveDocumento, plural } from '../../../../lib/recogidaHoy';
+import { llaveDe, llaveDocumento, plural } from '../../../../lib/recogidaHoy';
 import { parsearPesos, textoCampoInvalido, textoSinProveedorCorreo } from '../../../../lib/tramos';
 import { Botonera, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
 import { Campo, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
-import { claveCorreo } from './CorreoEnCamino';
+import { claveCorreo, nombreDocCorreo } from './CorreoEnCamino';
 
 const L = LIMITES_TRAMOS_FLIT;
 const CHIP: Record<string, string> = { DOCUMENTO_EN_OT: 'En una OT abierta', DOCUMENTO_NO_PENDIENTE: 'Ya no está pendiente' };
@@ -181,7 +181,7 @@ export default function ModalRecepcionCorreo({ docs, companiasSinProveedor, onCe
                       <label htmlFor={idCheck} className="flex min-w-[14rem] flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                         <Placa placa={d.placa} />
                         <span className="min-w-[9rem] flex-1">
-                          <span className={`block ${TINTA_1}`}>{NOMBRE_DOCUMENTO[d.llave.tipoDocumento]}</span>
+                          <span className={`block ${TINTA_1}`}>{nombreDocCorreo(d)}</span>
                           <span className={`block text-xs ${TINTA_2}`}>{d.tipoTramite} · Trámite {d.idFlit}</span>
                         </span>
                       </label>

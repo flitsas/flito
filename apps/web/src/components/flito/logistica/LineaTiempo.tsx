@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import type { HitoLineaTiempoLogistica, LineaTiempoLogistica } from '@operaciones/shared-types';
 import { ApiError } from '../../../lib/api';
 import { historialLogisticaApi } from '../../../lib/historialLogisticaApi';
-import { chipDocumentos, fechaHito, textoHito } from './lineaTiempoTextos';
+import { fechaHito, nombresDocumentosHito, textoHito } from './lineaTiempoTextos';
 
 const TINTA_1 = 'text-[color:var(--color-text-primary)]';
 const TINTA_2 = 'text-[color:var(--color-text-secondary)]';
@@ -35,7 +35,7 @@ export default function LineaTiempo({ hitos, fecha = fechaHito }: {
         const reciente = i === 0;
         const ultimo = i === hitos.length - 1;
         const { titulo, detalle } = textoHito(h);
-        const chip = chipDocumentos(h.documentos ?? []);
+        const chip = nombresDocumentosHito(h.documentos ?? []);
         return (
           <li key={h.id} className="flex items-stretch gap-3">
             <Riel reciente={reciente} unirArriba={i > 0} ultimo={ultimo} />

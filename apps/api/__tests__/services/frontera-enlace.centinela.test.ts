@@ -151,6 +151,7 @@ describe('AC3 — snapshot de lo declarado: montajes con `conAlcance` y rutas de
       { prefijo: '/api/flito/tramites', modulo: 'tramites' },
       { prefijo: '/api/flito/tablero', modulo: 'tablero' },
       { prefijo: '/api/flito/logistica/motivos-llegada', modulo: 'logistica' }, // HU #14351
+      { prefijo: '/api/flito/logistica/documentos-recogida', modulo: 'logistica' }, // Épica #15055, B1a (ADR-0063)
       { prefijo: '/api/flito/logistica/recogida', modulo: 'logistica' }, // Épica #15021 (ADR-0062)
       { prefijo: '/api/flito/logistica/direcciones', modulo: 'logistica' }, // Épica #15021 (B4)
       { prefijo: '/api/flito/logistica/historial', modulo: 'logistica' }, // Épica #15021, bloque 5
@@ -406,6 +407,11 @@ const RUTAS_13426: [string, Decision][] = [
   ['POST /api/flito/logistica/motivos-llegada',                                'soloSinEnlace'],
   ['PATCH /api/flito/logistica/motivos-llegada/:id/estado',                    'soloSinEnlace'],
   ['PATCH /api/flito/logistica/motivos-llegada/:id',                           'soloSinEnlace'],
+  // Épica #15055, B1a (ADR-0063): catálogo de documentos que se recogen. Solo sin enlace, todas las rutas.
+  ['GET /api/flito/logistica/documentos-recogida',                              'soloSinEnlace'],
+  ['POST /api/flito/logistica/documentos-recogida',                             'soloSinEnlace'],
+  ['PATCH /api/flito/logistica/documentos-recogida/:id/estado',                 'soloSinEnlace'],
+  ['PATCH /api/flito/logistica/documentos-recogida/:id',                        'soloSinEnlace'],
   // Épica #15021 (ADR-0062 §8): la recogida del día, montada con `conAlcance` antes del router general. La compañía,
   // fuera; el proveedor entra a las lecturas y al cambio de mensajero (solo lo suyo, en el servicio). Sin PII en la query.
   ['GET /api/flito/logistica/recogida/hoy',                                    'soloSinEnlaceOProveedor'],

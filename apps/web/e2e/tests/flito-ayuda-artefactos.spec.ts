@@ -455,13 +455,15 @@ test.describe('FLITO — Ayuda · artefactos AC6/AC7', () => {
   // regenerada); 3.11 y ruta 2.13.
   // Épica #15021 — bloque 5: consola por etapas, Configuración (con «Direcciones de entrega», 16 regenerada), Historial
   // por placa y campana de avisos (3.12); «Activar avisos» en Mi ruta (ruta 2.14).
+  // Épica #15055 — B4: dirección de entrega en el acta (ruta 2.15). B1a: «Configuración › Documentos que se recogen»
+  // (3.14; capturas sin cambio: los nombres del catálogo de los fixtures son los de antes).
   const LOGISTICA_13773: Record<string, { version: string; fecha?: string; capturas: string[]; diagrama: string | null }> = {
-    flito_logistica: { version: '3.12', fecha: '2026-12-13', diagrama: 'ciclo-licencia.svg', capturas: [
+    flito_logistica: { version: '3.14', fecha: '2026-12-14', diagrama: 'ciclo-licencia.svg', capturas: [
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png', '12-en-camino.png', '13-en-flit.png',
       '15-programar-entrega.png', '14-salida-externa.png',
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '08-entregas.png', '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '16-direcciones-de-entrega.png'] },
-    flito_logistica_ruta: { version: '2.14', fecha: '2026-12-13', diagrama: 'recorrido-mensajero.svg', capturas: [
+    flito_logistica_ruta: { version: '2.15', fecha: '2026-12-14', diagrama: 'recorrido-mensajero.svg', capturas: [
       '01-para-recoger.png', '02-parada.png', '03-cerrar-parada.png', '06-donde-entregar.png', '04-entregar.png', '05-sin-senal.png'] },
   };
 
