@@ -12,7 +12,8 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { clients, flitoCompradores, flitoEnvioSoportesOutbox, users } from '../../db/schema.js';
-import { fromEnvioSoportes, isSmtpConfigured, sendEmail } from '../../services/email.js';
+import { isSmtpConfigured, sendEmail } from '../../services/email.js';
+import { motorEnvioHabilitado, remitenteEnvioSoportes } from './flito-envio-soportes.ajustes.js';
 import { loggerFor } from '../../shared/logger.js';
 import {
   encolarEnvioSoportes, liberarEnvioSoportes, tomarLoteEnvioSoportes, type FilaOutboxTomada,
@@ -47,9 +48,9 @@ import {
 const log = loggerFor('flito-envio-soportes.motor');
 
 /** Gate de envío (D5): qué impide enviar AHORA. Sin From propio del módulo no hay fallback a SMTP_USER. */
-export function gateEnvio(): { codigo: 'smtp_off' | 'sin_from' } | { codigo: null; from: string } {
+export async function gateEnvio(): Promise<{ codigo: 'smtp_off' | 'sin_from' } | { codigo: null; from: string }> {
   if (!isSmtpConfigured()) return { codigo: 'smtp_off' };
-  const from = fromEnvioSoportes();
+  const from = await remitenteEnvioSoportes();
   return from ? { codigo: null, from } : { codigo: 'sin_from' };
 }
 
@@ -297,13 +298,16 @@ export async function drenarColaEnvioSoportes(opts: {
   tomadoPor: string; limite?: number; ahora?: Date;
 }): Promise<ResultadoDrenaje> {
   const vacio = { tomadas: 0, enviados: 0, reintentos: 0, cerradas: 0 };
-  const gate = gateEnvio();
+  const gate = await gateEnvio();
   if (gate.codigo) return { ...vacio, bloqueado: gate.codigo };
   if (drenando) return { ...vacio, bloqueado: 'en_vuelo' };
   drenando = true;
   try {
     const ahora = opts.ahora ?? new Date();
-    const lote = await tomarLoteEnvioSoportes({ tomadoPor: opts.tomadoPor, limite: opts.limite, ahora });
+    // Apagado: no sale nada automático (ni siquiera lo ya encolado) aunque lo dispare un envío manual; lo manual y los
+    // reenvíos sí. Resuelto aquí para que ningún llamador lo olvide. Encendido de nuevo, se drena todo.
+    const incluirAutomaticos = await motorEnvioHabilitado();
+    const lote = await tomarLoteEnvioSoportes({ tomadoPor: opts.tomadoPor, limite: opts.limite, ahora, incluirAutomaticos });
     const r: ResultadoDrenaje = { ...vacio, tomadas: lote.length, bloqueado: null };
     for (const fila of lote) {
       try {
@@ -429,7 +433,7 @@ export async function probarEnvioSoportes(entrada: {
   tramiteId: string;
   userId: number;
 }): Promise<{ ok: boolean; codigo: CodigoResultadoEnvioSoportes; messageId?: string }> {
-  const gate = gateEnvio();
+  const gate = await gateEnvio();
   if (gate.codigo) {
     throw new FlitoEnvioSoportesError('El correo saliente no está configurado: no se puede probar el envío', gate.codigo, 503);
   }

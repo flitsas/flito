@@ -8,7 +8,7 @@
 // acción sin exigirla para recibirla.
 import type { AccionArbol } from './acciones-gestion.js';
 import {
-  FUNCION_ENVIO_SOPORTES_AVISOS_RECONOCER, FUNCION_ENVIO_SOPORTES_AVISOS_VER, FUNCION_ENVIO_SOPORTES_BANDEJA_VER,
+  FUNCION_ENVIO_SOPORTES_AJUSTES_GESTIONAR, FUNCION_ENVIO_SOPORTES_AVISOS_RECONOCER, FUNCION_ENVIO_SOPORTES_AVISOS_VER, FUNCION_ENVIO_SOPORTES_BANDEJA_VER,
   FUNCION_ENVIO_SOPORTES_CONFIG_EDITAR, FUNCION_ENVIO_SOPORTES_CONFIG_HISTORIAL, FUNCION_ENVIO_SOPORTES_CONFIG_PROBAR,
   FUNCION_ENVIO_SOPORTES_CONFIG_VER, FUNCION_ENVIO_SOPORTES_CORREOS_COMPANIA_EDITAR, FUNCION_ENVIO_SOPORTES_ENVIAR,
   FUNCION_ENVIO_SOPORTES_REENVIAR, FUNCION_ENVIO_SOPORTES_REGISTRO_VER,
@@ -38,7 +38,14 @@ export const ACCIONES_ENVIO_SOPORTES: Readonly<Record<string, AccionArbol>> = {
     ],
     apoyo: [FUNCION_ENVIO_SOPORTES_CONFIG_VER, FUNCION_ENVIO_SOPORTES_CONFIG_HISTORIAL], predecesores: [],
   },
+  // Ajustes globales del motor (interruptor y remitente): EXCLUSIVA del Administrador (`FUNCIONES_EXCLUSIVAS_ADMIN`),
+  // sembrada a mano por la 0372 con `exclusiva_admin = true`. Sin apoyo ni predecesores: nadie la absorbe ni la hereda
+  // de `config.ver` / `config.editar`.
+  'accion.envios_config.ajustes': { operaciones: [FUNCION_ENVIO_SOPORTES_AJUSTES_GESTIONAR], predecesores: [] },
 };
+
+/** Acciones que NO emite el generador de `sql-envio-soportes.ts` (sin tramo): las siembra a mano la 0372. */
+export const ACCIONES_ENVIO_SOPORTES_A_MANO: ReadonlySet<string> = new Set(['accion.envios_config.ajustes']);
 
 /** Las operaciones que nacen con los ítems `flito_envios` y `flito_envios_config`. */
 export const OPERACIONES_ENVIO_SOPORTES: readonly string[] =

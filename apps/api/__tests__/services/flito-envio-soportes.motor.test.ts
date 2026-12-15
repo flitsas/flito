@@ -57,12 +57,17 @@ vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.correo.js',
 }));
 const sendEmailMock = vi.fn();
 const fromMock = vi.fn();
+const habilitadoMock = vi.fn().mockResolvedValue(true);
 const smtpMock = vi.fn();
 vi.mock('../../src/services/email.js', async (orig) => ({
   ...(await orig<typeof import('../../src/services/email.js')>()),
   sendEmail: (...a: unknown[]) => sendEmailMock(...a),
   fromEnvioSoportes: () => fromMock(),
   isSmtpConfigured: () => smtpMock(),
+}));
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js', () => ({
+  remitenteEnvioSoportes: async () => fromMock(),
+  motorEnvioHabilitado: async () => habilitadoMock(),
 }));
 const registroMock = vi.fn();
 const historialMock = vi.fn();
@@ -99,10 +104,25 @@ beforeEach(() => {
   motor.reiniciarEstadoMotorEnvioSoportes();
   executeMock.mockResolvedValue([]);
   fromMock.mockReturnValue('soportes@flit.co');
+  habilitadoMock.mockResolvedValue(true);
   smtpMock.mockReturnValue(true);
   configAbiertaMock.mockResolvedValue(config());
   soportesDeTramiteMock.mockResolvedValue(tramite());
   sendEmailMock.mockResolvedValue({ ok: true, messageId: 'm-1' });
+});
+
+describe('interruptor apagado — la toma excluye los automáticos', () => {
+  it('apagado: pide la toma SIN automáticos (manual y reenvío sí salen)', async () => {
+    habilitadoMock.mockResolvedValue(false);
+    tomarMock.mockResolvedValue([]);
+    await motor.drenarColaEnvioSoportes({ tomadoPor: 'h', ahora: AHORA });
+    expect(tomarMock.mock.calls[0][0]).toMatchObject({ incluirAutomaticos: false });
+  });
+  it('encendido: la toma incluye todo', async () => {
+    tomarMock.mockResolvedValue([]);
+    await motor.drenarColaEnvioSoportes({ tomadoPor: 'h', ahora: AHORA });
+    expect(tomarMock.mock.calls[0][0]).toMatchObject({ incluirAutomaticos: true });
+  });
 });
 
 describe('D5 — sin remitente propio el motor falla cerrado', () => {

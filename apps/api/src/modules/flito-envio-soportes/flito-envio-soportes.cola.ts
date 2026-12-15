@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { ARRENDAMIENTO_ENVIO_SOPORTES_MIN, LOTE_ENVIO_SOPORTES } from './flito-envio-soportes.tipos.js';
 import { filasDe } from './flito-envio-soportes.elegibilidad.js';
+import { motorEnvioHabilitado } from './flito-envio-soportes.ajustes.js';
 
 export type OrigenColaEnvio = 'automatico' | 'manual' | 'reenvio';
 
@@ -29,7 +30,7 @@ export interface EntradaEncolar {
 }
 
 /** Sentencia de encolado: el índice parcial `uq_flito_envio_soportes_outbox_pendiente` hace el no-op. */
-export function sentenciaEncolar(e: EntradaEncolar) {
+export function sentenciaEncolar(e: EntradaEncolar & { promoverAutomatica?: boolean }) {
   const ahora = (e.ahora ?? new Date()).toISOString();
   return sql`
     INSERT INTO flito_envio_soportes_outbox (
@@ -39,17 +40,30 @@ export function sentenciaEncolar(e: EntradaEncolar) {
       ${e.tramiteId}::uuid, ${e.companiaId}, 'pendiente', ${e.origenCola}, ${e.firmaSoportes},
       ${ahora}::timestamptz, ${e.solicitadoPorId ?? null}, ${ahora}::timestamptz, ${ahora}::timestamptz
     )
-    ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' DO NOTHING
+    ${e.promoverAutomatica
+      ? sql`ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' DO UPDATE
+      SET origen_cola = EXCLUDED.origen_cola, solicitado_por_id = EXCLUDED.solicitado_por_id,
+          proximo_intento_en = EXCLUDED.proximo_intento_en, updated_at = EXCLUDED.updated_at
+      WHERE flito_envio_soportes_outbox.origen_cola = 'automatico'`
+      : sql`ON CONFLICT (tramite_id, compania_id) WHERE estado = 'pendiente' DO NOTHING`}
     RETURNING id`;
 }
 
 export async function encolarEnvioSoportes(e: EntradaEncolar): Promise<{ insertado: boolean; id: string | null }> {
-  const filas = filasDe(await db.execute(sentenciaEncolar(e)));
+  // Con el motor APAGADO la toma excluye las `automatico` (ver `tomarLoteEnvioSoportes`): una acción manual o un reenvío
+  // sobre un trámite con una automática pendiente la PROMUEVE a su origen y la deja vencida ya, aunque esperara un
+  // reintento (si no, quedaría absorbida: la toma apagada ignora las automáticas). El latido apagado no encola pero sí
+  // drena, así que lo promovido (y los reintentos de lo manual) sale en el siguiente latido.
+  // Una pendiente manual/reenvío previa sigue siendo `ya_en_cola`. Con el motor encendido todo queda como antes.
+  const promoverAutomatica = e.origenCola !== 'automatico' && !(await motorEnvioHabilitado());
+  const filas = filasDe(await db.execute(sentenciaEncolar({ ...e, promoverAutomatica })));
   return filas.length === 0 ? { insertado: false, id: null } : { insertado: true, id: String(filas[0].id) };
 }
 
 /** Toma: CTE FOR UPDATE SKIP LOCKED + arrendamiento; `version` sube para invalidar a un tomador vencido. */
-export function sentenciaTomaEnvioSoportes(entrada: { limite: number; tomadoPor: string; ahora: Date }) {
+export function sentenciaTomaEnvioSoportes(entrada: {
+  limite: number; tomadoPor: string; ahora: Date; incluirAutomaticos?: boolean;
+}) {
   const ahora = entrada.ahora.toISOString();
   const corte = new Date(entrada.ahora.getTime() - ARRENDAMIENTO_ENVIO_SOPORTES_MIN * 60_000).toISOString();
   return sql`
@@ -61,6 +75,7 @@ export function sentenciaTomaEnvioSoportes(entrada: { limite: number; tomadoPor:
        WHERE o.estado = 'pendiente'
          AND o.proximo_intento_en <= ${ahora}::timestamptz
          AND (o.tomado_en IS NULL OR o.tomado_en < ${corte}::timestamptz)
+         AND (${entrada.incluirAutomaticos ?? true} OR o.origen_cola <> 'automatico')
        ORDER BY o.proximo_intento_en, o.created_at
        LIMIT ${entrada.limite}
        FOR UPDATE OF o SKIP LOCKED
@@ -77,12 +92,12 @@ export function sentenciaTomaEnvioSoportes(entrada: { limite: number; tomadoPor:
 }
 
 export async function tomarLoteEnvioSoportes(entrada: {
-  tomadoPor: string; limite?: number; ahora?: Date;
+  tomadoPor: string; limite?: number; ahora?: Date; incluirAutomaticos?: boolean;
 }): Promise<FilaOutboxTomada[]> {
   const limite = entrada.limite ?? LOTE_ENVIO_SOPORTES;
   if (limite <= 0) return [];
   const r = await db.execute(sentenciaTomaEnvioSoportes({
-    limite, tomadoPor: entrada.tomadoPor, ahora: entrada.ahora ?? new Date(),
+    limite, tomadoPor: entrada.tomadoPor, ahora: entrada.ahora ?? new Date(), incluirAutomaticos: entrada.incluirAutomaticos,
   }));
   return filasDe(r).map((f) => ({
     id: String(f.id),

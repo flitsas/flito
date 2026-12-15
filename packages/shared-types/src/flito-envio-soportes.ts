@@ -40,6 +40,8 @@ export const FUNCION_ENVIO_SOPORTES_REENVIAR = 'envio_soportes.envios.reenviar';
 export const FUNCION_ENVIO_SOPORTES_CONFIG_VER = 'envio_soportes.config.ver';
 export const FUNCION_ENVIO_SOPORTES_CONFIG_HISTORIAL = 'envio_soportes.config.historial';
 export const FUNCION_ENVIO_SOPORTES_CONFIG_EDITAR = 'envio_soportes.config.editar';
+/** Ajustes globales del motor (interruptor y remitente); EXCLUSIVA del Administrador (0372). */
+export const FUNCION_ENVIO_SOPORTES_AJUSTES_GESTIONAR = 'envio_soportes.ajustes.gestionar';
 /** Correos de la compañía (`clients.correos_envio_soportes`), editados desde la ficha del cliente. */
 export const FUNCION_ENVIO_SOPORTES_CORREOS_COMPANIA_EDITAR = 'envio_soportes.compania.editar_correos';
 
@@ -375,4 +377,27 @@ export interface ReenviarSoportesRespuesta {
   encolado: true;
   outboxId: string;
   companiaId: number;
+}
+
+/**
+ * Ajustes globales del motor (Épica #14712): interruptor y remitente editables desde el sistema. Solo `admin`.
+ * Si no hay registro en BD (`origen: 'entorno'`), mandan `ENVIO_SOPORTES_CRON` y `SMTP_FROM`; con registro (`'sistema'`)
+ * mandan los valores guardados aunque la variable diga otra cosa. El registro se crea al primer guardado.
+ */
+export interface AjustesMotorEnvioSoportes {
+  /** Valor efectivo hoy (el que el motor aplica). */
+  habilitado: boolean;
+  /** Remitente efectivo hoy; `null` si no hay uno válido (el motor falla cerrado). */
+  remitente: string | null;
+  /** Remitente guardado en el sistema; `null` = no hay y se usa `SMTP_FROM`. Es el valor que edita la pantalla. */
+  remitentePropio: string | null;
+  origen: 'sistema' | 'entorno';
+  actualizadoPor: string | null;
+  actualizadoEn: string | null;
+}
+
+/** `PUT /api/flito/envio-soportes/ajustes`. `remitente` vacío o `null` = sin remitente propio (cae a `SMTP_FROM`). */
+export interface GuardarAjustesMotorEnvioSoportesBody {
+  habilitado: boolean;
+  remitente: string | null;
 }

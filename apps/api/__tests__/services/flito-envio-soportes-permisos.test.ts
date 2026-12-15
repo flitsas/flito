@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ARBOL_PERMISOS } from '@operaciones/shared-types';
-import { ACCIONES_ENVIO_SOPORTES, OPERACIONES_ENVIO_SOPORTES } from '../../src/modules/permisos/arbol/acciones-envio-soportes.js';
+import { ACCIONES_ENVIO_SOPORTES, ACCIONES_ENVIO_SOPORTES_A_MANO, OPERACIONES_ENVIO_SOPORTES } from '../../src/modules/permisos/arbol/acciones-envio-soportes.js';
 import { ACCIONES_NACIDAS_TRAS_LA_SIEMBRA, OPERACIONES_NACIDAS_EN_EL_ARBOL } from '../../src/modules/permisos/arbol/acciones-finanzas.js';
 import { ACCIONES_ARBOL } from '../../src/modules/permisos/arbol/expansion.js';
 import {
@@ -20,12 +20,14 @@ const FIN = '-- ÁRBOL GENERADO (fin)';
 const ACCIONES = [
   'accion.envios.ver_bandeja', 'accion.envios.enviar', 'accion.envios.ver_registro', 'accion.envios.reenviar',
   'accion.envios_config.ver', 'accion.envios_config.configurar',
+  'accion.envios_config.ajustes', // 0372, exclusiva de admin
 ];
 const OPERACIONES = [
   'envio_soportes.avisos.ver', 'envio_soportes.envios.enviar', 'envio_soportes.avisos.reconocer', 'envio_soportes.config.probar',
   // Bloques 3–5
   'envio_soportes.bandeja.ver', 'envio_soportes.registro.ver', 'envio_soportes.envios.reenviar', 'envio_soportes.config.ver',
   'envio_soportes.config.historial', 'envio_soportes.config.editar', 'envio_soportes.compania.editar_correos',
+  'envio_soportes.ajustes.gestionar', // 0372
 ];
 
 describe('ítems del envío de soportes en el árbol', () => {
@@ -105,7 +107,7 @@ describe('0348 = salida del generador (tramo registro, bloques 3–5)', () => {
   it('cada acción está en exactamente un tramo, y entre los dos están todas', () => {
     const enTramos = Object.values(ACCIONES_POR_TRAMO_ENVIO_SOPORTES).flat();
     expect(new Set(enTramos).size).toBe(enTramos.length);
-    expect([...enTramos].sort()).toEqual(Object.keys(ACCIONES_ENVIO_SOPORTES).sort());
+    expect([...enTramos, ...ACCIONES_ENVIO_SOPORTES_A_MANO].sort()).toEqual(Object.keys(ACCIONES_ENVIO_SOPORTES).sort());
   });
   it('la 0346 no cambia: sigue con sus tres acciones originales', () => {
     expect(ACCIONES_POR_TRAMO_ENVIO_SOPORTES.base)

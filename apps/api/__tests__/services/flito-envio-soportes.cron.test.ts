@@ -10,11 +10,21 @@ vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.config.js',
   configsAbiertasEnMarcha: () => configsMock(),
 }));
 const slotMock = vi.fn();
+const drenarMock = vi.fn();
 const incMock = vi.fn();
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.motor.js', () => ({
   encolarSlot: (...a: unknown[]) => slotMock(...a),
   encolarIncremental: (...a: unknown[]) => incMock(...a),
-  drenarColaEnvioSoportes: vi.fn(),
+  drenarColaEnvioSoportes: (...a: unknown[]) => drenarMock(...a),
+}));
+
+const logInfo = vi.fn();
+vi.mock('../../src/shared/logger.js', () => ({
+  loggerFor: () => ({ info: (...a: unknown[]) => logInfo(...a), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }),
+}));
+const habilitadoMock = vi.fn();
+vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js', () => ({
+  motorEnvioHabilitado: () => habilitadoMock(),
 }));
 
 const cron = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cron.js');
@@ -89,54 +99,75 @@ describe('encolarSlotsEnCurso', () => {
   });
 });
 
-// B2-11 — puerta `ENVIO_SOPORTES_CRON` (patrón de env.ops08 / privacy.cron): `env` se evalúa al importar, así que cada
-// caso muta process.env y re-importa con vi.resetModules(). Por defecto APAGADO: solo 'true' o '1' lo encienden.
-describe('ENVIO_SOPORTES_CRON — puerta del latido', () => {
-  const ORIGINAL = process.env.ENVIO_SOPORTES_CRON;
-  const fijar = (v: string | undefined) => {
-    if (v === undefined) delete process.env.ENVIO_SOPORTES_CRON;
-    else process.env.ENVIO_SOPORTES_CRON = v;
-  };
-  const cargar = async (v: string | undefined) => {
-    fijar(v);
-    vi.resetModules();
-    const { env } = await import('../../src/config/env.js');
-    const mod = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.cron.js');
-    return { env, mod };
-  };
-
+// Interruptor del latido: ajuste del sistema (o variable por defecto), consultado en CADA latido; el timer arranca siempre.
+describe('interruptor del latido', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    fijar(ORIGINAL);
-    vi.resetModules();
+    cron.stopEnvioSoportesCron();
   });
 
-  it.each([undefined, '', 'false', '0', 'TRUE', 'yes', 'si'])('valor %j → false y no programa el latido', async (v) => {
+  it('el timer se programa siempre, sin depender de ENVIO_SOPORTES_CRON', () => {
     vi.useFakeTimers();
     const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
-    const { env, mod } = await cargar(v);
-    expect(env.ENVIO_SOPORTES_CRON).toBe(false);
-    mod.startEnvioSoportesCron();
-    expect(setIntervalSpy).not.toHaveBeenCalled();
-    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
-    mod.stopEnvioSoportesCron();
-    expect(clearIntervalSpy).not.toHaveBeenCalled(); // no había latido que detener
-  });
-
-  it.each(['true', '1'])('valor %j → true y programa el latido cada ENVIO_SOPORTES_TICK_MS', async (v) => {
-    vi.useFakeTimers();
-    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
-    const { env, mod } = await cargar(v);
-    expect(env.ENVIO_SOPORTES_CRON).toBe(true);
-    mod.startEnvioSoportesCron();
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
-    expect(setIntervalSpy.mock.calls[0][1]).toBe(env.ENVIO_SOPORTES_TICK_MS);
-    // Idempotente: un segundo arranque no programa otro latido.
-    mod.startEnvioSoportesCron();
+    cron.startEnvioSoportesCron();
+    cron.startEnvioSoportesCron(); // idempotente
     expect(setIntervalSpy).toHaveBeenCalledTimes(1);
     const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
-    mod.stopEnvioSoportesCron();
+    cron.stopEnvioSoportesCron();
     expect(clearIntervalSpy).toHaveBeenCalledWith(setIntervalSpy.mock.results[0].value);
+  });
+
+  const DRENADO_VACIO = { tomadas: 0, enviados: 0, reintentos: 0, cerradas: 0, bloqueado: null };
+
+  it('apagado: NO encola (ni slot ni incremental) pero SÍ drena (lo manual/reenvío que quedó en cola)', async () => {
+    habilitadoMock.mockResolvedValue(false);
+    drenarMock.mockResolvedValue({ ...DRENADO_VACIO, tomadas: 2, enviados: 2 });
+    const r = await cron.latidoEnvioSoportes(T0);
+    expect(r.resultado).toBe('apagado');
+    expect(r.drenado).toMatchObject({ tomadas: 2, enviados: 2 });
+    expect(withLockMock).not.toHaveBeenCalled();
+    expect(slotMock).not.toHaveBeenCalled();
+    expect(incMock).not.toHaveBeenCalled();
+    expect(drenarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('apagado: dos latidos drenan dos manuales pendientes y no mueven la marca incremental', async () => {
+    habilitadoMock.mockResolvedValue(false);
+    drenarMock.mockResolvedValueOnce({ ...DRENADO_VACIO, tomadas: 1, enviados: 1 })
+      .mockResolvedValueOnce({ ...DRENADO_VACIO, tomadas: 1, enviados: 1 });
+    await cron.latidoEnvioSoportes(T0);
+    await cron.latidoEnvioSoportes(T1);
+    expect(drenarMock).toHaveBeenCalledTimes(2);
+    // al encender, la ventana incremental sigue siendo la máxima (la marca no avanzó mientras estuvo apagado)
+    habilitadoMock.mockResolvedValue(true);
+    configsMock.mockResolvedValue([cfg([9])]);
+    drenarMock.mockResolvedValue(DRENADO_VACIO);
+    await cron.latidoEnvioSoportes(T1);
+    expect(incMock.mock.calls[0][1]).toEqual(new Date(T1.getTime() - cron.VENTANA_MAX_INCREMENTAL_MS));
+  });
+
+  it('apagado y sin remitente (estado por defecto): no loguea en cada latido; con filas tomadas sí', async () => {
+    habilitadoMock.mockResolvedValue(false);
+    drenarMock.mockResolvedValue({ ...DRENADO_VACIO, bloqueado: 'sin_from' });
+    await cron.latidoEnvioSoportes(T0);
+    await cron.latidoEnvioSoportes(T1);
+    expect(logInfo.mock.calls.filter((c) => c[1] === 'cron envío de soportes')).toHaveLength(0);
+    drenarMock.mockResolvedValue({ ...DRENADO_VACIO, tomadas: 1, enviados: 1 });
+    await cron.latidoEnvioSoportes(T1);
+    expect(logInfo.mock.calls.filter((c) => c[1] === 'cron envío de soportes')).toHaveLength(1);
+  });
+
+  it('encendido por BD: encola y drena; apagarlo en caliente deja de encolar pero sigue drenando', async () => {
+    habilitadoMock.mockResolvedValue(true);
+    configsMock.mockResolvedValue([]);
+    drenarMock.mockResolvedValue({ tomadas: 0, enviados: 0, reintentos: 0, cerradas: 0 });
+    expect((await cron.latidoEnvioSoportes(T0)).resultado).toBe('corrida');
+    expect(drenarMock).toHaveBeenCalledTimes(1);
+    habilitadoMock.mockResolvedValue(false);
+    drenarMock.mockResolvedValue({ ...DRENADO_VACIO });
+    expect((await cron.latidoEnvioSoportes(T1)).resultado).toBe('apagado');
+    expect(slotMock).not.toHaveBeenCalled();
+    expect(drenarMock).toHaveBeenCalledTimes(2);
   });
 });

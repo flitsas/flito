@@ -73,7 +73,8 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  // Épica #14712 (ADR-0060, delta D5): remitente del motor de envío de soportes. Sin él, ese motor falla cerrado
+  // Épica #14712 (ADR-0060, delta D5): remitente POR DEFECTO del motor de envío de soportes (el ajuste del sistema, si
+  // existe, manda sobre esta variable; ver `flito-envio-soportes.ajustes.ts`). Sin ninguno válido, ese motor falla cerrado
   // (no toma filas ni gasta intentos). Los demás correos siguen saliendo desde SMTP_USER. No se valida como correo
   // aquí a propósito: un SMTP_FROM mal escrito apaga solo este motor (`fromEnvioSoportes()` → null), no el arranque.
   SMTP_FROM: z.preprocess(
@@ -81,8 +82,8 @@ const envSchema = z.object({
     z.string().optional(),
   ),
   SMTP_FROM_NAME: z.string().default('FLIT Operaciones'),
-  // Épica #14712 (delta D7): puerta del cron de envío de soportes por correo. Apagado por defecto: se enciende por
-  // ambiente (ConfigMap en DEV/QA, .env en PDN). Transform explícito: z.coerce.boolean vería "false" como true.
+  // Épica #14712 (delta D7): valor POR DEFECTO del interruptor del envío de soportes cuando no hay ajuste en el sistema
+  // (si hay registro, manda el registro). Apagado si falta. Transform explícito: z.coerce.boolean vería "false" como true.
   ENVIO_SOPORTES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
   ENVIO_SOPORTES_TICK_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(60_000),
   // Épica #15021 (ADR-0062 (f) W1): web push con VAPID. Las tres son OPCIONALES y no se validan aquí a propósito:
