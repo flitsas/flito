@@ -81,7 +81,7 @@ export const MAX_LARGO_ENDPOINT_PUSH = 2048;
 /** Épica #15021, bloque 5 (D-B5-1): las etapas de la consola viven en la URL. Fuente única para la web y los avisos. */
 export const RUTA_CONSOLA_LOGISTICA = '/flito/logistica';
 /** [P-B5-6] Etapas de la consola, en orden. La web arma su mapa de etapas como `Record<EtapaLogistica, …>`. */
-export const ETAPAS_LOGISTICA = ['hoy', 'en-camino', 'en-flit', 'entregas', 'historial'] as const;
+export const ETAPAS_LOGISTICA = ['hoy', 'en-camino', 'en-flit', 'entregas', 'historial', 'cuenta'] as const;
 export type EtapaLogistica = (typeof ETAPAS_LOGISTICA)[number];
 /** [X3] «Entregas» con «Cerradas · últimos 30 días» elegido: en la URL no puede ir un filtro, así que es sub-ruta. */
 export const RUTA_ENTREGAS_CERRADAS = '/flito/logistica/entregas/cerradas';

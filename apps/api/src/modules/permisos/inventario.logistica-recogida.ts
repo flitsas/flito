@@ -73,4 +73,10 @@ export const GUARDAS_MEDIDAS_LOGISTICA_RECOGIDA: GuardaLeida[] = [
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-documentos-catalogo.routes.ts", metodo: "POST", ruta: "/", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-documentos-catalogo.routes.ts", metodo: "PATCH", ruta: "/:id", roles: ["admin"], heredada: false },
   { modulo: "logistica", fichero: "flito-logistica/flito-logistica-documentos-catalogo.routes.ts", metodo: "PATCH", ruta: "/:id/estado", roles: ["admin"], heredada: false },
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta. Reutiliza `logistica.recogida.ver` y `.operar` (0360), sin siembra
+  // nueva. Un código, un reparto: `/muro/buscar` lleva el de `ver` (`admin` y `proveedor`), pero al proveedor lo deja
+  // fuera la frontera (`soloSinEnlace()`), porque el muro cruza compañías.
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/muro/buscar", roles: ["admin","proveedor"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/muro/agregar", roles: ["admin"], heredada: false },
+  { modulo: "logistica", fichero: "flito-logistica/flito-logistica-recogida.routes.ts", metodo: "POST", ruta: "/muro/quitar", roles: ["admin"], heredada: false },
 ];
