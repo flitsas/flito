@@ -254,7 +254,7 @@ export async function agregarACuenta(placa: string, tramiteId: string | undefine
       .orderBy(desc(fechaEstadoSql()), asc(T.id));
     if (!filas.length) throw new SinTramiteError();
     const agregables = filas.filter(esAgregable);
-    if (agregables.length > 1) throw new VariosTramitesError(agregables.map(aFila));
+    if (agregables.length > 1) throw new VariosTramitesError(agregables.map((f) => aFila(f)));
     const elegida = agregables[0];
     if (!elegida) return sinNadaQueAgregar(filas);
 
