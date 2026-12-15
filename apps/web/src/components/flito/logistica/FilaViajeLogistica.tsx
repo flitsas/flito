@@ -86,7 +86,7 @@ export default function FilaViajeLogistica({
           <p className={`m-0 text-sm ${TINTA_1}`}>{textoConfirmarQuitar(viaje)}</p>
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <button type="button" ref={cancelarRef} className={flitBtnSecondarySm} disabled={enviando} onClick={onCancelar}>Cancelar</button>
-            <button type="button" className={`${flitBtnDanger} !h-8 !px-4 !text-[0.8125rem]`} disabled={enviando} onClick={() => { void confirmar(); }}>
+            <button type="button" className={flitBtnDanger} disabled={enviando} onClick={() => { void confirmar(); }}>
               {enviando ? 'Quitando…' : 'Quitar viaje'}
             </button>
           </div>

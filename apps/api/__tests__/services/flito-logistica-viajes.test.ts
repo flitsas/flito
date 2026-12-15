@@ -45,7 +45,7 @@ vi.mock('../../src/modules/flito-parametrizacion/flito-tarifas.service.js', () =
 const {
   listar, registrar, quitar, viajesDe, contextoLogisticaDe, aDto,
   TramiteNoEncontradoError, TramiteLiquidadoViajeError, LogisticaAutogestionadaError,
-  TarifaLogisticaNoConfiguradaError, ViajeNoEncontradoError, ViajeLogisticaError, envioExternoDe,
+  ViajeNoEncontradoError, ViajeLogisticaError, envioExternoDe,
 } = await import('../../src/modules/flito-logistica/flito-logistica-viajes.service.js');
 
 interface Join { tabla: string; condicion: string }
