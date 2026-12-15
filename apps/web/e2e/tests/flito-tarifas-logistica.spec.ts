@@ -45,7 +45,7 @@ const panelDe = (page: Page, nombre: string) => page.getByRole('region', { name:
 // manda su fila, sin vigencia hasta que Financiera la fije.
 const FLIT_CLIENTE = 'Entrega de FLIT a cliente';
 const NOTA_FLIT_CLIENTE = 'Se cobra cuando un mensajero lleva al cliente lo que esperaba en FLIT.';
-const AVISO_FLIT_CLIENTE = 'Mientras falte, «Enviar a cliente» no registra viajes desde FLIT para esta compañía.';
+const AVISO_FLIT_CLIENTE = 'Mientras falte, Programar entrega y otras salidas desde En FLIT no cobran este tramo para esta compañía.';
 const vistaTres = (flitCliente: Fila) => ({
   ...VISTA,
   tarifas: [
@@ -159,7 +159,7 @@ test.describe('FLITO — Tarifas · Entrega de FLIT a cliente (Épica #15021, B3
     await expect(page.getByText(/Faltan? \d+ valor/)).toHaveCount(0);
   });
 
-  test('sin valor: «Sin configurar», «Falta» y el aviso de que «Enviar a cliente» no registra viajes desde FLIT', async ({ page }) => {
+  test('sin valor: «Sin configurar», «Falta» y el aviso de Programar entrega / En FLIT', async ({ page }) => {
     await preparar(page, SIN_FLIT_CLIENTE);
     await page.goto('/flito/tarifas/7');
     const panel = panelDe(page, FLIT_CLIENTE);

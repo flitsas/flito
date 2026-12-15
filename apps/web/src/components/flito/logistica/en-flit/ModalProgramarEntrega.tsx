@@ -16,7 +16,7 @@ import { crearClaveIdempotente, errorFlit, mensajerosDeEntrega, programarEntrega
 import { pesos } from '../../../../lib/pesos';
 import { plural } from '../../../../lib/recogidaHoy';
 import { Botonera, TINTA_1, TINTA_2 } from '../hoy/piezasHoy';
-import { ChipDias, ListaDocs, SelectMensajero, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
+import { Casilla, ChipDias, ListaDocs, SelectMensajero, useErrorDeCampo, useFocoAlPrimerInvalido } from '../piezasTramos';
 import SelectorDireccion, { useSelectorDireccion } from '../direcciones/SelectorDireccion';
 
 type Carga = 'cargando' | 'error' | 'ok';
@@ -26,8 +26,11 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
   docs: DocumentoEnFlitDto[];
   esProveedor: boolean;
   onCerrar: () => void;
-  /** `aliasGuardado`: la dirección escrita quedó guardada en la libreta con ese alias (cola del toast). */
-  onProgramada: (r: TrasladoCreadoDto, mensajero: string, documentos: number, aliasGuardado: string | null) => void;
+  /**
+   * `aliasGuardado`: la dirección escrita quedó guardada en la libreta con ese alias (cola del toast).
+   * `despachadaYa`: el operador marcó «Despachar ahora» y el tramo nació en ruta.
+   */
+  onProgramada: (r: TrasladoCreadoDto, mensajero: string, documentos: number, aliasGuardado: string | null, despachadaYa: boolean) => void;
   /** Lo que se ve quedó viejo (409, 403, 404): la etapa recarga su lista. */
   onListaVieja: () => void;
 }) {
@@ -36,6 +39,8 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
   const [mensajeros, setMensajeros] = useState<MensajeroEntregaDto[]>([]);
   const [sel, setSel] = useState('');
   const selector = useSelectorDireccion(cia.id, grupo.direccionFicha);
+  /** Default OFF: la entrega queda Por despachar hasta Actas. */
+  const [despacharAhora, setDespacharAhora] = useState(false);
   const [fuera, setFuera] = useState<ReadonlySet<string>>(() => new Set());
   const [intento, setIntento] = useState(false);
   const [foco, setFoco] = useState(0);
@@ -85,6 +90,7 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
     const alias = selector.aliasGuardado();
     const cuerpo: ProgramarEntregaCuerpo = {
       companiaId: cia.id, documentoIds: dentro.map((d) => d.documentoId), mensajeroId: elegido.id, direccion: selector.cuerpo(),
+      ...(despacharAhora ? { despacharAhora: true } : {}),
     };
     const k = clave.current.para(cuerpo);
     setOcupado(true);
@@ -92,7 +98,7 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
     try {
       const r = await programarEntrega(cuerpo, k);
       clave.current.olvidar();
-      onProgramada(r, elegido.nombre, dentro.length, alias);
+      onProgramada(r, elegido.nombre, dentro.length, alias, despacharAhora);
     } catch (e) {
       if (selector.tomarSoloLectura(e)) { clave.current.olvidar(); return; }
       const err = errorFlit(e, 'programar', {
@@ -165,8 +171,20 @@ export default function ModalProgramarEntrega({ grupo, docs, esProveedor, onCerr
             </InlineAlert>
           </div>
         ))}
+
+        <div className="mt-4">
+          <Casilla checked={despacharAhora} onCambio={setDespacharAhora} disabled={ocupado}
+            titulo="Despachar ahora"
+            ayuda={esProveedor
+              ? 'La entrega queda en ruta de una vez (Entregas › En ruta). Sin marcarla, queda por despachar hasta que FLIT la despache en Actas.'
+              : 'La entrega queda en ruta de una vez (Entregas › En ruta). Sin marcarla, queda por despachar hasta que la despache en Actas.'} />
+        </div>
+
         <p className={`mb-0 mt-3 text-sm ${TINTA_2}`}>
-          {elegido?.nombre ?? 'El mensajero'} la ve en «Mi ruta» como «Recoger en FLIT y entregar». Los documentos siguen en FLIT hasta que {esProveedor ? 'FLIT se los entregue' : 'usted se los despache en «Actas»'}.
+          {elegido?.nombre ?? 'El mensajero'} la ve en «Mi ruta» como «Recoger en FLIT y entregar».
+          {despacharAhora
+            ? ' Con «Despachar ahora», los documentos salen de FLIT y la acta queda en «Entregas › En ruta».'
+            : ` Los documentos siguen en FLIT hasta que ${esProveedor ? 'FLIT se los entregue' : 'usted se los despache en «Actas»'}.`}
         </p>
 
         <Botonera>

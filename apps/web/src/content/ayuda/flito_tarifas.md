@@ -12,8 +12,8 @@ consultas:
   - cómo cambio la tarifa de un cliente
   - cuánto nos cobra un proveedor
   - cómo fijo lo que cobra un proveedor de SOAT o de logística
-version: 2.6
-fecha: 2026-12-13
+version: 2.7
+fecha: 2026-12-15
 ---
 ## Qué es
 
@@ -31,7 +31,7 @@ En la barra de navegación al pie de la pantalla, pulse **Financiera** y, en el 
 
 ## Pasos
 
-1. Con **Ver tarifas de** en **Clientes**, elija la compañía en la lista **Clientes** de la izquierda (o búsquela en **Buscar cliente…**). Las que tienen valores sin configurar muestran **Falta 1** o **Faltan N**; con la pestaña **Con faltantes** ve solo esas. Un cliente inactivo aparece en gris con **Inactivo** y no se puede elegir. A la derecha, las tres filas del trámite digital —**Matrícula**, **Traspaso** y **Otros**— y, debajo, el grupo **Logística** con tres paneles, **Entrega a cliente**, **Entrega a FLIT** y **Entrega de FLIT a cliente**; cada uno con el valor vigente, desde cuándo y quién lo fijó. **Entrega a FLIT** también hay que configurarla —cuenta en **Falta** / **Faltan N**—, pero solo se cobra cuando la logística pasa por FLIT; sin precio no se puede registrar un viaje a FLIT y no se bloquea nada más. **Entrega de FLIT a cliente** se cobra cuando un mensajero lleva al cliente lo que esperaba en FLIT; también cuenta en **Falta** / **Faltan N**. Mientras no tenga valor, el panel avisa **Mientras falte, «Enviar a cliente» no registra viajes desde FLIT para esta compañía.** Es el botón **Enviar a cliente** de **Logística**, pestaña **Viajes**: no registra la entrega de lo que espera en FLIT hasta que usted fije este valor. ![Lista de clientes con Faltan 2 y Faltan 6, y las tarifas de un cliente con Faltan 2 valores: el trámite digital con valor y, debajo, el comienzo del grupo Logística con sus tres paneles](./flito_tarifas/01-elegir-compania.png)
+1. Con **Ver tarifas de** en **Clientes**, elija la compañía en la lista **Clientes** de la izquierda (o búsquela en **Buscar cliente…**). Las que tienen valores sin configurar muestran **Falta 1** o **Faltan N**; con la pestaña **Con faltantes** ve solo esas. Un cliente inactivo aparece en gris con **Inactivo** y no se puede elegir. A la derecha, las tres filas del trámite digital —**Matrícula**, **Traspaso** y **Otros**— y, debajo, el grupo **Logística** con tres paneles, **Entrega a cliente**, **Entrega a FLIT** y **Entrega de FLIT a cliente**; cada uno con el valor vigente, desde cuándo y quién lo fijó. **Entrega a FLIT** también hay que configurarla —cuenta en **Falta** / **Faltan N**—, pero solo se cobra cuando la logística pasa por FLIT; sin precio no se puede registrar un viaje a FLIT y no se bloquea nada más. **Entrega de FLIT a cliente** se cobra cuando un mensajero lleva al cliente lo que esperaba en FLIT; también cuenta en **Falta** / **Faltan N**. Mientras no tenga valor, el panel avisa **Mientras falte, Programar entrega y otras salidas desde En FLIT no cobran este tramo para esta compañía.** Ese precio se cobra cuando, desde la etapa **En FLIT**, se programa una entrega o se saca el documento hacia el cliente. ![Lista de clientes con Faltan 2 y Faltan 6, y las tarifas de un cliente con Faltan 2 valores: el trámite digital con valor y, debajo, el comienzo del grupo Logística con sus tres paneles](./flito_tarifas/01-elegir-compania.png)
 2. Pulse **Fijar valor** en una fila o panel que diga **Sin configurar**, o **Cambiar** en uno que ya tenga valor. Escriba el número y pulse **Guardar** (o **Cancelar**). El tipo de trámite ya está en la fila: no se escribe. ![Panel Entrega a FLIT en edición con el valor escrito y los botones Guardar y Cancelar; al lado, Entrega de FLIT a cliente Sin configurar con el chip Falta y su aviso](./flito_tarifas/02-fijar-valor.png)
 3. Si escribe **0**, FLITO le pide confirmar: cero significa que el trámite **se cobra a $0**, no que está sin configurar.
 4. Para no cobrar un concepto, pulse **Dejar de cobrar** y confirme (en un panel sin valor este botón está apagado). La fila o el panel vuelve a **Sin configurar** y la vigencia queda cerrada en el historial, con su nombre y la hora.
@@ -50,7 +50,7 @@ Cómo cambia un valor y qué queda guardado, de un vistazo (igual en los dos mod
 
 - Cargando: un esqueleto en el lugar de la lista o de la matriz, con los botones apagados.
 - Error: **No se pudieron cargar los valores de…** con **Reintentar**. FLITO no muestra $0 ni **Sin configurar** por un error: si ve una fila, es lo que hay guardado.
-- Vacío: **Todavía no hay clientes.** cuando no existe ninguna compañía; **Sin configurar** en la fila a la que no se le ha fijado valor. En los paneles de logística, **Sin configurar** va con el chip **Falta** y un aviso de lo que no se puede hacer sin ese precio; el de **Entrega de FLIT a cliente** dice **Mientras falte, «Enviar a cliente» no registra viajes desde FLIT para esta compañía.**
+- Vacío: **Todavía no hay clientes.** cuando no existe ninguna compañía; **Sin configurar** en la fila a la que no se le ha fijado valor. En los paneles de logística, **Sin configurar** va con el chip **Falta** y un aviso de lo que no se puede hacer sin ese precio; el de **Entrega de FLIT a cliente** dice **Mientras falte, Programar entrega y otras salidas desde En FLIT no cobran este tramo para esta compañía.**
 - Lleno: las tres filas de trámite y los tres paneles de logística del cliente con su valor, desde cuándo rige y quién lo fijó.
 - En **Proveedores**: **No hay proveedores activos.** cuando no hay ninguno, y un aviso cuando el proveedor elegido no tiene servicios asignados.
 

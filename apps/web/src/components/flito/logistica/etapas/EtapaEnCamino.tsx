@@ -23,7 +23,13 @@ export default function EtapaEnCamino({ consola }: { consola: ConsolaLogistica }
   // Cada etapa carga lo suyo al entrar (F1); al volver, en silencio.
   useEffect(() => { if (c.puedeRegistrarViaje) asegurarFacetas(); }, [c.puedeRegistrarViaje, asegurarFacetas]);
 
-  const cerrables = f.facetas?.companiasCerrables ?? [];
+  // Solo clasificadas (origen ≠ flit). Lo que ya está en FLIT se gestiona en la etapa En FLIT.
+  const cerrables = (f.facetas?.companiasCerrables ?? [])
+    .map((g) => {
+      const lts = g.lts.filter((l) => l.origen !== 'flit');
+      return { ...g, lts, disponibles: lts.length };
+    })
+    .filter((g) => g.lts.length > 0);
   const registradas = cerrables.reduce((n, g) => n + g.disponibles, 0);
   // Sin la función, o con 403 (la función se perdió), la sección no se pinta. Vacía, tampoco (spec §13).
   const conSeccion = c.puedeRegistrarViaje && f.facetasCarga !== 'error403';
