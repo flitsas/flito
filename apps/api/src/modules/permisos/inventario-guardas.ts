@@ -102,6 +102,7 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #12619: viajes adicionales de logística; fichero hermano bajo /api/flito/logistica.
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-viajes.routes.ts' },
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-motivos.routes.ts' }, // HU #14119
+  { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts' }, // Épica #15055, B1a (ADR-0063)
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-recogida.routes.ts' }, // Épica #15021 (ADR-0062): la recogida del día
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts' }, // Épica #15021 (B4): la libreta de direcciones de entrega
   // Épica #15021, bloque 5

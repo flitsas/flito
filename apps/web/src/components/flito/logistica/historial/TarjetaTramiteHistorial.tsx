@@ -16,12 +16,12 @@ import { FlitTable, FlitTh, FlitTr, flitBtnSecondarySm } from '../../../flit/fli
 import LineaTiempo, { EsqueletoLinea, useLineaTiempo } from '../LineaTiempo';
 import { diaCorto, fechaHito, textoHito } from '../lineaTiempoTextos';
 import { TONO_ACTA, TONO_SIMPLE } from '../consolaLogistica';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 const TINTA_1 = 'text-[color:var(--color-text-primary)]';
 const TINTA_2 = 'text-[color:var(--color-text-secondary)]';
 const TD = 'px-3.5 py-2 align-top text-sm';
 
-const DOCUMENTO: Record<DocumentoHistorialDto['tipoDocumento'], string> = { licencia_transito: 'Licencia de tránsito', placa: 'Placa' };
 const DESTINO: Record<DestinoDocumentoHistorial, string> = {
   pasa_por_flit: 'Pasa por FLIT y va al cliente',
   directo_al_cliente: 'Va directo al cliente',
@@ -123,7 +123,7 @@ export default function TarjetaTramiteHistorial({ t, primero, puedeVerActa, pued
             const estado = estadoDocumento(d);
             return (
               <FlitTr key={d.tipoDocumento}>
-                <td className={`${TD} font-semibold`}>{DOCUMENTO[d.tipoDocumento] ?? d.tipoDocumento}</td>
+                <td className={`${TD} font-semibold`}>{nombreDocumento(d)}</td>
                 <td className={TD}>{DESTINO[d.destino] ?? '—'}</td>
                 <td className={TD}>{dondeEsta(d)}</td>
                 <td className={TD}>{estado ? <StatusChip tone={estado.tono}>{estado.texto}</StatusChip> : '—'}</td>

@@ -3,7 +3,9 @@
 // nunca del titular. Un dato que falta no inventa otro: la frase se acorta. Las clases que el §8.2 no rotula
 // (`devuelto_de_ot`, `exclusion_revertida`) y `otro` usan `rotuloEvento`, como hoy; `cierre_historico_revertido` lleva
 // su rótulo de siempre con el motivo y quien lo reabrió, como la exclusión.
-import type { HitoLineaTiempoLogistica, TipoDocumentoRecogida } from '@operaciones/shared-types';
+import type { DocumentoRefDto, HitoLineaTiempoLogistica } from '@operaciones/shared-types';
+import { lista } from '../../../lib/recogidaHoy';
+import { enFrase } from '../../../lib/documentosRecogida';
 import { rotuloEvento } from './rotuloEvento';
 
 const ZONA = 'America/Bogota';
@@ -32,14 +34,13 @@ const hora = (iso: string | null | undefined) => (iso
   ? new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', timeZone: ZONA })
   : null);
 
-/** El chip del hito: «Licencia», «Placa» o «Licencia y placa». */
-export function chipDocumentos(docs: readonly TipoDocumentoRecogida[]): string | null {
-  const licencia = docs.includes('licencia_transito');
-  const placa = docs.includes('placa');
-  if (licencia && placa) return 'Licencia y placa';
-  if (licencia) return 'Licencia';
-  if (placa) return 'Placa';
-  return null;
+/**
+ * El chip del hito: los nombres del catálogo que trae el API («Licencia de tránsito y placa»). Sin documentos, sin chip.
+ * Un hito viejo sin nombre enseña la clave tal cual (Épica #15055, B1a).
+ */
+export function nombresDocumentosHito(docs: readonly DocumentoRefDto[]): string | null {
+  const nombres = docs.map((d) => d.nombre?.trim() || d.clave).filter(Boolean).map((n, i) => (i === 0 ? n : enFrase(n)));
+  return nombres.length ? lista(nombres) : null;
 }
 
 const limpio = (s: string | null | undefined) => (s?.trim() ? s.trim() : null);
@@ -59,7 +60,7 @@ export function textoHito(h: HitoLineaTiempoLogistica): TextoHito {
     case 'entrada':
       return {
         titulo: 'Entró a la logística',
-        detalle: (h.documentos ?? []).includes('placa') ? 'Trámite aprobado.' : 'Trámite aprobado. Este tipo de trámite no incluye placa.',
+        detalle: (h.documentos ?? []).some((d) => d.clave === 'placa') ? 'Trámite aprobado.' : 'Trámite aprobado. Este tipo de trámite no incluye placa.',
       };
     case 'envio_ot': {
       if (cx.recogidaNumero == null) return generico;

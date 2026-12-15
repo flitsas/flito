@@ -28,7 +28,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import {
   tipoEventoEfectivo,
   type ClaseHitoLinea, type ContextoHitoDto, type EventoDocumentoLogisticaTipo, type HitoLineaTiempoLogistica,
-  type LineaTiempoLogistica, type MedioTramo, type TipoDocumentoRecogida,
+  type DocumentoRefDto, type LineaTiempoLogistica, type MedioTramo,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
@@ -40,14 +40,20 @@ import {
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { ajenoAlProveedor } from './flito-logistica.alcance.js';
 import { LT, LogisticaError } from './flito-logistica.base.js';
-import { fechaEntradaSql, tiposTramiteConPlaca } from './flito-logistica.elegibilidad.js';
+import { clavesPorDefecto, fechaEntradaSql, tiposTramiteConPlaca } from './flito-logistica.elegibilidad.js';
+import { mapaCatalogoDocumentos, nombreDocumentoDe, ordenDocumentoDe, type MapaCatalogo } from './flito-logistica-documentos-catalogo.service.js';
 
 const SIN_ENLACE: AlcanceResuelto = { enlace: 'ninguno' };
 const D = flitoLogisticaDocumentos;
 const E = flitoLogisticaEventos;
 const UUID_TEXTO = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
-/** Orden del chip y de la fusión: la licencia primero (su evento da el `id` del hito). */
-const ORDEN_DOCUMENTO: readonly TipoDocumentoRecogida[] = ['licencia_transito', 'placa'];
+/** El documento del chip: su clave y su nombre del catálogo (Épica #15055, ADR-0063). */
+const refDe = (cat: MapaCatalogo, clave: string): DocumentoRefDto => ({ clave, nombre: nombreDocumentoDe(cat, clave) });
+/** Fusión de chips: la unión por clave, en el `orden` del catálogo (la licencia, orden 10, primero). */
+function unirDocumentos(cat: MapaCatalogo, previos: readonly DocumentoRefDto[], nuevo: DocumentoRefDto): DocumentoRefDto[] {
+  if (previos.some((d) => d.clave === nuevo.clave)) return [...previos];
+  return [...previos, nuevo].sort((a, b) => ordenDocumentoDe(cat, a.clave) - ordenDocumentoDe(cat, b.clave) || a.clave.localeCompare(b.clave));
+}
 
 // ── Clase del hito (pura) ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -164,7 +170,6 @@ function leerEventos(documentoIds: readonly string[]) {
     .orderBy(desc(E.createdAt), D.tipo, E.id);
 }
 
-const tipoDocumentoDe = (t: string): TipoDocumentoRecogida => (t === 'placa' ? 'placa' : 'licencia_transito');
 const exclusionDe = (t: string | null): ContextoHitoDto['exclusion'] => (t === 'in_house' || t === 'por_correo' ? t : null);
 
 /** [§6.3 clase] El contexto que el texto del §8.2 de la spec necesita, con las reglas de alcance. */
@@ -214,6 +219,7 @@ const claveFusion = (tipo: string | null, f: FilaEvento): string =>
 async function hitosDeDocumentos(documentoIds: readonly string[], alcance: AlcanceResuelto): Promise<HitoLineaTiempoLogistica[]> {
   if (!documentoIds.length) return [];
   const filas = await leerEventos(documentoIds);
+  const cat = await mapaCatalogoDocumentos(db);
   const otIds = [...new Set(filas.flatMap((f) => (f.otId ? [f.otId] : [])))];
   const trasladoIds = [...new Set(filas.flatMap((f) => (f.trasladoId ? [f.trasladoId] : [])))];
   const [ots, tramos] = await Promise.all([otsDe(otIds), tramosDe(trasladoIds)]);
@@ -221,13 +227,12 @@ async function hitosDeDocumentos(documentoIds: readonly string[], alcance: Alcan
   const porClave = new Map<string, HitoLineaTiempoLogistica>();
   for (const f of filas) {
     const tipo = tipoEventoEfectivo(f.tipo, f.estadoNuevo);
-    const documento = tipoDocumentoDe(f.tipoDocumento);
+    const documento = refDe(cat, f.tipoDocumento);
     const clave = claveFusion(tipo, f);
     const previo = porClave.get(clave);
     if (previo) {
-      // Fusión: el primero que llegó es el de la licencia (orden de `leerEventos`); la placa solo suma su chip.
-      const union = new Set([...previo.documentos, documento]);
-      previo.documentos = ORDEN_DOCUMENTO.filter((d) => union.has(d));
+      // Fusión: el primero que llegó da el `id` (orden de `leerEventos`); los demás documentos solo suman su chip.
+      previo.documentos = unirDocumentos(cat, previo.documentos, documento);
       continue;
     }
     const tramo = f.trasladoId ? tramos.get(f.trasladoId) : undefined;
@@ -284,10 +289,10 @@ async function hitosDeCierre(tramiteId: string, alcance: AlcanceResuelto): Promi
 }
 
 /** [§6.3 sintéticos] La entrada a la logística ([P-C], `fechaEntradaSql`), con los documentos esperados. */
-function hitoEntrada(tramiteId: string, entrada: Date, llevaPlaca: boolean): HitoLineaTiempoLogistica {
+function hitoEntrada(tramiteId: string, entrada: Date, documentos: DocumentoRefDto[]): HitoLineaTiempoLogistica {
   return {
     id: `${tramiteId}:entrada`, tipo: null, fecha: entrada.toISOString(), actorNombre: null, destino: null, motivo: null,
-    estadoNuevo: 'entrada', clase: 'entrada', documentos: llevaPlaca ? ['licencia_transito', 'placa'] : ['licencia_transito'],
+    estadoNuevo: 'entrada', clase: 'entrada', documentos,
     contexto: {},
   };
 }
@@ -315,16 +320,16 @@ async function hitosNoLlego(documentoIds: readonly string[], alcance: AlcanceRes
     .leftJoin(mensajero, eq(mensajero.id, T.mensajeroId))
     .where(and(inArray(L.documentoId, [...documentoIds]), isNotNull(L.noLlegoEn)))
     .orderBy(desc(L.noLlegoEn), D.tipo, L.id);
+  const cat = await mapaCatalogoDocumentos(db);
 
   const porClave = new Map<string, HitoLineaTiempoLogistica>();
   for (const f of filas) {
     if (!f.fecha) continue; // el CHECK `noLlegoCk` lo impide; el filtro ya lo excluye
-    const documento = tipoDocumentoDe(f.tipoDocumento);
+    const documento = refDe(cat, f.tipoDocumento);
     const clave = JSON.stringify([f.instante, f.actorId, f.trasladoId, f.motivo]);
     const previo = porClave.get(clave);
     if (previo) {
-      const union = new Set([...previo.documentos, documento]);
-      previo.documentos = ORDEN_DOCUMENTO.filter((d) => union.has(d));
+      previo.documentos = unirDocumentos(cat, previo.documentos, documento);
       continue;
     }
     porClave.set(clave, {
@@ -352,14 +357,16 @@ export async function lineaTiempoTramite(tramiteId: string, alcance: AlcanceResu
   }).from(flitoTramites).leftJoin(clients, eq(clients.id, flitoTramites.companiaId))
     .where(eq(flitoTramites.id, tramiteId)).limit(1);
   if (!t) throw new LogisticaError('El trámite no existe', 404);
-  const docs = await db.select({ id: D.id, tipo: D.tipo }).from(D)
-    .where(and(eq(D.tramiteId, t.id), inArray(D.tipo, ['licencia_transito', 'placa'])));
+  // Épica #15055 (ADR-0063): todos los documentos del trámite, de cualquier clave del catálogo.
+  const docs = await db.select({ id: D.id, tipo: D.tipo }).from(D).where(eq(D.tramiteId, t.id));
   const docIds = docs.map((d) => d.id);
-  const [eventos, noLlego, cierres, tipos] = await Promise.all([
+  const [eventos, noLlego, cierres, tipos, cat] = await Promise.all([
     hitosDeDocumentos(docIds, alcance), hitosNoLlego(docIds, alcance), hitosDeCierre(t.id, alcance), tiposTramiteConPlaca(db),
+    mapaCatalogoDocumentos(db),
   ]);
-  const llevaPlaca = t.tipoTramite !== null && tipos.includes(t.tipoTramite);
-  const entrada = t.entrada ? [hitoEntrada(t.id, t.entrada, llevaPlaca)] : [];
+  // La entrada lleva los documentos que se recogen por defecto (`D`; en B1a, también la placa por tipo de trámite).
+  const esperados = clavesPorDefecto(cat, tipos, t.tipoTramite).map((c) => refDe(cat, c));
+  const entrada = t.entrada ? [hitoEntrada(t.id, t.entrada, esperados)] : [];
   return {
     documentoId: docs.find((d) => d.tipo === LT)?.id ?? null,
     tramiteId: t.id,

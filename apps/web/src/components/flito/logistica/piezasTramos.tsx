@@ -6,7 +6,7 @@ import type { MensajeroEntregaDto, TipoDocumentoRecogida } from '@operaciones/sh
 import Placa from '../../flit/Placa';
 import StatusChip from '../../flit/StatusChip';
 import { FlitCard, flitInp } from '../../flit/flitPageKit';
-import { NOMBRE_DOCUMENTO } from '../../../lib/recogidaHoy';
+import { nombreDocumento } from '../../../lib/documentosRecogida';
 import { chipDias } from '../../../lib/tramos';
 import { ROTULO, TINTA_1, TINTA_2 } from './hoy/piezasHoy';
 
@@ -82,6 +82,8 @@ export interface DocDeLista {
   key: string;
   placa: string;
   tipoDocumento: TipoDocumentoRecogida;
+  /** Del catálogo (B1a); null en un DTO sin nombre: se ve la clave. */
+  nombreDocumento: string | null;
   tipoTramite: string;
   idFlit: string;
 }
@@ -96,7 +98,7 @@ export function ListaDocs<T extends DocDeLista>({ docs, etiqueta, fin }: { docs:
           <Placa placa={d.placa} />
           {/* min-w: en 375 px el chip baja de línea en lugar de estrujar el texto en una columna. */}
           <span className="min-w-[9rem] flex-1">
-            <span className={`block ${TINTA_1}`}>{NOMBRE_DOCUMENTO[d.tipoDocumento]}</span>
+            <span className={`block ${TINTA_1}`}>{nombreDocumento(d)}</span>
             <span className={`block text-xs ${TINTA_2}`}>{d.tipoTramite} · Trámite {d.idFlit}</span>
           </span>
           {fin?.(d)}

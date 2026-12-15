@@ -649,7 +649,8 @@ describe('Zod `.strict()`: 400 DATOS_INVALIDOS con `campo`', () => {
     ['correo con costo de 3 decimales', '/recepciones/correo', (() => { const c = VALIDOS.correo(); c.porCompania[0].costo = 10.123; return c; })(), 'porCompania.0.costo', 'El costo admite máximo 2 decimales'],
     ['correo con compañías repetidas', '/recepciones/correo', (() => { const c = VALIDOS.correo(); return { ...c, porCompania: [c.porCompania[0], { ...c.porCompania[0], documentos: [{ tramiteId: U(), tipoDocumento: 'placa' }] }] }; })(), 'porCompania', 'Hay compañías repetidas'],
     ['correo con la misma llave en dos compañías', '/recepciones/correo', (() => { const d = { tramiteId: U(), tipoDocumento: 'placa' }; return { transportadora: 'Servientrega', porCompania: [{ companiaId: 5, costo: 0, documentos: [d] }, { companiaId: 6, costo: 0, documentos: [d] }] }; })(), 'porCompania', 'Hay documentos repetidos'],
-    ['correo con tipo de documento ajeno', '/recepciones/correo', (() => { const c = VALIDOS.correo(); return { ...c, porCompania: [{ ...c.porCompania[0], documentos: [{ tramiteId: U(), tipoDocumento: 'soat' }] }] }; })(), 'porCompania.0.documentos.0.tipoDocumento', /licencia_transito o placa/],
+    // Épica #15055 (ADR-0063): la clave es la del catálogo (`RE_CLAVE_DOCUMENTO`); que esté activa lo decide el servicio.
+    ['correo con tipo de documento con forma inválida', '/recepciones/correo', (() => { const c = VALIDOS.correo(); return { ...c, porCompania: [{ ...c.porCompania[0], documentos: [{ tramiteId: U(), tipoDocumento: 'SOAT-2026' }] }] }; })(), 'porCompania.0.documentos.0.tipoDocumento', /clave de un documento del catálogo/],
     // G6 — programar (la dirección es la de B4 y es obligatoria: `null` = sin dirección)
     ['programar sin documentos', '/entregas-programadas', { ...VALIDOS.programar(), documentoIds: [] }, 'documentoIds', 'Seleccione al menos un documento'],
     ['programar sin la clave `direccion`', '/entregas-programadas', { companiaId: 5, documentoIds: [U()], mensajeroId: 7 }, 'direccion', 'La dirección de entrega es obligatoria (null si va sin dirección)'],
@@ -805,7 +806,7 @@ describe('G10 — desglose de Finanzas: en `vigente` también `incluido` y `sin_
       tipoDocumento: 'licencia_transito', cobraEnLineaId: null, ...o,
     });
     const filas = [
-      fila('b-incluido', { conceptoPrecio: 'incluido', precio: '0.00', tipoDocumento: 'placa', cobraEnLineaId: 'a-cobra', createdAt: '2026-12-01T10:00:01Z' }),
+      fila('b-incluido', { conceptoPrecio: 'incluido', precio: '0.00', tipoDocumento: 'placa', nombreDocumento: 'Placa', cobraEnLineaId: 'a-cobra', createdAt: '2026-12-01T10:00:01Z' }),
       fila('a-cobra'),
       fila('c-sin-tarifa', { conceptoPrecio: 'sin_tarifa', precio: null, tarifaVigenciaId: null, createdAt: '2026-12-02T10:00:00Z' }),
       fila('d-en-ruta', { estado: 'en_ruta' }),
@@ -820,7 +821,7 @@ describe('G10 — desglose de Finanzas: en `vigente` también `incluido` y `sin_
     expect(visibles[1]).toEqual({
       id: 'b-incluido', documentoId: 'doc-b-incluido', trasladoId: 'tr1', destino: 'cliente', conceptoPrecio: 'incluido', precio: 0,
       tarifaVigenciaId: 'vig-1', origen: 'flit', medio: 'paqueteria', transportadora: 'Interrapidísimo', guia: 'G-1',
-      fecha: '2026-12-01T10:00:00.000Z', tipoDocumento: 'placa', cobraEnLineaId: 'a-cobra',
+      fecha: '2026-12-01T10:00:00.000Z', tipoDocumento: 'placa', nombreDocumento: 'Placa', cobraEnLineaId: 'a-cobra',
     });
     expect((await trasladosDe(exec, T)).map((l) => l.id)).toEqual(['a-cobra']);
   });

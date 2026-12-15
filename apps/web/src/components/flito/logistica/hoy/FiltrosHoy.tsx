@@ -11,15 +11,15 @@ const CELDA = 'w-full sm:w-auto sm:min-w-[200px]';
 const OPCIONES_AGRUPAR: OpcionFiltro[] = [{ value: '', label: 'Compañía' }, { value: 'ot', label: 'OT' }, { value: 'ninguno', label: 'Ninguno' }];
 const OPCIONES_SITUACION: OpcionFiltro[] = [{ value: '', label: 'Todas' }, { value: 'in_house', label: 'Los gestiona el cliente' }];
 
-export default function FiltrosHoy({ filtros, agrupar, companias, pares, licencias, placas, conAlerta, onCambiar, onAlerta, onAgrupar, onLimpiar }: {
+export default function FiltrosHoy({ filtros, agrupar, companias, pares, documentos, conAlerta, onCambiar, onAlerta, onAgrupar, onLimpiar }: {
   filtros: Filtros;
   agrupar: Agrupar;
   /** Opciones con su conteo de pendientes: «Flota Demo S.A.S. (5)». */
   companias: OpcionFiltro[];
   /** «Tránsito de Loma Verde · Logística Andina (5)»: solo las OT con pendientes. */
   pares: OpcionFiltro[];
-  licencias: number;
-  placas: number;
+  /** «Licencia de tránsito (5)»: los documentos del catálogo con pendientes, en el orden del catálogo (B1a, #15055). */
+  documentos: OpcionFiltro[];
   conAlerta: number;
   onCambiar: (cambio: Partial<Filtros>) => void;
   onAlerta: (si: boolean) => void;
@@ -27,8 +27,8 @@ export default function FiltrosHoy({ filtros, agrupar, companias, pares, licenci
   onLimpiar: () => void;
 }) {
   const activos = cuantosFiltros(filtros);
-  /** «Documento» solo si hay pendientes de los dos tipos o si ya se está filtrando por él (dec. 4). */
-  const conDocumento = (licencias > 0 && placas > 0) || !!filtros.documento;
+  /** «Documento» solo si hay pendientes de dos documentos o más, o si ya se está filtrando por él (dec. 4). */
+  const conDocumento = documentos.length > 1 || !!filtros.documento;
   return (
     <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filtros de pendientes">
       <FiltrosPlegables activos={activos} modo="linea">
@@ -46,12 +46,8 @@ export default function FiltrosHoy({ filtros, agrupar, companias, pares, licenci
         {conDocumento && (
           <div className={CELDA}>
             <CampoFiltro tipo="unica" rotulo="Documento" valor={filtros.documento}
-              opciones={[
-                { value: '', label: 'Todos' },
-                { value: 'licencia_transito', label: `Licencia de tránsito (${licencias})` },
-                { value: 'placa', label: `Placa (${placas})` },
-              ]}
-              onCambio={(v) => onCambiar({ documento: v === 'licencia_transito' || v === 'placa' ? v : '' })} />
+              opciones={[{ value: '', label: 'Todos' }, ...documentos]}
+              onCambio={(v) => onCambiar({ documento: v })} />
           </div>
         )}
         <div className={CELDA}>

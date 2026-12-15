@@ -28,7 +28,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
-  CODIGOS_ERROR_FLIT, LIMITES_TRAMOS_FLIT as L, TIPOS_DOCUMENTO_RECOGIDA,
+  CODIGOS_ERROR_FLIT, LIMITES_TRAMOS_FLIT as L, RE_CLAVE_DOCUMENTO,
   type AplicarTarifaCuerpo, type DireccionEntregaCuerpo, type ProgramarEntregaCuerpo, type RecepcionCorreoCuerpo,
   type RecibirEnFlitCuerpo, type SalidaExternaCuerpo,
 } from '@operaciones/shared-types';
@@ -170,7 +170,7 @@ const costo = z.number({ error: 'El costo debe ser un número' })
 /** Misma llave que la recogida (1a): `(tramiteId, tipoDocumento)`. */
 const llaveDocumento = z.object({
   tramiteId: uuid('tramiteId debe ser un identificador válido'),
-  tipoDocumento: z.enum(TIPOS_DOCUMENTO_RECOGIDA, { error: 'tipoDocumento debe ser licencia_transito o placa' }),
+  tipoDocumento: z.string({ error: 'tipoDocumento es obligatorio' }).regex(RE_CLAVE_DOCUMENTO, 'tipoDocumento debe ser la clave de un documento del catálogo'),
 }).strict();
 
 /** Una firma dibujada (data URL) de hasta `FIRMA_MAX_BYTES`. El servicio comprueba el MIME real y el tamaño. */

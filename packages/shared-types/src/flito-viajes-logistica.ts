@@ -115,6 +115,8 @@ export interface LineaTrasladoLogistica {
   /** ISO 8601: el registro del tramo. */
   fecha?: string;
   tipoDocumento?: TipoDocumentoRecogida;
+  /** Nombre del catálogo, junto a `tipoDocumento` (ADR-0063). */
+  nombreDocumento?: string;
   /** La línea del mismo trámite que cobra por esta (solo `incluido`). */
   cobraEnLineaId?: string | null;
 }

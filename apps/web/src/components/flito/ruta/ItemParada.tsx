@@ -5,11 +5,12 @@
 import { forwardRef } from 'react';
 import type { PrevioExtra } from '@operaciones/shared-types';
 import Placa, { formatoPlaca } from '../../flit/Placa';
-import { NOMBRE_DOCUMENTO, NOMBRE_DOCUMENTO_MINUSCULA, type DocumentoVista, type ExtraVista, type Marca, type ResultadoExtraVista } from './paradas';
+import { nombreDocumento } from '../../../lib/documentosRecogida';
+import { type DocumentoVista, type ExtraVista, type Marca, type ResultadoExtraVista } from './paradas';
 import { Alerta, Check, Devolucion, Estado, NubeSin, T_PRIMARIO, T_SECUNDARIO, btnMarca, type TonoEstado } from './piezasRuta';
 
 export function ItemParada({ item, puedeMarcar, onMarcar }: { item: DocumentoVista; puedeMarcar: boolean; onMarcar: (m: Marca) => void }) {
-  const nombre = `${formatoPlaca(item.placa)}, ${NOMBRE_DOCUMENTO_MINUSCULA[item.tipoDocumento]}`;
+  const nombre = `${formatoPlaca(item.placa)}, ${nombreDocumento(item)}`;
   const boton = (m: Marca, texto: string) => (
     <button type="button" aria-pressed={item.estado === m} className={btnMarca} onClick={() => { if (item.estado !== m) onMarcar(m); }}>
       {item.estado === m && <Check size={20} aria-hidden="true" />}{texto}
@@ -22,7 +23,7 @@ export function ItemParada({ item, puedeMarcar, onMarcar }: { item: DocumentoVis
         {item.estado === 'recogido' && <Estado tono="ok" icono={<Check size={20} aria-hidden="true" />}>Recogida</Estado>}
         {item.estado === 'no_estaba' && <Estado tono="neutro" icono={<Devolucion size={20} aria-hidden="true" />}>No estaba</Estado>}
       </div>
-      <p className={`mx-0 mt-2 text-base ${T_SECUNDARIO}`}>{NOMBRE_DOCUMENTO[item.tipoDocumento]} · {item.compania.nombre}</p>
+      <p className={`mx-0 mt-2 text-base ${T_SECUNDARIO}`}>{nombreDocumento(item)} · {item.compania.nombre}</p>
       {puedeMarcar && (
         <div role="group" aria-label={nombre} className="mt-3 grid grid-cols-2 gap-2">
           {boton('recogido', 'La recogí')}
@@ -77,7 +78,7 @@ export const FilaExtra = forwardRef<HTMLLIElement, { extra: ExtraVista }>(functi
         <Placa placa={extra.placa} size="lg" />
         <Estado tono={t.tono} icono={icono}>{t.estado}</Estado>
       </div>
-      <p className={`mx-0 mt-2 text-base ${T_PRIMARIO}`}>{NOMBRE_DOCUMENTO[extra.tipoDocumento]}{extra.compania ? ` · ${extra.compania}` : ''}</p>
+      <p className={`mx-0 mt-2 text-base ${T_PRIMARIO}`}>{nombreDocumento(extra)}{extra.compania ? ` · ${extra.compania}` : ''}</p>
       <p className={`mx-0 mt-1 text-base ${T_SECUNDARIO}`}>{t.texto}</p>
     </li>
   );

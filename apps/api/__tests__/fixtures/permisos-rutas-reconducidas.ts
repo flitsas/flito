@@ -315,6 +315,11 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-motivos.routes.ts', metodo: 'POST', ruta: '/', codigo: 'logistica.motivos.gestionar' },
   { fichero: 'flito-logistica/flito-logistica-motivos.routes.ts', metodo: 'PATCH', ruta: '/:id', codigo: 'logistica.motivos.gestionar' },
   { fichero: 'flito-logistica/flito-logistica-motivos.routes.ts', metodo: 'PATCH', ruta: '/:id/estado', codigo: 'logistica.motivos.gestionar' },
+  // Épica #15055, B1a (ADR-0063): catálogo de documentos que se recogen, misma función.
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'GET', ruta: '/', codigo: 'logistica.motivos.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'POST', ruta: '/', codigo: 'logistica.motivos.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'PATCH', ruta: '/:id', codigo: 'logistica.motivos.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'PATCH', ruta: '/:id/estado', codigo: 'logistica.motivos.gestionar' },
   // Épica #15021 (ADR-0062): la recogida del día.
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/hoy', codigo: 'logistica.recogida.ver' },
   { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/hoy/buscar', codigo: 'logistica.recogida.ver' },

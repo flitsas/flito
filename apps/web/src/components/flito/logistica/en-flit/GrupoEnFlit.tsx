@@ -7,15 +7,16 @@ import DataTable, { type ColumnaTabla } from '../../../flit/DataTable';
 import FlitAcordeon from '../../../flit/FlitAcordeon';
 import GradientButton from '../../../flit/GradientButton';
 import Placa, { formatoPlaca } from '../../../flit/Placa';
-import { NOMBRE_DOCUMENTO, plural } from '../../../../lib/recogidaHoy';
+import { plural } from '../../../../lib/recogidaHoy';
 import { diaCorto, resumenGrupoEnFlit } from '../../../../lib/tramos';
 import { DosLineas } from '../hoy/piezasHoy';
 import { ChipDias } from '../piezasTramos';
+import { nombreDocumento } from '../../../../lib/documentosRecogida';
 
 const TOPE = LIMITES_TRAMOS_FLIT.documentosPorTramo;
 
-export const etiquetaDocEnFlit = (d: Pick<DocumentoEnFlitDto, 'tipoDocumento' | 'placa'>) =>
-  `${NOMBRE_DOCUMENTO[d.tipoDocumento]} ${formatoPlaca(d.placa)}`;
+export const etiquetaDocEnFlit = (d: Pick<DocumentoEnFlitDto, 'tipoDocumento' | 'nombreDocumento' | 'placa'>) =>
+  `${nombreDocumento(d)} ${formatoPlaca(d.placa)}`;
 
 /** «9 dic. · con Ana Prueba» / «Hoy · por correo», y debajo el organismo de origen o la transportadora. */
 function llegada(d: DocumentoEnFlitDto): { arriba: string; abajo: string | null } {
@@ -50,7 +51,7 @@ export default function GrupoEnFlit({
   const columnas: ColumnaTabla<DocumentoEnFlitDto>[] = [
     { key: 'placa', header: 'Placa', render: (d) => <Placa placa={d.placa} /> },
     { key: 'tramite', header: 'Trámite', render: (d) => <DosLineas arriba={d.tipoTramite} abajo={`Trámite ${d.idFlit}`} /> },
-    { key: 'documento', header: 'Documento', render: (d) => NOMBRE_DOCUMENTO[d.tipoDocumento] },
+    { key: 'documento', header: 'Documento', render: (d) => nombreDocumento(d) },
     {
       key: 'llego', header: 'Llegó a FLIT', render: (d) => {
         const l = llegada(d);

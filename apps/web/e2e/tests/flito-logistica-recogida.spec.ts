@@ -30,8 +30,10 @@ type Cia = typeof CIA_NORTE;
 type Org = typeof MANIZALES;
 
 function doc(n: number, placa: string, cia: Cia, prov: Ref, org: Org, extra: Partial<DocumentoHoyDto> = {}): DocumentoHoyDto {
+  const esPlaca = extra.tipoDocumento === 'placa';
   return {
-    tramiteId: `tr-e2e-${n}`, tipoDocumento: 'licencia_transito', documentoId: null, idFlit: `FLIT-E2E-${n}`, placa,
+    tramiteId: `tr-e2e-${n}`, tipoDocumento: 'licencia_transito',
+    nombreDocumento: esPlaca ? 'Placa' : 'Licencia de tránsito', ordenDocumento: esPlaca ? 20 : 10, documentoId: null, idFlit: `FLIT-E2E-${n}`, placa,
     tipoTramite: 'Matrícula inicial', ...cia, ...org, proveedorLogisticaId: prov.id, proveedorNombre: prov.nombre,
     tramiteCreadoEn: '2026-12-09T15:00:00.000Z', entroEn: '2026-12-11T15:00:00.000Z', dias: 1, alerta: false,
     situacion: 'por_enviar', ...extra,
@@ -46,7 +48,7 @@ const OT_1: OtRecogidaDto = {
 };
 /** Bloque 2 [P11]: un documento de una OT empezada, como lo da `GET /ots/:otId/items`. */
 const item = (n: number, placa: string, estado: ItemOtDto['estado'], origen: ItemOtDto['origen']): ItemOtDto => ({
-  itemId: `item-e2e-${n}`, tramiteId: `tr-e2e-${n}`, tipoDocumento: 'licencia_transito', placa, companiaNombre: CIA_CENTRO.companiaNombre,
+  itemId: `item-e2e-${n}`, tramiteId: `tr-e2e-${n}`, tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa, companiaNombre: CIA_CENTRO.companiaNombre,
   estado, origen, marcadoEn: estado === 'esperado' ? null : `${HOY}T14:50:00.000Z`,
 });
 const enOt1 = (): Partial<DocumentoHoyDto> => ({
@@ -169,8 +171,8 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
 
   test('marca de dos proveedores, resuelve el conflicto con un mensajero del otro proveedor y manda', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZA 101' }).check();
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZC 303' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZA 101' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZC 303' }).check();
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Mandar a recoger (2)' }).click();
 
     const modal = page.getByRole('dialog', { name: 'Mandar a recoger' });
@@ -214,7 +216,7 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
   test('desmarca los registros en conflicto: la recogida sale sin ellos y siguen en pendientes', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
     for (const placa of ['ZZA 101', 'ZZC 303', 'ZZD 404']) {
-      await page.getByRole('checkbox', { name: `Seleccionar la licencia de ${placa}` }).check();
+      await page.getByRole('checkbox', { name: `Seleccionar licencia de tránsito de ${placa}` }).check();
     }
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Mandar a recoger (3)' }).click();
 
@@ -253,17 +255,17 @@ test.describe('FLITO — Logística · Hoy: la recogida del día (Épica #15021)
 
     const panel = page.getByRole('dialog', { name: 'Recogida 1 · 9:10 a. m.' });
     await expect(panel.getByRole('button', { name: /^Liberar la OT Secretaría de Movilidad de Bogotá/ })).toBeVisible();
-    await panel.getByRole('button', { name: 'Devolver a pendientes la licencia de ZZE 505' }).click();
-    await expect(page.getByText('Licencia de ZZE 505 salió de la recogida 1 y volvió a pendientes.')).toBeVisible();
-    const vecino = panel.getByRole('button', { name: 'Devolver a pendientes la licencia de ZZF 606' });
+    await panel.getByRole('button', { name: 'Devolver a pendientes licencia de tránsito de ZZE 505' }).click();
+    await expect(page.getByText('Licencia de tránsito de ZZE 505 salió de la recogida 1 y volvió a pendientes.')).toBeVisible();
+    const vecino = panel.getByRole('button', { name: 'Devolver a pendientes licencia de tránsito de ZZF 606' });
     await expect(vecino).toBeFocused();
-    await expect(panel.getByRole('button', { name: 'Devolver a pendientes la licencia de ZZE 505' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Devolver a pendientes licencia de tránsito de ZZE 505' })).toHaveCount(0);
     const pendientes = page.getByRole('region', { name: 'Pendientes' });
     await expect(pendientes.getByRole('row', { name: /ZZE 505/ })).toBeVisible();
 
     await vecino.click();
     await expect(page.getByText(
-      'Licencia de ZZF 606 salió de la recogida 1 y volvió a pendientes. La recogida 1 quedó sin documentos y se anuló.')).toBeVisible();
+      'Licencia de tránsito de ZZF 606 salió de la recogida 1 y volvió a pendientes. La recogida 1 quedó sin documentos y se anuló.')).toBeVisible();
     await expect(panel).toBeHidden();
     await expect(enviadas.getByRole('heading', { name: 'Recogida 1 · 9:10 a. m.' })).toBeFocused();
     await expect(enviadas.getByText('Anulada', { exact: true })).toBeVisible();
@@ -420,6 +422,22 @@ test.describe('FLITO — Logística · Hoy: carga, filtros y cifras (Épica #150
     await expect(cargando).toHaveCount(0);
   });
 
+  test('B1a: «Documento» ofrece los nombres del catálogo en su orden (no el alfabético) y filtra por la clave', async ({ page }) => {
+    const estado = estadoBase();
+    // La placa va antes en el catálogo: el filtro sigue `ordenDocumento`, no el nombre.
+    docDe(estado, 1, 'placa').ordenDocumento = 5;
+    await abrirHoy(page, estado);
+    const filtros = page.getByRole('group', { name: 'Filtros de pendientes' });
+    await filtros.getByRole('button', { name: /^Documento / }).click();
+    const opciones = page.getByRole('radio');
+    await expect(opciones).toHaveCount(3);
+    await expect(opciones.nth(0)).toHaveAccessibleName('Todos');
+    await expect(opciones.nth(1)).toHaveAccessibleName('Placa (1)');
+    await expect(opciones.nth(2)).toHaveAccessibleName(/^Licencia de tránsito \(\d+\)$/);
+    await opciones.nth(1).click();
+    await expect(page.getByText('Se ven 1 de 5 documentos pendientes.')).toBeVisible();
+  });
+
   test('filtra por OT y por fecha de creación del trámite, y agrupa por «Ninguno»', async ({ page }) => {
     const estado = estadoBase();
     docDe(estado, 3).tramiteCreadoEn = '2026-12-01T15:00:00.000Z';
@@ -503,7 +521,7 @@ test.describe('FLITO — Logística · Hoy: carga, filtros y cifras (Épica #150
     await expect(cifraAlerta(page)).toHaveText('2');
     await expect(kpiAlerta(page)).toContainText('1 por días hábiles · 1 sin proveedor');
 
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZH 808' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZH 808' }).check();
     const barra = page.getByTestId('barra-lote');
     await expect(barra.getByRole('button', { name: 'Lo gestiona el cliente (1)' })).toBeVisible();
     await expect(barra.getByRole('button', { name: 'Llega por correo a FLIT (1)' })).toBeVisible();
@@ -516,7 +534,7 @@ test.describe('FLITO — Logística · Hoy: carga, filtros y cifras (Épica #150
 test.describe('FLITO — Logística · Hoy: acciones del lote (Épica #15021)', () => {
   test('«Lo gestiona el cliente» pide motivo, va por documento (la placa sola) y «Volver a pendientes» lo deshace', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
-    await page.getByRole('checkbox', { name: 'Seleccionar la placa de ZZA 101' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar placa de ZZA 101' }).check();
     const barra = page.getByTestId('barra-lote');
     await expect(barra).toContainText('1 seleccionado');
     // No existe «Quitar de hoy»: lo que no se recoge hoy se marca, con su motivo, como correo o como gestión del cliente.
@@ -538,23 +556,23 @@ test.describe('FLITO — Logística · Hoy: acciones del lote (Épica #15021)', 
     ]);
     // La licencia del mismo trámite sigue pendiente.
     const pendientes = page.getByRole('region', { name: 'Pendientes' });
-    await expect(pendientes.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZA 101' })).toBeVisible();
+    await expect(pendientes.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZA 101' })).toBeVisible();
 
     await page.getByTestId('bloque-cliente').click();
     const tablaCliente = page.getByRole('table', { name: 'Documentos que gestiona el cliente' });
     await expect(tablaCliente.getByRole('row')).toHaveCount(2);
-    await tablaCliente.getByRole('checkbox', { name: 'Seleccionar la placa de ZZA 101' }).check();
+    await tablaCliente.getByRole('checkbox', { name: 'Seleccionar placa de ZZA 101' }).check();
     await expect(barra.getByRole('button', { name: /^Mandar a recoger/ })).toHaveCount(0);
     await barra.getByRole('button', { name: 'Volver a pendientes (1)' }).click();
     await expect(page.getByText('Placa de ZZA 101 volvió a pendientes.')).toBeVisible();
     expect(peticiones.acciones[1]).toEqual({ accion: 'volver_a_pendientes', documentos: [llave(1, 'placa')] });
     await expect(page.getByTestId('bloque-cliente')).toHaveCount(0);
-    await expect(pendientes.getByRole('checkbox', { name: 'Seleccionar la placa de ZZA 101' })).toBeVisible();
+    await expect(pendientes.getByRole('checkbox', { name: 'Seleccionar placa de ZZA 101' })).toBeVisible();
   });
 
   test('los documentos que el servidor omite se ven con su motivo', async ({ page }) => {
     const { estado, peticiones } = await abrirHoy(page);
-    for (const placa of ['ZZC 303', 'ZZD 404']) await page.getByRole('checkbox', { name: `Seleccionar la licencia de ${placa}` }).check();
+    for (const placa of ['ZZC 303', 'ZZD 404']) await page.getByRole('checkbox', { name: `Seleccionar licencia de tránsito de ${placa}` }).check();
     // Mientras tanto, otra persona pasó ZZC 303 a «Lo gestiona el cliente»: el servidor lo omite (`no_pendiente`).
     const zzc = docDe(estado, 3);
     zzc.situacion = 'in_house';
@@ -565,7 +583,7 @@ test.describe('FLITO — Logística · Hoy: acciones del lote (Épica #15021)', 
     await dialogo.getByLabel('Motivo (obligatorio)').fill('Llegan por correo certificado');
     await dialogo.getByRole('button', { name: 'Marcar como correo a FLIT (2)' }).click();
     await expect(page.getByText(
-      '1 documento pasó a «Llegan por correo a FLIT». No se aplicó a 1: la licencia de ZZC 303 ya no está pendiente.')).toBeVisible();
+      '1 documento pasó a «Llegan por correo a FLIT». No se aplicó a 1: licencia de tránsito de ZZC 303 ya no está pendiente.')).toBeVisible();
     expect(peticiones.acciones).toEqual([
       { accion: 'por_correo', motivo: 'Llegan por correo certificado', documentos: expect.arrayContaining([llave(3), llave(4)]) },
     ]);
@@ -575,8 +593,8 @@ test.describe('FLITO — Logística · Hoy: acciones del lote (Épica #15021)', 
 test.describe('FLITO — Logística · Hoy: el envío y las recogidas enviadas (Épica #15021)', () => {
   test('un mensajero distinto para una OT del mismo proveedor: viaja una asignación por OT', async ({ page }) => {
     const { peticiones } = await abrirHoy(page);
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZA 101' }).check();
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZB 202' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZA 101' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZB 202' }).check();
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Mandar a recoger (2)' }).click();
 
     const modal = page.getByRole('dialog', { name: 'Mandar a recoger' });
@@ -608,7 +626,7 @@ test.describe('FLITO — Logística · Hoy: el envío y las recogidas enviadas (
       }
       return json(route, { error: 'El mensajero no es del proveedor de la compañía', codigo: 'MENSAJERO_DE_OTRO_PROVEEDOR' }, 422);
     });
-    await page.getByRole('checkbox', { name: 'Seleccionar la licencia de ZZA 101' }).check();
+    await page.getByRole('checkbox', { name: 'Seleccionar licencia de tránsito de ZZA 101' }).check();
     await page.getByTestId('barra-lote').getByRole('button', { name: 'Mandar a recoger (1)' }).click();
     const modal = page.getByRole('dialog', { name: 'Mandar a recoger' });
     const principal = modal.getByLabel('Mensajero para toda la recogida');
@@ -804,7 +822,7 @@ test.describe('FLITO — Logística · Hoy: parámetros y festivos (Épica #1502
 // ── Bloque 2 (Épica #15021): «Novedades de la ruta» y el avance de cada OT (spec UX §5.1–§5.3) ──────────────────────
 
 const DONDE = { organismo: { codigo: BOGOTA.organismoCodigo, nombre: BOGOTA.organismoNombre }, recogida: { id: 'rec-e2e-1', numero: 1, enviadaEn: ENVIADA_1 }, mensajero: { id: 52, nombre: 'Andrés Demo' } };
-const TRAMITE = { tipoDocumento: 'licencia_transito' as const, compania: { id: 903, nombre: CIA_CENTRO.companiaNombre } };
+const TRAMITE = { tipoDocumento: 'licencia_transito' as const, nombreDocumento: 'Licencia de tránsito', compania: { id: 903, nombre: CIA_CENTRO.companiaNombre } };
 /** Las cuatro clases de novedad. La más vieja es de un día anterior (P10). */
 const NOVEDADES: NovedadRecogidaDto[] = [
   { ...DONDE, ...TRAMITE, id: 'nov-e2e-1', tipo: 'duplicado', creadaEn: '2026-12-11T15:41:00.000Z', placa: 'ZZC290',
@@ -813,7 +831,7 @@ const NOVEDADES: NovedadRecogidaDto[] = [
   { ...DONDE, ...TRAMITE, id: 'nov-e2e-2', tipo: 'recogido_excluido', creadaEn: `${HOY}T15:05:00.000Z`, placa: 'ZZC340',
     tramite: { id: 'tr-n-2', numero: '48190', tipo: 'Matrícula inicial' },
     contexto: { tipo: 'exclusion_revertida', exclusion: 'in_house', creadaPorNombre: OPERADOR, creadaEn: '2026-12-11T16:00:00.000Z' } },
-  { ...DONDE, id: 'nov-e2e-3', tipo: 'extra_sin_tramite', creadaEn: `${HOY}T15:10:00.000Z`, placa: 'ZZK901', tipoDocumento: null,
+  { ...DONDE, id: 'nov-e2e-3', tipo: 'extra_sin_tramite', creadaEn: `${HOY}T15:10:00.000Z`, placa: 'ZZK901', tipoDocumento: null, nombreDocumento: null,
     tramite: null, compania: null, contexto: null },
   { ...DONDE, ...TRAMITE, id: 'nov-e2e-4', tipo: 'extra_reubicado', creadaEn: `${HOY}T15:20:00.000Z`, placa: 'ZZC305',
     tramite: { id: 'tr-n-4', numero: '48195', tipo: 'Traspaso' },
@@ -878,7 +896,7 @@ test.describe('FLITO — Logística · Hoy: novedades de la ruta (Épica #15021,
     await resolver.click();
     let dialogo = page.getByRole('dialog', { name: 'Resolver la novedad' });
     await expect(dialogo.getByText('Duplicado · ZZC 290')).toBeVisible();
-    await expect(dialogo.getByText('Andrés Demo registró en Secretaría de Movilidad de Bogotá una licencia que ya se había recogido el 11 dic. ¿Qué pasó con ese papel?')).toBeVisible();
+    await expect(dialogo.getByText('Andrés Demo registró en Secretaría de Movilidad de Bogotá el documento «licencia de tránsito» que ya se había recogido el 11 dic. ¿Qué pasó con ese papel?')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialogo).toBeHidden();
     await expect(resolver).toBeFocused();

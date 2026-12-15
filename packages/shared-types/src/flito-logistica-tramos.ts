@@ -139,6 +139,7 @@ export interface DocumentoEnCaminoDto {
   idFlit: string;
   tipoTramite: string;
   tipoDocumento: TipoDocumentoRecogida;
+  nombreDocumento: string;
   placa: string;
   compania: RefCompaniaDto;
   organismo: RefOrganismoDto | null;
@@ -168,6 +169,8 @@ export interface DocumentoPorCorreoDto {
   llave: LlaveDocumento;
   /** `null`: aún sin materializar (ADR-0062 a.1). */
   documentoId: string | null;
+  /** Nombre del catálogo de la clave de `llave.tipoDocumento` (ADR-0063). */
+  nombreDocumento: string;
   idFlit: string;
   tipoTramite: string;
   placa: string;
@@ -240,6 +243,7 @@ export interface DocumentoEnFlitDto {
   idFlit: string;
   tipoTramite: string;
   tipoDocumento: TipoDocumentoRecogida;
+  nombreDocumento: string;
   placa: string;
   /** ISO 8601: el cierre de la línea que lo trajo a FLIT. */
   llegoEn: string;

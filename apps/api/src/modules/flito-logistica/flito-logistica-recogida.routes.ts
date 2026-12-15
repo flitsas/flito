@@ -28,7 +28,7 @@ import { z } from 'zod';
 import {
   ACCIONES_DOCUMENTOS_RECOGIDA, CODIGO_MOTIVO_REQUERIDO, MAX_ASIGNACIONES_POR_ENVIO, MAX_CAMBIOS_A_FLIT,
   MAX_DOCUMENTOS_POR_PETICION_RECOGIDA, MAX_MOTIVO_RECOGIDA, MAX_NOMBRE_FIRMANTE_CIERRE, MIN_NOMBRE_FIRMANTE_CIERRE,
-  RE_PLACA_EXTRA, RESOLUCIONES_MANUALES_NOVEDAD, RESULTADOS_MARCA_ITEM, SITUACIONES_HOY, TIPOS_DOCUMENTO_RECOGIDA,
+  RE_PLACA_EXTRA, RESOLUCIONES_MANUALES_NOVEDAD, RESULTADOS_MARCA_ITEM, SITUACIONES_HOY, RE_CLAVE_DOCUMENTO,
   type DevolucionDto,
 } from '@operaciones/shared-types';
 import { audit } from '../../shared/middleware/audit.js';
@@ -139,7 +139,7 @@ const motivo = z.string({ error: 'El motivo debe ser un texto' }).trim()
 
 const llaveDocumento = z.object({
   tramiteId: z.string({ error: 'tramiteId es obligatorio' }).uuid('tramiteId debe ser un identificador válido'),
-  tipoDocumento: z.enum(TIPOS_DOCUMENTO_RECOGIDA, { error: 'tipoDocumento debe ser licencia_transito o placa' }),
+  tipoDocumento: z.string({ error: 'tipoDocumento es obligatorio' }).regex(RE_CLAVE_DOCUMENTO, 'tipoDocumento debe ser la clave de un documento del catálogo'),
 }).strict();
 /** Los duplicados se quitan en el servidor (PR 1a). */
 const documentos = z.array(llaveDocumento, { error: 'documentos es obligatorio' })
@@ -147,12 +147,14 @@ const documentos = z.array(llaveDocumento, { error: 'documentos es obligatorio' 
   .max(MAX_DOCUMENTOS_POR_PETICION_RECOGIDA, `Máximo ${MAX_DOCUMENTOS_POR_PETICION_RECOGIDA} documentos por petición`);
 
 const MAX_LISTA_FILTRO = 500;
+/** Un filtro por clave del catálogo (ADR-0063): decenas de entradas como mucho. */
+const MAX_TIPOS_DOCUMENTO_FILTRO = 50;
 const filtrosHoySchema = z.object({
   companiaIds: z.array(z.number().int().positive()).max(MAX_LISTA_FILTRO).optional(),
   pares: z.array(z.object({ organismoCodigo, proveedorLogisticaId: z.string().uuid() }).strict()).max(MAX_LISTA_FILTRO).optional(),
   otIds: z.array(z.string().uuid()).max(MAX_LISTA_FILTRO).optional(),
   organismos: z.array(organismoCodigo).max(MAX_LISTA_FILTRO).optional(),
-  tiposDocumento: z.array(z.enum(TIPOS_DOCUMENTO_RECOGIDA)).max(TIPOS_DOCUMENTO_RECOGIDA.length).optional(),
+  tiposDocumento: z.array(z.string().regex(RE_CLAVE_DOCUMENTO, 'tiposDocumento lleva claves de documentos del catálogo')).max(MAX_TIPOS_DOCUMENTO_FILTRO).optional(),
   tramiteCreadoDesde: fecha('tramiteCreadoDesde').optional(),
   tramiteCreadoHasta: fecha('tramiteCreadoHasta').optional(),
   conAlerta: z.boolean().optional(),

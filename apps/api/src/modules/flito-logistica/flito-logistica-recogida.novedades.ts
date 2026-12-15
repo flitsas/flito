@@ -21,7 +21,7 @@ import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   RESOLUCIONES_POR_TIPO_NOVEDAD, type ContextoNovedadDto, type NovedadRecogidaDto, type ResolucionManualNovedad,
-  type TipoDocumentoRecogida, type TipoExclusionRecogida, type TipoNovedadRecogida,
+  type TipoExclusionRecogida, type TipoNovedadRecogida,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
 import {
@@ -32,6 +32,7 @@ import {
 import { condicionPorProveedor } from '../../shared/alcance-filas.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { encolarAvisoLogistica } from '../flito-avisos/flito-avisos.escritura.js';
+import { nombreDocumentoSql } from './flito-logistica-documentos-catalogo.service.js';
 import type { DbOrTx, LogisticaCtx, Tx } from './flito-logistica.base.js';
 import { NovedadNoEncontradaError, NovedadResueltaError, ResolucionNoPermitidaError } from './flito-logistica-recogida.errors.js';
 import { nombreParaAlcance } from './flito-logistica-recogida.ots.js';
@@ -84,7 +85,7 @@ async function novedadesDto(exec: DbOrTx, donde: SQL, alcance: AlcanceResuelto):
   const creador = alias(users, 'creador');
   const filas = await exec.select({
     id: N.id, tipo: N.tipo, creadaEn: N.creadoEn, documentoId: N.documentoId, exclusionId: N.exclusionId, itemRelacionadoId: N.itemRelacionadoId,
-    placa: vehicles.plate, tipoDocumento: D.tipo,
+    placa: vehicles.plate, tipoDocumento: D.tipo, nombreDocumento: nombreDocumentoSql(D.tipo) as SQL<string | null>,
     tramiteId: flitoTramites.id, tramiteNumero: flitoTramites.idFlit, tramiteTipo: flitoTramites.tipoTramite,
     companiaId: clients.id, companiaNombre: clients.name,
     organismoCodigo: O.organismoCodigo, organismoNombre: organismosTransitoConfig.alias,
@@ -105,7 +106,7 @@ async function novedadesDto(exec: DbOrTx, donde: SQL, alcance: AlcanceResuelto):
   const contextos = await contextosDe(exec, filas, alcance);
   return filas.map((f) => ({
     id: f.id, tipo: f.tipo as TipoNovedadRecogida, creadaEn: f.creadaEn.toISOString(),
-    placa: f.placa ?? null, tipoDocumento: (f.tipoDocumento as TipoDocumentoRecogida | null) ?? null,
+    placa: f.placa ?? null, tipoDocumento: f.tipoDocumento ?? null, nombreDocumento: f.nombreDocumento ?? null,
     tramite: f.tramiteId ? { id: f.tramiteId, numero: f.tramiteNumero ?? '', tipo: f.tramiteTipo ?? '' } : null,
     compania: f.companiaId != null ? { id: f.companiaId, nombre: f.companiaNombre ?? '' } : null,
     organismo: { codigo: f.organismoCodigo, nombre: f.organismoNombre ?? f.organismoCodigo },

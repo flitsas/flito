@@ -5,7 +5,8 @@ import type { DocumentoHoyDto, OtRecogidaDto } from '@operaciones/shared-types';
 import { formatoPlaca } from '../../../flit/Placa';
 import StatusChip from '../../../flit/StatusChip';
 import { Girador } from '../../../flit/Cargador';
-import { NOMBRE_DOCUMENTO_CORTO, plural } from '../../../../lib/recogidaHoy';
+import { plural } from '../../../../lib/recogidaHoy';
+import { enFrase, nombreDocumento } from '../../../../lib/documentosRecogida';
 
 export const TINTA_1 = 'text-[color:var(--color-text-primary)]';
 export const TINTA_2 = 'text-[color:var(--color-text-secondary)]';
@@ -21,10 +22,11 @@ export const FUNCION_RECOGIDA_ASIGNAR = 'logistica.recogida.asignar';
 const placaDe = (d: DocumentoHoyDto) => (d.placa ? formatoPlaca(d.placa) : 'sin placa');
 
 /** «la licencia de ZZA 101» (nombres accesibles y errores). */
-export const objetoDoc = (d: DocumentoHoyDto) => `la ${NOMBRE_DOCUMENTO_CORTO[d.tipoDocumento]} de ${placaDe(d)}`;
+// Sin artículo: el nombre viene del catálogo (B1a) y su género no se sabe («licencia de tránsito de ZZA 101»).
+export const objetoDoc = (d: DocumentoHoyDto) => `${enFrase(nombreDocumento(d))} de ${placaDe(d)}`;
 /** «Licencia de ZZA 101» (toasts). */
 export const sujetoDoc = (d: DocumentoHoyDto) => {
-  const o = objetoDoc(d).slice(3);
+  const o = objetoDoc(d);
   return o.charAt(0).toUpperCase() + o.slice(1);
 };
 /** Nombre accesible del ⋮ de una fila. */
