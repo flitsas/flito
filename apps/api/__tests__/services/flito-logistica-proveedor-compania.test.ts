@@ -6,6 +6,8 @@ import request from 'supertest';
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { createKeyedDb } from '../helpers/keyed-db.js';
 import { crearEspia } from '../helpers/espia-drizzle.js';
 import { testToken } from '../helpers/auth.js';
@@ -196,11 +198,50 @@ describe('HU #14346 — el PATCH reasigna las licencias en su transacción', () 
   });
 });
 
-describe('Autogestionada = sin proveedor en sus licencias (decisión del agente en F4.2, declarada)', () => {
-  it('asignarle un proveedor a una compañía que queda autogestionada no le reasigna ninguna licencia', async () => {
-    escenario({ logisticaAutogestionable: true, proveedorLogisticaId: null }, undefined, filaCompania({ logisticaAutogestionable: true }));
-    const r = await patch({ proveedorLogisticaId: PROV });
+describe('ADR-0064 — si la compañía queda autogestionada, el proveedor enviado solo recibe las licencias de los trámites agregados a la cuenta', () => {
+  /** El WHERE real del único UPDATE de licencias: la selección es SQL y el doble no la ejecuta (la prueba con base, sí). */
+  const whereLicencias = () => {
+    const updates = espia.updatesEn('flito_logistica_documentos');
+    expect(updates).toHaveLength(1);
+    return new PgDialect().sqlToQuery(updates[0]!.condiciones[0] as SQL).sql;
+  };
+  const autogestionada = (proveedorLogisticaId: string | null) => ({ logisticaAutogestionable: true, proveedorLogisticaId });
+  const dosActivos = [{ id: OTRO, nombre: 'Nuevo', activo: true }];
+  const quedaAutogestionada = filaCompania({ logisticaAutogestionable: true, flitoProveedorLogisticaId: OTRO });
+
+  it('autogestionada que cambia de proveedor: reasigna con la condición de excepción viva, y la auditoría cuenta las reasignadas', async () => {
+    escenario(autogestionada(PROV), dosActivos, quedaAutogestionada);
+    kdb.when.update('flito_logistica_documentos', [{ id: 'd1' }]);
+    const r = await patch({ proveedorLogisticaId: OTRO });
     expect(r.status).toBe(200);
+    expect(setEscrito()).toEqual({ flitoProveedorLogisticaId: OTRO });
+    expect(whereLicencias()).toContain('flito_excepciones_autogestion');
+    expect(espia.updatesEn('flito_logistica_documentos')[0]!.datos).toMatchObject({ proveedorLogisticaId: OTRO });
+    expect(auditMock.mock.calls[0]![1].detail).toContain('Licencias reasignadas: 1');
+  });
+
+  it('el mismo PATCH apaga la logística y cambia de proveedor: la misma condición, sin mirar la bandera que aún no se escribe', async () => {
+    escenario({ logisticaAutogestionable: false, proveedorLogisticaId: PROV }, dosActivos, quedaAutogestionada);
+    expect((await patch({ logisticaAutogestionable: true, proveedorLogisticaId: OTRO })).status).toBe(200);
+    expect(whereLicencias()).toContain('flito_excepciones_autogestion');
+    expect(whereLicencias()).not.toContain('logistica_autogestionable');
+  });
+
+  it('encendida, o encendida en el mismo PATCH: pasan todas, sin la condición de excepción', async () => {
+    for (const [antes, cuerpo] of [
+      [{ logisticaAutogestionable: false, proveedorLogisticaId: PROV }, { proveedorLogisticaId: OTRO }],
+      [autogestionada(PROV), { logisticaAutogestionable: false, proveedorLogisticaId: OTRO }],
+    ] as const) {
+      kdb.reset(); espia.reiniciar();
+      escenario(antes, dosActivos);
+      expect((await patch(cuerpo)).status).toBe(200);
+      expect(whereLicencias()).not.toContain('flito_excepciones_autogestion');
+    }
+  });
+
+  it('apagarla sin enviar proveedor no reasigna ninguna', async () => {
+    escenario({ logisticaAutogestionable: false, proveedorLogisticaId: PROV }, undefined, filaCompania({ logisticaAutogestionable: true }));
+    expect((await patch({ logisticaAutogestionable: true })).status).toBe(200);
     expect(espia.updatesEn('flito_logistica_documentos')).toHaveLength(0);
   });
 

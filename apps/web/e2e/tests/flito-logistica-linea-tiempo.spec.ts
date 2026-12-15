@@ -353,6 +353,34 @@ test.describe('FLITO — Logística · recogida del día y depuración del hist�
     await expect(s).not.toContainText('cierre_historico');
   });
 
+  // Épica #15055 (B2, ADR-0064): los dos hitos se leen de la excepción del trámite, no de un documento (`documentos: []`).
+  test('agregado y quitado de la cuenta: título, fecha y persona, sin chip de documentos', async ({ page }) => {
+    const hito = (clase: 'agregado_a_cuenta' | 'quitado_de_cuenta', fecha: string, actorNombre: string | null) => (
+      { id: `h-${clase}-${fecha}`, tipo: null, fecha, actorNombre, destino: null, motivo: null, estadoNuevo: clase, clase, documentos: [], contexto: {} });
+    const hitos = [
+      hito('quitado_de_cuenta', '2026-12-12T15:00:00.000Z', NOMBRES_DEMO[3]),
+      hito('agregado_a_cuenta', '2026-12-11T15:00:00.000Z', NOMBRES_DEMO[2]),
+      // La persona ya no está: la frase desaparece, sin hueco.
+      hito('agregado_a_cuenta', '2026-12-10T15:00:00.000Z', null),
+    ];
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page, [TRAMITE_SIN_RECOGIDA]);
+    await page.route(/\/api\/flito\/logistica\/tramites\/tr-demo-1\/linea-tiempo$/, (route) => route.fulfill(json({
+      documentoId: 'doc-demo-1', tramiteId: 'tr-demo-1', hitos,
+    })));
+    await abrirTramites(page);
+    await page.getByRole('row', { name: new RegExp(TRAMITE_SIN_RECOGIDA.placa) }).getByRole('button', { name: 'Detalle' }).click();
+
+    const filas = seccion(page).getByRole('listitem');
+    await expect(filas).toHaveCount(3);
+    // El texto entero de cada fila: lo que sobre (un chip vacío, un «null», la clave cruda) lo rompe.
+    const fechas = await Promise.all(hitos.map((h) => fechaEnPagina(page, h.fecha)));
+    await expect(filas.nth(0)).toHaveText(`Quitado de la cuenta de logística${fechas[0]}Lo quitó ${NOMBRES_DEMO[3]}.`);
+    await expect(filas.nth(1)).toHaveText(`Agregado a la cuenta de logística${fechas[1]}Lo agregó ${NOMBRES_DEMO[2]}.`);
+    await expect(filas.nth(2)).toHaveText(`Agregado a la cuenta de logística${fechas[2]}`);
+    await expect(filas.locator('span.rounded-full:not([aria-hidden] span)')).toHaveCount(0);
+  });
+
   test('Trámites muestra el chip «Sin recogida» y el chip «Lo gestiona el cliente»', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page, [TRAMITE_SIN_RECOGIDA, TRAMITE_GESTION_CLIENTE]);

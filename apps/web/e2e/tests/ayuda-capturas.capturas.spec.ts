@@ -43,6 +43,7 @@ import {
   LOGISTICA_FACETAS_DEMO, LOGISTICA_MENSAJEROS_DEMO,
   LOGISTICA_TRAMITES_DEMO,
   LOGISTICA_VIAJES_DEMO,
+  MURO_CUENTA_DEMO,
   RECOGIDA_HOY_DEMO,
   RECOGIDA_MENSAJEROS_DEMO,
   MI_RUTA_DEMO,
@@ -154,7 +155,8 @@ const RUTAS_DE_SESION = /^GET \/api\/(auth\/me|auth\/perfil|permisos\/mios)$/;
  */
 const SELECTOR_PROVEEDORES_DEMO: [RegExp, ManejadorDemo] = [
   /\/api\/flito\/parametrizacion\/proveedores\/selector$/,
-  (route) => ({ body: new URL(route.request().url()).searchParams.get('servicio') === 'soat' ? PROVEEDORES_SOAT_DEMO : [] }),
+  (route) => ({ body: new URL(route.request().url()).searchParams.get('servicio') === 'soat' ? PROVEEDORES_SOAT_DEMO
+    : [{ id: '11111111-aaaa-4aaa-8aaa-111111111111', nombre: 'Logística Demo' }] }),
 ];
 
 function prepararCarpeta(clave: string): string {
@@ -410,6 +412,8 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
       ] })],
       // Épica #15021: la pestaña «Hoy» (la recogida del día) y los mensajeros por proveedor de su modal.
       [/\/api\/flito\/logistica\/recogida\/hoy$/, () => ({ body: RECOGIDA_HOY_DEMO })],
+      // Épica #15055 (B2): la etapa «Cuenta».
+      [/\/api\/flito\/logistica\/recogida\/muro\/buscar$/, () => ({ body: MURO_CUENTA_DEMO })],
       // Bloque 2: sin novedades de la ruta, la sección no se pinta.
       [/\/api\/flito\/logistica\/recogida\/novedades$/, () => ({ body: [] })],
       [/\/api\/flito\/logistica\/recogida\/proveedores\/[^/]+\/mensajeros$/, (route) => {
@@ -608,12 +612,24 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     await capturar(page, dir, '16-direcciones-de-entrega');
     await mostrarBarraDirecciones();
 
+    // Paso 28 — Cuenta (Épica #15055, B2): el campo de placa, los filtros con su cantidad y la tabla (sin agregar nada).
+    await abrirEtapa(page, 'cuenta');
+    await expect(page.getByText('Ya entra · agregada')).toBeVisible();
+    const altoCuenta = page.viewportSize();
+    await page.setViewportSize({ width: altoCuenta?.width ?? 1280, height: 1000 });
+    const mostrarBarraCuenta = await sinBarraFlotante(page);
+    await page.getByRole('heading', { name: 'Muro de la cuenta' }).evaluate((el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -100); });
+    await sinFoco(page);
+    await capturar(page, dir, '18-cuenta');
+    await mostrarBarraCuenta();
+    if (altoCuenta) await page.setViewportSize(altoCuenta);
+
     comprobarCierre(api, dir, [
       '01-tramites.png', '02-detalle.png', '03-registrar-viaje.png', '04-viajes-a-cliente.png',
       '05-actas.png', '06-despachar.png', '07-motivos-de-llegada.png', '08-entregas.png',
       '09-hoy-recogidas.png', '10-hoy-pendientes.png', '11-hoy-mandar-a-recoger.png',
       '12-en-camino.png', '13-en-flit.png', '14-salida-externa.png', '15-programar-entrega.png',
-      '16-direcciones-de-entrega.png', '17-hoy-documentos-de-cada-tramite.png',
+      '16-direcciones-de-entrega.png', '17-hoy-documentos-de-cada-tramite.png', '18-cuenta.png',
     ]);
   });
 
@@ -1612,6 +1628,9 @@ test.describe('Ayuda FLITO — capturas con datos demo @capturas', () => {
     // Desde HU #14105 el proveedor se edita en el modal «Editar» de la compañía (el chip ya no es un botón).
     await page.getByRole('button', { name: `Editar ${EMPRESAS_DEMO[2]}`, exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
+    // Épica #15055: hasta el pie, para que quepa también el proveedor de logística con la logística apagada.
+    await expect(page.getByRole('dialog').getByLabel('Proveedor de logística')).toBeEnabled();
+    await page.getByRole('dialog').getByRole('button', { name: 'Guardar cambios' }).scrollIntoViewIfNeeded();
     await capturar(page, dir, '02-soat-sin-tramite', page.getByRole('dialog'));
     await page.keyboard.press('Escape');
     await sinFoco(page);

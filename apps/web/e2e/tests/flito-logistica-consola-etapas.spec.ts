@@ -13,7 +13,7 @@ import { consolaSinDatos, json, servidorRecogida, type EstadoRecogidaHoy } from 
 const HOY = '2026-12-14';
 const RECOGIDA = ['logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar'];
 const LT = 'logistica.documento.resolver_tramite';
-/** Operaciones con todo: las cinco etapas y las tres entradas de «Configuración». */
+/** Operaciones con todo: las seis etapas y las tres entradas de «Configuración». */
 const OPERACIONES = [...funcionesDe(OPERACIONES_USER), ...RECOGIDA, LT, 'logistica.traslado.anular'];
 /** Lo que ve un usuario de compañía (sin recogida ni configuración). */
 const LECTURA = [
@@ -59,10 +59,10 @@ async function entrar(page: Page, funciones: readonly string[], o: { user?: Usua
 const avisoAcceso = (page: Page) => page.getByRole('alert').filter({ hasText: 'Ya no tiene acceso' });
 
 test.describe('Épica #15021 · consola por etapas: tira, URL y regla 2', () => {
-  test('Operaciones ve las cinco etapas en orden, entra por «Hoy» y cada etapa tiene su URL', async ({ page }) => {
+  test('Operaciones ve las seis etapas en orden, entra por «Hoy» y cada etapa tiene su URL', async ({ page }) => {
     await entrar(page, OPERACIONES);
     await expect(page).toHaveURL(/\/flito\/logistica\/hoy$/);
-    await expect(tiraEtapas(page).getByRole('link')).toHaveText(['Hoy', 'En camino', 'En FLIT', 'Entregas', 'Historial']);
+    await expect(tiraEtapas(page).getByRole('link')).toHaveText(['Hoy', 'En camino', 'En FLIT', 'Entregas', 'Historial', 'Cuenta']);
     await expect(enlaceEtapa(page, 'hoy')).toHaveAttribute('aria-current', 'page');
     // Ya no hay pestañas sueltas.
     await expect(page.getByRole('tablist', { name: 'Secciones de Logística' })).toHaveCount(0);
@@ -122,12 +122,13 @@ test.describe('Épica #15021 · consola por etapas: tira, URL y regla 2', () => 
     await expect(avisoAcceso(page)).toContainText('Ya no tiene acceso a «Historial».');
     await expect(avisoAcceso(page)).toContainText('Se la quitamos de la barra. Vuelva a iniciar sesión si cree que es un error.');
     await expect(page).toHaveURL(/\/hoy$/);
-    await expect(tiraEtapas(page).getByRole('link')).toHaveText(['Hoy', 'En camino', 'En FLIT', 'Entregas']);
+    await expect(tiraEtapas(page).getByRole('link')).toHaveText(['Hoy', 'En camino', 'En FLIT', 'Entregas', 'Cuenta']);
   });
 
   test('el proveedor ve sus etapas y «Configuración» solo con los parámetros, en lectura', async ({ page }) => {
     await entrar(page, [...BASE_SIN_LOGISTICA, ...LECTURA, 'logistica.recogida.ver', 'logistica.traslado.registrar'], { user: COORDINADOR });
     await expect(page).toHaveURL(/\/hoy$/);
+    // Sin «Cuenta»: el muro cruza compañías y es solo de Operaciones (ADR-0064).
     await expect(tiraEtapas(page).getByRole('link')).toHaveText(['Hoy', 'En camino', 'En FLIT', 'Entregas', 'Historial']);
     await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Lo que sus mensajeros ya recogieron: lo que aún no tiene viaje, lo que llevan a FLIT y lo que se espera por correo.', { exact: false })).toBeVisible();
@@ -442,7 +443,7 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
     await expect(items.nth(3)).toContainText('No llegó a FLIT');
     await expect(items.nth(3)).not.toContainText('Lo marcó');
     await expect(items.nth(3)).not.toContainText('al recibir');
-    await expect(items.nth(4)).toContainText('Trámite aprobado. Este tipo de trámite no incluye placa.');
+    await expect(items.nth(4)).toContainText('Trámite entregado o aprobado.');
     await expect(items.nth(5)).toContainText('No llegó a FLIT');
     await expect(items.nth(5)).toContainText('Lo marcó Laura Demo.');
     await expect(items.nth(5)).not.toContainText('al recibir');
@@ -479,7 +480,7 @@ test.describe('Épica #15021 · «Historial» por placa', () => {
     await expect(page.getByRole('button', { name: 'Buscando…' })).toBeVisible();
     soltar();
     await expect(page.getByText('No encontramos trámites de ZZA 101 en la logística.')).toBeVisible();
-    await expect(page.getByText('Revise la placa. Aquí aparecen los trámites aprobados de compañías con logística.')).toBeVisible();
+    await expect(page.getByText('Revise la placa. Aquí aparecen los trámites aprobados de compañías con logística y los agregados a la cuenta.')).toBeVisible();
 
     await buscarPlaca(page, 'ZZB202');
     await expect(page.getByText('No pudimos buscar la placa. Revise la conexión e intente de nuevo.')).toBeVisible();

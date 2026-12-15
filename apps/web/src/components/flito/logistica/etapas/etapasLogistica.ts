@@ -112,8 +112,8 @@ export const ETAPAS: Record<EtapaLogistica, DefEtapa> = {
   // Las actas vivas y cerradas (`actas.listar`) y «Todos los viajes» (`consola.ver`).
   entregas: { etiqueta: 'Entregas', end: false, visible: (c) => c.puedeListarActas || c.puedeVerEntregas },
   historial: { etiqueta: 'Historial', end: true, visible: (c) => c.puedeVerTramites },
-  // ADR-0064 (B2): oculta hasta que exista su pantalla; entonces, `visible: (c) => c.puedeVerCuenta`.
-  cuenta: { etiqueta: 'Cuenta', end: true, visible: () => false },
+  // ADR-0064 (B2): el muro de la cuenta. El «Mes del proveedor» de B3 irá en esta misma etapa.
+  cuenta: { etiqueta: 'Cuenta', end: true, visible: (c) => c.puedeVerCuenta },
 };
 
 export const rutaEtapa = (e: EtapaLogistica) => `${RUTA_CONSOLA_LOGISTICA}/${e}`;

@@ -27,6 +27,7 @@
 // `node --experimental-strip-types --test`.
 
 import type { Page, Route } from '@playwright/test';
+import type { FilaMuroCuentaDto, MuroCuentaDto } from '@operaciones/shared-types';
 
 export const REGLAS_DATOS_DEMO = {
   placa: /^ZZ[A-Z]\d{3}$/,
@@ -154,6 +155,8 @@ export const CLAVES_SENSIBLES: Record<string, keyof typeof DATOS_DEMO> = {
   asignadoPorNombre: 'nombres',
   creadaPorNombre: 'nombres',
   actualizadoPorNombre: 'nombres',
+  // Logística: el muro de la cuenta (Épica #15055, B2)
+  agregadaPorNombre: 'nombres',
   proveedorNombre: 'empresas',
 };
 
@@ -1454,6 +1457,33 @@ export const RECOGIDA_MENSAJEROS_DEMO: Record<string, unknown> = {
   },
 };
 
+// ── Logística: el muro de la cuenta, etapa «Cuenta» (Épica #15055, B2; ADR-0064) ─────────────────────────────────
+// Un trámite por fila: los que ya entran, uno agregado a mano y los cuatro motivos de «No entra». Dos placas tienen dos
+// trámites. Sin propietario: el contrato del muro no lo trae.
+const filaMuroDemo = (
+  n: number, placa: 0 | 1 | 2 | 3, empresa: 0 | 1 | 2 | null, f: Pick<FilaMuroCuentaDto, 'tipoTramite' | 'estadoFlit' | 'fechaEstado' | 'logistica' | 'enCuenta'>,
+): FilaMuroCuentaDto => ({
+  tramiteId: `00000000-0000-4000-8000-00000000050${n}`, idFlit: `FLIT-DEMO-50${n}`, placa: DATOS_DEMO.placas[placa],
+  companiaId: empresa == null ? null : 901 + empresa, companiaNombre: empresa == null ? null : EMPRESAS_DEMO[empresa], ...f,
+});
+const FILAS_MURO_DEMO: FilaMuroCuentaDto[] = [
+  filaMuroDemo(1, 0, 0, { tipoTramite: 'Matrícula inicial', estadoFlit: 'entregado', fechaEstado: '2026-10-21T14:00:00.000Z', logistica: 'prendida', enCuenta: { entra: true, via: 'regla' } }),
+  filaMuroDemo(2, 1, 1, { tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-20T14:00:00.000Z', logistica: 'apagada', enCuenta: { entra: false, motivo: 'logistica_apagada' } }),
+  filaMuroDemo(3, 2, 1, {
+    tipoTramite: 'Cambio de color', estadoFlit: 'entregado', fechaEstado: '2026-10-19T14:00:00.000Z', logistica: 'apagada',
+    enCuenta: { entra: true, via: 'agregada', agregadaEn: '2026-10-20T15:30:00.000Z', agregadaPorNombre: NOMBRES_DEMO[2] },
+  }),
+  filaMuroDemo(4, 3, 2, { tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-16T14:00:00.000Z', logistica: 'prendida', enCuenta: { entra: false, motivo: 'aprobado_antes_de_habilitar' } }),
+  filaMuroDemo(5, 0, 0, { tipoTramite: 'Levantamiento de prenda', estadoFlit: 'aprobado', fechaEstado: '2026-10-15T14:00:00.000Z', logistica: 'prendida', enCuenta: { entra: false, motivo: 'cerrado_por_depuracion' } }),
+  filaMuroDemo(6, 2, null, { tipoTramite: 'Traspaso', estadoFlit: 'entregado', fechaEstado: '2026-10-14T14:00:00.000Z', logistica: null, enCuenta: { entra: false, motivo: 'sin_compania' } }),
+];
+/** `POST /api/flito/logistica/recogida/muro/buscar` del día demo, con los filtros de entrada. */
+export const MURO_CUENTA_DEMO: MuroCuentaDto = {
+  generadoEn: '2026-10-21T15:00:00.000Z', ventana: { desde: '2026-09-21', hasta: '2026-10-21' },
+  cifras: { todos: 6, entregados: 3, aprobados: 3, noEntran: 4, yaEntran: 2 },
+  filas: FILAS_MURO_DEMO, total: 6, pagina: 1, porPagina: 50,
+};
+
 // ── Área Super Admin (HU #13774) ────────────────────────────────────────────
 // Usuarios, Log de accesos PII, Privacidad y datos, Google Drive, Roles y permisos e Integración con Siigo.
 // Ningún fixture representa una anonimización ejecutada: Privacidad solo tiene la previsualización (AC4).
@@ -2038,6 +2068,7 @@ export const FIXTURES_DEMO: Record<string, unknown> = {
   // ── Logística: la recogida del día (Épica #15021) ──
   RECOGIDA_HOY_DEMO,
   RECOGIDA_MENSAJEROS_DEMO,
+  MURO_CUENTA_DEMO,
   // ── Logística: «En camino» y «En FLIT» (Épica #15021, B3U-b) ──
   LOGISTICA_EN_CAMINO_DEMO: conOrganismoAparte(LOGISTICA_EN_CAMINO_DEMO),
   LOGISTICA_EN_FLIT_DEMO: conOrganismoAparte(LOGISTICA_EN_FLIT_DEMO),

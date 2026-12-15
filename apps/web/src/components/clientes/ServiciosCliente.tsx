@@ -5,8 +5,10 @@
 // `gestiona = !dato`). En la lista van como un chip por servicio en una sola columna; en el modal de
 // edición, como tres filas homogéneas.
 //
-// Logística encendida EXIGE proveedor (RN-PLOGC-1, lo valida también el servidor con 422). Al apagarla
-// el proveedor NO se borra: se muestra en solo lectura y mientras esté asignado no se puede inactivar.
+// Logística encendida EXIGE proveedor (RN-PLOGC-1, lo valida también el servidor con 422). Apagada, el
+// selector sigue ahí y es OPCIONAL (David, 2026-12-15, ADR-0064): ese proveedor atiende los trámites que se
+// agreguen a la cuenta desde Logística. Al apagarla no se borra, se puede cambiar por otro pero no quitar, y
+// mientras esté asignado no se puede inactivar.
 //
 // «SOAT sin trámite» (#13968): solo el selector de proveedor, y solo con la función
 // `parametrizacion.companias.soat_sin_tramite`; sin ella no aparece nada de eso (ni en el chip).
@@ -89,7 +91,9 @@ const toastSinProveedor = (compania: string) =>
 // ─────────── Logística ───────────
 const LOG_LABEL = 'Proveedor de logística';
 const LOG_REQUERIDO = 'Elija el proveedor que atenderá los viajes de esta compañía.';
-const LOG_AYUDA_APAGADA = 'Sin logística de FLITO, la compañía se encarga de sus viajes y no tendrá viajes en FLITO.';
+const LOG_APAGADA = 'La compañía se encarga de sus viajes. FLITO solo lleva los trámites que se agreguen a la cuenta desde Logística.';
+const LOG_AYUDA_OPCIONAL = 'Opcional. Recoge los documentos de los trámites agregados a la cuenta; sin proveedor, nadie puede recogerlos.';
+const LOG_AYUDA_ASIGNADO = 'Recoge los documentos de los trámites agregados a la cuenta. Mientras esté asignado, no se puede inactivar.';
 const DESTINO_LABEL = 'Destino al cerrar la OT';
 const DESTINO_OPCIONES: { valor: DestinoLogistica; etiqueta: string }[] = [
   { valor: 'flit', etiqueta: 'FLIT' }, { valor: 'cliente', etiqueta: 'Directo a la compañía' },
@@ -200,15 +204,21 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
   const log = useProveedoresSelector('logistica');
   const logCargando = log.data === null && !log.error;
   // HU #14342: el selector solo trae activos con el servicio. El asignado que ya no viene se conserva como inactivo.
+  // Sin catálogo (cargando o con error) no se sabe si sigue activo: se muestra su nombre, sin nota.
   const ofrecidosLog = useMemo(() => {
     const catalogo = log.data ?? [];
-    return log.data && actualLog && !catalogo.some((p) => p.id === actualLog)
-      ? [...catalogo, { id: actualLog, nombre: cliente.proveedorLogisticaNombre ?? 'Proveedor asignado', activo: false }]
+    return actualLog && !catalogo.some((p) => p.id === actualLog)
+      ? [...catalogo, { id: actualLog, nombre: cliente.proveedorLogisticaNombre ?? 'Proveedor asignado', activo: log.data === null }]
       : catalogo;
   }, [log.data, actualLog, cliente.proveedorLogisticaNombre]);
   const logVacio = log.data !== null && ofrecidosLog.length === 0;
-  const nombreLog = ofrecidosLog.find((p) => p.id === provLog)?.nombre ?? (provLog === actualLog ? cliente.proveedorLogisticaNombre ?? null : null);
   const logInutil = logCargando || log.error || logVacio;
+  // Apagada, la opción vacía solo existe si no había proveedor: quitarlo desde aquí no guardaría nada.
+  const vacioLog = logistica ? 'Elija un proveedor' : actualLog ? undefined : PROVEEDOR_NINGUNO;
+  const cambiarLogistica = (encendida: boolean) => {
+    setLogistica(encendida);
+    if (!encendida && !provLog) setProvLog(actualLog);
+  };
   const mensajeLog = log.error ? LOG_ERROR : logCargando ? PROVEEDOR_CARGANDO : logVacio ? (puedeCrearProveedor ? LOG_VACIO_PUEDE : LOG_VACIO_NO_PUEDE) : null;
 
   const { data, error: errorCarga, recargar } = proveedoresSoat;
@@ -347,30 +357,24 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
                 </>)}
               </FilaServicio>
               <FilaServicio titulo="Impuestos" etiqueta={`FLITO gestiona Impuestos de ${cliente.name}`} checked={impuestos} onToggle={setImpuestos} disabled={sololectura} />
-              <FilaServicio titulo="Logística" etiqueta={`FLITO gestiona Logística de ${cliente.name}`} checked={logistica} onToggle={setLogistica} disabled={sololectura}>
-                {logistica ? (<>
-                  <FlitSelect
-                    label={LOG_LABEL} required value={provLog}
-                    onChange={(v) => { setProvLog(v); setErrorServidor(null); }}
-                    opciones={opcionesConEstado(ofrecidosLog, provLog, { placeholder: 'Elija un proveedor' })}
-                    mensaje={mensajeLog} fallo={log.error} disabled={sololectura || !!logInutil}
-                    onReintentar={log.error ? log.recargar : undefined} textoReintento={PROVEEDOR_REINTENTO}
-                    error={faltaProveedor && !logInutil ? LOG_REQUERIDO : null}
-                  />
+              <FilaServicio titulo="Logística" etiqueta={`FLITO gestiona Logística de ${cliente.name}`} checked={logistica} onToggle={cambiarLogistica} disabled={sololectura}>
+                {!logistica && <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{LOG_APAGADA}</p>}
+                <FlitSelect
+                  label={LOG_LABEL} required={logistica} value={provLog}
+                  onChange={(v) => { setProvLog(v); setErrorServidor(null); }}
+                  opciones={opcionesConEstado(ofrecidosLog, provLog, { placeholder: vacioLog })}
+                  ayuda={logistica ? undefined : provLog ? LOG_AYUDA_ASIGNADO : LOG_AYUDA_OPCIONAL}
+                  mensaje={mensajeLog} fallo={log.error} disabled={sololectura || !!logInutil}
+                  onReintentar={log.error ? log.recargar : undefined} textoReintento={PROVEEDOR_REINTENTO}
+                  error={faltaProveedor && !logInutil ? LOG_REQUERIDO : null}
+                />
+                {logistica && (
                   <FlitSelect
                     label={DESTINO_LABEL} required value={destino} opciones={DESTINO_OPCIONES} disabled={sololectura}
                     onChange={(v) => { if (esDestino(v)) setDestino(v); setErrorServidor(null); }}
                     ayuda={DESTINO_AYUDA[destino]}
                   />
-                </>) : (<>
-                  <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{LOG_AYUDA_APAGADA}</p>
-                  {provLog && (
-                    <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                      Proveedor conservado: <strong style={{ color: 'var(--color-text-primary)' }}>{nombreLog ?? 'asignado'}</strong>.
-                      {' '}Mientras esté asignado, no se puede inactivar.
-                    </p>
-                  )}
-                </>)}
+                )}
               </FilaServicio>
             </section>
 
