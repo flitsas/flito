@@ -628,6 +628,7 @@ Nota de nombres: la UX y §3.1 hablan de `informes.enviar` / `informes.programar
   El SMTP tiene `socketTimeout` de 30 s, muy por debajo de los 10 min. Si el pod muere entre el «ok» del SMTP y el `UPDATE`, el correo puede salir dos veces (al menos una vez). Es un riesgo declarado (§4.8).
 - **Correo** (`flito-informes.correo.ts`):
   - From = `env.SMTP_FROM` validado; sin él, ni se encola (503) ni se toma nada. `services/email.ts` **no se toca**.
+    > **Nota (2026-12-15, decisión de David):** el From sale **solo** del ajuste del sistema (`remitenteEnvioSoportes()`, el mismo del envío de soportes); `SMTP_FROM` queda **retirado** aquí y en el resto del documento. Sin SMTP → 503 `CORREO_NO_DISPONIBLE`; con SMTP y sin remitente guardado → 503 `CORREO_SIN_REMITENTE`.
   - Asunto sin saltos de línea y ≤ 200.
   - Cuerpo en texto plano → HTML con `escapeHtml` (líneas en blanco → `<p>`, salto simple → `<br>`), más la parte `text`.
   - Adjunto: el PDF de `pdf_storage_key` **por stream** desde S3, comprobando los primeros bytes (`%PDF-`, patrón `asomarCabecera` de soportes). Nombre opaco `Informe-<desde>_<hasta>.pdf` (supuesto S-c1).

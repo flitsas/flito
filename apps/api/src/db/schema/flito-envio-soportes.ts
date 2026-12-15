@@ -163,7 +163,7 @@ export const flitoEnvioSoportesRegistro = pgTable('flito_envio_soportes_registro
     sql`${t.destinatariosPurgadosEn} IS NULL OR ${t.destinatarios} = '[]'::jsonb`),
 }));
 
-/** Ajustes globales del motor (migración 0371): singleton `id = 1`. Sin fila valen ENVIO_SOPORTES_CRON y SMTP_FROM. */
+/** Ajustes globales del motor (migración 0371): singleton `id = 1`. Sin fila vale ENVIO_SOPORTES_CRON y no hay remitente. */
 export const flitoEnvioSoportesAjustes = pgTable('flito_envio_soportes_ajustes', {
   id: smallint('id').primaryKey(),
   habilitado: boolean('habilitado').notNull(),

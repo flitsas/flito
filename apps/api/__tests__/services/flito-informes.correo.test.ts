@@ -1,25 +1,37 @@
 // Épica #14911 (ADR-0061, PR c1) — piezas del correo (§4.3, D-c9, N-c5, S-c1): variables en una sola pasada, formato de
-// fechas, asunto en una línea y recortado a 200 con «…», cuerpo escapado (`<script>` inerte), From solo `SMTP_FROM`,
-// adjunto con `%PDF-` real (si no, error terminal).
+// fechas, asunto en una línea y recortado a 200 con «…», cuerpo escapado (`<script>` inerte), From solo del ajuste
+// del sistema (resolutor real, BD doble), adjunto con `%PDF-` real (si no, error terminal).
 import { Readable } from 'node:stream';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASUNTO_INFORME_MAX, ASUNTO_INFORME_POR_DEFECTO, CUERPO_INFORME_POR_DEFECTO } from '@operaciones/shared-types';
 
-const m = vi.hoisted(() => ({ leer: vi.fn(), env: { SMTP_FROM: 'informes@flit.test' as string | undefined } }));
+const m = vi.hoisted(() => {
+  // Antes de cargar `config/env.ts` (real): un ambiente que aún conserve la variable retirada debe arrancar igual.
+  process.env.SMTP_FROM = 'viejo@flit.test';
+  return { leer: vi.fn(), smtp: vi.fn(), filas: [] as unknown[], consultas: vi.fn() };
+});
+vi.mock('../../src/db/client.js', () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => { m.consultas(); return m.filas; } }) }) }) },
+}));
 vi.mock('../../src/modules/flito-informes/flito-informes.almacenamiento.js', () => ({ leerPdf: m.leer }));
-vi.mock('../../src/config/env.js', () => ({ env: m.env }));
 vi.mock('../../src/services/email.js', async (orig) => ({
-  ...(await orig<typeof import('../../src/services/email.js')>()), isSmtpConfigured: () => true,
+  ...(await orig<typeof import('../../src/services/email.js')>()), isSmtpConfigured: m.smtp,
 }));
 
 const c = await import('../../src/modules/flito-informes/flito-informes.correo.js');
+const { invalidarCacheAjustesMotor } = await import('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js');
 
 const VARS = { cliente: 'Vehículos Demo', desde: '2026-11-01', hasta: '2026-11-30' };
 
 beforeEach(() => {
   m.leer.mockReset();
-  m.env.SMTP_FROM = 'informes@flit.test';
+  m.consultas.mockReset();
+  m.smtp.mockReset().mockReturnValue(true);
+  m.filas = [{ habilitado: false, remitente: 'informes@flit.test', actualizadoPor: null, actualizadoEn: new Date() }];
+  invalidarCacheAjustesMotor();
 });
+afterEach(() => invalidarCacheAjustesMotor());
+afterAll(() => { delete process.env.SMTP_FROM; });
 
 describe('fechas (D-c9, N-c5)', () => {
   it('`{desde}`/`{hasta}` con el formato corto «1 nov 2026»', () => {
@@ -76,12 +88,19 @@ describe('cuerpoHtml', () => {
 });
 
 describe('From y adjunto', () => {
-  it('From solo con `SMTP_FROM` válido', () => {
-    expect(c.correoDisponible()).toBe('informes@flit.test');
-    m.env.SMTP_FROM = 'no es correo';
-    expect(c.fromInformes()).toBeNull();
-    m.env.SMTP_FROM = undefined;
-    expect(c.correoDisponible()).toBeNull();
+  it('con remitente guardado sale con ese From (aunque el interruptor de soportes esté apagado)', async () => {
+    expect(await c.correoDisponible()).toEqual({ codigo: null, from: 'informes@flit.test' });
+  });
+  it('con SMTP_FROM en el entorno y sin fila → `sin_remitente` (la variable ya no se lee)', async () => {
+    m.filas = [];
+    expect(process.env.SMTP_FROM).toBe('viejo@flit.test');
+    expect(await c.fromInformes()).toBeNull();
+    expect(await c.correoDisponible()).toEqual({ codigo: 'sin_remitente' });
+  });
+  it('sin SMTP → `sin_smtp`, sin consultar el remitente', async () => {
+    m.smtp.mockReturnValue(false);
+    expect(await c.correoDisponible()).toEqual({ codigo: 'sin_smtp' });
+    expect(m.consultas).not.toHaveBeenCalled();
   });
   it('S-c1: nombre opaco sin el cliente', () => {
     expect(c.nombreAdjunto('2026-11-01', '2026-11-30')).toBe('Informe-2026-11-01_2026-11-30.pdf');

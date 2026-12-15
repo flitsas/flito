@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   for (const f of Object.values(m)) f.mockReset();
   o.reiniciarEstadoOutboxInformes();
-  m.from.mockReturnValue('informes@flit.test');
+  m.from.mockResolvedValue({ codigo: null, from: 'informes@flit.test' });
   m.abrir.mockResolvedValue(Readable.from([Buffer.from('%PDF-1.7')]));
   m.send.mockResolvedValue({ ok: true, messageId: 'x' });
   vi.spyOn(o.repoOutbox, 'barrerAgotadas').mockResolvedValue(0);
@@ -93,11 +93,27 @@ describe('sentencias', () => {
 });
 
 describe('drenarColaInformes', () => {
-  it('sin SMTP o sin From no toma nada (no gasta intentos)', async () => {
-    m.from.mockReturnValue(null);
-    const tomar = vi.spyOn(o.repoOutbox, 'tomar');
-    expect(await o.drenarColaInformes()).toMatchObject({ bloqueado: 'sin_correo', tomadas: 0 });
+  it.each(['sin_smtp', 'sin_remitente'] as const)('`%s`: no barre ni toma nada (no gasta intentos) y no queda en vuelo', async (codigo) => {
+    m.from.mockResolvedValue({ codigo });
+    const tomar = vi.spyOn(o.repoOutbox, 'tomar').mockResolvedValue([]);
+    expect(await o.drenarColaInformes()).toMatchObject({ bloqueado: codigo, tomadas: 0 });
     expect(tomar).not.toHaveBeenCalled();
+    expect(o.repoOutbox.barrerAgotadas).not.toHaveBeenCalled();
+    m.from.mockResolvedValue({ codigo: null, from: 'informes@flit.test' });
+    expect((await o.drenarColaInformes()).bloqueado).toBeNull();
+  });
+  it('dos drenajes a la vez en el proceso: solo uno toma (la guarda va antes de resolver el remitente)', async () => {
+    const tomar = vi.spyOn(o.repoOutbox, 'tomar').mockResolvedValue([]);
+    const r = await Promise.all([o.drenarColaInformes(), o.drenarColaInformes()]);
+    expect(r.map((x) => x.bloqueado)).toEqual([null, 'en_vuelo']);
+    expect(tomar).toHaveBeenCalledOnce();
+  });
+  it.each(['remitente', 'toma'])('la guarda se libera si falla: %s', async (donde) => {
+    const tomar = vi.spyOn(o.repoOutbox, 'tomar').mockResolvedValue([]);
+    if (donde === 'remitente') m.from.mockRejectedValueOnce(new Error('BD caída'));
+    else tomar.mockRejectedValueOnce(new Error('BD caída'));
+    await expect(o.drenarColaInformes()).rejects.toThrow('BD caída');
+    expect((await o.drenarColaInformes()).bloqueado).toBeNull();
   });
   it('ok: manda con From fijo, PDF adjunto con nombre opaco, cuerpo escapado y texto plano; aplica `enviado`', async () => {
     vi.spyOn(o.repoOutbox, 'tomar').mockResolvedValue([{ ...FILA, cuerpo: 'Hola <b>x</b>' }]);

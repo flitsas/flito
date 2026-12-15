@@ -18,8 +18,8 @@ consultas:
   - por qué el informe quedó en error de envío
   - cómo programo el informe mensual de un cliente
   - por qué una programación no está generando informes
-version: 1.2
-fecha: 2026-12-12
+version: 1.3
+fecha: 2026-12-15
 ---
 ## Qué es
 
@@ -51,7 +51,7 @@ En la barra de navegación, pulse **Operaciones** y, en el panel que se abre, el
 > Una programación **no envía nada sola**: cada informe que prepara queda **Por revisar** y alguien tiene que confirmarlo y enviarlo con **Enviar al cliente**.
 
 > [!NOTA]
-> El correo sale desde la dirección de FLITO, que no recibe respuestas. Si espera que el cliente le responda, dígale en el mensaje a dónde escribir.
+> El correo sale desde la dirección de FLITO, que no recibe respuestas. Es la misma del envío de soportes: un administrador la guarda en **Envío de soportes › Configuración de envíos**, en el campo **Remitente**. Si espera que el cliente le responda, dígale en el mensaje a dónde escribir.
 
 > [!NOTA]
 > Si el cliente no tiene documento o nombre registrados, el formulario lo avisa al elegirlo: el informe los lleva en la portada. Complételos en **Clientes** y vuelva a generar.
@@ -71,7 +71,8 @@ En la barra de navegación, pulse **Operaciones** y, en el panel que se abre, el
 - **Enviando:** el correo está en cola. Si un intento falla, FLITO lo reintenta solo (hasta 5 veces) y la tarjeta dice a qué hora. Mientras se envía no se pueden cambiar los hallazgos. Si tarda más de dos minutos, pulse **Actualizar** para ver cómo terminó.
 - **Error de envío:** la tarjeta dice por qué no salió (por ejemplo, después de 5 intentos o porque el PDF es muy pesado) y ofrece **Reintentar envío**.
 - **Cambió después del envío:** si edita los hallazgos de un informe ya enviado, vuelve a **Generado** con una versión nueva; el cliente se queda con la anterior hasta que le envíe la nueva.
-- **Correo no disponible:** si el correo de FLITO no está configurado, el panel lo avisa y no envía nada; mientras tanto puede descargar el PDF.
+- **Falta el correo remitente:** el panel avisa «Falta configurar el correo remitente» y no envía nada. Pídale a un administrador que lo guarde en **Envío de soportes › Configuración de envíos**, en el campo **Remitente**; mientras tanto puede descargar el PDF.
+- **Servidor de correo sin configurar:** el panel avisa «El servidor de correo no está configurado» y no envía nada. Eso lo resuelve Tecnología; mientras tanto puede descargar el PDF.
 - **Programaciones:** la lista muestra a cuántos destinatarios va (sin las direcciones), cuándo se genera, el próximo informe y el último resultado con qué hacer. Si alguna activa no está generando informes (sin modelo válido, cliente sin datos fiscales o que ya no existe), un aviso arriba lo cuenta. Vacía: «Todavía no hay programaciones.»; con el filtro de cliente, «Este cliente no tiene programaciones.» con **Limpiar filtro**; si falla, **Reintentar**.
 - **Programación repetida:** un cliente no puede tener dos programaciones con el mismo modelo y la misma frecuencia, aunque una esté en pausa: edite la que ya existe.
 - **La IA no respondió:** el informe se genera igual, sin hallazgos, y la tarjeta lo avisa para que usted los escriba si quiere.

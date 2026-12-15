@@ -2,10 +2,11 @@
 //
 // RN-INF-E1 · `enviarInforme`: solo desde `generado`, `enviado` (reenvío) o `error_envio` (reintento). `por_revisar`
 //   → 409 `ESTADO_INVALIDO` (nada sale sin revisar, D-c1). Versión distinta → 409 `VERSION_DESACTUALIZADA`. Sin PDF →
-//   404 `PDF_NO_DISPONIBLE`. Envío pendiente → 409 `ENVIO_EN_CURSO`. Sin SMTP/From → 503 `CORREO_NO_DISPONIBLE`.
-//   Todo dentro de una transacción con `SELECT … FOR UPDATE` del informe (serializa dos clics); el único parcial de la
-//   0356 es el cinturón. El asunto y el cuerpo se encolan LITERALES, tal como llegan (decisión del hilo: el panel ya
-//   muestra el texto final; no se re-aplica la plantilla).
+//   404 `PDF_NO_DISPONIBLE`. Envío pendiente → 409 `ENVIO_EN_CURSO`. Sin SMTP → 503 `CORREO_NO_DISPONIBLE`;
+//   sin remitente guardado → 503 `CORREO_SIN_REMITENTE` (ambos ANTES de abrir la transacción).
+//   Todo lo demás dentro de una transacción con `SELECT … FOR UPDATE` del informe (serializa dos clics); el único
+//   parcial de la 0356 es el cinturón. El asunto y el cuerpo se encolan LITERALES, tal como llegan (decisión del hilo:
+//   el panel ya muestra el texto final; no se re-aplica la plantilla).
 // RN-INF-E2 · Propuesta (`leerEnvio`): programación → último envío del informe → último envío al cliente (D-c3) →
 //   plantilla; asunto y cuerpo con las variables ya sustituidas. Las direcciones solo salen de aquí (la ruta registra
 //   `logPiiAccess`).
@@ -24,7 +25,8 @@ import { loggerFor } from '../../shared/logger.js';
 import { audit } from '../../shared/middleware/audit.js';
 import { correoDisponible, textosDePlantilla } from './flito-informes.correo.js';
 import {
-  ConflictoInformeError, CorreoNoDisponibleError, EnvioEnCursoError, esUnicidad, InformeNoEncontradoError, PdfNoDisponibleError,
+  ConflictoInformeError, CorreoNoDisponibleError, CorreoSinRemitenteError, EnvioEnCursoError, esUnicidad, InformeNoEncontradoError,
+  PdfNoDisponibleError,
 } from './flito-informes.errors.js';
 import { drenarColaInformes } from './flito-informes.outbox.js';
 
@@ -178,7 +180,9 @@ export async function leerEnvio(id: string): Promise<{ detalle: EnvioInformeDeta
 
 /** `POST /informes/:id/enviar` → resumen del envío encolado. Lanza un drenaje inmediato sin esperarlo. */
 export async function enviarInforme(id: string, body: EnviarInformeBody, req: Request): Promise<EnvioInformeResumen> {
-  if (!correoDisponible()) throw new CorreoNoDisponibleError();
+  const correo = await correoDisponible();
+  if (correo.codigo === 'sin_smtp') throw new CorreoNoDisponibleError();
+  if (correo.codigo === 'sin_remitente') throw new CorreoSinRemitenteError();
   const usuarioId = req.user!.sub;
   let fila: FilaOutbox;
   try {

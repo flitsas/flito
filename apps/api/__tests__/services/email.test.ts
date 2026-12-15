@@ -12,14 +12,13 @@ vi.mock('nodemailer', () => ({
 // IMPORTANTE: mutar process.env (NO env.SMTP_*) porque vi.resetModules() reparseará
 // config/env.ts desde process.env. Cualquier mutación al env importado quedaría huérfana.
 function setSmtpEnv(opts: {
-  host?: string; port?: string; user?: string; pass?: string; fromName?: string; from?: string;
+  host?: string; port?: string; user?: string; pass?: string; fromName?: string;
 } = {}) {
   if (opts.host === undefined) delete process.env.SMTP_HOST; else process.env.SMTP_HOST = opts.host;
   if (opts.port === undefined) delete process.env.SMTP_PORT; else process.env.SMTP_PORT = opts.port;
   if (opts.user === undefined) delete process.env.SMTP_USER; else process.env.SMTP_USER = opts.user;
   if (opts.pass === undefined) delete process.env.SMTP_PASS; else process.env.SMTP_PASS = opts.pass;
   if (opts.fromName === undefined) delete process.env.SMTP_FROM_NAME; else process.env.SMTP_FROM_NAME = opts.fromName;
-  if (opts.from === undefined) delete process.env.SMTP_FROM; else process.env.SMTP_FROM = opts.from;
 }
 
 const SMTP_OK = {
@@ -214,9 +213,7 @@ describe('email — sendEmail', () => {
     ]);
   });
 
-  it('sin `from` explícito el remitente sigue siendo SMTP_USER aunque exista SMTP_FROM (callers legacy intactos)', async () => {
-    setSmtpEnv({ ...SMTP_OK, from: 'noreply@flito.com' });
-    vi.resetModules();
+  it('sin `from` explícito el remitente sigue siendo SMTP_USER (callers legacy intactos)', async () => {
     sendMailMock.mockResolvedValueOnce({ messageId: 'm-legacy' });
     const { sendEmail } = await import('../../src/services/email.js');
     await sendEmail({ to: 'a@b.co', subject: 's', html: 'x' });
@@ -240,18 +237,6 @@ describe('email — sendEmail', () => {
     const r = await sendEmail({ to: 'a@b.co', subject: 's', html: 'x', from: 'no-es-email' });
     expect(r).toEqual({ ok: false, error: 'sin_from', code: 'sin_from' });
     expect(sendMailMock).not.toHaveBeenCalled();
-  });
-
-  it('fromEnvioSoportes: SMTP_FROM válido → la dirección; ausente o inválido → null (sin fallback a SMTP_USER)', async () => {
-    setSmtpEnv({ ...SMTP_OK, from: ' noreply@flito.com ' });
-    vi.resetModules();
-    expect((await import('../../src/services/email.js')).fromEnvioSoportes()).toBe('noreply@flito.com');
-    setSmtpEnv({ ...SMTP_OK, from: undefined });
-    vi.resetModules();
-    expect((await import('../../src/services/email.js')).fromEnvioSoportes()).toBeNull();
-    setSmtpEnv({ ...SMTP_OK, from: 'roto' });
-    vi.resetModules();
-    expect((await import('../../src/services/email.js')).fromEnvioSoportes()).toBeNull();
   });
 
   it('un adjunto como stream pasa tal cual a nodemailer (sin bufferizar)', async () => {

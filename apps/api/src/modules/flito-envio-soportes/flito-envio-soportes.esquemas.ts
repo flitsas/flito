@@ -112,7 +112,7 @@ export type BodyBuscarBandeja = z.infer<typeof bodyBuscarBandeja>;
 
 export const bodyReenviar = z.object({ tramiteId: uuid }).strict();
 
-/** PUT /ajustes: interruptor y remitente globales del motor. Remitente vacío o `null` = sin remitente propio (vale SMTP_FROM). */
+/** PUT /ajustes: interruptor y remitente globales del motor. Remitente vacío o `null` = sin remitente (no sale nada). */
 export const bodyAjustesMotor = z.object({
   habilitado: z.boolean({ message: 'indique si el envío está encendido o apagado' }),
   remitente: z.string({ message: 'el remitente debe ser un correo o estar vacío' }).trim()

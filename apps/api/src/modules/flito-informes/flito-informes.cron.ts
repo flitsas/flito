@@ -167,7 +167,7 @@ export async function latidoInformes(ahora: Date = new Date()): Promise<{
     const drenado = await drenarColaInformes();
     const retenidas = await repoOutbox.retener(ahora);
     if ((cortes?.procesados ?? 0) > 0 || (cortes?.omitidos ?? 0) > 0 || drenado.tomadas > 0 || drenado.agotadas > 0
-      || retenidas > 0 || drenado.bloqueado === 'sin_correo') {
+      || retenidas > 0 || drenado.bloqueado === 'sin_smtp' || drenado.bloqueado === 'sin_remitente') {
       log.info({ host: HOST_ID, cortes, ...drenado, retenidas }, 'cron de informes');
     }
     return { resultado: 'corrida', cortes, drenado, retenidas };

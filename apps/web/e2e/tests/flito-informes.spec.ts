@@ -453,7 +453,9 @@ test.describe('Informes · enviar al cliente (Épica #14911, PR c2)', () => {
     // Falla hasta «Reintentar» (un contador no sirve: StrictMode monta el efecto dos veces en dev).
     let fallaLeer = true;
     const respuestas = [
+      { status: 503, body: { error: 'CORREO_SIN_REMITENTE' } },
       { status: 503, body: { error: 'CORREO_NO_DISPONIBLE' } },
+      { status: 503, body: { error: 'no_disponible' } },
       { status: 429, body: { error: 'Demasiados envíos en poco tiempo.' } },
       { status: 400, body: { error: 'Datos inválidos.', campos: ['para.0'] } },
       { status: 409, body: { error: 'ENVIO_EN_CURSO' } },
@@ -479,6 +481,12 @@ test.describe('Informes · enviar al cliente (Épica #14911, PR c2)', () => {
 
     await panel(page).getByLabel('Para', { exact: true }).fill('gerencia@cliente-a.ejemplo.test ');
     await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    await expect(panel(page).getByText('Falta configurar el correo remitente y el informe no se envió. Pídale a un administrador que lo guarde en Envío de soportes › Configuración de envíos; mientras tanto puede descargar el PDF.')).toBeVisible();
+    await expect(correosEn(page, 'Para')).toHaveCount(1);
+    await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    await expect(panel(page).getByText('El servidor de correo no está configurado y el informe no se envió. Avise a Tecnología; mientras tanto puede descargar el PDF.')).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();
+    // Un 503 sin código de correo no afirma nada sobre la configuración.
     await expect(panel(page).getByText('El correo de FLITO no está disponible ahora y el informe no se envió. Avise a soporte; mientras tanto puede descargar el PDF.')).toBeVisible();
     await expect(correosEn(page, 'Para')).toHaveCount(1);
     await panel(page).getByRole('button', { name: 'Enviar al cliente' }).click();

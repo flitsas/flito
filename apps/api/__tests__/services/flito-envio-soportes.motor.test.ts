@@ -62,7 +62,6 @@ const smtpMock = vi.fn();
 vi.mock('../../src/services/email.js', async (orig) => ({
   ...(await orig<typeof import('../../src/services/email.js')>()),
   sendEmail: (...a: unknown[]) => sendEmailMock(...a),
-  fromEnvioSoportes: () => fromMock(),
   isSmtpConfigured: () => smtpMock(),
 }));
 vi.mock('../../src/modules/flito-envio-soportes/flito-envio-soportes.ajustes.js', () => ({
@@ -125,8 +124,8 @@ describe('interruptor apagado — la toma excluye los automáticos', () => {
   });
 });
 
-describe('D5 — sin remitente propio el motor falla cerrado', () => {
-  it('sin SMTP_FROM no toma filas (no gasta intentos)', async () => {
+describe('D5 — sin remitente guardado el motor falla cerrado', () => {
+  it('sin remitente guardado no toma filas (no gasta intentos)', async () => {
     fromMock.mockReturnValue(null);
     const r = await motor.drenarColaEnvioSoportes({ tomadoPor: 'h', ahora: AHORA });
     expect(r.bloqueado).toBe('sin_from');
@@ -299,7 +298,7 @@ describe('D2 — «Probar envío» (anti-relé)', () => {
     await expect(motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 }))
       .rejects.toMatchObject({ status: 404 });
   });
-  it('sin SMTP_FROM → 503', async () => {
+  it('sin remitente guardado → 503', async () => {
     fromMock.mockReturnValue(null);
     await expect(motor.probarEnvioSoportes({ companiaId: 7, tramiteId: TRAMITE, userId: 77 }))
       .rejects.toMatchObject({ status: 503, code: 'sin_from' });
