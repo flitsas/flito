@@ -3,7 +3,15 @@ import request from 'supertest';
 import express from 'express';
 import { getTableName } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { chain } from '../helpers/db.js';
+import { chain as chainBase } from '../helpers/db.js';
+
+// Épica #14706 (ADR-0059 D8): el PATCH exige un correo EFECTIVO válido (el del cuerpo o el guardado). Los fixtures
+// históricos de `users` (filas con `role` y sin la clave `email`) lo reciben aquí para no reescribir cada uno; una fila
+// que declara `email` (incluido `null`) se respeta tal cual, y las pruebas del correo lo declaran explícito.
+const CORREO_FIXTURE = 'fixture@flit.test';
+function chain(rows: unknown[]) {
+  return chainBase(rows.map((r) => (r && typeof r === 'object' && 'role' in r && !('email' in r) ? { ...r, email: CORREO_FIXTURE } : r)));
+}
 import { testToken } from '../helpers/auth.js';
 
 const selectMock = vi.fn();
@@ -115,6 +123,12 @@ vi.mock('../../src/shared/permisos-anti-bloqueo.js', async (importOriginal) => {
 });
 
 const rolAsignableMock = vi.fn();
+// Épica #14706: el listado compone `mfa` por fila con una consulta propia; aquí sin filas en `user_mfa`.
+const estadoMfaDeVariosMock = vi.fn(async (_ids: number[]) => new Map());
+vi.mock('../../src/modules/auth/mfa/mfa.service.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/modules/auth/mfa/mfa.service.js')>();
+  return { ...actual, estadoMfaDeVarios: (ids: number[]) => estadoMfaDeVariosMock(ids) };
+});
 vi.mock('../../src/modules/users/users.service.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/modules/users/users.service.js')>();
   return { ...actual, rolAsignable: (codigo: string) => rolAsignableMock(codigo) };
@@ -426,8 +440,9 @@ describe('POST /api/users — crear', () => {
     expect(r.body.error).toMatch(/ya registrado/i);
   });
 
-  it('éxito → 201 + hash + audit + email vacío convertido a undefined', async () => {
+  it('éxito → 201 + hash + audit + correo guardado tal cual', async () => {
     selectMock.mockReturnValueOnce(chain([])); // no existe previo
+    selectMock.mockReturnValueOnce(chain([])); // email libre
     selectMock.mockReturnValueOnce(chain([{ id: PROVEEDOR, activo: true }])); // el proveedor SOAT existe
     let capturedValues: any = null;
     insertMock.mockReturnValueOnce({
@@ -440,12 +455,12 @@ describe('POST /api/users — crear', () => {
     const token = await testToken({ sub: 1, role: 'admin' });
     const app = await buildApp();
     const r = await request(app).post('/api/users').set('Authorization', `Bearer ${token}`)
-      .send({ ...VALID_BODY, email: '' });
+      .send(VALID_BODY);
     expect(r.status).toBe(201);
     expect(r.body.id).toBe(99);
     expect(argonHashMock).toHaveBeenCalledWith(STRONG_PWD);
     expect(capturedValues.passwordHash).toBe('HASHED');
-    expect(capturedValues.email).toBeNull(); // empty string → null
+    expect(capturedValues.email).toBe(VALID_BODY.email);
     expect(capturedValues.allowedPages).toBeUndefined(); // HU #12087: ya no se escribe
     expect(auditMock.mock.calls[0][1].action).toBe('create');
   });
@@ -729,6 +744,7 @@ describe('POST /api/users — rol cliente y compañía (AC1/AC2 de la HU #11913)
 
   it('un rol que no es cliente no arrastra compañía aunque el cuerpo la traiga vacía', async () => {
     selectMock.mockReturnValueOnce(chain([])); // username libre
+    selectMock.mockReturnValueOnce(chain([])); // email libre (Épica #14706: el correo es obligatorio)
     selectMock.mockReturnValueOnce(chain([{ id: PROVEEDOR, activo: true }])); // el proveedor SOAT existe
     let captured: any = null;
     insertMock.mockReturnValueOnce({
@@ -740,7 +756,7 @@ describe('POST /api/users — rol cliente y compañía (AC1/AC2 de la HU #11913)
     const token = await testToken({ sub: 1, role: 'admin' });
     const app = await buildApp();
     const r = await request(app).post('/api/users').set('Authorization', `Bearer ${token}`)
-      .send({ username: 'prov_x', name: 'P', password: STRONG_PWD, role: 'proveedor', flitoProveedorSoatId: PROVEEDOR });
+      .send({ username: 'prov_x', name: 'P', email: 'prov_x@x.com', password: STRONG_PWD, role: 'proveedor', flitoProveedorSoatId: PROVEEDOR });
     expect(r.status).toBe(201);
     expect(captured.companiaId).toBeNull();
   });
@@ -1322,11 +1338,12 @@ describe('POST /api/users — el rol se pregunta al catálogo (HU #12169, AC6)',
   it('HU #12088: transitoCodigo en el body → warn + se descarta (no se traduce a organismos)', async () => {
     rolAsignableMock.mockReset().mockResolvedValue({ tipoEnlace: 'organismos_transito' });
     selectMock.mockReturnValueOnce(chain([]));
+    selectMock.mockReturnValueOnce(chain([])); // email libre (Épica #14706)
     selectMock.mockReturnValueOnce(chain([{ codigo: ORG_A }]));
 
     const r = await request(await buildApp()).post('/api/users').set('Authorization', await cabecera())
       .send({
-        username: 'transito_nuevo', name: 'T', password: STRONG_PWD, role: 'transito',
+        username: 'transito_nuevo', name: 'T', email: 't@x.com', password: STRONG_PWD, role: 'transito',
         transitoCodigo: ORG_A, organismosCodigos: [ORG_A],
       });
     expect(r.status).toBe(201);
@@ -2107,5 +2124,77 @@ describe('HU #13944 AC3 — excepciones por usuario sobre una función exclusiva
     expect(escrituras.filter((e) => e.tabla === 'permisos_usuario_funcion')[0]!.valores).toEqual([
       { userId: 99, funcionCodigo: 'pagina.soat', efecto: 'conceder' },
     ]);
+  });
+});
+
+describe('Épica #14706 (ADR-0059 D8) — correo obligatorio, válido y único en alta y edición', () => {
+  const ALTA = { username: 'con_correo', name: 'Con Correo', password: STRONG_PWD, role: 'auditor' };
+  const filaSinCorreo = { id: 5, role: 'proveedor', active: true, email: null, flitoProveedorId: PROVEEDOR, flitoProveedorSoatId: PROVEEDOR };
+
+  it('alta SIN correo → 400 (decisión humana: correo obligatorio)', async () => {
+    const r = await request(await buildApp()).post('/api/users').set('Authorization', await cabecera()).send(ALTA);
+    expect(r.status).toBe(400);
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('alta con correo vacío o sin formato → 400', async () => {
+    for (const email of ['', 'no-es-correo']) {
+      const r = await request(await buildApp()).post('/api/users').set('Authorization', await cabecera()).send({ ...ALTA, email });
+      expect(r.status).toBe(400);
+    }
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('edición con correo vacío o null → 400 (nunca se borra el correo)', async () => {
+    for (const email of ['', null]) {
+      const r = await request(await buildApp()).patch('/api/users/5').set('Authorization', await cabecera()).send({ email });
+      expect(r.status).toBe(400);
+    }
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('edición de un usuario SIN correo que solo cambia el rol → 400 (decisión humana 4: no se guarda sin correo válido)', async () => {
+    selectMock.mockReturnValueOnce(chain([filaSinCorreo])); // before
+    const r = await request(await buildApp()).patch('/api/users/5').set('Authorization', await cabecera()).send({ role: 'auditor' });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/correo/i);
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(transactionMock).not.toHaveBeenCalled();
+  });
+
+  it('edición con un correo que ya tiene OTRO usuario (sin distinguir mayúsculas) → 409 (decisión humana 3)', async () => {
+    selectMock.mockReturnValueOnce(chain([{ ...filaSinCorreo, email: 'propio@x.com' }])); // before
+    selectMock.mockReturnValueOnce(chain([{ id: 8 }])); // lower(email) = lower('OTRO@X.COM') AND id <> 5
+    const r = await request(await buildApp()).patch('/api/users/5').set('Authorization', await cabecera()).send({ email: 'OTRO@X.COM' });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/ya registrado/i);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('edición que reenvía SU MISMO correo con otras mayúsculas no consulta unicidad ni choca consigo', async () => {
+    selectMock.mockReturnValueOnce(chain([{ ...filaSinCorreo, email: 'propio@x.com' }])); // before
+    selectMock.mockReturnValueOnce(chain([{ ...filaSinCorreo, email: 'propio@x.com' }])); // antes, dentro de la tx
+    selectMock.mockReturnValueOnce(chain([])); // organismos
+    selectMock.mockReturnValueOnce(chain([])); // funciones
+    updateMock.mockReturnValueOnce({
+      set: () => ({ where: () => ({ returning: () => Promise.resolve([{ id: 5, name: 'P', username: 'p', email: 'PROPIO@x.com', role: 'proveedor', active: true, createdAt: new Date() }]) }) }),
+    });
+    const r = await request(await buildApp()).patch('/api/users/5').set('Authorization', await cabecera()).send({ email: 'PROPIO@x.com' });
+    expect(r.status).toBe(200);
+  });
+
+  it('edición de un usuario sin correo que le pone uno válido y libre → 200', async () => {
+    selectMock.mockReturnValueOnce(chain([filaSinCorreo])); // before
+    selectMock.mockReturnValueOnce(chain([])); // correo libre
+    selectMock.mockReturnValueOnce(chain([filaSinCorreo])); // antes, dentro de la tx
+    selectMock.mockReturnValueOnce(chain([])); // organismos
+    selectMock.mockReturnValueOnce(chain([])); // funciones
+    const captura: { set?: Record<string, unknown> } = {};
+    updateMock.mockReturnValueOnce({
+      set: (v: Record<string, unknown>) => { captura.set = v; return { where: () => ({ returning: () => Promise.resolve([{ id: 5, name: 'P', username: 'p', email: 'nuevo@x.com', role: 'proveedor', active: true, createdAt: new Date() }]) }) }; },
+    });
+    const r = await request(await buildApp()).patch('/api/users/5').set('Authorization', await cabecera()).send({ email: 'nuevo@x.com' });
+    expect(r.status).toBe(200);
+    expect(captura.set?.email).toBe('nuevo@x.com');
   });
 });

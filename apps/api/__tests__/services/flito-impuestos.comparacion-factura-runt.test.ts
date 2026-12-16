@@ -111,16 +111,62 @@ describe('cilindrada — tolerancia 1 % o 10 cc (decisión 2026-09-23)', () => {
     expect(r.semaforo).toBe('naranja');
   });
 
-  it('el tope es el mayor de 10 cc y el 1 %', () => {
-    expect(cilindradaDentroDeTolerancia(100, 110)).toBe(true);
-    expect(cilindradaDentroDeTolerancia(100, 111)).toBe(false);
+  it('el tope es el mayor de 10 cc y el 1 % (por encima de 125 cc)', () => {
+    expect(cilindradaDentroDeTolerancia(200, 210)).toBe(true);
+    expect(cilindradaDentroDeTolerancia(200, 211)).toBe(false);
     expect(cilindradaDentroDeTolerancia(4000, 4040)).toBe(true);
     expect(cilindradaDentroDeTolerancia(4000, 4041)).toBe(false);
   });
 
-  it('formato con separador de miles o unidad: solo dígitos', () => {
+  it('formato con separador de miles o unidad', () => {
     const r = compararFacturaConRunt(factura({ cilindrada: ok('1.598 CC') }), runt({ cilindraje: '1598' }), AHORA);
     expect(campo(r, 'cilindrada').resultado).toBe('coincide');
+  });
+
+  it('«1.598» (miles) vs 1600 → coincide', () => {
+    const r = compararFacturaConRunt(factura({ cilindrada: ok('1.598') }), runt({ cilindraje: '1600' }), AHORA);
+    expect(campo(r, 'cilindrada').resultado).toBe('coincide');
+  });
+});
+
+describe('cilindrada — decimal y motos ≤ 125 cc (Épica #14713, decisiones 5 y 10)', () => {
+  const cil = (f: string, r: string) =>
+    campo(compararFacturaConRunt(factura({ cilindrada: ok(f) }), runt({ cilindraje: r }), AHORA), 'cilindrada').resultado;
+
+  it('factura 124.59 vs FLIT 125 → coincide (los dos ≤ 125)', () => {
+    expect(cil('124.59', '125')).toBe('coincide');
+  });
+
+  it('FLIT 125 vs factura 124 → coincide', () => {
+    expect(cil('124', '125')).toBe('coincide');
+  });
+
+  it('dentro de la banda la diferencia no importa: 100 vs 125 → coincide', () => {
+    expect(cil('100', '125')).toBe('coincide');
+    expect(cilindradaDentroDeTolerancia(100, 125)).toBe(true);
+  });
+
+  it('fuera de la banda aplica la tolerancia: 126 vs 124.59 → coincide (≤ 10 cc); 200 vs 124.59 → difiere', () => {
+    expect(cil('124.59', '126')).toBe('coincide');
+    expect(cil('124.59', '200')).toBe('difiere');
+  });
+
+  it('144.8 vs 145 → coincide por tolerancia', () => {
+    expect(cil('144.8', '145')).toBe('coincide');
+  });
+
+  it('el decimal no se pierde: «144.8» no se lee 1448', () => {
+    expect(cil('144.8', '1448')).toBe('difiere');
+    expect(cil('124,59', '12459')).toBe('difiere');
+  });
+
+  it('la banda exige > 0: factura 0 y FLIT 110 → difiere (AC3)', () => {
+    expect(cil('0', '110')).toBe('difiere');
+  });
+
+  it('FLIT con texto ilegible → no verificable por RUNT', () => {
+    const r = compararFacturaConRunt(factura({ cilindrada: ok('124.59') }), runt({ cilindraje: 'N/D' }), AHORA);
+    expect(campo(r, 'cilindrada')).toMatchObject({ resultado: 'no_verificable', origenNoVerificable: 'runt' });
   });
 });
 

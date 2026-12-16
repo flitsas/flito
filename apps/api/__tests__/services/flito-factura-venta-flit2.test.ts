@@ -38,7 +38,7 @@ vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: 
 const obtenerUrlFactura = vi.hoisted(() => vi.fn());
 const obtenerUrlAdjunto = vi.hoisted(() => vi.fn());
 vi.mock('../../src/modules/flito-sync/flit.adapter.js', () => ({
-  getFlitAdapter: () => ({ obtenerUrlFactura, obtenerTramites: vi.fn(), marcarEntregado: vi.fn() }),
+  getFlitAdapter: () => ({ obtenerUrlFactura, obtenerTramites: vi.fn() }),
 }));
 vi.mock('../../src/modules/flito-sync/flit2-sync.adapter.js', () => ({ getFlit2SyncAdapter: () => ({ obtenerUrlAdjunto }) }));
 

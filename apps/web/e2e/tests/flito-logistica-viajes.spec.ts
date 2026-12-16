@@ -1,8 +1,10 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, FUNCIONES_POR_ROL } from '../helpers/auth';
+import { abrirEtapa, abrirTramites } from '../helpers/consolaLogistica';
+import type { OpcionesViajeDto, RegistrarViajeCuerpo, ViajeLogistica, ViajesLogisticaDeTramite } from '@operaciones/shared-types';
 
 // FLITO — Logística: viajes adicionales de un trámite desde el detalle de la consola (HU #12620,
-// Feature #12617, Épica #12244). Diseño: `docs/ux/flito-logistica-viajes.md`.
+// Feature #12617, Épica #12244; Épica #15055, B3). Diseño: `docs/ux/logistica-viajes-mes-proveedor-15055-slim.md` §2 y §3.
 //
 // El backend está mockeado con estado: el GET de viajes devuelve lo que el POST y el DELETE dejaron,
 // y los totales los calcula el MOCK (como el servidor real): la UI nunca suma. Se verifica el
@@ -43,17 +45,28 @@ const FACETAS = {
   companiasCerrables: [], mensajeros: [{ id: 9, nombre: 'Mensajero E2E', proveedorId: null }],
 };
 
-interface Viaje {
-  id: string; numero: number; modo: 'inicial' | 'manual'; valor: number; tarifaVigente: number | null;
-  motivo: string; motivoDetalle: string | null; registradoPorId: number | null; registradoPorNombre: string | null; registradoEn: string;
-}
-
-const VIAJE_2: Viaje = {
-  id: 'vj-2', numero: 2, modo: 'inicial', valor: 45000, tarifaVigente: 45000, motivo: 'devolucion', motivoDetalle: null,
-  registradoPorId: 7, registradoPorNombre: 'Ana Ríos', registradoEn: '2026-09-15T15:12:00Z',
+const NORTE = { id: 'p-norte', nombre: 'Transportes Demo Norte' };
+const SUR = { id: 'p-sur', nombre: 'Mensajería Demo Sur' };
+const OPCIONES: OpcionesViajeDto = {
+  causales: [
+    { id: 'm-dev', nombre: 'Devolución', exigeDetalle: false },
+    { id: 'm-segunda', nombre: 'Segunda entrega', exigeDetalle: false },
+    { id: 'm-otro', nombre: 'Otro', exigeDetalle: true },
+  ],
+  proveedores: [SUR, NORTE],
 };
 
+const VIAJE_2: ViajeLogistica = {
+  id: 'vj-2', numero: 2, modo: 'inicial', valor: 45000, tarifaVigente: 45000, motivoId: 'm-dev', motivoNombre: 'Devolución', motivoDetalle: null,
+  gestor: 'proveedor', proveedorId: NORTE.id, proveedorNombre: NORTE.nombre, transportadora: null,
+  registradoPorId: 7, registradoPorNombre: 'Ana Ríos', registradoEn: '2026-09-15T15:12:00Z',
+};
+/** Un viaje de antes de B3: no se sabe quién lo hizo. */
+const VIAJE_VIEJO: ViajeLogistica = { ...VIAJE_2, id: 'vj-3', numero: 3, gestor: null, proveedorId: null, proveedorNombre: null };
+
 const RUTA_VIAJES = /\/api\/flito\/logistica\/tramites\/tr-2\/viajes(\/[^/?]+)?$/;
+const RUTA_OPCIONES = /\/api\/flito\/logistica\/viajes\/opciones$/;
+const json = (status: number, cuerpo: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(cuerpo) });
 
 async function mockConsola(page: Page) {
   await page.route(/\/api\/flito\/logistica\/facetas/, (route) =>
@@ -68,34 +81,41 @@ async function mockConsola(page: Page) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(DETALLE) }));
 }
 
-interface EstadoMock { gestionaLogistica?: boolean; liquidado?: boolean; tarifaVigente?: number | null; items?: Viaje[] }
+type EstadoMock = Partial<Pick<ViajesLogisticaDeTramite, 'gestionaLogistica' | 'bloqueo' | 'tarifaVigente' | 'items' | 'proveedorSugerido' | 'envioExterno'>>;
 
-/** GET/POST/DELETE con estado, totales calculados como el servidor. Devuelve los cuerpos capturados. */
+/** GET/POST/DELETE con estado, totales calculados como el servidor. Devuelve los cuerpos y las claves capturados. */
 async function mockViajes(page: Page, estado: EstadoMock = {}) {
-  const items: Viaje[] = [...(estado.items ?? [VIAJE_2])];
+  const items: ViajeLogistica[] = [...(estado.items ?? [VIAJE_2])];
   const tarifaVigente = estado.tarifaVigente === undefined ? 45000 : estado.tarifaVigente;
-  const posts: Record<string, unknown>[] = [];
+  const proveedorSugerido = estado.proveedorSugerido === undefined ? NORTE : estado.proveedorSugerido;
+  const posts: RegistrarViajeCuerpo[] = [];
+  const claves: string[] = [];
   const deletes: string[] = [];
-  const cuerpo = () => ({
-    tramiteId: 'tr-2', idFlit: 'FLIT-2002', gestionaLogistica: estado.gestionaLogistica ?? true, liquidado: estado.liquidado ?? false,
-    tarifaVigente, items, totalViajes: 1 + items.length, totalAdicionales: items.reduce((s, v) => s + v.valor, 0),
+  const cuerpo = (): ViajesLogisticaDeTramite => ({
+    tramiteId: 'tr-2', idFlit: 'FLIT-2002', gestionaLogistica: estado.gestionaLogistica ?? true, liquidado: !!estado.bloqueo,
+    bloqueo: estado.bloqueo ?? null, proveedorSugerido, envioExterno: estado.envioExterno ?? null,
+    tarifaVigente, items, totalViajes: 1 + items.length, totalAdicionales: items.reduce((t, v) => t + v.valor, 0),
   });
+  await page.route(RUTA_OPCIONES, (route) => route.fulfill(json(200, OPCIONES)));
   await page.route(RUTA_VIAJES, async (route) => {
     const req = route.request();
-    if (req.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cuerpo()) });
+    if (req.method() === 'GET') return route.fulfill(json(200, cuerpo()));
     if (req.method() === 'POST') {
-      const body = req.postDataJSON() as Record<string, unknown>;
+      const body = req.postDataJSON() as RegistrarViajeCuerpo;
       posts.push(body);
+      claves.push(req.headers()['idempotency-key'] ?? '');
       // Como el servidor: el siguiente ordinal, sin renumerar lo quitado.
       const numero = (items.length ? items[items.length - 1].numero : 1) + 1;
-      const nuevo: Viaje = {
-        id: `vj-${numero}`, numero, modo: body.modo as Viaje['modo'],
-        valor: body.modo === 'inicial' ? (tarifaVigente as number) : (body.valor as number), tarifaVigente,
-        motivo: body.motivo as string, motivoDetalle: (body.motivoDetalle as string | undefined) ?? null,
+      const proveedor = body.gestor === 'proveedor' ? OPCIONES.proveedores.find((p) => p.id === body.proveedorId) : undefined;
+      const nuevo: ViajeLogistica = {
+        id: `vj-${numero}`, numero, modo: body.modo, valor: body.modo === 'inicial' ? (tarifaVigente as number) : body.valor, tarifaVigente,
+        motivoId: body.motivoId, motivoNombre: OPCIONES.causales.find((c) => c.id === body.motivoId)!.nombre, motivoDetalle: body.motivoDetalle ?? null,
+        gestor: body.gestor, proveedorId: proveedor?.id ?? null, proveedorNombre: proveedor?.nombre ?? null,
+        transportadora: body.gestor === 'tercero' ? body.transportadora : null,
         registradoPorId: 7, registradoPorNombre: 'Operaciones E2E', registradoEn: '2026-09-16T10:00:00Z',
       };
       items.push(nuevo);
-      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(nuevo) });
+      return route.fulfill(json(201, nuevo));
     }
     if (req.method() === 'DELETE') {
       const id = req.url().split('/').pop()!;
@@ -106,122 +126,177 @@ async function mockViajes(page: Page, estado: EstadoMock = {}) {
     }
     return route.fallback();
   });
-  return { posts, deletes };
+  return { posts, claves, deletes };
 }
 
 async function abrirDetalle(page: Page) {
-  await page.goto('/flito/logistica');
+  // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial › Todos los trámites aprobados».
+  await abrirTramites(page);
   await page.getByRole('row', { name: /XYZ789/ }).getByRole('button', { name: 'Detalle' }).click();
   await expect(page.getByRole('dialog')).toContainText('Trámite FLIT');
 }
 
 const seccion = (page: Page) => page.getByRole('region', { name: 'Viajes adicionales' });
+/** Los totales del encabezado; mientras carga, el esqueleto también es `status`. */
+const total = (page: Page) => seccion(page).getByRole('status').filter({ hasText: / viajes? · / });
+const BOTON = 'Registrar viaje adicional';
+async function abrirRegistro(page: Page) {
+  await seccion(page).getByRole('button', { name: BOTON }).click();
+  const modal = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: BOTON }) });
+  await expect(modal.getByLabel('Motivo (obligatorio)')).toBeFocused();
+  return modal;
+}
 
 test.describe('FLITO — Logística · viajes adicionales', () => {
-  test('registrar con precio inicial: POST sin valor, la lista y los totales vienen del servidor', async ({ page }) => {
+  test('registrar con la tarifa y el proveedor sugerido: POST sin valor; la lista y el total vienen del servidor', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     const { posts } = await mockViajes(page);
     await abrirDetalle(page);
 
     const s = seccion(page);
-    await expect(s.getByRole('heading', { name: 'Viajes adicionales' })).toBeVisible();
-    await expect(s.getByText('Viajes: 2 (incluye el viaje 1)')).toBeVisible();
-    await expect(s.getByText('Adicionales: $ 45.000')).toBeVisible();
-    // La fila: número, precio, fijación, motivo, autor y fecha.
+    await expect(total(page)).toHaveText('1 viaje · $ 45.000');
+    // La fila: número y motivo, valor, quién lo hizo, cómo se fijó el valor y quién lo registró. Un viaje no se edita.
     const fila = s.getByRole('listitem').filter({ hasText: 'Viaje 2' });
+    await expect(fila).toContainText('Viaje 2 · Devolución');
     await expect(fila).toContainText('$ 45.000');
-    await expect(fila).toContainText('Tarifa vigente');
-    await expect(fila).toContainText('Devolución · Ana Ríos ·');
+    await expect(fila).toContainText('Lo hizo: Transportes Demo Norte');
+    await expect(fila).toContainText('Tarifa de la compañía · Ana Ríos,');
     await expect(s.getByRole('button', { name: /Editar/ })).toHaveCount(0);
 
-    await s.getByRole('button', { name: 'Registrar viaje' }).click();
-    const modal = page.getByRole('dialog').filter({ hasText: 'Registrar viaje · FLIT-2002' });
-    await expect(modal).toBeVisible();
-    const registrar = modal.getByRole('button', { name: 'Registrar' });
-    await expect(registrar).toBeDisabled();
-    // Precio inicial preseleccionado, con la tarifa que se copiará y el campo de precio cerrado.
-    await expect(modal.getByRole('radio', { name: /Precio inicial/ })).toBeChecked();
-    await expect(modal.getByText('Se copiará la tarifa vigente: $ 45.000')).toBeVisible();
-    const precio = modal.getByRole('spinbutton', { name: 'Nuevo precio' });
-    await expect(precio).toBeDisabled();
-    await expect(precio).toHaveValue('');
+    const modal = await abrirRegistro(page);
+    await expect(modal).toContainText('Placa XYZ 789 · Trámite FLIT-2002');
+    await expect(modal.getByRole('radio', { name: /La tarifa de la compañía: \$\s45\.000/ })).toBeChecked();
+    await expect(modal.getByRole('radio', { name: 'Un proveedor de logística' })).toBeChecked();
+    await expect(modal.getByLabel('Proveedor (obligatorio)')).toHaveValue(NORTE.id);
+    await expect(modal.getByText('Es el de la compañía. Puede elegir otro.')).toBeVisible();
 
-    await modal.getByLabel('Motivo (obligatorio)').selectOption('segunda_entrega');
-    await expect(registrar).toBeEnabled();
-    await registrar.click();
+    // El botón no se apaga por lo que falta: al pulsarlo lo dice en el campo y lleva el foco.
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
+    await expect(modal.getByText('Elija el motivo.')).toBeVisible();
+    await expect(modal.getByLabel('Motivo (obligatorio)')).toBeFocused();
+    expect(posts).toHaveLength(0);
 
-    await expect.poll(() => posts.length).toBe(1);
-    expect(posts[0]).toEqual({ modo: 'inicial', motivo: 'segunda_entrega' });
-    expect(posts[0]).not.toHaveProperty('valor');
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-segunda');
+    await expect(modal.getByText('Elija el motivo.')).toHaveCount(0);
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
     await expect(modal).toHaveCount(0);
-    const nueva = s.getByRole('listitem').filter({ hasText: 'Viaje 3' });
-    await expect(nueva).toContainText('$ 45.000');
-    await expect(nueva).toContainText('Tarifa vigente');
-    await expect(nueva).toContainText('Segunda entrega · Operaciones E2E ·');
-    await expect(s.getByText('Viajes: 3 (incluye el viaje 1)')).toBeVisible();
-    await expect(s.getByText('Adicionales: $ 90.000')).toBeVisible();
+    expect(posts).toEqual([{ modo: 'inicial', gestor: 'proveedor', proveedorId: NORTE.id, motivoId: 'm-segunda' }]);
+    await expect(s.getByRole('listitem').filter({ hasText: 'Viaje 3 · Segunda entrega' })).toContainText('Lo hizo: Transportes Demo Norte');
+    await expect(total(page)).toContainText('2 viajes · $ 90.000');
+    await expect(total(page)).toContainText('Viaje 3 registrado.');
+    await expect(s.getByRole('button', { name: BOTON })).toBeFocused();
   });
 
-  test('registrar con precio manual y motivo «Otro»: detalle obligatorio, POST con valor', async ({ page }) => {
+  test('un tercero, «Otro» y otro valor: pide cada dato en su campo y los manda', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     const { posts } = await mockViajes(page);
     await abrirDetalle(page);
 
-    await seccion(page).getByRole('button', { name: 'Registrar viaje' }).click();
-    const modal = page.getByRole('dialog').filter({ hasText: 'Registrar viaje · FLIT-2002' });
-    const registrar = modal.getByRole('button', { name: 'Registrar' });
-
-    await modal.getByLabel('Motivo (obligatorio)').selectOption('otro');
-    const detalle = modal.getByLabel('Detalle (obligatorio, máx. 300)');
-    await expect(detalle).toBeVisible();
+    const modal = await abrirRegistro(page);
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-otro');
+    await modal.getByRole('radio', { name: /Un tercero/ }).check();
+    await modal.getByRole('radio', { name: 'Otro valor' }).check();
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
+    await expect(modal.getByText('Escriba el motivo.')).toBeVisible();
+    await expect(modal.getByText('Escriba el nombre de la transportadora.')).toBeVisible();
+    await expect(modal.getByText('Escriba un valor mayor que $ 0.')).toBeVisible();
+    const detalle = modal.getByLabel('¿Cuál fue el motivo? (obligatorio)');
+    await expect(detalle).toBeFocused();
     await expect(detalle).toHaveAttribute('maxlength', '300');
-    await expect(modal.getByText('No escribas datos personales.')).toBeVisible();
-    await expect(registrar).toBeDisabled();
-    await detalle.fill('Cliente pidió entrega en sede norte');
+    await expect(modal.getByText('No escriba datos personales.')).toBeVisible();
 
-    await modal.getByRole('radio', { name: /Nuevo precio/ }).check();
-    const precio = modal.getByRole('spinbutton', { name: 'Nuevo precio' });
-    await expect(precio).toBeEnabled();
-    await expect(registrar).toBeDisabled();
-    await precio.fill('62000');
-    await expect(registrar).toBeEnabled();
-    await registrar.click();
-
-    await expect.poll(() => posts.length).toBe(1);
-    expect(posts[0]).toEqual({ modo: 'manual', valor: 62000, motivo: 'otro', motivoDetalle: 'Cliente pidió entrega en sede norte' });
+    await detalle.fill('El cliente pidió la entrega en la sede norte');
+    await modal.getByLabel('Transportadora (obligatorio)').fill('Paquetería Demo');
+    const valor = modal.getByLabel('Valor en pesos (obligatorio)');
+    await valor.fill('1.5');
+    await expect(modal.getByText('Use solo números, sin decimales.')).toBeVisible();
+    await valor.fill('62.000');
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
     await expect(modal).toHaveCount(0);
-    const nueva = seccion(page).getByRole('listitem').filter({ hasText: 'Viaje 3' });
-    await expect(nueva).toContainText('$ 62.000');
-    await expect(nueva).toContainText('Precio manual (tarifa $ 45.000)');
-    await expect(nueva).toContainText('Otro: Cliente pidió entrega en sede norte');
-    await expect(seccion(page).getByText('Adicionales: $ 107.000')).toBeVisible();
+    expect(posts).toEqual([{
+      modo: 'manual', valor: 62000, gestor: 'tercero', transportadora: 'Paquetería Demo', motivoId: 'm-otro',
+      motivoDetalle: 'El cliente pidió la entrega en la sede norte',
+    }]);
+    const nueva = seccion(page).getByRole('listitem').filter({ hasText: 'Viaje 3 · Otro' });
+    await expect(nueva).toContainText('El cliente pidió la entrega en la sede norte');
+    await expect(nueva).toContainText('Lo hizo: Paquetería Demo (tercero)');
+    await expect(nueva).toContainText('Valor escrito · la tarifa era $ 45.000');
+    await expect(total(page)).toContainText('2 viajes · $ 107.000');
   });
 
-  test('quitar un viaje pide confirmación en la fila y el total baja con el GET', async ({ page }) => {
+  test('el envío ya cobrado se avisa sin impedir; sin proveedor sugerido hay que elegir uno', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
-    const manual: Viaje = { ...VIAJE_2, id: 'vj-3', numero: 3, modo: 'manual', valor: 62000, motivo: 'otro', motivoDetalle: 'Sede norte', registradoPorNombre: 'L. Mora' };
-    const { deletes } = await mockViajes(page, { items: [VIAJE_2, manual] });
+    const { posts } = await mockViajes(page, {
+      items: [], proveedorSugerido: null, envioExterno: { valor: 18000, medio: 'paqueteria', transportadora: 'Paquetería Demo' },
+    });
+    await abrirDetalle(page);
+    await expect(seccion(page).getByText('Este trámite no tiene viajes adicionales. Si hubo otro viaje, regístrelo aquí.')).toBeVisible();
+
+    const modal = await abrirRegistro(page);
+    await expect(modal.getByText('Este trámite ya tiene un envío cobrado')).toBeVisible();
+    await expect(modal.getByText('Paquetería Demo, por paquetería: $ 18.000. Registre este viaje solo si fue otro, aparte de ese envío.')).toBeVisible();
+    await expect(modal.getByText('La compañía no tiene proveedor de logística.')).toBeVisible();
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-dev');
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
+    await expect(modal.getByText('Elija el proveedor.')).toBeVisible();
+    await modal.getByLabel('Proveedor (obligatorio)').selectOption(SUR.id);
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
+    await expect(modal).toHaveCount(0);
+    expect(posts).toEqual([{ modo: 'inicial', gestor: 'proveedor', proveedorId: SUR.id, motivoId: 'm-dev' }]);
+  });
+
+  test('tras un fallo de red, reintentar usa la misma clave; si se cambia algo, otra', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    const { claves } = await mockViajes(page);
+    const fallidas: string[] = [];
+    await page.route(RUTA_VIAJES, async (route) => {
+      if (route.request().method() !== 'POST' || fallidas.length >= 2) return route.fallback();
+      fallidas.push(route.request().headers()['idempotency-key']);
+      return route.fulfill(json(500, { error: 'SQL crudo' }));
+    });
+    await abrirDetalle(page);
+    const modal = await abrirRegistro(page);
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-dev');
+    const registrar = modal.getByRole('button', { name: 'Registrar viaje' });
+    await registrar.click();
+    await expect(modal.getByText('No pudimos registrar el viaje. Revise la conexión e intente de nuevo: no quedará repetido.')).toBeVisible();
+    await expect(modal).not.toContainText('SQL crudo');
+    await registrar.click();
+    await expect.poll(() => fallidas.length).toBe(2);
+    expect(fallidas[1]).toBe(fallidas[0]);
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-segunda');
+    await registrar.click();
+    await expect(modal).toHaveCount(0);
+    expect(claves).toHaveLength(1);
+    expect(claves[0]).not.toBe(fallidas[0]);
+  });
+
+  test('quitar un viaje se confirma en la fila y el total baja con el GET', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    const { deletes } = await mockViajes(page, { items: [VIAJE_2, { ...VIAJE_VIEJO, modo: 'manual', valor: 62000 }] });
     await abrirDetalle(page);
 
     const s = seccion(page);
-    await expect(s.getByText('Adicionales: $ 107.000')).toBeVisible();
+    await expect(total(page)).toHaveText('2 viajes · $ 107.000');
+    await expect(s.getByRole('listitem').filter({ hasText: 'Viaje 3' })).toContainText('Lo hizo: Sin registrar');
     await s.getByRole('button', { name: 'Quitar viaje 3' }).click();
-    await expect(s.getByText('Se quitará el viaje N.º 3 de $ 62.000. Para corregirlo tendrás que registrarlo de nuevo.')).toBeVisible();
+    await expect(s.getByText('Se quita el viaje 3, de $ 62.000, y deja de cobrarse. Un viaje no se edita: para corregirlo, quítelo y regístrelo de nuevo.')).toBeVisible();
     // Sin DELETE todavía; el foco entra en «Cancelar» y Cancelar devuelve la fila.
     expect(deletes).toHaveLength(0);
     await expect(s.getByRole('button', { name: 'Cancelar' })).toBeFocused();
     await s.getByRole('button', { name: 'Cancelar' }).click();
-    await expect(s.getByRole('button', { name: 'Quitar viaje 3' })).toBeVisible();
+    await expect(s.getByRole('button', { name: 'Quitar viaje 3' })).toBeFocused();
 
     await s.getByRole('button', { name: 'Quitar viaje 3' }).click();
     await s.getByRole('button', { name: 'Quitar viaje', exact: true }).click();
     await expect.poll(() => deletes).toEqual(['vj-3']);
     await expect(s.getByRole('listitem').filter({ hasText: 'Viaje 3' })).toHaveCount(0);
-    await expect(s.getByText('Viajes: 2 (incluye el viaje 1)')).toBeVisible();
-    await expect(s.getByText('Adicionales: $ 45.000')).toBeVisible();
+    await expect(total(page)).toContainText('1 viaje · $ 45.000');
     // Sigue abierto el detalle: quitar no cierra nada.
     await expect(page.getByRole('dialog')).toContainText('Línea de tiempo');
   });
@@ -231,16 +306,16 @@ test.describe('FLITO — Logística · viajes adicionales', () => {
     await loginAs(page, OPERACIONES_USER, { funciones: sinVer });
     await mockConsola(page);
     let peticiones = 0;
-    await page.route(RUTA_VIAJES, (route) => { peticiones += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+    await page.route(RUTA_VIAJES, (route) => { peticiones += 1; return route.fulfill(json(200, {})); });
     await abrirDetalle(page);
 
     await expect(page.getByRole('dialog')).toContainText('Línea de tiempo');
-    await expect(page.getByRole('region', { name: 'Viajes adicionales' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
+    await expect(seccion(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: BOTON })).toHaveCount(0);
     expect(peticiones).toBe(0);
   });
 
-  test('con .ver pero sin .registrar ni .quitar: lista y totales, ningún botón', async ({ page }) => {
+  test('con .ver pero sin .registrar ni .quitar: lista y total, ningún botón', async ({ page }) => {
     const soloVer = FUNCIONES_POR_ROL.admin.filter((f) => f !== 'logistica.viajes.registrar' && f !== 'logistica.viajes.quitar');
     await loginAs(page, OPERACIONES_USER, { funciones: soloVer });
     await mockConsola(page);
@@ -248,67 +323,76 @@ test.describe('FLITO — Logística · viajes adicionales', () => {
     await abrirDetalle(page);
 
     const s = seccion(page);
-    await expect(s.getByText('Viajes: 2 (incluye el viaje 1)')).toBeVisible();
-    await expect(s.getByRole('listitem').filter({ hasText: 'Viaje 2' })).toBeVisible();
-    await expect(s.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
-    await expect(s.getByRole('button', { name: /^Quitar/ })).toHaveCount(0);
+    await expect(total(page)).toHaveText('1 viaje · $ 45.000');
+    await expect(s.getByRole('button')).toHaveCount(0);
   });
 
-  test('trámite liquidado: solo lectura con su aviso', async ({ page }) => {
-    await loginAs(page, OPERACIONES_USER);
-    await mockConsola(page);
-    await mockViajes(page, { liquidado: true });
-    await abrirDetalle(page);
+  for (const [bloqueo, titulo, texto, chip] of [
+    ['liquidado', 'El trámite está liquidado', 'No se pueden registrar ni quitar viajes. Para cambiarlos, reverse la liquidación en «Reporte de costos».', 'Liquidado'],
+    ['facturado', 'El trámite está facturado', 'No se pueden registrar ni quitar viajes, y la liquidación ya no se puede reversar.', 'Facturado'],
+  ] as const) {
+    test(`trámite ${bloqueo}: la lista se ve con su causa, sin registrar ni quitar`, async ({ page }) => {
+      await loginAs(page, OPERACIONES_USER);
+      await mockConsola(page);
+      await mockViajes(page, { bloqueo });
+      await abrirDetalle(page);
 
-    const s = seccion(page);
-    await expect(s.getByText('Trámite liquidado: reversa la liquidación para registrar o quitar viajes.')).toBeVisible();
-    await expect(s.getByRole('listitem').filter({ hasText: 'Viaje 2' })).toBeVisible();
-    await expect(s.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
-    await expect(s.getByRole('button', { name: /^Quitar/ })).toHaveCount(0);
-  });
+      const s = seccion(page);
+      await expect(s.getByText(titulo)).toBeVisible();
+      await expect(s.getByText(texto)).toBeVisible();
+      await expect(s.getByRole('listitem').filter({ hasText: 'Viaje 2' })).toContainText(chip);
+      await expect(s.getByRole('button')).toHaveCount(0);
+    });
+  }
 
-  test('la compañía autogestiona la logística: aviso, sin registrar ni quitar', async ({ page }) => {
+  test('FLITO no gestiona la logística del trámite: lo dice, sin registrar ni quitar', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockViajes(page, { gestionaLogistica: false, items: [] });
     await abrirDetalle(page);
 
     const s = seccion(page);
-    await expect(s.getByText('La logística de esta compañía la gestiona el cliente.')).toBeVisible();
-    await expect(s.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
-    await expect(s.getByRole('button', { name: /^Quitar/ })).toHaveCount(0);
+    await expect(s.getByText('FLITO no gestiona la logística de este trámite, así que no se le registran viajes.')).toBeVisible();
+    await expect(s.getByRole('button')).toHaveCount(0);
   });
 
-  test('sin tarifa vigente: «Precio inicial» cerrado, «Nuevo precio» preseleccionado; el 422 no cierra el modal', async ({ page }) => {
+  test('sin tarifa, o en $ 0, la tarifa no se puede elegir; el 422 lleva el porqué al valor sin cerrar', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
-    await mockViajes(page, { tarifaVigente: null, items: [] });
+    await mockViajes(page);
     // El 422 gana sobre el mock con estado: Playwright atiende primero la ruta registrada al final.
     await page.route(RUTA_VIAJES, async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
-      return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'La compañía no tiene tarifa de logística vigente.', codigo: 'TARIFA_LOGISTICA_NO_CONFIGURADA' }) });
+      return route.fulfill(json(422, { error: 'crudo', codigo: 'TARIFA_EN_CERO' }));
     });
     await abrirDetalle(page);
 
-    const s = seccion(page);
-    await expect(s.getByText('Sin viajes adicionales. El viaje 1 se cobra con la tarifa vigente.')).toBeVisible();
-    await expect(s.getByText('Viajes: 1 (incluye el viaje 1)')).toBeVisible();
-    await s.getByRole('button', { name: 'Registrar viaje' }).click();
-    const modal = page.getByRole('dialog').filter({ hasText: 'Registrar viaje · FLIT-2002' });
-    await expect(modal.getByRole('radio', { name: /Precio inicial/ })).toBeDisabled();
-    await expect(modal.getByText('La compañía no tiene tarifa de logística vigente')).toBeVisible();
-    await expect(modal.getByRole('radio', { name: /Nuevo precio/ })).toBeChecked();
-    const precio = modal.getByRole('spinbutton', { name: 'Nuevo precio' });
-    await expect(precio).toBeEnabled();
-    await expect(precio).toBeFocused();
-    // Nunca «$0» como tarifa a copiar.
-    await expect(modal).not.toContainText('$ 0');
+    const modal = await abrirRegistro(page);
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-dev');
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
+    await expect(modal.getByText('La tarifa de la compañía está en $ 0 y no se puede copiar. Escriba el valor.')).toBeVisible();
+    await expect(modal.getByRole('radio', { name: 'Otro valor' })).toBeChecked();
+    await expect(modal.getByRole('radio', { name: /^La tarifa de la compañía/ })).toBeDisabled();
+    await expect(modal.getByLabel('Valor en pesos (obligatorio)')).toBeFocused();
+    await expect(modal.getByLabel('Motivo (obligatorio)')).toHaveValue('m-dev');
+  });
 
-    await modal.getByLabel('Motivo (obligatorio)').selectOption('documento_faltante');
-    await precio.fill('30000');
-    await modal.getByRole('button', { name: 'Registrar' }).click();
-    await expect(modal.getByRole('alert')).toContainText('La compañía no tiene tarifa de logística vigente.');
-    await expect(modal).toBeVisible();
+  test('un motivo que se desactivó mientras tanto: lo dice en el campo, suelta la elección y relee', async ({ page }) => {
+    await loginAs(page, OPERACIONES_USER);
+    await mockConsola(page);
+    await mockViajes(page);
+    await page.route(RUTA_VIAJES, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      return route.fulfill(json(422, { error: 'crudo', codigo: 'CAUSAL_NO_DISPONIBLE' }));
+    });
+    await abrirDetalle(page);
+    const modal = await abrirRegistro(page);
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-segunda');
+    const relectura = page.waitForRequest(RUTA_OPCIONES);
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
+    await relectura;
+    await expect(modal.getByText('Ese motivo ya no está disponible. Elija otro.')).toBeVisible();
+    await expect(modal.getByLabel('Motivo (obligatorio)')).toHaveValue('');
   });
 
   test('el GET falla: solo la sección cae y «Reintentar» la recarga; un 403 no rompe el detalle', async ({ page }) => {
@@ -317,60 +401,72 @@ test.describe('FLITO — Logística · viajes adicionales', () => {
     // Por FASE y no por contador: en dev React.StrictMode monta dos veces y dispara dos GET.
     let fase: 'caido' | 'ok' | 'prohibido' = 'caido';
     await page.route(RUTA_VIAJES, (route) => {
-      if (fase === 'caido') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Se cayó' }) });
-      if (fase === 'ok') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tramiteId: 'tr-2', idFlit: 'FLIT-2002', gestionaLogistica: true, liquidado: false, tarifaVigente: 45000, items: [VIAJE_2], totalViajes: 4, totalAdicionales: 99000 }) });
-      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'Sin permiso' }) });
+      if (fase === 'caido') return route.fulfill(json(500, { error: 'Se cayó' }));
+      if (fase === 'prohibido') return route.fulfill(json(403, { error: 'Sin permiso' }));
+      return route.fulfill(json(200, {
+        tramiteId: 'tr-2', idFlit: 'FLIT-2002', gestionaLogistica: true, liquidado: false, bloqueo: null, proveedorSugerido: NORTE, envioExterno: null,
+        tarifaVigente: 45000, items: [VIAJE_2], totalViajes: 4, totalAdicionales: 99000,
+      }));
     });
     await abrirDetalle(page);
 
     const s = seccion(page);
-    await expect(s.getByRole('alert')).toContainText('No se pudieron cargar los viajes de este trámite.');
+    await expect(s.getByRole('alert')).toContainText('No pudimos cargar los viajes del trámite. Revise la conexión e intente de nuevo.');
     await expect(page.getByRole('dialog')).toContainText('Línea de tiempo');
     fase = 'ok';
     await s.getByRole('button', { name: 'Reintentar' }).click();
-    // Totales NO derivables del único item (1 viaje de 45.000): si la sección los pintara sumando
-    // en el cliente diría «Viajes: 2» y «$ 45.000». Es el mutante nombrado del AC3.
-    await expect(s.getByText('Viajes: 4 (incluye el viaje 1)')).toBeVisible();
-    await expect(s.getByText(/Adicionales:\s*\$\s*99\.000/)).toBeVisible();
+    // Total NO derivable del único item (45.000): si la sección lo sumara en el cliente diría «$ 45.000».
+    await expect(total(page)).toHaveText('1 viaje · $ 99.000');
 
     // Reabrir: ahora el GET responde 403.
     fase = 'prohibido';
     await page.keyboard.press('Escape');
     await page.getByRole('row', { name: /XYZ789/ }).getByRole('button', { name: 'Detalle' }).click();
-    await expect(seccion(page).getByText('No tienes permiso para ver los viajes.')).toBeVisible();
+    await expect(seccion(page).getByText('No tiene permiso para ver los viajes.')).toBeVisible();
     await expect(seccion(page).getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
-    await expect(page.getByRole('dialog')).toContainText('Trámite FLIT');
     await expect(page.getByRole('dialog')).toContainText('Línea de tiempo');
   });
 
-  test('un 409 TRAMITE_LIQUIDADO al registrar: mensaje del servidor, la sección pasa a solo lectura', async ({ page }) => {
+  test('lo liquidaron mientras tanto (409): solo queda «Cerrar» y la lista se bloquea', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockViajes(page);
     await page.route(RUTA_VIAJES, async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
-      return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'El trámite ya está liquidado.', codigo: 'TRAMITE_LIQUIDADO' }) });
+      return route.fulfill(json(409, { error: 'crudo', codigo: 'TRAMITE_LIQUIDADO' }));
     });
     await abrirDetalle(page);
 
     const s = seccion(page);
-    await s.getByRole('button', { name: 'Registrar viaje' }).click();
-    const modal = page.getByRole('dialog').filter({ hasText: 'Registrar viaje · FLIT-2002' });
-    await modal.getByLabel('Motivo (obligatorio)').selectOption('devolucion');
-    await modal.getByRole('button', { name: 'Registrar' }).click();
-    await expect(modal.getByRole('alert')).toContainText('El trámite ya está liquidado.');
-    await modal.getByRole('button', { name: 'Cancelar' }).click();
-    await expect(s.getByText('Trámite liquidado: reversa la liquidación para registrar o quitar viajes.')).toBeVisible();
-    await expect(s.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
-    await expect(s.getByRole('button', { name: /^Quitar/ })).toHaveCount(0);
+    const modal = await abrirRegistro(page);
+    await modal.getByLabel('Motivo (obligatorio)').selectOption('m-dev');
+    await modal.getByRole('button', { name: 'Registrar viaje' }).click();
+    await expect(modal.getByText('El trámite ya está liquidado: no se pueden registrar ni quitar viajes.')).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Registrar viaje' })).toHaveCount(0);
+    await modal.getByRole('button', { name: 'Cerrar', exact: true }).last().click();
+    await expect(modal).toHaveCount(0);
+    await expect(s.getByText('El trámite está liquidado')).toBeVisible();
+    await expect(s.getByRole('button')).toHaveCount(0);
+  });
+
+  test('un usuario de una compañía no ve quién hizo el viaje ni «Registrar viaje adicional»', async ({ page }) => {
+    await loginAs(page, { ...OPERACIONES_USER, tipoEnlace: 'compania' });
+    await mockConsola(page);
+    await mockViajes(page, { items: [{ ...VIAJE_2, gestor: null, proveedorId: null, proveedorNombre: null }] });
+    await abrirDetalle(page);
+
+    const s = seccion(page);
+    await expect(s.getByRole('listitem').filter({ hasText: 'Viaje 2' })).toContainText('$ 45.000');
+    await expect(s.getByText(/Lo hizo/)).toHaveCount(0);
+    await expect(s.getByText('Sin registrar')).toHaveCount(0);
+    await expect(s.getByRole('button', { name: BOTON })).toHaveCount(0);
   });
 
   test('el acta no enseña precios ni viajes', async ({ page }) => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockViajes(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('row', { name: /Concesionario Norte/ }).getByRole('button', { name: 'Ver' }).click();
     const acta = page.getByRole('dialog');
     await expect(acta).toContainText('Licencias');
@@ -386,8 +482,7 @@ test.describe('FLITO — Logística · viajes adicionales', () => {
     await loginAs(page, OPERACIONES_USER);
     await mockConsola(page);
     await mockViajes(page);
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('row', { name: /Concesionario Norte/ }).getByRole('button', { name: 'Ver' }).click();
     const lineas = page.getByRole('dialog').getByRole('listitem');
     await expect(lineas).toHaveCount(3);

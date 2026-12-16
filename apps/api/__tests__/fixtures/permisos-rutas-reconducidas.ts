@@ -85,6 +85,15 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'PUT', ruta: '/interruptores/:fuente', codigo: 'tramites.sincronizacion.configurar' },
   // HU #13628: parámetros de la lectura de FLIT 1 (0241, sin siembra). Reutiliza el código del interruptor; los GET /flit1/* van fuera de la lista.
   { fichero: 'flito-sync/flito-sync-interruptores.routes.ts', metodo: 'PUT', ruta: '/flit1/parametros-lectura', codigo: 'tramites.sincronizacion.configurar' },
+  // Épica #14596 (bloque 3): interruptor del detector de adquirido (0332, sin siembra). Reutiliza el código del interruptor; el GET /detector-adquirido va fuera de la lista.
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/interruptor', codigo: 'procesos_automaticos.corridas.configurar' },
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/detector-adquirido/hora', codigo: 'procesos_automaticos.corridas.configurar' },
+  // Épica #14596 (bloque 5): reintento manual del detector; misma función, sin siembra.
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'POST', ruta: '/detector-adquirido/reintento', codigo: 'procesos_automaticos.corridas.configurar' },
+  // Épica #14596 (bloque 6): interruptor y hora de la vigencia SOAT (0335); el GET /vigencia-soat va fuera de la lista.
+  // Épica #14596 (bloque 6, D7): las cinco del detector y de la vigencia exigen `procesos_automaticos.corridas.configurar` (0336).
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/vigencia-soat/interruptor', codigo: 'procesos_automaticos.corridas.configurar' },
+  { fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts', metodo: 'PUT', ruta: '/vigencia-soat/hora', codigo: 'procesos_automaticos.corridas.configurar' },
   // flito-parametrizacion/flito-parametrizacion.routes.ts
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/companias', codigo: 'parametrizacion.companias.listar' },
   // HU #13428 (§5-ter.1 punto 2): el PATCH decide en línea por grupo de campos.
@@ -94,6 +103,9 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/organismos', codigo: 'parametrizacion.organismos.listar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/organismos/:codigo/vigencias', codigo: 'parametrizacion.organismos.ver_vigencias' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/organismos/:codigo/modalidad', codigo: 'parametrizacion.organismos.fijar_modalidad' },
+  // Épica #14713: avance de la reconciliación, una ruta por ámbito con la lectura de ese ámbito.
+  { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/organismos/:codigo/reconciliaciones', codigo: 'parametrizacion.organismos.listar' },
+  { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/companias/:id/reconciliaciones', codigo: 'parametrizacion.companias.listar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'PATCH', ruta: '/organismos/:codigo', codigo: 'parametrizacion.organismos.editar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'GET', ruta: '/tarifas', codigo: 'parametrizacion.tarifas.listar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/tarifas', codigo: 'parametrizacion.tarifas.crear' },
@@ -106,10 +118,13 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/servicios-adicionales', codigo: 'parametrizacion.servicios_adicionales.crear' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'PATCH', ruta: '/servicios-adicionales/:id', codigo: 'parametrizacion.servicios_adicionales.editar' },
   { fichero: 'flito-parametrizacion/flito-parametrizacion.routes.ts', metodo: 'POST', ruta: '/servicios-adicionales/:id/baja', codigo: 'parametrizacion.servicios_adicionales.dar_de_baja' },
-  // flito-compuerta/flito-compuerta.routes.ts
-  { fichero: 'flito-compuerta/flito-compuerta.routes.ts', metodo: 'GET', ruta: '/', codigo: 'compuerta.cola.ver' },
-  { fichero: 'flito-compuerta/flito-compuerta.routes.ts', metodo: 'GET', ruta: '/:tramiteId', codigo: 'compuerta.tramite.ver' },
-  { fichero: 'flito-compuerta/flito-compuerta.routes.ts', metodo: 'POST', ruta: '/:tramiteId/entregar', codigo: 'compuerta.tramite.entregar' },
+  // flito-lotes/flito-lotes.routes.ts — Épica #14782 (ADR-0057): reemplaza la compuerta retirada (y su «Entregar»).
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'tramites.lotes.generar' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/', codigo: 'tramites.lotes.generar' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/:loteId/anular', codigo: 'tramites.lotes.generar' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'GET', ruta: '/', codigo: 'tramites.lotes.ver' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'GET', ruta: '/:loteId', codigo: 'tramites.lotes.ver' },
+  { fichero: 'flito-lotes/flito-lotes.routes.ts', metodo: 'POST', ruta: '/:loteId/items/buscar', codigo: 'tramites.lotes.ver' },
   // flito-bolsas/flito-bolsas.routes.ts
   { fichero: 'flito-bolsas/flito-bolsas.routes.ts', metodo: 'GET', ruta: '/consolidado', codigo: 'bolsas.consolidado.ver' },
   { fichero: 'flito-bolsas/flito-bolsas.routes.ts', metodo: 'GET', ruta: '/riesgo', codigo: 'bolsas.riesgo.ver' },
@@ -133,6 +148,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-bolsas/flito-bolsas.catalogo.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/reactivar', codigo: 'bolsas.bolsa.inactivar' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo.routes.ts', metodo: 'GET', ruta: '/bolsa/:bolsaId/movimientos', codigo: 'bolsas.movimientos.ver' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/recargas', codigo: 'bolsas.recarga.registrar' },
+  { fichero: 'flito-bolsas/flito-bolsas.catalogo.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/recuperar/preview', codigo: 'bolsas.bolsa.editar' },
+  { fichero: 'flito-bolsas/flito-bolsas.catalogo.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/recuperar/aplicar', codigo: 'bolsas.bolsa.editar' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo.routes.ts', metodo: 'GET', ruta: '/bolsa/:bolsaId/cierres', codigo: 'bolsas.cierres.ver' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/cierres', codigo: 'bolsas.cierre.crear' },
   // flito-bolsas/flito-bolsas.catalogo-transito.routes.ts — HU #13907 (ADR-0029, Q3)
@@ -144,6 +161,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/reactivar', codigo: 'bolsas.transito.inactivar' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts', metodo: 'GET', ruta: '/bolsa/:bolsaId/movimientos', codigo: 'bolsas.transito.ver_movimientos' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/recargas', codigo: 'bolsas.transito.cargar' },
+  { fichero: 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/recuperar/preview', codigo: 'bolsas.transito.editar' },
+  { fichero: 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/recuperar/aplicar', codigo: 'bolsas.transito.editar' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts', metodo: 'GET', ruta: '/bolsa/:bolsaId/cierres', codigo: 'bolsas.transito.cierres.ver' },
   { fichero: 'flito-bolsas/flito-bolsas.catalogo-transito.routes.ts', metodo: 'POST', ruta: '/bolsa/:bolsaId/cierres', codigo: 'bolsas.transito.cierre.crear' },
   // flito-revisiones/flito-revisiones.routes.ts
@@ -187,6 +206,11 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #14664: corregir o reintentar número/fecha/avalúo — mismo permiso que certificar.
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'PATCH', ruta: '/:id/documento-factura', codigo: 'impuestos.tramite.certificar' },
   { fichero: 'flito-impuestos/flito-impuestos.documento-factura.routes.ts', metodo: 'POST', ruta: '/:id/documento-factura/reintentar', codigo: 'impuestos.tramite.certificar' },
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje. Lectura con la función de la cola; escritura
+  // nace en el árbol (0330, solo `admin`).
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'GET', ruta: '/', codigo: 'impuestos.cola.ver' },
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'POST', ruta: '/', codigo: 'impuestos.clases_bajo_cilindraje.editar' },
+  { fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts', metodo: 'DELETE', ruta: '/:id', codigo: 'impuestos.clases_bajo_cilindraje.editar' },
   { fichero: 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts', metodo: 'POST', ruta: '/:id/recibos/reemplazar-pago', codigo: 'impuestos.recibos.reemplazar' },
   // Certificar sin trámite (épica #14163): sub-router propio, una sola operación `gestionar`.
   { fichero: 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts', metodo: 'GET', ruta: '/certificacion-directa/catalogo', codigo: 'impuestos.certificacion_directa.gestionar' },
@@ -217,6 +241,8 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/facetas', codigo: 'tramites.cola.filtrar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/historial', codigo: 'tramites.tramite.ver_historial' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/soportes', codigo: 'tramites.tramite.ver_soportes' },
+  // Épica #14713: la factura de venta desde el trámite, con la misma función que sus soportes.
+  { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'GET', ruta: '/:id/factura-venta', codigo: 'tramites.tramite.ver_soportes' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/soportes/zip', codigo: 'tramites.soportes.descargar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/crear-empresa', codigo: 'tramites.empresa.crear' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/demo', codigo: 'tramites.demo.sembrar' },
@@ -233,7 +259,6 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Épica #14783 (ADR-0052): reemplazar/eliminar soportes; nace en el árbol (solo `admin`, 0324 provisional).
   { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/reemplazar', codigo: 'tramites.soportes.cambiar' },
   { fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts', metodo: 'POST', ruta: '/:id/soportes/:soporteId/eliminar', codigo: 'tramites.soportes.cambiar' },
-  { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/entregar', codigo: 'tramites.tramite.entregar' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/desbloquear-autogestion', codigo: 'tramites.autogestion.desbloquear' },
   { fichero: 'flito-tramites/flito-tramites.routes.ts', metodo: 'POST', ruta: '/:id/revocar-autogestion', codigo: 'tramites.autogestion.revocar' },
   // flito-tablero/flito-tablero.routes.ts
@@ -290,6 +315,61 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-motivos.routes.ts', metodo: 'POST', ruta: '/', codigo: 'logistica.motivos.gestionar' },
   { fichero: 'flito-logistica/flito-logistica-motivos.routes.ts', metodo: 'PATCH', ruta: '/:id', codigo: 'logistica.motivos.gestionar' },
   { fichero: 'flito-logistica/flito-logistica-motivos.routes.ts', metodo: 'PATCH', ruta: '/:id/estado', codigo: 'logistica.motivos.gestionar' },
+  // Épica #15055, B1a (ADR-0063): catálogo de documentos que se recogen, misma función.
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'GET', ruta: '/', codigo: 'logistica.motivos.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'POST', ruta: '/', codigo: 'logistica.motivos.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'PATCH', ruta: '/:id', codigo: 'logistica.motivos.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts', metodo: 'PATCH', ruta: '/:id/estado', codigo: 'logistica.motivos.gestionar' },
+  // Épica #15021 (ADR-0062): la recogida del día.
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/hoy', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/hoy/buscar', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/documentos/acciones', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/proveedores/:proveedorId/mensajeros', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/envios', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'PUT', ruta: '/ots/:otId/mensajero', codigo: 'logistica.recogida.asignar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/devoluciones', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/ots/:otId/liberar', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/parametros', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'PUT', ruta: '/parametros', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/festivos', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/festivos', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'DELETE', ruta: '/festivos/:fecha', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/organismos', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'PUT', ruta: '/organismos/:codigo/en-ruta', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/cierres-historicos/:tramiteId/reabrir', codigo: 'logistica.recogida.operar' },
+  // Épica #15021 (bloque 4, 0366): la libreta de direcciones de entrega por compañía.
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'GET', ruta: '/companias', codigo: 'logistica.direcciones.ver' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId', codigo: 'logistica.direcciones.ver' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/companias/:companiaId', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'PATCH', ruta: '/:id', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/:id/predeterminada', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts', metodo: 'POST', ruta: '/:id/desactivar', codigo: 'logistica.direcciones.gestionar' },
+  // Épica #15021, bloque 2: la ruta del mensajero (sin función nueva).
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/items/:itemId/marcar', codigo: 'logistica.recogida.confirmar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/ots/:otId/extras', codigo: 'logistica.documento.escanear' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/ots/:otId/cerrar', codigo: 'logistica.recogida.confirmar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/novedades', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/novedades/:id/resolver', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'GET', ruta: '/ots/:otId/items', codigo: 'logistica.recogida.ver' },
+  // Épica #15055, B2 (ADR-0064): el muro de la cuenta (sin función nueva).
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/muro/buscar', codigo: 'logistica.recogida.ver' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/muro/agregar', codigo: 'logistica.recogida.operar' },
+  { fichero: 'flito-logistica/flito-logistica-recogida.routes.ts', metodo: 'POST', ruta: '/muro/quitar', codigo: 'logistica.recogida.operar' },
+  // Épica #15021, bloque 5: el historial por placa (sin función nueva: `logistica.documento.ver`).
+  { fichero: 'flito-logistica/flito-logistica-historial.routes.ts', metodo: 'POST', ruta: '/buscar', codigo: 'logistica.consola.ver' },
+  // Épica #15021 (N2, 0368): la API de FLIT.
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'GET', ruta: '/en-camino', codigo: 'logistica.consola.ver' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'GET', ruta: '/en-flit', codigo: 'logistica.consola.ver' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId/mensajeros', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/recepciones', codigo: 'logistica.flit.recibir' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/recepciones/correo', codigo: 'logistica.flit.recibir' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/entregas-programadas', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/salidas-externas', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/lineas/aplicar-tarifa', codigo: 'logistica.traslado.registrar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/traslados/:id/entregado-transportadora', codigo: 'logistica.actas.entregar' },
+  // N2 (servicios), en línea: `guardar: true` agrega a la libreta (también en la paquetería de `POST /salidas-externas`).
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/entregas-programadas', condicion: 'guardarDireccion', codigo: 'logistica.direcciones.gestionar' },
+  { fichero: 'flito-logistica/flito-logistica-flit.routes.ts', metodo: 'POST', ruta: '/salidas-externas', condicion: 'guardarDireccion', codigo: 'logistica.direcciones.gestionar' },
   // flito-conciliacion/flito-conciliacion.routes.ts
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'POST', ruta: '/boletas', codigo: 'conciliacion.boleta.cargar' },
   { fichero: 'flito-conciliacion/flito-conciliacion.routes.ts', metodo: 'GET', ruta: '/boletas', codigo: 'conciliacion.boletas.listar' },
@@ -423,9 +503,20 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // HU #13428 (AC3): Perfil — la contraseña propia (en línea) y los datos propios. Antes no tenían guarda (cualquiera).
   { fichero: 'users/users.routes.ts', metodo: 'PATCH', ruta: '/:id/password', condicion: 'propia', codigo: 'perfil.contrasena.cambiar' },
   { fichero: 'auth/auth.routes.ts', metodo: 'GET', ruta: '/perfil', codigo: 'perfil.datos.ver' },
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): la autogestión del MFA propio. El estado reutiliza
+  // `perfil.datos.ver`; las mutaciones piden `perfil.mfa.gestionar` (función propia, sembrada por la 0350).
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'GET', ruta: '/', codigo: 'perfil.datos.ver' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/vincular', codigo: 'perfil.mfa.gestionar' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/vincular/confirmar', codigo: 'perfil.mfa.gestionar' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/rotar', codigo: 'perfil.mfa.gestionar' },
+  { fichero: 'auth/auth-mfa.routes.ts', metodo: 'POST', ruta: '/desactivar', codigo: 'perfil.mfa.gestionar' },
   // HU #12171 — el historial de cambios: dos rutas nuevas con codigo propio (admin y auditor).
   { fichero: 'users/users.routes.ts', metodo: 'GET', ruta: '/auditoria', codigo: 'usuarios.auditoria.ver' },
   { fichero: 'users/users.routes.ts', metodo: 'GET', ruta: '/auditoria/titulares', codigo: 'usuarios.auditoria.filtrar' },
+  // Épica #14706 (ADR-0059 D7): administración del doble factor de otro usuario; reutilizan códigos existentes (sin siembra).
+  { fichero: 'users/users.routes.ts', metodo: 'POST', ruta: '/:id/mfa/restablecer', codigo: 'usuarios.sesiones.invalidar' },
+  { fichero: 'users/users.routes.ts', metodo: 'PUT', ruta: '/:id/mfa/exigencia', codigo: 'usuarios.usuario.editar' },
+  { fichero: 'users/users.routes.ts', metodo: 'POST', ruta: '/:id/mfa/desactivar', codigo: 'usuarios.usuario.editar' },
 
   // ── Oleada 6 — permisos/ (HU #12084: `GET /funciones` reconducida + 6 rutas nuevas de roles) ──
   // permisos/permisos.routes.ts
@@ -450,16 +541,23 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'GET', ruta: '/', codigo: 'comprobantes.cola.ver' },
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'GET', ruta: '/:id', codigo: 'comprobantes.comprobante.ver' },
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'GET', ruta: '/:id/archivo', codigo: 'comprobantes.archivo.descargar' },
+  { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'GET', ruta: '/movimientos-bolsa/:movimientoId/archivo', codigo: 'comprobantes.archivo.descargar' },
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/:id/releer', codigo: 'comprobantes.comprobante.releer' },
   // HU #12629 — F2 #12606: buscar trámites, aplicar y descartar (+3; 0201).
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/tramites/buscar', codigo: 'comprobantes.tramites.buscar' },
+  { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/aplicar-masivo', codigo: 'comprobantes.comprobante.aplicar' },
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/:id/aplicar', codigo: 'comprobantes.comprobante.aplicar' },
+  { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/descartar-masivo', codigo: 'comprobantes.comprobante.descartar' },
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/:id/descartar', codigo: 'comprobantes.comprobante.descartar' },
   // HU #12654 — F3 #12607: aceptar la diferencia (+1; 0202).
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/:id/diferencia/aceptar', codigo: 'comprobantes.diferencia.aceptar' },
   // HU #13903: desaplicar y reemplazar (partida: aplicar).
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/:id/desaplicar', codigo: 'comprobantes.comprobante.desaplicar' },
   { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/:id/reemplazar', codigo: 'comprobantes.comprobante.reemplazar' },
+  // Bug #15068: reclasificar (partida: aplicar) y el listado por body (partida: la cola).
+  { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/reclasificar-preview', codigo: 'comprobantes.comprobante.reclasificar' },
+  { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/reclasificar', codigo: 'comprobantes.comprobante.reclasificar' },
+  { fichero: 'flito-comprobantes/flito-comprobantes.routes.ts', metodo: 'POST', ruta: '/buscar', codigo: 'comprobantes.cola.ver' },
 
   // ── HU #12619 — flito-logistica/flito-logistica-viajes.routes.ts (fichero hermano, nace reconducido; 3 rutas) ──
   { fichero: 'flito-logistica/flito-logistica-viajes.routes.ts', metodo: 'GET', ruta: '/tramites/:tramiteId/viajes', codigo: 'logistica.viajes.ver' },
@@ -467,6 +565,10 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-logistica/flito-logistica-viajes.routes.ts', metodo: 'DELETE', ruta: '/tramites/:tramiteId/viajes/:viajeId', codigo: 'logistica.viajes.quitar' },
   // HU #14127 — registro masivo: misma función que el individual.
   { fichero: 'flito-logistica/flito-logistica-viajes.routes.ts', metodo: 'POST', ruta: '/viajes/masivo', codigo: 'logistica.viajes.registrar' },
+  // Épica #15055, B3 (ADR-0065): las causales y los proveedores del registro, con la misma función.
+  { fichero: 'flito-logistica/flito-logistica-viajes.routes.ts', metodo: 'GET', ruta: '/viajes/opciones', codigo: 'logistica.viajes.registrar' },
+  // Épica #15055, B3 PR 2 (ADR-0065): mes del proveedor; reutiliza `finanzas.reporte_costos.ver`.
+  { fichero: 'flito-logistica/flito-logistica-viajes.routes.ts', metodo: 'POST', ruta: '/viajes/mes/buscar', codigo: 'finanzas.reporte_costos.ver' },
 
   // ── HU #13421 (ADR-0023) — legacy pesv/, drivers/, jornadas/ y rum/ (76 guardas) ──
   // Varias rutas comparten código (transitorio «Administrar <ítem>»): la matriz comprueba, ruta a ruta,
@@ -861,4 +963,66 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   { fichero: 'flito-torre/flito-torre.tableros.routes.ts', metodo: 'POST', ruta: '/financiera/bolsas', codigo: 'torre.tablero_financiero.ver' },
   { fichero: 'flito-torre/flito-torre.tableros.routes.ts', metodo: 'POST', ruta: '/financiera/facturacion/exportar', codigo: 'torre.tablero_financiero.ver' },
   { fichero: 'flito-torre/flito-torre.tableros.routes.ts', metodo: 'POST', ruta: '/financiera/bolsas/exportar', codigo: 'torre.tablero_financiero.ver' },
+  // Épica #14548 (ADR-0051, bloque A): el visor de consumo de IA (solo lectura; `exigirFuncion` por ruta).
+  { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'GET', ruta: '/catalogos', codigo: 'ia_consumo.registros.ver' },
+  { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/buscar', codigo: 'ia_consumo.registros.ver' },
+  { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'GET', ruta: '/registros/:id', codigo: 'ia_consumo.registros.ver' },
+  // Bloque B: la exportación (primera guarda `ia_consumo.registros.ver`, después `ia_consumo.registros.exportar`) y el contenido.
+  { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/exportar', codigo: 'ia_consumo.registros.ver' },
+  { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/:id/contenido', codigo: 'ia_consumo.contenido.ver' },
+  // Épica #14682 (ADR-0058, B1): el enlace de la torre de control por cliente (exclusiva de `admin`, absorbida por `accion.clientes.torre_cliente`).
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'GET', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'PUT', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/enlace/regenerar', codigo: 'clients.torre_cliente.gestionar' },
+  // B3 (decisión de David 2026-12-09): el Administrador descarga el Excel de la torre del cliente desde la ficha.
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/exportar', codigo: 'clients.torre_cliente.gestionar' },
+  // Épica #14712: envío automático de soportes por correo; las cuatro nacen en el árbol (0346, `accion.envios.*` y
+  // `accion.envios_config.configurar`, a `admin`).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/probar', codigo: 'envio_soportes.config.probar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/enviar', codigo: 'envio_soportes.envios.enviar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/avisos', codigo: 'envio_soportes.avisos.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/avisos/:id/reconocer', codigo: 'envio_soportes.avisos.reconocer' },
+  // Bloques 3–5: configuración, bandeja, registro y reenvío (nacen en el árbol, 0346).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/ajustes', codigo: 'envio_soportes.ajustes.gestionar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/ajustes', codigo: 'envio_soportes.ajustes.gestionar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/companias', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/usuarios-prueba', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/estado', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId/historial', codigo: 'envio_soportes.config.historial' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.compania.editar_correos' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/bandeja/buscar', codigo: 'envio_soportes.bandeja.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/tramites/:tramiteId/envios', codigo: 'envio_soportes.registro.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/reenviar', codigo: 'envio_soportes.envios.reenviar' },
+  // Épica #14911 (ADR-0061): ficha «Cliente 360»; nacen en el árbol (0351, `accion.clientes_360.*`, a `admin`).
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'GET', ruta: '/clientes', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'POST', ruta: '/clientes/:clienteId/ficha', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'POST', ruta: '/clientes/:clienteId/detalle', codigo: 'clients.clientes_360.detalle' },
+  // Épica #14911 (ADR-0061, PR b): rutina de la ficha (0355) e informes a clientes (0354); nacen en el árbol, a `admin`.
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'GET', ruta: '/clientes/:clienteId/rutina', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'PUT', ruta: '/clientes/:clienteId/rutina', codigo: 'clients.clientes_360.rutina_editar' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'DELETE', ruta: '/clientes/:clienteId/rutina/:filaId', codigo: 'clients.clientes_360.rutina_editar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/clientes', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/modelos', codigo: 'informes.modelos.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/modelos', codigo: 'informes.modelos.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/modelos/:id', codigo: 'informes.modelos.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/modelos/:id', codigo: 'informes.modelos.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/buscar', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes', codigo: 'informes.informe.generar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id/pdf', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/informes/:id/hallazgos', codigo: 'informes.informe.generar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/:id/confirmar', codigo: 'informes.informe.generar' },  // Épica #14911 (ADR-0061, PR c1): envío y programaciones (0357).
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id/envio', codigo: 'informes.informe.enviar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/:id/enviar', codigo: 'informes.informe.enviar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones/buscar', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva de `admin`, absorbida por `accion.procesos_automaticos.descarte_masivo`, 0343).
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/previsualizar', codigo: 'descarte.masivo.ejecutar' },
+  { fichero: 'flito-descarte/flito-descarte.routes.ts', metodo: 'POST', ruta: '/ejecutar', codigo: 'descarte.masivo.ejecutar' },
 ];

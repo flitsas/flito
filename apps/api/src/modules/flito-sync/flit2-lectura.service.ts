@@ -60,7 +60,7 @@
 //        (campo `compradores`, origen 'api'). FLIT 1 no registra compradores en el historial, así que
 //        solo va un resumen: cantidad, orden y porcentaje; nunca documento, nombre ni contacto.
 // RN-17  Arranque: SOAT e impuesto por `arrancarSoatEImpuesto`, la MISMA función de FLIT 1, con sus
-//        mismas condiciones (flit_estado Asignado, compañía y organismo emparejados) más una: el
+//        mismas condiciones (flit_estado que habilita soportes, compañía y organismo emparejados) más una: el
 //        trámite tiene comprador principal. Sin él, espera sin fallar; la entrega que lo traiga arranca.
 //
 // HU #13946  Compañía inactiva (`companiaRetiene`, el mismo predicado de FLIT 1): el trámite NUEVO nace
@@ -142,10 +142,11 @@ import { flitoSyncFlit2Lectura, flitoTramites, vehicles } from '../../db/schema.
 import { loggerFor } from '../../shared/logger.js';
 import { companiaPorNit } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import {
-  arrancarSoatEImpuesto, companiaRetiene, escribirTramite, esAsignado, fechaValida, leerCompradores, reemplazarCompradores, registrarDiferencias,
+  arrancarSoatEImpuesto, companiaRetiene, escribirTramite, fechaValida, leerCompradores, reemplazarCompradores, registrarDiferencias,
   resolverOrganismoDeFlit, upsertVehiculo, type ContadoresArranque, type ValorTramite, type VehiculoFlit,
 } from './flito-sync.service.js';
 import { gestorSiViene } from './solo-si-cambia.js';
+import { habilitaSoportes } from '../flito-tramites/flito-tramites.soportes.js';
 import {
   compradoresDesdeFlit2, ESTADOS_SIN_ESTADO_FLITO, estadoDesdeFlit2, familiaATipoTramite, tipoPropiedadPorConteo,
 } from './flit2-mapeo.js';
@@ -220,6 +221,13 @@ export function parcialDe(e: unknown): Flit2LecturaResultado | null {
 
 /** Texto que no cabe en su columna se descarta a null (truncar cambia el dato). */
 const acotado = (v: string | null, max: number): string | null => (v && v.length <= max ? v : null);
+
+/**
+ * El gestor, en tres estados (Épica #14713): `undefined` (no vino) y `null` (vino vacío) pasan tal cual; lo que
+ * no cabe en su columna cuenta como ausente (`undefined`): un dato mal formado no borra el guardado.
+ */
+const gestorAcotado = (v: string | null | undefined, max: number): string | null | undefined =>
+  (v === undefined || v === null || v.length <= max ? v : undefined);
 
 /** Placa a escribir en el vehículo: la que llega o, si viene null, la que ya conocíamos (RN-04). */
 async function placaConocida(tx: Tx, vin: string, placa: string | null): Promise<string | null> {
@@ -372,8 +380,8 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
     facturaVentaFlitId: facturaAdjuntoId,
     fechaAprobacion: fechaValida(it.fechaAprobacion),
     fechaCreacionFlit: fechaValida(it.fechaCreacion),
-    // Gestor: ausente/vacío no pisa con null lo guardado; enmascarado (RN-19, sin el scope PII) no se escribe. Anchos 200 / 254.
-    ...(modo.conPii ? gestorSiViene(acotado(it.nombreGestor, 200), acotado(it.correoGestor, 254)) : {}),
+    // Gestor (Épica #14713): ausente conserva, vacío explícito limpia; enmascarado (RN-19, sin el scope PII) no se escribe. Anchos 200 / 254.
+    ...(modo.conPii ? gestorSiViene(gestorAcotado(it.nombreGestor, 200), gestorAcotado(it.correoGestor, 254)) : {}),
     flitRaw: it.raw,
     processStatus: porId?.processStatus ?? null,
     plateComplete,
@@ -403,7 +411,7 @@ async function aplicarItem(tx: Tx, it: ItemFlit2, r: Contadores, ahora: Date, mo
   // RN-17: las mismas condiciones y la misma función que FLIT 1, más el comprador principal.
   // RN-19: enmascarado, no arranca (espera la relectura, RN-20).
   // HU #13946 (RN-RET-1/3): un retenido, o cualquiera con la compañía inactiva, no arranca.
-  if (modo.conPii && esAsignado(row.flitEstado ?? '') && compania && organismo && tienePrincipal
+  if (modo.conPii && habilitaSoportes(row.flitEstado) && compania && organismo && tienePrincipal
     && !row.retenido && !companiaRetiene(compania)) {
     vin ??= (await tx.select({ vin: vehicles.vin }).from(vehicles).where(eq(vehicles.id, vehiculoId)).limit(1))[0]?.vin ?? null;
     if (!vin) return; // un vehículo sin VIN no puede llevar SOAT (el SOAT va por VIN, RN-01 de FLIT 1)

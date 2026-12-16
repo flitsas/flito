@@ -185,7 +185,9 @@ describe('reparto de la Torre (plegadas las migraciones)', () => {
       const fuera = de(rol).filter((f) => !f.includes('torre')).sort();
       // Épica #14678: la 0315 les da `menu.gerencial` (la Torre cuelga ahora de Gerencial).
       expect(fuera.filter((f) => !['menu.general', 'menu.gerencial', 'menu.administracion', 'menu.perfil'].includes(f))).toEqual([
-        'accion.dr_flit.ver_manuales', 'accion.perfil.cambiar_contrasena', 'accion.perfil.ver_datos', 'pagina.flito_dr_flit', 'pagina.perfil',
+        // Épica #14706: + «Gestionar mi MFA» (la 0350 la da a todo rol con Perfil; revocable, no universal).
+        'accion.dr_flit.ver_manuales', 'accion.perfil.cambiar_contrasena', 'accion.perfil.gestionar_mfa', 'accion.perfil.ver_datos',
+        'pagina.flito_dr_flit', 'pagina.perfil',
       ]);
     }
   });

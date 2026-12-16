@@ -10,7 +10,7 @@ vi.mock('../../src/db/client.js', () => ({
 
 beforeEach(() => selectMock.mockReset());
 
-const { carpetaDe, modalidadVigente, umbralPara } = await import(
+const { carpetaDe, modalidadVigente, organismoAutogestionaSql, umbralPara } = await import(
   '../../src/modules/flito-parametrizacion/flito-parametrizacion.service.js'
 );
 
@@ -27,6 +27,24 @@ describe('modalidadVigente', () => {
   it('con vigencia abierta → su modalidad', async () => {
     selectMock.mockReturnValueOnce(chain([{ modalidad: 'requiere_gestion' }]));
     expect(await modalidadVigente('11001')).toBe('requiere_gestion');
+  });
+
+  it('Épica #14713: con un lector (la tx del guardado) lee por él y no por el `db` global', async () => {
+    const lector = { select: vi.fn(() => chain([{ modalidad: 'requiere_gestion' }])) };
+    expect(await modalidadVigente('11001', lector as never)).toBe('requiere_gestion');
+    expect(lector.select).toHaveBeenCalledTimes(1);
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('organismoAutogestionaSql (Épica #14713)', () => {
+  it('autogestiona = hay organismo y NO tiene vigencia abierta en requiere_gestion (sin vigencia cuenta como autogestionado)', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const { sql } = await import('drizzle-orm');
+    const q = new PgDialect().sqlToQuery(organismoAutogestionaSql(sql.raw('t.organismo_codigo')));
+    expect(q.sql).toMatch(/t\.organismo_codigo IS NOT NULL AND NOT EXISTS/);
+    expect(q.sql).toContain('v.hasta IS NULL');
+    expect(q.params).toEqual(['requiere_gestion']);
   });
 });
 

@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, MENSAJERO_USER, OPERACIONES_USER } from '../helpers/auth';
+import { abrirTramites } from '../helpers/consolaLogistica';
 
 // HU #14121 — «En FLIT» se ve en la consola (chip + filtro) y en Mi ruta (LT pendiente de firma).
 // El backend está mockeado; se verifica el cableado de la UI.
@@ -29,7 +30,8 @@ test.describe('FLITO — Logística · En FLIT (HU #14121)', () => {
     await page.route(/\/api\/flito\/logistica\/buscar$/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [FILA_EN_FLIT], total: 1, page: 1, pageSize: 50 }) }));
 
-    await page.goto('/flito/logistica');
+    // Épica #15021 (bloque 5): la tabla de trámites vive en «Historial › Todos los trámites aprobados».
+    await abrirTramites(page);
     await expect(page.getByRole('button', { name: 'En FLIT' })).toBeVisible();
     await expect(page.getByRole('row', { name: /QOX858/ }).getByText('En FLIT')).toBeVisible();
     await expect(page.getByRole('row', { name: /QOX858/ }).getByText('Pendiente')).toHaveCount(0);

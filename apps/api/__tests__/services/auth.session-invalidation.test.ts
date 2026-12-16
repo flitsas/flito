@@ -130,8 +130,10 @@ describe('Auth · invalidación automática de sesiones JWT', () => {
 
 describe('PATCH /users/:id invalida sesiones cuando cambia role/allowedPages', () => {
   it('cambiar role → updates incluye sessionInvalidatedAt', async () => {
-    selectMock.mockReturnValueOnce(chain([{ s: null }]));        // middleware
-    selectMock.mockReturnValueOnce(chain([{ id: 6, role: 'lider_pesv' }])); // before
+    // Épica #14706 (D8): con la puerta de sesión ya en caché (pruebas previas del archivo) esta fila la lee el handler
+    // como `before`; lleva correo para que el PATCH no se rechace por «usuario sin correo».
+    selectMock.mockReturnValueOnce(chain([{ s: null, email: 'edison@flit.test' }]));        // middleware
+    selectMock.mockReturnValueOnce(chain([{ id: 6, role: 'lider_pesv', email: 'edison@flit.test' }])); // before (Épica #14706, D8: con correo)
     selectMock.mockReturnValueOnce(chain([{ id: 6 }])); // HU #12084: lock de la población administradora (FOR UPDATE), primero en la tx
     selectMock.mockReturnValueOnce(chain([{ id: 6, role: 'lider_pesv', allowedPages: [] }])); // antes, dentro de la tx con FOR UPDATE (HU #12171)
     selectMock.mockReturnValueOnce(chain([])); // organismos del usuario, dentro de la tx (HU #12053)
@@ -155,8 +157,8 @@ describe('PATCH /users/:id invalida sesiones cuando cambia role/allowedPages', (
   });
 
   it('cambiar solo nombre → NO bumpea sessionInvalidatedAt', async () => {
-    selectMock.mockReturnValueOnce(chain([{ s: null }]));
-    selectMock.mockReturnValueOnce(chain([{ id: 6, role: 'admin' }]));
+    selectMock.mockReturnValueOnce(chain([{ s: null, email: 'edison@flit.test' }])); // ver la nota de la prueba anterior
+    selectMock.mockReturnValueOnce(chain([{ id: 6, role: 'admin', email: 'edison@flit.test' }])); // Épica #14706 (D8): con correo
     selectMock.mockReturnValueOnce(chain([{ id: 6, role: 'admin', allowedPages: [] }])); // antes, dentro de la tx con FOR UPDATE (HU #12171)
     selectMock.mockReturnValueOnce(chain([])); // organismos del usuario, dentro de la tx (HU #12053)
     selectMock.mockReturnValueOnce(chain([])); // funciones del usuario, dentro de la tx (HU #12087)

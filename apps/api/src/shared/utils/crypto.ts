@@ -525,6 +525,54 @@ export function decryptFlit2Secret(bundle: CipherBundle, aadParts: AadParts): st
   return Buffer.concat([decipher.update(bundle.cipher), decipher.final()]).toString('utf8');
 }
 
+// ============================================================================
+// Doble factor TOTP — keyspace propio del secreto de `user_mfa` (Épica #14706, ADR-0059 D2)
+// ============================================================================
+// Llave dedicada `MFA_ENC_KEY`, mismo criterio que FLIT 2 (ADR-0002): SIN derivación de respaldo en desarrollo.
+// Ausente o inválida → `MfaEncKeyError` (la ruta responde 503; el login sin MFA sigue igual). La AAD la arma
+// `modules/auth/mfa/mfa-cifrado.ts`: `user_mfa|secreto|<userId>|<aadNonce>|<v>`.
+
+const MFA_KEY_VERSION_CURRENT = 1;
+
+/** El ambiente no tiene `MFA_ENC_KEY` (o es inválida). Mensaje apto para el usuario: no nombra la variable. */
+export class MfaEncKeyError extends Error {
+  constructor() {
+    super('El doble factor no está configurado en este ambiente. Comunícate con el administrador.');
+    this.name = 'MfaEncKeyError';
+  }
+}
+
+/** Llave maestra del doble factor (también la base del HKDF de los códigos de respaldo). */
+export function loadMfaKey(version: number = MFA_KEY_VERSION_CURRENT): Buffer {
+  const hexLlave = env.MFA_ENC_KEY;
+  if (version !== MFA_KEY_VERSION_CURRENT || !hexLlave || !/^[0-9a-fA-F]{64}$/.test(hexLlave)) throw new MfaEncKeyError();
+  const buf = Buffer.from(hexLlave, 'hex');
+  try {
+    assertSufficientEntropy(buf);
+  } catch {
+    throw new MfaEncKeyError();
+  }
+  return buf;
+}
+
+export function encryptMfaSecret(plain: Buffer, aadParts: AadParts): CipherBundle {
+  const keyVersion = MFA_KEY_VERSION_CURRENT;
+  const key = loadMfaKey(keyVersion);
+  const iv = crypto.randomBytes(12);
+  const cipherObj = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipherObj.setAAD(buildAad(aadParts, keyVersion));
+  const cipher = Buffer.concat([cipherObj.update(plain), cipherObj.final()]);
+  return { cipher, iv, authTag: cipherObj.getAuthTag(), keyVersion };
+}
+
+export function decryptMfaSecret(bundle: CipherBundle, aadParts: AadParts): Buffer {
+  const key = loadMfaKey(bundle.keyVersion);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, bundle.iv);
+  decipher.setAAD(buildAad(aadParts, bundle.keyVersion));
+  decipher.setAuthTag(bundle.authTag);
+  return Buffer.concat([decipher.update(bundle.cipher), decipher.final()]);
+}
+
 /**
  * Normaliza un documento (cédula/NIT) eliminando todo lo que no sea dígito.
  * Acepta inputs como "1.036.640.908", " 1036640908 ", "CC 1036640908".

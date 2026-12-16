@@ -141,7 +141,10 @@ describe('AC1 — despachar viaje registrado: LT despachado, líneas y traslado 
     txCiclo();
     const r = await despacharTraslado(TR, { mensajeroId: 9 }, ctxAdmin);
     expect(r.estado).toBe('en_ruta');
-    expect(firmasDe('entrega')).toHaveLength(0);
+    // Épica #15021 (ADR-0062 (e)): sin imagen, el despacho graba la firma de la sesión de quien despacha.
+    const firmas = firmasDe('entrega');
+    expect(firmas).toHaveLength(1);
+    expect(firmas[0].valores).toMatchObject({ rol: 'entrega', modo: 'sesion', firmaStorageKey: null, usuarioId: 1, nombre: 'op' });
   });
 });
 
@@ -268,6 +271,8 @@ describe('AC6 — anular tras despachar → 409', () => {
 describe('AC7 — reversa de LT entregada: línea anulado + evento tipificado', () => {
   it('marca la línea anulado, conserva precio y deja tipo reversa', async () => {
     selectMock.mockReturnValueOnce(chain([{ id: D1, estado: 'entregado', companiaId: null }]));
+    // Épica #15021, decisión A: relectura del estado con el documento bloqueado (`gestion_cliente` no se revierte).
+    selectMock.mockReturnValueOnce(chain([{ estado: 'entregado' }]));
     selectMock.mockReturnValueOnce(chain([{ id: 'lin-1', trasladoId: TR, estado: 'entregado', precio: '18500.00' }]));
     selectMock.mockReturnValueOnce(chain([{ id: D1, estado: 'entregado' }]));
     await reversar(D1, 'clasificado', 'error de entrega', ctxAdmin);

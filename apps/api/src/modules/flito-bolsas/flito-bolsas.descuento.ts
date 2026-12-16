@@ -17,7 +17,8 @@
 //         quita junto con la fila de `flito_excepciones_autogestion`; logística: la fila viva, vía
 //         `gestionaLogistica` + `excepcionLogisticaViva`—. Además, el SOAT del canal cliente
 //         (`flito_soat.origen = 'cliente'`) siempre descuenta (AC11). Impuesto: SOLO el eje compañía; la
-//         modalidad del organismo es asunto de la bolsa de tránsito (HU-G). Derecho, trámite digital y
+//         modalidad del organismo NO interviene (Bug #15068: solo decide si el impuesto se solicita, no el costo;
+//         el lado tránsito descuenta aunque el organismo esté autogestionado). Derecho, trámite digital y
 //         servicios adicionales no tienen autogestión.
 //   RN-C5 Llave (ADR-0006): SOAT → `salida:soat:<soatId>` (la MISMA de la conciliación y la liquidación:
 //         el índice único impide el doble cobro en cualquier orden); resto → `salida:comprobante:<id>`.
@@ -224,6 +225,8 @@ export interface OpcionesDescuento {
   backfill?: boolean;
   /** Observación de los movimientos (ambos alcances); por defecto la del gancho. */
   observacion?: string;
+  /** Bug #15068: solo ese lado (recuperación por bolsa). El otro se devuelve vacío, sin omisión. */
+  soloAlcance?: 'compania' | 'transito';
 }
 
 /**
@@ -242,8 +245,8 @@ export async function descontarComprobante(
   if (!(valor > 0)) return vacio(); // pago sin valor documental: no hay importe que descontar
 
   // RN-C9: el lado compañía primero (bloquea su bolsa), después el de tránsito. Cada uno decide por su cuenta.
-  const compania = await descontarCompania(tx, c, valor, fecha, ctx, o.observacion);
-  const transito = await descontarTransito(tx, {
+  const compania = o.soloAlcance === 'transito' ? vacio() : await descontarCompania(tx, c, valor, fecha, ctx, o.observacion);
+  const transito = o.soloAlcance === 'compania' ? vacio() : await descontarTransito(tx, {
     comprobanteId: c.comprobanteId, tramiteId: c.tramiteId, concepto: c.concepto, valor, fecha, observacion: o.observacion,
   }, ctx, REGLAS);
   return unir(compania, transito);
@@ -293,12 +296,18 @@ export async function cobrarCompania(
   if (!resuelta.bolsa) return omitido(resuelta.motivo);
   const bolsa = resuelta.bolsa;
   if (c.tramiteId && await cubiertoPorLiquidacion(tx, bolsa.id, c.tramiteId, c.concepto)) return omitido('cubierto_por_liquidacion');
+  // Bug #15068: el movimiento de compañía también lleva la secretaría del trámite (antes quedaba vacía y el
+  // consumo por organismo salía «Sin organismo»). El trámite ya está bloqueado por quien llama.
+  const organismoCodigo = c.tramiteId
+    ? (await tx.select({ o: flitoTramites.organismoCodigo }).from(flitoTramites).where(eq(flitoTramites.id, c.tramiteId)).limit(1))[0]?.o ?? null
+    : null;
 
   const { movimiento, duplicado } = await asentarEnBolsa(tx, bolsa, {
     tipo: 'salida',
     origen: 'comprobante',
     valor,
     fecha,
+    organismoCodigo,
     concepto: c.concepto as ConceptoBolsa,
     tramiteId: c.tramiteId,
     comprobanteId: c.comprobanteId,

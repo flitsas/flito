@@ -4,7 +4,7 @@
 //
 //   1. **`flito_soat_verificacion_corridas`**, que sustituye a la clave de `system_kv` de la HU
 //      #12095. Aquí se mide la FORMA de las dos consultas (no su efecto: eso lo cubre
-//      `flito-soat-vigencia.cron.test.ts` con la tabla simulada) y la del upsert.
+//      `flito-adquirido-detector.cron.test.ts` con la tabla simulada) y la del upsert.
 //   2. **El delta de `GET /flito/soat`**: los tres filtros en SQL, `vencido` derivado en el servidor
 //      y la proyección que el `cliente` no recibe.
 //
@@ -55,7 +55,7 @@ const loggerFalso = {
 vi.mock('../../src/shared/logger.js', () => ({ logger: loggerFalso, loggerFor: () => loggerFalso }));
 
 const { guardarEstadoDelDia, leerEstadoDelDia } = await import(
-  '../../src/modules/flito-soat/flito-soat-vigencia.cron.js'
+  '../../src/modules/flito-adquirido-detector/flito-adquirido-detector.cron.js'
 );
 const { condicionesCola } = await import('../../src/modules/flito-soat/flito-soat.service.js');
 
@@ -223,9 +223,11 @@ describe('guardarEstadoDelDia — dos escrituras por intento, y no son la misma'
   it('ENTRADA (sin resumen): fija arranque, deja `cerrada_en` en null y no escribe totales', async () => {
     await guardarEstadoDelDia(ESTADO_BASE);
 
+    // Bloque 5: la entrada también marca el origen (`manual`), el primer latido y `fallo_interno` en falso.
     expect(upsert()).toEqual({
       dia: '2026-09-04', intento: 1, estado: 'en_curso',
       iniciadaEn: new Date('2026-09-04T05:10:00.000Z'), cerradaEn: null,
+      manual: false, latidoEn: new Date('2026-09-04T05:10:00.000Z'), falloInterno: false,
     });
     // Sin `total`/`verificados`/`cambiaron`/`fallidos`/`motivos`: el recorrido todavía no ha
     // ocurrido y los DEFAULT de la 0177 ya dicen cero. Escribir ceros aquí y totales después es lo
@@ -257,7 +259,7 @@ describe('guardarEstadoDelDia — dos escrituras por intento, y no son la misma'
     // Se lee del SQL real: `insert … on conflict (dia, intento) do update`.
     await guardarEstadoDelDia(ESTADO_BASE);
     // El espía no captura `onConflictDoUpdate`, así que la llave se comprueba donde SÍ tiene efecto
-    // observable: en `flito-soat-vigencia.cron.test.ts`, cuya tabla simulada resuelve el conflicto
+    // observable: en `flito-adquirido-detector.cron.test.ts`, cuya tabla simulada resuelve el conflicto
     // con las columnas del `target` REAL. Aquí queda el aserto de que el payload trae las dos, que es
     // condición necesaria: sin `intento` en los `values`, ningún `target` podría usarlo.
     expect(upsert()).toMatchObject({ dia: '2026-09-04', intento: 1 });

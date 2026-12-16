@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import rateLimit, { Options, ipKeyGenerator, type RateLimitInfo } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
+import { decodeJwt } from 'jose';
 import { getRedis } from '../redis.js';
 import type { Request, Response } from 'express';
 import { loggerFor } from '../logger.js';
@@ -141,6 +142,43 @@ export const authLimiter = rateLimit({
   store: makeStore('rl:auth:'),
 });
 
+/**
+ * Llave del `desafioLimiter` (Épica #14706, ADR-0059 D4): IP normalizada + huella del `sub` del desafío, decodificado
+ * SIN verificar (solo para repartir cubetas; la ruta verifica la firma). Mismo criterio que {@link authLoginKey}: los
+ * errores de una persona no frenan a sus compañeros de oficina. Sin desafío legible → solo la IP con sufijo fijo.
+ */
+function subSinVerificar(token: unknown): string | null {
+  if (typeof token !== 'string' || token.length > 4096) return null;
+  try {
+    const sub = decodeJwt(token).sub;
+    return typeof sub === 'string' && /^\d{1,12}$/.test(sub) ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+export function desafioKey(req: Request): string {
+  const ip = ipKeyGenerator(req.ip ?? '');
+  const sub = subSinVerificar((req.body as { desafio?: unknown } | undefined)?.desafio);
+  if (!sub) return `${ip}-sin-desafio`;
+  return `${ip}-${createHash('sha256').update(sub).digest('hex').slice(0, 16)}`;
+}
+
+// Pasos del desafío de login (`/api/auth/desafio/*`, rutas sin `authMiddleware`): 10 fallos por IP + usuario cada
+// 3 min. Solo cuentan los fallos (`skipSuccessfulRequests`), como el `authLimiter`. El freno por cuenta sigue siendo
+// `loginLockout.ts`: cada código malo suma ahí también.
+export const desafioLimiter = rateLimit({
+  windowMs: 3 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: desafioKey,
+  handler: frenoConRastro('desafio'),
+  message: { error: 'Demasiados intentos de verificación, espere 3 minutos' },
+  store: makeStore('rl:desafio:'),
+});
+
 // GET /metrics: 120 requests / 15 min / IP (Bug #11599). La ruta vive FUERA de `/api`, así
 // que `apiLimiter` nunca la cubrió; ahora que porta autenticación, la regla 18 de AGENTS.md
 // pide freno propio. No es contención de costo —`metricsAuth` rechaza antes de llamar a
@@ -279,6 +317,28 @@ export const drflitCasosLimiter = rateLimit({
 });
 
 /**
+ * Épica #14596, bloque 5 (D7) — reintento manual del detector de adquirido
+ * (`POST /api/flito/sync/detector-adquirido/reintento`). 4 por hora y usuario: cada uno dispara
+ * consultas al RUNT bajo demanda. Calcado de {@link drflitCasosLimiter}: cuenta SOLO los 2xx (un 409
+ * «no disponible» o un 5xx no gastan cupo). Va DESPUÉS de `exigirFuncion`.
+ */
+export const detectorReintentoLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 4,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('detector-reintento:'),
+  handler: frenoConRastro('detector-reintento'),
+  skipFailedRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode < 400,
+  message: {
+    error: 'Ya pidió varios reintentos en la última hora. Espere un rato e intente de nuevo.',
+    codigo: 'demasiados-reintentos',
+  },
+  store: makeStore('rl:detector-reintento:'),
+});
+
+/**
  * HU #13364 (AC10) — carga posterior de documentos adicionales (`POST /api/flito/soat/:id/documentos-adicionales`).
  * 30 envíos / 15 min por usuario + IP. Presupuesto PROPIO: otro público (operación y proveedor) y
  * otra ruta que el canal Cliente. Va DESPUÉS de `exigirFuncion` y ANTES de multer: quien no tiene la
@@ -293,6 +353,18 @@ export const soatDocumentosAdicionalesLimiter = rateLimit({
   handler: frenoConRastro('soat-doc-adic'),
   message: { error: 'Demasiadas cargas de documentos adicionales. Espera unos minutos e intenta de nuevo.' },
   store: makeStore('rl:soat-doc-adic:'),
+});
+
+/** Bug #14921: descarte masivo de SOAT/impuestos (admin). Previsualizar y ejecutar comparten presupuesto: 20 / 15 min / usuario. */
+export const descarteMasivoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('descarte-masivo:'),
+  handler: frenoConRastro('descarte-masivo'),
+  message: { error: 'Demasiadas operaciones de descarte masivo. Espera unos minutos e intenta de nuevo.' },
+  store: makeStore('rl:descarte-masivo:'),
 });
 
 /**
@@ -547,6 +619,21 @@ export const viajesMasivoLimiter = rateLimit({
 });
 
 /**
+ * Épica #14712: `POST /api/flito/envio-soportes/probar` y `/enviar` (correo saliente con adjuntos de hasta 25 MB y
+ * drenaje de la cola). Comparten presupuesto: 10 / min / usuario (va detrás de `authMiddleware`; llave = `sub`).
+ */
+export const envioSoportesLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('envio-soportes:'),
+  handler: frenoConRastro('envio-soportes'),
+  message: { error: 'Demasiados envíos de soportes seguidos. Espera un minuto e intenta de nuevo.' },
+  store: makeStore('rl:envio-soportes:'),
+});
+
+/**
  * `PATCH /api/users/:id/password`: 10 / 15 min / usuario autenticado (HU #13255, Feature #13254).
  *
  * La HU abre la ruta al canal externo (pantalla Perfil), y la regla 18 de AGENTS.md pide freno para
@@ -726,4 +813,88 @@ export const torrePlacaSugerirLimiter = rateLimit({
   handler: frenoConRastro('flito-torre-placa-sugerir'),
   message: { error: 'Demasiadas búsquedas seguidas. Espera un minuto.' },
   store: makeStore('rl:flito-torre-placa-sugerir:'),
+});
+
+/**
+ * Épica #14782 (ADR-0057) — previsualizar y generar lotes «entregado» para FLIT 2 (`POST /api/flito/lotes/previsualizar`
+ * y `POST /api/flito/lotes`): 20 / min por usuario, una bolsa para ambas. La generación toma un candado global y puede
+ * recorrer todo el filtro de la bandeja. Va DETRÁS de `exigirFuncion`. Cota revisable y sin telemetría.
+ */
+export const lotesEntregaLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('flito-lotes-entrega:'),
+  handler: frenoConRastro('flito-lotes-entrega'),
+  message: { error: 'Demasiadas solicitudes de lotes seguidas. Espera un minuto.' },
+  store: makeStore('rl:flito-lotes-entrega:'),
+});
+
+/**
+ * Épica #14682 (ADR-0058, diseño §5.2 y §7) — torre de control PÚBLICA del cliente (`/api/public/torre-cliente`), sin
+ * login: la llave es la IP normalizada (IPv6 /64), no hay usuario. Store Redis compartido entre instancias y rastro de
+ * cada 429 (`frenoConRastro`, sin el body: el token viaja ahí). Límites del diseño: consultar 30/min, detalle 20/min
+ * (más estricto: proyecta placas) y exportar 5 / 15 min (B3). Cota revisable con `security-agent`.
+ */
+const llavePublica = (prefijo: string) => (req: Request): string => `${prefijo}${ipKeyGenerator(req.ip ?? '')}`;
+const MENSAJE_TORRE_CLIENTE = { error: 'Hizo muchas consultas seguidas. Espere un minuto e intente de nuevo.' };
+
+export const torreClienteConsultaLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-consulta:'),
+  handler: frenoConRastro('torre-cliente-consulta'),
+  message: MENSAJE_TORRE_CLIENTE,
+  store: makeStore('rl:torre-cliente-consulta:'),
+});
+
+export const torreClienteDetalleLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-detalle:'),
+  handler: frenoConRastro('torre-cliente-detalle'),
+  message: MENSAJE_TORRE_CLIENTE,
+  store: makeStore('rl:torre-cliente-detalle:'),
+});
+
+/** B3: lo montan `/exportar` y `/detalle/exportar` (aún no montadas). */
+export const torreClienteExportLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-export:'),
+  handler: frenoConRastro('torre-cliente-export'),
+  message: { error: 'Hizo muchas descargas seguidas. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:torre-cliente-export:'),
+});
+
+/**
+ * Épica #14682 (ADR-0058 D14): descarga individual de un soporte desde «Mis trámites» (`/tramites/soporte`).
+ * 60 cada 15 min por IP: es egreso binario y va aparte para no consumir el cupo de navegación ni el de exportes.
+ */
+export const torreClienteSoporteLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: llavePublica('torre-cliente-soporte:'),
+  handler: frenoConRastro('torre-cliente-soporte'),
+  message: { error: 'Hizo muchas descargas seguidas. Espere unos minutos e intente de nuevo.' },
+  store: makeStore('rl:torre-cliente-soporte:'),
+});
+
+/** Aplicar / descartar comprobantes en masivo (Bug #15068): hasta 100 por operación, secuenciales; cota por usuario. */
+export const comprobantesMasivoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey('comprobantes-masivo:'),
+  handler: frenoConRastro('comprobantes-masivo'),
 });

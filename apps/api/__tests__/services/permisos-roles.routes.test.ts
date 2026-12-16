@@ -176,6 +176,26 @@ describe('AC1 — POST /roles', () => {
       .toEqual(['accion.perfil.cambiar_contrasena', 'accion.perfil.ver_datos', 'pagina.perfil']);
   });
 
+  it('Épica #14706 — un rol nuevo nace también con «Gestionar mi MFA» marcada (si la base la tiene), y sigue siendo desmarcable', async () => {
+    kdb.when.select('permisos_funciones', [
+      { codigo: 'accion.perfil.cambiar_contrasena' }, { codigo: 'accion.perfil.ver_datos' }, { codigo: 'accion.perfil.gestionar_mfa' },
+      { codigo: 'pagina.perfil' }, { codigo: 'menu.perfil' },
+    ]);
+    kdb.when.insert('permisos_roles', [ROL()]);
+    const { funciones: _f, ...sinFunciones } = cuerpo;
+    expect((await request(app()).post('/api/permisos/roles').set('Authorization', await admin()).send(sinFunciones)).status).toBe(201);
+    const marcadas = espia.ultimoInsertEn('permisos_rol_funcion')!.map((x: { funcionCodigo: string }) => x.funcionCodigo);
+    for (const c of ['accion.perfil.gestionar_mfa', 'pagina.perfil', 'menu.perfil']) expect(marcadas, c).toContain(c);
+    // Desmarcable: el cuadro escribe solo lo pedido.
+    espia.reiniciar();
+    kdb.when.select('permisos_funciones', [{ codigo: 'accion.perfil.ver_datos' }])
+      .select('permisos_roles', [{ tipoEnlace: 'ninguno' }]).select('users', [USERS_OK])
+      .select('permisos_rol_funcion', [{ codigo: 'accion.perfil.gestionar_mfa' }, { codigo: 'accion.perfil.ver_datos' }]);
+    const r = await request(app()).put('/api/permisos/roles/gestor_x/funciones').set('Authorization', await admin()).send({ funciones: ['accion.perfil.ver_datos'] });
+    expect(r.status).toBe(200);
+    expect(r.body.revocadas).toEqual(['accion.perfil.gestionar_mfa']);
+  });
+
   it('HU #13941 (AC2) — un rol nuevo nace también con «Dr. Flit» + «Ver los manuales» y su elemento (si la base los tiene); nunca con IA, gestión ni soporte', async () => {
     kdb.when.select('permisos_funciones', [
       { codigo: 'accion.perfil.cambiar_contrasena' }, { codigo: 'accion.perfil.ver_datos' }, { codigo: 'pagina.perfil' }, { codigo: 'menu.perfil' },

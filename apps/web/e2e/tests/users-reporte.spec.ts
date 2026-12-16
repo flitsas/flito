@@ -193,3 +193,60 @@ test.describe('Usuarios — filtro por rol, conteo y descarga (HU #12172)', () =
     await expect(page.getByText(/activos · inactivos/)).toHaveCount(0);
   });
 });
+
+// ── Gate QA B (max), Épica #14706: botón «Descargar Excel» (`usuarios-acciones-fila.md` §5) ──
+test.describe('Usuarios — botón Descargar Excel alineado con la barra (Épica #14706 §5)', () => {
+  test('escritorio: nota encima, botón de 40 px alineado con los selects; «Generando…» con aria-busy en vuelo', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    mockUsers(page);
+    let soltar: () => void = () => {};
+    const respuesta = new Promise<void>((r) => { soltar = r; });
+    await page.route(/\/api\/users\/export(\?.*)?$/, async (route) => {
+      await respuesta;
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+        body: 'xlsx-de-mentira',
+      });
+    });
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+
+    const boton = page.getByRole('button', { name: 'Descargar Excel' });
+    await expect(boton).toHaveAccessibleDescription('Todas las coincidencias del filtro');
+    const cajaBoton = (await boton.boundingBox())!;
+    const cajaRol = (await page.locator('#filtro-rol').boundingBox())!;
+    const cajaVista = (await page.locator('#filtro-vista-bajas').boundingBox())!;
+    const cajaNota = (await page.locator('#alcance-descarga').boundingBox())!;
+    expect(Math.abs(cajaBoton.height - 40)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(cajaBoton.y - cajaRol.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(cajaBoton.y + cajaBoton.height - (cajaVista.y + cajaVista.height))).toBeLessThanOrEqual(1);
+    // La nota va ENCIMA del botón (en el lugar del rótulo), no debajo.
+    expect(cajaNota.y + cajaNota.height).toBeLessThanOrEqual(cajaBoton.y + 0.5);
+
+    const descarga = page.waitForEvent('download');
+    await boton.click();
+    const generando = page.getByRole('button', { name: 'Generando…' });
+    await expect(generando).toHaveAttribute('aria-busy', 'true');
+    await expect(generando).toBeDisabled();
+    soltar();
+    expect((await descarga).suggestedFilename()).toBe('usuarios.xlsx');
+    await expect(page.getByRole('button', { name: 'Descargar Excel' })).toBeEnabled();
+  });
+
+  test('móvil (390 px): nota encima y botón de 44 px a todo el ancho', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    mockUsers(page);
+    await loginAs(page, ADMIN_USER);
+    await page.goto('/users');
+
+    const boton = page.getByRole('button', { name: 'Descargar Excel' });
+    await expect(boton).toBeVisible();
+    const cajaBoton = (await boton.boundingBox())!;
+    const cajaRol = (await page.locator('#filtro-rol').boundingBox())!;
+    const cajaNota = (await page.locator('#alcance-descarga').boundingBox())!;
+    expect(Math.abs(cajaBoton.height - 44)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(cajaBoton.width - cajaRol.width)).toBeLessThanOrEqual(1);
+    expect(cajaNota.y + cajaNota.height).toBeLessThanOrEqual(cajaBoton.y + 0.5);
+  });
+});

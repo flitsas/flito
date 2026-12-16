@@ -312,7 +312,7 @@ describe('POST /api/users — unicidad con baja (AC6)', () => {
       .post('/api/users')
       .set('Authorization', await authAdmin())
       .send({
-        username: 'yaexiste', name: 'X', password: 'Aa1!aaaa', role: 'operario',
+        username: 'yaexiste', name: 'X', email: 'yaexiste@flit.test', password: 'Aa1!aaaa', role: 'operario',
       });
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/reactivar/i);

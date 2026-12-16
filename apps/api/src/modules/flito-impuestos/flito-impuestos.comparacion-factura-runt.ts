@@ -18,10 +18,12 @@
 //   anio        primer grupo de 4 dígitos, exacto.
 //   color       texto normalizado con género/sinónimo por token (BLANCA → BLANCO, PLATEADO → PLATA),
 //               igual o inclusión por tokens (BLANCO PERLA vs BLANCO).
-//   cilindrada  solo dígitos → entero. Tolerancia de 1 % o 10 cc, lo que sea mayor (decisión del
-//               humano, 2026-09-23: 1598 vs 1600 coincide; 1598 vs 1800 difiere). AC3 eléctricos:
-//               factura 0 y RUNT 0 o vacío → coincide con `nota: 'electrico'`; factura 0 y RUNT > 0
-//               → difiere.
+//   cilindrada  número en cc con su decimal (`parsearCilindrada` de shared-types: «144.8» → 144.8,
+//               «124,59» → 124.59, «1.598» → 1598; Épica #14713, decisión 10). Coincide si los dos son
+//               > 0 y ≤ 125 cc (decisión 5: FLIT 125 vs factura 124.59 no es diferencia); si no,
+//               tolerancia de 1 % o 10 cc, lo que sea mayor (decisión del humano, 2026-09-23: 1598 vs
+//               1600 coincide; 1598 vs 1800 difiere). AC3 eléctricos: factura 0 y RUNT 0 o vacío →
+//               coincide con `nota: 'electrico'`; factura 0 y RUNT > 0 → difiere.
 //
 // Inclusión por tokens: coincide si todos los tokens del valor más corto están en el más largo,
 // siempre que el corto tenga al menos un token «alfabético»: empieza por letra y tiene ≥ 2
@@ -40,6 +42,8 @@
 
 import {
   CAMPOS_COMPARACION_FACTURA_RUNT,
+  CILINDRAJE_MAXIMO_NO_APLICA,
+  parsearCilindrada,
   type CampoComparacionFacturaRunt,
   type CampoExtraido,
   type ComparacionCampoFacturaRunt,
@@ -113,13 +117,14 @@ const anio = (v: string): number | null => {
   return m ? Number(m[0]) : null;
 };
 
-const entero = (v: string): number | null => {
-  const d = v.replace(/\D/g, '');
-  return d.length > 0 ? Number(d) : null;
-};
+const bajoCilindraje = (cc: number): boolean => cc > 0 && cc <= CILINDRAJE_MAXIMO_NO_APLICA;
 
-/** 1598 vs 1600 coincide; 1598 vs 1800 no. */
+/**
+ * Los dos ≤ 125 cc (y > 0) coinciden sin mirar la diferencia (Épica #14713, decisión 5: 125 vs 124.59).
+ * Si no, 1 % o 10 cc, lo que sea mayor: 1598 vs 1600 coincide; 1598 vs 1800 no.
+ */
 export function cilindradaDentroDeTolerancia(a: number, b: number): boolean {
+  if (bajoCilindraje(a) && bajoCilindraje(b)) return true;
   const tope = Math.max(TOLERANCIA_CILINDRADA_CC, Math.max(a, b) * TOLERANCIA_CILINDRADA_PCT);
   return Math.abs(a - b) <= tope;
 }
@@ -138,9 +143,9 @@ const decidir = (coincide: boolean): Resultado => ({ resultado: coincide ? 'coin
 
 function compararCampo(campo: CampoComparacionFacturaRunt, f: string | null, r: string | null): Resultado {
   if (campo === 'cilindrada') {
-    const cf = f === null ? null : entero(f);
+    const cf = parsearCilindrada(f);
     if (cf === null) return NO_FACTURA;
-    const cr = r === null ? null : entero(r);
+    const cr = parsearCilindrada(r);
     // AC3: un eléctrico no tiene cilindrada; el RUNT puede publicar 0 o nada.
     if (cf === 0 && (cr === null || cr === 0)) return { resultado: 'coincide', nota: 'electrico' };
     if (cr === null) return NO_RUNT;

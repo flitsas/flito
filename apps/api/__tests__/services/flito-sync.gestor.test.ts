@@ -2,7 +2,7 @@
  * Gestor del trámite (nombreGestor / correoGestor), FLIT 1 y FLIT 2.
  *   · FLIT 1: `aTramite` los lleva al puerto (con/sin), descarta lo que no cabe en la columna (sin loguear el valor).
  *   · Semántica del sync: la fuente que NO los trae no pisa con null lo guardado y no cuenta como cambio;
- *     un valor nuevo sí actualiza.
+ *     un valor nuevo sí actualiza, y desde la Épica #14713 (decisión 8) un vacío explícito limpia.
  */
 import { describe, it, expect, vi } from 'vitest';
 
@@ -29,15 +29,16 @@ describe('FLIT 1 · aTramite con y sin gestor', () => {
     expect(tf).toMatchObject({ nombreGestor: 'Marta Gómez', correoGestor: 'marta@gestora.co' });
   });
 
-  it('sin gestor (el reporte aún no lo trae) o vacío: null, sin error', () => {
-    expect(aTramite(item())).toMatchObject({ nombreGestor: null, correoGestor: null });
+  it('sin gestor (el reporte aún no lo trae): undefined; vacío explícito: null (Épica #14713), sin error', () => {
+    const sin = aTramite(item());
+    expect([sin.nombreGestor, sin.correoGestor]).toEqual([undefined, undefined]);
     expect(aTramite(item({ nombreGestor: '  ', correoGestor: '' }))).toMatchObject({ nombreGestor: null, correoGestor: null });
   });
 
-  it('más largo que su columna: se descarta a null y el warn no lleva el valor', () => {
+  it('más largo que su columna: se descarta (undefined: no borra) y el warn no lleva el valor', () => {
     const largo = 'x'.repeat(MAX_GESTOR.nombreGestor + 1);
     const tf = aTramite(item({ nombreGestor: largo, correoGestor: 'a'.repeat(MAX_GESTOR.correoGestor) }));
-    expect(tf.nombreGestor).toBeNull();
+    expect(tf.nombreGestor).toBeUndefined();
     expect(tf.correoGestor).toHaveLength(MAX_GESTOR.correoGestor);
     expect(JSON.stringify(logMock.warn.mock.calls)).not.toContain(largo);
   });
@@ -54,18 +55,20 @@ describe('FLIT 1 · aTramite con y sin gestor', () => {
   });
 });
 
-describe('sync · el gestor ausente no pisa con null lo guardado', () => {
-  it('gestorSiViene solo emite las claves con valor', () => {
-    expect(gestorSiViene(null, undefined)).toEqual({});
-    expect(gestorSiViene('', '')).toEqual({});
-    expect(gestorSiViene('Marta', null)).toEqual({ nombreGestor: 'Marta' });
+describe('sync · el gestor ausente no pisa lo guardado; el vacío explícito lo limpia (Épica #14713)', () => {
+  it('gestorSiViene: ausente → sin clave; vacío explícito → null; valor → valor', () => {
+    expect(gestorSiViene(undefined, undefined)).toEqual({});
+    expect(gestorSiViene(null, null)).toEqual({ nombreGestor: null, correoGestor: null });
+    expect(gestorSiViene('', '')).toEqual({ nombreGestor: null, correoGestor: null });
+    expect(gestorSiViene('Marta', undefined)).toEqual({ nombreGestor: 'Marta' });
     expect(gestorSiViene('Marta', 'm@x.co')).toEqual({ nombreGestor: 'Marta', correoGestor: 'm@x.co' });
   });
 
-  it('un reporte sin gestor sobre una fila con gestor no es un cambio; uno con valor nuevo sí', () => {
+  it('un reporte sin gestor sobre una fila con gestor no es un cambio; uno vacío o con valor nuevo sí', () => {
     const guardado = { ciudad: 'FUNZA', nombreGestor: 'Marta Gómez', correoGestor: 'm@x.co' };
-    expect(tramiteCambia(guardado, { ciudad: 'FUNZA', ...gestorSiViene(null, null) })).toBe(false);
-    expect(tramiteCambia(guardado, { ciudad: 'FUNZA', ...gestorSiViene('Pedro Ruiz', null) })).toBe(true);
+    expect(tramiteCambia(guardado, { ciudad: 'FUNZA', ...gestorSiViene(undefined, undefined) })).toBe(false);
+    expect(tramiteCambia(guardado, { ciudad: 'FUNZA', ...gestorSiViene(null, null) })).toBe(true);
+    expect(tramiteCambia(guardado, { ciudad: 'FUNZA', ...gestorSiViene('Pedro Ruiz', undefined) })).toBe(true);
     expect(tramiteCambia(guardado, { ciudad: 'FUNZA', ...gestorSiViene('Marta Gómez', 'm@x.co') })).toBe(false);
   });
 });
@@ -79,7 +82,7 @@ describe('escribirTramite · fila con gestor y valores sin gestor', () => {
     };
     const valores = {
       flitEstado: 'Aprobado', ciudad: 'FUNZA', tipoTramite: 'Otros', facturaVentaFlitId: null, fechaAprobacion: null,
-      companiaId: null, organismoCodigo: null, plateComplete: 'ZZZ320', ...gestorSiViene(null, null),
+      companiaId: null, organismoCodigo: null, plateComplete: 'ZZZ320', ...gestorSiViene(undefined, undefined),
     };
     const set = vi.fn();
     const tx = {
@@ -96,7 +99,7 @@ describe('escribirTramite · fila con gestor y valores sin gestor', () => {
 
 describe('gestorSiViene · formato del correo', () => {
   it('un correo válido pasa', () => {
-    expect(gestorSiViene(null, 'marta@gestora.co')).toEqual({ correoGestor: 'marta@gestora.co' });
+    expect(gestorSiViene(undefined, 'marta@gestora.co')).toEqual({ correoGestor: 'marta@gestora.co' });
   });
 
   // Un solo carácter prohibido por caso (una sola @): así cada exclusión de la regex se prueba por separado.

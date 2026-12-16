@@ -214,6 +214,7 @@ test.describe('HU #11913 · AC2 — un Cliente sin compañía no se crea', () =>
     await page.getByRole('button', { name: 'Nuevo usuario' }).click();
     await page.getByLabel('Username (login)').fill('cliente_e2e');
     await page.getByLabel('Nombre completo').fill('Cliente E2E');
+    await page.getByLabel('Email').fill('cliente.e2e@flito.test');
     await page.getByLabel(/^Contraseña/).fill('Abcdef1!');
     await page.getByLabel('Rol base').selectOption('cliente');
 
@@ -242,6 +243,7 @@ test.describe('HU #11913 · AC2 — un Cliente sin compañía no se crea', () =>
     await page.getByRole('button', { name: 'Nuevo usuario' }).click();
     await page.getByLabel('Username (login)').fill('cliente_e2e');
     await page.getByLabel('Nombre completo').fill('Cliente E2E');
+    await page.getByLabel('Email').fill('cliente.e2e@flito.test');
     await page.getByLabel(/^Contraseña/).fill('Abcdef1!');
     await page.getByLabel('Rol base').selectOption('cliente');
     await page.getByLabel('Compañía').selectOption('2');

@@ -127,10 +127,15 @@ describe('CA-10 con lista — la cola (AC6)', () => {
       // El aserto que mata el atajo `eq(…, ctx.organismos[0])`: tienen que estar LOS DOS.
       expect(params).toContain(ORG_A);
       expect(params).toContain(ORG_B);
-      // Y las otras dos fronteras siguen: nada asumido por Operaciones, y `pendiente` NUNCA.
+      // Y las otras dos fronteras siguen: nada asumido por Operaciones, y `pendiente` NUNCA como estado visible.
+      // Épica #14713 (ADR-0056): su única aparición en los params es el `estado <> $n` de la exclusión de los
+      // `pendiente` no habilitados; una segunda (el filtro de estados del gestor colándolo) pone esto rojo.
       expect(sql).toContain('gestion_operaciones');
       expect(params).toContain('solicitado');
-      expect(params).not.toContain('pendiente');
+      const posiciones = params.flatMap((p, i) => (p === 'pendiente' ? [i + 1] : []));
+      expect(posiciones).toHaveLength(1);
+      expect(sql).toContain(`"estado" <> $${posiciones[0]} OR`);
+      expect(sql).toContain("= 'habilitado'");
     }
   });
 

@@ -1,11 +1,25 @@
 // FLITO SOAT — verificación de vigencia: la PROGRAMACIÓN de la corrida diaria (Feature #12075,
 // HU #12095).
 //
-// Esto es el ANDAMIAJE, no el recorrido. Aquí vive CUÁNDO arranca (00:10 de Colombia), QUIÉN la
-// ejecuta cuando hay más de una instancia (el candado), CÓMO se apaga (la puerta positiva por env),
+// Esto es el ANDAMIAJE, no el recorrido. Aquí vive CUÁNDO arranca (la hora de su interruptor, 00:10 de
+// Colombia por defecto), QUIÉN la ejecuta cuando hay más de una instancia (el candado), CÓMO se apaga
+// (su interruptor del sistema),
 // por qué NO se repite el mismo día aunque el proceso se reinicie (el estado del día, persistido) y
 // CUÁNDO se reintenta (cada hora, hasta tres veces). Qué hace la corrida —los vehículos, sus
 // columnas de vigencia, el resumen— es de la HU #12096 y entra por `recorrerVigenciaSoat`.
+//
+// ── Épica #14596, bloque 6: restaurado como proceso aparte ──────────────────────────────────────
+//
+// En la Épica este archivo se había renombrado a `flito-adquirido-detector.cron.ts`. El bloque 6 lo
+// restaura desde `6c6c079c^` con el menor cambio posible (diseño slim b6, D2):
+//   · Censo de VIGENCIA (`leerCensoVigencia(dia, 'vigencia')`: SOAT con comprobante) y `marcarAdquirido:
+//     false`: como antes de la Épica, no escribe `adquirido_*`. Lo solicitado sin comprobante es del
+//     detector.
+//   · Tabla propia `flito_soat_vigencia_corridas` (0335); la de la 0177 queda para el detector.
+//   · Interruptor y hora propios (`flito_soat_vigencia_interruptor`, RN-D6/RN-D7). No lee los del detector.
+//   · El MISMO candado que el detector (`NOMBRE_LOCK`, D3): los dos procesos no consultan el RUNT a la vez.
+//   · Las funciones puras de tiempo (`ahoraEnBogota`, `decidirCorrida`) se IMPORTAN del detector.
+//   Sin avance en vivo, sin latido de intento y sin reintento manual: eso es del detector.
 //
 // ── Reglas de negocio ────────────────────────────────────────────────────────────────────────────
 //
@@ -16,11 +30,18 @@
 //        una diferencia: allí la ventana es una hora en punto y aquí tiene minutos, así que el
 //        latido baja de 10 a 5 minutos para no llegar tarde a una ventana que empieza en :10.
 //
-// RN-D6  Puerta POSITIVA: sin `SOAT_VIGENCIA_CRON_ENABLED=1` explícito, el cron no arranca y lo
-//        dice en el log. Igual que `PRIVACY_RETENTION_CRON_ENABLED` y `DRIVE_DERECHOS_CRON_ENABLED`,
-//        y por la misma razón: esto acabará consultando una fuente externa por cada vehículo con
-//        comprobante cargado, y un contenedor mal configurado o un script con `NODE_ENV=production`
-//        no debe ser suficiente para desatarlo.
+// RN-D6  Interruptor del SISTEMA (bloque 6, D6), no variable de entorno: `SOAT_VIGENCIA_CRON_ENABLED`
+//        no vuelve. El cron se programa SIEMPRE y en cada DISPARO (tras `decidirCorrida` = correr) lee
+//        `flito_soat_vigencia_interruptor` (sembrado apagado; fila ausente = apagado) ANTES del candado.
+//        Apagado: no pide el candado, no escribe corridas y no consulta el RUNT; lo dice en el log una
+//        sola vez por (día, intento) y proceso. Error de base al leerlo: falla CERRADO. La razón de la
+//        puerta no cambió: esto consulta una fuente externa por cada vehículo con comprobante cargado.
+//        Apagar a mitad de una corrida termina la tanda en curso y se detiene (`debeSeguir`, falla
+//        cerrado); lo que falta queda pendiente con motivo `apagado`.
+//
+// RN-D7  La HORA de arranque vive en la misma fila (`hora_corrida`, sembrada 00:10, acotada a
+//        00:00–19:00). Se lee en cada latido junto con `encendido` y `decidirCorrida` (la del detector)
+//        la recibe: ventana de una hora desde la hora configurada, reintentos cada hora desde el arranque.
 //
 // CF-08  Un solo servidor hace el trabajo. La corrida ENTERA va dentro de `withLock`; la instancia
 //        que no obtiene el candado lo registra y termina sin consultar nada.
@@ -46,7 +67,8 @@
 //        de la base en cada latido.
 //
 //        DÓNDE se persiste, desde la HU #12096: `flito_soat_verificacion_corridas` (migración
-//        0177), UNA FILA POR CORRIDA con llave (día, intento). Hasta entonces vivía en una sola
+//        0177) y, desde la Épica #14596 bloque 6, su tabla propia `flito_soat_vigencia_corridas`
+//        (0335, misma forma), UNA FILA POR CORRIDA con llave (día, intento). Hasta entonces vivía en una sola
 //        clave de `system_kv` que el día siguiente SOBRESCRIBÍA: si el 4 cerraba `parcial` con
 //        vehículos sin verificar, el 5 a las 00:10 esa constancia desaparecía de la base y solo
 //        quedaba en los logs. Servía para DECIDIR («¿corro hoy?») y no para responder «¿qué días
@@ -71,49 +93,30 @@
 
 import os from 'os';
 import { and, eq, sql } from 'drizzle-orm';
-import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
-import { flitoSoatVerificacionCorridas } from '../../db/schema.js';
+import { flitoSoatVigenciaCorridas } from '../../db/schema.js';
 import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
 import {
-  recorrerVigenciaSoat, type ResultadoRecorridoVigencia,
+  ahoraEnBogota, decidirCorrida, LOCK_TTL_MS, MAX_REINTENTOS, NOMBRE_LOCK, nombreDeError,
+  type Decision, type EstadoCorrida, type EstadoDelDia, type RelojBogota,
+} from '../flito-adquirido-detector/flito-adquirido-detector.cron.js';
+import {
+  leerCensoVigencia, recorrerVigenciaSoat, type ResultadoRecorridoVigencia,
 } from './flito-soat-vigencia.service.js';
+import { HORA_VIGENCIA_POR_DEFECTO, leerConfiguracionVigencia } from './flito-soat-vigencia.interruptor.service.js';
 
 const log = loggerFor('flito-soat-vigencia-cron');
 const HOST_ID = `${os.hostname()}-${process.pid}`;
 
-/**
- * Lo ÚNICO que un error deja en el log es su NOMBRE (AC7).
- *
- * El mensaje es texto libre y no es nuestro: hoy `recorrerVigenciaSoat` no lanza, pero la HU #12096
- * lo va a llenar con lo que devuelva la fuente externa, y un `Error('RUNT: placa ABC123 sin
- * respuesta')` metería la placa en el log sin que nadie lo note — el aserto del AC7 mira las CLAVES,
- * y `err` es una clave permitida. Cerrar el canal aquí, y no en la #12096, es lo que hace que la
- * regla no dependa de cómo redacte sus excepciones la historia siguiente.
- *
- * El nombre sí es diagnóstico si la #12096 usa clases con nombre propio (`RuntSinRespuestaError`);
- * el detalle irreproducible por el nombre va al conteo de `pendientes`, no al log.
- */
-function nombreDeError(e: unknown): string {
-  return e instanceof Error && e.name ? e.name : 'error';
-}
-
-/** Zona del negocio. Se resuelve con Intl y no con la del contenedor, que en Docker es UTC (RN-D4). */
-const ZONA = 'America/Bogota';
-
-/** Hora de Colombia a la que abre la ventana de arranque: 00:10. */
-export const HORA_OBJETIVO = 0;
-export const MINUTO_OBJETIVO = 10;
+// Funciones puras de tiempo y tipos del día: las del detector, que se comportan igual (bloque 6, D2.5).
+// Aquí se queda solo lo atado a la tabla (`leerEstadoDelDia`, `guardarEstadoDelDia`, el intento).
 
 /**
  * Cada cuánto se mira el reloj. No es la frecuencia de la corrida —esa es UNA al día— sino el
- * granulado con el que se detectan la ventana de las 00:10 y el vencimiento de un reintento.
- *
- * Cinco minutos y no los diez del barrido del Drive: aquella ventana es «la hora N», que dura 60
- * minutos; esta empieza en el minuto 10 y el reintento se mide en horas. Con 5 minutos, el peor
- * retraso frente a las 00:10 son 5 minutos y el latido sigue siendo despreciable (una lectura por
- * clave primaria).
+ * granulado con el que se detectan la ventana de arranque y el vencimiento de un reintento.
+ * Cinco minutos, como el detector: el peor retraso frente a la hora configurada son 5 minutos y el
+ * latido sigue siendo despreciable (dos lecturas por clave primaria).
  */
 const LATIDO_MS = 5 * 60_000;
 
@@ -121,134 +124,11 @@ const LATIDO_MS = 5 * 60_000;
 const REINTENTO_MS = 60 * 60_000;
 
 /**
- * Reintentos, no ejecuciones: la corrida inicial (intento 1) más tres reintentos (intentos 2, 3 y 4).
- * El cuarto reintento no ocurre — el día se cierra como `parcial`.
+ * La tabla donde vive el estado del día de la VIGENCIA (Épica #14596, bloque 6, migración 0335). Hasta el
+ * bloque 6 era `flito_soat_verificacion_corridas` (0177), que desde la Épica es la tabla del detector: las
+ * columnas son las mismas, sin las del bloque 5.
  */
-export const MAX_REINTENTOS = 3;
-
-/** Nombre del candado (CF-08). Cabe en los 50 caracteres de `system_locks.lock_name`. */
-const NOMBRE_LOCK = 'flito-soat-vigencia';
-
-/**
- * TTL del candado. Deliberadamente MENOR que la hora del reintento: si el dueño muere sin liberar,
- * el candado tiene que haber caducado antes de que toque el intento siguiente, o el fallo de una
- * instancia congelaría la corrida del día entero. La HU #12096 tendrá que revisarlo si el recorrido
- * real puede tardar más de esto: pasarse del TTL es que otra instancia entre en paralelo.
- */
-const LOCK_TTL_MS = 50 * 60_000;
-
-/**
- * La tabla donde vive el estado del día (HU #12096, migración 0177).
- *
- * `KV_CLAVE_CORRIDA` vivía aquí: la clave de `system_kv` que la HU #12095 usó como estado
- * provisional. La 0177 la BORRA de la base, así que la constante se retira del código en el mismo
- * diff — una clave declarada que ya nadie escribe es una invitación a leerla y creerse el vacío.
- */
-const corridas = flitoSoatVerificacionCorridas;
-
-/**
- * Cómo terminó la corrida de un día.
- *
- * `en_curso` es también el estado de «hay un reintento programado»: el día no está cerrado y volverá
- * a intentarse. Lo que lo cierra es `completa` (no quedó nada pendiente) o `parcial` (se agotaron
- * los reintentos y quedaron vehículos sin verificar).
- */
-export type EstadoCorrida = 'en_curso' | 'completa' | 'parcial';
-
-export interface EstadoDelDia {
-  /** Día en Bogotá, `YYYY-MM-DD`. */
-  dia: string;
-  estado: EstadoCorrida;
-  /** Ejecuciones hechas hoy: 1 es la corrida inicial, 2..4 los reintentos. */
-  intentos: number;
-  /** Verificados acumulados del día, para el log. */
-  verificados: number;
-  /** Sin verificar en el último intento. Mayor que cero es lo que reprograma. */
-  pendientes: number;
-  /** ISO del momento a partir del cual toca reintentar, o `null` si el día no espera nada más. */
-  proximoIntentoEn: string | null;
-  actualizadoEn: string;
-}
-
-/** Lo que el latido mira del reloj. Separado para poder decidir sin depender de `Date`. */
-export interface RelojBogota {
-  dia: string;
-  hora: number;
-  minuto: number;
-  /** Instante absoluto, para comparar contra `proximoIntentoEn`. */
-  ms: number;
-}
-
-export type MotivoEspera =
-  /** No es la ventana de arranque y no hay reintento pendiente. */
-  | 'fuera_de_ventana'
-  /** La corrida del día ya se cerró con éxito. */
-  | 'dia_cerrado'
-  /** Hay un intento reprogramado, pero todavía no le toca. */
-  | 'reintento_no_vencido'
-  /** Se agotaron los reintentos: el día quedó parcial. */
-  | 'reintentos_agotados'
-  /** Este proceso tiene un intento en curso (reentrada del `setInterval`). */
-  | 'en_vuelo'
-  /** No se pudo leer el estado del día; sin él no se decide nada. */
-  | 'estado_ilegible';
-
-export type Decision =
-  | { accion: 'esperar'; motivo: MotivoEspera }
-  | { accion: 'correr'; intento: number; motivo: 'corrida_inicial' | 'reintento' };
-
-/** Fecha y hora en Bogotá, sin depender de la zona del proceso (RN-D4). */
-export function ahoraEnBogota(ahora: Date = new Date()): RelojBogota {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: ZONA,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hour12: false,
-  }).formatToParts(ahora);
-  const v = (t: string) => partes.find((p) => p.type === t)?.value ?? '';
-  return {
-    dia: `${v('year')}-${v('month')}-${v('day')}`,
-    // `en-CA` con hour12:false devuelve «24» para la medianoche en algunos runtimes de ICU.
-    hora: Number(v('hour')) % 24,
-    minuto: Number(v('minute')),
-    ms: ahora.getTime(),
-  };
-}
-
-/** ¿El reloj está dentro de la ventana de arranque del día (de 00:10 en adelante, dentro de la hora)? */
-function enVentanaDeArranque(reloj: RelojBogota): boolean {
-  return reloj.hora === HORA_OBJETIVO && reloj.minuto >= MINUTO_OBJETIVO;
-}
-
-/**
- * Qué hacer en este latido. Función pura: todo el comportamiento temporal del cron se decide aquí,
- * que es lo que permite probarlo sin esperar a la madrugada.
- *
- * La ventana de arranque es estricta a propósito (AC2: «a cualquier otra hora el latido no hace
- * nada»). Si el proceso estuvo caído la hora 0 entera, ese día no hay corrida inicial y la siguiente
- * es la de mañana; no se inventa un arranque a las 09:00 porque una verificación masiva a media
- * mañana es una decisión de operación, no un rescate automático.
- */
-export function decidirCorrida(estado: EstadoDelDia | null, reloj: RelojBogota): Decision {
-  // Día sin estado: o es la ventana de arranque, o no hay nada que hacer.
-  if (!estado || estado.dia !== reloj.dia) {
-    return enVentanaDeArranque(reloj)
-      ? { accion: 'correr', intento: 1, motivo: 'corrida_inicial' }
-      : { accion: 'esperar', motivo: 'fuera_de_ventana' };
-  }
-
-  if (estado.estado === 'completa') return { accion: 'esperar', motivo: 'dia_cerrado' };
-  if (estado.estado === 'parcial') return { accion: 'esperar', motivo: 'reintentos_agotados' };
-
-  // `en_curso`: o hay un intento en vuelo, o hay uno reprogramado. Los dos casos se distinguen por
-  // el reloj y no por una bandera, y esa es justamente la propiedad que hace que un proceso que
-  // muere a mitad de la corrida no congele el día: el intento siguiente ya estaba fechado ANTES de
-  // empezar el actual, así que a la hora se retoma solo.
-  if (estado.proximoIntentoEn === null) return { accion: 'esperar', motivo: 'reintentos_agotados' };
-  const vence = Date.parse(estado.proximoIntentoEn);
-  if (Number.isNaN(vence) || reloj.ms < vence) return { accion: 'esperar', motivo: 'reintento_no_vencido' };
-
-  return { accion: 'correr', intento: estado.intentos + 1, motivo: 'reintento' };
-}
+const corridas = flitoSoatVigenciaCorridas;
 
 // ─────────────────────────── Estado del día (la costura de la HU #12096) ────────────────────────
 //
@@ -400,6 +280,9 @@ let timer: NodeJS.Timeout | null = null;
  */
 let enVuelo = false;
 
+/** (día#intento) del último «apagado» registrado por este proceso. Solo silencia el log (RN-D6). */
+let ultimoApagadoAnunciado: string | null = null;
+
 /**
  * Un latido. Exportado para poder ejercer el comportamiento temporal en los tests sin `setInterval`.
  *
@@ -409,6 +292,18 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
   const reloj = ahoraEnBogota(ahora);
 
   if (enVuelo) return { accion: 'esperar', motivo: 'en_vuelo' };
+
+  // RN-D6/RN-D7: encendido y hora de la VIGENCIA, en cada latido. Ilegible = falla cerrado.
+  let config: { encendido: boolean; hora: string };
+  try {
+    config = await leerConfiguracionVigencia();
+  } catch (e) {
+    log.error(
+      { host: HOST_ID, dia: reloj.dia, err: nombreDeError(e) },
+      'no se pudo leer el interruptor de la vigencia SOAT: no corre (falla cerrado)',
+    );
+    return { accion: 'esperar', motivo: 'interruptor_ilegible' };
+  }
 
   let estado: EstadoDelDia | null;
   try {
@@ -427,8 +322,21 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
     return { accion: 'esperar', motivo: 'estado_ilegible' };
   }
 
-  const decision = decidirCorrida(estado, reloj);
+  const decision = decidirCorrida(estado, reloj, config.hora);
   if (decision.accion === 'esperar') return decision;
+
+  // RN-D6: el apagado solo cuenta en los disparos y ANTES del candado: no pide nada ni consulta el RUNT.
+  if (!config.encendido) {
+    const clave = `${reloj.dia}#${decision.intento}`;
+    if (ultimoApagadoAnunciado !== clave) {
+      ultimoApagadoAnunciado = clave;
+      log.info(
+        { host: HOST_ID, dia: reloj.dia, intento: decision.intento },
+        'verificación de vigencia del SOAT APAGADA por su interruptor del sistema: no corre',
+      );
+    }
+    return { accion: 'esperar', motivo: 'interruptor_apagado' };
+  }
 
   enVuelo = true;
   try {
@@ -436,7 +344,7 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
     if (corrio === null) {
       log.info(
         { host: HOST_ID, dia: reloj.dia, intento: decision.intento, lock: NOMBRE_LOCK },
-        'otra instancia tiene la corrida de vigencia: esta no consulta nada',
+        'el candado del RUNT lo tiene otra instancia u otro proceso (detector): esta no consulta nada',
       );
     }
   } finally {
@@ -444,6 +352,15 @@ export async function latidoVigenciaSoat(ahora: Date = new Date()): Promise<Deci
   }
 
   return decision;
+}
+
+/** ¿Se toma la tanda siguiente? Relee el interruptor de la vigencia; ilegible = no (falla cerrado). */
+async function vigenciaSigueEncendida(): Promise<boolean> {
+  try {
+    return (await leerConfiguracionVigencia()).encendido;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -483,14 +400,21 @@ async function ejecutarIntento(
   );
 
   let resumen: ResultadoRecorridoVigencia = {
-    considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {},
+    considerados: 0, verificados: 0, pendientes: 0, cambiaron: 0, motivos: {}, adquiridos: 0,
   };
   let fallo: string | null = null;
 
   try {
     // Punto de extensión de la HU #12096. De aquí solo salen conteos: ningún identificador de
     // vehículo ni de persona llega a este archivo, que es lo que hace trivial el AC7.
-    resumen = await recorrerVigenciaSoat({ dia: reloj.dia, intento });
+    // Bloque 6 (D1/D2): censo de vigencia (con comprobante), sin marca de adquirido, y `debeSeguir` con el
+    // interruptor de la VIGENCIA (ilegible = falla cerrado).
+    resumen = await recorrerVigenciaSoat({ dia: reloj.dia, intento }, {
+      vehiculos: await leerCensoVigencia(reloj.dia, 'vigencia'),
+      marcarAdquirido: false,
+      debeSeguir: vigenciaSigueEncendida,
+      recursoAuditoria: 'flito_soat_vigencia_corridas',
+    });
   } catch (e) {
     // El NOMBRE del error, nunca su mensaje: ese texto viene de la #12096 y puede traer una placa.
     fallo = nombreDeError(e);
@@ -554,25 +478,16 @@ async function ejecutarIntento(
 
 // ─────────────────────────────────────── El cron ────────────────────────────────────────────────
 
-/** Arranca el cron. Noop —y lo dice en el log— si la puerta de RN-D6 está cerrada. */
+/** Arranca el cron. Se programa siempre: su interruptor del sistema decide en cada disparo (RN-D6). */
 export function startSoatVigenciaCron(): void {
   if (timer) return;
 
-  if (!env.SOAT_VIGENCIA_CRON_ENABLED) {
-    log.info(
-      { host: HOST_ID },
-      'verificación de vigencia del SOAT DESHABILITADA (SOAT_VIGENCIA_CRON_ENABLED!=1)',
-    );
-    return;
-  }
-
   log.info({
     host: HOST_ID,
-    zona: ZONA,
-    hora: `${String(HORA_OBJETIVO).padStart(2, '0')}:${String(MINUTO_OBJETIVO).padStart(2, '0')}`,
+    horaPorDefecto: HORA_VIGENCIA_POR_DEFECTO,
     latidoMin: LATIDO_MS / 60_000,
     maxReintentos: MAX_REINTENTOS,
-  }, 'verificación de vigencia del SOAT ACTIVA');
+  }, 'verificación de vigencia del SOAT programada; su interruptor del sistema decide en cada disparo');
 
   timer = setInterval(() => {
     void latidoVigenciaSoat().catch((e) => log.error(

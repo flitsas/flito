@@ -146,7 +146,7 @@ function exigirDuenoReversible(c: Pick<FilaAplicada, 'concepto' | 'esPago'>): vo
   if (c.esPago && c.concepto === ConceptoCosto.DERECHO) throw duenoNoReversible('Corrige el pago en su módulo');
 }
 
-interface Desaplicacion {
+export interface Desaplicacion {
   destino: DestinoDesaplicacion;
   motivo: string;
   /**
@@ -160,7 +160,7 @@ interface Desaplicacion {
 type CtxDesaplicacion = Omit<ComprobanteCtx, 'userId'> & { userId: number | null };
 
 /** Pasos 1-6 de la cabecera. Devuelve la fila tal como estaba (trámite y concepto: los hereda el reemplazo). */
-async function desaplicarEnTx(tx: Tx, id: string, d: Desaplicacion, ctx: CtxDesaplicacion): Promise<FilaAplicada & { tramiteId: string; concepto: ConceptoCosto }> {
+export async function desaplicarEnTx(tx: Tx, id: string, d: Desaplicacion, ctx: CtxDesaplicacion): Promise<FilaAplicada & { tramiteId: string; concepto: ConceptoCosto }> {
   const [c] = await tx.select(COLUMNAS).from(flitoComprobantes).where(eq(flitoComprobantes.id, id)).for('update').limit(1);
   if (!c) throw noEncontrado();
   if (c.estado !== EstadoComprobante.APLICADO || !c.tramiteId || !c.concepto) throw noAplicado();

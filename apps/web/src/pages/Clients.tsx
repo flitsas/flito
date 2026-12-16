@@ -23,6 +23,7 @@
 //   auditor     — solo lectura.
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { toastError, toastOk } from '../components/flit/ToastFlito';
 import { api } from '../lib/api';
@@ -79,9 +80,13 @@ export default function Clients() {
   const editaEstadoProveedor = hasFuncion('parametrizacion.proveedores.estado');
   // HU #14105: crear proveedores (enlace del selector de logística vacío).
   const puedeCrearProveedor = hasFuncion('parametrizacion.proveedores.crear');
+  // Épica #14682: enlace de la torre de control por cliente (exclusiva de admin).
+  const gestionaTorre = hasFuncion('clients.torre_cliente.gestionar');
   // El enlace al configurador se decide por la PÁGINA, no por el nombre del rol: es el mismo gate
   // que la ruta de destino, así que nadie llega a un `NoAccess` desde aquí.
   const veTarifas = hasPage(user, 'flito_tarifas');
+  // Épica #14911: «Ver Cliente 360» en la fila, con el mismo gate de página que la ruta de destino.
+  const veCliente360 = hasPage(user, 'flito_clientes_360');
   const [tab, setTab] = useState<Tab>('clientes');
 
   return (
@@ -101,7 +106,7 @@ export default function Clients() {
       />
 
       {tab === 'clientes'
-        ? <TabClientes editaAutogestion={editaAutogestion} editaSinTramite={editaSinTramite} puedeCrearProveedor={puedeCrearProveedor} veTarifas={veTarifas} editaEstado={editaEstado} />
+        ? <TabClientes editaAutogestion={editaAutogestion} editaSinTramite={editaSinTramite} puedeCrearProveedor={puedeCrearProveedor} veTarifas={veTarifas} editaEstado={editaEstado} gestionaTorre={gestionaTorre} veCliente360={veCliente360} />
         : <TabProveedores editaEstado={editaEstadoProveedor} />}
     </div>
   );
@@ -109,9 +114,11 @@ export default function Clients() {
 
 // ───────────────────────────── Clientes ─────────────────────────────────────
 
-function TabClientes({ editaAutogestion, editaSinTramite, puedeCrearProveedor, veTarifas, editaEstado }: {
-  editaAutogestion: boolean; editaSinTramite: boolean; puedeCrearProveedor: boolean; veTarifas: boolean; editaEstado: boolean;
+function TabClientes({ editaAutogestion, editaSinTramite, puedeCrearProveedor, veTarifas, editaEstado, gestionaTorre, veCliente360 }: {
+  editaAutogestion: boolean; editaSinTramite: boolean; puedeCrearProveedor: boolean; veTarifas: boolean; editaEstado: boolean; gestionaTorre: boolean;
+  veCliente360: boolean;
 }) {
+  const navegar = useNavigate();
   // `null` = cargando. Antes era `[]` desde el primer render y el `catch` ponía `[]` también, así
   // que un fallo del servidor se leía «No hay clientes.» y no había estado de carga: tres de los
   // cuatro estados colapsados en uno. Se paga aquí porque es sobre ESTA tabla donde se verifica que
@@ -174,6 +181,8 @@ function TabClientes({ editaAutogestion, editaSinTramite, puedeCrearProveedor, v
   });
 
   const opcionesFila = (c: Client) => [
+    // En la URL solo el id opaco del cliente (AGENTS §14).
+    ...(veCliente360 ? [{ id: 'cliente-360', texto: 'Ver Cliente 360', onElegir: () => navegar(`/flito/clientes-360/${c.id}`) }] : []),
     ...(editaEstado
       ? [c.active
         ? { id: 'desactivar', texto: 'Desactivar', onElegir: () => setEstadoDe({ c, accion: 'desactivar' }) }
@@ -383,7 +392,7 @@ function TabClientes({ editaAutogestion, editaSinTramite, puedeCrearProveedor, v
           // `key` por si la lista se recarga con la ficha abierta: el borrador es del servidor.
           cliente={clients?.find((x) => x.id === editarDe.id) ?? editarDe}
           editaAutogestion={editaAutogestion} editaSinTramite={editaSinTramite}
-          puedeCrearProveedor={puedeCrearProveedor} veTarifas={veTarifas} editable={editaAutogestion}
+          puedeCrearProveedor={puedeCrearProveedor} veTarifas={veTarifas} gestionaTorre={gestionaTorre} editable={editaAutogestion}
           proveedoresSoat={proveedores}
           onClose={() => setEditarDe(null)}
           // Se recarga el listado entero: nombre y `activo` del gestor los resuelve el servidor.

@@ -301,6 +301,8 @@ export const flitBtnSecondary = `${PILDORA} bg-[var(--kit-tinta-fija)] text-whit
 export const flitBtnSecondaryStyle = {} as const;
 export const flitBtnDanger = `${PILDORA} bg-[var(--kit-naranja-boton)] text-white ${RELLENO}`;
 export const flitBtnSecondarySm = `inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[0.8125rem] font-normal ${CONTORNO}`;
+/** El contorno de los `Sm` (borde, tinta azul, hover y `aria-pressed`) para componer acciones de otro tamaño, p. ej. las de Mi ruta. */
+export const flitContorno = CONTORNO;
 export const flitBtnSecondarySmToggle = flitBtnSecondarySm;
 export const flitBtnIconoSm = `inline-grid h-8 w-8 shrink-0 place-items-center rounded-full ${CONTORNO}`;
 

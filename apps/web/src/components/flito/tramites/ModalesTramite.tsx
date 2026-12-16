@@ -12,6 +12,7 @@ import GradientButton from '../../flit/GradientButton';
 import { opcionesConEstado } from '../../flit/opcionesConEstado';
 import { FlitField, flitInp } from '../../flit/flitPageKit';
 import { SOAT_REINTENTO, mensajeSelectorSoat, type CatalogoSelector } from '../../clientes/proveedoresDatos';
+import { noSeQuita } from '../logistica/muro/textosMuro';
 import type { TramiteFila } from './tiposTramites';
 
 const secundario = 'text-[color:var(--color-text-secondary)]';
@@ -86,11 +87,11 @@ export function ModalCrearTramiteDemo({ onCerrar, onCreado }: { onCerrar: () => 
       <div className="mt-3">
         <FlitField label="Estado del trámite *">
           <select className={flitInp} value={flitEstado} onChange={(e) => setFlitEstado(e.target.value)}>
-            <option value="Aprobado">Aprobado — habilita Logística</option>
-            <option value="Asignado">Asignado — habilita SOAT / Impuestos</option>
+            <option value="Aprobado">Aprobado — habilita Logística y SOAT / Impuestos</option>
+            <option value="Asignado">Asignado — habilita SOAT / Impuestos y Entrega</option>
             <option value="Borrador">Borrador</option>
             <option value="Enviado a OT">Enviado a OT</option>
-            <option value="Entregado">Entregado</option>
+            <option value="Entregado">Entregado — habilita SOAT / Impuestos</option>
             <option value="Anulado">Anulado</option>
             <option value="Rechazado">Rechazado</option>
           </select>
@@ -154,7 +155,7 @@ export function ModalDesbloqueo({ fila, onCerrar, onHecho }: {
     try {
       await api.post(`/flito/tramites/${fila.tramiteId}/${ruta}`, { concepto: c, motivo: motivo.trim() });
       onHecho();
-    } catch (e) { setError(errorMessage(e)); }
+    } catch (e) { setError(noSeQuita(e) ?? errorMessage(e)); }
     finally { setEnProceso(false); }
   };
 
@@ -196,8 +197,8 @@ export function ModalDesbloqueo({ fila, onCerrar, onHecho }: {
             )}
             {concepto === 'impuesto' && (
               <p className={`text-xs ${secundario}`}>
-                Se creará el impuesto en Pendiente, así que el trámite dejará de estar listo para
-                entregar hasta que se pague.
+                Se creará el impuesto en Pendiente, así que el trámite no entrará a un lote para FLIT 2
+                hasta que se pague.
               </p>
             )}
           </>

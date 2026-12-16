@@ -65,7 +65,7 @@ export default function MisRecogidas({ onVolver, onEscanear, puedeConfirmar }: {
   if (abierta) return <DetalleRecogida id={abierta} onVolver={() => setAbierta(null)} />;
   if (firmando) {
     return <PasoFirma filas={aFirmar} onAtras={() => setFirmando(false)} onSinFirma={() => setFirmando(false)}
-      onConfirmado={(r) => { setFirmando(false); setAviso(`Firmaste ${r.actas === 1 ? '1 acta' : `${r.actas} actas`}. Las LT quedaron recogidas.`); cargar(); }} />;
+      onConfirmado={(r) => { setFirmando(false); setAviso(`Firmó ${r.actas === 1 ? '1 acta' : `${r.actas} actas`}. Las licencias quedaron recogidas.`); cargar(); }} />;
   }
   const hayLista = lista !== null && (lista.length > 0 || pendientes.length > 0);
   return (
@@ -78,11 +78,11 @@ export default function MisRecogidas({ onVolver, onEscanear, puedeConfirmar }: {
         <h2 id="mis-rec-titulo" className="text-lg font-bold" style={{ color: 'var(--color-action)' }}>Mis recogidas</h2>
       </div>
       {aviso && <p role="status" className="rounded-xl border p-3.5 text-sm" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-elevated)', color: 'var(--color-text-primary)' }}>{aviso}</p>}
-      {error && <Fallo texto="No pudimos cargar tus recogidas." onReintentar={cargar} />}
+      {error && <Fallo texto="No pudimos cargar sus recogidas." onReintentar={cargar} />}
       {!error && lista === null && <Esqueleto filas={3} />}
       {lista && !hayLista && (
         <div className="space-y-3">
-          <FlitEmpty>Todavía no has confirmado recogidas. Cuando escanees LT y las confirmes, las verás aquí.</FlitEmpty>
+          <FlitEmpty>Todavía no ha confirmado recogidas. Cuando escanee licencias y las confirme, las verá aquí.</FlitEmpty>
           <button type="button" className={`${flitBtnPrimary} w-full justify-center`} style={{ ...flitBtnPrimaryStyle, minHeight: 48 }} onClick={onEscanear}>Ir a escanear</button>
         </div>
       )}
@@ -102,10 +102,10 @@ export default function MisRecogidas({ onVolver, onEscanear, puedeConfirmar }: {
                     style={{ borderColor: 'var(--color-border)', minHeight: 64 }}>
                     {puedeConfirmar && (
                       <input type="checkbox" className="flit-focus mt-1 size-5 shrink-0" checked={elegidas.has(p.documentoId)} onChange={() => alternar(p.documentoId)}
-                        aria-label={`Firmar la LT ${p.numeroLt ?? ''} de la placa ${p.placa ?? ''}`.replace(/\s+/g, ' ').trim()} />
+                        aria-label={`Firmar la licencia ${p.numeroLt ?? ''} de la placa ${p.placa ?? ''}`.replace(/\s+/g, ' ').trim()} />
                     )}
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>{p.placa ?? 'Sin placa'} · {p.numeroLt ?? 'Sin N.º LT'}</span>
+                      <span className="block text-sm font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>{p.placa ?? 'Sin placa'} · {p.numeroLt ?? 'Sin N.º de licencia'}</span>
                       <span className="block text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
                         {p.pendienteTramite ? 'Pendiente de trámite' : (p.companiaNombre ?? 'Compañía sin nombre')} · Org. {p.organismoCodigo} · {fecha(p.fecha)}
                       </span>
@@ -122,10 +122,10 @@ export default function MisRecogidas({ onVolver, onEscanear, puedeConfirmar }: {
           {puedeConfirmar ? (
             <button type="button" className={`${flitBtnPrimary} w-full justify-center`} style={{ ...flitBtnPrimaryStyle, minHeight: 48 }}
               disabled={aFirmar.length === 0} onClick={() => { setAviso(null); setFirmando(true); }}>
-              {aFirmar.length === 0 ? 'Elige LT para firmar' : `Firmar ${aFirmar.length} LT`}
+              {aFirmar.length === 0 ? 'Elija licencias para firmar' : `Firmar ${aFirmar.length} ${aFirmar.length === 1 ? 'licencia' : 'licencias'}`}
             </button>
           ) : (
-            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Tu usuario no puede confirmar recogidas. Pide a Operaciones de FLITO que las firme.</p>
+            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Su usuario no puede confirmar recogidas. Pídale a Operaciones de FLITO que las firme.</p>
           )}
         </div>
       )}
@@ -139,7 +139,7 @@ export default function MisRecogidas({ onVolver, onEscanear, puedeConfirmar }: {
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>{fecha(r.firmadoEn)} · Org. {r.organismoCodigo}</span>
                   <span className="block text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-                    {plural(r.actas, 'acta', 'actas')}{r.pendientesTramite ? ` · ${plural(r.pendientesTramite, 'LT pendiente', 'LT pendientes')}` : ''}
+                    {plural(r.actas, 'acta', 'actas')}{r.pendientesTramite ? ` · ${plural(r.pendientesTramite, 'licencia pendiente', 'licencias pendientes')}` : ''}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1"><StatusChip tone="success">Firmada</StatusChip><ChevronRight size={16} aria-hidden="true" style={{ color: 'var(--color-text-tertiary)' }} /></span>
@@ -181,7 +181,7 @@ function DetalleRecogida({ id, onVolver }: { id: string; onVolver: () => void })
           {d.actas.map((a, i) => (
             <div key={a.actaId} className="rounded-xl border bg-flit-card p-3.5 text-sm" style={{ borderColor: 'var(--color-border)' }}>
               <p className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>Acta {i + 1} · {a.companiaNombre ?? 'Compañía'}</p>
-              <p style={{ color: 'var(--color-text-tertiary)' }}>{plural(a.documentoIds.length, 'LT', 'LT')}</p>
+              <p style={{ color: 'var(--color-text-tertiary)' }}>{plural(a.documentoIds.length, 'licencia', 'licencias')}</p>
             </div>
           ))}
           {d.pendientesTramite.length > 0 && (

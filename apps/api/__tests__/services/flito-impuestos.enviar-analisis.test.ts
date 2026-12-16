@@ -26,6 +26,8 @@ const A = '00000000-0000-0000-0000-00000000000a';
 const B = '00000000-0000-0000-0000-00000000000b';
 const CTX = { userId: 5, username: 'u@x.io', role: 'admin', organismos: [], alcance: { enlace: 'ninguno' as const } };
 const render = (w: SQL) => new PgDialect().sqlToQuery(w);
+// Épica #14713: `enviarAlGestor` solo envía lo `habilitado`; sin factura de venta la fila queda excluida.
+const FV = { facturaVentaFlitId: 'FV-1' };
 
 function montarTx(locked: unknown[]) {
   const sets: Record<string, unknown>[] = [];
@@ -49,11 +51,11 @@ beforeEach(() => { orden.length = 0; encolarMock.mockClear(); transactionMock.mo
 
 describe('enviarAlGestor → análisis post-envío', () => {
   it('marca en_curso solo a los nunca analizados y los encola DESPUÉS del commit', async () => {
-    const { sets, wheres, txUpdate } = montarTx([{ id: A, analizadoEn: null }, { id: B, analizadoEn: new Date('2026-09-01T00:00:00Z') }]);
+    const { sets, wheres, txUpdate } = montarTx([{ id: A, analizadoEn: null, ...FV }, { id: B, analizadoEn: new Date('2026-09-01T00:00:00Z'), ...FV }]);
 
     const r = await enviarAlGestor([A, B], CTX);
 
-    expect(r).toEqual({ enviados: [A, B], yaEnviados: [] });
+    expect(r).toEqual({ enviados: [A, B], yaEnviados: [], excluidos: [] });
     expect(txUpdate).toHaveBeenCalledTimes(2); // el cambio de estado + el en_curso, en la MISMA tx
     expect(sets[1]).toMatchObject({ analisisEstado: 'en_curso', analisisReencolados: 0 });
     expect(sets[1].analisisEncoladoEn).toBeInstanceOf(Date);
@@ -70,7 +72,7 @@ describe('enviarAlGestor → análisis post-envío', () => {
   });
 
   it('todos ya analizados: sin UPDATE de análisis y encola la lista vacía', async () => {
-    const { txUpdate } = montarTx([{ id: B, analizadoEn: new Date('2026-09-01T00:00:00Z') }]);
+    const { txUpdate } = montarTx([{ id: B, analizadoEn: new Date('2026-09-01T00:00:00Z'), ...FV }]);
     await enviarAlGestor([B], CTX);
     expect(txUpdate).toHaveBeenCalledTimes(1);
     expect(encolarMock).toHaveBeenCalledWith([]);
@@ -79,7 +81,7 @@ describe('enviarAlGestor → análisis post-envío', () => {
   it('nada que enviar (ya enviados) → no toca el análisis', async () => {
     const { txUpdate } = montarTx([]);
     const r = await enviarAlGestor([A], CTX);
-    expect(r).toEqual({ enviados: [], yaEnviados: [A] });
+    expect(r).toEqual({ enviados: [], yaEnviados: [A], excluidos: [] });
     expect(txUpdate).not.toHaveBeenCalled();
     expect(encolarMock).toHaveBeenCalledWith([]);
   });

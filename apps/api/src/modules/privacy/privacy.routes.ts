@@ -179,6 +179,7 @@ router.post('/forget', exigirFuncion('privacy.olvido.administrar'), forgetLimite
     // Por eso van todas aquí arriba, juntas, y hay un caso de prueba por cada tabla.
     const fichaDelTitular = await tx.select({
       email: clients.email, contactEmail: clients.contactEmail,
+      correosEnvioSoportes: clients.correosEnvioSoportes,
     }).from(clients).where(matchByDoc(clients.document));
 
     const correosLaft = await tx.select({ email: laftCounterparties.email })
@@ -204,7 +205,10 @@ router.post('/forget', exigirFuncion('privacy.olvido.administrar'), forgetLimite
     // dirección en `false` —nunca en «todo»—, que es lo que impide que un titular sin ningún correo
     // convierta el olvido en una purga sin criterio.
     const correosDelTitular = [
-      ...fichaDelTitular.flatMap((c) => [c.email, c.contactEmail]),
+      // Épica #14712: los correos de envío de soportes de su ficha también son suyos, y son
+      // justo direcciones a las que se mandan soportes. `concat` + el filtro de abajo toleran
+      // una fila sin el arreglo.
+      ...fichaDelTitular.flatMap((c) => [c.email, c.contactEmail].concat(c.correosEnvioSoportes)),
       ...correosLaft.map((r) => r.email),
       ...correosValidaciones.map((r) => r.email),
       ...correosTenedores.map((r) => r.email),
@@ -233,6 +237,8 @@ router.post('/forget', exigirFuncion('privacy.olvido.administrar'), forgetLimite
       contactEmail: null,
       phoneIndicative: null,
       phoneNumber: null,
+      // Épica #14712: la columna es NOT NULL DEFAULT '{}', así que se vacía, no se anula.
+      correosEnvioSoportes: [],
     }).where(matchByDoc(clients.document)).returning({ id: clients.id });
     stats.clients = cli.length;
 

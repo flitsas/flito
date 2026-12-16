@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect, ReactNode } from 'react';
-import { api, permisosApi, setToken, clearToken, SESSION_ENDED_EVENT } from './api';
+import {
+  api, permisosApi, setToken, clearToken, getToken, completarPurgaCampo, ESPERA_PURGA_AL_ENTRAR_MS, limpiarDatosDeCampo, SESSION_ENDED_EVENT,
+} from './api';
 import { limpiarAvisos } from './conciliacionAviso';
-import { limpiarFiltrosTorre } from './torreFiltros';
+import { limpiarFiltrosTorre } from './torreFiltrosAlmacen';
 import { limpiarConversacionDrFlit } from './drFlitAlmacen';
 import { hasFuncion as hasFuncionDe, type UserRole } from './permissions';
-import type { TipoEnlace } from '@operaciones/shared-types';
+import type { RespuestaLogin, RespuestaSesion, TipoEnlace } from '@operaciones/shared-types';
 
-interface User {
+export interface User {
   id: number;
   username: string;
   name: string;
@@ -79,9 +81,24 @@ interface AuthContextType {
   refrescarSesion: () => Promise<void>;
   /** Alias histórico de `refrescarSesion` (lo usa Roles y permisos tras editar el propio cuadro). */
   refrescarFunciones: () => Promise<void>;
-  login: (username: string, password: string) => Promise<void>;
+  /**
+   * Épica #14706: `POST /auth/login` responde ramificado. Con `estado: 'sesion'` abre la sesión aquí
+   * mismo (como antes); con `estado: 'desafio'` devuelve el desafío SIN guardarlo: vive en el estado
+   * de `Login.tsx` y se pierde al recargar (nunca en `localStorage`/`sessionStorage`/URL).
+   */
+  login: (username: string, password: string) => Promise<RespuestaLogin<User>>;
+  /**
+   * Un paso del desafío (`POST /auth/desafio/<paso>`). NO abre la sesión: quien llama decide cuándo
+   * (`aplicarSesion`), porque tras vincular hay que mostrar los códigos de respaldo antes de entrar.
+   */
+  completarDesafio: <T extends object = RespuestaLogin<User>>(paso: PasoDesafio, cuerpo: Record<string, string>) => Promise<T>;
+  /** Abre la sesión con una respuesta `estado: 'sesion'` (token a `localStorage`, usuario y `/mios`). */
+  aplicarSesion: (res: RespuestaSesion<User>) => Promise<void>;
   logout: () => void;
 }
+
+/** Rutas de los pasos del desafío (`/api/auth/desafio/<paso>`), contrato de la Épica #14706. */
+export type PasoDesafio = 'verificar' | 'vincular' | 'vincular/confirmar' | 'correo';
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
@@ -150,6 +167,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // el evento `storage`. Sin token no hay sesión cuyo aviso convenga preservar.
       limpiarAvisos(); limpiarFiltrosTorre();
       limpiarConversacionDrFlit();
+      // N3 y N7 (Épica #15021): el borrado de los datos de campo que un cierre de sesión dejó a medias (falló el import o la
+      // BD) se termina aquí, sin esperarlo. Borra solo lo creado hasta ese cierre: la cola que un 401 posterior conservó
+      // queda. Con una sesión abierta no se hace (el arranque con token no llega aquí, y la purga no borra si ya hay
+      // token); también se termina al arrancar con un token que ya no sirve y al iniciar sesión (`aplicarSesion`).
+      void completarPurgaCampo();
       setFunciones(null);
       setTipoEnlace(null);
       setLoading(false);
@@ -164,7 +186,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // arranca con un token que ya no sirve, y la sesión anterior no llegó a cerrarse por ninguno de
       // esos dos caminos —el 401 emite el evento, pero un 502 del proxy o la API caída no—. Sin esto,
       // los avisos de conciliación (importes y saldos de bolsa) se quedan en la pestaña.
-      .catch(() => { clearToken(); limpiarAvisos(); limpiarFiltrosTorre(); limpiarConversacionDrFlit(); setFunciones(null); })
+      .catch(() => {
+        clearToken(); limpiarAvisos(); limpiarFiltrosTorre(); limpiarConversacionDrFlit(); setFunciones(null);
+        // N7: arrancar con un token que ya no sirve es arrancar sin sesión: se termina la purga pendiente, como sin token.
+        void completarPurgaCampo();
+      })
       .finally(() => setLoading(false));
   }, [cargarMios]);
 
@@ -190,17 +216,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
   }, []);
 
-  const login = async (username: string, password: string) => {
-    const res = await api.post<{ token: string; user: User }>('/auth/login', { username, password });
+  const aplicarSesion = useCallback(async (res: RespuestaSesion<User>) => {
+    // N7: lo que un cierre de sesión dejó sin borrar se borra ANTES de poner el token, así no alcanza nada de esta sesión.
+    // La espera tiene tope y nunca falla: si vence o falla, se entra igual, la marca queda y la purga tardía ya no borra.
+    await completarPurgaCampo(ESPERA_PURGA_AL_ENTRAR_MS);
     setToken(res.token);
     setUser(res.user);
     // Fail-closed hasta que llegue `/mios`: no reutilizar funciones de otra sesión.
     setFunciones(null);
     await cargarMios();
+  }, [cargarMios]);
+
+  const login = async (username: string, password: string): Promise<RespuestaLogin<User>> => {
+    const res = await api.post<RespuestaLogin<User>>('/auth/login', { username, password });
+    if (res.estado !== 'desafio') await aplicarSesion(res);
+    return res;
   };
 
+  const completarDesafio = useCallback(
+    <T extends object = RespuestaLogin<User>>(paso: PasoDesafio, cuerpo: Record<string, string>) =>
+      api.post<T>(`/auth/desafio/${paso}`, cuerpo),
+    [],
+  );
+
   const logout = () => {
+    // Épica #15021 (F8, X5): baja del push de este celular con el token tomado ANTES de borrarlo. Perezosa y
+    // best-effort: nunca bloquea la salida. Solo aquí, en el cierre explícito; un 401 no da de baja.
+    const token = getToken();
+    void import('./push').then((m) => m.darDeBajaAlSalir(token)).catch(() => {});
     clearToken();
+    // Cierre explícito: la ruta guardada, la cola y los conflictos del mensajero (con sus firmas) se borran (PT6).
+    limpiarDatosDeCampo(true);
     limpiarAvisos(); limpiarFiltrosTorre();
     limpiarConversacionDrFlit();
     setUser(null);
@@ -220,7 +266,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user: userCtx, loading, funciones, tipoEnlace, permisosError, hasFuncion,
-      refrescarSesion, refrescarFunciones: refrescarSesion, login, logout,
+      refrescarSesion, refrescarFunciones: refrescarSesion, login, completarDesafio, aplicarSesion, logout,
     }}>
       {children}
     </AuthContext.Provider>

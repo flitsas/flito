@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { chain } from '../helpers/db.js';
 import { registrarUsuarioDePrueba, soloEstas, testToken } from '../helpers/auth.js';
 
@@ -173,6 +175,24 @@ describe('AC2 — sin motivo, inexistente o inactivo: 422 y cero INSERT', () => 
     }, ctxAdmin)).rejects.toMatchObject({ status: 422, codigo: 'MOTIVO_LLEGADA_REQUERIDO' });
     expect(insertMock).not.toHaveBeenCalled();
   });
+
+  // Épica #15021 [P7]: «Registrar viaje a FLIT» valida contra `listarMotivosElegibles`, que excluye en la consulta el
+  // motivo del sistema (con `clave`) aunque esté activo. Con el SELECT mockeado se fija ese filtro y el 422 de su id.
+  it('motivo del sistema (activo, con `clave`): no es elegible a mano → 422 y cero INSERT', async () => {
+    const MOT_SISTEMA = '99999999-9999-4999-8999-999999999999';
+    let filtro: unknown;
+    const elegibles = chain([{ id: MOT_OTRO, activo: true }]);
+    const conFiltro = { ...elegibles, from: () => conFiltro, where: (w: unknown) => { filtro = w; return elegibles; } };
+    cola([compania], [lt(1)], [], []);
+    selectMock.mockReturnValueOnce(conFiltro);
+    await expect(registrarTraslado({
+      companiaId: 5, destino: 'flit', lts: [{ documentoId: id(1), motivoLlegadaId: MOT_SISTEMA }],
+    }, ctxAdmin)).rejects.toMatchObject({ status: 422, codigo: 'MOTIVO_LLEGADA_REQUERIDO' });
+    expect(insertMock).not.toHaveBeenCalled();
+    const { sql: consulta } = new PgDialect().sqlToQuery(filtro as SQL);
+    expect(consulta).toMatch(/"activo" = \$1/);
+    expect(consulta).toMatch(/"clave" is null/);
+  });
 });
 
 describe('AC3 — sin precio FLIT: 422 y cero INSERT', () => {
@@ -265,16 +285,29 @@ describe('AC5 — firmar_flit, no entregar', () => {
 });
 
 describe('AC6 — salida de FLIT vs viaje directo', () => {
-  it('origen flit + LT en_flit: el tramo FLIT→cliente no cobra (precio 0, sin consultar la tarifa de cliente)', async () => {
+  // Épica #15021 (decisión 12, ADR-0062 (b)): en los viajes NUEVOS el tramo FLIT→cliente ya no es $0; cobra su
+  // tarifa `logistica_flit_cliente`. Las líneas $0 ya registradas no se tocan (precio congelado).
+  it('origen flit + LT en_flit: el tramo FLIT→cliente cobra su tarifa `logistica_flit_cliente`', async () => {
     colaCliente([lt(1, 'en_flit')]);
     const r = await registrarTraslado({
       companiaId: 5, destino: 'cliente', origen: 'flit', lts: [{ documentoId: id(1) }],
     }, ctxAdmin);
     expect(r).toMatchObject({ origen: 'flit', destino: 'cliente' });
-    expect(r.lts[0]).toMatchObject({ motivoLlegadaId: null, motivoPorId: null, motivoEn: null });
-    expect(lineasInsertadas()[0]).toMatchObject({ conceptoPrecio: 'logistica_cliente', precio: '0.00', tarifaVigenciaId: null });
+    expect(r.lts[0]).toMatchObject({ precio: 18500, tarifaVigenciaId: VIG, motivoLlegadaId: null, motivoPorId: null, motivoEn: null });
+    expect(lineasInsertadas()[0]).toMatchObject({ conceptoPrecio: 'logistica_flit_cliente', precio: '18500.00', tarifaVigenciaId: VIG });
     expect(lineasInsertadas()[0]).not.toHaveProperty('motivoLlegadaId');
-    expect(tarifaDeMock).not.toHaveBeenCalled();
+    expect(tarifaDeMock).toHaveBeenCalledWith(5, 'logistica_flit_cliente', null, expect.any(Date));
+  });
+
+  it('origen flit sin tarifa FLIT→cliente vigente → 422 PRECIO_TRASLADO_NO_CONFIGURADO que la nombra, y cero filas', async () => {
+    tarifaDeMock.mockResolvedValue({ valor: null, origen: 'generica', vigenciaId: null });
+    colaCliente([lt(1, 'en_flit')]);
+    const e = await registrarTraslado({
+      companiaId: 5, destino: 'cliente', origen: 'flit', lts: [{ documentoId: id(1) }],
+    }, ctxAdmin).catch((x: unknown) => x as { status: number; codigo: string; message: string });
+    expect(e).toMatchObject({ status: 422, codigo: 'PRECIO_TRASLADO_NO_CONFIGURADO' });
+    expect(e.message).toContain('de FLIT a cliente');
+    expect(insertMock).not.toHaveBeenCalled();
   });
 
   it('origen flit + LT clasificado → 409 LT_NO_EN_FLIT y cero filas', async () => {
@@ -356,5 +389,38 @@ describe('AC9 — transportadora externa no agrega guía, proveedor ni precio', 
     expect(otro).toMatchObject({ conceptoPrecio: 'logistica_flit', precio: '18500.00', motivoLlegadaId: MOT_OTRO });
     expect(externa).not.toHaveProperty('guia');
     expect(otro).not.toHaveProperty('guia');
+  });
+});
+
+// Épica #15021 (§7.3, decisión de S1): «Registrar viaje» solo va con mensajero. El correo y la paquetería entran por
+// la recepción por correo y las salidas externas; el servicio y el núcleo los siguen admitiendo para esos caminos.
+describe('Épica #15021 — el traslado manual solo admite mensajero', () => {
+  const cuerpo = { companiaId: 5, destino: 'flit', motivoLlegadaId: MOT_OTRO, lts: [{ documentoId: id(1) }] };
+
+  it.each(['correo_externo', 'paqueteria', 'tercero'])('HTTP: medio %s → 400 con el motivo en español, sin consultar ni crear nada', async (medio) => {
+    const res = await post('/traslados', { ...cuerpo, medio }, await testToken({ role: 'admin', sub: 1 }));
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: 'El traslado manual solo admite mensajero: el correo y la paquetería se registran por la recepción por correo y las salidas externas',
+      codigo: 'DATOS_INVALIDOS',
+    });
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('HTTP: un medio inválido junto a otro dato inválido sigue siendo el 400 del medio; sin medio inválido, el 422 de siempre', async () => {
+    const token = await testToken({ role: 'admin', sub: 1 });
+    const ambos = await post('/traslados', { ...cuerpo, lts: [], medio: 'correo_externo' }, token);
+    expect([ambos.status, ambos.body.codigo]).toEqual([400, 'DATOS_INVALIDOS']);
+    const soloLts = await post('/traslados', { ...cuerpo, lts: [] }, token);
+    expect([soloLts.status, soloLts.body.codigo]).toEqual([422, 'DATOS_INVALIDOS']);
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it.each([{ medio: 'mensajero' }, {}])('HTTP: %j registra el viaje con medio mensajero', async (extra) => {
+    colaFlit([lt(1)]);
+    const res = await post('/traslados', { ...cuerpo, ...extra }, await testToken({ role: 'admin', sub: 1 }));
+    expect(res.status).toBe(200); // `conIdempotencia` responde 200, como siempre
+    expect(inserciones.find((i) => i.tabla === flitoLogisticaTraslados)?.valores).toMatchObject({ medio: 'mensajero' });
   });
 });

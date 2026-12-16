@@ -237,15 +237,22 @@ function montarCompania(previo: { proveedorSinTramiteId: string | null; soatSinT
   // La 2.ª lectura es el perfil vivo, también `FOR SHARE` (R11): existe mientras el spec no diga otra cosa.
   const txSelect = vi.fn().mockReturnValue(chain([{ id: P }]));
   txSelect.mockReturnValueOnce(chain(proveedor));
+  // Épica #14713: la tx abre releyendo las banderas de autogestión con la fila bloqueada (`FOR NO KEY UPDATE`). Va por
+  // su propio mock para que `txSelect` siga contando solo las lecturas del gestor; las banderas son las mismas que
+  // devuelve el UPDATE, así que la reconciliación por modalidad no actúa.
+  const banderas = { soatAutogestionable: false, impuestosAutogestionable: false };
+  const txBloqueo = vi.fn().mockReturnValue(chain([banderas]));
+  const select = (campos?: Record<string, unknown>) =>
+    (campos && 'soatAutogestionable' in campos ? txBloqueo(campos) : txSelect(campos));
   const sets: Record<string, unknown>[] = [];
   const txUpdate = vi.fn(() => ({
     set: (v: Record<string, unknown>) => {
       sets.push(v);
-      return { where: () => ({ returning: () => Promise.resolve([{ id: 1, name: 'Acme', flitoProveedorSoatSinTramiteId: P }]) }) };
+      return { where: () => ({ returning: () => Promise.resolve([{ id: 1, name: 'Acme', flitoProveedorSoatSinTramiteId: P, ...banderas }]) }) };
     },
   }));
-  transactionMock.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn({ select: txSelect, update: txUpdate }));
-  return { txSelect, txUpdate, sets };
+  transactionMock.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn({ select, update: txUpdate }));
+  return { txSelect, txBloqueo, txUpdate, sets };
 }
 
 const patchCompania = async (cuerpo: Record<string, unknown>) => request(await appParam())

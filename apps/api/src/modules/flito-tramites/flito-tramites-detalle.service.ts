@@ -7,16 +7,19 @@
 //
 // RN-0044-1: el alcance por enlace se aplica en el WHERE (igual que el listado). Fuera de alcance e
 //            inexistente son el mismo `null` → la ruta responde 404 sin distinguirlos.
-// RN-0044-2: solo campos que ya existen en el modelo (decisión del humano 2026-11-18): sin motor ni
-//            año-modelo. «Gestora» es la compañía (empresa cliente) del trámite.
+// RN-0044-2 (REVERTIDA por la decisión 12 de la Épica #14713): el detalle SÍ trae la ficha técnica que
+//            manda FLIT (clase FLIT, carrocería, cilindraje, capacidad, año modelo, motor y serie). Sale de
+//            una consulta aparte por el trámite (`fichaTecnica`), NO de la proyección del listado: la tabla
+//            no trae motor ni serie. Son datos del vehículo, no del titular → fuera de
+//            `CAMPOS_PII_DETALLE_TRAMITE`. «Gestora» es la compañía (empresa cliente) del trámite.
 // RN-0044-3: el ZIP de UN trámite se llama `[ID del trámite]-DOCS.zip` (el `id_flit` visible, nunca la
 //            placa: HU #11910 y #12817). El de varios conserva el nombre de siempre.
 import { and, eq, type SQL } from 'drizzle-orm';
 import type {
-  TramiteDetalle, TramiteDetalleConcepto, TramiteDetallePendiente,
+  TramiteDetalle, TramiteDetalleConcepto, TramiteDetallePendiente, TramiteDetalleVehiculo,
 } from '@operaciones/shared-types';
 import { db } from '../../db/client.js';
-import { flitoCompradores, flitoTramites } from '../../db/schema.js';
+import { flitoCompradores, flitoTramites, vehicles } from '../../db/schema.js';
 import type { AlcanceResuelto } from '../../shared/middleware/frontera-enlace.js';
 import { condicionAlcanceTramites } from './flito-tramites.alcance.js';
 import { aFila, proyeccion, type TramiteFila } from './flito-tramites.service.js';
@@ -34,6 +37,31 @@ function condiciones(id: string, alcance: AlcanceResuelto): SQL {
 
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 
+/** Ficha técnica que manda FLIT (Épica #14713, decisión 12). Solo el detalle la pide: el listado no. */
+export type FichaTecnica = Pick<TramiteDetalleVehiculo,
+  'claseFlit' | 'carroceria' | 'cilindraje' | 'capacidad' | 'anioModelo' | 'numeroMotor' | 'numeroSerie'>;
+
+const FICHA_VACIA: FichaTecnica = {
+  claseFlit: null, carroceria: null, cilindraje: null, capacidad: null, anioModelo: null, numeroMotor: null, numeroSerie: null,
+};
+
+/** Ficha técnica del vehículo del trámite. El alcance ya lo filtró la consulta de la fila (RN-0044-1). */
+async function fichaTecnica(tramiteId: string): Promise<FichaTecnica> {
+  const [v] = await db.select({
+    claseFlit: vehicles.vehicleClass, carroceria: vehicles.carroceria, cilindraje: vehicles.cilindraje,
+    capacidad: vehicles.pasajerosSentados, anioModelo: vehicles.year,
+    numeroMotor: vehicles.numMotor, numeroSerie: vehicles.numSerie,
+  }).from(flitoTramites)
+    .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
+    .where(eq(flitoTramites.id, tramiteId)).limit(1);
+  if (!v) return FICHA_VACIA;
+  return {
+    claseFlit: v.claseFlit ?? null, carroceria: v.carroceria ?? null, cilindraje: v.cilindraje ?? null,
+    capacidad: v.capacidad ?? null, anioModelo: v.anioModelo ?? null,
+    numeroMotor: v.numeroMotor ?? null, numeroSerie: v.numeroSerie ?? null,
+  };
+}
+
 function costos(f: TramiteFila): TramiteDetalle['costos'] {
   const conceptos: TramiteDetalleConcepto[] = [
     {
@@ -41,9 +69,13 @@ function costos(f: TramiteFila): TramiteDetalle['costos'] {
       estado: f.soat?.estado ?? null, valor: f.soat?.valorPagado ?? null, valorLiquidado: null,
     },
     {
-      concepto: 'impuesto', quienCobra: f.organismoNombre, autogestionado: f.impuestosAutogestionado,
+      // Épica #14713: sin registro, el organismo que autogestiona también lo hace autogestionado.
+      concepto: 'impuesto', quienCobra: f.organismoNombre,
+      autogestionado: f.impuestosAutogestionado || (f.impuesto === null && f.impuestosAutogestionadoOrganismo),
       estado: f.impuesto?.estado ?? null, valor: f.impuesto?.valorPagado ?? null,
       valorLiquidado: f.impuesto?.valorLiquidado ?? null,
+      // Épica #14713: la condición viaja con el registro (sin registro no hay impuesto que evaluar).
+      ...(f.impuesto ? { condicion: f.impuesto.condicion, motivoCondicion: f.impuesto.motivoCondicion, cilindraje: f.impuesto.cilindraje } : {}),
     },
     {
       concepto: 'derecho_transito', quienCobra: f.organismoNombre, autogestionado: false,
@@ -59,7 +91,7 @@ function costos(f: TramiteFila): TramiteDetalle['costos'] {
 }
 
 /** Proyección de la modal a partir de la fila del listado. Pura: se prueba sin BD. */
-export function aDetalle(f: TramiteFila): TramiteDetalle {
+export function aDetalle(f: TramiteFila, ficha: FichaTecnica = FICHA_VACIA): TramiteDetalle {
   const pendientes: TramiteDetallePendiente[] = [];
   if (!f.soatResuelto) pendientes.push('soat');
   if (!f.impuestosResueltos) pendientes.push('impuestos');
@@ -76,6 +108,7 @@ export function aDetalle(f: TramiteFila): TramiteDetalle {
     vehiculo: {
       placa: f.vehiculo.placa, vin: f.vehiculo.vin, marca: f.vehiculo.marca,
       linea: f.vehiculo.linea, clase: f.vehiculo.tipoVehiculo, tipoServicio: f.vehiculo.tipoServicio,
+      ...ficha,
     },
     propietarios: f.compradores.map((c) => ({
       nombreCompleto: c.nombreCompleto, tipoDocumento: c.tipoDocumento, numeroDocumento: c.numeroDocumento,
@@ -99,7 +132,7 @@ export async function detalleTramite(id: string, alcance: AlcanceResuelto): Prom
     correo: flitoCompradores.correo, celular: flitoCompradores.celular, direccion: flitoCompradores.direccion,
     orden: flitoCompradores.orden, porcentajeParticipacion: flitoCompradores.porcentajeParticipacion,
   }).from(flitoCompradores).where(eq(flitoCompradores.tramiteId, id));
-  return aDetalle(aFila(fila, compradores));
+  return aDetalle(aFila(fila, compradores), await fichaTecnica(id));
 }
 
 /** Lo que se admite del `id_flit` en un nombre de archivo: sin comillas, barras ni saltos. */

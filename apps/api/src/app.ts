@@ -11,7 +11,7 @@ import { errorHandler } from './shared/middleware/errorHandler.js';
 import { metricsAuth } from './shared/middleware/metricsAuth.js';
 import { esUuid } from './shared/utils/uuid.js';
 import { registry } from './shared/metrics.js';
-import { apiLimiter, authLimiter, metricsLimiter } from './shared/middleware/rateLimiter.js';
+import { apiLimiter, authLimiter, desafioLimiter, metricsLimiter } from './shared/middleware/rateLimiter.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
 import vehiclesRoutes from './modules/vehicles/vehicles.routes.js';
@@ -35,13 +35,20 @@ import flitoImpuestosRoutes from './modules/flito-impuestos/flito-impuestos.rout
 import flitoDerechosRoutes from './modules/flito-derechos/flito-derechos.routes.js';
 import flitoLiquidacionRoutes from './modules/flito-liquidacion/flito-liquidacion.routes.js';
 import flitoRevisionesRoutes from './modules/flito-revisiones/flito-revisiones.routes.js';
-import flitoCompuertaRoutes from './modules/flito-compuerta/flito-compuerta.routes.js';
+import flitoLotesRoutes from './modules/flito-lotes/flito-lotes.routes.js'; // Épica #14782 (ADR-0057)
 import flitoTramitesRoutes from './modules/flito-tramites/flito-tramites.routes.js';
 import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vistas-columnas.routes.js';
 import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito-vistas-columnas.montaje.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
+import flitoDescarteRoutes from './modules/flito-descarte/flito-descarte.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
+import flitoAvisosPushRoutes from './modules/flito-avisos/flito-avisos-push.routes.js';
+import flitoEnvioSoportesRoutes from './modules/flito-envio-soportes/flito-envio-soportes.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
+import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
+import flitoClientes360Routes from './modules/flito-clientes-360/flito-clientes-360.routes.js';
+import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
+import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
 import flitoProveedoresRoutes from './modules/flito-parametrizacion/flito-proveedores.routes.js';
@@ -52,6 +59,12 @@ import flitoTorreDetalleRoutes from './modules/flito-torre/flito-torre.detalle.r
 import flitoLogisticaRoutes from './modules/flito-logistica/flito-logistica.routes.js';
 import flitoLogisticaViajesRoutes from './modules/flito-logistica/flito-logistica-viajes.routes.js';
 import flitoLogisticaMotivosRoutes from './modules/flito-logistica/flito-logistica-motivos.routes.js';
+import flitoLogisticaDocumentosCatalogoRoutes from './modules/flito-logistica/flito-logistica-documentos-catalogo.routes.js';
+import flitoLogisticaRecogidaRoutes from './modules/flito-logistica/flito-logistica-recogida.routes.js';
+import flitoLogisticaDireccionesRoutes from './modules/flito-logistica/flito-logistica-direcciones.routes.js';
+// Épica #15021, bloque 5
+import flitoLogisticaHistorialRoutes from './modules/flito-logistica/flito-logistica-historial.routes.js';
+import flitoLogisticaFlitRoutes from './modules/flito-logistica/flito-logistica-flit.routes.js';
 import flitoBolsasRoutes from './modules/flito-bolsas/flito-bolsas.routes.js';
 import flitoBolsasDocumentosRoutes from './modules/flito-bolsas-documentos/flito-bolsas-documentos.routes.js';
 import flitoComparendosRoutes from './modules/flito-comparendos/flito-comparendos.routes.js';
@@ -123,6 +136,7 @@ import maintIndicatorsRoutes from './modules/maintenance/indicators.routes.js';
 import liquidacionRoutes from './modules/liquidacion/liquidacion.routes.js';
 import { montarConteoUsoLegacy } from './modules/uso-legacy/uso-legacy.middleware.js';
 import usoLegacyRoutes from './modules/uso-legacy/uso-legacy.routes.js';
+import iaConsumoRoutes from './modules/ia-consumo/ia-consumo.routes.js';
 import driversRoutes from './modules/drivers/drivers.routes.js';
 import driverDocumentsRoutes from './modules/drivers/documents.routes.js';
 import driverTrainingsRoutes from './modules/drivers/trainings.routes.js';
@@ -248,6 +262,8 @@ export function createApp() {
 
   // ISO 27001 A.8.6 — Rate limiting (capacity management)
   app.use('/api/auth/login', authLimiter);
+  // Épica #14706 (ADR-0059 D4): pasos del desafío de login (rutas sin `authMiddleware`).
+  app.use('/api/auth/desafio', desafioLimiter);
   app.use('/api', apiLimiter);
 
   // ── Dónde está la frontera por enlace (HU #12875, ADR-0024) ─────────────────────────────────
@@ -301,7 +317,9 @@ export function createApp() {
   app.use('/api/flito/derechos', conAlcance('derechos', flitoDerechosRoutes));
   app.use('/api/flito/liquidacion', flitoLiquidacionRoutes);
   app.use('/api/flito/revisiones', flitoRevisionesRoutes);
-  app.use('/api/flito/compuerta', flitoCompuertaRoutes);
+  // Épica #14782 (ADR-0057): lotes «entregado» para FLIT 2. Sin `conAlcance`: cerrado a todo enlace (ADR-0024),
+  // un lote mezcla compañías. Reemplaza el retirado `/api/flito/compuerta`.
+  app.use('/api/flito/lotes', flitoLotesRoutes);
   app.use('/api/flito/tramites', conAlcance('tramites', flitoSoportesCambioRouter('tramite'))); // Épica #14783
   app.use('/api/flito/tramites', conAlcance('tramites', flitoTramitesRoutes));
   // ADR-0045: vistas de columnas persistidas. Frontera POR TABLA (bug del 2026-12-14): cada tabla hereda la del módulo
@@ -309,12 +327,29 @@ export function createApp() {
   // tiene sus vistas personales; las de lotes no declaran módulo y siguen cerradas a todo enlace, como `/api/flito/lotes`.
   app.use('/api/flito/vistas-columnas', vistasColumnasConFrontera(flitoVistasColumnasRoutes));
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
+  // Bug #14921: descarte masivo de SOAT/impuestos viejos. SIN conAlcance (admin global): las rutas exigen la función exclusiva de admin `descarte.masivo.ejecutar`.
+  app.use('/api/flito/descarte', flitoDescarteRoutes);
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
+  // Épica #15021 (ADR-0062 (f) W1): el web push va ANTES del router general, que si no correría su `authMiddleware`
+  // también para `/push/*`. Mismas reglas: personal, sin `conAlcance`, rutas en `RUTAS_TRANSVERSALES`.
+  app.use('/api/flito/avisos/push', flitoAvisosPushRoutes);
   app.use('/api/flito/avisos', flitoAvisosRoutes);
+  // Épica #14712 (ADR-0060): envío de soportes por correo. SIN `conAlcance`: es administración global de compañías;
+  // cada ruta exige su función `envio_soportes.*` (árbol `pagina.flito_envios`, 0346).
+  app.use('/api/flito/envio-soportes', flitoEnvioSoportesRoutes);
   // Épica #14821 (ADR-0054): jerarquía de compañías de concesión, SOLO LECTURA. SIN `conAlcance`: cerrada a todo enlace
   // (`guardiaFrontera`); cada ruta exige `clients.clientes.ver`.
   app.use('/api/flito/jerarquia', flitoJerarquiaRoutes);
+  // Épica #14682 (ADR-0058): administración del enlace sin login de la torre por cliente. SIN `conAlcance`: cerrada a
+  // todo enlace; cada ruta exige `clients.torre_cliente.gestionar` (exclusiva del Administrador).
+  app.use('/api/flito/torre-cliente', flitoTorreClienteRoutes);
+  // Épica #14911 (ADR-0061): ficha «Cliente 360», solo lectura. SIN `conAlcance`: cerrada a todo enlace; cada ruta
+  // exige `clients.clientes_360.ver` o `clients.clientes_360.detalle` (ítem `pagina.flito_clientes_360`, 0351, solo `admin`).
+  app.use('/api/flito/clientes-360', flitoClientes360Routes);
+  // Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables. SIN `conAlcance`: cerrada a todo
+  // enlace; cada ruta exige `informes.informe.*` o `informes.modelos.*` (ítems de la 0354, solo `admin`).
+  app.use('/api/flito/informes', flitoInformesRoutes);
   // HU #13803 (Feature #13695) — Dr. Flit. SIN `conAlcance` a propósito (diseño F5 §D3): sus rutas son
   // de sesión (datos del propio usuario) y se declaran en `RUTAS_TRANSVERSALES`. HU #13941: sin exclusión por
   // enlace; cada ruta exige su función de Dr. Flit (`dr-flit.funciones.ts`).
@@ -327,6 +362,18 @@ export function createApp() {
   app.use('/api/flito/torre', flitoTorreRoutes);
   // HU #14119: catálogo de motivos de llegada a FLIT. ANTES del router con `GET /:id`.
   app.use('/api/flito/logistica/motivos-llegada', conAlcance('logistica', flitoLogisticaMotivosRoutes));
+  // Épica #15055, B1a (ADR-0063): catálogo de documentos que se recogen. ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/documentos-recogida', conAlcance('logistica', flitoLogisticaDocumentosCatalogoRoutes));
+  // Épica #15021 (ADR-0062): la recogida del día, en SINGULAR. ANTES del router con `GET /:id`; casa por segmento
+  // completo, así que no intercepta las rutas `/recogidas/…` del router principal.
+  app.use('/api/flito/logistica/recogida', conAlcance('logistica', flitoLogisticaRecogidaRoutes));
+  // Épica #15021 (bloque 4): la libreta de direcciones de entrega por compañía. ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/direcciones', conAlcance('logistica', flitoLogisticaDireccionesRoutes));
+  // Épica #15021, bloque 5: el historial por placa (`POST /buscar`, la placa en el body). ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/historial', conAlcance('logistica', flitoLogisticaHistorialRoutes));
+  // Épica #15021, N2: la API de FLIT («En camino», «En FLIT», programar, salida externa, aplicar tarifa y «La
+  // transportadora entregó»). ANTES del router con `GET /:id`.
+  app.use('/api/flito/logistica/flit', conAlcance('logistica', flitoLogisticaFlitRoutes));
   app.use('/api/flito/logistica', conAlcance('logistica', flitoLogisticaRoutes));
   // Viajes adicionales de logística por trámite (HU #12619): misma URL base, fichero hermano
   // (`/tramites/:tramiteId/viajes` no choca con el `GET /:id` del router legado).
@@ -386,6 +433,7 @@ export function createApp() {
   app.use('/api/public/tramite-verificar', tramiteVerifyPublicRoutes); // Público — verificación QR sin auth
   app.use('/api/tramite-portal', tramitePortalPublicRoutes); // Público — portal participantes (magic link)
   app.use('/api/public/drive', procesadorPublicRoutes); // Público — descarga archivos (hyperlinks Excel)
+  app.use('/api/public/torre-cliente', torreClientePublicRoutes); // Público — torre del cliente sin login (Épica #14682, token en el body)
   app.use('/api/drive', driveRoutes);
   app.use('/api/drive', procesadorRoutes);
   app.use('/api/laft/counterparties', laftCounterpartiesRoutes);
@@ -422,6 +470,8 @@ export function createApp() {
   app.use('/api/maintenance/indicators', maintIndicatorsRoutes);
   app.use('/api/liquidaciones', liquidacionRoutes); // TRAM-INNOV-B5-MVP: liquidación/pago manual
   app.use('/api/uso-legacy', usoLegacyRoutes); // HU #13989 (ADR-0033): sin `conAlcance`, nace cerrado para todo enlace
+  // Épica #14548 (ADR-0051): visor de solo lectura de consumo de IA. SIN `conAlcance`: cerrado a todo enlace (D1: admin).
+  app.use('/api/ia-consumo', iaConsumoRoutes);
   app.use('/api/drivers/documents', driverDocumentsRoutes);
   app.use('/api/drivers/trainings', driverTrainingsRoutes);
   app.use('/api/drivers/incidents', driverIncidentsRoutes);

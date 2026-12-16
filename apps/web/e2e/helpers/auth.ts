@@ -306,6 +306,8 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'impuestos.recibos.cargar_caja',
     // HU #12834: la 0208 siembra la corrección de la dirección del comprador solo a admin.
     'impuestos.tramite.corregir_direccion',
+    // Épica #14713 (0330): el editor de clases de bajo cilindraje, sembrado solo a admin.
+    'impuestos.clases_bajo_cilindraje.editar',
     // Bug #12642: Excel ampliado con pago y trazabilidad (sembrada solo a `admin`; el proveedor y el
     // gestor de impuestos NO la tienen, y ese hueco es lo que prueba el spec del export).
     'soat.excel.exportar_pago', 'impuestos.excel.exportar_pago',
@@ -316,7 +318,9 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     // HU #12635: «Ver soportes» desde el detalle de un comprobante. La 0179 la siembra para admin y
     // auditor; financiera NO la tiene (la reparte el admin desde el panel): el spec la añade por usuario.
     'tramites.tramite.ver_soportes',
-    'tramite.tramite.forzar_continuar', 'compuerta.tramite.entregar', 'logistica.lote.cerrar',
+    'tramite.tramite.forzar_continuar', 'logistica.lote.cerrar',
+    // Épica #14782 (0341, ADR-0057): «Entregar» se retiró; admin genera, anula y ve los lotes para FLIT 2.
+    'tramites.lotes.generar', 'tramites.lotes.ver',
     // HU #14116: pestaña Viajes (migración 0283: admin y mensajero).
     'logistica.traslado.registrar',
     // HU #14125: pestaña Entregas. La función ya está sembrada para admin y auditor.
@@ -329,7 +333,7 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'logistica.actas.firmar_flit',
     // HU #14353: la consola dejó el gate `lote.cerrar`; cada acción pide su función (0179: admin).
     'logistica.actas.ver', 'logistica.actas.descargar', 'logistica.actas.despachar', 'logistica.actas.devolver', 'logistica.documento.reportar_novedad',
-    // HU #14120: pestaña Motivos de llegada (migración 0285: solo admin).
+    // HU #14120: pestaña Motivos de viaje (migración 0285: solo admin).
     'logistica.motivos.gestionar',
     'tablero.tablero.ver',
     // HU #13631: `sync.sync.lanzar` (sincronización manual de FLIT 1) retirada en la 0243.
@@ -337,6 +341,8 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'sync.sync.ver_estado',
     // HU #13238: interruptores de sincronización por fuente en Gestión Trámites (0217: solo `admin`).
     'tramites.sincronizacion.configurar',
+    // Épica #14596, bloque 6 (D7): el detector RUNT y la vigencia SOAT (0336: `admin` recibe las dos).
+    'procesos_automaticos.corridas.ver', 'procesos_automaticos.corridas.configurar',
     'transito.tramite.tomar', 'transito.bandeja.ver_pendientes', 'transito.config.listar',
     'transito.config.editar',
     'liquidacion.liquidacion.liquidar', 'liquidacion.liquidacion.reversar',
@@ -401,6 +407,8 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
     'logistica.actas.ver', 'logistica.actas.descargar',
     // HU #13423 (0230): lecturas de Siigo, el tablero LAFT y la consulta de vehículos (copia de pagina.soat).
     ...SIIGO_LEER_13423, 'laft.tablero.ver', 'vehicles.vehiculos.consultar',
+    // Épica #14782 (R7): el auditor ve los lotes para FLIT 2, pero no los genera ni los anula.
+    'tramites.lotes.ver',
   ],
 
   financiera: [
@@ -422,9 +430,10 @@ const FUNCIONES_POR_ROL_BASE: Readonly<Record<string, readonly string[]>> = {
 /**
  * HU #13431: Perfil (ver mis datos y cambiar la contraseña) se reparte a TODOS los roles (P-22, PO
  * 2026-10-13) y el shell lo decide por función (`hasFuncion('perfil.datos.ver')`), no por página.
- * El control negativo de un spec pasa `funciones` sin estos códigos.
+ * El control negativo de un spec pasa `funciones` sin estos códigos. Épica #14706 (addendum
+ * 2026-12-11): «Gestionar mi MFA» se calca a todo rol con Perfil (migración 0350), revocable.
  */
-export const FUNCIONES_PERFIL = ['perfil.datos.ver', 'perfil.contrasena.cambiar'] as const;
+export const FUNCIONES_PERFIL = ['perfil.datos.ver', 'perfil.contrasena.cambiar', 'perfil.mfa.gestionar'] as const;
 
 /** HU #13941: las cuatro funciones de Dr. Flit (`FUNCIONES_DRFLIT`). */
 export const FUNCIONES_DRFLIT_TODAS = [
@@ -469,6 +478,19 @@ export interface UsuarioFixture {
 export function funcionesDe(user: UsuarioFixture): string[] {
   return [...(user.funciones ?? FUNCIONES_POR_ROL[user.role] ?? [])];
 }
+
+/**
+ * Épica #14782: Operaciones con Gestión Trámites (`flito_tramites`) pero SIN `tramites.lotes.ver` — control
+ * negativo de la guarda `FuncionGate` de `/flito/tramites/lotes(/:loteId)` y del link «Lotes enviados».
+ * Conserva `tramites.lotes.generar` a propósito: así la prueba ata la guarda a `ver` y no a cualquier lote.
+ */
+export const OPERACIONES_SIN_LOTES_USER = {
+  ...OPERACIONES_USER,
+  id: 73,
+  username: 'e2e_operaciones_sin_lotes',
+  name: 'Operaciones sin lotes E2E',
+  funciones: funcionesDe(OPERACIONES_USER).filter((f) => f !== 'tramites.lotes.ver'),
+};
 
 /** Cuerpo de `GET /api/permisos/mios` como lo arma el servidor (HU #12170). */
 export function sobreDeMios(user: UsuarioFixture, funciones = funcionesDe(user)) {
@@ -520,6 +542,12 @@ export async function loginAs(page: Page, user: UsuarioFixture = ADMIN_USER, opc
   await page.route('**/api/auth/perfil', async (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ name: me.name ?? null, username: me.username ?? null, email: me.email ?? null, rolNombre: me.rolNombre ?? null }),
+  }));
+  // Épica #14706: la tarjeta «MFA» de `/perfil` lee `GET /auth/mfa`. Por defecto,
+  // inactiva (el estado de casi todos); el spec que la prueba registra su propio mock DESPUÉS y gana.
+  await page.route(/\/api\/auth\/mfa$/, async (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ estado: 'inactivo', exigido: false, activadoEn: null, codigosRespaldoRestantes: 0 }),
   }));
   // HU #12170: `AuthProvider` pide `/permisos/mios` al cuajar la sesión y las pantallas FLITO
   // preguntan `hasFuncion` sobre esa respuesta. Sin esto, el catch-all responde `[]` y la cola se

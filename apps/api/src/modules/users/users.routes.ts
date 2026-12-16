@@ -28,6 +28,8 @@ import {
   type FiltrosUsuarios, type PaginacionUsuarios,
 } from './users.service.js';
 import { handleDarDeBaja, handleReactivar } from './users-baja.js';
+import { handleDesactivarMfa, handleExigenciaMfa, handleRestablecerMfa } from './users-mfa.js';
+import { estadoMfaDeVarios } from '../auth/mfa/mfa.service.js';
 /**
  * HU #12875: el enlace del rol, normalizado con el MISMO `enlaceConocido` del resolutor (alias
  * `proveedor_soat` → `proveedor` mientras la 0231 no esté aplicada). Un valor desconocido se deja
@@ -471,7 +473,8 @@ async function companiaExiste(id: number): Promise<boolean> {
 const createSchema = z.object({
     username: z.string().min(3).max(50).regex(/^[a-zA-Z0-9_]+$/, 'Solo letras, números y guion bajo'),
     name: z.string().min(1).max(100),
-    email: z.string().email().max(150).optional().or(z.literal('').transform(() => undefined)),
+    // Épica #14706 (ADR-0059 D8): correo obligatorio y válido.
+    email: z.string().trim().email('El correo es obligatorio y debe ser válido').max(150),
     password: z.string().min(8).regex(PASSWORD_REGEX, PASSWORD_MSG),
     role: codigoRolSchema,
     funciones: funcionesSchema,
@@ -484,7 +487,8 @@ const createSchema = z.object({
 });
 const updateSchema = z.object({
     name: z.string().min(1).max(100).optional(),
-    email: z.string().email().max(150).optional().or(z.literal('').transform(() => null)).nullable(),
+    // Épica #14706 (D8): opcional en el cuerpo, pero nunca vacío ni `null` (→ 400). El correo EFECTIVO se exige abajo.
+    email: z.string().trim().email('El correo debe ser válido').max(150).optional(),
     role: codigoRolSchema.optional(),
     funciones: funcionesSchema,
     companiaId: companiaIdSchema,
@@ -509,6 +513,8 @@ router.get('/', exigirFuncion('usuarios.usuario.listar'), async (req: Request, r
     const ids = filas.map((u) => u.id);
     const porUsuario = await organismosDeVarios(ids);
     const funcionesPorUsuario = await funcionesDeVarios(ids);
+    // Épica #14706: estado MFA por fila, una consulta para la página (sin secreto ni códigos).
+    const mfaPorUsuario = await estadoMfaDeVarios(ids);
     // HU #14341 (AC5): el nombre del padre, con cualquier servicio.
     const { proveedores } = await nombresDeAmbito([], filas.map((u) => u.flitoProveedorId).filter((p): p is string => p != null));
     // `view`, no `export`: esto no genera ningún archivo. La descarga real es `/export`, y allí sí se
@@ -518,6 +524,7 @@ router.get('/', exigirFuncion('usuarios.usuario.listar'), async (req: Request, r
     res.json(filas.map((u) => ({
         ...u, organismosCodigos: porUsuario.get(u.id) ?? [], funciones: funcionesPorUsuario.get(u.id) ?? [],
         proveedorNombre: u.flitoProveedorId ? (proveedores.get(u.flitoProveedorId) ?? null) : null,
+        mfa: mfaPorUsuario.get(u.id) ?? { estado: 'inactivo', exigido: false },
     })));
 });
 // === Crear usuario ===========================================================
@@ -597,7 +604,7 @@ router.post('/', exigirFuncion('usuarios.usuario.crear'), async (req: Request, r
     let user;
     try {
         user = await crearUsuario({
-            username, name, email: email ?? null, passwordHash, role,
+            username, name, email, passwordHash, role,
             funciones: funciones ?? [],
             transitoCodigo: null,
             companiaId: rol.tipoEnlace === 'compania' ? companiaId! : null,
@@ -648,6 +655,26 @@ router.get('/:id/arbol', exigirFuncion('usuarios.usuario.listar'), async (req: R
         throw e;
     }
 });
+/**
+ * Épica #14706 (D8): correo efectivo (el del cuerpo o el guardado) obligatorio y válido; si cambia, único entre los
+ * demás usuarios (`lower(email)`, incluidas bajas). Responde 400/409 y devuelve `true` si rechazó.
+ */
+async function rechazarCorreo(res: Response, id: number, pedido: string | undefined, guardado: string | null): Promise<boolean> {
+    const efectivo = pedido ?? guardado;
+    if (!efectivo || !createSchema.shape.email.safeParse(efectivo).success) {
+        res.status(400).json({ error: 'El usuario no tiene un correo válido. Ingresa uno para guardar los cambios.' });
+        return true;
+    }
+    if (pedido === undefined || pedido.toLowerCase() === (guardado ?? '').toLowerCase())
+        return false;
+    const [otro] = await db.select({ id: users.id }).from(users)
+        .where(and(sql`lower(${users.email}) = lower(${pedido})`, sql`${users.id} <> ${id}`)).limit(1);
+    if (otro) {
+        res.status(409).json({ error: 'Email ya registrado en otro usuario.' });
+        return true;
+    }
+    return false;
+}
 // === Editar usuario (nombre, email, rol) =====================================
 router.patch('/:id', exigirFuncion('usuarios.usuario.editar'), async (req: Request, res: Response) => {
     const id = parseInt(req.params.id, 10);
@@ -678,6 +705,10 @@ router.patch('/:id', exigirFuncion('usuarios.usuario.editar'), async (req: Reque
         res.status(404).json({ error: 'Usuario no encontrado' });
         return;
     }
+    // Épica #14706 (ADR-0059 D8, decisión humana 2026-12-10): no se guarda NINGÚN cambio de un usuario sin correo
+    // válido (aunque solo cambie el rol), y el correo es único sin distinguir mayúsculas (incluidas bajas, sin él mismo).
+    if (await rechazarCorreo(res, id, data.email, before.email))
+        return;
     const proveedorCambia = pedido !== undefined && pedido !== before.flitoProveedorId;
     // AC6: SOLO si el cuerpo trae `role` se pregunta al catálogo. Editar nombre a un usuario cuyo
     // rol se desactivó no puede fallar por un campo que el admin no tocó.
@@ -914,5 +945,9 @@ router.post('/:id/invalidate-sessions', exigirFuncion('usuarios.sesiones.invalid
 // Literales `exigirFuncion('…')` aquí: el lector de montajes de permisos lee este fichero.
 router.delete('/:id', exigirFuncion('usuarios.usuario.baja'), handleDarDeBaja);
 router.post('/:id/reactivar', exigirFuncion('usuarios.usuario.reactivar'), handleReactivar);
+// Épica #14706 (ADR-0059 D7): doble factor de otro usuario. Handlers en users-mfa.ts.
+router.post('/:id/mfa/restablecer', exigirFuncion('usuarios.sesiones.invalidar'), handleRestablecerMfa);
+router.put('/:id/mfa/exigencia', exigirFuncion('usuarios.usuario.editar'), handleExigenciaMfa);
+router.post('/:id/mfa/desactivar', exigirFuncion('usuarios.usuario.editar'), handleDesactivarMfa);
 
 export default router;

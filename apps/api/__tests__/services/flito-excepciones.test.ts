@@ -19,7 +19,7 @@ vi.mock('../../src/db/client.js', () => ({
 vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: vi.fn(), redisHealthy: vi.fn().mockResolvedValue(false) }));
 
 const {
-  desbloquear, esConceptoExcepcion, ExcepcionError, MOTIVO_MINIMO, CONCEPTO_EXCEPCION,
+  desbloquear, esConceptoExcepcion, ExcepcionError, MOTIVO_MINIMO, CONCEPTO_EXCEPCION, revocar,
 } = await import('../../src/modules/flito-excepciones/flito-excepciones.service.js');
 const { anioGravableEnCurso } = await import('../../src/modules/flito-impuestos/impuesto-por-vehiculo.js');
 const { auditLogs, flitoExcepcionesAutogestion, flitoImpuestos } = await import('../../src/db/schema.js');
@@ -248,5 +248,60 @@ describe('HU #13947 — desbloquear con el cliente inactivo', () => {
 
     await expect(desbloquear(TRAMITE, CONCEPTO_EXCEPCION.SOAT, 'lo pide el cliente', ctx)).resolves.toBeDefined();
     expect(tx.select).toHaveBeenCalledTimes(2); // Épica #14707: el guard del trámite vivo + el SOAT del VIN
+  });
+});
+
+describe('ADR-0065 (R22) — revocar la logística de un trámite con viajes adicionales', () => {
+  /** La revocación: excepción vigente y trámite; y dentro de la transacción, compañía, documentos, [en OT] y viajes. */
+  function armar(documentos: unknown[], viajes: unknown[]) {
+    selectMock.mockReturnValueOnce(chain([{ id: 'exc-1' }])).mockReturnValueOnce(chain([fila()]));
+    const cola = [[{ id: 1 }], documentos, ...(documentos.length ? [[]] : []), viajes];
+    const leidas: string[] = [];
+    const tx = {
+      execute: vi.fn().mockResolvedValue([]),
+      select: vi.fn(() => {
+        const c = chain(cola.shift() ?? []) as unknown as Record<string, (t: never) => unknown>;
+        c.from = (t: never) => { leidas.push(getTableName(t)); return c; };
+        return c;
+      }),
+      insert: vi.fn(() => chain([])),
+      update: vi.fn(() => chain([{ id: 'exc-1' }])),
+    };
+    transactionMock.mockImplementation(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx));
+    return { tx, leidas };
+  }
+
+  it('409 con `codigo` CON_VIAJES_ADICIONALES, sin revocar ni auditar', async () => {
+    const { tx, leidas } = armar([], [{ hay: 1 }]);
+    const e = await revocar(TRAMITE, CONCEPTO_EXCEPCION.LOGISTICA, 'ya no hace falta', ctx).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ExcepcionError);
+    expect(e).toMatchObject({
+      status: 409, codigo: 'CON_VIAJES_ADICIONALES',
+      message: 'No se puede quitar: el trámite tiene viajes adicionales. Quítelos primero en el detalle del trámite',
+    });
+    expect(leidas[0]).toBe('clients'); // con la compañía bloqueada: registrar un viaje la espera
+    expect(leidas.at(-1)).toBe('flito_tramite_viajes_logistica');
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('con un documento ya en recogida gana ese error, sin `codigo`: los viajes ni se cuentan', async () => {
+    const { leidas } = armar([{ id: 'd-1', estado: 'entregado' }], [{ hay: 1 }]);
+    const e = await revocar(TRAMITE, CONCEPTO_EXCEPCION.LOGISTICA, 'ya no hace falta', ctx).catch((x: unknown) => x);
+    expect(e).toMatchObject({ status: 409, message: expect.stringMatching(/ya salieron a recogida/) });
+    expect((e as { codigo?: string }).codigo).toBeUndefined();
+    expect(leidas).not.toContain('flito_tramite_viajes_logistica');
+  });
+
+  it('sin viajes ni documentos → revoca', async () => {
+    const { tx } = armar([], []);
+    await revocar(TRAMITE, CONCEPTO_EXCEPCION.LOGISTICA, 'ya no hace falta', ctx);
+    expect(tx.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('revocar el SOAT o el impuesto no mira los viajes', async () => {
+    const { leidas } = armar([], [{ hay: 1 }]);
+    await revocar(TRAMITE, CONCEPTO_EXCEPCION.IMPUESTO, 'ya no hace falta', ctx);
+    expect(leidas).toEqual([]);
   });
 });

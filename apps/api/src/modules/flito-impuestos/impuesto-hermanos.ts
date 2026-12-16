@@ -71,6 +71,25 @@ export async function impuestosCompartidosConTramite(
 }
 
 /**
+ * Épica #14682 (§13.3) — {@link impuestosCompartidosConTramite} por LOTE: los mismos hermanos (`nucleoHermanos` +
+ * `MISMA_COMPANIA`, impuesto no `descartado`) para N trámites en UNA consulta. `tramiteId` = el trámite B que los
+ * hereda. Aditiva: la versión de un trámite no cambia.
+ */
+export async function impuestosCompartidosConTramites(
+  lector: Lector, tramiteIds: readonly string[],
+): Promise<{ tramiteId: string; impuestoId: string; tramiteDuenoId: string; idFlitDueno: string | null }[]> {
+  if (tramiteIds.length === 0) return [];
+  const ids = sql.join(tramiteIds.map((id) => sql`${id}`), sql`, `);
+  const r = await filas<{ tramite_b_id: string; impuesto_id: string; tramite_id: string; id_flit: string | null }>(lector,
+    sql`SELECT DISTINCT tB.id AS tramite_b_id, i.id AS impuesto_id, tA.id AS tramite_id, tA.id_flit
+        ${nucleoHermanos(sql`tB.id IN (${ids}) AND ${MISMA_COMPANIA} AND i.estado <> 'descartado'`)}`);
+  return r.map((f) => ({
+    tramiteId: String(f.tramite_b_id), impuestoId: String(f.impuesto_id),
+    tramiteDuenoId: String(f.tramite_id), idFlitDueno: f.id_flit,
+  }));
+}
+
+/**
  * D5: ¿el impuesto tiene un hermano NO muerto (`estado IS DISTINCT FROM 'anulado'`: en curso o completado) de la misma
  * compañía? Si sí, `descarte-impuesto.ts` no lo descarta; cuando muere el último hermano, la siguiente pasada sí.
  */

@@ -25,7 +25,8 @@ vi.mock('../../src/shared/redis.js', () => ({
   redisHealthy: vi.fn().mockResolvedValue(false),
 }));
 
-const { authLimiter, authLoginKey } = await import('../../src/shared/middleware/rateLimiter.js');
+const { authLimiter, authLoginKey, desafioLimiter, desafioKey } = await import('../../src/shared/middleware/rateLimiter.js');
+const { firmarDesafio } = await import('../../src/modules/auth/mfa/desafio.js');
 const { checkLockout, registerFailed } = await import('../../src/modules/auth/loginLockout.js');
 
 function buildApp() {
@@ -135,5 +136,34 @@ describe('loginLockout — bloqueo por usuario de 3 minutos (Bug #12953)', () =>
 
     vi.setSystemTime(new Date('2026-09-25T12:03:01Z'));
     expect(await checkLockout('lockout-12953')).toEqual({ locked: false });
+  });
+});
+
+describe('desafioLimiter — Épica #14706 (ADR-0059 D4, decisión humana 8): limitador propio por IP + usuario', () => {
+  it('la llave es IP + huella del `sub` del desafío (sin el id en claro); sin desafío legible cae en la llave fija por IP', async () => {
+    const req = (body: unknown) => ({ ip: '203.0.113.70', body }) as unknown as express.Request;
+    const { desafio: d7 } = await firmarDesafio(777, ['mfa']);
+    const { desafio: d7b } = await firmarDesafio(777, ['correo']);
+    const { desafio: d8 } = await firmarDesafio(888, ['mfa']);
+    const k7 = desafioKey(req({ desafio: d7 }));
+    expect(k7).toMatch(/^203\.0\.113\.70-[0-9a-f]{16}$/);
+    expect(k7).not.toContain('777');
+    expect(desafioKey(req({ desafio: d7b }))).toBe(k7);
+    expect(desafioKey(req({ desafio: d8 }))).not.toBe(k7);
+    expect(desafioKey(req({ desafio: 'basura' }))).toBe('203.0.113.70-sin-desafio');
+    expect(desafioKey(req(undefined))).toBe('203.0.113.70-sin-desafio');
+  });
+
+  it('solo cuentan los fallos: 10 códigos malos → 429; los aciertos no gastan cupo', async () => {
+    const app = express();
+    app.set('trust proxy', 1);
+    app.use(express.json());
+    app.use('/api/auth/desafio', desafioLimiter);
+    app.post('/api/auth/desafio/verificar', (req, res) => (req.body?.codigo === '000000' ? res.json({ ok: true }) : res.status(401).json({ error: 'x' })));
+    const { desafio } = await firmarDesafio(999, ['mfa']);
+    const paso = (codigo: string) => request(app).post('/api/auth/desafio/verificar').set('X-Forwarded-For', '203.0.113.71').send({ desafio, codigo });
+    for (let i = 0; i < 15; i++) expect((await paso('000000')).status).toBe(200);
+    for (let i = 0; i < 10; i++) expect((await paso('111111')).status).toBe(401);
+    expect((await paso('111111')).status).toBe(429);
   });
 });

@@ -14,7 +14,9 @@
 //   · los errores de la zona nunca pintan el texto crudo del API (ni en toast ni en aviso);
 //   · acordeón (2.º PR de la HU #13238): contraído en CADA visita (no se recuerda), con un resumen por fuente
 //     en la cabecera que no inventa valores mientras carga, y el distintivo «Requiere atención» con la misma
-//     regla del aviso de cada grupo. Contraído, el cuerpo no se monta.
+//     regla del aviso de cada grupo. Contraído, el cuerpo no se monta;
+//   · Épica #14596 (bloque 6, D7): el detector y la vigencia se mudaron a Administración › Procesos automáticos
+//     (`components/flito/procesos-automaticos/`); aquí no queda nada de ellos, ni grupo ni entrada en el resumen.
 
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { Icono } from '../../flit/kit/Icono';

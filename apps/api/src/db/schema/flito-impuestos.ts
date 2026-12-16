@@ -97,12 +97,20 @@ export const flitoImpuestos = pgTable('flito_impuestos', {
   /** Épica #14707 (0318): cuándo y por qué se descartó. El trámite muerto es `tramite_id` (1:1). */
   descartadoEn: timestamp('descartado_en', { withTimezone: true }),
   motivoDescarte: varchar('motivo_descarte', { length: 10 }).$type<'anulado' | 'abortado' | 'revocado'>(),
+  /**
+   * Épica #14596 (ADR-0055): «adquirido» = el RUNT confirma la compra del impuesto; no exige soporte.
+   * Ortogonal a `estado` y a `valor_pagado`. Par: las dos juntas o ninguna. Nace NULL (Bloque 1).
+   */
+  adquiridoFuente: varchar('adquirido_fuente', { length: 20 }).$type<'runt_impuesto'>(),
+  adquiridoEn: timestamp('adquirido_en', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   estadoIdx: index('idx_flito_impuestos_estado').on(t.estado),
   motivoDescarteChk: check('flito_impuestos_motivo_descarte_chk', sql`${t.motivoDescarte} IS NULL OR ${t.motivoDescarte} IN ('anulado','abortado','revocado')`),
   descarteChk: check('flito_impuestos_descarte_chk', sql`(${t.estado} = 'descartado') = (${t.descartadoEn} IS NOT NULL AND ${t.motivoDescarte} IS NOT NULL)`),
+  adquiridoFuenteChk: check('flito_impuestos_adquirido_fuente_chk', sql`${t.adquiridoFuente} IS NULL OR ${t.adquiridoFuente} IN ('runt_impuesto')`),
+  adquiridoParChk: check('flito_impuestos_adquirido_par_chk', sql`(${t.adquiridoFuente} IS NULL) = (${t.adquiridoEn} IS NULL)`),
   organismoIdx: index('idx_flito_impuestos_organismo').on(t.organismoCodigo),
   // Épica #14590 (0303): impuestos pagados por compañía y periodo (Torre de Control).
   companiaPagadoIdx: index('idx_flito_impuestos_compania_pagado').on(t.companiaId, t.pagadoEn),

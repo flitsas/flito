@@ -35,12 +35,29 @@ const SIN_COMENTARIOS = SQL.replace(/--[^\n]*/g, '');
 
 // HU #13631: la 0243 retiró `sync.sync.lanzar` (sincronización manual de FLIT 1) y el código dejó de
 // listarla en `accion.tramites.sincronizar`. La 0233 está aplicada y congelada: el generador de HOY
-// emite un par menos. Esta es la ÚNICA diferencia admitida entre el archivo y el generador.
-const RETIRADAS_DESPUES = new Set(['sync.sync.lanzar']);
-const PARES_RETIRADOS = [`  ('accion.tramites.sincronizar', 'sync.sync.lanzar'),`];
+// emite un par menos. Las diferencias admitidas entre el archivo y el generador son SOLO las de estas listas.
+const RETIRADAS_DESPUES = new Set([
+  'sync.sync.lanzar',
+  // Épica #14782: la 0341 retiró «Entregar trámites» y la compuerta, con sus rutas (ADR-0057): las cinco operaciones
+  // que absorbía `accion.tramites.entregar` ya no existen.
+  'tramites.tramite.entregar', 'compuerta.cola.ver', 'compuerta.tramite.ver', 'compuerta.tramite.entregar', 'pagina.flito_compuerta',
+]);
+// Épica #14782: la 0341 retiró también la ACCIÓN `accion.tramites.entregar` (ADR-0057); el código ya no la declara.
+const ACCIONES_RETIRADAS_DESPUES = new Set(['accion.tramites.entregar']);
+const PARES_RETIRADOS = [
+  `  ('accion.tramites.sincronizar', 'sync.sync.lanzar'),`,
+  // Épica #14782: la 0341 retiró «Entregar trámites» con su grupo (ADR-0057).
+  `  ('accion.tramites.entregar', 'compuerta.cola.ver'),`,
+  `  ('accion.tramites.entregar', 'compuerta.tramite.entregar'),`,
+  `  ('accion.tramites.entregar', 'compuerta.tramite.ver'),`,
+  `  ('accion.tramites.entregar', 'pagina.flito_compuerta'),`,
+  `  ('accion.tramites.entregar', 'tramites.tramite.entregar'),`,
+];
+// Épica #14782: la marca de `admin` sobre la acción retirada en la 0341 (paso 2b; no cuenta en los «pares»).
+const LINEAS_ADMIN_RETIRADAS = [`  ('admin', 'accion.tramites.entregar'),`];
 function generadoDeHoy(bloque: string): string {
   const lineas = bloque.split('\n');
-  for (const par of PARES_RETIRADOS) {
+  for (const par of [...PARES_RETIRADOS, ...LINEAS_ADMIN_RETIRADAS]) {
     const i = lineas.indexOf(par);
     if (i < 0) throw new Error(`par retirado ausente del bloque congelado: ${par}`);
     lineas.splice(i, 1);
@@ -61,8 +78,8 @@ describe('0233 — análisis estático', () => {
     expect(SQL.split('\n').slice(0, 6).join('\n')).toMatch(/HU #12873[\s\S]*^-- Autor: /m);
   });
 
-  it('el bloque entre marcas es EXACTAMENTE la salida del generador (`--arbol gestion --reparto`), salvo lo retirado después (HU #13631)', () => {
-    expect(bloqueGenerado(SQL)).toContain(PARES_RETIRADOS[0]);
+  it('el bloque entre marcas es EXACTAMENTE la salida del generador (`--arbol gestion --reparto`), salvo lo retirado después (HU #13631; Épica #14782)', () => {
+    for (const l of [...PARES_RETIRADOS, ...LINEAS_ADMIN_RETIRADAS]) expect(bloqueGenerado(SQL)).toContain(l);
     expect(generadoDeHoy(bloqueGenerado(SQL))).toBe(sqlRepartoArbol('gestion'));
   });
 
@@ -99,7 +116,9 @@ describe('0233 — análisis estático', () => {
     expect(bloques).toHaveLength(1);
     const pares = [...bloques[0]!.matchAll(/\('([^']+)', '([^']+)'\)/g)].map((m) => [m[1], m[2]]);
     expect([...new Set(pares.map(([r]) => r))]).toEqual(['admin']);
-    expect(pares.map(([, a]) => a).sort()).toEqual([...GESTION]);
+    // Épica #14782: la 0233 congelada marca también `accion.tramites.entregar`, retirada después por la 0341 (ADR-0057).
+    expect(pares.map(([, a]) => a)).toContain('accion.tramites.entregar');
+    expect(pares.map(([, a]) => a!).filter((a) => !ACCIONES_RETIRADAS_DESPUES.has(a)).sort()).toEqual([...GESTION]);
     expect(pares.map(([, a]) => a)).toContain('accion.soat.solicitar_sin_tramite');
     const i = (re: RegExp) => SIN_COMENTARIOS.search(re);
     const usuarios = i(/INSERT INTO permisos_usuario_funcion/);
@@ -131,9 +150,14 @@ describe('0233 — análisis estático', () => {
 
   it('el helper de paridad lee la regla: los grupos son los predecesores del código, lo absorbido es `CODIGOS_ABSORBIDOS`', () => {
     const r = reglaTodosDeSql(SQL)!;
-    expect([...r.grupos.keys()].sort()).toEqual([...GESTION]);
+    // Épica #14782: la 0233 congelada trae el grupo de `accion.tramites.entregar`, retirada después por la 0341 (ADR-0057).
+    expect([...r.grupos.keys()].filter((a) => ACCIONES_RETIRADAS_DESPUES.has(a))).toEqual(['accion.tramites.entregar']);
+    expect([...r.grupos.keys()].filter((a) => !ACCIONES_RETIRADAS_DESPUES.has(a)).sort()).toEqual([...GESTION]);
     const vigentes = (xs: Iterable<string>) => [...xs].filter((x) => !RETIRADAS_DESPUES.has(x)).sort();
-    for (const [a, g] of r.grupos) expect(vigentes(g), a).toEqual([...predecesoresDe(a)].sort());
+    for (const [a, g] of r.grupos) if (!ACCIONES_RETIRADAS_DESPUES.has(a)) expect(vigentes(g), a).toEqual([...predecesoresDe(a)].sort());
+    // Y el grupo retirado es EXACTAMENTE lo que retiró la 0341.
+    expect([...r.grupos.get('accion.tramites.entregar')!].sort()).toEqual(
+      ['compuerta.cola.ver', 'compuerta.tramite.entregar', 'compuerta.tramite.ver', 'pagina.flito_compuerta', 'tramites.tramite.entregar']);
     expect(vigentes(r.absorbidos)).toEqual([...ABSORBIDOS_GESTION].sort());
     expect(r.absorbidos.has('sync.sync.lanzar')).toBe(true); // la 0233 sí la absorbió (HU #13631: retirada en la 0243)
     expect([...r.lectura].sort()).toEqual([...ACCIONES_LECTURA].filter((a) => GESTION.includes(a)).sort());

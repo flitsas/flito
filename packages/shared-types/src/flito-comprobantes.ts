@@ -257,6 +257,12 @@ export interface ComprobanteListaDto {
   tipoDocumento: TipoDocumentoComprobante | null;
   esPago: boolean | null;
   concepto: ConceptoCosto | null;
+  /**
+   * Bug #15068: el concepto que el DOCUMENTO indica cuando difiere del actual (pendiente o aplicado con pago);
+   * null = sin evidencia o coincide. Señal: `tipoDocumento` leído (factura SOAT, recibo de impuesto/caja, recibo de
+   * derecho) y, si ese no concluye, el concepto leído por el OCR con confianza. Nunca se adivina.
+   */
+  sugerenciaConcepto: ConceptoCosto | null;
   /** F2. Siempre null en F1. */
   tramite: { id: string; idFlit: string; placa: string | null } | null;
   cruce: CruceComprobante | null;

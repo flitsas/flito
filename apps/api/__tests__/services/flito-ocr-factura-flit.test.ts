@@ -63,6 +63,17 @@ describe('parsearNotasFinales (AC1)', () => {
     expect(cilindradaN('1.598 cc')).toBe('1598');
   });
 
+  it('la cilindrada conserva el punto decimal (Épica #14713, decisión 10)', () => {
+    expect(cilindradaN('144.8')).toBe('144.8');
+    expect(cilindradaN('124.59')).toBe('124.59');
+    expect(cilindradaN('124,59 cc')).toBe('124.59');
+    expect(cilindradaN('1.598,5')).toBe('1598.5');
+    expect(cilindradaN('99999')).toBe('99999');
+    expect(cilindradaN('100000')).toBeNull();
+    expect(cilindradaN('sin dato')).toBeNull();
+    expect(parsearNotasFinales(notas('Cilindrada:124.59'))!.cilindrada).toEqual({ valor: '124.59', confianza: 1, confiable: true });
+  });
+
   it('una clave repetida con valores distintos es no confiable', () => {
     expect(parsearNotasFinales(notas('Color:Rojo|Color:Azul'))!.color).toMatchObject({ confiable: false, confianza: 0.5 });
   });

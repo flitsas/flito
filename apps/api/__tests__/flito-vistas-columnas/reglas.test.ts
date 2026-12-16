@@ -61,6 +61,25 @@ describe('catálogo flito-tramites', () => {
   });
 });
 
+describe('catálogo flito-entregas-listos (Épica #14782 PR3)', () => {
+  const listos = TABLAS_VISTAS['flito-entregas-listos'];
+
+  it('lista las 8 columnas en el orden acordado, con tramite como única fija y acceso de ver lotes', () => {
+    expect(obtenerTablaVistas('flito-entregas-listos')).toBe(listos);
+    expect(listos.funcionAcceso).toBe('tramites.lotes.ver');
+    expect(listos.columnas.map((c) => c.clave)).toEqual([
+      'tramite', 'vehiculo', 'empresa_gestora', 'en_asignado', 'resuelto', 'concesion', 'transito', 'asignado_desde',
+    ]);
+    expect(listos.columnas.filter((c) => c.fija).map((c) => c.clave)).toEqual(['tramite']);
+    expect(listos.columnas.find((c) => c.clave === 'resuelto')?.etiqueta).toBe('Resuelto en FLITO');
+  });
+
+  it('solo «vehiculo» es PII y, aun así, va visible por defecto; concesión, tránsito y asignado desde son opt-in', () => {
+    expect(listos.columnas.filter((c) => c.pii).map((c) => c.clave)).toEqual(['vehiculo']);
+    expect(listos.columnasSistema).toEqual(['tramite', 'vehiculo', 'empresa_gestora', 'en_asignado', 'resuelto']);
+  });
+});
+
 describe('proyección por permiso (RN-VC2, RN-VC4)', () => {
   it('sin permiso de PII, comprador y correo se quitan aunque la vista los guarde', () => {
     const ef = columnasEfectivas(['vehiculo', 'comprador', 'correo', 'fuente'], tabla.columnas, SIN_PII);

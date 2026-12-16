@@ -34,8 +34,9 @@ import {
   startComparendosPurgaCron, stopComparendosPurgaCron,
 } from './modules/flito-comparendos/flito-comparendos-purga.cron.js';
 import {
-  startSoatVigenciaCron, stopSoatVigenciaCron,
-} from './modules/flito-soat/flito-soat-vigencia.cron.js';
+  startAdquiridoDetectorCron, stopAdquiridoDetectorCron,
+} from './modules/flito-adquirido-detector/flito-adquirido-detector.cron.js';
+import { startSoatVigenciaCron, stopSoatVigenciaCron } from './modules/flito-soat/flito-soat-vigencia.cron.js';
 import {
   startSoatRetencionCron, stopSoatRetencionCron,
 } from './modules/flito-soat/flito-soat-retencion.cron.js';
@@ -43,7 +44,16 @@ import {
   startLogisticaRetencionCron, stopLogisticaRetencionCron,
 } from './modules/flito-logistica/flito-logistica-retencion.cron.js';
 import { startAvisosPurgaCron, stopAvisosPurgaCron } from './modules/flito-avisos/flito-avisos.cron.js';
+import {
+  startLogisticaAlertasCron, stopLogisticaAlertasCron,
+} from './modules/flito-logistica/flito-logistica-alertas.cron.js';
+import { startDespachoPush, stopDespachoPush } from './modules/flito-avisos/flito-avisos-push.despacho.js';
+import {
+  startEnvioSoportesCron, stopEnvioSoportesCron,
+} from './modules/flito-envio-soportes/flito-envio-soportes.cron.js';
+import { startInformesCron, stopInformesCron } from './modules/flito-informes/flito-informes.cron.js';
 import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
+import { startReconciliacionCron, stopReconciliacionCron } from './modules/flito-sync/reconciliar-por-modalidad.cron.js';
 import { startDrflitPurgaCron, stopDrflitPurgaCron } from './modules/flito-dr-flit/dr-flit.cron.js';
 import {
   startSoatBorradosPendientesCron, stopSoatBorradosPendientesCron,
@@ -51,6 +61,7 @@ import {
 import { verificarCatalogoAlArrancar } from './modules/permisos/permisos.service.js';
 import { comprobarLlavesPiiAlArrancar } from './modules/privacy/rotacion/comprobar-llaves.js';
 import { closeRedis } from './shared/redis.js';
+import { cerrarNavegadorInformes } from './modules/flito-informes/flito-informes.render.js';
 import { cerrarUsoLegacy, flushUsoLegacy } from './modules/uso-legacy/uso-legacy.service.js';
 import { cerrarConsumoIa, vaciarConsumoIa } from './shared/ia-consumo/escritor.js';
 import { loggerFor } from './shared/logger.js';
@@ -135,9 +146,13 @@ const server = app.listen(env.PORT, () => {
     // FLITO: purga por retención de comparendos (HU #11511, Ley 1581). Consume
     // COMPARENDOS_RETENTION_MONTHS. Noop si COMPARENDOS_PURGA_CRON_ENABLED!=1.
     startComparendosPurgaCron();
-    // FLITO SOAT: verificación diaria de vigencia a las 00:10 de Colombia (HU #12095). Noop si
-    // SOAT_VIGENCIA_CRON_ENABLED!=1. Un solo servidor la ejecuta (candado `flito-soat-vigencia`) y
+    // FLITO adquirido (ADR-0055): detector diario SOAT y derechos a las 00:10 de Colombia. Se programa
+    // siempre; corre si el interruptor del sistema está encendido. Un solo servidor la ejecuta (candado `flito-soat-vigencia`) y
     // un intento que deja vehículos sin verificar se reprograma cada hora, hasta tres veces.
+    startAdquiridoDetectorCron();
+    // FLITO SOAT (Épica #14596, bloque 6): verificación diaria de vigencia RUNT de los SOAT con comprobante,
+    // proceso aparte del detector. Se programa siempre; corre si SU interruptor está encendido (sembrado
+    // apagado, 00:10). Comparte el candado `flito-soat-vigencia` con el detector: nunca corren a la vez.
     startSoatVigenciaCron();
     // FLITO SOAT: retención (HU #13409, Ley 1581) — borra la factura y los adicionales de las
     // solicitudes por validar descartadas hace 30 días o más (03:00 de Colombia). Noop si
@@ -150,9 +165,26 @@ const server = app.listen(env.PORT, () => {
     // Épica #14707 (ADR-0049 §7): purga diaria de avisos por usuario (vistos > 90 días, no vistos > 180). Candado
     // `flito-avisos-purga`; 04:00 hora de Colombia.
     startAvisosPurgaCron();
+    // Épica #15021 (ADR-0062 (f) W1): despacho del web push de avisos (patada tras el commit + barrido de 60 s, SKIP
+    // LOCKED, sin candado). Sin claves VAPID no arranca y el log lo dice; la campana sigue igual.
+    startDespachoPush();
+    // Épica #15021, bloque 5 (delta §3.3): alertas diarias de logística (sin recoger y OT abierta a Operaciones y al
+    // líder del proveedor; «En FLIT» solo a Operaciones), una por usuario y tipo por día hábil. 07:00 hora de Colombia.
+    startLogisticaAlertasCron();
+    // Épica #14712 (ADR-0060): envío de soportes por correo — latido multi-hora Bogotá. Arranca siempre; el
+    // interruptor es un ajuste del sistema (ENVIO_SOPORTES_CRON es solo el valor por defecto; apagado si falta).
+    // Apagado no encola (ni drena automáticos) pero sí drena lo manual/reenvíos en cola. Candado
+    // `flito-envio-soportes-encolado` solo en la fase de encolado.
+    startEnvioSoportesCron();
+    // Épica #14911 (ADR-0061, PR c1): cron de Informes — cortes programados (nacen por revisar, nada sale solo),
+    // reintentos del outbox y retención. Apagado salvo INFORMES_CRON=true. Candado `flito-informes-cortes`.
+    startInformesCron();
     // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
     // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
     startSoatMasivoCron();
+    // Épica #14713: arranque por lotes de SOAT/impuesto al cambiar la modalidad de un organismo o la autogestión de
+    // una compañía (cola `flito_reconciliaciones`, SKIP LOCKED; sondeo cada 5 s, sin candado en el tick).
+    startReconciliacionCron();
     // Dr. Flit (HU #13804, D6): purga a 12 meses de los intentos de radicación en FLIT - SOPORTE
     // (03:00 de Colombia). Noop si DRFLIT_PURGA_CRON_ENABLED!=1. Candado `flito-drflit-purga`.
     startDrflitPurgaCron();
@@ -209,11 +241,17 @@ function shutdown(signal: string) {
   stopSiigoDianCron();
   stopSiigoColaCron();
   stopComparendosPurgaCron();
+  stopAdquiridoDetectorCron();
   stopSoatVigenciaCron();
   stopSoatRetencionCron();
   stopLogisticaRetencionCron();
   stopAvisosPurgaCron();
+  stopDespachoPush();
+  stopLogisticaAlertasCron();
+  stopEnvioSoportesCron();
+  stopInformesCron();
   stopSoatMasivoCron();
+  stopReconciliacionCron();
   stopDrflitPurgaCron();
   stopSoatBorradosPendientesCron();
 
@@ -232,6 +270,8 @@ function shutdown(signal: string) {
     log.info('HTTP cerrado');
     await cerrarUsoLegacy();
     await cerrarConsumoIa();
+    // Épica #14911: el Chromium de los informes (si quedó abierto) no debe sobrevivir al proceso.
+    await cerrarNavegadorInformes();
     try { await closeRedis(); } catch (e) { log.warn({ err: (e as Error).message }, 'redis close error'); }
     log.info('saliendo');
     process.exit(0);

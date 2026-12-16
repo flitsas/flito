@@ -38,6 +38,12 @@ vi.mock('../../src/shared/middleware/audit.js', () => ({ audit: auditMock }));
 vi.mock('../../src/shared/redis.js', () => ({
   getRedis: () => null, closeRedis: vi.fn().mockResolvedValue(undefined), redisHealthy: vi.fn().mockResolvedValue(false),
 }));
+// Épica #14706 (ADR-0059): el login lee el resumen MFA por una consulta propia; aquí sin MFA (no altera el orden de
+// las consultas que este archivo cuenta). Los caminos con MFA/correo pendiente: `auth-mfa-login`, `auth-correo-pendiente`.
+vi.mock('../../src/modules/auth/mfa/mfa.service.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/auth/mfa/mfa.service.js')>()),
+  resumenMfa: async () => ({ estado: 'inactivo', exigido: false }),
+}));
 
 const EMAIL = 'ana.perez@empresa.co';
 const FILA = {
@@ -142,8 +148,10 @@ describe('AC8 + D1 — `rolNombre` en los dos sobres de sesión; `email` en ning
     expect(consultasMe).toBe(3);
   });
 
-  it('sin fila de rol en el catálogo ni correo → `rolNombre` SALE y vale null (no desaparece); `email` sigue fuera de los dos', async () => {
-    const { login, me } = await ambosSobres({ ...FILA, email: null, rolNombre: undefined });
+  // Épica #14706 (ADR-0059 D8): un usuario SIN correo ya no recibe sesión en el login (responde el desafío de correo,
+  // ver `auth-correo-pendiente.test.ts`); el caso «sin fila de rol» se mide con correo.
+  it('sin fila de rol en el catálogo → `rolNombre` SALE y vale null (no desaparece); `email` sigue fuera de los dos', async () => {
+    const { login, me } = await ambosSobres({ ...FILA, rolNombre: undefined });
     for (const sobre of [login.body.user, me.body]) {
       expect(Object.keys(sobre)).toContain('rolNombre');
       expect(Object.keys(sobre)).not.toContain('email');

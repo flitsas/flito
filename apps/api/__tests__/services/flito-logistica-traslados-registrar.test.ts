@@ -59,7 +59,11 @@ function txRegistro(opts: {
   propias?: unknown[];
   vivos?: unknown[];
   compania?: Record<string, unknown>;
+  /** ADR-0064: con la compañía apagada, un documento de un trámite no agregado a la cuenta. */
+  noGestionados?: unknown[];
   falla23505?: boolean;
+  /** R40: la predeterminada activa de la libreta, que se lee tras las validaciones. */
+  predeterminada?: Record<string, unknown>;
 } = {}) {
   const docs = opts.docs ?? DOCS;
   selectMock.mockReturnValueOnce(chain([{
@@ -69,7 +73,9 @@ function txRegistro(opts: {
   selectMock.mockReturnValueOnce(chain(docs));
   selectMock.mockReturnValueOnce(chain(opts.pendientes ?? []));
   if (opts.propias) selectMock.mockReturnValueOnce(chain(opts.propias));
+  if (opts.noGestionados) selectMock.mockReturnValueOnce(chain(opts.noGestionados));
   selectMock.mockReturnValueOnce(chain(opts.vivos ?? []));
+  selectMock.mockReturnValueOnce(chain(opts.predeterminada ? [opts.predeterminada] : []));
   insertMock.mockImplementation((tabla: unknown) => ({
     values: (valores: unknown) => {
       inserciones.push({ tabla, valores });
@@ -157,6 +163,31 @@ describe('AC1 — registro válido: 3 LT de UNA compañía, precio congelado, ac
   });
 });
 
+describe('R40 (ADR-0065) — el acta al cliente copia la predeterminada de la libreta y nunca cae a la ficha', () => {
+  const actaCreada = () => inserciones.find((i) => i.tabla === flitoLogisticaActas)?.valores as Record<string, unknown>;
+
+  it('con predeterminada: dirección, municipio, indicaciones y contacto son los de la libreta', async () => {
+    txRegistro({
+      predeterminada: {
+        id: 'dir-1', direccion: 'Calle 10 # 43-20', municipio: 'Loma Verde', indicaciones: 'Piso 5', contactoNombre: 'Laura Demo', contactoTelefono: '3000000101',
+      },
+    });
+    await registrarTraslado(cuerpo() as never, ctxAdmin);
+    expect(actaCreada()).toMatchObject({
+      direccionEntrega: 'Calle 10 # 43-20', direccionMunicipio: 'Loma Verde', direccionIndicaciones: 'Piso 5', direccionId: 'dir-1',
+      contactoNombre: 'Laura Demo', contactoTelefono: '3000000101',
+    });
+  });
+
+  it('sin predeterminada: el acta sale sin dirección aunque la ficha tenga una («Calle 1»), y el viaje se registra', async () => {
+    txRegistro();
+    const r = await registrarTraslado(cuerpo() as never, ctxAdmin);
+    expect(r.actaId).toBe(ACTA);
+    expect(actaCreada()).toMatchObject({ direccionEntrega: null, contactoNombre: 'ACME' });
+    expect(JSON.stringify(actaCreada())).not.toContain('Calle 1');
+  });
+});
+
 describe('AC2 — sin precio vigente → 422 PRECIO_TRASLADO_NO_CONFIGURADO y no inserta', () => {
   it('compañía sin tarifa de entrega a cliente', async () => {
     tarifaDeMock.mockResolvedValueOnce({ valor: null, origen: 'no_configurada', vigenciaId: null });
@@ -200,7 +231,7 @@ describe('AC4 — compañías mixtas 422; LT ya en viaje vivo 409 (también ante
 
 describe('AC5 — compañía autogestionable → 409', () => {
   it('no inserta nada', async () => {
-    txRegistro({ compania: { autogestionable: true } });
+    txRegistro({ compania: { autogestionable: true }, noGestionados: [{ id: D1 }] });
     await expect(registrarTraslado(cuerpo() as never, ctxAdmin))
       .rejects.toMatchObject({ status: 409, codigo: 'LOGISTICA_AUTOGESTIONADA' });
     expect(inserciones).toEqual([]);

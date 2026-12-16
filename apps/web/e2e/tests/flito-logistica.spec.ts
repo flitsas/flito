@@ -1,7 +1,10 @@
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, OPERACIONES_USER, AUDITOR_USER } from '../helpers/auth';
+import { abrirEtapa, abrirTramites } from '../helpers/consolaLogistica';
 
-// FLITO — Logística. Consola de Operaciones: Trámites, Viajes a cliente (HU #14116) y Actas.
+// FLITO — Logística. Consola de Operaciones: Trámites, Viajes a cliente (HU #14116) y Actas. Épica #15021 (bloque 5): la
+// consola va por etapas; Trámites es «Historial › Todos los trámites aprobados», Viajes es «En camino › Recogido, sin
+// viaje» y Actas es «Entregas» (`e2e/helpers/consolaLogistica.ts`).
 //
 // El vocabulario es de CINCO estados —pendiente, registrada, despachada, entregada, novedad— que
 // colapsan los internos del documento; la fila los trae ya resueltos en `estadoSimple` y
@@ -62,7 +65,7 @@ test.describe('FLITO — Logística', () => {
     await loginAs(page, OPERACIONES_USER);
     await mockLogistica(page);
 
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByRole('heading', { name: 'Logística', exact: true })).toBeVisible();
     await expect(page.getByText('FLIT-2001')).toBeVisible();
     await expect(page.getByText('ABC123')).toBeVisible();
@@ -71,8 +74,8 @@ test.describe('FLITO — Logística', () => {
     await expect(page.getByRole('row', { name: /XYZ789/ }).getByText('Registrada')).toBeVisible();
     await expect(page.getByRole('row', { name: /DEF456/ }).getByText('Entregada')).toBeVisible();
 
-    // Las actas viven en su propia pestaña: la consola dejó de mezclarlas con los trámites.
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    // Las actas viven en «Entregas»: la consola dejó de mezclarlas con los trámites.
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('row', { name: /Concesionario Sur/ }).getByText('Despachada')).toBeVisible();
   });
 
@@ -85,8 +88,7 @@ test.describe('FLITO — Logística', () => {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ documentos: 2 }) });
     });
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: 'Firmar y despachar' }).first().click();
     await page.getByRole('combobox').last().selectOption('9');
 
@@ -115,8 +117,7 @@ test.describe('FLITO — Logística', () => {
       await loginAs(page, OPERACIONES_USER);
       await mockLogistica(page);
       await page.route(/\/api\/flito\/logistica\/actas\/acta-1\/mensajeros$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(caso.lista) }));
-      await page.goto('/flito/logistica');
-      await page.getByRole('tab', { name: /^Actas/ }).click();
+      await abrirEtapa(page, 'entregas');
       await page.getByRole('button', { name: 'Firmar y despachar' }).first().click();
       const modal = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
       await expect(modal.locator('optgroup[label="Mensajeros de FLITO"] option')).toHaveText(['Mensajero E2E']);
@@ -135,8 +136,7 @@ test.describe('FLITO — Logística', () => {
       await page.route(/\/api\/flito\/logistica\/actas\/acta-1\/despachar$/, (route) => route.fulfill({
         status: caso.status, contentType: 'application/json', body: JSON.stringify({ error: caso.crudo, codigo: caso.codigo, detalle: { documentoIds: ['doc-2'] } }),
       }));
-      await page.goto('/flito/logistica');
-      await page.getByRole('tab', { name: /^Actas/ }).click();
+      await abrirEtapa(page, 'entregas');
       await page.getByRole('button', { name: 'Firmar y despachar' }).first().click();
       const modal = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
       await modal.getByRole('combobox').selectOption('9');
@@ -177,8 +177,7 @@ test.describe('FLITO — Logística', () => {
         enviado = route.request().postDataJSON() as Record<string, unknown>;
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ documentos: 2 }) });
       });
-      await page.goto('/flito/logistica');
-      await page.getByRole('tab', { name: /^Actas/ }).click();
+      await abrirEtapa(page, 'entregas');
       await page.getByRole('button', { name: 'Firmar y despachar' }).first().click();
       const modal = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
       await modal.getByRole('combobox').selectOption('9');
@@ -214,8 +213,7 @@ test.describe('FLITO — Logística', () => {
       rechazado = true;
       return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'No asignable', codigo: 'MENSAJERO_NO_ASIGNABLE' }) });
     });
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    await abrirEtapa(page, 'entregas');
     await page.getByRole('button', { name: 'Firmar y despachar' }).first().click();
     const modal = page.getByRole('dialog', { name: 'Firmar entrega y despachar' });
     const confirmar = modal.getByRole('button', { name: 'Firmar y despachar' });
@@ -253,8 +251,7 @@ test.describe('FLITO — Logística', () => {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'tr-1', actaId: 'acta-nueva', documentos: 1 }) });
     });
 
-    await page.goto('/flito/logistica');
-    await page.getByRole('tab', { name: /^Viajes(?! adicionales)/ }).click();
+    await abrirEtapa(page, 'en-camino');
     await expect(page.getByText('Concesionario Norte · 1 LT')).toBeVisible();
     await expect(page.getByText(/Cliente \$12\.000 por LT/)).toBeVisible();
     await page.getByRole('button', { name: 'Registrar viaje' }).click();
@@ -275,10 +272,13 @@ test.describe('FLITO — Logística', () => {
     await loginAs(page, AUDITOR_USER);
     await mockLogistica(page);
 
-    await page.goto('/flito/logistica');
+    await abrirTramites(page);
     await expect(page.getByText('FLIT-2001')).toBeVisible();
-    await expect(page.getByRole('tab', { name: /^Viajes(?! adicionales)/ })).toHaveCount(0);
-    await page.getByRole('tab', { name: /^Actas/ }).click();
+    // Sin `traslado.registrar` no hay «Recogido, sin viaje» en «En camino».
+    await abrirEtapa(page, 'en-camino');
+    await expect(page.getByRole('heading', { name: 'En camino', level: 2 })).toBeVisible();
+    await expect(page.getByTestId('recogido-sin-viaje')).toHaveCount(0);
+    await abrirEtapa(page, 'entregas');
     await expect(page.getByRole('button', { name: 'Firmar y despachar' })).toHaveCount(0);
   });
 });

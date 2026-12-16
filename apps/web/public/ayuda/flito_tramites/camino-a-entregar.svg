@@ -24,7 +24,7 @@
     <text x="410" y="416" font-size="14">SOAT e impuestos resueltos</text>
     <rect x="570" y="360" width="220" height="80" rx="12" fill="#e6f6ec" stroke="#2f855a" stroke-width="2"/>
     <text x="680" y="394" font-size="17">Entregado</text>
-    <text x="680" y="416" font-size="14">al marcar y pulsar Entregar</text>
+    <text x="680" y="416" font-size="14">FLIT 2 aplica el lote</text>
     <text x="543" y="70" font-size="13" fill="#4a5568">no</text>
     <text x="426" y="160" font-size="13" fill="#4a5568">sí</text>
     <text x="470" y="320" font-size="13" fill="#4a5568">el gestor y el organismo responden</text>

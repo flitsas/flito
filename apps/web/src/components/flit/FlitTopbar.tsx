@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { useTheme } from '../../lib/theme';
 import { startViewTransition } from '../../lib/viewTransitions';
 import { useNavSections } from '../shell/useNavSections';
 import { Icono } from './kit/Icono';
+import FlitModal from './FlitModal';
+import { flitBtnDanger, flitBtnSecondary } from './flitPageKit';
 
 /**
  * Barra superior del UI Kit 2026 (`header.barra` de index.html de la propuesta-2; SuiteShell de flit develop):
@@ -23,7 +25,12 @@ interface FlitTopbarProps {
   menuBotonRef?: RefObject<HTMLButtonElement>;
 }
 
-type MenuId = 'usuario' | null;
+type MenuId = 'usuario' | 'avisos' | null;
+
+// Épica #15021, bloque 5 (§9.2 del delta): la campana va perezosa y solo se monta para quien puede recibir avisos de
+// logística (spec §9.1; la compañía no). Así no toca el entry de /login ni engorda la barra de quien no la ve.
+const CampanaAvisos = lazy(() => import('./CampanaAvisos'));
+const FUNCIONES_CAMPANA = ['logistica.recogida.ver', 'logistica.recogida.operar', 'logistica.recogida.asignar', 'logistica.ruta.ver'];
 
 function iniciales(nombre: string | undefined): string {
   const partes = (nombre ?? '').trim().split(/\s+/).filter(Boolean);
@@ -32,7 +39,7 @@ function iniciales(nombre: string | undefined): string {
 }
 
 export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbierto = false, menuBotonRef }: FlitTopbarProps) {
-  const { user, logout, hasFuncion } = useAuth();
+  const { user, logout, hasFuncion, tipoEnlace } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { visibleItems } = useNavSections();
   const navigate = useNavigate();
@@ -60,12 +67,24 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
   const puedeVerPerfil = hasFuncion('perfil.datos.ver');
   const puedeVerAyuda = visibleItems.some((it) => it.to === '/flito/ayuda');
   const oscuro = resolvedTheme === 'dark';
+  const verCampana = tipoEnlace !== 'compania' && FUNCIONES_CAMPANA.some((f) => hasFuncion(f));
   const nombre = user?.name ?? 'Sesión';
   // Rol · empresa: /auth/me no trae la empresa del usuario; se muestra el nombre de negocio del rol.
   const rol = user?.rolNombre ?? user?.role ?? '—';
 
   const ir = (to: string) => { setMenu(null); startViewTransition(() => navigate(to)); };
-  const salir = () => { setMenu(null); startViewTransition(() => navigate('/login')); logout(); };
+  const usuarioRef = useRef<HTMLButtonElement>(null);
+  // PT6 (Épica #15021): los cambios de campo del mensajero que siguen sin enviar se borran al cerrar sesión; antes se avisa
+  // con el conteo. Import dinámico: la cola no entra al chunk del shell.
+  const [sinEnviar, setSinEnviar] = useState<number | null>(null);
+  const cerrarSesion = () => { setSinEnviar(null); startViewTransition(() => navigate('/login')); logout(); };
+  const salir = () => {
+    setMenu(null);
+    import('../../lib/offlineQueue')
+      .then((m) => m.contarCambiosSinEnviar())
+      .catch(() => 0)
+      .then((n) => { if (n > 0) setSinEnviar(n); else cerrarSesion(); });
+  };
 
   return (
     <header ref={barraRef} className="barra flit-app" role="banner" data-kit="barra">
@@ -94,9 +113,15 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
         <button type="button" className="tema-kit" aria-pressed={oscuro} aria-label="Tema oscuro" data-tip="Preferencias de visualización"
           onClick={() => setTheme(oscuro ? 'light' : 'dark')} />
 
+        {verCampana && (
+          <Suspense fallback={null}>
+            <CampanaAvisos abierto={menu === 'avisos'} onAlternar={() => alternar('avisos')} onCerrar={() => setMenu(null)} />
+          </Suspense>
+        )}
+
         <MenuAncla abierto={menu === 'usuario'}
           boton={
-            <button type="button" className="usuario" data-menu="usuario" aria-expanded={menu === 'usuario'} aria-controls={menu === 'usuario' ? 'flit-usuario-menu' : undefined}
+            <button ref={usuarioRef} type="button" className="usuario" data-menu="usuario" aria-expanded={menu === 'usuario'} aria-controls={menu === 'usuario' ? 'flit-usuario-menu' : undefined}
               aria-haspopup="menu" aria-label={`Menú de usuario · ${user?.name ?? 'sesión'}`} onClick={() => alternar('usuario')}>
               <span className="usuario__avatar" aria-hidden="true">{iniciales(user?.name)}</span>
               <span className="usuario__texto"><strong className="max-w-[18ch] truncate">{nombre}</strong><small className="max-w-[22ch] truncate">{rol}</small></span>
@@ -133,6 +158,19 @@ export default function FlitTopbar({ onOpenPalette, onOpenSidebar, sidebarAbiert
           </div>
         </MenuAncla>
       </div>
+      {sinEnviar !== null && (
+        <FlitModal title="¿Cerrar sesión?" onClose={() => setSinEnviar(null)} restoreFocusRef={usuarioRef}>
+          <div className="space-y-4">
+            <p className="mx-0 mt-0 text-base text-[color:var(--color-text-primary)]">
+              {sinEnviar === 1 ? 'Tiene 1 cambio sin enviar. Si cierra sesión, se borra.' : `Tiene ${sinEnviar} cambios sin enviar. Si cierra sesión, se borran.`}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={flitBtnSecondary} onClick={() => setSinEnviar(null)}>Cancelar</button>
+              <button type="button" className={flitBtnDanger} onClick={cerrarSesion}>Cerrar sesión</button>
+            </div>
+          </div>
+        </FlitModal>
+      )}
     </header>
   );
 }

@@ -102,18 +102,22 @@ describe('escribirTramite — gancho del descarte', () => {
 
 describe('D3a — condiciones del rearranque', () => {
   const compania = { id: 10, active: true, soatAutogestionable: false } as never;
-  it('puedeArrancar: Asignado + compañía activa + organismo + no retenido', () => {
+  it('puedeArrancar: estado que habilita soportes (Asignado, Entregado, Aprobado) + compañía activa + organismo + no retenido', () => {
     expect(sync.puedeArrancar('Asignado', compania, '05001', false)).toBe(true);
-    expect(sync.puedeArrancar('Aprobado', compania, '05001', false)).toBe(false);
+    expect(sync.puedeArrancar('Entregado', compania, '05001', false)).toBe(true);
+    expect(sync.puedeArrancar('Aprobado', compania, '05001', false)).toBe(true);
+    expect(sync.puedeArrancar('Anulado', compania, '05001', false)).toBe(false);
+    expect(sync.puedeArrancar('Rechazado', compania, '05001', false)).toBe(false);
+    expect(sync.puedeArrancar('Borrador', compania, '05001', false)).toBe(false);
     expect(sync.puedeArrancar('Asignado', null, '05001', false)).toBe(false);
     expect(sync.puedeArrancar('Asignado', compania, null, false)).toBe(false);
     expect(sync.puedeArrancar('Asignado', compania, '05001', true)).toBe(false);
     expect(sync.puedeArrancar('Asignado', { id: 10, active: false } as never, '05001', false)).toBe(false);
     expect(sync.puedeArrancar(null, compania, '05001', false)).toBe(false);
   });
-  it('rearrancarSoatDeVivo: un vivo que no cumple (no Asignado / sin compañía) no arranca', async () => {
+  it('rearrancarSoatDeVivo: un vivo que no cumple (estado que no habilita soportes / sin compañía) no arranca', async () => {
     companiaPorNitMock.mockResolvedValue({ id: 10, active: true, soatAutogestionable: false });
-    expect(await sync.rearrancarSoatDeVivo(txFalso({}).tx, existente({ flitEstado: 'Aprobado' }), 'VIN')).toBe(false);
+    expect(await sync.rearrancarSoatDeVivo(txFalso({}).tx, existente({ flitEstado: 'Rechazado' }), 'VIN')).toBe(false);
     companiaPorNitMock.mockResolvedValue(null);
     expect(await sync.rearrancarSoatDeVivo(txFalso({}).tx, existente(), 'VIN')).toBe(false);
   });

@@ -2,13 +2,13 @@
 // HU #12175 / Feature #12072. HU #12087: `funciones`; cambiar de rol vacía excepciones (sin modal).
 // HU #12088: ámbito por `tipoEnlace`; body sin `transitoCodigo`; organismos vía `organismosCodigos`.
 
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 import type { FuncionDeUsuario } from '@operaciones/shared-types';
 import { api } from '../../lib/api';
 import FlitModal from '../../components/flit/FlitModal';
 import { tipoEnlaceDe, type RolOpcion } from './types';
-import { Field, Footer, formatErrors, inputCls, PASSWORD_PATTERN, PASSWORD_TITLE } from './UserFormShared';
+import { CampoEmail, errorCorreoDelApi, errorEmail, Field, Footer, formatErrors, inputCls, PASSWORD_PATTERN, PASSWORD_TITLE } from './UserFormShared';
 import { COMPANIA_REQUERIDA, type CatalogoCompanias } from './CompaniaField';
 import { AmbitoCampos } from './Ambito';
 import PermissionsPicker from './PermissionsPicker';
@@ -54,6 +54,9 @@ export default function CreateForm({ companias, proveedores, organismos, rolesCa
   const [errorCompania, setErrorCompania] = useState<string | null>(null);
   const [errorProveedor, setErrorProveedor] = useState<string | null>(null);
   const [errorOrganismos, setErrorOrganismos] = useState<string | null>(null);
+  // Épica #14706: correo obligatorio, error en línea y foco al campo al guardar con error.
+  const [errorCorreo, setErrorCorreo] = useState<string | null>(null);
+  const correoRef = useRef<HTMLInputElement>(null);
 
   const enlace = tipoEnlaceDe(f.role, rolesCatalogo);
   const onDisponible = useCallback((ok: boolean) => setFuncionesOk(ok), []);
@@ -61,14 +64,15 @@ export default function CreateForm({ companias, proveedores, organismos, rolesCa
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    const fallaCorreo = errorEmail(f.email);
+    if (fallaCorreo) { setErrorCorreo(fallaCorreo); correoRef.current?.focus(); return; }
     if (enlace === 'compania' && !f.companiaId) { setErrorCompania(COMPANIA_REQUERIDA); return; }
     if (enlace === 'proveedor' && !f.flitoProveedorId) { setErrorProveedor(PROVEEDOR_REQUERIDO); return; }
     if (enlace === 'organismos_transito' && f.organismosCodigos.length === 0) { setErrorOrganismos(ORGANISMOS_REQUERIDO); return; }
     setErrorCompania(null); setErrorProveedor(null); setErrorOrganismos(null);
     setSubmitting(true);
     try {
-      const body: Record<string, unknown> = { username: f.username.trim(), name: f.name.trim(), password: f.password, role: f.role };
-      if (f.email.trim()) body.email = f.email.trim();
+      const body: Record<string, unknown> = { username: f.username.trim(), name: f.name.trim(), email: f.email.trim(), password: f.password, role: f.role };
       if (funcionesOk && f.excepciones.length > 0) body.funciones = f.excepciones;
       if (enlace === 'compania') body.companiaId = Number(f.companiaId);
       if (enlace === 'proveedor') body.flitoProveedorId = f.flitoProveedorId;
@@ -77,7 +81,11 @@ export default function CreateForm({ companias, proveedores, organismos, rolesCa
       toast.success('Usuario creado');
       onCreated();
       onClose();
-    } catch (err) { toast.error(formatErrors(err)); }
+    } catch (err) {
+      const correo = errorCorreoDelApi(err);
+      if (correo) { setErrorCorreo(correo); correoRef.current?.focus(); }
+      else toast.error(formatErrors(err));
+    }
     finally { setSubmitting(false); }
   };
 
@@ -91,9 +99,8 @@ export default function CreateForm({ companias, proveedores, organismos, rolesCa
         <Field label="Nombre completo">
           <input required minLength={1} maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inputCls} />
         </Field>
-        <Field label="Email (opcional)">
-          <input type="email" maxLength={150} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className={inputCls} />
-        </Field>
+        <CampoEmail id="crear-usuario-email" valor={f.email} onCambio={(email) => setF({ ...f, email })}
+          error={errorCorreo} onError={setErrorCorreo} inputRef={correoRef} />
         <Field label="Contraseña">
           <input required type="password" minLength={8} pattern={PASSWORD_PATTERN} title={PASSWORD_TITLE}
             value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} className={inputCls} />

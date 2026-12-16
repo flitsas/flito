@@ -66,19 +66,21 @@ export const RUTA_TARIFAS = '/flito/parametrizacion/tarifas';
 export type LlaveTarifa = (typeof LLAVES_TARIFA)[number];
 
 /**
- * Las llaves que la pantalla pinta (HU #14107): las de trámite digital más los DOS precios de logística.
+ * Las llaves que la pantalla pinta: las de trámite digital más los TRES precios de logística —los dos de la
+ * HU #14107 y «Entrega de FLIT a cliente» (`logistica_flit_cliente`, Épica #15021 · B3U-a)—.
  * Se arma aquí y no se toca `LLAVES_TARIFA` de shared-types, que también arma la vista del API.
  */
 export const LLAVES_VISTA: ReadonlyArray<LlaveTarifa> = [
   ...LLAVES_TARIFA.filter((k) => !esConceptoLogistica(k.concepto)),
   { concepto: 'logistica_cliente', tipoTramite: null },
   { concepto: 'logistica_flit', tipoTramite: null },
+  { concepto: 'logistica_flit_cliente', tipoTramite: null },
 ];
 
 /**
  * La vista del API a la forma de la pantalla: `logistica` (alias de lectura) pasa a `logistica_cliente`
- * y, si el API aún no devuelve la fila de `logistica_flit`, se completa vacía («Sin configurar»).
- * El chip «Gestiona FLITO» vive en la fila del cliente.
+ * y, si el API aún no devuelve la fila de una llave (`logistica_flit`, `logistica_flit_cliente`), se completa
+ * vacía («Sin configurar»). El chip «Gestiona FLITO» vive en la fila del cliente.
  */
 export function normalizarVista(v: VistaTarifasCompania): VistaTarifasCompania {
   const filas = v.tarifas.map((f) => ({ ...f, concepto: conceptoAlmacenado(f.concepto) }));
@@ -96,6 +98,7 @@ export function normalizarVista(v: VistaTarifasCompania): VistaTarifasCompania {
 /** «Matrícula», «Traspaso», «Otros», «Logística»: de los catálogos, nunca escrito a mano. */
 export function etiquetaLlave(k: { concepto: ConceptoTarifa; tipoTramite: TipoTramiteTarifa | null }): string {
   if (k.concepto === 'logistica_flit') return 'Entrega a FLIT';
+  if (k.concepto === 'logistica_flit_cliente') return 'Entrega de FLIT a cliente';
   if (esConceptoLogistica(k.concepto)) return 'Entrega a cliente';
   return TIPO_TRAMITE_TARIFA_LABEL[k.tipoTramite ?? 'OTROS'];
 }
@@ -185,7 +188,7 @@ export function validarValorTarifa(texto: string, vigente: number | null): Valid
   return { ok: true, valor };
 }
 
-/** «Faltan n» por cliente = las cinco llaves menos las vigencias abiertas que tiene. */
+/** «Faltan n» por cliente = las llaves de la vista (`LLAVES_VISTA`) menos las vigencias abiertas que tiene. */
 export function faltantesPorCompania(abiertas: TarifaAbierta[]): Map<number, number> {
   const cuenta = new Map<number, number>();
   for (const t of abiertas) cuenta.set(t.companiaId, (cuenta.get(t.companiaId) ?? 0) + 1);
@@ -194,7 +197,7 @@ export function faltantesPorCompania(abiertas: TarifaAbierta[]): Map<number, num
   return faltan;
 }
 
-/** Cuántos valores le faltan a un cliente; sin entrada en el mapa, le faltan los cinco. */
+/** Cuántos valores le faltan a un cliente; sin entrada en el mapa, le faltan todas las llaves de la vista. */
 export const faltantesDe = (faltan: Map<number, number>, companiaId: number): number =>
   faltan.get(companiaId) ?? LLAVES_VISTA.length;
 

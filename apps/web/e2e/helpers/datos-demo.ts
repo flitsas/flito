@@ -27,6 +27,7 @@
 // `node --experimental-strip-types --test`.
 
 import type { Page, Route } from '@playwright/test';
+import type { FilaMuroCuentaDto, MuroCuentaDto } from '@operaciones/shared-types';
 
 export const REGLAS_DATOS_DEMO = {
   placa: /^ZZ[A-Z]\d{3}$/,
@@ -51,6 +52,10 @@ export const EMPRESAS_DEMO = ['Concesionario Demo Norte', 'Concesionario Demo Su
  *  Facturación recorren `EMPRESAS_DEMO` entera y sus capturas ya están tomadas. */
 export const ASEGURADORAS_DEMO = ['Aseguradora Demo Uno', 'Aseguradora Demo Dos'] as const;
 
+/** Proveedores de logística ficticios (Épica #15021): el `nombre` del proveedor de una OT y de sus mensajeros. Lista
+ *  aparte, como las aseguradoras, para no cambiar los fixtures que recorren `EMPRESAS_DEMO`. */
+export const TRANSPORTADORAS_DEMO = ['Transportes Demo Norte', 'Mensajería Demo Sur'] as const;
+
 /** Organismos de tránsito: nombre real permitido (entidad pública). */
 export const ORGANISMOS_REALES = ['Secretaría de Movilidad de Manizales', 'Secretaría de Movilidad de Bogotá'] as const;
 
@@ -62,9 +67,9 @@ export const DATOS_DEMO = {
   correos: ['mensajero@ejemplo.test', 'norte@ejemplo.test', 'sur@ejemplo.test', 'ana.demo@ejemplo.test', 'carlos.demo@ejemplo.test', 'laura.demo@ejemplo.test', 'cuenta-servicio-demo@ejemplo.test'],
   vins: ['9ZZDEMO0000000101', '9ZZDEMO0000000202', '9ZZDEMO0000000303', '9ZZDEMO0000000404'],
   nombres: NOMBRES_DEMO as readonly string[],
-  empresas: [...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO] as readonly string[],
+  empresas: [...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO, ...TRANSPORTADORAS_DEMO] as readonly string[],
   /** `nombre`/`name` en las respuestas de clientes es el de una compañía o el de una persona: ambos demo. */
-  nombresOEmpresas: [...NOMBRES_DEMO, ...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO] as readonly string[],
+  nombresOEmpresas: [...NOMBRES_DEMO, ...EMPRESAS_DEMO, ...ASEGURADORAS_DEMO, ...TRANSPORTADORAS_DEMO] as readonly string[],
   /** Actor de la Bitácora: una persona demo o el actor automático `sistema` (no es un dato personal). */
   actores: [...NOMBRES_DEMO, 'sistema'] as readonly string[],
   /** `documento` de un tercero: cédula si es persona, NIT si es compañía. Ambos del registro. */
@@ -145,6 +150,14 @@ export const CLAVES_SENSIBLES: Record<string, keyof typeof DATOS_DEMO> = {
   userAgent: 'agentesUsuario',
   cuentaServicio: 'correos',
   cedulaDemo: 'cedulas',
+  // Logística: la recogida del día (Épica #15021)
+  enviadaPorNombre: 'nombres',
+  asignadoPorNombre: 'nombres',
+  creadaPorNombre: 'nombres',
+  actualizadoPorNombre: 'nombres',
+  // Logística: el muro de la cuenta (Épica #15055, B2)
+  agregadaPorNombre: 'nombres',
+  proveedorNombre: 'empresas',
 };
 
 // ── Licencia de tránsito (PDF417) ficticia ───────────────────────────────────
@@ -177,13 +190,53 @@ export const LT_DEMO = {
 
 // ── Fixtures por pantalla ────────────────────────────────────────────────────
 
+// Mi ruta con paradas (Épica #15021, bloque 2): dos OT del mensajero demo. Manizales va en curso (una licencia ya
+// recogida, de una compañía que recibe directo) y Bogotá está por empezar. Organismos con su nombre real (entidad pública).
+const MARCADA_EN_DEMO = '2026-10-21T15:20:00.000Z';
+const ciaRuta = (k: 0 | 1 | 2, logisticaDestino: 'flit' | 'cliente') => ({ id: 901 + k, nombre: EMPRESAS_DEMO[k], logisticaDestino });
+/** Épica #15055, B1a: el nombre y el orden de cada documento vienen del catálogo en el DTO (espejo de la siembra 0370). */
+export const NOMBRE_DOC_DEMO = { licencia_transito: 'Licencia de tránsito', placa: 'Placa', tarjeta_operacion: 'Tarjeta de operación' } as const;
+export const catalogoDocDemo = (t: keyof typeof NOMBRE_DOC_DEMO) => ({ nombreDocumento: NOMBRE_DOC_DEMO[t], ordenDocumento: t === 'placa' ? 20 : 10 });
+
+const docRuta = (i: number, placa: 0 | 1 | 2 | 3, compania: ReturnType<typeof ciaRuta>, tipoDocumento: 'licencia_transito' | 'placa', recogido = false) => ({
+  itemId: `item-ruta-demo-${i}`, tramiteId: `tram-ruta-demo-${placa + 1}`, tipoDocumento, nombreDocumento: NOMBRE_DOC_DEMO[tipoDocumento], placa: DATOS_DEMO.placas[placa], compania,
+  estado: recogido ? 'recogido' : 'esperado', origen: 'envio', marcadoEn: recogido ? MARCADA_EN_DEMO : null,
+});
+
 export const MI_RUTA_DEMO = {
+  generadoEn: '2026-10-21T15:30:00.000Z',
+  paradas: [
+    {
+      otId: 'ot-ruta-demo-1', recogida: { id: 'rec-ruta-demo-1', numero: 2, enviadaEn: '2026-10-21T14:10:00.000Z' },
+      organismo: { codigo: '17001', nombre: ORGANISMOS_REALES[0] }, estado: 'iniciada', iniciadaEn: MARCADA_EN_DEMO,
+      mensajero: { id: 51, nombre: NOMBRES_DEMO[4] },
+      documentos: [
+        docRuta(1, 0, ciaRuta(0, 'cliente'), 'licencia_transito', true),
+        docRuta(2, 1, ciaRuta(1, 'flit'), 'licencia_transito'),
+        docRuta(3, 1, ciaRuta(1, 'flit'), 'placa'),
+      ],
+      extras: [],
+    },
+    {
+      otId: 'ot-ruta-demo-2', recogida: { id: 'rec-ruta-demo-2', numero: 3, enviadaEn: '2026-10-21T14:40:00.000Z' },
+      organismo: { codigo: '11001', nombre: ORGANISMOS_REALES[1] }, estado: 'enviada', iniciadaEn: null,
+      mensajero: { id: 51, nombre: NOMBRES_DEMO[4] },
+      documentos: [docRuta(4, 2, ciaRuta(0, 'cliente'), 'licencia_transito'), docRuta(5, 3, ciaRuta(2, 'flit'), 'licencia_transito')],
+      extras: [],
+    },
+  ],
+  motivosLlegada: [{ id: 'mot-demo-1', nombre: 'Lo pidió la compañía' }, { id: 'mot-demo-2', nombre: 'Falta un papel' }],
   entregas: [
     {
       actaId: 'acta-demo-1',
       companiaNombre: EMPRESAS_DEMO[0],
       direccionEntrega: 'Calle 10 # 20-30',
+      // Épica #15021 (B4-UI): la copia del acta para «Dónde entregar» y el origen del tramo («desde FLIT»).
+      direccionMunicipio: 'Manizales',
+      direccionIndicaciones: 'Recepción del piso 2, preguntar por Contabilidad',
       contactoNombre: NOMBRES_DEMO[2],
+      contactoTelefono: DATOS_DEMO.telefonos[2],
+      origen: 'flit',
       documentos: [
         { id: 'doc-demo-1', placa: DATOS_DEMO.placas[2], idFlit: 'FLIT-DEMO-1', numeroLt: 'LT90000000303' },
       ],
@@ -526,16 +579,20 @@ function filaTarifa(concepto: string, tipoTramite: string | null, valor: number 
 }
 
 export const TARIFAS_DEMO = {
-  /** Vigencias abiertas por compañía: 901 tiene 4 de 5 (falta Entrega a FLIT), 902 ninguna, 903 las 5. */
+  /**
+   * Vigencias abiertas por compañía: 901 tiene 4 de 6 (faltan Entrega a FLIT y Entrega de FLIT a cliente, la tercera
+   * de logística de la Épica #15021), 902 ninguna, 903 las 6.
+   */
   abiertas: [
     ...[1, 2, 3, 8].map((i) => ({ id: `vig-demo-${i}`, companiaId: 901 })),
-    ...[4, 5, 6, 7, 9].map((i) => ({ id: `vig-demo-${i}`, companiaId: 903 })),
+    ...[4, 5, 6, 7, 9, 10].map((i) => ({ id: `vig-demo-${i}`, companiaId: 903 })),
   ],
   vista901: {
     companiaId: 901, companiaNombre: EMPRESAS_DEMO[0], capacidades: { editar: true, verHistorial: true },
     tarifas: [
       filaTarifa('tramite_digital', 'MATRICULA', 180000, 1), filaTarifa('tramite_digital', 'TRASPASO', 150000, 2),
       filaTarifa('tramite_digital', 'OTROS', 90000, 3), filaTarifa('logistica_cliente', null, 38000, 8), filaTarifa('logistica_flit', null, null, 0),
+      filaTarifa('logistica_flit_cliente', null, null, 0),
     ],
   },
   historial: [
@@ -578,7 +635,7 @@ const SIN_DOCUMENTAL = {
  * Costo de proveedor de un concepto (Épica #13763): lo que FLITO le paga al proveedor. Nombres de
  * proveedor demo: la aseguradora del catálogo demo y una transportadora «Demo».
  */
-const TRANSPORTADORA_DEMO = 'Transportes Demo Norte';
+const TRANSPORTADORA_DEMO = TRANSPORTADORAS_DEMO[0];
 function costoDemo(proveedor: string | null, valor: number | null, estado = 'costo', extra: Record<string, unknown> = {}) {
   return {
     estado, proveedorId: proveedor ? 'prov-demo-1' : null, proveedor, vigenciaId: null, valor, fechaReferencia: null,
@@ -731,7 +788,6 @@ export const TABLERO_DEMO = {
   revisionesPendientes: { soat: 2, impuestos: 1 },
   estancados: { soat: 1, impuestos: 0 },
   diferenciasDeValor: 1,
-  compuertaHabilitados: 3,
   alertas: { borrador_5d: 2, sin_aprobar_ans: 0, soat_sin_gestion: 1, impuesto_sin_gestion: 0 },
 };
 
@@ -860,7 +916,9 @@ function tramite(i: number, p: Record<string, unknown>) {
     soat: { id: `soat-demo-${i}`, estado: 'pendiente', proveedorSoatNombre: null, valorPagado: null },
     excepcionesAutogestion: [], soatAutogestionado: false,
     impuesto: { id: `imp-demo-${i}`, estado: 'pendiente', tieneFacturaVenta: false, valorPagado: null },
-    vigenciaTramite: 'vigente', listoParaEntregar: false, ...p,
+    vigenciaTramite: 'vigente', listoParaEntregar: false,
+    // Épica #14782: campos de lote de la fila (sin lote abierto y sin entrar, salvo que el trámite lo diga).
+    lote: { elegible: false, abierto: null }, asignadoDesde: null, ...p,
   };
 }
 export const TRAMITES_DEMO = {
@@ -871,13 +929,14 @@ export const TRAMITES_DEMO = {
       vehiculo: { vin: V[1], placa: P[1], marca: 'Renault', linea: 'Duster' },
       soat: { id: 'soat-demo-2', estado: 'pagado', proveedorSoatNombre: ASEGURADORAS_DEMO[0], valorPagado: 740800 },
       impuesto: { id: 'imp-demo-2', estado: 'pagado', tieneFacturaVenta: true, valorPagado: 120000 }, vigenciaTramite: 'vigente', listoParaEntregar: true,
+      lote: { elegible: true, abierto: null }, asignadoDesde: '2026-10-20T15:00:00Z',
     }),
     tramite(3, {
       fechaCreacion: '2026-10-19T15:00:00Z', vehiculo: { vin: V[2], placa: P[2], marca: 'Mazda', linea: 'CX-30' },
       soat: { id: 'soat-demo-3', estado: 'solicitado', proveedorSoatNombre: ASEGURADORAS_DEMO[1], valorPagado: null },
       impuesto: { id: 'imp-demo-3', estado: 'solicitado', tieneFacturaVenta: true, valorPagado: null },
     }),
-    // Secretaría sin emparejar: se puede marcar (para descargar), pero Solicitar y Entregar no la cuentan.
+    // Secretaría sin emparejar: se puede marcar (para descargar), pero Solicitar no la cuenta.
     tramite(4, {
       fechaCreacion: '2026-10-18T15:00:00Z', secretariaEmparejada: false, transitoNombre: 'STT Villamaría', organismoNombre: null,
       vehiculo: { vin: V[3], placa: P[3], marca: 'Kia', linea: 'Picanto' },
@@ -887,6 +946,8 @@ export const TRAMITES_DEMO = {
 };
 export const TRAMITES_FACETAS_DEMO = {
   estados: ['Asignado'], tramites: ['Matricula', 'Traspaso'], ciudades: ['Manizales', 'Pereira'], transitos: [...ORGANISMOS_REALES],
+  // Épica 14821: el API siempre manda `concesiones` (vacío = sin celda «Concesión»); sin él el panel de filtros cae.
+  concesiones: [] as string[],
 };
 // ADR-0045: catálogo de columnas de Gestión Trámites y una vista propia guardada (sin valores, solo claves).
 const COLUMNAS_TRAMITES_DEMO = [
@@ -912,7 +973,11 @@ export const DETALLE_TRAMITE_DEMO = {
     creado: '2026-10-20T15:00:00Z', aprobado: null, ciudad: 'Manizales', pendientes: ['soat', 'impuestos'],
     listoParaEntregar: false, semaforo: 'amarillo', logisticaEstado: null, sincronizadoEn: '2026-10-20T16:00:00Z',
   },
-  vehiculo: { placa: P[0], vin: V[0], marca: 'Chevrolet', linea: 'Onix', clase: 'Automóvil' },
+  vehiculo: {
+    placa: P[0], vin: V[0], marca: 'Chevrolet', linea: 'Onix', clase: 'Automóvil',
+    // Ficha técnica (Épica #14713, bloque 6): datos ficticios; el número de serie falta para mostrar «Sin dato».
+    claseFlit: 'AUTOMOVIL', carroceria: 'SEDAN', cilindraje: '1389.5', capacidad: '5', anioModelo: 2025, numeroMotor: 'LDE0123456', numeroSerie: null,
+  },
   propietarios: [{
     nombreCompleto: NOMBRES_DEMO[0], tipoDocumento: 'CC', numeroDocumento: C[0], correo: DATOS_DEMO.correos[3],
     celular: DATOS_DEMO.telefonos[0], direccion: null, orden: 1, porcentajeParticipacion: null,
@@ -1110,7 +1175,7 @@ export const DERECHOS_DRIVE_REGISTRO_DEMO = [
 const ORG_LOGISTICA = { organismoCodigo: '17001', organismoNombre: ORGANISMOS_REALES[0] };
 
 const filaLogistica = (i: 0 | 1 | 2 | 3, estadoSimple: string, estadoSimpleLabel: string, estado: string, conLt: boolean, empresa: 0 | 1 | 2) => ({
-  tramiteId: `tram-log-demo-${i + 1}`, idFlit: `FLIT-DEMO-30${i + 1}`,
+  tramiteId: `tram-log-demo-${i + 1}`, idFlit: `FLIT-DEMO-30${i + 1}`, vigenciaTramite: 'vigente',
   placa: DATOS_DEMO.placas[i], vin: DATOS_DEMO.vins[i], propietario: NOMBRES_DEMO[i % 2],
   companiaId: 901 + empresa, companiaNombre: EMPRESAS_DEMO[empresa], companiaNit: DATOS_DEMO.nits[empresa],
   ...ORG_LOGISTICA,
@@ -1155,8 +1220,14 @@ export const LOGISTICA_FACETAS_DEMO = {
 export const LOGISTICA_MENSAJEROS_DEMO = [{ id: 51, nombre: NOMBRES_DEMO[4], grupo: 'flito' }];
 
 export const LOGISTICA_ACTAS_DEMO = [
+  // Épica #15021 (B3U-b): una entrega programada desde FLIT, con su mensajero; se despacha con la sesión, sin firma.
   { id: 'acta-log-demo-1', companiaId: 901, companiaNombre: EMPRESAS_DEMO[0], estado: 'generada', estadoLabel: 'Generada',
-    mensajeroId: null, mensajeroNombre: null, documentos: 2, receptorNombre: null, entregadoEn: null, creadoEn: '2026-10-21T13:00:00.000Z' },
+    mensajeroId: 51, mensajeroNombre: NOMBRES_DEMO[4], documentos: 2, receptorNombre: null, entregadoEn: null, creadoEn: '2026-10-21T13:00:00.000Z',
+    punto: 'cliente', trasladoId: 'tras-log-demo-1',
+    tramo: {
+      origen: 'flit', medio: 'mensajero', estado: 'registrado', eventoOrigen: 'entrega_programada', programadaEn: '2026-10-21T13:00:00.000Z',
+      direccionEntrega: 'Carrera Demo # 12-34', direccionMunicipio: 'Manizales', transportadora: null, guia: null,
+    } },
   { id: 'acta-log-demo-2', companiaId: 902, companiaNombre: EMPRESAS_DEMO[1], estado: 'despachada', estadoLabel: 'Despachada',
     mensajeroId: 51, mensajeroNombre: NOMBRES_DEMO[4], documentos: 1, receptorNombre: null, entregadoEn: null, creadoEn: '2026-10-20T13:00:00.000Z' },
   { id: 'acta-log-demo-3', companiaId: 903, companiaNombre: EMPRESAS_DEMO[2], estado: 'entregada', estadoLabel: 'Entregada',
@@ -1177,12 +1248,291 @@ export const LOGISTICA_DETALLE_DEMO = {
 /** Viajes adicionales del trámite de la fila 2: un viaje a tarifa vigente. */
 export const LOGISTICA_VIAJES_DEMO = {
   tramiteId: LOGISTICA_DETALLE_DEMO.tramiteId, idFlit: LOGISTICA_DETALLE_DEMO.idFlit,
-  gestionaLogistica: true, liquidado: false, tarifaVigente: 25000,
+  gestionaLogistica: true, liquidado: false, bloqueo: null, tarifaVigente: 25000,
   items: [
-    { id: 'viaje-log-demo-2', numero: 2, modo: 'inicial', valor: 25000, tarifaVigente: 25000, motivo: 'segunda_entrega',
-      motivoDetalle: null, registradoPorId: 7, registradoPorNombre: NOMBRES_DEMO[2], registradoEn: '2026-10-21T15:00:00.000Z' },
+    { id: 'viaje-log-demo-2', numero: 2, modo: 'inicial', valor: 25000, tarifaVigente: 25000,
+      motivoId: 'motivo-demo-8', motivoNombre: 'Segunda entrega', motivoDetalle: null,
+      gestor: 'proveedor', proveedorId: 'prov-log-demo-1', proveedorNombre: TRANSPORTADORAS_DEMO[0], transportadora: null,
+      registradoPorId: 7, registradoPorNombre: NOMBRES_DEMO[2], registradoEn: '2026-10-21T15:00:00.000Z' },
   ],
   totalViajes: 2, totalAdicionales: 25000,
+  proveedorSugerido: { id: 'prov-log-demo-1', nombre: TRANSPORTADORAS_DEMO[0] }, envioExterno: null,
+};
+
+/** `GET /logistica/viajes/opciones` (Épica #15055, B3): los motivos de viaje adicional y los proveedores activos. */
+export const LOGISTICA_VIAJES_OPCIONES_DEMO = {
+  causales: [
+    { id: 'motivo-demo-7', nombre: 'Devolución', exigeDetalle: false },
+    { id: 'motivo-demo-8', nombre: 'Segunda entrega', exigeDetalle: false },
+    { id: 'motivo-demo-9', nombre: 'Documento faltante', exigeDetalle: false },
+    { id: 'motivo-demo-3', nombre: 'Otro', exigeDetalle: true },
+  ],
+  proveedores: [
+    { id: 'prov-log-demo-1', nombre: TRANSPORTADORAS_DEMO[0] },
+    { id: 'prov-log-demo-2', nombre: TRANSPORTADORAS_DEMO[1] },
+  ],
+};
+
+/** `GET /logistica/motivos-llegada`: «Motivos de viaje», con dónde se usa cada uno. Los dos del sistema van al final. */
+const motivoDemo = (n: number, nombre: string, orden: number, usaEnLlegada: boolean, usaEnViajeAdicional: boolean, mas = {}) => ({
+  id: `motivo-demo-${n}`, nombre, activo: true, orden, esSistema: false, usaEnLlegada, usaEnViajeAdicional, exigeDetalle: false, ...mas,
+});
+export const LOGISTICA_MOTIVOS_DEMO = [
+  motivoDemo(1, 'Sin dirección de entrega al recoger', 10, true, false),
+  motivoDemo(2, 'Destino lejano (transportadora externa)', 20, true, false),
+  motivoDemo(3, 'Otro', 30, true, true, { exigeDetalle: true }),
+  motivoDemo(4, 'Documentos incompletos en el organismo', 40, true, false),
+  motivoDemo(7, 'Devolución', 60, false, true),
+  motivoDemo(8, 'Segunda entrega', 70, false, true),
+  motivoDemo(9, 'Documento faltante', 80, false, true),
+  motivoDemo(5, 'Ruta por FLIT', 900, true, false, { esSistema: true }),
+  motivoDemo(6, 'Llega por correo / externo', 910, true, false, { esSistema: true }),
+];
+
+// ── Logística: «En camino» y «En FLIT» (Épica #15021, B3U-b) ─────────────────────
+// Lo que trae a FLIT el mensajero de un proveedor y lo que llega por correo (un organismo fuera de ruta), y lo que ya
+// está en FLIT por compañía, con sus días, la alerta y la dirección de la ficha (una compañía no la tiene). Sin
+// propietario ni contacto: el contrato de las dos vistas no los trae. Dirección de la ficha inventada.
+const PROVEEDOR_TRAMOS_DEMO = { id: 'prov-log-demo-1', nombre: TRANSPORTADORAS_DEMO[0] };
+const ORGANISMO_MANIZALES_TRAMOS_DEMO = { codigo: '17001', nombre: ORGANISMOS_REALES[0] };
+const ORGANISMO_BOGOTA_TRAMOS_DEMO = { codigo: '11001', nombre: ORGANISMOS_REALES[1] };
+const docEnCaminoDemo = (n: 1 | 2, placa: string, compania: { id: number; nombre: string }) => ({
+  documentoId: `doc-cam-demo-${n}`, trasladoId: 'tras-cam-demo-1', tramiteId: `tram-cam-demo-${n}`, idFlit: `FLIT-DEMO-40${n}`,
+  tipoTramite: 'Traspaso', tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa, compania, organismo: ORGANISMO_MANIZALES_TRAMOS_DEMO,
+  salioEn: '2026-10-21T14:20:00.000Z', noLlego: null,
+});
+
+export const LOGISTICA_EN_CAMINO_DEMO = {
+  generadoEn: '2026-10-21T15:00:00.000Z',
+  grupos: [{
+    mensajero: { id: 53, nombre: NOMBRES_DEMO[3] }, proveedor: PROVEEDOR_TRAMOS_DEMO, ultimoSalioEn: '2026-10-21T14:20:00.000Z', organismos: 1,
+    documentos: [
+      docEnCaminoDemo(1, DATOS_DEMO.placas[0], { id: 901, nombre: EMPRESAS_DEMO[0] }),
+      docEnCaminoDemo(2, DATOS_DEMO.placas[1], { id: 902, nombre: EMPRESAS_DEMO[1] }),
+    ],
+  }],
+  porCorreo: [{
+    llave: { tramiteId: 'tram-cam-demo-3', tipoDocumento: 'licencia_transito' }, nombreDocumento: 'Licencia de tránsito', documentoId: null, idFlit: 'FLIT-DEMO-403',
+    tipoTramite: 'Matrícula inicial', placa: DATOS_DEMO.placas[2],
+    compania: { id: 903, nombre: EMPRESAS_DEMO[2], proveedorLogisticaId: PROVEEDOR_TRAMOS_DEMO.id },
+    organismo: ORGANISMO_BOGOTA_TRAMOS_DEMO, porque: { tipo: 'organismo_fuera_de_ruta', desde: '2026-10-19T13:00:00.000Z' },
+  }],
+};
+
+// `dias` y `diasMax` en base 0 (`diasDesdeEntrada` de 1a, como «Hoy»: 0 = llegó hoy), en días hábiles hasta el miércoles
+// 21 oct. (`generadoEn`): el jueves 15 → 4 (alerta, `>= umbralAlerta`), el lunes 19 → 2, el martes 20 → 1.
+export const LOGISTICA_EN_FLIT_DEMO = {
+  generadoEn: '2026-10-21T15:00:00.000Z', umbralAlerta: 3,
+  grupos: [
+    {
+      compania: { id: 901, nombre: EMPRESAS_DEMO[0] }, proveedor: PROVEEDOR_TRAMOS_DEMO,
+      direccionFicha: { direccion: 'Carrera Demo # 12-34', municipio: 'Manizales' }, tarifaFlitCliente: 9500, diasMax: 4, conAlerta: 1,
+      documentos: [
+        { documentoId: 'doc-flit-demo-1', tramiteId: 'tram-flit-demo-1', idFlit: 'FLIT-DEMO-411', tipoTramite: 'Traspaso',
+          tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa: DATOS_DEMO.placas[0], llegoEn: '2026-10-15T16:00:00.000Z',
+          llegada: { medio: 'mensajero', mensajeroNombre: NOMBRES_DEMO[3], organismo: ORGANISMO_MANIZALES_TRAMOS_DEMO }, dias: 4, alerta: true },
+        { documentoId: 'doc-flit-demo-2', tramiteId: 'tram-flit-demo-2', idFlit: 'FLIT-DEMO-412', tipoTramite: 'Matrícula inicial',
+          tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa: DATOS_DEMO.placas[1], llegoEn: '2026-10-20T16:00:00.000Z',
+          llegada: { medio: 'correo_externo', transportadora: TRANSPORTADORAS_DEMO[1], organismo: ORGANISMO_BOGOTA_TRAMOS_DEMO }, dias: 1, alerta: false },
+      ],
+    },
+    {
+      compania: { id: 902, nombre: EMPRESAS_DEMO[1] }, proveedor: null, direccionFicha: { direccion: null, municipio: null },
+      tarifaFlitCliente: null, diasMax: 2, conAlerta: 0,
+      documentos: [
+        { documentoId: 'doc-flit-demo-3', tramiteId: 'tram-flit-demo-3', idFlit: 'FLIT-DEMO-413', tipoTramite: 'Traspaso',
+          tipoDocumento: 'licencia_transito', nombreDocumento: 'Licencia de tránsito', placa: DATOS_DEMO.placas[3], llegoEn: '2026-10-19T16:00:00.000Z',
+          llegada: { medio: 'mensajero', mensajeroNombre: NOMBRES_DEMO[4], organismo: ORGANISMO_MANIZALES_TRAMOS_DEMO }, dias: 2, alerta: false },
+      ],
+    },
+  ],
+};
+
+/** Mensajeros de «Programar entrega» (Épica #15021, B3U-b): los de FLITO y los del proveedor de la compañía. */
+export const LOGISTICA_MENSAJEROS_ENTREGA_DEMO = {
+  companiaId: 901, proveedor: PROVEEDOR_TRAMOS_DEMO,
+  mensajeros: [
+    { id: 31, nombre: NOMBRES_DEMO[3], proveedor: PROVEEDOR_TRAMOS_DEMO },
+    { id: 32, nombre: NOMBRES_DEMO[4], proveedor: null },
+  ],
+};
+
+/** Libreta de direcciones de entrega de la compañía demo 901 (Épica #15021, B4-UI). Contactos de `NOMBRES_DEMO`. */
+const direccionDemo = (n: number, alias: string, extra: Record<string, unknown>) => ({
+  id: `d0000000-0000-4000-8000-00000000090${n}`, companiaId: 901, alias, direccion: `Calle Demo ${n} # 10-20`,
+  municipio: 'Manizales', indicaciones: null, contactoNombre: null, contactoTelefono: null, predeterminada: false,
+  activa: true, actualizadoEn: '2026-10-20T15:00:00.000Z', ...extra,
+});
+export const LOGISTICA_DIRECCIONES_DEMO = {
+  direcciones: [
+    direccionDemo(1, 'Sede principal', {
+      direccion: 'Carrera Demo # 12-34, oficina 501', indicaciones: 'Recepción del piso 5, preguntar por Contabilidad',
+      contactoNombre: NOMBRES_DEMO[2], contactoTelefono: DATOS_DEMO.telefonos[0], predeterminada: true,
+    }),
+    direccionDemo(2, 'Bodega Norte', { municipio: 'Villamaría', contactoNombre: NOMBRES_DEMO[1], contactoTelefono: DATOS_DEMO.telefonos[1] }),
+    direccionDemo(3, 'Archivo central', { indicaciones: 'Entrada por la portería de carga' }),
+  ],
+  ficha: { direccion: 'Carrera Demo # 12-34', municipio: 'Manizales' },
+  soloLectura: false,
+};
+/** Las compañías de «Configuración › Direcciones de entrega» de la consola. */
+export const LOGISTICA_DIRECCIONES_COMPANIAS_DEMO = [
+  { id: 901, nombre: EMPRESAS_DEMO[0] },
+  { id: 902, nombre: EMPRESAS_DEMO[1] },
+];
+
+/** Para la prueba de datos demo: el `nombre` de un organismo de tránsito es real (permitido) y se recorre con otra clave. */
+function conOrganismoAparte(valor: unknown): unknown {
+  if (Array.isArray(valor)) return valor.map(conOrganismoAparte);
+  if (!valor || typeof valor !== 'object') return valor;
+  return Object.fromEntries(Object.entries(valor).map(([k, v]) => {
+    if (k === 'organismo' && v && typeof v === 'object' && 'nombre' in v) {
+      const { nombre, ...resto } = v as { nombre: string };
+      return [k, { ...resto, organismoNombre: nombre }];
+    }
+    return [k, conOrganismoAparte(v)];
+  }));
+}
+
+// ── Logística: la recogida del día, pestaña «Hoy» (Épica #15021) ──────────────
+// El miércoles demo: la recogida 1 de hoy (la licencia y la placa de ZZA 101), la de ayer con su OT sin cerrar y con
+// alerta, y lo pendiente de tres compañías; la tercera no tiene proveedor de logística (bloqueada). Sin propietario:
+// el contrato de «Hoy» no lo trae.
+const PROVEEDORES_RECOGIDA_DEMO = [
+  { id: 'prov-log-demo-1', nombre: TRANSPORTADORAS_DEMO[0] },
+  { id: 'prov-log-demo-2', nombre: TRANSPORTADORAS_DEMO[1] },
+] as const;
+const ORGANISMO_BOGOTA_DEMO = { organismoCodigo: '11001', organismoNombre: ORGANISMOS_REALES[1] };
+const RECOGIDA_HOY_EN = '2026-10-21T14:10:00.000Z';
+const RECOGIDA_AYER_EN = '2026-10-20T21:05:00.000Z';
+
+const docRecogidaDemo = (
+  tramite: 1 | 2 | 3 | 4, tipoDocumento: 'licencia_transito' | 'placa', empresa: 0 | 1 | 2, proveedor: 0 | 1 | null,
+  extra: Record<string, unknown> = {},
+) => ({
+  tramiteId: `tram-rec-demo-${tramite}`, tipoDocumento, ...catalogoDocDemo(tipoDocumento), documentoId: null, idFlit: `FLIT-DEMO-40${tramite}`,
+  // B1b (ADR-0063): las claves que el trámite ya tiene; los trámites 1 a 3 llevan licencia y placa, el 4 solo licencia.
+  clavesTramite: tramite === 4 ? ['licencia_transito'] : ['licencia_transito', 'placa'],
+  placa: DATOS_DEMO.placas[tramite - 1], tipoTramite: tramite === 4 ? 'Traspaso' : 'Matrícula inicial',
+  companiaId: 901 + empresa, companiaNombre: EMPRESAS_DEMO[empresa],
+  ...(tramite % 2 ? ORG_LOGISTICA : ORGANISMO_BOGOTA_DEMO),
+  proveedorLogisticaId: proveedor == null ? null : PROVEEDORES_RECOGIDA_DEMO[proveedor].id,
+  proveedorNombre: proveedor == null ? null : PROVEEDORES_RECOGIDA_DEMO[proveedor].nombre,
+  tramiteCreadoEn: '2026-10-14T14:00:00.000Z', entroEn: '2026-10-16T14:00:00.000Z',
+  dias: 1, alerta: false, situacion: 'por_enviar', ...extra,
+});
+
+const OT_RECOGIDA_HOY = {
+  id: 'ot-log-demo-2', recogidaId: 'rec-log-demo-2', recogidaNumero: 1, enviadaEn: RECOGIDA_HOY_EN, ...ORG_LOGISTICA,
+  proveedor: PROVEEDORES_RECOGIDA_DEMO[0], mensajero: { id: 51, nombre: NOMBRES_DEMO[4] },
+  asignadoPorNombre: NOMBRES_DEMO[2], asignadoEn: RECOGIDA_HOY_EN, estado: 'enviada', iniciadaEn: null,
+  diasAbierta: 0, alerta: false, version: 1, cifras: { esperados: 2, recogidos: 0, noEstaba: 0, devueltos: 0 },
+};
+const enOtHoy = () => ({
+  situacion: 'en_ot',
+  ot: { id: OT_RECOGIDA_HOY.id, recogidaId: OT_RECOGIDA_HOY.recogidaId, recogidaNumero: 1, enviadaEn: RECOGIDA_HOY_EN, estado: 'enviada', mensajeroNombre: NOMBRES_DEMO[4] },
+});
+
+/** `GET /api/flito/logistica/recogida/hoy` del día demo. */
+export const RECOGIDA_HOY_DEMO = {
+  hoy: '2026-10-21', esDiaHabil: true, generadoEn: '2026-10-21T15:00:00.000Z', truncado: false, total: 8,
+  cifras: { porEnviar: 3, enOt: 2, porCorreo: 1, inHouse: 0, bloqueados: 1, conAlerta: 3, otsAbiertas: 2, recogidasHoy: 1 },
+  documentos: [
+    docRecogidaDemo(1, 'licencia_transito', 0, 0, enOtHoy()),
+    docRecogidaDemo(1, 'placa', 0, 0, enOtHoy()),
+    docRecogidaDemo(2, 'licencia_transito', 0, 0, { dias: 3, alerta: true }),
+    docRecogidaDemo(2, 'placa', 0, 0, { dias: 3, alerta: true }),
+    docRecogidaDemo(3, 'licencia_transito', 1, 1, { dias: 2 }),
+    docRecogidaDemo(3, 'placa', 1, 1, {
+      dias: 2, situacion: 'por_correo',
+      exclusion: { tipo: 'por_correo', motivo: 'El organismo la envía por correo certificado', creadaEn: '2026-10-21T13:20:00.000Z', creadaPorNombre: NOMBRES_DEMO[2] },
+    }),
+    docRecogidaDemo(4, 'licencia_transito', 2, null, { dias: 4, alerta: true, situacion: 'bloqueado', bloqueo: 'sin_proveedor' }),
+  ],
+  recogidas: [
+    { id: 'rec-log-demo-1', numero: 2, estado: 'enviada', enviadaEn: RECOGIDA_AYER_EN, enviadaPorNombre: NOMBRES_DEMO[2], documentos: 2, devueltos: 0, ots: 1 },
+    { id: 'rec-log-demo-2', numero: 1, estado: 'enviada', enviadaEn: RECOGIDA_HOY_EN, enviadaPorNombre: NOMBRES_DEMO[2], documentos: 2, devueltos: 0, ots: 1 },
+  ],
+  ots: [
+    {
+      id: 'ot-log-demo-1', recogidaId: 'rec-log-demo-1', recogidaNumero: 2, enviadaEn: RECOGIDA_AYER_EN, ...ORG_LOGISTICA,
+      proveedor: PROVEEDORES_RECOGIDA_DEMO[1], mensajero: { id: 61, nombre: NOMBRES_DEMO[3] },
+      asignadoPorNombre: NOMBRES_DEMO[2], asignadoEn: RECOGIDA_AYER_EN, estado: 'iniciada', iniciadaEn: '2026-10-21T13:00:00.000Z',
+      diasAbierta: 1, alerta: true, version: 2,
+      // Bloque 2 [P11]: ya empezada, `esperados` cuenta solo lo que falta por marcar (una de las dos licencias).
+      cifras: { esperados: 1, recogidos: 1, noEstaba: 0, devueltos: 0 },
+    },
+    OT_RECOGIDA_HOY,
+  ],
+  facetas: { companias: [], pares: [], ots: [], organismos: [], tiposDocumento: [] },
+  parametros: {
+    diasAlertaSinRecoger: 3, diasAlertaEnFlit: 5,
+    actualizadoEn: '2026-10-01T15:00:00.000Z', actualizadoPorNombre: NOMBRES_DEMO[2],
+  },
+  // B1b (ADR-0063): las entradas activas del catálogo, para «+ documento» en «Mandar a recoger».
+  catalogoDocumentos: [
+    { id: 'cat-demo-lt', clave: 'licencia_transito', nombre: NOMBRE_DOC_DEMO.licencia_transito, activo: true, porDefecto: true, esSistema: true, orden: 10, actualizadoEn: '2026-10-01T15:00:00.000Z' },
+    { id: 'cat-demo-placa', clave: 'placa', nombre: NOMBRE_DOC_DEMO.placa, activo: true, porDefecto: false, esSistema: true, orden: 20, actualizadoEn: '2026-10-01T15:00:00.000Z' },
+    { id: 'cat-demo-top', clave: 'tarjeta_operacion', nombre: NOMBRE_DOC_DEMO.tarjeta_operacion, activo: true, porDefecto: false, esSistema: false, orden: 30, actualizadoEn: '2026-10-01T15:00:00.000Z' },
+  ],
+};
+
+/** `GET /api/flito/logistica/recogida/proveedores/:id/mensajeros`, por proveedor (el último usado se preselecciona). */
+export const RECOGIDA_MENSAJEROS_DEMO: Record<string, unknown> = {
+  [PROVEEDORES_RECOGIDA_DEMO[0].id]: {
+    proveedor: PROVEEDORES_RECOGIDA_DEMO[0],
+    mensajeros: [{ id: 51, nombre: NOMBRES_DEMO[4] }, { id: 52, nombre: NOMBRES_DEMO[1] }],
+    ultimo: { id: 51, usadoEn: RECOGIDA_HOY_EN },
+  },
+  [PROVEEDORES_RECOGIDA_DEMO[1].id]: {
+    proveedor: PROVEEDORES_RECOGIDA_DEMO[1],
+    mensajeros: [{ id: 61, nombre: NOMBRES_DEMO[3] }],
+    ultimo: { id: 61, usadoEn: RECOGIDA_AYER_EN },
+  },
+};
+
+// ── Logística: el muro de la cuenta, etapa «Cuenta» (Épica #15055, B2; ADR-0064) ─────────────────────────────────
+// Un trámite por fila: los que ya entran, uno agregado a mano y los cuatro motivos de «No entra». Dos placas tienen dos
+// trámites. Sin propietario: el contrato del muro no lo trae.
+const filaMuroDemo = (
+  n: number, placa: 0 | 1 | 2 | 3, empresa: 0 | 1 | 2 | null,
+  f: Pick<FilaMuroCuentaDto, 'tipoTramite' | 'estadoFlit' | 'fechaEstado' | 'logistica' | 'enCuenta' | 'viajesAdicionales' | 'viajeBloqueado'>,
+): FilaMuroCuentaDto => ({
+  tramiteId: `00000000-0000-4000-8000-00000000050${n}`, idFlit: `FLIT-DEMO-50${n}`, placa: DATOS_DEMO.placas[placa],
+  companiaId: empresa == null ? null : 901 + empresa, companiaNombre: empresa == null ? null : EMPRESAS_DEMO[empresa], ...f,
+});
+const FILAS_MURO_DEMO: FilaMuroCuentaDto[] = [
+  filaMuroDemo(1, 0, 0, {
+    tipoTramite: 'Matrícula inicial', estadoFlit: 'entregado', fechaEstado: '2026-10-21T14:00:00.000Z', logistica: 'prendida',
+    enCuenta: { entra: true, via: 'regla' }, viajesAdicionales: null, viajeBloqueado: null,
+  }),
+  filaMuroDemo(2, 1, 1, {
+    tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-20T14:00:00.000Z', logistica: 'apagada',
+    enCuenta: { entra: false, motivo: 'logistica_apagada' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
+  filaMuroDemo(3, 2, 1, {
+    tipoTramite: 'Cambio de color', estadoFlit: 'entregado', fechaEstado: '2026-10-19T14:00:00.000Z', logistica: 'apagada',
+    enCuenta: { entra: true, via: 'agregada', agregadaEn: '2026-10-20T15:30:00.000Z', agregadaPorNombre: NOMBRES_DEMO[2] },
+    viajesAdicionales: null, viajeBloqueado: null,
+  }),
+  filaMuroDemo(4, 3, 2, {
+    tipoTramite: 'Traspaso', estadoFlit: 'aprobado', fechaEstado: '2026-10-16T14:00:00.000Z', logistica: 'prendida',
+    enCuenta: { entra: false, motivo: 'aprobado_antes_de_habilitar' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
+  filaMuroDemo(5, 0, 0, {
+    tipoTramite: 'Levantamiento de prenda', estadoFlit: 'aprobado', fechaEstado: '2026-10-15T14:00:00.000Z', logistica: 'prendida',
+    enCuenta: { entra: false, motivo: 'cerrado_por_depuracion' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
+  filaMuroDemo(6, 2, null, {
+    tipoTramite: 'Traspaso', estadoFlit: 'entregado', fechaEstado: '2026-10-14T14:00:00.000Z', logistica: null,
+    enCuenta: { entra: false, motivo: 'sin_compania' }, viajesAdicionales: null, viajeBloqueado: 'no_entra',
+  }),
+];
+/** `POST /api/flito/logistica/recogida/muro/buscar` del día demo, con los filtros de entrada. */
+export const MURO_CUENTA_DEMO: MuroCuentaDto = {
+  generadoEn: '2026-10-21T15:00:00.000Z', ventana: { desde: '2026-09-21', hasta: '2026-10-21' },
+  cifras: { todos: 6, entregados: 3, aprobados: 3, noEntran: 4, yaEntran: 2 },
+  filas: FILAS_MURO_DEMO, total: 6, pagina: 1, porPagina: 50,
 };
 
 // ── Área Super Admin (HU #13774) ────────────────────────────────────────────
@@ -1195,11 +1545,12 @@ const usuarioDemo = (id: number, i: 0 | 1 | 2 | 3, role: string, extra: Record<s
   organismosCodigos: [], createdAt: '2026-09-01T15:00:00.000Z', deletedAt: null, ...extra,
 });
 
+// `mfa` (Épica #14706): un estado de «MFA» por fila — Activa, Por vincular e Inactiva.
 export const USUARIOS_DEMO = [
-  usuarioDemo(1, 2, 'admin'),
-  usuarioDemo(2, 0, 'financiera'),
-  usuarioDemo(3, 1, 'auditor', { active: false }),
-  usuarioDemo(4, 3, 'mensajero'),
+  usuarioDemo(1, 2, 'admin', { mfa: { estado: 'activo', exigido: false } }),
+  usuarioDemo(2, 0, 'financiera', { mfa: { estado: 'activo', exigido: true } }),
+  usuarioDemo(3, 1, 'auditor', { active: false, mfa: { estado: 'pendiente', exigido: true } }),
+  usuarioDemo(4, 3, 'mensajero', { mfa: { estado: 'inactivo', exigido: false } }),
 ];
 
 export const USUARIOS_RESUMEN_DEMO = { porRol: { admin: 1, financiera: 1, auditor: 1, mensajero: 1 }, activos: 3, inactivos: 1 };
@@ -1675,7 +2026,12 @@ export const TORRE_METRICA_DEMO = {
 };
 
 export const FIXTURES_DEMO: Record<string, unknown> = {
-  MI_RUTA_DEMO,
+  // `nombre` de un organismo (nombre real permitido) y de un motivo de llegada (un rótulo): se recorren con otra clave.
+  MI_RUTA_DEMO: {
+    ...MI_RUTA_DEMO,
+    paradas: MI_RUTA_DEMO.paradas.map(({ organismo: { nombre, ...o }, ...p }) => ({ ...p, organismo: { ...o, organismoNombre: nombre } })),
+    motivosLlegada: MI_RUTA_DEMO.motivosLlegada.map(({ nombre, ...m }) => ({ ...m, motivo: nombre })),
+  },
   LT_DEMO,
   RECEPTOR_DEMO: { receptorNombre: RECEPTOR_DEMO.nombre, receptorDocumento: RECEPTOR_DEMO.documento },
   CLIENTES_DEMO,
@@ -1760,6 +2116,26 @@ export const FIXTURES_DEMO: Record<string, unknown> = {
   LOGISTICA_ACTAS_DEMO,
   LOGISTICA_DETALLE_DEMO,
   LOGISTICA_VIAJES_DEMO,
+  // El `nombre` de un motivo de viaje es un rótulo: se recorre con otra clave.
+  LOGISTICA_VIAJES_OPCIONES_DEMO: {
+    ...LOGISTICA_VIAJES_OPCIONES_DEMO, causales: LOGISTICA_VIAJES_OPCIONES_DEMO.causales.map(({ nombre, ...c }) => ({ ...c, motivo: nombre })),
+  },
+  LOGISTICA_MOTIVOS_DEMO: LOGISTICA_MOTIVOS_DEMO.map(({ nombre, ...m }) => ({ ...m, motivo: nombre })),
+  // ── Logística: la recogida del día (Épica #15021) ──
+  RECOGIDA_HOY_DEMO,
+  RECOGIDA_MENSAJEROS_DEMO,
+  MURO_CUENTA_DEMO,
+  // ── Logística: «En camino» y «En FLIT» (Épica #15021, B3U-b) ──
+  LOGISTICA_EN_CAMINO_DEMO: conOrganismoAparte(LOGISTICA_EN_CAMINO_DEMO),
+  LOGISTICA_EN_FLIT_DEMO: conOrganismoAparte(LOGISTICA_EN_FLIT_DEMO),
+  // ── Logística: direcciones de entrega (Épica #15021, B4-UI) ──
+  LOGISTICA_MENSAJEROS_ENTREGA_DEMO,
+  // El `alias` de una dirección («Sede principal») no es una empresa: se recorre con otra clave.
+  LOGISTICA_DIRECCIONES_DEMO: {
+    ...LOGISTICA_DIRECCIONES_DEMO,
+    direcciones: LOGISTICA_DIRECCIONES_DEMO.direcciones.map(({ alias, ...d }) => ({ ...d, aliasDireccion: alias })),
+  },
+  LOGISTICA_DIRECCIONES_COMPANIAS_DEMO,
   // ── Área Super Admin (HU #13774) ──
   USUARIOS_DEMO,
   // `titular` y `actor` del historial son objetos: se recorren sus campos (`username`, `email`) bajo otra clave.

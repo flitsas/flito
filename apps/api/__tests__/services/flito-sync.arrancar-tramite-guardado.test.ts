@@ -48,6 +48,13 @@ describe('Bug #14414 — condiciones de arrancarTramiteGuardado', () => {
     expect(arrancarMock.mock.calls[0]![2]).toEqual({ tramiteId: 'tramite-1', soatId: null, vehiculoId: 3, compania: COMPANIA, organismoCodigo: '11001' });
   });
 
+  it('Épica #14713: `conceptos` llega a `arrancarSoatEImpuesto`; sin él, los dos (comportamiento de siempre)', async () => {
+    await arrancarTramiteGuardado(txCon([[{ id: 'comprador' }], [{ vin: 'VIN1' }]]) as never, base, COMPANIA, contadores(), { soat: false, impuesto: true });
+    await arrancarTramiteGuardado(txCon([[{ id: 'comprador' }], [{ vin: 'VIN1' }]]) as never, base, COMPANIA, contadores());
+    expect(arrancarMock.mock.calls[0]![4]).toEqual({ soat: false, impuesto: true });
+    expect(arrancarMock.mock.calls[1]![4]).toEqual({ soat: true, impuesto: true });
+  });
+
   it('FLIT 1 no exige comprador ni mira el enmascarado', async () => {
     const tx = txCon([[{ vin: 'VIN1' }]]);
     await arrancarTramiteGuardado(tx as never, { ...base, fuente: 'flit', flit2PiiEnmascarada: true }, COMPANIA, contadores());

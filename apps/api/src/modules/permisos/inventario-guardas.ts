@@ -75,7 +75,6 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.routes.ts' },
   { modulo: 'derechos', fichero: 'flito-derechos/flito-derechos.routes.ts' },
   { modulo: 'revisiones', fichero: 'flito-revisiones/flito-revisiones.routes.ts' },
-  { modulo: 'compuerta', fichero: 'flito-compuerta/flito-compuerta.routes.ts' },
   { modulo: 'tramites', fichero: 'flito-tramites/flito-tramites.routes.ts' },
   { modulo: 'tablero', fichero: 'flito-tablero/flito-tablero.routes.ts' },
   { modulo: 'bitacora', fichero: 'flito-bitacora/flito-bitacora.routes.ts' },
@@ -103,11 +102,20 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #12619: viajes adicionales de logística; fichero hermano bajo /api/flito/logistica.
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-viajes.routes.ts' },
   { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-motivos.routes.ts' }, // HU #14119
+  { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-documentos-catalogo.routes.ts' }, // Épica #15055, B1a (ADR-0063)
+  { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-recogida.routes.ts' }, // Épica #15021 (ADR-0062): la recogida del día
+  { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-direcciones.routes.ts' }, // Épica #15021 (B4): la libreta de direcciones de entrega
+  // Épica #15021, bloque 5
+  { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-historial.routes.ts' }, // el historial por placa
+  { modulo: 'logistica', fichero: 'flito-logistica/flito-logistica-flit.routes.ts' }, // Épica #15021 (N2): la API de FLIT
   // HU #13061: el acceso de FLITO a FLIT 2; fichero hermano bajo /api/flito/sync, funciones del módulo tramites.
   { modulo: 'tramites', fichero: 'flito-sync/flit2.routes.ts' },
   // HU #13237: interruptor por fuente (PUT); el GET, que reutiliza el código, vive en
   // `flito-sync-interruptores-lectura.routes.ts`, fuera de la lista (como `flit2-probar.routes.ts`).
   { modulo: 'tramites', fichero: 'flito-sync/flito-sync-interruptores.routes.ts' },
+  // Épica #14596, bloque 6 (D7): los cinco PUT/POST del detector y de la vigencia SOAT, mismos paths bajo
+  // /api/flito/sync, en un fichero hermano con su módulo (el código tiene que empezar por el del fichero).
+  { modulo: 'procesos_automaticos', fichero: 'flito-sync/flito-sync-procesos-automaticos.routes.ts' },
   // HU #12833: corrección de la dirección del comprador; sub-router propio de impuestos (así el
   // inventario no arrastra `POST /:id/reanalizar`, cuyo código ya es de `POST /:id/certificar`).
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.direccion.routes.ts' },
@@ -116,6 +124,9 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #13269: reemplazo del comprobante de pago; sub-router propio de impuestos (solo esta ruta).
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.recibo-reemplazo.routes.ts' },
   { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.certificacion-directa.routes.ts' },
+  // Épica #14713 (ADR-0056): lista blanca de clases de bajo cilindraje; sub-router propio (lectura con la función de la
+  // cola, escritura con `impuestos.clases_bajo_cilindraje.editar`).
+  { modulo: 'impuestos', fichero: 'flito-impuestos/flito-impuestos.clases-bajo-cilindraje.routes.ts' },
   // HU #12997: lectura de las solicitudes SOAT incompletas (RUNT caído); fichero hermano de soat.
   { modulo: 'soat', fichero: 'flito-soat/flito-soat-incompletas.routes.ts' },
   { modulo: 'soat', fichero: 'flito-soat/flito-soat-documentos.routes.ts' }, // HU #13362
@@ -133,12 +144,27 @@ export const FICHEROS_EN_ALCANCE: FicheroEnAlcance[] = [
   { modulo: 'torre', fichero: 'flito-torre/flito-torre.tableros.routes.ts' },
   // ADR-0047 (B1): el detalle universal; en línea, el dinero y las funciones de origen de cada cifra.
   { modulo: 'torre', fichero: 'flito-torre/flito-torre.detalle.routes.ts' },
+  // Épica #14548 (ADR-0051): el visor de solo lectura de consumo de IA (`exigirFuncion` por ruta). Módulo con guion
+  // bajo: `catalogoDeOperaciones` exige que el prefijo del código de la operación coincida con este `modulo`.
+  { modulo: 'ia_consumo', fichero: 'ia-consumo/ia-consumo.routes.ts' },
   // Épica #14560 (ADR-0045): vistas de columnas; solo su función de administración es literal (la de acceso a la
   // tabla la resuelve `guardaTabla` desde el catálogo de tablas).
   { modulo: 'tramites', fichero: 'flito-vistas-columnas/flito-vistas-columnas.routes.ts' },
   // Épica #14783 (ADR-0052): reemplazar/eliminar soportes (router factory montado en trámites, SOAT e impuestos). Solo
   // la escritura es literal (`tramites.soportes.cambiar`); la lectura es la «Ver soportes» del contexto del montaje.
   { modulo: 'tramites', fichero: 'flito-soportes-cambio/flito-soportes-cambio.routes.ts' },
+  // Épica #14782 (ADR-0057): lotes «entregado» para FLIT 2 (reemplaza `flito-compuerta`, retirado).
+  { modulo: 'tramites', fichero: 'flito-lotes/flito-lotes.routes.ts' },
+  // Épica #14682 (ADR-0058): administración del enlace sin login de la torre por cliente (exclusiva del Administrador).
+  { modulo: 'clients', fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts' },
+  // Épica #14712 (ADR-0060): envío de soportes por correo (`exigirFuncion` por ruta, prefijo `envio_soportes.`).
+  { modulo: 'envio_soportes', fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts' },
+  // Épica #14911 (ADR-0061): ficha «Cliente 360» (`exigirFuncion` por ruta, prefijo `clients.clientes_360.`).
+  { modulo: 'clients', fichero: 'flito-clientes-360/flito-clientes-360.routes.ts' },
+  // Épica #14911 (ADR-0061, PR b): informes a clientes (`exigirFuncion` por ruta, prefijo `informes.`).
+  { modulo: 'informes', fichero: 'flito-informes/flito-informes.routes.ts' },
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos (exclusiva del Administrador).
+  { modulo: 'descarte', fichero: 'flito-descarte/flito-descarte.routes.ts' },
 ];
 
 /**
@@ -229,6 +255,9 @@ export const FICHEROS_LEGADO_EN_ALCANCE: FicheroEnAlcance[] = [
   // HU #13428 (AC3): `GET /api/auth/perfil` («Ver mis datos»). El resto de `auth/` (login, `/me`, logout) no
   // lleva guarda de función: es la entrada a la sesión y el shell de todos.
   { modulo: 'perfil', fichero: 'auth/auth.routes.ts' },
+  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): `/api/auth/mfa*`, la autogestión del MFA propio. Leer
+  // reutiliza `perfil.datos.ver`; las cuatro mutaciones piden `perfil.mfa.gestionar` (función propia, revocable).
+  { modulo: 'perfil', fichero: 'auth/auth-mfa.routes.ts' },
 ];
 
 /** Quita comentarios de bloque y de línea sin tocar el contenido de las cadenas simples. */

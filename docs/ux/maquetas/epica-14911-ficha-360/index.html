@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/kit/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Maqueta · Cliente 360 · FLITO</title>
+    <link rel="preload" href="/fonts/poppins-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      // Mismo arranque de tema que apps/web/index.html; la maqueta fuerza el tema con ?tema=oscuro|claro.
+      (function () {
+        var q = new URLSearchParams(location.search).get('tema');
+        var t = q === 'oscuro' ? 'dark' : 'light';
+        try { localStorage.setItem('flit-tema', t); } catch (e) {}
+        document.documentElement.setAttribute('data-theme', t);
+      })();
+    </script>
+  </head>
+  <body class="kit-cuerpo">
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

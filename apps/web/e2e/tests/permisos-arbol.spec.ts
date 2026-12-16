@@ -466,7 +466,7 @@ test.describe('HU #13589 · panel sin permisos sueltos', () => {
 
 // ─── AC4: excepciones por usuario en el modal Editar usuario ─────────────────────────────────────
 const USUARIO = {
-  id: 2, username: 'gestor1', name: 'Gestor Uno', email: null, role: 'gestor_tramites', active: true, allowedPages: [],
+  id: 2, username: 'gestor1', name: 'Gestor Uno', email: 'gestor1@ejemplo.test', role: 'gestor_tramites', active: true, allowedPages: [],
   funciones: [{ codigo: 'accion.organismos.ver', efecto: 'conceder' }, { codigo: 'accion.soat.exportar', efecto: 'revocar' }],
   flitoProveedorSoatId: null, organismosCodigos: [] as string[], createdAt: '2026-10-01T00:00:00.000Z',
 };
@@ -497,7 +497,7 @@ test.describe('HU #13430 · excepciones por usuario (AC4)', () => {
       : json({ ...USUARIO })));
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar$/i }).first().click();
+    await page.getByRole('button', { name: /^editar /i }).first().click();
     const modal = page.getByRole('dialog');
 
     await expect(modal.getByRole('heading', { name: 'Permisos de este usuario' })).toBeVisible();

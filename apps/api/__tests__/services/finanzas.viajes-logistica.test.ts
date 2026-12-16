@@ -44,6 +44,14 @@ vi.mock('../../src/modules/flito-liquidacion/flito-liquidacion.service.js', asyn
   return { ...real, liquidacionDe: liquidacionDeMock, calcular: calcularMock };
 });
 
+// Épica #15021, N2 (G10): sin sello, el desglose enseña también las líneas `incluido` y `sin_tarifa` (`lineasVisiblesDe`,
+// su propia lectura). Aquí es un doble: lo sellado no la consulta.
+const lineasVisiblesDeMock = vi.fn();
+vi.mock('../../src/modules/flito-logistica/flito-logistica-traslados-liquidacion.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../src/modules/flito-logistica/flito-logistica-traslados-liquidacion.js')>(),
+  lineasVisiblesDe: lineasVisiblesDeMock,
+}));
+
 const { desgloseDe, desgloseViajesLogistica, TramiteNoEncontradoError } =
   await import('../../src/modules/finanzas/finanzas.viajes-logistica.js');
 const { LiquidacionError } = await import('../../src/modules/flito-liquidacion/flito-liquidacion.service.js');
@@ -81,6 +89,7 @@ beforeEach(() => {
   selectMock.mockReset();
   liquidacionDeMock.mockReset();
   calcularMock.mockReset();
+  lineasVisiblesDeMock.mockReset().mockResolvedValue([]);
 });
 
 // ───────────────────────── AC7 — desgloseDe: la traducción, pura ─────────────────────────
@@ -207,6 +216,7 @@ describe('desgloseViajesLogistica — sellada manda; sin sello, la previsualizac
     expect(d.placa).toBe('ABC123');
     expect(d.idFlit).toBe('FLIT-0001');
     expect(calcularMock).not.toHaveBeenCalled();
+    expect(lineasVisiblesDeMock).not.toHaveBeenCalled(); // G10: lo sellado no se reconsulta
   });
 
   it('sin liquidar: `calcular`, origen vigente, 3 viajes y 90.000', async () => {
@@ -215,6 +225,7 @@ describe('desgloseViajesLogistica — sellada manda; sin sello, la previsualizac
     calcularMock.mockResolvedValueOnce(calculo());
     const d = await desgloseViajesLogistica(TRAMITE);
     expect(calcularMock).toHaveBeenCalledWith(TRAMITE);
+    expect(lineasVisiblesDeMock).toHaveBeenCalledWith(expect.anything(), TRAMITE); // G10
     expect(d.origen).toBe('vigente');
     expect(d.liquidado).toBe(false);
     expect(d.totalViajes).toBe(3);
@@ -343,7 +354,7 @@ const SUMA_TRASLADOS = '(SELECT SUM("flito_logistica_traslado_lts"."precio") FRO
   + 'WHERE "flito_logistica_documentos"."tramite_id" = "flito_tramites"."id" '
   + 'AND "flito_logistica_traslado_lts"."estado" = \'entregado\' '
   + 'AND "flito_logistica_traslado_lts"."destino" IN (\'flit\', \'cliente\') '
-  + 'AND "flito_logistica_traslado_lts"."concepto_precio" IN (\'logistica_cliente\', \'logistica_flit\') '
+  + 'AND "flito_logistica_traslado_lts"."concepto_precio" IN (\'logistica_cliente\', \'logistica_flit\', \'logistica_flit_cliente\', \'costo_externo\', \'sin_cobro\') '
   + 'AND "flito_logistica_traslado_lts"."precio" IS NOT NULL '
   + 'AND "flito_logistica_traslados"."legado" = false)';
 const SUBCONSULTA_CUENTA = '(SELECT COUNT(*)::int FROM "flito_tramite_viajes_logistica" '
@@ -454,7 +465,7 @@ describe('EXPR_LOGISTICA / EXPR_LOGISTICA_ESTIMADA — la fila del reporte aplic
   it('solo cobran las entregadas, de destino flit/cliente, con concepto de precio y viaje no legado (= trasladosDe)', () => {
     for (const trozo of [
       `"flito_logistica_traslado_lts"."estado" = 'entregado'`, `IN ('flit', 'cliente')`,
-      `IN ('logistica_cliente', 'logistica_flit')`, '"flito_logistica_traslados"."legado" = false',
+      `IN ('logistica_cliente', 'logistica_flit', 'logistica_flit_cliente', 'costo_externo', 'sin_cobro')`, '"flito_logistica_traslados"."legado" = false',
     ]) expect(estimada()).toContain(trozo);
   });
 

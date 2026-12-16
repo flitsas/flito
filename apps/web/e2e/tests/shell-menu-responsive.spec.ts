@@ -15,7 +15,7 @@ import { COPY_MENU_ERROR, COPY_MENU_VACIO } from '../../src/components/shell/use
 const TABLERO_VACIO = {
   soat: {}, impuestos: {}, revisionesPendientes: { soat: 0, impuestos: 0 },
   organismosSinClasificar: 0, tramitesRetenidos: 0, estancados: { soat: 0, impuestos: 0 },
-  diferenciasDeValor: 0, compuertaHabilitados: 0,
+  diferenciasDeValor: 0,
 };
 
 async function mockApi(page: Page) {

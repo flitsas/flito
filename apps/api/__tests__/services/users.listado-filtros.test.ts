@@ -17,6 +17,11 @@ import { USER_ROLES } from '@operaciones/shared-types';
 
 const selectMock = vi.fn();
 
+// Épica #14706: el listado compone `mfa` por fila con su propia consulta; aquí sin filas (no altera las que se miden).
+vi.mock('../../src/modules/auth/mfa/mfa.service.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/modules/auth/mfa/mfa.service.js')>()),
+  estadoMfaDeVarios: async () => new Map(),
+}));
 vi.mock('../../src/db/client.js', () => ({
   db: {
     select: selectMock,

@@ -5,14 +5,20 @@
 // `gestiona = !dato`). En la lista van como un chip por servicio en una sola columna; en el modal de
 // edición, como tres filas homogéneas.
 //
-// Logística encendida EXIGE proveedor (RN-PLOGC-1, lo valida también el servidor con 422). Al apagarla
-// el proveedor NO se borra: se muestra en solo lectura y mientras esté asignado no se puede inactivar.
+// Logística encendida EXIGE proveedor (RN-PLOGC-1, lo valida también el servidor con 422). Apagada, el
+// selector sigue ahí y es OPCIONAL (David, 2026-12-15, ADR-0064): ese proveedor atiende los trámites que se
+// agreguen a la cuenta desde Logística. Al apagarla no se borra, se puede cambiar por otro pero no quitar, y
+// mientras esté asignado no se puede inactivar.
 //
 // «SOAT sin trámite» (#13968): solo el selector de proveedor, y solo con la función
 // `parametrizacion.companias.soat_sin_tramite`; sin ella no aparece nada de eso (ni en el chip).
 // «Parcial» ya no se muestra ni se envía (`logisticaPermiteParcial` no se toca).
+//
+// Épica #15021 (bloque 2, G7, spec UX §5.4): con Logística encendida, «Destino al cerrar la OT» (FLIT o directo a la
+// compañía), justo después del proveedor. Al apagarla el valor se conserva. Aplica a las OT que se cierren desde ahora.
 
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import type { DestinoLogistica } from '@operaciones/shared-types';
 import { Link } from 'react-router-dom';
 import { toastOk } from '../flit/ToastFlito';
 import { api, ApiError } from '../../lib/api';
@@ -25,8 +31,18 @@ import { opcionesConEstado } from '../flit/opcionesConEstado';
 import {
   FlitPillGroup, FlitPillButton,
 } from '../flit/flitPageKit';
+import type { ResultadoReconciliacion } from '@operaciones/shared-types';
+import { AvisoReconciliacion } from '../flito/autogestionPanels';
+import { resumenReconciliacion } from '../flito/resumenReconciliacion';
+import { useArranquesReconciliacion } from '../flito/useArranquesReconciliacion';
 import BloqueConcesion from './BloqueConcesion';
 import FichaFiscal from './FichaFiscal';
+import TorreClienteEnlace from './TorreClienteEnlace';
+import CorreosEnvioSoportes from './CorreosEnvioSoportes';
+import { useAuth } from '../../lib/auth';
+import { FN_ENVIOS } from '../flito/envios/enviosUi';
+import LibretaDirecciones from '../flito/logistica/direcciones/LibretaDirecciones';
+import { FN_DIRECCIONES } from '../flito/logistica/direcciones/direccionesUi';
 import { useProveedoresSelector, type CatalogoSelector } from './proveedoresDatos';
 
 export interface Client {
@@ -46,6 +62,8 @@ export interface Client {
   /** HU #14162: proveedor de logística que entrega `GET /clients` (también con la logística apagada). `null` = sin proveedor. */
   proveedorLogisticaId?: string | null;
   proveedorLogisticaNombre?: string | null;
+  /** Épica #15021 (bloque 2, G7): a dónde va por defecto lo recogido al cerrar la OT. Sin el campo, `flit` (Q2). */
+  logisticaDestino?: DestinoLogistica;
 }
 
 /** Logística encendida (FLITO gestiona) y con proveedor CONOCIDAMENTE vacío. */
@@ -73,7 +91,23 @@ const toastSinProveedor = (compania: string) =>
 // ─────────── Logística ───────────
 const LOG_LABEL = 'Proveedor de logística';
 const LOG_REQUERIDO = 'Elija el proveedor que atenderá los viajes de esta compañía.';
-const LOG_AYUDA_APAGADA = 'Sin logística de FLITO, la compañía se encarga de sus viajes y no tendrá viajes en FLITO.';
+const LOG_APAGADA = 'La compañía se encarga de sus viajes. FLITO solo lleva los trámites que se agreguen a la cuenta desde Logística.';
+const LOG_AYUDA_OPCIONAL = 'Opcional. Recoge los documentos de los trámites agregados a la cuenta; sin proveedor, nadie puede recogerlos.';
+const LOG_AYUDA_ASIGNADO = 'Recoge los documentos de los trámites agregados a la cuenta. Mientras esté asignado, no se puede inactivar.';
+// Al elegir otro proveedor (David, 2026-12-15; Épica #15055): qué pasa con lo que ya está en curso. Con la logística apagada
+// solo hay documentos de los trámites agregados a la cuenta, así que la frase los nombra.
+const LOG_CAMBIO_RESTO = 'Los que ya van en una recogida o en un acta los termina el anterior.';
+const LOG_AYUDA_CAMBIO = `Los documentos pendientes pasan al proveedor nuevo. ${LOG_CAMBIO_RESTO}`;
+const LOG_AYUDA_CAMBIO_APAGADA = `Los documentos pendientes de los trámites agregados a la cuenta pasan al proveedor nuevo. ${LOG_CAMBIO_RESTO}`;
+const DESTINO_LABEL = 'Destino al cerrar la OT';
+const DESTINO_OPCIONES: { valor: DestinoLogistica; etiqueta: string }[] = [
+  { valor: 'flit', etiqueta: 'FLIT' }, { valor: 'cliente', etiqueta: 'Directo a la compañía' },
+];
+const DESTINO_AYUDA: Record<DestinoLogistica, string> = {
+  flit: 'Al cerrar la OT en el organismo, el mensajero lleva a FLIT lo que recogió de esta compañía. Aplica a las OT que se cierren desde ahora.',
+  cliente: 'Al cerrar la OT en el organismo, el mensajero lleva lo que recogió directo a la compañía. Si hace falta, puede pasarlo por FLIT diciendo por qué. Aplica a las OT que se cierren desde ahora.',
+};
+const esDestino = (v: string): v is DestinoLogistica => v === 'flit' || v === 'cliente';
 const LOG_VACIO_PUEDE = 'No hay proveedores de logística activos. Cree uno en la pestaña Proveedores.';
 const LOG_VACIO_NO_PUEDE = 'No hay proveedores de logística activos. Pida a un administrador que cree uno.';
 const LOG_ERROR = 'No pudimos cargar los proveedores de logística.';
@@ -123,7 +157,7 @@ export function ChipsServicios({ c, nombreProveedorLogistica, editaSinTramite, p
 
 // ───────────────────────────── Modal de edición ─────────────────────────────
 
-type Pestana = 'servicios' | 'fiscales' | 'tarifas';
+type Pestana = 'servicios' | 'fiscales' | 'tarifas' | 'direcciones' | 'torre' | 'envios';
 
 function FilaServicio({ titulo, etiqueta, checked, onToggle, disabled, children }: {
   titulo: string; etiqueta: string; checked: boolean; onToggle: (v: boolean) => void; disabled: boolean; children?: ReactNode;
@@ -145,34 +179,55 @@ function FilaServicio({ titulo, etiqueta, checked, onToggle, disabled, children 
   );
 }
 
-export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puedeCrearProveedor, veTarifas, editable, proveedoresSoat, onClose, onGuardado, onFiscalGuardado }: {
+export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puedeCrearProveedor, veTarifas, gestionaTorre = false, editable, proveedoresSoat, onClose, onGuardado, onFiscalGuardado }: {
   cliente: Client; editaAutogestion: boolean; editaSinTramite: boolean; puedeCrearProveedor: boolean; veTarifas: boolean;
+  /** Épica #14682: función `clients.torre_cliente.gestionar`. Sin ella la pestaña «Torre de control» no se pinta. */
+  gestionaTorre?: boolean;
   editable: boolean; proveedoresSoat: CatalogoSelector; onClose: () => void; onGuardado: () => void; onFiscalGuardado: () => void;
 }) {
   const idAviso = useId();
   const [pestana, setPestana] = useState<Pestana>('servicios');
+  // Épica #14712: correos de la compañía para el envío de soportes (ver con `config.ver`, editar con `editar_correos`).
+  const { hasFuncion } = useAuth();
+  // Épica #15021 (B4): libreta de direcciones de entrega; se pinta con `.ver` y sin `.gestionar` es de solo lectura.
+  const veDirecciones = hasFuncion(FN_DIRECCIONES.ver);
+  const veCorreosEnvio = hasFuncion(FN_ENVIOS.configVer);
   const [soat, setSoat] = useState(!cliente.soatAutogestionable);
   const [impuestos, setImpuestos] = useState(!cliente.impuestosAutogestionable);
   const [logistica, setLogistica] = useState(!cliente.logisticaAutogestionable);
   const actualLog = cliente.proveedorLogisticaId ?? '';
   const [provLog, setProvLog] = useState(actualLog);
+  const actualDestino: DestinoLogistica = cliente.logisticaDestino ?? 'flit';
+  const [destino, setDestino] = useState<DestinoLogistica>(actualDestino);
   const actualSin = cliente.gestorSoatSinTramite?.id ?? '';
   const [provSin, setProvSin] = useState(actualSin);
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  // Épica #14713: al abrir, el arranque por lotes en curso (o el último) de la compañía.
+  const arranques = useArranquesReconciliacion({ compania: cliente.id });
 
   const log = useProveedoresSelector('logistica');
   const logCargando = log.data === null && !log.error;
   // HU #14342: el selector solo trae activos con el servicio. El asignado que ya no viene se conserva como inactivo.
+  // Sin catálogo (cargando o con error) no se sabe si sigue activo: se muestra su nombre, sin nota.
   const ofrecidosLog = useMemo(() => {
     const catalogo = log.data ?? [];
-    return log.data && actualLog && !catalogo.some((p) => p.id === actualLog)
-      ? [...catalogo, { id: actualLog, nombre: cliente.proveedorLogisticaNombre ?? 'Proveedor asignado', activo: false }]
+    return actualLog && !catalogo.some((p) => p.id === actualLog)
+      ? [...catalogo, { id: actualLog, nombre: cliente.proveedorLogisticaNombre ?? 'Proveedor asignado', activo: log.data === null }]
       : catalogo;
   }, [log.data, actualLog, cliente.proveedorLogisticaNombre]);
   const logVacio = log.data !== null && ofrecidosLog.length === 0;
-  const nombreLog = ofrecidosLog.find((p) => p.id === provLog)?.nombre ?? (provLog === actualLog ? cliente.proveedorLogisticaNombre ?? null : null);
   const logInutil = logCargando || log.error || logVacio;
+  // Apagada, la opción vacía solo existe si no había proveedor: quitarlo desde aquí no guardaría nada.
+  const vacioLog = logistica ? 'Elija un proveedor' : actualLog ? undefined : PROVEEDOR_NINGUNO;
+  const cambiaProveedorLog = !!actualLog && !!provLog && provLog !== actualLog;
+  const ayudaLog = cambiaProveedorLog
+    ? (logistica ? LOG_AYUDA_CAMBIO : LOG_AYUDA_CAMBIO_APAGADA)
+    : logistica ? undefined : provLog ? LOG_AYUDA_ASIGNADO : LOG_AYUDA_OPCIONAL;
+  const cambiarLogistica = (encendida: boolean) => {
+    setLogistica(encendida);
+    if (!encendida && !provLog) setProvLog(actualLog);
+  };
   const mensajeLog = log.error ? LOG_ERROR : logCargando ? PROVEEDOR_CARGANDO : logVacio ? (puedeCrearProveedor ? LOG_VACIO_PUEDE : LOG_VACIO_NO_PUEDE) : null;
 
   const { data, error: errorCarga, recargar } = proveedoresSoat;
@@ -199,9 +254,10 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
     if (impuestos !== !cliente.impuestosAutogestionable) b.impuestosAutogestionable = !impuestos;
     if (logistica !== !cliente.logisticaAutogestionable) b.logisticaAutogestionable = !logistica;
     if (provLog !== actualLog && provLog) b.proveedorLogisticaId = provLog;
+    if (destino !== actualDestino) b.logisticaDestino = destino;
     if (editaSinTramite && provSin !== actualSin) b.proveedorSoatSinTramiteId = provSin || null;
     return b;
-  }, [soat, impuestos, logistica, provLog, provSin, cliente, actualLog, actualSin, editaSinTramite]);
+  }, [soat, impuestos, logistica, provLog, destino, provSin, cliente, actualLog, actualDestino, actualSin, editaSinTramite]);
 
   const guardar = async (e: FormEvent) => {
     e.preventDefault();
@@ -209,12 +265,16 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
     if (Object.keys(cambios).length === 0) { onClose(); return; }
     setErrorServidor(null); setGuardando(true);
     try {
-      await api.patch(`/flito/parametrizacion/companias/${cliente.id}`, cambios);
+      const r = await api.patch<Partial<Client> & { reconciliacion: ResultadoReconciliacion | null }>(
+        `/flito/parametrizacion/companias/${cliente.id}`, cambios);
       // Un toast por acción, el más específico.
       if ('proveedorSoatSinTramiteId' in cambios) {
         toastOk(provSin ? TOAST_CON_PROVEEDOR : toastSinProveedor(cliente.name), { id: `compania-${cliente.id}` });
       } else if ('proveedorLogisticaId' in cambios) {
         toastOk(`Proveedor asignado a ${cliente.name}.`, { id: `compania-${cliente.id}` });
+      } else if (r?.reconciliacion) {
+        // Épica #14713: el modal se cierra, así que el resultado del retiro / arranque va en el toast (12 s).
+        toastOk(resumenReconciliacion(r.reconciliacion), { id: `compania-${cliente.id}`, duracionMs: 12_000 });
       } else toastOk('Cambios guardados.', { id: `compania-${cliente.id}` });
       onGuardado();
     } catch (err) {
@@ -239,6 +299,9 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
           <FlitPillButton active={pestana === 'servicios'} pressed={pestana === 'servicios'} onClick={() => setPestana('servicios')}><span style={{ textTransform: 'none' }}>Datos y servicios</span></FlitPillButton>
           <FlitPillButton active={pestana === 'fiscales'} pressed={pestana === 'fiscales'} onClick={() => setPestana('fiscales')}><span style={{ textTransform: 'none' }}>Datos fiscales</span></FlitPillButton>
           {veTarifas && <FlitPillButton active={pestana === 'tarifas'} pressed={pestana === 'tarifas'} onClick={() => setPestana('tarifas')}><span style={{ textTransform: 'none' }}>Tarifas</span></FlitPillButton>}
+          {veDirecciones && <FlitPillButton active={pestana === 'direcciones'} pressed={pestana === 'direcciones'} onClick={() => setPestana('direcciones')}><span style={{ textTransform: 'none' }}>Direcciones de entrega</span></FlitPillButton>}
+          {gestionaTorre && <FlitPillButton active={pestana === 'torre'} pressed={pestana === 'torre'} onClick={() => setPestana('torre')}><span style={{ textTransform: 'none' }}>Torre de control</span></FlitPillButton>}
+          {veCorreosEnvio && <FlitPillButton active={pestana === 'envios'} pressed={pestana === 'envios'} onClick={() => setPestana('envios')}><span style={{ textTransform: 'none' }}>Envío de soportes</span></FlitPillButton>}
         </FlitPillGroup>
 
         {pestana === 'fiscales' && (
@@ -251,6 +314,22 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
             <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>Los valores negociados de {cliente.name} se administran en el configurador de tarifas.</p>
             <Link to={`/flito/tarifas/${cliente.id}`} className={claseBoton('secondary')} data-variante="secundario">Abrir tarifas</Link>
           </div>
+        )}
+
+        {/* Guarda sola, dirección por dirección: no pasa por el «Guardar» de «Datos y servicios». */}
+        {pestana === 'direcciones' && veDirecciones && (
+          <section aria-labelledby={`${idAviso}-dir`} className="space-y-3">
+            <h3 id={`${idAviso}-dir`} className="m-0 text-sm font-semibold text-[color:var(--color-text-primary)]">Direcciones de entrega</h3>
+            <LibretaDirecciones companiaId={cliente.id} companiaNombre={cliente.name} variante="lista"
+              puedeGestionar={hasFuncion(FN_DIRECCIONES.gestionar)} />
+          </section>
+        )}
+        {pestana === 'torre' && gestionaTorre && (
+          <TorreClienteEnlace clienteId={cliente.id} clienteNombre={cliente.name} clienteActivo={cliente.active} />
+        )}
+
+        {pestana === 'envios' && veCorreosEnvio && (
+          <CorreosEnvioSoportes clienteId={cliente.id} clienteNombre={cliente.name} editable={hasFuncion(FN_ENVIOS.correosEditar)} />
         )}
 
         {pestana === 'servicios' && (
@@ -286,27 +365,28 @@ export function ModalCliente({ cliente, editaAutogestion, editaSinTramite, puede
                 </>)}
               </FilaServicio>
               <FilaServicio titulo="Impuestos" etiqueta={`FLITO gestiona Impuestos de ${cliente.name}`} checked={impuestos} onToggle={setImpuestos} disabled={sololectura} />
-              <FilaServicio titulo="Logística" etiqueta={`FLITO gestiona Logística de ${cliente.name}`} checked={logistica} onToggle={setLogistica} disabled={sololectura}>
-                {logistica ? (
+              <FilaServicio titulo="Logística" etiqueta={`FLITO gestiona Logística de ${cliente.name}`} checked={logistica} onToggle={cambiarLogistica} disabled={sololectura}>
+                {!logistica && <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{LOG_APAGADA}</p>}
+                <FlitSelect
+                  label={LOG_LABEL} required={logistica} value={provLog}
+                  onChange={(v) => { setProvLog(v); setErrorServidor(null); }}
+                  opciones={opcionesConEstado(ofrecidosLog, provLog, { placeholder: vacioLog })}
+                  ayuda={ayudaLog}
+                  mensaje={mensajeLog} fallo={log.error} disabled={sololectura || !!logInutil}
+                  onReintentar={log.error ? log.recargar : undefined} textoReintento={PROVEEDOR_REINTENTO}
+                  error={faltaProveedor && !logInutil ? LOG_REQUERIDO : null}
+                />
+                {logistica && (
                   <FlitSelect
-                    label={LOG_LABEL} required value={provLog}
-                    onChange={(v) => { setProvLog(v); setErrorServidor(null); }}
-                    opciones={opcionesConEstado(ofrecidosLog, provLog, { placeholder: 'Elija un proveedor' })}
-                    mensaje={mensajeLog} fallo={log.error} disabled={sololectura || !!logInutil}
-                    onReintentar={log.error ? log.recargar : undefined} textoReintento={PROVEEDOR_REINTENTO}
-                    error={faltaProveedor && !logInutil ? LOG_REQUERIDO : null}
+                    label={DESTINO_LABEL} required value={destino} opciones={DESTINO_OPCIONES} disabled={sololectura}
+                    onChange={(v) => { if (esDestino(v)) setDestino(v); setErrorServidor(null); }}
+                    ayuda={DESTINO_AYUDA[destino]}
                   />
-                ) : (<>
-                  <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{LOG_AYUDA_APAGADA}</p>
-                  {provLog && (
-                    <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                      Proveedor conservado: <strong style={{ color: 'var(--color-text-primary)' }}>{nombreLog ?? 'asignado'}</strong>.
-                      {' '}Mientras esté asignado, no se puede inactivar.
-                    </p>
-                  )}
-                </>)}
+                )}
               </FilaServicio>
             </section>
+
+            <AvisoReconciliacion arranques={arranques} />
 
             {errorServidor && (
               <p role="alert" className="text-sm font-semibold" style={{ color: 'var(--kit-rojo-texto)' }}>{errorServidor}</p>

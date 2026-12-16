@@ -38,6 +38,9 @@ test.describe('Tránsito · Organismos STT (admin)', () => {
   // para que los tests de la tabla superior no golpeen la red (se sobrescribe donde importa).
   test.beforeEach(async ({ page }) => {
     await page.route(/\/api\/flito\/parametrizacion\/organismos/, (route) => jsonRoute(200, [])(route));
+    // Épica #14713: el avance del arranque cuelga del organismo; sin trabajo en curso, lista vacía (explícito para que
+    // un override del listado no le responda organismos).
+    await page.route(/\/api\/flito\/parametrizacion\/organismos\/[^/]+\/reconciliaciones$/, (route) => jsonRoute(200, [])(route));
   });
 
   test('lista organismos y abre modal editar', async ({ page }) => {
