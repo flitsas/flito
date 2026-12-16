@@ -110,7 +110,25 @@ export const motivoSchema = z.object({ motivo: z.string().trim().min(5).max(500)
  * HU #13903: `sinGuardaPrevia` lo pone SOLO `reemplazar`: la guarda del dueño con `db` (fuera de la tx)
  * vería el destino todavía pagado por el original; la de dentro de la tx, tras la reversa, sí corre.
  */
-export interface OpcionesAplicar { automatico?: boolean; sinGuardaPrevia?: boolean }
+export interface OpcionesAplicar {
+  automatico?: boolean;
+  sinGuardaPrevia?: boolean;
+  /**
+   * Bug #15068 (`reclasificar`): las lecturas previas (la fila, el soporte, el tipo de servicio) se hacen con ESTA tx,
+   * porque el comprobante vuelve a `pendiente` en la misma tx y fuera de ella todavía figura aplicado.
+   */
+  ejecutor?: Ejecutor;
+  /**
+   * Bug #15068 (`reclasificar`): el soporte que el destino anterior ya veía (hijo recortado u original). Se REUTILIZA
+   * —se retipa con el destino nuevo— en vez de recortar y subir otro a S3.
+   */
+  reutilizarSoporteAplicadoId?: string;
+  /**
+   * Bug #15068 (`reclasificar`): valor a aplicar fijado por quien llama (el `valor` ya guardado del comprobante aplicado),
+   * en vez del `valorTotal` de la extracción: un valor tipeado a mano al aplicar no vive en la extracción.
+   */
+  valor?: string;
+}
 
 /**
  * HU #13903: `aplicar` partido en lo de antes de la tx (guardas, S3), lo de dentro (`enTx`) y lo de después
@@ -122,6 +140,8 @@ export interface AplicacionPreparada {
   traducirError(e: unknown): Promise<unknown>;
   trasCommit(): Promise<void>;
   respuesta(): Promise<ComprobanteDetalleDto>;
+  /** Bug #15068: lo que la bolsa descontó en `enTx` (null antes de `enTx`, o con el corte apagado). */
+  descuentoBolsa(): DescuentoBolsaDto | null;
 }
 
 // ─────────────────────────── Errores ─────────────────────────────────────────
@@ -214,6 +234,15 @@ async function soporteDelDestino(tx: Tx, soporte: Soporte, hijo: HijoSubido | nu
   return soporte.id;
 }
 
+/**
+ * Bug #15068: el soporte que ya veía el destino anterior pasa al nuevo: se retipa y se cambian las FK del dueño
+ * (las del concepto viejo se sueltan; un soporte no cuelga de dos dueños). Sin recorte ni S3.
+ */
+async function retiparSoporte(tx: Tx, soporteId: string, fk: Record<string, string | undefined>, tipo: string): Promise<string> {
+  await tx.update(flitoSoportes).set({ tipo, soatId: null, impuestoId: null, derechoId: null, ...fk }).where(eq(flitoSoportes.id, soporteId));
+  return soporteId;
+}
+
 // ─────────────────────────── Bloqueo del comprobante ─────────────────────────
 
 /**
@@ -270,7 +299,8 @@ export async function aplicar(id: string, cuerpo: unknown, ctx: ComprobanteCtx, 
 /** Las guardas y la subida a S3 de `aplicar`; devuelve lo que falta por hacer dentro y después de la tx. */
 export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: ComprobanteCtx, opciones: OpcionesAplicar = {}): Promise<AplicacionPreparada> {
   const automatico = opciones.automatico === true;
-  const [c] = await db.select({
+  const ej: Ejecutor = opciones.ejecutor ?? db;
+  const [c] = await ej.select({
     id: flitoComprobantes.id, estado: flitoComprobantes.estado, soporteId: flitoComprobantes.soporteId, paginas: flitoComprobantes.paginas,
     tramiteId: flitoComprobantes.tramiteId, cruce: flitoComprobantes.cruce, tipoDocumento: flitoComprobantes.tipoDocumento,
     extraccion: flitoComprobantes.extraccion, extraccionDestino: flitoComprobantes.extraccionDestino,
@@ -291,7 +321,8 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
   const extraccionDestino = extraccionDestinoBase || Object.keys(destino).length
     ? (confirmar((extraccionDestinoBase ?? {}) as Extraccion, destino, ctx.userId) as Record<string, CampoExtraido>)
     : null;
-  const lectura = columnasDeLectura({ extraccion, extraccionDestino: extraccionDestino as never, tipoDestino: null });
+  const lecturaBase = columnasDeLectura({ extraccion, extraccionDestino: extraccionDestino as never, tipoDestino: null });
+  const lectura = opciones.valor ? { ...lecturaBase, valor: opciones.valor } : lecturaBase;
   const tipoDocumento = lectura.tipoDocumento ?? c.tipoDocumento ?? null;
 
   // El dispatcher por concepto (AC4): la guarda del dueño ANTES de subir nada a S3; el honorario exige valor.
@@ -299,16 +330,16 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
   if (honorario && !lectura.valor) throw valorRequerido();
   // El refine garantiza `servicioTipoId` en el pago SA; el tipo se comprueba ANTES de S3 (y otra vez en la tx).
   const servicioTipoId = esPagoSa(body) ? body.servicioTipoId! : undefined;
-  if (servicioTipoId) await exigirTipoServicio(db, servicioTipoId);
+  if (servicioTipoId) await exigirTipoServicio(ej, servicioTipoId);
   const conceptoDueno = body.esPago && tieneDueno(body.concepto) ? body.concepto : null;
-  if (conceptoDueno && !opciones.sinGuardaPrevia) await comprobarDestinoPago(db, body.tramiteId, conceptoDueno, tipoDocumento);
+  if (conceptoDueno && !opciones.sinGuardaPrevia) await comprobarDestinoPago(ej, body.tramiteId, conceptoDueno, tipoDocumento);
   let destinoPago: DestinoPago | null = null;
 
-  const [soporte] = await db.select({ id: flitoSoportes.id, storageKey: flitoSoportes.storageKey, nombreArchivo: flitoSoportes.nombreArchivo, contentType: flitoSoportes.contentType })
+  const [soporte] = await ej.select({ id: flitoSoportes.id, storageKey: flitoSoportes.storageKey, nombreArchivo: flitoSoportes.nombreArchivo, contentType: flitoSoportes.contentType })
     .from(flitoSoportes).where(eq(flitoSoportes.id, c.soporteId)).limit(1);
   if (!soporte) throw noEncontrado('El archivo del comprobante no existe');
   const paginas = c.paginas ?? null;
-  const hijo = paginas ? await subirHijo(soporte, paginas, body.tramiteId) : null;
+  const hijo = paginas && !opciones.reutilizarSoporteAplicadoId ? await subirHijo(soporte, paginas, body.tramiteId) : null;
 
   const cruce = esSugerido ? (c.cruce ?? CruceComprobante.MANUAL) : CruceComprobante.MANUAL;
   const argsBase = { tramiteId: body.tramiteId, extraccionDestino: extraccionDestino ?? {}, motivo: body.motivo ?? null, fechaPago: fechaPagoDe(lectura.fechaDocumento), ctx };
@@ -325,6 +356,7 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
     },
     // D11: el aviso de saldo negativo viaja en la respuesta (null con el corte apagado: el campo no aparece).
     respuesta: async () => (bolsa ? { ...await detalle(id), bolsa } : detalle(id)),
+    descuentoBolsa: () => bolsa,
   };
 
   /** HU #13902: después de cerrar la fila, en la MISMA tx (locks: comprobante → trámite → bolsa compañía). */
@@ -350,7 +382,9 @@ export async function prepararAplicacion(id: string, cuerpo: unknown, ctx: Compr
     destinoPago = enTx;
     const fk = enTx ? enTx.fk : await fkDestino(tx, tramite.id, body.concepto);
     const tipoSoporte = enTx?.tipoSoporte ?? (honorario ? TipoSoporte.COMPROBANTE_PAGO : TipoSoporte.DOCUMENTO_TRAMITE);
-    const soporteAplicadoId = await soporteDelDestino(tx, soporte, hijo, fk, tipoSoporte, ctx);
+    const soporteAplicadoId = opciones.reutilizarSoporteAplicadoId
+      ? await retiparSoporte(tx, opciones.reutilizarSoporteAplicadoId, fk, tipoSoporte)
+      : await soporteDelDestino(tx, soporte, hijo, fk, tipoSoporte, ctx);
     const cierre: CierreComprobante = {
       tramiteId: tramite.id, concepto: body.concepto, cruce, motivo: body.motivo ?? null, soporteAplicadoId, automatico,
       extraccion, extraccionDestino, tipoDocumento,

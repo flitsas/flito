@@ -27,6 +27,7 @@ import {
   auditLogs, clients, flitoDerechosPorVerificar, flitoDerechosTramite, flitoRevisiones, flitoSoportes,
   flitoTramites, organismosTransitoConfig, procesamientoCuentas, vehicles,
 } from '../../db/schema.js';
+import { resolverCrucePlaca } from './flito-derechos.cruce-placa.js';
 import { conceptoAdquiridoDerecho } from '../flito-adquirido.js';
 import { extraerDerechoTramite, placaDesdeNombre, type DocumentoAAnalizar } from '../flito-ocr/flito-ocr.service.js';
 import { carpetaDe, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
@@ -384,12 +385,12 @@ async function procesarExtraccion(
     return;
   }
 
-  const placa = extraccion[CampoDerechoTramite.PLACA]?.valor ?? placaDesdeNombre(archivo.originalname);
+  const placaOcr = extraccion[CampoDerechoTramite.PLACA]?.valor ?? placaDesdeNombre(archivo.originalname);
   const valor = extraccion[CampoDerechoTramite.VALOR_TOTAL]?.valor ?? null;
 
   // Sin placa no hay llave de cruce y tampoco se puede dejar en pendientes (la placa es su índice):
   // el documento se archiva y se manda a revisión para que una persona diga a qué trámite pertenece.
-  if (!placa) {
+  if (!placaOcr) {
     const soporteId = await archivarSuelto(archivo, opciones, hash, ctx);
     await aRevision(soporteId, extraccion, {
       aprobada: false,
@@ -400,20 +401,18 @@ async function procesarExtraccion(
     return;
   }
 
-  const candidatos = await buscarCandidatos(placa, ctx.alcance);
+  // Bug #15068: la placa de moto mal leída (IXC15I → IXC151) se corrige con evidencia, nunca a ciegas.
+  const cruce = await resolverCrucePlaca(placaOcr, extraccion[CampoDerechoTramite.CLASE]?.valor, ctx.alcance);
+  const { placa, candidatos } = cruce;
 
-  // Sin trámite: se DESCARTA. No se sube el archivo ni se deja registro.
-  //
-  // Antes se archivaba en una bandeja y un reintento lo cruzaba solo cuando el trámite apareciera
-  // desde FLIT. Se retira por decisión de negocio: la bandeja acumulaba recibos que en la práctica
-  // no llegaban a cruzar nunca, y mantener archivos huérfanos en el almacenamiento tenía más coste
-  // que valor. Lo que sí queda es el aviso: quien cargó sabe qué recibo no se pudo asociar y con qué
-  // placa, y puede volver a subirlo cuando el trámite exista.
+  // Sin trámite NO se descarta (Bug #15068): el recibo se archiva y va a REVISIÓN con el motivo visible, para que
+  // una persona decida (placa mal leída, trámite aún no aprobado en FLIT…). Descartar en silencio perdía recibos
+  // válidos, como el de una moto cuya placa terminada en letra se leyó como dígito.
   if (candidatos.length === 0) {
-    res.pendientes.push(item(archivo.originalname, {
-      placa, valor,
-      detalle: `El recibo dice placa ${placa}, que no corresponde a ningún trámite. Se descarta: vuelve a cargarlo cuando el trámite exista en FLITO.`,
-    }));
+    const soporteId = await archivarSuelto(archivo, opciones, hash, ctx);
+    const detalle = `El recibo dice placa ${placa}, que no corresponde a ningún trámite aprobado.${cruce.nota ? ` ${cruce.nota}` : ''} Elige el trámite o descártalo si no corresponde.`;
+    await aRevision(soporteId, extraccion, { aprobada: false, motivo: MotivoRevision.SIN_LLAVE_DE_CRUCE, detalle }, null, placa, ctx);
+    res.enRevision.push(item(archivo.originalname, { placa, valor, detalle }));
     return;
   }
 
@@ -459,6 +458,7 @@ async function procesarExtraccion(
   }
 
   const advertencias = advertenciasDe(elegido, extraccion);
+  if (cruce.nota) advertencias.push(cruce.nota);
   const soporteId = await archivar(elegido, archivo, hash, extraccion, ctx);
   const derechoId = await registrar(elegido, extraccion, soporteId, advertencias, opciones, ctx);
 

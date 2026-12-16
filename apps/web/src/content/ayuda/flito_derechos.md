@@ -8,12 +8,12 @@ palabras_clave:
 consultas:
   - cuánto cobra el organismo por radicar
   - cómo registro el pago de derechos
-version: 1.6
-fecha: 2026-11-25
+version: 1.7
+fecha: 2026-12-14
 ---
 ## Qué es
 
-Registro de los recibos de derecho de tránsito que emite el organismo. El sistema lee placa, fecha y valor, y los asocia al trámite. El resultado de una carga no es un simple «ok»: cada archivo que usted sube cae en una canasta (Registrados, En revisión, Sin trámite asociado, Duplicados, Páginas omitidas, Fallidos).
+Registro de los recibos de derecho de tránsito que emite el organismo; acepta también la «factura de venta» o cuenta de cobro de un organismo. El sistema lee placa, fecha y valor, y los asocia al trámite. El resultado de una carga no es un simple «ok»: cada archivo que usted sube cae en una canasta (Registrados, En revisión, Sin trámite asociado, Duplicados, Páginas omitidas, Fallidos).
 
 ## Para quién
 
@@ -27,7 +27,7 @@ En la barra de navegación al pie de la pantalla, pulse **Operaciones** y, en el
 
 1. En **Cargar recibos**, elija uno o varios archivos: PDF, imagen, ZIP o un PDF con varios recibos. El **Organismo (opcional)** es el código del organismo (por ejemplo, 05001) y solo afina la lectura; el trámite se determina por la placa del recibo.
 2. Pulse **Cargar**; el botón dice cuántos archivos eligió, por ejemplo **Cargar (1)**, y mientras lee dice **Procesando…**. Al terminar, un aviso le dice cuántos derechos quedaron registrados y aparece **Resultado de la carga**: cada archivo en su canasta —**Registrados**, **En revisión**, **Sin trámite asociado**, **Duplicados**, **Páginas omitidas** o **Fallidos**—, con el archivo, la placa, el trámite, el valor y el detalle. **Cerrar** oculta el panel cuando termine. ![Resultado de la carga de un recibo demo: canastas Registrados, En revisión y Duplicados, cada una con archivo, placa, trámite, valor y detalle](./flito_derechos/01-resultado-de-la-carga.png)
-3. Lo **En revisión** (por ejemplo, una placa con varios trámites) se resuelve en **Revisiones OCR**, no aquí.
+3. Lo **En revisión** se resuelve en **Revisiones OCR**, no aquí. Allí llega una placa con varios trámites y también un recibo que no cruza con ningún trámite (por ejemplo, la placa se leyó mal): ya no se descarta, va a la cola con el motivo visible y la nota de si la placa de moto se corrigió o quedó dudosa. Las placas de moto tienen 3 letras, 2 dígitos y 1 letra; el sistema corrige la última letra solo cuando hay evidencia de que es moto (la clase del documento o el trámite conocido).
 4. En la pestaña **Drive · Medellín** están los consolidados que publica la secretaría en su Drive, con quién los modificó, el tamaño y si ya se procesaron (la fecha, **Nunca** o **Dado por visto**). Pulse **Procesar**, o **Reprocesar** si ya se había procesado; el resultado aparece en el mismo panel **Resultado de la carga**. **Ver el registro** muestra cada pasada, aunque el archivo ya no esté en el Drive. El barrido automático diario de las 9:00 no sustituye este botón. ![Pestaña Drive · Medellín con el registro de procesamientos abierto y la lista de consolidados demo con Procesar y Reprocesar](./flito_derechos/02-drive.png)
 5. En la pestaña **Registrados**, busque por placa o trámite y, en **Filtros**, filtre por **Secretaría**, **Origen** o el rango **Pagado** (cada filtro puesto aparece debajo del buscador con su X para quitarlo); en **Vista**, **Con advertencia** deja solo los recibos cuyo concepto no coincide con el del trámite. Bajo el origen va el archivo y la página de donde salió cada recibo (o **Archivo no registrado** en los antiguos). **Ver PDF** abre el soporte y **Ver todos** abre los documentos del trámite (derecho, SOAT e impuesto). Una fila con duda muestra **Con advertencia**. ![Pestaña Registrados con el buscador, los filtros y tres derechos demo, uno de ellos Con advertencia](./flito_derechos/03-registrados.png)
 

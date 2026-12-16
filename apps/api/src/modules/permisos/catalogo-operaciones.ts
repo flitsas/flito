@@ -94,6 +94,7 @@ const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #146
 const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
 const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911 (ADR-0061)
 const INF = 'flito-informes/flito-informes.routes.ts'; // Épica #14911 (ADR-0061, PR b)
+const DSC = 'flito-descarte/flito-descarte.routes.ts'; // Bug #14921
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -425,6 +426,9 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${BCAT} POST /bolsa/:bolsaId/inactivar`, 'bolsas.bolsa.inactivar', 'Inactivar o reactivar la bolsa de una compañía', 'Suspender la bolsa de un cliente con un motivo, o volver a activarla.'),
   op(`${BCAT} POST /bolsa/:bolsaId/reactivar`, 'bolsas.bolsa.inactivar', 'Inactivar o reactivar la bolsa de una compañía', 'Suspender la bolsa de un cliente con un motivo, o volver a activarla.'),
   op(`${BCAT} GET /bolsa/:bolsaId/movimientos`, 'bolsas.movimientos.ver', 'Ver los movimientos de una bolsa', 'Recorrer las entradas y salidas de dinero de la bolsa.'),
+  // Bug #15068: recuperar movimientos del mes en curso (reutiliza el código de editar la bolsa) y archivo del comprobante de un movimiento.
+  op(`${BCAT} POST /bolsa/:bolsaId/recuperar/preview`, 'bolsas.bolsa.editar', 'Editar la bolsa de una compañía', 'Cambiar los conceptos que descuenta la bolsa de un cliente.'),
+  op(`${BCAT} POST /bolsa/:bolsaId/recuperar/aplicar`, 'bolsas.bolsa.editar', 'Editar la bolsa de una compañía', 'Cambiar los conceptos que descuenta la bolsa de un cliente.'),
   op(`${BCAT} POST /bolsa/:bolsaId/recargas`, 'bolsas.recarga.registrar', 'Registrar una recarga de bolsa', 'Abonar dinero a la bolsa del cliente con su soporte.'),
   op(`${BCAT} GET /bolsa/:bolsaId/cierres`, 'bolsas.cierres.ver', 'Ver los cierres de una bolsa', 'Consultar los cortes de periodo ya cerrados.'),
   op(`${BCAT} POST /bolsa/:bolsaId/cierres`, 'bolsas.cierre.crear', 'Cerrar un periodo de bolsa', 'Cuadrar y cerrar el periodo de la bolsa del cliente.'),
@@ -438,6 +442,8 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${BCTR} POST /bolsa/:bolsaId/inactivar`, 'bolsas.transito.inactivar', 'Inactivar o reactivar una bolsa de tránsito', 'Suspender una bolsa de tránsito con un motivo, liberando su cobertura, o volver a activarla.'),
   op(`${BCTR} POST /bolsa/:bolsaId/reactivar`, 'bolsas.transito.inactivar', 'Inactivar o reactivar una bolsa de tránsito', 'Suspender una bolsa de tránsito con un motivo, liberando su cobertura, o volver a activarla.'),
   op(`${BCTR} GET /bolsa/:bolsaId/movimientos`, 'bolsas.transito.ver_movimientos', 'Ver los movimientos de una bolsa de organismo', 'Recorrer las cargas y consumos de la bolsa de derechos.'),
+  op(`${BCTR} POST /bolsa/:bolsaId/recuperar/preview`, 'bolsas.transito.editar', 'Editar una bolsa de organismo', 'Cambiar los datos de la bolsa de derechos.'), // Bug #15068
+  op(`${BCTR} POST /bolsa/:bolsaId/recuperar/aplicar`, 'bolsas.transito.editar', 'Editar una bolsa de organismo', 'Cambiar los datos de la bolsa de derechos.'), // Bug #15068
   op(`${BCTR} POST /bolsa/:bolsaId/recargas`, 'bolsas.transito.cargar', 'Cargar saldo a una bolsa de organismo', 'Abonar dinero a la bolsa de derechos con su soporte.'),
   op(`${BCTR} GET /bolsa/:bolsaId/cierres`, 'bolsas.transito.cierres.ver', 'Ver los cierres de una bolsa de tránsito', 'Consultar los cortes de periodo ya cerrados de una bolsa de tránsito.'),
   op(`${BCTR} POST /bolsa/:bolsaId/cierres`, 'bolsas.transito.cierre.crear', 'Cerrar un periodo de una bolsa de tránsito', 'Cuadrar y cerrar el periodo de una bolsa de tránsito.'),
@@ -560,6 +566,9 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${INF} POST /programaciones`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} PUT /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${INF} DELETE /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos; nace absorbida por `accion.procesos_automaticos.descarte_masivo` (0343).
+  op(`${DSC} POST /previsualizar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
+  op(`${DSC} POST /ejecutar`, 'descarte.masivo.ejecutar', 'Descartar en masa SOAT e impuestos viejos', 'Previsualizar y descartar de una vez los SOAT e impuestos que siguen en solicitado y llevan mucho tiempo enviados.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
@@ -750,12 +759,19 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${CPR} GET /`, 'comprobantes.cola.ver', 'Ver la cola de comprobantes', 'Listar los comprobantes pendientes, aplicados y descartados.'),
   op(`${CPR} GET /:id`, 'comprobantes.comprobante.ver', 'Ver un comprobante', 'Abrir el detalle de un comprobante con lo que el OCR leyó y sus candidatos.'),
   op(`${CPR} GET /:id/archivo`, 'comprobantes.archivo.descargar', 'Abrir el archivo de un comprobante', 'Ver el documento original del que salió la lectura.'),
+  op(`${CPR} GET /movimientos-bolsa/:movimientoId/archivo`, 'comprobantes.archivo.descargar', 'Abrir el archivo de un comprobante', 'Ver el documento original del que salió la lectura.'), // Bug #15068: desde un movimiento de bolsa
   op(`${CPR} POST /:id/releer`, 'comprobantes.comprobante.releer', 'Releer un comprobante', 'Volver a pasar por el OCR un comprobante que quedó pendiente de lectura porque el servicio no estuvo disponible.'),
   op(`${CPR} POST /tramites/buscar`, 'comprobantes.tramites.buscar', 'Buscar trámites para un comprobante', 'Buscar por ID FLIT, placa o VIN el trámite al que asociar un comprobante.'),
+  op(`${CPR} POST /aplicar-masivo`, 'comprobantes.comprobante.aplicar', 'Aplicar o adjuntar un comprobante', 'Asociar un comprobante a un trámite y concepto: como pago o como documentación.'),
   op(`${CPR} POST /:id/aplicar`, 'comprobantes.comprobante.aplicar', 'Aplicar o adjuntar un comprobante', 'Asociar un comprobante a un trámite y concepto: como pago o como documentación.'),
+  op(`${CPR} POST /descartar-masivo`, 'comprobantes.comprobante.descartar', 'Descartar un comprobante', 'Sacar de la cola un comprobante que no corresponde, dejando el motivo.'),
   op(`${CPR} POST /:id/descartar`, 'comprobantes.comprobante.descartar', 'Descartar un comprobante', 'Sacar de la cola un comprobante que no corresponde, dejando el motivo.'),
   // HU #13903: dos operaciones nuevas con la partida de `aplicar` (arbol/acciones-finanzas.ts), dentro de «Asociar».
   op(`${CPR} POST /:id/desaplicar`, 'comprobantes.comprobante.desaplicar', 'Desaplicar un comprobante', 'Deshacer la aplicación de un comprobante (y el pago que registró) devolviéndolo a la cola o descartándolo, con motivo.'),
+  // Bug #15068: reclasificar el concepto de comprobantes aplicados (preview y ejecución) con el reparto de `aplicar`.
+  op(`${CPR} POST /reclasificar-preview`, 'comprobantes.comprobante.reclasificar', 'Reclasificar el concepto de comprobantes aplicados', 'Corregir el concepto con que se aplicó un pago (individual o masivo) para que descuente de su bolsa; la vista previa no escribe.'),
+  op(`${CPR} POST /reclasificar`, 'comprobantes.comprobante.reclasificar', 'Reclasificar el concepto de comprobantes aplicados', 'Corregir el concepto con que se aplicó un pago (individual o masivo) para que descuente de su bolsa; la vista previa no escribe.'),
+  op(`${CPR} POST /buscar`, 'comprobantes.cola.ver', 'Ver la cola de comprobantes', 'Listar los comprobantes pendientes, aplicados y descartados.'),
   op(`${CPR} POST /:id/reemplazar`, 'comprobantes.comprobante.reemplazar', 'Reemplazar un comprobante aplicado', 'Descartar un comprobante aplicado y aplicar otro pendiente al mismo trámite y concepto, con motivo.'),
   op(`${CPR} POST /:id/diferencia/aceptar`, 'comprobantes.diferencia.aceptar', 'Aceptar la diferencia de un comprobante', 'Aceptar con motivo la diferencia entre el valor del comprobante y la tarifa de referencia.'),
   // HU #13941: las funciones de Dr. Flit, en línea en su fichero de guardas. Nacen en el árbol (General · Dr. Flit,
@@ -867,4 +883,6 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   'accion.clientes.torre_cliente',
   // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
   'accion.envios_config.ajustes',
+  // Bug #14921: descarte masivo de SOAT e impuestos viejos; la operación `descarte.masivo.ejecutar` nace absorbida (0343).
+  'accion.procesos_automaticos.descarte_masivo',
 ];

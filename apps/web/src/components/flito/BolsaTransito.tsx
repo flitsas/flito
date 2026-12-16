@@ -16,9 +16,12 @@ import {
 } from '@operaciones/shared-types';
 import { bolsasApi } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import RecuperarMovimientosModal from './RecuperarMovimientosModal';
+import AvisoRecuperar from './AvisoRecuperar';
+
 import {
   avisoAutogestionTransito, cobroTransito, errorBolsa, fechaHora, hoyColombia, MOTIVO_MINIMO, nombreSecretaria,
-  paresOcupados, pesos, saldoConSigno, TONO_NIVEL_TRANSITO,
+  paresOcupados, periodoActual, pesos, saldoConSigno, TONO_NIVEL_TRANSITO,
 } from '../../lib/bolsas';
 import Campo from './BolsaCampo';
 import { RegionDesplazable } from './BolsaDetalleCompania';
@@ -128,6 +131,9 @@ function Contenido({ bolsa, onRefrescar, onVerBolsa }: {
   const [cambioEstado, setCambioEstado] = useState(false);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
   const [verCobertura, setVerCobertura] = useState(false);
+  const [recuperando, setRecuperando] = useState(false);
+  /** Bug #15068: oferta persistente de recuperar movimientos tras activar cobertura o reactivar. */
+  const [ofrecer, setOfrecer] = useState<string | null>(null);
   /** 409 `cobertura_ocupada` al reactivar: aviso de página hasta el siguiente intento o el cierre. */
   const [conflicto, setConflicto] = useState<ParCoberturaOcupada[] | null>(null);
   const tituloRef = useRef<HTMLHeadingElement>(null);
@@ -168,6 +174,11 @@ function Contenido({ bolsa, onRefrescar, onVerBolsa }: {
               <GradientButton variant="secondary" type="button" disabled
                 aria-describedby={idAvisoInactiva}>
                 Cargar saldo
+              </GradientButton>
+            )}
+            {puedeEditar && (
+              <GradientButton variant="secondary" type="button" onClick={() => setRecuperando(true)}>
+                Recuperar movimientos del mes
               </GradientButton>
             )}
             {bolsa.activa && puedeEditar && (
@@ -266,6 +277,9 @@ function Contenido({ bolsa, onRefrescar, onVerBolsa }: {
         )}
 
         {avisoAuto && <div className="mt-3"><AvisoAutogestionTransito texto={avisoAuto} /></div>}
+        {ofrecer && puedeEditar && (
+          <AvisoRecuperar texto={ofrecer} onRevisar={() => setRecuperando(true)} onDescartar={() => setOfrecer(null)} />
+        )}
       </FlitCard>
 
       {verMovimientos && (
@@ -278,7 +292,7 @@ function Contenido({ bolsa, onRefrescar, onVerBolsa }: {
 
       {editando && (
         <BolsaForm bolsa={bolsa} onClose={() => setEditando(false)}
-          onGuardada={() => { setEditando(false); onRefrescar(); }}
+          onGuardada={() => { setEditando(false); setOfrecer('Se guardó la cobertura de la bolsa.'); onRefrescar(); }}
           onVerBolsa={() => setEditando(false)} />
       )}
 
@@ -286,7 +300,13 @@ function Contenido({ bolsa, onRefrescar, onVerBolsa }: {
         <ModalEstado bolsa={bolsa} restoreFocusRef={tituloRef}
           onClose={() => setCambioEstado(false)}
           onConflicto={(pares) => { setCambioEstado(false); setConflicto(pares); }}
-          onHecho={() => { setCambioEstado(false); setConflicto(null); onRefrescar(); }} />
+          onHecho={() => { setCambioEstado(false); setConflicto(null); if (!bolsa.activa) setOfrecer('Se reactivó la bolsa.'); setLibroNonce((n) => n + 1); onRefrescar(); }} />
+      )}
+
+      {recuperando && (
+        <RecuperarMovimientosModal bolsaId={bolsa.id} periodo={periodoActual()}
+          onClose={() => setRecuperando(false)}
+          onAplicado={() => { setOfrecer(null); setLibroNonce((n) => n + 1); onRefrescar(); }} />
       )}
 
       {cargandoSaldo && (

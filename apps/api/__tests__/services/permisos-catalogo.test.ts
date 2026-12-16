@@ -240,14 +240,19 @@ describe('AC2/AC6 — las operaciones salen de la foto, y los montajes del fuent
     // Épica #14596 (bloque 6/D7): las cinco del detector y de la vigencia pasan a `procesos_automaticos.corridas.configurar`
     // (0336, nace en el árbol); `tramites.sincronizacion.configurar` vuelve a guardar solo los dos PUT de FLIT 1/2.
     expect(compartidosFlito.sort()).toEqual([
-      ['bolsas.bolsa.inactivar', 2], ['bolsas.bolsa.ver', 3], ['bolsas.cierre.crear', 2], ['bolsas.cierres.ver', 2],
+      ['bolsas.bolsa.editar', 3], ['bolsas.bolsa.inactivar', 2], ['bolsas.bolsa.ver', 3], ['bolsas.cierre.crear', 2], ['bolsas.cierres.ver', 2],
       ['bolsas.documentos.cargar', 3], ['bolsas.documentos.ver', 4],
       ['bolsas.movimientos.ver', 2], ['bolsas.recarga.registrar', 2],
-      ['bolsas.transito.inactivar', 2],
+      ['bolsas.transito.editar', 3], ['bolsas.transito.inactivar', 2],
       ['clients.clientes_360.rutina_editar', 2], // Épica #14911 PR b (0355): PUT y DELETE de la rutina
       ['clients.clientes_360.ver', 3], // Épica #14911 (ADR-0061, 0351): GET /clientes y POST /clientes/:clienteId/ficha; + GET …/rutina (PR b)
       ['clients.torre_cliente.gestionar', 4], // Épica #14682 (ADR-0058): GET, PUT y POST /regenerar del enlace de la torre por cliente; + POST /exportar (B3)
+      // Bug #15068: el masivo y el unitario comparten aplicar/descartar; `POST /buscar` y `GET /` la cola; el archivo del movimiento y el del
+      // comprobante el mismo `archivo.descargar`; reclasificar (preview y ejecución) una función con el reparto de aplicar.
+      ['comprobantes.archivo.descargar', 2], ['comprobantes.cola.ver', 2], ['comprobantes.comprobante.aplicar', 2],
+      ['comprobantes.comprobante.descartar', 2], ['comprobantes.comprobante.reclasificar', 2],
       ['derechos.cola.ver', 2],
+      ['descarte.masivo.ejecutar', 2], // Bug #14921 (0343): POST /previsualizar y POST /ejecutar del descarte masivo
       // Épica #14712 (bloques 3–5, 0346): la lectura de la config la piden GET /config/companias, GET /config/:companiaId y
       // GET /companias/:companiaId/correos; la edición, GET /config/usuarios-prueba, PUT /config/:companiaId y POST …/estado.
       ['envio_soportes.ajustes.gestionar', 2], ['envio_soportes.config.editar', 3], ['envio_soportes.config.ver', 3],

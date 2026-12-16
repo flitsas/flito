@@ -351,6 +351,10 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       'flito-informes/flito-informes.routes.ts POST /programaciones',
       'flito-informes/flito-informes.routes.ts PUT /programaciones/:id',
       'flito-informes/flito-informes.routes.ts DELETE /programaciones/:id',
+      // Bug #14921: `descarte.masivo.ejecutar` nace en el árbol (0343; `accion.procesos_automaticos.descarte_masivo`,
+      // exclusiva de `admin`); no se siembra.
+      'flito-descarte/flito-descarte.routes.ts POST /previsualizar',
+      'flito-descarte/flito-descarte.routes.ts POST /ejecutar',
     ]);
   });
 });

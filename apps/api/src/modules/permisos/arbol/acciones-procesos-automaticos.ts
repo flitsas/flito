@@ -17,7 +17,14 @@ export const ACCIONES_PROCESOS_AUTOMATICOS: Readonly<Record<string, AccionArbol>
   'accion.procesos_automaticos.configurar': {
     operaciones: [FUNCION_PROCESOS_AUTOMATICOS_CONFIGURAR], apoyo: [FUNCION_PROCESOS_AUTOMATICOS_VER], predecesores: [],
   },
+  // Bug #14921 — EXCLUSIVA del Administrador (`FUNCIONES_EXCLUSIVAS_ADMIN`), sembrada por la 0343 (no por la 0336): el
+  // descarte masivo de SOAT e impuestos viejos. Una sola operación para `POST /previsualizar` y `POST /ejecutar` de
+  // `flito-descarte`. Cuelga de este ítem ya sembrado: no hay menú nuevo. Sin apoyo ni predecesores.
+  'accion.procesos_automaticos.descarte_masivo': { operaciones: ['descarte.masivo.ejecutar'], predecesores: [] },
 };
+
+/** Acciones de este ítem que NO siembra la 0336 (el generador de `sql-procesos-automaticos.ts` las omite): la 0343. */
+export const ACCIONES_POSTERIORES_A_LA_0336: ReadonlySet<string> = new Set(['accion.procesos_automaticos.descarte_masivo']);
 
 /** Las operaciones que nacen con el ítem `procesos_automaticos` (ver `OPERACIONES_NACIDAS_EN_EL_ARBOL`). */
 export const OPERACIONES_PROCESOS_AUTOMATICOS: readonly string[] =

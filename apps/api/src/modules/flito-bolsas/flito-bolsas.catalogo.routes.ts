@@ -22,6 +22,7 @@ import { companiaDeAlcance, esProyeccionCliente } from '../../shared/alcance-fil
 import {
   type BolsaDetalleDto, type BolsaResumenDto, CodigoErrorBolsa, CONCEPTOS_BOLSA_COMPANIA, NOMBRE_BOLSA_MAX, NOMBRE_BOLSA_MIN,
 } from '@operaciones/shared-types';
+import { aplicarHttp, previewHttp } from './flito-bolsas.recuperar-movimientos.http.js';
 import { BolsaError, cuerpoBolsaError, MSG_BOLSA_INACTIVA } from './flito-bolsas.libro.js';
 import {
   type BolsaGuarda, bolsaDetalle, bolsaParaGuarda, buscarBolsas, crearBolsaCompania,
@@ -235,6 +236,9 @@ export function routerCatalogo(d: DelegadosCompania): Router {
 
   // Libro, recargas y cierres POR BOLSA: delegan en los handlers del canal Cliente (mismas funciones).
   router.get('/bolsa/:bolsaId/movimientos', exigirFuncion('bolsas.movimientos.ver'), bolsaPropia('leer'), deCompania(), d.verMovimientos);
+  // Bug #15068 — recuperar movimientos del mes en curso (mismo permiso que editar la bolsa).
+  router.post('/bolsa/:bolsaId/recuperar/preview', exigirFuncion('bolsas.bolsa.editar'), bolsaPropia('escribir'), deCompania(), previewHttp);
+  router.post('/bolsa/:bolsaId/recuperar/aplicar', exigirFuncion('bolsas.bolsa.editar'), bolsaPropia('escribir'), deCompania(), aplicarHttp);
   router.post('/bolsa/:bolsaId/recargas', exigirFuncion('bolsas.recarga.registrar'), bolsaPropia('escribir'), deCompania({ activa: true }), d.recibirSoporte, d.registrarRecarga);
   router.get('/bolsa/:bolsaId/cierres', exigirFuncion('bolsas.cierres.ver'), bolsaPropia('leer'), deCompania(), d.verCierres);
   router.post('/bolsa/:bolsaId/cierres', exigirFuncion('bolsas.cierre.crear'), bolsaPropia('escribir'), deCompania(), d.crearCierre);

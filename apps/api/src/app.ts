@@ -40,6 +40,7 @@ import flitoTramitesRoutes from './modules/flito-tramites/flito-tramites.routes.
 import flitoVistasColumnasRoutes from './modules/flito-vistas-columnas/flito-vistas-columnas.routes.js';
 import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito-vistas-columnas.montaje.js';
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
+import flitoDescarteRoutes from './modules/flito-descarte/flito-descarte.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
 import flitoAvisosPushRoutes from './modules/flito-avisos/flito-avisos-push.routes.js';
 import flitoEnvioSoportesRoutes from './modules/flito-envio-soportes/flito-envio-soportes.routes.js';
@@ -326,6 +327,8 @@ export function createApp() {
   // tiene sus vistas personales; las de lotes no declaran módulo y siguen cerradas a todo enlace, como `/api/flito/lotes`.
   app.use('/api/flito/vistas-columnas', vistasColumnasConFrontera(flitoVistasColumnasRoutes));
   app.use('/api/flito/tablero', conAlcance('tablero', flitoTableroRoutes));
+  // Bug #14921: descarte masivo de SOAT/impuestos viejos. SIN conAlcance (admin global): las rutas exigen la función exclusiva de admin `descarte.masivo.ejecutar`.
+  app.use('/api/flito/descarte', flitoDescarteRoutes);
   // Épica #14707 (ADR-0049 §7): avisos PERSONALES (cada usuario lee y marca solo los suyos). SIN `conAlcance`: sus dos
   // rutas son de sesión y están en `RUTAS_TRANSVERSALES`, así que las alcanza también un usuario con enlace.
   // Épica #15021 (ADR-0062 (f) W1): el web push va ANTES del router general, que si no correría su `authMiddleware`
