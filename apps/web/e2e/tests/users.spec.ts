@@ -1,4 +1,3 @@
-import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { loginAs, ADMIN_USER, PROVEEDOR_USER } from '../helpers/auth';
 
@@ -103,7 +102,7 @@ test.describe('Usuarios — gestión y permisos', () => {
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
 
-    await page.getByRole('button', { name: /^editar /i }).first().click();
+    await page.getByRole('button', { name: /^editar$/i }).first().click();
     await page.getByRole('button', { name: /^Usuarios/i }).first().click();
     await page.getByRole('checkbox', { name: /RNDC y manifiestos/i }).check();
     await page.getByRole('button', { name: /guardar cambios/i }).click();
@@ -139,12 +138,6 @@ const filaUsuario = (over: Record<string, unknown>) => ({
   allowedPages: [], funciones: [], flitoProveedorSoatId: null, organismosCodigos: [], createdAt: '2026-01-01T00:00:00.000Z',
   deletedAt: null, mfa: { estado: 'inactivo', exigido: false }, ...over,
 });
-
-/** Alternativa A (UX `usuarios-acciones-fila.md`): el MFA se abre desde el ⋮ de la fila, ítem «Gestionar MFA». */
-const abrirMfa = async (zona: Page | Locator, nombre: string) => {
-  await zona.getByRole('button', { name: `Acciones de ${nombre}` }).click();
-  await zona.page().getByRole('menuitem', { name: 'Gestionar MFA' }).click();
-};
 
 test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
   test('alta: sin correo o con formato inválido → error en línea y NO sale el POST; 409 de correo → error en línea', async ({ page }) => {
@@ -192,7 +185,7 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
     });
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
-    await page.getByRole('button', { name: /^editar /i }).first().click();
+    await page.getByRole('button', { name: /^editar$/i }).first().click();
     await expect(page.getByText('Este usuario no tiene correo. Es obligatorio para guardar.')).toBeVisible();
     await page.getByRole('button', { name: /guardar cambios/i }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Escriba el correo del usuario.' })).toBeVisible();
@@ -220,12 +213,12 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
     await expect(tabla.getByRole('columnheader', { name: 'MFA', exact: true })).toBeVisible();
     const filaJuan = tabla.getByRole('row', { name: /jperez/ });
     await expect(filaJuan.getByText('Activa', { exact: true })).toBeVisible();
-    // Alternativa A (2026-12-11): solo «Editar» (secundario) y el ⋮; Contraseña y MFA viven en el menú.
-    await expect(filaJuan.getByRole('button', { name: 'Editar jperez', exact: true })).toHaveAttribute('data-variante', 'secundario');
-    await expect(filaJuan.getByRole('button', { name: 'Acciones de Juan Pérez' })).toHaveAttribute('aria-haspopup', 'menu');
-    await expect(filaJuan.getByRole('button', { name: /contraseña|^MFA/i })).toHaveCount(0);
+    // Ajuste 2026-12-11: Editar, Contraseña y MFA son botones secundarios homogéneos (no enlaces ghost).
+    for (const nombre of ['Editar', 'Contraseña', 'MFA de Juan Pérez']) {
+      await expect(filaJuan.getByRole('button', { name: nombre, exact: true })).toHaveAttribute('data-variante', 'secundario');
+    }
 
-    await abrirMfa(filaJuan, 'Juan Pérez');
+    await filaJuan.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
     const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await modal.getByRole('button', { name: 'Resetear…' }).click();
     await expect(modal.getByText('Se cierran todas sus sesiones abiertas.')).toBeVisible();
@@ -253,13 +246,13 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
     await page.goto('/users');
 
     const tabla = page.getByRole('table');
-    await abrirMfa(tabla, 'Admin');
+    await tabla.getByRole('button', { name: 'MFA de Admin' }).click();
     const propio = page.getByRole('dialog', { name: 'MFA de Admin' });
     await expect(propio.getByText('Gestione su propio MFA desde Mi perfil.')).toBeVisible();
     await expect(propio.getByRole('button', { name: 'Resetear…' })).toBeDisabled();
     await propio.getByRole('button', { name: 'Cerrar', exact: true }).last().click();
 
-    await abrirMfa(tabla, 'Juan Pérez');
+    await tabla.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
     const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await expect(modal.getByText('Usted no verá su código QR.')).toBeVisible();
     await modal.getByRole('button', { name: 'Activar', exact: true }).click();
@@ -282,7 +275,7 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
     await page.goto('/users');
 
     const filaJuan = page.getByRole('table').getByRole('row', { name: /jperez/ });
-    await abrirMfa(filaJuan, 'Juan Pérez');
+    await filaJuan.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
     const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await modal.getByRole('button', { name: 'Desactivar…' }).click();
     await expect(modal.getByText('Entrará solo con usuario y contraseña.')).toBeVisible();
@@ -292,7 +285,7 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
     expect(llamadas).toEqual(['/api/users/2/mfa/desactivar']);
     await expect(filaJuan.getByText('Inactiva', { exact: true })).toBeVisible();
 
-    await filaJuan.getByRole('button', { name: /^editar /i }).click();
+    await filaJuan.getByRole('button', { name: /^editar$/i }).click();
     await page.getByLabel('Nombre completo').fill('Juan P.');
     await page.getByRole('button', { name: /guardar cambios/i }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Escriba un correo válido, por ejemplo nombre@empresa.com.' })).toBeVisible();
@@ -313,7 +306,7 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
 
     const filaJuan = page.getByRole('table').getByRole('row', { name: /jperez/ });
     await expect(filaJuan.getByText('Por vincular', { exact: true })).toBeVisible();
-    await abrirMfa(filaJuan, 'Juan Pérez');
+    await filaJuan.getByRole('button', { name: 'MFA de Juan Pérez' }).click();
     const modal = page.getByRole('dialog', { name: 'MFA de Juan Pérez' });
     await expect(modal.getByText('Juan Pérez vinculará su app en su próximo ingreso.')).toBeVisible();
     await modal.getByRole('button', { name: 'Cancelar activación' }).click();
@@ -333,7 +326,7 @@ test.describe('Usuarios — Épica #14706 (correo obligatorio y MFA)', () => {
     await loginAs(page, ADMIN_USER);
     await page.goto('/users');
 
-    await page.getByRole('table').getByRole('row', { name: /jperez/ }).getByRole('button', { name: /^editar /i }).click();
+    await page.getByRole('table').getByRole('row', { name: /jperez/ }).getByRole('button', { name: /^editar$/i }).click();
     const email = page.getByLabel('Email');
     await email.fill('otra.persona@flito.test');
     await page.getByRole('button', { name: /guardar cambios/i }).click();
