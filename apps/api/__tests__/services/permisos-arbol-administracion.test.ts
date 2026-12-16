@@ -59,12 +59,11 @@ describe('AC1 — el catálogo es exactamente la lista aprobada', () => {
 
   // HU #13945: +1 («Activar o desactivar clientes», exclusiva del Administrador, nacida tras la siembra).
   // HU #13954: +1 («Eliminar clientes», ídem). HU #13958: +1 («Activar o desactivar proveedores»).
-  // HU #13960: +1 («Eliminar proveedores»).
+  // HU #13960: +1 («Eliminar proveedores»). Épica #14682: +1 («Enlace de la torre de control del cliente», 0342).
   // Épica #14706: +1 («Gestionar mi MFA», 0350; revocable, no universal).
-  // Épica #14682: +1 («Enlace de la torre de control del cliente», 0342).
-  it('el catálogo del código emite las 29 acciones (nivel 3) y marca nivel 2 a los 6 ítems; los códigos son los del mapeo', () => {
+  it('el catálogo del código emite las 30 acciones (nivel 3) y marca nivel 2 a los 6 ítems; los códigos son los del mapeo', () => {
     const accionesArbol = ARBOL.filter((n) => n.tipo === 'accion').map((n) => n.codigo).sort();
-    expect(accionesArbol).toHaveLength(29);
+    expect(accionesArbol).toHaveLength(30);
     expect(accionesArbol).toEqual([...AREA]);
     const cat = catalogoCompleto();
     const delCatalogo = cat.filter((f) => f.tipo === 'accion' && AREA.includes(f.codigo));
@@ -222,8 +221,9 @@ describe('AC4/AC5/AC7 — el paso sobre la partida real (0001..0235 plegadas): r
     const i = informeArbol(usuarios, { filasRol, filasUsuario: [] }, undefined, AREA);
     // HU #13945: solo `admin` gana `clients.clientes.estado` («admin tiene todas las acciones»; la acción nació tras la
     // siembra y es exclusiva suya). HU #13954: lo mismo con `clients.clientes.eliminar`; HU #13958, con
-    // `parametrizacion.proveedores.estado`; HU #13960, con `parametrizacion.proveedores.eliminar`; Épica #14706, con `perfil.mfa.gestionar`; Épica #14682, con
-    // `clients.torre_cliente.gestionar`. Nadie más gana ni pierde.
+    // `parametrizacion.proveedores.estado`; HU #13960, con `parametrizacion.proveedores.eliminar`; Épica #14682, con
+    // `clients.torre_cliente.gestionar`; Épica #14706, con `perfil.mfa.gestionar` (nace tras la siembra: al resto se la
+    // reparte la 0350, no este paso). Nadie más gana ni pierde.
     expect(i.cambios.map((c) => ({ rol: c.rol, pierde: c.pierde, gana: [...c.gana].sort() })))
       .toEqual(i.cambios.length ? [{ rol: 'admin', pierde: [], gana: ['clients.clientes.eliminar', 'clients.clientes.estado', 'clients.torre_cliente.gestionar', 'parametrizacion.proveedores.eliminar', 'parametrizacion.proveedores.estado', 'perfil.mfa.gestionar'] }] : []);
     // Los opcionales se conservan donde estaban y no llegan a nadie más.
