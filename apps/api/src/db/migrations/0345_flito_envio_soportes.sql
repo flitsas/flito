@@ -257,10 +257,13 @@ DROP TRIGGER IF EXISTS trg_flito_envio_soportes_reg_no_truncate ON flito_envio_s
 CREATE TRIGGER trg_flito_envio_soportes_reg_no_truncate BEFORE TRUNCATE ON flito_envio_soportes_registro
   FOR EACH STATEMENT EXECUTE FUNCTION fn_flito_envio_soportes_reg_worm();
 
--- Endurecimiento por ownership, igual que 0141. El guard existe porque en docker-compose el POSTGRES_USER es
--- `operaciones_app` y no hay rol `postgres`. Los disparadores se crean siempre.
+-- Endurecimiento por ownership, igual que 0141. El guard de EXISTS cubre docker-compose
+-- (POSTGRES_USER=`operaciones_app`, a veces sin rol `postgres`). El guard de pg_has_role cubre PDN:
+-- db-apply corre como `flito_app` y sin membresía aborta con "must be able to SET ROLE postgres" (post PR #989).
+-- Los disparadores se crean siempre.
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres')
+     AND pg_has_role(CURRENT_USER, 'postgres', 'member') THEN
     ALTER TABLE flito_envio_soportes_registro OWNER TO postgres;
     ALTER FUNCTION fn_flito_envio_soportes_reg_worm() OWNER TO postgres;
   END IF;
