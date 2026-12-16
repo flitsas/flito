@@ -195,6 +195,7 @@ paths:
                             - laft_trainings
                             - siigo_credenciales
                             - flito_revisiones
+                            - flito_informes
                             - dashboard
                             - perfil
                             - tax_reader
@@ -236,6 +237,10 @@ paths:
                             - flito_derechos
                             - flito_tablero
                             - flito_bitacora
+                            - flito_envios
+                            - flito_envios_config
+                            - flito_clientes_360
+                            - flito_informes_modelos
                             - flito_logistica
                             - flito_logistica_ruta
                             - flito_comparendos
@@ -20384,7 +20389,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-7897de777d"
+                "$ref": "#/components/schemas/Forma-90adb6ba34"
         "400":
           description: Petición inválida.
           content:
@@ -34865,6 +34870,8 @@ paths:
                           - duplicado
                           - fase_no_coincide
                           - placa_no_coincide
+                          - valor_no_coincide
+                          - valor_no_legible
                       detalle:
                         type: string
                     required:
@@ -35122,6 +35129,8 @@ paths:
                           - duplicado
                           - fase_no_coincide
                           - placa_no_coincide
+                          - valor_no_coincide
+                          - valor_no_legible
                       detalle:
                         type: string
                     required:
@@ -35242,7 +35251,7 @@ paths:
                         type: string
                     required:
                       - error
-                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                  - "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/reversar":
     post:
       operationId: post-api-flito-impuestos-id-reversar
@@ -35402,7 +35411,7 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                  - "$ref": "#/components/schemas/Forma-9e64190f03"
                   - type: object
                     properties:
                       error:
@@ -35639,7 +35648,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-impuestos-id-soportes-soporteId-reemplazar
@@ -35786,7 +35795,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/impuestos/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-impuestos-id-soportes-cambio
@@ -40620,9 +40629,9 @@ paths:
                   tamano:
                     type: number
                     enum:
-                      - 50
                       - 10
                       - 25
+                      - 50
                   porRevisar:
                     type: number
                 required:
@@ -42243,9 +42252,9 @@ paths:
                   tamano:
                     type: number
                     enum:
-                      - 50
                       - 10
                       - 25
+                      - 50
                   requierenAtencion:
                     type: number
                 required:
@@ -65917,7 +65926,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/soat/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-soat-id-soportes-soporteId-reemplazar
@@ -66064,7 +66073,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/soat/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-soat-id-soportes-cambio
@@ -74345,7 +74354,7 @@ paths:
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/Forma-824797271c"
+              "$ref": "#/components/schemas/Forma-612c5c43c6"
         description: Cuerpo que valida la ruta con su esquema de Zod.
       responses:
         "200":
@@ -74762,7 +74771,7 @@ paths:
               type: object
               properties:
                 consulta:
-                  "$ref": "#/components/schemas/Forma-824797271c"
+                  "$ref": "#/components/schemas/Forma-612c5c43c6"
                 formato:
                   type: string
                   enum:
@@ -80176,7 +80185,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/tramites/{id}/soportes/{soporteId}/reemplazar":
     post:
       operationId: post-api-flito-tramites-id-soportes-soporteId-reemplazar
@@ -80323,7 +80332,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-3a63c6cdaf"
+                "$ref": "#/components/schemas/Forma-9e64190f03"
   "/api/flito/tramites/{id}/soportes/cambio":
     get:
       operationId: get-api-flito-tramites-id-soportes-cambio
@@ -114466,7 +114475,7 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/Forma-7897de777d"
+                "$ref": "#/components/schemas/Forma-90adb6ba34"
         "429":
           description: Límite de peticiones superado.
           headers:
@@ -114741,9 +114750,9 @@ paths:
                   tamano:
                     type: number
                     enum:
-                      - 50
-                      - 100
                       - 25
+                      - 100
+                      - 50
                   total:
                     type: number
                   filas:
@@ -151135,79 +151144,6 @@ components:
         - revocadoMotivo
         - revocadoPor
         - createdAt
-    Forma-1bb6b21fd9:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        metrica:
-          type: string
-          enum:
-            - tramites
-            - tramites_creados
-            - sin_facturar
-            - tramites_aprobados
-            - tiempo_creacion_aprobacion
-            - costo_logistica
-            - impuestos_pagados
-            - derechos_pagados
-            - ingreso_liquidado
-            - wip_activo
-            - dias_en_estado
-            - tasa_aprobacion
-            - soat_gestionados
-            - soat_pagados_valor
-            - impuestos_gestionados
-            - derechos_registrados
-        agrupacion:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        agrupacionColumnas:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        fechaBase:
-          type: string
-          enum:
-            - pago
-            - creacion
-            - aprobacion
-            - facturacion
-        filtro:
-          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
-        limite:
-          type: integer
-          exclusiveMinimum: 0
-        top:
-          type: number
-          enum:
-            - 20
-            - 5
-            - 10
-            - 50
-        comparar:
-          type: boolean
-      required:
-        - metrica
-        - filtro
     Forma-1bb7523cd2:
       description: Forma que comparten varias operaciones.
       type: object
@@ -151234,6 +151170,120 @@ components:
         - label
         - ctaId
         - step
+    Forma-1f9c9a05d6:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        id:
+          type: number
+        tipoTrabajo:
+          type: string
+          enum:
+            - preventivo
+            - correctivo
+            - predictivo
+        estado:
+          type: string
+          enum:
+            - abierta
+            - cerrada_tecnica
+            - cerrada_final
+            - anulada
+        creadoPor:
+          type:
+            - number
+            - "null"
+        numero:
+          type: string
+        vehicleId:
+          type: number
+        observaciones:
+          type:
+            - string
+            - "null"
+        routineId:
+          type:
+            - number
+            - "null"
+        preOrderId:
+          type:
+            - number
+            - "null"
+        fechaIngresoTaller:
+          type: string
+          format: date-time
+        fechaOrden:
+          type: string
+        posibleCierre:
+          type:
+            - string
+            - "null"
+        medicionIngreso:
+          type:
+            - number
+            - "null"
+        proveedorId:
+          type:
+            - number
+            - "null"
+        falla:
+          type:
+            - string
+            - "null"
+        conductorId:
+          type:
+            - number
+            - "null"
+        fechaCierreTecnica:
+          type:
+            - string
+            - "null"
+          format: date-time
+        fechaCierreFinal:
+          type:
+            - string
+            - "null"
+          format: date-time
+        garantia:
+          type: boolean
+        metodoPago:
+          type:
+            - string
+            - "null"
+        costoTotalCalculado:
+          type:
+            - string
+            - "null"
+      required:
+        - createdAt
+        - updatedAt
+        - id
+        - tipoTrabajo
+        - estado
+        - creadoPor
+        - numero
+        - vehicleId
+        - observaciones
+        - routineId
+        - preOrderId
+        - fechaIngresoTaller
+        - fechaOrden
+        - posibleCierre
+        - medicionIngreso
+        - proveedorId
+        - falla
+        - conductorId
+        - fechaCierreTecnica
+        - fechaCierreFinal
+        - garantia
+        - metodoPago
+        - costoTotalCalculado
     Forma-1fdc9fa5ac:
       description: Forma que comparten varias operaciones.
       type: object
@@ -152081,285 +152131,6 @@ components:
         - valor
         - confianza
         - confiable
-    Forma-291f50d31e:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: number
-        brand:
-          type:
-            - string
-            - "null"
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        vin:
-          type:
-            - string
-            - "null"
-        plate:
-          type:
-            - string
-            - "null"
-        ownerName:
-          type:
-            - string
-            - "null"
-        ownerDocument:
-          type:
-            - string
-            - "null"
-        model:
-          type:
-            - string
-            - "null"
-        year:
-          type:
-            - number
-            - "null"
-        vehicleClass:
-          type:
-            - string
-            - "null"
-        notes:
-          type:
-            - string
-            - "null"
-        clientId:
-          type:
-            - number
-            - "null"
-        stage:
-          type: string
-          enum:
-            - ingreso
-            - impuesto
-            - soat_pendiente
-            - soat_comprado
-            - soat_verificado
-            - listo
-        taxPaid:
-          type: boolean
-        taxAmount:
-          type:
-            - number
-            - "null"
-        taxDate:
-          type:
-            - string
-            - "null"
-        avaluoComercial:
-          type:
-            - number
-            - "null"
-        impuestoTotalPagar:
-          type:
-            - number
-            - "null"
-        formularioNo:
-          type:
-            - string
-            - "null"
-        taxSource:
-          type:
-            - string
-            - "null"
-        multasEstado:
-          type: string
-          enum:
-            - no_consultado
-            - sin_multas
-            - con_multas
-            - acuerdo_pago
-        multasTotal:
-          type:
-            - string
-            - "null"
-        multasCount:
-          type:
-            - number
-            - "null"
-        multasConsultadoAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        multasNotas:
-          type:
-            - string
-            - "null"
-        esFlotaPropia:
-          type: boolean
-        alias:
-          type:
-            - string
-            - "null"
-        tipoVehiculo:
-          type:
-            - string
-            - "null"
-          enum:
-            - tractomula
-            - camion
-            - buseta
-            - camioneta
-            - automovil
-            - motocicleta
-            - otro
-            - null
-        tipoMedicion:
-          type:
-            - string
-            - "null"
-          enum:
-            - km
-            - horas
-            - ambos
-            - null
-        medicionPrincipal:
-          type:
-            - string
-            - "null"
-        tipoTrabajo:
-          type:
-            - string
-            - "null"
-          enum:
-            - bajo
-            - normal
-            - severo
-            - null
-        combustiblePrincipal:
-          type:
-            - string
-            - "null"
-          enum:
-            - acpm
-            - gasolina
-            - gas
-            - electrico
-            - hibrido
-            - null
-        combustibleSecundario:
-          type:
-            - string
-            - "null"
-          enum:
-            - acpm
-            - gasolina
-            - gas
-            - electrico
-            - hibrido
-            - null
-        numMotor:
-          type:
-            - string
-            - "null"
-        numSerie:
-          type:
-            - string
-            - "null"
-        fechaCompra:
-          type:
-            - string
-            - "null"
-        precioCompra:
-          type:
-            - string
-            - "null"
-        distMax24h:
-          type:
-            - number
-            - "null"
-        distPromedioDia:
-          type:
-            - number
-            - "null"
-        horasOpMes:
-          type:
-            - number
-            - "null"
-        rendimientoIdeal:
-          type:
-            - string
-            - "null"
-        color:
-          type:
-            - string
-            - "null"
-        cilindraje:
-          type:
-            - string
-            - "null"
-        carroceria:
-          type:
-            - string
-            - "null"
-        tipoServicio:
-          type:
-            - string
-            - "null"
-        pasajerosSentados:
-          type:
-            - string
-            - "null"
-        puertas:
-          type:
-            - string
-            - "null"
-      required:
-        - id
-        - brand
-        - createdAt
-        - updatedAt
-        - vin
-        - plate
-        - ownerName
-        - ownerDocument
-        - model
-        - year
-        - vehicleClass
-        - notes
-        - clientId
-        - stage
-        - taxPaid
-        - taxAmount
-        - taxDate
-        - avaluoComercial
-        - impuestoTotalPagar
-        - formularioNo
-        - taxSource
-        - multasEstado
-        - multasTotal
-        - multasCount
-        - multasConsultadoAt
-        - multasNotas
-        - esFlotaPropia
-        - alias
-        - tipoVehiculo
-        - tipoMedicion
-        - medicionPrincipal
-        - tipoTrabajo
-        - combustiblePrincipal
-        - combustibleSecundario
-        - numMotor
-        - numSerie
-        - fechaCompra
-        - precioCompra
-        - distMax24h
-        - distPromedioDia
-        - horasOpMes
-        - rendimientoIdeal
-        - color
-        - cilindraje
-        - carroceria
-        - tipoServicio
-        - pasajerosSentados
-        - puertas
     Forma-29ba632939:
       description: Forma que comparten varias operaciones.
       type: object
@@ -152615,6 +152386,74 @@ components:
         - cerradoPor
         - createdAt
         - updatedAt
+    Forma-2c6cd6992b:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        id:
+          type: number
+        vehicleId:
+          type:
+            - number
+            - "null"
+        observaciones:
+          type:
+            - string
+            - "null"
+        conductorId:
+          type: number
+        checklistId:
+          type:
+            - number
+            - "null"
+        cerrada:
+          type: boolean
+        optimisticV:
+          type: number
+        inicioAt:
+          type: string
+          format: date-time
+        finAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        horasConduccion:
+          type:
+            - string
+            - "null"
+        horasDescansoPre:
+          type:
+            - string
+            - "null"
+        cerradaAutomatica:
+          type: boolean
+        cerradaPor:
+          type:
+            - number
+            - "null"
+      required:
+        - createdAt
+        - updatedAt
+        - id
+        - vehicleId
+        - observaciones
+        - conductorId
+        - checklistId
+        - cerrada
+        - optimisticV
+        - inicioAt
+        - finAt
+        - horasConduccion
+        - horasDescansoPre
+        - cerradaAutomatica
+        - cerradaPor
     Forma-2fdfb4951c:
       description: Forma que comparten varias operaciones.
       type: object
@@ -152915,138 +152754,6 @@ components:
         - descripcion
         - activo
         - createdAt
-    Forma-3347fd3a13:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: number
-        descripcion:
-          type:
-            - string
-            - "null"
-        createdAt:
-          type: string
-          format: date-time
-        tipo:
-          type: string
-          enum:
-            - accidente
-            - casi_accidente
-            - comparendo
-        estado:
-          type: string
-          enum:
-            - abierto
-            - investigacion
-            - cerrado
-        vehicleId:
-          type:
-            - number
-            - "null"
-        fecha:
-          type: string
-        conductorId:
-          type:
-            - number
-            - "null"
-        hora:
-          type:
-            - string
-            - "null"
-        lugarTexto:
-          type:
-            - string
-            - "null"
-        lat:
-          type:
-            - string
-            - "null"
-        lng:
-          type:
-            - string
-            - "null"
-        gravedad:
-          type: string
-          enum:
-            - sin
-            - leve
-            - grave
-            - fatal
-        costos:
-          type: string
-        victimasCount:
-          type: number
-        diasPerdidos:
-          type: number
-        comparendoNumero:
-          type:
-            - string
-            - "null"
-        valorMulta:
-          type:
-            - string
-            - "null"
-        fotosKeys:
-          type: array
-          items:
-            type: string
-        reportadoPor:
-          type:
-            - number
-            - "null"
-        causaRaizMetodo:
-          type:
-            - string
-            - "null"
-          enum:
-            - otro
-            - "5_porques"
-            - ishikawa
-            - arbol_causas
-            - null
-        causaRaizJsonb:
-          description: "[por verificar] el código la tipa como `unknown`."
-        investigacionResponsableId:
-          type:
-            - number
-            - "null"
-        investigacionCerradaAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        closedAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-      required:
-        - id
-        - descripcion
-        - createdAt
-        - tipo
-        - estado
-        - vehicleId
-        - fecha
-        - conductorId
-        - hora
-        - lugarTexto
-        - lat
-        - lng
-        - gravedad
-        - costos
-        - victimasCount
-        - diasPerdidos
-        - comparendoNumero
-        - valorMulta
-        - fotosKeys
-        - reportadoPor
-        - causaRaizMetodo
-        - causaRaizJsonb
-        - investigacionResponsableId
-        - investigacionCerradaAt
-        - closedAt
     Forma-346977a9b2:
       description: Forma que comparten varias operaciones.
       type: object
@@ -153632,6 +153339,151 @@ components:
         - otra_compania
         - ya_conciliada
         - cobrado_otro_cliente
+    Forma-43d7094a47:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        tipo:
+          type: string
+        id:
+          type: number
+        vin:
+          type:
+            - string
+            - "null"
+        estado:
+          type: string
+          enum:
+            - soat_comprado
+            - soat_verificado
+            - anulado
+            - entregado
+            - aprobado
+            - rechazado
+            - completado
+            - radicado
+            - borrador
+            - en_validacion
+            - documentos
+            - identidad
+            - enviado_transito
+            - recibido_transito
+            - placa_preasignada
+            - solicitud_soat
+            - subsanacion
+            - en_tramite
+        organismoCodigo:
+          type:
+            - string
+            - "null"
+        placa:
+          type:
+            - string
+            - "null"
+        numeroRadicado:
+          type:
+            - string
+            - "null"
+        creadoPor:
+          type: number
+        notas:
+          type:
+            - string
+            - "null"
+        documentos:
+          description: "[por verificar] el código la tipa como `unknown`."
+        paso:
+          type: number
+        modalidadEntrada:
+          type: string
+        workflow:
+          description: "[por verificar] el código la tipa como `unknown`."
+        tipologiaCodigo:
+          type:
+            - string
+            - "null"
+        checklistEstado:
+          description: "[por verificar] el código la tipa como `unknown`."
+        verifyToken:
+          type:
+            - string
+            - "null"
+        verifyTokenExpires:
+          type:
+            - string
+            - "null"
+          format: date-time
+        vehiculo:
+          description: "[por verificar] el código la tipa como `unknown`."
+        comprador:
+          description: "[por verificar] el código la tipa como `unknown`."
+        validacionIdentidad:
+          description: "[por verificar] el código la tipa como `unknown`."
+        furGenerado:
+          type: boolean
+        furError:
+          type:
+            - string
+            - "null"
+        furErrorAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        motivoRechazoCodigo:
+          type:
+            - string
+            - "null"
+        recibidoPor:
+          type:
+            - number
+            - "null"
+        recibidoAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        placaAsignadaAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - createdAt
+        - updatedAt
+        - tipo
+        - id
+        - vin
+        - estado
+        - organismoCodigo
+        - placa
+        - numeroRadicado
+        - creadoPor
+        - notas
+        - documentos
+        - paso
+        - modalidadEntrada
+        - workflow
+        - tipologiaCodigo
+        - checklistEstado
+        - verifyToken
+        - verifyTokenExpires
+        - vehiculo
+        - comprador
+        - validacionIdentidad
+        - furGenerado
+        - furError
+        - furErrorAt
+        - motivoRechazoCodigo
+        - recibidoPor
+        - recibidoAt
+        - placaAsignadaAt
     Forma-449b245d36:
       description: Forma que comparten varias operaciones.
       type: object
@@ -155764,6 +155616,79 @@ components:
         - activo
         - createdAt
         - updatedAt
+    Forma-612c5c43c6:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        metrica:
+          type: string
+          enum:
+            - tramites
+            - tasa_aprobacion
+            - derechos_pagados
+            - dias_en_estado
+            - tramites_creados
+            - sin_facturar
+            - tramites_aprobados
+            - tiempo_creacion_aprobacion
+            - costo_logistica
+            - impuestos_pagados
+            - ingreso_liquidado
+            - wip_activo
+            - soat_gestionados
+            - soat_pagados_valor
+            - impuestos_gestionados
+            - derechos_registrados
+        agrupacion:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        agrupacionColumnas:
+          type: string
+          enum:
+            - flit_estado
+            - tipo_tramite
+            - departamento
+            - organismo
+            - mes
+            - trimestre
+            - dia
+            - compania
+            - semana
+            - tramo_antiguedad
+        fechaBase:
+          type: string
+          enum:
+            - pago
+            - creacion
+            - aprobacion
+            - facturacion
+        filtro:
+          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
+        limite:
+          type: integer
+          exclusiveMinimum: 0
+        top:
+          type: number
+          enum:
+            - 20
+            - 5
+            - 10
+            - 50
+        comparar:
+          type: boolean
+      required:
+        - metrica
+        - filtro
     Forma-6181da888d:
       description: Forma que comparten varias operaciones.
       type: object
@@ -156909,29 +156834,6 @@ components:
         - descartados
         - omitidos
         - fallidos
-    Forma-71af4d19f6:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        estado:
-          type: string
-          enum:
-            - sesion
-        token:
-          type: string
-        user:
-          description: "[por verificar] el código la tipa como `unknown`."
-        avisoMfa:
-          type: object
-          properties:
-            codigosRespaldoRestantes:
-              type: number
-          required:
-            - codigosRespaldoRestantes
-      required:
-        - estado
-        - token
-        - user
     Forma-71dc4f01b6:
       description: Forma que comparten varias operaciones.
       type: object
@@ -157023,120 +156925,6 @@ components:
         - predeterminada
         - activa
         - actualizadoEn
-    Forma-74afb1a101:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: number
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        tipoTrabajo:
-          type: string
-          enum:
-            - preventivo
-            - correctivo
-            - predictivo
-        estado:
-          type: string
-          enum:
-            - abierta
-            - cerrada_tecnica
-            - cerrada_final
-            - anulada
-        creadoPor:
-          type:
-            - number
-            - "null"
-        numero:
-          type: string
-        vehicleId:
-          type: number
-        observaciones:
-          type:
-            - string
-            - "null"
-        routineId:
-          type:
-            - number
-            - "null"
-        preOrderId:
-          type:
-            - number
-            - "null"
-        fechaIngresoTaller:
-          type: string
-          format: date-time
-        fechaOrden:
-          type: string
-        posibleCierre:
-          type:
-            - string
-            - "null"
-        medicionIngreso:
-          type:
-            - number
-            - "null"
-        proveedorId:
-          type:
-            - number
-            - "null"
-        falla:
-          type:
-            - string
-            - "null"
-        conductorId:
-          type:
-            - number
-            - "null"
-        fechaCierreTecnica:
-          type:
-            - string
-            - "null"
-          format: date-time
-        fechaCierreFinal:
-          type:
-            - string
-            - "null"
-          format: date-time
-        garantia:
-          type: boolean
-        metodoPago:
-          type:
-            - string
-            - "null"
-        costoTotalCalculado:
-          type:
-            - string
-            - "null"
-      required:
-        - id
-        - createdAt
-        - updatedAt
-        - tipoTrabajo
-        - estado
-        - creadoPor
-        - numero
-        - vehicleId
-        - observaciones
-        - routineId
-        - preOrderId
-        - fechaIngresoTaller
-        - fechaOrden
-        - posibleCierre
-        - medicionIngreso
-        - proveedorId
-        - falla
-        - conductorId
-        - fechaCierreTecnica
-        - fechaCierreFinal
-        - garantia
-        - metodoPago
-        - costoTotalCalculado
     Forma-74c92f89fe:
       description: Forma que comparten varias operaciones.
       type: object
@@ -157533,152 +157321,6 @@ components:
         - arranquePorDefecto
         - actualizadoEn
         - actualizadoPor
-    Forma-7897de777d:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        origen:
-          type: string
-          enum:
-            - en_curso
-            - creados
-            - aprobados
-            - alerta_borrador_abandonado
-            - alerta_sin_respuesta_organismo
-            - alerta_soat_por_vencer
-            - alerta_soat_sin_gestion
-            - alerta_impuesto_sin_gestion
-            - alerta_aprobado_sin_soporte
-            - alerta_retenido
-            - aprobados_de_creados
-            - rechazados_de_creados
-            - radicados_de_creados
-            - soat_pagados
-            - soat_vigencia
-            - soat_por_vencer
-            - impuestos_por_estado
-            - impuestos_con_diferencia
-            - impuestos_direccion_pendiente
-            - derechos_pagados
-            - derechos_sin_soporte
-            - derechos_con_soporte
-        corte:
-          type:
-            - object
-            - "null"
-          properties:
-            dimension:
-              type: string
-              enum:
-                - motivo
-                - estado
-                - flit_estado
-                - tipo_tramite
-                - organismo
-                - gestor
-                - severidad
-                - mes
-                - dia
-                - compania
-                - semana
-                - tramo_antiguedad
-                - vigencia
-            valor:
-              type:
-                - string
-                - "null"
-          required:
-            - dimension
-            - valor
-        hoy:
-          type: boolean
-        etiqueta:
-          type: string
-        definicion:
-          type: string
-        total:
-          type: number
-        columnas:
-          type: array
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-                enum:
-                  - motivo
-                  - estado
-                  - placa
-                  - estado_vigencia
-                  - vence_el
-                  - tipo_tramite
-                  - fecha_pago
-                  - organismo
-                  - creado_en
-                  - gestor
-                  - compania
-                  - dias_en_estado
-                  - aprobado_en
-                  - con_soporte
-              etiqueta:
-                type: string
-              tipo:
-                type: string
-                enum:
-                  - horas
-                  - numero
-                  - fecha
-                  - texto
-                  - booleano
-                  - cop
-                  - dias
-                  - lista
-            required:
-              - id
-              - etiqueta
-              - tipo
-        filas:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Forma-1972040376"
-        pagina:
-          type: number
-        tamano:
-          type: number
-          enum:
-            - 50
-            - 100
-            - 25
-        truncado:
-          type: boolean
-        rango:
-          type:
-            - object
-            - "null"
-          properties:
-            desde:
-              type: string
-            hasta:
-              type: string
-          required:
-            - desde
-            - hasta
-        generadoEn:
-          type: string
-      required:
-        - origen
-        - corte
-        - hoy
-        - etiqueta
-        - definicion
-        - total
-        - columnas
-        - filas
-        - pagina
-        - tamano
-        - truncado
-        - rango
-        - generadoEn
     Forma-7963e34fea:
       description: Forma que comparten varias operaciones.
       type: object
@@ -158526,79 +158168,6 @@ components:
         - docNumberHash
         - emailEnc
         - phoneEnc
-    Forma-824797271c:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        metrica:
-          type: string
-          enum:
-            - tramites
-            - tasa_aprobacion
-            - derechos_pagados
-            - dias_en_estado
-            - tramites_creados
-            - sin_facturar
-            - tramites_aprobados
-            - tiempo_creacion_aprobacion
-            - costo_logistica
-            - impuestos_pagados
-            - ingreso_liquidado
-            - wip_activo
-            - soat_gestionados
-            - soat_pagados_valor
-            - impuestos_gestionados
-            - derechos_registrados
-        agrupacion:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        agrupacionColumnas:
-          type: string
-          enum:
-            - flit_estado
-            - tipo_tramite
-            - departamento
-            - organismo
-            - mes
-            - trimestre
-            - dia
-            - compania
-            - semana
-            - tramo_antiguedad
-        fechaBase:
-          type: string
-          enum:
-            - pago
-            - creacion
-            - aprobacion
-            - facturacion
-        filtro:
-          "$ref": "#/components/schemas/Forma-b5a9d8d50c"
-        limite:
-          type: integer
-          exclusiveMinimum: 0
-        top:
-          type: number
-          enum:
-            - 20
-            - 50
-            - 10
-            - 5
-        comparar:
-          type: boolean
-      required:
-        - metrica
-        - filtro
     Forma-83b4cb7247:
       description: Forma que comparten varias operaciones.
       type: object
@@ -159393,6 +158962,152 @@ components:
           type: string
         numeroSerie:
           type: string
+    Forma-90adb6ba34:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        origen:
+          type: string
+          enum:
+            - en_curso
+            - creados
+            - aprobados
+            - alerta_borrador_abandonado
+            - alerta_sin_respuesta_organismo
+            - alerta_soat_por_vencer
+            - alerta_soat_sin_gestion
+            - alerta_impuesto_sin_gestion
+            - alerta_aprobado_sin_soporte
+            - alerta_retenido
+            - aprobados_de_creados
+            - rechazados_de_creados
+            - radicados_de_creados
+            - soat_pagados
+            - soat_vigencia
+            - soat_por_vencer
+            - impuestos_por_estado
+            - impuestos_con_diferencia
+            - impuestos_direccion_pendiente
+            - derechos_pagados
+            - derechos_sin_soporte
+            - derechos_con_soporte
+        corte:
+          type:
+            - object
+            - "null"
+          properties:
+            dimension:
+              type: string
+              enum:
+                - motivo
+                - estado
+                - flit_estado
+                - tipo_tramite
+                - organismo
+                - gestor
+                - severidad
+                - mes
+                - dia
+                - compania
+                - semana
+                - tramo_antiguedad
+                - vigencia
+            valor:
+              type:
+                - string
+                - "null"
+          required:
+            - dimension
+            - valor
+        hoy:
+          type: boolean
+        etiqueta:
+          type: string
+        definicion:
+          type: string
+        total:
+          type: number
+        columnas:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                enum:
+                  - motivo
+                  - estado
+                  - placa
+                  - estado_vigencia
+                  - vence_el
+                  - tipo_tramite
+                  - fecha_pago
+                  - organismo
+                  - creado_en
+                  - gestor
+                  - compania
+                  - dias_en_estado
+                  - aprobado_en
+                  - con_soporte
+              etiqueta:
+                type: string
+              tipo:
+                type: string
+                enum:
+                  - horas
+                  - numero
+                  - fecha
+                  - texto
+                  - booleano
+                  - cop
+                  - dias
+                  - lista
+            required:
+              - id
+              - etiqueta
+              - tipo
+        filas:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Forma-1972040376"
+        pagina:
+          type: number
+        tamano:
+          type: number
+          enum:
+            - 25
+            - 100
+            - 50
+        truncado:
+          type: boolean
+        rango:
+          type:
+            - object
+            - "null"
+          properties:
+            desde:
+              type: string
+            hasta:
+              type: string
+          required:
+            - desde
+            - hasta
+        generadoEn:
+          type: string
+      required:
+        - origen
+        - corte
+        - hoy
+        - etiqueta
+        - definicion
+        - total
+        - columnas
+        - filas
+        - pagina
+        - tamano
+        - truncado
+        - rango
+        - generadoEn
     Forma-929cd99cef:
       description: Forma que comparten varias operaciones.
       type: object
@@ -160007,6 +159722,53 @@ components:
         - organismoCodigo
         - fechaAprobacion
         - tipoTramite
+    Forma-9e64190f03:
+      description: Forma que comparten varias operaciones.
+      type: object
+      properties:
+        motivo:
+          type: string
+          enum:
+            - logistica
+            - siigo
+            - conciliacion
+            - en_revision
+            - tipo_no_admitido
+        advertencias:
+          type: array
+          items:
+            type: string
+            enum:
+              - ya_enviado_a_flit
+              - queda_otro_vigente
+        error:
+          type: string
+        codigo:
+          type: string
+          enum:
+            - derecho_registrado
+            - ocr_no_disponible
+            - archivo_invalido
+            - no_encontrado
+            - periodo_cerrado
+            - duplicado
+            - placa_no_coincide
+            - valor_no_coincide
+            - valor_no_legible
+            - TRAMITE_NO_VIVO
+            - motivo_requerido
+            - soporte_ya_cambiado
+            - envio_en_curso
+            - confirmacion_requerida
+            - soat_otro_abierto
+            - tipo_no_cambiable
+            - tipo_distinto
+            - ilegible
+            - archivo_protegido
+            - contrasena_incorrecta
+      required:
+        - error
+        - codigo
     Forma-9e9eca7824:
       description: Forma que comparten varias operaciones.
       type: object
@@ -162981,29 +162743,6 @@ components:
         - propuesta
         - confirmadaPor
         - confirmadaEn
-    Forma-ced1ef10bb:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        desafio:
-          type: string
-        pendiente:
-          type: array
-          items:
-            type: string
-            enum:
-              - correo
-              - mfa
-              - mfa_vincular
-        expiraEn:
-          type: string
-        estado:
-          type: string
-      required:
-        - desafio
-        - pendiente
-        - expiraEn
-        - estado
     Forma-cf9db211dd:
       description: Forma que comparten varias operaciones.
       type: object
@@ -163486,151 +163225,6 @@ components:
               required:
                 - estado
                 - datos
-    Forma-d4eac48012:
-      description: Forma que comparten varias operaciones.
-      type: object
-      properties:
-        id:
-          type: number
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        tipo:
-          type: string
-        vin:
-          type:
-            - string
-            - "null"
-        estado:
-          type: string
-          enum:
-            - soat_comprado
-            - soat_verificado
-            - anulado
-            - entregado
-            - aprobado
-            - rechazado
-            - completado
-            - radicado
-            - borrador
-            - en_validacion
-            - documentos
-            - identidad
-            - enviado_transito
-            - recibido_transito
-            - placa_preasignada
-            - solicitud_soat
-            - subsanacion
-            - en_tramite
-        organismoCodigo:
-          type:
-            - string
-            - "null"
-        placa:
-          type:
-            - string
-            - "null"
-        numeroRadicado:
-          type:
-            - string
-            - "null"
-        creadoPor:
-          type: number
-        notas:
-          type:
-            - string
-            - "null"
-        documentos:
-          description: "[por verificar] el código la tipa como `unknown`."
-        paso:
-          type: number
-        modalidadEntrada:
-          type: string
-        workflow:
-          description: "[por verificar] el código la tipa como `unknown`."
-        tipologiaCodigo:
-          type:
-            - string
-            - "null"
-        checklistEstado:
-          description: "[por verificar] el código la tipa como `unknown`."
-        verifyToken:
-          type:
-            - string
-            - "null"
-        verifyTokenExpires:
-          type:
-            - string
-            - "null"
-          format: date-time
-        vehiculo:
-          description: "[por verificar] el código la tipa como `unknown`."
-        comprador:
-          description: "[por verificar] el código la tipa como `unknown`."
-        validacionIdentidad:
-          description: "[por verificar] el código la tipa como `unknown`."
-        furGenerado:
-          type: boolean
-        furError:
-          type:
-            - string
-            - "null"
-        furErrorAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        motivoRechazoCodigo:
-          type:
-            - string
-            - "null"
-        recibidoPor:
-          type:
-            - number
-            - "null"
-        recibidoAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-        placaAsignadaAt:
-          type:
-            - string
-            - "null"
-          format: date-time
-      required:
-        - id
-        - createdAt
-        - updatedAt
-        - tipo
-        - vin
-        - estado
-        - organismoCodigo
-        - placa
-        - numeroRadicado
-        - creadoPor
-        - notas
-        - documentos
-        - paso
-        - modalidadEntrada
-        - workflow
-        - tipologiaCodigo
-        - checklistEstado
-        - verifyToken
-        - verifyTokenExpires
-        - vehiculo
-        - comprador
-        - validacionIdentidad
-        - furGenerado
-        - furError
-        - furErrorAt
-        - motivoRechazoCodigo
-        - recibidoPor
-        - recibidoAt
-        - placaAsignadaAt
     Forma-d5200acfba:
       description: Forma que comparten varias operaciones.
       type: object
