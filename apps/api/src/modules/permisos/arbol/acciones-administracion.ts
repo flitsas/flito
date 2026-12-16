@@ -132,7 +132,6 @@ export const OPERACIONES_NACIDAS_EN_EL_ARBOL_ADMINISTRACION: readonly string[] =
   'clients.clientes.eliminar', // HU #13954 (0258)
   'parametrizacion.proveedores.estado', // HU #13958 (0261)
   'parametrizacion.proveedores.eliminar', // HU #13960 (0263)
-  'perfil.mfa.gestionar', // Épica #14706 (0350): nace absorbida; la concede «Gestionar mi MFA»
   'clients.torre_cliente.gestionar', // Épica #14682 (0342)
 ];
 export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION: readonly string[] = [
@@ -140,7 +139,6 @@ export const ACCIONES_NACIDAS_TRAS_LA_SIEMBRA_ADMINISTRACION: readonly string[] 
   'accion.clientes.eliminar', // HU #13954 (0258)
   'accion.clientes.activar_desactivar_proveedores', // HU #13958 (0261)
   'accion.clientes.eliminar_proveedores', // HU #13960 (0263)
-  'accion.perfil.gestionar_mfa', // Épica #14706 (0350)
   'accion.clientes.torre_cliente', // Épica #14682 (0342)
 ];
 
