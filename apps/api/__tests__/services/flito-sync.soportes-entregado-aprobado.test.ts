@@ -1,5 +1,6 @@
-// Épica #14596 (Bloque 3): el sync arranca SOAT e impuesto también en trámites Entregados y Aprobados
-// (no solo en Asignados), con compañía y organismo emparejados. Anulado y rechazado no arrancan.
+// Épica #14596 (Bloque 3) · Bug #15126: el sync arranca SOAT e impuesto SOLO en trámites Asignados, con compañía y
+// organismo emparejados. Entregado, Aprobado, Anulado y Rechazado no arrancan (el Bug #15126 retiró Entregado y Aprobado
+// del alcance: antes sí arrancaban). El trámite igual se sincroniza; solo cambia lo que cuelga de él.
 //
 // Mismo montaje que flito-sync.impuesto-vehiculo.test.ts: `sincronizar` con un puerto FLIT de mentira y
 // el mock keyed de drizzle. Se cuentan las altas, que es lo que cambia el efecto del sync.
@@ -92,11 +93,11 @@ beforeEach(() => {
     .insert('flito_impuestos', [{ id: 'imp-nuevo' }]);
 });
 
-describe('sincronizar — arranque de SOAT e impuesto desde Entregado y Aprobado', () => {
-  it.each(['Entregado', 'Aprobado'])('trámite %s con compañía y organismo emparejados → arranca SOAT e impuesto', async (estado) => {
+describe('sincronizar — arranque de SOAT e impuesto solo desde Asignado (Bug #15126)', () => {
+  it('trámite Asignado con compañía y organismo emparejados → arranca SOAT e impuesto', async () => {
     const altas = altasPorTabla();
 
-    const r = await sincronizar(RANGO, puertoCon(estado));
+    const r = await sincronizar(RANGO, puertoCon('Asignado'));
 
     expect(r.soatCreados).toBe(1);
     expect(r.impuestosCreados).toBe(1);
@@ -104,22 +105,35 @@ describe('sincronizar — arranque de SOAT e impuesto desde Entregado y Aprobado
     expect(altas[TABLA_IMPUESTO]).toBe(1);
   });
 
-  it('Entregado sin compañía emparejada → no arranca (la condición se mantiene)', async () => {
+  it.each(['Entregado', 'Aprobado'])('trámite %s con compañía y organismo emparejados → NO arranca SOAT ni impuesto (Bug #15126)', async (estado) => {
+    const altas = altasPorTabla();
+
+    const r = await sincronizar(RANGO, puertoCon(estado));
+
+    expect(r.soatCreados).toBe(0);
+    expect(r.impuestosCreados).toBe(0);
+    expect(altas[TABLA_SOAT] ?? 0).toBe(0);
+    expect(altas[TABLA_IMPUESTO] ?? 0).toBe(0);
+    // Control: el trámite SÍ se dio de alta (la ausencia de SOAT/impuesto no viene de una corrida vacía).
+    expect(altas['flito_tramites']).toBe(1);
+  });
+
+  it('Asignado sin compañía emparejada → no arranca (la condición se mantiene)', async () => {
     companiaPorNitMock.mockResolvedValue(null);
 
-    const r = await sincronizar(RANGO, puertoCon('Entregado'));
+    const r = await sincronizar(RANGO, puertoCon('Asignado'));
 
     expect(r.soatCreados).toBe(0);
     expect(r.impuestosCreados).toBe(0);
   });
 
-  it('Aprobado con SOAT ya vigente en el VIN → solo vincula, no crea un SOAT nuevo (ADR-0031)', async () => {
-    // Efecto colateral real: un trámite ya aprobado que se re-sincroniza no debe generar un SOAT
-    // duplicado si el VIN ya tiene uno; la regla por VIN de `resolverSoat` lo impide.
+  it('Asignado con SOAT ya vigente en el VIN → solo vincula, no crea un SOAT nuevo (ADR-0031)', async () => {
+    // Efecto colateral real: un trámite que se re-sincroniza no debe generar un SOAT duplicado si el VIN
+    // ya tiene uno; la regla por VIN de `resolverSoat` lo impide.
     kdb.when.select('flito_soat', [{ id: 'soat-vigente', vin: VIN, estado: 'pagado' }]);
     const altas = altasPorTabla();
 
-    const r = await sincronizar(RANGO, puertoCon('Aprobado'));
+    const r = await sincronizar(RANGO, puertoCon('Asignado'));
 
     expect(r.soatCreados).toBe(0);
     expect(altas[TABLA_SOAT] ?? 0).toBe(0);
@@ -176,7 +190,8 @@ describe('ADR-0055 §2 — la cola de derechos se dispara solo con el trámite e
 
     const r = await sincronizar(RANGO, puertoCon('Aprobado'));
 
-    expect(r.soatCreados).toBe(1); // la corrida sí llegó al alta del trámite y del SOAT
+    expect(r.soatCreados).toBe(0); // Bug #15126: Aprobado ya no arranca SOAT, pero el derecho sí se encola
+    expect(capturados.filter((c) => c.tabla === 'flito_tramites')).not.toHaveLength(0); // control: la corrida sí dio de alta el trámite
     expect(capturados.filter((c) => c.tabla === TABLA_DERECHOS)).toEqual([
       { tabla: TABLA_DERECHOS, valores: { tramiteId: ID_TRAMITE } },
     ]);

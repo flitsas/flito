@@ -118,6 +118,7 @@ export const MIGRACIONES_CON_REPARTO = [
   '0372_permisos_envio_soportes_ajustes.sql', // Épica #14712: «Gestionar los ajustes del motor de envío», exclusiva de `admin` (molde de la 0343)
   '0373_flito_logistica_motivos_viaje.sql', // Épica #15055 (B3, ADR-0065): nueva descripción de `logistica.motivos.gestionar` (misma forma de la UPDATE de nombre); el resto de la migración no siembra permisos
   '0374_permiso_financiera_pagina_logistica.sql', // Épica #15055 (B3 PR 2, ADR-0065): `financiera` → `pagina.flito_logistica` (condicional; molde JOIN a permisos_roles)
+  '0375_permiso_registrar_soportes_manual.sql', // Bug #15126: «Registrar SOAT o impuesto manualmente» (carga manual de contingencia), solo `admin` (molde de la 0324; número provisional)
 ] as const;
 
 /**

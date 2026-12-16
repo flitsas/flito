@@ -100,6 +100,14 @@ export const ACCIONES_GESTION: Readonly<Record<string, AccionArbol>> = {
     predecesores: [],
     apoyo: ['tramites.lotes.ver'],
   },
+  // Bug #15126 (0375 provisional): carga manual de contingencia de SOAT/impuesto pagado desde el trámite. Molde de
+  // `cambiar_soportes`: operación nacida absorbida, por `apoyo`, sin predecesores (nadie la tenía): solo `admin`. NO es de
+  // lectura (el auditor no la recibe).
+  'accion.tramites.registrar_soportes_manual': {
+    operaciones: [],
+    predecesores: [],
+    apoyo: ['tramites.soportes.registrar_manual'],
+  },
   // ── SOAT ──
   'accion.soat.ver_listado': { lectura: true, operaciones: ['soat.cola.ver', 'soat.cola.filtrar', 'soat.solicitud.ver', 'soat.solicitud.ver_historial'] },
   'accion.soat.ver_soportes': { lectura: true, operaciones: ['soat.solicitud.ver_soportes'] },

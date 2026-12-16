@@ -419,4 +419,16 @@ router.post('/:id/revocar-autogestion', exigirFuncion('tramites.autogestion.revo
   }
 });
 
+// Bug #15126 — Carga MANUAL de contingencia de SOAT / impuesto pagado desde el trámite (Asignado, Entregado o Aprobado).
+// Contrato: packages/shared-types/src/flito-registro-manual.ts. Función `tramites.soportes.registrar_manual` (acción
+// `accion.tramites.registrar_soportes_manual`, solo `admin`, 0375 provisional).
+// STUB de contrato (contract-first): fija ruta y guarda para el catálogo de permisos; el bloque API-B (módulo
+// `flito-tramites.registro-manual.ts`) sustituye estos dos handlers por la implementación, sin cambiar la guarda.
+router.post('/:id/soat-manual', exigirFuncion('tramites.soportes.registrar_manual'), (_req: Request, res: Response) => {
+  res.status(501).json({ error: 'El registro manual de SOAT aún no está disponible', codigo: 'no_implementado' });
+});
+router.post('/:id/impuesto-manual', exigirFuncion('tramites.soportes.registrar_manual'), (_req: Request, res: Response) => {
+  res.status(501).json({ error: 'El registro manual de impuesto aún no está disponible', codigo: 'no_implementado' });
+});
+
 export default router;
