@@ -2,9 +2,9 @@
   {
     "archivo": "0045_rndc_operaciones_worm.sql",
     "shaLedger": "b403e60601d26d6a092276ca4251d59ef27041852bd0a1f57e04be5ae85eaf5a",
-    "shaDisco": "8918c956f4484e8b1f8555550902854c45bc78a5ebee0c8e17c6c7fe152c5ba4",
-    "motivo": "Editada en b94e4ef0 tras aplicarse en QA. La versión editada es necesaria para BD limpia (guard pg_roles). Ver ADR-0035.",
-    "wi": "#13981"
+    "shaDisco": "6334e94987f7caa33992281b040f31c12fee95da3405ddb1e688aab9125c2487",
+    "motivo": "Guard pg_has_role(CURRENT_USER, postgres, member) antes de OWNER TO postgres. En PDN db-apply corre como flito_app y sin el guard aborta con must be able to SET ROLE postgres (incidente post PR #989).",
+    "wi": "#989"
   },
   {
     "archivo": "0067_laft_anonimizacion_post_10y.sql",
@@ -12,5 +12,40 @@
     "shaDisco": "202df46f0749d1ec1adc7967a2610267987710c3f2ac29d9b50dfd450f0b5ba1",
     "motivo": "Editada en b94e4ef0 tras aplicarse en QA. El WHERE EXISTS evita el fallo de FK en BD limpia. Ver ADR-0035.",
     "wi": "#13981"
+  },
+  {
+    "archivo": "0126_siigo_operaciones_worm.sql",
+    "shaLedger": "7cb546678d3abddfae8185c51b262f4202bd48f5b9740a395587247d8e35016d",
+    "shaDisco": "05ea41ca320d3005a04fa864b09a9f796bf86ca7cae6084eb424980a28239437",
+    "motivo": "Guard pg_has_role(CURRENT_USER, postgres, member) antes de OWNER TO postgres. En PDN db-apply corre como flito_app y sin el guard aborta con must be able to SET ROLE postgres (incidente post PR #989).",
+    "wi": "#989"
+  },
+  {
+    "archivo": "0137_siigo_estado_dian.sql",
+    "shaLedger": "d3ccb66682cb3a612710c5d5e889dc92ceb4133269f148b3145a7485cf04f008",
+    "shaDisco": "dbc076533ba6795dd9df37fc4a575fd7aabf74ae5280505cd7b76c59f3d7a719",
+    "motivo": "Guard pg_has_role(CURRENT_USER, postgres, member) antes de OWNER TO postgres. En PDN db-apply corre como flito_app y sin el guard aborta con must be able to SET ROLE postgres (incidente post PR #989).",
+    "wi": "#989"
+  },
+  {
+    "archivo": "0140_siigo_factura_correcciones.sql",
+    "shaLedger": "005bb9d28548f350330cf045d07c0d533ca6f234490dddf4c6109770bbbfb96b",
+    "shaDisco": "3ba602feda2c4ebb46bae343b90d91aa907e9446f001215ac1db456d588bf2f0",
+    "motivo": "Guard pg_has_role(CURRENT_USER, postgres, member) antes de OWNER TO postgres. En PDN db-apply corre como flito_app y sin el guard aborta con must be able to SET ROLE postgres (incidente post PR #989).",
+    "wi": "#989"
+  },
+  {
+    "archivo": "0141_siigo_factura_envios.sql",
+    "shaLedger": "c42c1db29124f6c5bbb7b70ffeccc04466314100fb8c852346e2854f26ebd662",
+    "shaDisco": "5d216295a653ccaed7bf8cabffafc6e60e12fb11d12298ec0f21821906381109",
+    "motivo": "Guard pg_has_role(CURRENT_USER, postgres, member) antes de OWNER TO postgres. En PDN db-apply corre como flito_app y sin el guard aborta con must be able to SET ROLE postgres (incidente post PR #989).",
+    "wi": "#989"
+  },
+  {
+    "archivo": "0345_flito_envio_soportes.sql",
+    "shaLedger": "c9dd34497578e15e180a247aa75d0b0631e277c896f125d556e0f0ebbc152835",
+    "shaDisco": "c53ccfc1201f3672dc1259bdc5de2c82983b64b94fab8bba2b809967846de0d1",
+    "motivo": "Guard pg_has_role(CURRENT_USER, postgres, member) antes de OWNER TO postgres. En PDN db-apply corre como flito_app y sin el guard aborta con must be able to SET ROLE postgres (incidente post PR #989).",
+    "wi": "#989"
   }
 ]
