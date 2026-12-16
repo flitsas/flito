@@ -79,7 +79,8 @@ CREATE TRIGGER trg_rndc_op_no_delete BEFORE DELETE ON rndc_operaciones
 -- vuelve condicional es solo el endurecimiento por ownership.
 -- Mismo patrón que usan las migraciones que hacen GRANT a operaciones_app.
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres')
+     AND pg_has_role(CURRENT_USER, 'postgres', 'member') THEN
     ALTER TABLE rndc_operaciones OWNER TO postgres;
     ALTER FUNCTION fn_rndc_operaciones_worm() OWNER TO postgres;
   END IF;

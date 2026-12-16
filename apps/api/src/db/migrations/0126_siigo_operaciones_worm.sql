@@ -66,7 +66,8 @@ CREATE TRIGGER trg_siigo_op_no_delete BEFORE DELETE ON siigo_operaciones
 -- escenario el WORM tampoco aporta: el rol de la app YA es superusuario y podría quitar el trigger.
 -- Los disparadores de arriba sí se crean siempre; lo condicional es solo el endurecimiento.
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres')
+     AND pg_has_role(CURRENT_USER, 'postgres', 'member') THEN
     ALTER TABLE siigo_operaciones OWNER TO postgres;
     ALTER FUNCTION fn_siigo_operaciones_worm() OWNER TO postgres;
   END IF;
