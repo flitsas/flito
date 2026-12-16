@@ -97,11 +97,6 @@ export const ACCIONES_ADMINISTRACION: Readonly<Record<string, AccionArbol>> = {
   // ── Perfil (P-22: a todos los roles) ──
   'accion.perfil.ver_datos': { lectura: true, operaciones: ['perfil.datos.ver'], predecesores: [], repartoUniversal: true },
   'accion.perfil.cambiar_contrasena': { operaciones: ['perfil.contrasena.cambiar'], predecesores: [], repartoUniversal: true },
-  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): autogestión del MFA (vincular, confirmar, rotar,
-  // desactivar). SIN `repartoUniversal`: revocable en el cuadro. Operación y acción nacen tras la siembra (no son del
-  // paso de la 0237, `predecesores: []` como toda nacida): la reparte la 0350 a los roles con `pagina.perfil`, con calco
-  // de las excepciones por usuario.
-  'accion.perfil.gestionar_mfa': { operaciones: ['perfil.mfa.gestionar'], predecesores: [] },
 };
 
 /**

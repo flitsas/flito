@@ -932,11 +932,11 @@ paths:
       tags:
         - auth
       summary: POST /api/auth/mfa/desactivar
-      description: "POST /api/auth/mfa/desactivar — { password, codigo } → 204. Con `exigido` por el admin → 409. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.mfa.gestionar."
+      description: "POST /api/auth/mfa/desactivar — { password, codigo } → 204. Con `exigido` por el admin → 409. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - perfil.mfa.gestionar
+        - perfil.contrasena.cambiar
       requestBody:
         content:
           application/json:
@@ -1054,11 +1054,11 @@ paths:
       tags:
         - auth
       summary: POST /api/auth/mfa/rotar
-      description: "POST /api/auth/mfa/rotar — { password, codigo } → datos del secreto NUEVO (pendiente). El vigente sigue hasta confirmar con `vincular/confirmar`. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.mfa.gestionar."
+      description: "POST /api/auth/mfa/rotar — { password, codigo } → datos del secreto NUEVO (pendiente). El vigente sigue hasta confirmar con `vincular/confirmar`. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - perfil.mfa.gestionar
+        - perfil.contrasena.cambiar
       requestBody:
         content:
           application/json:
@@ -1191,11 +1191,11 @@ paths:
       tags:
         - auth
       summary: POST /api/auth/mfa/vincular
-      description: "POST /api/auth/mfa/vincular — { password } → datos para vincular (QR, clave). Con MFA ya activo → 409 (usar rotar). Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.mfa.gestionar."
+      description: "POST /api/auth/mfa/vincular — { password } → datos para vincular (QR, clave). Con MFA ya activo → 409 (usar rotar). Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - perfil.mfa.gestionar
+        - perfil.contrasena.cambiar
       requestBody:
         content:
           application/json:
@@ -1325,11 +1325,11 @@ paths:
       tags:
         - auth
       summary: POST /api/auth/mfa/vincular/confirmar
-      description: "POST /api/auth/mfa/vincular/confirmar — { codigo } del secreto pendiente → activa (o cambia de dispositivo) y devuelve los 10 códigos de respaldo, una sola vez. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.mfa.gestionar."
+      description: "POST /api/auth/mfa/vincular/confirmar — { codigo } del secreto pendiente → activa (o cambia de dispositivo) y devuelve los 10 códigos de respaldo, una sola vez. Fuente: apps/api/src/modules/auth/auth-mfa.routes.ts. Exige la función: perfil.contrasena.cambiar."
       security:
         - bearerAuth: []
       x-flit-funciones:
-        - perfil.mfa.gestionar
+        - perfil.contrasena.cambiar
       requestBody:
         content:
           application/json:

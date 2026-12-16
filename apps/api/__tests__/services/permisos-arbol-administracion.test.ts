@@ -34,7 +34,7 @@ Administración → Roles y permisos: Ver roles · Crear rol · Editar rol · As
 Operaciones → Clientes y proveedores: Ver clientes y proveedores · Crear y editar clientes · Crear y editar proveedores · Habilitar o revocar la autogestión del cliente · Elegir proveedor de SOAT sin trámite · Datos fiscales · Activar o desactivar clientes · Eliminar clientes · Activar o desactivar proveedores · Eliminar proveedores · Enlace de la torre de control del cliente
 Operaciones → Bitácora: Ver la bitácora
 Gerencial → Tablero: Ver (solo ver)
-Perfil → Perfil: Ver mis datos · Cambiar mi contraseña · Gestionar mi MFA
+Perfil → Perfil: Ver mis datos · Cambiar mi contraseña
 `.trim().split('\n');
 
 // «Rendimiento» (HU #13588) no es del catálogo aprobado de la #13428: lo cubre `permisos-arbol-sueltos.test.ts`.
@@ -167,24 +167,6 @@ describe('Reglas del paso (PO, 2026-10-13): lectura explícita, reparto universa
       expect([...cat.get(c)!].sort(), c).toEqual([...USER_ROLES].sort());
     }
     expect(OPCIONALES_ARBOL.has('perfil.contrasena.cambiar')).toBe(false);
-  });
-
-  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): la autogestión del MFA tiene acción propia y revocable.
-  it('«Gestionar mi MFA» cuelga de Perfil, concede `perfil.mfa.gestionar`, NO es universal y la 0350 la da a todo rol con Perfil', () => {
-    const nodo = ARBOL_PERFIL.find((n) => n.codigo === 'accion.perfil.gestionar_mfa');
-    expect(nodo).toMatchObject({ tipo: 'accion', padre: 'pagina.perfil', nombre: 'Gestionar mi MFA' });
-    expect(ACCIONES_ADMINISTRACION['accion.perfil.gestionar_mfa']!.repartoUniversal).toBeUndefined();
-    expect(ACCIONES_UNIVERSALES.map((u) => u.accion)).not.toContain('accion.perfil.gestionar_mfa');
-    expect(operacionesDe('accion.perfil.gestionar_mfa')).toEqual(['perfil.mfa.gestionar']);
-    expect(CODIGOS_ABSORBIDOS.has('perfil.mfa.gestionar')).toBe(true);
-    // Ni «Cambiar mi contraseña» ni «Ver mis datos» la conceden: quitar la acción quita la autogestión.
-    expect(expandir(['menu.perfil', 'pagina.perfil', 'accion.perfil.gestionar_mfa']).has('perfil.mfa.gestionar')).toBe(true);
-    expect(expandir(['menu.perfil', 'pagina.perfil', 'accion.perfil.cambiar_contrasena', 'accion.perfil.ver_datos']).has('perfil.mfa.gestionar')).toBe(false);
-    // Plegadas todas las migraciones (la 0350 incluida): todo rol con `pagina.perfil` tiene la acción (default = hoy).
-    const sembrado = leerRepartoSembrado();
-    const conPerfil = [...sembrado].filter(([, cs]) => cs.has('pagina.perfil'));
-    expect(conPerfil.length).toBeGreaterThan(0);
-    for (const [rol, cs] of conPerfil) expect(cs.has('accion.perfil.gestionar_mfa'), rol).toBe(true);
   });
 });
 

@@ -424,14 +424,6 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // HU #13428 (AC3): la contraseña propia y los datos propios ganan guarda; roles = todos (hoy los usa cualquiera).
   { modulo: "perfil", fichero: "users/users.routes.ts", metodo: "PATCH", ruta: "/:id/password", condicion: "propia", roles: ["admin","auditor","cliente","compliance","conductor","financiera","gestor_impuestos","lider_pesv","mensajero","proveedor","supervisor_flota","transito"], heredada: false },
   { modulo: "perfil", fichero: "auth/auth.routes.ts", metodo: "GET", ruta: "/perfil", roles: ["admin","auditor","cliente","compliance","conductor","financiera","gestor_impuestos","lider_pesv","mensajero","proveedor","supervisor_flota","transito"], heredada: false },
-  // Épica #14706 (addendum 2026-12-11 de ADR-0059, revoca D7): `/api/auth/mfa*` entra a la foto. El estado reutiliza
-  // `perfil.datos.ver`; las cuatro mutaciones, `perfil.mfa.gestionar` (nace en el árbol; la 0350 la reparte a quien
-  // tiene Perfil). Roles = todos, los de Perfil.
-  { modulo: "perfil", fichero: "auth/auth-mfa.routes.ts", metodo: "GET", ruta: "/", roles: ["admin","auditor","cliente","compliance","conductor","financiera","gestor_impuestos","lider_pesv","mensajero","proveedor","supervisor_flota","transito"], heredada: false },
-  { modulo: "perfil", fichero: "auth/auth-mfa.routes.ts", metodo: "POST", ruta: "/vincular", roles: ["admin","auditor","cliente","compliance","conductor","financiera","gestor_impuestos","lider_pesv","mensajero","proveedor","supervisor_flota","transito"], heredada: false },
-  { modulo: "perfil", fichero: "auth/auth-mfa.routes.ts", metodo: "POST", ruta: "/vincular/confirmar", roles: ["admin","auditor","cliente","compliance","conductor","financiera","gestor_impuestos","lider_pesv","mensajero","proveedor","supervisor_flota","transito"], heredada: false },
-  { modulo: "perfil", fichero: "auth/auth-mfa.routes.ts", metodo: "POST", ruta: "/rotar", roles: ["admin","auditor","cliente","compliance","conductor","financiera","gestor_impuestos","lider_pesv","mensajero","proveedor","supervisor_flota","transito"], heredada: false },
-  { modulo: "perfil", fichero: "auth/auth-mfa.routes.ts", metodo: "POST", ruta: "/desactivar", roles: ["admin","auditor","cliente","compliance","conductor","financiera","gestor_impuestos","lider_pesv","mensajero","proveedor","supervisor_flota","transito"], heredada: false },
   { modulo: "usuarios", fichero: "users/users.routes.ts", metodo: "GET", ruta: "/export", roles: ["admin"], heredada: true },
   { modulo: "usuarios", fichero: "users/users.routes.ts", metodo: "GET", ruta: "/resumen", roles: ["admin"], heredada: true },
   { modulo: "usuarios", fichero: "users/users.routes.ts", metodo: "GET", ruta: "/", roles: ["admin"], heredada: true },

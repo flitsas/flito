@@ -1,10 +1,9 @@
-// Épica #14706 — tarjeta «MFA» de Mi perfil (spec UX §2 P-card, P0-P3; F5-F7).
+// Épica #14706 — tarjeta «Verificación en dos pasos» de Mi perfil (spec UX §2 P-card, P0-P3; F5-F7).
 //
-// La tarjeta se ve con los permisos de `/perfil` (`GET /auth/mfa` pide `perfil.datos.ver`) y las
-// acciones piden «Gestionar mi MFA» (`perfil.mfa.gestionar`, addendum 2026-12-11 de ADR-0059), como
-// el API. Sin ese permiso la tarjeta es de solo lectura: el chip y una nota, sin botones ni modales.
-// Voz «usted», como Perfil. Cuatro estados: cargando, error con reintento, y lleno (Inactiva /
-// Por vincular / Activa); el «vacío» es Inactiva, que trae su acción si puede gestionarla.
+// Autogestión sin función nueva (ADR-0059, decisión de David): la tarjeta se ve con los permisos de
+// `/perfil` y las acciones piden `perfil.contrasena.cambiar`, como el API. Voz «usted», como Perfil.
+// Cuatro estados: cargando, error con reintento, y lleno (Inactiva / Por vincular / Activa); el
+// «vacío» es Inactiva, que trae su acción.
 //
 // Reautenticación del contrato (ADR-0059 D6): vincular pide la contraseña; volver a vincular y
 // desactivar piden contraseña + código. La clave, el QR y los códigos de respaldo viven solo en el
@@ -26,24 +25,22 @@ import { CHIP_MFA, fechaCortaMfa, mfaApi, vistaMfa } from '../../lib/mfaApi';
 
 const COPY = {
   descripcion: 'Además de su contraseña, FLITO le pedirá un código de Google Authenticator o Microsoft Authenticator al iniciar sesión.',
-  porVincular: 'Su administrador lo activó. Vincule su app ahora o se le pedirá en su próximo ingreso.',
-  porVincularLectura: 'Su administrador lo activó. Se le pedirá vincular su app en su próximo ingreso.',
+  porVincular: 'Su administrador la activó. Vincule su app ahora o se le pedirá en su próximo ingreso.',
   ayudaRotar: 'Use «Volver a vincular» si cambió de celular o de app.',
-  exigida: 'Su administrador lo exige: puede volver a vincular su app, pero no desactivarlo.',
-  soloLectura: 'Su administrador gestiona el MFA de su cuenta.',
-  errorCarga: 'No pudimos cargar el estado de su MFA.',
-  okActivar: 'El MFA quedó activo.',
+  exigida: 'Su administrador la exige: puede volver a vincular su app, pero no desactivarla.',
+  errorCarga: 'No pudimos cargar su verificación en dos pasos.',
+  okActivar: 'La verificación en dos pasos quedó activa.',
   okRotar: 'Su app quedó vinculada de nuevo. Los códigos de respaldo anteriores ya no sirven.',
-  okDesactivar: 'El MFA quedó desactivado.',
+  okDesactivar: 'La verificación en dos pasos quedó desactivada.',
   vacioPassword: 'Escriba su contraseña.',
   passwordMal: 'La contraseña no es correcta.',
   codigoMal: 'El código no es válido o ya venció. Escriba el código que muestra la app ahora.',
   respaldoMal: 'El código de respaldo no es válido o ya se usó.',
   ambosMal: 'La contraseña o el código no son correctos.',
   demasiados: 'Demasiados intentos. Espere unos minutos y vuelva a intentarlo.',
-  noDisponible: 'El MFA no está disponible en este momento. Intente más tarde.',
-  exigidaNoDesactivar: 'Su administrador exige el MFA; no puede desactivarlo.',
-  desfasada: 'El estado de su MFA cambió. Cierre esta ventana y vuelva a intentarlo.',
+  noDisponible: 'La verificación en dos pasos no está disponible en este momento. Intente más tarde.',
+  exigidaNoDesactivar: 'Su administrador exige la verificación en dos pasos; no puede desactivarla.',
+  desfasada: 'El estado de su verificación cambió. Cierre esta ventana y vuelva a intentarlo.',
   pendienteVencido: 'Pasó demasiado tiempo. Cierre esta ventana y vuelva a empezar.',
   general: 'No pudimos aplicar el cambio. Intente de nuevo.',
   redConfirmar: 'No pudimos confirmar el código. Revise su conexión e intente de nuevo.',
@@ -100,7 +97,7 @@ export default function SeguridadMfa({ puedeGestionar }: { puedeGestionar: boole
           <Contenido mfa={carga.mfa} puedeGestionar={puedeGestionar} onAccion={setAccion} />
         )}
       </section>
-      {accion && puedeGestionar && carga.estado === 'listo' && (
+      {accion && carga.estado === 'listo' && (
         <ModalMfaPerfil accion={accion} onCerrar={() => terminar(null)} onTerminar={terminar} />
       )}
     </FlitCard>
@@ -110,7 +107,7 @@ export default function SeguridadMfa({ puedeGestionar }: { puedeGestionar: boole
 function Cabecera({ chip }: { chip?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h2 id="perfil-dos-pasos" className="m-0 text-2xl font-medium text-[color:var(--color-text-primary)]">MFA</h2>
+      <h2 id="perfil-dos-pasos" className="m-0 text-2xl font-medium text-[color:var(--color-text-primary)]">Verificación en dos pasos</h2>
       {chip}
     </div>
   );
@@ -119,7 +116,7 @@ function Cabecera({ chip }: { chip?: ReactNode }) {
 function Cargando() {
   return (
     <div role="status">
-      <span className="sr-only">Cargando su MFA…</span>
+      <span className="sr-only">Cargando su verificación en dos pasos…</span>
       <Cabecera />
       <div aria-hidden="true" className="flex flex-col gap-2">
         <div className="kit-esqueleto h-4" style={{ width: '90%' }} />
@@ -147,9 +144,7 @@ function Contenido({ mfa, puedeGestionar, onAccion }: {
       <Cabecera chip={chip} />
       <div className="flex flex-col gap-3">
         {vista === 'inactiva' && <p className={`m-0 ${texto}`}>{COPY.descripcion}</p>}
-        {vista === 'por_vincular' && (
-          <p className={`m-0 ${texto}`}>{puedeGestionar ? COPY.porVincular : COPY.porVincularLectura}</p>
-        )}
+        {vista === 'por_vincular' && <p className={`m-0 ${texto}`}>{COPY.porVincular}</p>}
         {vista === 'activa' && (
           <>
             <p className={`m-0 ${texto}`}>{[fecha ? `Vinculada el ${fecha}` : 'Vinculada', restantes].join(' · ')}</p>
@@ -157,7 +152,7 @@ function Contenido({ mfa, puedeGestionar, onAccion }: {
               <div className="kit-alerta" data-tono="warn" role="status">
                 <img src="/kit/aviso-alerta.svg" alt="" aria-hidden="true" className="kit-alerta__icono" />
                 <p className="m-0 text-sm text-[color:var(--color-text-primary)]">
-                  {puedeGestionar ? `${restantes} Vuelva a vincular su app para obtener 10 nuevos.` : `${restantes} Si necesita más, pida a su administrador que resetee su MFA.`}
+                  {restantes} Vuelva a vincular su app para obtener 10 nuevos.
                 </p>
               </div>
             )}
@@ -181,19 +176,18 @@ function Contenido({ mfa, puedeGestionar, onAccion }: {
             )}
           </div>
         )}
-        {puedeGestionar && vista === 'activa' && (
+        {vista === 'activa' && (
           <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">{mfa.exigido ? COPY.exigida : COPY.ayudaRotar}</p>
         )}
-        {!puedeGestionar && <p className="m-0 text-sm text-[color:var(--color-text-secondary)]">{COPY.soloLectura}</p>}
       </div>
     </>
   );
 }
 
 const TITULO: Record<Accion, string> = {
-  activar: 'Activar MFA',
+  activar: 'Activar verificación en dos pasos',
   rotar: 'Volver a vincular su app',
-  desactivar: 'Desactivar MFA',
+  desactivar: 'Desactivar verificación en dos pasos',
 };
 
 function ModalMfaPerfil({ accion, onCerrar, onTerminar }: {
@@ -220,7 +214,7 @@ function ModalMfaPerfil({ accion, onCerrar, onTerminar }: {
   const respaldos = paso.tipo === 'respaldos';
   return (
     // En los respaldos no se cierra (D5): ni la X, ni Esc, ni clic fuera, hasta marcar «Los guardé».
-    <FlitModal title={paso.tipo === 'reautenticar' ? TITULO[accion] : 'MFA'} icono="candado"
+    <FlitModal title={paso.tipo === 'reautenticar' ? TITULO[accion] : 'Verificación en dos pasos'} icono="candado"
       onClose={onCerrar} cierreBloqueado={respaldos}>
       {paso.tipo === 'reautenticar' && (
         <FormReautenticar
