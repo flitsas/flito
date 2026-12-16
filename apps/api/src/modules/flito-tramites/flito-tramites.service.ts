@@ -121,7 +121,7 @@ export interface TramiteFila {
   vigenciaTramite: VigenciaTramite;
   /** true solo si el estado FLIT es 'Asignado': es la compuerta de Entrega (`esAccionable` en la web). No cambia. */
   asignado: boolean;
-  /** true si el estado FLIT habilita soportes de SOAT/impuestos (Asignado, Entregado, Aprobado). Ver flito-tramites.soportes.ts. */
+  /** true si el estado FLIT habilita arrancar/solicitar SOAT e impuestos (solo Asignado, Bug #15126). Ver flito-tramites.soportes.ts. */
   habilitaSoportes: boolean;
   tipoTramite: string | null; ciudad: string | null; fechaAprobacion: string | null;
   /**
@@ -289,11 +289,13 @@ export async function crearEmpresaDesdeTramite(
 
 export interface TramiteReferencia { tramiteId: string; idFlit: string; placa: string | null }
 // Épica #14707 (UX §11.5): `noVigentes` = trámites muertos del lote (subconjunto de `sinRegistro`/`noEnviables`/`noHabilitados`).
-export interface ResultadoSolicitudSoat { enviados: number; yaEnviados: number; autogestionados: number; sinRegistro: number; noVigentes: number }
+// Bug #15126: `fueraDeAsignado` = trámites vivos del lote que ya no están en «Asignado» (solo Asignado se solicita); se
+// OMITEN sin 409 y son subconjunto de `sinRegistro`/`noEnviables`, igual que `noVigentes` (no suman dos veces).
+export interface ResultadoSolicitudSoat { enviados: number; yaEnviados: number; autogestionados: number; sinRegistro: number; noVigentes: number; fueraDeAsignado: number }
 // Épica #14713: `noAplica`/`verificar`/`sinFactura` = `pendiente` que la condición dejó fuera (NO cuentan en
 // `noEnviables`); `excluidos[].id` = id del TRÁMITE de la petición.
 export interface ResultadoSolicitudImpuestos {
-  enviados: number; yaEnviados: number; noEnviables: number; noVigentes: number;
+  enviados: number; yaEnviados: number; noEnviables: number; noVigentes: number; fueraDeAsignado: number;
   noAplica: number; verificar: number; sinFactura: number; excluidos: ImpuestoExcluido[];
 }
 export interface ResultadoSolicitudAmbos { soat: ResultadoSolicitudSoat; impuestos: ResultadoSolicitudImpuestos }
@@ -894,6 +896,7 @@ export async function registrosZipTramites(ids: string[], alcance: AlcanceResuel
 export async function solicitarSoat(tramiteIds: string[], proveedorSoatId: string, ctx: TramitesCtx): Promise<ResultadoSolicitudSoat> {
   const tramites = await db.select({
     soatId: flitoTramites.soatId, soatAutogestionable: clients.soatAutogestionable, estado: flitoTramites.estado,
+    flitEstado: flitoTramites.flitEstado,
   }).from(flitoTramites)
     .innerJoin(clients, eq(flitoTramites.companiaId, clients.id))
     .where(inArray(flitoTramites.id, tramiteIds));
@@ -901,10 +904,13 @@ export async function solicitarSoat(tramiteIds: string[], proveedorSoatId: strin
   let autogestionados = 0;
   let sinRegistro = 0;
   let noVigentes = 0;
+  let fueraDeAsignado = 0;
   const soatIds = new Set<string>();
   for (const t of tramites) {
     // Épica #14707 (TL): un trámite muerto se OMITE del lote (no habilitado: cuenta como sin registro), sin 409.
     if (tramiteMuerto(t.estado)) { sinRegistro += 1; noVigentes += 1; continue; }
+    // Bug #15126: solo se solicita en Asignado; fuera de él se omite sin 409 (no habilitado: cuenta como sin registro).
+    if (!habilitaSoportes(t.flitEstado)) { sinRegistro += 1; fueraDeAsignado += 1; continue; }
     if (t.soatAutogestionable) { autogestionados += 1; continue; }
     if (!t.soatId) { sinRegistro += 1; continue; }
     soatIds.add(t.soatId);
@@ -914,7 +920,7 @@ export async function solicitarSoat(tramiteIds: string[], proveedorSoatId: strin
   // opera desde el módulo SOAT, que es donde se ve de quién se retoma cada registro. Aquí solo se
   // adapta la forma de la llamada, sin cambiar el comportamiento.
   const { enviados, yaEnviados } = await enviarSoat([...soatIds], soatCtx(ctx), { proveedorSoatId });
-  return { enviados: enviados.length, yaEnviados: yaEnviados.length, autogestionados, sinRegistro, noVigentes };
+  return { enviados: enviados.length, yaEnviados: yaEnviados.length, autogestionados, sinRegistro, noVigentes, fueraDeAsignado };
 }
 
 /**
@@ -925,6 +931,7 @@ export async function solicitarImpuestos(tramiteIds: string[], ctx: TramitesCtx)
   const tramites = await db.select({
     tramiteId: flitoTramites.id, idFlit: flitoTramites.idFlit, placa: vehicles.plate,
     impuestoId: flitoImpuestos.id, impuestoEstado: flitoImpuestos.estado, estado: flitoTramites.estado,
+    flitEstado: flitoTramites.flitEstado,
   }).from(flitoTramites)
     .innerJoin(vehicles, eq(flitoTramites.vehiculoId, vehicles.id))
     .leftJoin(flitoImpuestos, eq(flitoImpuestos.tramiteId, flitoTramites.id))
@@ -933,9 +940,12 @@ export async function solicitarImpuestos(tramiteIds: string[], ctx: TramitesCtx)
   const enviables: string[] = [];
   let noEnviables = 0;
   let noVigentes = 0;
+  let fueraDeAsignado = 0;
   for (const t of tramites) {
     // Épica #14707 (TL): un trámite muerto se OMITE (no enviable), sin 409. Su impuesto ya es `descartado`.
     if (tramiteMuerto(t.estado)) { noEnviables += 1; noVigentes += 1; continue; }
+    // Bug #15126: solo se solicita en Asignado; fuera de él se omite sin 409 y se cuenta aparte (subconjunto de no enviables).
+    if (!habilitaSoportes(t.flitEstado)) { noEnviables += 1; fueraDeAsignado += 1; continue; }
     // Sin registro de impuesto = autogestionado (exento); solo 'pendiente' es enviable al gestor.
     if (t.impuestoId && t.impuestoEstado === EstadoImpuesto.PENDIENTE) enviables.push(t.impuestoId);
     else noEnviables += 1;
@@ -947,7 +957,7 @@ export async function solicitarImpuestos(tramiteIds: string[], ctx: TramitesCtx)
   const excluidosTramite = excluidos.map((e) => ({ ...e, id: tramiteDe.get(e.id) ?? e.id }));
   const contar = (c: ImpuestoExcluido['condicion']) => excluidos.filter((e) => e.condicion === c).length;
   return {
-    enviados: enviados.length, yaEnviados: yaEnviados.length, noEnviables, noVigentes,
+    enviados: enviados.length, yaEnviados: yaEnviados.length, noEnviables, noVigentes, fueraDeAsignado,
     noAplica: contar('no_aplica'), verificar: contar('verificar'), sinFactura: contar('sin_factura'), excluidos: excluidosTramite,
   };
 }

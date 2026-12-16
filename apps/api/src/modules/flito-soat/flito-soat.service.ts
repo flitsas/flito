@@ -55,6 +55,7 @@ import { archivarFactura, datosCargaPorId, docDe, facturaDuplicada, type DatosCa
 import { conConcurrencia } from '../../shared/utils/con-concurrencia.js';
 import { EXISTS_COMPROBANTE_SOAT, TIPO_FACTURA_SOAT } from './flito-soat-censo.js';
 import { hayOtroAbiertoAlReabrir } from './flito-soat-actual.js';
+import { separarSoatPorAsignado } from './flito-soat-fuera-de-asignado.js';
 import { soporteVigente } from '../../shared/soportes/soporte-vigente.js';
 import { textoConMotivo } from '../../shared/soportes/soporte-retiro.js';
 import { reversarConRetiroEnTx } from './flito-soat.reversa-retiro.js';
@@ -1546,7 +1547,8 @@ export async function historialConAcceso(id: string, ctx: SoatCtx): Promise<Item
 
 // ───────────────────────────── Envío atómico (CA-04) ────────────────────────
 
-export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[] }
+/** Bug #15126: `fueraDeAsignado` = SOAT de trámite cuyos trámites vivos ya no están en Asignado (omitidos, ni enviados ni «ya enviados»). */
+export interface ResultadoEnvio { enviados: string[]; yaEnviados: string[]; fueraDeAsignado: string[] }
 
 /**
  * A quién se envía. Son excluyentes y la ruta lo valida antes de llegar aquí; si aun así llegaran
@@ -1578,13 +1580,13 @@ export interface DestinoEnvio {
 export async function enviarAlGestor(
   ids: string[], ctx: SoatCtx, destino: DestinoEnvio = {},
 ): Promise<ResultadoEnvio> {
-  if (ids.length === 0) return { enviados: [], yaEnviados: [] };
+  if (ids.length === 0) return { enviados: [], yaEnviados: [], fueraDeAsignado: [] };
   const estadoOrigen = EstadoSoat.PENDIENTE;
   // Bug #12869: fuera de alcance cuenta como «no enviado», igual que un id inexistente.
   const alcance = condicionesAlcance(ctx);
-  if (alcance === null) return { enviados: [], yaEnviados: [...ids] };
+  if (alcance === null) return { enviados: [], yaEnviados: [...ids], fueraDeAsignado: [] };
 
-  const enviados = await db.transaction(async (tx) => {
+  const { enviados, fuera } = await db.transaction(async (tx) => {
     // RN-PROV-5 (HU #13959): inactivo o eliminado → 409, con FOR SHARE en ESTA tx (AC6).
     if (destino.proveedorSoatId) await exigirProveedorSoatUsable(tx, destino.proveedorSoatId);
     // FOR UPDATE OF flito_soat SKIP LOCKED: el segundo usuario que envíe el mismo registro no
@@ -1600,8 +1602,9 @@ export async function enviarAlGestor(
         ...alcance,
       ))
       .for('update', { of: flitoSoat, skipLocked: true });
-    const idsEnviados = locked.map((r) => r.id);
-    if (idsEnviados.length === 0) return [];
+    // Bug #15126: los que ya no tienen ningún trámite vivo en Asignado se omiten (siguen bloqueados hasta el commit).
+    const { aptos: idsEnviados, fuera: fueraTx } = await separarSoatPorAsignado(tx, locked.map((r) => r.id));
+    if (idsEnviados.length === 0) return { enviados: [] as string[], fuera: fueraTx };
 
     const ahora = new Date();
     // El proveedor se pone a null explícitamente y no se deja "como estaba": desde Pendiente ya
@@ -1634,10 +1637,10 @@ export async function enviarAlGestor(
       motivo, usuarioId: ctx.userId, usuarioEmail: ctx.username,
     })));
 
-    return idsEnviados;
+    return { enviados: idsEnviados, fuera: fueraTx };
   });
 
-  return { enviados, yaEnviados: ids.filter((id) => !enviados.includes(id)) };
+  return { enviados, yaEnviados: ids.filter((id) => !enviados.includes(id) && !fuera.has(id)), fueraDeAsignado: [...fuera] };
 }
 
 // ───────────────────────────── Rechazo / reactivación / reversa / proveedor ──

@@ -18,6 +18,10 @@ import { conAlcance } from '../helpers/frontera.js';
 const selectMock = vi.fn();
 const updateMock = vi.fn();
 const transactionMock = vi.fn();
+// Bug #15126: la compuerta «solo Asignado» del envío se prueba en `flito-soat.fuera-de-asignado.test.ts`; aquí, por
+// defecto, nada queda fuera (el chain de `tx.select` devuelve las mismas filas a toda lectura y no sirve de modelo).
+const fueraMock = vi.fn();
+vi.mock('../../src/modules/flito-soat/flito-soat-fuera-de-asignado.js', () => ({ separarSoatPorAsignado: fueraMock }));
 
 vi.mock('../../src/db/client.js', () => ({
   db: { select: selectMock, update: updateMock, insert: vi.fn(), delete: vi.fn(), transaction: transactionMock, execute: vi.fn() },
@@ -28,6 +32,7 @@ vi.mock('../../src/shared/redis.js', () => ({ getRedis: () => null, closeRedis: 
 
 beforeEach(async () => {
   selectMock.mockReset(); updateMock.mockReset(); transactionMock.mockReset();
+  fueraMock.mockReset().mockImplementation(async (_e: unknown, ids: string[]) => ({ aptos: ids, fuera: new Set<string>() }));
   // La bitácora se afirma en AC1/AC2 (desde la HU #11913 es ella, y no la frase del historial,
   // quien guarda el uuid del proveedor): sin limpiarla, `.at(-1)` podría ser de otra prueba.
   const { audit } = await import('../../src/shared/middleware/audit.js');
@@ -194,6 +199,43 @@ describe('flito-soat — envío a gestión de Operaciones (HU #11152)', () => {
     // Y en ningún caso la fila queda con las dos formas de gestión.
     expect(sets[0].proveedorSoatId).toBeNull();
     expect(sets[0].gestionOperaciones).toBe(true);
+  });
+
+  it('Bug #15126 — un SOAT cuyos trámites ya no están en Asignado se omite del envío y se cuenta en `fueraDeAsignado`', async () => {
+    const fuera = '00000000-0000-0000-0000-000000000002';
+    const noBloqueado = '00000000-0000-0000-0000-000000000003';
+    fueraMock.mockImplementation(async (_e: unknown, ids: string[]) => ({ aptos: ids.filter((i) => i !== fuera), fuera: new Set([fuera]) }));
+    const { sets, inserts, txUpdate } = montarTx([{ id: SOAT_ID }, { id: fuera }]);
+
+    const r = await request(await buildApp()).post('/api/flito/soat/enviar')
+      .set('Authorization', await auth('admin'))
+      .send({ ids: [SOAT_ID, fuera, noBloqueado], gestionOperaciones: true });
+
+    expect(r.status).toBe(200);
+    expect(r.body.enviados).toEqual([SOAT_ID]);
+    expect(r.body.fueraDeAsignado).toEqual([fuera]);
+    // `yaEnviados` es solo lo que el lock no devolvió: lo omitido por estado no se cuenta dos veces.
+    expect(r.body.yaEnviados).toEqual([noBloqueado]);
+    // La compuerta mira SOLO lo que el lock dejó pasar (frontera y estado ya aplicados): sin oráculo de ids ajenos.
+    expect(fueraMock).toHaveBeenCalledWith(expect.anything(), [SOAT_ID, fuera]);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(historial(inserts)).toHaveLength(1);
+    expect(historial(inserts)[0]).toMatchObject({ registroId: SOAT_ID });
+    expect(sets[0].gestionOperaciones).toBe(true);
+  });
+
+  it('Bug #15126 — si todo el lote está fuera de Asignado: sin UPDATE ni historial, todo en `fueraDeAsignado`', async () => {
+    fueraMock.mockImplementation(async () => ({ aptos: [], fuera: new Set([SOAT_ID]) }));
+    const { inserts, txUpdate } = montarTx([{ id: SOAT_ID }]);
+
+    const r = await request(await buildApp()).post('/api/flito/soat/enviar')
+      .set('Authorization', await auth('admin'))
+      .send({ ids: [SOAT_ID], gestionOperaciones: true });
+
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ enviados: [], yaEnviados: [], fueraDeAsignado: [SOAT_ID] });
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(inserts).toHaveLength(0);
   });
 });
 
