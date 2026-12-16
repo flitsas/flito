@@ -34,7 +34,12 @@ import {
 import { concesionValida, filtrosDesdeQuery } from './flito-tramites.filtros.js';
 import { MAX_VISIBLES_NOVEDADES, novedades } from './flito-tramites-novedades.service.js';
 import { CAMPOS_PII_DETALLE_TRAMITE, detalleTramite, nombreZipDeTramite } from './flito-tramites-detalle.service.js';
-import { drFlitGestionLimiter, novedadesTramitesLimiter } from '../../shared/middleware/rateLimiter.js';
+import {
+  drFlitGestionLimiter, novedadesTramitesLimiter, registroManualTramiteLimiter, soatPdfContrasenaLimiter, soatPdfNombreClaveLimiter,
+} from '../../shared/middleware/rateLimiter.js';
+import {
+  recibirArchivoManual, registrarImpuestoManual, registrarSoatManual, responderErrorRegistroManual,
+} from './flito-tramites.registro-manual.js';
 import { busquedaGestionSchema, motivoGestion, PAGINA_GESTION } from '../../shared/dr-flit-gestion.js';
 import { exigirConsultaGestionDrFlit } from '../flito-dr-flit/dr-flit.funciones.js';
 import { logPiiAccess } from '../../shared/pii-audit.js';
@@ -421,14 +426,41 @@ router.post('/:id/revocar-autogestion', exigirFuncion('tramites.autogestion.revo
 
 // Bug #15126 — Carga MANUAL de contingencia de SOAT / impuesto pagado desde el trámite (Asignado, Entregado o Aprobado).
 // Contrato: packages/shared-types/src/flito-registro-manual.ts. Función `tramites.soportes.registrar_manual` (acción
-// `accion.tramites.registrar_soportes_manual`, solo `admin`, 0375 provisional).
-// STUB de contrato (contract-first): fija ruta y guarda para el catálogo de permisos; el bloque API-B (módulo
-// `flito-tramites.registro-manual.ts`) sustituye estos dos handlers por la implementación, sin cambiar la guarda.
-router.post('/:id/soat-manual', exigirFuncion('tramites.soportes.registrar_manual'), (_req: Request, res: Response) => {
-  res.status(501).json({ error: 'El registro manual de SOAT aún no está disponible', codigo: 'no_implementado' });
-});
-router.post('/:id/impuesto-manual', exigirFuncion('tramites.soportes.registrar_manual'), (_req: Request, res: Response) => {
-  res.status(501).json({ error: 'El registro manual de impuesto aún no está disponible', codigo: 'no_implementado' });
-});
+// `accion.tramites.registrar_soportes_manual`, solo `admin`). Lógica y orden de decisión: `flito-tramites.registro-manual.ts`
+// (excepción documentada a RN-03). Multipart, campo `archivo`; respuesta sin columnas personales (no corresponde `logPiiAccess`).
+const idManualSchema = z.string().uuid();
+const claveManualSchema = z.string().min(1).max(128);
+
+/** Manejador común: valida el id y el archivo, ejecuta el registro, audita SIN PII y traduce los errores por `codigo`. */
+function registroManual(concepto: 'soat' | 'impuesto') {
+  return async (req: Request, res: Response): Promise<void> => {
+    const id = idManualSchema.safeParse(req.params.id);
+    if (!id.success) { res.status(404).json({ error: 'El trámite no existe', codigo: 'no_encontrado' }); return; }
+    const f = req.file;
+    if (!f) { res.status(400).json({ error: 'No se adjuntó ningún archivo', codigo: 'archivo_invalido' }); return; }
+    // Solo el SOAT admite PDF cifrado (clave escrita o el nombre del archivo): es PII, no se audita ni se repite en errores.
+    const bruta: unknown = concepto === 'soat' ? req.body?.contrasena : undefined;
+    const clave = bruta === undefined || bruta === '' ? undefined : claveManualSchema.safeParse(bruta);
+    const porNombre = concepto === 'soat' && req.body?.usarNombreComoClave === 'true';
+    if (clave && !clave.success) { res.status(400).json({ error: 'Contraseña inválida', codigo: 'archivo_invalido' }); return; }
+    try {
+      const archivo = {
+        originalname: f.originalname, mimetype: f.mimetype, buffer: f.buffer, size: f.size,
+        ...(clave?.success ? { contrasena: clave.data } : {}), ...(porNombre ? { usarNombreComoClave: true } : {}),
+      };
+      const ctx = await ctxDe(req);
+      const r = concepto === 'soat' ? await registrarSoatManual(id.data, archivo, ctx) : await registrarImpuestoManual(id.data, archivo, ctx);
+      await audit(req, {
+        action: 'upload', resource: concepto === 'soat' ? 'flito_soat' : 'flito_impuesto', resourceId: r.registroId,
+        detail: `Registro manual de contingencia de ${concepto === 'soat' ? 'SOAT' : 'impuesto'} (trámite ${r.tramiteId}). Soporte ${r.soporteId}.`,
+      });
+      res.json(r);
+    } catch (e) {
+      if (!responderErrorRegistroManual(res, e)) throw e;
+    }
+  };
+}
+router.post('/:id/soat-manual', exigirFuncion('tramites.soportes.registrar_manual'), registroManualTramiteLimiter, recibirArchivoManual, soatPdfContrasenaLimiter, soatPdfNombreClaveLimiter, registroManual('soat'));
+router.post('/:id/impuesto-manual', exigirFuncion('tramites.soportes.registrar_manual'), registroManualTramiteLimiter, recibirArchivoManual, registroManual('impuesto'));
 
 export default router;

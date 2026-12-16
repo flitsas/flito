@@ -1936,7 +1936,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * y registra en bitácora qué campos no exigidos pasaron sin ser confiables (D-7), por si mañana se
  * quiere alertar sobre pólizas por vencer.
  */
-async function pagarEnTx(tx: Tx, soatId: string, vin: string, estadoAnterior: EstadoSoat, extraccion: ExtraccionSoat, ctx: SoatCtx, soporteId: string | null): Promise<void> {
+export async function pagarEnTx(tx: Tx, soatId: string, vin: string, estadoAnterior: EstadoSoat, extraccion: ExtraccionSoat, ctx: SoatCtx, soporteId: string | null): Promise<void> {
   const [{ n }] = await tx.select({ n: count() }).from(flitoSoportes)
     .where(and(eq(flitoSoportes.soatId, soatId), eq(flitoSoportes.tipo, TIPO_FACTURA_SOAT), soporteVigente()));
   if (Number(n) === 0) throw new SoatError(400, 'No se puede marcar pagado un SOAT sin factura cargada');
