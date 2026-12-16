@@ -56,16 +56,7 @@ vi.mock('../../src/shared/middleware/auth.js', async (importOriginal) => {
   };
 });
 
-// Épica #14706: el login lee el resumen MFA (`user_mfa`) por una consulta propia; aquí sin MFA ni exigencia. Los
-// caminos con MFA y con correo pendiente viven en `auth-mfa-login.test.ts` y `auth-correo-pendiente.test.ts`.
-const resumenMfaMock = vi.fn();
-vi.mock('../../src/modules/auth/mfa/mfa.service.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/modules/auth/mfa/mfa.service.js')>();
-  return { ...actual, resumenMfa: (id: number) => resumenMfaMock(id) };
-});
-
 beforeEach(async () => {
-  resumenMfaMock.mockReset().mockResolvedValue({ estado: 'inactivo', exigido: false });
   selectMock.mockReset();
   argonVerifyMock.mockReset();
   checkLockoutMock.mockReset();
@@ -168,7 +159,6 @@ describe('POST /api/auth/login — éxito', () => {
     selectMock
       .mockReturnValueOnce(chain([{
         id: 42, username: 'admin', passwordHash: 'h', active: true, role: 'admin', name: 'Admin User', allowedPages: null,
-        email: 'admin@flit.test', // Épica #14706: sin correo válido el login respondería un desafío
       }]))
       // HU #12088: tras login exitoso, `transitoCodigoDesdePuente` lee `flito_gestor_organismos`.
       .mockReturnValueOnce(chain([]));
@@ -180,8 +170,6 @@ describe('POST /api/auth/login — éxito', () => {
     const app = await buildApp();
     const r = await request(app).post('/api/auth/login').send({ username: 'admin', password: 'OK' });
     expect(r.status).toBe(200);
-    // Épica #14706 (ADR-0059): la rama de siempre añade el discriminante `estado: 'sesion'`.
-    expect(r.body.estado).toBe('sesion');
     expect(r.body.token).toBeTruthy();
     expect(r.body.token.split('.').length).toBe(3); // JWT structure
     expect(r.body.user).toMatchObject({
@@ -212,7 +200,6 @@ describe('POST /api/auth/login — éxito', () => {
     selectMock
       .mockReturnValueOnce(chain([{
         id: 1, username: 'a', passwordHash: 'SECRET-HASH', active: true, role: 'admin', name: 'A', allowedPages: null,
-        email: 'a@flit.test',
       }]))
       .mockReturnValueOnce(chain([])); // puente #12088
     argonVerifyMock.mockResolvedValueOnce(true);
@@ -225,7 +212,7 @@ describe('POST /api/auth/login — éxito', () => {
 
 const CLIENTE_LOGIN = {
   id: 5, username: 'u@empresa.co', passwordHash: 'h', active: true,
-  role: 'cliente', name: 'Cliente', allowedPages: null, transitoCodigo: null, companiaId: 7, email: 'u@empresa.co',
+  role: 'cliente', name: 'Cliente', allowedPages: null, transitoCodigo: null, companiaId: 7,
 };
 
 describe('POST /api/auth/login — `puedeSolicitarSoat` (Bug #11937)', () => {

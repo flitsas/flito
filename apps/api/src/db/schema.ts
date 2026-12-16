@@ -42,8 +42,6 @@ export * from './schema/flito-impuesto-clases-bajo-cilindraje.js'; // Épica #14
 export * from './schema/flito-reconciliaciones.js'; // Épica #14713: cola del arranque por lotes al cambiar modalidad o autogestión
 export * from './schema/flito-lotes-cambio-estado.js'; // Épica #14782 (ADR-0057): lote «entregado» que FLITO arma y FLIT 2 aplica
 
-// Épica #14706 (ADR-0059): doble factor TOTP por usuario y sus códigos de respaldo.
-export * from './schema/auth-mfa.js';
 // Épica #14682 (ADR-0058): enlace público de la torre por cliente.
 export * from './schema/flito-torre-cliente.js';
 // Épica #14712 (ADR-0060): envío de soportes por correo (config + outbox refs + registro).

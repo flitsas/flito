@@ -281,8 +281,7 @@ export async function escribirOrganismos(tx: Tx, userId: number, destino: string
 export interface CrearUsuarioInput {
   username: string;
   name: string;
-  /** Épica #14706 (ADR-0059 D8): obligatorio en el alta. */
-  email: string;
+  email: string | null;
   passwordHash: string;
   /**
    * El CÓDIGO del rol (HU #12169). Ya no es `users.$inferInsert['role']` —que era la unión cerrada

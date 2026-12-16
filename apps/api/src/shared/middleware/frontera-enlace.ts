@@ -175,31 +175,6 @@ export const RUTAS_TRANSVERSALES: readonly RutaTransversal[] = congelar([
     porque: 'Web push (Épica #15021): baja de una suscripción PROPIA (endpoint en el body, nunca en el path), p. ej. al '
       + 'cerrar sesión en un teléfono compartido. Una ajena o inexistente responde igual, sin pistas.',
   },
-  {
-    metodo: 'GET', patron: '/api/auth/mfa',
-    porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Estado del propio doble factor, sin secreto ni códigos; exige `perfil.datos.ver`.',
-  },
-  {
-    metodo: 'POST', patron: '/api/auth/mfa/vincular',
-    porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Vincular la app autenticadora; exige `perfil.contrasena.cambiar`, la contraseña y `passwordChangeLimiter`.',
-  },
-  {
-    metodo: 'POST', patron: '/api/auth/mfa/vincular/confirmar',
-    porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Confirmar con el primer código; exige `perfil.contrasena.cambiar` y `passwordChangeLimiter`.',
-  },
-  {
-    metodo: 'POST', patron: '/api/auth/mfa/rotar',
-    porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Cambiar de dispositivo; exige `perfil.contrasena.cambiar`, contraseña + código y `passwordChangeLimiter`.',
-  },
-  {
-    metodo: 'POST', patron: '/api/auth/mfa/desactivar',
-    porque: 'Doble factor propio desde Perfil (Épica #14706, ADR-0059 D6): SOLO la cuenta del `sub` del token, sin `:id`. '
-      + 'Desactivar (409 si el admin lo exige); exige `perfil.contrasena.cambiar`, contraseña + código y limitador.',
-  },
 ]);
 
 function congelar(lista: RutaTransversal[]): readonly RutaTransversal[] {

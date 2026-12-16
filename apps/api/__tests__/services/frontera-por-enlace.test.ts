@@ -273,13 +273,7 @@ describe('AC5 — catálogos y configuración cerrados; la sesión, abierta', ()
       'GET /api/flito/avisos/conteo',
       'GET /api/flito/avisos/push/clave-publica',
       'POST /api/flito/avisos/push/suscripciones', 'POST /api/flito/avisos/push/suscripciones/baja',
-      // Épica #14706 (ADR-0059 D6, decisión humana 6): doble factor PROPIO desde Perfil (sin `:id`, `sub` del token).
-      'GET /api/auth/mfa', 'POST /api/auth/mfa/vincular', 'POST /api/auth/mfa/vincular/confirmar',
-      'POST /api/auth/mfa/rotar', 'POST /api/auth/mfa/desactivar',
     ]);
-    expect(esRutaTransversal('POST', '/api/auth/mfa/vincular')).toBe(true);
-    expect(esRutaTransversal('GET', '/api/auth/mfa/vincular')).toBe(false);
-    expect(esRutaTransversal('POST', '/api/users/7/mfa/restablecer')).toBe(false);
     expect(esRutaTransversal('GET', '/api/flito/avisos')).toBe(true);
     expect(esRutaTransversal('POST', '/api/flito/avisos/visto')).toBe(true);
     expect(esRutaTransversal('GET', '/api/flito/avisos/visto')).toBe(false);
