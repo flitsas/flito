@@ -1,4 +1,4 @@
--- 0375_permiso_registrar_soportes_manual.sql  (número provisional: tomar el siguiente NNNN libre al integrar)
+-- 0375_permiso_registrar_soportes_manual.sql
 -- Bug #15126 «SOAT e impuestos solo se solicitan en Asignado; carga manual de contingencia».
 --
 -- Permiso de la CARGA MANUAL de contingencia: «Registrar SOAT o impuesto manualmente»

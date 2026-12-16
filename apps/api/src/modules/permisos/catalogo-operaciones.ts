@@ -263,7 +263,7 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${SCAMB} POST /:id/soportes/:soporteId/reemplazar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   op(`${SCAMB} POST /:id/soportes/:soporteId/eliminar`, 'tramites.soportes.cambiar', 'Reemplazar o eliminar soportes', 'Reemplazar o eliminar un soporte vigente de SOAT, derecho o impuesto de un trámite en curso. El anterior queda como evidencia.'),
   // Bug #15126: carga manual de contingencia de SOAT e impuesto pagado desde el trámite (Asignado/Entregado/Aprobado). Nace
-  // en el árbol, absorbida por `accion.tramites.registrar_soportes_manual` (solo `admin`, 0375 provisional).
+  // en el árbol, absorbida por `accion.tramites.registrar_soportes_manual` (solo `admin`, 0375).
   op(`${TRA} POST /:id/soat-manual`, 'tramites.soportes.registrar_manual', 'Registrar SOAT o impuesto manualmente', 'Cargar el comprobante de un SOAT o impuesto ya pagado de un trámite Asignado, Entregado o Aprobado, sin pasar por la solicitud. Queda pagado.'),
   op(`${TRA} POST /:id/impuesto-manual`, 'tramites.soportes.registrar_manual', 'Registrar SOAT o impuesto manualmente', 'Cargar el comprobante de un SOAT o impuesto ya pagado de un trámite Asignado, Entregado o Aprobado, sin pasar por la solicitud. Queda pagado.'),
   op(`${TRA} GET /:id/soportes`, 'tramites.tramite.ver_soportes', 'Ver los soportes de un trámite FLITO', 'Listar y abrir los documentos del trámite.'),

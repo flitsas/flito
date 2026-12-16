@@ -41,6 +41,8 @@ export const CodigoErrorRegistroManual = {
   IMPUESTO_VEHICULO_ANIO: 'impuesto_vehiculo_anio',
   /** 422: la lectura del comprobante contradice la llave del trámite (placa o VIN). */
   COMPROBANTE_OTRO_VEHICULO: 'comprobante_otro_vehiculo',
+  /** 422: el OCR no leyó un valor total mayor que 0 (sin él no se descontaría la bolsa); no se escribió nada. */
+  COMPROBANTE_SIN_VALOR: 'comprobante_sin_valor',
   /** 503: el OCR no respondió; no se escribió nada. */
   OCR_NO_DISPONIBLE: 'ocr_no_disponible',
 } as const;

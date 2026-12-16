@@ -47,6 +47,8 @@ function copyError(codigo: string | null, que: string): { texto: string; refresc
       return { texto: 'Otro trámite de este vehículo ya tiene el impuesto de este año. Cada vehículo paga un solo impuesto por año.', refresca: true };
     case CodigoErrorRegistroManual.COMPROBANTE_OTRO_VEHICULO:
       return { texto: 'El comprobante parece ser de otro vehículo. Revisa que sea el de este trámite y vuelve a adjuntarlo.', refresca: false };
+    case CodigoErrorRegistroManual.COMPROBANTE_SIN_VALOR:
+      return { texto: 'No pudimos leer el valor del comprobante, así que no se guardó nada. Adjunta una copia más nítida o el PDF original.', refresca: false };
     case CodigoErrorRegistroManual.OCR_NO_DISPONIBLE:
       return { texto: 'No pudimos leer el comprobante en este momento y no se guardó nada. Intenta de nuevo en unos minutos.', refresca: false };
     default:

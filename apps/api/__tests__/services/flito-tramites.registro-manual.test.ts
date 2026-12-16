@@ -111,13 +111,13 @@ beforeEach(() => {
   M.soatActualDelVin.mockResolvedValue(null);
   M.abrirFacturaCifrada.mockImplementation(async (a: { buffer: Buffer; originalname: string; mimetype: string }) => ({ ...a, size: a.buffer.length }));
   M.facturaDuplicada.mockResolvedValue(false);
-  M.extraerFacturaSoat.mockResolvedValue({ placa: lectura(PLACA), vin: lectura(VIN), valor_total: lectura('500000') });
+  M.extraerFacturaSoat.mockResolvedValue({ placa: lectura(PLACA), vin: lectura(VIN), valorTotal: lectura('500000') });
   M.archivarFactura.mockResolvedValue('storage/soat.pdf');
   M.pagarEnTx.mockResolvedValue(undefined);
   M.modalidadVigente.mockResolvedValue('requiere_gestion');
   M.impuestoBloqueante.mockResolvedValue(undefined);
   M.hashReciboYaCargado.mockResolvedValue(null);
-  M.extraerReciboCaja.mockResolvedValue({ placa: lectura(PLACA), valor_total: lectura('250000') });
+  M.extraerReciboCaja.mockResolvedValue({ placa: lectura(PLACA), valorTotal: lectura('250000') });
   M.archivar.mockResolvedValue({ storageKey: 'storage/recibo.pdf', tamanoBytes: 10 });
   M.insertarSoporte.mockResolvedValue('sop-imp-1');
   M.conciliar.mockResolvedValue({ valorPagado: '250000', marcadoPorDiferencia: false });
@@ -172,9 +172,9 @@ describe('registrarSoatManual', () => {
     expect(M.pagarEnTx).toHaveBeenCalledWith(tx, SOAT_ID, VIN, 'pendiente', expect.anything(), ctx, 'sop-1');
   });
 
-  it('SOAT sin llave legible en el comprobante: se ACEPTA (OCR best-effort, sin compuerta de veredicto)', async () => {
+  it('SOAT sin llave legible (con valor) en el comprobante: se ACEPTA (OCR best-effort, sin compuerta de veredicto)', async () => {
     M.selDb.push([tramite()]);
-    M.extraerFacturaSoat.mockResolvedValue({}); // el OCR no leyó nada
+    M.extraerFacturaSoat.mockResolvedValue({ valorTotal: lectura('500000') }); // sin placa ni VIN legibles, pero con valor
     await expect(registrarSoatManual(TRAMITE_ID, archivo(), ctx)).resolves.toMatchObject({ estado: 'pagado' });
     expect(M.pagarEnTx).toHaveBeenCalledOnce();
   });
@@ -238,6 +238,39 @@ describe('registrarSoatManual', () => {
     expect(e.message).not.toMatch(/ZZZ999|ABC123|secreto/);
     expect(M.archivarFactura).not.toHaveBeenCalled();
     expect(M.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([['null', null], ['vacío', ''], ['cero', '0'], ['cero con decimales', '0.00'], ['negativo', '-5'], ['no numérico', 'abc']])(
+    'SOAT con valor total %s en el OCR → 422 comprobante_sin_valor: no archiva, no abre transacción ni paga (la bolsa no se descontaría)', async (_n, valor) => {
+      M.selDb.push([tramite()]);
+      M.extraerFacturaSoat.mockResolvedValue({ placa: lectura(PLACA), vin: lectura(VIN), valorTotal: lectura(valor) });
+      const e = await codigoDe(registrarSoatManual(TRAMITE_ID, archivo(), ctx));
+      expect(e).toMatchObject({ status: 422, codigo: 'comprobante_sin_valor' });
+      expect(e.message).not.toMatch(/ABC123|secreto|9BWZZZ/);
+      expect(M.archivarFactura).not.toHaveBeenCalled();
+      expect(M.transaction).not.toHaveBeenCalled();
+      expect(M.pagarEnTx).not.toHaveBeenCalled();
+    });
+
+  it('SOAT sin el campo valorTotal en la lectura → 422 comprobante_sin_valor sin escribir nada', async () => {
+    M.selDb.push([tramite()]);
+    M.extraerFacturaSoat.mockResolvedValue({ placa: lectura(PLACA), vin: lectura(VIN) });
+    expect(await codigoDe(registrarSoatManual(TRAMITE_ID, archivo(), ctx))).toMatchObject({ status: 422, codigo: 'comprobante_sin_valor' });
+    expect(M.archivarFactura).not.toHaveBeenCalled();
+    expect(M.transaction).not.toHaveBeenCalled();
+  });
+
+  it('SOAT con valor presente pero de confianza BAJA (>0) SÍ pasa y se paga (best-effort, sin compuerta de confianza)', async () => {
+    M.selDb.push([tramite()]);
+    M.extraerFacturaSoat.mockResolvedValue({ placa: lectura(PLACA), vin: lectura(VIN), valorTotal: lectura('500000', 0.1) });
+    await expect(registrarSoatManual(TRAMITE_ID, archivo(), ctx)).resolves.toMatchObject({ estado: 'pagado' });
+    expect(M.pagarEnTx).toHaveBeenCalledOnce();
+  });
+
+  it('el chequeo de otro vehículo va ANTES que el de valor: comprobante ajeno y sin valor → comprobante_otro_vehiculo', async () => {
+    M.selDb.push([tramite()]);
+    M.extraerFacturaSoat.mockResolvedValue({ placa: lectura('ZZZ999'), vin: lectura('1HGCM82633A004352') });
+    expect(await codigoDe(registrarSoatManual(TRAMITE_ID, archivo(), ctx))).toMatchObject({ status: 422, codigo: 'comprobante_otro_vehiculo' });
   });
 
   it('OCR caído → no se escribe NADA (ni storage ni tx) y el manejador responde 503 ocr_no_disponible', async () => {
@@ -320,7 +353,7 @@ describe('registrarImpuestoManual', () => {
 
   it('422 si la placa leída CON confianza es distinta; con la placa dudosa o ausente se acepta', async () => {
     M.selDb.push([tramite()], []);
-    M.extraerReciboCaja.mockResolvedValue({ placa: lectura('ZZZ999'), valor_total: lectura('1') });
+    M.extraerReciboCaja.mockResolvedValue({ placa: lectura('ZZZ999'), valorTotal: lectura('1') });
     const e = await codigoDe(registrarImpuestoManual(TRAMITE_ID, archivo(), ctx));
     expect(e).toMatchObject({ status: 422, codigo: 'comprobante_otro_vehiculo' });
     expect(e.message).not.toMatch(/ZZZ999|ABC123/);
@@ -328,8 +361,36 @@ describe('registrarImpuestoManual', () => {
 
     M.selDb.push([tramite()], []);
     M.selTx.push([]);
-    M.extraerReciboCaja.mockResolvedValue({ placa: lectura('ZZZ999', 0.2) });
+    M.extraerReciboCaja.mockResolvedValue({ placa: lectura('ZZZ999', 0.2), valorTotal: lectura('250000') });
     await expect(registrarImpuestoManual(TRAMITE_ID, archivo(), ctx)).resolves.toMatchObject({ estado: 'pagado' });
+  });
+
+  it.each([['null', null], ['vacío', ''], ['cero', '0'], ['negativo', '-5']])(
+    'impuesto con valor total %s en el OCR → 422 comprobante_sin_valor: no archiva, no abre transacción ni concilia', async (_n, valor) => {
+      M.selDb.push([tramite()], []);
+      M.extraerReciboCaja.mockResolvedValue({ placa: lectura(PLACA), valorTotal: lectura(valor) });
+      const e = await codigoDe(registrarImpuestoManual(TRAMITE_ID, archivo(), ctx));
+      expect(e).toMatchObject({ status: 422, codigo: 'comprobante_sin_valor' });
+      expect(e.message).not.toMatch(/ABC123|secreto/);
+      expect(M.archivar).not.toHaveBeenCalled();
+      expect(M.transaction).not.toHaveBeenCalled();
+      expect(M.conciliar).not.toHaveBeenCalled();
+    });
+
+  it('impuesto sin el campo valorTotal en la lectura → 422 comprobante_sin_valor sin escribir nada', async () => {
+    M.selDb.push([tramite()], []);
+    M.extraerReciboCaja.mockResolvedValue({ placa: lectura(PLACA) });
+    expect(await codigoDe(registrarImpuestoManual(TRAMITE_ID, archivo(), ctx))).toMatchObject({ status: 422, codigo: 'comprobante_sin_valor' });
+    expect(M.archivar).not.toHaveBeenCalled();
+    expect(M.transaction).not.toHaveBeenCalled();
+  });
+
+  it('impuesto con valor presente pero de confianza BAJA (>0) SÍ pasa y se concilia (best-effort)', async () => {
+    M.selDb.push([tramite()], []);
+    M.selTx.push([]);
+    M.extraerReciboCaja.mockResolvedValue({ placa: lectura(PLACA), valorTotal: lectura('250000', 0.1) });
+    await expect(registrarImpuestoManual(TRAMITE_ID, archivo(), ctx)).resolves.toMatchObject({ estado: 'pagado' });
+    expect(M.conciliar).toHaveBeenCalledOnce();
   });
 
   it('OCR caído → nada escrito (ni storage ni tx) y 503 ocr_no_disponible por el manejador', async () => {

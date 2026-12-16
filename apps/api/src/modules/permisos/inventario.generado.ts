@@ -839,7 +839,7 @@ export const GUARDAS_MEDIDAS: GuardaLeida[] = [
   // Épica #14783 (ADR-0052): reemplazar/eliminar soportes. Nace en el árbol (0324 provisional): solo `admin`.
   { modulo: "tramites", fichero: "flito-soportes-cambio/flito-soportes-cambio.routes.ts", metodo: "POST", ruta: "/:id/soportes/:soporteId/reemplazar", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-soportes-cambio/flito-soportes-cambio.routes.ts", metodo: "POST", ruta: "/:id/soportes/:soporteId/eliminar", roles: ["admin"], heredada: false },
-  // Bug #15126: carga manual de contingencia de SOAT / impuesto pagado desde el trámite. Nace en el árbol (0375 provisional): solo `admin`.
+  // Bug #15126: carga manual de contingencia de SOAT / impuesto pagado desde el trámite. Nace en el árbol (0375): solo `admin`.
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/:id/soat-manual", roles: ["admin"], heredada: false },
   { modulo: "tramites", fichero: "flito-tramites/flito-tramites.routes.ts", metodo: "POST", ruta: "/:id/impuesto-manual", roles: ["admin"], heredada: false },
   // Épica #14782 (ADR-0057): lotes «entregado» para FLIT 2. Nacen en el árbol (reparto por la 0340: admin y quien tenía

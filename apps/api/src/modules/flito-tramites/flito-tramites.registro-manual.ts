@@ -11,12 +11,16 @@
 // pasar por la solicitud al gestor. Solo para trámites vigentes en Asignado, Entregado o Aprobado.
 //
 // Lectura del comprobante (OCR) BEST-EFFORT, sin compuerta de veredicto (decisión del humano): no exige confianza ni
-// campos requeridos. Rechaza SOLO si lo leído contradice la llave del trámite (placa / VIN) con confianza → 422
-// `comprobante_otro_vehiculo`; un comprobante sin llave legible se acepta (SIN_LLAVE_DE_CRUCE). Si el OCR no responde →
-// 503 `ocr_no_disponible` sin escribir NADA (ni storage ni base).
+// campos requeridos. Rechaza SOLO (a) si lo leído contradice la llave del trámite (placa / VIN) con confianza → 422
+// `comprobante_otro_vehiculo` (un comprobante sin llave legible se acepta, SIN_LLAVE_DE_CRUCE), y (b) si no se leyó un
+// valor total MAYOR QUE 0 → 422 `comprobante_sin_valor`: sin valor la bolsa no se descontaría (`descontarPagoDeItem`
+// sale con `!(valor > 0)`), y la pantalla promete que sí. Un valor leído con confianza baja pero presente SÍ cuenta.
+// Si el OCR no responde → 503 `ocr_no_disponible`. En todos los rechazos no se escribe NADA (ni storage ni base).
 //
-// Habeas Data: la respuesta no lleva columnas personales (por eso no corresponde `logPiiAccess`); la auditoría y los
-// mensajes de error no llevan VIN, placa, cédula ni nombre del archivo. La contraseña de un PDF cifrado solo se pasa a
+// Habeas Data: la respuesta no lleva columnas personales (por eso no corresponde `logPiiAccess`); la auditoría PROPIA de
+// esta vía (la ruta y `registrarCambio`) y los mensajes de error no llevan VIN, placa, cédula ni nombre del archivo. Los
+// embudos compartidos (`pagarEnTx`, `conciliar`) conservan su auditoría existente, que sí escribe VIN/póliza o placa
+// (deuda preexistente de esos embudos, no de esta vía). La contraseña de un PDF cifrado solo se pasa a
 // `abrirFacturaCifrada`: no se audita ni se loguea.
 import { createHash, randomUUID } from 'crypto';
 import multer from 'multer';
@@ -34,6 +38,7 @@ import { multerUtf8 } from '../../shared/archivos/multer-utf8.js';
 import { registrarCambio } from '../../shared/historial/estado-historial.js';
 import { loggerFor } from '../../shared/logger.js';
 import { extraerFacturaSoat, extraerReciboCaja, OcrNoDisponibleError } from '../flito-ocr/flito-ocr.service.js';
+import { num } from '../flito-bolsas/flito-bolsas.libro.js';
 import { modalidadVigente, umbralPara } from '../flito-parametrizacion/flito-parametrizacion.service.js';
 import { soatActualDelVin } from '../flito-soat/flito-soat-actual.js';
 import { TIPO_FACTURA_SOAT } from '../flito-soat/flito-soat-censo.js';
@@ -165,6 +170,21 @@ const llave = (v: string | null | undefined): string => (v ?? '').toUpperCase().
 const lecturaFirme = (c: { valor: string | null; confianza: number } | undefined, umbral: number): c is { valor: string; confianza: number } =>
   !!c?.valor && c.confianza >= umbral;
 
+/**
+ * ¿La lectura trae un valor total MAYOR QUE 0? Misma regla que el cobro de la bolsa: `descontarPagoDeItem` hace
+ * `num(valor) > 0` sobre `extraccion[VALOR_TOTAL].valor` (SOAT: `pagarEnTx`; impuesto: `conciliar`, que solo normaliza
+ * '' a null). La confianza no cuenta: un valor presente de confianza baja sirve (best-effort).
+ */
+export function leyoValorPositivo(valor: string | null | undefined): boolean {
+  return num(valor == null || valor === '' ? null : valor) > 0;
+}
+
+function exigirValor(valor: string | null | undefined): void {
+  if (!leyoValorPositivo(valor)) {
+    throw new RegistroManualError(422, C.COMPROBANTE_SIN_VALOR, 'No pudimos leer el valor del comprobante. No se guardó nada; adjunta un archivo más legible.');
+  }
+}
+
 /** El candado del arranque (compartido): el retiro por conjuntos lo toma exclusivo, así que no corre a mitad de esta tx. */
 async function candadoCompartido(tx: Tx): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext(${CLAVE_CANDADO_ARRANQUE}))`);
@@ -188,7 +208,7 @@ export function soatContradiceLlave(e: ExtraccionSoat, esperado: { vin: string; 
 /**
  * Registra un SOAT ya pagado desde el trámite. Orden (cada paso corta; hasta el OCR inclusive no se escribe nada):
  * 400 archivo → 404 → 409 estado / emparejado / autogestionado / ya_registrado → PDF cifrado → 409 duplicado → 503 OCR
- * → 422 otro vehículo → archivar → UNA tx (tomar o crear el SOAT, soporte, `pagarEnTx` que descuenta la bolsa).
+ * → 422 otro vehículo → 422 sin valor → archivar → UNA tx (tomar o crear el SOAT, soporte, `pagarEnTx` que descuenta la bolsa).
  */
 export async function registrarSoatManual(tramiteId: string, archivoCrudo: ArchivoManual, ctx: TramitesCtx): Promise<ResultadoRegistroManual> {
   const archivo = archivoVerificado(archivoCrudo);
@@ -208,6 +228,7 @@ export async function registrarSoatManual(tramiteId: string, archivoCrudo: Archi
   if (soatContradiceLlave(extraccion, { vin: t.vin, placa: t.placa }, umbral)) {
     throw new RegistroManualError(422, C.COMPROBANTE_OTRO_VEHICULO, 'El comprobante no corresponde al vehículo de este trámite. No se guardó nada.');
   }
+  exigirValor(extraccion[CampoSoat.VALOR_TOTAL]?.valor); // antes de archivar: no se escribe nada
 
   const soatId = actual?.id ?? randomUUID();
   const datos: DatosCarga = { soatId, vin: t.vin, placa: t.placa, estado: EstadoSoat.PENDIENTE, companiaId: t.companiaId, carpeta: t.carpeta, umbralOcr: null };
@@ -284,6 +305,7 @@ export async function registrarImpuestoManual(tramiteId: string, archivoCrudo: A
   if (placaLeida?.confiable && placaLeida.valor && t.placa && llave(placaLeida.valor) !== llave(t.placa)) {
     throw new RegistroManualError(422, C.COMPROBANTE_OTRO_VEHICULO, 'El comprobante no corresponde al vehículo de este trámite. No se guardó nada.');
   }
+  exigirValor(extraccion[CampoImpuesto.VALOR_TOTAL]?.valor); // antes de archivar: no se escribe nada
 
   const impuestoId = existente?.id ?? randomUUID();
   const cand: Candidato = {

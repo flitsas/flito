@@ -1,4 +1,4 @@
-// Bug #15126 — Migración 0375 (número provisional): siembra la acción «Registrar SOAT o impuesto manualmente»
+// Bug #15126 — Migración 0375: siembra la acción «Registrar SOAT o impuesto manualmente»
 // (`accion.tramites.registrar_soportes_manual`) bajo `pagina.flito_tramites`, solo para `admin`. Molde: 0324.
 // Estática + paridad con el catálogo del código (siempre) y contra PostgreSQL con TEST_DATABASE_URL (tx + ROLLBACK).
 
