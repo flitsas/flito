@@ -164,7 +164,8 @@ CREATE TRIGGER trg_siigo_estado_dian_solo_verificado BEFORE UPDATE ON siigo_fact
 -- que sin guard la cadena moría con `role "postgres" does not exist`. Los disparadores de arriba sí
 -- se crean siempre; lo condicional es solo el endurecimiento.
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres')
+     AND pg_has_role(CURRENT_USER, 'postgres', 'member') THEN
     ALTER TABLE siigo_factura_estados_dian OWNER TO postgres;
     ALTER FUNCTION fn_siigo_estado_dian_append_only() OWNER TO postgres;
   END IF;
