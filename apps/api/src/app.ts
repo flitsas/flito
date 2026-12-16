@@ -42,7 +42,12 @@ import { vistasColumnasConFrontera } from './modules/flito-vistas-columnas/flito
 import flitoTableroRoutes from './modules/flito-tablero/flito-tablero.routes.js';
 import flitoAvisosRoutes from './modules/flito-avisos/flito-avisos.routes.js';
 import flitoAvisosPushRoutes from './modules/flito-avisos/flito-avisos-push.routes.js';
+import flitoEnvioSoportesRoutes from './modules/flito-envio-soportes/flito-envio-soportes.routes.js';
 import flitoJerarquiaRoutes from './modules/flito-jerarquia/flito-jerarquia.routes.js';
+import flitoTorreClienteRoutes from './modules/flito-torre-cliente/flito-torre-cliente.routes.js';
+import flitoClientes360Routes from './modules/flito-clientes-360/flito-clientes-360.routes.js';
+import flitoInformesRoutes from './modules/flito-informes/flito-informes.routes.js';
+import torreClientePublicRoutes from './modules/flito-torre-cliente/flito-torre-cliente.public.routes.js';
 import flitoDrFlitRoutes from './modules/flito-dr-flit/dr-flit.routes.js';
 import flitoBitacoraRoutes from './modules/flito-bitacora/flito-bitacora.routes.js';
 import flitoProveedoresRoutes from './modules/flito-parametrizacion/flito-proveedores.routes.js';
@@ -327,9 +332,21 @@ export function createApp() {
   // también para `/push/*`. Mismas reglas: personal, sin `conAlcance`, rutas en `RUTAS_TRANSVERSALES`.
   app.use('/api/flito/avisos/push', flitoAvisosPushRoutes);
   app.use('/api/flito/avisos', flitoAvisosRoutes);
+  // Épica #14712 (ADR-0060): envío de soportes por correo. SIN `conAlcance`: es administración global de compañías;
+  // cada ruta exige su función `envio_soportes.*` (árbol `pagina.flito_envios`, 0346).
+  app.use('/api/flito/envio-soportes', flitoEnvioSoportesRoutes);
   // Épica #14821 (ADR-0054): jerarquía de compañías de concesión, SOLO LECTURA. SIN `conAlcance`: cerrada a todo enlace
   // (`guardiaFrontera`); cada ruta exige `clients.clientes.ver`.
   app.use('/api/flito/jerarquia', flitoJerarquiaRoutes);
+  // Épica #14682 (ADR-0058): administración del enlace sin login de la torre por cliente. SIN `conAlcance`: cerrada a
+  // todo enlace; cada ruta exige `clients.torre_cliente.gestionar` (exclusiva del Administrador).
+  app.use('/api/flito/torre-cliente', flitoTorreClienteRoutes);
+  // Épica #14911 (ADR-0061): ficha «Cliente 360», solo lectura. SIN `conAlcance`: cerrada a todo enlace; cada ruta
+  // exige `clients.clientes_360.ver` o `clients.clientes_360.detalle` (ítem `pagina.flito_clientes_360`, 0351, solo `admin`).
+  app.use('/api/flito/clientes-360', flitoClientes360Routes);
+  // Épica #14911 (ADR-0061, PR b): informes a clientes con modelos configurables. SIN `conAlcance`: cerrada a todo
+  // enlace; cada ruta exige `informes.informe.*` o `informes.modelos.*` (ítems de la 0354, solo `admin`).
+  app.use('/api/flito/informes', flitoInformesRoutes);
   // HU #13803 (Feature #13695) — Dr. Flit. SIN `conAlcance` a propósito (diseño F5 §D3): sus rutas son
   // de sesión (datos del propio usuario) y se declaran en `RUTAS_TRANSVERSALES`. HU #13941: sin exclusión por
   // enlace; cada ruta exige su función de Dr. Flit (`dr-flit.funciones.ts`).
@@ -413,6 +430,7 @@ export function createApp() {
   app.use('/api/public/tramite-verificar', tramiteVerifyPublicRoutes); // Público — verificación QR sin auth
   app.use('/api/tramite-portal', tramitePortalPublicRoutes); // Público — portal participantes (magic link)
   app.use('/api/public/drive', procesadorPublicRoutes); // Público — descarga archivos (hyperlinks Excel)
+  app.use('/api/public/torre-cliente', torreClientePublicRoutes); // Público — torre del cliente sin login (Épica #14682, token en el body)
   app.use('/api/drive', driveRoutes);
   app.use('/api/drive', procesadorRoutes);
   app.use('/api/laft/counterparties', laftCounterpartiesRoutes);

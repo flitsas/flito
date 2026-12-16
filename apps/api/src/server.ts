@@ -48,6 +48,10 @@ import {
   startLogisticaAlertasCron, stopLogisticaAlertasCron,
 } from './modules/flito-logistica/flito-logistica-alertas.cron.js';
 import { startDespachoPush, stopDespachoPush } from './modules/flito-avisos/flito-avisos-push.despacho.js';
+import {
+  startEnvioSoportesCron, stopEnvioSoportesCron,
+} from './modules/flito-envio-soportes/flito-envio-soportes.cron.js';
+import { startInformesCron, stopInformesCron } from './modules/flito-informes/flito-informes.cron.js';
 import { startSoatMasivoCron, stopSoatMasivoCron } from './modules/flito-soat/flito-soat-masivo.cron.js';
 import { startReconciliacionCron, stopReconciliacionCron } from './modules/flito-sync/reconciliar-por-modalidad.cron.js';
 import { startDrflitPurgaCron, stopDrflitPurgaCron } from './modules/flito-dr-flit/dr-flit.cron.js';
@@ -57,6 +61,7 @@ import {
 import { verificarCatalogoAlArrancar } from './modules/permisos/permisos.service.js';
 import { comprobarLlavesPiiAlArrancar } from './modules/privacy/rotacion/comprobar-llaves.js';
 import { closeRedis } from './shared/redis.js';
+import { cerrarNavegadorInformes } from './modules/flito-informes/flito-informes.render.js';
 import { cerrarUsoLegacy, flushUsoLegacy } from './modules/uso-legacy/uso-legacy.service.js';
 import { cerrarConsumoIa, vaciarConsumoIa } from './shared/ia-consumo/escritor.js';
 import { loggerFor } from './shared/logger.js';
@@ -166,7 +171,14 @@ const server = app.listen(env.PORT, () => {
     // Épica #15021, bloque 5 (delta §3.3): alertas diarias de logística (sin recoger y OT abierta a Operaciones y al
     // líder del proveedor; «En FLIT» solo a Operaciones), una por usuario y tipo por día hábil. 07:00 hora de Colombia.
     startLogisticaAlertasCron();
-    // ENVIO_SOPORTES_CRON=true. Candado `flito-envio-soportes-encolado` solo en la fase de encolado.
+    // Épica #14712 (ADR-0060): envío de soportes por correo — latido multi-hora Bogotá. Arranca siempre; el
+    // interruptor es un ajuste del sistema (ENVIO_SOPORTES_CRON es solo el valor por defecto; apagado si falta).
+    // Apagado no encola (ni drena automáticos) pero sí drena lo manual/reenvíos en cola. Candado
+    // `flito-envio-soportes-encolado` solo en la fase de encolado.
+    startEnvioSoportesCron();
+    // Épica #14911 (ADR-0061, PR c1): cron de Informes — cortes programados (nacen por revisar, nada sale solo),
+    // reintentos del outbox y retención. Apagado salvo INFORMES_CRON=true. Candado `flito-informes-cortes`.
+    startInformesCron();
     // FLITO SOAT: worker de la carga masiva de renovaciones (HU #14132, ADR-0032). Noop si
     // SOAT_MASIVO_WORKER_ENABLED=0 (defecto: encendido). Cola en Postgres (SKIP LOCKED); sin candado en el tick.
     startSoatMasivoCron();
@@ -236,6 +248,8 @@ function shutdown(signal: string) {
   stopAvisosPurgaCron();
   stopDespachoPush();
   stopLogisticaAlertasCron();
+  stopEnvioSoportesCron();
+  stopInformesCron();
   stopSoatMasivoCron();
   stopReconciliacionCron();
   stopDrflitPurgaCron();
@@ -256,6 +270,8 @@ function shutdown(signal: string) {
     log.info('HTTP cerrado');
     await cerrarUsoLegacy();
     await cerrarConsumoIa();
+    // Épica #14911: el Chromium de los informes (si quedó abierto) no debe sobrevivir al proceso.
+    await cerrarNavegadorInformes();
     try { await closeRedis(); } catch (e) { log.warn({ err: (e as Error).message }, 'redis close error'); }
     log.info('saliendo');
     process.exit(0);

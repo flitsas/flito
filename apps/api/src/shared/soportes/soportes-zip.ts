@@ -51,6 +51,8 @@ import { getEntityDocumentStream } from '../../services/storage.js';
 import { getFlitAdapter } from '../../modules/flito-sync/flit.adapter.js';
 import { TZ_COLOMBIA } from '../utils/fecha-rango.js';
 import { soporteVigente } from './soporte-vigente.js';
+import { TIPO_SOPORTE_DERECHO_TRAMITE } from './soportes-publicos.js';
+import { CUPO_DOCUMENTO_LOGISTICA_BYTES, actasEntregaDeLote } from './soportes-zip-logistica.js';
 
 const log = loggerFor('soportes-zip');
 
@@ -90,6 +92,10 @@ export interface RegistroZip {
   /** Bug #13230: `'flit2'` pide la factura al puerto de FLIT 2 con `idFlit2`; si no, FLIT 1. */
   fuente?: string | null;
   idFlit2?: string | null;
+  /** Épica #14682 §13.7: ancla de `derecho_transito` (`flito_soportes.derecho_id` = `flito_derechos_tramite.id`). */
+  derechoId?: string | null;
+  /** Épica #14682 §13.7: ancla de `logistica_entrega` (actas vía `flito_logistica_documentos.tramite_id`); no es `registroId`. */
+  tramiteId?: string | null;
 }
 
 /**
@@ -330,7 +336,7 @@ export function clasificarBytes(buf: Buffer): 'pdf' | 'jpg' | 'png' | null {
  * sin volver a hacer `arrayBuffer()`, que traería el archivo entero al heap y anularía el motivo de
  * pasar a streaming. Un stream que termina sin datos devuelve `null` y la extensión cae al default.
  */
-function asomarse(s: Readable): Promise<Buffer | null> {
+export function asomarse(s: Readable): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
     const limpiar = (): void => {
       s.off('readable', enReadable); s.off('end', enEnd); s.off('error', enError);
@@ -365,6 +371,8 @@ const TIPOS_BD_POR_TIPO_ZIP: Record<string, readonly string[]> = {
   [TipoSoporteZip.LIQUIDACION_IMPUESTO]: [TipoSoporte.RECIBO_IMPUESTO_SIN_MARCA_AGUA],
   [TipoSoporteZip.PAGO_IMPUESTO]: [TipoSoporte.RECIBO_IMPUESTO],
   [TipoSoporteZip.FACTURA_SOAT]: [TipoSoporte.FACTURA_SOAT],
+  // Épica #14682 §13.7: solo el recibo del derecho; un `comprobante_pago` con `derecho_id` no entra (recorte en la consulta).
+  [TipoSoporteZip.DERECHO_TRANSITO]: [TIPO_SOPORTE_DERECHO_TRAMITE],
 };
 
 /** Una fila de `flito_soportes` proyectada a lo que el ZIP necesita. */
@@ -393,7 +401,7 @@ interface SoporteZip {
  * por el ancla.
  */
 async function soportesDeLote(
-  columna: typeof flitoSoportes.soatId | typeof flitoSoportes.impuestoId,
+  columna: typeof flitoSoportes.soatId | typeof flitoSoportes.impuestoId | typeof flitoSoportes.derechoId,
   anclas: string[],
   tiposBd: readonly string[],
 ): Promise<SoporteZip[]> {
@@ -468,8 +476,10 @@ export async function resolverEntradasZip(
     .filter((t) => t === TipoSoporteZip.LIQUIDACION_IMPUESTO || t === TipoSoporteZip.PAGO_IMPUESTO)
     .flatMap((t) => TIPOS_BD_POR_TIPO_ZIP[t]!);
   const quiereSoat = pedidos.includes(TipoSoporteZip.FACTURA_SOAT);
+  const quiereDerecho = pedidos.includes(TipoSoporteZip.DERECHO_TRANSITO);
+  const quiereLogistica = pedidos.includes(TipoSoporteZip.LOGISTICA_ENTREGA);
 
-  const [recibos, comprobantes] = await Promise.all([
+  const [recibos, comprobantes, derechos, logistica] = await Promise.all([
     tiposBdRecibo.length > 0
       ? soportesDeLote(flitoSoportes.impuestoId, anclas((r) => r.impuestoId), tiposBdRecibo)
       : Promise.resolve([] as SoporteZip[]),
@@ -477,6 +487,11 @@ export async function resolverEntradasZip(
       ? soportesDeLote(flitoSoportes.soatId, anclas((r) => r.soatId),
         TIPOS_BD_POR_TIPO_ZIP[TipoSoporteZip.FACTURA_SOAT]!)
       : Promise.resolve([] as SoporteZip[]),
+    quiereDerecho
+      ? soportesDeLote(flitoSoportes.derechoId, anclas((r) => r.derechoId),
+        TIPOS_BD_POR_TIPO_ZIP[TipoSoporteZip.DERECHO_TRANSITO]!)
+      : Promise.resolve([] as SoporteZip[]),
+    quiereLogistica ? actasEntregaDeLote(anclas((r) => r.tramiteId)) : Promise.resolve(new Map()),
   ]);
 
   const porAncla = (filas: SoporteZip[]): Map<string, SoporteZip[]> => {
@@ -489,11 +504,15 @@ export async function resolverEntradasZip(
   };
   const recibosPorImpuesto = porAncla(recibos);
   const comprobantesPorSoat = porAncla(comprobantes);
+  const recibosPorDerecho = porAncla(derechos);
 
   /** Los soportes de UN registro para UN tipo del ZIP, en orden `subido_en, id`. Sin caída cruzada. */
   const soportesDe = (reg: RegistroZip, tipo: TipoSoporteZip): SoporteZip[] => {
     if (tipo === TipoSoporteZip.FACTURA_SOAT) {
       return reg.soatId ? [...(comprobantesPorSoat.get(reg.soatId) ?? [])].sort(ordenarSoportes) : [];
+    }
+    if (tipo === TipoSoporteZip.DERECHO_TRANSITO) {
+      return reg.derechoId ? [...(recibosPorDerecho.get(reg.derechoId) ?? [])].sort(ordenarSoportes) : [];
     }
     if (!reg.impuestoId) return [];
     const tiposBd = TIPOS_BD_POR_TIPO_ZIP[tipo] ?? [];
@@ -524,6 +543,18 @@ export async function resolverEntradasZip(
             ? abrirFacturaFlit2(reg.impuestoId ?? reg.registroId, reg.idFlit2 ?? null, facturaId)
             : abrirFacturaFlit(facturaId)),
         });
+        continue;
+      }
+
+      if (tipo === TipoSoporteZip.LOGISTICA_ENTREGA) {
+        // §13.7: el acta de entrega al cliente (PDF que genera FLITO), ya deduplicada y en orden.
+        for (const a of (reg.tramiteId ? logistica.get(reg.tramiteId) : undefined) ?? []) {
+          entradas.push({
+            nombreBase: nombrar(base), nombreRegistro: base, tipo, registroId: reg.registroId,
+            bytes: CUPO_DOCUMENTO_LOGISTICA_BYTES,
+            abrir: async () => ({ stream: await getEntityDocumentStream(a.storageKey) as unknown as Readable, extension: 'pdf' }),
+          });
+        }
         continue;
       }
 

@@ -39,8 +39,10 @@ const dialecto = new PgDialect();
 const texto = (s: Parameters<PgDialect['sqlToQuery']>[0]) => dialecto.sqlToQuery(s).sql;
 
 describe('catálogo de Productos (B3) — sin base', () => {
-  it('13 conjuntos con definición, frase y frase en 0; los abre `torre.tablero_productos.ver`', () => {
-    expect(IDS).toHaveLength(13);
+  it('16 conjuntos con definición, frase y frase en 0; los abre `torre.tablero_productos.ver`', () => {
+    // 13 de B3 + 3 de la torre del cliente (Épica #14682 B2): soat_vigencia_runt, derechos_con_soporte,
+    // derechos_sin_soporte_periodo.
+    expect(IDS).toHaveLength(16);
     for (const c of CONJUNTOS_PRODUCTOS_TORRE) {
       expect(c.definicion.length, c.id).toBeGreaterThan(40);
       expect(c.frase, c.id).toContain('{n}');

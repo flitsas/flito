@@ -21,6 +21,15 @@ const FlitoLogistica = lazy(() => import('./pages/FlitoLogistica'));
 const FlitoRuta = lazy(() => import('./pages/FlitoRuta'));
 const FlitoBolsas = lazy(() => import('./pages/FlitoBolsas'));
 const FlitoTarifas = lazy(() => import('./pages/FlitoTarifas'));
+const FlitoEnvios = lazy(() => import('./pages/FlitoEnvios'));
+const FlitoEnviosConfig = lazy(() => import('./pages/FlitoEnviosConfig'));
+// Épica #14911 (ADR-0061): ficha «Cliente 360» de Operaciones (selector + ficha; en la URL solo el id del cliente).
+const FlitoClientes360 = lazy(() => import('./pages/FlitoClientes360'));
+// Épica #14911 (PR b): informes a clientes (lista, nuevo, detalle con la previa del PDF) y modelos de informe.
+const FlitoInformes = lazy(() => import('./pages/FlitoInformes'));
+const NuevoInforme = lazy(() => import('./pages/informes/NuevoInforme'));
+const DetalleInforme = lazy(() => import('./pages/informes/DetalleInforme'));
+const FlitoInformesModelos = lazy(() => import('./pages/FlitoInformesModelos'));
 const FlitoServiciosAdicionales = lazy(() => import('./pages/FlitoServiciosAdicionales'));
 const FlitoConciliacion = lazy(() => import('./pages/FlitoConciliacion'));
 const FlitoConciliacionBoleta = lazy(() => import('./pages/FlitoConciliacionBoleta'));
@@ -120,6 +129,7 @@ const TramitesMetricas = lazy(() => import('./pages/admin/TramitesMetricas'));
 const PublicManifiesto = lazy(() => import('./pages/PublicManifiesto'));
 const PublicTramiteVerify = lazy(() => import('./pages/PublicTramiteVerify'));
 const PublicTramitePortal = lazy(() => import('./pages/PublicTramitePortal'));
+const PublicTorreCliente = lazy(() => import('./pages/PublicTorreCliente'));
 const FlitoAyuda = lazy(() => import('./pages/FlitoAyuda'));
 
 // Presupuesto del entry de /login (`check:bundle`): `NoAccess` y el aviso de permisos solo se pintan
@@ -234,6 +244,8 @@ function AppRoutes() {
       <Route path="/m/:token" element={<Lazy fallback={fullScreenLoading}><PublicManifiesto /></Lazy>} />
       <Route path="/tramite/verificar" element={<Lazy fallback={fullScreenLoading}><PublicTramiteVerify /></Lazy>} />
       <Route path="/tramite/portal/:token" element={<Lazy fallback={fullScreenLoading}><PublicTramitePortal /></Lazy>} />
+      {/* Torre de control del cliente por enlace sin login (Épica #14682): pública a propósito; el token va en el fragmento. */}
+      <Route path="/torre-cliente" element={<Lazy fallback={fullScreenLoading}><PublicTorreCliente /></Lazy>} />
       <Route element={<ProtectedRoute><Lazy fallback={fullScreenLoading}><Layout /></Lazy></ProtectedRoute>}>
         <Route path="/" element={<InicioGate />} />
         <Route path="/vehicles" element={<ProtectedRoute page="vehicles"><Lazy><Vehicles /></Lazy></ProtectedRoute>} />
@@ -298,6 +310,18 @@ function AppRoutes() {
             persona; partirlo obligaría a conceder dos permisos para una sola tarea. El detalle va en
             ruta propia —con el uuid opaco en el path— porque el reporte de costos tiene que poder
             enlazar a una boleta, y un modal no es enlazable. */}
+        {/* Épica #14712 — envío de soportes por correo: bandeja y configuración (id numérico de empresa, sin PII). */}
+        <Route path="/flito/envios" element={<ProtectedRoute page="flito_envios"><Lazy><FlitoEnvios /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/envios/config" element={<ProtectedRoute page="flito_envios_config"><Lazy><FlitoEnviosConfig /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/envios/config/:companiaId" element={<ProtectedRoute page="flito_envios_config"><Lazy><FlitoEnviosConfig /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/clientes-360" element={<ProtectedRoute page="flito_clientes_360"><Lazy><FlitoClientes360 /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/clientes-360/:clienteId" element={<ProtectedRoute page="flito_clientes_360"><Lazy><FlitoClientes360 /></Lazy></ProtectedRoute>} />
+        {/* Épica #14911 (PR b): `/nuevo` y `/modelos` son estáticas y ganan a `/:informeId` (uuid opaco). */}
+        {/* (PR c2) Segmento opcional: `/flito/informes/programaciones` entra por el mismo chunk (presupuesto del entry). */}
+        <Route path="/flito/informes/programaciones?" element={<ProtectedRoute page="flito_informes"><Lazy><FlitoInformes /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/informes/nuevo" element={<ProtectedRoute page="flito_informes"><Lazy><NuevoInforme /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/informes/modelos" element={<ProtectedRoute page="flito_informes_modelos"><Lazy><FlitoInformesModelos /></Lazy></ProtectedRoute>} />
+        <Route path="/flito/informes/:informeId" element={<ProtectedRoute page="flito_informes"><Lazy><DetalleInforme /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas/:companiaId" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />
         <Route path="/flito/tarifas/proveedores" element={<ProtectedRoute page="flito_tarifas"><Lazy><FlitoTarifas /></Lazy></ProtectedRoute>} />

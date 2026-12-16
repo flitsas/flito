@@ -126,12 +126,71 @@ export const ITEMS_CLIENTES_Y_BITACORA: readonly ItemDef[] = [
     a('activar_desactivar_proveedores', 'Activar o desactivar proveedores', 'Desactivar un proveedor SOAT (sus usuarios pierden el acceso) o volver a activarlo, viendo antes el impacto.'),
     // HU #13960: exclusiva del Administrador. Nace tras la siembra (0263).
     a('eliminar_proveedores', 'Eliminar proveedores', 'Eliminar un proveedor SOAT inactivo, sin SOAT en curso ni compañías asignadas. Sus usuarios quedan inactivos.'),
+    // Épica #14682 (ADR-0058): exclusiva del Administrador. Nace tras la siembra (0342).
+    a('torre_cliente', 'Enlace de la torre de control del cliente', 'Activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
   ] },
   { slug: 'flito_bitacora', clave: 'bitacora', nombre: 'Bitácora', elemento: 'operaciones', orden: 100, acciones: [
     a('ver', 'Ver la bitácora', 'Consultar la bitácora de cambios y la de cada registro.'),
   ] },
 ];
 
+/**
+ * Épica #14712 (ADR-0060): envío automático de soportes por correo, bajo «Operaciones». Nacen tras la siembra (0346);
+ * solo `admin` las recibe por defecto. Lista aparte (no en `ITEMS_CLIENTES_Y_BITACORA`, que es el catálogo aprobado de
+ * la HU #13428). Operaciones y cadena en `apps/api/src/modules/permisos/arbol/acciones-envio-soportes.ts`.
+ */
+export const ITEMS_ENVIO_SOPORTES: readonly ItemDef[] = [
+  { slug: 'flito_envios', clave: 'envios', nombre: 'Envío de soportes', elemento: 'operaciones', orden: 110, acciones: [
+    a('ver_bandeja', 'Ver la bandeja de envíos', 'Consultar los envíos de soportes por correo y sus avisos de fallo, sin los correos de destino.'),
+    a('enviar', 'Enviar soportes por correo', 'Enviar a mano los soportes de los trámites listos y dar por vistos los avisos de fallo.'),
+    // Bloques 3–5 (0348): acciones añadidas tras la 0346 (ya aplicada), al final para no mover su orden.
+    a('ver_registro', 'Ver el registro de envíos', 'Consultar los envíos de soportes de un trámite con sus destinatarios (correos: queda registrado el acceso).'),
+    a('reenviar', 'Reenviar soportes por correo', 'Volver a enviar los soportes de un trámite a los destinatarios actuales de la configuración.'),
+  ] },
+  { slug: 'flito_envios_config', clave: 'envios_config', nombre: 'Configuración de envíos', elemento: 'operaciones', orden: 120, acciones: [
+    a('configurar', 'Configurar el envío de soportes', 'Definir por compañía qué soportes se envían, a quién y a qué horas, y probar el envío con el usuario de prueba.'),
+    // Bloques 3–5 (0348): después de `configurar` para no mover el orden que sembró la 0346 (ya aplicada).
+    a('ver', 'Ver la configuración de envíos', 'Consultar por compañía la configuración vigente, su historial y los correos de la compañía.'),
+    // Épica #14712 (0372): EXCLUSIVA del Administrador; al final para no mover el orden sembrado por la 0346/0348.
+    a('ajustes', 'Gestionar los ajustes del motor de envío', 'Encender o apagar el envío automático y fijar el remitente.'),
+  ] },
+];
+
+/**
+ * Épica #14911 (ADR-0061): ficha «Cliente 360», de solo lectura, bajo «Operaciones». Nace tras la siembra (0351);
+ * solo `admin` la recibe por defecto. `ver` (lectura: lista de clientes y ficha) y `ver_detalle` (el detalle de una
+ * cifra, que proyecta placas y deja registro PII). Operaciones en `apps/api/src/modules/permisos/arbol/acciones-clientes-360.ts`.
+ */
+export const ITEMS_CLIENTES_360: readonly ItemDef[] = [
+  { slug: 'flito_clientes_360', clave: 'clientes_360', nombre: 'Cliente 360', elemento: 'operaciones', orden: 130, acciones: [
+    a('ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+    a('ver_detalle', 'Ver el detalle de las cifras', 'Abrir el detalle de una cifra de la ficha, con las placas de los trámites (queda registrado el acceso).'),
+    // PR (b), 0355: «Su día en Operaciones» (§2.8). Trae `clientes_360.ver` de apoyo.
+    a('editar_rutina', 'Editar la rutina del cliente', 'Crear, cambiar y borrar las tareas de «Su día en Operaciones» de un cliente.'),
+  ] },
+];
+
+/**
+ * Épica #14911 (ADR-0061, PR b): informes a clientes y sus modelos, bajo «Operaciones». Nacen tras la siembra (0354);
+ * solo `admin` los recibe por defecto. Operaciones en `apps/api/src/modules/permisos/arbol/acciones-informes.ts`.
+ * PR (c), 0357: `enviar` y `programar` en `flito_informes` (la 0354 no se edita).
+ */
+export const ITEMS_INFORMES: readonly ItemDef[] = [
+  { slug: 'flito_informes', clave: 'informes', nombre: 'Informes', elemento: 'operaciones', orden: 140, acciones: [
+    a('ver', 'Ver los informes', 'Consultar la lista de informes generados para los clientes, su detalle y su PDF.'),
+    a('generar', 'Generar informes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo cuando requiere revisión.'),
+    a('enviar', 'Enviar informes al cliente', 'Enviar por correo el PDF de un informe a los destinatarios del cliente, reenviarlo y reintentar un envío fallido.'),
+    a('programar', 'Programar informes', 'Crear, cambiar, pausar y eliminar las programaciones que generan los informes periódicos de un cliente.'),
+  ] },
+  { slug: 'flito_informes_modelos', clave: 'informes_modelos', nombre: 'Modelos de informe', elemento: 'operaciones', orden: 150, acciones: [
+    a('ver', 'Ver los modelos de informe', 'Consultar los modelos de informe: sus secciones, indicadores y si requieren revisión.'),
+    a('gestionar', 'Gestionar los modelos de informe', 'Crear, cambiar y eliminar modelos de informe.'),
+  ] },
+];
+
 /** Ítems y acciones del área, padres antes que hijos. */
 export const ARBOL_GESTION: readonly NodoArbolDef[] = itemsANodos(ITEMS_GESTION);
 export const ARBOL_CLIENTES_Y_BITACORA: readonly NodoArbolDef[] = itemsANodos(ITEMS_CLIENTES_Y_BITACORA);
+export const ARBOL_ENVIO_SOPORTES: readonly NodoArbolDef[] = itemsANodos(ITEMS_ENVIO_SOPORTES);
+export const ARBOL_CLIENTES_360: readonly NodoArbolDef[] = itemsANodos(ITEMS_CLIENTES_360);
+export const ARBOL_INFORMES: readonly NodoArbolDef[] = itemsANodos(ITEMS_INFORMES);

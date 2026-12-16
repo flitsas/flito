@@ -38,6 +38,7 @@ import os from 'os';
 import { env } from '../../config/env.js';
 import { loggerFor } from '../../shared/logger.js';
 import { withLock } from '../../shared/utils/lock.js';
+import { relojBogota } from '../../shared/utils/reloj-bogota.js';
 import {
   ANIOS_RETENCION, corteRetencion, ejecutarPurgaRetencionLogistica,
 } from './flito-logistica-retencion.service.js';
@@ -55,14 +56,8 @@ export const NOMBRE_LOCK_RETENCION = 'flito-logistica-retencion';
 /** TTL del candado: menor que la ventana de una hora, mayor que una corrida. */
 export const LOCK_TTL_RETENCION_MS = 30 * 60_000;
 
-/** Día y hora en Bogotá, sin depender de la zona del proceso. */
-export function relojBogota(ahora: Date): { dia: string; hora: number } {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
-  }).formatToParts(ahora);
-  const v = (t: string) => partes.find((p) => p.type === t)?.value ?? '';
-  return { dia: `${v('year')}-${v('month')}-${v('day')}`, hora: Number(v('hour')) % 24 };
-}
+// Épica #14712 (D7): el reloj vive en `shared/utils/reloj-bogota.ts`; se re-exporta para sus importadores.
+export { relojBogota };
 
 function nombreDeError(e: unknown): string {
   return e instanceof Error && e.name ? e.name : 'error';

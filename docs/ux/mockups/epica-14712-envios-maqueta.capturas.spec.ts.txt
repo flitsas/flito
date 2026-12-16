@@ -1,0 +1,92 @@
+// MAQUETA DESCARTABLE — Épica #14712: capturas de `pages/maqueta-envios/MaquetaEnvios.tsx` dentro del shell real
+// (spec `docs/ux/epica-14712-envio-soportes-correo.md` §7.4).
+// Corre a mano: AYUDA_CAPTURAS=1 PW_PORT=<puerto> npx playwright test --project=capturas --grep maqueta-envios
+// Todo `/api/**` responde un fixture (ninguna petición sale a la red). PNG en `docs/ux/mockups/`.
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test, expect, type Page } from '@playwright/test';
+import { ADMIN_USER, loginAs } from '../helpers/auth';
+import { interceptarApiDemo } from '../helpers/datos-demo';
+
+const DIR = resolve(fileURLToPath(import.meta.url), '../../../../../docs/ux/mockups');
+
+type Pantalla = 'bandeja' | 'config' | 'detalle';
+type Tema = 'light' | 'dark';
+interface Caso { pantalla: Pantalla; vista: string; tema: Tema; ancho: number; full?: boolean }
+
+const H1: Record<Pantalla, string> = { bandeja: 'Envío de soportes', config: 'Configuración de envíos', detalle: 'Envío de soportes' };
+
+/** Matriz §7.4: [pantalla, vista, 1366 claro, 1366 oscuro, 375 claro]. */
+const MATRIZ: Array<[Pantalla, string, boolean, boolean, boolean]> = [
+  ['bandeja', 'lleno', true, true, true],
+  ['bandeja', 'todos', true, false, false],
+  ['bandeja', 'seleccion', true, true, true],
+  ['bandeja', 'modal-enviar', true, true, true],
+  ['bandeja', 'modal-probar', true, false, false],
+  ['bandeja', 'menu', true, false, false],
+  ['bandeja', 'sin-remitente', true, false, false],
+  ['bandeja', 'cargando', true, false, false],
+  ['bandeja', 'error', true, false, false],
+  ['bandeja', 'vacio-por-enviar', true, false, false],
+  ['config', 'sin-eleccion', true, false, true],
+  ['config', 'lectura-activa', true, true, true],
+  ['config', 'lectura-pausada', true, false, false],
+  ['config', 'sin-config', true, false, false],
+  ['config', 'edicion', true, true, true],
+  ['config', 'edicion-errores', true, false, false],
+  ['config', 'historial', true, false, false],
+  ['config', 'modal-pausar', true, false, false],
+  ['detalle', 'lleno', true, true, true],
+  ['detalle', 'pausada', true, false, false],
+  ['detalle', 'vacio', true, false, false],
+  ['detalle', 'modal-reenviar', true, false, false],
+];
+
+/** Página completa: la edición (lo pide la matriz) y las vistas largas en móvil. */
+const FULL = new Set(['config|edicion', 'config|edicion-errores', 'config|historial', 'bandeja|todos', 'bandeja|lleno', 'bandeja|seleccion']);
+const FULL_MOVIL = new Set(['bandeja|lleno', 'bandeja|seleccion', 'config|lectura-activa', 'config|sin-eleccion']);
+
+const CASOS: Caso[] = MATRIZ.flatMap(([pantalla, vista, c1366, o1366, c375]) => [
+  ...(c1366 ? [{ pantalla, vista, tema: 'light' as const, ancho: 1366, full: FULL.has(`${pantalla}|${vista}`) }] : []),
+  ...(o1366 ? [{ pantalla, vista, tema: 'dark' as const, ancho: 1366 }] : []),
+  ...(c375 ? [{
+    pantalla, vista, tema: 'light' as const, ancho: 375, full: FULL.has(`${pantalla}|${vista}`) || FULL_MOVIL.has(`${pantalla}|${vista}`),
+  }] : []),
+]);
+
+async function abrir(page: Page, c: Caso) {
+  await page.setViewportSize({ width: c.ancho, height: c.ancho < 768 ? 812 : 768 });
+  await interceptarApiDemo(page, []);
+  await page.addInitScript((t) => localStorage.setItem('aura-theme', t), c.tema);
+  await loginAs(page, { ...ADMIN_USER, username: 'admin_demo', name: 'Admin Demo' });
+  await page.goto(`/flito/maqueta-envios?pantalla=${c.pantalla}&vista=${c.vista}`);
+  await expect(page.locator('h1').first()).toHaveText(H1[c.pantalla]);
+  if (c.pantalla === 'detalle') await expect(page.getByRole('heading', { name: 'Envíos', exact: true })).toBeVisible();
+  if (c.vista.startsWith('modal')) await expect(page.locator('[role="dialog"]').last()).toBeVisible();
+  if (c.vista === 'historial') await expect(page.getByText('Estado: En prueba → Activa')).toBeVisible();
+}
+
+const nombre = (c: Caso) =>
+  resolve(DIR, `epica-14712-envios-${c.pantalla}-${c.vista}-${c.ancho}-${c.tema === 'light' ? 'claro' : 'oscuro'}.png`);
+
+test.describe('maqueta-envios @capturas', () => {
+  for (const c of CASOS) {
+    test(`maqueta-envios ${c.pantalla} ${c.vista} ${c.ancho} ${c.tema}`, async ({ page }) => {
+      await abrir(page, c);
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      if (c.vista === 'menu') {
+        await page.getByRole('button', { name: 'Acciones del trámite FL2-48540' }).click();
+        await expect(page.getByRole('menuitem', { name: /Probar envío/ })).toBeVisible();
+        await page.mouse.move(0, 0);
+      }
+      // En página completa la barra de navegación fija caería a media página: se oculta solo en esa captura.
+      if (c.full) await page.locator('nav[aria-label="Navegación principal"]').evaluateAll((els) => els.forEach((el) => { (el as HTMLElement).style.visibility = 'hidden'; }));
+      const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(ancho, 'sin overflow horizontal de la página').toBeLessThanOrEqual(c.ancho);
+      // En móvil la tabla del kit pasa a tarjetas y la página mide miles de px: se recorta a las primeras.
+      const clip = c.full && c.ancho < 768 && c.pantalla === 'bandeja' ? { x: 0, y: 0, width: c.ancho, height: 2400 } : undefined;
+      await page.screenshot({ path: nombre(c), fullPage: !!c.full, clip, animations: 'disabled', caret: 'hide' });
+    });
+  }
+});

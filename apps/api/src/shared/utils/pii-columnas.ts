@@ -90,6 +90,11 @@ export const FUERA_DE_ALCANCE: Readonly<Record<string, string>> = {
   'user_mfa.pendiente_iv': 'Credencial de acceso (segundo factor), no PII (MFA_ENC_KEY)',
   'user_mfa.pendiente_auth_tag': 'Credencial de acceso (segundo factor), no PII (MFA_ENC_KEY)',
   'user_mfa_codigos_respaldo.codigo_hash': 'HMAC de un código de respaldo con llave derivada de MFA_ENC_KEY, no cifrado',
+  // Épica #14682 (ADR-0058): el token del enlace público de la torre por cliente. Secreto de acceso, no dato del titular;
+  // `encryptSecret` con la llave de `rndc_credenciales`. `token_hash` (SHA-256 del lookup) y `aad_nonce` no son cifrado.
+  'flito_torre_cliente_enlaces.token_cipher': `${CREDENCIAL} (RNDC_ENC_KEY)`,
+  'flito_torre_cliente_enlaces.token_iv': `${CREDENCIAL} (RNDC_ENC_KEY)`,
+  'flito_torre_cliente_enlaces.token_auth_tag': `${CREDENCIAL} (RNDC_ENC_KEY)`,
   'driver_profile.cedula_hash': 'HMAC con PII_HMAC_KEY, no cifrado. No se rota (ADR-0034 D7)',
   'pesv_comite_actas.hash_sha256': FIRMA,
   'pesv_comite_actas.pkcs7_signature': FIRMA,

@@ -74,6 +74,10 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM_NAME: z.string().default('FLIT Operaciones'),
+  // Épica #14712 (delta D7): valor POR DEFECTO del interruptor del envío de soportes cuando no hay ajuste en el sistema
+  // (si hay registro, manda el registro). Apagado si falta. Transform explícito: z.coerce.boolean vería "false" como true.
+  ENVIO_SOPORTES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
+  ENVIO_SOPORTES_TICK_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(60_000),
   // Épica #15021 (ADR-0062 (f) W1): web push con VAPID. Las tres son OPCIONALES y no se validan aquí a propósito:
   // sin las tres, o con una mal escrita, el push queda APAGADO (clave pública `null`, el log de arranque lo dice) y
   // la campana sigue igual; nunca tumban el arranque. `WEB_PUSH_SUBJECT`: `mailto:` o URL https. Nunca se loguean.
@@ -497,6 +501,15 @@ const envSchema = z.object({
   // Épica #14548 (ADR-0051, bloque B): filas máximas de una exportación CSV del visor (entero 1..20 000; vacío = 2 000,
   // `TOPE_EXPORT_POR_DEFECTO` de shared-types). Por encima, 422 `export_demasiado_grande` y no se escribe el fichero.
   IA_CONSUMO_EXPORT_MAX_FILAS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(1).max(20000).default(2000)),
+  // Épica #14911 (ADR-0061, PR b): informes a clientes. Prefijo de los PDF en el bucket de `services/storage.ts` (sin
+  // barra final: la pone `uploadEntityDocument`) y tope de un render HTML → PDF con Chromium. El tope de la IA es fijo
+  // (25 s, N2): IA + render caben en los 90 s del cliente web.
+  INFORMES_S3_PREFIX: z.preprocess(vacioComoAusente, z.string().regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/).default('informes')),
+  INFORMES_RENDER_TIMEOUT_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(2000).max(60_000).default(20_000)),
+  // Épica #14911 (PR c1, §4.4): cron de Informes (cortes programados, reintentos del outbox y retención de 12 meses).
+  // Apagado por defecto: solo `true`/`1` lo enciende. El drenaje inmediato tras «Enviar» no depende de la puerta.
+  INFORMES_CRON: z.string().optional().transform((v) => v === 'true' || v === '1'),
+  INFORMES_CRON_TICK_MS: z.preprocess(vacioComoAusente, z.coerce.number().int().min(10_000).max(3_600_000).default(60_000)),
 }).superRefine((data, ctx) => {
   // Feature #13978 (ADR-0034 D2): etapa estática de las llaves PII. La de arranque, con BD, está en
   // `modules/privacy/rotacion/comprobar-llaves.ts`. `process.env` porque el esquema descarta `PII_ENC_KEY_V<n>`.

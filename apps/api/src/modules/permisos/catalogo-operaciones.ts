@@ -90,6 +90,10 @@ const SYN = 'flito-sync/flito-sync.routes.ts';
 const FL2 = 'flito-sync/flit2.routes.ts';
 const SYI = 'flito-sync/flito-sync-interruptores.routes.ts';
 const SYP = 'flito-sync/flito-sync-procesos-automaticos.routes.ts'; // Épica #14596, bloque 6 (D7)
+const TCLI = 'flito-torre-cliente/flito-torre-cliente.routes.ts'; // Épica #14682 (ADR-0058)
+const ENV = 'flito-envio-soportes/flito-envio-soportes.routes.ts'; // Épica #14712 (ADR-0060)
+const C360 = 'flito-clientes-360/flito-clientes-360.routes.ts'; // Épica #14911 (ADR-0061)
+const INF = 'flito-informes/flito-informes.routes.ts'; // Épica #14911 (ADR-0061, PR b)
 const TRD = 'tramites/tramites.routes.ts';
 const OCR = 'tramites/ocr-docs.routes.ts';
 const IDE = 'tramites/identidad.routes.ts';
@@ -500,6 +504,62 @@ const OPERACIONES_FLITO: OperacionDeclarada[] = [
   op(`${PROV} PATCH /:id/estado`, 'parametrizacion.proveedores.estado', 'Activar o desactivar proveedores', 'Ver el impacto de desactivar un proveedor SOAT y cambiar su estado (activo o inactivo).'),
   op(`${PROV} DELETE /:id`, 'parametrizacion.proveedores.eliminar', 'Eliminar proveedores', 'Eliminar (baja lógica) un proveedor SOAT inactivo, sin SOAT en curso ni compañías asignadas.'),
   op(`${PROV} GET /:id/historial`, 'parametrizacion.proveedores.historial', 'Ver el historial de un proveedor', 'Consultar quién cambió un proveedor, cuándo y qué valor tenía, con los datos personales enmascarados.'),
+  // Épica #14682 (ADR-0058): enlace sin login de la torre por cliente; nace absorbida por `accion.clientes.torre_cliente` (0342).
+  op(`${TCLI} GET /companias/:clienteId/enlace`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  op(`${TCLI} PUT /companias/:clienteId/enlace`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  op(`${TCLI} POST /companias/:clienteId/enlace/regenerar`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  // B3 (decisión de David 2026-12-09): el Excel de la torre del cliente desde la ficha; misma función (sin siembra).
+  op(`${TCLI} POST /companias/:clienteId/exportar`, 'clients.torre_cliente.gestionar', 'Enlace de la torre de control del cliente', 'Ver, activar, inactivar o regenerar el enlace sin login con el que un cliente consulta su torre de control.'),
+  // Épica #14712 (ADR-0060): envío de soportes por correo; nacen absorbidas por las acciones de `pagina.flito_envios` /
+  // `pagina.flito_envios_config` (0346).
+  op(`${ENV} POST /probar`, 'envio_soportes.config.probar', 'Probar el envío de soportes', 'Enviar los soportes de un trámite al usuario de prueba de la configuración, con «[PRUEBA]» en el asunto.'),
+  op(`${ENV} POST /enviar`, 'envio_soportes.envios.enviar', 'Enviar soportes por correo', 'Enviar a mano los soportes de los trámites listos de una compañía.'),
+  op(`${ENV} GET /avisos`, 'envio_soportes.avisos.ver', 'Ver los avisos de envío de soportes', 'Consultar los envíos que fallaron o se omitieron, sin los correos de destino.'),
+  op(`${ENV} POST /avisos/:id/reconocer`, 'envio_soportes.avisos.reconocer', 'Dar por visto un aviso de envío', 'Marcar como visto un envío de soportes que falló o se omitió.'),
+  // Bloques 3–5 (Épica #14712): configuración, bandeja, registro y reenvío.
+  op(`${ENV} GET /config/companias`, 'envio_soportes.config.ver', 'Ver la configuración de envíos', 'Consultar por compañía la configuración vigente del envío de soportes y los correos de la compañía.'),
+  op(`${ENV} GET /config/usuarios-prueba`, 'envio_soportes.config.editar', 'Editar la configuración de envíos', 'Guardar una versión nueva de la configuración del envío de soportes de una compañía, o pausarla, ponerla en prueba o activarla.'),
+  op(`${ENV} GET /config/:companiaId`, 'envio_soportes.config.ver', 'Ver la configuración de envíos', 'Consultar por compañía la configuración vigente del envío de soportes y los correos de la compañía.'),
+  op(`${ENV} PUT /config/:companiaId`, 'envio_soportes.config.editar', 'Editar la configuración de envíos', 'Guardar una versión nueva de la configuración del envío de soportes de una compañía, o pausarla, ponerla en prueba o activarla.'),
+  op(`${ENV} POST /config/:companiaId/estado`, 'envio_soportes.config.editar', 'Editar la configuración de envíos', 'Guardar una versión nueva de la configuración del envío de soportes de una compañía, o pausarla, ponerla en prueba o activarla.'),
+  op(`${ENV} GET /config/:companiaId/historial`, 'envio_soportes.config.historial', 'Ver el historial de la configuración de envíos', 'Consultar cada versión de la configuración del envío de soportes de una compañía, quién la guardó y qué cambió.'),
+  op(`${ENV} GET /companias/:companiaId/correos`, 'envio_soportes.config.ver', 'Ver la configuración de envíos', 'Consultar por compañía la configuración vigente del envío de soportes y los correos de la compañía.'),
+  op(`${ENV} PUT /companias/:companiaId/correos`, 'envio_soportes.compania.editar_correos', 'Editar los correos de la compañía para el envío de soportes', 'Cambiar los correos de la compañía que reciben los soportes; el cambio queda en el historial del cliente.'),
+  op(`${ENV} POST /bandeja/buscar`, 'envio_soportes.bandeja.ver', 'Ver la bandeja de envíos de soportes', 'Consultar qué trámites tienen o les faltan soportes y cuáles ya se enviaron, sin los correos de destino.'),
+  op(`${ENV} GET /tramites/:tramiteId/envios`, 'envio_soportes.registro.ver', 'Ver el registro de envíos de un trámite', 'Consultar los envíos de soportes de un trámite con sus destinatarios; el acceso queda registrado.'),
+  op(`${ENV} GET /ajustes`, 'envio_soportes.ajustes.gestionar', 'Gestionar los ajustes del motor de envío', 'Encender o apagar el envío automático y fijar el remitente.'),
+  op(`${ENV} PUT /ajustes`, 'envio_soportes.ajustes.gestionar', 'Gestionar los ajustes del motor de envío', 'Encender o apagar el envío automático y fijar el remitente.'),
+  op(`${ENV} POST /reenviar`, 'envio_soportes.envios.reenviar', 'Reenviar soportes por correo', 'Volver a enviar los soportes de un trámite a los destinatarios actuales de la configuración.'),
+  // Épica #14911 (ADR-0061): ficha «Cliente 360»; nacen absorbidas por las acciones de `pagina.flito_clientes_360` (0351).
+  op(`${C360} GET /clientes`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+  op(`${C360} POST /clientes/:clienteId/ficha`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+  op(`${C360} POST /clientes/:clienteId/detalle`, 'clients.clientes_360.detalle', 'Ver el detalle de las cifras de un cliente', 'Abrir el detalle de una cifra de la ficha del cliente, con las placas de los trámites; el acceso queda registrado.'),
+  // Épica #14911 (ADR-0061, PR b): «Su día en Operaciones» (0355). La lectura reutiliza `clients.clientes_360.ver`.
+  op(`${C360} GET /clientes/:clienteId/rutina`, 'clients.clientes_360.ver', 'Ver la ficha de los clientes', 'Consultar la lista de clientes con sus alertas y la ficha de cada uno: salud, alertas, operación y servicios.'),
+  op(`${C360} PUT /clientes/:clienteId/rutina`, 'clients.clientes_360.rutina_editar', 'Editar la rutina de un cliente', 'Crear, cambiar o borrar las tareas de «Su día en Operaciones» de un cliente.'),
+  op(`${C360} DELETE /clientes/:clienteId/rutina/:filaId`, 'clients.clientes_360.rutina_editar', 'Editar la rutina de un cliente', 'Crear, cambiar o borrar las tareas de «Su día en Operaciones» de un cliente.'),
+  // Épica #14911 (ADR-0061, PR b): informes a clientes; nacen absorbidas por las acciones de `pagina.flito_informes` y
+  // `pagina.flito_informes_modelos` (0354).
+  op(`${INF} GET /clientes`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} GET /modelos`, 'informes.modelos.ver', 'Ver los modelos de informe', 'Consultar los modelos de informe con sus secciones e indicadores.'),
+  op(`${INF} POST /modelos`, 'informes.modelos.gestionar', 'Gestionar los modelos de informe', 'Crear, cambiar y eliminar modelos de informe.'),
+  op(`${INF} PUT /modelos/:id`, 'informes.modelos.gestionar', 'Gestionar los modelos de informe', 'Crear, cambiar y eliminar modelos de informe.'),
+  op(`${INF} DELETE /modelos/:id`, 'informes.modelos.gestionar', 'Gestionar los modelos de informe', 'Crear, cambiar y eliminar modelos de informe.'),
+  op(`${INF} POST /informes/buscar`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} POST /informes`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
+  op(`${INF} GET /informes/:id`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} GET /informes/:id/pdf`, 'informes.informe.ver', 'Ver los informes de los clientes', 'Consultar los informes generados para los clientes, su detalle y su PDF.'),
+  op(`${INF} PUT /informes/:id/hallazgos`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
+  op(`${INF} POST /informes/:id/confirmar`, 'informes.informe.generar', 'Generar informes de los clientes', 'Generar el informe de un cliente con un modelo, editar sus hallazgos y confirmarlo.'),
+  // Épica #14911 (ADR-0061, PR c1): envío y programaciones; nacen absorbidas por `accion.informes.enviar` y
+  // `accion.informes.programar` (0357).
+  op(`${INF} GET /informes/:id/envio`, 'informes.informe.enviar', 'Enviar informes a los clientes', 'Enviar por correo el PDF de un informe a los destinatarios del cliente, reenviarlo y reintentar.'),
+  op(`${INF} POST /informes/:id/enviar`, 'informes.informe.enviar', 'Enviar informes a los clientes', 'Enviar por correo el PDF de un informe a los destinatarios del cliente, reenviarlo y reintentar.'),
+  op(`${INF} POST /programaciones/buscar`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} GET /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} POST /programaciones`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} PUT /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
+  op(`${INF} DELETE /programaciones/:id`, 'informes.programaciones.gestionar', 'Programar informes de los clientes', 'Crear, cambiar, pausar y eliminar las programaciones de informes periódicos.'),
   op(`${PAR} GET /organismos`, 'parametrizacion.organismos.listar', 'Ver los organismos de tránsito', 'Consultar los organismos y su parametrización FLITO.'),
   op(`${PAR} GET /organismos/:codigo/vigencias`, 'parametrizacion.organismos.ver_vigencias', 'Ver las vigencias de un organismo', 'Consultar los periodos de tarifas y modalidades del organismo.'),
   op(`${PAR} POST /organismos/:codigo/modalidad`, 'parametrizacion.organismos.fijar_modalidad', 'Fijar la modalidad de un organismo', 'Definir cómo se paga a ese organismo a partir de una fecha.'),
@@ -802,4 +862,9 @@ export const FUNCIONES_EXCLUSIVAS_ADMIN: readonly string[] = [
   'accion.clientes.activar_desactivar_proveedores',
   // HU #13960: «Eliminar proveedores» (baja lógica); la operación `parametrizacion.proveedores.eliminar` nace absorbida (0263).
   'accion.clientes.eliminar_proveedores',
+  // Épica #14682 (ADR-0058): enlace de la torre de control del cliente; la operación `clients.torre_cliente.gestionar`
+  // nace absorbida (0342).
+  'accion.clientes.torre_cliente',
+  // Épica #14712: ajustes globales del motor de envío de soportes; la operación `envio_soportes.ajustes.gestionar` nace absorbida (0372).
+  'accion.envios_config.ajustes',
 ];

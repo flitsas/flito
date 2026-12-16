@@ -959,4 +959,56 @@ export const RUTAS_RECONDUCIDAS: RutaReconducida[] = [
   // Bloque B: la exportación (primera guarda `ia_consumo.registros.ver`, después `ia_consumo.registros.exportar`) y el contenido.
   { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/exportar', codigo: 'ia_consumo.registros.ver' },
   { fichero: 'ia-consumo/ia-consumo.routes.ts', metodo: 'POST', ruta: '/registros/:id/contenido', codigo: 'ia_consumo.contenido.ver' },
+  // Épica #14682 (ADR-0058, B1): el enlace de la torre de control por cliente (exclusiva de `admin`, absorbida por `accion.clientes.torre_cliente`).
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'GET', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'PUT', ruta: '/companias/:clienteId/enlace', codigo: 'clients.torre_cliente.gestionar' },
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/enlace/regenerar', codigo: 'clients.torre_cliente.gestionar' },
+  // B3 (decisión de David 2026-12-09): el Administrador descarga el Excel de la torre del cliente desde la ficha.
+  { fichero: 'flito-torre-cliente/flito-torre-cliente.routes.ts', metodo: 'POST', ruta: '/companias/:clienteId/exportar', codigo: 'clients.torre_cliente.gestionar' },
+  // Épica #14712: envío automático de soportes por correo; las cuatro nacen en el árbol (0346, `accion.envios.*` y
+  // `accion.envios_config.configurar`, a `admin`).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/probar', codigo: 'envio_soportes.config.probar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/enviar', codigo: 'envio_soportes.envios.enviar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/avisos', codigo: 'envio_soportes.avisos.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/avisos/:id/reconocer', codigo: 'envio_soportes.avisos.reconocer' },
+  // Bloques 3–5: configuración, bandeja, registro y reenvío (nacen en el árbol, 0346).
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/ajustes', codigo: 'envio_soportes.ajustes.gestionar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/ajustes', codigo: 'envio_soportes.ajustes.gestionar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/companias', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/usuarios-prueba', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/config/:companiaId', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/config/:companiaId/estado', codigo: 'envio_soportes.config.editar' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/config/:companiaId/historial', codigo: 'envio_soportes.config.historial' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.config.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'PUT', ruta: '/companias/:companiaId/correos', codigo: 'envio_soportes.compania.editar_correos' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/bandeja/buscar', codigo: 'envio_soportes.bandeja.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'GET', ruta: '/tramites/:tramiteId/envios', codigo: 'envio_soportes.registro.ver' },
+  { fichero: 'flito-envio-soportes/flito-envio-soportes.routes.ts', metodo: 'POST', ruta: '/reenviar', codigo: 'envio_soportes.envios.reenviar' },
+  // Épica #14911 (ADR-0061): ficha «Cliente 360»; nacen en el árbol (0351, `accion.clientes_360.*`, a `admin`).
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'GET', ruta: '/clientes', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'POST', ruta: '/clientes/:clienteId/ficha', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'POST', ruta: '/clientes/:clienteId/detalle', codigo: 'clients.clientes_360.detalle' },
+  // Épica #14911 (ADR-0061, PR b): rutina de la ficha (0355) e informes a clientes (0354); nacen en el árbol, a `admin`.
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'GET', ruta: '/clientes/:clienteId/rutina', codigo: 'clients.clientes_360.ver' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'PUT', ruta: '/clientes/:clienteId/rutina', codigo: 'clients.clientes_360.rutina_editar' },
+  { fichero: 'flito-clientes-360/flito-clientes-360.routes.ts', metodo: 'DELETE', ruta: '/clientes/:clienteId/rutina/:filaId', codigo: 'clients.clientes_360.rutina_editar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/clientes', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/modelos', codigo: 'informes.modelos.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/modelos', codigo: 'informes.modelos.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/modelos/:id', codigo: 'informes.modelos.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/modelos/:id', codigo: 'informes.modelos.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/buscar', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes', codigo: 'informes.informe.generar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id/pdf', codigo: 'informes.informe.ver' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/informes/:id/hallazgos', codigo: 'informes.informe.generar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/:id/confirmar', codigo: 'informes.informe.generar' },  // Épica #14911 (ADR-0061, PR c1): envío y programaciones (0357).
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/informes/:id/envio', codigo: 'informes.informe.enviar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/informes/:id/enviar', codigo: 'informes.informe.enviar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones/buscar', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'GET', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'POST', ruta: '/programaciones', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'PUT', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
+  { fichero: 'flito-informes/flito-informes.routes.ts', metodo: 'DELETE', ruta: '/programaciones/:id', codigo: 'informes.programaciones.gestionar' },
 ];

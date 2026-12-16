@@ -117,6 +117,9 @@ export const clients = pgTable('clients', {
   documentType: varchar('document_type', { length: 5 }).default('NIT'),
   phone: varchar('phone', { length: 20 }),
   email: varchar('email', { length: 150 }),
+  // Épica #14712 (ADR-0060, mig 0345): multi-email de compañía para envío de soportes.
+  // Vacío = deshabilita el origen «compañía» en UI/motor; no se reutiliza `email` (Siigo/ficha).
+  correosEnvioSoportes: text('correos_envio_soportes').array().notNull().default(sql`'{}'::text[]`),
   address: varchar('address', { length: 300 }),
   city: varchar('city', { length: 100 }),
   notes: text('notes'),
@@ -213,6 +216,7 @@ export const clients = pgTable('clients', {
   proveedorSoatSinTramiteIdx: index('idx_clients_flito_proveedor_soat_sin_tramite').on(t.flitoProveedorSoatSinTramiteId), proveedorLogisticaIdx: index('idx_clients_flito_proveedor_logistica').on(t.flitoProveedorLogisticaId), // HU #13971 (0264) / #14104 (0275)
   // Épica #15021 (0367, G7). Misma línea: techo de max-lines del archivo.
   logisticaDestinoCk: check('ck_clients_logistica_destino', sql`${t.logisticaDestino} IN ('cliente','flit')`),
+  correosEnvioSoportesCk: check('ck_clients_correos_envio_soportes', sql`cardinality(${t.correosEnvioSoportes}) <= 10`), // Épica #14712 (0345)
 }));
 
 export const systemLocks = pgTable('system_locks', {

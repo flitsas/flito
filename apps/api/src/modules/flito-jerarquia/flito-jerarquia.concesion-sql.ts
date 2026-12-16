@@ -156,3 +156,38 @@ export function parseFiltroConcesion(entrada: unknown): FiltroConcesion {
   if (!r.success) throw new FiltroConcesionInvalidoError();
   return r.data;
 }
+
+/** Las compañías que alcanza la torre pública de un cliente (Épica #14682, ADR-0058). Solo ids y nombres de `clients`. */
+export interface ConcesionDeCliente {
+  /** ¿Es cabeza de concesión con al menos una hija vinculada vigente? */
+  esCabeza: boolean;
+  /** El propio cliente primero y, si es cabeza, sus hijas por nombre. `[]` si el cliente no existe o está borrado. */
+  companias: { id: number; nombre: string }[];
+}
+
+/**
+ * Épica #14682 (ADR-0058 C1, diseño §7 «Concesión»): la cabeza de una concesión (tipo `CONCESION` crudo y sin padre,
+ * RN-JER-14) ve a sus hijas `vinculado` con `clients.deleted_at IS NULL`; una hija o una compañía independiente se ve
+ * solo a sí misma. Se resuelve en CADA petición (sin caché): un cambio de jerarquía aplica de inmediato.
+ */
+export async function companiasDeConcesion(clienteId: number, ejecutor: typeof db = db): Promise<ConcesionDeCliente> {
+  const [propia] = await ejecutor
+    .select({ id: clients.id, nombre: clients.name, cabeza: sql<boolean>`coalesce(${jerFc.padreClienteId} is null
+      and ${jerFc.parentTenantId} is null and upper(trim(${jerFc.tipo})) = ${'CONCESION'}, false)` })
+    .from(clients)
+    .leftJoin(jerFc, eq(jerFc.clienteId, clients.id))
+    .where(and(eq(clients.id, clienteId), isNull(clients.deletedAt)))
+    .limit(1);
+  if (!propia) return { esCabeza: false, companias: [] };
+  const yo = { id: propia.id, nombre: propia.nombre };
+  if (!propia.cabeza) return { esCabeza: false, companias: [yo] };
+  const hija = alias(flitoCompaniaFlit2, 'jer_hija');
+  const hijas = await ejecutor
+    .select({ id: clients.id, nombre: clients.name })
+    .from(hija)
+    .innerJoin(clients, eq(clients.id, hija.clienteId))
+    .where(and(eq(hija.padreClienteId, clienteId), eq(hija.estadoVinculo, 'vinculado'), isNull(clients.deletedAt)))
+    .orderBy(asc(clients.name), asc(clients.id));
+  const otras = hijas.filter((h) => h.id !== clienteId);
+  return { esCabeza: otras.length > 0, companias: [yo, ...otras] };
+}

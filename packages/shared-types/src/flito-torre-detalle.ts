@@ -25,7 +25,9 @@ export type EntidadTorre = (typeof ENTIDADES_TORRE)[number];
  * Dimensiones de segmento: las agrupaciones del motor (misma expresión, D2; incluye `tramo_antiguedad` desde B2) + las
  * propias de un conjunto.
  */
-export const DIMENSIONES_SEGMENTO_TORRE = [...AGRUPACIONES_TORRE, 'nivel', 'faltante', 'severidad', 'estado', 'motivo', 'bolsa', 'funcionario'] as const;
+export const DIMENSIONES_SEGMENTO_TORRE = [
+  ...AGRUPACIONES_TORRE, 'nivel', 'faltante', 'severidad', 'estado', 'motivo', 'bolsa', 'funcionario', 'gestor', 'vigencia',
+] as const;
 export type DimensionSegmentoTorre = (typeof DIMENSIONES_SEGMENTO_TORRE)[number];
 
 /** Un corte de la cifra. `null` en `valores` = «Sin compañía» / «Sin secretaría»… (≤ `TOPES_TORRE.VALORES_SEGMENTO_MAX`). */
@@ -43,6 +45,9 @@ export interface SegmentoDetalle { dimension: DimensionSegmentoTorre; valores: (
  *   · `bolsa` (movimientos, B4): el uuid de la bolsa (opaco).
  *   · `funcionario` (equipo, B5): el `users.id` del funcionario (entero positivo, opaco), sin «Sin valor». NO es una
  *     agrupación del Explorador: la operación del equipo solo la abre `torre.equipo.ver`.
+ *   · `gestor` (Épica #14682 B2): el NOMBRE de la persona que gestiona el trámite (`flito_tramites.nombre_gestor`);
+ *     `null` = «Sin gestor». No es agrupación del Explorador.
+ *   · `vigencia` (Épica #14682 B2, `soat_vigencia_runt`): `VALORES_VIGENCIA_SOAT_RUNT`.
  */
 export const VALORES_SEVERIDAD_DETALLE = ['critico', 'atencion'] as const;
 export const VALORES_NIVEL_SOPORTES = ['0', '1', '2', '3'] as const;
@@ -51,6 +56,9 @@ export const VALORES_FALTANTE_SOPORTE = ['soat', 'impuesto', 'derecho'] as const
 export const VALORES_NIVEL_COLA = ['vencido', 'agotado'] as const;
 /** B6: `nivel` de `bolsas_cobertura` — sin saldo (= `bolsas_agotadas`) o con saldo (para no contar dos veces en «Para hoy»). */
 export const VALORES_NIVEL_BOLSA = ['agotada', 'con_saldo'] as const;
+/** Vigencia del SOAT pagado según el RUNT: con vigencia verificada, el RUNT no lo registra, o aún sin respuesta. */
+export const VALORES_VIGENCIA_SOAT_RUNT = ['vigente', 'sin_registro', 'no_verificado'] as const;
+export type VigenciaSoatRunt = (typeof VALORES_VIGENCIA_SOAT_RUNT)[number];
 
 export const COLUMNAS_DETALLE_IDS = [
   'codigo_flit', 'placa', 'compania', 'organismo', 'tipo_tramite', 'estado', 'creado_en', 'aprobado_en', 'facturado_en',
@@ -67,6 +75,8 @@ export const COLUMNAS_DETALLE_IDS = [
   'total_declarado', 'total_cruzado', 'diferencia',
   // B5 (equipo). Del funcionario, solo el nombre (`users.name`); nunca su correo.
   'que_se_gestiono', 'funcionario', 'gestionado_en', 'ultimo_movimiento', 'horas_desde_movimiento',
+  // Épica #14682 B2 (torre del cliente)
+  'gestor', 'con_soporte',
 ] as const;
 export type ColumnaDetalleId = (typeof COLUMNAS_DETALLE_IDS)[number];
 
@@ -140,6 +150,8 @@ export const COLUMNAS_DETALLE: Readonly<Record<ColumnaDetalleId, ColumnaDetalle>
   gestionado_en: { id: 'gestionado_en', etiqueta: 'Gestionado el', tipo: 'fecha', dinero: false, ordenable: true },
   ultimo_movimiento: { id: 'ultimo_movimiento', etiqueta: 'Último movimiento el', tipo: 'fecha', dinero: false, ordenable: true },
   horas_desde_movimiento: { id: 'horas_desde_movimiento', etiqueta: 'Horas desde el último movimiento', tipo: 'horas', dinero: false, ordenable: true },
+  gestor: { id: 'gestor', etiqueta: 'Gestor', tipo: 'texto', dinero: false, ordenable: true },
+  con_soporte: { id: 'con_soporte', etiqueta: 'Con soporte', tipo: 'booleano', dinero: false, ordenable: false },
 };
 
 // ── Catálogo de conjuntos (B1) ───────────────────────────────────────────────────────────────────────────
@@ -223,6 +235,15 @@ export const CONJUNTOS_TORRE = [
     frase: '{n} {trámite está|trámites están} en curso hoy', fraseVacio: 'No hay trámites en curso.',
     requiereDinero: false, funcionesOrigen: [OPERATIVO, EJECUTIVO],
   },
+  // Épica #14682 B2 (torre del cliente, UX D3): alerta «Trámites retenidos». Aditivo.
+  {
+    id: 'retenidos', entidad: 'tramite', etiqueta: 'Trámites retenidos',
+    definicion: 'Trámites en curso que están detenidos y no avanzan hasta que se resuelva su novedad. Es la foto de hoy: no depende del periodo.',
+    fechaBase: null, filtrosIgnorados: FOTO, columnas: [...COLS_TRAMITE, 'dias_en_estado'],
+    ordenDefecto: { columna: 'dias_en_estado', dir: 'desc' }, segmentosAdmitidos: ['organismo', 'compania', 'flit_estado'],
+    frase: '{n} {trámite está retenido|trámites están retenidos} hoy', fraseVacio: 'Hoy no hay trámites retenidos.',
+    requiereDinero: false, funcionesOrigen: [OPERATIVO, EJECUTIVO],
+  },
   {
     id: 'inventario_estado', entidad: 'tramite', etiqueta: 'Inventario por estado',
     definicion: 'Trámites en curso hoy, agrupados por su estado actual y por los días que llevan en él, contados desde el último cambio de estado (o desde la creación, si nunca cambió). Los umbrales se cambian en Umbrales y alertas. No depende del periodo.',
@@ -237,6 +258,16 @@ export const CONJUNTOS_TORRE = [
     fechaBase: 'creacion', filtrosIgnorados: [], columnas: [...COLS_TRAMITE, 'aprobado_en'],
     ordenDefecto: { columna: 'creado_en', dir: 'desc' }, segmentosAdmitidos: [...AGRUPACIONES_TORRE],
     frase: '{n} {trámite creado|trámites creados} en el periodo', fraseVacio: 'No se crearon trámites en el periodo.',
+    requiereDinero: false, funcionesOrigen: [COMERCIAL, OPERATIVO, EJECUTIVO],
+  },
+  // Épica #14682 B2 (torre del cliente): aprobados del periodo como CONJUNTO, para que tablero y detalle cuenten con el
+  // mismo fragmento (`contarConjuntos` / `contarPorDimension`). Aditivo: ningún tablero interno lo usa todavía.
+  {
+    id: 'aprobados_periodo', entidad: 'tramite', etiqueta: 'Trámites aprobados en el periodo',
+    definicion: 'Trámites cuya fecha de aprobación cae en el periodo elegido, sin importar cuándo se crearon, con los filtros de arriba.',
+    fechaBase: 'aprobacion', filtrosIgnorados: [], columnas: [...COLS_TRAMITE, 'aprobado_en'],
+    ordenDefecto: { columna: 'aprobado_en', dir: 'desc' }, segmentosAdmitidos: [...AGRUPACIONES_TORRE, 'gestor'],
+    frase: '{n} {trámite aprobado|trámites aprobados} en el periodo', fraseVacio: 'No se aprobaron trámites en el periodo.',
     requiereDinero: false, funcionesOrigen: [COMERCIAL, OPERATIVO, EJECUTIVO],
   },
   {

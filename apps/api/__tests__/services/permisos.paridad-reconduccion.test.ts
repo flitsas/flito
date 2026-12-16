@@ -294,6 +294,63 @@ describe('AC7 — las cuatro fuentes se corresponden una a una', () => {
       // Bloque B: la exportación y el contenido, también sin reparto de partida.
       'ia-consumo/ia-consumo.routes.ts POST /registros/exportar',
       'ia-consumo/ia-consumo.routes.ts POST /registros/:id/contenido',
+      // Épica #14682 (ADR-0058, B1): `clients.torre_cliente.gestionar` nace en el árbol (0342;
+      // `accion.clientes.torre_cliente`, exclusiva de `admin`); no se siembra.
+      'flito-torre-cliente/flito-torre-cliente.routes.ts GET /companias/:clienteId/enlace',
+      'flito-torre-cliente/flito-torre-cliente.routes.ts PUT /companias/:clienteId/enlace',
+      'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/enlace/regenerar',
+      // B3: el Excel de la torre del cliente desde la ficha (misma función).
+      'flito-torre-cliente/flito-torre-cliente.routes.ts POST /companias/:clienteId/exportar',
+      // exclusiva de `admin`); no se siembra.
+      // Épica #14712: las cuatro del envío de soportes nacen en el árbol (0346, `accion.envios.*` y
+      // `accion.envios_config.configurar`, a `admin`); no se siembran.
+      // Épica #14712 (0372): `envio_soportes.ajustes.gestionar` nace en el árbol (`accion.envios_config.ajustes`, exclusiva de admin).
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /probar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /enviar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /avisos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /avisos/:id/reconocer',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /ajustes',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /ajustes',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/companias',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/usuarios-prueba',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /config/:companiaId',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /config/:companiaId/estado',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /config/:companiaId/historial',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /companias/:companiaId/correos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts PUT /companias/:companiaId/correos',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /bandeja/buscar',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts GET /tramites/:tramiteId/envios',
+      'flito-envio-soportes/flito-envio-soportes.routes.ts POST /reenviar',
+      // Épica #14911 (ADR-0061): las tres de la ficha «Cliente 360» nacen en el árbol (0351, `accion.clientes_360.*`, a
+      // `admin`); no se siembran.
+      'flito-clientes-360/flito-clientes-360.routes.ts GET /clientes',
+      'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/ficha',
+      'flito-clientes-360/flito-clientes-360.routes.ts POST /clientes/:clienteId/detalle',
+      // Épica #14911 (ADR-0061, PR b): la rutina de la ficha (0355) y las once de informes (0354) nacen en el árbol; no se
+      // siembran.
+      'flito-clientes-360/flito-clientes-360.routes.ts GET /clientes/:clienteId/rutina',
+      'flito-clientes-360/flito-clientes-360.routes.ts PUT /clientes/:clienteId/rutina',
+      'flito-clientes-360/flito-clientes-360.routes.ts DELETE /clientes/:clienteId/rutina/:filaId',
+      'flito-informes/flito-informes.routes.ts GET /clientes',
+      'flito-informes/flito-informes.routes.ts GET /modelos',
+      'flito-informes/flito-informes.routes.ts POST /modelos',
+      'flito-informes/flito-informes.routes.ts PUT /modelos/:id',
+      'flito-informes/flito-informes.routes.ts DELETE /modelos/:id',
+      'flito-informes/flito-informes.routes.ts POST /informes/buscar',
+      'flito-informes/flito-informes.routes.ts POST /informes',
+      'flito-informes/flito-informes.routes.ts GET /informes/:id',
+      'flito-informes/flito-informes.routes.ts GET /informes/:id/pdf',
+      'flito-informes/flito-informes.routes.ts PUT /informes/:id/hallazgos',
+      'flito-informes/flito-informes.routes.ts POST /informes/:id/confirmar',
+      // Épica #14911 (ADR-0061, PR c1): envío y programaciones (0357) nacen en el árbol; no se siembran.
+      'flito-informes/flito-informes.routes.ts GET /informes/:id/envio',
+      'flito-informes/flito-informes.routes.ts POST /informes/:id/enviar',
+      'flito-informes/flito-informes.routes.ts POST /programaciones/buscar',
+      'flito-informes/flito-informes.routes.ts GET /programaciones/:id',
+      'flito-informes/flito-informes.routes.ts POST /programaciones',
+      'flito-informes/flito-informes.routes.ts PUT /programaciones/:id',
+      'flito-informes/flito-informes.routes.ts DELETE /programaciones/:id',
     ]);
   });
 });
