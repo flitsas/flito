@@ -181,7 +181,8 @@ CREATE TRIGGER trg_siigo_envios_no_truncate BEFORE TRUNCATE ON siigo_factura_env
 -- el POSTGRES_USER es `operaciones_app` y no hay ningún rol `postgres`: sin él la cadena moriría con
 -- `role "postgres" does not exist`. Los disparadores sí se crean siempre.
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres')
+     AND pg_has_role(CURRENT_USER, 'postgres', 'member') THEN
     ALTER TABLE siigo_factura_envios OWNER TO postgres;
     ALTER FUNCTION fn_siigo_envios_worm() OWNER TO postgres;
   END IF;
